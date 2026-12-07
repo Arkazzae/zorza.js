@@ -176,6 +176,11 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
 }
 
 export interface SceneOptions {
+  /**
+   * The scene can be edited after it is built (Scene.edit, RFC 22): the renderer keeps the content's descriptions and
+   * builds its buffers so that an edit can grow and write them. Default false: Scene.edit throws.
+   */
+  editable?: boolean;
   /** Initial dynamic instance capacity (grows on spawn; default 1024). */
   dynamicCapacity?: number;
   /**

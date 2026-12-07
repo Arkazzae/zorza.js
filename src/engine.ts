@@ -37,7 +37,7 @@ import { fail } from './core/assert.ts';
 import { readTransformRotation, type InstanceTransform } from './scene/instance-transform.ts';
 import { createCamera, type Camera, type CameraOptions } from './scene/camera.ts';
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
-import { takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
+import { takeRenderOutput, type PreparedEdit, type RenderBackend, type SceneCore } from './render/backend.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import { freeJoints, markJoints } from './render/joints.ts';
 import type { ParticleKindDesc, ParticleSystem, Particles } from './fx/particles.ts';
@@ -49,6 +49,9 @@ import {
   attach, createAttachments, detach, ensureSlots, parentOf, resolveAttachments, setOffset, type AttachOptions, type Attachments,
 } from './scene/attachments.ts';
 import { flushRemovals } from './scene/lifecycle.ts';
+import { ledgerFromContent } from './scene/edit-ledger.ts';
+import { countDynamicReferences } from './scene/edit-references.ts';
+import { createEditQueue, createSceneEditor, publishEdits, type EditApplier, type EditQueue, type SceneEdit, type SceneEditor } from './scene/edits.ts';
 import { createMeshPicker, pickMeshes, type MeshHit, type MeshPicker, type PickInstances, type PickOptions } from './scene/mesh-picking.ts';
 import { createLinePicker, pickLineSets, type LinePicker } from './scene/line-picking.ts';
 import { resetPrimitiveHit, type PickViewport, type PrimitiveHit } from './scene/primitive-picking.ts';
@@ -411,6 +414,14 @@ export interface Scene {
   /** The attachment table (for tools and tests). Throws once the scene is destroyed. */
   readonly attachments: Attachments;
   /**
+   * Opens an edit of the scene's content (RFC 22, docs/design/22-scene-editing.md): stage additions, replacements,
+   * vertex updates, texture region writes and releases, then commit() it. The engine prepares a committed edit during
+   * play and publishes it between frames, one edit a frame, in commit order across the engine's scenes. One edit of a
+   * scene is open at a time. Throws unless the scene was created with SceneOptions.editable. Neither renderer applies
+   * edits yet: a commit rejects, naming the backend.
+   */
+  edit(): SceneEdit;
+  /**
    * Releases everything the scene owns, in one call: its GPU buffers and textures (grown ones
    * included), so the memory counters in engine.stats are back to what they were before
    * createScene, to the byte, unless the engine allocated objects of its own in between (frames
@@ -523,7 +534,7 @@ function writeNamedTransform(st: SceneState, slot: number, transform: InstanceTr
 /** `release` is the engine's part of destroy(): it frees the GPU side and forgets the scene. */
 function wrapScene(
   renderer: RenderBackend, internal: SceneCore, release: (scene: Scene, internal: SceneCore) => void, fx: ParticleSystem | null = null,
-  picker: MeshPicker | null = null,
+  picker: MeshPicker | null = null, editor: SceneEditor | null = null,
 ): Scene {
   const att = createAttachments();
   ensureSlots(att, internal.dynamic.capacity);
@@ -748,16 +759,44 @@ function wrapScene(
       if (i === undefined) fail(`no mesh named ${name}`);
       return i;
     },
+    edit() {
+      if (st === null) destroyedScene('edit');
+      if (editor === null) fail('edit: the scene was created without SceneOptions.editable');
+      return editor.edit();
+    },
     destroy() {
       const s = st;
       if (s === null) return;
       lightCulling = s.internal.clusters.mode;
       st = null;
+      // Its queued edits fail and a prepared one is discarded before the scene's GPU side goes.
+      editor?.destroy();
       if (fx !== null) fx.release();
       release(scene, s.internal);
     },
   };
   return scene;
+}
+
+/**
+ * The editor of a scene created with SceneOptions.editable: the engine's queue, the backend's prepare, publish and
+ * discard for this scene, and the game's references counted from its dynamic set (the statics a renderer spawned
+ * there are the ledger's, not the game's).
+ */
+function createEditor(backend: RenderBackend, internal: SceneCore, content: SceneContent, queue: EditQueue): SceneEditor {
+  const applier: EditApplier<PreparedEdit> = {
+    prepare: (plan) => backend.prepareEdit(internal, plan),
+    publish: (prepared, plan) => backend.publishEdit(internal, prepared, plan),
+    discard: (prepared) => backend.discardEdit(prepared),
+    uploadBytes: (prepared) => prepared.uploadBytes,
+  };
+  return createSceneEditor(queue, ledgerFromContent(content), applier, {
+    countLive: (meshes, materials) => countDynamicReferences(internal.dynamic, internal.dynamic.staticSlot, meshes, materials),
+    textureSize: (index) => {
+      const size = backend.textureSize(internal, index);
+      return size === null ? null : { width: size[0], height: size[1] };
+    },
+  });
 }
 
 /** What a live engine's methods reach; destroy() sets it to null. */
@@ -810,6 +849,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   let st: EngineState | null = { backend, canvas };
   /** Scenes created and not destroyed: the engine releases them with itself. */
   const scenes = new Set<Scene>();
+  /** The edits of every editable scene, published one a frame in commit order (RFC 22). */
+  const editQueue: EditQueue = createEditQueue();
   let running = false, raf = 0;
   let loopScene: Scene | null = null, loopCamera: Camera | null = null;
   let loopUpdate: ((dt: number, time: number) => void) | undefined;
@@ -845,6 +886,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       if (st === null || scene.destroyed) return;
     }
     const t1 = performance.now();
+    // An edit prepared since the last frame goes in now, before anything reads the scenes (RFC 22).
+    if (editQueue.head !== null) publishEdits(editQueue);
     const rs = scene.internal, dyn = rs.dynamic, att = scene.attachments;
     // The removal point, then children follow their parents, before anything is uploaded. A frame
     // with nothing queued and no attachment rows (nor last frame's resolver state to clear) makes
@@ -953,7 +996,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
         gpuScene.effects = fx;
       }
       stats.sceneBuildMs = internal.buildMs;
-      const scene = wrapScene(e.backend, internal, releaseScene, fx, picker);
+      const editor = sceneOptions?.editable === true ? createEditor(e.backend, internal, content, editQueue) : null;
+      const scene = wrapScene(e.backend, internal, releaseScene, fx, picker, editor);
       scenes.add(scene);
       syncMemory(e.backend);
       return scene;

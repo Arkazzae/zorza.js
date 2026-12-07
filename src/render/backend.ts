@@ -9,6 +9,7 @@ import type { Backend } from '../gpu/backend.ts';
 import type { Caps } from '../gpu/caps.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
 import type { Camera } from '../scene/camera.ts';
+import type { EditPlan } from '../scene/edit-plan.ts';
 import type { Ambient } from './ambient.ts';
 import type { LightCulling } from './cluster-lights.ts';
 import type { SceneContent } from './content-types.ts';
@@ -50,6 +51,12 @@ export interface SceneCore extends JointState {
   readonly buildMs: number;
 }
 
+/** What a backend's prepareEdit made, as far as the engine reads it. */
+export interface PreparedEdit {
+  /** Bytes the prepare wrote to the GPU: buffers, texture levels, staged region texels (EditReport.uploadBytes). */
+  readonly uploadBytes: number;
+}
+
 export interface FrameTime {
   time: number;
   dt: number;
@@ -57,7 +64,7 @@ export interface FrameTime {
 }
 
 /** A 3D renderer as the engine drives it. Every method but the frame ones is load-time work. */
-export interface RenderBackend<S extends SceneCore = SceneCore> {
+export interface RenderBackend<S extends SceneCore = SceneCore, E extends PreparedEdit = PreparedEdit> {
   readonly backend: Backend;
   readonly stats: Stats;
   /** The renderer's memory scope (its scenes' scopes are children of it). */
@@ -76,6 +83,20 @@ export interface RenderBackend<S extends SceneCore = SceneCore> {
   renderFrame(scene: S, camera: Camera, t: FrameTime, output?: RenderOutputOverride): void;
   /** Closes the frame's stats after the engine has filled its CPU times. */
   finishFrameStats(clock: { frame: number; frameMs: number }): void;
+  /**
+   * The load phase of an edit (RFC 22) of a scene created with SceneOptions.editable: makes what `plan` needs in a
+   * child scope of the scene's, changing nothing that draws. Rejects after freeing what it made.
+   */
+  prepareEdit(scene: S, plan: EditPlan): Promise<E>;
+  /** Installs a prepared edit between frames, before the frame reads the scene. Synchronous; does not fail. */
+  publishEdit(scene: S, prepared: E, plan: EditPlan): void;
+  /** Frees a prepared edit that will not be published; safe after releaseScene. */
+  discardEdit(prepared: E): void;
+  /**
+   * The size of texture `index` of `scene` as uploaded (decoded, and downsized to the tier's limit), which a texture
+   * region write addresses (RFC 22); null for an index the scene does not hold.
+   */
+  textureSize(scene: S, index: number): readonly [width: number, height: number] | null;
   /** Releases what the scene owns; shared objects stay with the renderer. */
   releaseScene(scene: S): void;
   /** Releases the renderer, then the device or context it started on. Release its scenes first. */

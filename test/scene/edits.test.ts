@@ -267,7 +267,7 @@ test('an edit publishes between frames: the plan, the revision, the ledger and l
   assert.equal(r.editor.published.meshes[0]!.desc, floor);
   assert.deepEqual([...r.editor.published.statics.keys()], [2, 3]);
   assert.deepEqual(heard, [plan]);
-  assert.deepEqual(await done, { revision: 1, removedStatics: 2, released: { meshes: [], textures: [], materials: [] }, retained: { meshes: [], textures: [], materials: [] } });
+  assert.deepEqual(await done, { revision: 1, uploadBytes: 0, removedStatics: 2, released: { meshes: [], textures: [], materials: [] }, retained: { meshes: [], textures: [], materials: [] } });
   sameCounts(r.editor.published);
 });
 
@@ -892,4 +892,48 @@ test('updates in one edit add up from the published mesh; a replacement takes th
   const plan2 = r.applier.prepares[1].plan;
   assert.deepEqual(plan2.updateMeshes, []);
   assert.deepEqual(plan2.replaceMeshes, [{ index: 0, desc: replaced }]);
+});
+
+test('the report carries the bytes the backend\'s prepare wrote; an applier that does not say reports 0', async () => {
+  const r = rig();
+  const counted: EditApplier<string> = { ...r.applier, uploadBytes: (prepared) => prepared.length * 100 };
+  const editor = createSceneEditor(r.queue, ledgerFromContent(content()), counted);
+  const e = editor.edit();
+  e.addTextures([texture('more')]);
+  const done = e.commit();
+  await flush();
+  r.applier.prepares[0].resolve('12345');
+  await flush();
+  publishEdits(r.queue);
+  assert.equal((await done).uploadBytes, 500);
+  const plain = r.editor.edit();
+  plain.addTextures([texture('more')]);
+  const plainDone = plain.commit();
+  await prepareAndPublish(r, 'x');
+  assert.equal((await plainDone).uploadBytes, 0);
+});
+
+test('a failed or aborted edit reports no bytes: its commit rejects, and the prepared bytes are not read', async () => {
+  const r = rig();
+  let read = 0;
+  const counted: EditApplier<string> = { ...r.applier, uploadBytes: () => { read++; return 1; } };
+  const editor = createSceneEditor(r.queue, ledgerFromContent(content()), counted);
+  const failing = editor.edit();
+  failing.addTextures([texture('a')]);
+  const failed = failing.commit();
+  await flush();
+  r.applier.prepares[0].reject(new Error('upload failed'));
+  await assert.rejects(failed, /upload failed/);
+  failing.abort();
+  const aborting = editor.edit();
+  aborting.addTextures([texture('b')]);
+  const aborted = aborting.commit();
+  await flush();
+  r.applier.prepares[1].resolve('prepared');
+  await flush();
+  aborting.abort();
+  await assert.rejects(aborted);
+  publishEdits(r.queue);
+  assert.equal(read, 0);
+  assert.deepEqual(r.applier.discarded, ['prepared']);
 });

@@ -64,6 +64,10 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/gpu', why: '§3: gpu ← render' },
     { to: 'shaders', why: '§6: the renderer compiles the shaders' },
     { to: 'src/scene/camera.ts', why: 'the renderer reads the camera record and updates it for the canvas aspect; §3 puts scene above render, camera.ts depends on core only', exception: true, back: true },
+    {
+      to: 'src/scene/edit-plan.ts', from: ['src/render/backend.ts'], typeOnly: true,
+      why: 'the backend seam takes the plans scene edits make (RFC 22); not named in §3', exception: true, back: true,
+    },
   ],
   'src/scene': [
     { to: 'src/core', why: '§3' },

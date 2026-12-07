@@ -50,7 +50,7 @@ Across 200 churn cycles, fragmentation peaked at `4.00 MiB` against `2.57 MiB` l
 
 ## Ownership, release and the backend seam (0.6.0)
 
-Plan row 41 extends v1 with explicit release. The CPU side lives in `src/scene/edits.ts` (staging and the engine queue), `src/scene/edit-ledger.ts` (references and ownership) and `src/scene/edit-plan.ts` (what the backend receives), with no public surface until a backend applies edits.
+Plan row 41 extends v1 with explicit release. The CPU side lives in `src/scene/edits.ts` (staging and the engine queue), `src/scene/edit-ledger.ts` (references and ownership) and `src/scene/edit-plan.ts` (what the backend receives), with no documented public surface until a backend applies edits.
 
 - **Ownership.** The initial content, the default material 0 included, belongs to the scene, and so does anything an edit adds without a group. An asset added with `{ group }` belongs to that group. `claim(group, refs)` adds the group as one more owner, and the scene stays an owner of what it owned, so no group release frees the scene's content. `removeStatics(group)` removes statics only.
 - **Releasing a group.** `releaseGroup(group)` removes the group's statics and takes the group off every owner list. It frees each asset that the change leaves without an owner and without a reference. An asset that another group's static, a remaining mesh or material, or a dynamic instance still uses is retained, belongs to the scene from then on, and is listed in the commit's report.
@@ -71,6 +71,8 @@ Plan row 41 extends v1 with explicit release. The CPU side lives in `src/scene/e
   - An editable texture keeps its size on every quality tier: the tier's `textureMaxSize` does not shrink it, so written texel coordinates are the image's own.
   - `prepareEdit` only stages the texels (for example in a staging buffer). The live texture changes in `publishEdit`: the rectangle is uploaded and only the mip texels it reaches are redrawn (`src/gpu/mip-regions.ts`, `refreshMipRegion`). That work is queued ahead of the next frame's draws, so no frame sees half of it, and a failed, discarded or aborted edit leaves the previous image untouched.
 - **Backend seam.** The backend's side is `prepareEdit(scene, plan)` (the load phase, in a child scope of the scene), `publishEdit` (synchronous, between frames) and `discardEdit` (safe after the scene was released). The engine calls `publishEdits(queue)` once per frame before flushing removals. Plans name statics by content index, never by draw position.
+  - The engine side is in place (`src/engine.ts`, `RenderBackend` in `src/render/backend.ts`). A scene created with `SceneOptions.editable` gets an editor on the engine's one queue, and `Scene.edit()` opens its edits. The game's references come from `countDynamicReferences` over the scene's dynamic set, leaving out the slots `spawnStatics` filled (`DynamicSet.staticSlot`). `RenderBackend.textureSize(scene, index)` gives a texture's uploaded size for region writes. `prepareEdit` resolves a `PreparedEdit` whose `uploadBytes` the engine reports as `EditReport.uploadBytes`.
+  - Neither renderer applies edits yet: both reject in `prepareEdit`, so a commit fails naming the backend. `Scene.edit()` stays out of the API reference until they do.
 
 ## Open items
 

@@ -18,7 +18,7 @@
 // glass, and depth of field, bloom and auto exposure without EXT_color_buffer_float, each post setting reported once
 // when a game turns it on.
 
-import { fail } from '../../core/assert.ts';
+import { EngineError, fail } from '../../core/assert.ts';
 import type { Caps } from '../../gpu/caps.ts';
 import { checkGlError, destroyGl, linkProgram, type Gl } from '../../gpu/gl.ts';
 import {
@@ -762,6 +762,14 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         stats.frame = clock.frame;
         stats.frameMs = clock.frameMs;
         recordFrame(stats, history);
+      },
+      // Scene edits (RFC 22): not applied on WebGL 2 yet, so no edit is ever prepared or published.
+      prepareEdit: () => Promise.reject(new EngineError('scene edits are not applied on WebGL 2 yet')),
+      publishEdit: () => {},
+      discardEdit: () => {},
+      textureSize: (scene, index) => {
+        const t = scene.textures[index];
+        return t === undefined ? null : [t.width, t.height];
       },
       releaseScene(scene) {
         if (scene.mem.released) return;

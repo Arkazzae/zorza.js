@@ -397,7 +397,7 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
       freeJoints: [[256, 4], { returns: undefined }], markJoints: [[256, 4], { returns: undefined }],
       setAnchorPosition: [[anchor, 1, 1, 1], { returns: undefined }], removeAnchor: [[anchor], { returns: undefined }],
       pick: [[new Float32Array(6), {}], { returns: false }], pickBytes: [[], { returns: 0 }],
-      createLines: [[{ kind: 'points', positions: [0, 0, 0] }], { throws: true }],
+      createLines: [[{ kind: 'points', positions: [0, 0, 0] }], { throws: true }], edit: [[], { throws: true }],
       pickLines: [[r.camera, { x: 0, y: 0, width: 4, height: 4 }, 1, 1, { point: new Float32Array(3) }], { returns: false }],
       destroy: [[], { returns: undefined }],
     };

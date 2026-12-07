@@ -268,6 +268,11 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   rangeEnd: number;
   /** The live handle of each slot (0 while free). */
   handles: Int32Array;
+  /**
+   * 1 for a slot spawnStatics filled: a static the renderer placed, not one of the game's instances. Scene edits count
+   * statics from the content and the game's references from the other live slots (src/scene/edit-references.ts).
+   */
+  staticSlot: Uint8Array;
   /** Handle split (src/core/handle.ts): slot bits from SceneOptions.maxInstances, the rest is the generation. */
   readonly slotBits: number;
   readonly slotMask: number;
@@ -582,7 +587,7 @@ export function createDynamicSetOn<S extends DynamicStores>(
     visible: new Uint8Array(n), mesh: new Int32Array(n),
     firstItem: new Uint32Array(n), itemCount: new Uint8Array(n),
     dirty: new Uint8Array(n), dirtyList: new Int32Array(n), dirtyCount: 0, rangeFirst: 0, rangeEnd: 0,
-    handles: new Int32Array(n), slotBits: split.slotBits, slotMask: 2 ** split.slotBits - 1, genLimit: split.genLimit, maxSlots, reserved, wraps: 0,
+    handles: new Int32Array(n), staticSlot: new Uint8Array(n), slotBits: split.slotBits, slotMask: 2 ** split.slotBits - 1, genLimit: split.genLimit, maxSlots, reserved, wraps: 0,
     slotInfo: emptySlotInfo(n), freeCount: 0, scanBucket: 0,
     sigIds: new Map<number, number>(), sigHead: new Int32Array(sigs).fill(-1), sigTail: new Int32Array(sigs).fill(-1), sigCount: 0,
     meshBucket: new Int32Array(0), overrides: false,
@@ -630,6 +635,7 @@ function growInstances(set: DynamicSet, capacity: number): void {
   set.dirty = grownU8(set.dirty, capacity);
   const dl = new Int32Array(capacity); dl.set(set.dirtyList.subarray(0, set.dirtyCount)); set.dirtyList = dl;
   const hs = new Int32Array(capacity); hs.set(set.handles); set.handles = hs;
+  set.staticSlot = grownU8(set.staticSlot, capacity);
   const si = emptySlotInfo(capacity); si.set(set.slotInfo); set.slotInfo = si;
   const pd = new Int32Array(capacity); pd.set(set.pending.subarray(0, set.pendingCount)); set.pending = pd;
   set.parentMark = grownU8(set.parentMark, capacity);
@@ -1243,6 +1249,7 @@ export function despawnDynamic(set: DynamicSet, handle: number): boolean {
   const slot = liveSlot(set, handle);
   if (slot < 0) return false;
   set.handles[slot] = 0;
+  set.staticSlot[slot] = 0;
   set.pending[set.pendingCount++] = slot;
   set.alive--;
   return true;
@@ -2120,6 +2127,7 @@ export function spawnStatics(
     const slot = spawnDynamic(set, arena, materials, s.mesh, {
       materials: s.materials, tint: s.tint, lightMask: s.lightMask, castShadows: s.castShadows !== false, morphWeights: s.morphWeights,
     });
+    set.staticSlot[slot] = 1;
     const axes = staticAxes(s.scale), p = s.position, q = s.rotation;
     writeTransform(set.transforms, slot, p[0], p[1], p[2], q[0], q[1], q[2], q[3], axes === null ? staticUniform(s.scale) : 1);
     if (axes !== null) setDynamicScale(set, slot, axes[0], axes[1], axes[2], arena.names);

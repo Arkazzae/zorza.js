@@ -36,6 +36,8 @@ export interface EditApplier<P = unknown> {
   publish(prepared: P, plan: EditPlan): void;
   /** Frees a prepared edit that will not be published; safe after the scene was released. */
   discard(prepared: P): void;
+  /** The bytes a prepared edit wrote to the GPU (EditReport.uploadBytes); 0 when left out. */
+  uploadBytes?(prepared: P): number;
 }
 
 /**
@@ -52,6 +54,8 @@ export interface EditReport {
   readonly released: EditIndices;
   /** Assets a released group owned that something still uses: they stay, and belong to the scene now. */
   readonly retained: EditIndices;
+  /** Bytes the backend's prepare wrote to the GPU for this edit: buffers, texture levels, region texels. */
+  readonly uploadBytes: number;
 }
 
 export type EditState = 'open' | 'queued' | 'preparing' | 'ready' | 'published' | 'failed' | 'aborted';
@@ -194,7 +198,7 @@ export function publishEdits(q: EditQueue): void {
   }
   ed.published = r.next!;
   ed.revision = plan.revision;
-  const resolve = r.resolve!, report = r.report!;
+  const resolve = r.resolve!, report: EditReport = { ...r.report!, uploadBytes: ed.applier.uploadBytes?.(prepared) ?? 0 };
   r.state = 'published';
   r.ops.length = 0;
   r.plan = null; r.next = null; r.prepared = undefined; r.resolve = null; r.reject = null; r.report = null;
@@ -593,6 +597,8 @@ function plan(ed: EditorState, r: EditRecord): void {
   r.next = next;
   r.report = {
     revision: ed.revision + 1,
+    // Known once the edit is prepared; publishEdits fills it in.
+    uploadBytes: 0,
     removedStatics: acc.removedStatics.size,
     released,
     retained: {

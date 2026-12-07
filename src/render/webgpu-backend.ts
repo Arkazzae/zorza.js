@@ -2,6 +2,7 @@
 // once at engine creation, so a frame allocates nothing here. src/engine.ts loads this module only when WebGPU
 // started.
 
+import { EngineError } from '../core/assert.ts';
 import { destroyGpu, type Gpu } from '../gpu/gpu.ts';
 import type { RenderBackend } from './backend.ts';
 import { createLineSet } from './line-pass.ts';
@@ -32,6 +33,14 @@ export async function createWebGpuBackend(gpu: Gpu, knobs: QualityKnobs, opts: R
     createLines: (scene, desc, options) => createLineSet(scene.lines!, desc, options),
     renderFrame: (scene, camera, t, output) => renderFrame(r, scene, camera, t, output),
     finishFrameStats: (clock) => finishFrameStats(r, clock),
+    // Scene edits (RFC 22): not applied on WebGPU yet, so no edit is ever prepared or published.
+    prepareEdit: () => Promise.reject(new EngineError('scene edits are not applied on WebGPU yet')),
+    publishEdit: () => {},
+    discardEdit: () => {},
+    textureSize: (scene, index) => {
+      const t = scene.textures[index];
+      return t === undefined ? null : [t.width, t.height];
+    },
     releaseScene: (scene) => releaseRenderScene(r, scene),
     release: () => {
       releaseRenderer(r);

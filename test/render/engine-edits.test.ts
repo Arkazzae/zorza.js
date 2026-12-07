@@ -1,0 +1,85 @@
+// Scene edits (RFC 22) through the engine on WebGL 2's call-recording context (test/gpu/fake-gl.ts): a scene created
+// with SceneOptions.editable opens edits on the engine's queue and reaches the backend's prepareEdit; one without it
+// refuses; destroying the scene fails its queued edits. Neither renderer applies edits yet, so a commit rejects with
+// the backend's name; the GPU appliers come with their own tests.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { createEngine, type SceneContent } from '../../src/engine.ts';
+import type { SceneCore } from '../../src/render/backend.ts';
+import { countDynamicReferences } from '../../src/scene/edit-references.ts';
+import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+
+const panel = buildMesh({
+  name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0],
+});
+
+function content(): SceneContent {
+  return {
+    meshes: [panel],
+    textures: [{ name: 'texels', usage: 'baseColor', colorSpace: 'srgb', image: { width: 2, height: 2, data: new Uint8Array(16).fill(200) } }],
+    materials: [{ name: 'unlit', unlit: true, baseColorTexture: 0 }],
+    statics: [{ mesh: 0, position: [0, 0, 0] }],
+  };
+}
+
+async function start() {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const canvas = new FakeCanvas(fake.gl, 64, 48);
+  return createEngine(canvas.canvas, { backend: 'webgl2', fixedDt: 1 / 60, onError: () => {} });
+}
+
+test('an editable scene opens edits that reach the backend; a scene built without editable refuses them', async () => {
+  const engine = await start();
+  const plain = await engine.createScene(content());
+  assert.throws(() => plain.edit(), /edit: the scene was created without SceneOptions\.editable/);
+  const scene = await engine.createScene(content(), { editable: true });
+  const edit = scene.edit();
+  edit.addStatics([{ mesh: 0, position: [2, 0, 0] }]);
+  const committed = edit.commit();
+  await assert.rejects(committed, /scene edits are not applied on WebGL 2 yet/);
+  // Frames go on while edits are queued or fail, and publish nothing.
+  const camera = engine.createCamera();
+  engine.frame(scene, camera, 0);
+  engine.frame(scene, camera, 16);
+  // The failed edit keeps its indices for a retry; giving it up lets the next one open.
+  edit.abort();
+  assert.equal(scene.edit().state, 'open');
+  engine.destroy();
+});
+
+test('destroying a scene fails its queued edits; a destroyed scene opens none', async () => {
+  const engine = await start();
+  const scene = await engine.createScene(content(), { editable: true });
+  // The first edit holds the head of the queue (its prepare rejects in a microtask); the second waits behind it.
+  const first = scene.edit();
+  first.addStatics([{ mesh: 0, position: [1, 0, 0] }]);
+  const firstDone = first.commit();
+  scene.destroy();
+  await assert.rejects(firstDone, /destroyed|not applied/);
+  assert.throws(() => scene.edit(), /edit: the scene was destroyed/);
+  engine.destroy();
+});
+
+test('the game\'s references leave out the statics WebGL 2 spawned into the dynamic set', async () => {
+  const engine = await start();
+  const scene = await engine.createScene(content(), { editable: true });
+  const dynamic = (scene.internal as unknown as SceneCore).dynamic;
+  // The one static took a slot of its own, marked as the renderer's.
+  assert.equal(dynamic.staticSlot.reduce((n, v) => n + v, 0), 1);
+  const count = (): [number, number] => {
+    const meshes = new Uint32Array(1), materials = new Uint32Array(1);
+    countDynamicReferences(dynamic, dynamic.staticSlot, meshes, materials);
+    return [meshes[0], materials[0]];
+  };
+  assert.deepEqual(count(), [0, 0]);
+  const handle = scene.spawn(0);
+  assert.deepEqual(count(), [1, 1]);
+  scene.despawn(handle);
+  engine.frame(scene, engine.createCamera(), 0);
+  assert.deepEqual(count(), [0, 0]);
+  // A game's instance in the slot a despawned instance left is the game's.
+  scene.spawn(0);
+  assert.deepEqual(count(), [1, 1]);
+  engine.destroy();
+});
