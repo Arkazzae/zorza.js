@@ -1,7 +1,8 @@
 // Pack builder CLI (ARCHITECTURE.md §8, §9).
 //
 //   node tools/pack.ts <a.glb> [--node <name>|#<index> …] [b.glb …] --out <file.bin> [--stats] [--order priority|input] [--no-node-animation]
-//   node tools/pack.ts --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats]
+//                      [--compress bc [--no-image-fallback]]
+//   node tools/pack.ts --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--compress bc]
 //   node tools/pack.ts --inspect <file.bin>
 //
 // --no-node-animation packs models whose clips move plain nodes (wheels, an arm) at
@@ -11,6 +12,11 @@
 // --node selects a node of the input before it (a door's hinge, an empty camera
 // mount) by its unique name, or by its glTF node index written #<index>, so the
 // game can pose and query it per placement (PackInput.nodes, TocModel.nodes).
+//
+// --compress bc stores BC7 and BC5 copies of each PNG texture beside its image, mip chains included
+// (TocTexture.variants); a device that samples them loads them in place of the image and keeps them
+// compressed in GPU memory. --no-image-fallback then leaves out the image of a texture that got every
+// copy its materials need: a smaller pack, which a device without those formats cannot load.
 //
 // --group splits the output into one pack per asset group (<dir>/<name>.bin),
 // so a game can fetch them in priority order. Each pack is standalone, so an
@@ -22,15 +28,19 @@ import { fileURLToPath } from 'node:url';
 import { buildPack } from './pack/build.ts';
 import type { PackResult, SectionOrder } from './pack/build.ts';
 import { formatBytes, formatStats, inspectPack } from './pack/report.ts';
+import { TEXTURE_COMPRESSION_NAMES, type TextureCompressionName } from './pack/texture-variants.ts';
 
 const PACK_BUDGET_BYTES = 16 * 1024 * 1024;
 
 export function packUsage(pack: string, inspect: string): string {
   return `usage:
   ${pack} <a.glb> [--node <name>|#<index> …] [b.glb …] --out <file.bin> [--stats] [--order priority|input] [--no-node-animation]
+      [--compress bc [--no-image-fallback]]
   ${pack} --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--order priority|input] [--no-node-animation]
+      [--compress bc [--no-image-fallback]]
   ${inspect} <file.bin>
-  --node selects a node of the input before it, by unique name or #<glTF node index>`;
+  --node selects a node of the input before it, by unique name or #<glTF node index>
+  --compress bc stores BC7 and BC5 copies of PNG textures; --no-image-fallback leaves out images they fully replace`;
 }
 
 /** An input file and the nodes selected in it (--node after it). */
@@ -59,6 +69,8 @@ async function main(argv: string[], help: string): Promise<number> {
   let stats = false;
   let nodeAnimation = true;
   let order: SectionOrder = 'priority';
+  const compress: TextureCompressionName[] = [];
+  let imageFallback = true;
   const usage = (msg: string): number => {
     console.error(`pack: ${msg}\n${help}`);
     return 2;
@@ -70,6 +82,12 @@ async function main(argv: string[], help: string): Promise<number> {
     else if (a === '--inspect') inspect = argv[++i] ?? null;
     else if (a === '--stats') stats = true;
     else if (a === '--no-node-animation') nodeAnimation = false;
+    else if (a === '--no-image-fallback') imageFallback = false;
+    else if (a === '--compress') {
+      const v = argv[++i];
+      if (!TEXTURE_COMPRESSION_NAMES.includes(v as TextureCompressionName)) return usage(`--compress must be ${TEXTURE_COMPRESSION_NAMES.join(' or ')}, got ${v}`);
+      if (!compress.includes(v as TextureCompressionName)) compress.push(v as TextureCompressionName);
+    }
     else if (a === '--node') {
       const v = argv[++i];
       if (v === undefined || v === '' || v.startsWith('--')) return usage(`--node needs a node name or #<index>, got ${v}`);
@@ -97,6 +115,7 @@ async function main(argv: string[], help: string): Promise<number> {
     }
   }
 
+  if (!imageFallback && compress.length === 0) return usage('--no-image-fallback needs --compress: without variants every texture keeps its image');
   if (inspect !== null) {
     if (loose.length > 0 || groups.length > 0 || out !== null || outDir !== null) return usage('--inspect takes one pack file and nothing else');
     console.log(await inspectPack(new Uint8Array(readFileSync(inspect)), inspect));
@@ -123,7 +142,7 @@ async function main(argv: string[], help: string): Promise<number> {
       job.files.map((f) => ({
         file: basename(f.path), bytes: new Uint8Array(readFileSync(f.path)), ...(f.nodes.length > 0 ? { nodes: f.nodes } : {}),
       })),
-      { order, nodeAnimation },
+      { order, nodeAnimation, ...(compress.length > 0 ? { compress, imageFallback } : {}) },
     );
     mkdirSync(dirname(job.path), { recursive: true });
     writeFileSync(job.path, result.bytes);

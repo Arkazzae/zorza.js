@@ -108,6 +108,14 @@ export function formatStats(stats: PackStats): string {
       out.push(`  clip '${c.name}'  ${c.duration.toFixed(3)} s  channels ${c.channels}  time tracks ${c.tracks}  keys ${c.keys}`);
     }
   }
+  if (stats.textureVariants.length > 0) {
+    out.push('texture variants (block-compressed, all mip levels):');
+    for (const t of stats.textureVariants) {
+      const made = t.variants.map((v) => `${v.format} ${formatBytes(v.bytes)}`);
+      const missing = t.missing.length > 0 ? [`no ${t.missing.join(', ')}: ${t.reason || 'not made'}`] : [];
+      out.push(`  '${t.name}'  ${[...made, ...missing].join(', ')}${t.image ? '' : '  (image left out)'}`);
+    }
+  }
   out.push('');
   out.push(`${pad('section', 44)} ${pad('kind', 9)} ${padL('raw', 10)} ${padL('stored', 10)}  ${pad('codec', 11)} ratio`);
   let raw = 0;
@@ -179,8 +187,13 @@ export async function inspectPack(bytes: Uint8Array, file: string): Promise<stri
     const t = toc.textures[i];
     out.push(
       `texture ${i} '${t.name}': ${t.mimeType} ${t.width}×${t.height}, ${t.colorSpace}, used as ${t.usages.join('+')}, ` +
-        `${formatBytes(toc.sections[t.section].length)}`,
+        (t.section < 0 ? 'no image' : formatBytes(toc.sections[t.section].length)),
     );
+    for (const v of t.variants ?? []) {
+      const levels = await pack.textureLevels(v);
+      const bytes = levels.reduce((n, l) => n + l.length, 0);
+      out.push(`  variant ${v.format} ${v.width}×${v.height}, ${v.levels.length} levels, ${formatBytes(bytes)} (section ${v.section})`);
+    }
   }
   for (let i = 0; i < toc.materials.length; i++) {
     const m = toc.materials[i];
@@ -214,12 +227,17 @@ export async function inspectPack(bytes: Uint8Array, file: string): Promise<stri
         `${c.data.length} floats (${toc.clips[i].encoding})`,
     );
   }
-  const content = await pack.content();
   out.push('');
-  out.push(
-    `renderer content: ${content.meshes.length} meshes, ${content.materials.length} materials, ${content.textures.length} textures, ${triangles} triangles`,
-  );
-  for (const w of content.warnings) out.push(`  note: ${w}`);
+  const imageless = toc.textures.filter((t) => t.section < 0).length;
+  if (imageless > 0) {
+    out.push(`renderer content: not built here: ${imageless} textures are stored only as block-compressed variants, which a device loads`);
+  } else {
+    const content = await pack.content();
+    out.push(
+      `renderer content: ${content.meshes.length} meshes, ${content.materials.length} materials, ${content.textures.length} textures, ${triangles} triangles`,
+    );
+    for (const w of content.warnings) out.push(`  note: ${w}`);
+  }
   out.push(`verified: ${toc.sections.length} sections (lengths, CRC-32, decoded sizes), ${toc.meshes.length} index buffers, ${toc.skeletons.length} skeletons, ${toc.clips.length} clips`);
   return out.join('\n');
 }

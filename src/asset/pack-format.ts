@@ -584,10 +584,48 @@ export type TextureUsage = 'baseColor' | 'normal' | 'occlusion' | 'metallicRough
 export type TextureColorSpace = 'srgb' | 'linear' | 'both';
 export type TextureMimeType = 'image/png' | 'image/jpeg' | 'image/webp';
 
+/**
+ * A block format a texture variant stores, by its WebGPU name: BC7 for RGBA colour (sRGB) or data (linear), BC5 for
+ * the X and Y of a normal map (src/gpu/resources.ts BlockFormat).
+ */
+export type TextureBlockFormat = 'bc7-rgba-unorm' | 'bc7-rgba-unorm-srgb' | 'bc5-rg-unorm';
+export const TEXTURE_BLOCK_FORMATS: readonly TextureBlockFormat[] = ['bc7-rgba-unorm', 'bc7-rgba-unorm-srgb', 'bc5-rg-unorm'];
+
+/** Bytes of a w × h level of a block format: 16 per 4 × 4 block, a block at an edge or larger than the level counted whole. */
+export function textureLevelBytes(width: number, height: number): number {
+  return Math.ceil(width / 4) * Math.ceil(height / 4) * 16;
+}
+
+/** Levels of a full mip chain of a w × h texture (sides 1 to 2³¹ − 1), down to 1 × 1: floor(log2(max side)) + 1. */
+export function textureLevelCount(width: number, height: number): number {
+  return 32 - Math.clz32(Math.max(width, height));
+}
+
+/** Where one mip level of a texture variant lies in the variant's section: a byte range of its decoded bytes. */
+export interface TocTextureLevel {
+  offset: number;
+  length: number;
+}
+
+/**
+ * A copy of a texture prepared offline in a format the device samples as it is (tools/pack/bc.ts): its mip chain,
+ * largest level first, in one 'image' section. Level i is max(1, width >> i) × max(1, height >> i) texels and takes
+ * textureLevelBytes of them; the chain may stop before 1 × 1.
+ */
+export interface TocTextureVariant {
+  format: TextureBlockFormat;
+  section: number;
+  /** Size of level 0, in texels: multiples of 4. */
+  width: number;
+  height: number;
+  levels: TocTextureLevel[];
+}
+
 /** An encoded image stored untouched; the browser decodes it. */
 export interface TocTexture {
   name: string;
   mimeType: TextureMimeType;
+  /** The encoded image's section, or −1 when the pack stores only the texture's variants (packed without an image fallback). */
   section: number;
   /** From the image header (0 when the header could not be read). */
   width: number;
@@ -597,6 +635,11 @@ export interface TocTexture {
   usages: TextureUsage[];
   /** Content hash used for de-duplication (first 16 hex digits of SHA-256). */
   hash: string;
+  /**
+   * Block-compressed copies, one per format, for the reader to load in place of the image on a device that samples
+   * that format (chooseTextureVariant). Absent in a pack packed without them.
+   */
+  variants?: TocTextureVariant[];
 }
 
 export type AddressMode = 'repeat' | 'clamp-to-edge' | 'mirror-repeat';
@@ -1297,13 +1340,45 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
     const t = obj(textures[i], p);
     str(t.name, `${p}.name`);
     oneOf(t.mimeType, `${p}.mimeType`, ['image/png', 'image/jpeg', 'image/webp'] as const);
-    sectionKind(t.section, `${p}.section`, 'image');
+    const variants = t.variants === undefined ? [] : arr(t.variants, `${p}.variants`);
+    if (t.section === -1) {
+      if (variants.length === 0) fail(`${p}.section`, 'is −1 (no image) but the texture has no variants');
+    } else sectionKind(t.section, `${p}.section`, 'image');
     int(t.width, `${p}.width`, 0, 1 << 16);
     int(t.height, `${p}.height`, 0, 1 << 16);
-    oneOf(t.colorSpace, `${p}.colorSpace`, ['srgb', 'linear', 'both'] as const);
+    const colorSpace = oneOf(t.colorSpace, `${p}.colorSpace`, ['srgb', 'linear', 'both'] as const);
     const usages: readonly TextureUsage[] = ['baseColor', 'normal', 'occlusion', 'metallicRoughness', 'emissive', 'specular', 'specularColor', 'transmission', 'thickness'];
-    arr(t.usages, `${p}.usages`).forEach((u, j) => oneOf(u, `${p}.usages[${j}]`, usages));
+    const used = arr(t.usages, `${p}.usages`).map((u, j) => oneOf(u, `${p}.usages[${j}]`, usages));
     str(t.hash, `${p}.hash`);
+    const formats = new Set<string>();
+    for (let j = 0; j < variants.length; j++) {
+      const pv = `${p}.variants[${j}]`;
+      const v = obj(variants[j], pv);
+      const format = oneOf(v.format, `${pv}.format`, TEXTURE_BLOCK_FORMATS);
+      if (formats.has(format)) fail(`${pv}.format`, `${format} is given twice`);
+      formats.add(format);
+      // A variant serves a use the texture has: sRGB colour, linear data, or a normal map's X and Y.
+      if (format === 'bc7-rgba-unorm-srgb' ? colorSpace === 'linear' : format === 'bc7-rgba-unorm' ? colorSpace === 'srgb' : !used.includes('normal')) {
+        fail(`${pv}.format`, `${format} does not serve a texture used as ${used.join(', ')}`);
+      }
+      const section = sectionKind(v.section, `${pv}.section`, 'image');
+      const width = int(v.width, `${pv}.width`, 4, 1 << 16), height = int(v.height, `${pv}.height`, 4, 1 << 16);
+      if (width % 4 !== 0 || height % 4 !== 0) fail(pv, `level 0 is ${width} × ${height}, not a whole number of 4 × 4 blocks`);
+      const levels = arr(v.levels, `${pv}.levels`);
+      const most = textureLevelCount(width, height);
+      if (levels.length < 1 || levels.length > most) fail(`${pv}.levels`, `has ${levels.length} levels; a ${width} × ${height} texture has 1 to ${most}`);
+      let end = 0;
+      for (let k = 0; k < levels.length; k++) {
+        const pl = `${pv}.levels[${k}]`;
+        const l = obj(levels[k], pl);
+        const offset = int(l.offset, `${pl}.offset`, end, section.rawLength);
+        const length = int(l.length, `${pl}.length`, 0, section.rawLength);
+        const w = Math.max(1, width >> k), h = Math.max(1, height >> k), want = textureLevelBytes(w, h);
+        if (length !== want) fail(pl, `holds ${length} bytes; a ${w} × ${h} level of ${format} takes ${want}`);
+        if (offset + length > section.rawLength) fail(pl, `runs to byte ${offset + length} of a section of ${section.rawLength}`);
+        end = offset + length;
+      }
+    }
   }
 
   for (let i = 0; i < materials.length; i++) {

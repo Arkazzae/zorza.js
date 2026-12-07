@@ -35,7 +35,10 @@ import {
   skeletonSectionLayout,
   tocEndOf,
 } from './pack-format.ts';
-import type { PackHeader, PackToc, ReducedClipFields, TocMaterial, TocSection, TocSpecular, TocTextureRef } from './pack-format.ts';
+import type {
+  PackHeader, PackToc, ReducedClipFields, TextureBlockFormat, TocMaterial, TocSection, TocSpecular, TocTexture, TocTextureRef,
+  TocTextureVariant,
+} from './pack-format.ts';
 import { placeMaterialUv, slotRefs, type UvPlacement, type UvSlot } from './texture-transform.ts';
 import { isDefaultSampler, placeMaterialSampler } from './texture-sampler.ts';
 import type {
@@ -461,6 +464,44 @@ export interface PackContent {
   readonly warnings: string[];
 }
 
+/**
+ * The block-compressed texture families a device samples, as engine.caps reports them: `bc` for BC7 and BC5. Those
+ * left out count as absent.
+ */
+export interface TextureCompression {
+  readonly bc?: boolean;
+  readonly astc?: boolean;
+  readonly etc2?: boolean;
+}
+
+/** What a texture is sampled as: sRGB colour (base colour, emissive, specular), linear data (ORM and the like), or a normal map's X and Y. */
+export type TextureUse = 'srgb' | 'linear' | 'normal';
+
+/** Per use, the formats that serve it in order of preference, each with the family a device must sample. */
+const VARIANTS_FOR: Record<TextureUse, readonly { format: TextureBlockFormat; family: keyof TextureCompression }[]> = {
+  srgb: [{ format: 'bc7-rgba-unorm-srgb', family: 'bc' }],
+  linear: [{ format: 'bc7-rgba-unorm', family: 'bc' }],
+  normal: [{ format: 'bc5-rg-unorm', family: 'bc' }],
+};
+
+/**
+ * The variant of `texture` to load for `use` on a device that samples `compression`, or null when none serves: then
+ * the image is loaded (or, in a pack stored without one, the texture cannot be).
+ */
+export function chooseTextureVariant(texture: TocTexture, use: TextureUse, compression: TextureCompression): TocTextureVariant | null {
+  for (const { format, family } of VARIANTS_FOR[use]) {
+    if (compression[family] !== true) continue;
+    const v = texture.variants?.find((variant) => variant.format === format);
+    if (v !== undefined) return v;
+  }
+  return null;
+}
+
+/** The formats `texture` has variants in, for a message about a texture no device format serves. */
+function variantFormats(texture: TocTexture): string {
+  return (texture.variants ?? []).map((v) => v.format).join(', ');
+}
+
 function f32View(bytes: Uint8Array, byteOffset: number, count: number): Float32Array {
   return new Float32Array(bytes.buffer, bytes.byteOffset + byteOffset, count);
 }
@@ -527,6 +568,15 @@ export class Pack {
       return Promise.reject(new PackError(`pack: no section ${index}`));
     }
     return this.load(index);
+  }
+
+  /**
+   * The blocks of each mip level of a texture variant (TocTexture.variants), largest first: views on its section,
+   * which is read, decoded and checked as every section is.
+   */
+  async textureLevels(variant: TocTextureVariant): Promise<Uint8Array[]> {
+    const bytes = await this.section(variant.section);
+    return variant.levels.map((l) => bytes.subarray(l.offset, l.offset + l.length));
   }
 
   // -- content ----------------------------------------------------------------
@@ -810,6 +860,9 @@ export class Pack {
     const textures = await Promise.all(
       textureJobs.map(async (job): Promise<TextureDesc> => {
         const tex = t.textures[job.pack];
+        if (tex.section < 0) {
+          throw new PackError(`pack: texture '${tex.name}' was packed without its image, only as ${variantFormats(tex)}, which this reader does not load`);
+        }
         return {
           name: tex.name,
           usage: job.usage,

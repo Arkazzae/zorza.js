@@ -18,6 +18,7 @@ import type {
   TocMesh,
   TocModel,
   TocSkeleton,
+  TocTextureVariant,
   Vec3,
   VertexLayoutName,
 } from '../../src/asset/pack-format.ts';
@@ -42,6 +43,7 @@ import type { BuiltSkeleton } from './skin.ts';
 import { isIdentity as isIdentityUv } from '../../src/core/math/uv-affine.ts';
 import { bakeUv } from './uv.ts';
 import { normalFrameTurns } from '../../src/asset/texture-transform.ts';
+import { buildTextureVariants, type TextureCompressionName } from './texture-variants.ts';
 import { writePack } from './writer.ts';
 import type { SectionInput } from './writer.ts';
 
@@ -117,8 +119,22 @@ export interface AssetStats {
 /** uv0 quantisation error, in texels, above which a texture transform's tiling is reported (warning when packing). */
 export const UV_TEXEL_LIMIT = 0.5;
 
+/** A texture's block-compressed variants, as packed (BuildOptions.compress). */
+export interface TextureVariantStats {
+  name: string;
+  /** Each variant made and its decoded bytes, all levels. */
+  variants: { format: string; bytes: number }[];
+  /** The formats its usages need that it did not get, and why ('' when it got them all). */
+  missing: string[];
+  reason: string;
+  /** False when the pack stores no image for it (BuildOptions.imageFallback false and every format made). */
+  image: boolean;
+}
+
 export interface PackStats {
   assets: AssetStats[];
+  /** One entry per texture that needs a variant; empty without BuildOptions.compress. */
+  textureVariants: TextureVariantStats[];
   sections: { name: string; kind: string; rawLength: number; length: number; codec: string }[];
   tocLength: number;
   totalBytes: number;
@@ -136,6 +152,16 @@ export interface BuildOptions {
    * vertex). Default true: such a model becomes one skinned mesh that its clips animate.
    */
   nodeAnimation?: boolean;
+  /**
+   * Block-compressed variants to store beside each texture's image, for devices that sample them (TocTexture.variants):
+   * 'bc' makes BC7 for colour and data and BC5 for normal maps, with their mip chains, from PNG images. Default none.
+   */
+  compress?: readonly TextureCompressionName[];
+  /**
+   * False leaves out the image of a texture that got a variant for every way it is sampled: a smaller pack that a
+   * device without those formats cannot load. Default true: every texture keeps its image.
+   */
+  imageFallback?: boolean;
 }
 
 interface PendingSection {
@@ -266,6 +292,8 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
     return pending.push({ input: s, model: currentModel, group, seq: pending.length }) - 1;
   };
   const imageSection: number[] = [];
+  /** The model each image was first used by: where its variants load. */
+  const imageModel: number[] = [];
   const models: TocModel[] = [];
   const meshes: TocMesh[] = [];
   const materials: TocMaterial[] = [];
@@ -755,6 +783,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       for (let i = imagesBefore; i < images.images.length; i++) {
         const img = images.images[i];
         imageSection[i] = addSection({ name: `image/${name}/${img.name}`, kind: 'image', bytes: img.bytes, compressible: false });
+        imageModel[i] = modelIndex;
       }
 
       // Clips. Material channels name the model's materials by their place in its list (TocModel.materials).
@@ -860,12 +889,47 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
     }
   }
 
+  // Block-compressed variants, once every input has added its usages to the images it shares. Each goes with the
+  // model that first used its image and loads among the images. An image whose every use got a variant is left out
+  // when asked (its section is dropped before the sections are ordered).
+  const variantSections: { format: TocTextureVariant['format']; seq: number; width: number; height: number; levels: { offset: number; length: number }[] }[][] = [];
+  const dropped = new Set<number>();
+  const textureVariants: TextureVariantStats[] = [];
+  if ((options.compress ?? []).length > 0) {
+    for (let i = 0; i < images.images.length; i++) {
+      const img = images.images[i];
+      const built = buildTextureVariants(img, img.usages, options.compress!);
+      currentModel = imageModel[i];
+      variantSections[i] = built.variants.map((v) => {
+        const levels: { offset: number; length: number }[] = [];
+        let offset = 0;
+        for (const l of v.levels) { levels.push({ offset, length: l.length }); offset += l.length; }
+        const bytes = new Uint8Array(offset);
+        v.levels.forEach((l, k) => bytes.set(l, levels[k].offset));
+        const seq = addSection({ name: `image/${models[imageModel[i]].name}/${img.name}/${v.format}`, kind: 'image', bytes, compressible: true });
+        return { format: v.format, seq, width: v.width, height: v.height, levels };
+      });
+      if (built.needed.length === 0) continue;
+      const missing = built.needed.filter((f) => !built.variants.some((v) => v.format === f));
+      // Left out only when every format its uses need was made.
+      const image = options.imageFallback !== false || missing.length > 0;
+      if (!image) dropped.add(imageSection[i]);
+      if (missing.length > 0) {
+        warn(`image '${img.name}': no ${missing.join(', ')} variant (${built.skipped ?? 'not made'}); its image is stored and loads in its place`);
+      }
+      textureVariants.push({
+        name: `${models[imageModel[i]].name}/${img.name}`, variants: built.variants.map((v) => ({ format: v.format, bytes: v.levels.reduce((n, l) => n + l.length, 0) })),
+        missing, reason: built.skipped ?? '', image,
+      });
+    }
+  }
+
   // Loading order, then section indices remapped to it.
   const order = options.order ?? 'priority';
   const small = options.smallImageBytes ?? 256 * 1024;
   const rank = (p: PendingSection): number =>
     order === 'input' ? 0 : p.group === 'geometry' ? 0 : p.group === 'clip' || p.input.bytes.length <= small ? 1 : 2;
-  const sorted = [...pending].sort((a, b) => {
+  const sorted = pending.filter((p) => !dropped.has(p.seq)).sort((a, b) => {
     const ra = rank(a);
     const rb = rank(b);
     if (ra !== rb) return ra - rb;
@@ -882,7 +946,11 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   }
   for (const s of skeletons) s.section = finalIndex[s.section];
   for (const c of clips) c.section = finalIndex[c.section];
-  const textures = images.images.map((img, i) => textureEntry(img, finalIndex[imageSection[i]]));
+  const textures = images.images.map((img, i) => textureEntry(
+    img,
+    dropped.has(imageSection[i]) ? -1 : finalIndex[imageSection[i]],
+    (variantSections[i] ?? []).map((v) => ({ format: v.format, section: finalIndex[v.seq], width: v.width, height: v.height, levels: v.levels })),
+  ));
   const written = writePack(sorted.map((p) => p.input), {
     format: 'zorza-pack',
     version: PACK_VERSION,
@@ -903,6 +971,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
     warnings,
     stats: {
       assets,
+      textureVariants,
       sections: written.sections.map((s) => ({ name: s.name, kind: s.kind, rawLength: s.rawLength, length: s.length, codec: s.codec })),
       tocLength: written.tocLength,
       totalBytes: written.bytes.length,

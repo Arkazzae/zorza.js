@@ -1,0 +1,104 @@
+// PNG decoding for the packer's compressed texture variants (tools/pack/png-pixels.ts): every colour type and bit
+// depth, the five row filters, Adam7, tRNS, and the files it refuses. PNGs come from test/pack/png-encode.ts.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { decodePngPixels } from '../../tools/pack/png-pixels.ts';
+import { mulberry32 } from './fixtures.ts';
+import { encodeTestPng, type TestPng } from './png-encode.ts';
+
+/** Decodes `png` and compares every texel with `expect(x, y)`. */
+function check(spec: TestPng, expect: (x: number, y: number) => number[]): void {
+  const { width, height, rgba } = decodePngPixels(encodeTestPng(spec));
+  assert.deepEqual([width, height], [spec.width, spec.height]);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      assert.deepEqual([...rgba.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)], expect(x, y), `type ${spec.type} depth ${spec.depth} texel ${x}, ${y}`);
+    }
+  }
+}
+
+const v8 = (x: number, y: number, c: number): number => (x * 37 + y * 101 + c * 59) & 255;
+
+test('8-bit RGBA and RGB through all five row filters, in a single pass and interlaced', () => {
+  for (const interlace of [false, true]) {
+    check({ width: 13, height: 9, type: 6, depth: 8, interlace, pixel: (x, y) => [0, 1, 2, 3].map((c) => v8(x, y, c)) }, (x, y) => [0, 1, 2, 3].map((c) => v8(x, y, c)));
+    check({ width: 13, height: 9, type: 2, depth: 8, interlace, pixel: (x, y) => [0, 1, 2].map((c) => v8(x, y, c)) }, (x, y) => [v8(x, y, 0), v8(x, y, 1), v8(x, y, 2), 255]);
+  }
+});
+
+test('the Paeth filter breaks its ties as the specification orders them: left, then above, then above-left', () => {
+  // Values 0..3 at random make many rows where two predictors are equally near.
+  const rand = mulberry32(11), values = Array.from({ length: 24 * 16 }, () => Math.floor(rand() * 4) * 60);
+  check({ width: 24, height: 16, type: 0, depth: 8, filter: () => 4, pixel: (x, y) => [values[y * 24 + x]] }, (x, y) => {
+    const v = values[y * 24 + x];
+    return [v, v, v, 255];
+  });
+});
+
+test('an RGB tRNS key makes only its exact colour transparent, all three channels compared', () => {
+  // Texels share R and G with the key and differ in B, or share G and B and differ in R.
+  const px = (x: number, y: number): number[] => [x === 3 ? 90 : 10, 20, x * y];
+  check({ width: 5, height: 4, type: 2, depth: 8, trns: [0, 10, 0, 20, 0, 0], pixel: px }, (x, y) => [...px(x, y), x !== 3 && x * y === 0 ? 0 : 255]);
+});
+
+test('16-bit samples scale to 8 bits rounded, and an RGB tRNS key makes its colour transparent', () => {
+  const s16 = (x: number, y: number, c: number): number => (x * 4099 + y * 30011 + c * 12345) & 65535;
+  const to8 = (v: number): number => Math.round((v * 255) / 65535);
+  check({ width: 7, height: 5, type: 6, depth: 16, pixel: (x, y) => [0, 1, 2, 3].map((c) => s16(x, y, c)) }, (x, y) => [0, 1, 2, 3].map((c) => to8(s16(x, y, c))));
+  const key = [s16(3, 2, 0), s16(3, 2, 1), s16(3, 2, 2)];
+  check(
+    { width: 7, height: 5, type: 2, depth: 16, interlace: true, trns: key.flatMap((v) => [v >> 8, v & 255]), pixel: (x, y) => [0, 1, 2].map((c) => s16(x, y, c)) },
+    (x, y) => [...[0, 1, 2].map((c) => to8(s16(x, y, c))), x === 3 && y === 2 ? 0 : 255],
+  );
+  check({ width: 3, height: 2, type: 4, depth: 16, pixel: (x, y) => [s16(x, y, 0), s16(x, y, 1)] }, (x, y) => [to8(s16(x, y, 0)), to8(s16(x, y, 0)), to8(s16(x, y, 0)), to8(s16(x, y, 1))]);
+});
+
+test('grey at 1, 2, 4, 8 and 16 bits spreads over 0..255, its tRNS value transparent', () => {
+  for (const depth of [1, 2, 4, 8, 16] as const) {
+    const max = 2 ** depth - 1, g = (x: number, y: number): number => ((x + y * 3) * (depth === 16 ? 4099 : 1)) % (max + 1);
+    // The tRNS value is a 16-bit sample whatever the depth; texel (2, 1)'s value is transparent wherever it appears.
+    const key = g(2, 1);
+    // Width 11 leaves part of the last byte of each low-depth row unused.
+    check(
+      { width: 11, height: 4, type: 0, depth, trns: [key >> 8, key & 255], pixel: (x, y) => [g(x, y)] },
+      (x, y) => { const v = Math.round((g(x, y) * 255) / max); return [v, v, v, g(x, y) === key ? 0 : 255]; },
+    );
+  }
+  check({ width: 5, height: 3, type: 4, depth: 8, interlace: true, pixel: (x, y) => [v8(x, y, 0), v8(x, y, 1)] }, (x, y) => [v8(x, y, 0), v8(x, y, 0), v8(x, y, 0), v8(x, y, 1)]);
+});
+
+test('palette images at 1, 2, 4 and 8 bits read PLTE, with tRNS alpha for the entries it lists', () => {
+  for (const depth of [1, 2, 4, 8] as const) {
+    const n = Math.min(1 << depth, 20), palette: number[] = [];
+    for (let i = 0; i < n; i++) palette.push(i * 11, 255 - i * 7, (i * 53) & 255);
+    const index = (x: number, y: number): number => (x * 3 + y) % n;
+    // Alpha for the first two entries only: the others are opaque.
+    check(
+      { width: 10, height: 6, type: 3, depth, interlace: depth === 4, palette, trns: [17, 200], pixel: (x, y) => [index(x, y)] },
+      (x, y) => { const i = index(x, y); return [palette[i * 3], palette[i * 3 + 1], palette[i * 3 + 2], i === 0 ? 17 : i === 1 ? 200 : 255]; },
+    );
+  }
+});
+
+test('Adam7 images smaller than its 8 × 8 tile, where some passes are empty', () => {
+  for (const [w, h] of [[1, 1], [2, 1], [3, 2], [1, 5], [5, 1]]) {
+    check({ width: w, height: h, type: 6, depth: 8, interlace: true, pixel: (x, y) => [0, 1, 2, 3].map((c) => v8(x, y, c)) }, (x, y) => [0, 1, 2, 3].map((c) => v8(x, y, c)));
+  }
+});
+
+test('a file it cannot read is an Error that says why', () => {
+  const ok = encodeTestPng({ width: 4, height: 4, type: 6, depth: 8, pixel: () => [1, 2, 3, 4] });
+  assert.throws(() => decodePngPixels(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9])), /^Error: png: not a PNG file \(bad signature\)$/);
+  assert.throws(() => decodePngPixels(ok.subarray(0, 40)), /png: chunk IDAT runs past the end of the file|png: the file ends before its IEND chunk/);
+  assert.throws(
+    () => decodePngPixels(encodeTestPng({ width: 4, height: 1, type: 3, depth: 8, palette: [1, 2, 3, 4, 5, 6], pixel: (x) => [x] })),
+    /png: palette index 2 past its 2 entries/,
+  );
+  assert.throws(() => decodePngPixels(encodeTestPng({ width: 4, height: 1, type: 3, depth: 8, pixel: () => [0] })), /png: a palette image without a PLTE chunk/);
+  assert.throws(() => decodePngPixels(encodeTestPng({ width: 4, height: 1, type: 6, depth: 8, pixel: () => [1, 2, 3, 4], filter: () => 7 })), /png: unknown row filter 7/);
+  // A colour type and depth the format does not allow.
+  const bad = encodeTestPng({ width: 4, height: 1, type: 2, depth: 8, pixel: () => [1, 2, 3] });
+  bad[24] = 4;
+  assert.throws(() => decodePngPixels(bad), /png: bit depth 4 is not allowed for colour type 2/);
+});

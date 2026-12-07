@@ -10,7 +10,8 @@ import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildPack } from '../../tools/pack/build.ts';
-import { GltfBuilder, tetra } from '../pack/fixtures.ts';
+import { GltfBuilder, grid, simpleGlb, tetra } from '../pack/fixtures.ts';
+import { rgbaPng } from '../pack/png-encode.ts';
 
 const PACK_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'tools', 'pack.ts');
 
@@ -28,13 +29,21 @@ function hatch(): Uint8Array {
   return g.glb();
 }
 
+/** A quad with an 8 × 8 PNG base colour texture. */
+function tile(): Uint8Array {
+  const pixels = new Uint8Array(8 * 8 * 4).map((_, i) => (i % 4 === 3 ? 255 : (i * 29) & 255));
+  return simpleGlb({ ...grid(1), name: 'tile', image: rgbaPng(8, 8, pixels) });
+}
+
 describe('tools/pack.ts', () => {
   let dir = '';
   const glb = hatch();
+  const textured = tile();
   const run = (...args: string[]) => spawnSync(process.execPath, [PACK_SCRIPT, ...args], { encoding: 'utf8', cwd: dir });
   before(async () => {
     dir = await mkdtemp(join(tmpdir(), 'zorza-pack-'));
     await writeFile(join(dir, 'hatch.glb'), glb);
+    await writeFile(join(dir, 'tile.glb'), textured);
   });
   after(async () => {
     await rm(dir, { recursive: true, force: true });
@@ -97,5 +106,35 @@ describe('tools/pack.ts', () => {
     const missing = run('hatch.glb', '--node', 'lid', '--out', 'x.bin');
     assert.equal(missing.status, 1);
     assert.match(missing.stderr, /^error: hatch\.glb: node selection: no node is named 'lid'$/m);
+  });
+
+  test('--compress bc stores block-compressed variants beside the images; --no-image-fallback leaves out what they replace', async () => {
+    const r = run('tile.glb', '--out', 'tile.bin', '--compress', 'bc', '--stats');
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /texture variants \(block-compressed, all mip levels\):\n  'tile\/image0'  bc7-rgba-unorm-srgb 112 B\n/);
+    const input = [{ file: 'tile.glb', bytes: textured }];
+    const expected = buildPack(input, { compress: ['bc'] });
+    assert.equal(Buffer.compare(await readFile(join(dir, 'tile.bin')), Buffer.from(expected.bytes)), 0);
+    assert.equal(expected.toc.textures[0].variants?.length, 1);
+
+    const lean = run('tile.glb', '--out', 'lean.bin', '--compress', 'bc', '--no-image-fallback');
+    assert.equal(lean.status, 0, lean.stderr);
+    const leanExpected = buildPack(input, { compress: ['bc'], imageFallback: false });
+    assert.equal(Buffer.compare(await readFile(join(dir, 'lean.bin')), Buffer.from(leanExpected.bytes)), 0);
+    assert.equal(leanExpected.toc.textures[0].section, -1);
+    const inspect = run('--inspect', 'lean.bin');
+    assert.equal(inspect.status, 0, inspect.stderr);
+    assert.match(inspect.stdout, /texture 0 'image0': image\/png 8×8, srgb, used as baseColor, no image\n  variant bc7-rgba-unorm-srgb 8×8, 4 levels, 112 B/);
+
+    for (const [args, message] of [
+      [['--no-image-fallback'], /pack: --no-image-fallback needs --compress: without variants every texture keeps its image\nusage:\n/],
+      [['--compress', 'astc'], /pack: --compress must be bc, got astc\nusage:\n/],
+      [['--compress'], /usage:\n/],
+    ] as const) {
+      const bad = run('tile.glb', '--out', 'x.bin', ...args);
+      assert.equal(bad.status, 2, args.join(' '));
+      assert.match(bad.stderr, message);
+    }
+    await assert.rejects(readFile(join(dir, 'x.bin')), /ENOENT/);
   });
 });

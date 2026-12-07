@@ -16,6 +16,7 @@ import type {
   TocSpecular,
   TocGlass,
   TocTexture,
+  TocTextureVariant,
   TocTextureRef,
   TocTextureTransform,
   Vec3,
@@ -72,7 +73,8 @@ export function colorSpaceOf(usages: readonly TextureUsage[]): TextureColorSpace
   return srgb && linear ? 'both' : srgb ? 'srgb' : 'linear';
 }
 
-export function textureEntry(img: ImageRecord, section: number): TocTexture {
+/** The TOC entry of an image: `section` −1 when the pack leaves the image out; `variants` only when there are some. */
+export function textureEntry(img: ImageRecord, section: number, variants: TocTextureVariant[] = []): TocTexture {
   return {
     name: img.name,
     mimeType: img.mimeType,
@@ -82,6 +84,7 @@ export function textureEntry(img: ImageRecord, section: number): TocTexture {
     colorSpace: colorSpaceOf(img.usages),
     usages: [...img.usages],
     hash: img.hash,
+    ...(variants.length > 0 ? { variants } : {}),
   };
 }
 
