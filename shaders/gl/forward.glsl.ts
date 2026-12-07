@@ -88,6 +88,11 @@ export interface ForwardGlslOptions {
   readonly mapThickness: boolean;
   /** Glass with dispersion (FEATURE_DISPERSION): three taps, one an ior per channel (forward.wgsl.ts DISPERSION_TAP). */
   readonly dispersion: boolean;
+  /**
+   * The glass fallback (FEATURE_GLASS_FALLBACK: the 8-bit profile, knobs.opaqueColor 'previous'): no refraction, a
+   * blended surface whose alpha is the light it does not let through (forward.wgsl.ts forwardGlassWgsl's fallback).
+   */
+  readonly glassFallback: boolean;
 }
 
 /** The vertex input location of the secondary UV stream (after the layout tables' five; vertex.ts points it). */
@@ -166,6 +171,9 @@ function defines(o: ForwardGlslOptions): string {
   if (o.mapTransmission) d.push('#define MAP_TRANSMISSION');
   if (o.mapThickness) d.push('#define MAP_THICKNESS');
   if (o.dispersion) d.push('#define DISPERSION');
+  if (o.glassFallback) d.push('#define GLASS_FALLBACK');
+  // Glass that refracts the frame's opaqueColor: every glass but the fallback.
+  if (o.glass && !o.glassFallback) d.push('#define GLASS_EXACT');
   d.push(`#define ALPHA ${o.alpha}`);
   return d.join('\n');
 }
@@ -232,7 +240,7 @@ flat ${q} uvec4 v_ids;      // x material slot, y flags, z light mask
 #ifdef SECONDARY_UV
 ${q} vec2 v_secondaryUv;
 #endif
-#ifdef GLASS
+#ifdef GLASS_EXACT
 flat ${q} vec3 v_modelScale;  // the instance's scale on each axis: the volume's thickness in world units
 #endif
 `;
@@ -276,14 +284,14 @@ void main() {
   n = n * s3;
   t = t * s3;
 #endif
-#ifdef GLASS
+#ifdef GLASS_EXACT
   // forward.wgsl.ts forwardGlassWgsl: three.js's model axis lengths, the uniform scale and any per-axis ratios.
   v_modelScale = vec3(abs(f.ps.w));
 #endif
 #ifdef STRETCH
   // stretch.wgsl.ts stretchFrame: position r ⊙ p, normal n ⊙ cofactor(r) · m, tangent r ⊙ t, sign × m.
   vec3 r = texelFetch(transforms, tableCoord(stretchBase + f.inst.transform), 0).xyz;
-#ifdef GLASS
+#ifdef GLASS_EXACT
   v_modelScale *= abs(r);
 #endif
   float m = ((r.x < 0.0) != (r.y < 0.0)) != (r.z < 0.0) ? -1.0 : 1.0;
@@ -587,6 +595,14 @@ Surface sampleSurface(bool front) {
       s.glass.y *= texture(thicknessTex, vec2(dot(l.xy, uv), dot(l.zw, uv)) + ${m('gp', MG_THICKNESS_OFFSET, 2)}).g;
     }
 #endif
+#ifdef GLASS_FALLBACK
+    // A blended surface whose alpha is what it does not let through, from the alpha its own mode gives (the glass
+    // block's w: materials.ts writes the material's alpha class there under the fallback).
+    if (g.emissive.w == 0.0) { s.alpha = 1.0; }
+    if (g.emissive.w == 1.0) { s.alpha = s.alpha >= mp.emissive.w ? 1.0 : 0.0; }
+    float through = s.glass.x * (1.0 - s.metallic) * (1.0 - s.specular.r);
+    s.alpha *= 1.0 - through * max(s.attenuation.r, max(s.attenuation.g, s.attenuation.b));
+#endif
   }
 #endif
   return s;
@@ -636,7 +652,7 @@ vec3 customEnvironment(Surface s, vec3 N, vec3 V, float NoV, float alpha, float 
 }
 #endif
 
-#ifdef GLASS
+#ifdef GLASS_EXACT
 uniform sampler2D opaqueColor;
 
 #ifdef DISPLAY_COLOR
@@ -733,7 +749,7 @@ vec3 shadeSurface(Surface s) {
   vec3 f0 = mix(vec3(DIELECTRIC_F0), s.base, s.metallic);
 #define LIGHT_BRDF(L, NoL) brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms)
 #endif
-#ifdef GLASS
+#ifdef GLASS_EXACT
   // Transmitted light is not diffused: the glass's diffuse share is what it does not transmit.
   float diffuseShare = 1.0 - s.glass.x;
 #else
@@ -742,7 +758,7 @@ vec3 shadeSurface(Surface s) {
   vec3 diffuseColor = s.base * (1.0 - s.metallic) * diffuseShare;
   vec3 ms = energyCompensation(f0, specularAlbedo(NoV, s.roughness));
 
-#if defined(GLASS) && !defined(DISPLAY_COLOR)
+#if defined(GLASS_EXACT) && !defined(DISPLAY_COLOR)
   vec3 direct = refractedColor(s, V, NoV);
 #else
   // Under display-space fog the transmitted light joins in display RGB instead (composeDisplayGlass).
@@ -838,13 +854,13 @@ void main() {
 #if defined(DISPLAY_COLOR)
   // forward.wgsl.ts forwardDisplayWgsl: display RGB, the fog mixed there (into additive light too, as there).
   color = displaySurface(color);
-#if defined(FOG) && defined(GLASS)
+#if defined(FOG) && defined(GLASS_EXACT)
   // The glass's own surface takes the fog by what it does not transmit; the light through it was fogged behind it.
   color = mix(color, frame.fog.rgb, fogFactor() * (1.0 - s.glass.x * (1.0 - s.metallic)));
 #elif defined(FOG)
   color = mix(color, frame.fog.rgb, fogFactor());
 #endif
-#ifdef GLASS
+#ifdef GLASS_EXACT
   color = composeDisplayGlass(s, color);
 #endif
 #elif defined(FOG)

@@ -11,7 +11,7 @@
 // cube is filled on the CPU (environment.ts here); the lights that cast shadows get their views and the atlas
 // (shadows.ts, deciding through shadow-views.ts as the WebGPU scene does). Content this renderer cannot draw yet
 // fails here, at load, naming what and where (programs.ts unsupportedFeatures): particles, display-space fog on the
-// 8-bit profile, glass on the 8-bit profile, and the material features
+// 8-bit profile, and the material features
 // unsupportedFeatures lists.
 
 import { fail } from '../../core/assert.ts';
@@ -89,6 +89,12 @@ export interface GlSceneHost {
   readonly anisotropy: number;
   /** Sampler objects by samplerKey, shared by the renderer's scenes. */
   readonly samplers: Map<string, WebGLSampler>;
+  /**
+   * Whether a scene built now draws its glass as the fallback (FEATURE_GLASS_FALLBACK: blended, no refraction) instead
+   * of refracting the frame's opaqueColor: under knobs.opaqueColor 'previous' (read live, as WebGPU's scenes read it),
+   * and on the 8-bit profile, whose compressed capture bilinear taps and mips would bend.
+   */
+  glassFallback(): boolean;
 }
 
 export interface GlRenderScene {
@@ -156,22 +162,18 @@ export interface GlRenderScene {
 const GL_REFUSES = 'which the WebGL 2 renderer does not draw yet; use the WebGPU backend for it';
 
 /** Content and options the renderer cannot draw yet: fails naming the first one found. */
-function checkContent(content: ResolvedContent, opts: SceneOptions & { particles?: unknown }, rangeCompressed: boolean, knobs: QualityKnobs): void {
+function checkContent(content: ResolvedContent, opts: SceneOptions & { particles?: unknown }, rangeCompressed: boolean, glassFallback: boolean): void {
   // Display-space fog writes display RGB into the scene target, which only the float one holds as such.
   if (opts.fog !== undefined && opts.fog !== null && (opts.fog as { space?: unknown }).space === 'srgb' && rangeCompressed) {
     fail("createScene: SceneOptions.fog.space 'srgb' (display-space fog) needs float colour targets, which WebGL 2 renders only with EXT_color_buffer_float");
   }
   if (opts.particles !== undefined) fail(`createScene: SceneOptions.particles is particles, ${GL_REFUSES}`);
   for (const [i, m] of content.materials.entries()) {
-    const word = materialFeatures(m), what = `createScene: material ${i} (${m.name})`;
-    const problem = unsupportedFeatures(word);
-    if (problem !== null) fail(`${what} needs ${problem}, ${GL_REFUSES}`);
-    if ((word & FEATURE_GLASS) === 0) continue;
-    // Glass refracts the frame's opaque capture (ARCHITECTURE §20), drawn so far for smooth glass in a float target.
-    if (rangeCompressed) fail(`${what} is glass, which needs float colour targets on WebGL 2 (EXT_color_buffer_float), not offered here`);
-    if (knobs.opaqueColor !== 'exact') fail(`${what} is glass under knobs.opaqueColor 'previous' (its fallback), ${GL_REFUSES}`);
+    const problem = unsupportedFeatures(materialFeatures(m, null, glassFallback));
+    if (problem !== null) fail(`createScene: material ${i} (${m.name}) needs ${problem}, ${GL_REFUSES}`);
   }
 }
+
 
 /**
  * Which materials are rough glass, whose tap reads opaqueColor's mip chain (renderer.ts roughMaterials on WebGPU), or
@@ -330,7 +332,8 @@ export async function buildGlScene(
 ): Promise<GlRenderScene> {
   const t0 = performance.now();
   const content = resolveContent(source);
-  checkContent(content, opts, host.programs.rangeCompressed, host.knobs);
+  const glassFallback = host.glassFallback();
+  checkContent(content, opts, host.programs.rangeCompressed, glassFallback);
   checkStatics(content);
   // Lightmaps are checked before anything is made (their counts, data and the context's limits).
   if (content.lightmaps) checkLightmapSet(content.lightmaps, host.record.caps.maxTextureSize, host.record.caps.maxArrayLayers);
@@ -344,12 +347,12 @@ export async function buildGlScene(
   // Every program the content can draw with (the engine's feature table numbers the words), and the line programs,
   // go to the driver at once and compile while the textures decode and the tables fill (programs.ts startVariants).
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
-  const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, false)];
-  const roughGlass = roughGlassOf(content);
+  const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, glassFallback)];
+  const roughGlass = glassFallback ? null : roughGlassOf(content);
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null);
   try {
     if (opts.lines === true) batch.others.push(...startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb'));
-    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass });
+    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, glassFallback });
   } catch (error) {
     dropVariants(host.programs, batch);
     throw error;
@@ -367,19 +370,20 @@ interface GlScenePlan {
   readonly fog: Fog | null;
   readonly environment: GlEnvironmentBinding;
   readonly roughGlass: Uint8Array | null;
+  readonly glassFallback: boolean;
 }
 
 /** The rest of buildGlScene, while its programs compile; a failure leaves the batch to buildGlScene to drop. */
 async function fillGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, plan: GlScenePlan,
 ): Promise<GlRenderScene> {
-  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass } = plan;
+  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, glassFallback } = plan;
   const gl = host.record.gl;
   const { textures, formats } = await uploadGlTextures(host, mem, content);
   const lightmaps = content.lightmaps ? uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
   // The secondary UV region when a mesh has a secondary stream, as on WebGPU (materials.ts createMaterialSet).
   const needsSecondary = content.meshes.some(m => m.secondaryUv !== undefined);
-  const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, false, needsSecondary);
+  const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, glassFallback, needsSecondary);
   for (const [i, s] of content.statics.entries()) {
     if (!s.materials) continue;
     const subs = content.meshes[s.mesh].submeshes, count = content.materials.length;
@@ -499,7 +503,8 @@ async function fillGlScene(
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient: createAmbient(opts.ambient),
     ambientCube, effects: null, lines, split: createSplitRequest(), morph, environment,
-    hasBlendedGlass: materials.alphaOf.some((a, i) => a === ALPHA_BLEND && (materials.featuresOf[i] & FEATURE_GLASS) !== 0), roughGlass,
+    hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && (materials.featuresOf[i] & FEATURE_GLASS) !== 0),
+    roughGlass,
     variants: environment.ggx ? host.programs.customVariants : host.programs.variants,
     dynamicResources: { pipelines: environment.ggx ? host.programs.customVariants : host.programs.variants },
     meshCount: content.meshes.length, staticInstanceCount: content.statics.length, lightmaps,

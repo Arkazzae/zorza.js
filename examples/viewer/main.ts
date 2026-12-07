@@ -76,6 +76,8 @@
 //               Frame slots): 1 alone; depth also makes part A's depth for a part-B reader (tiers with depth of field);
 //               show lets the output pass read opaqueColor instead of the scene colour (compare with blend=0)
 //   blend=0     test: draw only what part A draws, no glass and no blended item (the frame split=show shows, in one pass)
+//   opaquecolor=previous   test: the tier's knobs.opaqueColor set to 'previous' before the scene is built, so its
+//               glass draws as the fallback (blended, no refraction), as no tier does yet
 //   clear=r,g,b background where nothing is drawn (Scene.clearColor, linear; default 0.012,0.010,0.009)
 //   transparent=black|white|checker   a transparent canvas (EngineOptions.transparent) over that page background
 //               (checker: 16-pixel squares of white and mid grey); clear= is then unused
@@ -242,6 +244,10 @@ async function main(): Promise<void> {
   });
   harness.stats = engine.stats;
   harness.backend = { selected: engine.backend, skipped: engine.skippedBackends };
+  const opaqueColor = params.get('opaquecolor');
+  if (opaqueColor !== null && opaqueColor !== 'previous') throw new Error('opaquecolor= takes previous');
+  // The renderers read the knobs record they were given, and scenes read it when they are built.
+  if (opaqueColor === 'previous') (engine.knobs as { opaqueColor: 'exact' | 'previous' }).opaqueColor = 'previous';
   const packInfo: PackSceneInfo = { models: 0, meshes: 0, warnings: [] };
   // A Map, not an object: the name comes from the URL, and an object would also answer to
   // inherited names (scene=constructor would call Object).

@@ -233,3 +233,43 @@ test('webgl2 glass text: dispersion taps each channel through its own ior; under
   assert.ok(display.indexOf('fogFactor() * (1.0 - s.glass.x * (1.0 - s.metallic))') < display.indexOf('color = composeDisplayGlass(s, color);'));
   assert.ok(display.includes('background = linearizeGlassColor(background);'));
 });
+
+for (const [label, extensions, previous] of [['the 8-bit profile', [], false], ["knobs.opaqueColor 'previous'", ['EXT_color_buffer_float'], true]] as const) {
+  test(`webgl2 glass fallback (${label}): blended, no refraction, no split and no opaqueColor`, async () => {
+    const fake = createFakeGl({ extensions: [...extensions] });
+    const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+    const knobs = engine.knobs as { opaqueColor: 'exact' | 'previous' };
+    const saved = knobs.opaqueColor;
+    if (previous) knobs.opaqueColor = 'previous';
+    try {
+      const camera = engine.createCamera();
+      lookAt(camera, 0, 0, 5, 0, 0, 0);
+      const scene = await engine.createScene({ ...content, materials: content.materials!.map((m, i) => (i === 1 ? { ...m, roughnessFactor: 0.3 } : m)) });
+      const fragments = fake.named('shaderSource').map(c => c[2] as string).filter(t => t.includes('#define GLASS'));
+      assert.ok(fragments.length >= 1);
+      for (const text of fragments) {
+        assert.ok(text.includes('#define GLASS_FALLBACK') && !text.includes('#define GLASS_EXACT'));
+        const kept = preprocess(text);
+        assert.ok(!samplersOf(kept).includes('opaqueColor') && !kept.some(l => l.includes('v_modelScale')));
+        if (kept.some(l => l.startsWith('layout(location = 0) out'))) assert.ok(kept.some(l => l.includes('float through = s.glass.x')));
+      }
+      assert.equal(mipSourcesOf(fake), 0, 'no mip program: nothing reads opaqueColor');
+      fake.calls.length = 0;
+      engine.frame(scene, camera, 16);
+      // The pane is a blended item now: drawn with the veil, after the wall, in one pass.
+      const glassShaders = new Set(fake.named('shaderSource').filter(c => (c[2] as string).includes('#define GLASS')).map(c => c[1]));
+      assert.deepEqual(glassShaders.size, 0, 'nothing linked in a frame');
+      assert.equal(fake.named('blitFramebuffer').filter((_, i, all) => all.length > 1).length, 0);
+      assert.deepEqual([engine.stats.opaqueColor, engine.stats.opaqueColorBytes], [0, 0]);
+      assert.equal(engine.stats.dynamicDraws, 3);
+      engine.destroy();
+      assert.deepEqual(fake.misuse, []);
+    } finally {
+      knobs.opaqueColor = saved;
+    }
+  });
+}
+
+function mipSourcesOf(fake: FakeGl): number {
+  return fake.named('shaderSource').filter(c => (c[2] as string).includes('all(equal(size, post.sceneSize.xy))')).length;
+}

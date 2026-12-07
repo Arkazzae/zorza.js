@@ -17,8 +17,9 @@
 // mix, auto exposure, vignette, colour LUT, grain, dither and debug ramp (shaders/gl/output.glsl.ts), after the depth
 // of field passes (gl/dof.ts) and the bloom chain and metering (gl/bloom.ts), which need float colour targets. A
 // transparent canvas (GlBackendOptions) clears the scene to alpha 0 and takes the output pass's premultiplied variant.
-// Not drawn yet, and refused or reported instead of drawn wrongly: particles, hooked materials and scene edits;
-// without EXT_color_buffer_float also glass, custom environments and display-space fog, and depth of field, bloom and auto
+// Without EXT_color_buffer_float, and under knobs.opaqueColor 'previous', glass is the blended fallback, which no
+// frame splits for (GlSceneHost.glassFallback). Not drawn yet, and refused or reported instead of drawn wrongly: particles, hooked materials and scene edits;
+// without EXT_color_buffer_float also custom environments and display-space fog, and depth of field, bloom and auto
 // exposure, each post setting reported once when a game turns it on.
 
 import { EngineError, fail } from '../../core/assert.ts';
@@ -302,6 +303,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     const host: GlSceneHost = {
       record, programs, features, mem, textureMaxSize: Math.min(knobs.textureMaxSize, caps.maxTextureSize), maxTableRows: caps.maxTextureSize,
       anisotropy: knobs.anisotropy, samplers, knobs: { ...knobs, shadowMapSize: Math.min(knobs.shadowMapSize, caps.maxTextureSize) },
+      glassFallback: () => !floatColor || knobs.opaqueColor !== 'exact',
     };
     // The studio and the custom environments (gl/environments.ts); baking one needs float colour targets.
     environments = createGlEnvironmentStore(record, mem, studio, knobs.environmentSize, floatColor);
