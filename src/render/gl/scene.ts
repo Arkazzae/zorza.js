@@ -11,7 +11,7 @@
 // cube is filled on the CPU (environment.ts here); the lights that cast shadows get their views and the atlas
 // (shadows.ts, deciding through shadow-views.ts as the WebGPU scene does). Content this renderer cannot draw yet
 // fails here, at load, naming what and where (programs.ts unsupportedFeatures): particles, display-space fog on the
-// 8-bit profile, glass that is rough, under display-space fog or on the 8-bit profile, and the material features
+// 8-bit profile, glass under display-space fog or on the 8-bit profile, and the material features
 // unsupportedFeatures lists.
 
 import { fail } from '../../core/assert.ts';
@@ -139,6 +139,8 @@ export interface GlRenderScene {
   readonly lines: GlLineRenderer | null;
   /** A blended material is glass: its items in view split the frame too (dynamic-draws.ts blendedGlassVisible). */
   readonly hasBlendedGlass: boolean;
+  /** By material, 1 for rough glass: a frame with one in view builds opaqueColor's mip chain. Null without any. */
+  readonly roughGlass: Uint8Array | null;
   /** What asks its frames to split the main pass (gl/renderer.ts renderFrame; test switches for now). */
   readonly split: SplitRequest;
   /** Its variant table (GlPrograms.variants, or customVariants with a custom environment), what its draws name. */
@@ -170,9 +172,17 @@ function checkContent(content: ResolvedContent, opts: SceneOptions & { particles
     if (rangeCompressed) fail(`${what} is glass, which needs float colour targets on WebGL 2 (EXT_color_buffer_float), not offered here`);
     if (knobs.opaqueColor !== 'exact') fail(`${what} is glass under knobs.opaqueColor 'previous' (its fallback), ${GL_REFUSES}`);
     if (displayFog) fail(`${what} is glass under display-space fog (SceneOptions.fog.space 'srgb'), ${GL_REFUSES}`);
-    // forward-pass.ts's rough glass reads opaqueColor's mip chain (glass-mip-pass.ts).
-    if (m.roughnessFactor > 0 && (m.ior ?? 1.5) > 1) fail(`${what} is rough glass (roughnessFactor ${m.roughnessFactor}), ${GL_REFUSES}`);
   }
+}
+
+/**
+ * Which materials are rough glass, whose tap reads opaqueColor's mip chain (renderer.ts roughMaterials on WebGPU), or
+ * null when none is.
+ */
+function roughGlassOf(content: ResolvedContent): Uint8Array | null {
+  const rough = Uint8Array.from(content.materials, m =>
+    (materialFeatures(m) & FEATURE_GLASS) !== 0 && m.roughnessFactor > 0 && (m.ior ?? 1.5) > 1 ? 1 : 0);
+  return rough.includes(1) ? rough : null;
 }
 
 /**
@@ -337,10 +347,11 @@ export async function buildGlScene(
   // go to the driver at once and compile while the textures decode and the tables fill (programs.ts startVariants).
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
   const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, false)];
-  const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx);
+  const roughGlass = roughGlassOf(content);
+  const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null);
   try {
     if (opts.lines === true) batch.others.push(...startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb'));
-    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment });
+    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass });
   } catch (error) {
     dropVariants(host.programs, batch);
     throw error;
@@ -357,13 +368,14 @@ interface GlScenePlan {
   readonly t0: number;
   readonly fog: Fog | null;
   readonly environment: GlEnvironmentBinding;
+  readonly roughGlass: Uint8Array | null;
 }
 
 /** The rest of buildGlScene, while its programs compile; a failure leaves the batch to buildGlScene to drop. */
 async function fillGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, plan: GlScenePlan,
 ): Promise<GlRenderScene> {
-  const { batch, variants, listed, twins, stretched, t0, fog, environment } = plan;
+  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass } = plan;
   const gl = host.record.gl;
   const { textures, formats } = await uploadGlTextures(host, mem, content);
   const lightmaps = content.lightmaps ? uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
@@ -489,7 +501,7 @@ async function fillGlScene(
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient: createAmbient(opts.ambient),
     ambientCube, effects: null, lines, split: createSplitRequest(), morph, environment,
-    hasBlendedGlass: materials.alphaOf.some((a, i) => a === ALPHA_BLEND && (materials.featuresOf[i] & FEATURE_GLASS) !== 0),
+    hasBlendedGlass: materials.alphaOf.some((a, i) => a === ALPHA_BLEND && (materials.featuresOf[i] & FEATURE_GLASS) !== 0), roughGlass,
     variants: environment.ggx ? host.programs.customVariants : host.programs.variants,
     dynamicResources: { pipelines: environment.ggx ? host.programs.customVariants : host.programs.variants },
     meshCount: content.meshes.length, staticInstanceCount: content.statics.length, lightmaps,

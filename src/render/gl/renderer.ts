@@ -3,8 +3,8 @@
 // the same camera update and frame uniform, the same dynamic set prepare (cull, sort, draw list, uploads through
 // the set's GL stores), then one pass over the draw list into a scene-linear target, with the scene's points and
 // lines (gl/lines.ts) between its opaque and blended items, and the output pass to the canvas. With glass in view, and
-// on request (SceneCore.split), that pass splits around a blit of its colour into opaqueColor, which the glass refracts,
-// as forward-pass.ts splits on WebGPU.
+// on request (SceneCore.split), that pass splits around a blit of its colour into opaqueColor, which the glass refracts
+// (through its mip chain when it is rough: drawGlassMips), as forward-pass.ts splits on WebGPU.
 // Depth is reverse-Z as on WebGPU: cleared to 0, tested greater-or-equal, with the vertex stages turning
 // WebGPU's clip depth into GL's (shaders/gl/common.glsl.ts glClip).
 //
@@ -17,7 +17,7 @@
 // mix, auto exposure, vignette, colour LUT, grain, dither and debug ramp (shaders/gl/output.glsl.ts), after the depth
 // of field passes (gl/dof.ts) and the bloom chain and metering (gl/bloom.ts), which need float colour targets. A
 // transparent canvas (GlBackendOptions) clears the scene to alpha 0 and takes the output pass's premultiplied variant.
-// Not drawn yet, and refused or reported instead of drawn wrongly: rough glass, dispersion, particles, hooked materials and scene edits;
+// Not drawn yet, and refused or reported instead of drawn wrongly: dispersion, particles, hooked materials and scene edits;
 // without EXT_color_buffer_float also glass, custom environments and display-space fog, and depth of field, bloom and auto
 // exposure, each post setting reported once when a game turns it on.
 
@@ -38,7 +38,8 @@ import {
 } from '../../../shaders/gl/forward.glsl.ts';
 import type { FrameTime, RenderBackend } from '../backend.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
-import { prepareDynamic, STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.ts';
+import { prepareDynamic, roughGlassVisible, STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.ts';
+import { mipCount } from '../../gpu/texture-levels.ts';
 import type { Environment } from '../environments.ts';
 import { createFeatureTable } from '../forward-variants.ts';
 import {
@@ -112,6 +113,10 @@ interface Targets {
    * MSAA. Made by the first frame that splits, at the targets' size; a resize drops it and the next split remakes it.
    */
   opaque: GlTexture | null;
+  /** A framebuffer on each of opaqueColor's levels past 0, which the glass mip chain draws (index level − 1). */
+  opaqueLevels: WebGLFramebuffer[];
+  /** opaqueColor's bytes, every level (0 while it is not allocated). */
+  opaqueBytes: number;
 }
 
 /**
@@ -154,9 +159,11 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
   const samplers = new Map<string, WebGLSampler>();
   let drawFbo: WebGLFramebuffer | null = null, resolveFbo: WebGLFramebuffer | null = null, emptyVao: WebGLVertexArrayObject | null = null;
   let opaqueFbo: WebGLFramebuffer | null = null;
+  /** The glass mip chain's framebuffers (Targets.opaqueLevels), deleted with the rest. */
+  const opaqueLevels: WebGLFramebuffer[] = [];
   let output: WebGLProgram | null = null, studioSampler: WebGLSampler | null = null, shadowSampler: WebGLSampler | null = null;
   let lutSampler: WebGLSampler | null = null, sceneSampler: WebGLSampler | null = null, bloom: GlBloom | null = null;
-  let opaqueSampler: WebGLSampler | null = null;
+  let opaqueSampler: WebGLSampler | null = null, mipSampler: WebGLSampler | null = null;
   let dof: GlDof | null = null, environments: GlEnvironmentStore | null = null;
 
   function deleteObjects(): void {
@@ -165,6 +172,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.deleteFramebuffer(drawFbo);
       gl.deleteFramebuffer(resolveFbo);
       gl.deleteFramebuffer(opaqueFbo);
+      for (const f of opaqueLevels) gl.deleteFramebuffer(f);
       gl.deleteVertexArray(emptyVao);
       gl.deleteProgram(output);
       gl.deleteSampler(studioSampler);
@@ -172,6 +180,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.deleteSampler(lutSampler);
       gl.deleteSampler(sceneSampler);
       gl.deleteSampler(opaqueSampler);
+      gl.deleteSampler(mipSampler);
       for (const s of samplers.values()) gl.deleteSampler(s);
     }
     environments?.close(record.lost);
@@ -180,7 +189,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     if (bloom !== null) deleteGlBloom(bloom, record.lost);
     if (dof !== null) deleteGlDof(dof, record.lost);
     samplers.clear();
-    drawFbo = null; resolveFbo = null; opaqueFbo = null; emptyVao = null; output = null; studioSampler = null; shadowSampler = null; lutSampler = null; sceneSampler = null; opaqueSampler = null; bloom = null;
+    opaqueLevels.length = 0;
+    drawFbo = null; resolveFbo = null; opaqueFbo = null; emptyVao = null; output = null; studioSampler = null; shadowSampler = null; lutSampler = null; sceneSampler = null; opaqueSampler = null; mipSampler = null; bloom = null;
     dof = null;
   }
 
@@ -257,6 +267,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     gl.samplerParameteri(opaqueSampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.samplerParameteri(opaqueSampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.samplerParameteri(opaqueSampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    // The glass mip chain reads its source level (the texture's base level while it draws) through it, bilinear.
+    mipSampler = gl.createSampler() ?? fail('WebGL could not create the glass mip sampler (context lost?)');
+    gl.samplerParameteri(mipSampler, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.samplerParameteri(mipSampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.samplerParameteri(mipSampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.samplerParameteri(mipSampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     // Render scale (post-chain.ts): the targets hold the tier's largest scale; dynamic resolution moves between its
     // bounds on the frame-time controller (no timestamp queries on WebGL 2), else PostSettings.renderScale applies.
     const maxScale = Math.min(1, Math.max(0.1, knobs.maxRenderScale));
@@ -295,7 +311,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       bc: caps.bptc && caps.rgtc, astc: false, etc2: false, timestampQuery: false, hdrCompact: false, floatFilter: caps.floatLinear,
       vendor: caps.vendor, architecture: caps.renderer, isFallbackAdapter: caps.isSoftware,
     };
-    const targets: Targets = { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null };
+    const targets: Targets = { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels, opaqueBytes: 0 };
+    let mipsProbed = false;
     const clear = new Float32Array(4), clearDepth = new Float32Array(1), displayClear = new Float64Array(3);
     let postReported = 0;
 
@@ -303,7 +320,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     function fitTargets(width: number, height: number): void {
       if (targets.width === width && targets.height === height && targets.color !== null) return;
       release(mem, targets.color); release(mem, targets.colorMs); release(mem, targets.depth); release(mem, targets.opaque);
-      targets.color = null; targets.colorMs = null; targets.depth = null; targets.opaque = null;
+      targets.color = null; targets.colorMs = null; targets.depth = null; targets.opaque = null; targets.opaqueBytes = 0;
+      for (const f of targets.opaqueLevels) gl.deleteFramebuffer(f);
+      targets.opaqueLevels.length = 0;
       const color = createGlTexture(record, mem, { label: 'scene colour', width, height, internalFormat: colorFormat, bytesPerTexel: colorBytes }, 'target');
       targets.color = color;
       const colorMs = samples > 1 ? createGlRenderbuffer(record, mem, 'scene colour msaa', colorFormat, width, height, samples, colorBytes) : null;
@@ -325,17 +344,67 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       targets.width = width; targets.height = height;
     }
 
-    /** opaqueColor at the targets' size, attached to its framebuffer: on the first frame that splits and after a resize. */
+    /**
+     * opaqueColor at the targets' size with every mip level (targets.ts ensureOpaqueColor), level 0 attached to its
+     * framebuffer and each smaller one to one of its own: on the first frame that splits and after a resize.
+     */
     function fitOpaque(): GlTexture {
       if (targets.opaque !== null) return targets.opaque;
-      const { width, height } = targets;
-      const opaque = createGlTexture(record, mem, { label: 'opaque colour', width, height, internalFormat: colorFormat, bytesPerTexel: colorBytes }, 'target');
+      const { width, height } = targets, levels = mipCount(width, height);
+      const opaque = createGlTexture(record, mem, { label: 'opaque colour', width, height, levels, internalFormat: colorFormat, bytesPerTexel: colorBytes }, 'target');
       targets.opaque = opaque;
       gl.bindFramebuffer(gl.FRAMEBUFFER, opaqueFbo);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, opaque.handle, 0);
       checkTarget('opaque colour target', width, height);
+      let bytes = width * height * colorBytes;
+      for (let level = 1; level < levels; level++) {
+        const w = Math.max(1, width >> level), h = Math.max(1, height >> level);
+        const fbo = gl.createFramebuffer() ?? fail('WebGL could not create a glass mip framebuffer (context lost?)');
+        targets.opaqueLevels.push(fbo);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, opaque.handle, level);
+        checkTarget(`glass mip ${level}`, w, h);
+        bytes += w * h * colorBytes;
+      }
+      targets.opaqueBytes = bytes;
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       return opaque;
+    }
+
+    /**
+     * glass-mip-pass.ts executeGlassMipChain: each level of opaqueColor from the one above (bloom.glsl.ts
+     * GLASS_MIP_FRAGMENT_GLSL). GL has no single-level views, so the source is chosen by the texture's base and largest
+     * level, which leave out the level drawn (no feedback loop), and are restored for the glass. Leaves the scene
+     * target bound at the render size with depth testing on, as part B starts.
+     */
+    function drawGlassMips(opaque: GlTexture, rw: number, rh: number): void {
+      const levels = targets.opaqueLevels.length + 1;
+      gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.BLEND);
+      gl.disable(gl.CULL_FACE);
+      gl.useProgram(programs.glassMip);
+      gl.bindVertexArray(emptyVao);
+      gl.activeTexture(gl.TEXTURE0 + UNIT_OPAQUE_COLOR);
+      gl.bindTexture(gl.TEXTURE_2D, opaque.handle);
+      gl.bindSampler(UNIT_OPAQUE_COLOR, mipSampler);
+      for (let level = 1; level < levels; level++) {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, level - 1);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, level - 1);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, targets.opaqueLevels[level - 1]);
+        gl.viewport(0, 0, Math.max(1, opaque.width >> level), Math.max(1, opaque.height >> level));
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, 0);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, levels - 1);
+      if (!mipsProbed) {
+        // Once: WebGL refuses a draw it takes for a feedback loop (INVALID_OPERATION) instead of drawing it.
+        mipsProbed = true;
+        const error = gl.getError();
+        if (error !== gl.NO_ERROR) record.report(`glass mip chain: WebGL error 0x${error.toString(16)}; rough glass may look sharp`);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
+      gl.viewport(0, 0, rw, rh);
+      gl.enable(gl.DEPTH_TEST);
     }
 
     function checkTarget(what: string, width: number, height: number): void {
@@ -705,6 +774,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, opaqueFbo);
         gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
         gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
+        // Rough glass in view reads opaqueColor's smaller levels (forward-pass.ts prepareSplit's glassMips).
+        if (!skip && scene.roughGlass !== null && programs.glassMip !== null && roughGlassVisible(dyn, scene.roughGlass)) {
+          drawGlassMips(opaque!, rw, rh);
+        }
         // What the glass refracts (forward.glsl.ts refractedColor), bound before part B.
         gl.activeTexture(gl.TEXTURE0 + UNIT_OPAQUE_COLOR);
         gl.bindTexture(gl.TEXTURE_2D, opaque!.handle);
@@ -805,7 +878,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       stats.targetBytes = mem.targetBytes;
       stats.bufferBytes = mem.bufferBytes;
       stats.opaqueColor = split ? 1 : 0;
-      stats.opaqueColorBytes = targets.opaque !== null ? targets.width * targets.height * colorBytes : 0;
+      stats.opaqueColorBytes = targets.opaqueBytes;
       stats.pipelines = programs.linked;
       stats.renderScale = scale;
       stats.renderWidth = rw; stats.renderHeight = rh;

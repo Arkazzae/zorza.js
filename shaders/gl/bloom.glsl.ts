@@ -132,6 +132,19 @@ const TRANSPARENT_BLOOM_EDITS: Record<'first' | 'down', readonly (readonly [stri
 };
 
 /**
+ * glass-mip.wgsl.ts fs_glass_down: level i − 1 of opaqueColor (the texture's base level while the pass draws) into
+ * level i. Only level 0 has texels past the rendered rectangle (bottom-left here), so its taps are clamped to it and
+ * every smaller level is filled, the edge colour extended, so one uv reads every level of the glass's tap alike.
+ */
+export const GLASS_MIP_FRAGMENT_GLSL: string = `${PREFIX}${DOWN13_GLSL}
+void main() {
+  vec2 size = vec2(textureSize(src, 0));
+  vec2 uvMax = all(equal(size, post.sceneSize.xy)) ? post.sceneUv.zw : vec2(1.0);
+  fragColor = vec4(down13(vec2(v_uv.x, 1.0 - v_uv.y), 1.0 / size, uvMax, false), 1.0);
+}
+`;
+
+/**
  * Auto exposure: one fragment into a 1×1 RGBA32F state texture, reading the previous one (`state`, the WebGPU storage
  * buffer's four floats as one texel: adapted log2 luminance, multiplier, 1 once initialised, metered log2 luminance)
  * and the smallest bloom level (`src`).

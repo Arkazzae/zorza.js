@@ -94,9 +94,11 @@ for (const [label, extensions, tier, samples] of [
     split.force = true;
     frame(32);
     assert.deepEqual(mainPass(fake), ['solid', 'line', 'capture', 'line', 'blended']);
+    // opaqueColor's level 0 on its framebuffer, and each smaller level on one of its own (the glass mip chain's).
     const attached = fake.named('framebufferTexture2D');
-    assert.equal(attached.length, 1, 'opaqueColor attached to its framebuffer');
+    assert.deepEqual(attached.map(c => c[5]), attached.map((_, level) => level), 'every level attached, in order');
     const opaque = attached[0][4];
+    assert.ok(attached.every(c => c[4] === opaque));
     const bytes = engine.stats.opaqueColorBytes;
     assert.equal(engine.stats.opaqueColor, 1);
     assert.ok(bytes > 0);
@@ -128,7 +130,7 @@ for (const [label, extensions, tier, samples] of [
     assert.deepEqual(engine.stats.opaqueColorBytes, 0);
     split.force = true;
     frame(96);
-    const remade = fake.named('framebufferTexture2D').at(-1)!;
+    const remade = fake.named('framebufferTexture2D').filter(c => c[5] === 0).at(-1)!;
     assert.notEqual(remade[4], opaque);
     const larger = engine.stats.opaqueColorBytes;
     assert.ok(larger > 3 * bytes, `${larger} bytes at twice the size`);

@@ -5,7 +5,7 @@
 // (shaders/stretch.wgsl.ts), opaque, alpha-masked and blended. Lit surfaces take every light of the scene through
 // the flat light walk, point, spot and directional, with their shadow maps (shadow-sample.glsl.ts), and the default
 // studio environment: its prefiltered cube for specular and the scene's ambient cube (the environment's irradiance
-// and the hemisphere) for diffuse. Smooth glass (GLASS) refracts the frame's opaqueColor as the WGSL glass text does.
+// and the hemisphere) for diffuse. Glass (GLASS) refracts the frame's opaqueColor as the WGSL glass text does.
 // Each function below names the WGSL function whose arithmetic it repeats.
 //
 // Per-draw data comes as on WebGPU from the instance records, read from tables (src/render/gl/tables.ts): the

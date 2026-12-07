@@ -14,7 +14,10 @@
 
 import { fail } from '../../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../../gpu/gl.ts';
-import { FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, type ForwardGlslOptions } from '../../../shaders/gl/forward.glsl.ts';
+import { FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, UNIT_OPAQUE_COLOR, type ForwardGlslOptions } from '../../../shaders/gl/forward.glsl.ts';
+import { GLASS_MIP_FRAGMENT_GLSL } from '../../../shaders/gl/bloom.glsl.ts';
+import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
+import { PostStruct } from '../post-settings.ts';
 import { shadowDepthFragmentGlsl, shadowDepthVertexGlsl, type ShadowDepthGlslOptions } from '../../../shaders/gl/shadow.glsl.ts';
 import { FrameStruct } from '../frame-uniforms.ts';
 import {
@@ -99,6 +102,11 @@ export interface GlPrograms {
   readonly variants: GlVariant[];
   /** The same for scenes with a custom environment, whose lit programs differ (ForwardGlslOptions.customEnvironment). */
   readonly customVariants: GlVariant[];
+  /**
+   * The glass mip pass (bloom.glsl.ts GLASS_MIP_FRAGMENT_GLSL), linked by the first scene with rough glass (startVariants
+   * `glassMip`), its source at UNIT_OPAQUE_COLOR; null before.
+   */
+  glassMip: WebGLProgram | null;
   /** Programs linked so far (stats.pipelines). */
   linked: number;
 }
@@ -106,7 +114,7 @@ export interface GlPrograms {
 export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: boolean, shadows: boolean, parallel = false): GlPrograms {
   return {
     gl, parallel, rangeCompressed, shadows, layouts: [glVertexLayout('static'), glVertexLayout('skinned')], forward: new Map(), depth: new Map(), variants: [], customVariants: [],
-    linked: 0,
+    glassMip: null, linked: 0,
   };
 }
 
@@ -192,6 +200,16 @@ function finishForward(p: GlPrograms, s: StartedProgram): GlForwardProgram {
   return { program, firstInstance, stretchBase: gl.getUniformLocation(program, 'stretchBase'), baseVertex: gl.getUniformLocation(program, 'baseVertex') };
 }
 
+/** Checks the started glass mip program and points its source at UNIT_OPAQUE_COLOR and its block at the post uniform. */
+function finishGlassMip(p: GlPrograms, s: StartedProgram): WebGLProgram {
+  const gl = p.gl, program = finishProgram(gl, s);
+  p.linked++;
+  gl.useProgram(program);
+  gl.uniform1i(gl.getUniformLocation(program, 'src'), UNIT_OPAQUE_COLOR);
+  gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, PostStruct.name), POST_BINDING);
+  return program;
+}
+
 /** What a variant draws with, worked out from its number: load time, failing, naming `where`, for a word not drawn. */
 interface VariantPlan {
   readonly layout: number;
@@ -207,8 +225,8 @@ function planVariant(p: GlPrograms, features: FeatureTable, variant: number, whe
   const problem = unsupportedFeatures(word);
   if (problem !== null) fail(`${where} needs ${problem}, which the WebGL 2 renderer does not draw yet; use the WebGPU backend for it`);
   const layout = (base / 6) | 0, alpha = ((base % 6) / 2) | 0, doubleSided = base & 1;
-  // Mirrored casters share the depth program: no depth program culls a face.
-  const depth = p.shadows && alpha !== ALPHA_BLEND
+  // Mirrored casters share the depth program: no depth program culls a face. Glass casts no shadow (materials.ts).
+  const depth = p.shadows && alpha !== ALPHA_BLEND && (word & FEATURE_GLASS) === 0
     ? { skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, mask: alpha === ALPHA_MASK, morph: (word & FEATURE_MORPH) !== 0 } : null;
   return { layout, alpha, doubleSided, word, forward: optionsOf(word, layout, alpha, custom), depth };
 }
@@ -251,6 +269,8 @@ export interface GlProgramBatch {
   readonly depth: { readonly key: number; readonly started: StartedProgram }[];
   /** Further programs of the same load (a scene's line programs): waited for with the rest, finished by their owner. */
   readonly others: StartedProgram[];
+  /** The glass mip program, when this load has rough glass and the renderer has none yet. */
+  glassMip: StartedProgram | null;
   /** The forward and depth programs are finished or dropped (finishVariants). */
   variantsDone: boolean;
   /** The owner took the others (set it before finishing them, which deletes the rest on a failure). */
@@ -260,13 +280,16 @@ export interface GlProgramBatch {
 /**
  * Hands every program the variants need and the renderer has not made to the driver at once, without waiting for
  * any (gpu/gl.ts startProgram): with KHR_parallel_shader_compile the driver compiles them on its threads while the
- * load goes on. Fails, naming `where`, before starting anything when a variant's word cannot be drawn. Follow with
- * finishVariants, or dropVariants when the load fails first.
+ * load goes on. Fails, naming `where`, before starting anything when a variant's word cannot be drawn. `glassMip`: the
+ * content has rough glass, whose frames build opaqueColor's mip chain. Follow with finishVariants, or dropVariants when
+ * the load fails first.
  */
-export function startVariants(p: GlPrograms, features: FeatureTable, variants: readonly number[], where: string, custom = false): GlProgramBatch {
+export function startVariants(
+  p: GlPrograms, features: FeatureTable, variants: readonly number[], where: string, custom = false, glassMip = false,
+): GlProgramBatch {
   const table = custom ? p.customVariants : p.variants;
   const plans = variants.filter(v => table[v] === undefined).map(v => planVariant(p, features, v, where, custom));
-  const batch: GlProgramBatch = { forward: [], depth: [], others: [], variantsDone: false, othersDone: false };
+  const batch: GlProgramBatch = { forward: [], depth: [], others: [], glassMip: null, variantsDone: false, othersDone: false };
   const forwardKeys = new Set<number>(), depthKeys = new Set<number>();
   try {
     for (const plan of plans) {
@@ -282,6 +305,7 @@ export function startVariants(p: GlPrograms, features: FeatureTable, variants: r
         batch.depth.push({ key: dk, started: startDepth(p, plan.depth) });
       }
     }
+    if (glassMip && p.glassMip === null) batch.glassMip = startProgram(p.gl, 'glass mip', OUTPUT_VERTEX_GLSL, GLASS_MIP_FRAGMENT_GLSL);
   } catch (error) {
     dropVariants(p, batch);
     throw error;
@@ -295,7 +319,7 @@ export function startVariants(p: GlPrograms, features: FeatureTable, variants: r
  * programs not yet finished and throws naming the program; the others stay for dropVariants.
  */
 export async function finishVariants(p: GlPrograms, batch: GlProgramBatch): Promise<void> {
-  const own = [...batch.forward.map(f => f.started), ...batch.depth.map(d => d.started)];
+  const own = [...batch.forward.map(f => f.started), ...batch.depth.map(d => d.started), ...(batch.glassMip !== null ? [batch.glassMip] : [])];
   await programsSettled(p.gl, p.parallel, [...own, ...batch.others]);
   let at = 0;
   try {
@@ -310,6 +334,11 @@ export async function finishVariants(p: GlPrograms, batch: GlProgramBatch): Prom
       if (p.depth.has(d.key)) dropProgram(p.gl, d.started);
       else p.depth.set(d.key, finishDepth(p, d.started));
     }
+    if (batch.glassMip !== null) {
+      if (p.glassMip !== null) dropProgram(p.gl, batch.glassMip);
+      else p.glassMip = finishGlassMip(p, batch.glassMip);
+      at++;
+    }
   } catch (error) {
     // The failed one is already deleted (finishProgram); the ones after it are not.
     for (const s of own.slice(at + 1)) dropProgram(p.gl, s);
@@ -321,7 +350,10 @@ export async function finishVariants(p: GlPrograms, batch: GlProgramBatch): Prom
 
 /** Deletes every program of a batch that was not finished or taken (a load that failed meanwhile). */
 export function dropVariants(p: GlPrograms, batch: GlProgramBatch): void {
-  if (!batch.variantsDone) for (const s of [...batch.forward.map(f => f.started), ...batch.depth.map(d => d.started)]) dropProgram(p.gl, s);
+  if (!batch.variantsDone) {
+    for (const s of [...batch.forward.map(f => f.started), ...batch.depth.map(d => d.started)]) dropProgram(p.gl, s);
+    if (batch.glassMip !== null) dropProgram(p.gl, batch.glassMip);
+  }
   if (!batch.othersDone) for (const s of batch.others) dropProgram(p.gl, s);
   batch.variantsDone = batch.othersDone = true;
 }
@@ -330,6 +362,8 @@ export function dropVariants(p: GlPrograms, batch: GlProgramBatch): void {
 export function deleteGlPrograms(p: GlPrograms, lost: boolean): void {
   if (!lost) for (const f of p.forward.values()) p.gl.deleteProgram(f.program);
   if (!lost) for (const d of p.depth.values()) p.gl.deleteProgram(d.program);
+  if (!lost && p.glassMip !== null) p.gl.deleteProgram(p.glassMip);
+  p.glassMip = null;
   p.forward.clear();
   p.depth.clear();
   p.variants.length = 0;

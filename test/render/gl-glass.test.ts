@@ -1,7 +1,8 @@
 // Glass on WebGL 2 (ARCHITECTURE §20; forward.glsl.ts GLASS, the GLSL of forward.wgsl.ts forwardGlassWgsl's exact
 // text): its programs and their sampler budget, and a frame with glass in view under the fake context, which splits
 // the main pass on its own, binds opaqueColor and the glass maps for part B and draws the glass between the capture
-// and the blended items. On a GPU (Apple M5, Chrome) the smooth panes of the glass demo match WebGPU's.
+// and the blended items; rough glass fills opaqueColor's mip chain first. On a GPU (Apple M5, Chrome) the glass demo,
+// smooth and rough, matches WebGPU's.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -164,4 +165,55 @@ test('webgl2 glass: a frame with glass in view splits on its own; part B binds o
   assert.equal(engine.stats.opaqueColor, 0);
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
+});
+
+test('webgl2 rough glass: the scene links the mip program once; a frame with it in view fills opaqueColor\'s levels before the glass', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'low', fixedDt: 1 / 60 });
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  const mipSources = () => fake.named('shaderSource').filter(c => (c[2] as string).includes('all(equal(size, post.sceneSize.xy))'));
+  // Smooth glass reads level 0 alone: no mip program.
+  const smooth = await engine.createScene(content);
+  assert.equal(mipSources().length, 0);
+  const roughContent: SceneContent = { ...content, materials: content.materials!.map((m, i) => (i === 1 ? { ...m, roughnessFactor: 0.3 } : m)) };
+  const scene = await engine.createScene(roughContent);
+  assert.equal(mipSources().length, 1, 'linked with the scene');
+  const again = await engine.createScene(roughContent);
+  assert.equal(mipSources().length, 1, 'once for the renderer');
+  again.destroy();
+  smooth.destroy();
+
+  fake.calls.length = 0;
+  engine.frame(scene, camera, 16);
+  const gl = fake.gl, calls = fake.calls;
+  // Level 0 and one attachment a smaller level (the scene colour is attached too, without MSAA).
+  const levels = 1 + fake.named('framebufferTexture2D').filter(c => (c[5] as number) > 0).length;
+  assert.ok(levels > 1, `${levels} levels`);
+  const blit = calls.findIndex(c => c[0] === 'blitFramebuffer');
+  const glass = calls.findIndex((c, k) => k > blit && c[0] === 'drawElementsInstanced');
+  const between = calls.slice(blit, glass);
+  // Each level from the one above: the base and largest level name the source, then both are restored.
+  const range = between.filter(c => c[0] === 'texParameteri').map(c => [c[2] === gl.TEXTURE_BASE_LEVEL ? 'base' : 'max', c[3]]);
+  const expected: [string, number][] = [];
+  for (let level = 1; level < levels; level++) expected.push(['base', level - 1], ['max', level - 1]);
+  expected.push(['base', 0], ['max', levels - 1]);
+  assert.deepEqual(range, expected);
+  assert.equal(between.filter(c => c[0] === 'drawArrays').length, levels - 1);
+  assert.deepEqual(between.filter(c => c[0] === 'viewport').map(c => [c[3], c[4]]).at(-1), [engine.stats.renderWidth, engine.stats.renderHeight]);
+  assert.ok(between.some(c => c[0] === 'enable' && c[1] === gl.DEPTH_TEST), 'depth testing back on for part B');
+  // opaqueColor's bytes count every level (RGBA16F: 8 a texel).
+  const storage = fake.named('texStorage2D').find(c => c[2] === levels)!;
+  let bytes = 0;
+  for (let l = 0; l < levels; l++) bytes += Math.max(1, (storage[4] as number) >> l) * Math.max(1, (storage[5] as number) >> l) * 8;
+  assert.equal(engine.stats.opaqueColorBytes, bytes);
+  // Without the blended items there is no glass to read them: no chain.
+  scene.internal.split.skipBlended = true;
+  scene.internal.split.force = true;
+  fake.calls.length = 0;
+  engine.frame(scene, camera, 32);
+  assert.deepEqual(fake.named('texParameteri'), []);
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+  assert.deepEqual([...fake.live].filter(o => o.kind === 'framebuffer' || o.kind === 'program'), []);
 });
