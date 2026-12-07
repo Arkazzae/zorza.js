@@ -77,7 +77,7 @@ Plan row 41 extends v1 with explicit release. The CPU side lives in `src/scene/e
 | Plan field | WebGPU | WebGL 2 |
 | --- | --- | --- |
 | `addTextures`, `release.textures` | applied | refused |
-| `addMaterials`, `release.materials` | refused | refused |
+| `addMaterials`, `release.materials` | applied within the material room; growth refused | refused |
 | `addMeshes`, `replaceMeshes`, `updateMeshes`, `release.meshes` | refused | refused |
 | `addStatics`, `removeStatics` | refused | refused |
 | `replaceTextures`, `writeTextures` | refused | refused |
@@ -85,7 +85,7 @@ Plan row 41 extends v1 with explicit release. The CPU side lives in `src/scene/e
 ## Open items
 
 - The rest of the appliers, in this order, which is the order `createEditStreamTarget` stages a level in. Each slice is gated on the bytes it writes and its peak memory against a fresh build of the same content, which is also the oracle for what is drawn.
-  - Materials: the parameter array within its capacity, and growth to max(2N, count) with every bind group made again (§ Materials and textures of the original design, `git show 94defe2:ARCHITECTURE.md`).
+  - Materials, growth. An editable scene's material set has room for max(64, 2 × its materials) (`EDITABLE_MATERIALS`; createMaterialSet's `capacity`), and an added material takes a slot in it on WebGPU: its blocks and entries are written (`writeMaterialSlots`), a group is made only for a new full key, and nothing else moves. Growing past the room, to max(2N, count) with every group made again on the new parameter buffer under the same indices (`MaterialSet.keys`), needs every chunk's bundles recorded again, which waits for the statics slice. An added material that is glass, names a hook, or would change the scene's parameter regions or shadow groups is refused by name; so is one that would change how an existing material draws.
   - Meshes: the arena in pages with `vertexSlot` and `indexSlot`, best-fit free lists and 256 KiB pages (E0, E2); replacements rewrite live dynamic records.
   - Statics: touched chunks and merge groups, chunk-owned buffers, bundles recorded again, shadow views invalidated (E3), with its equivalence test after 1 000 random commits.
   - Texture replacements and region writes (`writeTextures` with `refreshMipRegion`).

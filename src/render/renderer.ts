@@ -16,8 +16,8 @@ import { afterSubmitTimer, createGpuTimer, resolveTimer, type GpuTimer } from '.
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES } from '../core/handle.ts';
 import { updateCamera, type Camera } from '../scene/camera.ts';
-import type { SceneContent } from './content-types.ts';
-import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent } from './content-defaults.ts';
+import type { MeshDesc, SceneContent } from './content-types.ts';
+import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
 import {
   createForwardPipelines, DISPLAY_COLOR_FORMAT, ensureForwardVariants, ensureMorphLayouts, materialLayoutFor, type ForwardPipelines,
 } from './forward-pipelines.ts';
@@ -30,6 +30,7 @@ import { createLightList, uploadLights, writeLight, type LightList } from './lig
 import {
   checkMaterialOverride, createMaterialDefaults, createMaterialSet, geometryFeatures, materialFeatures, ALPHA_BLEND,
   FEATURE_GLASS, uploadMaterialParams, type MaterialDefaults, type MaterialSet, materialHookIds,
+  type MaterialHook,
 } from './materials.ts';
 import { createMeshArena, LAYOUT_SKINNED, type MeshArena } from './meshes.ts';
 import { uploadTextures } from './texture-upload.ts';
@@ -71,7 +72,7 @@ export { forwardVariantsFor } from './forward-variants.ts';
 import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, type ShadowSystem } from './shadow-maps.ts';
 import { createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
 import { recordShadowBundles } from './static-world.ts';
-import { createFog, writeFogUniforms, type Fog, type FogDesc } from './fog.ts';
+import { createFog, writeFogUniforms, type Fog, type FogDesc, type FogSpace } from './fog.ts';
 import {
   createAmbientCube, encodeAmbient, initAmbientPass, prepareAmbient, type AmbientCube, type AmbientPass,
 } from './ambient-pass.ts';
@@ -327,6 +328,29 @@ export interface RenderScene {
   readonly meshCount: number;
   readonly staticInstanceCount: number;
   readonly buildMs: number;
+  /**
+   * What an editable scene (SceneOptions.editable) keeps of its build for scene edits (RFC 22, edit-webgpu.ts): its
+   * descriptions by content index as the published edits left them, and what its materials were built with. Null on
+   * a scene built without the option.
+   */
+  readonly edits: SceneEdits | null;
+}
+
+/** The least room for materials an editable scene's material set has (SceneEdits; RFC 22). */
+export const EDITABLE_MATERIALS = 64;
+
+/** RenderScene.edits. */
+export interface SceneEdits {
+  readonly meshes: (MeshDesc | undefined)[];
+  readonly materials: (ResolvedMaterial | undefined)[];
+  readonly textures: (ResolvedTexture | undefined)[];
+  /** The build's stretch twins by mesh (forwardVariantsFor). */
+  readonly twins: Uint8Array;
+  /** createMaterialSet's options as the build passed them. */
+  readonly fogSpace: FogSpace | null;
+  readonly glassFallback: boolean;
+  readonly needsSecondary: boolean;
+  readonly hooks: ReadonlyMap<string, MaterialHook>;
 }
 
 export async function createRenderScene(r: Renderer, content: SceneContent, opts: SceneOptions = {}): Promise<RenderScene> {
@@ -403,6 +427,8 @@ async function buildRenderScene(
   const materials = createMaterialSet(
     device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures, (f) => materialLayoutFor(r.forward, f),
     fogSpace, glassFallback, content.meshes.some(m => m.secondaryUv !== undefined), hookMap,
+    // An editable scene's materials have room for more, so an edit that adds some moves no block (RFC 22).
+    opts.editable === true ? Math.max(EDITABLE_MATERIALS, 2 * content.materials.length) : content.materials.length,
   );
   if (materials.secondaryOf) {
     for (const [i, mesh] of content.meshes.entries()) {
@@ -564,6 +590,10 @@ async function buildRenderScene(
     meshCount: content.meshes.length,
     staticInstanceCount: content.statics.length,
     buildMs: performance.now() - t0,
+    edits: opts.editable === true ? {
+      meshes: [...content.meshes], materials: [...content.materials], textures: [...content.textures], twins, fogSpace, glassFallback,
+      needsSecondary: content.meshes.some(m => m.secondaryUv !== undefined), hooks: hookMap,
+    } : null,
   };
 }
 

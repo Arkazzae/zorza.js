@@ -617,6 +617,10 @@ export interface MaterialSet<P = unknown, G = unknown> {
    * layout on the same parameters, sampler and textures. The same array as bindGroups when there are none.
    */
   readonly shadowBindGroups: G[];
+  /** The full key of each group (materialGroupKeys) to its index in bindGroups: a scene edit's material reuses a group. */
+  readonly keys?: Map<string, number>;
+  /** The plain-layout groups by plain key, made for the shadow pass of KHR_materials_specular materials. */
+  readonly plainGroups?: Map<string, G>;
   /**
    * Per material: the material's half of its feature words (materialFeatures): its texture set (TEX_* bits of the
    * slots that hold a texture, UVX_* bits of those placed on their own, UNLIT), its specular state, FEATURE_ADDITIVE for
@@ -1287,6 +1291,117 @@ export function materialGroupKeys(
   return [key, fullKey];
 }
 
+/** What makes a material's bind groups (createMaterialSet, and a scene edit's materials). */
+export interface MaterialGroupContext {
+  readonly device: GPUDevice;
+  readonly layout: GPUBindGroupLayout;
+  readonly defaults: MaterialDefaults;
+  readonly params: GPUBuffer;
+  readonly featureLayout?: (groupFeatures: number) => GPUBindGroupLayout;
+  /** By texture index; a missing one is not referred to. */
+  readonly textures: readonly (GPUTexture | undefined)[];
+  readonly textureDescs: readonly (Pick<ResolvedTexture, 'name' | 'usage'> | undefined)[];
+}
+
+/**
+ * The bind group of material `i`, the first of its full key, to be group `groupIndex` of the set, and the
+ * plain-layout group the shadow pass binds for it:
+ * the same group, or for a KHR_materials_specular material one made for its plain key unless `plain` has it (made
+ * groups are added to `plain`).
+ */
+export function makeMaterialGroup(
+  ctx: MaterialGroupContext, m: ResolvedMaterial, i: number, word: number, key: string, plain: Map<string, GPUBindGroup>, groupIndex: number,
+  hookGroup = 0,
+): { readonly group: GPUBindGroup; readonly plain: GPUBindGroup } {
+  const { device, layout, defaults, params, featureLayout, textures, textureDescs } = ctx;
+  const sampler = materialSamplerState(m);
+  const spec = featureSpecular(word), sp = m.specular ?? {};
+  const glass = word & FEATURE_GLASS ? m.glass! : null;
+  const transmission = word & FEATURE_TRANSMISSION_MAP ? glass?.transmissionTexture : undefined;
+  const thickness = word & FEATURE_THICKNESS_MAP ? glass?.thicknessTexture : undefined;
+  // A texture fits a slot when its GPU format does: base colour, emissive and specular share
+  // rgba8unorm-srgb (one image may feed all), normal and ORM have their own formats.
+  const pick = (index: number | undefined, usage: TextureDesc['usage'], fallback: GPUTexture): GPUTexture => {
+    if (index === undefined || index === null) return fallback;
+    const t = textures[index] ?? fail(`material ${i} (${m.name}): texture ${index} is not in the scene`);
+    if (sampledFormat(t.format) !== fallback.format) {
+      fail(`texture ${textureDescs[index]?.name} (${textureDescs[index]?.usage}, ${t.format}) cannot be used as ${usage} (${fallback.format})`);
+    }
+    return t;
+  };
+  const label = `material set ${groupIndex}`;
+  const entries: GPUBindGroupEntry[] = [
+    { binding: 0, resource: { buffer: params } },
+    { binding: 1, resource: materialSampler(device, defaults, sampler) },
+    { binding: 2, resource: pick(m.baseColorTexture, 'baseColor', defaults.white).createView() },
+    { binding: 3, resource: pick(m.normalTexture, 'normal', defaults.flatNormal).createView() },
+    { binding: 4, resource: pick(m.ormTexture, 'orm', defaults.whiteLinear).createView() },
+    { binding: 5, resource: pick(m.emissiveTexture, 'emissive', defaults.white).createView() },
+  ];
+  let plainGroup = plain.get(key);
+  if (spec === 0 || plainGroup === undefined) {
+    // A vertex hook with parameters reads them through a layout of its own (materialHookGroup).
+    if (hookGroup !== 0 && !featureLayout) fail(`material ${i} (${m.name}): a vertex hook with parameters needs the extended material layout`);
+    const plainLayout = hookGroup === 0 ? layout : featureLayout!(hookGroup);
+    plainGroup = device.createBindGroup({ label: `${label}${spec === 0 ? '' : '.shadow'}`, layout: plainLayout, entries });
+    plain.set(key, plainGroup);
+  }
+  if (spec === 0) return { group: plainGroup, plain: plainGroup };
+  if (!featureLayout) fail(`material ${i} (${m.name}): KHR_materials_specular or glass needs the extended material layout`);
+  const group = device.createBindGroup({
+    label,
+    layout: featureLayout(groupFeatures(word) | hookGroup),
+    entries: [
+      ...entries,
+      { binding: 6, resource: pick(sp.texture, 'specular', defaults.white).createView() },
+      { binding: 7, resource: pick(sp.colorTexture, 'specular', defaults.white).createView() },
+      ...(glass === null ? [] : [
+        { binding: 8, resource: pick(transmission, 'transmission', defaults.whiteLinear).createView() },
+        { binding: 9, resource: pick(thickness, 'thickness', defaults.whiteLinear).createView() },
+      ]),
+    ],
+  });
+  return { group, plain: plainGroup };
+}
+
+/**
+ * Copies material i of `tables` (built for `n` materials) into slot i of `set`, for each i of `indices`: its parameter
+ * blocks, at the set's stride, and its per-material entries; the blocks are marked for upload. This is how a scene edit
+ * adds materials within the set's capacity (RFC 22). Their bind group indices are the caller's to set.
+ */
+export function writeMaterialSlots<P, G>(set: MaterialSet<P, G>, tables: MaterialTables, n: number, indices: readonly number[]): void {
+  const regions = n === 0 ? 1 : tables.data.length / (MATERIAL_FLOATS * n), N = set.count;
+  if (set.data.length !== MATERIAL_FLOATS * regions * N) fail(`material set: ${regions} parameter regions do not fit the set's`);
+  let lo = Infinity, hi = -Infinity;
+  const names = set.names as string[];
+  for (const i of indices) {
+    if (!(i >= 0 && i < N && i < n)) fail(`material set: slot ${i} is outside the set (${N}) or the tables (${n})`);
+    for (let k = 0; k < regions; k++) {
+      const from = (k * n + i) * MATERIAL_FLOATS, to = (k * N + i) * MATERIAL_FLOATS;
+      set.data.set(tables.data.subarray(from, from + MATERIAL_FLOATS), to);
+      lo = Math.min(lo, to);
+      hi = Math.max(hi, to + MATERIAL_FLOATS);
+    }
+    set.featuresOf[i] = tables.featuresOf[i];
+    set.alphaOf[i] = tables.alphaOf[i];
+    set.doubleSidedOf[i] = tables.doubleSidedOf[i];
+    set.uvFold[i] = tables.uvFold[i];
+    set.uv.set(tables.uv.subarray(i * 4, i * 4 + 4), i * 4);
+    set.uvBakeOf[i] = tables.uvBakeOf[i];
+    names[i] = tables.names[i];
+    set.animatedOf[i] = tables.animatedOf[i];
+    set.unseen.set(tables.unseen.subarray(i * 6, i * 6 + 6), i * 6);
+    set.unseenIdentity[i] = tables.unseenIdentity[i];
+    if (set.hookOf) set.hookOf[i] = tables.hookOf[i];
+    if (set.noCastOf) set.noCastOf[i] = tables.noCastOf[i];
+    if (set.secondaryOf && tables.secondaryOf) set.secondaryOf[i] = tables.secondaryOf[i];
+  }
+  if (lo < hi) {
+    set.dirtyFirst = set.dirtyEnd > set.dirtyFirst ? Math.min(set.dirtyFirst, lo) : lo;
+    set.dirtyEnd = Math.max(set.dirtyEnd, hi);
+  }
+}
+
 /**
  * `tables` (of `n` materials) with room for `capacity`: every per-material array that long, its slots past `n` zero
  * (no hook, casting, opaque) or empty names, and the parameter regions at stride `capacity` instead of `n` (block k of
@@ -1338,68 +1453,24 @@ export function createMaterialSet(
   const plain = new Map<string, GPUBindGroup>();
   const shadowBindGroups: GPUBindGroup[] = tables.specular ? [] : bindGroups;
   const params = createBufferWithData(device, mem, 'material params', data, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
-  // A texture fits a slot when its GPU format does: base colour, emissive and specular share
-  // rgba8unorm-srgb (one image may feed all), normal and ORM have their own formats.
-  const pick = (index: number | undefined, usage: TextureDesc['usage'], fallback: GPUTexture): GPUTexture => {
-    if (index === undefined || index === null) return fallback;
-    if (sampledFormat(textures[index].format) !== fallback.format) {
-      fail(`texture ${textureDescs[index].name} (${textureDescs[index].usage}, ${textures[index].format}) cannot be used as ${usage} (${fallback.format})`);
-    }
-    return textures[index];
-  };
+  const ctx: MaterialGroupContext = { device, layout, defaults, params, featureLayout, textures, textureDescs };
   for (let i = 0; i < n; i++) {
     const m = descs[i];
-    const sampler = materialSamplerState(m);
     const hookGroup = materialHookGroup(m, hooks);
-    const [key, fullKey] = materialGroupKeys(m, i, tables, sampler, hookGroup);
-    const word = featuresOf[i], spec = featureSpecular(word), sp = m.specular ?? {};
-    const glass = word & FEATURE_GLASS ? m.glass! : null;
-    const transmission = word & FEATURE_TRANSMISSION_MAP ? glass?.transmissionTexture : undefined;
-    const thickness = word & FEATURE_THICKNESS_MAP ? glass?.thicknessTexture : undefined;
+    const [key, fullKey] = materialGroupKeys(m, i, tables, materialSamplerState(m), hookGroup);
     let g = keys.get(fullKey);
     if (g === undefined) {
       g = bindGroups.length;
       keys.set(fullKey, g);
-      const entries: GPUBindGroupEntry[] = [
-        { binding: 0, resource: { buffer: params } },
-        { binding: 1, resource: materialSampler(device, defaults, sampler) },
-        { binding: 2, resource: pick(m.baseColorTexture, 'baseColor', defaults.white).createView() },
-        { binding: 3, resource: pick(m.normalTexture, 'normal', defaults.flatNormal).createView() },
-        { binding: 4, resource: pick(m.ormTexture, 'orm', defaults.whiteLinear).createView() },
-        { binding: 5, resource: pick(m.emissiveTexture, 'emissive', defaults.white).createView() },
-      ];
-      let plainGroup = plain.get(key);
-      if (spec === 0 || plainGroup === undefined) {
-        if (hookGroup !== 0 && !featureLayout) fail(`material ${i} (${m.name}): a vertex hook with parameters needs the extended material layout`);
-        const plainLayout = hookGroup === 0 ? layout : featureLayout!(hookGroup);
-        plainGroup = device.createBindGroup({ label: `material set ${g}${spec === 0 ? '' : '.shadow'}`, layout: plainLayout, entries });
-        plain.set(key, plainGroup);
-      }
-      if (spec === 0) {
-        bindGroups.push(plainGroup);
-      } else {
-        if (!featureLayout) fail(`material ${i} (${m.name}): KHR_materials_specular or glass needs the extended material layout`);
-        bindGroups.push(device.createBindGroup({
-          label: `material set ${g}`,
-          layout: featureLayout(groupFeatures(featuresOf[i]) | hookGroup),
-          entries: [
-            ...entries,
-            { binding: 6, resource: pick(sp.texture, 'specular', defaults.white).createView() },
-            { binding: 7, resource: pick(sp.colorTexture, 'specular', defaults.white).createView() },
-            ...(glass === null ? [] : [
-              { binding: 8, resource: pick(transmission, 'transmission', defaults.whiteLinear).createView() },
-              { binding: 9, resource: pick(thickness, 'thickness', defaults.whiteLinear).createView() },
-            ]),
-          ],
-        }));
-      }
-      if (shadowBindGroups !== bindGroups) shadowBindGroups.push(plainGroup);
+      const made = makeMaterialGroup(ctx, m, i, featuresOf[i], key, plain, g, hookGroup);
+      bindGroups.push(made.group);
+      if (shadowBindGroups !== bindGroups) shadowBindGroups.push(made.plain);
     }
     bindGroupOf[i] = g;
   }
   device.queue.writeBuffer(params, 0, data);
   return {
-    params, count: capacity, bindGroups, shadowBindGroups, featuresOf, bindGroupOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names,
+    params, count: capacity, bindGroups, shadowBindGroups, keys, plainGroups: plain, featuresOf, bindGroupOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names,
     data, dirtyFirst: 0, dirtyEnd: 0, animatedOf, unseen, unseenIdentity, hookOf: tables.hookOf, noCastOf: tables.noCastOf,
     ...(tables.hookParamsOf ? { hookParamsOf: tables.hookParamsOf } : {}),
     ...(tables.secondaryOf ? { secondaryOf: tables.secondaryOf } : {}),
