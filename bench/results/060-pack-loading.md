@@ -1,6 +1,6 @@
 # Pack loading with compressed textures
 
-This is the "Pack loading" release check of [plan 0.6.0](../../docs/development/plan-0.6.0.md#release-checks) for the plan row "GPU-compressed textures in packs". It was run at revision 7015b8a on an Apple M5 in Chrome 158.0.8127.36 (headless, 1920 × 1080, DPR 1, tier `high`), with WebGPU on Metal and WebGL 2 on ANGLE's Metal renderer. The pack is the example [`foliage.bin`](../gen/compressed-pack.ts): a 512 × 512 masked leaf sheet (sRGB) and a 512 × 512 normal map, each with its BC7 or BC5 variant beside the PNG image.
+This is the "Pack loading" release check of [plan 0.6.0](../../docs/development/plan-0.6.0.md#release-checks) for the plan row "GPU-compressed textures in packs". It was run at revision 2895925 (feat(scene): check each staged description as createScene does) on an Apple M5 in Chrome 158.0.8127.36 (headless, 1920 × 1080, DPR 1, tier `high`), with WebGPU on Metal and WebGL 2 on ANGLE's Metal renderer. The pack is the example [`foliage.bin`](../gen/compressed-pack.ts): a 512 × 512 masked leaf sheet (sRGB) and a 512 × 512 normal map, each with its BC7 or BC5 variant beside the PNG image.
 
 ## Loading
 
