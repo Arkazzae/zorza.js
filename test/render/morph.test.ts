@@ -350,7 +350,7 @@ test('dynamic instances: a block per slot, kept through reuse; weights uploaded 
   assert.equal(set.itemVariant[set.firstItem[a]], twin);
   // Mesh defaults (0, 0): a header alone; b's one active target: header and one entry.
   assert.deepEqual(morphUploads(), [16, 32]);
-  const gpu = words(morph.buffer), gf = new Float32Array(gpu.buffer);
+  const gpu = words(set.stores.morph!.store.buffer), gf = new Float32Array(gpu.buffer);
   const hb = morph.blockOf[b];
   assert.deepEqual([gpu[hb * 4], gpu[hb * 4 + 1], gpu[hb * 4 + 2], gpu[hb * 4 + 3]], [1, mm.base[1], mm.stride[1], mm.words[1]]);
   assert.equal(gpu[(hb + 1) * 4], 0);
@@ -434,13 +434,14 @@ test('a scene with morph targets: statics drawn as instances with their weights,
   // More morphed instances than the first blocks hold, spawned between frames under the shadowed light: the
   // blocks grow, and the forward and shadow bind groups are made again on the new buffer before anything draws.
   const morph = scene.internal.dynamic.morph!;
-  const first = morph.buffer;
+  const store = scene.internal.dynamic.stores.morph!.store;
+  const first = store.buffer;
   const many: number[] = [];
   for (let i = 0; i < 24; i++) {
     many.push(scene.spawn(1, { morphWeights: [i / 24, 1 - i / 24] }));
     scene.setPosition(many[i], (i % 6) - 3, 0, -1 - Math.floor(i / 6));
   }
-  assert.ok(morph.capacity > 16 && morph.buffer !== first);
+  assert.ok(morph.capacity > 16 && store.buffer !== first);
   for (let f = 0; f < 3; f++) {
     for (const m of many) scene.setMorphWeights(m, [0.1 * f, 0.5]);
     engine.frame(scene, camera, 100 + f * 16);

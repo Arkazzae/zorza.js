@@ -211,7 +211,7 @@ function ensureCasterCapacity(sys: ShadowSystem): void {
     sys.orderBuffer = replaceBuffer(sys.device, sys.mem, sys.orderBuffer, 'shadow caster order', sys.order.byteLength, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
     sys.dynGroup = null;
   }
-  const morph = dyn.morph !== null ? dyn.morph.buffer : null;
+  const morph = dyn.stores.morph !== null ? dyn.stores.morph.store.buffer : null;
   if (sys.dynGroup === null || dyn.stores.recordBuffer !== sys.dynRecords || dyn.stores.transformBuffer !== sys.dynTransforms || dyn.stores.jointBuffer !== sys.dynJoints
     || morph !== sys.dynMorph) {
     sys.dynRecords = dyn.stores.recordBuffer; sys.dynTransforms = dyn.stores.transformBuffer; sys.dynJoints = dyn.stores.jointBuffer; sys.dynMorph = morph;

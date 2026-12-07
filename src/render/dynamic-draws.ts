@@ -100,7 +100,8 @@ import {
 import { ALPHA_BLEND, ALPHA_MASK, FEATURE_GLASS, FEATURE_LOW, FEATURE_MIRROR, checkMaterialOverride, overrideFits, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, MI_UV0, type GeometryTable, type MeshArena } from './meshes.ts';
 import {
-  createDynamicMorph, growMorphSlots, initMorph, setMorphWeights, uploadMorph, type DynamicMorph, type MorphMeshes,
+  createDynamicMorph, createWebGpuMorphStore, growMorphSlots, initMorph, setMorphWeights, uploadMorph, type DynamicMorph, type MorphBlockStore,
+  type MorphMeshes, type MorphTables, type WebGpuMorphStore,
 } from './morph.ts';
 import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
 import { staticAxes, staticUniform } from './static-merge.ts';
@@ -221,6 +222,8 @@ export interface DynamicStores {
   resize(store: number, bytes: number): void;
   /** Called after resizes (and a new joint buffer): remake whatever refers to the stores. */
   rebind(): void;
+  /** The morph blocks' store grew (DynamicMorph.replaced): remake whatever binds it. */
+  morphGrown?(): void;
 }
 
 /** The WebGPU stores: storage buffers and the draw group (group 2) that binds them with the joints. */
@@ -234,7 +237,7 @@ export interface WebGpuDynamicStores extends DynamicStores {
   orderBuffer: GPUBuffer;
   bindGroup: GPUBindGroup;
   /** The set's morph state (DynamicSet.morph), whose buffers the morph group binds; null without morph targets. */
-  morph: DynamicMorph | null;
+  morph: DynamicMorph<WebGpuMorphStore> | null;
   morphLayout: GPUBindGroupLayout | null;
   morphDeltas: GPUBuffer | null;
   morphBindGroup: GPUBindGroup | null;
@@ -481,7 +484,7 @@ function makeMorphBindGroup(set: WebGpuDynamicStores): GPUBindGroup {
       { binding: 2, resource: { buffer: set.jointBuffer } },
       { binding: 3, resource: { buffer: set.orderBuffer } },
       { binding: 4, resource: { buffer: set.morphDeltas! } },
-      { binding: 5, resource: { buffer: set.morph!.buffer } },
+      { binding: 5, resource: { buffer: set.morph!.store.buffer } },
     ],
   });
 }
@@ -492,15 +495,18 @@ function makeMorphBindGroup(set: WebGpuDynamicStores): GPUBindGroup {
  */
 export function enableDynamicMorph(set: DynamicSet<WebGpuDynamicStores>, mm: MorphMeshes, layout: GPUBindGroupLayout): void {
   const g = set.stores;
-  set.morph = g.morph = createDynamicMorph(g.device, g.mem, mm, set.capacity, 16);
+  set.morph = g.morph = createDynamicMorph(mm, set.capacity, 16, bytes => createWebGpuMorphStore(g.device, g.mem, bytes));
   g.morphLayout = layout;
   g.morphDeltas = mm.buffer;
   g.morphBindGroup = makeMorphBindGroup(g);
 }
 
-/** The WebGPU stores of a set that has morph targets (only WebGPU sets do: enableDynamicMorph). */
-function morphStores(set: DynamicSet): WebGpuDynamicStores {
-  return set.stores as unknown as WebGpuDynamicStores;
+/**
+ * Gives the set morph target blocks on any backend (a scene with morph targets, at build): `mm` the scene's tables,
+ * `makeStore` the GPU copy of the blocks (the stores' morphGrown is called when it grows). Load time.
+ */
+export function enableDynamicMorphOn<S extends DynamicStores>(set: DynamicSet<S>, mm: MorphTables, makeStore: (bytes: number) => MorphBlockStore): void {
+  set.morph = createDynamicMorph(mm, set.capacity, 16, makeStore);
 }
 
 const STORE_LABELS: readonly string[] = ['dynamic records', 'dynamic transforms', 'dynamic draw order'];
@@ -517,6 +523,7 @@ export function createWebGpuDynamicStores(
   const g: WebGpuDynamicStores = {
     device, mem, layout, jointBuffer, recordBuffer: buffers[0], transformBuffer: buffers[1], orderBuffer: buffers[2],
     bindGroup: null as unknown as GPUBindGroup, morph: null, morphLayout: null, morphDeltas: null, morphBindGroup: null,
+    morphGrown() { if (g.morph !== null) g.morphBindGroup = makeMorphBindGroup(g); },
     write(store, byteOffset, data, dataOffset, bytes) {
       g.device.queue.writeBuffer(store === STORE_RECORDS ? g.recordBuffer : store === STORE_TRANSFORMS ? g.transformBuffer : g.orderBuffer, byteOffset, data, dataOffset, bytes);
     },
@@ -889,9 +896,8 @@ function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOp
   if (set.morph !== null) {
     const w = opts.morphWeights;
     if (w !== undefined && w.length !== set.morph.meshes.targets[mesh]) fail(`spawn: ${w.length} morph weights for mesh ${mesh}, which has ${set.morph.meshes.targets[mesh]} targets`);
-    const g = morphStores(set);
-    initMorph(g.device, g.mem, set.morph, slot, mesh, w);
-    if (set.morph.replaced) g.morphBindGroup = makeMorphBindGroup(g);
+    initMorph(set.morph, slot, mesh, w);
+    if (set.morph.replaced) { set.morph.replaced = false; set.stores.morphGrown?.(); }
   } else if (opts.morphWeights !== undefined) fail(`spawn: morph weights given for mesh ${mesh}, which has no morph targets`);
   if (set.st !== null) initStretch(set.st, slot, set.st.listed[mesh] === 1);
   // The identity UV transform (a set that never had one has nothing to reset).
@@ -1991,7 +1997,7 @@ export function prepareDynamic(
   // Morph blocks whose weights changed (only in a scene with morph targets).
   if (set.morph !== null && set.morph.dirtyCount > 0) {
     set.uploadWrites += set.morph.dirtyCount;
-    uploadBytes += uploadMorph(morphStores(set).device, set.morph);
+    uploadBytes += uploadMorph(set.morph);
   }
   if (set.orderDirty) rebuildOrder(set);
   set.listOps = 0;
