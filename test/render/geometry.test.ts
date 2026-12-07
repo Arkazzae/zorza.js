@@ -194,6 +194,16 @@ test('static merge: meshes above the vertex limit stay instanced', () => {
   assert.ok(MERGE_MAX_VERTICES >= 4096);
 });
 
+test('static merge: a mesh with vertex attributes of its own stays instanced, an empty list does not count', () => {
+  const mk = (): MeshDesc => { const b = builder(); box(b, 1, 1, 1, 1); return finish(b, 'b', { material: 0 }); };
+  const plain = mk(), empty = { ...mk(), attributes: [] };
+  const bent = { ...mk(), attributes: [{ name: 'bend', size: 1 as const, data: new Uint8Array(plain.vertexCount * 4) }] };
+  const at = (x: number, mesh: number) => ({ mesh, position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: 1 });
+  const r = mergeStatics({ meshes: [plain, bent, empty], statics: [at(0, 0), at(2, 1), at(4, 2)], mergeableMaterial: () => true });
+  assert.deepEqual(r.instanced, [1]);
+  assert.deepEqual(r.merged.map(g => g.sources), [[0, 2]]);
+});
+
 test('static plan: chunks follow a uniform grid and merging never crosses chunks', () => {
   const mk = (): MeshDesc => { const b = builder(); box(b, 1, 1, 1, 1); return finish(b, 'b', { material: 0 }); };
   const meshes = Array.from({ length: 6 }, mk);

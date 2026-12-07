@@ -95,7 +95,8 @@ interface Unit {
 
 /**
  * Whether static `si` stays instanced rather than merged: its mesh is placed more than once (`uses` counts the
- * placements per mesh), skinned, over `maxVertices` vertices or has morph targets, or one of its materials may not be
+ * placements per mesh), skinned, over `maxVertices` vertices, or has morph targets, a secondary UV set or vertex
+ * attributes of its own, or one of its materials may not be
  * merged. mergeStatics decides with it, and the scene build asks it ahead (which placements with a per-axis scale need
  * stretch twins).
  */
@@ -105,9 +106,9 @@ export function staysInstanced(
 ): boolean {
   const s = statics[si], m = meshes[s.mesh];
   const materialOf = (k: number): number => s.materials?.[k] ?? m.submeshes[k].material;
-  // Keep the vertex order of meshes with morph deltas or an independent material UV stream.
+  // Keep the vertex order of meshes with morph deltas, an independent material UV stream or vertex attributes of their own.
   return !(uses[s.mesh] === 1 && m.layout === 'static' && m.vertexCount <= maxVertices && m.morph === undefined && m.secondaryUv === undefined
-    && m.submeshes.every((_, k) => mergeableMaterial(materialOf(k))));
+    && !m.attributes?.length && m.submeshes.every((_, k) => mergeableMaterial(materialOf(k))));
 }
 
 export function mergeStatics(input: MergeInput): MergeResult {

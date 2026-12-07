@@ -20,6 +20,13 @@ export interface SubmeshDesc {
   readonly material: number;
 }
 
+/** A mesh's own vertex attribute: `size` little-endian float32 values a vertex, in vertex order (MeshInput.attributes). */
+export interface VertexAttributeDesc {
+  readonly name: string;
+  readonly size: 1 | 2 | 3 | 4;
+  readonly data: Uint8Array;
+}
+
 export interface MeshDesc {
   readonly name: string;
   readonly layout: VertexLayoutName;
@@ -59,6 +66,12 @@ export interface MeshDesc {
   readonly vertexColors?: boolean;
   /** Optional second set of material coordinates, two little-endian float32 values per vertex. */
   readonly secondaryUv?: Uint8Array;
+  /**
+   * The mesh's own vertex attributes, in order (MeshInput.attributes, TocMesh.attributes), read by name by shader hooks
+   * and materials; names and sizes take part in pipeline and batch compatibility. A mesh with attributes is never merged
+   * into static geometry.
+   */
+  readonly attributes?: readonly VertexAttributeDesc[];
   /**
    * Morph targets (glTF primitive targets): per-vertex deltas the vertex shader adds, weighted by the
    * instance's morph weights, before skinning. A mesh with them draws with pipeline variants of its own
