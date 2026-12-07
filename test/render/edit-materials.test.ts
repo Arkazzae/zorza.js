@@ -7,7 +7,7 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
 import type { MaterialDesc, TextureDesc } from '../../src/render/content-types.ts';
 import type { HookDesc } from '../../src/render/hooks.ts';
-import { MATERIAL_FLOATS } from '../../src/render/material-layout.ts';
+import { MATERIAL_FLOATS, REGION_HOOK } from '../../src/render/material-layout.ts';
 import { EDITABLE_MATERIALS, type RenderScene } from '../../src/render/renderer.ts';
 import type { SceneEdit } from '../../src/scene/edits.ts';
 import { countDynamicReferences } from '../../src/scene/edit-references.ts';
@@ -329,9 +329,12 @@ test('webgpu: an edit past the room grows the set: blocks as a fresh build has t
     for (const b of [...gpu.world.opaqueBundles, ...gpu.world.blendBundles, ...gpu.world.shadowBundles]) if (b !== null) assert.ok(!bundles.includes(b));
     assert.equal(gpu.world.chunkCount, 4);
     assert.equal(gpu.arena.geometry.material[gpu.arena.firstGeometry[gpu.meshArena![mesh]]], gpu.materialSlot![first + 69]);
-    // The fresh build of the same materials: every block but the moved one the same, at its own stride.
+    // The fresh build of the same materials, given the same placement as a write after the growth: every block the
+    // same, at its own stride.
+    scene.setTextureTransform(1, 'baseColor', 0.1, 0.2, 0.3, 1.5, 1.5);
     const fresh = await engine.createScene(grownContent([BASE, SPIN, GLAZE, ...tinted(70)]));
-    for (let i = 0; i < 73; i++) if (i !== 1) assert.deepEqual(blocks(gpu, i), blocks(fresh.internal, i), `material ${i}`);
+    fresh.setTextureTransform(1, 'baseColor', 0.1, 0.2, 0.3, 1.5, 1.5);
+    for (let i = 0; i < 73; i++) assert.deepEqual(blocks(gpu, i), blocks(fresh.internal, i), `material ${i}`);
     fresh.destroy();
     // Frames draw every chunk and an instance of an added material (the fake checks no destroyed buffer is bound).
     scene.spawn(0, { materials: [first + 69] });
@@ -401,6 +404,103 @@ test('webgpu: a set whose build has a hook sampling textures grows, its group ma
     lookAt(camera, 300, 40, 60, 300, 0, 0);
     engine.frame(scene, camera, 48);
     assert.equal(engine.stats.gpuErrors, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+/** A surface hook that casts no shadow: its materials' statics go in chunks without shadows (static-world.ts). */
+const GHOST: HookDesc = { name: 'ghost', castShadows: false, wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }' };
+/** A vertex hook that casts and reads a parameter: the shadow views then read the parameters at the set's stride. */
+const LIFT: HookDesc = {
+  name: 'lift', castShadows: true, maxDisplacement: 1, params: { k: 'f32' },
+  wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, v.params.k, 0.0), v.normal, v.tangent); }',
+};
+const painted = buildMesh({
+  name: 'painted', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0],
+  colors: [1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1],
+});
+/** A scene with a hooked material that casts no shadow (material 1), placed apart from the ground. */
+const ghostly = (materials: MaterialDesc[] = []): SceneContent => ({
+  meshes: [panel, { ...panel, name: 'veil', submeshes: [{ ...panel.submeshes[0], material: 1 }] }], textures: [pixels('base', 2)],
+  materials: [BASE, { name: 'ghost', unlit: true, hook: 'ghost' }, ...materials],
+  statics: [{ mesh: 0 }, { mesh: 1, position: [300, 0, 0] }],
+  lights: [{ kind: 'directional', direction: [-0.3, -1, -0.2], color: [1, 1, 1], intensity: 2, castShadows: true }],
+});
+/** The chunk static `i` of the scene's edit state is in, and whether it casts. */
+function casts(gpu: RenderScene, i: number): number {
+  return gpu.world.chunkCasts[gpu.edits!.statics.chunks.chunkOf[i]];
+}
+
+test('webgpu: a material in the slot a released hooked one held draws and casts as its own, its variants compiled', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    const scene = await engine.createScene(ghostly(), { editable: true, hooks: [GHOST], keepMergedSources: true });
+    const gpu = scene.internal;
+    let t = 0;
+    const publish = async (stage: (e: SceneEdit) => void): Promise<void> => {
+      const edit = scene.edit();
+      stage(edit);
+      const done = edit.commit();
+      await settle();
+      engine.frame(scene, camera, t += 16);
+      await done;
+    };
+    engine.frame(scene, camera, t += 16);
+    assert.equal(casts(gpu, 1), 0, 'the hook casts no shadow');
+    await publish((e) => e.removeStatics(0));
+    await publish((e) => e.release({ meshes: [1], materials: [1] }));
+    // A mask, double-sided material no live one matches takes slot 1, on a vertex-colour mesh the scene had none of.
+    let mesh = -1, first = -1;
+    await publish((e) => {
+      first = e.addMaterials([{ name: 'leaf', unlit: true, alphaMode: 'mask', doubleSided: true, baseColorTexture: 0 }]);
+      mesh = e.addMeshes([{ ...painted, submeshes: [{ ...painted.submeshes[0], material: first }] }]);
+      e.addStatics([{ mesh, position: [600, 0, 0] }]);
+    });
+    assert.equal(gpu.materialSlot![first], 1);
+    const s = gpu.edits!.statics.chunks.statics.length - 1;
+    assert.equal(casts(gpu, s), 1, 'its chunk casts');
+    lookAt(camera, 600, 20, 30, 600, 0, 0);
+    engine.frame(scene, camera, t += 16);
+    scene.spawn(mesh);
+    engine.frame(scene, camera, t += 16);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.equal(engine.stats.gpuErrors, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+test('webgpu: the edit that grows the set: a static past the old room casts, the shadow views read the new stride', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    const lifted = ghostly([{ name: 'lifted', unlit: true, hook: 'lift', hookParams: { k: 0.5 } }]);
+    const scene = await engine.createScene({ ...lifted, statics: [...(lifted.statics ?? []), { mesh: 0, position: [0, 0, 300], materials: [2] }] }, { editable: true, hooks: [GHOST, LIFT] });
+    const gpu = scene.internal;
+    engine.frame(scene, camera, 16);
+    assert.equal(gpu.shadows.materialStride, EDITABLE_MATERIALS);
+    const edit = scene.edit();
+    const first = edit.addMaterials(tinted(70));
+    edit.addStatics([{ mesh: 0, position: [600, 0, 0], materials: [first + 69] }]);
+    const done = edit.commit();
+    await settle();
+    engine.frame(scene, camera, 32);
+    await done;
+    assert.ok(gpu.materialSlot![first + 69] >= EDITABLE_MATERIALS);
+    assert.equal(casts(gpu, gpu.edits!.statics.chunks.statics.length - 1), 1);
+    // The shadow views read the parameters at the grown stride, and a hook parameter written after lands there.
+    assert.equal(gpu.shadows.materialStride, 128);
+    scene.setHookParam(2, 'k', 0.75);
+    assert.equal(gpu.materials.data[(REGION_HOOK * 128 + 2) * MATERIAL_FLOATS], 0.75);
+    engine.frame(scene, camera, 48);
     engine.destroy();
     assert.deepEqual(fake.misuse, []);
   } finally {

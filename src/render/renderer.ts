@@ -362,8 +362,11 @@ export interface SceneStaticEdits {
   readonly merge: boolean;
   /** Whether a material's placements may be merged, read from a material set (the scene's, or a prepare's view of it). */
   readonly mergeable: (set: MaterialSet, material: number) => boolean;
-  /** The build's: materials whose hook casts no shadow put their statics in chunks of their own. */
-  readonly noCast: ((material: number) => boolean) | null;
+  /**
+   * Whether a material's hook casts no shadow, read from a material set as `mergeable` is: such a material puts its
+   * statics in chunks of their own. Null when the build had none (an edit adds no hooked material).
+   */
+  readonly noCast: ((set: MaterialSet, material: number) => boolean) | null;
   /** buildStaticWorld's inputs that every chunk an edit records again shares with the build. */
   readonly world: Omit<StaticWorldInput, 'mem' | 'arena' | 'materials' | 'statics' | 'plan' | 'mergedMeshBase' | 'pages'>;
   /** Per chunk an edit recorded again: the GPU objects it made for it (released when the chunk is recorded again). */
@@ -672,7 +675,7 @@ async function buildRenderScene(
     statics: {
       chunks: staticChunksOfBuild(content.meshes, content.statics, plan, chunkSize, noCast), chunkSize, merge: opts.mergeStatics !== false,
       mergeable: (set, m) => set.alphaOf[m] !== ALPHA_BLEND && !(set.hookOf !== undefined && set.hookOf[m] !== 0 && r.forward.hooks.list[set.hookOf[m]]!.vertex),
-      noCast,
+      noCast: noCast === null ? null : (set, m) => (set.noCastOf?.[m] ?? 0) !== 0,
       world: {
         device, forward: r.forward, colorFormat, frameBindGroup, jointBuffer: staticJoints, morph, morphLayout: r.forward.morphDrawLayout,
         ...(hookStreams !== undefined ? { hookStreams } : {}), fields: fieldLayout,

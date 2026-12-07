@@ -105,7 +105,9 @@ export function prepareStatics(
   for (const i of plan.removeStatics) {
     if (st.chunks.spawned.has(i)) fail(`scene edit: static ${i} is drawn as a dynamic instance (glass), which an edit does not remove yet`);
   }
-  const { chunks, touched } = editStaticChunks(st.chunks, content, first, added, plan.removeStatics, st.chunkSize, st.noCast);
+  // Read from the set as the edit leaves it: a slot it gives a material, or one past a grown set's old room.
+  const noCast = st.noCast === null ? null : (m: number): boolean => st.noCast!(materials, m);
+  const { chunks, touched } = editStaticChunks(st.chunks, content, first, added, plan.removeStatics, st.chunkSize, noCast);
   const mergeable = (m: number): boolean => st.mergeable(materials, m);
   const recorded: PreparedStatics['recorded'][number][] = [];
   for (const c of touched) {
@@ -114,7 +116,7 @@ export function prepareStatics(
       if (freeRange(meshes.vertexPools[old.layout], old.vertex)) meshes.emptied.push({ vertex: true, slot: old.vertex.page * 2 + old.layout });
       if (freeRange(meshes.indexPools[old.format], old.index)) meshes.emptied.push({ vertex: false, slot: old.index.page * 2 + old.format });
     }
-    const { statics, plan: alone } = planChunk(chunks, c, content, st.chunkSize, st.merge, mergeable, st.noCast);
+    const { statics, plan: alone } = planChunk(chunks, c, content, st.chunkSize, st.merge, mergeable, noCast);
     if (statics.length === 0) { recorded.push({ chunk: c, world: null, objects: [], merged: [] }); continue; }
     // An instanced placement of a mesh the build merged everywhere, and so never uploaded: its bytes go up now.
     for (const si of alone.instanced) {

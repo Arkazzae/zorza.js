@@ -111,7 +111,11 @@ async function prepareMeshes(
   // had none of (vertex colours, a skinned layout) needs ones the build did not compile. Load work, inside the mark.
   const all = Array.from({ length: materials?.n ?? edits.materials.length }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
   materials?.descs.forEach((m, k) => { all[materials.indices[k]] = m; });
-  const hookOf = scene.materials.hookOf?.subarray(0, all.length);
+  // Each slot's hook as the edit leaves it: a slot this edit gives a material has its hook, not the one a released
+  // material had there, and a slot no live material holds has none.
+  const hooks = materials?.tables.hookOf ?? scene.materials.hookOf;
+  const live = (i: number): boolean => edits.materials[i] !== undefined || (materials?.indices.includes(i) ?? false);
+  const hookOf = hooks === undefined ? undefined : Uint8Array.from(all, (_, i) => (live(i) ? hooks[i] : 0));
   const variants = forwardVariantsFor({ meshes: descs, materials: all }, r.forward, edits.fogSpace, undefined, edits.glassFallback, hookOf);
   beginLoad(r.cache);
   try {
