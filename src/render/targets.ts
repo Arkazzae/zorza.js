@@ -24,6 +24,7 @@
 import { createTexture, mipCount, releaseTexture, textureBytes, type GpuMemory } from '../gpu/resources.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import type { GlassMipChain } from './glass-mip-pass.ts';
+import { allocatedSize } from './post-dynres.ts';
 
 export interface RenderTargets {
   /** Allocated size (canvas × maxScale, rounded up). */
@@ -75,10 +76,7 @@ export function createTargets(colorFormat: GPUTextureFormat, sampleCount: number
   };
 }
 
-/** Allocated size for a canvas: canvas × maxScale, rounded up, at least 1. */
-export function allocatedSize(canvas: number, maxScale: number): number {
-  return Math.max(1, Math.ceil(canvas * maxScale - 1e-6));
-}
+export { allocatedSize };
 
 export function resizeTargets(device: GPUDevice, mem: GpuMemory, t: RenderTargets, canvasWidth: number, canvasHeight: number): void {
   canvasWidth = Math.max(1, canvasWidth | 0); canvasHeight = Math.max(1, canvasHeight | 0);

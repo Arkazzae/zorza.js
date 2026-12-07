@@ -8,11 +8,12 @@
 // Lit surfaces take the scene's lights (the flat walk) and the default studio environment, whose cube and the
 // scenes' ambient cubes gl/environment.ts makes. Shadowed lights draw their views first (drawShadows: the tiles
 // gl/shadows.ts and shadow-views.ts chose, with the WebGPU depth state), sampled by the forward programs at
-// UNIT_SHADOW. The output pass reads the post uniform WebGPU's reads and draws its vignette, colour LUT, grain, dither
-// and debug ramp (shaders/gl/output.glsl.ts). Not drawn yet, and refused or reported instead of drawn wrongly: custom
-// environments, lightmaps, fog, particles, glass, and the post effects bloom, auto exposure, depth of field and
-// dynamic resolution, each reported once when a game turns it on. The scene is drawn at the drawing buffer's full
-// size: the tier's render scale (low: 0.85) is not applied yet.
+// UNIT_SHADOW. The scene is drawn at the render scale (the tier's largest, PostSettings.renderScale, or dynamic
+// resolution on the frame-time controller) into the bottom-left of targets allocated at the largest one. The output
+// pass reads the post uniform WebGPU's reads and draws its upscaling tap with sharpening, vignette, colour LUT, grain,
+// dither and debug ramp (shaders/gl/output.glsl.ts). Not drawn yet, and refused or reported instead of drawn wrongly:
+// custom environments, lightmaps, fog, particles, glass, and the post effects bloom, auto exposure and depth of field,
+// each reported once when a game turns it on.
 
 import { fail } from '../../core/assert.ts';
 import type { Caps } from '../../gpu/caps.ts';
@@ -38,9 +39,11 @@ import {
 } from '../frame-uniforms.ts';
 import { allocateJointRange, JOINT_FLOATS } from '../joints.ts';
 import { LIGHT_FLOATS } from '../lights.ts';
+import { allocatedSize, clampDynRes, createDynRes, dynResFrame, fixedRenderScale, renderedSize, type DynResConfig } from '../post-dynres.ts';
 import { checkColorLut, LUT_DEFAULT_SIZE, neutralLut, type ColorLut } from '../post-lut.ts';
 import {
-  createPostFrame, createPostSettings, FLAG_DEBUG_RAMP, FLAG_DITHER, FLAG_GRAIN, FLAG_LUT, FLAG_VIGNETTE, POST_FLOATS, PostStruct, settingsFlags,
+  createPostFrame, createPostSettings, FLAG_DEBUG_RAMP, FLAG_DITHER, FLAG_GRAIN, FLAG_LUT, FLAG_SHARPEN, FLAG_VIGNETTE, POST_FLOATS, PostStruct,
+  settingsFlags,
   toneMapperId, writePostUniforms, type PostSettings,
 } from '../post-settings.ts';
 import type { QualityKnobs } from '../quality.ts';
@@ -66,11 +69,10 @@ const UNUSED_POST: readonly (readonly [test: (p: PostSettings) => boolean, name:
   [p => p.bloom > 0, 'bloom'],
   [p => p.autoExposure, 'auto exposure'],
   [p => p.depthOfField, 'depth of field'],
-  [p => p.dynamicResolution || p.renderScale !== 1, 'dynamic resolution and render scale'],
 ];
 
 /** The output pass's effects that WebGL 2 draws (post-settings.ts FLAG_*); the others stay clear. */
-const GL_POST_FLAGS = FLAG_VIGNETTE | FLAG_LUT | FLAG_GRAIN | FLAG_DITHER | FLAG_DEBUG_RAMP;
+const GL_POST_FLAGS = FLAG_SHARPEN | FLAG_VIGNETTE | FLAG_LUT | FLAG_GRAIN | FLAG_DITHER | FLAG_DEBUG_RAMP;
 /** The post uniform block's binding point (the frame block has FRAME_BINDING). */
 const POST_BINDING = 1;
 /**
@@ -79,7 +81,11 @@ const POST_BINDING = 1;
  */
 const UNIT_LUT = FORWARD_UNITS;
 
-/** The scene target: colour and depth at the drawing buffer's size, multisampled through renderbuffers. */
+/**
+ * The scene target: colour and depth at the drawing buffer's size × the tier's largest render scale (targets.ts
+ * allocatedSize), multisampled through renderbuffers. A frame draws into its bottom-left render size, the
+ * sub-rectangle of the scale chosen for it, so a scale change allocates nothing.
+ */
 interface Targets {
   width: number;
   height: number;
@@ -120,7 +126,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
   const samplers = new Map<string, WebGLSampler>();
   let drawFbo: WebGLFramebuffer | null = null, resolveFbo: WebGLFramebuffer | null = null, emptyVao: WebGLVertexArrayObject | null = null;
   let output: WebGLProgram | null = null, studioSampler: WebGLSampler | null = null, shadowSampler: WebGLSampler | null = null;
-  let lutSampler: WebGLSampler | null = null;
+  let lutSampler: WebGLSampler | null = null, sceneSampler: WebGLSampler | null = null;
 
   function deleteObjects(): void {
     // After a loss these objects died with the context; a restored context may serve another engine by now.
@@ -132,11 +138,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       gl.deleteSampler(studioSampler);
       gl.deleteSampler(shadowSampler);
       gl.deleteSampler(lutSampler);
+      gl.deleteSampler(sceneSampler);
       for (const s of samplers.values()) gl.deleteSampler(s);
     }
     deleteGlPrograms(programs, record.lost);
     samplers.clear();
-    drawFbo = null; resolveFbo = null; emptyVao = null; output = null; studioSampler = null; shadowSampler = null; lutSampler = null;
+    drawFbo = null; resolveFbo = null; emptyVao = null; output = null; studioSampler = null; shadowSampler = null; lutSampler = null; sceneSampler = null;
   }
 
   try {
@@ -190,6 +197,18 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
     gl.samplerParameteri(lutSampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.samplerParameteri(lutSampler, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
     let lut = createLut(neutralLut(LUT_DEFAULT_SIZE)), lutNeutral = true;
+    // The output pass's upscaling tap filters the scene colour (output-pass.ts's sampler).
+    sceneSampler = gl.createSampler() ?? fail('WebGL could not create the scene sampler (context lost?)');
+    gl.samplerParameteri(sceneSampler, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.samplerParameteri(sceneSampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.samplerParameteri(sceneSampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.samplerParameteri(sceneSampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    // Render scale (post-chain.ts): the targets hold the tier's largest scale; dynamic resolution moves between its
+    // bounds on the frame-time controller (no timestamp queries on WebGL 2), else PostSettings.renderScale applies.
+    const maxScale = Math.min(1, Math.max(0.1, knobs.maxRenderScale));
+    const dynresConfig: DynResConfig = { minScale: Math.min(knobs.minRenderScale, maxScale), maxScale, targetMs: 14 };
+    const dynres = createDynRes(maxScale);
+    let scale = maxScale, dynresOn = false;
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // forward-pipelines.ts PREMULTIPLIED, the only blend state
     gl.cullFace(gl.BACK);
     checkGlError(gl, 'WebGL 2 renderer setup');
@@ -424,10 +443,21 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       if (record.lost) return;
       // The drawing buffer, not the canvas attributes: a browser may give a smaller buffer than asked for.
       const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
-      fitTargets(w, h);
+      fitTargets(allocatedSize(w, maxScale), allocatedSize(h, maxScale));
+      const ps = post;
+      dynresConfig.targetMs = ps.targetGpuMs > 0 ? ps.targetGpuMs : 14;
+      if (ps.dynamicResolution) {
+        if (!dynresOn) { dynresOn = true; dynres.scale = scale; clampDynRes(dynres, dynresConfig); }
+        dynResFrame(dynres, dynresConfig, stats.frameMs);
+        scale = dynres.scale;
+      } else {
+        dynresOn = false;
+        scale = fixedRenderScale(ps.renderScale, maxScale);
+      }
+      if (scale < dynres.minSeen) dynres.minSeen = scale;
+      const rw = Math.min(targets.width, Math.max(1, renderedSize(w, scale))), rh = Math.min(targets.height, Math.max(1, renderedSize(h, scale)));
       const canvas = record.canvas;
       updateCamera(camera, canvas.width / canvas.height);
-      const ps = post;
       reportPost(ps);
       // The ambient cube, on the frames its light changed (before the frame word that says whether it holds any).
       prepareGlAmbient(gl, scene.ambientCube, scene.ambient, scene.envIntensity, record.report);
@@ -439,10 +469,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       f.set(camera.invViewProj, F_INV_VIEW_PROJ);
       f[F_CAMERA] = camera.position[0]; f[F_CAMERA + 1] = camera.position[1]; f[F_CAMERA + 2] = camera.position[2]; f[F_CAMERA + 3] = camera.near;
       f[F_TIME] = t.time; f[F_TIME + 1] = t.dt; f[F_TIME + 2] = t.frame % 4096; f[F_TIME + 3] = scene.ambientCube.lit ? 1 : 0;
-      f[F_VIEWPORT] = w; f[F_VIEWPORT + 1] = h; f[F_VIEWPORT + 2] = 1 / w; f[F_VIEWPORT + 3] = 1 / h;
+      f[F_VIEWPORT] = rw; f[F_VIEWPORT + 1] = rh; f[F_VIEWPORT + 2] = 1 / rw; f[F_VIEWPORT + 3] = 1 / rh;
       f[F_OUTPUT] = w; f[F_OUTPUT + 1] = h; f[F_OUTPUT + 2] = 1 / w; f[F_OUTPUT + 3] = 1 / h;
       for (let i = 0; i < LIGHT_LAYERS; i++) f[F_LAYERS + i] = scene.layers[i];
-      f[F_EXPOSURE] = scene.exposure; f[F_EXPOSURE + 1] = scene.envIntensity; f[F_EXPOSURE + 2] = studio.maxMip; f[F_EXPOSURE + 3] = 1;
+      f[F_EXPOSURE] = scene.exposure; f[F_EXPOSURE + 1] = scene.envIntensity; f[F_EXPOSURE + 2] = studio.maxMip; f[F_EXPOSURE + 3] = scale;
       const toneMapper = toneMapperId(ps.toneMapper);
       f[F_POST] = 0; f[F_POST + 1] = ps.dither; f[F_POST + 2] = toneMapper; f[F_POST + 3] = 0;
       const sl = scene.lights;
@@ -490,10 +520,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       gl.bufferSubData(gl.UNIFORM_BUFFER, 0, f, 0, frameFloats);
       gl.bindBufferBase(gl.UNIFORM_BUFFER, FRAME_BINDING, frameBuffer.handle);
       // The post uniform (post-chain.ts preparePost) with the effects the output pass draws on WebGL 2.
-      let flags = settingsFlags(ps, false) & GL_POST_FLAGS;
+      let flags = settingsFlags(ps, rw < w || rh < h) & GL_POST_FLAGS;
       if (lutNeutral) flags &= ~FLAG_LUT;
       const pf = postFrame;
-      pf.canvasWidth = w; pf.canvasHeight = h; pf.allocWidth = w; pf.allocHeight = h; pf.renderWidth = w; pf.renderHeight = h;
+      pf.canvasWidth = w; pf.canvasHeight = h; pf.allocWidth = targets.width; pf.allocHeight = targets.height; pf.renderWidth = rw; pf.renderHeight = rh;
       pf.flags = flags; pf.lutSize = lut.width; pf.frame = t.frame; pf.dt = t.dt; pf.fovY = camera.fovY; pf.near = camera.near;
       writePostUniforms(postF32, postU32, ps, pf);
       gl.bindBuffer(gl.UNIFORM_BUFFER, postBuffer.handle);
@@ -503,9 +533,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
 
       const shadowTriangles = drawShadows(scene);
 
-      // The main pass: every dynamic draw, opaque then blended (the list's order).
+      // The main pass: every dynamic draw, opaque then blended (the list's order), into the render size's sub-rectangle.
       gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
-      gl.viewport(0, 0, w, h);
+      gl.viewport(0, 0, rw, rh);
       gl.disable(gl.BLEND);
       gl.depthMask(true);
       gl.enable(gl.DEPTH_TEST);
@@ -541,15 +571,18 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       if (samples > 1) {
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolveFbo);
-        gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       }
 
-      // The output pass: vignette, exposure, tone mapping, sRGB encoding, the LUT, grain and dither into the canvas.
+      // The output pass: the scene (upscaled and sharpened below full scale), vignette, exposure, tone mapping, sRGB
+      // encoding, the LUT, grain and dither into the canvas.
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, w, h);
       gl.useProgram(output);
       gl.bindVertexArray(emptyVao);
-      bindUnit(0, targets.color!.handle);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, targets.color!.handle);
+      gl.bindSampler(0, sceneSampler);
       gl.activeTexture(gl.TEXTURE0 + UNIT_LUT);
       gl.bindTexture(gl.TEXTURE_3D, lut.handle);
       gl.bindSampler(UNIT_LUT, lutSampler);
@@ -600,8 +633,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       stats.targetBytes = mem.targetBytes;
       stats.bufferBytes = mem.bufferBytes;
       stats.pipelines = programs.linked;
-      stats.renderScale = 1;
-      stats.renderWidth = w; stats.renderHeight = h;
+      stats.renderScale = scale;
+      stats.renderWidth = rw; stats.renderHeight = rh;
+      stats.renderScaleMin = dynres.minSeen;
+      stats.renderScaleChanges = dynres.changes;
     }
 
     return {

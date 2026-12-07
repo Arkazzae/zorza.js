@@ -24,6 +24,24 @@
 // a run that misses from its first frame is still recognised (a display slower
 // than 60 Hz is treated as permanently missing and settles at minScale).
 
+/** Smallest fixed render scale a game may request with dynamic resolution off. */
+export const MIN_FIXED_SCALE = 0.25;
+
+/** The render scale with dynamic resolution off: `renderScale` (1 when not positive) within [MIN_FIXED_SCALE, maxScale]. */
+export function fixedRenderScale(renderScale: number, maxScale: number): number {
+  return Math.min(maxScale, Math.max(MIN_FIXED_SCALE, renderScale > 0 ? renderScale : 1));
+}
+
+/** Allocated size for a canvas: canvas × maxScale, rounded up, at least 1. */
+export function allocatedSize(canvas: number, maxScale: number): number {
+  return Math.max(1, Math.ceil(canvas * maxScale - 1e-6));
+}
+
+/** The rendered size of a canvas side at `scale` (the renderer clamps it to the allocation). */
+export function renderedSize(canvas: number, scale: number): number {
+  return scale >= 1 ? canvas : Math.round(canvas * scale);
+}
+
 export interface DynResConfig {
   minScale: number;
   maxScale: number;

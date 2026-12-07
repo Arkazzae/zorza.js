@@ -1,14 +1,15 @@
 // Output pass of the WebGL 2 renderer: shaders/output.wgsl.ts fs_output, read from the same post uniform block
 // (post-settings.ts PostStruct, written by writePostUniforms) and the frame block's exposure. The renderer sets the
-// effect flags it draws: vignette, the colour LUT, grain, dither and the debug ramp, in WebGPU's order. Bloom, depth of
-// field, auto exposure and the upscaling tap (render scale, sharpening) are not drawn on WebGL 2 yet: their flags stay
-// clear, and the renderer reports their settings as unused.
+// effect flags it draws: the upscaling tap with its sharpening, vignette, the colour LUT, grain, dither and the debug
+// ramp, in WebGPU's order. Bloom, depth of field and auto exposure are not drawn on WebGL 2 yet: their flags stay clear,
+// and the renderer reports their settings as unused.
 //
-// The scene is drawn at the canvas's size, so the pixel at gl_FragCoord reads the scene texel at gl_FragCoord (both GL
-// origins are bottom-left). Everything else follows WebGPU's top-left convention: the full-screen triangle is
-// fullscreen.wgsl.ts's, whose uv is (0, 0) at the top-left of the canvas (GL clip y +1 is its top row as well), and the
-// pixel position the grain and dither hash is counted from the top, the canvas height minus gl_FragCoord.y, so both
-// backends draw the same pattern on the same pixel.
+// Everything follows WebGPU's top-left convention: the full-screen triangle is fullscreen.wgsl.ts's, whose uv is (0, 0)
+// at the top-left of the canvas (GL clip y +1 is its top row as well), and the pixel position the grain and dither hash
+// is counted from the top, the canvas height minus gl_FragCoord.y, so both backends draw the same pattern on the same
+// pixel. The scene target is the exception: GL draws the rendered sub-rectangle from the texture's first row, its
+// bottom, where WebGPU draws it from its top, so the scene is sampled at (uv.x, 1 − uv.y) over the sub-rectangle. Drawn
+// at the canvas's size, the pixel reads its own texel (texelFetch at gl_FragCoord, both GL origins bottom-left).
 
 import { DEBUG_RAMP_BANDS, DEBUG_RAMP_DARK, DEBUG_RAMP_EV_MIN, DEBUG_RAMP_EV_SPAN, DEBUG_RAMP_HUES, wgslFloat } from '../../src/render/post-tonemap.ts';
 import {
@@ -50,12 +51,49 @@ const uint FLAG_DOF = ${FLAG_DOF}u;
 const uint FLAG_AUTO_EXPOSURE = ${FLAG_AUTO_EXPOSURE}u;
 const uint FLAG_DEBUG_RAMP = ${FLAG_DEBUG_RAMP}u;
 const uint FLAG_DISPLAY_COLOR = ${FLAG_DISPLAY_COLOR}u;
+// Bound with a linear sampler: the upscaling tap filters it; texelFetch ignores the filter.
 uniform highp sampler2D sceneColor;
 // Colour grading LUT, display-encoded in and out (post-lut.ts), filtered linearly and clamped on every axis.
 uniform highp sampler3D lutTex;
 ${TONEMAP_GLSL}
 in vec2 v_uv;
 layout(location = 0) out vec4 fragColor;
+
+// The scene colour as written, scene-linear.
+vec3 decodeScene(vec3 c) {
+#ifdef RANGE_COMPRESSED
+  // The inverse of c / (1 + max(c)): y / (1 − max(y)), at most 256 at the top code.
+  c /= max(1.0 - max(c.r, max(c.g, c.b)), 1.0 / 256.0);
+#endif
+  return c;
+}
+
+// tc: scene texture coordinates (GL rows), clamped to the centre of the last rendered texel as on WebGPU.
+vec3 sceneTap(vec2 tc) {
+  return decodeScene(textureLod(sceneColor, min(tc, post.sceneUv.zw), 0.0).rgb);
+}
+
+float maxOf(vec3 c) { return max(c.r, max(c.g, c.b)); }
+
+// Upscaling tap: bilinear samples on the scene grid with contrast-adaptive sharpening (after AMD FidelityFX CAS), on
+// exposed values in the reversible tone-mapped space c / (1 + max(c)), clamped to the min/max of the cross
+// neighbourhood (output.wgsl.ts sharpenedTap; its cross is symmetric, so GL's rows counted upwards change nothing).
+vec3 sharpenedTap(vec2 tc, float expo) {
+  vec2 t = 1.0 / post.sceneSize.xy;
+  float k = max(expo, 1e-8);
+  vec3 c = sceneTap(tc) * k;
+  vec3 n = sceneTap(tc - vec2(0.0, t.y)) * k;
+  vec3 w = sceneTap(tc - vec2(t.x, 0.0)) * k;
+  vec3 e = sceneTap(tc + vec2(t.x, 0.0)) * k;
+  vec3 s = sceneTap(tc + vec2(0.0, t.y)) * k;
+  c /= 1.0 + maxOf(c); n /= 1.0 + maxOf(n); w /= 1.0 + maxOf(w); e /= 1.0 + maxOf(e); s /= 1.0 + maxOf(s);
+  vec3 mn = min(c, min(min(n, w), min(e, s)));
+  vec3 mx = max(c, max(max(n, w), max(e, s)));
+  vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-5)), vec3(0.0), vec3(1.0)));
+  vec3 lobe = amp * post.misc.z;
+  vec3 r = clamp((c + (n + w + e + s) * lobe) / (1.0 + 4.0 * lobe), mn, mx);
+  return r / max(1.0 - maxOf(r), 1e-4) / k;
+}
 
 vec3 debugRamp(vec2 uv) {
   uint band = min(uint(uv.y * ${DEBUG_RAMP_BANDS}.0), ${DEBUG_RAMP_BANDS - 1}u);
@@ -83,11 +121,13 @@ void main() {
   bool debugRampOn = (flags & FLAG_DEBUG_RAMP) != 0u;
   bool displayColor = (flags & FLAG_DISPLAY_COLOR) != 0u && !debugRampOn;
   float expo = displayColor ? 1.0 : frame.exposure.x;
-  vec3 hdr = texelFetch(sceneColor, ivec2(gl_FragCoord.xy), 0).rgb;
-#ifdef RANGE_COMPRESSED
-  // The inverse of c / (1 + max(c)): y / (1 − max(y)), at most 256 at the top code.
-  hdr /= max(1.0 - max(hdr.r, max(hdr.g, hdr.b)), 1.0 / 256.0);
-#endif
+  vec3 hdr;
+  if (all(equal(post.sceneSize.zw, post.sceneSize.xy)) && all(equal(post.sceneSize.zw, frame.output_.xy))) {
+    hdr = decodeScene(texelFetch(sceneColor, ivec2(gl_FragCoord.xy), 0).rgb);
+  } else {
+    vec2 tc = vec2(v_uv.x, 1.0 - v_uv.y) * post.sceneUv.xy;
+    if ((flags & FLAG_SHARPEN) != 0u) { hdr = sharpenedTap(tc, expo); } else { hdr = sceneTap(tc); }
+  }
   if (debugRampOn) { hdr = debugRamp(v_uv); }
   if ((flags & FLAG_VIGNETTE) != 0u) {
     // 1 at the centre, 1 − vignette in the corners, quartic in the aspect-corrected radius.

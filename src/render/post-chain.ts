@@ -18,7 +18,9 @@ import {
   PostStruct, POST_FLOATS, type PostFrame, type PostSettings,
 } from './post-settings.ts';
 import { checkColorLut, neutralLut, LUT_DEFAULT_SIZE, type ColorLut } from './post-lut.ts';
-import { clampDynRes, createDynRes, dynResFrame, dynResSample, type DynResConfig, type DynResState } from './post-dynres.ts';
+import {
+  clampDynRes, createDynRes, dynResFrame, dynResSample, fixedRenderScale, MIN_FIXED_SCALE, renderedSize, type DynResConfig, type DynResState,
+} from './post-dynres.ts';
 import { executeBloomDown, executeBloomUp, initBloomPass, lastBloomDesc, resizeBloomPass, type BloomPass } from './bloom-pass.ts';
 import { bindExposurePass, createExposureState, executeExposurePass, initExposurePass, type ExposurePass } from './post-exposure-pass.ts';
 import { bindDepthResolve, executeDepthResolve, initDepthResolve, type DepthResolvePass } from './post-depth-pass.ts';
@@ -45,8 +47,7 @@ export const PASS_GLASS = 6;
 export const PASS_AMBIENT = 7;
 export const PASS_COUNT = 8;
 
-/** Smallest fixed render scale a game may request with dynamic resolution off. */
-export const MIN_FIXED_SCALE = 0.25;
+export { MIN_FIXED_SCALE };
 
 interface PassTimestamps {
   begin: GPURenderPassTimestampWrites;
@@ -197,12 +198,11 @@ export function preparePost(
     chain.scale = st.scale;
   } else {
     chain.dynresOn = false;
-    const fixed = s.renderScale > 0 ? s.renderScale : 1;
-    chain.scale = Math.min(cfg.maxScale, Math.max(MIN_FIXED_SCALE, fixed));
+    chain.scale = fixedRenderScale(s.renderScale, cfg.maxScale);
   }
   const scale = chain.scale;
   if (scale < st.minSeen) st.minSeen = scale;
-  setRenderSize(t, scale >= 1 ? canvasW : Math.round(canvasW * scale), scale >= 1 ? canvasH : Math.round(canvasH * scale));
+  setRenderSize(t, renderedSize(canvasW, scale), renderedSize(canvasH, scale));
   timer.frameTag = scale;
 
   // Effects that can run: requested ∧ allowed by the knobs ∧ resources.
