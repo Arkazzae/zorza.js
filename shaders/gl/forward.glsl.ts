@@ -22,6 +22,7 @@ import {
 import { glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
 import { CLIP_GLSL, FRAME_GLSL, GLSL_HEADER, TABLE_GLSL, VECTOR_GLSL, VIEW_GLSL } from './common.glsl.ts';
 import { PBR_GLSL } from './pbr.glsl.ts';
+import { MORPH_DECLARATIONS_GLSL, MORPH_VERTEX_GLSL } from './morph.glsl.ts';
 import { SHADOW_SAMPLE_GLSL } from './shadow-sample.glsl.ts';
 
 /** What a forward program is specialised for (src/render/gl/programs.ts forwardKey). */
@@ -44,6 +45,8 @@ export interface ForwardGlslOptions {
   readonly uvxEmissive: boolean;
   /** Vertex colours in uv.zw (FEATURE_COLORS). */
   readonly vertexColor: boolean;
+  /** Morph targets (FEATURE_MORPH): the vertex moved by the instance's active targets (morph.glsl.ts). */
+  readonly morph: boolean;
 }
 
 /** Texture units of the forward programs: the vertex stage's tables, then the fragment stage's. */
@@ -62,15 +65,18 @@ export const UNIT_AMBIENT = 11;
 export const UNIT_SHADOW = 12;
 /** The baked lightmaps (one RGBA16F 2D array; an empty one in a scene without them). */
 export const UNIT_LIGHTMAPS = 13;
-/** Units the forward programs use (14 and 15 are kept for light clusters). */
-export const FORWARD_UNITS = 14;
+/** The vertex stage's morph target tables (morph.glsl.ts), in a scene with morph targets. */
+export const UNIT_MORPH_DELTAS = 14;
+export const UNIT_MORPH_BLOCKS = 15;
+/** Units the forward programs use. */
+export const FORWARD_UNITS = 16;
 
 /** The uniform name of each unit, as linkForward points the program's samplers at them. */
 export const FORWARD_SAMPLERS: readonly (readonly [string, number])[] = [
   ['instances', UNIT_INSTANCES], ['transforms', UNIT_TRANSFORMS], ['drawOrder', UNIT_ORDER], ['joints', UNIT_JOINTS],
   ['materials', UNIT_MATERIALS], ['baseColorTex', UNIT_BASE], ['normalTex', UNIT_NORMAL], ['ormTex', UNIT_ORM],
   ['emissiveTex', UNIT_EMISSIVE], ['lights', UNIT_LIGHTS], ['envCube', UNIT_ENVIRONMENT], ['ambientCube', UNIT_AMBIENT],
-  ['shadowAtlas', UNIT_SHADOW], ['lightmaps', UNIT_LIGHTMAPS],
+  ['shadowAtlas', UNIT_SHADOW], ['lightmaps', UNIT_LIGHTMAPS], ['morphDeltas', UNIT_MORPH_DELTAS], ['morphBlocks', UNIT_MORPH_BLOCKS],
 ];
 
 function defines(o: ForwardGlslOptions): string {
@@ -86,6 +92,7 @@ function defines(o: ForwardGlslOptions): string {
   if (o.uvxOrm) d.push('#define UVX_ORM');
   if (o.uvxEmissive) d.push('#define UVX_EMISSIVE');
   if (o.vertexColor) d.push('#define VERTEX_COLOR');
+  if (o.morph) d.push('#define MORPH');
   d.push(`#define ALPHA ${o.alpha}`);
   return d.join('\n');
 }
@@ -111,6 +118,7 @@ ${glslTableReader(InstanceStruct, 'readInstance', 'instances')}
 /** fetchInstance and, under SKINNED, skinRows: the instance's record and transform, and the joint blend. */
 export const FETCH_GLSL: string = `struct Fetched {
   Instance inst;
+  uint record; // the record's index in the instances table
   vec4 ps;   // position xyz, uniform scale w
   vec4 q;    // rotation quaternion xyzw
 };
@@ -118,7 +126,8 @@ export const FETCH_GLSL: string = `struct Fetched {
 // common.wgsl.ts fetchInstance: instance index → draw order → record → transform slot.
 Fetched fetchInstance(uint ii) {
   Fetched f;
-  f.inst = readInstance(texelFetch(drawOrder, tableCoord(ii), 0).x);
+  f.record = texelFetch(drawOrder, tableCoord(ii), 0).x;
+  f.inst = readInstance(f.record);
   uint t = f.inst.transform * 2u;
   f.ps = texelFetch(transforms, tableCoord(t), 0);
   f.q = texelFetch(transforms, tableCoord(t + 1u), 0);
@@ -161,12 +170,20 @@ ${VECTOR_GLSL}
 ${CLIP_GLSL}
 ${VARYINGS('out')}
 ${FETCH_GLSL}
+#ifdef MORPH
+${MORPH_DECLARATIONS_GLSL}
+${MORPH_VERTEX_GLSL}
+#endif
 void main() {
   Fetched f = fetchInstance(firstInstance + uint(gl_InstanceID));
   vec3 local = f.inst.posOffset.xyz + a_position.xyz * f.inst.posScale.xyz;
   vec3 n = octDecode(a_normalTangent.xy);
   vec3 t = octDecode(a_normalTangent.zw);
   float bitangentSign = a_position.w > 0.5 ? 1.0 : -1.0;
+#ifdef MORPH
+  // forward.wgsl.ts vs_static_morph and vs_skinned_morph: the bind-space vertex, before skinning (glTF order).
+  morphVertex(f, morphVertexIndex(), local, n, t);
+#endif
 #ifdef SKINNED
   // forward.wgsl.ts vs_skinned.
   vec4 r0, r1, r2;

@@ -14,6 +14,7 @@ import { MaterialStruct } from '../../src/render/material-layout.ts';
 import { glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
 import { CLIP_GLSL, GLSL_HEADER, TABLE_GLSL, VECTOR_GLSL } from './common.glsl.ts';
 import { FETCH_DECLARATIONS_GLSL, FETCH_GLSL } from './forward.glsl.ts';
+import { MORPH_DECLARATIONS_GLSL, MORPH_POSITION_GLSL } from './morph.glsl.ts';
 
 /** What a depth program is specialised for. */
 export interface ShadowDepthGlslOptions {
@@ -22,6 +23,8 @@ export interface ShadowDepthGlslOptions {
   readonly stretch: boolean;
   /** Alpha-masked material (ALPHA_MASK): the alpha test of fs_depth_mask. */
   readonly mask: boolean;
+  /** Morph targets (FEATURE_MORPH): shadow.wgsl.ts vs_depth_*_morph. */
+  readonly morph: boolean;
 }
 
 function defines(o: ShadowDepthGlslOptions): string {
@@ -29,6 +32,7 @@ function defines(o: ShadowDepthGlslOptions): string {
   if (o.skinned) d.push('#define SKINNED');
   if (o.stretch) d.push('#define STRETCH');
   if (o.mask) d.push('#define MASK');
+  if (o.morph) d.push('#define MORPH');
   return d.join('\n');
 }
 
@@ -47,9 +51,17 @@ flat out uint v_material;
 flat out float v_alpha;
 #endif
 ${FETCH_GLSL}
+#ifdef MORPH
+${MORPH_DECLARATIONS_GLSL}
+${MORPH_POSITION_GLSL}
+#endif
 void main() {
   Fetched f = fetchInstance(firstInstance + uint(gl_InstanceID));
   vec3 local = f.inst.posOffset.xyz + a_position.xyz * f.inst.posScale.xyz;
+#ifdef MORPH
+  // shadow.wgsl.ts vs_depth_static_morph and vs_depth_skinned_morph: before skinning.
+  local = morphPosition(f, morphVertexIndex(), local);
+#endif
 #ifdef SKINNED
   vec4 r0, r1, r2;
   skinRows(f, a_joints, a_weights, r0, r1, r2);

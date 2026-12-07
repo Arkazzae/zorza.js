@@ -24,7 +24,8 @@ import type { LightCulling } from '../cluster-lights.ts';
 import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent } from '../content-defaults.ts';
 import { checkLightmapSet } from '../environment.ts';
 import type { LightmapSetDesc, SceneContent } from '../content-types.ts';
-import { createDynamicSetOn, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
+import { createDynamicSetOn, enableDynamicMorphOn, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
+import { checkMorphWeights, morphTables } from '../morph.ts';
 import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
 import {
@@ -46,7 +47,7 @@ import {
 } from './programs.ts';
 import { createGlLineRenderer, startGlLinePrograms, type GlLineRenderer } from './lines.ts';
 import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
-import { createGlTable, writeGlTable, type GlTable } from './tables.ts';
+import { createGlTable, growGlTable, writeGlTable, type GlTable } from './tables.ts';
 import { enableAttributes, pointAttributes } from './vertex.ts';
 
 /** A texture set: what a WebGPU material bind group binds, for the textures the GL programs sample. */
@@ -114,6 +115,11 @@ export interface GlRenderScene {
   readonly ambient: Ambient;
   readonly ambientCube: GlAmbientCube;
   effects: null;
+  /**
+   * Its morph targets (a scene with a mesh that has some, else null): the deltas as the pack stores them, four u32
+   * words a texel, and the dynamic set's blocks (morph.ts), both read by the morph programs' vertex stages.
+   */
+  readonly morph: { readonly deltas: GlTable; readonly blocks: GlTable } | null;
   /** Its points and lines (SceneOptions.lines), else null: their programs are linked while it loads. */
   readonly lines: GlLineRenderer | null;
   /** The variants by number, as the WebGPU scene's pipelines (Scene.setMaterial checks a variant exists). */
@@ -131,13 +137,42 @@ function checkContent(content: ResolvedContent, opts: SceneOptions & { particles
   if (opts.fog !== undefined) fail(`createScene: SceneOptions.fog is fog, ${GL_REFUSES}`);
   if (opts.particles !== undefined) fail(`createScene: SceneOptions.particles is particles, ${GL_REFUSES}`);
   for (const [i, m] of content.meshes.entries()) {
-    if (m.morph !== undefined) fail(`createScene: mesh ${i} (${m.name}) has morph targets, ${GL_REFUSES}`);
     if (m.secondaryUv !== undefined) fail(`createScene: mesh ${i} (${m.name}) has a secondary UV stream, ${GL_REFUSES}`);
   }
   for (const [i, m] of content.materials.entries()) {
     const problem = unsupportedFeatures(materialFeatures(m));
     if (problem !== null) fail(`createScene: material ${i} (${m.name}) needs ${problem}, ${GL_REFUSES}`);
   }
+}
+
+/**
+ * The morph target tables of a scene with morphed meshes, and the dynamic set's blocks on a table of its own
+ * (morph.ts MorphBlockStore), or null. The static instances' weights are checked as on WebGPU. Load time.
+ */
+function createGlMorph(
+  host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, arena: MeshArena<GlBuffer>, dynamic: DynamicSet<GlDynamicStores>,
+): { deltas: GlTable; blocks: GlTable } | null {
+  const m = morphTables(content.meshes, arena);
+  if (m === null) return null;
+  for (const [i, s] of content.statics.entries()) checkMorphWeights(m.tables, s.mesh, s.morphWeights, `static ${i}`);
+  const gl = host.record.gl, owner = host.record, rows = host.maxTableRows;
+  // Whole texels: the last one padded with zero words.
+  const words = new Uint32Array(Math.max(4, Math.ceil(m.deltas.byteLength / 16) * 4));
+  words.set(new Uint32Array(m.deltas.buffer, m.deltas.byteOffset, m.deltas.byteLength >> 2));
+  const deltas = createGlTable(owner, mem, 'morph deltas', 'uint', words.length / 4, rows);
+  writeGlTable(gl, deltas, 0, words.buffer, 0, words.byteLength);
+  let blocks: GlTable | null = null;
+  enableDynamicMorphOn(dynamic, m.tables, bytes => {
+    const table = blocks = createGlTable(owner, mem, 'morph blocks', 'uint', bytes / 16, rows);
+    // Block 0, which no instance owns, reads as no active target: the table starts as zeros, as a new buffer does.
+    writeGlTable(gl, table, 0, new Uint32Array(bytes / 4).buffer, 0, bytes);
+    return {
+      grow(size, data, keep) { growGlTable(owner, mem, table, size / 16, rows); writeGlTable(gl, table, 0, data.buffer, 0, keep); },
+      write(offset, data, size) { writeGlTable(gl, table, offset, data.buffer, offset, size); },
+    };
+  });
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  return { deltas, blocks: blocks! };
 }
 
 /** Uploads a checked lightmap set (checkLightmapSet) as one RGBA16F 2D array of half floats, rows as given. */
@@ -364,6 +399,9 @@ async function fillGlScene(
     capacity + spawned, capacity + spawnedItems, opts.maxInstances ?? Math.max(DEFAULT_MAX_INSTANCES, capacity), host.features,
     listed.some(l => l !== 0) ? { arena, listed } : null, spawned,
   );
+  // Morph targets: the deltas in a table, the blocks in another that grows with them (before the statics spawn, so
+  // theirs are written with their weights).
+  const morph = createGlMorph(host, mem, content, arena, dynamic);
   if (spawned > 0) spawnStatics(dynamic, arena, materials, content.statics, content.statics.map((_, i) => i));
   // After the lights (it writes their shadow words) and the statics (their box fits the cascades).
   const shadows = createGlShadows(host.record, mem, host.knobs, lights);
@@ -382,7 +420,7 @@ async function fillGlScene(
     joints, jointTable, jointHigh: IDENTITY_JOINTS, jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0,
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog: null, ambient: createAmbient(opts.ambient),
-    ambientCube, effects: null, lines,
+    ambientCube, effects: null, lines, morph,
     dynamicResources: { pipelines: host.programs.variants },
     meshCount: content.meshes.length, staticInstanceCount: content.statics.length, lightmaps,
     lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,

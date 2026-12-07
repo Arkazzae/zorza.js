@@ -30,13 +30,12 @@ export const FRAME_BINDING = 0;
 export const POST_BINDING = 1;
 
 /** Feature bits the WebGL 2 forward programs draw. */
-const SUPPORTED = TEX_ALL | UVX_ALL | UNLIT | FEATURE_COLORS | FEATURE_STRETCH | FEATURE_MIRROR;
+const SUPPORTED = TEX_ALL | UVX_ALL | UNLIT | FEATURE_COLORS | FEATURE_STRETCH | FEATURE_MIRROR | FEATURE_MORPH;
 
 const FEATURE_NAMES: readonly (readonly [number, string])[] = [
   [FEATURE_SPECULAR, 'KHR_materials_specular'],
   [FEATURE_GLASS, 'transmission (glass)'],
   [FEATURE_BASE_UV, 'an animated base colour placement'],
-  [FEATURE_MORPH, 'morph targets'],
   [FEATURE_FOG, 'fog'],
   [FEATURE_ADDITIVE, 'additive blending'],
   [FEATURE_DISPLAY_COLOR, 'display-space fog'],
@@ -58,6 +57,8 @@ export interface GlForwardProgram {
   readonly program: WebGLProgram;
   readonly firstInstance: WebGLUniformLocation;
   readonly stretchBase: WebGLUniformLocation | null;
+  /** A morph program's base vertex (morph.glsl.ts), set per geometry; null without morph targets. */
+  readonly baseVertex: WebGLUniformLocation | null;
 }
 
 /** A shadow depth program (shaders/gl/shadow.glsl.ts). */
@@ -65,6 +66,7 @@ export interface GlDepthProgram {
   readonly program: WebGLProgram;
   readonly firstInstance: WebGLUniformLocation;
   readonly stretchBase: WebGLUniformLocation | null;
+  readonly baseVertex: WebGLUniformLocation | null;
   readonly viewProj: WebGLUniformLocation;
 }
 
@@ -117,7 +119,7 @@ export function optionsOf(word: number, layout: number, alpha: number): ForwardG
     mapEmissive: lit && (word & TEX_EMISSIVE) !== 0,
     uvxNormal: lit && (word & TEX_NORMAL) !== 0 && (word & UVX_NORMAL) !== 0, uvxOrm: lit && (word & TEX_ORM) !== 0 && (word & UVX_ORM) !== 0,
     uvxEmissive: lit && (word & TEX_EMISSIVE) !== 0 && (word & UVX_EMISSIVE) !== 0,
-    vertexColor: (word & FEATURE_COLORS) !== 0,
+    vertexColor: (word & FEATURE_COLORS) !== 0, morph: (word & FEATURE_MORPH) !== 0,
   };
 }
 
@@ -125,12 +127,12 @@ export function optionsOf(word: number, layout: number, alpha: number): ForwardG
 export function forwardKey(o: ForwardGlslOptions): number {
   return (o.skinned ? 1 : 0) | (o.stretch ? 2 : 0) | (o.alpha << 2) | (o.unlit ? 16 : 0) | (o.mapBase ? 32 : 0) | (o.mapNormal ? 64 : 0)
     | (o.mapOrm ? 128 : 0) | (o.mapEmissive ? 256 : 0) | (o.uvxNormal ? 512 : 0) | (o.uvxOrm ? 1024 : 0) | (o.uvxEmissive ? 2048 : 0)
-    | (o.vertexColor ? 4096 : 0);
+    | (o.vertexColor ? 4096 : 0) | (o.morph ? 8192 : 0);
 }
 
-/** The depth program's number: skinned, per-axis scale, mask. */
+/** The depth program's number: skinned, per-axis scale, mask, morph targets. */
 export function depthKey(o: ShadowDepthGlslOptions): number {
-  return (o.skinned ? 1 : 0) | (o.stretch ? 2 : 0) | (o.mask ? 4 : 0);
+  return (o.skinned ? 1 : 0) | (o.stretch ? 2 : 0) | (o.mask ? 4 : 0) | (o.morph ? 8 : 0);
 }
 
 /** Points every sampler the program declares at its unit (one left at unit 0 would read the instance table). */
@@ -159,6 +161,7 @@ function finishDepth(p: GlPrograms, s: StartedProgram): GlDepthProgram {
     program,
     firstInstance: gl.getUniformLocation(program, 'firstInstance') ?? fail(`${label}: the program has no firstInstance uniform`),
     stretchBase: gl.getUniformLocation(program, 'stretchBase'),
+    baseVertex: gl.getUniformLocation(program, 'baseVertex'),
     viewProj: gl.getUniformLocation(program, 'shadowViewProj') ?? fail(`${label}: the program has no shadowViewProj uniform`),
   };
 }
@@ -172,7 +175,7 @@ function finishForward(p: GlPrograms, s: StartedProgram): GlForwardProgram {
   if (block !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, block, FRAME_BINDING);
   bindSamplers(gl, program);
   const firstInstance = gl.getUniformLocation(program, 'firstInstance') ?? fail(`${label}: the program has no firstInstance uniform`);
-  return { program, firstInstance, stretchBase: gl.getUniformLocation(program, 'stretchBase') };
+  return { program, firstInstance, stretchBase: gl.getUniformLocation(program, 'stretchBase'), baseVertex: gl.getUniformLocation(program, 'baseVertex') };
 }
 
 /** What a variant draws with, worked out from its number: load time, failing, naming `where`, for a word not drawn. */
@@ -191,7 +194,8 @@ function planVariant(p: GlPrograms, features: FeatureTable, variant: number, whe
   if (problem !== null) fail(`${where} needs ${problem}, which the WebGL 2 renderer does not draw yet; use the WebGPU backend for it`);
   const layout = (base / 6) | 0, alpha = ((base % 6) / 2) | 0, doubleSided = base & 1;
   // Mirrored casters share the depth program: no depth program culls a face.
-  const depth = p.shadows && alpha !== ALPHA_BLEND ? { skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, mask: alpha === ALPHA_MASK } : null;
+  const depth = p.shadows && alpha !== ALPHA_BLEND
+    ? { skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, mask: alpha === ALPHA_MASK, morph: (word & FEATURE_MORPH) !== 0 } : null;
   return { layout, alpha, doubleSided, word, forward: optionsOf(word, layout, alpha), depth };
 }
 

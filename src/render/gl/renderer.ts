@@ -29,7 +29,7 @@ import { updateCamera, type Camera } from '../../scene/camera.ts';
 import { OUTPUT_VERTEX_GLSL, outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
 import {
   FORWARD_UNITS, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_ENVIRONMENT, UNIT_INSTANCES, UNIT_JOINTS, UNIT_LIGHTS, UNIT_MATERIALS,
-  UNIT_LIGHTMAPS, UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_SHADOW, UNIT_TRANSFORMS,
+  UNIT_LIGHTMAPS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS, UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_SHADOW, UNIT_TRANSFORMS,
 } from '../../../shaders/gl/forward.glsl.ts';
 import type { FrameTime, RenderBackend } from '../backend.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
@@ -113,7 +113,8 @@ function checkLimits(gl: WebGL2RenderingContext): void {
     const have = gl.getParameter(gl[name]) as number;
     if (!(have >= need)) fail(`WebGL 2 ${name} is ${have}; the 3D renderer needs ${need}`);
   };
-  limit('MAX_VERTEX_TEXTURE_IMAGE_UNITS', UNIT_MATERIALS);
+  // The vertex stage's tables (instances, transforms, draw order, joints) and the morph tables.
+  limit('MAX_VERTEX_TEXTURE_IMAGE_UNITS', UNIT_MATERIALS + 2);
   limit('MAX_TEXTURE_IMAGE_UNITS', FORWARD_UNITS - UNIT_MATERIALS);
   limit('MAX_COMBINED_TEXTURE_IMAGE_UNITS', UNIT_DOF + 1);
   limit('MAX_UNIFORM_BLOCK_SIZE', FrameStruct.size);
@@ -337,11 +338,18 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.bindSampler(unit, sampler);
     }
 
+    /** The scene's morph target tables, for the vertex stages of its morph programs (a scene without them has none). */
+    function bindMorph(scene: GlRenderScene): void {
+      if (scene.morph === null) return;
+      bindUnit(UNIT_MORPH_DELTAS, scene.morph.deltas.texture.handle);
+      bindUnit(UNIT_MORPH_BLOCKS, scene.morph.blocks.texture.handle);
+    }
+
     /** Draws [begin, end) of the scene's dynamic draw list; returns the triangle count. Allocation-free. */
     function drawList(scene: GlRenderScene, begin: number, end: number): number {
       const dyn = scene.dynamic, d = dyn.list.data, g = scene.arena.geometry, variants = programs.variants, layouts = programs.layouts;
       const groups = scene.materials.bindGroups, stretchBase = dyn.capacity * 2;
-      let pipeline = -1, group = -1, vaoKey = -1, cull = -1, mirror = -1, blend = -1, first = -1, triangles = 0;
+      let pipeline = -1, group = -1, vaoKey = -1, cull = -1, mirror = -1, blend = -1, first = -1, triangles = 0, programBase = -1;
       let program: GlForwardProgram | null = null;
       for (let i = begin; i < end; i++) {
         const o = i * DRAW_FIELDS;
@@ -353,6 +361,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
             program = v.program;
             gl.useProgram(program.program);
             first = -1;
+            programBase = -1;
             if (program.stretchBase !== null) gl.uniform1ui(program.stretchBase, stretchBase);
           }
           const c = v.cull ? 1 : 0, m = v.mirror ? 1 : 0, bl = v.blend ? 1 : 0;
@@ -384,6 +393,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           pointAttributes(gl, layouts[l], base);
           scene.vaoBase[k] = base;
         }
+        // A morph program reads the base too: gl_VertexID + baseVertex is WebGPU's vertex_index (morph.glsl.ts).
+        if (program!.baseVertex !== null && base !== programBase) { programBase = base; gl.uniform1i(program!.baseVertex, base); }
         const fi = d[o + D_FIRST_INSTANCE];
         if (fi !== first) { first = fi; gl.uniform1ui(program!.firstInstance, fi); }
         const n = d[o + D_INSTANCE_COUNT], count = g.indexCount[geo];
@@ -411,6 +422,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       bindUnit(UNIT_ORDER, sh.orderTable!.texture.handle);
       bindUnit(UNIT_JOINTS, scene.jointTable.texture.handle);
       bindUnit(UNIT_MATERIALS, scene.materials.params.texture.handle);
+      bindMorph(scene);
       gl.disable(gl.BLEND);
       gl.disable(gl.CULL_FACE);
       gl.enable(gl.DEPTH_TEST);
@@ -431,7 +443,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         sh.passes++;
         const list = sh.lists[v], d = list.data, viewProj = sh.viewProjOf[v];
         // Uniforms belong to a program: each view sets its matrix again on the programs it uses.
-        let pipeline = -1, group = -1, vaoKey = -1, first = -1;
+        let pipeline = -1, group = -1, vaoKey = -1, first = -1, programBase = -1;
         let program: GlDepthProgram | null = null;
         for (let k = 0; k < list.count; k++) {
           const o = k * DRAW_FIELDS;
@@ -445,6 +457,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
               gl.uniformMatrix4fv(depth.viewProj, false, viewProj);
               if (depth.stretchBase !== null) gl.uniform1ui(depth.stretchBase, stretchBase);
               first = -1;
+              programBase = -1;
             }
           }
           if (b !== group) {
@@ -462,6 +475,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
             pointAttributes(gl, layouts[l], base);
             scene.vaoBase[key] = base;
           }
+          if (program!.baseVertex !== null && base !== programBase) { programBase = base; gl.uniform1i(program!.baseVertex, base); }
           const fi = d[o + D_FIRST_INSTANCE];
           if (fi !== first) { first = fi; gl.uniform1ui(program!.firstInstance, fi); }
           const n = d[o + D_INSTANCE_COUNT], count = g.indexCount[geo];
@@ -603,6 +617,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       bindUnit(UNIT_JOINTS, scene.jointTable.texture.handle);
       bindUnit(UNIT_MATERIALS, ms.params.texture.handle);
       bindUnit(UNIT_LIGHTS, sl.buffer.texture.handle);
+      bindMorph(scene);
       gl.activeTexture(gl.TEXTURE0 + UNIT_ENVIRONMENT);
       gl.bindTexture(gl.TEXTURE_CUBE_MAP, studio.cube.handle);
       gl.bindSampler(UNIT_ENVIRONMENT, studio.sampler);
