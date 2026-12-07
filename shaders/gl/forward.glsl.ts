@@ -13,7 +13,7 @@
 // the draw order to the record and its transform slot. One program per key (forwardKey): a WGSL pipeline's
 // overridable constants are #defines here.
 
-import { InstanceStruct } from '../../src/render/instance-layout.ts';
+import { INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, InstanceStruct } from '../../src/render/instance-layout.ts';
 import { LightStruct } from '../../src/render/lights.ts';
 import {
   MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME,
@@ -60,15 +60,17 @@ export const UNIT_LIGHTS = 9;
 export const UNIT_ENVIRONMENT = 10;
 export const UNIT_AMBIENT = 11;
 export const UNIT_SHADOW = 12;
-/** Units the forward programs use (13–15 are kept for light clusters and lightmaps). */
-export const FORWARD_UNITS = 13;
+/** The baked lightmaps (one RGBA16F 2D array; an empty one in a scene without them). */
+export const UNIT_LIGHTMAPS = 13;
+/** Units the forward programs use (14 and 15 are kept for light clusters). */
+export const FORWARD_UNITS = 14;
 
 /** The uniform name of each unit, as linkForward points the program's samplers at them. */
 export const FORWARD_SAMPLERS: readonly (readonly [string, number])[] = [
   ['instances', UNIT_INSTANCES], ['transforms', UNIT_TRANSFORMS], ['drawOrder', UNIT_ORDER], ['joints', UNIT_JOINTS],
   ['materials', UNIT_MATERIALS], ['baseColorTex', UNIT_BASE], ['normalTex', UNIT_NORMAL], ['ormTex', UNIT_ORM],
   ['emissiveTex', UNIT_EMISSIVE], ['lights', UNIT_LIGHTS], ['envCube', UNIT_ENVIRONMENT], ['ambientCube', UNIT_AMBIENT],
-  ['shadowAtlas', UNIT_SHADOW],
+  ['shadowAtlas', UNIT_SHADOW], ['lightmaps', UNIT_LIGHTMAPS],
 ];
 
 function defines(o: ForwardGlslOptions): string {
@@ -233,6 +235,7 @@ ${glslStruct(LightStruct)}
 uniform highp usampler2D lights;
 uniform samplerCube envCube;
 uniform samplerCube ambientCube;
+uniform highp sampler2DArray lightmaps;
 ${glslTableReader(LightStruct, 'readLight', 'lights', 'uint')}
 ${VIEW_GLSL}
 ${PBR_GLSL}
@@ -335,8 +338,8 @@ Surface sampleSurface(bool front) {
 }
 
 #ifndef UNLIT
-// forward.wgsl.ts shadeSurface for the studio environment (frame.post.w 0), without lightmaps or clusters: the flat
-// walk of the local lights, which visits every light in index order as the clustered walk does, with their shadows.
+// forward.wgsl.ts shadeSurface for the studio environment (frame.post.w 0), without clusters: the flat walk of the
+// local lights, which visits every light in index order as the clustered walk does, with their shadows.
 vec3 shadeSurface(Surface s) {
   vec3 P = v_world;
   vec3 V = viewDirection(P);
@@ -384,10 +387,22 @@ vec3 shadeSurface(Surface s) {
     direct += brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms) * radiance;
   }
 
-  // Indirect: the scene's ambient cube (frame.time.w 1 when it holds light) and the studio's prefiltered cube.
-  if (frame.time.w == 0.0) { return direct + s.emissive; }
+  // Indirect: baked per-layer lightmaps when the instance has them (its flags), else the scene's ambient cube
+  // (frame.time.w 1 when it holds light), and the studio's prefiltered cube.
+  bool lightmapped = (v_ids.y & ${INSTANCE_FLAG_LIGHTMAP}u) != 0u;
+  if (!lightmapped && frame.time.w == 0.0) { return direct + s.emissive; }
   float maxMip = frame.exposure.z;
-  vec3 indirectDiffuse = textureLod(ambientCube, N, 0.0).rgb;
+  vec3 indirectDiffuse;
+  if (lightmapped) {
+    // Layer atlas × layers + light layer (forward.wgsl.ts), each scaled by its light layer's intensity.
+    uint layers = frame.counts.y;
+    uint base = ((v_ids.y >> ${INSTANCE_FLAG_ATLAS_SHIFT}u) & 0xffu) * layers;
+    vec3 lm = vec3(0.0);
+    for (uint l = 0u; l < layers; l++) lm += textureLod(lightmaps, vec3(v_uv.zw, float(base + l)), 0.0).rgb * layerIntensity(l);
+    indirectDiffuse = lm;
+  } else {
+    indirectDiffuse = textureLod(ambientCube, N, 0.0).rgb;
+  }
   vec3 prefiltered = vec3(0.0);
   if (frame.exposure.y > 0.0) {
     vec3 R = reflect(-V, N);

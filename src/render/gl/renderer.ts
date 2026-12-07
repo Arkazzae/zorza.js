@@ -5,8 +5,8 @@
 // lines (gl/lines.ts) between its opaque and blended items, and the output pass to the canvas. Depth is reverse-Z as on WebGPU: cleared to 0, tested greater-or-equal, with the vertex stages turning
 // WebGPU's clip depth into GL's (shaders/gl/common.glsl.ts glClip).
 //
-// Lit surfaces take the scene's lights (the flat walk) and the default studio environment, whose cube and the
-// scenes' ambient cubes gl/environment.ts makes. Shadowed lights draw their views first (drawShadows: the tiles
+// Lit surfaces take the scene's lights (the flat walk), baked lightmaps where an instance has them (UNIT_LIGHTMAPS),
+// and the default studio environment, whose cube and the scenes' ambient cubes gl/environment.ts makes. Shadowed lights draw their views first (drawShadows: the tiles
 // gl/shadows.ts and shadow-views.ts chose, with the WebGPU depth state), sampled by the forward programs at
 // UNIT_SHADOW. The scene is drawn at the render scale (the tier's largest, PostSettings.renderScale, or dynamic
 // resolution on the frame-time controller) into the bottom-left of targets allocated at the largest one. The output
@@ -29,7 +29,7 @@ import { updateCamera, type Camera } from '../../scene/camera.ts';
 import { OUTPUT_VERTEX_GLSL, outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
 import {
   FORWARD_UNITS, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_ENVIRONMENT, UNIT_INSTANCES, UNIT_JOINTS, UNIT_LIGHTS, UNIT_MATERIALS,
-  UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_SHADOW, UNIT_TRANSFORMS,
+  UNIT_LIGHTMAPS, UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_SHADOW, UNIT_TRANSFORMS,
 } from '../../../shaders/gl/forward.glsl.ts';
 import type { FrameTime, RenderBackend } from '../backend.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
@@ -210,6 +210,11 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     studioSampler = studio.sampler;
     // Every lit program declares the shadow atlas: a scene without shadow views binds this one (never sampled).
     const emptyAtlas = createDepthArray(record, mem, 'shadow atlas (empty)', 1, 1, 'texture');
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+    // Every lit program declares the lightmaps too: a scene without them binds this one (never sampled).
+    const emptyLightmaps = createGlTexture(record, mem, {
+      label: 'lightmaps (empty)', width: 1, height: 1, layers: 1, target: gl.TEXTURE_2D_ARRAY, internalFormat: gl.RGBA16F, bytesPerTexel: 8,
+    });
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
     shadowSampler = createShadowSampler(gl) ?? fail('WebGL could not create the shadow sampler (context lost?)');
     // The colour LUT (post-chain.ts): neutral at the default size until Engine.setColorLut, and not sampled while neutral.
@@ -510,7 +515,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const toneMapper = toneMapperId(ps.toneMapper);
       f[F_POST] = 0; f[F_POST + 1] = ps.dither; f[F_POST + 2] = toneMapper; f[F_POST + 3] = 0;
       const sl = scene.lights;
-      u[F_COUNTS] = sl.count; u[F_COUNTS + 1] = 0; u[F_COUNTS + 2] = t.frame; u[F_COUNTS + 3] = scene.materials.count;
+      u[F_COUNTS] = sl.count; u[F_COUNTS + 1] = scene.lightmapLayers; u[F_COUNTS + 2] = t.frame; u[F_COUNTS + 3] = scene.materials.count;
       // Directional lights by index (renderer.ts): only those within the list's count.
       let directional = 0;
       for (let k = 0; k < sl.directionalCount; k++) if (sl.directional[k] < sl.count) u[F_DIRECTIONAL + 1 + directional++] = sl.directional[k];
@@ -607,6 +612,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.activeTexture(gl.TEXTURE0 + UNIT_SHADOW);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, (sh.atlas ?? emptyAtlas).handle);
       gl.bindSampler(UNIT_SHADOW, shadowSampler);
+      // Lightmaps are read as the WebGPU forward text reads them, through the environment's sampler at level 0.
+      gl.activeTexture(gl.TEXTURE0 + UNIT_LIGHTMAPS);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, (scene.lightmaps ?? emptyLightmaps).handle);
+      gl.bindSampler(UNIT_LIGHTMAPS, studio.sampler);
       // Opaque and masked surfaces, the scene's points and lines (opaque sets, then translucent ones), blended surfaces.
       let triangles = drawList(scene, 0, dyn.opaqueEnd);
       let lineDraws = 0;

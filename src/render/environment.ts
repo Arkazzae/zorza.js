@@ -261,12 +261,25 @@ export function createFrameResources(device: GPUDevice, mem: GpuMemory): FrameRe
   };
 }
 
-/** Uploads a baked lightmap set as one rgba16float 2D array. */
-export function uploadLightmaps(device: GPUDevice, mem: GpuMemory, set: LightmapSetDesc): GPUTexture {
-  const layers = set.layersPerAtlas * set.atlasCount;
+/**
+ * Checks a baked lightmap set before either renderer uploads it (one rgba16float 2D array, layer = atlas ×
+ * layersPerAtlas + light layer): its counts, its data length and the device's texture size and array layers.
+ * Returns the array's layer count.
+ */
+export function checkLightmapSet(set: LightmapSetDesc, maxSize: number, maxLayers: number): number {
   if (!(set.layersPerAtlas >= 1 && set.layersPerAtlas <= LIGHT_LAYERS)) fail(`lightmaps: layersPerAtlas must be 1–${LIGHT_LAYERS}`);
   if (!(set.atlasCount >= 1 && set.atlasCount <= 255)) fail('lightmaps: atlasCount must be 1–255');
-  if (set.data.length !== set.width * set.height * layers * 4) fail('lightmaps: data length does not match width × height × layers × 4');
+  const { width, height } = set, layers = set.layersPerAtlas * set.atlasCount;
+  if (!(Number.isInteger(width) && Number.isInteger(height) && width >= 1 && height >= 1)) fail(`lightmaps: width and height must be whole numbers of at least 1, got ${width} × ${height}`);
+  if (Math.max(width, height) > maxSize) fail(`lightmaps: ${width} × ${height} is larger than this device's textures (at most ${maxSize} texels a side)`);
+  if (layers > maxLayers) fail(`lightmaps: ${layers} layers (atlasCount × layersPerAtlas) are more than this device's texture arrays hold (${maxLayers})`);
+  if (set.data.length !== width * height * layers * 4) fail('lightmaps: data length does not match width × height × layers × 4');
+  return layers;
+}
+
+/** Uploads a baked lightmap set as one rgba16float 2D array. */
+export function uploadLightmaps(device: GPUDevice, mem: GpuMemory, set: LightmapSetDesc): GPUTexture {
+  const layers = checkLightmapSet(set, device.limits.maxTextureDimension2D, device.limits.maxTextureArrayLayers);
   const texture = createTexture(device, mem, {
     label: 'lightmaps', size: [set.width, set.height, layers], format: 'rgba16float',
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,

@@ -1,3 +1,4 @@
+import { fail } from '../core/assert.ts';
 import type { ColorSpace, MaterialDesc, SceneContent, StaticInstanceDesc, TextureDesc } from './content-types.ts';
 
 type MaterialDefaults = 'name' | 'baseColorFactor' | 'emissiveFactor' | 'roughnessFactor' | 'metallicFactor'
@@ -44,6 +45,22 @@ function resolveStatic(placement: StaticInstanceDesc): ResolvedStatic {
   }
   const { position = ZERO, rotation = NO_ROTATION, scale = 1 } = placement;
   return { ...placement, position, rotation, scale };
+}
+
+/**
+ * The checks of each static both renderers make before planning or uploading anything: its mesh exists, a lightmap
+ * placement does not meet vertex colours (they share uv.zw, ARCHITECTURE §5), and morph weights go to a mesh with
+ * morph targets. Fails naming the static.
+ */
+export function checkStatics(content: ResolvedContent): void {
+  for (const [i, s] of content.statics.entries()) {
+    if (!(s.mesh >= 0 && s.mesh < content.meshes.length)) fail(`static ${i}: mesh ${s.mesh} out of range`);
+    const mesh = content.meshes[s.mesh];
+    if (s.lightmap && mesh.vertexColors === true) {
+      fail(`static ${i}: mesh ${s.mesh} (${mesh.name}) has vertex colours in uv.zw, where a lightmap UV would be, so it cannot take a lightmap`);
+    }
+    if (s.morphWeights !== undefined && mesh.morph === undefined) fail(`static ${i}: morph weights given for mesh ${s.mesh}, which has no morph targets`);
+  }
 }
 
 /** Resolves the build-time defaults without modifying descriptions supplied by the caller. */

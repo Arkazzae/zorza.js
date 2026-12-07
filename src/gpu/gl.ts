@@ -24,6 +24,8 @@ export interface GlCaps {
   /** KHR_parallel_shader_compile: programs compile on the driver's threads and can be asked whether they are done. */
   parallelCompile: boolean;
   maxTextureSize: number;
+  /** MAX_ARRAY_TEXTURE_LAYERS: the layers a 2D array texture may have (WebGL 2 promises 256). */
+  maxArrayLayers: number;
   maxRenderbufferSize: number;
   /** The smaller of the viewport limits. */
   maxViewport: number;
@@ -86,6 +88,7 @@ export function capsFromGl(gl: WebGL2RenderingContext, disabled: readonly string
     etc2: has('WEBGL_compressed_texture_etc'),
     parallelCompile: has('KHR_parallel_shader_compile'),
     maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE) as number,
+    maxArrayLayers: gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) as number,
     maxRenderbufferSize: gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number,
     maxViewport: viewport ? Math.min(viewport[0], viewport[1]) : 0,
     maxSamples: gl.getParameter(gl.MAX_SAMPLES) as number,

@@ -17,7 +17,7 @@ import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES } from '../core/handle.ts';
 import { updateCamera, type Camera } from '../scene/camera.ts';
 import type { SceneContent } from './content-types.ts';
-import { DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent } from './content-defaults.ts';
+import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent } from './content-defaults.ts';
 import {
   createForwardPipelines, DISPLAY_COLOR_FORMAT, ensureForwardVariants, ensureMorphLayouts, materialLayoutFor, type ForwardPipelines,
 } from './forward-pipelines.ts';
@@ -332,16 +332,8 @@ async function buildRenderScene(
   const t0 = performance.now();
   const device = r.device;
   // Validate statics up front so planning and upload never see bad references.
-  for (const [i, s] of content.statics.entries()) {
-    if (!(s.mesh >= 0 && s.mesh < content.meshes.length)) fail(`static ${i}: mesh ${s.mesh} out of range`);
-    checkStaticScale(s.scale, i);
-    // The lightmap UV and the vertex colours share uv.zw (ARCHITECTURE §5): a mesh has one or the other.
-    const mesh = content.meshes[s.mesh];
-    if (s.lightmap && mesh.vertexColors === true) {
-      fail(`static ${i}: mesh ${s.mesh} (${mesh.name}) has vertex colours in uv.zw, where a lightmap UV would be, so it cannot take a lightmap`);
-    }
-    if (s.morphWeights !== undefined && mesh.morph === undefined) fail(`static ${i}: morph weights given for mesh ${s.mesh}, which has no morph targets`);
-  }
+  checkStatics(content);
+  for (const [i, s] of content.statics.entries()) checkStaticScale(s.scale, i);
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
   const fogSpace = fog?.space ?? null;
   const colorFormat = fogSpace === 'srgb' ? DISPLAY_COLOR_FORMAT : r.colorFormat;

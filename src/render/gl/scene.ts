@@ -21,8 +21,9 @@ import {
 import { createAmbient, type Ambient } from '../ambient.ts';
 import { createGlAmbientCube, type GlAmbientCube } from './environment.ts';
 import type { LightCulling } from '../cluster-lights.ts';
-import { DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent } from '../content-defaults.ts';
-import type { SceneContent } from '../content-types.ts';
+import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent } from '../content-defaults.ts';
+import { checkLightmapSet } from '../environment.ts';
+import type { LightmapSetDesc, SceneContent } from '../content-types.ts';
 import { createDynamicSetOn, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
 import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
@@ -87,6 +88,8 @@ export interface GlRenderScene {
   readonly vaoBase: Int32Array;
   readonly materials: MaterialSet<GlTable, GlMaterialGroup>;
   readonly textures: GlTexture[];
+  /** The baked lightmaps (SceneContent.lightmaps: an RGBA16F 2D array, layer atlas × lightmapLayers + light layer), else null. */
+  readonly lightmaps: GlTexture | null;
   readonly dynamic: DynamicSet<GlDynamicStores>;
   /** The records and their table (4 texels a light, RGBA32UI: the records mix f32 and u32 words). */
   readonly lights: LightList<GlTable>;
@@ -135,7 +138,18 @@ function checkContent(content: ResolvedContent, opts: SceneOptions & { particles
     const problem = unsupportedFeatures(materialFeatures(m));
     if (problem !== null) fail(`createScene: material ${i} (${m.name}) needs ${problem}, ${GL_REFUSES}`);
   }
-  if (content.lightmaps) fail(`createScene: the content has lightmaps, ${GL_REFUSES}`);
+}
+
+/** Uploads a checked lightmap set (checkLightmapSet) as one RGBA16F 2D array of half floats, rows as given. */
+function uploadGlLightmaps(record: Gl, mem: GpuMemory, set: LightmapSetDesc): GlTexture {
+  const gl = record.gl, layers = set.layersPerAtlas * set.atlasCount;
+  const texture = createGlTexture(record, mem, {
+    label: 'lightmaps', width: set.width, height: set.height, layers, target: gl.TEXTURE_2D_ARRAY, internalFormat: gl.RGBA16F, bytesPerTexel: 8,
+  });
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, set.width, set.height, layers, gl.RGBA, gl.HALF_FLOAT, set.data);
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+  return texture;
 }
 
 const GL_FORMATS: Readonly<Record<string, readonly [internal: 'SRGB8_ALPHA8' | 'RG8' | 'RGBA8', format: 'RGBA' | 'RG', bytes: number]>> = {
@@ -227,8 +241,10 @@ export async function buildGlScene(host: GlSceneHost, mem: GpuMemory, source: Sc
   const t0 = performance.now();
   const content = resolveContent(source);
   checkContent(content, opts);
+  checkStatics(content);
+  // Lightmaps are checked before anything is made (their counts, data and the context's limits).
+  if (content.lightmaps) checkLightmapSet(content.lightmaps, host.record.caps.maxTextureSize, host.record.caps.maxArrayLayers);
   for (const [i, s] of content.statics.entries()) {
-    if (!(s.mesh >= 0 && s.mesh < content.meshes.length)) fail(`static ${i}: mesh ${s.mesh} out of range`);
     checkStaticScale(s.scale, i);
   }
   // Every static is spawned (above): one placed with a per-axis or negative scale lists its mesh for stretching.
@@ -265,6 +281,7 @@ async function fillGlScene(
   const { batch, variants, listed, twins, stretched, t0 } = plan;
   const gl = host.record.gl;
   const { textures, formats } = await uploadGlTextures(host, mem, content);
+  const lightmaps = content.lightmaps ? uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
   const tables = buildResolvedMaterialTables(content.materials, textures.length, null, false, false);
   for (const [i, s] of content.statics.entries()) {
     if (!s.materials) continue;
@@ -367,7 +384,8 @@ async function fillGlScene(
     exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog: null, ambient: createAmbient(opts.ambient),
     ambientCube, effects: null, lines,
     dynamicResources: { pipelines: host.programs.variants },
-    meshCount: content.meshes.length, staticInstanceCount: content.statics.length, lightmapLayers: 0,
+    meshCount: content.meshes.length, staticInstanceCount: content.statics.length, lightmaps,
+    lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
     buildMs: performance.now() - t0,
   };
 }
