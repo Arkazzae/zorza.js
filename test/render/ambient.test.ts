@@ -15,9 +15,9 @@ import {
   buildEnvironmentData, cubeDirection, irradianceData, studioRadiance, texelSolidAngle, IRRADIANCE_SIZE, type RadianceFn,
 } from '../../src/render/environment.ts';
 import {
-  AMBIENT_PASS_LABELS, AMBIENT_SIZE, AMBIENT_UNIFORM_FLOATS, createAmbient, createAmbientCube, prepareAmbient, type Ambient,
-  type AmbientCube, type AmbientPass,
-} from '../../src/render/ambient.ts';
+  AMBIENT_PASS_LABELS, AMBIENT_SIZE, AMBIENT_UNIFORM_FLOATS, createAmbientCube, prepareAmbient, type AmbientCube, type AmbientPass,
+} from '../../src/render/ambient-pass.ts';
+import { createAmbient, type Ambient } from '../../src/render/ambient.ts';
 import { createMemory, toHalf } from '../../src/gpu/resources.ts';
 import { F_EXPOSURE, F_TIME } from '../../src/render/frame-uniforms.ts';
 import { PASS_AMBIENT } from '../../src/render/post-chain.ts';

@@ -7,6 +7,8 @@
 //   node         a `node:` import in browser code: src/, shaders/, examples/ (§3)
 //   package      a bare specifier that is not a `node:` builtin, outside bench/ or the declared development dependencies (§1)
 //   browser      a browser-only global in tools/, or a module tools/ reaches that uses one (§3)
+//   backend      a package entry (package.json "exports") or WebGL 2 code that loads a WGSL module through static
+//                imports (§3: the WebGPU renderers and their shaders arrive by dynamic import once chosen)
 //   erasable     TypeScript that type stripping cannot erase (enum, namespace, parameter properties, …), or a decorator (§1)
 //   extension    a relative import that does not end in `.ts`, or names no file (§1)
 //   determinism  in code listed as deterministic: a Math function other than the allowed ones, `**`,
@@ -152,6 +154,9 @@ export const SHADER_TABLES: readonly string[] = [
 
 /** Code that runs in the browser: no `node:` imports. */
 export const BROWSER_CODE: readonly string[] = ['src/', 'shaders/', 'examples/'];
+/** The WebGL 2 renderers and their shaders (§3): they load no WGSL module. */
+export const GL_CODE: readonly string[] = ['src/render/gl/', 'shaders/gl/', 'src/2d/webgl2.ts'];
+const WGSL_MODULE = /^shaders\/.*\.wgsl\.ts$/;
 /**
  * Code whose results must be bit-identical on every machine and browser (§12). Not listed, though
  * they mention determinism: src/input/ (a replay reproduces a run "through the same code", and
@@ -376,7 +381,8 @@ export function checkArchitecture(root: string, options: CheckOptions = {}): Che
   const deterministic = options.deterministic ?? DETERMINISTIC;
   const violations: Violation[] = [];
   const manifest = join(root, 'package.json');
-  const devPackages = new Set(existsSync(manifest) ? Object.keys(JSON.parse(readFileSync(manifest, 'utf8')).devDependencies ?? {}) : []);
+  const pkg = (existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')) : {}) as { devDependencies?: Record<string, string>; exports?: Record<string, unknown> };
+  const devPackages = new Set(Object.keys(pkg.devDependencies ?? {}));
   const files = listFiles(root).map(f => loadFile(root, f, deterministic, violations));
   const byPath = new Map(files.map(f => [f.path, f]));
   let imports = 0, typeOnly = 0;
@@ -455,6 +461,33 @@ export function checkArchitecture(root: string, options: CheckOptions = {}): Che
           message: `reaches ${found.chain.join(' → ')}, which uses \`${found.use[0]}\` (line ${found.use[1]}) (§3: tools/ never imports browser-only modules)`,
         });
       }
+    }
+  }
+
+  // A package entry, or WebGL 2 code, that loads a WGSL module through static imports. Dynamic imports are where a
+  // backend's renderer is loaded once chosen, and import type loads nothing; `import { type A }` still loads A's module.
+  const entries = Object.values(pkg.exports ?? {}).filter((p): p is string => typeof p === 'string' && p.startsWith('./src/')).map(p => p.slice(2));
+  for (const start of new Set([...entries, ...files.filter(f => GL_CODE.some(p => f.path.startsWith(p))).map(f => f.path)])) {
+    if (!byPath.has(start)) continue;
+    // Breadth-first, so the chain reported is a shortest one; `line` is the start's import that begins it.
+    const seen = new Set<string>([start]);
+    const queue: { chain: string[]; line: number }[] = [{ chain: [start], line: 1 }];
+    let found: { chain: string[]; line: number } | null = null;
+    while (queue.length > 0 && found === null) {
+      const { chain, line } = queue.shift()!;
+      const here = chain[chain.length - 1];
+      if (WGSL_MODULE.test(here)) { found = { chain, line }; break; }
+      for (const next of byPath.get(here)?.imports ?? []) {
+        if (next.typeOnly || next.target === null || (next.form !== 'import' && next.form !== 'export') || seen.has(next.target)) continue;
+        seen.add(next.target);
+        queue.push({ chain: [...chain, next.target], line: chain.length === 1 ? next.line : line });
+      }
+    }
+    if (found) {
+      violations.push({
+        file: start, line: found.line, rule: 'backend',
+        message: `loads ${found.chain.slice(1).join(' → ')} through static imports (§3: package entries and WebGL 2 code load no WGSL; the WebGPU renderers arrive by dynamic import)`,
+      });
     }
   }
 

@@ -32,7 +32,6 @@ import { createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
 import type { MeshDesc } from './content-types.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import { createDrawList, encodeDraws, pushDraw, type DrawList, type DrawResources } from './draw-list.ts';
-import { markDirty, setDynamicLightmap, setDynamicScale, spawnDynamic, type DynamicSet } from './dynamic-draws.ts';
 import { BASE_VARIANTS, DEPTH_FORMAT, featureIndexOf, variantOf, type ForwardPipelines } from './forward-pipelines.ts';
 import {
   ALL_CHANNELS, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL,
@@ -223,7 +222,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
       const material = overrides?.[s] ?? arena.geometry.material[geometry];
       if (!(material >= 0 && material < materials.alphaOf.length)) fail(`static mesh ${mesh}: material ${material} out of range`);
       const alpha = materials.alphaOf[material];
-      // The feature word's index, given when the scene's variants were numbered (renderer.ts forwardVariantsFor).
+      // The feature word's index, given when the scene's variants were numbered (forward-variants.ts forwardVariantsFor).
       const index = featureIndexOf(forward.features, materials.featuresOf[material] | arena.geometry.features[geometry]);
       const variant = variantOf(index, arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material]);
       items.push({
@@ -435,29 +434,3 @@ export function cullChunks(world: StaticWorld, planes: Float32Array, out: Int32A
   return n;
 }
 
-/**
- * Spawns the statics `indices` names (StaticPlan.spawned) into the dynamic set, at scene build, after its shadow views
- * are bound (bindShadowScene): each becomes a dynamic instance whose handle nobody holds, drawn by the per-frame path
- * like any spawned one, with the static's materials, tint, light mask, shadow flag, morph weights, position, rotation
- * and scale (a per-axis or negative one through setDynamicScale: the scene build lists the mesh for the dynamic set's
- * stretch region, renderer.ts) and its lightmap placement in its records (setDynamicLightmap). Load time.
- */
-export function spawnStatics(
-  set: DynamicSet, arena: MeshArena, materials: MaterialSet, statics: readonly ResolvedStatic[], indices: readonly number[],
-): void {
-  for (const si of indices) {
-    const s = statics[si];
-    const slot = spawnDynamic(set, arena, materials, s.mesh, {
-      materials: s.materials, tint: s.tint, lightMask: s.lightMask, castShadows: s.castShadows !== false, morphWeights: s.morphWeights,
-    });
-    const axes = staticAxes(s.scale), p = s.position, q = s.rotation;
-    writeTransform(set.transforms, slot, p[0], p[1], p[2], q[0], q[1], q[2], q[3], axes === null ? staticUniform(s.scale) : 1);
-    if (axes !== null) setDynamicScale(set, slot, axes[0], axes[1], axes[2], arena.names);
-    markDirty(set, slot);
-    const lm = s.lightmap;
-    if (lm) {
-      if (!(lm.atlas >= 0 && lm.atlas < 256)) fail(`static ${si}: lightmap atlas out of range`);
-      setDynamicLightmap(set, slot, lm.atlas, lm.scale[0], lm.scale[1], lm.offset[0], lm.offset[1]);
-    }
-  }
-}

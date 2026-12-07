@@ -89,12 +89,13 @@
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
 import { createBuffer, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
+import type { ResolvedStatic } from './content-defaults.ts';
 import { createDrawList, D_FIRST_INSTANCE, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
-import { BASE_VARIANTS, baseVariant, featureIndexOf, variantOf, variantWord, type FeatureTable } from './forward-pipelines.ts';
+import { BASE_VARIANTS, baseVariant, featureIndexOf, variantOf, variantWord, type FeatureTable } from './forward-variants.ts';
 import {
   ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHTMAP, I_LIGHT_MASK,
   I_MATERIAL, I_POS_SCALE, I_TINT, I_TRANSFORM, I_UV0,
-  STRETCH_BYTES, STRETCH_FLOATS, STRETCH_SLOT_BYTES, TRANSFORM_BYTES, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScale,
+  STRETCH_BYTES, STRETCH_FLOATS, STRETCH_SLOT_BYTES, TRANSFORM_BYTES, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScale, writeTransform,
 } from './instance-layout.ts';
 import { ALPHA_BLEND, ALPHA_MASK, FEATURE_GLASS, FEATURE_LOW, FEATURE_MIRROR, checkMaterialOverride, overrideFits, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, MI_UV0, type GeometryTable, type MeshArena } from './meshes.ts';
@@ -102,6 +103,7 @@ import {
   createDynamicMorph, growMorphSlots, initMorph, setMorphWeights, uploadMorph, type DynamicMorph, type MorphMeshes,
 } from './morph.ts';
 import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
+import { staticAxes, staticUniform } from './static-merge.ts';
 import {
   blendKey, createKeySorter, GLASS_KEY, itemKey, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, NO_CAST_KEY, sortKeys, type KeySorter,
 } from './sort.ts';
@@ -330,7 +332,7 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   itemCapacity: number;
   itemTotal: number;
   itemGeometry: Uint32Array;
-  /** The forward variant (forward-pipelines.ts: feature index × 12 + base variant, below 65 280): 16 bits. */
+  /** The forward variant (forward-variants.ts: feature index × 12 + base variant, below 65 280): 16 bits. */
   itemVariant: Uint16Array;
   itemBindGroup: Uint16Array;
   itemBlend: Uint8Array;
@@ -380,7 +382,7 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
    */
   morph: DynamicMorph | null;
   /**
-   * The engine's feature word table (forward-pipelines.ts featureIndex), which already holds every word the scene's
+   * The engine's feature word table (forward-variants.ts featureIndex), which already holds every word the scene's
    * content can draw with: spawns look up the index of a word with a bit above 11 in it. Null in a set made without it.
    */
   readonly features: FeatureTable | null;
@@ -1375,7 +1377,7 @@ export function setDynamicTint(set: DynamicSet, h: number, r: number, g: number,
 /**
  * Gives every record of instance h a lightmap placement (atlas layer group `atlas`, uv1 × scale + offset into it) and
  * the flag that makes its shaders sample the lightmap, as the static world writes a lightmapped static's records: for
- * statics spawned into the set (static-world.ts spawnStatics). Nothing else writes these words of a dynamic record but
+ * statics spawned into the set (spawnStatics). Nothing else writes these words of a dynamic record but
  * writeItem, which a spawn, a rewrite or a re-keyed reuse of the slot calls and which clears them. Allocation-free.
  */
 export function setDynamicLightmap(set: DynamicSet, h: number, atlas: number, scaleU: number, scaleV: number, offsetU: number, offsetV: number): void {
@@ -1447,7 +1449,7 @@ function swapVariant(set: DynamicSet, arena: MeshArena, materials: MaterialSet, 
  * The rule: `material` is one of the scene's materials, it must fit the UVs the submesh's geometry was packed with
  * (checkMaterialOverride against the submesh's own material, as spawn's overrides), and the scene must have its
  * pipeline on that geometry. Pipelines are compiled at scene build only, for every material of the scene on every kind
- * of geometry among its meshes (renderer.ts forwardVariantsFor), so the last holds for every material of the scene; the
+ * of geometry among its meshes (forward-variants.ts forwardVariantsFor), so the last holds for every material of the scene; the
  * check (no table entry, or no pipeline in `pipelines`) fails naming the material rather than draw with a pipeline the
  * frame would have to compile. Every submesh the call changes is checked before any is written, so a failure leaves
  * the instance as it was.
@@ -2094,4 +2096,31 @@ export function roughGlassVisible(set: DynamicSet, roughMaterials: Uint8Array): 
     if (roughMaterials[recordsU32[drawOrder[i] * INSTANCE_FLOATS + I_MATERIAL]] === 1) return true;
   }
   return false;
+}
+
+/**
+ * Spawns the statics `indices` names (static-world.ts StaticPlan.spawned) into the dynamic set, at scene build, after its shadow views
+ * are bound (bindShadowScene): each becomes a dynamic instance whose handle nobody holds, drawn by the per-frame path
+ * like any spawned one, with the static's materials, tint, light mask, shadow flag, morph weights, position, rotation
+ * and scale (a per-axis or negative one through setDynamicScale: the scene build lists the mesh for the dynamic set's
+ * stretch region, renderer.ts) and its lightmap placement in its records (setDynamicLightmap). Load time.
+ */
+export function spawnStatics(
+  set: DynamicSet, arena: MeshArena, materials: MaterialSet, statics: readonly ResolvedStatic[], indices: readonly number[],
+): void {
+  for (const si of indices) {
+    const s = statics[si];
+    const slot = spawnDynamic(set, arena, materials, s.mesh, {
+      materials: s.materials, tint: s.tint, lightMask: s.lightMask, castShadows: s.castShadows !== false, morphWeights: s.morphWeights,
+    });
+    const axes = staticAxes(s.scale), p = s.position, q = s.rotation;
+    writeTransform(set.transforms, slot, p[0], p[1], p[2], q[0], q[1], q[2], q[3], axes === null ? staticUniform(s.scale) : 1);
+    if (axes !== null) setDynamicScale(set, slot, axes[0], axes[1], axes[2], arena.names);
+    markDirty(set, slot);
+    const lm = s.lightmap;
+    if (lm) {
+      if (!(lm.atlas >= 0 && lm.atlas < 256)) fail(`static ${si}: lightmap atlas out of range`);
+      setDynamicLightmap(set, slot, lm.atlas, lm.scale[0], lm.scale[1], lm.offset[0], lm.offset[1]);
+    }
+  }
 }

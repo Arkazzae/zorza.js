@@ -17,6 +17,7 @@
 // frame splits on its own yet: the engine's glass (piece G3) will ask for it
 // from the cull; until then only the scene's test switches (SplitRequest) do.
 
+import { DEFAULT_CLEAR_COLOR } from './content-defaults.ts';
 import { setSceneViewport, ensureOpaqueColor, ensureSceneDepth, type RenderTargets } from './targets.ts';
 import { encodeDraws, type DrawResources } from './draw-list.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
@@ -108,9 +109,6 @@ export interface ForwardPass {
   /** Drawn after the blended items this frame (the scene's particles), set by the renderer; null: nothing. */
   late: LateDraws | null;
 }
-
-/** Default background of the scene target (linear, scene-referred; Scene.clearColor). */
-export const DEFAULT_CLEAR_COLOR: readonly number[] = [0.012, 0.010, 0.009];
 
 export function initForwardPass(timestampWrites: GPURenderPassTimestampWrites | undefined): ForwardPass {
   const clearValue: GPUColorDict = { r: DEFAULT_CLEAR_COLOR[0], g: DEFAULT_CLEAR_COLOR[1], b: DEFAULT_CLEAR_COLOR[2], a: 1 };

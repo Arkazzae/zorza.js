@@ -1,6 +1,6 @@
 // A scene on the WebGL 2 renderer. Everything that is not GPU work is the WebGPU scene's own code: content
 // resolution and checks, the arena's tables (meshes.ts buildMeshArena), the material tables and texture-set keys
-// (materials.ts), the feature words and variant numbers (forward-pipelines.ts), the dynamic set (dynamic-draws.ts)
+// (materials.ts), the feature words and variant numbers (forward-variants.ts), the dynamic set (dynamic-draws.ts)
 // with its spawn, cull, sort and draw lists, the lights and the joint allocator (renderer.ts allocateJointRange).
 // What differs is where the bytes go: GL buffers for the arena, tables (tables.ts) for the records, transforms,
 // draw order, joints and material parameters, GL textures and sampler objects for the material texture sets.
@@ -13,14 +13,13 @@
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import {
-  createGlBuffer, createGlTexture, mipCount, type GlBuffer, type GlTexture, type GpuMemory,
+  createGlBuffer, createGlCompressedTexture, createGlTexture, mipCount, type GlBuffer, type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
 import { createAmbient, type Ambient } from '../ambient.ts';
 import type { LightCulling } from '../cluster-lights.ts';
-import { resolveContent, type ResolvedContent } from '../content-defaults.ts';
+import { DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent } from '../content-defaults.ts';
 import type { SceneContent } from '../content-types.ts';
-import { createDynamicSetOn, type DynamicSet } from '../dynamic-draws.ts';
-import { DEFAULT_CLEAR_COLOR } from '../forward-pass.ts';
+import { createDynamicSetOn, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
 import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, writeLight, type LightList } from '../lights.ts';
 import {
@@ -29,16 +28,15 @@ import {
 } from '../materials.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
 import { IDENTITY_JOINTS, JOINT_FLOATS } from '../joints.ts';
-import { forwardVariantsFor, type SceneOptions } from '../renderer.ts';
+import { forwardVariantsFor, type FeatureTable } from '../forward-variants.ts';
+import type { SceneOptions } from '../renderer.ts';
 import { staticAxes } from '../static-merge.ts';
-import { spawnStatics } from '../static-world.ts';
 import { checkStaticScale, stretchMeshes } from '../stretch-plan.ts';
-import { isPixels, texelBytes } from '../texture-sources.ts';
+import { isCompressed, isPixels, texelBytes } from '../texture-sources.ts';
 import { DEFAULT_MAX_INSTANCES } from '../../core/handle.ts';
 import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts';
 import { ensureVariant, unsupportedFeatures, type GlPrograms, type GlVariant } from './programs.ts';
 import { createGlTable, writeGlTable, type GlTable } from './tables.ts';
-import type { FeatureTable } from '../forward-pipelines.ts';
 import { enableAttributes, pointAttributes } from './vertex.ts';
 
 /** A texture set: what a WebGPU material bind group binds, for the textures the GL programs sample. */
@@ -129,7 +127,9 @@ const GL_FORMATS: Readonly<Record<string, readonly [internal: 'SRGB8_ALPHA8' | '
 /** Decodes and uploads the content's textures (materials.ts decodeTextures: the same checks, decode and downsizing). */
 async function uploadGlTextures(host: GlSceneHost, mem: GpuMemory, content: ResolvedContent): Promise<GlTexture[]> {
   const descs = content.textures;
-  const { sources, formats } = await decodeTextures(descs, host.textureMaxSize);
+  const caps = host.record.caps;
+  const { sources, formats } = await decodeTextures(descs, host.textureMaxSize, format => format === 'bc5-rg-unorm'
+    ? (caps.rgtc ? null : 'EXT_texture_compression_rgtc') : (caps.bptc ? null : 'EXT_texture_compression_bptc'));
   const gl = host.record.gl;
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
@@ -137,6 +137,8 @@ async function uploadGlTextures(host: GlSceneHost, mem: GpuMemory, content: Reso
   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
   const textures = descs.map((t, i) => {
     const source = sources[i], format = formats[i];
+    // Block-compressed levels arrive with their mips: written as they are (createGlCompressedTexture binds it).
+    if (isCompressed(source)) return createGlCompressedTexture(host.record, mem, t.name, source);
     const [internal, upload, bytes] = GL_FORMATS[format] ?? fail(`texture ${t.name}: format ${format} has no WebGL 2 upload`);
     const { width, height } = source;
     const levels = t.mipmaps === false ? 1 : mipCount(width, height);
@@ -151,7 +153,7 @@ async function uploadGlTextures(host: GlSceneHost, mem: GpuMemory, content: Reso
   });
   for (let i = 0; i < descs.length; i++) {
     const source = sources[i];
-    if (source !== descs[i].image && !isPixels(source)) source.close();
+    if (source !== descs[i].image && !isPixels(source) && !isCompressed(source)) source.close();
   }
   return textures;
 }

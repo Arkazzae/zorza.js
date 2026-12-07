@@ -19,6 +19,9 @@ const ZERO = [0, 0, 0] as const;
 const NO_ROTATION = [0, 0, 0, 1] as const;
 export const DEFAULT_MATERIALS: readonly MaterialDesc[] = [{}];
 
+/** Default background of the scene target (linear, scene-referred; Scene.clearColor), and the default fog colour. */
+export const DEFAULT_CLEAR_COLOR: readonly number[] = [0.012, 0.010, 0.009];
+
 export function resolveMaterial(material: MaterialDesc, index: number): ResolvedMaterial {
   const {
     name = `material${index}`, baseColorFactor = WHITE, emissiveFactor = ZERO, roughnessFactor = 1,

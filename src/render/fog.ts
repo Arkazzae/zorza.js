@@ -6,7 +6,7 @@
 // density sent through the frame uniform. Density 0 keeps the colour space and gives zero fog.
 
 import { fail } from '../core/assert.ts';
-import { DEFAULT_CLEAR_COLOR } from './forward-pass.ts';
+import { DEFAULT_CLEAR_COLOR } from './content-defaults.ts';
 import { F_FOG } from './frame-uniforms.ts';
 import { sceneToDisplay, TONEMAP_NEUTRAL } from './post-tonemap.ts';
 

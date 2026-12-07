@@ -1,22 +1,34 @@
-// Texture sources (TextureDesc.image and bytes): which kind each description gives, checked before anything is
+// Texture sources (TextureDesc.image, bytes and compressed): which kind each description gives, checked before anything is
 // decoded or created, and the bytes a source of pixels in memory uploads. Pure and duck-typed, so it runs under Node;
-// the steps that need a browser (decoding, reading a canvas, shrinking) are uploadTextures' (materials.ts).
+// the steps that need a browser (decoding, reading a canvas, shrinking) are decodeTextures' (materials.ts).
 
 import { fail } from '../core/assert.ts';
+import { checkCompressedLevels, type CompressedLevels } from '../gpu/texture-levels.ts';
 import type { TextureDesc, TexturePixels } from './content-types.ts';
 
 /**
  * How a texture reaches the GPU. 'pixels' (ImageData or TexturePixels): writeTexture, byte for byte. 'canvas':
  * read through createImageBitmap with premultiplyAlpha and colorSpaceConversion 'none', then as a bitmap.
- * 'bitmap': copyExternalImageToTexture. 'bytes': decoded by the browser into a bitmap.
+ * 'bitmap': copyExternalImageToTexture. 'bytes': decoded by the browser into a bitmap. 'compressed': block-compressed
+ * levels, written as they are.
  */
-export type TextureSourceKind = 'pixels' | 'canvas' | 'bitmap' | 'bytes';
+export type TextureSourceKind = 'pixels' | 'canvas' | 'bitmap' | 'bytes' | 'compressed';
 
 /** The kind of a texture's source; fails, naming the texture, on a description no upload path can take. */
 export function textureSourceKind(t: TextureDesc): TextureSourceKind {
   const where = `texture ${t.name}`;
   const image: unknown = t.image;
   const hasBytes = t.bytes !== undefined && t.bytes !== null;
+  const compressed: unknown = t.compressed;
+  if (compressed !== undefined && compressed !== null) {
+    if ((image !== undefined && image !== null) || hasBytes) fail(`${where}: give one of image, bytes or compressed`);
+    if (t.mime !== undefined) fail(`${where}: mime is only used with encoded bytes`);
+    if (typeof compressed !== 'object' || !Array.isArray((compressed as CompressedLevels).levels)) {
+      fail(`${where}: compressed must be { format, width, height, levels }`);
+    }
+    checkCompressedLevels(where, compressed as CompressedLevels);
+    return 'compressed';
+  }
   if (image !== undefined && image !== null) {
     if (hasBytes) fail(`${where}: give image or bytes, not both`);
     if (t.mime !== undefined) fail(`${where}: mime is only used with encoded bytes`);
@@ -37,7 +49,7 @@ export function textureSourceKind(t: TextureDesc): TextureSourceKind {
     if (typeof t.mime !== 'string' || t.mime === '') fail(`${where}: bytes need a mime type`);
     return 'bytes';
   }
-  return fail(`${where}: needs image or bytes + mime`);
+  return fail(`${where}: needs image, bytes + mime, or compressed`);
 }
 
 function checkPixels(where: string, p: Record<string, unknown>): void {
@@ -60,6 +72,11 @@ function checkPixels(where: string, p: Record<string, unknown>): void {
 /** True for ImageData and TexturePixels (the 'pixels' kind), as opposed to a bitmap or a canvas. */
 export function isPixels(source: object): source is TexturePixels {
   return 'data' in source;
+}
+
+/** Whether a source is block-compressed levels (TextureDesc.compressed). */
+export function isCompressed(source: object): source is CompressedLevels {
+  return 'levels' in source;
 }
 
 /**

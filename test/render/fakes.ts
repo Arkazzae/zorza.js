@@ -149,6 +149,8 @@ export interface FakeWebGpu {
 export function installFakeWebGpu(options: {
   timestamps?: boolean; width?: number; height?: number; lostDeviceNoOps?: boolean; slowPipelines?: boolean;
   validationErrorAt?: number;
+  /** Further optional features the adapter offers (texture-compression-bc, …). */
+  features?: readonly string[];
 } = {}): FakeWebGpu {
   const live = new Set<FakeResource>();
   const created: Record<string, number> = {};
@@ -316,7 +318,7 @@ export function installFakeWebGpu(options: {
     return device;
   };
 
-  const features = options.timestamps === false ? [] : ['timestamp-query', 'rg11b10ufloat-renderable'];
+  const features = [...(options.timestamps === false ? [] : ['timestamp-query', 'rg11b10ufloat-renderable']), ...(options.features ?? [])];
   const limits = { maxBufferSize: 2 ** 30, maxStorageBufferBindingSize: 2 ** 30, maxTextureDimension2D: 16384, maxTextureArrayLayers: 2048, maxUniformBufferBindingSize: 65536 };
   const gpu = {
     requestAdapter: () => Promise.resolve({

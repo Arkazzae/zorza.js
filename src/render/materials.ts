@@ -6,13 +6,13 @@
 
 import { fail } from '../core/assert.ts';
 import { compose as composeUv, invert as invertUv, isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
-import { createBufferWithData, createTexture, mipCount, type GpuMemory } from '../gpu/resources.ts';
-import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
+import { createBufferWithData, createTexture, type GpuMemory } from '../gpu/resources.ts';
+import { fitCompressedLevels, type BlockFormat, type CompressedLevels } from '../gpu/texture-levels.ts';
 import { DIELECTRIC_F0 } from './brdf.ts';
 import { resolveMaterial, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
 import type { MaterialDesc, MaterialSampler, MaterialSpecular, MeshDesc, TextureDesc, TexturePixels, TextureSlot } from './content-types.ts';
 import type { FogSpace } from './fog.ts';
-import { fitSize, isPixels, texelBytes, texelSize, textureSourceKind } from './texture-sources.ts';
+import { fitSize, textureSourceKind } from './texture-sources.ts';
 import {
   MATERIAL_FLOATS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET,
   MB_NORMAL_FRAME, MB_NORMAL_HANDED, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, M_BASE_COLOR, M_EMISSIVE, M_PBR,
@@ -95,7 +95,7 @@ export function materialSpecular(m: MaterialDesc): number {
  *   bit 31      a mirrored stretch, front faces clockwise (FEATURE_MIRROR)        geometry
  * Bits 0–11 are the fields the variant number was the product of before the word, so a word with nothing above
  * them is its own index and its variant keeps the number it had. Bit 31 makes the word negative as a JavaScript
- * int32; the table (forward-pipelines.ts) stores words as int32 and only masks them, never compares them.
+ * int32; the table (forward-variants.ts) stores words as int32 and only masks them, never compares them.
  */
 /** The texture set's bits. */
 export const FEATURE_TEXTURES = 0xff;
@@ -485,23 +485,67 @@ function formatFor(t: ResolvedTexture): GPUTextureFormat {
   }
 }
 
-/** A texture's pixels as uploadTextures receives them from decodeTextures, and the WebGPU format of its usage. */
+/**
+ * The block format of a compressed texture (TextureDesc.compressed): checked against its usage, which must sample it as
+ * formatFor's format, and against what the device offers. Load time.
+ */
+function blockFormatFor(t: ResolvedTexture, blocks: BlockSupport): GPUTextureFormat {
+  const block = t.compressed!.format, wanted = formatFor(t);
+  if (BLOCK_SAMPLES_AS[block] !== wanted) {
+    fail(`texture ${t.name}: ${t.usage} (${t.colorSpace}) needs ${blockFor(wanted)} blocks, got ${block}`);
+  }
+  const missing = blocks(block);
+  if (missing !== null) {
+    fail(`texture ${t.name}: ${block} needs ${missing}, which this device does not offer; give the image instead (a pack reader picks it when told engine.caps)`);
+  }
+  return block;
+}
+
+/** The block format that samples as `format`, for messages. */
+function blockFor(format: GPUTextureFormat): string {
+  return (Object.keys(BLOCK_SAMPLES_AS) as BlockFormat[]).find(b => BLOCK_SAMPLES_AS[b] === format) ?? format;
+}
+
+/** The uncompressed format each block format samples as: what a slot of that format accepts (createMaterialSet). */
+const BLOCK_SAMPLES_AS: Readonly<Record<BlockFormat, GPUTextureFormat>> = {
+  'bc7-rgba-unorm-srgb': 'rgba8unorm-srgb', 'bc7-rgba-unorm': 'rgba8unorm', 'bc5-rg-unorm': 'rg8unorm',
+};
+
+/** The format a texture of `format` is sampled as: itself, or a block format's uncompressed equivalent. */
+export function sampledFormat(format: GPUTextureFormat): GPUTextureFormat {
+  return BLOCK_SAMPLES_AS[format as BlockFormat] ?? format;
+}
+
+/**
+ * A texture's pixels as uploadTextures (texture-upload.ts) receives them from decodeTextures, and the WebGPU format of
+ * its usage: for block-compressed levels (fitted to the size, one level without mipmaps) their block format.
+ */
 export interface DecodedTextures {
-  readonly sources: (ImageBitmap | TexturePixels)[];
+  readonly sources: (ImageBitmap | TexturePixels | CompressedLevels)[];
   readonly formats: GPUTextureFormat[];
 }
 
 /**
- * The backend-neutral half of uploadTextures (both renderers upload the result): checks every description, then
- * decodes and downsizes as uploadTextures describes. The bitmaps it makes are the caller's to close once uploaded
+ * What the device lacks to sample `format` (a feature or extension name, for the error), or null when it can. Given by
+ * the renderer: WebGPU's texture-compression-bc, WebGL 2's EXT_texture_compression_bptc and _rgtc.
+ */
+export type BlockSupport = (format: BlockFormat) => string | null;
+
+/**
+ * The backend-neutral half of uploadTextures (texture-upload.ts; both renderers upload the result): checks every
+ * description, then decodes and downsizes as uploadTextures describes. The bitmaps it makes are the caller's to close once uploaded
  * (those that are not the description's own image).
  */
-export async function decodeTextures(descs: readonly ResolvedTexture[], maxSize: number): Promise<DecodedTextures> {
+export async function decodeTextures(descs: readonly ResolvedTexture[], maxSize: number, blocks: BlockSupport): Promise<DecodedTextures> {
   const kinds = descs.map(textureSourceKind);
-  const formats = descs.map(formatFor);
+  const formats = descs.map((t, i) => kinds[i] === 'compressed' ? blockFormatFor(t, blocks) : formatFor(t));
   const decode: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
-  const sources = await Promise.all(descs.map(async (t, i): Promise<ImageBitmap | TexturePixels> => {
+  const sources = await Promise.all(descs.map(async (t, i): Promise<ImageBitmap | TexturePixels | CompressedLevels> => {
     const kind = kinds[i];
+    if (kind === 'compressed') {
+      const fit = fitCompressedLevels(t.compressed!, maxSize);
+      return t.mipmaps === false && fit.levels.length > 1 ? { ...fit, levels: fit.levels.slice(0, 1) } : fit;
+    }
     let bmp: ImageBitmap;
     if (kind === 'pixels') {
       const p = t.image as TexturePixels;
@@ -527,51 +571,6 @@ export async function decodeTextures(descs: readonly ResolvedTexture[], maxSize:
     return bmp;
   }));
   return { sources, formats };
-}
-
-/**
- * Decodes (when needed), downsizes to `maxSize`, uploads and mips every
- * texture. Data textures are decoded without premultiplication or colour
- * conversion so normal and ORM values arrive untouched. Every description is
- * checked (texture-sources.ts, formatFor) before anything is decoded or
- * created, so a bad one fails at once, naming its texture.
- *
- * Pixels in memory (ImageData, TexturePixels) are written byte for byte with
- * writeTexture, R and G only for a normal map; larger than `maxSize`, they
- * become the bitmap createImageBitmap makes of them with the decode options
- * below and are shrunk as every bitmap is, so a picture uploads the same
- * texels whatever form it came in. A canvas is read through createImageBitmap with
- * the decode options below, exactly as a caller converting it would: a 2D
- * canvas stores premultiplied pixels, and that read un-premultiplies them.
- */
-export async function uploadTextures(
-  device: GPUDevice, mem: GpuMemory, mips: MipGenerator, descs: readonly ResolvedTexture[], maxSize: number,
-): Promise<GPUTexture[]> {
-  const { sources, formats } = await decodeTextures(descs, maxSize);
-  const encoder = device.createCommandEncoder({ label: 'texture mips' });
-  const textures = descs.map((t, i) => {
-    const source = sources[i], format = formats[i];
-    const { width, height } = source;
-    const levels = t.mipmaps === false ? 1 : mipCount(width, height);
-    const texture = createTexture(device, mem, {
-      label: t.name, size: [width, height], format, mipLevelCount: levels,
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
-    });
-    if (isPixels(source)) {
-      device.queue.writeTexture({ texture }, texelBytes(source, format) as Uint8Array<ArrayBuffer>, { bytesPerRow: width * texelSize(format) }, [width, height]);
-    } else {
-      device.queue.copyExternalImageToTexture({ source }, { texture, premultipliedAlpha: false }, [width, height]);
-    }
-    if (levels > 1) generateMips(mips, texture, encoder);
-    return texture;
-  });
-  device.queue.submit([encoder.finish()]);
-  // Bitmaps decoded, read from a canvas or resized here are this upload's: their pixels go now, not whenever the JS heap is collected.
-  for (let i = 0; i < descs.length; i++) {
-    const source = sources[i];
-    if (source !== descs[i].image && !isPixels(source)) source.close();
-  }
-  return textures;
 }
 
 /**
@@ -1152,7 +1151,7 @@ export function createMaterialSet(
   // rgba8unorm-srgb (one image may feed all), normal and ORM have their own formats.
   const pick = (index: number | undefined, usage: TextureDesc['usage'], fallback: GPUTexture): GPUTexture => {
     if (index === undefined || index === null) return fallback;
-    if (textures[index].format !== fallback.format) {
+    if (sampledFormat(textures[index].format) !== fallback.format) {
       fail(`texture ${textureDescs[index].name} (${textureDescs[index].usage}, ${textures[index].format}) cannot be used as ${usage} (${fallback.format})`);
     }
     return textures[index];

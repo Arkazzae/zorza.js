@@ -21,11 +21,13 @@ Omit `materials` to use one default material at index 0. Omit `textures`, `stati
 | --- | --- | --- |
 | `StaticInstanceDesc` | `mesh` | `position` = `[0, 0, 0]`, `rotation` = `[0, 0, 0, 1]`, `scale` = `1`. Omit `materials` for the mesh's materials, `tint` for white, `lightmap` for unbaked lighting, `lightMask` for all channels, `castShadows` for true, and `morphWeights` for the mesh's defaults. |
 | `MaterialDesc` | — | See material defaults below. |
-| `TextureDesc` | `usage` and either `image` or `bytes` with `mime` | `name` = `texture${index}`, `mipmaps` = true. `colorSpace` is sRGB for base color, emissive and specular, or linear for normal, ORM, transmission and thickness. An explicit color space must match the usage. |
+| `TextureDesc` | `usage` and one of `image`, `bytes` with `mime`, or `compressed` | `name` = `texture${index}`, `mipmaps` = true. `colorSpace` is sRGB for base color, emissive and specular, or linear for normal, ORM, transmission and thickness. An explicit color space must match the usage. |
 | `LightDesc` | `kind` and the fields for that kind | Linear white, intensity `1`, layer `0`, all channels, shadows off. |
 | `MeshDesc` | Name, quantized vertex and index buffers, ranges and submeshes | Optional bounds, vertex colors, morph targets, secondary material UVs and verified indices. Use `buildMesh` to create the buffers from arrays. |
 
 A static's scale can be a number or three axis scales. Each scale component must be non-zero. A decoded texture's `image` can be an `ImageBitmap`, canvas, `ImageData` or `TexturePixels`.
+
+A texture's `compressed` source is `CompressedLevels`: a block format (`'bc7-rgba-unorm-srgb'`, `'bc7-rgba-unorm'` or `'bc5-rg-unorm'`), the width and height of the first level in multiples of 4, and the blocks of each mip level, largest first. The levels are uploaded as they are, and no mips are generated; `mipmaps: false` keeps only the first level, and levels larger than the tier's texture size are left out. The format must match the usage: BC7 sRGB for base color, emissive and specular, BC7 linear for ORM, transmission and thickness, and BC5 for normal maps. The device must offer it (`engine.caps.bc`: WebGPU's `texture-compression-bc`, or WebGL 2's `EXT_texture_compression_bptc` and `EXT_texture_compression_rgtc`). Otherwise `createScene` fails and names the texture.
 
 ### Material defaults
 

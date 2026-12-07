@@ -39,7 +39,7 @@ MaterialDesc { name?; baseColorFactor?: [r, g, b, a]; emissiveFactor?: [r, g, b]
   normalScale?; occlusionStrength?; alphaMode?: 'opaque' | 'mask' | 'blend' | 'additive'; alphaCutoff?; doubleSided?;
   unlit?; fog?; specular?: MaterialSpecular; ior?; glass?: MaterialGlass; baseColorTexture?; normalTexture?; ormTexture?; emissiveTexture?;
   wrap?: 'repeat' | 'clamp'; sampler?: MaterialSampler; uvScaleOffset?: [su, sv, ou, ov]; normalUv?; ormUv?; emissiveUv?; animatedUv?; baseColorUv? }
-TextureDesc { name?; usage: 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness'; colorSpace?: 'srgb' | 'linear'; mipmaps? = true }
+TextureDesc { name?; usage: 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness'; colorSpace?: 'srgb' | 'linear'; mipmaps? = true } & ({ image } | { bytes; mime } | { compressed: CompressedLevels { format: 'bc7-rgba-unorm-srgb' | 'bc7-rgba-unorm' | 'bc5-rg-unorm'; width; height; levels: Uint8Array[] } })
   & ({ image: TextureImage } | { bytes: Uint8Array; mime: string })
 normalMapFromHeight(height, { strength, wrap?: 'repeat' | 'clamp', channel?: 'r'|'g'|'b'|'a', invertY? }): TexturePixels
 LightDesc { color?; intensity?; layer?; channels?; castShadows?; shadow? } & (

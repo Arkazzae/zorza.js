@@ -10,7 +10,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemory } from '../../src/gpu/resources.ts';
 import {
-  createDynamicSet, despawnDynamic, itemOf, liveSlot, markDirty, NULL_SLOT, prepareDynamic, rewriteDynamic, setDynamicMaterial, spawnDynamic, type DynamicSet,
+  createDynamicSet, despawnDynamic, itemOf, liveSlot, markDirty, NULL_SLOT, prepareDynamic, rewriteDynamic, setDynamicMaterial, spawnDynamic, spawnStatics,
+  type DynamicSet,
 } from '../../src/render/dynamic-draws.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../../src/render/draw-list.ts';
 import { createFeatureTable, featureIndex, type FeatureTable } from '../../src/render/forward-pipelines.ts';
@@ -22,7 +23,7 @@ import type { MeshArena } from '../../src/render/meshes.ts';
 import {
   blendKey, CLASS_NO_CAST, CODE_GLASS, createKeySorter, GLASS_KEY, itemKey, keyClass, NO_CAST_KEY, sortKeys, stateKey,
 } from '../../src/render/sort.ts';
-import { planStatics, spawnStatics, staticReadsTargets } from '../../src/render/static-world.ts';
+import { planStatics, staticReadsTargets } from '../../src/render/static-world.ts';
 import type { MeshDesc } from '../../src/render/content-types.ts';
 import type { ResolvedStatic } from '../../src/render/content-defaults.ts';
 import { createAttachments } from '../../src/scene/attachments.ts';

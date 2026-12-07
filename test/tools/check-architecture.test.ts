@@ -166,6 +166,22 @@ describe('rules on generated trees', () => {
     assert.match(v[1].message, /src\/ui\/u\.ts → src\/core\/k\.ts, which uses `requestAnimationFrame` \(line 1\)/);
   });
 
+  test('backend: a package entry or WebGL 2 code that statically loads WGSL; dynamic imports and import type do not', () => {
+    const v = check({
+      'package.json': JSON.stringify({ exports: { '.': './src/index.ts', './2d': './src/2d/index.ts', './package.json': './package.json' } }),
+      'src/index.ts': `export { e } from './engine.ts';\n`,
+      'src/engine.ts': `import type { W } from './render/w.ts';\nexport const e = (w: W) => import('./render/w.ts').then(m => [m.w, w]);\n`,
+      'src/render/w.ts': `import forward from '../../shaders/forward.wgsl.ts';\nexport type W = string;\nexport const w = forward;\n`,
+      'shaders/forward.wgsl.ts': `const forward: string = '';\nexport default forward;\n`,
+      'src/2d/index.ts': `export const two = 2;\nexport { draw } from './draw.ts';\n`,
+      'src/2d/draw.ts': `import { w } from '../render/w.ts';\nexport const draw = w;\n`,
+      'src/render/gl/r.ts': `import { ok } from './ok.ts';\nimport { type W } from '../w.ts';\nexport const r = (w: W) => [ok, w];\n`,
+      'src/render/gl/ok.ts': `export const ok = 1;\n`,
+    }).filter(x => x.rule === 'backend');
+    assert.deepEqual(brief(v), ['src/2d/index.ts:2 backend', 'src/render/gl/r.ts:2 backend']);
+    assert.match(v[0].message, /loads src\/2d\/draw\.ts → src\/render\/w\.ts → shaders\/forward\.wgsl\.ts through static imports/);
+  });
+
   test('erasable: enum, namespace, parameter properties and decorators', () => {
     const v = check({
       'src/core/e.ts': `export const x = 1;\nexport enum E { A }\n`,
@@ -268,6 +284,10 @@ describe('mutation check: each kind of violation in a copy of this repository is
   test('browser, in tools/ and reached from tools/', () => {
     has(mutate([['tools/bench/png.ts', '', `export const title = (): string => document.title;\n`]]), 'tools/bench/png.ts:1 browser');
     has(mutate([['tools/pack.ts', '', `import { createGpu } from '../src/gpu/gpu.ts';\nexport const gpu = createGpu;\n`]]), 'tools/pack.ts:1 browser');
+  });
+  test('backend: WGSL loaded by WebGL 2 code, and by a package entry', () => {
+    has(mutate([['src/render/gl/tables.ts', '', `import { DEPTH_FORMAT } from '../forward-pipelines.ts';\nexport const depthFormat = DEPTH_FORMAT;\n`]]), 'src/render/gl/tables.ts:1 backend');
+    has(mutate([['src/index.ts', '', `import { initAmbientPass } from './render/ambient-pass.ts';\nexport const ambientPass = initAmbientPass;\n`]]), 'src/index.ts:1 backend');
   });
   test('erasable', () => has(mutate([['src/core/handle.ts', '', `export enum Kind { A }\n`]]), 'src/core/handle.ts:1 erasable'));
   test('extension', () => has(mutate([['src/core/pool.ts', '', `import { fail } from './assert';\nexport const poolFail = fail;\n`]]), 'src/core/pool.ts:1 extension'));

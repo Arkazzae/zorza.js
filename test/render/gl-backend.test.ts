@@ -7,6 +7,8 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene/camera.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
+import { blockBytes, mipCount } from '../../src/gpu/resources.ts';
+import { EngineError } from '../../src/core/assert.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 
 const panel = buildMesh({
@@ -22,8 +24,8 @@ function content(material: Record<string, unknown> = { name: 'unlit', unlit: tru
   };
 }
 
-async function start(disable: string[] = []): Promise<{ fake: FakeGl; canvas: FakeCanvas; engine: Engine }> {
-  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+async function start(disable: string[] = [], extensions: string[] = []): Promise<{ fake: FakeGl; canvas: FakeCanvas; engine: Engine }> {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float', ...extensions] });
   const canvas = new FakeCanvas(fake.gl, 64, 48);
   const engine = await createEngine(canvas.canvas, { backend: 'webgl2', fixedDt: 1 / 60, onError: () => {}, gpu: { disableFeatures: disable } });
   return { fake, canvas, engine };
@@ -33,6 +35,9 @@ async function start(disable: string[] = []): Promise<{ fake: FakeGl; canvas: Fa
 const targetBytes = (pixels: number): number => pixels * (8 + 4 * 8 + 4 * 4);
 
 test('webgl2: a frame draws the dynamic set instanced, mirrors clockwise, depth reverse-Z, then the output pass', async () => {
+  // No WebGPU here: the GL path imports and starts without WebGPU's globals (plan-0.6.0.md milestone 2).
+  assert.equal(typeof (globalThis as { GPUBufferUsage?: unknown }).GPUBufferUsage, 'undefined');
+  assert.equal(typeof (globalThis as { navigator?: { gpu?: unknown } }).navigator?.gpu, 'undefined');
   const { fake, engine } = await start();
   assert.equal(engine.backend, 'webgl2');
   assert.deepEqual(engine.skippedBackends, []);
@@ -126,6 +131,32 @@ test('webgl2: Scene.pick reads the same dynamic set the GL renderer draws: stati
   assert.ok(!scene.pick(down(-6.2, 0.3), hit), 'hidden');
   assert.ok(scene.pickBytes > 0);
   engine.destroy();
+});
+
+test('webgl2: block-compressed textures upload level by level with the BPTC and RGTC extensions, and fail at load without', async () => {
+  const levels = Array.from({ length: mipCount(8, 8) }, (_, i) => new Uint8Array(blockBytes(Math.max(1, 8 >> i), Math.max(1, 8 >> i))).fill(i + 1));
+  const texels = { name: 'texels', usage: 'baseColor', compressed: { format: 'bc7-rgba-unorm-srgb', width: 8, height: 8, levels } } as const;
+  const withBlocks = (): SceneContent => ({ ...content(), textures: [texels] });
+  {
+    const { fake, engine } = await start([], ['EXT_texture_compression_bptc', 'EXT_texture_compression_rgtc']);
+    assert.equal(engine.caps.bc, true);
+    fake.calls.length = 0;
+    const scene = await engine.createScene(withBlocks());
+    const uploads = fake.named('compressedTexSubImage2D');
+    assert.deepEqual(uploads.map(c => [c[2], c[5], c[6], c[8]]), levels.map((l, i) => [i, Math.max(1, 8 >> i), Math.max(1, 8 >> i), l]));
+    assert.deepEqual(fake.named('generateMipmap'), [], 'the levels are the mips');
+    assert.equal(fake.named('texStorage2D').find(c => c[4] === 8 && c[5] === 8)?.[2], levels.length);
+    engine.frame(scene, engine.createCamera(), 0);
+    engine.destroy();
+    assert.equal(fake.live.size, 0);
+  }
+  {
+    const { engine } = await start([], ['EXT_texture_compression_rgtc']);
+    assert.equal(engine.caps.bc, false, 'BC7 needs EXT_texture_compression_bptc');
+    await assert.rejects(engine.createScene(withBlocks()),
+      (e: unknown) => e instanceof EngineError && /texture texels: bc7-rgba-unorm-srgb needs EXT_texture_compression_bptc/.test(e.message));
+    engine.destroy();
+  }
 });
 
 test('webgl2: spawning past the capacity grows the tables; every instance still draws', async () => {

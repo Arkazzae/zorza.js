@@ -26,7 +26,7 @@ import type { FrameTime, RenderBackend } from '../backend.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
 import { prepareDynamic, STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.ts';
 import type { Environment } from '../environments.ts';
-import { createFeatureTable } from '../forward-pipelines.ts';
+import { createFeatureTable } from '../forward-variants.ts';
 import {
   F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT,
   FRAME_FLOATS, FrameStruct, LIGHT_LAYERS,
@@ -147,7 +147,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       destroy() { fail('the default studio environment belongs to the engine and cannot be destroyed'); },
     };
     const gpuCaps: Caps = {
-      bc: false, astc: false, etc2: false, timestampQuery: false, hdrCompact: false, floatFilter: caps.floatLinear,
+      // BC7 and BC5, the block formats packs carry (gpu/resources.ts BlockFormat), need both extensions.
+      bc: caps.bptc && caps.rgtc, astc: false, etc2: false, timestampQuery: false, hdrCompact: false, floatFilter: caps.floatLinear,
       vendor: caps.vendor, architecture: caps.renderer, isFallbackAdapter: caps.isSoftware,
     };
     const targets: Targets = { width: 0, height: 0, color: null, colorMs: null, depth: null };

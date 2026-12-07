@@ -16,7 +16,7 @@ Additive materials (`alphaMode: 'additive'`) draw in the blend pass under `(one,
 
 ## Ambient light (§23 piece A1)
 
-Built 2026-12-01 in `src/render/ambient.ts`, `shaders/ambient.wgsl.ts`, and `irradianceData` in `src/render/environment.ts` (design: [RFC 23](../design/23-environments.md)).
+Built 2026-12-01 in `src/render/ambient.ts` (the record) and `ambient-pass.ts` (the cube), `shaders/ambient.wgsl.ts`, and `irradianceData` in `src/render/environment.ts` (design: [RFC 23](../design/23-environments.md)).
 
 Every scene has a live hemisphere record, `scene.ambient` (`sky`, `ground`, `intensity`, `direction`, first values from `SceneOptions.ambient`), matching three.js's `HemisphereLight`: `E(n) = intensity × mix(ground, sky, ½(n·d) + ½)`, in a directional light's units with linear colours, diffuse only, without shadows, and not on lightmapped instances.
 

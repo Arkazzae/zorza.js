@@ -17,27 +17,28 @@ import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES } from '../core/handle.ts';
 import { updateCamera, type Camera } from '../scene/camera.ts';
 import type { SceneContent } from './content-types.ts';
-import { DEFAULT_MATERIALS, resolveContent, type ResolvedContent } from './content-defaults.ts';
+import { DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent } from './content-defaults.ts';
 import {
-  createForwardPipelines, DISPLAY_COLOR_FORMAT, ensureForwardVariants, ensureMorphLayouts, featureIndex, materialLayoutFor,
-  variantOf, type FeatureTable, type ForwardPipelines,
+  createForwardPipelines, DISPLAY_COLOR_FORMAT, ensureForwardVariants, ensureMorphLayouts, materialLayoutFor, type ForwardPipelines,
 } from './forward-pipelines.ts';
+import { forwardVariantsFor } from './forward-variants.ts';
 import {
   createFrameUniforms, uploadFrameUniforms, F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ,
   F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT, LIGHT_LAYERS, type FrameUniforms,
 } from './frame-uniforms.ts';
 import { createLightList, uploadLights, writeLight, type LightList } from './lights.ts';
 import {
-  alphaClass, checkMaterialOverride, createMaterialDefaults, createMaterialSet, geometryFeatures, materialFeatures, uploadTextures, ALPHA_BLEND,
-  FEATURE_GLASS, FEATURE_LOW, FEATURE_MIRROR, FEATURE_STRETCH, uploadMaterialParams, type MaterialDefaults, type MaterialSet,
+  checkMaterialOverride, createMaterialDefaults, createMaterialSet, geometryFeatures, materialFeatures, ALPHA_BLEND,
+  FEATURE_GLASS, uploadMaterialParams, type MaterialDefaults, type MaterialSet,
 } from './materials.ts';
-import { createMeshArena, LAYOUT_SKINNED, LAYOUT_STATIC, type MeshArena } from './meshes.ts';
+import { createMeshArena, type MeshArena } from './meshes.ts';
+import { uploadTextures } from './texture-upload.ts';
 import { createFrameResources, uploadLightmaps, writeEnvironment, type FrameResources } from './environment.ts';
 import { createEnvironmentStore, type Environment, type EnvironmentBinding, type EnvironmentStore } from './environments.ts';
-import { buildStaticWorld, cullChunks, planStatics, spawnStatics, staticReadsTargets, type StaticWorld } from './static-world.ts';
+import { buildStaticWorld, cullChunks, planStatics, staticReadsTargets, type StaticWorld } from './static-world.ts';
 import { checkStaticScale, stretchMeshes } from './stretch-plan.ts';
 import { staticAxes } from './static-merge.ts';
-import { createDynamicSet, enableDynamicMorph, prepareDynamic, roughGlassVisible, setDynamicJointBuffer, type DynamicSet, type WebGpuDynamicStores } from './dynamic-draws.ts';
+import { createDynamicSet, enableDynamicMorph, prepareDynamic, roughGlassVisible, setDynamicJointBuffer, spawnStatics, type DynamicSet, type WebGpuDynamicStores } from './dynamic-draws.ts';
 import { createMorphMeshes } from './morph.ts';
 import type { DrawResources } from './draw-list.ts';
 import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts';
@@ -49,7 +50,7 @@ import {
 import { toneMapperId } from './post-settings.ts';
 import { sceneToDisplay } from './post-tonemap.ts';
 import {
-  createSplitRequest, DEFAULT_CLEAR_COLOR, executeForwardPass, initForwardPass, prepareBundleBatches, prepareSplit, releaseBundleBatches,
+  createSplitRequest, executeForwardPass, initForwardPass, prepareBundleBatches, prepareSplit, releaseBundleBatches,
   resizeForwardPass, setClearColor, type ChunkVisibility, type ForwardPass, type LateDraws, type SplitRequest,
 } from './forward-pass.ts';
 import { executeOutputPass, initOutputPass, resizeOutputPass, type OutputPass } from './output-pass.ts';
@@ -61,14 +62,15 @@ import { allocateJointRange, IDENTITY_JOINTS, JOINT_FLOATS } from './joints.ts';
 import type { FrameTime, RenderOutputOverride } from './backend.ts';
 // The benchmark's output handoff lives with the backend interface; the bench and its test import it from here.
 export { attachRenderOutput, takeRenderOutput, type FrameTime, type RenderOutputOverride } from './backend.ts';
+export { forwardVariantsFor } from './forward-variants.ts';
 import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, type ShadowSystem } from './shadow-maps.ts';
 import { createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
 import { recordShadowBundles } from './static-world.ts';
-import { createFog, writeFogUniforms, type Fog, type FogDesc, type FogSpace } from './fog.ts';
+import { createFog, writeFogUniforms, type Fog, type FogDesc } from './fog.ts';
 import {
-  createAmbient, createAmbientCube, encodeAmbient, initAmbientPass, prepareAmbient, type Ambient, type AmbientCube, type AmbientDesc,
-  type AmbientPass,
-} from './ambient.ts';
+  createAmbientCube, encodeAmbient, initAmbientPass, prepareAmbient, type AmbientCube, type AmbientPass,
+} from './ambient-pass.ts';
+import { createAmbient, type Ambient, type AmbientDesc } from './ambient.ts';
 
 /** Default static chunk edge in metres. */
 export const DEFAULT_CHUNK_SIZE = 16;
@@ -494,42 +496,6 @@ async function buildRenderScene(
   };
 }
 
-/**
- * Forward variants a scene's content can draw with: each material's alpha mode and sidedness, on each vertex layout
- * of its meshes, with the feature word of the material on each kind of geometry of that layout (vertex colours,
- * morph targets, and the stretch and mirror twins of the meshes `twins` marks) the meshes have (spawn may put any
- * material on any mesh; merged statics keep their sources' colours), and in a scene with fog (`fog`) with the fog bit
- * unless the material opts out, on the twins as on the rest. A word with a bit above 11 gets its index from the
- * engine's table here, at load, so the static world and every spawn find it there; content with such a word needs
- * `fp`.
- */
-export function forwardVariantsFor(
-  content: SceneContent, fp: { readonly features: FeatureTable } | null = null, fog: FogSpace | null = null, twins?: ArrayLike<number>, glassFallback = false,
-): Set<number> {
-  // The geometry's half of the word with the layout in bit 0, which no geometry feature uses (bit 0 is TEX_BASE).
-  const kinds = new Set<number>();
-  for (const m of content.meshes) kinds.add(geometryFeatures(m) | (m.layout === 'skinned' ? LAYOUT_SKINNED : LAYOUT_STATIC));
-  if (twins !== undefined) {
-    for (const [i, m] of content.meshes.entries()) {
-      if (!twins[i]) continue;
-      const k = geometryFeatures(m) | FEATURE_STRETCH | (m.layout === 'skinned' ? LAYOUT_SKINNED : LAYOUT_STATIC);
-      kinds.add(k);
-      kinds.add(k | FEATURE_MIRROR);
-    }
-  }
-  const out = new Set<number>();
-  for (const [i, m] of (content.materials ?? DEFAULT_MATERIALS).entries()) {
-    const features = materialFeatures(m, fog, glassFallback);
-    for (const k of kinds) {
-      const word = features | (k & ~1);
-      const index = (word & ~FEATURE_LOW) === 0 ? word
-        : fp !== null ? featureIndex(fp.features, word, `material ${i} (${m.name})`)
-          : fail('forwardVariantsFor: content with morph targets, fog, additive materials, glass or stretch twins needs the forward pipelines');
-      out.add(variantOf(index, k & 1, alphaClass(m, glassFallback), m.doubleSided ? 1 : 0));
-    }
-  }
-  return out;
-}
 
 /**
  * Allocates `count` joint matrices (identity) for one skinned instance: the

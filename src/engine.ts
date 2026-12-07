@@ -74,6 +74,7 @@ export type {
 export { buildMesh, buildMeshes } from './asset/mesh-builder.ts';
 export type { MeshInput, SubmeshInput } from './asset/mesh-builder.ts';
 export type { TextureImage, TexturePixels } from './render/content-types.ts';
+export type { BlockFormat, CompressedLevels } from './gpu/texture-levels.ts';
 export { normalMapFromHeight } from './render/normal-map.ts';
 export type { HeightPixels, HeightSource, NormalMapOptions } from './render/normal-map.ts';
 // Primitives (geometry.box, geometry.sphere, …), curves and models of placed parts: a namespace here, because
@@ -726,8 +727,11 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   // 'webgpu' unless asked: until the WebGL 2 renderer draws lit content, 'auto' would trade a clear start-up
   // failure for a load failure in every lit game (docs/development/plan-0.6.0.md makes 'auto' the default later).
   const preference = options.backend ?? 'webgpu';
-  // WebGPU's renderer downloads while the adapter is requested; WebGL 2's only once it has started.
-  const gpuModule = preference !== 'webgl2' ? import('./render/webgpu-backend.ts') : null;
+  // WebGPU's renderer (and its WGSL) downloads while the adapter is requested when WebGPU is likely to start: forced, or
+  // 'auto' in a browser that has it. WebGL 2's renderer loads only once that backend has started, so a browser
+  // without WebGPU loads no WebGPU code; 'auto' falling back on a browser with WebGPU may have fetched both.
+  const likelyGpu = preference === 'webgpu' || (preference === 'auto' && typeof navigator !== 'undefined' && 'gpu' in navigator);
+  const gpuModule = likelyGpu ? import('./render/webgpu-backend.ts') : null;
   gpuModule?.catch(() => {}); // a WebGL 2 start never awaits it
   const opened = await openBackend(canvas, 'createEngine', {
     backend: preference, powerPreference: options.gpu?.powerPreference, onError: options.onError,
@@ -738,7 +742,6 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   });
   let backend: RenderBackend;
   try {
-    // Only the selected renderer is loaded.
     backend = opened.gpu
       ? await (await (gpuModule ?? import('./render/webgpu-backend.ts'))).createWebGpuBackend(opened.gpu, knobs, { timestamps: options.timestamps })
       : await (await import('./render/gl/renderer.ts')).createGlBackend(opened.gl, knobs);

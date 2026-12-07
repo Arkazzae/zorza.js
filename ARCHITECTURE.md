@@ -38,9 +38,9 @@ These rules apply across the repository and are enforced automatically wherever 
 ```
 src/
   core/     math, pools, handles, clock, asserts (no internal deps)
-  gpu/      WebGPU device, caps, memory scopes, pipeline/BGL cache, mipmap upload
+  gpu/      WebGPU device and WebGL 2 context, backend selection, caps, memory scopes, pipeline/BGL cache, mipmap upload
   2d/       orthographic camera, atlas sprites, pixel surfaces, and line overlays
-  render/   forward PBR, shadows, clustering, post-processing, dynamic draws, fog, stats
+  render/   forward PBR, shadows, clustering, post-processing, dynamic draws, fog, stats; gl/ the WebGL 2 renderer
   scene/    camera, orbit, instance lifecycle flush, attachments
   anim/     skeletons, clips, layered state graphs, IK, look-at, springs, clip compression, material tracks
   asset/    ZRZ1 pack format and reader, vertex streams, mesh builder, primitives, curves, models
@@ -52,11 +52,13 @@ src/
   ui/       3D-to-CSS HTML anchors
   engine.ts renderer orchestration and public engine entry
   index.ts  npm package entry (`zorzajs`)
-shaders/    WGSL modules (explicitly typed as `string`)
+shaders/    WGSL modules (explicitly typed as `string`); gl/ GLSL ES 3.00 for the WebGL 2 renderer
 tools/      Node CLI tools (`build`, `serve`, `shot`, `pack`, `bench`, `check-architecture`, ...)
 ```
 
 The core dependency spine runs one way: `core` ← `gpu` ← `render` ← `engine`. Standalone subsystems (`asset`, `anim`, `physics`, `physics2d`, `audio`, `input`) depend only on `core` (plus `gpu` where uploads exist), and `anim`, `physics`, `physics2d`, `audio`, `input`, `asset`, `geometry`, and `core` all run without the renderer.
+
+Both factories choose a backend once, at creation (`backend: 'auto' | 'webgpu' | 'webgl2'`), and load that backend's renderer by dynamic import. Package entries and the WebGL 2 renderers (`src/render/gl/`, `shaders/gl/`, `src/2d/webgl2.ts`) load no WGSL module through static imports (checked), so what both 3D renderers share (feature words and variant numbers, the dynamic set, scene records) lives in modules without WGSL.
 
 The 2D entry uses `core` and `gpu` directly. It owns a canvas and submits one color pass, ordering visible quads by layer and creation order. Consecutive quads on the same texture share a draw. Its camera maps XY with +Y down into CSS pixels. [2D API](docs/reference/api/2d.md)
 

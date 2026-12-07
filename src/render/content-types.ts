@@ -5,6 +5,8 @@
 // Everything here is validated once in Renderer.createScene; the frame loop
 // assumes it is valid.
 
+import type { CompressedLevels } from '../gpu/texture-levels.ts';
+
 export type VertexLayoutName = 'static' | 'skinned';
 export type IndexFormat = 'uint16' | 'uint32';
 
@@ -125,10 +127,17 @@ interface TextureOptions {
   readonly mipmaps?: boolean;
 }
 
-/** A texture from a decoded image or from encoded bytes and their MIME type. */
+/**
+ * A texture from a decoded image, from encoded bytes and their MIME type, or from block-compressed levels. Compressed
+ * levels are uploaded as given, without decoding or generating mips (`mipmaps: false` keeps only the first level);
+ * their format must match the usage (BC7 sRGB for baseColor, emissive and specular, BC7 linear for orm, transmission
+ * and thickness, BC5 for normal) and the device must offer it (engine.caps.bc), else createScene fails naming the
+ * texture. Levels larger than the tier's texture size are left out, as an image is downsized.
+ */
 export type TextureDesc = TextureOptions & (
-  | { readonly image: TextureImage; readonly bytes?: never; readonly mime?: never }
-  | { readonly image?: never; readonly bytes: Uint8Array; readonly mime: string }
+  | { readonly image: TextureImage; readonly bytes?: never; readonly mime?: never; readonly compressed?: never }
+  | { readonly image?: never; readonly bytes: Uint8Array; readonly mime: string; readonly compressed?: never }
+  | { readonly image?: never; readonly bytes?: never; readonly mime?: never; readonly compressed: CompressedLevels }
 );
 
 /**

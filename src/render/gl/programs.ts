@@ -1,6 +1,6 @@
 // Forward programs of the WebGL 2 renderer and the fixed-function state of each forward variant.
 //
-// Variants are numbered as on WebGPU (forward-pipelines.ts variantOf: feature index × 12 + layout × 6 + alpha × 2 +
+// Variants are numbered as on WebGPU (forward-variants.ts variantOf: feature index × 12 + layout × 6 + alpha × 2 +
 // double-sided), so the dynamic set's items, sort keys and draw lists are the same on both backends. What a
 // WebGPU pipeline holds splits in two here: the program (layout, per-axis scale, alpha mode, texture set, vertex
 // colours: forwardKey), shared by every variant with the same key, and the state the draw sets around it (cull
@@ -20,7 +20,7 @@ import {
   ALPHA_BLEND, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS, FEATURE_MIRROR, FEATURE_MORPH,
   FEATURE_SECONDARY_UV, FEATURE_SPECULAR, FEATURE_STRETCH, TEX_ALL, TEX_BASE, UNLIT, UVX_ALL,
 } from '../materials.ts';
-import { BASE_VARIANTS, variantWord, type FeatureTable } from '../forward-pipelines.ts';
+import { BASE_VARIANTS, variantWord, type FeatureTable } from '../forward-variants.ts';
 import { glVertexLayout, type GlVertexLayout } from './vertex.ts';
 
 /** Uniform block binding of the frame uniform. */
