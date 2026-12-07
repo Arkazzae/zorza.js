@@ -152,14 +152,14 @@ test('what slice 1 does not draw is refused at createScene, naming the material 
   }
 });
 
-test('WebGL 2 draws a casting vertex hook; what it does not draw yet fails at load, naming the hook', async () => {
+test('WebGL 2 draws a casting vertex hook and a light hook', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
   try {
     // test/render/gl-hooks.test.ts follows the composition; here only the build.
     (await engine.createScene(content({ hook: 'sway' }), { hooks: [SWAY] })).destroy();
     const lit: HookDesc = { name: 'lit', wgsl: 'fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { return l.brdf * (l.color * l.shadow); }' };
-    await assert.rejects(engine.createScene(content({ hook: 'lit' }), { hooks: [lit] }), /createScene: hook 'lit' has a light function, which the WebGL 2 renderer does not draw yet/);
+    (await engine.createScene(content({ hook: 'lit' }), { hooks: [lit] })).destroy();
   } finally {
     engine.destroy();
   }

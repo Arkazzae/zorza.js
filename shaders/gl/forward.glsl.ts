@@ -103,6 +103,14 @@ export interface ForwardGlslOptions {
 export const GL_VARYING_ANCHOR = (q: 'in' | 'out'): string => `flat ${q} uvec4 v_ids;      // x material slot, y flags, z light mask`;
 export const GL_IDS_ANCHOR: string = '  v_ids = uvec4(f.inst.material, f.inst.flags, f.inst.lightMask, 0u);';
 export const GL_SURFACE_ANCHOR: string = '\nvoid main() {\n  Surface s = sampleSurface(gl_FrontFacing);';
+/** shadeSurface's line before its light loops, where the surface a light hook sees is built (gl/hooks.ts). */
+export const GL_LIGHTS_ANCHOR: string = '  uint count = frame.counts.x;\n';
+/**
+ * The end of each light loop of shadeSurface (point and spot lights, then directional lights): the shadow lookup and
+ * the line adding the BRDF term × radiance. A light hook takes the term's place, with the shadow apart from the radiance
+ * (hooks.ts FORWARD_LIGHT_TERM).
+ */
+export const GL_LIGHT_TERM: RegExp = /    if \(light\.info\.z != 0u\) \{ radiance \*= (.+?); \}\n    direct \+= LIGHT_BRDF\(L, NoL\) \* radiance;/g;
 /** The vertex stage's entry (a vertex hook's text goes before it) and its line after skinning (the hook goes there). */
 export const GL_VERTEX_MAIN_ANCHOR: string = '\nvoid main() {\n  Fetched f = fetchInstance(firstInstance + uint(gl_InstanceID));';
 export const GL_VERTEX_HOOK_ANCHOR: string = '  // forward.wgsl.ts finishVertex.\n';

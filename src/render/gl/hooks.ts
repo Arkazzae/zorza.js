@@ -20,7 +20,7 @@ import type { HookDef } from '../hooks.ts';
 import { MaterialStruct, REGION_HOOK } from '../material-layout.ts';
 import { glslStruct, glslTableReader } from '../struct-layout.ts';
 import {
-  GL_IDS_ANCHOR, GL_SURFACE_ANCHOR, GL_VARYING_ANCHOR, GL_VERTEX_HOOK_ANCHOR, GL_VERTEX_MAIN_ANCHOR,
+  GL_IDS_ANCHOR, GL_LIGHT_TERM, GL_LIGHTS_ANCHOR, GL_SURFACE_ANCHOR, GL_VARYING_ANCHOR, GL_VERTEX_HOOK_ANCHOR, GL_VERTEX_MAIN_ANCHOR,
 } from '../../../shaders/gl/forward.glsl.ts';
 import { GL_DEPTH_HOOK_ANCHOR, GL_DEPTH_MAIN_ANCHOR } from '../../../shaders/gl/shadow.glsl.ts';
 import {
@@ -29,9 +29,12 @@ import {
 import { LINE_HOOK_FLOATS, LINE_HOOK_PARAMS_AT } from '../line-hooks.ts';
 import { hookGlslNames } from './wgsl-glsl.ts';
 
-/** What WebGL 2 draws of a hook so far, as words for a refusal, or null when it draws all of it. */
-export function glHookProblem(def: Pick<HookDef, 'vertex' | 'params' | 'attributes' | 'textures' | 'instance' | 'light'>): string | null {
-  if (def.light) return 'a light function';
+/**
+ * What WebGL 2 does not draw of a hook yet, as words for a refusal, or null when it draws all of it: null for every
+ * hook so far (vertex, surface and light functions, parameters, attributes, instance fields, textures); the place a
+ * new kind of hook WebGL 2 lags behind on is refused.
+ */
+export function glHookProblem(_def: Pick<HookDef, 'vertex' | 'params' | 'attributes' | 'textures' | 'instance' | 'light'>): string | null {
   return null;
 }
 
@@ -174,8 +177,8 @@ export function hookForwardGlsl(vertex: string, fragment: string, def: HookDef):
   }
 `, 'frame.time.x', 'frame.counts.w', 'uint(frame.shadowAtlas.z)', 'the forward vertex stage');
   }
-  if (!def.surface) return { vertex: v, fragment };
-  // A surface hook's attributes and fields need the inputs and the block reads even without a vertex function.
+  if (!def.surface && !def.light) return { vertex: v, fragment };
+  // A surface or light hook's attributes and fields need the inputs and the block reads even without a vertex function.
   if (!def.vertex && (def.attributes.length > 0 || def.instance.length > 0)) {
     v = replaceOnce(v, GL_VERTEX_MAIN_ANCHOR, `\n${attributeInputs(def)}${def.instance.length > 0 ? INSTANCE_BLOCK : ''}${GL_VERTEX_MAIN_ANCHOR}`, 'the forward vertex stage entry');
   }
@@ -187,13 +190,12 @@ export function hookForwardGlsl(vertex: string, fragment: string, def: HookDef):
   v = replaceOnce(v, GL_IDS_ANCHOR, `${GL_IDS_ANCHOR}\n  v_hookUser = ${USER};${def.attributes.map((_, k) => `\n  v_hookAttr${k} = a_hook${k};`).join('')}${blocks.map((k) => `\n  v_hookInst${k} = hookInstanceBlock(f.inst.transform, uint(frame.shadowAtlas.z), ${k}u);`).join('')}`, 'the vertex stage');
   let fr = replaceOnce(fragment, GL_VARYING_ANCHOR('in'), `${GL_VARYING_ANCHOR('in')}\n${varyings('in')}`, 'the fragment varyings');
   const hook = hookGlslNames(def.module, { environment: true, reserved: checkTextureNames(def, fr, glslIdentifiers(fr)) });
-  const surface = hook.name('surface');
+  // What a surface or light hook sees of the fragment's surface s0 (hooks.ts hookText's surfaceIn).
+  const surfaceIn = `SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, v_world, v_uv.xy, frame.time.x, v_hookUser${def.params.length > 0 ? ', hookParamsOf(v_ids.x, frame.counts.w)' : ''}${attributesOf(def, 'v_hookAttr')}${def.instance.length > 0 ? `, hookInstanceOf(${Array.from({ length: def.instanceBlocks }, (_, k) => `v_hookInst${k}`).join(', ')})` : ''})`;
   // hooks.ts hookText's hookSurfaceApply: the hook's results replace the surface's.
-  const glue = `
-// ---- hook ${def.name}
-${hook.text}${paramsGlsl(def)}${instanceGlsl(def, false)}
+  const surfaceGlue = !def.surface ? '' : `
 Surface hookSurfaceApply(Surface s0) {
-  SurfaceHookIn h = ${surface}(SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, v_world, v_uv.xy, frame.time.x, v_hookUser${def.params.length > 0 ? ', hookParamsOf(v_ids.x, frame.counts.w)' : ''}${attributesOf(def, 'v_hookAttr')}${def.instance.length > 0 ? `, hookInstanceOf(${Array.from({ length: def.instanceBlocks }, (_, k) => `v_hookInst${k}`).join(', ')})` : ''}));
+  SurfaceHookIn h = ${hook.name('surface')}(${surfaceIn});
   Surface s = s0;
   s.base = h.base;
   s.alpha = h.alpha;
@@ -205,8 +207,44 @@ Surface hookSurfaceApply(Surface s0) {
   return s;
 }
 `;
-  fr = replaceOnce(fr, GL_SURFACE_ANCHOR, `${glue}\nvoid main() {\n  Surface s = hookSurfaceApply(sampleSurface(gl_FrontFacing));`, 'the fragment entry');
+  // hooks.ts hookText's hookLightSurface and hookLightApply: shadeSurface builds the surface once, after a surface hook,
+  // and calls the hook through hookLightApply, as inside the light loops a local named light (the light's record) hides
+  // a function of that name (the translation also renames the hook's light, which the engine's text uses).
+  const lightGlue = !def.light ? '' : `
+SurfaceHookIn hookLightSurface(Surface s0) {
+  return ${surfaceIn};
+}
+vec3 hookLightApply(SurfaceHookIn s, LightHookIn l) {
+  return ${hook.name('light')}(s, l);
+}
+`;
+  // Before shadeSurface (and the entry): the hook's text, its reads and its glue.
+  const glue = `
+// ---- hook ${def.name}
+${hook.text}${paramsGlsl(def)}${instanceGlsl(def, false)}${surfaceGlue}${lightGlue}`;
+  if (def.light) fr = withLightHook(fr, glue);
+  if (def.surface) {
+    fr = replaceOnce(fr, GL_SURFACE_ANCHOR, `${def.light ? '' : glue}\nvoid main() {\n  Surface s = hookSurfaceApply(sampleSurface(gl_FrontFacing));`, 'the fragment entry');
+  }
   return { vertex: v, fragment: fr };
+}
+
+/** The light loops' shadeSurface of a lit fragment text: its first line, before which a light hook's glue goes. */
+const SHADE_SURFACE = '\nvec3 shadeSurface(Surface s) {\n';
+
+/**
+ * The fragment text with `glue` before shadeSurface and both light loops calling the light hook (hooks.ts
+ * withLightHook): the surface it sees built before the loops, and in each the shadow apart from the radiance and the
+ * engine's BRDF term handed to it. Count-checked as the anchors are.
+ */
+function withLightHook(text: string, glue: string): string {
+  const n = text.match(GL_LIGHT_TERM)?.length ?? 0;
+  if (n !== 2) fail(`hooks: the light loops: the engine's GLSL has the light term ${n} times, not 2; gl/hooks.ts and forward.glsl.ts disagree`);
+  let t = text.replace(GL_LIGHT_TERM, `    float hookShadow = 1.0;
+    if (light.info.z != 0u) { hookShadow = $1; }
+    direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, LIGHT_BRDF(L, NoL)));`);
+  t = replaceOnce(t, GL_LIGHTS_ANCHOR, `  SurfaceHookIn hookSurf = hookLightSurface(s);\n${GL_LIGHTS_ANCHOR}`, 'shadeSurface');
+  return replaceOnce(t, SHADE_SURFACE, `${glue}${SHADE_SURFACE}`, 'shadeSurface');
 }
 
 /**

@@ -8,9 +8,12 @@
 //   zero          a hook returning 0, against the flags placed with lightMask 0 (no light reaches them), no shadows;
 //   inputs one    the engine term × a parameter × user.x, both 1, against no hook;
 //   inputs zero   the same with the parameter 0, against lightMask 0, no shadows;
-//   surface too   a surface hook halving the base and the engine term, against the base colour factor halved.
+//   surface too   a surface hook halving the base and the engine term, against the base colour factor halved;
+//   consistent    the engine term, zeroed unless NoL and NoV are the cosines of the normal with the direction and the
+//                 view (NoV clamped at 1e-4, as the engine clamps it), against no hook: a wrong cosine darkens it.
 // And a toon ramp, which must differ from no hook and draw the same image twice, and an unlit material naming a light
-// hook, which createScene refuses. Every hooked frame checks that nothing compiled late. Run with
+// hook, which createScene refuses. Every hooked frame checks that nothing compiled late. ?backend=webgl2 runs every
+// case on WebGL 2 (src/render/gl/hooks.ts withLightHook). Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/light-hook-check/index.html --frames 3
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -20,6 +23,12 @@ import { lookAt } from '../../src/scene/camera.ts';
 import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 
 const W = 320, H = 240, FIXED_DT = 0.25, FRAMES = 3;
+const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
+// WebGL 2 compiles the hooked program and the plain one apart, and its shader compiler may round the same arithmetic
+// of the two a last bit apart: on Apple M5 one pixel off by 1 in some cases whose hook recomputes the engine's term,
+// and the same with the engine's own term written into the hooked program, so it is not the hook's composition. There
+// those cases allow RECOMPUTE_PIXELS pixels off by at most 1; WebGPU, and the cases against lightMask 0, stay exact.
+const RECOMPUTE_PIXELS = BACKEND === 'webgl2' ? 4 : 0;
 
 function grid(name: string, n: number, size: number): ReturnType<typeof buildMesh> {
   const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
@@ -52,7 +61,7 @@ async function render(tier: 'low' | 'medium', c: SceneContent, options: SceneOpt
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
   try {
     const scene = await engine.createScene(c, { mergeStatics: false, ...options });
     const camera = engine.createCamera();
@@ -99,6 +108,10 @@ const CASES: readonly Case[] = [
   { name: 'inputs one', hook: light('inputs', `${ENGINE_TERM} * s.params.k * s.user.x`, { params: { k: 'f32' } }), flag: { hookParams: { k: 1 } } },
   { name: 'inputs zero', hook: light('inputs', `${ENGINE_TERM} * s.params.k * s.user.x`, { params: { k: 'f32' } }), flag: { hookParams: { k: 0 } }, dark: true },
   {
+    name: 'consistent',
+    hook: light('consistent', `${ENGINE_TERM} * select(1.0, 0.0, abs(l.NoL - dot(l.normal, l.direction)) > 1e-5 || abs(l.NoV - max(dot(l.normal, l.view), 1e-4)) > 1e-5)`),
+  },
+  {
     name: 'surface too',
     hook: { name: 'halfLit', castShadows: true, wgsl: `fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * 0.5; return o; }\nfn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { return ${ENGINE_TERM}; }` },
     plain: { baseColorFactor: [0.4, 0.175, 0.1, 1] },
@@ -120,7 +133,8 @@ async function main(): Promise<void> {
         const x = Math.max(Math.abs(hooked[i] - plain[i]), Math.abs(hooked[i + 1] - plain[i + 1]), Math.abs(hooked[i + 2] - plain[i + 2]));
         if (x > 8) big += `${(i / 4) % W},${Math.floor(i / 4 / W)}:${hooked[i]},${hooked[i + 1]},${hooked[i + 2]}/${plain[i]},${plain[i + 1]},${plain[i + 2]} `;
       }
-      check(`${c.name} ${tier}`, d.pixels === 0 && lateHooked === 0, { ...d, big, late: lateHooked });
+      const allowed = c.dark === true ? 0 : RECOMPUTE_PIXELS;
+      check(`${c.name} ${tier}`, d.pixels <= allowed && (d.pixels === 0 || d.maxDiff <= 1) && lateHooked === 0, { ...d, big, late: lateHooked });
     }
     const plain = await render(tier, content({}), {});
     const toon = await render(tier, content({ hook: 'toon' }), { hooks: [TOON] });

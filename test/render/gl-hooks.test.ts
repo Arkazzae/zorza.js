@@ -1,23 +1,24 @@
 // Portable hooks on WebGL 2 (src/render/gl/hooks.ts): the same names refused as on WebGPU, a surface hook composed into
 // the forward programs with its user values and time, a hook name the engine's GLSL also declares renamed in the
-// translation, its parameters, attributes, instance fields and textures, and what WebGL 2 does not draw of a hook yet
-// (a light function) refused at load, naming the hook. On a GPU (Apple M5,
-// Chrome) examples/hook-render-check?backend=webgl2 holds each hooked frame to its hook-free twin.
+// translation, its parameters, attributes, instance fields and textures, and a light hook called in place of the BRDF
+// term in both light loops. On a GPU (Apple M5, Chrome) examples/hook-render-check?backend=webgl2 holds each hooked
+// frame to its hook-free twin, and examples/light-hook-check?backend=webgl2 each light hook's.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene/camera.ts';
-import { engineModuleNames } from '../../src/render/hooks.ts';
+import { checkHookDesc, engineModuleNames } from '../../src/render/hooks.ts';
 import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
+import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
 import { F_SHADOW_ATLAS } from '../../src/render/frame-uniforms.ts';
-import { forwardFragmentGlsl, forwardFragmentSamplers, UNIT_HOOK_TEXTURES } from '../../shaders/gl/forward.glsl.ts';
-import { FEATURE_GLASS, FEATURE_SPECULAR_SHIFT, SPECULAR_BOTH_MAPS, TEX_ALL, TEX_BASE, UNLIT } from '../../src/render/materials.ts';
+import { forwardFragmentGlsl, forwardFragmentSamplers, forwardVertexGlsl, UNIT_HOOK_TEXTURES } from '../../shaders/gl/forward.glsl.ts';
+import { FEATURE_FOG, FEATURE_GLASS, FEATURE_SPECULAR_SHIFT, SPECULAR_BOTH_MAPS, TEX_ALL, TEX_BASE, UNLIT } from '../../src/render/materials.ts';
 import { preprocess, samplersOf } from './glsl-text.ts';
 
 test('the engine names a hook may not take are written out as the WGSL declares them', () => {
@@ -66,13 +67,9 @@ test('webgl2 surface hook: composed after sampleSurface, user values as a flat v
   assert.deepEqual(fake.misuse, []);
 });
 
-test('webgl2 hooks: what WebGL 2 does not draw of a hook yet fails at load, naming the hook', async () => {
+test('webgl2 hooks: a hook may not declare the engine\'s names, as on WebGPU', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', fixedDt: 1 / 60 });
-  const light = 'fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { return l.brdf * (l.color * l.shadow); }';
-  await assert.rejects(engine.createScene(content('lit'), { hooks: [{ name: 'lit', wgsl: light }] }),
-    /createScene: hook 'lit' has a light function, which the WebGL 2 renderer does not draw yet/);
-  // The same names as on WebGPU: a hook may not declare the engine's.
   await assert.rejects(engine.createScene(content('clash'), { hooks: [{ name: 'clash', wgsl: `fn finishVertex() {}\n${halve}` }] }), /finishVertex/);
   engine.destroy();
 });
@@ -266,6 +263,50 @@ test('webgl2 hook textures: the material\'s, at the hook units with its sampler;
     ...c, textures: [tex('b', 'baseColor'), tex('n', 'normal'), tex('o', 'orm'), tex('s', 'specular')] as SceneContent['textures'],
     materials: [c.materials![0], full as never],
   }, { hooks: [many] }), /material 1 \(full\): hook 'many' samples 5 textures where the engine's shaders already sample 12 in the fragment stage, of the 16 this device allows/);
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+});
+
+const LIGHT = 'fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { return l.brdf * (l.color * l.shadow); }';
+
+test('webgl2 light hook: both light loops call it with the engine\'s term and the shadow apart, in every lit text', () => {
+  const lit = { id: 1, ...checkHookDesc({ name: 'lit', wgsl: LIGHT }, new Set(HOOK_ENGINE_NAMES)) };
+  const both = { id: 2, ...checkHookDesc({ name: 'both', wgsl: `fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * 0.5; return o; }\n${LIGHT}` }, new Set(HOOK_ENGINE_NAMES)) };
+  const count = (text: string, part: string): number => text.split(part).length - 1;
+  for (const word of [0, TEX_ALL, TEX_ALL | FEATURE_GLASS, TEX_ALL | (SPECULAR_BOTH_MAPS << FEATURE_SPECULAR_SHIFT), FEATURE_FOG]) {
+    for (const custom of [false, true]) {
+      const o = optionsOf(word, 0, 0, custom);
+      const where = `word ${word}, custom ${custom}`;
+      const { fragment } = hookForwardGlsl(forwardVertexGlsl(o, ''), forwardFragmentGlsl(o), lit);
+      assert.equal(count(fragment, 'direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, LIGHT_BRDF(L, NoL)));'), 2, where);
+      assert.equal(count(fragment, 'direct += LIGHT_BRDF(L, NoL) * radiance;'), 0, where);
+      assert.equal(count(fragment, 'radiance *='), 0, `${where}: the shadow stays apart from the radiance`);
+      assert.equal(count(fragment, '  SurfaceHookIn hookSurf = hookLightSurface(s);'), 1, where);
+      assert.ok(fragment.indexOf('vec3 hookLightApply(SurfaceHookIn s, LightHookIn l)') < fragment.indexOf('vec3 shadeSurface(Surface s)'), where);
+      // The engine's text has a local named light: the translation renames the hook's function.
+      assert.match(fragment, /return light_+\(s, l\);/, where);
+      // A light hook alone keeps the entry as it is; with a surface hook, the surface it sees is the hooked one.
+      assert.ok(fragment.includes('void main() {\n  Surface s = sampleSurface(gl_FrontFacing);'), where);
+      const withSurface = hookForwardGlsl(forwardVertexGlsl(o, ''), forwardFragmentGlsl(o), both).fragment;
+      assert.ok(withSurface.includes('Surface s = hookSurfaceApply(sampleSurface(gl_FrontFacing));'), where);
+      assert.equal(count(withSurface, '// ---- hook both'), 1, `${where}: the glue once`);
+    }
+  }
+});
+
+test('webgl2 light hook: a scene draws it; an unlit material naming one is refused as on WebGPU', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'medium', fixedDt: 1 / 60 });
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  const scene = await engine.createScene(content('lit'), { hooks: [{ name: 'lit', wgsl: LIGHT }] });
+  assert.ok(fake.named('shaderSource').some(c => (c[2] as string).includes('direct += hookLightApply(hookSurf,')));
+  engine.frame(scene, camera, 16);
+  assert.equal(engine.stats.drawCalls, 2, 'the hooked material apart from the plain one');
+  scene.destroy();
+  const c = content('lit');
+  await assert.rejects(engine.createScene({ ...c, materials: [c.materials![0], { name: 'flat', unlit: true, hook: 'lit' }] }, { hooks: [{ name: 'lit', wgsl: LIGHT }] }),
+    /hook 'lit' has a light function, and an unlit material draws its base colour without lights/);
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
 });
