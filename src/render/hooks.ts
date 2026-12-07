@@ -569,9 +569,12 @@ export const FORWARD_LIGHT_TERM: RegExp = /    if \(light\.info\.z != 0u\) \{ ra
 function withLightHook(text: string): string {
   const n = text.match(FORWARD_LIGHT_TERM)?.length ?? 0;
   if (n !== 3) fail(`hooks: the light loops: the engine's shader has the light term ${n} times, not 3 (flat, clustered, directional); hooks.ts and the shader disagree`);
+  // radiance carries its shadow again after the call, as in the engine's own text: what follows the light term (the
+  // clear coat's lobe, forward-wgsl clearcoat edits) reads it.
   text = text.replace(FORWARD_LIGHT_TERM, `    var hookShadow = 1.0;
     if (light.info.z != 0u) { hookShadow = $1; }
-    direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, $2));`);
+    direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, $2));
+    radiance *= hookShadow;`);
   return replaceAll(text, FORWARD_LIGHTS_ANCHOR, `  let hookSurf = hookLightSurface(in, s);\n${FORWARD_LIGHTS_ANCHOR}`, 1, 'shadeSurface');
 }
 

@@ -5,6 +5,8 @@
 //   engine term   l.brdf × (l.color × l.shadow), against no hook;
 //   NoL gate      the same × (NoL > 0), against no hook (lights behind the surface never reach the hook);
 //   specular      the engine term on a KHR_materials_specular material (the brdfSpecular text), against no hook;
+//   coated        the engine term on a KHR_materials_clearcoat material, against no hook: the coat's lobe, added after
+//                 the light term, must see the shadowed radiance;
 //   zero          a hook returning 0, against the flags placed with lightMask 0 (no light reaches them), no shadows;
 //   inputs one    the engine term × a parameter × user.x, both 1, against no hook;
 //   inputs zero   the same with the parameter 0, against lightMask 0, no shadows;
@@ -29,6 +31,8 @@ const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2'
 // and the same with the engine's own term written into the hooked program, so it is not the hook's composition. There
 // those cases allow RECOMPUTE_PIXELS pixels off by at most 1; WebGPU, and the cases against lightMask 0, stay exact.
 const RECOMPUTE_PIXELS = BACKEND === 'webgl2' ? 4 : 0;
+/** Cases WebGL 2 skips for now, published as the harness's `skipped`. */
+const skipped: string[] = [];
 
 function grid(name: string, n: number, size: number): ReturnType<typeof buildMesh> {
   const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
@@ -98,12 +102,16 @@ interface Case {
    * either, so both scenes draw without shadow maps.
    */
   readonly dark?: boolean;
+  /** Why WebGL 2 skips the case for now (it is listed in the harness's `skipped`). */
+  readonly glSkip?: string;
 }
 
 const CASES: readonly Case[] = [
   { name: 'engine term', hook: light('engineTerm', ENGINE_TERM) },
   { name: 'NoL gate', hook: light('nolGate', `${ENGINE_TERM} * select(0.0, 1.0, l.NoL > 0.0)`) },
   { name: 'specular', hook: light('specTerm', ENGINE_TERM), flag: { specular: { factor: 0.7, colorFactor: [1, 0.6, 0.4] } }, plain: { specular: { factor: 0.7, colorFactor: [1, 0.6, 0.4] } } },
+  // The coat's lobe reads the radiance after the light term: it must carry the shadow there, hooked or not.
+  { name: 'coated', hook: light('coatTerm', ENGINE_TERM), flag: { clearcoat: { factor: 1, roughnessFactor: 0.6 } }, plain: { clearcoat: { factor: 1, roughnessFactor: 0.6 } }, glSkip: 'clear coat is not drawn on WebGL 2 yet' },
   { name: 'zero', hook: light('zero', 'vec3f(0.0)'), dark: true },
   { name: 'inputs one', hook: light('inputs', `${ENGINE_TERM} * s.params.k * s.user.x`, { params: { k: 'f32' } }), flag: { hookParams: { k: 1 } } },
   { name: 'inputs zero', hook: light('inputs', `${ENGINE_TERM} * s.params.k * s.user.x`, { params: { k: 'f32' } }), flag: { hookParams: { k: 0 } }, dark: true },
@@ -123,6 +131,7 @@ const TOON = light('toon', 's.base * l.color * select(0.2, 1.0, l.NoL * l.shadow
 async function main(): Promise<void> {
   for (const tier of ['medium', 'low'] as const) {
     for (const c of CASES) {
+      if (BACKEND === 'webgl2' && c.glSkip !== undefined) { skipped.push(`${tier}: ${c.name} (${c.glSkip})`); continue; }
       const shadows = c.dark !== true;
       const hooked = await render(tier, content({ ...(c.flag ?? {}), hook: c.hook.name }, undefined, shadows), { hooks: [c.hook] });
       const lateHooked = late;
@@ -149,6 +158,7 @@ async function main(): Promise<void> {
     refused = String((e as Error).message);
   }
   check('unlit refused', /an unlit material draws its base colour without lights/.test(refused), { refused });
+  (globalThis as unknown as { __zorza: { stats: Record<string, unknown> } }).__zorza.stats.skipped = skipped;
   finishChecks();
   const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;
   const tick = (): void => { h.frame++; requestAnimationFrame(tick); };

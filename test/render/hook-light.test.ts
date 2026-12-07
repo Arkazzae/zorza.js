@@ -7,7 +7,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
 import {
-  forwardModuleWgsl, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_PLACED, MODULE_SPECULAR,
+  forwardModuleWgsl, MODULE_BASE_UV, MODULE_CLEARCOAT, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_PLACED, MODULE_SPECULAR,
 } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { resolveMaterial } from '../../src/render/content-defaults.ts';
@@ -55,11 +55,18 @@ test('the light hook takes the BRDF term of both loops in every module a hooked 
     assert.equal(count(text, '{ hookShadow = localShadow(light.info, P, s.ng, L, toLight, d2 * invDist); }'), 2, 'flat and clustered walks');
     assert.equal(count(text, '{ hookShadow = cascadeShadow(light.info.z - 1u, P, s.ng, L, eyeDepth(in.clip.z)); }'), 1);
     assert.equal(count(text, `  let hookSurf = hookLightSurface(in, s);\n${FORWARD_LIGHTS_ANCHOR}`), 1);
+    // After the call radiance carries its shadow again, as in the engine's text, for what reads it next.
+    assert.equal(count(text, `${term}));\n    radiance *= hookShadow;`), 3, `module ${f}`);
     assert.equal(text.match(FORWARD_LIGHT_TERM), null, 'no loop keeps the engine term');
     // The hook's inputs reach the fragment stage; the surface stays the engine's.
     assert.equal(count(text, '@location(8) @interpolate(flat) hookUser: vec3f,'), 1);
     assert.ok(!text.includes('hookSurfaceApply') && text.includes(LIGHT_HOOK_IN));
   }
+  // On a coated material the coat's lobe follows the light term and reads the shadowed radiance.
+  const coated = hookForwardWgsl(forwardModuleWgsl(MODULE_CLEARCOAT), def(ENGINE));
+  const lobes = coated.split('radiance *= hookShadow;').slice(1);
+  assert.equal(lobes.length, 3);
+  for (const after of lobes) assert.match(after.slice(0, 200), /coatDirect \+= coatSpecular\(/);
   // With a surface hook too, the light hook sees the surface the surface hook made (shadeSurface's s).
   const both = hookForwardWgsl(forwardModuleWgsl(0), def(`${TINT}\n${TOON}`));
   assert.equal(count(both, 'let s = hookSurfaceApply(in, sampleSurface(in, front));'), 3);
