@@ -17,6 +17,7 @@
 //               layers=N draws N blended full-view copies of the most placed material (to measure its cost)
 //   scene=unlit   unlit materials and vertex colours in every pipeline state they use, under a shadowed spot
 //   scene=compat  the WebGPU / WebGL 2 comparison fixture: unlit only; corners, mirrors, culling, depth, mask, blend
+//   scene=compat-lit only=0,2   its lit twin: lights one per layer, no shadows; only= keeps the listed layers
 //   scene=morph   morph targets: static instances with fixed weights, spawned ones with animated weights, a skinned
 //                 and morphed capsule, under a shadowed spot
 //   scene=specular   KHR_materials_specular in every pipeline state it uses, under a shadowed spot
@@ -124,6 +125,7 @@ import { buildPrimitivesScene } from '../shared/scene-primitives.ts';
 import { buildWaterScene } from '../shared/scene-water.ts';
 import { buildDaylightScene } from '../shared/scene-daylight.ts';
 import { buildCompatScene } from '../shared/scene-compat.ts';
+import { buildCompatLitScene } from '../shared/scene-compat-lit.ts';
 import { showShadowAtlas } from '../shared/shadow-debug.ts';
 import type { DemoScene } from '../shared/content.ts';
 
@@ -231,6 +233,7 @@ async function main(): Promise<void> {
     ['materials', buildMaterialsScene],
     ['stress', buildStressScene],
     ['compat', buildCompatScene],
+    ['compat-lit', () => buildCompatLitScene(params.get('only'))],
     ['normals', buildNormalsScene],
     ['static10k', buildStatic10kScene],
     ['instances100k', buildInstances100kScene],

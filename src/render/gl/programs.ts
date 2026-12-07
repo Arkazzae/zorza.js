@@ -6,19 +6,18 @@
 // colours: forwardKey), shared by every variant with the same key, and the state the draw sets around it (cull
 // face, front face for the mirror rows, blending and depth writes).
 //
-// The renderer draws unlit materials so far. A scene whose content needs anything else is refused at load, naming
-// the material and the feature (unsupportedFeatures), instead of drawing it wrongly.
+// The renderer draws metallic-roughness and unlit materials with their four textures and placements, vertex colours,
+// per-axis scale and mirrors so far. A scene whose content needs anything else is refused at load, naming the material
+// and the feature (unsupportedFeatures), instead of drawing it wrongly.
 
 import { fail } from '../../core/assert.ts';
 import { linkProgram } from '../../gpu/gl.ts';
-import {
-  forwardFragmentGlsl, forwardVertexGlsl, UNIT_BASE, UNIT_INSTANCES, UNIT_JOINTS, UNIT_MATERIALS, UNIT_ORDER, UNIT_TRANSFORMS,
-  type ForwardGlslOptions,
-} from '../../../shaders/gl/forward.glsl.ts';
+import { FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, type ForwardGlslOptions } from '../../../shaders/gl/forward.glsl.ts';
 import { FrameStruct } from '../frame-uniforms.ts';
 import {
   ALPHA_BLEND, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS, FEATURE_MIRROR, FEATURE_MORPH,
-  FEATURE_SECONDARY_UV, FEATURE_SPECULAR, FEATURE_STRETCH, TEX_ALL, TEX_BASE, UNLIT, UVX_ALL,
+  FEATURE_SECONDARY_UV, FEATURE_SPECULAR, FEATURE_STRETCH, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT, UVX_ALL,
+  UVX_EMISSIVE, UVX_NORMAL, UVX_ORM,
 } from '../materials.ts';
 import { BASE_VARIANTS, variantWord, type FeatureTable } from '../forward-variants.ts';
 import { glVertexLayout, type GlVertexLayout } from './vertex.ts';
@@ -46,7 +45,6 @@ const FEATURE_NAMES: readonly (readonly [number, string])[] = [
  */
 export function unsupportedFeatures(word: number): string | null {
   const problems: string[] = [];
-  if ((word & UNLIT) === 0) problems.push('lighting (only unlit materials are drawn so far)');
   for (const [bit, name] of FEATURE_NAMES) if (word & bit) problems.push(name);
   if (problems.length === 0 && (word & ~SUPPORTED) !== 0) problems.push(`feature bits 0x${((word & ~SUPPORTED) >>> 0).toString(16)}`);
   return problems.length > 0 ? problems.join(', ') : null;
@@ -72,6 +70,8 @@ export interface GlVariant {
 
 export interface GlPrograms {
   readonly gl: WebGL2RenderingContext;
+  /** The scene target is 8-bit: the forward programs write the compressed range (forward.glsl.ts RANGE_COMPRESSED). */
+  readonly rangeCompressed: boolean;
   readonly layouts: readonly GlVertexLayout[];
   /** Programs by forwardKey. */
   readonly forward: Map<number, GlForwardProgram>;
@@ -81,32 +81,39 @@ export interface GlPrograms {
   linked: number;
 }
 
-export function createGlPrograms(gl: WebGL2RenderingContext): GlPrograms {
-  return { gl, layouts: [glVertexLayout('static'), glVertexLayout('skinned')], forward: new Map(), variants: [], linked: 0 };
+export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: boolean): GlPrograms {
+  return { gl, rangeCompressed, layouts: [glVertexLayout('static'), glVertexLayout('skinned')], forward: new Map(), variants: [], linked: 0 };
 }
 
-function optionsOf(word: number, layout: number, alpha: number): ForwardGlslOptions {
+/** The program a word draws with. An unlit one samples its base colour only: its other textures change nothing. */
+export function optionsOf(word: number, layout: number, alpha: number): ForwardGlslOptions {
+  const unlit = (word & UNLIT) !== 0, lit = !unlit;
   return {
-    skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, alpha, mapBase: (word & TEX_BASE) !== 0, vertexColor: (word & FEATURE_COLORS) !== 0,
+    skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, alpha, unlit,
+    mapBase: (word & TEX_BASE) !== 0, mapNormal: lit && (word & TEX_NORMAL) !== 0, mapOrm: lit && (word & TEX_ORM) !== 0,
+    mapEmissive: lit && (word & TEX_EMISSIVE) !== 0,
+    uvxNormal: lit && (word & TEX_NORMAL) !== 0 && (word & UVX_NORMAL) !== 0, uvxOrm: lit && (word & TEX_ORM) !== 0 && (word & UVX_ORM) !== 0,
+    uvxEmissive: lit && (word & TEX_EMISSIVE) !== 0 && (word & UVX_EMISSIVE) !== 0,
+    vertexColor: (word & FEATURE_COLORS) !== 0,
   };
 }
 
-function forwardKey(o: ForwardGlslOptions): number {
-  return (o.skinned ? 1 : 0) | (o.stretch ? 2 : 0) | (o.alpha << 2) | (o.mapBase ? 16 : 0) | (o.vertexColor ? 32 : 0);
+/** The program's number: one bit per choice (alpha takes two). */
+export function forwardKey(o: ForwardGlslOptions): number {
+  return (o.skinned ? 1 : 0) | (o.stretch ? 2 : 0) | (o.alpha << 2) | (o.unlit ? 16 : 0) | (o.mapBase ? 32 : 0) | (o.mapNormal ? 64 : 0)
+    | (o.mapOrm ? 128 : 0) | (o.mapEmissive ? 256 : 0) | (o.uvxNormal ? 512 : 0) | (o.uvxOrm ? 1024 : 0) | (o.uvxEmissive ? 2048 : 0)
+    | (o.vertexColor ? 4096 : 0);
 }
 
 function linkForward(p: GlPrograms, o: ForwardGlslOptions, label: string): GlForwardProgram {
   const gl = p.gl;
-  const program = linkProgram(gl, label, forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), forwardFragmentGlsl(o));
+  const program = linkProgram(gl, label, forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), forwardFragmentGlsl(o, p.rangeCompressed));
   p.linked++;
   gl.useProgram(program);
   const block = gl.getUniformBlockIndex(program, FrameStruct.name);
   if (block !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, block, FRAME_BINDING);
-  const units: readonly (readonly [string, number])[] = [
-    ['instances', UNIT_INSTANCES], ['transforms', UNIT_TRANSFORMS], ['drawOrder', UNIT_ORDER], ['joints', UNIT_JOINTS],
-    ['materials', UNIT_MATERIALS], ['baseColorTex', UNIT_BASE],
-  ];
-  for (const [name, unit] of units) {
+  // Every sampler the program declares is pointed at its unit: one left at unit 0 would read the instance table.
+  for (const [name, unit] of FORWARD_SAMPLERS) {
     const at = gl.getUniformLocation(program, name);
     if (at !== null) gl.uniform1i(at, unit);
   }

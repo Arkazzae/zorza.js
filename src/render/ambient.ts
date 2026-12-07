@@ -1,6 +1,7 @@
-// Hemisphere ambient light (ARCHITECTURE §23, decisions 1 and 2): the scene's live record and its checks, shared by
-// both renderers. The cube that carries it to the WebGPU forward text, and the pass that makes the cube, are
-// ambient-pass.ts.
+// Hemisphere ambient light (ARCHITECTURE §23, decisions 1 and 2): the scene's live record and its checks, and the
+// per-frame check of what the ambient cube was made from (AmbientState, updateAmbient) with the texel formula's CPU
+// twin, shared by both renderers. The cube that carries it to the WebGPU forward text, and the pass that makes the
+// cube, are ambient-pass.ts; the WebGL 2 renderer fills its cube on the CPU (src/render/gl/environment.ts).
 //
 // Every scene has a live record, Scene.ambient: a hemisphere light with three.js's HemisphereLight formula and
 // units, E(n) = intensity × mix(ground, sky, ½·(n·d) + ½), intensity in the units of a directional light's (E =
@@ -89,4 +90,136 @@ export function ambientProblem(a: Ambient, where: string): string | null {
 export function checkAmbient(a: Ambient, where: string): void {
   const problem = ambientProblem(a, where);
   if (problem !== null) fail(problem);
+}
+
+/** Floats of the ambient parameters: sky × intensity / π and envIntensity, ground × intensity / π, the unit direction. */
+export const AMBIENT_UNIFORM_FLOATS = 12;
+/** What updateAmbient compares: envIntensity, sky, ground, intensity, direction. */
+const SEEN = 11;
+
+/**
+ * What a scene's ambient cube was last made from, on either renderer (the WebGPU cube and its pass are ambient-pass.ts;
+ * the WebGL 2 renderer fills its cube on the CPU, src/render/gl/environment.ts).
+ */
+export interface AmbientState {
+  /** The parameters the cube is made from (AMBIENT_UNIFORM_FLOATS): the ambient pass's uniform on WebGPU. */
+  readonly data: Float32Array;
+  /** What the cube was last checked against: envIntensity (≥ 0), sky, ground, intensity, direction as given. */
+  readonly seen: Float64Array;
+  /** The environment's version at that time; −1 before the first frame. */
+  seenVersion: number;
+  /** Set by updateAmbient: the cube is remade this frame. */
+  dirty: boolean;
+  /** The cube holds light (frame word time.w); false: the forward text skips both environment lookups. */
+  lit: boolean;
+  /** Frames on which the cube was made. */
+  builds: number;
+  /** The record holds values that are not a hemisphere, already reported: the cube keeps its last valid light. */
+  bad: boolean;
+  /** The record's ten numbers when that was reported (a different bad record is reported again). */
+  readonly badSeen: Float64Array;
+  /** Bad records reported (for tests and tools). */
+  reports: number;
+}
+
+export function createAmbientState(): AmbientState {
+  return {
+    data: new Float32Array(AMBIENT_UNIFORM_FLOATS), seen: new Float64Array(SEEN), seenVersion: -1, dirty: false, lit: false, builds: 0,
+    bad: false, badSeen: new Float64Array(SEEN - 1), reports: 0,
+  };
+}
+
+/** A field's value as a number: anything else written to it counts as NaN (no coercion, which could throw). */
+const num = (v: unknown): number => (typeof v === 'number' ? v : NaN);
+
+/**
+ * Whether the record still holds the bad values last reported, NaN equal to NaN (a bad record holding a NaN is the same
+ * bad record next frame). Written out, not through a helper: a double passed to a call V8 does not inline is boxed.
+ */
+function sameBad(b: Float64Array, a: Ambient): boolean {
+  const sky = a.sky, ground = a.ground, dir = a.direction;
+  const v = a.intensity, i = typeof v === 'number' ? v : NaN;
+  let x = sky[0], y = b[0];
+  if (!(x === y || (x !== x && y !== y))) return false;
+  x = sky[1]; y = b[1];
+  if (!(x === y || (x !== x && y !== y))) return false;
+  x = sky[2]; y = b[2];
+  if (!(x === y || (x !== x && y !== y))) return false;
+  x = ground[0]; y = b[3];
+  if (!(x === y || (x !== x && y !== y))) return false;
+  x = ground[1]; y = b[4];
+  if (!(x === y || (x !== x && y !== y))) return false;
+  x = ground[2]; y = b[5];
+  if (!(x === y || (x !== x && y !== y))) return false;
+  y = b[6];
+  if (!(i === y || (i !== i && y !== y))) return false;
+  x = dir[0]; y = b[7];
+  if (!(x === y || (x !== x && y !== y))) return false;
+  x = dir[1]; y = b[8];
+  if (!(x === y || (x !== x && y !== y))) return false;
+  x = dir[2]; y = b[9];
+  return x === y || (x !== x && y !== y);
+}
+
+/**
+ * The frame's check (at the start of a frame, before anything is uploaded). Compares envIntensity (a NaN or one ≤ 0
+ * counts as 0, as the forward text's `exposure.y > 0` does), the record's numbers and the environment's version with
+ * what the cube was last made from. Unchanged: nothing happens (`dirty` false, `lit` as it was). Changed and not a
+ * hemisphere (a negative or non-finite value, a zero direction): never throws; the cube keeps its last valid light, and
+ * `report` gets one message naming the field and value, once per bad record (a different bad record is reported again,
+ * the same one never twice in a row). Changed and valid: when the cube holds light, writes `data` and sets `dirty`, so
+ * the cube is made this frame. A black cube is not made: the forward text does not read it, and a later change that
+ * lights it again differs from what was seen, so it is made then. Allocation-free but for the one report.
+ */
+export function updateAmbient(
+  state: AmbientState, a: Ambient, envIntensity: number, envVersion: number, report: (message: string) => void,
+): void {
+  state.dirty = false;
+  const e = envIntensity > 0 ? envIntensity : 0;
+  const s = state.seen, sky = a.sky, ground = a.ground, dir = a.direction;
+  if (envVersion === state.seenVersion && e === s[0] && a.intensity === s[7]
+    && sky[0] === s[1] && sky[1] === s[2] && sky[2] === s[3] && ground[0] === s[4] && ground[1] === s[5] && ground[2] === s[6]
+    && dir[0] === s[8] && dir[1] === s[9] && dir[2] === s[10]) {
+    state.bad = false;
+    return;
+  }
+  // A held invalid record was validated and reported on its first frame.
+  if (state.bad && sameBad(state.badSeen, a)) return;
+  if (!ambientValid(a)) {
+    const b = state.badSeen;
+    b[0] = sky[0]; b[1] = sky[1]; b[2] = sky[2]; b[3] = ground[0]; b[4] = ground[1]; b[5] = ground[2];
+    b[6] = num(a.intensity); b[7] = dir[0]; b[8] = dir[1]; b[9] = dir[2];
+    state.bad = true;
+    state.reports++;
+    report(`${ambientProblem(a, 'scene.ambient')}; the ambient light keeps its last valid values until it is corrected`);
+    return;
+  }
+  state.bad = false;
+  s[0] = e; s[1] = sky[0]; s[2] = sky[1]; s[3] = sky[2]; s[4] = ground[0]; s[5] = ground[1]; s[6] = ground[2];
+  s[7] = a.intensity; s[8] = dir[0]; s[9] = dir[1]; s[10] = dir[2];
+  state.seenVersion = envVersion;
+  const k = a.intensity / Math.PI;
+  const hemisphere = k > 0 && (sky[0] > 0 || sky[1] > 0 || sky[2] > 0 || ground[0] > 0 || ground[1] > 0 || ground[2] > 0);
+  state.lit = e > 0 || hemisphere;
+  if (!state.lit) return;
+  const f = state.data, l = Math.sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+  f[0] = sky[0] * k; f[1] = sky[1] * k; f[2] = sky[2] * k; f[3] = e;
+  f[4] = ground[0] * k; f[5] = ground[1] * k; f[6] = ground[2] * k; f[7] = 0;
+  f[8] = dir[0] / l; f[9] = dir[1] / l; f[10] = dir[2] / l; f[11] = 0;
+  state.dirty = true;
+}
+
+/**
+ * One texel of the ambient cube from its unit direction (dx, dy, dz) and the environment's E/π there (er, eg, eb), into
+ * out[o..o+2]: shaders/ambient.wgsl.ts ambientTexel on `data` (AmbientState.data), in float32 steps as the GPU takes them.
+ */
+export function ambientTexel(
+  out: Float32Array, o: number, data: Float32Array, dx: number, dy: number, dz: number, er: number, eg: number, eb: number,
+): void {
+  const fr = Math.fround;
+  const w = fr(fr(0.5 * fr(fr(fr(dx * data[8]) + fr(dy * data[9])) + fr(dz * data[10]))) + 0.5);
+  const e = data[3];
+  out[o] = fr(fr(fr(er * e) + data[4]) + fr(fr(data[0] - data[4]) * w));
+  out[o + 1] = fr(fr(fr(eg * e) + data[5]) + fr(fr(data[1] - data[5]) * w));
+  out[o + 2] = fr(fr(fr(eb * e) + data[6]) + fr(fr(data[2] - data[6]) * w));
 }

@@ -10,7 +10,7 @@
 //              the eye over the floor: depth is reverse-Z on both, through GL's clip depth conversion
 //   states     an alpha-tested grille (double-sided), a blended veil over the panels, four spawned balls in
 //              one instanced draw with vertex colours, a skinned capsule that bends (joint palette)
-// No lights: unlit surfaces ignore them, and the WebGL 2 renderer draws none yet.
+// No lights: unlit surfaces ignore them. Lit surfaces have their own fixture, scene=compat-lit (scene-compat-lit.ts).
 
 import * as mat34 from '../../src/core/math/mat34.ts';
 import { lookAt, type Camera } from '../../src/scene/camera.ts';

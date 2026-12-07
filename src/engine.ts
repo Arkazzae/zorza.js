@@ -130,8 +130,8 @@ export interface EngineOptions {
   /**
    * The backend to start: 'webgpu', 'webgl2', or 'auto', which tries WebGPU first, its software adapter included,
    * and falls back to WebGL 2 while the canvas is still unbound. A forced one starts or names why it did not.
-   * Default 'webgpu' while the WebGL 2 renderer draws only unlit materials: a scene it cannot draw fails at load,
-   * naming what it needs.
+   * Default 'webgpu' while the WebGL 2 renderer is incomplete (no shadows yet, among others): a scene it cannot draw
+   * fails at load, naming what it needs.
    */
   backend?: BackendPreference;
   tier?: Tier;

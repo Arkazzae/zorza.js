@@ -1,7 +1,11 @@
 // Forward programs of the WebGL 2 renderer (src/render/gl): the GLSL ES 3.00 text of shaders/forward.wgsl.ts for
-// the materials that renderer draws so far, unlit ones (KHR_materials_unlit: base colour × texture × vertex
-// colour × tint), on static and skinned meshes, with per-axis instance scale and mirrors (shaders/stretch.wgsl.ts),
-// opaque, alpha-masked and blended. Each function below names the WGSL function whose arithmetic it repeats.
+// the materials that renderer draws so far: metallic-roughness materials with base colour, normal, ORM and emissive
+// textures (each at the material's own placement when it has one: the WGSL placed text), and unlit ones
+// (KHR_materials_unlit), with vertex colours, on static and skinned meshes, with per-axis instance scale and mirrors
+// (shaders/stretch.wgsl.ts), opaque, alpha-masked and blended. Lit surfaces take every light of the scene through
+// the flat light walk, point, spot and directional, unshadowed, and the default studio environment: its prefiltered
+// cube for specular and the scene's ambient cube (the environment's irradiance and the hemisphere) for diffuse.
+// Each function below names the WGSL function whose arithmetic it repeats.
 //
 // Per-draw data comes as on WebGPU from the instance records, read from tables (src/render/gl/tables.ts): the
 // draw's first instance is a uniform (WebGL 2 has no first-instance draw), gl_InstanceID counts from it through
@@ -9,9 +13,14 @@
 // overridable constants are #defines here.
 
 import { InstanceStruct } from '../../src/render/instance-layout.ts';
-import { MaterialStruct } from '../../src/render/material-layout.ts';
+import { LightStruct } from '../../src/render/lights.ts';
+import {
+  MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME,
+  MB_NORMAL_HANDED, MaterialStruct, materialFloatsWgsl,
+} from '../../src/render/material-layout.ts';
 import { glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
-import { CLIP_GLSL, FRAME_GLSL, GLSL_HEADER, TABLE_GLSL, VECTOR_GLSL } from './common.glsl.ts';
+import { CLIP_GLSL, FRAME_GLSL, GLSL_HEADER, TABLE_GLSL, VECTOR_GLSL, VIEW_GLSL } from './common.glsl.ts';
+import { PBR_GLSL } from './pbr.glsl.ts';
 
 /** What a forward program is specialised for (src/render/gl/programs.ts forwardKey). */
 export interface ForwardGlslOptions {
@@ -20,25 +29,56 @@ export interface ForwardGlslOptions {
   readonly stretch: boolean;
   /** ALPHA_OPAQUE, ALPHA_MASK or ALPHA_BLEND (materials.ts): 0, 1, 2. */
   readonly alpha: number;
-  /** The material samples a base colour texture (TEX_BASE). */
+  /** KHR_materials_unlit (UNLIT): base colour × texture × vertex colour × tint, nothing else. */
+  readonly unlit: boolean;
+  /** The material's texture set (TEX_BASE, TEX_NORMAL, TEX_ORM, TEX_EMISSIVE). */
   readonly mapBase: boolean;
+  readonly mapNormal: boolean;
+  readonly mapOrm: boolean;
+  readonly mapEmissive: boolean;
+  /** Textures sampled at a placement of their own (UVX_NORMAL, UVX_ORM, UVX_EMISSIVE). */
+  readonly uvxNormal: boolean;
+  readonly uvxOrm: boolean;
+  readonly uvxEmissive: boolean;
   /** Vertex colours in uv.zw (FEATURE_COLORS). */
   readonly vertexColor: boolean;
 }
 
-/** Texture units of the forward programs. */
+/** Texture units of the forward programs: the vertex stage's tables, then the fragment stage's. */
 export const UNIT_INSTANCES = 0;
 export const UNIT_TRANSFORMS = 1;
 export const UNIT_ORDER = 2;
 export const UNIT_JOINTS = 3;
 export const UNIT_MATERIALS = 4;
 export const UNIT_BASE = 5;
+export const UNIT_NORMAL = 6;
+export const UNIT_ORM = 7;
+export const UNIT_EMISSIVE = 8;
+export const UNIT_LIGHTS = 9;
+export const UNIT_ENVIRONMENT = 10;
+export const UNIT_AMBIENT = 11;
+/** Units the forward programs use (12–15 are kept for shadows, light clusters and lightmaps). */
+export const FORWARD_UNITS = 12;
+
+/** The uniform name of each unit, as linkForward points the program's samplers at them. */
+export const FORWARD_SAMPLERS: readonly (readonly [string, number])[] = [
+  ['instances', UNIT_INSTANCES], ['transforms', UNIT_TRANSFORMS], ['drawOrder', UNIT_ORDER], ['joints', UNIT_JOINTS],
+  ['materials', UNIT_MATERIALS], ['baseColorTex', UNIT_BASE], ['normalTex', UNIT_NORMAL], ['ormTex', UNIT_ORM],
+  ['emissiveTex', UNIT_EMISSIVE], ['lights', UNIT_LIGHTS], ['envCube', UNIT_ENVIRONMENT], ['ambientCube', UNIT_AMBIENT],
+];
 
 function defines(o: ForwardGlslOptions): string {
   const d: string[] = [];
   if (o.skinned) d.push('#define SKINNED');
   if (o.stretch) d.push('#define STRETCH');
+  if (o.unlit) d.push('#define UNLIT');
   if (o.mapBase) d.push('#define MAP_BASE');
+  if (o.mapNormal) d.push('#define MAP_NORMAL');
+  if (o.mapOrm) d.push('#define MAP_ORM');
+  if (o.mapEmissive) d.push('#define MAP_EMISSIVE');
+  if (o.uvxNormal) d.push('#define UVX_NORMAL');
+  if (o.uvxOrm) d.push('#define UVX_ORM');
+  if (o.uvxEmissive) d.push('#define UVX_EMISSIVE');
   if (o.vertexColor) d.push('#define VERTEX_COLOR');
   d.push(`#define ALPHA ${o.alpha}`);
   return d.join('\n');
@@ -148,33 +188,217 @@ void main() {
 `;
 }
 
-/** The fragment stage: forward.wgsl.ts sampleSurface (base colour only), the unlit shadeSurface and fs_opaque, fs_mask or fs_blend. */
-export function forwardFragmentGlsl(o: ForwardGlslOptions): string {
-  return `${GLSL_HEADER}${defines(o)}
+const m = (v: string, at: number, count: 1 | 2 | 4): string => materialFloatsWgsl(v, at, count);
+
+/**
+ * The fragment stage: forward.wgsl.ts sampleSurface (with the placed text's coordinates and normal frame) and
+ * shadeSurface for the studio environment and the flat light walk, or the unlit shadeSurface, and fs_opaque, fs_mask
+ * or fs_blend.
+ */
+export function forwardFragmentGlsl(o: ForwardGlslOptions, rangeCompressed = false): string {
+  return `${GLSL_HEADER}${defines(o)}${rangeCompressed ? '\n#define RANGE_COMPRESSED' : ''}
 ${FRAME_GLSL}
 ${glslStruct(MaterialStruct)}
 uniform highp sampler2D materials;
+#ifdef MAP_BASE
 uniform sampler2D baseColorTex;
+#endif
+#ifdef MAP_NORMAL
+uniform sampler2D normalTex;
+#endif
+#ifdef MAP_ORM
+uniform sampler2D ormTex;
+#endif
+#ifdef MAP_EMISSIVE
+uniform sampler2D emissiveTex;
+#endif
 ${TABLE_GLSL}
 ${glslTableReader(MaterialStruct, 'readMaterial', 'materials', 'float')}
+#ifndef UNLIT
+${glslStruct(LightStruct)}
+uniform highp usampler2D lights;
+uniform samplerCube envCube;
+uniform samplerCube ambientCube;
+${glslTableReader(LightStruct, 'readLight', 'lights', 'uint')}
+${VIEW_GLSL}
+${PBR_GLSL}
+#endif
 ${VARYINGS('in')}
 layout(location = 0) out vec4 fragColor;
 
-void main() {
-  MaterialParams m = readMaterial(v_ids.x);
+struct Surface {
+  vec3 base;
+  float alpha;
+  vec3 n;
+  float roughness;
+  float footprint;
+  vec3 ng;
+  float metallic;
+  float occlusion;
+  vec3 emissive;
+};
+
+#if defined(UVX_NORMAL) || defined(UVX_ORM) || defined(UVX_EMISSIVE)
+vec2 placeUv(vec4 linear, vec2 offset, vec2 uv) {
+  return vec2(dot(linear.xy, uv), dot(linear.zw, uv)) + offset;
+}
+#endif
+
+// forward.wgsl.ts sampleSurface: every texture read and derivative before any discard.
+Surface sampleSurface(bool front) {
+  MaterialParams mp = readMaterial(v_ids.x);
+  vec2 uv = v_uv.xy;
+  // Placement blocks of this material (the placed text): N + slot and 2·N + slot, N = frame.counts.w.
+  uint blocks = frame.counts.w;
+  vec2 uvNormal = uv;
+  vec2 uvOrm = uv;
+  vec2 uvEmissive = uv;
+#ifdef UVX_NORMAL
+  { MaterialParams p = readMaterial(blocks + v_ids.x); uvNormal = placeUv(${m('p', MA_NORMAL_LINEAR, 4)}, ${m('p', MA_NORMAL_OFFSET, 2)}, uv); }
+#endif
+#ifdef UVX_ORM
+  { MaterialParams p = readMaterial(blocks + v_ids.x); uvOrm = placeUv(${m('p', MA_ORM_LINEAR, 4)}, ${m('p', MA_ORM_OFFSET, 2)}, uv); }
+#endif
+#ifdef UVX_EMISSIVE
+  { MaterialParams p = readMaterial(2u * blocks + v_ids.x); uvEmissive = placeUv(${m('p', MB_EMISSIVE_LINEAR, 4)}, ${m('p', MB_EMISSIVE_OFFSET, 2)}, uv); }
+#endif
   vec4 baseTex = vec4(1.0);
 #ifdef MAP_BASE
-  baseTex = texture(baseColorTex, v_uv.xy);
+  baseTex = texture(baseColorTex, uv);
 #endif
-  vec4 base = baseTex * m.baseColor * v_tint;
+  vec3 orm = vec3(1.0);
+#ifdef MAP_ORM
+  orm = texture(ormTex, uvOrm).rgb;
+#endif
+  vec3 emissiveTexel = vec3(1.0);
+#ifdef MAP_EMISSIVE
+  emissiveTexel = texture(emissiveTex, uvEmissive).rgb;
+#endif
+
+  Surface s;
+  vec4 base = baseTex * mp.baseColor * v_tint;
+  s.base = base.rgb;
+  s.alpha = base.a;
+
+  vec3 ng = normalize(v_normal);
+#ifdef MAP_NORMAL
+  vec2 nTex = texture(normalTex, uvNormal).xy;
+  vec3 t = v_tangent.xyz;
+  t = normalize(t - ng * dot(ng, t));
+  vec3 b = v_tangent.w * cross(ng, t);
+#ifdef UVX_NORMAL
+  {
+    // The normal map's own U direction on the surface and its handedness (the placed text's PLACED_FRAME).
+    MaterialParams p = readMaterial(2u * blocks + v_ids.x);
+    vec2 nf = ${m('p', MB_NORMAL_FRAME, 2)};
+    t = nf.x * t + nf.y * b;
+    b = v_tangent.w * ${m('p', MB_NORMAL_HANDED, 1)} * cross(ng, t);
+  }
+#endif
+  if (!front) { ng = -ng; t = -t; b = -b; }
+  // Two-channel normal map (+Y green up, glTF); z reconstructed.
+  vec2 tn = nTex * 2.0 - 1.0;
+  float tz = sqrt(clamp(1.0 - dot(tn, tn), 0.0, 1.0));
+  tn *= mp.pbr.z;
+  s.n = normalize(t * tn.x + b * tn.y + ng * tz);
+#else
+  if (!front) { ng = -ng; }
+  s.n = ng;
+#endif
+  s.ng = ng;
+#ifdef UNLIT
+  s.roughness = 1.0;
+  s.footprint = 0.0;
+#else
+  s.roughness = clamp(mp.pbr.x * orm.g, MIN_ROUGHNESS, 1.0);
+  s.footprint = specularFootprint(ng);
+#endif
+  s.metallic = clamp(mp.pbr.y * orm.b, 0.0, 1.0);
+  s.occlusion = 1.0 + mp.pbr.w * (orm.r - 1.0);
+  s.emissive = mp.emissive.rgb * emissiveTexel;
+  return s;
+}
+
+#ifndef UNLIT
+// forward.wgsl.ts shadeSurface for the studio environment (frame.post.w 0), without lightmaps, shadows or clusters:
+// the flat walk of the local lights, which visits every light in index order as the clustered walk does.
+vec3 shadeSurface(Surface s) {
+  vec3 P = v_world;
+  vec3 V = viewDirection(P);
+  vec3 N = s.n;
+  float NoV = max(dot(N, V), 1e-4);
+  float a = s.roughness * s.roughness;
+  vec3 f0 = mix(vec3(DIELECTRIC_F0), s.base, s.metallic);
+  vec3 diffuseColor = s.base * (1.0 - s.metallic);
+  vec3 ms = energyCompensation(f0, specularAlbedo(NoV, s.roughness));
+
+  vec3 direct = vec3(0.0);
+  uint count = frame.counts.x;
+  for (uint li = 0u; li < count; li++) {
+    vec4 posRange = uintBitsToFloat(texelFetch(lights, tableCoord(li * 4u), 0));
+    vec3 toLight = posRange.xyz - P;
+    float d2 = max(dot(toLight, toLight), 1e-4);
+    float r2 = posRange.w * posRange.w;
+    if (d2 >= r2) { continue; }
+    Light light = readLight(li);
+    if ((light.info.w & v_ids.z) == 0u) { continue; }
+    float invDist = inversesqrt(d2);
+    vec3 L = toLight * invDist;
+    float NoL = dot(N, L);
+    if (NoL <= 0.0) { continue; }
+    float x = d2 / r2;
+    float window = clamp(1.0 - x * x, 0.0, 1.0);
+    float spot = clamp(dot(-L, light.dir.xyz) * light.dir.w + light.color.w, 0.0, 1.0);
+    if (spot <= 0.0) { continue; }
+    spot *= spot;
+    vec3 radiance = light.color.rgb * (window * window * spot * layerIntensity(light.info.y) / d2);
+    direct += brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms) * radiance;
+  }
+
+  uint directionalCount = frame.directional.x;
+  for (uint k = 0u; k < directionalCount; k++) {
+    Light light = readLight(frame.directional[k + 1u]);
+    if ((light.info.w & v_ids.z) == 0u) { continue; }
+    vec3 L = -light.dir.xyz;
+    float NoL = dot(N, L);
+    if (NoL <= 0.0) { continue; }
+    vec3 radiance = light.color.rgb * layerIntensity(light.info.y);
+    direct += brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms) * radiance;
+  }
+
+  // Indirect: the scene's ambient cube (frame.time.w 1 when it holds light) and the studio's prefiltered cube.
+  if (frame.time.w == 0.0) { return direct + s.emissive; }
+  float maxMip = frame.exposure.z;
+  vec3 indirectDiffuse = textureLod(ambientCube, N, 0.0).rgb;
+  vec3 prefiltered = vec3(0.0);
+  if (frame.exposure.y > 0.0) {
+    vec3 R = reflect(-V, N);
+    prefiltered = textureLod(envCube, R, footprintRoughness(a, s.footprint) * maxMip).rgb * frame.exposure.y;
+  }
+  vec3 indirect = (diffuseColor * indirectDiffuse + prefiltered * envBRDFApprox(f0, s.roughness, NoV)) * s.occlusion;
+  return direct + indirect + s.emissive;
+}
+#endif
+
+void main() {
+  Surface s = sampleSurface(gl_FrontFacing);
 #if ALPHA == 1
-  if (base.a < m.emissive.w) { discard; }
+  if (s.alpha < readMaterial(v_ids.x).emissive.w) { discard; }
 #endif
+#ifdef UNLIT
   // Unlit: base colour × texture × vertex colour × tint; no light, shadow, environment or emissive.
-  vec3 color = base.rgb;
+  vec3 color = s.base;
+#else
+  vec3 color = shadeSurface(s);
+#endif
+#ifdef RANGE_COMPRESSED
+  // An 8-bit scene target (no EXT_color_buffer_float) holds c / (1 + max(c)) (Karis's reversible tone map), which
+  // keeps values above 1 for the output pass to restore; blending and the MSAA resolve then act on that range.
+  color /= 1.0 + max(color.r, max(color.g, color.b));
+#endif
 #if ALPHA == 2
   // Premultiplied alpha: blend state is (one, one-minus-src-alpha).
-  fragColor = vec4(color * base.a, base.a);
+  fragColor = vec4(color * s.alpha, s.alpha);
 #else
   fragColor = vec4(color, 1.0);
 #endif

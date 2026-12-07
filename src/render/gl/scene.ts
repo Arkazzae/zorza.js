@@ -7,8 +7,10 @@
 //
 // Statics are spawned into the dynamic set, every one of them (the WebGPU scene does this for statics whose
 // material reads the scene colour): the GL renderer has no static chunks yet, so they cull and draw per instance.
-// Content this renderer cannot draw yet fails here, at load, naming what and where (programs.ts
-// unsupportedFeatures): a material that needs lighting, morph targets, fog, secondary UVs, particles.
+// The lights are a table of the same records (lights.ts), rewritten in the dirty range a frame finds; the ambient
+// cube is filled on the CPU (environment.ts here). Content this renderer cannot draw yet fails here, at load, naming
+// what and where (programs.ts unsupportedFeatures): shadows, morph targets, fog, secondary UVs, lightmaps, particles,
+// and the material features unsupportedFeatures lists.
 
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
@@ -16,15 +18,16 @@ import {
   createGlBuffer, createGlCompressedTexture, createGlTexture, mipCount, type GlBuffer, type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
 import { createAmbient, type Ambient } from '../ambient.ts';
+import { createGlAmbientCube, type GlAmbientCube } from './environment.ts';
 import type { LightCulling } from '../cluster-lights.ts';
 import { DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent } from '../content-defaults.ts';
 import type { SceneContent } from '../content-types.ts';
 import { createDynamicSetOn, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
 import { LIGHT_LAYERS } from '../frame-uniforms.ts';
-import { createLightRecords, writeLight, type LightList } from '../lights.ts';
+import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
 import {
   buildResolvedMaterialTables, checkMaterialOverride, decodeTextures, geometryFeatures, materialFeatures, materialGroupKeys,
-  materialSamplerState, samplerKey, type MaterialSet, type SamplerState,
+  materialSamplerState, sampledFormat, samplerKey, type MaterialSet, type SamplerState,
 } from '../materials.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
 import { IDENTITY_JOINTS, JOINT_FLOATS } from '../joints.ts';
@@ -41,8 +44,11 @@ import { enableAttributes, pointAttributes } from './vertex.ts';
 
 /** A texture set: what a WebGPU material bind group binds, for the textures the GL programs sample. */
 export interface GlMaterialGroup {
-  /** The base colour texture, or null for the renderer's white texel. */
+  /** The base colour, normal, ORM and emissive textures; null where the material has none (its program samples none). */
   readonly base: GlTexture | null;
+  readonly normal: GlTexture | null;
+  readonly orm: GlTexture | null;
+  readonly emissive: GlTexture | null;
   readonly sampler: WebGLSampler;
 }
 
@@ -74,8 +80,9 @@ export interface GlRenderScene {
   readonly materials: MaterialSet<GlTable, GlMaterialGroup>;
   readonly textures: GlTexture[];
   readonly dynamic: DynamicSet<GlDynamicStores>;
-  readonly lights: LightList<null>;
-  /** The light culling mode Scene.lightCulling reads and writes (no lights are drawn yet). */
+  /** The records and their table (4 texels a light, RGBA32UI: the records mix f32 and u32 words). */
+  readonly lights: LightList<GlTable>;
+  /** The light culling mode Scene.lightCulling reads and writes: the GL programs always walk the flat list. */
   readonly clusters: { mode: LightCulling };
   readonly layers: Float32Array;
   joints: Float32Array;
@@ -92,6 +99,7 @@ export interface GlRenderScene {
   readonly clearColor: Float64Array;
   readonly fog: null;
   readonly ambient: Ambient;
+  readonly ambientCube: GlAmbientCube;
   effects: null;
   /** The variants by number, as the WebGPU scene's pipelines (Scene.setMaterial checks a variant exists). */
   readonly dynamicResources: { readonly pipelines: readonly (GlVariant | undefined)[] };
@@ -116,6 +124,9 @@ function checkContent(content: ResolvedContent, opts: SceneOptions & { particles
     if (problem !== null) fail(`createScene: material ${i} (${m.name}) needs ${problem}, ${GL_REFUSES}`);
   }
   if (content.lightmaps) fail(`createScene: the content has lightmaps, ${GL_REFUSES}`);
+  for (const [i, l] of content.lights.entries()) {
+    if (l.castShadows) fail(`createScene: light ${i} (${l.kind}) casts shadows, ${GL_REFUSES}`);
+  }
 }
 
 const GL_FORMATS: Readonly<Record<string, readonly [internal: 'SRGB8_ALPHA8' | 'RG8' | 'RGBA8', format: 'RGBA' | 'RG', bytes: number]>> = {
@@ -125,7 +136,9 @@ const GL_FORMATS: Readonly<Record<string, readonly [internal: 'SRGB8_ALPHA8' | '
 };
 
 /** Decodes and uploads the content's textures (materials.ts decodeTextures: the same checks, decode and downsizing). */
-async function uploadGlTextures(host: GlSceneHost, mem: GpuMemory, content: ResolvedContent): Promise<GlTexture[]> {
+async function uploadGlTextures(
+  host: GlSceneHost, mem: GpuMemory, content: ResolvedContent,
+): Promise<{ textures: GlTexture[]; formats: readonly GPUTextureFormat[] }> {
   const descs = content.textures;
   const caps = host.record.caps;
   const { sources, formats } = await decodeTextures(descs, host.textureMaxSize, format => format === 'bc5-rg-unorm'
@@ -155,7 +168,7 @@ async function uploadGlTextures(host: GlSceneHost, mem: GpuMemory, content: Reso
     const source = sources[i];
     if (source !== descs[i].image && !isPixels(source) && !isCompressed(source)) source.close();
   }
-  return textures;
+  return { textures, formats };
 }
 
 const WRAP = { 'repeat': 'REPEAT', 'clamp-to-edge': 'CLAMP_TO_EDGE', 'mirror-repeat': 'MIRRORED_REPEAT' } as const;
@@ -217,7 +230,7 @@ export async function buildGlScene(host: GlSceneHost, mem: GpuMemory, source: Sc
   for (const v of forwardVariantsFor(content, host, null, twins, false)) ensureVariant(host.programs, host.features, v, 'createScene: the content');
 
   const gl = host.record.gl;
-  const textures = await uploadGlTextures(host, mem, content);
+  const { textures, formats } = await uploadGlTextures(host, mem, content);
   const tables = buildResolvedMaterialTables(content.materials, textures.length, null, false, false);
   for (const [i, s] of content.statics.entries()) {
     if (!s.materials) continue;
@@ -227,7 +240,16 @@ export async function buildGlScene(host: GlSceneHost, mem: GpuMemory, source: Sc
       if (m >= 0 && m < count && own >= 0 && own < count) checkMaterialOverride(tables, own, m, `static ${i}: submesh ${k}`, geometryFeatures(content.meshes[s.mesh]));
     }
   }
-  // Texture sets keyed exactly as the WebGPU bind groups are, so bindGroupOf and the sort keys agree.
+  // Texture sets keyed exactly as the WebGPU bind groups are, so bindGroupOf and the sort keys agree. A texture fits a
+  // slot when its sampled format does, as on WebGPU (materials.ts createMaterialSet): base colour and emissive share
+  // rgba8unorm-srgb, normal (rg8unorm) and ORM (rgba8unorm) have their own.
+  const pick = (index: number | undefined | null, usage: string, want: string): GlTexture | null => {
+    if (index === undefined || index === null) return null;
+    if (sampledFormat(formats[index]) !== want) {
+      fail(`texture ${content.textures[index].name} (${content.textures[index].usage}, ${formats[index]}) cannot be used as ${usage} (${want})`);
+    }
+    return textures[index];
+  };
   const n = content.materials.length;
   const bindGroupOf = new Uint16Array(n), keys = new Map<string, number>(), groups: GlMaterialGroup[] = [];
   for (let i = 0; i < n; i++) {
@@ -238,11 +260,11 @@ export async function buildGlScene(host: GlSceneHost, mem: GpuMemory, source: Sc
     if (g === undefined) {
       g = groups.length;
       keys.set(fullKey, g);
-      const b = m.baseColorTexture;
-      if (b !== undefined && b !== null && content.textures[b].usage !== 'baseColor' && content.textures[b].usage !== 'emissive') {
-        fail(`texture ${content.textures[b].name} (${content.textures[b].usage}) cannot be used as baseColor`);
-      }
-      groups.push({ base: b === undefined || b === null ? null : textures[b], sampler: samplerFor(host, sampler) });
+      groups.push({
+        base: pick(m.baseColorTexture, 'baseColor', 'rgba8unorm-srgb'), normal: pick(m.normalTexture, 'normal', 'rg8unorm'),
+        orm: pick(m.ormTexture, 'orm', 'rgba8unorm'), emissive: pick(m.emissiveTexture, 'emissive', 'rgba8unorm-srgb'),
+        sampler: samplerFor(host, sampler),
+      });
     }
     bindGroupOf[i] = g;
   }
@@ -271,7 +293,9 @@ export async function buildGlScene(host: GlSceneHost, mem: GpuMemory, source: Sc
   });
   const arena: MeshArena<GlBuffer> = { ...data.tables, vertexBuffers, indexBuffers };
 
-  const lights = createLightRecords(Math.max(opts.maxLights ?? 64, content.lights.length), null);
+  const lightCapacity = Math.max(1, opts.maxLights ?? 64, content.lights.length);
+  const lightTable = createGlTable(host.record, mem, 'lights', 'uint', lightCapacity * (LIGHT_FLOATS / 4), host.maxTableRows);
+  const lights = createLightRecords(lightCapacity, lightTable);
   content.lights.forEach((l, i) => writeLight(lights, i, l));
 
   const jointCount = IDENTITY_JOINTS + (opts.jointCapacity ?? 1024);
@@ -296,7 +320,8 @@ export async function buildGlScene(host: GlSceneHost, mem: GpuMemory, source: Sc
     clusters: { mode: opts.lightCulling ?? 'auto' }, layers: new Float32Array(LIGHT_LAYERS).fill(1),
     joints, jointTable, jointHigh: IDENTITY_JOINTS, jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0,
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
-    exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog: null, ambient: createAmbient(opts.ambient), effects: null,
+    exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog: null, ambient: createAmbient(opts.ambient),
+    ambientCube: createGlAmbientCube(host.record, mem), effects: null,
     dynamicResources: { pipelines: host.programs.variants },
     meshCount: content.meshes.length, staticInstanceCount: content.statics.length, lightmapLayers: 0,
     buildMs: performance.now() - t0,

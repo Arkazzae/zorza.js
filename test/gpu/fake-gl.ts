@@ -94,6 +94,11 @@ export function createFakeGl(options: FakeGlOptions = {}): FakeGl {
         case 'MAX_RENDERBUFFER_SIZE': return 4096;
         case 'MAX_VIEWPORT_DIMS': return new Int32Array([4096, 4096]);
         case 'MAX_SAMPLES': return 4;
+        // The specification's minimums.
+        case 'MAX_TEXTURE_IMAGE_UNITS': return 16;
+        case 'MAX_VERTEX_TEXTURE_IMAGE_UNITS': return 16;
+        case 'MAX_COMBINED_TEXTURE_IMAGE_UNITS': return 32;
+        case 'MAX_UNIFORM_BLOCK_SIZE': return 16384;
         case 'VENDOR': return 'WebKit';
         case 'RENDERER': return 'WebKit WebGL';
         default: return 0;

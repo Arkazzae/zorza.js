@@ -5,10 +5,12 @@
 // canvas. Depth is reverse-Z as on WebGPU: cleared to 0, tested greater-or-equal, with the vertex stages turning
 // WebGPU's clip depth into GL's (shaders/gl/common.glsl.ts glClip).
 //
-// Not drawn yet, and refused or reported instead of drawn wrongly: lighting, shadows, environments, fog,
-// particles, glass and every post effect but exposure, tone mapping and dither (bloom, vignette, grain, colour
-// grading, auto exposure, depth of field, dynamic resolution), reported once each when a game turns one on. The scene
-// is drawn at the drawing buffer's full size: the tier's render scale (low: 0.85) is not applied yet.
+// Lit surfaces take the scene's lights (the flat walk) and the default studio environment, whose cube and the
+// scenes' ambient cubes gl/environment.ts makes. Not drawn yet, and refused or reported instead of drawn wrongly:
+// shadows, custom environments, lightmaps, fog, particles, glass and every post effect but exposure, tone mapping and
+// dither (bloom, vignette, grain, colour grading, auto exposure, depth of field, dynamic resolution), reported once
+// each when a game turns one on. The scene is drawn at the drawing buffer's full size: the tier's render scale (low:
+// 0.85) is not applied yet.
 
 import { fail } from '../../core/assert.ts';
 import type { Caps } from '../../gpu/caps.ts';
@@ -20,7 +22,8 @@ import {
 import { updateCamera, type Camera } from '../../scene/camera.ts';
 import { OUTPUT_FRAGMENT_GLSL, OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import {
-  UNIT_BASE, UNIT_INSTANCES, UNIT_JOINTS, UNIT_MATERIALS, UNIT_ORDER, UNIT_TRANSFORMS,
+  FORWARD_UNITS, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_ENVIRONMENT, UNIT_INSTANCES, UNIT_JOINTS, UNIT_LIGHTS, UNIT_MATERIALS,
+  UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_TRANSFORMS,
 } from '../../../shaders/gl/forward.glsl.ts';
 import type { FrameTime, RenderBackend } from '../backend.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
@@ -28,14 +31,16 @@ import { prepareDynamic, STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '..
 import type { Environment } from '../environments.ts';
 import { createFeatureTable } from '../forward-variants.ts';
 import {
-  F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT,
-  FRAME_FLOATS, FrameStruct, LIGHT_LAYERS,
+  F_CAMERA, F_COUNTS, F_DIRECTIONAL, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_TIME, F_VIEW, F_VIEW_PROJ,
+  F_VIEWPORT, FRAME_FLOATS, FrameStruct, LIGHT_LAYERS,
 } from '../frame-uniforms.ts';
 import { allocateJointRange, JOINT_FLOATS } from '../joints.ts';
+import { LIGHT_FLOATS } from '../lights.ts';
 import { createPostSettings, toneMapperId, type PostSettings } from '../post-settings.ts';
 import type { QualityKnobs } from '../quality.ts';
 import type { SceneOptions } from '../renderer.ts';
 import { createStats, createStatsHistory, recordFrame } from '../stats.ts';
+import { createGlStudio, prepareGlAmbient, type GlStudio } from './environment.ts';
 import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, type GlForwardProgram, type GlPrograms } from './programs.ts';
 import { bindVao, buildGlScene, type GlRenderScene, type GlSceneHost } from './scene.ts';
 import { growGlTable, writeGlTable } from './tables.ts';
@@ -71,15 +76,35 @@ interface Targets {
 }
 
 /**
+ * Fails, naming the limit, when the context cannot run the forward programs: their samplers per stage and units in all
+ * (FORWARD_UNITS), and the frame uniform block. WebGL 2 promises all of these (16 per stage, 32 in all, 16 KiB), so
+ * only a context below the specification fails here, at engine creation instead of at its first draw.
+ */
+function checkLimits(gl: WebGL2RenderingContext): void {
+  const limit = (name: 'MAX_TEXTURE_IMAGE_UNITS' | 'MAX_VERTEX_TEXTURE_IMAGE_UNITS' | 'MAX_COMBINED_TEXTURE_IMAGE_UNITS' | 'MAX_UNIFORM_BLOCK_SIZE', need: number): void => {
+    const have = gl.getParameter(gl[name]) as number;
+    if (!(have >= need)) fail(`WebGL 2 ${name} is ${have}; the 3D renderer needs ${need}`);
+  };
+  limit('MAX_VERTEX_TEXTURE_IMAGE_UNITS', UNIT_MATERIALS);
+  limit('MAX_TEXTURE_IMAGE_UNITS', FORWARD_UNITS - UNIT_MATERIALS);
+  limit('MAX_COMBINED_TEXTURE_IMAGE_UNITS', FORWARD_UNITS);
+  limit('MAX_UNIFORM_BLOCK_SIZE', FrameStruct.size);
+}
+
+/**
  * The WebGL 2 renderer on `record`. A failure releases what it made; the caller lets go of the context
  * (destroyGl), as with the 2D renderer.
  */
 export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<GlBackend> {
   const gl = record.gl, caps = record.caps, mem = createMemory();
-  const programs: GlPrograms = createGlPrograms(gl);
+  // Half-float colour attachments need EXT_color_buffer_float enabled, not only offered (gl.ts capsFromGl). Without it
+  // the scene colour is sRGB 8-bit, linear values encoded on write and decoded on read, and the forward programs keep
+  // the range above 1 by writing c / (1 + max(c)), which the output pass inverts (forward.glsl.ts RANGE_COMPRESSED).
+  const floatColor = caps.floatColor && gl.getExtension('EXT_color_buffer_float') !== null;
+  const programs: GlPrograms = createGlPrograms(gl, !floatColor);
   const samplers = new Map<string, WebGLSampler>();
   let drawFbo: WebGLFramebuffer | null = null, resolveFbo: WebGLFramebuffer | null = null, emptyVao: WebGLVertexArrayObject | null = null;
-  let output: WebGLProgram | null = null;
+  let output: WebGLProgram | null = null, studioSampler: WebGLSampler | null = null;
 
   function deleteObjects(): void {
     // After a loss these objects died with the context; a restored context may serve another engine by now.
@@ -88,17 +113,16 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       gl.deleteFramebuffer(resolveFbo);
       gl.deleteVertexArray(emptyVao);
       gl.deleteProgram(output);
+      gl.deleteSampler(studioSampler);
       for (const s of samplers.values()) gl.deleteSampler(s);
     }
     deleteGlPrograms(programs, record.lost);
     samplers.clear();
-    drawFbo = null; resolveFbo = null; emptyVao = null; output = null;
+    drawFbo = null; resolveFbo = null; emptyVao = null; output = null; studioSampler = null;
   }
 
   try {
-    // Half-float colour attachments need EXT_color_buffer_float enabled, not only offered (gl.ts capsFromGl). Without
-    // it the scene colour is sRGB 8-bit: linear values encoded on write and decoded on read, no range above 1.
-    const floatColor = caps.floatColor && gl.getExtension('EXT_color_buffer_float') !== null;
+    checkLimits(gl);
     const colorFormat = floatColor ? gl.RGBA16F : gl.SRGB8_ALPHA8;
     const colorBytes = floatColor ? 8 : 4;
     // The samples the colour format allows, at most the tier's.
@@ -129,6 +153,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
     gl.bindTexture(gl.TEXTURE_2D, null);
+    const studio: GlStudio = createGlStudio(record, mem);
+    studioSampler = studio.sampler;
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // forward-pipelines.ts PREMULTIPLIED, the only blend state
     gl.cullFace(gl.BACK);
     checkGlError(gl, 'WebGL 2 renderer setup');
@@ -142,7 +168,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       record, programs, features, mem, textureMaxSize: Math.min(knobs.textureMaxSize, caps.maxTextureSize), maxTableRows: caps.maxTextureSize,
       anisotropy: knobs.anisotropy, samplers,
     };
-    const studio: Environment = {
+    const studioHandle: Environment = {
       size: 0, destroyed: false,
       destroy() { fail('the default studio environment belongs to the engine and cannot be destroyed'); },
     };
@@ -203,6 +229,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       gl.bindSampler(unit, null);
     }
 
+    function bindMaterialTexture(unit: number, texture: WebGLTexture, sampler: WebGLSampler): void {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.bindSampler(unit, sampler);
+    }
+
     /** Draws [begin, end) of the scene's dynamic draw list; returns the triangle count. Allocation-free. */
     function drawList(scene: GlRenderScene, begin: number, end: number): number {
       const dyn = scene.dynamic, d = dyn.list.data, g = scene.arena.geometry, variants = programs.variants, layouts = programs.layouts;
@@ -236,6 +268,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
           gl.activeTexture(gl.TEXTURE0 + UNIT_BASE);
           gl.bindTexture(gl.TEXTURE_2D, mg.base !== null ? mg.base.handle : white.handle);
           gl.bindSampler(UNIT_BASE, mg.sampler);
+          // A slot the material leaves empty is not declared by its program: what that unit holds is never read.
+          if (mg.normal !== null) bindMaterialTexture(UNIT_NORMAL, mg.normal.handle, mg.sampler);
+          if (mg.orm !== null) bindMaterialTexture(UNIT_ORM, mg.orm.handle, mg.sampler);
+          if (mg.emissive !== null) bindMaterialTexture(UNIT_EMISSIVE, mg.emissive.handle, mg.sampler);
         }
         const l = g.layout[geo], f = g.indexFormat[geo], k = l * 2 + f;
         if (k !== vaoKey) { vaoKey = k; bindVao(scene, gl, layouts, l, f); }
@@ -267,6 +303,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       updateCamera(camera, canvas.width / canvas.height);
       const ps = post;
       reportPost(ps);
+      // The ambient cube, on the frames its light changed (before the frame word that says whether it holds any).
+      prepareGlAmbient(gl, scene.ambientCube, scene.ambient, scene.envIntensity, record.report);
 
       const f = frame, u = frameU32;
       f.set(camera.viewProj, F_VIEW_PROJ);
@@ -274,14 +312,19 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       f.set(camera.proj, F_PROJ);
       f.set(camera.invViewProj, F_INV_VIEW_PROJ);
       f[F_CAMERA] = camera.position[0]; f[F_CAMERA + 1] = camera.position[1]; f[F_CAMERA + 2] = camera.position[2]; f[F_CAMERA + 3] = camera.near;
-      f[F_TIME] = t.time; f[F_TIME + 1] = t.dt; f[F_TIME + 2] = t.frame % 4096; f[F_TIME + 3] = 0;
+      f[F_TIME] = t.time; f[F_TIME + 1] = t.dt; f[F_TIME + 2] = t.frame % 4096; f[F_TIME + 3] = scene.ambientCube.lit ? 1 : 0;
       f[F_VIEWPORT] = w; f[F_VIEWPORT + 1] = h; f[F_VIEWPORT + 2] = 1 / w; f[F_VIEWPORT + 3] = 1 / h;
       f[F_OUTPUT] = w; f[F_OUTPUT + 1] = h; f[F_OUTPUT + 2] = 1 / w; f[F_OUTPUT + 3] = 1 / h;
       for (let i = 0; i < LIGHT_LAYERS; i++) f[F_LAYERS + i] = scene.layers[i];
-      f[F_EXPOSURE] = scene.exposure; f[F_EXPOSURE + 1] = scene.envIntensity; f[F_EXPOSURE + 2] = 0; f[F_EXPOSURE + 3] = 1;
+      f[F_EXPOSURE] = scene.exposure; f[F_EXPOSURE + 1] = scene.envIntensity; f[F_EXPOSURE + 2] = studio.maxMip; f[F_EXPOSURE + 3] = 1;
       const toneMapper = toneMapperId(ps.toneMapper);
       f[F_POST] = 0; f[F_POST + 1] = ps.dither; f[F_POST + 2] = toneMapper; f[F_POST + 3] = 0;
-      u[F_COUNTS] = 0; u[F_COUNTS + 1] = 0; u[F_COUNTS + 2] = t.frame; u[F_COUNTS + 3] = scene.materials.count;
+      const sl = scene.lights;
+      u[F_COUNTS] = sl.count; u[F_COUNTS + 1] = 0; u[F_COUNTS + 2] = t.frame; u[F_COUNTS + 3] = scene.materials.count;
+      // Directional lights by index (renderer.ts): only those within the list's count.
+      let directional = 0;
+      for (let k = 0; k < sl.directionalCount; k++) if (sl.directional[k] < sl.count) u[F_DIRECTIONAL + 1 + directional++] = sl.directional[k];
+      u[F_DIRECTIONAL] = directional;
 
       const dyn = scene.dynamic;
       // Blended draws sort by distance from the eye, or along the view axis under the orthographic projection.
@@ -296,6 +339,13 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
         writeGlTable(gl, scene.jointTable, first, scene.joints.buffer, first, bytes);
         uploadBytes += bytes;
         scene.jointDirtyFirst = 0; scene.jointDirtyEnd = 0;
+      }
+      // Lights written since the last frame (Scene.setLight, setLightPosition, setLightDirection): one range.
+      if (sl.dirtyEnd > sl.dirtyFirst) {
+        const first = sl.dirtyFirst * LIGHT_FLOATS * 4, bytes = (sl.dirtyEnd - sl.dirtyFirst) * LIGHT_FLOATS * 4;
+        writeGlTable(gl, sl.buffer, first, sl.u32.buffer, first, bytes);
+        uploadBytes += bytes;
+        sl.dirtyFirst = 0; sl.dirtyEnd = 0;
       }
       // Material placements moved since the last frame (Scene.setTextureTransform): one range.
       const ms = scene.materials;
@@ -318,7 +368,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.GEQUAL);
       const cc = scene.clearColor;
-      clear[0] = cc[0]; clear[1] = cc[1]; clear[2] = cc[2]; clear[3] = 1;
+      // The 8-bit target holds the compressed range: so does its clear colour.
+      const k = floatColor ? 1 : 1 / (1 + Math.max(cc[0], cc[1], cc[2]));
+      clear[0] = cc[0] * k; clear[1] = cc[1] * k; clear[2] = cc[2] * k; clear[3] = 1;
       gl.clearBufferfv(gl.COLOR, 0, clear);
       gl.clearBufferfv(gl.DEPTH, 0, clearDepth);
       const tables = dyn.stores.tables;
@@ -327,6 +379,13 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       bindUnit(UNIT_ORDER, tables[STORE_ORDER].texture.handle);
       bindUnit(UNIT_JOINTS, scene.jointTable.texture.handle);
       bindUnit(UNIT_MATERIALS, ms.params.texture.handle);
+      bindUnit(UNIT_LIGHTS, sl.buffer.texture.handle);
+      gl.activeTexture(gl.TEXTURE0 + UNIT_ENVIRONMENT);
+      gl.bindTexture(gl.TEXTURE_CUBE_MAP, studio.cube.handle);
+      gl.bindSampler(UNIT_ENVIRONMENT, studio.sampler);
+      gl.activeTexture(gl.TEXTURE0 + UNIT_AMBIENT);
+      gl.bindTexture(gl.TEXTURE_CUBE_MAP, scene.ambientCube.texture.handle);
+      gl.bindSampler(UNIT_AMBIENT, studio.sampler);
       const triangles = drawList(scene, 0, dyn.list.count);
       gl.disable(gl.CULL_FACE);
       gl.disable(gl.BLEND);
@@ -345,7 +404,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       gl.useProgram(output);
       gl.bindVertexArray(emptyVao);
       bindUnit(0, targets.color!.handle);
-      gl.uniform4f(outputParams, scene.exposure, ps.dither, h, 0);
+      gl.uniform4f(outputParams, scene.exposure, ps.dither, h, floatColor ? 0 : 1);
       gl.uniform1ui(toneMapperAt, toneMapper);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindVertexArray(null);
@@ -388,7 +447,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
     }
 
     return {
-      backend: 'webgl2', gl: record, stats, mem, caps: gpuCaps, post, defaultEnvironment: studio,
+      backend: 'webgl2', gl: record, stats, mem, caps: gpuCaps, post, defaultEnvironment: studioHandle,
       async createEnvironment() {
         return fail(`createEnvironment: custom environments are lighting, ${REFUSED}`);
       },
@@ -396,7 +455,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
         if (lut !== null) fail(`setColorLut: colour grading is a post effect ${REFUSED}`);
       },
       async createScene(content, options: SceneOptions = {}) {
-        if (options.environment !== undefined && options.environment !== studio) {
+        if (options.environment !== undefined && options.environment !== studioHandle) {
           fail(`createScene: SceneOptions.environment is lighting, ${REFUSED}`);
         }
         const sceneMem = createMemory(mem);

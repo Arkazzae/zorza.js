@@ -204,9 +204,15 @@ export function halfTexels(rgb: Float64Array): Uint16Array {
 
 /**
  * The studio's irradiance cube as rgba16float texels: a constant of the engine, so it is computed once per page
- * (1 536 texels × 6 144 source texels: 20 ms warm, 40–70 ms on a first, cold call, on an i7-12700K) and reused by every engine created after.
+ * (1 536 texels × 6 144 source texels: 20 ms warm, 40–70 ms on a first, cold call, on an i7-12700K) and reused by every
+ * engine created after, on either renderer (the WebGL 2 one fills its scenes' ambient cubes from it on the CPU).
  */
 let studioIrradiance: Uint16Array | null = null;
+
+/** The studio's irradiance cube (irradianceData of studioRadiance) as rgba16float texels, computed on the first call. */
+export function studioIrradianceTexels(): Uint16Array {
+  return studioIrradiance ??= halfTexels(irradianceData());
+}
 
 /** Fills the environment cube and its irradiance cube (start-up; CPU work, so it runs while the pipelines compile). */
 export function writeEnvironment(device: GPUDevice, res: FrameResources): void {
@@ -215,9 +221,8 @@ export function writeEnvironment(device: GPUDevice, res: FrameResources): void {
     const size = ENV_SIZE >> level;
     device.queue.writeTexture({ texture: res.env, mipLevel: level }, levels[level], { bytesPerRow: size * 8, rowsPerImage: size }, [size, size, 6]);
   }
-  studioIrradiance ??= halfTexels(irradianceData());
   const s = IRRADIANCE_SIZE;
-  device.queue.writeTexture({ texture: res.irradiance }, studioIrradiance, { bytesPerRow: s * 8, rowsPerImage: s }, [s, s, 6]);
+  device.queue.writeTexture({ texture: res.irradiance }, studioIrradianceTexels(), { bytesPerRow: s * 8, rowsPerImage: s }, [s, s, 6]);
 }
 
 /** Group 0 resources; the environment cube is created empty and filled by writeEnvironment. */

@@ -51,3 +51,21 @@ vec4 glClip(vec4 c) {
   return vec4(c.x, c.y, 2.0 * c.z - c.w, c.w);
 }
 `;
+
+/** shaders/view.wgsl.ts eyeDepth and viewDirection, and common.wgsl.ts layerIntensity: they read the frame block. */
+export const VIEW_GLSL: string = `
+// View depth of a fragment from its window depth (gl_FragCoord.z, which glClip makes WebGPU's).
+float eyeDepth(float z) {
+  return (frame.proj[3][2] - z * frame.proj[3][3]) / (frame.proj[2][2] - z * frame.proj[2][3]);
+}
+
+// Unit vector from world point P towards the viewer (the view axis reversed under the orthographic projection).
+vec3 viewDirection(vec3 P) {
+  if (frame.proj[3][3] != 0.0) { return vec3(frame.view[0][2], frame.view[1][2], frame.view[2][2]); }
+  return normalize(frame.camera.xyz - P);
+}
+
+float layerIntensity(uint layer) {
+  return frame.layers[layer >> 2u][layer & 3u];
+}
+`;

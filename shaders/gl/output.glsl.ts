@@ -20,7 +20,8 @@ void main() {
 
 export const OUTPUT_FRAGMENT_GLSL: string = `${GLSL_HEADER}
 uniform highp sampler2D sceneColor;
-// x exposure, y dither amplitude (LSB), z canvas height in pixels.
+// x exposure, y dither amplitude (LSB), z canvas height in pixels, w 1 when the scene target holds compressed range
+// (forward.glsl.ts RANGE_COMPRESSED: an 8-bit target), 0 when it holds scene-linear values.
 uniform vec4 outputParams;
 // The tone mapper (post-tonemap.ts TONEMAP_*).
 uniform uint toneMapper;
@@ -34,6 +35,8 @@ float ign(vec2 p) {
 
 void main() {
   vec3 hdr = texelFetch(sceneColor, ivec2(gl_FragCoord.xy), 0).rgb;
+  // The inverse of c / (1 + max(c)): y / (1 − max(y)), at most 256 at the top code.
+  if (outputParams.w > 0.0) { hdr /= max(1.0 - max(hdr.r, max(hdr.g, hdr.b)), 1.0 / 256.0); }
   vec3 srgb = sceneToDisplay(hdr, outputParams.x, toneMapper);
   if (outputParams.y > 0.0) {
     vec2 p = vec2(gl_FragCoord.x, outputParams.z - gl_FragCoord.y);
