@@ -7,7 +7,9 @@
 //   animated    a vertex hook moving vertices by time × 0.5, against placements moved each frame: the shadow must
 //               follow every frame (the views redraw without the static cache);
 //   surface     a surface hook halving the base colour, against the material's factor halved;
-//   no shadow   a hook that casts no shadow, against the same meshes placed with castShadows: false.
+//   no shadow   a hook that casts no shadow, against the same meshes placed with castShadows: false;
+//   masked      the offset hook on an alpha-masked flag (stripes of alpha 0 and 1): the hooked mask depth pipelines.
+// Every frame with a hook also checks that nothing compiled late (stats.lateCompiles).
 // Statics are not merged in either scene, so the unhooked one draws the same way. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/hook-render-check/index.html --frames 3
 
@@ -33,8 +35,12 @@ const flag = grid('flag', 8, 1.5);
 interface Placement { readonly y: number; readonly castShadows?: boolean }
 
 /** The scene: the ground, the flag as a static at x −1 and as a dynamic instance at x 1, a sun casting shadows. */
+/** 8 × 8 RGBA, alternate columns opaque and clear: what a masked flag cuts out of itself and of its shadow. */
+const STRIPES = { width: 8, height: 8, data: Uint8Array.from({ length: 8 * 8 * 4 }, (_, i) => ((i >> 2) % 8 < 4 ? (i % 4 === 3 ? 255 : 220) : (i % 4 === 3 ? 0 : 220))) };
+
 function content(flagMaterial: Record<string, unknown>, at: Placement): SceneContent {
   return {
+    textures: [{ name: 'stripes', usage: 'baseColor', image: STRIPES, mipmaps: false }],
     meshes: [ground, flag],
     materials: [{ name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 }, { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1], ...flagMaterial }],
     statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-1, at.y, 0], ...(at.castShadows === false ? { castShadows: false } : {}) }],
@@ -46,6 +52,9 @@ function content(flagMaterial: Record<string, unknown>, at: Placement): SceneCon
  * One frame of a scene: a fresh engine at `tier`, FRAMES frames of FIXED_DT, the dynamic flag at y `dynamicY(frame)`
  * before each, and the canvas read right after the last.
  */
+/** Pipelines the last render compiled inside a frame. */
+let late = 0;
+
 async function render(tier: 'low' | 'medium', c: SceneContent, options: SceneOptions, dynamicY: (time: number) => number, at: Placement): Promise<Uint8ClampedArray> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
@@ -63,6 +72,7 @@ async function render(tier: 'low' | 'medium', c: SceneContent, options: SceneOpt
       engine.frame(scene, camera, f * 1000 * FIXED_DT);
       if (f === FRAMES - 1) pixels = readCanvas(canvas);
     }
+    late = engine.stats.lateCompiles;
     scene.destroy();
     return pixels!;
   } finally {
@@ -73,8 +83,13 @@ async function render(tier: 'low' | 'medium', c: SceneContent, options: SceneOpt
 
 const vertex = (body: string): string => `fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(${body}, v.normal, v.tangent); }`;
 
+/** An alpha-masked flag: the stripes' alpha, cut at 0.5, sampled nearest so both scenes cut the same texels. */
+const MASKED = { alphaMode: 'mask', alphaCutoff: 0.5, baseColorTexture: 0, sampler: { magFilter: 'nearest', minFilter: 'nearest' } };
+
 interface Case {
   readonly name: string;
+  /** The flag material's own fields, in both scenes (default none). */
+  readonly flag?: Record<string, unknown>;
   readonly hook: HookDesc;
   /** The flag material of the scene without the hook. */
   readonly plain: Record<string, unknown>;
@@ -95,13 +110,18 @@ const CASES: Case[] = [
     hook: { name: 'surface', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * 0.5; return o; }', castShadows: true },
   },
   { name: 'no shadow', plain: {}, y: () => 0, castShadows: false, hook: { name: 'quiet', wgsl: vertex('v.position'), maxDisplacement: 0 } },
+  {
+    name: 'masked', plain: MASKED, flag: MASKED, y: () => 0.5,
+    hook: { name: 'masked', wgsl: vertex('v.position + vec3f(0.0, 0.5, 0.0)'), maxDisplacement: 0.5, castShadows: true },
+  },
 ];
 
 async function main(): Promise<void> {
   for (const tier of ['medium', 'low'] as const) {
     for (const c of CASES) {
       const at = (y: number): Placement => ({ y, ...(c.castShadows === false ? { castShadows: false } : {}) });
-      const hooked = await render(tier, content({ hook: c.hook.name }, { y: 0 }), { hooks: [c.hook] }, () => 0, { y: 0 });
+      const hooked = await render(tier, content({ ...c.flag, hook: c.hook.name }, { y: 0 }), { hooks: [c.hook] }, () => 0, { y: 0 });
+      check(`${tier}: ${c.name}: nothing compiled inside a frame`, late === 0, { lateCompiles: late });
       const plain = await render(tier, content(c.plain, at(c.y(FRAMES * FIXED_DT))), {}, c.y, at(0));
       const d = diffImages(hooked, plain, W);
       check(`${tier}: ${c.name}`, d.pixels === 0, { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at });
