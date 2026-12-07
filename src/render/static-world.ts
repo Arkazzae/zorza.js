@@ -32,6 +32,7 @@ import { createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
 import type { MeshDesc } from './content-types.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import { createDrawList, encodeDraws, pushDraw, type DrawList, type DrawResources, type HookDrawStreams } from './draw-list.ts';
+import { writeGivenFields, type InstanceFieldLayout } from './instance-fields.ts';
 import { BASE_VARIANTS, DEPTH_FORMAT, featureIndexOf, variantOf, type ForwardPipelines } from './forward-pipelines.ts';
 import { wordIndexOf } from './forward-variants.ts';
 import {
@@ -200,6 +201,8 @@ export interface StaticWorldInput {
   morphLayout: GPUBindGroupLayout | null;
   /** The streams of hooks that read mesh vertex attributes (hook-streams.ts), which the bundles bind. */
   hookStreams?: HookDrawStreams;
+  /** The scene's instance fields (SceneOptions.instanceFields), whose blocks follow the slots in the transform buffer. */
+  fields?: InstanceFieldLayout | null;
 }
 
 const ONE2 = [1, 1];
@@ -213,9 +216,15 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
   // A stretched instanced static gives the set a stretch region: (instanced + 1) × 48 B, the slots, then their ratios.
   const stretchedAny = plan.instanced.some(si => staticAxes(input.statics[si].scale) !== null);
   const slots = instancedCount + 1;
-  const data = new Float32Array(slots * (stretchedAny ? TRANSFORM_FLOATS + STRETCH_FLOATS : TRANSFORM_FLOATS));
-  const transforms = stretchedAny ? data.subarray(0, slots * TRANSFORM_FLOATS) : data;
+  // Instance fields (SceneOptions.instanceFields; instance-fields.ts) take the place behind the slots instead: a block a slot.
+  const fieldLayout = input.fields ?? null;
+  if (stretchedAny && fieldLayout !== null) fail('instanceFields: not yet in a scene with per-axis instance scale (a static placed with one)');
+  const behind = stretchedAny ? STRETCH_FLOATS : fieldLayout !== null ? fieldLayout.floats : 0;
+  const data = new Float32Array(slots * (TRANSFORM_FLOATS + behind));
+  const transforms = behind > 0 ? data.subarray(0, slots * TRANSFORM_FLOATS) : data;
   const ratios = stretchedAny ? data.subarray(slots * TRANSFORM_FLOATS) : null;
+  const fieldValues = fieldLayout !== null ? data.subarray(slots * TRANSFORM_FLOATS) : null;
+  if (fieldValues !== null) for (let h = 0; h < slots; h++) fieldValues.set(fieldLayout!.defaults, h * fieldLayout!.floats);
   if (ratios !== null) for (let h = 0; h < slots; h++) { ratios[h * 4] = 1; ratios[h * 4 + 1] = 1; ratios[h * 4 + 2] = 1; }
   writeTransform(transforms, 0, 0, 0, 0, 0, 0, 0, 1, 1);
   let nextSlot = 1;
@@ -264,6 +273,8 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
     const s = input.statics[si];
     if (s.lightmap && !(s.lightmap.atlas >= 0 && s.lightmap.atlas < 256)) fail(`static ${si}: lightmap atlas out of range`);
     const slot = nextSlot++;
+    if (fieldValues !== null) writeGivenFields(fieldLayout!, fieldValues, slot * fieldLayout!.floats, s.fields, `static ${si}`);
+    else if (s.fields !== undefined) fail(`static ${si}: fields given, but the scene declares no instance fields (SceneOptions.instanceFields)`);
     const axes = staticAxes(s.scale);
     writeTransform(transforms, slot, s.position[0], s.position[1], s.position[2], s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3], axes === null ? staticUniform(s.scale) : 1);
     // A per-axis scale: word 3 the largest |scale|, the ratios behind the slots; a mirror draws with the mirror rows.

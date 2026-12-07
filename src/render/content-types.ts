@@ -377,6 +377,11 @@ export interface StaticInstanceDesc {
   readonly tint?: ArrayLike<number>;
   /** Three values portable hooks read as `user` (default 0, 0, 0). A placement with them is drawn instanced, never merged. */
   readonly user?: ArrayLike<number>;
+  /**
+   * Values of the scene's instance fields (SceneOptions.instanceFields), by name; the others take their defaults. A
+   * placement with them is drawn instanced, never merged.
+   */
+  readonly fields?: Readonly<Record<string, number | readonly number[]>>;
   readonly lightmap?: LightmapPlacement;
   /** Light channels this instance receives (bit i = channel i). Default: all. */
   readonly lightMask?: number;

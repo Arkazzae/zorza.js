@@ -52,6 +52,7 @@ Scene.spawn(mesh: number | string, { materials?, tint?, user?, lightMask?, joint
 Scene.despawn(h);  isAlive(h);  handleEpoch(h);  isAliveSince(h, epoch);  slotOf(h);  meshIndex(name);  destroy()
 Scene.setTransform(h, { position?, euler? | quaternion?, scale? });  syncBody(h, world, body, interpolate = true)
 Scene.setTransform(h, px, py, pz, qx, qy, qz, qw, scale);  setPosition(h, px, py, pz);  setVisible(h, v);  setTint(h, r, g, b, a);  setUser(h, a, b, c)   // user: what hooks read
+Scene.setField(h, name, x, y?, z?, w?);  fields, fieldStride, fieldOffset(name), markFields(first, count)   // SceneOptions.instanceFields; SpawnOptions.fields
 Scene.setRotation(h, axis: 'x' | 'y' | 'z', radians)
 Scene.setScale(h, sx, sy, sz);  setTransformAxes(h, px, py, pz, qx, qy, qz, qw, sx, sy, sz)  // mesh in SceneOptions.stretch
 Scene.transforms (8 f32/slot: px, py, pz, s, qx, qy, qz, qw) + markMoved(first, count);  stretch (4 f32/slot) + markStretched + writeScale
@@ -68,7 +69,7 @@ Scene.pick(ray, hit = createMeshHit()) -> boolean;  pickBytes   // SceneOptions.
 Scene.createLines(LinesDesc { kind: 'points' | 'segments' | 'strip'; positions; indices?; first?; count?; colors?; color? = [1, 1, 1, 1]; size? = 1 px; round? = true; joins? = true },
   { world?, label?, fog? = true, pickable? = false }) -> LineSet { handle, desc, world, version, pointCount, segmentCount, visible, update(desc), setWorld(m), destroy() }   // SceneOptions.lines
 Scene.pickLines(camera, viewport { x, y, width, height }, cx, cy, hit = createPrimitiveHit(), slop? = 0 px) -> boolean   // pickable sets; output px; hit: handle, kind 'point' | 'segment', ordinal, point, depth, distance
-HookDesc { name; wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut' and/or 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn'; maxDisplacement (vertex); castShadows? = false; params?: { [name]: 'f32' | 'vec2f' | 'vec3f' | 'vec4f' } (≤ 12 floats); attributes?: { [mesh attribute]: 'f32' | … | 'vec4f' } (≤ 4) }   // MaterialDesc.hook, hookParams; WebGPU only so far
+HookDesc { name; wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut' and/or 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn'; maxDisplacement (vertex); castShadows? = false; params?: { [name]: 'f32' | 'vec2f' | 'vec3f' | 'vec4f' } (≤ 12 floats); attributes?: { [mesh attribute]: 'f32' | … | 'vec4f' } (≤ 4); instance?: { [field]: … } (a prefix of SceneOptions.instanceFields) }   // MaterialDesc.hook, hookParams; WebGPU only so far
 Scene.setHookParam(material, name, x, y?, z?, w?)   // a hook parameter of everything drawn with the material
 createAnchorElements(scene.anchors, cap?, thresh?);  bindAnchorElement(e, a, el);  rebindAnchorElement(e, idx, a);  applyAnchorElements(e)
 sceneColorForDisplay(out, srgb, toneMapper?, exposure?);  generateLut / neutralLut / neutralStrip / lutFromStrip / lutFromImage

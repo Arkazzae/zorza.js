@@ -39,7 +39,8 @@ const FRAME_FIELDS: readonly FieldDef[] = [
   ['counts', 'vec4u'],
   // per shadow view: world → (atlas page u, v, depth, w) (the tile placement is baked in)
   ['shadowMatrices', 'mat4x4f', MAX_SHADOW_VIEWS],
-  // x atlas page size, y 1/size, z, w unused
+  // x atlas page size, y 1/size, z the instance fields' stride in vec4f (instance-fields.ts; read by hooks that read
+  // fields, written only by scenes that declare them), w unused
   ['shadowAtlas', 'vec4f'],
   // reserved: probe grid min corner xyz, w cell size
   ['probeGrid', 'vec4f'],

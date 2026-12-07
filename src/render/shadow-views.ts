@@ -146,6 +146,8 @@ export interface ShadowViews {
   animated: boolean;
   /** The scene's material stride N (MaterialSet.count), for hooks that read their material's parameters in the depth pass. */
   materialStride: number;
+  /** The scene's instance field stride V (instance-fields.ts), for hooks that read fields in the depth pass; 0 without fields. */
+  fieldStride: number;
   /** Debug: false ignores removed and hidden casters' spheres (invalidateRemoved), to show the cases that need them. */
   trackRemovals: boolean;
   /** Debug: false fits cascades without texel snapping (to show the shimmer it prevents). */
@@ -261,7 +263,7 @@ export function createShadowViews(knobs: QualityKnobs, lights: LightList, enable
     viewDirtyFirst: 0, viewDirtyEnd: 0,
     itemCapacity: 0, order: new Uint32Array(1), lists: [], epochSeen: -1,
     dyn: null, arena: null, bounds: aabb.create(), hooks: { cullStatic: null, uploadOrder: noUpload, uploadViews: noUpload },
-    cacheEnabled: true, animated: false, materialStride: 0, trackRemovals: true, snapCascades: true, fitOffset: new Float64Array(3),
+    cacheEnabled: true, animated: false, materialStride: 0, fieldStride: 0, trackRemovals: true, snapCascades: true, fitOffset: new Float64Array(3),
     draws: 0, passes: 0, updated: 0, staticRenders: 0, idle: 0, hits: 0, misses: 0, idleTotal: 0, ms: 0,
   };
 }
@@ -547,11 +549,12 @@ export function prepareShadowViews(sys: ShadowViews, lights: LightList, camera: 
   const dynChanged = dyn.movedCount > 0 || dyn.movedRangeEnd > dyn.movedRangeFirst || dyn.epoch !== sys.epochSeen || jointsDirty || sys.animated;
   if (sys.animated) {
     // The frame's time and the material stride after each view's viewProj (VIEW_STRIDE leaves room), uploaded with every view.
-    const t = f[F_TIME], stride = sys.materialStride;
+    const t = f[F_TIME], stride = sys.materialStride, fields = sys.fieldStride;
     for (let v = 0; v < sys.viewCount; v++) {
       const o = v * (VIEW_STRIDE >> 2) + 16;
       sys.viewData[o] = t;
       sys.viewData[o + 1] = stride;
+      sys.viewData[o + 2] = fields;
     }
     sys.viewDirtyFirst = 0; sys.viewDirtyEnd = sys.viewCount;
   }

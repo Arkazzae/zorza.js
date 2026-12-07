@@ -24,7 +24,7 @@ import {
 import { forwardVariantsFor } from './forward-variants.ts';
 import {
   createFrameUniforms, uploadFrameUniforms, F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ,
-  F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT, LIGHT_LAYERS, type FrameUniforms,
+  F_SHADOW_ATLAS, F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT, LIGHT_LAYERS, type FrameUniforms,
 } from './frame-uniforms.ts';
 import { createLightList, uploadLights, writeLight, type LightList } from './lights.ts';
 import {
@@ -45,6 +45,7 @@ import { createDynamicSet, enableDynamicMorph, prepareDynamic, roughGlassVisible
 import { createMorphMeshes } from './morph.ts';
 import type { DrawResources, HookDrawStreams } from './draw-list.ts';
 import { buildHookStreams, hookMeshProblem } from './hook-streams.ts';
+import { checkHookFields, packInstanceFields, type InstanceFieldLayout, type InstanceFieldsDesc } from './instance-fields.ts';
 import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts';
 import { createLineRenderer, destroyLineRenderer, type LineRenderer } from './line-pass.ts';
 import { createTargets, resizeTargets, type RenderTargets } from './targets.ts';
@@ -191,6 +192,12 @@ export interface SceneOptions {
    */
   hooks?: readonly HookDesc[];
   /**
+   * Named floats every instance carries beyond `user`, in order (instance-fields.ts): each a type ('f32' up to
+   * 'vec4f') or { type, default }, 16 floats at most. Spawns, statics and Scene.setField set them; portable hooks
+   * read them (HookDesc.instance). Not yet with per-axis instance scale (`stretch`).
+   */
+  instanceFields?: InstanceFieldsDesc;
+  /**
    * The scene can be edited after it is built (Scene.edit, RFC 22): the renderer keeps the content's descriptions and
    * builds its buffers so that an edit can grow and write them. Default false: Scene.edit throws.
    */
@@ -278,6 +285,8 @@ export interface RenderScene {
   readonly mem: GpuMemory;
   readonly arena: MeshArena<GPUBuffer>;
   readonly materials: MaterialSet<GPUBuffer, GPUBindGroup>;
+  /** The scene's instance fields (SceneOptions.instanceFields), or null. */
+  readonly fieldLayout: InstanceFieldLayout | null;
   readonly textures: GPUTexture[];
   readonly world: StaticWorld;
   readonly vis: ChunkVisibility;
@@ -422,6 +431,9 @@ async function buildRenderScene(
   const sceneHooks = registerHooks(r.forward.hooks, hookDescs, hookEngineNames());
   const hookMap = new Map(sceneHooks.map(h => [h.name, h]));
   const hookOf = materialHookIds(content.materials, hookMap, fogSpace, glassFallback);
+  // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones.
+  const fieldLayout = packInstanceFields(opts.instanceFields);
+  for (const h of sceneHooks) if (hookOf.includes(h.id)) checkHookFields(h, fieldLayout);
   const hookUsed = (pick: (h: HookDef) => boolean): HookDef[] => sceneHooks.filter(h => pick(h) && hookOf.includes(h.id));
   checkHookedGeometry(content, hookOf, twins, r.forward.hooks.list);
   const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback, hookOf);
@@ -429,6 +441,8 @@ async function buildRenderScene(
   // first such scene); content without them creates nothing more.
   const morphed = content.meshes.some(m => m.morph !== undefined);
   const stretched = twins.some(t => t !== 0), stretchedMorph = content.meshes.some((m, i) => twins[i] !== 0 && m.morph !== undefined);
+  // Fields take the place behind the transform slots where the stretch ratios would be (instance-fields.ts).
+  if (fieldLayout !== null && stretched) fail('instanceFields: not yet in a scene with per-axis instance scale (SceneOptions.stretch)');
   beginLoad(r.cache);
   if (morphed) ensureMorphLayouts(r.forward);
   const jobs = [ensureForwardVariants(r.forward, variants)];
@@ -523,6 +537,7 @@ async function buildRenderScene(
   // Casters a vertex hook moves with time: every view drawn each frame, without the static cache, the time in its uniform.
   if (hookUsed(h => h.vertex && h.castShadows).length > 0) {
     shadows.animated = true; shadows.cacheEnabled = false; shadows.materialStride = materials.count;
+    shadows.fieldStride = fieldLayout === null ? 0 : fieldLayout.vec4s;
   }
   const clusters = createClusterLights(device, mem, lights.capacity, opts.lightCulling ?? 'auto', r.res.emptyClusterGrid, r.res.emptyClusterLights);
   const lightmaps = content.lightmaps ? uploadLightmaps(device, mem, content.lightmaps) : r.res.emptyLightmaps;
@@ -558,6 +573,7 @@ async function buildRenderScene(
     device, mem, forward: r.forward, colorFormat, arena, materials, frameBindGroup, jointBuffer: staticJoints,
     statics: content.statics, plan, mergedMeshBase: content.meshes.length, morph, morphLayout: r.forward.morphDrawLayout,
     ...(hookStreams !== undefined ? { hookStreams } : {}),
+    fields: fieldLayout,
   });
   // Points and lines (SceneOptions.lines): their pipelines compile as part of the load, shared through the cache.
   const lines = opts.lines === true ? await createLineRenderer({
@@ -580,7 +596,7 @@ async function buildRenderScene(
   const dynamic = createDynamicSet(
     device, mem, r.forward.drawLayout, jointBuffer, capacity + spawned, capacity + spawnedItems,
     opts.maxInstances ?? Math.max(DEFAULT_MAX_INSTANCES, capacity), r.forward.features,
-    listed.some(l => l !== 0) ? { arena, listed } : null, spawned,
+    listed.some(l => l !== 0) ? { arena, listed } : null, spawned, fieldLayout,
   );
   if (morph !== null) enableDynamicMorph(dynamic, morph, r.forward.morphDrawLayout!);
   // The shadow pass binds group 1 with its own layout: for KHR_materials_specular materials, groups without their textures.
@@ -598,7 +614,7 @@ async function buildRenderScene(
   } : null;
   return {
     backend: 'webgpu',
-    mem, colorFormat, arena, materials, textures, world, chunkCenter,
+    mem, colorFormat, arena, materials, fieldLayout, textures, world, chunkCenter,
     vis: { visible: new Int32Array(world.chunkCount), visibleCount: 0, blend: new Int32Array(world.chunkCount), blendCount: 0 },
     blendDistance: new Float32Array(world.chunkCount),
     dynamic, lights, shadows, clusters, split: createSplitRequest(), frameBindGroup,
@@ -723,6 +739,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   f[F_POST] = ps.bloom; f[F_POST + 1] = ps.dither; f[F_POST + 2] = toneMapper;
   f[F_POST + 3] = scene.environment.ggx ? 1 : 0;
   u[F_COUNTS] = scene.lights.count; u[F_COUNTS + 1] = scene.lightmapLayers; u[F_COUNTS + 2] = t.frame; u[F_COUNTS + 3] = scene.materials.count;
+  // The instance fields' stride, in a word no other text reads (instance-fields.ts); a scene without fields writes none.
+  if (scene.fieldLayout !== null) f[F_SHADOW_ATLAS + 2] = scene.fieldLayout.vec4s;
   const sl = scene.lights;
   let directional = 0;
   for (let k = 0; k < sl.directionalCount; k++) if (sl.directional[k] < sl.count) u[F_DIRECTIONAL + 1 + directional++] = sl.directional[k];

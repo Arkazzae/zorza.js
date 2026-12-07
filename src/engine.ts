@@ -43,7 +43,8 @@ import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import { freeJoints, markJoints } from './render/joints.ts';
 import type { ParticleKindDesc, ParticleSystem, Particles } from './fx/particles.ts';
 import {
-  checkUniformMeshScale, despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, markStretchedRange, setDynamicMorphWeights, setDynamicScale,
+  checkUniformMeshScale, despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, markFieldsRange, markStretchedRange, setDynamicField,
+  setDynamicMorphWeights, setDynamicScale,
   setDynamicMaterial, setDynamicTint, setDynamicUser, setDynamicUvTransform, setDynamicVisible, spawnDynamic, writeUniformScale, type DynamicSet, type SpawnOptions as DrawSpawnOptions,
 } from './render/dynamic-draws.ts';
 import {
@@ -264,6 +265,25 @@ export interface Scene {
    * instance casts, as a move does. Allocation-free; a stale handle does nothing.
    */
   setUser(handle: number, a: number, b: number, c: number): void;
+  /**
+   * Sets instance field `name` (SceneOptions.instanceFields) of a dynamic instance: `x` for an `f32` up to `x, y, z, w`
+   * for a `vec4f`. Portable hooks read it (HookDesc.instance); it goes up with the next frame, once, when a float
+   * changed. Throws an EngineError in a scene without the field, or on a missing or non-finite number.
+   * Allocation-free; a stale handle does nothing.
+   */
+  setField(handle: number, name: string, x: number, y?: number, z?: number, w?: number): void;
+  /**
+   * Bulk instance fields: `fieldStride` floats per slot, field `name` at fields[slotOf(handle) * fieldStride +
+   * fieldOffset(name)]. Write, then call markFields. Empty in a scene without SceneOptions.instanceFields; replaced
+   * when spawning grows storage. A spawn sets its slot's block to the defaults and its SpawnOptions.fields.
+   */
+  readonly fields: Float32Array;
+  /** Floats per slot of `fields` (0 in a scene without instance fields). */
+  readonly fieldStride: number;
+  /** Where field `name` starts in a slot's block of `fields`, or −1 when the scene does not declare it. */
+  fieldOffset(name: string): number;
+  /** Slots [firstSlot, firstSlot + count) of `fields` were written: they go up with the next frame. */
+  markFields(firstSlot: number, count: number): void;
   /**
    * Per-instance UV transform of a dynamic instance: uv = uv0 × (scaleU, scaleV) + (offsetU, offsetV), applied after
    * the material's own placement (uvScaleOffset, a texture transform), on every submesh, so it moves the material's
@@ -566,6 +586,17 @@ function wrapScene(
     get joints() { return st !== null ? st.internal.joints : NO_FLOATS; },
     get transforms() { return st !== null ? st.dyn.transforms : NO_FLOATS; },
     get stretch() { return st !== null && st.dyn.st !== null ? st.dyn.st.ratios : NO_FLOATS; },
+    get fields() { return st !== null && st.dyn.fields !== null ? st.dyn.fields.values : NO_FLOATS; },
+    get fieldStride() { return st !== null && st.dyn.fields !== null ? st.dyn.fields.layout.floats : 0; },
+    fieldOffset(name) {
+      const fl = st === null ? null : st.dyn.fields;
+      if (fl === null) return -1;
+      for (const f of fl.layout.fields) if (f.name === name) return f.offset;
+      return -1;
+    },
+    markFields(first, count) {
+      if (st !== null) markFieldsRange(st.dyn, first, count);
+    },
     clearColor: internal.clearColor,
     fog: internal.fog,
     ambient: internal.ambient,
@@ -681,6 +712,11 @@ function wrapScene(
       if (st === null) return;
       const slot = liveSlot(st.dyn, h);
       if (slot >= 0) setDynamicTint(st.dyn, slot, r, g, b, a);
+    },
+    setField(h, name, x, y, z, w) {
+      if (st === null) return;
+      const slot = liveSlot(st.dyn, h);
+      if (slot >= 0) setDynamicField(st.dyn, slot, name, x, y, z, w);
     },
     setUser(h, a, b, c) {
       if (st === null) return;
@@ -1001,6 +1037,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       const picker = sceneOptions?.pick !== undefined ? createMeshPicker(content, sceneOptions.pick) : null;
       let internal: SceneCore;
       try {
+        // Instance fields are read by portable hooks alone, which WebGL 2 does not draw yet.
+        if (sceneOptions?.instanceFields !== undefined && e.backend.backend !== 'webgpu') fail('instanceFields: drawn on WebGPU only so far');
         internal = await e.backend.createScene(content, sceneOptions);
       } catch (err) {
         // The build released its own objects; the counters engine.destroy() synced may have included them.

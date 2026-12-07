@@ -26,6 +26,8 @@
 //   all inputs  vertex and surface hook reading attributes, parameters and user values on the masked flag, against a
 //               twin taking them from the uv, vertex colours and the factor;
 //   skinned attributes  the attributes case with the dynamic flag skinned, not first in the skinned layout.
+// And the instance fields scene (renderFields): fields wider than three floats set at placement, by setField, through
+// the bulk view and back to their defaults on a reused slot, across the set's growth, against placements and tints.
 // And two dynamic flags on the two materials of the `params` hook must be as many draws as two of one plain material.
 // Every frame with a hook also checks that nothing compiled late (stats.lateCompiles).
 // Statics are not merged in either scene, so the unhooked one draws the same way. Run with
@@ -313,7 +315,85 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.a
   },
 ];
 
+// ---- Instance fields (SceneOptions.instanceFields, HookDesc.instance)
+
+/** Four fields over three vec4f; the hook reads the first three (two vec4f), so its block is not the whole slot's. */
+const FIELDS = { dir: 'vec3f', amount: 'f32', shade: { type: 'vec4f', default: [1, 1, 1, 1] }, spare: 'f32' } as const;
+const FIELD_HOOK: HookDesc = {
+  name: 'fields', maxDisplacement: 2.5, castShadows: true, instance: { dir: 'vec3f', amount: 'f32', shade: 'vec4f' },
+  wgsl: `${vertex('v.position + v.instance.dir * v.instance.amount')}
+fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.instance.shade.rgb; return o; }`,
+};
+const UP = [0, 1, 0];
+
+/**
+ * The fields scene, with the hook reading them (`hooked`) or with placements and tints that give the same frame: the
+ * static flag at x −1 (amount 0.5, shade 0.5); dynamic flag A at x 1, whose amount setField sets each frame to
+ * time × 0.5; B at x 2.5, whose amount (0.25) and shade (1, 0.5, 0.25) are written through the bulk view before the
+ * set grows (dynamicCapacity 2: C's spawn grows it); C, amount 2, spawned in the first frame and despawned in the
+ * second; D at x −2.5, spawned in the third on the slot C left, with dir alone, so its amount and shade are the
+ * defaults again. Returns the last frame, D's and C's slots, and the dynamic draws.
+ */
+async function renderFields(tier: 'low' | 'medium', hooked: boolean): Promise<{ pixels: Uint8ClampedArray; reused: boolean; grew: boolean; dynamicDraws: number; late: number }> {
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  document.body.append(canvas);
+  const engine = await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+  try {
+    const flagMaterial = hooked ? { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1], hook: 'fields' } : { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1] };
+    const content = {
+      meshes: [ground, flag],
+      materials: [{ name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 }, flagMaterial],
+      statics: [
+        { mesh: 0, position: [0, 0, 0] },
+        hooked ? { mesh: 1, position: [-1, 0, 0], fields: { dir: UP, amount: 0.5, shade: [0.5, 0.5, 0.5, 1] } } : { mesh: 1, position: [-1, 0.5, 0], tint: [0.5, 0.5, 0.5, 1] },
+      ],
+      lights: [{ kind: 'directional', direction: [-0.5, -1, -0.4], color: [1, 0.95, 0.9], intensity: 3, castShadows: true }],
+    } as unknown as SceneContent;
+    const scene = await engine.createScene(content, { mergeStatics: false, dynamicCapacity: 2, ...(hooked ? { hooks: [FIELD_HOOK], instanceFields: FIELDS } : {}) } as SceneOptions);
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
+    // B before A: the slots written later (A every frame, D) are uploaded in runs that must not cover B's.
+    const b = scene.spawn(1, hooked ? { position: [2.5, 0, 0], fields: { dir: UP } } : { position: [2.5, 0.25, 0], tint: [1, 0.5, 0.25, 1] });
+    const a = scene.spawn(1, hooked ? { position: [1, 0, 0], fields: { dir: UP } } : { position: [1, 0, 0] });
+    if (hooked) {
+      const o = scene.slotOf(b) * scene.fieldStride;
+      scene.fields[o + scene.fieldOffset('amount')] = 0.25;
+      scene.fields.set([1, 0.5, 0.25, 1], o + scene.fieldOffset('shade'));
+      scene.markFields(scene.slotOf(b), 1);
+    }
+    const before = scene.transforms;
+    const c = scene.spawn(1, hooked ? { position: [0, 0, 0], fields: { dir: UP, amount: 2 } } : { position: [0, 2, 0] });
+    const grew = scene.transforms !== before;
+    const cSlot = scene.slotOf(c);
+    let d = 0, pixels: Uint8ClampedArray | null = null;
+    for (let f = 0; f < FRAMES; f++) {
+      const t = (f + 1) * FIXED_DT;
+      if (hooked) scene.setField(a, 'amount', t * 0.5); else scene.setPosition(a, 1, t * 0.5, 0);
+      if (f === 1) scene.despawn(c);
+      if (f === 2) d = scene.spawn(1, hooked ? { position: [-2.5, 0, 0], fields: { dir: UP } } : { position: [-2.5, 0, 0] });
+      engine.frame(scene, camera, f * 1000 * FIXED_DT);
+      if (f === FRAMES - 1) pixels = readCanvas(canvas);
+    }
+    const out = { pixels: pixels!, reused: scene.slotOf(d) === cSlot, grew, dynamicDraws: engine.stats.dynamicDraws, late: engine.stats.lateCompiles };
+    scene.destroy();
+    return out;
+  } finally {
+    engine.destroy();
+    canvas.remove();
+  }
+}
+
 async function main(): Promise<void> {
+  for (const tier of ['medium', 'low'] as const) {
+    const hooked = await renderFields(tier, true), plain = await renderFields(tier, false);
+    check(`${tier}: instance fields: nothing compiled inside a frame`, hooked.late === 0, { lateCompiles: hooked.late });
+    check(`${tier}: instance fields: D took C's slot`, hooked.reused && plain.reused, { hooked: hooked.reused, plain: plain.reused });
+    check(`${tier}: instance fields: C's spawn grew the set, after B's bulk write`, hooked.grew, { grew: hooked.grew });
+    const d = diffImages(hooked.pixels, plain.pixels, W);
+    check(`${tier}: instance fields`, d.pixels === 0, { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at });
+    check(`${tier}: instance fields: as many draws as without the hook`, hooked.dynamicDraws === plain.dynamicDraws, { hooked: hooked.dynamicDraws, plain: plain.dynamicDraws });
+  }
   for (const tier of ['medium', 'low'] as const) {
     for (const c of CASES) {
       const at = (y: number): Placement => ({ y, ...(c.castShadows === false ? { castShadows: false } : {}) });
