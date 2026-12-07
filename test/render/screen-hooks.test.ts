@@ -13,6 +13,7 @@ import { engineModuleNames } from '../../src/render/hooks.ts';
 import {
   checkScreenHookDesc, composeScreenHook, OUTPUT_BLOOM_TAP, OUTPUT_DOF_TAP, screenParamValues, setScreenParam, type ScreenHookDesc,
 } from '../../src/render/screen-hooks.ts';
+import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
 const NAMES = engineModuleNames(outputWgsl, OUTPUT_TRANSPARENT_WGSL);
@@ -136,6 +137,7 @@ const MATERIAL: MaterialDesc = { name: 'm', baseColorFactor: [1, 1, 1, 1] };
 test('a scene with a screen hook adds one pipeline, shared by the next scene with it; one without draws as before', async () => {
   const fake = installFakeWebGpu();
   const labels: string[] = [];
+  const paramUploads: number[][] = [];
   const nav = navigator as unknown as { gpu: { requestAdapter: () => Promise<{ requestDevice: (d?: unknown) => Promise<Record<string, unknown>> }> } };
   const requestAdapter = nav.gpu.requestAdapter;
   nav.gpu.requestAdapter = async () => {
@@ -147,6 +149,12 @@ test('a scene with a screen hook adds one pipeline, shared by the next scene wit
         const f = device[k] as ((d: { label?: string }) => unknown) | undefined;
         if (f !== undefined) device[k] = (desc: { label?: string }) => { labels.push(desc.label ?? ''); return f(desc); };
       }
+      const queue = device.queue as Record<string, unknown>;
+      const writeBuffer = queue.writeBuffer as (...a: unknown[]) => void;
+      queue.writeBuffer = (b: { label: string }, offset: number, data: Float32Array, ...rest: unknown[]) => {
+        if (b.label === 'screen.params') paramUploads.push([...data]);
+        writeBuffer(b, offset, data, ...rest);
+      };
       return device;
     };
     return adapter;
@@ -166,6 +174,17 @@ test('a scene with a screen hook adds one pipeline, shared by the next scene wit
     engine.frame(hooked, camera, 32);
     assert.deepEqual(labels.slice(made).filter((l) => l.startsWith('output')), ['output.screen.haze.bgra8unorm']);
     assert.equal(engine.stats.pipelines, before + 1);
+    // Scene.setScreenParam: the next frame uploads the block once; an unchanged value uploads nothing.
+    assert.equal(paramUploads.length, 0, 'the values given at creation went up with the buffer');
+    hooked.setScreenParam('strength', 2);
+    hooked.setScreenParam('centre', 0.25, 0.75);
+    engine.frame(hooked, camera, 40);
+    assert.deepEqual(paramUploads, [[2, 1, 1, 1, 0.25, 0.75, 0, 0]]);
+    hooked.setScreenParam('strength', 2);
+    engine.frame(hooked, camera, 44);
+    assert.equal(paramUploads.length, 1);
+    assert.throws(() => hooked.setScreenParam('tint', 1), /tint is a vec3f: 3 finite numbers/);
+    assert.throws(() => plain.setScreenParam('strength', 1), /the scene has no screen hook/);
     // Another scene with the same hook takes its pipeline; one with the name and other source is refused.
     const again = await engine.createScene(content, { screen: HAZE });
     engine.frame(again, camera, 48);
@@ -182,8 +201,19 @@ test('a scene with a screen hook adds one pipeline, shared by the next scene wit
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
     for (const s of [plain, hooked, again, shown]) s.destroy();
+    hooked.setScreenParam('strength', 3); // no-op on a destroyed scene
     engine.destroy();
   } finally {
     fake.restore();
+  }
+  // WebGL 2 refuses a screen hook, and its parameters, while the scene loads.
+  const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const glEngine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  try {
+    const content: SceneContent = { meshes: [quad()], textures: [], materials: [MATERIAL], statics: [], lights: [] };
+    await assert.rejects(glEngine.createScene(content, { screen: HAZE }), /screen: drawn on WebGPU only so far/);
+    await assert.rejects(glEngine.createScene(content, { screenParams: { strength: 1 } }), /screen: drawn on WebGPU only so far/);
+  } finally {
+    glEngine.destroy();
   }
 });

@@ -70,6 +70,8 @@ The WebGL 2 renderer is incomplete. It draws metallic-roughness and unlit materi
 | `pick` | none | `{ meshes: (string \| number)[] }` (`PickOptions`): meshes `scene.pick` can hit. See [Mesh picking](#mesh-picking) |
 | `lines` | `false` | `true` makes what points and lines draw with (WebGPU pipelines, WebGL 2 programs) while the scene loads and enables `scene.createLines`. See [Points and lines](#points-and-lines) |
 | `hooks` | none | `HookDesc[]`: portable shader hooks the scene's materials may name (`MaterialDesc.hook`). See [Portable shader hooks](#portable-shader-hooks) |
+| `screen` | none | `ScreenHookDesc`: a screen hook the output pass runs for this scene. See [Screen hooks](#screen-hooks). WebGPU only |
+| `screenParams` | none | Values of the screen hook's parameters by name: a number for an `f32`, 2–4 numbers for a vector; 0 where unset. Change them with `setScreenParam` |
 | `instanceFields` | none | Named floats every instance carries beyond `user`, in order: `{ name: 'f32' \| 'vec2f' \| 'vec3f' \| 'vec4f' \| { type, default? } }`, 16 floats at most, each field inside one `vec4f`. Spawns, statics and `setField` set them, and [hooks](#portable-shader-hooks) read them. WebGPU only, and not yet with `stretch` |
 
 ### Fog
@@ -107,6 +109,7 @@ The scene's fog space is set at creation. Write `scene.fog.color` and `scene.fog
 | `fields`, `fieldStride`, `fieldOffset(name)`, `markFields` | `Float32Array`, `number`, `(name) => number`, `(first, count) => void` | Bulk instance fields: `fieldStride` floats per slot, field `name` at `fields[slot * fieldStride + fieldOffset(name)]` (`-1` for an undeclared name). Write, then `markFields`; re-read `fields` after spawns. Empty in a scene without fields |
 | `setUvTransform` | `(h, su, sv, ou, ov) => void` | Per-instance UV scale/offset (use with `spriteCell()`); applies after the material's placement, before it on a material whose first textured slot is animated |
 | `setHookParam` | `(material, name, x, y?, z?, w?) => void` | Sets a parameter of the material's [hook](#portable-shader-hooks) (`HookDesc.params`) for everything drawn with the material, its shadow included; an unchanged value writes nothing; allocation-free. Throws `EngineError` on an undeclared name or a missing or non-finite number |
+| `setScreenParam` | `(name, x, y?, z?, w?) => void` | Sets a parameter of the scene's [screen hook](#screen-hooks) (`ScreenHookDesc.params`) for the next frame; an unchanged value writes nothing; allocation-free. Throws `EngineError` when the scene has no screen hook, on an undeclared name or a missing or non-finite number |
 | `setTextureTransform` | `(material, slot, offsetU, offsetV, rotation, scaleU, scaleV) => void` | Moves a material's texture slot (`TextureSlot`: `'baseColor' \| 'normal' \| 'orm' \| 'emissive' \| 'specular' \| 'transmission' \| 'thickness'`) for every instance and static drawn with it: its whole `KHR_texture_transform` from the mesh UVs. The slot must be in `MaterialDesc.animatedUv`, else `EngineError`; one upload of the changed parameter blocks per frame; unchanged values write nothing; allocation-free. [Animating a material](../../guides/materials-and-textures.md#animating-a-material) |
 | `setMaterial` | `(h, material, submesh?) => void` | Swap material in place (zero shader compile) |
 | `setMorphWeights` | `(h, weights, offset = 0) => void` | Update morph target weights (uploads changed blocks only) |
@@ -184,6 +187,37 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'leaf',
 - The source keeps to a portable subset of WGSL, so the same hook can run on WebGL 2. The subset leaves out `f16`, pointers, atomics, runtime-sized arrays, recursion, `discard`, `textureGather`, comparison and storage textures, 4 × 8 pack functions, `arrayLength`, and workgroup and subgroup operations. `createScene` reports a hook that leaves it, or that WebGPU's compiler refuses, at the hook's own line and column.
 - Hooked materials draw with pipelines of their own, compiled while the scene loads. An engine has 21 combinations of hook and material features for its life. Statics drawn with a vertex hook are never merged, and a scene with casting vertex hooks redraws its shadow maps every frame.
 - Not yet: hooks on WebGL 2, on additive or glass materials, or on meshes with morph targets, a secondary UV set or per-axis instance scale (`SceneOptions.stretch`). `createScene` and `spawn` refuse those, naming the material. A mesh's attribute values cannot be edited after the scene is built, and instance fields do not mix with per-axis instance scale (`SceneOptions.stretch`) yet.
+
+### Screen hooks
+
+A screen hook is WGSL the output pass runs for one scene, to distort, grade or recolour the frame (RFC 20, rung 1). It runs inside the pass's one full-screen draw, so it adds no pass. A scene enables it in `SceneOptions.screen`:
+
+```ts
+const haze = {
+  name: 'haze',
+  params: { strength: 'f32' },
+  wgsl: `fn distort(c: ScreenHookIn) -> vec2f {
+    let wobble = sin(c.uv.y * 40.0 + c.time * 3.0) * c.params.strength;
+    return c.uv + vec2f(wobble / c.size.x, 0.0);
+  }`,
+};
+const scene = await engine.createScene(content, { screen: haze, screenParams: { strength: 2 } });
+scene.setScreenParam('strength', 4);
+```
+
+| `ScreenHookDesc` field | Meaning |
+| --- | --- |
+| `name` | Unique among screen hooks in the engine for its life: a later scene may give it again only with the same source and parameters, and shares its pipeline |
+| `wgsl` | Any of `fn distort(c: ScreenHookIn) -> vec2f`, `fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f` and `fn display(c: ScreenHookIn, color: vec3f) -> vec3f`, with any helper functions, structs and constants |
+| `params` | Default none. Parameters the scene sets, by name and type (`'f32'`, `'vec2f'`, `'vec3f'` or `'vec4f'`), at most 16 floats with each parameter inside one `vec4f`. The hook reads them as `c.params.<name>` |
+
+- `distort` returns the canvas uv to read the scene at for the pixel. The scene, its sharpening neighbourhood, depth of field and bloom move together; vignette, grain and dither stay in place.
+- `grade` receives the scene's radiance after the bloom mix and returns it before vignette, exposure and tone mapping. A scene with display-space fog (`fog.space: 'srgb'`) keeps no radiance, so `createScene` refuses a `grade` there.
+- `display` receives display colour after tone mapping and the LUT, and returns it before grain and dither.
+- `ScreenHookIn` holds the pixel's canvas `uv` (origin top left), its centre in pixels `pixel`, the canvas `size` in pixels, the frame's `time` in seconds, and `params` when the hook declares any. `sceneColorAt(uv)` reads the scene's radiance at a canvas uv: bilinear, and on a transparent canvas the colour before coverage.
+- The source keeps to the [portable subset](#portable-shader-hooks), and `createScene` reports a hook that leaves it, or that WebGPU's compiler refuses, at the hook's own line and column. It may not take a name the output shader uses.
+- A scene with a screen hook draws the output pass with a pipeline of its own, compiled while the scene loads. A scene without one keeps the engine's pipeline.
+- Not yet: more than one screen hook per scene, the scene's depth, screen hooks on WebGL 2 (`createScene` refuses `screen` there).
 
 ### Points and lines
 

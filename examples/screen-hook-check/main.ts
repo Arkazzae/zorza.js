@@ -5,7 +5,7 @@
 //               field on tier high and the upscaled tap with sharpening on tier low, on an opaque and a transparent
 //               canvas, against no hook;
 //   grade       grade scaling the radiance by a parameter and by the frame's time (0.5 at the last frame, 2 s), against
-//               Scene.exposure 0.5;
+//               Scene.exposure 0.5; and with the parameter changed by Scene.setScreenParam before the last frame;
 //   display     display inverting the colour (1 − c), against 255 minus the plain frame's bytes (±1 for rounding);
 //   distort     distort reading the scene 8 pixels to the right, with bloom and depth of field, against the plain
 //               frame shifted (±1 for the uv's rounding);
@@ -17,7 +17,7 @@
 
 import { box, sphere } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { createEngine, generateLut, type Engine, type PostSettings, type SceneContent, type SceneOptions } from '../../src/engine.ts';
+import { createEngine, generateLut, type Engine, type PostSettings, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import type { ScreenHookDesc } from '../../src/render/screen-hooks.ts';
 import { lookAt } from '../../src/scene/camera.ts';
 import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
@@ -55,6 +55,8 @@ interface Shot {
   readonly lut?: boolean;
   readonly options?: SceneOptions;
   readonly exposure?: number;
+  /** Called before each frame. */
+  readonly frame?: (scene: Scene, frame: number) => void;
 }
 
 /** Plain post settings: no grain or dither, so a pixel's value is its own. */
@@ -87,6 +89,7 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
     lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
     let pixels: Uint8ClampedArray | null = null;
     for (let f = 0; f < FRAMES; f++) {
+      s.frame?.(scene, f);
       engine.frame(scene, camera, f * 1000 * FIXED_DT);
       if (f === FRAMES - 1) pixels = readCanvas(canvas);
     }
@@ -187,6 +190,15 @@ async function main(): Promise<void> {
     const graded = await shot({ tier, post, options: { screen: GRADE, screenParams: { gain: [1, 1, 1] } } });
     const dg = diffImages(graded, halved, W);
     check(`grade ${tier}`, dg.pixels === 0 && late === 0, { ...dg, late });
+    if (tier === 'medium') {
+      // The gain starts at 2 and Scene.setScreenParam sets it to 1 before the last frame.
+      const set = await shot({
+        tier, post, options: { screen: GRADE, screenParams: { gain: [2, 2, 2] } },
+        frame: (scene, f) => { if (f === FRAMES - 1) scene.setScreenParam('gain', 1, 1, 1); },
+      });
+      const dset = diffImages(set, halved, W);
+      check('grade set', dset.pixels === 0 && late === 0, { ...dset, late });
+    }
     // distort: the scene 8 pixels to the right, bloom and depth of field with it.
     const wide = { ...QUIET, bloom: 0.05, depthOfField: true, focusDistance: 4, aperture: 0.1 };
     const plain = await shot({ tier, post: wide });

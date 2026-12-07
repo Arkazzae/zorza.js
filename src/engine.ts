@@ -69,6 +69,7 @@ import type { LightCulling } from './render/cluster-lights.ts';
 import { knobsFor, type QualityKnobs, type Tier } from './render/quality.ts';
 import type { LightDesc, SceneContent, TextureSlot } from './render/content-types.ts';
 import { setHookParam, setTextureTransform } from './render/materials.ts';
+import { setScreenParam } from './render/screen-hooks.ts';
 import type { Stats } from './render/stats.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
 import type { PostSettings } from './render/post-settings.ts';
@@ -324,6 +325,14 @@ export interface Scene {
    * Allocation-free.
    */
   setHookParam(material: number, name: string, x: number, y?: number, z?: number, w?: number): void;
+  /**
+   * Sets parameter `name` of the scene's screen hook (ScreenHookDesc.params; SceneOptions.screenParams gave its value
+   * at creation): `x` for an `f32`, `x, y` for a `vec2f`, up to `x, y, z, w` for a `vec4f`. The next frame uploads the
+   * hook's block, once; an unchanged value writes nothing. Throws an EngineError when the scene has no screen hook, on
+   * a parameter the hook does not declare or a missing or non-finite number. No-op on a destroyed scene.
+   * Allocation-free.
+   */
+  setScreenParam(name: string, x: number, y?: number, z?: number, w?: number): void;
   /**
    * Gives submesh `submesh` of a dynamic instance another of the scene's materials (an index into
    * SceneContent.materials), or every submesh when `submesh` is omitted, in place: the handle, transform, per-axis scale
@@ -740,6 +749,12 @@ function wrapScene(
     setHookParam(material, name, x, y, z, w) {
       if (st !== null) setHookParam(st.internal.materials, liveMaterial(st.internal, material, 'setHookParam'), name, x, y, z, w);
     },
+    setScreenParam(name, x, y, z, w) {
+      if (st === null) return;
+      const screen = st.internal.screen ?? null;
+      if (screen === null) fail('setScreenParam: the scene has no screen hook (SceneOptions.screen)');
+      setScreenParam(screen.values, name, x, y, z, w);
+    },
     setMaterial(h, material, submesh) {
       if (st === null) return;
       const slot = liveSlot(st.dyn, h);
@@ -1073,6 +1088,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       try {
         // Instance fields are read by portable hooks alone, which WebGL 2 does not draw yet.
         if (sceneOptions?.instanceFields !== undefined && e.backend.backend !== 'webgpu') fail('instanceFields: drawn on WebGPU only so far');
+        // Screen hooks run in WebGPU's output pass only (screen-hooks.ts).
+        if ((sceneOptions?.screen !== undefined || sceneOptions?.screenParams !== undefined) && e.backend.backend !== 'webgpu') fail('screen: drawn on WebGPU only so far');
         internal = await e.backend.createScene(content, sceneOptions);
       } catch (err) {
         // The build released its own objects; the counters engine.destroy() synced may have included them.

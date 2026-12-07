@@ -203,10 +203,10 @@ export interface SceneOptions {
    * A screen hook (src/render/screen-hooks.ts ScreenHookDesc): WGSL `distort`, `grade` and `display` functions fused
    * into the output pass, which draws the scene with a pipeline of its own (one per hook, made while the scene loads)
    * and no added pass. Registered for the engine's life by name, like `hooks`. Not with display-space fog when it
-   * grades. Not run under the benchmarks' internal output override. WebGPU only so far.
+   * grades. Not run under the benchmarks' internal output override. WebGPU only so far: createScene refuses it on WebGL 2.
    */
   screen?: ScreenHookDesc;
-  /** Values of the screen hook's parameters, by name; the others are 0. */
+  /** Values of the screen hook's parameters, by name (Scene.setScreenParam changes them); the others are 0. */
   screenParams?: Readonly<Record<string, number | readonly number[]>>;
   /**
    * Named floats every instance carries beyond `user`, in order (instance-fields.ts): each a type ('f32' up to
@@ -891,7 +891,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   }
   // Material placements moved since the last frame (Scene.setTextureTransform): one range.
   uploadBytes += uploadMaterialParams(device, scene.materials);
-  // The screen hook's parameters, when they changed (screen-hooks.ts setScreenParam).
+  // The screen hook's parameters, when Scene.setScreenParam changed them.
   const screen = scene.screen;
   if (screen !== null && screen.values.dirty) {
     if (screen.buffer !== null) { device.queue.writeBuffer(screen.buffer, 0, screen.values.data); uploadBytes += screen.values.data.byteLength; }

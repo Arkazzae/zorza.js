@@ -34,7 +34,7 @@ export interface ScreenHookDesc {
   /** WGSL declaring any of `fn distort`, `fn grade` and `fn display`, and their helpers. */
   readonly wgsl: string;
   /**
-   * Parameters the scene sets (SceneOptions.screenParams, setScreenParam), by name and type, 16 floats at most:
+   * Parameters the scene sets (SceneOptions.screenParams, Scene.setScreenParam), by name and type, 16 floats at most:
    * the hook reads them as `c.params.<name>`. Declaration order packs them, each within one vec4f; they start at 0.
    */
   readonly params?: Readonly<Record<string, HookParamType>>;
@@ -213,7 +213,10 @@ export function screenParamValues(def: ScreenHookDef, given: unknown): ScreenPar
   return { def, data, dirty: true };
 }
 
-/** Sets parameter `name` (x for an f32 up to x, y, z, w for a vec4f); the next frame uploads the block. */
+/**
+ * Scene.setScreenParam: sets parameter `name` (x for an f32 up to x, y, z, w for a vec4f); the next frame uploads the
+ * block, once. An unchanged value marks nothing.
+ */
 export function setScreenParam(values: ScreenParamValues, name: string, x: number, y?: number, z?: number, w?: number): void {
   const params = values.def.params;
   let p: HookParam | undefined;
@@ -223,9 +226,10 @@ export function setScreenParam(values: ScreenParamValues, name: string, x: numbe
   if (!Number.isFinite(x) || (p.width > 1 && !Number.isFinite(y)) || (p.width > 2 && !Number.isFinite(z)) || (p.width > 3 && !Number.isFinite(w))) {
     fail(`setScreenParam: ${name} is a ${p.type}: ${p.width} finite numbers`);
   }
-  d[o] = x;
-  if (p.width > 1) d[o + 1] = y!;
-  if (p.width > 2) d[o + 2] = z!;
-  if (p.width > 3) d[o + 3] = w!;
-  values.dirty = true;
+  let changed = false;
+  for (let k = 0; k < p.width; k++) {
+    const v = Math.fround(k === 0 ? x : k === 1 ? y! : k === 2 ? z! : w!);
+    if (d[o + k] !== v) { d[o + k] = v; changed = true; }
+  }
+  if (changed) values.dirty = true;
 }

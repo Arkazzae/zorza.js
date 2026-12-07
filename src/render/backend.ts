@@ -24,6 +24,7 @@ import type { MaterialSet } from './materials.ts';
 import type { MeshArena } from './meshes.ts';
 import type { ColorLut } from './post-lut.ts';
 import type { PostSettings } from './post-settings.ts';
+import type { ScreenParamValues } from './screen-hooks.ts';
 import type { SceneOptions } from './renderer.ts';
 import type { SplitRequest } from './split-request.ts';
 import type { Stats } from './stats.ts';
@@ -47,6 +48,8 @@ export interface SceneCore extends JointState {
   readonly lines: { readonly sets: readonly LineSet[] } | null;
   /** What asks its frames to split the main pass around an opaque colour capture (split-request.ts; test switches for now). */
   readonly split: SplitRequest;
+  /** Its screen hook's parameter values (SceneOptions.screen; Scene.setScreenParam), or null; absent where screen hooks are refused. */
+  readonly screen?: { readonly values: ScreenParamValues } | null;
   /** The forward variants by number (Scene.setMaterial checks the one it needs exists). */
   readonly dynamicResources: { readonly pipelines: ArrayLike<unknown> };
   exposure: number;

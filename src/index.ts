@@ -32,5 +32,6 @@ export { createSimulationUpdate, type SimulatedWorld, type SimulationUpdateOptio
 export { createMeshHit, resetMeshHit, type MeshHit, type PickOptions } from './scene/mesh-picking.ts';
 export { createPrimitiveHit, resetPrimitiveHit, type PickViewport, type PrimitiveHit } from './scene/primitive-picking.ts';
 export type { HookDesc, HookParamType } from './render/hooks.ts';
+export type { ScreenHookDesc } from './render/screen-hooks.ts';
 export type { InstanceFieldDesc, InstanceFieldsDesc } from './render/instance-fields.ts';
 export { nodeWorldPose, type NodePlacementSource, type NodePoseSource } from './scene/model-nodes.ts';
