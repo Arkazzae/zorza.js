@@ -81,4 +81,21 @@ describe('tools/pack.ts', () => {
     assert.match(unknown.stderr, /--no-node-animation/);
     assert.equal(run('hatch.glb').status, 2, 'no --out');
   });
+
+  test('--node selects nodes of the input before it, by name or #index, in order; a wrong selection is refused', async () => {
+    const r = run('hatch.glb', '--node', 'body', '--node', '#0', '--out', 'selected.bin', '--stats');
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /selected nodes: 0 'body', 1 'flap'/);
+    const expected = buildPack([{ file: 'hatch.glb', bytes: glb, nodes: ['body', 0] }]);
+    assert.equal(Buffer.compare(await readFile(join(dir, 'selected.bin')), Buffer.from(expected.bytes)), 0);
+    assert.deepEqual(expected.toc.models[0].nodes?.map((n) => n.name), ['body', 'flap']);
+
+    const early = run('--node', 'body', 'hatch.glb', '--out', 'x.bin');
+    assert.equal(early.status, 2);
+    assert.match(early.stderr, /pack: --node body comes before any input; put it after the \.glb it selects in\nusage:\n/);
+    assert.equal(run('hatch.glb', '--node').status, 2, '--node without a value');
+    const missing = run('hatch.glb', '--node', 'lid', '--out', 'x.bin');
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /^error: hatch\.glb: node selection: no node is named 'lid'$/m);
+  });
 });

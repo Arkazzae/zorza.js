@@ -467,6 +467,22 @@ export interface TocModel {
    */
   boundsMin: Vec3;
   boundsMax: Vec3;
+  /**
+   * Nodes the pack author selected (tools/pack PackInput.nodes), in selection order: an entry's position is its
+   * model-local id. Each is a joint of the model's skeleton, posed per placement by the ordinary pose evaluation.
+   * Present only when nodes were selected; a model without keeps its static bake.
+   */
+  nodes?: TocModelNode[];
+}
+
+/** A selected node of a model (TocModel.nodes). */
+export interface TocModelNode {
+  /** The glTF node's name, else `node<source>`. Not necessarily unique: look a duplicate up by id. */
+  name: string;
+  /** The glTF node index in the source file, for diagnostics. */
+  source: number;
+  /** Its joint in the model's skeleton (TocModel.skeleton). */
+  joint: number;
 }
 
 /** One draw: a contiguous index range with one material. */
@@ -1372,6 +1388,26 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
       if (w.length < 1 || w.length > 1 << 16) fail(`${p}.morphWeights`, `has ${w.length} weights`);
       vec(w, `${p}.morphWeights`, w.length);
     }
+  }
+
+  // Selected nodes, checked once the joint counts of the skeletons they name are.
+  for (let i = 0; i < models.length; i++) {
+    const m = models[i] as Record<string, unknown>;
+    if (m.nodes === undefined) continue;
+    const p = `models[${i}].nodes`;
+    const list = arr(m.nodes, p);
+    if (list.length === 0) fail(p, 'is empty; a model without selected nodes leaves it out');
+    if (m.skeleton === -1) fail(p, 'selects nodes in a model without a skeleton');
+    const jointCount = (skeletons[m.skeleton as number] as TocSkeleton).jointCount;
+    const sources = new Set<number>();
+    list.forEach((v, j) => {
+      const e = obj(v, `${p}[${j}]`);
+      str(e.name, `${p}[${j}].name`);
+      const source = int(e.source, `${p}[${j}].source`, 0, Number.MAX_SAFE_INTEGER);
+      int(e.joint, `${p}[${j}].joint`, 0, jointCount - 1);
+      if (sources.has(source)) fail(`${p}[${j}].source`, `node ${source} is selected twice`);
+      sources.add(source);
+    });
   }
 
   for (let i = 0; i < clips.length; i++) {

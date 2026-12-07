@@ -34,6 +34,8 @@ import type { SkinnedChunk } from './pose-bounds.ts';
 import { extractPrimitive } from './primitives.ts';
 import { bindToJoint, buildRigidSkeleton, findAnimatedNodes } from './rigid.ts';
 import type { RigidSkeleton } from './rigid.ts';
+import { resolveSelection, selectedNodeName } from './select.ts';
+import type { NodeSelector } from './select.ts';
 import { buildClips, buildSkeleton, weightsSkeleton, type MaterialChannels } from './skin.ts';
 import { animatedSlotsOf, readPointerChannels } from './pointer.ts';
 import type { BuiltSkeleton } from './skin.ts';
@@ -49,6 +51,14 @@ export interface PackInput {
   /** File name used in messages and stored as the model source; pass a basename. */
   file: string;
   bytes: Uint8Array;
+  /**
+   * Nodes of this model the game addresses at run time (a door's hinge, an empty camera mount), by unique name or
+   * glTF node index; listed in this order in TocModel.nodes, whose positions are their model-local ids. In a model
+   * without a skin each becomes a joint of the skeleton made from its moving nodes (rigid.ts), so the model is one
+   * skinned mesh; in a model with a skin each must be a joint of its first skin. Absent or empty: the model is
+   * packed as it was without the option, byte for byte.
+   */
+  nodes?: readonly NodeSelector[];
 }
 
 export interface MeshStatsEntry extends MeshBuildStats {
@@ -92,6 +102,8 @@ export interface AssetStats {
    * many never-animated nodes above them had to become joints too. With the root they add up to `joints`.
    */
   nodeAnimation: { animatedNodes: number; staticNodes: number } | null;
+  /** The selected nodes (TocModel.nodes) by name, in id order; empty without PackInput.nodes. */
+  selectedNodes: string[];
   /**
    * Materials with a texture transform or a TEXCOORD_1 texture, by where it is applied (one material can
    * count in several): `baked` into the UVs here, `folded` into the instance record at load, `shader` for a
@@ -300,7 +312,20 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       const skinJoints = new Set<number>();
       for (const b of built) for (const node of b.nodeToJoint.keys()) skinJoints.add(node);
       const animatedNodes = findAnimatedNodes(glb, nodes, skinJoints);
+      // Selected nodes (select.ts): joints of the skeleton made from the moving nodes, or of the model's skin.
+      const selected = input.nodes && input.nodes.length > 0 ? resolveSelection(glb, nodes, input.nodes) : [];
+      if (built.length > 0) {
+        for (const node of selected) {
+          if (!built[0].nodeToJoint.has(node)) {
+            throw new GlbError(
+              `${input.file}: node selection: node ${node} ('${selectedNodeName(glb, node)}') is not a joint of the model's ` +
+                `${built.length > 1 ? 'first ' : ''}skin; in a model with a skin only that skin's joints can be selected`,
+            );
+          }
+        }
+      }
       let rigid: RigidSkeleton | null = null;
+      const animate = animatedNodes.nodes.length > 0 && options.nodeAnimation !== false;
       if (animatedNodes.nodes.length > 0) {
         const count = animatedNodes.nodes.length;
         const some = animatedNodes.nodes.slice(0, 3).map((i) => `'${nodeDefs[i].name ?? i}'`).join(', ') + (count > 3 ? ', …' : '');
@@ -312,9 +337,10 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
             `${input.file}: animates ${count} nodes that carry static meshes (${some}) in a model that also has a skin; ` +
               `rigid node animation and a skin in one model are not supported`,
           );
-        } else {
-          rigid = buildRigidSkeleton(glb, nodes, animatedNodes, warn);
         }
+      }
+      if (built.length === 0 && (animate || selected.length > 0)) {
+        rigid = buildRigidSkeleton(glb, nodes, animate ? animatedNodes : { nodes: [], rotating: animatedNodes.rotating }, warn, selected);
       }
       // Morph targets: every node whose mesh has them is a mesh of its own (its primitives share the node's
       // weights, which nothing else does), with the weights its clips animate on one of the model's skeletons.
@@ -444,10 +470,11 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         const instances = readNodeInstances(glb, i, nodes.world[i] as Mat4);
         const placements = instances ? instances.count : 1;
         if (instances) {
-          if (rigid && rigid.animated[i]) {
+          if (rigid && (rigid.animated[i] || rigid.selected[i])) {
+            const how = rigid.animated[i] ? 'animated' : 'selected';
             throw new GlbError(
-              `${input.file}: node '${n.name ?? i}' is animated and uses ${INSTANCING_EXTENSION}; an animated node that is itself instanced is not supported ` +
-                `(instanced nodes below an animated node are)`,
+              `${input.file}: node '${n.name ?? i}' is ${how} and uses ${INSTANCING_EXTENSION}; ${how === 'animated' ? 'an animated' : 'a selected'} node that is itself instanced is not supported ` +
+                `(instanced nodes below ${how === 'animated' ? 'an animated' : 'a selected'} node are)`,
             );
           }
           instancedNodes++;
@@ -537,6 +564,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       const stats: AssetStats = {
         name, source: input.file, meshes: [], materials: materials.length - firstMaterial, joints: 0, clips: [],
         nodeAnimation: rigid ? { animatedNodes: rigid.animatedCount, staticNodes: rigid.staticCount } : null,
+        selectedNodes: selected.map((node) => selectedNodeName(glb, node)),
         textureTransforms: { baked: 0, folded: 0, shader: 0, refused: 0, worstTexels: 0, worstMaterial: '' },
       };
       // Per pack material sampled through a transform: its worst uv0 error in texels, and that texture's without the transform.
@@ -754,7 +782,10 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         }
         return out;
       });
-      const builtClips = buildClips(glb, rigs, warn, { materials: materialChannels });
+      // With node animation off, a skeleton made only for selected nodes takes no node channels: what clips move stays
+      // at rest, selected nodes included (the game poses those), as without a selection.
+      const clipRigs = rigid && options.nodeAnimation === false ? rigs.map((r) => (r === rigid ? { ...r, nodeToJoint: new Map<number, number>() } : r)) : rigs;
+      const builtClips = buildClips(glb, clipRigs, warn, { materials: materialChannels });
       const clipIndices: number[] = [];
       for (const c of builtClips) {
         const section = addSection({ name: `clip/${name}/${c.name}`, kind: 'clip', bytes: c.data, compressible: true });
@@ -806,6 +837,14 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         clips: clipIndices,
         boundsMin: meshIndices.length ? boundsMin : [0, 0, 0],
         boundsMax: meshIndices.length ? boundsMax : [0, 0, 0],
+        // Only with a selection, so other packs keep their bytes.
+        ...(selected.length > 0 ? {
+          nodes: selected.map((node) => ({
+            name: selectedNodeName(glb, node),
+            source: node,
+            joint: (rigid ? rigid.nodeToJoint.get(node) : built[0].nodeToJoint.get(node)) as number,
+          })),
+        } : {}),
       });
       if (built.length > 1) warn(`${input.file}: has ${built.length} skins; the model lists only the first as its skeleton`);
       assets.push(stats);

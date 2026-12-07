@@ -32,9 +32,15 @@ export function formatStats(stats: PackStats): string {
     if (a.nodeAnimation) {
       const n = a.nodeAnimation;
       out.push(
-        `  node animation: the skeleton is made from the animated nodes: ${n.animatedNodes} animated nodes, ` +
-          `${n.staticNodes} transformed nodes above them, and a root that never moves`,
+        a.selectedNodes.length > 0
+          ? `  node animation: the skeleton is made from the animated and selected nodes: ${n.animatedNodes} animated nodes, ` +
+            `${n.staticNodes} transformed nodes above them, and a root that never moves, besides the selected nodes no clip moves`
+          : `  node animation: the skeleton is made from the animated nodes: ${n.animatedNodes} animated nodes, ` +
+            `${n.staticNodes} transformed nodes above them, and a root that never moves`,
       );
+    }
+    if (a.selectedNodes.length > 0) {
+      out.push(`  selected nodes: ${a.selectedNodes.map((name, id) => `${id} '${name}'`).join(', ')}`);
     }
     const tt = a.textureTransforms;
     if (tt.baked + tt.folded + tt.shader + tt.refused > 0) {
@@ -154,6 +160,9 @@ export async function inspectPack(bytes: Uint8Array, file: string): Promise<stri
       `model '${m.name}' (${m.source}): meshes [${m.meshes.join(', ')}], materials ${m.materials.length}, ` +
         `skeleton ${m.skeleton < 0 ? '-' : m.skeleton}, clips ${m.clips.length}, bounds [${f(m.boundsMin)}] – [${f(m.boundsMax)}]`,
     );
+    if (m.nodes) {
+      out.push(`  selected nodes: ${m.nodes.map((n, id) => `${id} '${n.name}' (node ${n.source}, joint ${n.joint})`).join(', ')}`);
+    }
   }
   let triangles = 0;
   for (let i = 0; i < toc.meshes.length; i++) {

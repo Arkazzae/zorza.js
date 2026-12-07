@@ -1,12 +1,16 @@
 // Pack builder CLI (ARCHITECTURE.md §8, §9).
 //
-//   node tools/pack.ts <a.glb> [b.glb …] --out <file.bin> [--stats] [--order priority|input] [--no-node-animation]
+//   node tools/pack.ts <a.glb> [--node <name>|#<index> …] [b.glb …] --out <file.bin> [--stats] [--order priority|input] [--no-node-animation]
 //   node tools/pack.ts --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats]
 //   node tools/pack.ts --inspect <file.bin>
 //
 // --no-node-animation packs models whose clips move plain nodes (wheels, an arm) at
 // their rest pose as static geometry, for use as scenery; by default they become
 // one skinned mesh that the clips animate.
+//
+// --node selects a node of the input before it (a door's hinge, an empty camera
+// mount) by its unique name, or by its glTF node index written #<index>, so the
+// game can pose and query it per placement (PackInput.nodes, TocModel.nodes).
 //
 // --group splits the output into one pack per asset group (<dir>/<name>.bin),
 // so a game can fetch them in priority order. Each pack is standalone, so an
@@ -23,18 +27,31 @@ const PACK_BUDGET_BYTES = 16 * 1024 * 1024;
 
 export function packUsage(pack: string, inspect: string): string {
   return `usage:
-  ${pack} <a.glb> [b.glb …] --out <file.bin> [--stats] [--order priority|input] [--no-node-animation]
+  ${pack} <a.glb> [--node <name>|#<index> …] [b.glb …] --out <file.bin> [--stats] [--order priority|input] [--no-node-animation]
   ${pack} --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--order priority|input] [--no-node-animation]
-  ${inspect} <file.bin>`;
+  ${inspect} <file.bin>
+  --node selects a node of the input before it, by unique name or #<glTF node index>`;
+}
+
+/** An input file and the nodes selected in it (--node after it). */
+interface InputFile {
+  path: string;
+  nodes: (string | number)[];
 }
 
 interface Group {
   name: string;
-  files: string[];
+  files: InputFile[];
+}
+
+/** A --node value: #<digits> is a glTF node index, anything else a name. */
+function nodeSelector(v: string): string | number {
+  return /^#\d+$/.test(v) ? Number(v.slice(1)) : v;
 }
 
 async function main(argv: string[], help: string): Promise<number> {
-  const loose: string[] = [];
+  const loose: InputFile[] = [];
+  let lastInput: InputFile | null = null;
   const groups: Group[] = [];
   let out: string | null = null;
   let outDir: string | null = null;
@@ -53,7 +70,12 @@ async function main(argv: string[], help: string): Promise<number> {
     else if (a === '--inspect') inspect = argv[++i] ?? null;
     else if (a === '--stats') stats = true;
     else if (a === '--no-node-animation') nodeAnimation = false;
-    else if (a === '--order') {
+    else if (a === '--node') {
+      const v = argv[++i];
+      if (v === undefined || v === '' || v.startsWith('--')) return usage(`--node needs a node name or #<index>, got ${v}`);
+      if (lastInput === null) return usage(`--node ${v} comes before any input; put it after the .glb it selects in`);
+      lastInput.nodes.push(nodeSelector(v));
+    } else if (a === '--order') {
       const v = argv[++i];
       if (v !== 'priority' && v !== 'input') return usage(`--order must be priority or input, got ${v}`);
       order = v;
@@ -62,12 +84,17 @@ async function main(argv: string[], help: string): Promise<number> {
       if (!name || name.startsWith('--') || !/^[\w.-]+$/.test(name)) return usage(`--group needs a file-safe name, got ${name}`);
       if (groups.some((g) => g.name === name)) return usage(`group '${name}' given twice`);
       groups.push({ name, files: [] });
+      // A --node right after --group would select in the previous group's last input.
+      lastInput = null;
     } else if (a === '--help' || a === '-h') {
       console.log(help);
       return 0;
     } else if (a.startsWith('--')) return usage(`unknown option ${a}`);
-    else if (groups.length > 0) groups[groups.length - 1].files.push(a);
-    else loose.push(a);
+    else {
+      lastInput = { path: a, nodes: [] };
+      if (groups.length > 0) groups[groups.length - 1].files.push(lastInput);
+      else loose.push(lastInput);
+    }
   }
 
   if (inspect !== null) {
@@ -76,9 +103,9 @@ async function main(argv: string[], help: string): Promise<number> {
     return 0;
   }
 
-  const jobs: { path: string; files: string[] }[] = [];
+  const jobs: { path: string; files: InputFile[] }[] = [];
   if (groups.length > 0) {
-    if (loose.length > 0) return usage(`inputs before the first --group: ${loose.join(' ')}`);
+    if (loose.length > 0) return usage(`inputs before the first --group: ${loose.map((f) => f.path).join(' ')}`);
     if (outDir === null || out !== null) return usage('--group needs --out-dir (and no --out)');
     for (const g of groups) {
       if (g.files.length === 0) return usage(`group '${g.name}' has no inputs`);
@@ -93,7 +120,9 @@ async function main(argv: string[], help: string): Promise<number> {
   for (const job of jobs) {
     // Basenames only: the pack must not depend on where the inputs live.
     const result = buildPack(
-      job.files.map((f) => ({ file: basename(f), bytes: new Uint8Array(readFileSync(f)) })),
+      job.files.map((f) => ({
+        file: basename(f.path), bytes: new Uint8Array(readFileSync(f.path)), ...(f.nodes.length > 0 ? { nodes: f.nodes } : {}),
+      })),
       { order, nodeAnimation },
     );
     mkdirSync(dirname(job.path), { recursive: true });

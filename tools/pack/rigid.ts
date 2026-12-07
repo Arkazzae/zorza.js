@@ -14,6 +14,13 @@
 // left out). Joint 0 is a root that never moves; all geometry that follows no
 // animated node is bound to it, which keeps the model one skinned mesh.
 //
+// Nodes the pack author selects (PackInput.nodes, TocModel.nodes) are joints of
+// the same skeleton whether or not a clip moves them, and so are empty nodes
+// (a camera mount) when selected: the game poses them per placement through
+// the ordinary pose evaluation, and attachments and world-pose queries name
+// them by joint. A model with neither animated nor selected nodes never comes
+// here and keeps its static bake.
+//
 // Geometry is baked into model space at the rest pose, as static geometry is,
 // and a joint's inverse bind matrix is the inverse of its rest transform:
 // identity joint matrices draw the rest pose, and at time t a vertex lands at
@@ -40,12 +47,16 @@ export interface AnimatedNodes {
 }
 
 export interface RigidSkeleton extends BuiltSkeleton {
-  /** Per glTF node: the joint its geometry follows (its nearest animated ancestor or itself), else the root joint 0. */
+  /** Per glTF node: the joint its geometry follows (its nearest animated or selected ancestor or itself), else the root joint 0. */
   follows: Int32Array;
   /** Per glTF node: 1 when clips move it. */
   animated: Uint8Array;
   animatedCount: number;
-  /** Joints of never-animated nodes that only carry a transform above an animated node. */
+  /** Per glTF node: 1 when the pack author selected it (PackInput.nodes). */
+  selected: Uint8Array;
+  /** Selected nodes that no clip moves (the others count in animatedCount). */
+  selectedCount: number;
+  /** Joints of never-animated, unselected nodes that only carry a transform above an animated or selected node. */
   staticCount: number;
 }
 
@@ -85,7 +96,13 @@ export function findAnimatedNodes(glb: Glb, nodes: NodeInfo, skinJoints: Readonl
   return { nodes: nodes.order.filter((i) => targets.has(i) && meshBelow[i] === 1), rotating };
 }
 
-export function buildRigidSkeleton(glb: Glb, nodes: NodeInfo, animatedNodes: AnimatedNodes, warn: (m: string) => void): RigidSkeleton {
+/**
+ * The skeleton of a model without a skin whose nodes move: those clips animate (`animatedNodes`) and those the
+ * pack author selected (`selected`, glTF node indices in the packed scene). Either list can be empty.
+ */
+export function buildRigidSkeleton(
+  glb: Glb, nodes: NodeInfo, animatedNodes: AnimatedNodes, warn: (m: string) => void, selected: readonly number[] = [],
+): RigidSkeleton {
   const nodeDefs: any[] = glb.json.nodes;
   const nodeCount = nodeDefs.length;
   const fail = (msg: string): never => {
@@ -95,25 +112,30 @@ export function buildRigidSkeleton(glb: Glb, nodes: NodeInfo, animatedNodes: Ani
 
   const animated = new Uint8Array(nodeCount);
   for (const a of animatedNodes.nodes) animated[a] = 1;
-  // Ancestors of animated nodes: their transforms are part of what the animated nodes compose with.
+  const chosen = new Uint8Array(nodeCount);
+  for (const s of selected) chosen[s] = 1;
+  // Nodes that move: a joint each, followed by the geometry at and below them.
+  const moving = nodes.order.filter((i) => animated[i] === 1 || chosen[i] === 1);
+  const selectedCount = moving.length - animatedNodes.nodes.length;
+  // Ancestors of moving nodes: their transforms are part of what the moving nodes compose with.
   const above = new Uint8Array(nodeCount);
-  for (const a of animatedNodes.nodes) {
+  for (const a of moving) {
     for (let p = nodes.parent[a]; p !== -1 && !above[p]; p = nodes.parent[p]) above[p] = 1;
   }
-  const jointNodes = nodes.order.filter((i) => animated[i] === 1 || (above[i] === 1 && !isIdentity(nodes.local[i])));
+  const jointNodes = nodes.order.filter((i) => animated[i] === 1 || chosen[i] === 1 || (above[i] === 1 && !isIdentity(nodes.local[i])));
   const jointCount = 1 + jointNodes.length;
-  const staticCount = jointNodes.length - animatedNodes.nodes.length;
+  const staticCount = jointNodes.length - moving.length;
   if (jointCount > MAX_JOINTS) {
     fail(
-      `needs ${jointCount} joints (${animatedNodes.nodes.length} animated nodes, ${staticCount} transformed nodes above them and the root); ` +
-        `the skinned vertex layout stores joint indices as uint8 (max ${MAX_JOINTS})`,
+      `needs ${jointCount} joints (${animatedNodes.nodes.length} animated nodes, ${selectedCount > 0 ? `${selectedCount} other selected nodes, ` : ''}` +
+        `${staticCount} transformed nodes above them and the root); the skinned vertex layout stores joint indices as uint8 (max ${MAX_JOINTS})`,
     );
   }
   const jointOf = new Int32Array(nodeCount);
   jointNodes.forEach((node, k) => (jointOf[node] = k + 1));
   // Parents come first in `order`, so a node's parent already knows which joint it follows.
   const follows = new Int32Array(nodeCount);
-  for (const i of nodes.order) follows[i] = animated[i] ? jointOf[i] : nodes.parent[i] === -1 ? 0 : follows[nodes.parent[i]];
+  for (const i of nodes.order) follows[i] = animated[i] || chosen[i] ? jointOf[i] : nodes.parent[i] === -1 ? 0 : follows[nodes.parent[i]];
 
   const layout = skeletonSectionLayout(jointCount);
   const data = new Float32Array(layout.floatCount);
@@ -172,20 +194,32 @@ export function buildRigidSkeleton(glb: Glb, nodes: NodeInfo, animatedNodes: Ani
     const hi = Math.max(s[0], s[1], s[2]);
     return hi - Math.min(s[0], s[1], s[2]) > 1e-4 * hi;
   };
-  const sheared: string[] = [];
-  for (const a of animatedNodes.nodes) {
-    if (!animatedNodes.rotating.has(a)) continue;
-    for (let p = nodes.parent[a]; p !== -1; p = nodes.parent[p]) {
-      if (uneven(p)) {
-        sheared.push(`'${nameOf(a)}' below '${nameOf(p)}'`);
-        break;
+  // A selected node is the game's to turn, so it counts as turning wherever a clip does not.
+  const shearedOf = (list: readonly number[]): string[] => {
+    const out: string[] = [];
+    for (const a of list) {
+      for (let p = nodes.parent[a]; p !== -1; p = nodes.parent[p]) {
+        if (uneven(p)) {
+          out.push(`'${nameOf(a)}' below '${nameOf(p)}'`);
+          break;
+        }
       }
     }
-  }
+    return out;
+  };
+  const shearNote = 'their positions are exact, their shading is approximate while turned (joint matrices assume uniform scale for normals)';
+  const sheared = shearedOf(animatedNodes.nodes.filter((a) => animatedNodes.rotating.has(a)));
   if (sheared.length > 0) {
     warn(
       `${glb.file}: ${sheared.length} animated nodes turn below a non-uniformly scaled node (${sheared.slice(0, 3).join(', ')}` +
-        `${sheared.length > 3 ? ', …' : ''}); their positions are exact, their shading is approximate while turned (joint matrices assume uniform scale for normals)`,
+        `${sheared.length > 3 ? ', …' : ''}); ${shearNote}`,
+    );
+  }
+  const shearedSelected = shearedOf(moving.filter((a) => chosen[a] === 1 && !animatedNodes.rotating.has(a)));
+  if (shearedSelected.length > 0) {
+    warn(
+      `${glb.file}: ${shearedSelected.length} selected nodes sit below a non-uniformly scaled node (${shearedSelected.slice(0, 3).join(', ')}` +
+        `${shearedSelected.length > 3 ? ', …' : ''}); turned by the game, ${shearNote}`,
     );
   }
 
@@ -201,6 +235,8 @@ export function buildRigidSkeleton(glb: Glb, nodes: NodeInfo, animatedNodes: Ani
     follows,
     animated,
     animatedCount: animatedNodes.nodes.length,
+    selected: chosen,
+    selectedCount,
     staticCount,
   };
 }
