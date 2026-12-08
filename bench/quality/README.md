@@ -122,3 +122,25 @@ When the two references disagree on a feature, `bench/quality/verdict.ts` handle
 | `not judged` | Fewer than 5 calibration models ran and no `--tolerance-from` was supplied. |
 
 Every image's RGB SHA-256 hash is saved so `--previous <run>` spots any non-deterministic reference changes. An engine marked `unsteady` on a model runs 3 launches with all comparisons resolved conservatively against Zorza (currently 0 models are marked unsteady).
+
+## Known differences
+
+Each report lists what the suite cannot make the same in every engine (`NOT_EQUALISED` in `bench/quality/report.ts`). One of them decides a verdict.
+
+### Normal maps on files without tangents
+
+When a file has no `TANGENT` attribute, glTF asks for MikkTSpace tangents: a unit tangent and a unit bitangent at each vertex. Zorza's packer builds them (`src/asset/vertex-streams.ts`), as the Khronos sample viewer does. three.js 0.187 (`TangentUtils.js`) and Babylon.js 9.38 (`cotangent_frame`) build the frame in the shader instead, from screen-space derivatives. They scale both vectors by one shared factor, so the frame keeps the stretch of the UV layout. Where a texture is stretched along one axis of the surface, both references flatten the normal map along that axis. Zorza applies it as the file encodes it.
+
+`PotOfCoalsAnimationPointer` shows this. On the copper pot's logo, the surface covers about 2.8 times more distance per unit of U than per unit of V (median ratio 0.353 over the 275 triangles there). Both references therefore apply about 35 % of the normal map's U slope. The logo's bevels run mostly along U, so in Zorza they are about three times steeper and darker on both sides of each stroke. Tile (448, 512) holds those edges and the coat's highlight. Its scores are 12.01 against three.js and 20.58 against Babylon.js, and the references differ from each other by 13.10 there. That tile alone makes the case `differs`, at 20.58 against the 18.46 limit.
+
+Variants of the same file, each drawn by all three engines (Apple M5, Chrome 158, WebGPU; tile (448, 480) holds letter edges without the highlight):
+
+| Variant of the copper pot | Tile (448, 512): Zorza–three / Zorza–Babylon / three–Babylon | Tile (448, 480) | Verdict |
+| --- | --- | --- | --- |
+| As published | 12.01 / 20.58 / 13.10 | 10.84 / 12.21 / 1.75 | `differs` |
+| Without its occlusion texture | the same pictures, bit for bit: occlusion acts only on the environment and ambient light, which the suite turns off | | `differs` |
+| Without its coat | 11.77 / 12.68 / 1.53 | 10.87 / 12.23 / 1.75 | `agrees†` |
+| Without its normal map | not the worst tile | 0.67 / 1.49 / 1.46 | `agrees†` |
+| With unit tangents supplied | 1.52 / 12.70 / 13.92 | 0.61 / 2.31 / 2.26 | `agrees†` |
+
+With the tangents supplied, every engine uses the same unit frame. three.js then matches Zorza along the letter edges to the pixel, and Babylon.js comes within 2–3. Zorza's own picture does not change, because the supplied tangents are the ones its packer generates. What remains on the tile is the coat's highlight, where the references disagree by 10.6 of their 13.10 and Zorza lies between them. The case is evidence for the coat, not against it. `ClearCoatTest` and `CompareClearcoat` agree on both backends.
