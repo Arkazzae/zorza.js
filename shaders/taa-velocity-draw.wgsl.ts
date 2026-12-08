@@ -10,7 +10,9 @@
 // current sample there. An instance that did not move, whose weights and ratios did not change and which is not
 // skinned is moved out of the view, so only moving ones are shaded; their pixels keep the camera's motion, which is
 // theirs. A slot or joint row past last frame's copy (the buffers grew this frame) counts as not moved. Mask
-// materials' cut-outs are drawn whole for now.
+// materials' cut-outs are drawn whole for now. A material's vertex hook gets entry points of its own (hooks.ts
+// hookMoversWgsl): the hook's position, at the frame's time (hook), and TAA_INVALID_VELOCITY, having no position of
+// last frame.
 //
 // One module serves every variant: an entry point uses only the bindings of its pipeline's layout (the morph ones are
 // group 2's under the morph draw layout).
@@ -33,6 +35,8 @@ struct VelocityView {
   rect: vec4f,
   // Last frame's copies in prev, in vec4s: transform slots [0, x), joint rows [x, y), morph blocks [y, z).
   regions: vec4u,
+  // A vertex hook's frame time, material stride and instance fields' stride (the forward's frame.time.x, counts.w, shadowAtlas.z).
+  hook: vec4f,
 }
 @group(0) @binding(0) var<uniform> velView: VelocityView;
 @group(3) @binding(0) var<storage, read> prev: array<vec4f>;

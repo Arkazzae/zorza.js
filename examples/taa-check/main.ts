@@ -916,12 +916,10 @@ async function views(): Promise<void> {
 }
 
 /**
- * Cases that wait for 55's TAA slice 3 (reported in __zorza.stats.pending, not failing the page): invalid velocity for
- * vertex hooks on WebGPU and per-view history.
+ * Cases that wait for 55's TAA slice 3 (reported in __zorza.stats.pending, not failing the page): per-view history.
  */
 const SLICE3 = 'TAA slice 3 (55)', BOTH: ('webgpu' | 'webgl2')[] = ['webgpu', 'webgl2'];
 pending(
-  { match: 'hook: ', reason: 'TAA slice 3b, 0.7.0 (55): vertex-hooked draws write no invalid velocity yet on WebGPU', backends: ['webgpu'] },
   { match: 'views', reason: `${SLICE3}: per-view history (camera views draw without TAA so far)`, backends: BOTH },
   { match: 'view cut', reason: `${SLICE3}: per-view history (camera views draw without TAA so far)`, backends: BOTH },
   { match: 'view target', reason: `${SLICE3}: per-view history; passes until then only because no view runs TAA`, backends: BOTH },

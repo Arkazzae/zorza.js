@@ -397,3 +397,54 @@ test('taa: the copy into rg11b10ufloat rounds to the nearest value the format ho
     }
   }
 });
+
+test('taa: a vertex-hooked instance draws the invalid velocity with its hook\'s pipeline, its material\'s group, made as the scene loads', async () => {
+  const { engine, labels, fake, restore } = await start();
+  try {
+    engine.post.taa = true;
+    const lift = 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, v.params.k * v.time, 0.0), v.normal, v.tangent); }';
+    const scene = await engine.createScene(
+      { ...content(), meshes: [panel, panel], materials: [{ name: 'grey' }, { name: 'lifted', hook: 'lift', hookParams: { k: 0.5 } }] },
+      { hooks: [{ name: 'lift', wgsl: lift, maxDisplacement: 2, params: { k: 'f32' } }] },
+    );
+    const hooked = labels.filter((l) => l.startsWith('post.taa.movers.hook'));
+    assert.ok(hooked.some((l) => l.endsWith('.static')) && hooked.some((l) => l.endsWith('.skinned')), `made as the scene loads: ${hooked.join()}`);
+    const h = scene.spawn(1, { materials: [1] });
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    const dev = fake.device() as unknown as { createCommandEncoder(...a: unknown[]): { beginRenderPass(p: { label?: string }): Pass & { setPipeline(p: { label?: string }): void; setBindGroup(i: number, g: { label?: string }): void } } };
+    const seen: string[] = [];
+    let draws = 0;
+    const encoder = dev.createCommandEncoder.bind(dev);
+    dev.createCommandEncoder = (...a) => {
+      const e = encoder(...a), begin = e.beginRenderPass.bind(e);
+      e.beginRenderPass = (p) => {
+        const pass = begin(p);
+        if (p.label === 'taa movers') {
+          const draw = pass.drawIndexed.bind(pass), set = pass.setPipeline.bind(pass), group = pass.setBindGroup.bind(pass);
+          pass.drawIndexed = (...x) => { draws++; draw(...x); };
+          pass.setPipeline = (q) => { seen.push(`pipeline ${q.label}`); set(q); };
+          pass.setBindGroup = (i, g) => { if (i === 1) seen.push(`group 1 ${g.label}`); group(i, g); };
+        }
+        return pass;
+      };
+      return e;
+    };
+    // Still in place: the hook moves it with time, so it draws (invalid) every frame.
+    for (let f = 0; f < 3; f++) {
+      seen.length = 0;
+      draws = 0;
+      engine.frame(scene, camera, f * 16);
+      if (f === 0) continue;
+      assert.equal(draws, 1, `frame ${f}: the hooked panel drawn into the velocity`);
+      assert.ok(seen.some((s) => s.startsWith('pipeline post.taa.movers.hook') && s.endsWith('.static')), seen.join());
+      assert.ok(seen.some((s) => s.startsWith('group 1 material set')), `its material's group: ${seen.join()}`);
+    }
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.deepEqual(fake.misuse, []);
+    scene.despawn(h);
+    scene.destroy();
+  } finally {
+    restore();
+  }
+});

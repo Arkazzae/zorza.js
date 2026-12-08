@@ -458,6 +458,46 @@ export function hookForwardWgsl(module: string, def: HookDef): string {
 }
 
 /**
+ * The temporal antialiasing movers' module (shaders/taa-velocity-draw.wgsl.ts) with entry points for a vertex hook's
+ * draws, vs_velocity_static_hook and vs_velocity_skinned_hook: the normal frame decoded and skinned as the depth
+ * module hands it over, the hook's position taken, and the vertex marked invalid (no position of last frame), so the
+ * resolve takes the current sample where the hooked surface is. The time and strides come in the view's hook.
+ */
+export function hookMoversWgsl(module: string, def: HookDef): string {
+  if (!def.vertex) return module;
+  const params = (def.params.length > 0 ? ', hookParamsOf(f.inst.material, u32(velView.hook.y))' : '')
+    + (def.attributes.length > 0 ? ', hookAttributesOf(ha)' : '')
+    + (def.instance.length > 0 ? ', hookInstanceAt(f.inst.transform, u32(velView.hook.z))' : '');
+  const inputs = def.attributes.length > 0 ? ', ha: HookAttrIn' : '';
+  return `${module}
+@vertex
+fn vs_velocity_static_hook(v: StaticIn, @builtin(instance_index) ii: u32${inputs}) -> VelocityOut {
+  let f = fetchInstance(ii);
+  let hooked = hookVertexApply(bindPosition(f, v.position), hookOctDecode(v.normalTangent.xy), hookOctDecode(v.normalTangent.zw), v.uv, hookUserOf(f.inst)${params});
+  return velocityVertex(f, hooked.position, hooked.position, v.uv, true, true);
+}
+
+@vertex
+fn vs_velocity_skinned_hook(v: SkinnedIn, @builtin(instance_index) ii: u32${inputs}) -> VelocityOut {
+  let f = fetchInstance(ii);
+  let s = skinRows(f, v.joints, v.weights);
+  let bind = vec4f(bindPosition(f, v.position), 1.0);
+  let s3 = mat3x3f(s.r0.xyz, s.r1.xyz, s.r2.xyz);
+  let hooked = hookVertexApply(vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind)), hookOctDecode(v.normalTangent.xy) * s3, hookOctDecode(v.normalTangent.zw) * s3, v.uv, hookUserOf(f.inst)${params});
+  return velocityVertex(f, hooked.position, hooked.position, v.uv, true, true);
+}
+
+fn hookOctDecode(e: vec2f) -> vec3f {
+  var n = vec3f(e.x, e.y, 1.0 - abs(e.x) - abs(e.y));
+  let t = max(-n.z, 0.0);
+  n.x += select(t, -t, n.x >= 0.0);
+  n.y += select(t, -t, n.y >= 0.0);
+  return normalize(n);
+}
+${hookText(def, 'velView.hook.x', false)}`;
+}
+
+/**
  * The shadow depth module (shaders/shadow.wgsl.ts shadowDepthWgsl) with a vertex hook composed, for the casters of
  * hooked materials: the vertex entry points decode the normal frame as the forward ones do and hand it to the hook,
  * and the view's uniform carries the frame's time and the material stride (shadow-views.ts writes them after viewProj
