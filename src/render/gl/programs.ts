@@ -33,7 +33,6 @@ import { BASE_VARIANTS, variantHook, variantWord, type FeatureTable } from '../f
 import { createHookRegistry, type HookDef, type HookRegistry } from '../hook-core.ts';
 import { glHookTools } from '../hook-tools.ts';
 import { MAX_HOOKS } from '../hook-core.ts';
-import { glImpostorText } from './impostor-text.ts';
 import { glVertexLayout, type GlVertexLayout } from './vertex.ts';
 
 /** Uniform block binding of the frame uniform. */
@@ -127,6 +126,11 @@ export interface GlPrograms {
   readonly hooks: HookRegistry;
   /** Particle programs by particleKey (src/fx/particles-gl.ts), made by the scenes whose kinds need them. */
   readonly particles: Map<number, GlParticleProgram>;
+  /**
+   * The edit that makes an impostor's forward texts (shaders/gl/impostor-draw.glsl.ts), set by the first scene that
+   * draws one (gl/scene.ts); null before, as no impostor variant starts without it.
+   */
+  impostorText: ((vertex: string, fragment: string) => { vertex: string; fragment: string }) | null;
   /** Programs linked so far (stats.pipelines). */
   linked: number;
 }
@@ -134,7 +138,7 @@ export interface GlPrograms {
 export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: boolean, shadows: boolean, parallel = false): GlPrograms {
   return {
     gl, parallel, rangeCompressed, shadows, layouts: [glVertexLayout('static'), glVertexLayout('skinned')], forward: new Map(), depth: new Map(), variants: [], customVariants: [],
-    glassMip: null, hooks: createHookRegistry(), particles: new Map(), linked: 0,
+    glassMip: null, hooks: createHookRegistry(), particles: new Map(), impostorText: null, linked: 0,
   };
 }
 
@@ -219,9 +223,9 @@ export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number 
 
 function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null): StartedProgram {
   const vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), fragment = forwardFragmentGlsl(o, p.rangeCompressed);
-  // A hooked text, or an impostor's (gl/impostor-text.ts, loaded by the scene that draws one); never both.
+  // A hooked text, or an impostor's (impostorText, set by the scene that draws one before its variants start); never both.
   const texts = hook !== null ? glHookTools().gl.hookForwardGlsl(vertex, fragment, hook)
-    : o.impostor === true ? glImpostorText().impostorForwardGlsl(vertex, fragment) : { vertex, fragment };
+    : o.impostor === true ? p.impostorText!(vertex, fragment) : { vertex, fragment };
   return startProgram(p.gl, `forward ${forwardKey(o)}${hook !== null ? ` hook ${hook.name}` : o.impostor === true ? ' impostor' : ''}`, texts.vertex, texts.fragment);
 }
 

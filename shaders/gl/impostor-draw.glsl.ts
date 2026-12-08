@@ -1,7 +1,7 @@
 // GLSL ES 3.0 twin of shaders/impostor-draw.wgsl.ts: the forward program of a baked impostor's material
 // (materials.ts FEATURE_IMPOSTOR) on WebGL 2, made by editing the forward texts (shaders/gl/forward.glsl.ts) at
 // count-checked anchors (editText), so a change to them cannot drop the impostor silently. Loaded only for a scene
-// that draws an impostor (src/render/gl/impostor-text.ts).
+// that draws an impostor (src/render/gl/scene.ts, which hands it to programs.ts).
 //
 //   vertex    the impostor quad (src/asset/impostor-mesh.ts: four corners of the bounding sphere's cube, so the
 //             instance record's mesh box gives the sphere) drawn as a quad through the sphere's centre facing the

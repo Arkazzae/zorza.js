@@ -29,7 +29,6 @@ import type { LightmapSetDesc, SceneContent } from '../content-types.ts';
 import { createDynamicSetOn, enableDynamicMorphOn, spawnMergedStatics, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
 import { planGlStatics } from './static-plan.ts';
 import { checkImpostorContent } from '../impostor-checks.ts';
-import { loadGlImpostorText } from './impostor-text.ts';
 import { checkMorphWeights, morphTables } from '../morph.ts';
 import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
@@ -557,8 +556,11 @@ export async function buildGlScene(
   }
   // The line code loads only for a scene with SceneOptions.lines (line-draw.ts; the WebGPU side is line-pass.ts).
   const lineDraw = opts.lines === true ? await import('./line-draw.ts') : null;
-  // The impostor text loads only for a scene with an impostor material (impostor-text.ts), before its programs start.
-  if (content.materials.some(m => impostorFeatures(m) !== 0)) await loadGlImpostorText();
+  // The impostor text loads only for a scene with an impostor material (shaders/gl/impostor-draw.glsl.ts), before its
+  // programs start, and goes to the program set (GlPrograms.impostorText).
+  if (content.materials.some(m => impostorFeatures(m) !== 0)) {
+    host.programs.impostorText ??= (await import('../../../shaders/gl/impostor-draw.glsl.ts')).impostorForwardGlsl;
+  }
   // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones,
   // as on WebGPU (renderer.ts).
   const fieldLayout = packInstanceFields(opts.instanceFields);
