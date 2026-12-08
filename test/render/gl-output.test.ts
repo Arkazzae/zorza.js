@@ -379,5 +379,17 @@ test('webgl2 bloom without EXT_color_buffer_float: reported once, nothing linked
     'engine.post: bloom needs float colour targets (EXT_color_buffer_float), which this WebGL 2 context does not offer; the setting has no effect',
     'engine.post: auto exposure needs float colour targets (EXT_color_buffer_float), which this WebGL 2 context does not offer; the setting has no effect',
   ]);
+  assert.equal(engine.stats.gpuErrors, 0, 'a setting the context cannot draw is reported, not counted as a GPU error');
+  engine.destroy();
+});
+
+test('webgl2 temporal antialiasing: reported once, not drawn, not counted as a GPU error', async () => {
+  const { engine, scene, camera, errors } = await start('high', []);
+  assert.equal(engine.caps.taa, false);
+  engine.post.taa = true;
+  for (let i = 0; i < 3; i++) engine.frame(scene, camera, i * 16);
+  assert.deepEqual(errors, ['engine.post: temporal antialiasing is drawn on WebGPU only so far; the setting has no effect']);
+  assert.equal(engine.stats.gpuErrors, 0);
+  assert.deepEqual(engine.stats.taa, { historyFrames: 0, jitterX: 0, jitterY: 0 });
   engine.destroy();
 });

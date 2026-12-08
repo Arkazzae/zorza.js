@@ -386,11 +386,17 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (needDof && dof === null) dof = dofModule!.createGlDof(gl);
       }).catch((error: unknown) => {
         postFailed = true;
-        record.report(`engine.post: bloom or depth of field could not load (${error instanceof Error ? error.message : String(error)})`);
+        notify(`engine.post: bloom or depth of field could not load (${error instanceof Error ? error.message : String(error)})`);
       });
       return postLoading;
     }
     let exposureWasOn = false;
+    // A notice that is no GPU error (a setting this context cannot draw, an effect whose code did not load): to onError
+    // once, as WebGPU's reportError does, and not counted in stats.gpuErrors.
+    const notify = (message: string): void => {
+      if (record.onError !== null) record.onError(message);
+      else console.error('[zorza gl]', message);
+    };
     const unusedPost: UnusedPost[] = [];
     if (!floatColor) {
       unusedPost.push([p => p.bloom > 0, `bloom ${NEEDS_FLOAT}`], [p => p.autoExposure, `auto exposure ${NEEDS_FLOAT}`]);
@@ -559,7 +565,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       for (let i = 0; i < unusedPost.length; i++) {
         if ((postReported & (1 << i)) !== 0 || !unusedPost[i][0](p)) continue;
         postReported |= 1 << i;
-        record.report(`engine.post: ${unusedPost[i][1]}`);
+        notify(`engine.post: ${unusedPost[i][1]}`);
       }
     }
 
