@@ -107,7 +107,7 @@ function content(statics: SceneContent['statics'] = []): SceneContent {
   } as unknown as SceneContent;
 }
 
-test('on the engine: impostor statics load and draw with no late compile; an editable scene and WebGL 2 refuse them', async () => {
+test('on the engine: impostor statics load and draw with no late compile on both backends; an editable scene refuses them', async () => {
   const fake = installFakeWebGpu();
   try {
     const engine = await createEngine(fake.canvas, { tier: 'high' });
@@ -126,7 +126,21 @@ test('on the engine: impostor statics load and draw with no late compile; an edi
   const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const glEngine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
   try {
-    await assert.rejects(glEngine.createScene(content()), /feature bits 0x200000/);
+    // WebGL 2 draws them with the impostor text (shaders/gl/impostor-draw.glsl.ts): six statics, one instanced draw.
+    const statics = Array.from({ length: 6 }, (_, k) => ({ mesh: 0, position: [k * 3, 0, 0] as [number, number, number] }));
+    const scene = await glEngine.createScene(content(statics), { mergeStatics: true });
+    const camera = glEngine.createCamera();
+    camera.position.set([7.5, 0, 40]);
+    const before = gl.calls.length;
+    glEngine.frame(scene, camera, 16);
+    assert.equal(glEngine.stats.lateCompiles, 0);
+    assert.deepEqual(gl.misuse, []);
+    const draws = gl.calls.slice(before).filter(c => c[0] === 'drawElementsInstanced');
+    assert.deepEqual(draws.map(c => c[5]), [6], 'the six impostors in one instanced draw');
+    const sources = gl.named('shaderSource').map(c => c[2] as string);
+    assert.ok(sources.some(t => t.includes('Surface s = impostorSurface();')), 'the fragment shades the impostor\'s surface');
+    assert.ok(sources.some(t => t.includes('v_impCentre = vec4(centre, scale);')), 'the vertex turns the quad to the camera');
+    await assert.rejects(glEngine.createScene(content(), { editable: true }), /not yet drawn in an editable scene/);
   } finally {
     glEngine.destroy();
   }

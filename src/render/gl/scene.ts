@@ -28,13 +28,15 @@ import { createFog, type Fog, type FogSpace } from '../fog.ts';
 import type { LightmapSetDesc, SceneContent } from '../content-types.ts';
 import { createDynamicSetOn, enableDynamicMorphOn, spawnMergedStatics, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
 import { planGlStatics } from './static-plan.ts';
+import { checkImpostorContent } from '../impostor-checks.ts';
+import { loadGlImpostorText } from './impostor-text.ts';
 import { checkMorphWeights, morphTables } from '../morph.ts';
 import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
 import {
   ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, decodeTextures, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP,
   FEATURE_CLEARCOAT_ROUGHNESS_MAP, FEATURE_GLASS, FEATURE_THICKNESS_MAP,
-  FEATURE_TRANSMISSION_MAP, geometryFeatures, materialFeatures, materialGroupKeys, materialHookGroup, materialHookIds, materialHookTextures, materialSamplerState, sampledFormat, samplerKey, type MaterialHook, type MaterialSet,
+  FEATURE_TRANSMISSION_MAP, geometryFeatures, impostorFeatures, materialFeatures, materialGroupKeys, materialHookGroup, materialHookIds, materialHookTextures, materialSamplerState, sampledFormat, samplerKey, type MaterialHook, type MaterialSet,
   type MaterialTables, type SamplerState,
 } from '../materials.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
@@ -522,6 +524,8 @@ export async function buildGlScene(
   checkStatics(content);
   // Visibility bits and view targets (camera views, view-targets.ts): checked, and not yet in editable scenes.
   checkViewContent(content, opts.editable === true);
+  // Baked impostors: on impostor quads, not in editable scenes (impostor-checks.ts), as on WebGPU.
+  checkImpostorContent(content.meshes, content.statics, content.materials, opts.editable === true);
   // Lightmaps are checked before anything is made (their counts, data and the context's limits).
   if (content.lightmaps) checkLightmapSet(content.lightmaps, host.record.caps.maxTextureSize, host.record.caps.maxArrayLayers);
   for (const [i, s] of content.statics.entries()) {
@@ -553,6 +557,8 @@ export async function buildGlScene(
   }
   // The line code loads only for a scene with SceneOptions.lines (line-draw.ts; the WebGPU side is line-pass.ts).
   const lineDraw = opts.lines === true ? await import('./line-draw.ts') : null;
+  // The impostor text loads only for a scene with an impostor material (impostor-text.ts), before its programs start.
+  if (content.materials.some(m => impostorFeatures(m) !== 0)) await loadGlImpostorText();
   // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones,
   // as on WebGPU (renderer.ts).
   const fieldLayout = packInstanceFields(opts.instanceFields);

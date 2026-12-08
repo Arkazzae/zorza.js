@@ -103,6 +103,11 @@ export interface ForwardGlslOptions {
   readonly mapClearcoat?: boolean;
   readonly mapClearcoatRoughness?: boolean;
   readonly mapClearcoatNormal?: boolean;
+  /**
+   * A baked impostor (FEATURE_IMPOSTOR): these texts edited by shaders/gl/impostor-draw.glsl.ts, which src/render/gl/
+   * programs.ts applies; static, without a hook, skin, morph targets or a per-axis scale.
+   */
+  readonly impostor?: boolean;
 }
 
 /**

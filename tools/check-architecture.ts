@@ -231,6 +231,8 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/gl/wgsl-glsl.ts', why: 'portable hooks on WebGL 2: the WGSL to GLSL translator' },
   { path: 'shaders/gl/taa.glsl.ts', why: 'TAA on WebGL 2' },
   { path: 'shaders/gl/ssr.glsl.ts', why: 'SSR on WebGL 2' },
+  { path: 'shaders/gl/impostor-draw.glsl.ts', why: 'baked impostors drawn in a scene on WebGL 2 (MaterialDesc.impostor)' },
+  { path: 'shaders/gl/impostor-view.glsl.ts', why: 'baked impostors on WebGL 2: the view math their text composes' },
 ];
 /**
  * Code whose results must be bit-identical on every machine and browser (§12). Not listed, though

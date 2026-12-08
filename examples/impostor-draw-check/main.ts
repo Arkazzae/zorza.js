@@ -14,7 +14,7 @@
 //   statics      impostor statics with mergeStatics on draw as the same instances spawned (never merged);
 //   no cast      an impostor casts no shadow: the ground behind it matches the ground without it.
 // Every frame also checks that nothing compiled late; ?keep=1 shows every frame read back and logs the checks instead
-// of failing. Run with
+// of failing; ?backend=webgl2 draws every case on WebGL 2 (shaders/gl/impostor-draw.glsl.ts). Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/impostor-draw-check/index.html --frames 3
 
 import { impostorQuad } from '../../src/asset/impostor-mesh.ts';
@@ -34,6 +34,7 @@ function check(name: string, pass: boolean, measured: Record<string, string | nu
 }
 
 const W = 256, H = 256;
+const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const NEAREST = { magFilter: 'nearest', minFilter: 'nearest', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' } as const;
 const LINEAR = { magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' } as const;
 
@@ -87,7 +88,7 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine: Engine = await createEngine(canvas, { tier: s.tier ?? 'low', fixedDt: 1 / 60, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+  const engine: Engine = await createEngine(canvas, { backend: BACKEND, tier: s.tier ?? 'low', fixedDt: 1 / 60, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
   try {
     Object.assign(engine.post, { dither: 0, grain: 0 });
     const scene = await engine.createScene(s.content, { mergeStatics: s.merge === true });

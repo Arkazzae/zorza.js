@@ -25,13 +25,15 @@ import { FrameStruct } from '../frame-uniforms.ts';
 import {
   ALPHA_BLEND, ALPHA_MASK, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_ALL, FEATURE_CLEARCOAT_MAP,
   FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP, FEATURE_COLORS, FEATURE_DISPERSION, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS,
-  FEATURE_GLASS_FALLBACK, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_SECONDARY_UV, FEATURE_THICKNESS_MAP, FEATURE_TRANSMISSION_MAP, FEATURE_SPECULAR, FEATURE_SPECULAR_SHIFT, FEATURE_STRETCH, SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP,
+  FEATURE_GLASS_FALLBACK, FEATURE_IMPOSTOR, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_SECONDARY_UV, FEATURE_THICKNESS_MAP, FEATURE_TRANSMISSION_MAP, FEATURE_SPECULAR, FEATURE_SPECULAR_SHIFT, FEATURE_STRETCH, SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP,
   SPECULAR_WEIGHT_MAP, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT, UVX_ALL,
   UVX_EMISSIVE, UVX_NORMAL, UVX_ORM,
 } from '../materials.ts';
 import { BASE_VARIANTS, variantHook, variantWord, type FeatureTable } from '../forward-variants.ts';
 import { createHookRegistry, type HookDef, type HookRegistry } from '../hook-core.ts';
 import { glHookTools } from '../hook-tools.ts';
+import { MAX_HOOKS } from '../hook-core.ts';
+import { glImpostorText } from './impostor-text.ts';
 import { glVertexLayout, type GlVertexLayout } from './vertex.ts';
 
 /** Uniform block binding of the frame uniform. */
@@ -42,7 +44,7 @@ export const POST_BINDING = 1;
 /** Feature bits the WebGL 2 forward programs draw. */
 const SUPPORTED = TEX_ALL | UVX_ALL | UNLIT | FEATURE_COLORS | FEATURE_STRETCH | FEATURE_MIRROR | FEATURE_MORPH | FEATURE_ADDITIVE | FEATURE_SPECULAR
   | FEATURE_FOG | FEATURE_BASE_UV | FEATURE_SECONDARY_UV | FEATURE_DISPLAY_COLOR | FEATURE_GLASS | FEATURE_TRANSMISSION_MAP | FEATURE_THICKNESS_MAP
-  | FEATURE_DISPERSION | FEATURE_GLASS_FALLBACK | FEATURE_CLEARCOAT_ALL;
+  | FEATURE_DISPERSION | FEATURE_GLASS_FALLBACK | FEATURE_CLEARCOAT_ALL | FEATURE_IMPOSTOR;
 
 /** Bits named in a refusal before the bits beyond SUPPORTED (none at present). */
 const FEATURE_NAMES: readonly (readonly [number, string])[] = [];
@@ -139,11 +141,12 @@ export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: bo
 /** The program a word draws with. An unlit one samples its base colour only: its other textures change nothing. */
 export function optionsOf(word: number, layout: number, alpha: number, customEnvironment = false): ForwardGlslOptions {
   const unlit = (word & UNLIT) !== 0, lit = !unlit, specular = (word & FEATURE_SPECULAR) >> FEATURE_SPECULAR_SHIFT;
-  // An unlit material is never glass (materials.ts hasGlass).
-  const glass = lit && (word & FEATURE_GLASS) !== 0;
+  // An unlit material is never glass (materials.ts hasGlass). An impostor reads its normal-depth atlas in the ORM slot,
+  // lit or not (shaders/gl/impostor-draw.glsl.ts).
+  const glass = lit && (word & FEATURE_GLASS) !== 0, impostor = (word & FEATURE_IMPOSTOR) !== 0;
   return {
     skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, alpha, unlit,
-    mapBase: (word & TEX_BASE) !== 0, mapNormal: lit && (word & TEX_NORMAL) !== 0, mapOrm: lit && (word & TEX_ORM) !== 0,
+    mapBase: (word & TEX_BASE) !== 0, mapNormal: lit && (word & TEX_NORMAL) !== 0, mapOrm: (lit || impostor) && (word & TEX_ORM) !== 0,
     mapEmissive: lit && (word & TEX_EMISSIVE) !== 0,
     uvxNormal: lit && (word & TEX_NORMAL) !== 0 && (word & UVX_NORMAL) !== 0, uvxOrm: lit && (word & TEX_ORM) !== 0 && (word & UVX_ORM) !== 0,
     uvxEmissive: lit && (word & TEX_EMISSIVE) !== 0 && (word & UVX_EMISSIVE) !== 0,
@@ -160,6 +163,7 @@ export function optionsOf(word: number, layout: number, alpha: number, customEnv
     // KHR_materials_clearcoat (materials.ts clearcoatFeatures: lit materials only, never glass).
     clearcoat: lit && (word & FEATURE_CLEARCOAT) !== 0, mapClearcoat: lit && (word & FEATURE_CLEARCOAT_MAP) !== 0,
     mapClearcoatRoughness: lit && (word & FEATURE_CLEARCOAT_ROUGHNESS_MAP) !== 0, mapClearcoatNormal: lit && (word & FEATURE_CLEARCOAT_NORMAL_MAP) !== 0,
+    impostor,
   };
 }
 
@@ -202,15 +206,23 @@ function startDepth(p: GlPrograms, o: ShadowDepthGlslOptions, hook: HookDef | nu
   return startProgram(p.gl, `shadow depth ${depthKey(o)}${hook !== null ? ` hook ${hook.name}` : ''}`, texts.vertex, texts.fragment);
 }
 
-/** A program's key: forwardKey's bits, and the hook's id above them (hooks.ts HookDef.id; 0 without one). */
+/**
+ * What composes into a program's text above forwardKey's bits: a hook's id (hooks.ts HookDef.id, at most MAX_HOOKS),
+ * or for an impostor, which takes no hook (materials.ts), IMPOSTOR_TEXT, an id no hook has.
+ */
+const IMPOSTOR_TEXT = MAX_HOOKS + 1;
+
+/** A program's key: forwardKey's bits, and above them the hook's id or IMPOSTOR_TEXT (0 for neither). */
 export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number {
-  return forwardKey(o) + (hook !== null ? hook.id * 2 ** 32 : 0);
+  return forwardKey(o) + (hook !== null ? hook.id : o.impostor === true ? IMPOSTOR_TEXT : 0) * 2 ** 32;
 }
 
 function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null): StartedProgram {
   const vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), fragment = forwardFragmentGlsl(o, p.rangeCompressed);
-  const texts = hook !== null ? glHookTools().gl.hookForwardGlsl(vertex, fragment, hook) : { vertex, fragment };
-  return startProgram(p.gl, `forward ${forwardKey(o)}${hook !== null ? ` hook ${hook.name}` : ''}`, texts.vertex, texts.fragment);
+  // A hooked text, or an impostor's (gl/impostor-text.ts, loaded by the scene that draws one); never both.
+  const texts = hook !== null ? glHookTools().gl.hookForwardGlsl(vertex, fragment, hook)
+    : o.impostor === true ? glImpostorText().impostorForwardGlsl(vertex, fragment) : { vertex, fragment };
+  return startProgram(p.gl, `forward ${forwardKey(o)}${hook !== null ? ` hook ${hook.name}` : o.impostor === true ? ' impostor' : ''}`, texts.vertex, texts.fragment);
 }
 
 /** Checks a started depth program and reads what its draws set. */
@@ -281,8 +293,9 @@ function planVariant(p: GlPrograms, features: FeatureTable, variant: number, whe
   const problem = unsupportedFeatures(word);
   if (problem !== null) fail(`${where} needs ${problem}, which the WebGL 2 renderer does not draw yet; use the WebGPU backend for it`);
   const layout = (base / 6) | 0, alpha = ((base % 6) / 2) | 0, doubleSided = base & 1;
-  // Mirrored casters share the depth program: no depth program culls a face. Glass casts no shadow (materials.ts).
-  const depth = p.shadows && alpha !== ALPHA_BLEND && (word & FEATURE_GLASS) === 0
+  // Mirrored casters share the depth program: no depth program culls a face. Glass and impostors cast no shadow
+  // (materials.ts: an impostor's noCastOf).
+  const depth = p.shadows && alpha !== ALPHA_BLEND && (word & (FEATURE_GLASS | FEATURE_IMPOSTOR)) === 0
     ? { skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, mask: alpha === ALPHA_MASK, morph: (word & FEATURE_MORPH) !== 0 } : null;
   // A custom variant's hook (forward-variants.ts customIndex), registered by the scene that named it (gl/scene.ts).
   const hookId = variantHook(features, variant);
