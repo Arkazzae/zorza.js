@@ -83,7 +83,7 @@ test('each post setting that needs the HDR scene colour sends the frame the HDR 
   const hdr: [string, Partial<PostSettings>][] = [
     ['off', { directOutput: false }], ['bloom', { bloom: 0.04 }], ['depth of field', { depthOfField: true }], ['auto exposure', { autoExposure: true }],
     ['vignette', { vignette: 0.3 }], ['grain', { grain: 0.05 }], ['debug ramp', { debugRamp: true }], ['dynamic resolution', { dynamicResolution: true }],
-    ['render scale', { renderScale: 0.75 }],
+    ['render scale', { renderScale: 0.75 }], ['temporal antialiasing', { taa: true }], ['screen-space reflections', { ssr: true }],
   ];
   for (const [what, change] of hdr) assert.equal(directSettingsOk(settings(change as Partial<PostSettings>), 1), false, what);
   assert.equal(directSettingsOk(settings({ lutStrength: 1 } as Partial<PostSettings>, false), 1), false, 'a colour LUT');

@@ -37,6 +37,7 @@ The output pass divides each scene sample by its coverage, applies exposure, ton
 | `backend`, `skippedBackends` | readonly properties | The backend that started, and each backend `'auto'` skipped with the stage that failed and the reason |
 | `stats`, `knobs`, `caps`, `clock`, `post`, `destroyed` | readonly properties | Preallocated [stats](../stats.md), tier knobs, adapter caps, frame clock, mutable `PostSettings`, teardown state |
 | `setColorLut(lut)` | `(lut: ColorLut \| null) => void` | Upload 3D color LUT (`null` = neutral); load-time call |
+| `cut()` | `void` | A camera cut: the next frame's temporal antialiasing (`post.taa`) starts its history afresh. Camera views cut one view with `ViewList.cut` |
 | `createEnvironment(source, options?)` | `Promise<Environment>` | Bake diffuse irradiance and specular reflections from [HDR or sRGB pixels](../../guides/lights-and-shadows.md#reflection-environments) |
 | `defaultEnvironment` | `Environment` | The engine-owned studio shared by scenes that use the default |
 | `createScene(content, options?)` | `Promise<Scene>` | Uploads scene resources and compiles all needed pipelines |

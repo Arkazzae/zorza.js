@@ -194,6 +194,11 @@ export interface Stats {
   opaqueColorBytes: number;
   /** Particles (ARCHITECTURE §18). Their draws, triangles and bytes are also in drawCalls, triangles and uploadBytes. */
   particles: ParticleStats;
+  /**
+   * Temporal antialiasing this frame (PostSettings.taa; zero when it did not run): frames since its history started
+   * afresh (0 on such a frame) and the projection's sub-pixel jitter in pixels of the render target.
+   */
+  taa: { historyFrames: number; jitterX: number; jitterY: number };
 }
 
 export interface StatsHistory {
@@ -234,6 +239,7 @@ export function createStats(): Stats {
     attachments: 0, attachmentsVisited: 0, attachmentsResolved: 0, attachmentsSheared: 0, anchors: 0, anchorsVisible: 0,
     opaqueColor: 0, opaqueDepth: 0, opaqueColorBytes: 0,
     particles: { emitters: 0, live: 0, drawn: 0, spawned: 0, dropped: 0, sorted: 0, draws: 0, uploadBytes: 0 },
+    taa: { historyFrames: 0, jitterX: 0, jitterY: 0 },
   };
 }
 

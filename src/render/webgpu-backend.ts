@@ -44,6 +44,7 @@ export async function createWebGpuBackend(gpu: Gpu, knobs: QualityKnobs, opts: R
       release: (list) => releaseRenderViews(list as RenderViews),
     },
     finishFrameStats: (clock) => finishFrameStats(r, clock),
+    cut: () => { if (r.post.taa !== null) r.post.taa.reset = true; },
     // Scene edits (RFC 22): what edit-webgpu.ts applies; it refuses the rest of a plan by name. Only an editable scene
     // is edited, and its createScene loaded the applier.
     prepareEdit: (scene, plan) => edits!.prepareSceneEdit(r, scene, plan),

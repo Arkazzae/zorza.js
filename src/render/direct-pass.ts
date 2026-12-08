@@ -145,7 +145,8 @@ export function recordDirectBundles(
  */
 export function directSettingsOk(post: PostChain, maxRenderScale: number): boolean {
   const s = post.settings;
-  return s.directOutput && s.bloom <= 0 && !s.depthOfField && !s.autoExposure && s.vignette <= 0 && s.grain <= 0 && !s.debugRamp
+  // Temporal antialiasing and screen-space reflections read the HDR scene colour, as bloom and depth of field do.
+  return s.directOutput && s.bloom <= 0 && !s.depthOfField && !s.autoExposure && !s.taa && !s.ssr && s.vignette <= 0 && s.grain <= 0 && !s.debugRamp
     && (post.lutNeutral || s.lutStrength <= 0) && !s.dynamicResolution && Math.min(s.renderScale, maxRenderScale) >= 1;
 }
 

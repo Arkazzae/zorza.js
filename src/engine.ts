@@ -537,6 +537,12 @@ export interface Engine {
   readonly post: PostSettings;
   /** Replaces the colour-grading LUT (null = neutral). Uploads; call at load or on a scene change, not per frame. */
   setColorLut(lut: ColorLut | null): void;
+  /**
+   * A camera cut: the next frame's temporal antialiasing (PostSettings.taa) starts its history afresh, as at its first
+   * frame, so nothing of the old shot lingers. A camera view list cuts one view with ViewList.cut. Does nothing when
+   * TAA is off.
+   */
+  cut(): void;
   /** The built-in studio used by scenes without SceneOptions.environment. */
   readonly defaultEnvironment: Environment;
   /** Bakes a shared environment from linear HDR or sRGB pixels. Call during loading. */
@@ -1151,6 +1157,9 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     get destroyed() { return st === null; },
     setColorLut(lut) {
       if (st !== null) st.backend.setColorLut(lut);
+    },
+    cut() {
+      st?.backend.cut?.();
     },
     async createEnvironment(source, environmentOptions) {
       const e = st ?? destroyedEngine('createEnvironment');

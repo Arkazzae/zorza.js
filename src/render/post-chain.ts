@@ -25,6 +25,8 @@ import { executeBloomDown, executeBloomUp, initBloomPass, lastBloomDesc, resizeB
 import { bindExposurePass, createExposureState, executeExposurePass, initExposurePass, type ExposurePass } from './post-exposure-pass.ts';
 import { bindDepthResolve, executeDepthResolve, initDepthResolve, type DepthResolvePass } from './post-depth-pass.ts';
 import { executeDofPass, initDofPass, resizeDofPass, type DofPass } from './post-dof-pass.ts';
+// Temporal antialiasing loads with the first scene or frame that turns it on (renderer.ts loadTaa): types only here.
+import type { TaaFrame } from './taa-frame.ts';
 
 /**
  * GPU timer slots of the post passes. 0 main and 1 output (renderer.ts) and 2 shadows (the shadow
@@ -70,6 +72,11 @@ export interface PostChain {
   exposure: ExposurePass | null;
   depth: DepthResolvePass | null;
   dof: DofPass | null;
+  /** Temporal antialiasing and its functions, once loaded (renderer.ts loadTaa); null before. */
+  taa: TaaFrame | null;
+  taaFns: typeof import('./taa-frame.ts') | null;
+  /** The resolve runs this frame (PostSettings.taa, loaded, a frame with a post chain). */
+  taaOn: boolean;
   lut: GPUTexture;
   lutDesc: GPUTextureDescriptor;
   lutView: GPUTextureView;
@@ -81,7 +88,7 @@ export interface PostChain {
   /** Resolved for this frame by preparePost. */
   scale: number;
   flags: number;
-  /** The main pass must store its depth this frame (a consumer reads the scene depth). */
+  /** The main pass must store its depth this frame (a consumer reads the scene depth: depth of field, the temporal resolve). */
   needsDepth: boolean;
   dynresOn: boolean;
   exposureOn: boolean;
@@ -113,7 +120,7 @@ export function createPostChain(
     settings: createPostSettings(), knobs, buffer, f32, u32: new Uint32Array(f32.buffer), frame: createPostFrame(), exposureState, black,
     dynres: createDynRes(maxScale),
     dynresConfig: { minScale: Math.min(knobs.minRenderScale, maxScale), maxScale, targetMs: 14 },
-    bloom: null, exposure: null, depth: null, dof: null,
+    bloom: null, exposure: null, depth: null, dof: null, taa: null, taaFns: null, taaOn: false,
     lut, lutDesc, lutView, lutSize: LUT_DEFAULT_SIZE, lutNeutral: true,
     inputs: { postBuffer: buffer, bloomView: black, lutView, dofView: black, exposureState },
     outputDirty: true, scale: maxScale, flags: 0, needsDepth: false, dynresOn: false, exposureOn: false, timerSamples: 0,
@@ -221,11 +228,24 @@ export function preparePost(
     }
     bindExposurePass(device, chain.exposure!, bloom.views[bloom.mips - 1], chain.buffer, chain.exposureState);
   }
-  chain.needsDepth = (flags & FLAG_DOF) !== 0;
+  // Temporal antialiasing (taa-frame.ts), once loaded with this format's copy (renderer.ts loadTaa). Off, its targets
+  // are freed, and the next frame with it on starts afresh.
+  const taa = chain.taa;
+  chain.taaOn = s.taa && taa !== null && taa.copyPipelines.has(t.colorFormat);
+  if (chain.taaOn) {
+    chain.taaFns!.resizeTaaFrame(device, mem, taa!, t.width, t.height);
+    const blend = s.taaBlend;
+    taa!.pass.data[6] = blend > 0 && blend <= 1 ? blend : 0.1;
+  } else if (taa !== null && taa.width !== 0) {
+    chain.taaFns!.releaseTaaFrame(mem, taa);
+  }
+  chain.needsDepth = (flags & FLAG_DOF) !== 0 || chain.taaOn;
   t.sceneDepthValid = false;
   if (chain.needsDepth) {
     ensureSceneDepth(device, mem, t);
     if (chain.depth) bindDepthResolve(device, chain.depth, t);
+  }
+  if ((flags & FLAG_DOF) !== 0) {
     if (resizeDofPass(device, mem, chain.dof!, canvasW, canvasH, t.sceneView!, t.sceneDepthView!)) {
       chain.inputs.dofView = chain.dof!.resultView!;
       chain.outputDirty = true;
@@ -264,20 +284,24 @@ export function executePost(chain: PostChain, encoder: GPUCommandEncoder, t: Ren
   const flags = chain.flags, ts = chain.ts;
   const reps = Math.max(1, Math.min(64, chain.settings.passRepeat | 0));
   let mask = 0;
-  if (chain.needsDepth) {
+  // The scene depth, then the temporal resolve (which writes the scene colour the later passes read), then depth of field.
+  if (chain.needsDepth && chain.depth) {
+    for (let r = 0; r < reps; r++) {
+      chain.depth.desc.timestampWrites = ts !== null && r === reps - 1 ? ts.depth.both : undefined;
+      executeDepthResolve(chain.depth, encoder, t);
+    }
+    mask |= 1 << PASS_DEPTH;
+  }
+  if (chain.needsDepth) t.sceneDepthValid = true;
+  if (chain.taaOn) chain.taaFns!.encodeTaaFrame(chain.taa!, encoder, t.sceneView!, t.colorFormat, t.sceneDepthView!, t.renderWidth, t.renderHeight);
+  if ((flags & FLAG_DOF) !== 0) {
     const dof = chain.dof!;
     for (let r = 0; r < reps; r++) {
       const timed = ts !== null && r === reps - 1;
-      if (chain.depth) {
-        chain.depth.desc.timestampWrites = timed ? ts.depth.both : undefined;
-        executeDepthResolve(chain.depth, encoder, t);
-      }
       dof.passes[0].timestampWrites = timed ? ts.dof.begin : undefined;
       dof.passes[2].timestampWrites = timed ? ts.dof.end : undefined;
       executeDofPass(dof, encoder);
     }
-    if (chain.depth) mask |= 1 << PASS_DEPTH;
-    t.sceneDepthValid = true;
     mask |= 1 << PASS_DOF;
   }
   const bloomOn = (flags & FLAG_BLOOM) !== 0, exposureOn = (flags & FLAG_AUTO_EXPOSURE) !== 0;

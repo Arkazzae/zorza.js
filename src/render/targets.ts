@@ -34,8 +34,11 @@ export interface RenderTargets {
   readonly colorFormat: GPUTextureFormat;
   /** Largest render scale; the targets are allocated for it. */
   readonly maxScale: number;
-  /** Depth is created with TEXTURE_BINDING so post effects can read it. */
-  readonly depthReadable: boolean;
+  /**
+   * Depth is created with TEXTURE_BINDING so post effects can read it: depth of field where the tier has it, and
+   * temporal antialiasing, which turns it on (and the targets are made again) the first frame it runs.
+   */
+  depthReadable: boolean;
   /** The scene colour is created with COPY_SRC: a camera view copies it into its texture target (views-webgpu.ts). */
   readonly copySource: boolean;
   /** Canvas size the targets were allocated for. */

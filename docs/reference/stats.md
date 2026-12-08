@@ -77,6 +77,7 @@ Both records share the `CpuSplit` layout (in ms); `cpuMsP50`, `cpuMsP95`, and `c
 | Clusters | `clustered` (`0 \| 1`), `clusterEntries`, `clusterOverflow`, `clusterUploadBytes` |
 | Lifecycle & attachments | `instancesAlive`, `instanceSlots`, `instanceSlotsFree`, `instancesSpawned`, `instancesRemoved`, `dynamicSortRebuilds`, `instanceGenerationWraps`, `attachments`, `attachmentsVisited`, `attachmentsResolved`, `attachmentsSheared`, `anchors`, `anchorsVisible` |
 | Particles (`stats.particles`) | `emitters`, `live`, `drawn`, `spawned`, `dropped`, `sorted`, `draws`, `uploadBytes` |
+| Temporal antialiasing (`stats.taa`) | `historyFrames` (frames since its history started afresh, `0` on such a frame), `jitterX`, `jitterY` (the projection's sub-pixel offset in pixels of the render target); all `0` on a frame it did not run |
 
 ## Test harness record (`__zorza`)
 

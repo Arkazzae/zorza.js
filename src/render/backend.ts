@@ -118,6 +118,8 @@ export interface RenderBackend<S extends SceneCore = SceneCore, E extends Prepar
   readonly views?: ViewBackend<S>;
   /** Closes the frame's stats after the engine has filled its CPU times. */
   finishFrameStats(clock: { frame: number; frameMs: number }): void;
+  /** Engine.cut: the next frame's temporal history starts afresh (a backend without TAA ignores it). */
+  cut?(): void;
   /**
    * The load phase of an edit (RFC 22) of a scene created with SceneOptions.editable: makes what `plan` needs in a
    * child scope of the scene's, changing nothing that draws. Rejects after freeing what it made.
