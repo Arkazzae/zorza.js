@@ -70,15 +70,37 @@ export function lookAt(cam: Camera, ex: number, ey: number, ez: number, tx: numb
 export function updateCamera(cam: Camera, aspect: number): void {
   cam.aspect = aspect;
   mat4.lookAt(cam.view, cam.position, cam.target, cam.up);
-  if (cam.projection === 'perspective') mat4.perspectiveReverseZ(cam.proj, cam.fovY, aspect, cam.near);
-  else {
-    checkProjection(cam);
-    const h = cam.height * 0.5, w = h * aspect;
-    mat4.orthographicReverseZ(cam.proj, -w, w, -h, h, cam.near, cam.far);
-  }
+  if (cam.projection !== 'perspective') checkProjection(cam);
+  project(cam);
   mat4.mul(cam.viewProj, cam.proj, cam.view);
   mat4.invert(cam.invViewProj, cam.viewProj);
   mat4.frustumPlanes(cam.planes, cam.viewProj);
+}
+
+/**
+ * cam.proj from the camera's own fields, as mat4.perspectiveReverseZ and mat4.orthographicReverseZ write it. It
+ * takes no numbers: the orthographic bounds computed here and passed to mat4.orthographicReverseZ were boxed, 80 B a
+ * frame, whenever V8 left that call in place, which depends on what else updateCamera's caller inlined.
+ */
+function project(cam: Camera): void {
+  const out = cam.proj, aspect = cam.aspect;
+  out.fill(0);
+  if (cam.projection === 'perspective') {
+    const f = 1 / Math.tan(cam.fovY * 0.5);
+    out[0] = f / aspect;
+    out[5] = f;
+    out[11] = -1;
+    out[14] = cam.near;
+    return;
+  }
+  const h = cam.height * 0.5, w = h * aspect, left = -w, right = w, bottom = -h, top = h, near = cam.near, far = cam.far;
+  out[0] = 2 / (right - left);
+  out[5] = 2 / (top - bottom);
+  out[10] = 1 / (far - near);
+  out[12] = -(right + left) / (right - left);
+  out[13] = -(top + bottom) / (top - bottom);
+  out[14] = far / (far - near);
+  out[15] = 1;
 }
 
 /** Throws EngineError for an unknown projection or orthographic values that give no view volume. */

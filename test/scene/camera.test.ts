@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { createCamera, lookAt, updateCamera, type Camera, type CameraProjection } from '../../src/scene/camera.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import * as ray from '../../src/core/math/ray.ts';
+import * as mat4 from '../../src/core/math/mat4.ts';
 import { rayFromCss } from '../../src/input/picking.ts';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -180,11 +181,32 @@ test('option checks: an unknown projection or an empty orthographic volume throw
   assert.throws(() => updateCamera(cam, 1), /projection/);
 });
 
-test('updateCamera allocates nothing under either projection', () => {
-  // In a process of its own with synchronous V8 tiering, so warmup does not race background compilation.
+test('updateCamera allocates nothing under either projection, also when V8 inlines less', () => {
+  // In a process of its own with synchronous V8 tiering, so warmup does not race background compilation. The second
+  // run limits inlining as a caller that already inlined much does: the orthographic bounds once went to
+  // mat4.orthographicReverseZ as arguments there and were boxed, 80 B a frame.
   const script = fileURLToPath(new URL('./camera-alloc-probe.ts', import.meta.url));
   const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
-  const run = spawnSync(process.execPath, [...flags, script], { encoding: 'utf8', timeout: 120_000 });
-  assert.ifError(run.error);
-  assert.equal(run.status, 0, run.stderr || run.signal || 'camera allocation probe failed');
+  for (const extra of [[], ['--max-inlined-bytecode-size=100']]) {
+    const run = spawnSync(process.execPath, [...flags, ...extra, script], { encoding: 'utf8', timeout: 120_000 });
+    assert.ifError(run.error);
+    assert.equal(run.status, 0, `${extra.join(' ') || 'default flags'}: ${run.stderr || run.signal || 'camera allocation probe failed'}`);
+  }
+});
+
+test('updateCamera projects exactly as mat4.perspectiveReverseZ and mat4.orthographicReverseZ do', () => {
+  const expected = new Float32Array(16);
+  for (const aspect of [1, 1.5, 16 / 9, 0.37, 1920 / 1083]) {
+    for (const [fovY, height, near, far] of [[0.87, 10, 0.1, 1000], [Math.PI / 3, 2.5, 0.5, 300], [1.2, 7.3, 0.013, 49.9]]) {
+      const cam = createCamera({ fovY, height, near, far });
+      updateCamera(cam, aspect);
+      mat4.perspectiveReverseZ(expected, fovY, aspect, near);
+      assert.deepEqual(cam.proj, expected, `perspective ${fovY} ${aspect} ${near}`);
+      cam.projection = 'orthographic';
+      updateCamera(cam, aspect);
+      const h = height * 0.5, w = h * aspect;
+      mat4.orthographicReverseZ(expected, -w, w, -h, h, near, far);
+      assert.deepEqual(cam.proj, expected, `orthographic ${height} ${aspect} ${near} ${far}`);
+    }
+  }
 });
