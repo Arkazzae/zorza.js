@@ -558,7 +558,9 @@ export function enableDynamicMorphOn<S extends DynamicStores>(set: DynamicSet<S>
 }
 
 const STORE_LABELS: readonly string[] = ['dynamic records', 'dynamic transforms', 'dynamic draw order'];
-const STORE_USAGE = 0x80 | 0x8; // GPUBufferUsage.STORAGE | COPY_DST, as numbers: no WebGPU global at module load.
+// GPUBufferUsage.STORAGE | COPY_DST | COPY_SRC (temporal antialiasing copies last frame's transforms, taa-frame.ts), as
+// numbers: no WebGPU global at module load.
+const STORE_USAGE = 0x80 | 0x8 | 0x4;
 
 /**
  * The WebGPU stores of a new set: storage buffers of the first sizes, made in store order, and the draw group

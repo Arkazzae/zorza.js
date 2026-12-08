@@ -98,6 +98,11 @@ import { createAmbient, type Ambient, type AmbientDesc } from './ambient.ts';
 
 /** Default static chunk edge in metres. */
 export const DEFAULT_CHUNK_SIZE = 16;
+/**
+ * The joint rows' usage: GPUBufferUsage.STORAGE | COPY_DST | COPY_SRC (temporal antialiasing copies last frame's,
+ * taa-frame.ts), as numbers: no WebGPU global at module load.
+ */
+const JOINT_USAGE = 0x80 | 0x8 | 0x4;
 
 export const PASS_MAIN = 0;
 export const PASS_OUTPUT = 1;
@@ -729,7 +734,7 @@ async function buildRenderScene(
   const jointCount = IDENTITY_JOINTS + (opts.jointCapacity ?? 1024);
   const joints = new Float32Array(jointCount * JOINT_FLOATS);
   for (let j = 0; j < jointCount; j++) joints[j * 12] = joints[j * 12 + 5] = joints[j * 12 + 10] = 1;
-  const jointBuffer = createBufferWithData(device, mem, 'joints', joints, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+  const jointBuffer = createBufferWithData(device, mem, 'joints', joints, JOINT_USAGE);
   // Static skinned meshes draw in bind pose from a separate, never-reallocated identity block.
   const staticJoints = createBufferWithData(device, mem, 'joints.static', joints.subarray(0, IDENTITY_JOINTS * JOINT_FLOATS), GPUBufferUsage.STORAGE);
 
@@ -874,7 +879,7 @@ async function buildRenderScene(
  */
 export function allocateJoints(r: Renderer, scene: RenderScene, count: number): number {
   return allocateJointRange(scene, count, (joints) => {
-    scene.jointBuffer = replaceBuffer(r.device, scene.mem, scene.jointBuffer, 'joints', joints.byteLength, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+    scene.jointBuffer = replaceBuffer(r.device, scene.mem, scene.jointBuffer, 'joints', joints.byteLength, JOINT_USAGE);
     r.device.queue.writeBuffer(scene.jointBuffer, 0, joints);
     setDynamicJointBuffer(scene.dynamic, scene.jointBuffer);
   });

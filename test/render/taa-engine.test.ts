@@ -3,7 +3,8 @@
 // jitters what the shaders read while the Camera stays as it is, counts its history and starts afresh on a cut, a
 // render-rectangle change and a return after it was off, which also frees its targets; the direct way is left for the
 // HDR one, and turned off its targets go on either way; at the low tier the targets are made again with a readable
-// depth. examples/taa-* (the fixture pages) hold the images on a GPU.
+// depth; moving instances draw their own velocity, from last frame's transforms copied before the frame's upload.
+// examples/taa-* (the fixture pages) hold the images on a GPU.
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
@@ -175,6 +176,78 @@ test('taa turned off: its targets go also when the frames after draw straight in
     assert.equal(engine.stats.direct, true, 'off: straight into the canvas again');
     assert.deepEqual(taaTextures(), []);
     assert.deepEqual(engine.stats.taa, { historyFrames: 0, jitterX: 0, jitterY: 0 });
+    scene.destroy();
+  } finally {
+    restore();
+  }
+});
+
+type Refs = { label?: string; refs?: Refs[] };
+type Pass = { drawIndexed(...a: unknown[]): void };
+
+test('taa: moving instances draw their velocity, from last frame\'s transforms copied in a submit before the frame\'s upload', async () => {
+  const { engine, labels, fake, restore } = await start();
+  try {
+    engine.post.taa = true;
+    const scene = await engine.createScene({ ...content(), meshes: [panel, panel] });
+    for (const name of ['post.taa.movers.static', 'post.taa.movers.skinned']) assert.ok(labels.includes(name), `${name}: load work`);
+    const h = scene.spawn(1);
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    // What the queue is asked, in order: a submit that copies into the previous transforms is the snapshot.
+    const dev = fake.device() as unknown as {
+      queue: { writeBuffer(b: Refs, ...a: unknown[]): void; submit(list: Refs[]): void };
+      createCommandEncoder(...a: unknown[]): { beginRenderPass(p: { label?: string }): Pass };
+    };
+    const events: string[] = [];
+    let moverDraws = 0;
+    const write = dev.queue.writeBuffer.bind(dev.queue), submit = dev.queue.submit.bind(dev.queue);
+    dev.queue.writeBuffer = (b, ...a) => { events.push(`write ${b.label}`); write(b, ...a); };
+    dev.queue.submit = (list) => {
+      const snap = list.some((cb) => cb.refs?.some((r) => r.label === 'taa previous transforms'));
+      events.push(snap ? 'snapshot' : 'submit');
+      submit(list);
+    };
+    const encoder = dev.createCommandEncoder.bind(dev);
+    dev.createCommandEncoder = (...a) => {
+      const e = encoder(...a), begin = e.beginRenderPass.bind(e);
+      e.beginRenderPass = (p) => {
+        const pass = begin(p);
+        if (p.label === 'taa movers') { const draw = pass.drawIndexed.bind(pass); pass.drawIndexed = (...x) => { moverDraws++; draw(...x); }; }
+        return pass;
+      };
+      return e;
+    };
+    for (let f = 0; f < 3; f++) {
+      events.length = 0;
+      moverDraws = 0;
+      scene.setPosition(h, 0.1 * f, 0, 0);
+      engine.frame(scene, camera, f * 16);
+      const snap = events.indexOf('snapshot'), upload = events.indexOf('write dynamic transforms');
+      assert.ok(snap >= 0 && upload >= 0 && snap < upload, `frame ${f}: ${events.join()}`);
+      assert.equal(events.lastIndexOf('snapshot'), snap, 'one snapshot a frame');
+      assert.equal(moverDraws, 1, `frame ${f}: the moving panel drawn into the velocity`);
+    }
+    // A stretched instance is placed by another program (the stretch variants): it keeps the camera's motion for now.
+    const stretched = await engine.createScene({ ...content(), meshes: [panel, panel, panel] }, { stretch: [2] });
+    const a = stretched.spawn(1), b = stretched.spawn(2);
+    for (let f = 0; f < 2; f++) {
+      moverDraws = 0;
+      stretched.setPosition(a, 0.1 * f, 0, 0);
+      stretched.setTransformAxes(b, -0.1 * f, 0, 0, 0, 0, 0, 1, 2, 1, 1);
+      engine.frame(stretched, camera, 48 + f * 16);
+    }
+    assert.equal(moverDraws, 1, 'the plain panel only');
+    stretched.destroy();
+    // Off: no snapshot and no movers' pass.
+    engine.post.taa = false;
+    events.length = 0;
+    moverDraws = 0;
+    scene.setPosition(h, 1, 0, 0);
+    engine.frame(scene, camera, 64);
+    assert.ok(!events.includes('snapshot') && moverDraws === 0, events.join());
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.deepEqual(fake.misuse, []);
     scene.destroy();
   } finally {
     restore();

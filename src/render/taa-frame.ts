@@ -13,18 +13,24 @@
 // a cut (Engine.cut). Per frame nothing is allocated.
 
 import velocityWgsl from '../../shaders/taa-velocity.wgsl.ts';
+import velocityDrawWgsl from '../../shaders/taa-velocity-draw.wgsl.ts';
 import * as mat4 from '../core/math/mat4.ts';
 import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createBuffer, release, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import type { Camera } from '../scene/camera.ts';
+import { D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from './draw-list.ts';
+import { DEPTH_FORMAT, type ForwardPipelines } from './forward-pipelines.ts';
+import { CUSTOM_VARIANT_FIRST, variantWord, type FeatureTable } from './forward-variants.ts';
+import { FEATURE_STRETCH } from './materials.ts';
 import { F_INV_VIEW_PROJ, F_PROJ, F_VIEW_PROJ } from './frame-uniforms.ts';
 import type { PostSettings } from './post-settings.ts';
-import type { Renderer } from './renderer.ts';
+import type { Renderer, RenderScene } from './renderer.ts';
 import type { Stats } from './stats.ts';
 import type { RenderTargets } from './targets.ts';
 import { encodeTaaPass, initTaaPass, releaseTaaPass, resizeTaaPass, taaJitter, type TaaPass } from './taa.ts';
 import { TAA_JITTER_LENGTH } from './taa-math.ts';
+import { vertexBufferLayout } from './vertex-layout.ts';
 
 const FRAGMENT = 2;
 /** Velocity: pixels of the scene target, current minus previous, y down (taa-math.ts). */
@@ -64,7 +70,7 @@ export interface TaaFrame {
   /** Start afresh at the next frame (Engine.cut, TAA turned back on). */
   reset: boolean;
   /** What the history was made of: a different scene, camera or projection starts afresh. */
-  scene: object | null;
+  scene: RenderScene | null;
   camera: object | null;
   ortho: boolean;
   /** Last frame's render rectangle: another size (render scale, dynamic resolution, resize) starts afresh. */
@@ -82,6 +88,8 @@ export interface TaaFrame {
   readonly proj: Float32Array;
   readonly viewProj: Float32Array;
   readonly invViewProj: Float32Array;
+  /** Moving instances' velocity (shaders/taa-velocity-draw.wgsl.ts), once made (createTaaMovers); null before. */
+  movers: TaaMovers | null;
   /**
    * What the start calls, on this frame: prepareTaaChain, encodeTaaFrame, beginTaaFrame and a cut (Engine.cut). The
    * renderer, the post chain and the backend reach them through the object they hold, so the start names none of
@@ -89,7 +97,7 @@ export interface TaaFrame {
    */
   readonly prepare: (device: GPUDevice, mem: GpuMemory, s: PostSettings, t: RenderTargets) => boolean;
   readonly encode: (encoder: GPUCommandEncoder, t: RenderTargets) => void;
-  readonly begin: (scene: object, camera: Camera, rw: number, rh: number, f: Float32Array, st: Stats['taa'], on: boolean) => void;
+  readonly begin: (scene: RenderScene, camera: Camera, rw: number, rh: number, f: Float32Array, st: Stats['taa'], on: boolean) => void;
   readonly cut: () => void;
 }
 
@@ -121,13 +129,37 @@ export async function createTaaFrame(cache: PipelineCache, mem: GpuMemory, alpha
     copyGroups: [null, null], copyFrom: [null, null], copyDesc: null, copyTarget: null,
     width: 0, height: 0, frames: 0, reset: true, scene: null, camera: null, ortho: false, renderWidth: 0, renderHeight: 0,
     prevViewProj: new Float32Array(16), reproject: new Float32Array(16), jitter: new Float32Array(2), jitterX: 0, jitterY: 0,
-    scratch: new Float32Array(16), proj: new Float32Array(16), viewProj: new Float32Array(16), invViewProj: new Float32Array(16),
+    scratch: new Float32Array(16), proj: new Float32Array(16), viewProj: new Float32Array(16), invViewProj: new Float32Array(16), movers: null,
     prepare: (d, m, s, t) => prepareTaaChain(tf, d, m, s, t),
     encode: (encoder, t) => encodeTaaFrame(tf, encoder, t),
     begin: (scene, camera, rw, rh, f, st, on) => beginTaaFrame(tf, scene, camera, rw, rh, f, st, on),
     cut: () => { tf.reset = true; },
   };
   return tf;
+}
+
+/** Floats of the movers' uniform: jittered, current and previous view-projection, rect. */
+const MOVER_FLOATS = 16 * 3 + 4;
+
+/**
+ * The movers' pass: a pipeline per vertex layout (0 static, 1 skinned), and last frame's transform slots and joint
+ * rows (copied before this frame's upload, snapshotTaaPrevious).
+ */
+export interface TaaMovers {
+  readonly pipelines: readonly [GPURenderPipeline, GPURenderPipeline];
+  readonly viewGroup: GPUBindGroup;
+  readonly viewParams: GPUBuffer;
+  readonly viewData: Float32Array;
+  readonly emptyGroup: GPUBindGroup;
+  readonly prevLayout: GPUBindGroupLayout;
+  /** The forward variants' feature words: which draws are stretched. */
+  readonly features: FeatureTable;
+  prevTransforms: GPUBuffer | null;
+  prevJoints: GPUBuffer | null;
+  prevGroup: GPUBindGroup | null;
+  desc: GPURenderPassDescriptor | null;
+  descDepth: GPUTextureView | null;
+  descColor: GPUTextureView | null;
 }
 
 /**
@@ -139,12 +171,113 @@ export async function loadTaaFrame(r: Renderer, format: GPUTextureFormat): Promi
   beginLoad(cache);
   try {
     const tf = await createTaaFrame(cache, r.mem, r.post.settings.taaBlend);
-    await prepareTaaCopy(tf, format);
+    await Promise.all([prepareTaaCopy(tf, format), createTaaMovers(tf, r.mem, r.forward)]);
     tf.settings = r.post.settings;
     r.post.taa = tf;
   } finally {
     endLoad(cache);
   }
+}
+
+/**
+ * Makes the movers' pipelines with the scene draws' group 2 layout (forward-pipelines.ts drawLayout): load work, once.
+ * Their pass tests the scene depth without writing it, a small bias towards the eye letting a mover through over its
+ * own depth, which another program drew.
+ */
+export async function createTaaMovers(tf: TaaFrame, mem: GpuMemory, forward: ForwardPipelines): Promise<void> {
+  if (tf.movers !== null) return;
+  const cache = tf.cache, device = tf.device, drawLayout = forward.drawLayout;
+  const module = shaderModule(cache, 'post.taa.movers', velocityDrawWgsl);
+  const viewLayout = bindGroupLayout(cache, 'post.taa.movers.view', [{ binding: 0, visibility: 1 | FRAGMENT, buffer: { type: 'uniform' } }]);
+  const emptyLayout = bindGroupLayout(cache, 'post.taa.movers.empty', []);
+  const prevLayout = bindGroupLayout(cache, 'post.taa.movers.previous', [
+    { binding: 0, visibility: 1, buffer: { type: 'read-only-storage' } },
+    { binding: 1, visibility: 1, buffer: { type: 'read-only-storage' } },
+  ]);
+  const layout = pipelineLayout(cache, 'post.taa.movers', [viewLayout, emptyLayout, drawLayout, prevLayout]);
+  const make = (skinned: boolean): Promise<GPURenderPipeline> => renderPipeline(cache, `post.taa.movers.${skinned ? 'skinned' : 'static'}`, {
+    layout,
+    vertex: { module, entryPoint: skinned ? 'vs_velocity_skinned' : 'vs_velocity_static', buffers: [vertexBufferLayout(skinned ? 'skinned' : 'static')] },
+    fragment: { module, entryPoint: 'fs_velocity', targets: [{ format: TAA_VELOCITY_FORMAT }] },
+    primitive: { topology: 'triangle-list', cullMode: 'none' },
+    depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'greater-equal', depthBias: 64, depthBiasSlopeScale: 1 },
+  });
+  const [stat, skinned] = await Promise.all([make(false), make(true)]);
+  const viewParams = createBuffer(device, mem, 'taa movers view', MOVER_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+  tf.movers = {
+    pipelines: [stat, skinned], viewParams, viewData: new Float32Array(MOVER_FLOATS),
+    viewGroup: device.createBindGroup({ label: 'taa movers view', layout: viewLayout, entries: [{ binding: 0, resource: { buffer: viewParams } }] }),
+    emptyGroup: device.createBindGroup({ label: 'taa movers empty', layout: emptyLayout, entries: [] }),
+    prevLayout, features: forward.features, prevTransforms: null, prevJoints: null, prevGroup: null, desc: null, descDepth: null, descColor: null,
+  };
+}
+
+/**
+ * Copies the scene's transform slots and joint rows, as the GPU holds them before this frame's upload, into the
+ * previous ones: a command buffer of its own, submitted before the frame's writes, which the queue runs after it.
+ * The copies grow with the buffers; a slot past them counts as not moved (the shader).
+ */
+function snapshotTaaPrevious(tf: TaaFrame, m: TaaMovers, scene: RenderScene): void {
+  const device = tf.device, mem = tf.mem, transforms = scene.dynamic.stores.transformBuffer, joints = scene.jointBuffer;
+  if (m.prevTransforms === null || m.prevTransforms.size !== transforms.size) {
+    release(mem, m.prevTransforms);
+    m.prevTransforms = createBuffer(device, mem, 'taa previous transforms', transforms.size, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+    m.prevGroup = null;
+  }
+  if (m.prevJoints === null || m.prevJoints.size !== joints.size) {
+    release(mem, m.prevJoints);
+    m.prevJoints = createBuffer(device, mem, 'taa previous joints', joints.size, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+    m.prevGroup = null;
+  }
+  m.prevGroup ??= device.createBindGroup({
+    label: 'taa previous', layout: m.prevLayout,
+    entries: [{ binding: 0, resource: { buffer: m.prevTransforms } }, { binding: 1, resource: { buffer: m.prevJoints } }],
+  });
+  const e = device.createCommandEncoder();
+  e.copyBufferToBuffer(transforms, 0, m.prevTransforms, 0, transforms.size);
+  e.copyBufferToBuffer(joints, 0, m.prevJoints, 0, joints.size);
+  device.queue.submit([e.finish()]);
+}
+
+/**
+ * Draws the moving instances' velocity over the camera's: the solids of the scene's dynamic list as this frame drew
+ * them, each layout with its pipeline. Not yet those whose vertices another program places (shadow-pipelines.ts
+ * fillShadowDepth): morph targets, per-axis scale (stretch) and hooks, which keep the camera's motion. Allocation-free.
+ */
+function encodeTaaMovers(tf: TaaFrame, encoder: GPUCommandEncoder, depth: GPUTextureView, rw: number, rh: number): void {
+  const m = tf.movers, scene = tf.scene;
+  if (m === null || scene === null || m.prevGroup === null) return;
+  const dyn = scene.dynamic, end = dyn.glassStart;
+  if (end <= 0) return;
+  tf.device.queue.writeBuffer(m.viewParams, 0, m.viewData.buffer, m.viewData.byteOffset, m.viewData.byteLength);
+  if (m.desc === null || m.descDepth !== depth || m.descColor !== tf.velocityView) {
+    m.desc = {
+      label: 'taa movers',
+      colorAttachments: [{ view: tf.velocityView!, loadOp: 'load', storeOp: 'store' }],
+      depthStencilAttachment: { view: depth, depthReadOnly: true },
+    };
+    m.descDepth = depth; m.descColor = tf.velocityView;
+  }
+  const r = scene.dynamicResources, g = r.geometry, d = dyn.list.data, features = m.features;
+  const p = encoder.beginRenderPass(m.desc);
+  p.setScissorRect(0, 0, Math.min(rw, tf.width), Math.min(rh, tf.height));
+  p.setBindGroup(0, m.viewGroup);
+  p.setBindGroup(1, m.emptyGroup);
+  p.setBindGroup(2, r.drawBindGroup);
+  p.setBindGroup(3, m.prevGroup);
+  let layout = -1, vertexSlot = -1, indexSlot = -1;
+  for (let i = 0; i < end; i++) {
+    const o = i * DRAW_FIELDS, geo = d[o + D_GEOMETRY], pipeline = d[o + D_PIPELINE];
+    if (g.morph[geo] !== 0 || pipeline >= CUSTOM_VARIANT_FIRST || (variantWord(features, pipeline) & FEATURE_STRETCH) !== 0) continue;
+    const l = g.layout[geo];
+    if (l !== layout) { p.setPipeline(m.pipelines[l === 1 ? 1 : 0]); layout = l; }
+    const vs = g.vertexSlot[geo];
+    if (vs !== vertexSlot) { p.setVertexBuffer(0, (vs < 2 ? r.vertexBuffers[vs] : r.vertexPages![vs])!); vertexSlot = vs; }
+    const is = g.indexSlot[geo];
+    if (is !== indexSlot) { p.setIndexBuffer((is < 2 ? r.indexBuffers[is] : r.indexPages![is])!, (is & 1) === 0 ? 'uint16' : 'uint32'); indexSlot = is; }
+    p.drawIndexed(g.indexCount[geo], d[o + D_INSTANCE_COUNT], g.firstIndex[geo], g.baseVertex[geo], d[o + D_FIRST_INSTANCE]);
+  }
+  p.end();
 }
 
 /** The copy into a scene colour format: made once per format. */
@@ -226,6 +359,7 @@ export function releaseTaaFrame(mem: GpuMemory, tf: TaaFrame): void {
 /** Frees everything, the uniforms included (the renderer released). */
 export function destroyTaaFrame(mem: GpuMemory, tf: TaaFrame): void {
   releaseTaaFrame(mem, tf);
+  if (tf.movers !== null) { release(mem, tf.movers.prevTransforms); release(mem, tf.movers.prevJoints); release(mem, tf.movers.viewParams); }
   release(mem, tf.velocityParams);
   release(mem, tf.pass.params);
 }
@@ -237,7 +371,7 @@ export function destroyTaaFrame(mem: GpuMemory, tf: TaaFrame): void {
  * camera, projection or render rectangle starts the history afresh.
  */
 export function beginTaaFrame(
-  tf: TaaFrame, scene: object, camera: Camera, rw: number, rh: number, f: Float32Array, st: Stats['taa'], on: boolean,
+  tf: TaaFrame, scene: RenderScene, camera: Camera, rw: number, rh: number, f: Float32Array, st: Stats['taa'], on: boolean,
 ): void {
   if (!on) {
     st.historyFrames = st.jitterX = st.jitterY = 0;
@@ -271,6 +405,15 @@ export function beginTaaFrame(
   d[0] = rw; d[1] = rh; d[2] = jx; d[3] = jy;
   d.set(tf.scratch, 4);
   d.set(tf.prevViewProj, 20);
+  // The movers' pass: where the frame drew (jittered), and where each instance is and was (unjittered); last frame's
+  // transforms and joints copied before this frame's upload, which comes after this in the frame.
+  const m = tf.movers;
+  if (m !== null) {
+    const v = m.viewData;
+    v.set(tf.viewProj, 0); v.set(viewProj, 16); v.set(tf.prevViewProj, 32);
+    v[48] = rw; v[49] = rh;
+    snapshotTaaPrevious(tf, m, scene);
+  }
   tf.prevViewProj.set(viewProj);
 }
 
@@ -294,6 +437,7 @@ export function encodeTaaFrame(tf: TaaFrame, encoder: GPUCommandEncoder, t: Rend
   v.setScissorRect(0, 0, Math.min(rw, tf.width), Math.min(rh, tf.height));
   v.draw(3);
   v.end();
+  encodeTaaMovers(tf, encoder, depth, rw, rh);
   const resolved = encodeTaaPass(tf.pass, encoder, {
     color: scene, depth, velocity: tf.velocityView!, renderWidth: rw, renderHeight: rh, reproject: tf.reproject, reset: tf.reset,
   });
