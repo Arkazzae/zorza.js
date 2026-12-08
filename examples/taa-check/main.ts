@@ -917,7 +917,7 @@ async function views(): Promise<void> {
 
 /**
  * Cases that wait for 55's TAA slice 3 (reported in __zorza.stats.pending, not failing the page): invalid velocity for
- * vertex hooks, per-view history and, on WebGL 2, morph meshes' own velocity.
+ * vertex hooks and per-view history.
  */
 const SLICE3 = 'TAA slice 3 (55)', BOTH: ('webgpu' | 'webgl2')[] = ['webgpu', 'webgl2'];
 pending(
@@ -925,8 +925,6 @@ pending(
   { match: 'views', reason: `${SLICE3}: per-view history (camera views draw without TAA so far)`, backends: BOTH },
   { match: 'view cut', reason: `${SLICE3}: per-view history (camera views draw without TAA so far)`, backends: BOTH },
   { match: 'view target', reason: `${SLICE3}: per-view history; passes until then only because no view runs TAA`, backends: BOTH },
-  { match: 'morph: interior', reason: `${SLICE3}, 0.7.0: morph-target draws move with the camera only on WebGL 2 so far`, backends: ['webgl2'] },
-  { match: 'morph idle', reason: `${SLICE3}, 0.7.0: morph-target draws move with the camera only on WebGL 2 so far`, backends: ['webgl2'] },
 );
 pending({ match: 'trail', reason: 'known limitation: beside thin silhouettes a few pixels can trail up to 13 steps for a frame (the clip toward the current colour took 0.6.0\'s 29 px down to 4); see release notes', backends: BOTH });
 pending({ match: 'morph: no trail', reason: 'known 0.6.0 limitation: the area beside a morphing shape can trail 1–3 steps for 1–3 frames; see release notes', backends: ['webgpu'] });

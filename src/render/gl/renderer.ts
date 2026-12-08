@@ -390,14 +390,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (released || record.lost) return;
         if (needBloom && bloom === null) bloom = bloomModule!.createGlBloom(gl, knobs.bloomMips, knobs.bloomDivisor, transparent);
         if (needDof && dof === null) dof = dofModule!.createGlDof(gl);
-        if (taaModule !== null && taa === null) {
-          taa = taaModule.createGlTaa(record, frameMem, post, programs);
-          // Its velocity, resolve and two movers' programs (stats.pipelines), linked once.
-          programs.linked += 4;
-        }
+        if (taaModule !== null && taa === null) taa = taaModule.createGlTaa(record, frameMem, post, programs);
       }).catch((error: unknown) => {
         postFailed = true;
-        notify(`engine.post: bloom, depth of field or temporal antialiasing could not load (${error instanceof Error ? error.message : String(error)})`);
+        notify(`engine.post: bloom, depth of field or TAA could not load (${error instanceof Error ? error.message : String(error)})`);
       });
       return postLoading;
     }
@@ -1265,6 +1261,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         const sceneMem = createMemory(mem);
         try {
           const scene = await buildGlScene(host, sceneMem, content, options, environment);
+          // The temporal antialiasing movers' programs the scene's instances need (gl/taa.ts), linked with it.
+          taa?.forScene(scene);
           // An editable scene keeps what its edits need (edit-gl.ts), from the content it was built from.
           if (options.editable === true) glEdits!.initGlEdits(scene, host, resolveContent(content), host.glassFallback());
           // SceneCore.screen, which Scene.setScreenParam writes and the output pass reads (the scene's own fields are gl/scene.ts's).

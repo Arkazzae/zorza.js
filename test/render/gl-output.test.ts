@@ -482,6 +482,40 @@ test('webgl2 temporal antialiasing: moving instances draw their velocity, from t
   assert.deepEqual(fake.misuse, []);
 });
 
+test('webgl2 temporal antialiasing: a stretched instance draws its velocity with the stretch program, linked with the scene', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const canvas = new FakeCanvas(fake.gl, 64, 48);
+  const engine = await createEngine(canvas.canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  engine.post.taa = true;
+  const scene = await engine.createScene({ ...content(), meshes: [panel, panel] }, { stretch: [1] });
+  const movers = fake.named('shaderSource').map((c) => c[2] as string).filter((t) => t.includes('uniform MoversView') && t.includes('gl_Position'));
+  assert.ok(movers.some((t) => t.includes('#define STRETCH') && !t.includes('#define SKINNED')), 'the static stretch kind linked as the scene loads');
+  assert.ok(movers.some((t) => t.includes('#define STRETCH') && t.includes('#define SKINNED')), 'the skinned stretch kind too');
+  assert.ok(!movers.some((t) => t.includes('#define MORPH')), 'no morph kind for a scene without morph targets');
+  const h = scene.spawn(1);
+  scene.setScale(h, 2, 1, 0.5);
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  const draws = (x: number, t: number): number => {
+    fake.calls.length = 0;
+    scene.setPosition(h, x, 0, 0);
+    engine.frame(scene, camera, t);
+    return fake.calls.filter((c) => c[0] === 'drawElementsInstanced').length;
+  };
+  draws(0, 16);
+  const pipelines = engine.stats.pipelines;
+  draws(0.1, 32);
+  const on = draws(0.2, 48);
+  assert.equal(engine.stats.pipelines, pipelines, 'no program linked as the frames draw');
+  engine.post.taa = false;
+  const off = draws(0.3, 64);
+  assert.equal(on, off + 1, `the stretched panel drawn again into the velocity: ${on} against ${off}`);
+  assert.equal(engine.stats.gpuErrors, 0);
+  scene.destroy();
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+});
+
 test('webgl2 temporal antialiasing: a run of statics only is not drawn again; one shared with a game instance is', async () => {
   const draws = async (spawn: boolean, mergeStatics: boolean): Promise<{ on: number; off: number }> => {
     const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });

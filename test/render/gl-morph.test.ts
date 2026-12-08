@@ -134,3 +134,40 @@ test('webgl2 morph: the deltas and blocks tables, the morph programs, both passe
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
 });
+
+test('webgl2 temporal antialiasing: a moving morphed instance draws its velocity with the morph program, last frame\'s blocks copied first', async () => {
+  const { fake, engine } = await start();
+  engine.post.taa = true;
+  const patch = await morphedPatch();
+  const scene = await engine.createScene(content(patch));
+  const movers = fake.named('shaderSource').map((c) => c[2] as string).filter((t) => t.includes('uniform MoversView') && t.includes('gl_Position'));
+  assert.ok(movers.some((t) => t.includes('#define MORPH') && t.includes('uniform highp usampler2D prevBlocks')), 'the morph kind linked as the scene loads');
+  assert.ok(!movers.some((t) => t.includes('#define STRETCH')), 'no stretch kind for a scene without stretched meshes');
+  const h = scene.spawn(0, { morphWeights: [0.5, 0] });
+  const camera = engine.createCamera();
+  lookAt(camera, 1, 3, 4, 1, 0, 1);
+  const frame = (x: number, t: number): { draws: number; blocksCopied: boolean; bases: number } => {
+    fake.calls.length = 0;
+    scene.setPosition(h, x, 0, 0);
+    engine.frame(scene, camera, t);
+    const calls = fake.calls, upload = calls.findIndex((c) => c[0] === 'texSubImage2D');
+    // The copies before the upload: transforms, joints and, with morph targets, the blocks.
+    const copies = calls.slice(0, upload < 0 ? calls.length : upload).filter((c) => c[0] === 'blitFramebuffer').length;
+    return {
+      draws: calls.filter((c) => c[0] === 'drawElementsInstanced').length,
+      blocksCopied: copies === 3,
+      bases: calls.filter((c) => c[0] === 'uniform1i' && (c[1] as { uniform: string }).uniform === 'baseVertex').length,
+    };
+  };
+  frame(0, 16); frame(0.1, 32);
+  const on = frame(0.2, 48);
+  assert.ok(on.blocksCopied, 'last frame\'s blocks copied before this frame\'s upload');
+  engine.post.taa = false;
+  const off = frame(0.3, 64);
+  assert.equal(on.draws, off.draws + 1, `the moving patch drawn again into the velocity: ${on.draws} against ${off.draws}`);
+  assert.ok(on.bases > off.bases, 'the movers\' morph program given the base vertex');
+  assert.equal(engine.stats.gpuErrors, 0);
+  scene.destroy();
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+});
