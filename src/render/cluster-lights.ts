@@ -73,10 +73,12 @@ export function createClusterLights(
 /**
  * Per frame, after the camera is updated: decides flat or clustered, builds
  * and uploads the grid, and writes frame.clusterDims / clusterDepth through
- * the frame uniform arrays. Allocation-free.
+ * the frame uniform arrays. Allocation-free. Only a build is timed: a frame
+ * that walks flat reads no clock, since this function, called once a frame
+ * and short on that path, stays in V8's baseline tier for thousands of
+ * frames, where each double it holds is a heap number.
  */
 export function updateClusters(device: GPUDevice, cl: ClusterLights, lights: LightList, camera: Camera, f: Float32Array, u: Uint32Array): void {
-  const t0 = performance.now();
   const g = cl.grid;
   const localLights = lights.count - lights.directionalCount;
   cl.used = g !== null && (cl.mode === 'clustered' || (cl.mode === 'auto' && localLights >= cl.threshold));
@@ -85,9 +87,10 @@ export function updateClusters(device: GPUDevice, cl: ClusterLights, lights: Lig
   if (!cl.used || g === null) {
     u[F_CLUSTER_DIMS + 3] = 0;
     cl.entries = 0;
-    cl.ms = performance.now() - t0;
+    cl.ms = 0;
     return;
   }
+  const t0 = performance.now();
   const n = buildClusters(g, lights.f32, lights.u32, lights.count, camera.view, camera.proj[0], camera.proj[5], camera.near, camera.proj[15] !== 0);
   cl.entries = n;
   cl.overflow = g.overflow;
