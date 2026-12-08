@@ -10,8 +10,6 @@
 // in the blend list, swapped in and out of every class (glass-check.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
 import { createMemory } from '../../src/gpu/resources.ts';
 import {
   createDynamicSet, despawnDynamic, itemOf, liveSlot, markDirty, NULL_SLOT, prepareDynamic, rewriteDynamic, S_STATE, setDynamicMaterial,
@@ -30,6 +28,7 @@ import { EngineError } from '../../src/core/assert.ts';
 import { createEngine, lookAt, type MaterialDesc, type MeshDesc, type Scene, type SceneContent } from '../../src/engine.ts';
 import { countingDevice, fakeContent, frustum, installFakeWebGpu } from './fakes.ts';
 import { checkGlass } from './glass-check.ts';
+import { checkFrameAllocations } from '../support/frame-allocations.ts';
 
 // ---- a dynamic set with fake content ----
 
@@ -423,8 +422,6 @@ test('the rules: material and submesh in range, checked before anything is writt
 });
 
 test('no allocation, and what a call costs: 10 000 instances swapped every frame, within and across classes', (t) => {
-  setFlagsFromString('--expose-gc');
-  const gc = runInNewContext('gc') as () => void;
   const { device } = countingDevice();
   const N = 10000;
   const materials = swapMaterials();
@@ -442,14 +439,13 @@ test('no allocation, and what a call costs: 10 000 instances swapped every frame
     const frame = (f: number): void => { for (let i = 0; i < N; i++) setDynamicMaterial(set, arena, materials, slots[i], cycle[(f + i) % cycle.length], undefined, null); };
     const now = performance.now;
     (performance as unknown as { now: () => number }).now = () => 0;
-    let grown = 0;
     try {
-      for (let f = 0; f < 200; f++) { frame(f); prepareDynamic(set, arena, planes, 0, 0, 10); }
-      gc();
-      const heap = process.memoryUsage().heapUsed;
-      for (let f = 0; f < 200; f++) { frame(f); prepareDynamic(set, arena, planes, 0, 0, 10); }
-      grown = process.memoryUsage().heapUsed - heap;
-      assert.ok(grown < 64 * 1024, `the heap grew ${grown} B over 200 frames of 10 000 swaps`);
+      // Windows of 200 frames until two in a row stay under 16 B a frame of 10 000 swaps, with no collection: about
+      // 3 B of it is the heap statistics' own read. Until then (up to 1 600 frames with one submesh) the windows carry
+      // V8's optimizing compiles, which land later on a loaded machine; one window taken at a fixed frame caught them.
+      checkFrameAllocations(`${subs} submesh(es), ${N} swaps a frame`, (frames) => {
+        for (let f = 0; f < frames; f++) { frame(f); prepareDynamic(set, arena, planes, 0, 0, 10); }
+      }, 16, { frames: 200 });
     } finally {
       (performance as unknown as { now: () => number }).now = now;
     }
@@ -479,7 +475,7 @@ test('no allocation, and what a call costs: 10 000 instances swapped every frame
     const unchanged = time(() => { for (let i = 0; i < M; i++) setDynamicMaterial(set, arena, materials, slots[i], OPAQUE, undefined, null); });
     const tint = time((f) => { for (let i = 0; i < M; i++) setDynamicTint(set, slots[i], 1, f & 1 ? 0.5 : 1, 1, 1); });
     t.diagnostic(`${subs} submesh(es), ${N} instances, ${M} calls a frame: ${ns(moving)} ns a call moving to another key, `
-      + `${ns(keeping)} ns keeping its key, ${ns(unchanged)} ns unchanged; setTint ${ns(tint)} ns; the heap grew ${grown} B over 200 frames of ${N} swaps`);
+      + `${ns(keeping)} ns keeping its key, ${ns(unchanged)} ns unchanged; setTint ${ns(tint)} ns`);
   }
 });
 
