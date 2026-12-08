@@ -19,7 +19,7 @@ The package has no dependencies and no install scripts. It ships compiled ES mod
 | Command | Writes to `package.json` | Behavior |
 | --- | --- | --- |
 | `npm install zorzajs` | `"^<latest>"` | Tracks compatible releases. Before 1.0, a new minor release needs an explicit upgrade. |
-| `npm install --save-exact zorzajs@0.5.2` | `"0.5.2"` | Pins an exact version; `npm update` leaves it alone. |
+| `npm install --save-exact zorzajs@0.6.0` | `"0.6.0"` | Pins an exact version; `npm update` leaves it alone. |
 | `npm install zorzajs@latest` | `"^<latest>"` | Moves to the latest release. |
 | `npm install zorzajs@next` | `"^<prerelease>"` | Installs the pre-release published to `next`, when available. |
 
@@ -54,7 +54,7 @@ Internal paths (`zorzajs/src/...`) aren't exported.
 
 The npm package passes strict mode, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, `isolatedModules`, and `"skipLibCheck": false` under both `"bundler"` and `"nodenext"` module resolution. Projects that use only `zorzajs/core`, `zorzajs/physics` or `zorzajs/physics2d` can type-check with `"lib": ["ES2023"]` for Node servers and tests.
 
-Vite and other bundlers work with their default settings. For a game hosted in a portal's sandboxed iframe, build with a relative base (Vite `base: './'`). See [Restrictive embeds](../guides/restrictive-embeds.md). On the release Mac, the installed-package check with Vite 8.4.0 produced 125.2 kB of gzipped JavaScript for a page importing `createEngine`, 9.2 kB for `createEngine2D`, and 0.8 kB for `createOrbit`, `EngineError` and `vec3`. Each entry also imports in plain Node. Pure modules such as `zorzajs/physics`, `zorzajs/physics2d`, `zorzajs/core`, `zorzajs/geometry` and `zorzajs/asset` run directly on servers and in tests.
+Vite and other bundlers work with their default settings. For a game hosted in a portal's sandboxed iframe, build with a relative base (Vite `base: './'`). See [Restrictive embeds](../guides/restrictive-embeds.md). On the release Mac, the installed-package check with Vite 8.4.0 measured what a page importing `createEngine` downloads at start: 116.7 kB with brotli on WebGPU and 98.6 kB on WebGL 2 (a page loads only its own backend, and features such as hooks, scene edits and picking load on first use). All of `createEngine`'s files together, every optional feature included, are 301.5 kB with gzip; `createEngine2D` is 17.4 kB, and `createOrbit`, `EngineError` and `vec3` 0.9 kB. Each entry also imports in plain Node. Pure modules such as `zorzajs/physics`, `zorzajs/physics2d`, `zorzajs/core`, `zorzajs/geometry` and `zorzajs/asset` run directly on servers and in tests.
 
 ## Packing glTF assets
 
