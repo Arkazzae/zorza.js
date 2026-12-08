@@ -10,7 +10,11 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { openPack } from '../../src/asset/pack-reader.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
+import type { MeshDesc } from '../../src/render/content-types.ts';
+import { buildPack } from '../../tools/pack/build.ts';
+import { GltfBuilder } from '../pack/fixtures.ts';
 import { lookAt } from '../../src/scene/camera.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
@@ -182,7 +186,7 @@ test('taa turned off: its targets go also when the frames after draw straight in
   }
 });
 
-type Refs = { label?: string; refs?: Refs[] };
+type Refs = { kind?: string; label?: string; refs?: Refs[] };
 type Pass = { drawIndexed(...a: unknown[]): void };
 
 test('taa: moving instances draw their velocity, from last frame\'s transforms copied in a submit before the frame\'s upload', async () => {
@@ -194,7 +198,7 @@ test('taa: moving instances draw their velocity, from last frame\'s transforms c
     const h = scene.spawn(1);
     const camera = engine.createCamera();
     lookAt(camera, 0, 0, 5, 0, 0, 0);
-    // What the queue is asked, in order: a submit that copies into the previous transforms is the snapshot.
+    // What the queue is asked, in order: a submit that copies into last frame's copies is the snapshot.
     const dev = fake.device() as unknown as {
       queue: { writeBuffer(b: Refs, ...a: unknown[]): void; submit(list: Refs[]): void };
       createCommandEncoder(...a: unknown[]): { beginRenderPass(p: { label?: string }): Pass };
@@ -204,7 +208,7 @@ test('taa: moving instances draw their velocity, from last frame\'s transforms c
     const write = dev.queue.writeBuffer.bind(dev.queue), submit = dev.queue.submit.bind(dev.queue);
     dev.queue.writeBuffer = (b, ...a) => { events.push(`write ${b.label}`); write(b, ...a); };
     dev.queue.submit = (list) => {
-      const snap = list.some((cb) => cb.refs?.some((r) => r.label === 'taa previous transforms'));
+      const snap = list.some((cb) => cb.refs?.some((r) => r.kind === 'buffer' && r.label === 'taa previous'));
       events.push(snap ? 'snapshot' : 'submit');
       submit(list);
     };
@@ -228,16 +232,19 @@ test('taa: moving instances draw their velocity, from last frame\'s transforms c
       assert.equal(events.lastIndexOf('snapshot'), snap, 'one snapshot a frame');
       assert.equal(moverDraws, 1, `frame ${f}: the moving panel drawn into the velocity`);
     }
-    // A stretched instance is placed by another program (the stretch variants): it keeps the camera's motion for now.
+    // A scene with stretched instances makes their movers' pipelines as it loads: both panels draw from its first frame.
     const stretched = await engine.createScene({ ...content(), meshes: [panel, panel, panel] }, { stretch: [2] });
+    for (const name of ['post.taa.movers.static.stretch', 'post.taa.movers.skinned.stretch']) assert.ok(labels.includes(name), name);
+    assert.ok(!labels.some((l) => l.includes('movers') && l.includes('morph')), 'no morph targets: no morph movers');
     const a = stretched.spawn(1), b = stretched.spawn(2);
     for (let f = 0; f < 2; f++) {
       moverDraws = 0;
       stretched.setPosition(a, 0.1 * f, 0, 0);
       stretched.setTransformAxes(b, -0.1 * f, 0, 0, 0, 0, 0, 1, 2, 1, 1);
       engine.frame(stretched, camera, 48 + f * 16);
+      assert.equal(moverDraws, 2, `frame ${f}: both panels`);
     }
-    assert.equal(moverDraws, 1, 'the plain panel only');
+    assert.equal(engine.stats.lateCompiles, 0);
     stretched.destroy();
     // Off: no snapshot and no movers' pass.
     engine.post.taa = false;
@@ -248,6 +255,97 @@ test('taa: moving instances draw their velocity, from last frame\'s transforms c
     assert.ok(!events.includes('snapshot') && moverDraws === 0, events.join());
     assert.equal(engine.stats.lateCompiles, 0);
     assert.deepEqual(fake.misuse, []);
+    scene.destroy();
+  } finally {
+    restore();
+  }
+});
+
+async function morphedQuad(): Promise<MeshDesc> {
+  const g = new GltfBuilder();
+  const prim = {
+    attributes: {
+      POSITION: g.accessor([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], 'VEC3', { minMax: true }), NORMAL: g.accessor([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 'VEC3'),
+    },
+    indices: g.accessor([0, 1, 2, 0, 2, 3], 'SCALAR', { componentType: 5123 }),
+    targets: [{ POSITION: g.accessor([0, 0, 0.2, 0, 0, 0.4, 0, 0, 0.1, 0, 0, 0.3], 'VEC3') }],
+  };
+  g.scene([g.node({ mesh: g.mesh({ name: 'morphed', primitives: [prim], weights: [0] }) })]);
+  return (await (await openPack(buildPack([{ file: 'morphed.glb', bytes: g.glb() }]).bytes)).content()).meshes[0];
+}
+
+test('taa: morph instances draw their velocity under the morph draw group, from last frame\'s blocks copied with the transforms', async () => {
+  const { engine, labels, fake, restore } = await start();
+  try {
+    engine.post.taa = true;
+    const scene = await engine.createScene({ ...content(), meshes: [panel, await morphedQuad()] });
+    const h = scene.spawn(1);
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    const dev = fake.device() as unknown as {
+      queue: { submit(list: Refs[]): void };
+      createCommandEncoder(...a: unknown[]): { beginRenderPass(p: { label?: string }): Pass & { setBindGroup(i: number, g: Refs): void } };
+    };
+    let draws = 0, morphCopies = 0;
+    const group2: string[] = [];
+    const submit = dev.queue.submit.bind(dev.queue);
+    dev.queue.submit = (list) => {
+      if (list.some((cb) => cb.refs?.some((r) => r.kind === 'buffer' && r.label === 'dynamic morph blocks'))) morphCopies++;
+      submit(list);
+    };
+    const encoder = dev.createCommandEncoder.bind(dev);
+    dev.createCommandEncoder = (...a) => {
+      const e = encoder(...a), begin = e.beginRenderPass.bind(e);
+      e.beginRenderPass = (p) => {
+        const pass = begin(p);
+        if (p.label === 'taa movers') {
+          const draw = pass.drawIndexed.bind(pass), bind = pass.setBindGroup.bind(pass);
+          pass.drawIndexed = (...x) => { draws++; draw(...x); };
+          pass.setBindGroup = (i, g) => { if (i === 2) group2.push(String(g.label)); bind(i, g); };
+        }
+        return pass;
+      };
+      return e;
+    };
+    assert.ok(labels.includes('post.taa.movers.static.morph'), 'made as the scene loads');
+    for (let f = 0; f < 4; f++) {
+      scene.setMorphWeights(h, [0.25 * f]);
+      engine.frame(scene, camera, f * 16);
+    }
+    assert.equal(draws, 4, 'from the first frame');
+    assert.ok(morphCopies >= 4, 'last frame\'s blocks copied each frame');
+    assert.ok(group2.length >= 2 && group2.at(-1) !== group2[0], `group 2 switched to the morph draw group: ${group2.join()}`);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.deepEqual(fake.misuse, []);
+    scene.destroy();
+  } finally {
+    restore();
+  }
+});
+
+test('taa with camera views: their frames neither load nor draw it; the canvas frame does', async () => {
+  const { engine, labels, restore } = await start();
+  try {
+    const scene = await engine.createScene(content());
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    engine.frame(scene, camera, 0);
+    const views = await engine.prepareViews(scene, [
+      { camera, rect: { x: 0, y: 0, width: 32, height: 48 } }, { camera, rect: { x: 32, y: 0, width: 32, height: 48 } },
+    ]);
+    engine.post.taa = true;
+    for (let i = 1; i < 6; i++) {
+      engine.frameViews(scene, views, i * 16);
+      await new Promise((r) => setTimeout(r, 1));
+    }
+    assert.ok(!labels.some((l) => l.startsWith('taa ') || l.startsWith('post.taa')), labels.filter((l) => l.includes('taa')).join());
+    assert.deepEqual(engine.stats.taa, { historyFrames: 0, jitterX: 0, jitterY: 0 });
+    for (let i = 6; i < 60 && engine.stats.taa.historyFrames < 2; i++) {
+      engine.frame(scene, camera, i * 16);
+      await new Promise((r) => setTimeout(r, 1));
+    }
+    assert.ok(engine.stats.taa.historyFrames >= 2, 'the canvas frame loads and draws it');
+    assert.equal(labels.filter((l) => l === 'taa history 0').length, 1, 'one history, the canvas frame\'s');
     scene.destroy();
   } finally {
     restore();

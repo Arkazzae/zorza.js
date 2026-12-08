@@ -523,7 +523,10 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
   const environment = r.environments.acquire(opts.environment);
   const mem = createMemory(r.mem);
   try {
-    return await buildRenderScene(r, resolveContent(content), opts, mem, environment);
+    const scene = await buildRenderScene(r, resolveContent(content), opts, mem, environment);
+    // Temporal antialiasing's movers of the scene's kinds (morph targets, stretched instances), as load work.
+    await r.post.taa?.forScene(scene);
+    return scene;
   } catch (e) {
     environment.users--;
     releaseScope(mem);
@@ -1018,8 +1021,9 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   stats.direct = direct;
   const targets = scene.colorFormat === r.colorFormat ? r.hdrTargets
     : (r.displayTargets ??= createTargets(scene.colorFormat, r.knobs.msaa, r.knobs.maxRenderScale, r.knobs.depthOfField));
-  // Temporal antialiasing turned on (never on the direct way): its code loads once (loadTaa), and the frames after draw it.
-  if (r.post.settings.taa) void loadTaa(r, targets.colorFormat);
+  // Temporal antialiasing turned on (never on the direct way): its code loads once (loadTaa), and the frames after draw
+  // it. Camera views keep no history yet: their frames neither load nor draw it.
+  if (r.post.settings.taa && view === undefined) void loadTaa(r, targets.colorFormat);
   if (direct) resizeDirectPass(device, r.mem, r.direct, w, h, targets);
   else if (targets !== r.targets || w !== targets.canvasWidth || h !== targets.canvasHeight) {
     resizeTargets(device, r.mem, targets, w, h);

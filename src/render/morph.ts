@@ -161,7 +161,8 @@ export interface WebGpuMorphStore extends MorphBlockStore {
 }
 
 export function createWebGpuMorphStore(device: GPUDevice, mem: GpuMemory, bytes: number): WebGpuMorphStore {
-  const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
+  // STORAGE | COPY_DST | COPY_SRC (temporal antialiasing copies last frame's blocks, taa-frame.ts), as numbers.
+  const usage = 0x80 | 0x8 | 0x4;
   const store: WebGpuMorphStore = {
     buffer: createBuffer(device, mem, 'dynamic morph blocks', bytes, usage),
     grow(size, data, keep) {
