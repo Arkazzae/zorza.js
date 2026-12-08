@@ -139,6 +139,8 @@ export function createAdapter(): Adapter {
   const notes: string[] = [];
   let mergeStatics = true;
   let parity = false, streaming = false;
+  /** PostSettings.dither for every scene: 0 unless the row asks for Zorza's default (dither=1). */
+  let ditherAmount = 0;
   let presentOptics: OpticalPresentation | undefined, presentedOptics = false;
   let sharedDepth: boolean | undefined;
   let sharedWidth = 0, sharedHeight = 0;
@@ -156,6 +158,10 @@ export function createAdapter(): Adapter {
       parity = o.params.get('parity') === '1';
       streaming = o.params.get('scene') === 'stream';
       const direct = o.params.get('direct') ?? '1';
+      // The comparison engines do not dither: every row draws without Zorza's 8-bit dither unless dither=1 asks for it.
+      const dither = o.params.get('dither') ?? '0';
+      if (dither !== '0' && dither !== '1') throw new Error('dither expects 0 or 1');
+      ditherAmount = dither === '1' ? 1 : 0;
       if (direct !== '0' && direct !== '1') throw new Error('direct expects 0 or 1');
       const tier = o.params.get('tier') ?? 'high';
       if (!Object.hasOwn(TIERS, tier)) throw new Error(`unknown Zorza quality tier ${tier}`);
@@ -193,9 +199,12 @@ export function createAdapter(): Adapter {
       if (post) {
         Object.assign(post, {
           toneMapper: 'neutral', bloom: 0, lutStrength: 0, vignette: 0, grain: 0, autoExposure: false,
-          depthOfField: false, dynamicResolution: false, renderScale: 1, directOutput: direct === '1',
+          depthOfField: false, dynamicResolution: false, renderScale: 1, directOutput: direct === '1', dither: ditherAmount,
         });
-        notes.push('engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)');
+        notes.push('engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off');
+        notes.push(dither === '1'
+          ? 'dither=1: Zorza\'s default 8-bit dither kept (±1 LSB triangular, PostSettings.dither 1)'
+          : 'dither off (PostSettings.dither 0), as three.js, Babylon.js and PlayCanvas draw by default; zorza:dither=1 keeps Zorza\'s default');
         notes.push(direct === '1'
           ? 'direct=1 (default): a frame that needs nothing from the HDR scene colour tone-maps in its solids and draws straight into the canvas (PostSettings.directOutput); info().direct says whether the last frame did'
           : 'direct=0: every frame draws the HDR scene colour and the output pass (PostSettings.directOutput off)');
@@ -394,10 +403,10 @@ export function createAdapter(): Adapter {
       if (s.post && !s.post.shared) {
         if (s.post.dof && !TIERS[engine.stats.tier as Tier].depthOfField) throw new Error('Zorza post depth of field needs the high or ultra tier');
         Object.assign(engine.post, {
-          bloom: s.post.bloom ? POST_BLOOM : 0, bloomRadius: POST_BLOOM_RADIUS, dither: 0,
+          bloom: s.post.bloom ? POST_BLOOM : 0, bloomRadius: POST_BLOOM_RADIUS, dither: ditherAmount,
           depthOfField: s.post.dof, focusDistance: POST_FOCUS, aperture: POST_APERTURE, maxBlur: POST_MAX_BLUR,
         });
-        notes.push(`post: bloom ${s.post.bloom}, depth of field ${s.post.dof}, dither off`);
+        notes.push(`post: bloom ${s.post.bloom}, depth of field ${s.post.dof}, dither ${ditherAmount ? 'on (dither=1)' : 'off'}`);
       }
       if (s.anchors) {
         const points = s.anchors;
