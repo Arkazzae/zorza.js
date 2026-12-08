@@ -36,7 +36,8 @@ import { createMeshArena, LAYOUT_SKINNED, padMeshBounds, type MeshArena } from '
 import { createArenaPool, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
 import { strideOf } from './vertex-layout.ts';
 import { uploadTextures } from './texture-upload.ts';
-import { createFrameResources, uploadLightmaps, writeEnvironment, type FrameResources } from './environment.ts';
+import type { FrameResources } from './environment.ts';
+import { createFrameResources, uploadLightmaps, writeEnvironment } from './environment-webgpu.ts';
 import { createEnvironmentStore, type Environment, type EnvironmentBinding, type EnvironmentStore } from './environments.ts';
 import { buildStaticWorld, cullChunks, planStatics, staticReadsTargets, type StaticWorld, type StaticWorldInput } from './static-world.ts';
 import { staticChunksOfBuild, type StaticChunks } from './static-edits.ts';

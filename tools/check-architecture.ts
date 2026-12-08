@@ -248,6 +248,7 @@ export const LAZY: readonly LazyModule[] = [
   // A backend's own code that the other backend's start must not load.
   { path: 'src/gpu/gpu.ts', why: "the WebGPU device's start", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
   { path: 'src/render/materials-webgpu.ts', why: "WebGPU's material bind groups and set", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
+  { path: 'src/render/environment-webgpu.ts', why: "WebGPU's frame environment textures and lightmaps", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
 ];
 /**
  * Code whose results must be bit-identical on every machine and browser (§12). Not listed, though
