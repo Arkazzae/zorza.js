@@ -337,6 +337,24 @@ This command runs without Chrome. For each engine it measures the render adapter
 
 That column is one file per engine, with every dynamic import inlined: for Zorza.js it holds both backends and every lazily loaded module, as a consumer who bundles without code splitting gets them. The census also builds Zorza.js with esbuild's code splitting (ESM, `bench/.out/bench/bundles/zorza-split/` with its metafile) and reports, per row, the entry with its static imports, what a start of each backend downloads (the entry's graph plus that backend's dynamically imported chunk and its static imports, each file compressed on its own) and every chunk together (`tools/bench/bundles.ts` splitCensus). A checkout older than 0.6 has no backend chunk, so its start is its entry. The bench page loads that build as engine `zorza-split` (add `backend=webgl2` to the page's query to force WebGL 2), and a browser's requests match the metafile's account file for file.
 
+#### Minimal-app downloads (`tools/size.ts`)
+
+```sh
+node tools/size.ts --bundler vite,rollup,esbuild
+```
+
+`tools/size.ts` writes the same minimal scene for each engine, the way each engine's documentation recommends (`bench/size/apps`). The scene is a metallic ball over a floor, a shadowing sun, a sky and ground ambient light, tone mapping, a camera and resize. The tool builds each app, opens it in Chrome on each backend and counts what the page downloads until it has drawn 30 frames. The count comes from the browser's own requests: each file once, compressed on its own (gzip -9, brotli 11). It also records the JS heap after a forced collection.
+
+A real application's bundler decides how the engine is split into chunks, so `--bundler` takes one or more of:
+
+- `vite`: a `vite build` with Vite's defaults, using the Vite and Rolldown versions pinned by `tools/check-package.ts`.
+- `rollup`: Rollup with node resolution, each chunk minified by esbuild. This is Vite 7's pipeline.
+- `esbuild`: esbuild alone. This is the default.
+
+Every engine is built by the same bundler, and `sh bench/fetch-vendors.sh` pins all of them. `--build-only` builds the apps without opening a browser.
+
+The Vite row is the release gate: on each backend, Zorza.js's start must be below the smallest alternative's in brotli bytes. In CI, `tools/check-package.ts` holds the package's own start under `tools/start-ceiling.json`. The Rollup and esbuild rows are published beside it as targets. The 0.6.0 results are in [results/060-size.md](results/060-size.md).
+
 ### Look parity
 
 ```sh
