@@ -14,7 +14,7 @@
 //   node tools/error-codes.ts --check    fail unless docs/reference/errors.md is current
 import ts from 'typescript';
 import { createHash } from 'node:crypto';
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -182,9 +182,15 @@ export function errorCodesPlugin(roots: readonly string[]): { name: string; setu
   };
 }
 
-/** Every site of the repository's sources (src/ and shaders/), by code; throws on a code two texts share. */
+/**
+ * Every site of the repository's sources (src/ and shaders/), by code; throws on a code two texts share. The files are
+ * those of the working tree the build sees: tracked ones still on disk and new ones git does not ignore, so a module
+ * not yet added is in the table as it is in the package.
+ */
 export function errorTable(root = ROOT): Map<string, ErrorSite[]> {
-  const files = execFileSync('git', ['ls-files', 'src', 'shaders'], { cwd: root, encoding: 'utf8' }).trim().split('\n').filter((f) => f.endsWith('.ts') && !f.endsWith('.d.ts'));
+  const listed = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'src', 'shaders'], { cwd: root, encoding: 'utf8' });
+  const files = [...new Set(listed.trim().split('\n'))].sort()
+    .filter((f) => f.endsWith('.ts') && !f.endsWith('.d.ts') && existsSync(join(root, f)));
   const table = new Map<string, ErrorSite[]>();
   for (const f of files) {
     for (const { site } of errorSites(readFileSync(join(root, f), 'utf8'), f)) {

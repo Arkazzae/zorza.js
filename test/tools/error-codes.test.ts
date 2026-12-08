@@ -2,7 +2,10 @@
 // with the file's lines (and, where the code fits, columns) kept; anything else stays; codes are stable and unique.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ERRORS_DOC, errorCode, errorSites, errorTable, errorsDoc, productionModule, transformAssert, transformErrors } from '../../tools/error-codes.ts';
 
 const SOURCE = `import { assert, EngineError, fail } from '../core/assert.ts';
@@ -84,4 +87,24 @@ test('every message of the sources has a code no other text shares, and the tabl
   // The committed table is the one a shipped EngineError links to: a moved or edited message must be in it.
   const committed = readFileSync(new URL(`../../${ERRORS_DOC}`, import.meta.url), 'utf8');
   assert.ok(committed === doc, `${ERRORS_DOC} is out of date: run node tools/error-codes.ts --docs`);
+});
+
+test('the table reads the working tree: a new module is in it before git add, a deleted one is not, an ignored one never', () => {
+  const root = mkdtempSync(join(tmpdir(), 'zorza-error-codes-'));
+  try {
+    mkdirSync(join(root, 'src'));
+    const module = (text: string): string => `import { fail } from './assert.ts';\nexport function f(): void { fail('${text}'); }\n`;
+    writeFileSync(join(root, '.gitignore'), 'src/scratch.ts\n');
+    writeFileSync(join(root, 'src', 'tracked.ts'), module('tracked'));
+    writeFileSync(join(root, 'src', 'deleted.ts'), module('deleted'));
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    execFileSync('git', ['add', '.gitignore', 'src'], { cwd: root });
+    rmSync(join(root, 'src', 'deleted.ts'));
+    writeFileSync(join(root, 'src', 'new.ts'), module('new'));
+    writeFileSync(join(root, 'src', 'scratch.ts'), module('scratch'));
+    const templates = [...errorTable(root).values()].flat().map((s) => `${s.file}: ${s.template}`).sort();
+    assert.deepEqual(templates, ['src/new.ts: new', 'src/tracked.ts: tracked']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
