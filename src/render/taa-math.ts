@@ -11,9 +11,12 @@
 //   3. history is sampled bilinearly where that velocity says the pixel was last frame; a velocity marked invalid
 //      (custom deformation without a previous position), a position outside last frame's rectangle, or a reset
 //      takes the current colour as it is;
-//   4. the history colour is clipped toward the mean into the box mean ± TAA_GAMMA · deviation, widened to hold the
-//      pixel's own current colour, so what the current neighbourhood cannot show (a trail over newly uncovered
-//      pixels) is cut away while history that agrees with the pixel (stationary detail, a one-pixel checker) is not;
+//   4. the history colour is clipped toward the pixel's own current colour into the box mean ± TAA_GAMMA ·
+//      deviation, widened to hold that colour, so what the current neighbourhood cannot show (a trail over newly
+//      uncovered pixels) is cut away while history that agrees with the pixel (stationary detail, a one-pixel
+//      checker) is not. The clip moves along the segment from the current colour, which the box holds, so the result
+//      never lies beyond both (clipped toward the mean, a history off the box in chroma alone was pulled toward a
+//      mean that thin dark detail beside the pixel had darkened, and came out darker than both after an object passed);
 //   5. history and current are blended with weight TAA_ALPHA on the current colour, each weighted by 1 / (1 + luma)
 //      so a lone bright sample cannot dominate (no fireflies).
 // Alpha (a transparent canvas's coverage, the colour premultiplied by it) is reprojected with the colour, clamped to
@@ -122,7 +125,7 @@ export function taaResolve(frame: TaaFrame, history: TaaHistory | null, reset: b
         continue;
       }
       const h = bilinear(history.color, width, history.renderWidth, history.renderHeight, px, py);
-      // 4: clip toward the mean.
+      // 4: clip toward the current colour.
       const mean = m1.map((s) => s / 9), dev = m2.map((s, k) => Math.sqrt(Math.max(s / 9 - mean[k] * mean[k], 0)));
       const hy = clipToBox(toYCoCg(h[0], h[1], h[2]), mean, dev, toYCoCg(cr, cg, cb));
       const hc = fromYCoCg(hy[0], hy[1], hy[2]);
@@ -147,18 +150,18 @@ function fromYCoCg(y: number, co: number, cg: number): [number, number, number] 
 }
 
 /**
- * `h` moved along the line to the mean until it is inside the box mean ± TAA_GAMMA · dev widened to hold `c` (per
- * channel, the box need not be centred on the mean then).
+ * `h` moved along the segment to the current colour `c` until it is inside the box mean ± TAA_GAMMA · dev widened to
+ * hold `c` (per channel; `c` is inside by construction, so the segment always meets the box).
  */
 function clipToBox(h: number[], mean: number[], dev: number[], c: number[]): number[] {
   let t = 1;
   for (let k = 0; k < 3; k++) {
     const lo = Math.min(mean[k] - TAA_GAMMA * dev[k], c[k]) - 1e-6, hi = Math.max(mean[k] + TAA_GAMMA * dev[k], c[k]) + 1e-6;
-    const d = h[k] - mean[k];
-    if (d > 0 && h[k] > hi) t = Math.min(t, (hi - mean[k]) / d);
-    else if (d < 0 && h[k] < lo) t = Math.min(t, (lo - mean[k]) / d);
+    const d = h[k] - c[k];
+    if (d > 0 && h[k] > hi) t = Math.min(t, (hi - c[k]) / d);
+    else if (d < 0 && h[k] < lo) t = Math.min(t, (lo - c[k]) / d);
   }
-  return [mean[0] + (h[0] - mean[0]) * t, mean[1] + (h[1] - mean[1]) * t, mean[2] + (h[2] - mean[2]) * t];
+  return [c[0] + (h[0] - c[0]) * t, c[1] + (h[1] - c[1]) * t, c[2] + (h[2] - c[2]) * t];
 }
 
 /** Bilinear RGBA at pixel position (px, py) (centres at +0.5), clamped to the rectangle, as a sampler with clamp does. */

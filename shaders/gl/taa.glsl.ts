@@ -49,7 +49,7 @@ ivec2 texel(ivec2 p) {
   return ivec2(p.x, int(taa.rect.y) - 1 - p.y);
 }
 
-// Step 4 for one channel: how far from the mean toward the history stays inside [lo, hi].
+// Step 4 for one channel: how far from the current colour toward the history stays inside [lo, hi].
 float clipChannel(float t, float h, float m, float d, float lo, float hi) {
   if (d > 0.0 && h > hi) {
     return min(t, (hi - m) / d);
@@ -110,19 +110,19 @@ void main() {
   }
   vec2 at = clamp(prev, vec2(0.5), taa.prev.xy - 0.5);
   vec4 h = textureLod(historyTex, vec2(at.x, taa.prev.y - at.y) / taa.rect.zw, 0.0);
-  // 4: clip toward the mean, into mean ± GAMMA · deviation widened to hold the pixel's own colour.
+  // 4: clip toward the pixel's own colour, into mean ± GAMMA · deviation widened to hold it (taa-math.ts step 4).
   vec3 mean = m1 / 9.0;
   vec3 dev = sqrt(max(m2 / 9.0 - mean * mean, vec3(0.0)));
   vec3 cy = toYCoCg(c.rgb);
   vec3 boxLo = min(mean - GAMMA * dev, cy) - 1.0e-6;
   vec3 boxHi = max(mean + GAMMA * dev, cy) + 1.0e-6;
   vec3 hy = toYCoCg(h.rgb);
-  vec3 d = hy - mean;
+  vec3 d = hy - cy;
   float t = 1.0;
-  t = clipChannel(t, hy.x, mean.x, d.x, boxLo.x, boxHi.x);
-  t = clipChannel(t, hy.y, mean.y, d.y, boxLo.y, boxHi.y);
-  t = clipChannel(t, hy.z, mean.z, d.z, boxLo.z, boxHi.z);
-  vec3 hc = fromYCoCg(mean + d * t);
+  t = clipChannel(t, hy.x, cy.x, d.x, boxLo.x, boxHi.x);
+  t = clipChannel(t, hy.y, cy.y, d.y, boxLo.y, boxHi.y);
+  t = clipChannel(t, hy.z, cy.z, d.z, boxLo.z, boxHi.z);
+  vec3 hc = fromYCoCg(cy + d * t);
   float ha = clamp(h.a, amin, amax);
   // 5: blend, each side weighted by 1 / (1 + luma).
   float alpha = taa.prev.z;

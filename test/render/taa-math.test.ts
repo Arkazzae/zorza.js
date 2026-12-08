@@ -114,3 +114,35 @@ test('the jitter stays inside the pixel, cycles, and averages near the centre', 
   taaJitter(3, out);
   assert.deepEqual(a, out);
 });
+
+test('beside thin dark detail, a history off the box in chroma alone keeps the pixel\'s colour: the clip never goes beyond both', () => {
+  // examples/taa-check's trail: a wall pixel beside a railing bar, where a walking character's tint lingered in
+  // history. Clipped toward the mean (which the bar darkens), the pixel came out darker than both current and history.
+  const bg: [number, number, number, number] = [0.3552, 0.3435, 0.3281, 1], dark: [number, number, number, number] = [0.268, 0.255, 0.242, 1];
+  const paint = (x: number): [number, number, number, number] => (x === 9 ? dark : bg);
+  const f = frame(paint);
+  const history = new Float32Array(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) history.set(paint(x), (y * W + x) * 4);
+  const at = (5 * W + 8) * 4;
+  history.set([0.3572, 0.3435, 0.3261, 1], at);
+  const out = new Float32Array(W * H * 4);
+  taaResolve(f, { color: history, renderWidth: W, renderHeight: H }, false, out);
+  for (let k = 0; k < 3; k++) assert.ok(Math.abs(out[at + k] - bg[k]) < 2e-3, `channel ${k}: ${out[at + k]} against ${bg[k]}`);
+  // Any neighbourhood and history: each channel of the result lies between the current colour and the history.
+  let seed = 7;
+  const rnd = (): number => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  for (let i = 0; i < 300; i++) {
+    const cells: [number, number, number, number][] = Array.from({ length: W * H }, () => [rnd() * 2, rnd() * 2, rnd() * 2, 1]);
+    const g = frame((x, y) => cells[y * W + x]);
+    const h = new Float32Array(W * H * 4);
+    for (let p = 0; p < W * H; p++) h.set([rnd() * 2, rnd() * 2, rnd() * 2, 1], p * 4);
+    const o = new Float32Array(W * H * 4);
+    taaResolve(g, { color: h, renderWidth: W, renderHeight: H }, false, o);
+    for (let p = 0; p < W * H; p++) {
+      for (let k = 0; k < 3; k++) {
+        const c = cells[p][k], v = h[p * 4 + k], r = o[p * 4 + k];
+        assert.ok(r >= Math.min(c, v) - 1e-4 && r <= Math.max(c, v) + 1e-4, `case ${i} pixel ${p} channel ${k}: ${r} outside [${c}, ${v}]`);
+      }
+    }
+  }
+});

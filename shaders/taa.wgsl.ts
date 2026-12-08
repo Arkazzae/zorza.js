@@ -84,23 +84,23 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   let lo = vec2f(0.5) / taa.rect.zw;
   let uvHi = (taa.prev.xy - 0.5) / taa.rect.zw;
   let h = textureSampleLevel(historyTex, linearSampler, clamp(prev / taa.rect.zw, lo, uvHi), 0.0);
-  // 4: clip toward the mean, into mean ± GAMMA · deviation widened to hold the pixel's own colour.
+  // 4: clip toward the pixel's own colour, into mean ± GAMMA · deviation widened to hold it (taa-math.ts step 4).
   let mean = m1 / 9.0;
   let dev = sqrt(max(m2 / 9.0 - mean * mean, vec3f(0.0)));
   let cy = toYCoCg(c.rgb);
   let boxLo = min(mean - GAMMA * dev, cy) - 1.0e-6;
   let boxHi = max(mean + GAMMA * dev, cy) + 1.0e-6;
   let hy = toYCoCg(h.rgb);
-  let d = hy - mean;
+  let d = hy - cy;
   var t = 1.0;
   for (var k = 0; k < 3; k++) {
     if (d[k] > 0.0 && hy[k] > boxHi[k]) {
-      t = min(t, (boxHi[k] - mean[k]) / d[k]);
+      t = min(t, (boxHi[k] - cy[k]) / d[k]);
     } else if (d[k] < 0.0 && hy[k] < boxLo[k]) {
-      t = min(t, (boxLo[k] - mean[k]) / d[k]);
+      t = min(t, (boxLo[k] - cy[k]) / d[k]);
     }
   }
-  let hc = fromYCoCg(mean + d * t);
+  let hc = fromYCoCg(cy + d * t);
   let ha = clamp(h.a, amin, amax);
   // 5: blend, each side weighted by 1 / (1 + luma).
   let alpha = taa.prev.z;
