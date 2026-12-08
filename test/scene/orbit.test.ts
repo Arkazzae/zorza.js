@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { checkFrameAllocations } from '../support/frame-allocations.ts';
 import { applyOrbit, attachOrbit, createOrbit, focusOrbit, stopOrbit, updateOrbit, type Orbit } from '../../src/scene/orbit.ts';
 import { createCamera, updateCamera } from '../../src/scene/camera.ts';
@@ -416,4 +418,15 @@ test('orbit: no allocation per frame in updateOrbit and applyOrbit', () => {
     }
   };
   checkFrameAllocations('updateOrbit and applyOrbit', run, 8);
+});
+
+test('orbit: still no allocation when V8 inlines less', () => {
+  // How much V8 inlines into a loop depends on what else it inlined, and that on when its compiles land: under load the
+  // check above once saw step's moves passed as arguments to a call left in place, boxed, 48 B a frame. The same check
+  // with a smaller budget, where step and zoomShift stay calls, puts that case in every run.
+  const r = spawnSync(process.execPath, ['--max-inlined-bytecode-size=100', '--test-name-pattern=^orbit: no allocation per frame in updateOrbit and applyOrbit$', fileURLToPath(import.meta.url)], {
+    encoding: 'utf8', timeout: 120_000, env: { ...process.env, NODE_TEST_CONTEXT: undefined }, // a run of its own, reporting in text
+  });
+  assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+  assert.match(r.stdout, /pass 1\n/, 'the check ran');
 });

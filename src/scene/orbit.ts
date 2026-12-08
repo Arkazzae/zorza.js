@@ -20,7 +20,11 @@ import { clamp } from '../core/math/scalar.ts';
 const INPUT = 0;   // what input asked for and has not reached the pose yet; eased at `damping`
 const GLIDE = 6;   // the glide after a drag is released; eased at `inertia`
 const FOCUS = 12;  // a focusOrbit move; eased at its own time
-const FOCUS_TIME = 18, CURSOR_X = 19, CURSOR_Y = 20, ASPECT = 21, MOTION = 22;
+const FOCUS_TIME = 18, CURSOR_X = 19, CURSOR_Y = 20, ASPECT = 21;
+// step's move and zoomShift's distance change go through these slots, not arguments: a double passed to a function
+// V8 does not inline is boxed, one heap number a call, and whether step is inlined depends on what else the caller
+// inlined (with the default budget an orbit loop inlined it alone, and under load not).
+const STEP = 22, SHIFT = 23, MOTION = 24;
 
 /** Pitch stays this far from straight up or down, where the view direction would be parallel to +Y. */
 const PITCH_CAP = Math.PI / 2 - 1e-3;
@@ -151,7 +155,7 @@ export function updateOrbit(o: Orbit, dt: number): boolean {
       let rest = v * keep;
       if (Math.abs(rest) < SETTLED) rest = 0;
       m[b + c] = rest;
-      if (rest !== v) step(o, c, v - rest, b === INPUT);
+      if (rest !== v) { m[STEP] = v - rest; step(o, c, b === INPUT); }
       if (m[b + c] !== 0) moving = true;
     }
   }
@@ -373,7 +377,8 @@ function settle(o: Orbit): void {
     const v = m[INPUT + c];
     if (v === 0) continue;
     m[INPUT + c] = 0;
-    step(o, c, v, true);
+    m[STEP] = v;
+    step(o, c, true);
   }
 }
 
@@ -382,8 +387,9 @@ function stopChannel(m: Float64Array, c: number): void {
   m[INPUT + c] = 0; m[GLIDE + c] = 0; m[FOCUS + c] = 0;
 }
 
-/** Moves channel c of the pose by `s` within its limits; `input` zoom may move the target towards the cursor. */
-function step(o: Orbit, c: number, s: number, input: boolean): void {
+/** Moves channel c of the pose by motion[STEP] within its limits; `input` zoom may move the target towards the cursor. */
+function step(o: Orbit, c: number, input: boolean): void {
+  const s = o.motion[STEP];
   if (c === 0) {
     const v = o.yaw + s, y = clamp(v, o.minYaw, o.maxYaw);
     if (y !== v) stopChannel(o.motion, 0);
@@ -396,7 +402,7 @@ function step(o: Orbit, c: number, s: number, input: boolean): void {
     const d0 = o.distance, v = d0 * Math.exp(s), d = clamp(v, o.minDistance, o.maxDistance);
     if (d !== v) stopChannel(o.motion, 2);
     o.distance = d;
-    if (input && o.zoomToCursor && d !== d0) zoomShift(o, d0 - d);
+    if (input && o.zoomToCursor && d !== d0) { o.motion[SHIFT] = d0 - d; zoomShift(o); }
   } else {
     const i = c - 3, v = o.target[i] + s, t = clamp(v, o.minTarget[i], o.maxTarget[i]);
     if (t !== v) stopChannel(o.motion, c);
@@ -406,10 +412,10 @@ function step(o: Orbit, c: number, s: number, input: boolean): void {
 
 /**
  * Zoom to the cursor: the point under the cursor at the target's depth, target + d·K, stays put while
- * the distance changes by `dd` (K is the cursor's offset in the view plane per unit of distance).
+ * the distance changes by motion[SHIFT] (K is the cursor's offset in the view plane per unit of distance).
  */
-function zoomShift(o: Orbit, dd: number): void {
-  const m = o.motion, nx = m[CURSOR_X], ny = m[CURSOR_Y];
+function zoomShift(o: Orbit): void {
+  const m = o.motion, nx = m[CURSOR_X], ny = m[CURSOR_Y], dd = m[SHIFT];
   if (nx === 0 && ny === 0) return;
   const h = Math.tan(o.fovY / 2) * dd, w = h * m[ASPECT] * nx, u = h * ny;
   const sy = Math.sin(o.yaw), cy = Math.cos(o.yaw), sp = Math.sin(o.pitch), cp = Math.cos(o.pitch);
