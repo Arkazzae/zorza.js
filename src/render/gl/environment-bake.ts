@@ -22,7 +22,11 @@ import {
 import { ENVIRONMENT_BRDF_SIZE } from '../brdf.ts';
 import { IRRADIANCE_SIZE } from '../environment.ts';
 import { checkEnvironmentSource, gridDirections, halfPixels } from '../environment-source.ts';
+
 import type { EnvironmentSource } from '../environments.ts';
+
+// What gl/environments.ts checks createEnvironment's options with, through this module: it loads with the first bake.
+export { checkEnvironmentOptions } from '../environment-source.ts';
 
 interface FaceProgram {
   readonly program: WebGLProgram;

@@ -5,7 +5,6 @@
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import { release, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
-import { checkEnvironmentOptions } from '../environment-source.ts';
 import type { Environment, EnvironmentOptions, EnvironmentSource } from '../environments.ts';
 import type { GlEnvironmentKernels } from './environment-bake.ts';
 import { ambientBasisOf, type GlStudio } from './environment.ts';
@@ -58,13 +57,13 @@ export function createGlEnvironmentStore(record: Gl, mem: GpuMemory, studio: GlS
   return {
     studio: studioHandle,
     async create(source, options = {}) {
-      const { size, rotation, maxRadiance } = checkEnvironmentOptions(options, defaultSize);
+      // The bake brings the checks of what it is given (environment-source.ts): neither loads before the first one.
+      baker ??= await import('./environment-bake.ts');
+      const { size, rotation, maxRadiance } = baker.checkEnvironmentOptions(options, defaultSize);
       if (mem.released) fail('createEnvironment: the engine was destroyed');
       if (!floatColor) {
         fail('createEnvironment: a custom environment is baked into float cube maps, which WebGL 2 renders only with EXT_color_buffer_float');
       }
-      baker ??= await import('./environment-bake.ts');
-      if (mem.released) fail('createEnvironment: the engine was destroyed');
       kernels ??= baker.createGlEnvironmentKernels(record, mem);
       brdf ??= baker.bakeGlEnvironmentBrdf(record, mem, kernels);
       const baked = baker.bakeGlEnvironment(record, mem, kernels, source, size, rotation, maxRadiance);

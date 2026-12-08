@@ -5,9 +5,13 @@ import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import { bindGroupLayout, createPipelineCache, pipelineLayout, renderPipeline, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
 import { createBufferWithData, createMemory, createTexture, mipCount, releaseTexture, releaseScope, type GpuMemory } from '../gpu/resources.ts';
 import { checkEnvironmentSource, gridDirections, halfPixels } from './environment-source.ts';
+
 import { IRRADIANCE_SIZE } from './environment.ts';
 import { ENVIRONMENT_BRDF_SIZE } from './brdf.ts';
 import type { EnvironmentSource } from './environments.ts';
+
+// What environments.ts checks createEnvironment's options with, through this module: it loads with the first bake.
+export { checkEnvironmentOptions } from './environment-source.ts';
 
 const FORMAT = 'rgba16float';
 
@@ -84,7 +88,6 @@ function sourceTexture(
   }
   return { texture, lod, isCube };
 }
-
 
 function renderFaces(encoder: GPUCommandEncoder, kernel: FacePipeline, group: GPUBindGroup, texture: GPUTexture, level: number): void {
   for (let face = 0; face < 6; face++) {
