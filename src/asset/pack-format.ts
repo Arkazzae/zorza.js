@@ -19,6 +19,8 @@
 // The TOC comes first so a sequential stream can hand out each section as
 // soon as its bytes have arrived (a host may not honour HTTP range requests).
 
+import { roundStep } from '../core/math/round-step.ts';
+
 export const PACK_MAGIC = 0x315a525a; // bytes 'Z' 'R' 'Z' '1' read as a little-endian u32
 export const PACK_VERSION = 1;
 export const PACK_HEADER_BYTES = 32;
@@ -136,6 +138,7 @@ export function dequantizeMorphDelta(q: number, scale: number): number {
 // fetches unorm16/snorm16 attributes, so tools and tests can measure error.
 
 export const UNORM16_MAX = 65535;
+
 export const SNORM16_MAX = 32767;
 
 /**
@@ -145,6 +148,16 @@ export const SNORM16_MAX = 32767;
 export function quantizeUnorm16(value: number, offset: number, scale: number): number {
   if (!(scale > 0) || !Number.isFinite(scale)) return 0;
   const q = Math.round(((value - offset) / scale) * UNORM16_MAX);
+  return q < 0 ? 0 : q > UNORM16_MAX ? UNORM16_MAX : q;
+}
+
+/**
+ * quantizeUnorm16 for vertex positions: a value within a rounding error of a half step rounds as the half step does
+ * (roundStep), so coincident vertices whose coordinates differ only by rounding noise keep one code and no seam opens.
+ */
+export function quantizePositionUnorm16(value: number, offset: number, scale: number): number {
+  if (!(scale > 0) || !Number.isFinite(scale)) return 0;
+  const q = roundStep(((value - offset) / scale) * UNORM16_MAX);
   return q < 0 ? 0 : q > UNORM16_MAX ? UNORM16_MAX : q;
 }
 

@@ -32,6 +32,7 @@ import {
   encodeBitangentSign,
   octDecodeSnorm16,
   octEncodeSnorm16,
+  quantizePositionUnorm16,
   quantizeUnorm16,
   vertexStrideOf,
 } from './pack-format.ts';
@@ -519,7 +520,7 @@ export function quantizeStreams(
     const o = v * stride;
     for (let c = 0; c < 3; c++) {
       const value = s.position[v * 3 + c];
-      const q = quantizeUnorm16(value, r.positionOffset[c], r.positionScale[c]);
+      const q = quantizePositionUnorm16(value, r.positionOffset[c], r.positionScale[c]);
       dv.setUint16(o + VERTEX_OFFSET_POSITION + c * 2, q, true);
       const e = Math.abs(dequantizeUnorm16(q, r.positionOffset[c], r.positionScale[c]) - value);
       if (e > errors.position) errors.position = e;

@@ -14,6 +14,7 @@
 
 import { encodeSnorm16, decode as octDecode, fromSnorm16 } from '../core/math/octahedral.ts';
 import type { VertexLayoutName } from './content-types.ts';
+import { roundStep } from '../core/math/round-step.ts';
 
 export const STATIC_STRIDE = 24;
 export const SKINNED_STRIDE = 32;
@@ -73,6 +74,8 @@ export interface EncodedVertices {
 }
 
 const q16 = (v: number): number => Math.round(Math.max(0, Math.min(1, v)) * 65535);
+/** q16 for positions: rounding noise at a half step rounds as the half step does (roundStep), so seams stay closed. */
+const q16p = (v: number): number => roundStep(Math.max(0, Math.min(1, v)) * 65535);
 
 export function encodeVertices(layout: VertexLayoutName, s: VertexStreams): EncodedVertices {
   const n = s.count;
@@ -101,9 +104,9 @@ export function encodeVertices(layout: VertexLayoutName, s: VertexStreams): Enco
   const halfStride = stride >> 1;
   for (let i = 0; i < n; i++) {
     const h = i * halfStride;
-    u16[h] = q16((s.positions[i * 3] - lo[0]) * inv[0]);
-    u16[h + 1] = q16((s.positions[i * 3 + 1] - lo[1]) * inv[1]);
-    u16[h + 2] = q16((s.positions[i * 3 + 2] - lo[2]) * inv[2]);
+    u16[h] = q16p((s.positions[i * 3] - lo[0]) * inv[0]);
+    u16[h + 1] = q16p((s.positions[i * 3 + 1] - lo[1]) * inv[1]);
+    u16[h + 2] = q16p((s.positions[i * 3 + 2] - lo[2]) * inv[2]);
     u16[h + 3] = s.tangents[i * 4 + 3] < 0 ? 0 : 65535;
     encodeSnorm16(i16, h + 4, s.normals[i * 3], s.normals[i * 3 + 1], s.normals[i * 3 + 2]);
     encodeSnorm16(i16, h + 6, s.tangents[i * 4], s.tangents[i * 4 + 1], s.tangents[i * 4 + 2]);
