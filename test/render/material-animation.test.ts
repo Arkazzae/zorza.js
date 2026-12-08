@@ -16,9 +16,9 @@ import { createMemory } from '../../src/gpu/resources.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import type { MaterialDesc, TextureSlot } from '../../src/render/content-types.ts';
 import {
-  ALPHA_BLEND, ANIM_BASE, ANIM_NORMAL, FEATURE_BASE_UV, TEX_BASE, UNLIT, UVX_EMISSIVE, UVX_NORMAL, UVX_ORM, buildMaterialTables, materialFeatures,
-  setTextureTransform, uploadMaterialParams, type MaterialSet,
+  ALPHA_BLEND, ANIM_BASE, ANIM_NORMAL, FEATURE_BASE_UV, TEX_BASE, UNLIT, UVX_EMISSIVE, UVX_NORMAL, UVX_ORM, buildMaterialTables, materialFeatures, setTextureTransform, type MaterialSet,
 } from '../../src/render/materials.ts';
+import { uploadMaterialParams } from '../../src/render/materials-webgpu.ts';
 import {
   MATERIAL_FLOATS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME,
   MB_NORMAL_HANDED, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_UV_LINEAR, MS_UV_OFFSET, REGION_BASE_PLACEMENT, REGION_PLACEMENT_A, REGION_PLACEMENT_B,

@@ -25,10 +25,9 @@ import {
   REGION_SPECULAR, materialRegions,
 } from '../../src/render/material-layout.ts';
 import {
-  ALPHA_MASK, ALPHA_OPAQUE, FEATURE_MORPH, SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_FACTORS, SPECULAR_STATES, SPECULAR_WEIGHT_MAP,
-  TEX_ALL, TEX_BASE, UVX_NORMAL, buildMaterialTables, checkMaterialOverride, createMaterialSet, featureSpecular, materialSpecular,
-  type MaterialDefaults,
+  ALPHA_MASK, ALPHA_OPAQUE, FEATURE_MORPH, SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_FACTORS, SPECULAR_STATES, SPECULAR_WEIGHT_MAP, TEX_ALL, TEX_BASE, UVX_NORMAL, buildMaterialTables, checkMaterialOverride, featureSpecular, materialSpecular,
 } from '../../src/render/materials.ts';
+import { createMaterialSet, type MaterialDefaults } from '../../src/render/materials-webgpu.ts';
 import { LAYOUT_SKINNED, LAYOUT_STATIC } from '../../src/render/meshes.ts';
 import { forwardVariantsFor } from '../../src/render/renderer.ts';
 import { buildPack } from '../../tools/pack/build.ts';

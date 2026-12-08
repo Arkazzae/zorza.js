@@ -28,11 +28,10 @@ import {
 } from './frame-uniforms.ts';
 import { createLightList, uploadLights, writeLight, type LightList } from './lights.ts';
 import {
-  checkMaterialOverride, createMaterialDefaults, createMaterialSet, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND,
-  FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_IMPOSTOR, FEATURE_SPECULAR, uploadMaterialParams, type MaterialDefaults, type MaterialSet, materialHookIds,
-  type MaterialHook,
-  EDITABLE_MATERIALS,
+  checkMaterialOverride, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_IMPOSTOR,
+  FEATURE_SPECULAR, type MaterialSet, materialHookIds, type MaterialHook, EDITABLE_MATERIALS,
 } from './materials.ts';
+import { createMaterialDefaults, createMaterialSet, uploadMaterialParams, type MaterialDefaults } from './materials-webgpu.ts';
 import { createMeshArena, LAYOUT_SKINNED, padMeshBounds, type MeshArena } from './meshes.ts';
 import { createArenaPool, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
 import { strideOf } from './vertex-layout.ts';

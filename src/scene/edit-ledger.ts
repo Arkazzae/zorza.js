@@ -40,7 +40,7 @@ const FAMILY_OF: Readonly<Record<string, number>> = {
   orm: FAMILY_DATA, transmission: FAMILY_DATA, thickness: FAMILY_DATA,
 };
 
-/** The four slots every material's bind group samples, with the family each needs (materials.ts createMaterialSet). */
+/** The four slots every material's bind group samples, with the family each needs (materials-webgpu.ts createMaterialSet). */
 const BASE_SLOTS = [
   ['baseColorTexture', FAMILY_COLOR], ['normalTexture', FAMILY_NORMAL], ['ormTexture', FAMILY_DATA], ['emissiveTexture', FAMILY_COLOR],
 ] as const;

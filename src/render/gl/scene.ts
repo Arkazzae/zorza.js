@@ -81,7 +81,7 @@ export interface GlMaterialGroup {
   readonly thickness: GlTexture | null;
   /**
    * KHR_materials_clearcoat's strength (R) and roughness (G) maps, linear, and its normal map, or null (the coat's
-   * FEATURE_CLEARCOAT_* bits; materials.ts makeMaterialGroup binds them at 19–21 on WebGPU).
+   * FEATURE_CLEARCOAT_* bits; materials-webgpu.ts makeMaterialGroup binds them at 19–21 on WebGPU).
    */
   readonly clearcoat: GlTexture | null;
   readonly clearcoatRoughness: GlTexture | null;
@@ -396,7 +396,7 @@ export async function uploadGlTextureList(
 /**
  * The texture set of material `m` (its feature word `word`) over the scene's textures, their formats and descriptions
  * by index, as a build makes it and a scene edit makes one for a key the set lacks. A texture fits a slot when its
- * sampled format does, as on WebGPU (materials.ts createMaterialSet): base colour and emissive share rgba8unorm-srgb,
+ * sampled format does, as on WebGPU (materials-webgpu.ts createMaterialSet): base colour and emissive share rgba8unorm-srgb,
  * normal (rg8unorm) and ORM (rgba8unorm) have their own.
  */
 export function makeGlMaterialGroup(
@@ -419,10 +419,10 @@ export function makeGlMaterialGroup(
     // An unlit material samples no specular texture (its program declares none).
     specular: m.unlit ? null : pick(m.specular?.texture, 'specular', 'rgba8unorm-srgb'),
     specularColor: m.unlit ? null : pick(m.specular?.colorTexture, 'specular', 'rgba8unorm-srgb'),
-    // Glass maps are linear, as on WebGPU (materials.ts makeMaterialGroup: whiteLinear's format).
+    // Glass maps are linear, as on WebGPU (materials-webgpu.ts makeMaterialGroup: whiteLinear's format).
     transmission: word & FEATURE_TRANSMISSION_MAP ? pick(m.glass?.transmissionTexture, 'transmission', 'rgba8unorm') : null,
     thickness: word & FEATURE_THICKNESS_MAP ? pick(m.glass?.thicknessTexture, 'thickness', 'rgba8unorm') : null,
-    // A coat's maps, in the formats WebGPU's group takes them (materials.ts makeMaterialGroup: whiteLinear, flatNormal).
+    // A coat's maps, in the formats WebGPU's group takes them (materials-webgpu.ts makeMaterialGroup: whiteLinear, flatNormal).
     clearcoat: word & FEATURE_CLEARCOAT_MAP ? pick(m.clearcoat?.texture, 'clearcoat', 'rgba8unorm') : null,
     clearcoatRoughness: word & FEATURE_CLEARCOAT_ROUGHNESS_MAP ? pick(m.clearcoat?.roughnessTexture, 'clearcoat roughness', 'rgba8unorm') : null,
     clearcoatNormal: word & FEATURE_CLEARCOAT_NORMAL_MAP ? pick(m.clearcoat?.normalTexture, 'clearcoat normal', 'rg8unorm') : null,
@@ -445,7 +445,7 @@ export function glGroupKeys(
 
 const WRAP = { 'repeat': 'REPEAT', 'clamp-to-edge': 'CLAMP_TO_EDGE', 'mirror-repeat': 'MIRRORED_REPEAT' } as const;
 
-/** The sampler object of a sampler state (materials.ts samplerDescriptor's choices, in GL terms). */
+/** The sampler object of a sampler state (materials-webgpu.ts samplerDescriptor's choices, in GL terms). */
 export function samplerFor(host: GlSceneHost, s: SamplerState): WebGLSampler {
   const key = samplerKey(s);
   const known = host.samplers.get(key);
@@ -618,7 +618,7 @@ async function fillGlScene(
   const gl = host.record.gl;
   const { textures, formats } = await uploadGlTextures(host, mem, content);
   const lightmaps = content.lightmaps ? uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
-  // The secondary UV region when a mesh has a secondary stream, as on WebGPU (materials.ts createMaterialSet).
+  // The secondary UV region when a mesh has a secondary stream, as on WebGPU (materials-webgpu.ts createMaterialSet).
   const needsSecondary = content.meshes.some(m => m.secondaryUv !== undefined);
   const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, glassFallback, needsSecondary, hookMap);
   for (const [i, s] of content.statics.entries()) {
@@ -649,7 +649,7 @@ async function fillGlScene(
     params, count: n, bindGroups: groups, shadowBindGroups: groups, keys, featuresOf: tables.featuresOf, bindGroupOf, alphaOf: tables.alphaOf,
     doubleSidedOf: tables.doubleSidedOf, uvFold: tables.uvFold, uv: tables.uv, uvBakeOf: tables.uvBakeOf, names: tables.names,
     data: tables.data, dirtyFirst: 0, dirtyEnd: 0, animatedOf: tables.animatedOf, unseen: tables.unseen, unseenIdentity: tables.unseenIdentity,
-    // The hooks' fields, as materials.ts createMaterialSet carries them: the dynamic set picks a hooked material's
+    // The hooks' fields, as materials-webgpu.ts createMaterialSet carries them: the dynamic set picks a hooked material's
     // custom variant through hookOf.
     hookOf: tables.hookOf, noCastOf: tables.noCastOf,
     ...(tables.hookParamsOf ? { hookParamsOf: tables.hookParamsOf } : {}),

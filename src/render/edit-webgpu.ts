@@ -42,9 +42,10 @@ import { ensureForwardVariants, materialLayoutFor } from './forward-pipelines.ts
 import { forwardVariantsFor } from './forward-variants.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
 import {
-  buildResolvedMaterialTables, FEATURE_GLASS, makeMaterialGroup, materialGroupKeys, materialHookGroup, materialSamplerState, writeMaterialSlots,
-  type MaterialGroupContext, type MaterialSet, type MaterialTables,
+  buildResolvedMaterialTables, FEATURE_GLASS, materialGroupKeys, materialHookGroup, materialSamplerState, writeMaterialSlots, type MaterialSet,
+  type MaterialTables,
 } from './materials.ts';
+import { makeMaterialGroup, type MaterialGroupContext } from './materials-webgpu.ts';
 import { fillShadowDepth } from './shadow-pipelines.ts';
 import { padMeshBounds, type Renderer, type RenderScene, type SceneEdits } from './renderer.ts';
 import { uploadTextures } from './texture-upload.ts';

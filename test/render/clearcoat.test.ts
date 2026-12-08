@@ -18,9 +18,9 @@ import { createForwardPipelines, ensureForwardVariants, materialLayoutFor, pipel
 import { BASE_VARIANTS, featureIndex, variantWord } from '../../src/render/forward-variants.ts';
 import { MATERIAL_FLOATS, MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT } from '../../src/render/material-layout.ts';
 import {
-  ALPHA_OPAQUE, buildMaterialTables, createMaterialSet, FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_ALL, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP,
-  FEATURE_CLEARCOAT_ROUGHNESS_MAP, GROUP_CLEARCOAT, groupFeatures, TEX_BASE, type MaterialDefaults,
+  ALPHA_OPAQUE, buildMaterialTables, FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_ALL, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP, GROUP_CLEARCOAT, groupFeatures, TEX_BASE,
 } from '../../src/render/materials.ts';
+import { createMaterialSet, type MaterialDefaults } from '../../src/render/materials-webgpu.ts';
 import { LAYOUT_STATIC } from '../../src/render/meshes.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';

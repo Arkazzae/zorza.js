@@ -10,9 +10,9 @@ import { createMemory } from '../../src/gpu/resources.ts';
 import { MATERIAL_GROUP, bindingsWgsl, layoutEntries } from '../../src/render/bindings.ts';
 import type { MaterialDesc, MaterialSampler, MeshDesc, SceneContent } from '../../src/render/content-types.ts';
 import {
-  CLAMP_SAMPLER_KEY, DEFAULT_SAMPLER_KEY, UVX_SHIFT, buildMaterialTables, createMaterialDefaults, createMaterialSet, materialSamplerState,
-  materialTextures, samplerDescriptor, samplerKey, type SamplerState,
+  CLAMP_SAMPLER_KEY, DEFAULT_SAMPLER_KEY, UVX_SHIFT, buildMaterialTables, materialSamplerState, materialTextures, samplerKey, type SamplerState,
 } from '../../src/render/materials.ts';
+import { createMaterialDefaults, createMaterialSet, samplerDescriptor } from '../../src/render/materials-webgpu.ts';
 import { MATERIAL_FLOATS } from '../../src/render/material-layout.ts';
 import { createEngine, lookAt } from '../../src/engine.ts';
 import { installFakeWebGpu } from './fakes.ts';

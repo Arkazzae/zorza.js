@@ -17,9 +17,8 @@ import type { MaterialDesc } from '../../src/render/content-types.ts';
 import {
   checkHookDesc, createHookRegistry, engineModuleNames, hookDepthWgsl, hookEnvironment, hookForwardWgsl, registerHooks, type HookDef, type HookDesc,
 } from '../../src/render/hooks.ts';
-import {
-  createMaterialDefaults, createMaterialSet, GROUP_HOOK, GROUP_HOOK_TEXTURES_SHIFT, hookGroupOf, materialHookTextures, type MaterialHook,
-} from '../../src/render/materials.ts';
+import { GROUP_HOOK, GROUP_HOOK_TEXTURES_SHIFT, hookGroupOf, materialHookTextures, type MaterialHook } from '../../src/render/materials.ts';
+import { createMaterialDefaults, createMaterialSet } from '../../src/render/materials-webgpu.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
 const NAMES = engineModuleNames(forwardModuleWgsl(0), shadowDepthWgsl);

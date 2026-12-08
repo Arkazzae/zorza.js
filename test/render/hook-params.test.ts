@@ -21,9 +21,8 @@ import {
 } from '../../src/render/hooks.ts';
 import { MATERIAL_FLOATS, REGION_HOOK, materialRegions } from '../../src/render/material-layout.ts';
 import './fakes.ts'; // the WebGPU usage constants
-import {
-  createMaterialDefaults, createMaterialSet, GROUP_HOOK, materialHookGroup, setHookParam, uploadMaterialParams, type MaterialHook,
-} from '../../src/render/materials.ts';
+import { GROUP_HOOK, materialHookGroup, setHookParam, type MaterialHook } from '../../src/render/materials.ts';
+import { createMaterialDefaults, createMaterialSet, uploadMaterialParams } from '../../src/render/materials-webgpu.ts';
 
 const NAMES = engineModuleNames(forwardModuleWgsl(0), shadowDepthWgsl);
 const LIFT: HookDesc = {
