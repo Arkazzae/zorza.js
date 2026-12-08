@@ -40,7 +40,7 @@ export const EDIT_DESC_CHECKS = {
     if (desc !== null && typeof desc === 'object' && (desc as { hook?: unknown }).hook !== undefined) {
       fail(`material ${index} (${desc.name}): a material an edit adds cannot use a hook yet`);
     }
-    // Nor a rung-2 definition (material-shaders.ts) in slice 2.1.
+    // Nor a rung-2 definition (material-shaders.ts) yet.
     if (namesShader(desc)) fail(`material ${index} (${desc.name}): a material an edit adds cannot name a shader definition yet`);
     validateMaterial(resolveMaterial(desc, index), index, textureCount);
   },

@@ -1,4 +1,4 @@
-// GPU check of custom material definitions (RFC 20 rung 2, slice 2.1; src/render/material-shaders.ts): each case draws
+// GPU check of custom material definitions (RFC 20 rung 2, slices 2.1 and 2.2; src/render/material-shaders.ts): each case draws
 // a scene whose materials name a definition and a scene of engine materials that should give the same image, from
 // fresh engines on canvases of their own, at tiers medium (MSAA, shadow maps) and low, and the frames must agree to
 // the bit. The cases:
@@ -11,7 +11,13 @@
 //               shadow follows (the depth pass runs the vertex program with the light's view);
 //   (and in each, a double-sided card seen from behind, a definition with cull 'none' against a double-sided material)
 //   draws       four spawned boxes on two materials of one definition with other values draw as many draws as four
-//               on two engine materials.
+//               on two engine materials;
+//   masked      a panel in front of the boxes, a masked definition (blend 'mask') whose coverage is a texture's alpha
+//               (graded, sampled with the material's filtering sampler) against the engine's mask material with that
+//               texture: the same pixels are cut out of the panel and of its shadow, and the panel is lit alike;
+//   dissolve    a panel of 6 × 4 cells whose masked definition dissolves cells by a hash of the cell its uv falls in
+//               against a parameter, against a mesh of only the cells it keeps, with the engine's material: holes in
+//               the panel and its shadow where the cells went.
 // At tier medium the frames agree to the bit. At tier low (no MSAA, the scene upscaled from 0.85 with sharpening) the
 // ball's curved surface differs by up to 4 in 8 bits on a few pixels (at most 16 of 76 800 measured): the compiler
 // rounds the definition's world, normal and clip position, the same expressions as the engine's in other functions,
@@ -56,6 +62,78 @@ const LIFT: ShaderDesc = {
   ...PLAIN, name: 'lift', maxDisplacement: 0.5,
   wgsl: PLAIN.wgsl.replace('let world = toWorld(v.position);', 'let world = toWorld(v.position + vec3f(0.0, 0.5, 0.0));'),
 };
+/** PLAIN's vertex program handing on the uv. */
+const UV_VERTEX = `fn vertex(v: MaterialVertexIn) -> MaterialVertexOut {
+  let world = toWorld(v.position);
+  return MaterialVertexOut(toClip(world), world, toWorldNormal(v.normal), MaterialVaryings(v.uv));
+}`;
+/**
+ * The engine's mask material with a base colour texture, rebuilt: the colour is the texture's times the base colour
+ * (sampled after a fragment may have been discarded), the coverage its alpha times the base alpha.
+ */
+const MASKED: ShaderDesc = {
+  ...PLAIN, name: 'masked', blend: 'mask', textures: ['holes'], varyings: { uv: 'vec2f' },
+  wgsl: `${UV_VERTEX}
+fn fragment(f: MaterialFragmentIn) -> vec4f {
+  let p = f.params;
+  let base = textureSample(holes, hookSampler, f.varyings.uv).rgb * p.base.rgb;
+  return vec4f(shade(f, MaterialSurface(base, f.normal, p.pbr.x, p.pbr.y, 1.0, p.emissive)), 1.0);
+}
+fn coverage(f: MaterialFragmentIn) -> f32 {
+  return textureSample(holes, hookSampler, f.varyings.uv).a * f.params.base.a;
+}`,
+};
+/** The dissolve's cells: the panel's uv is the centre of its cell on every vertex of the cell (cellsMesh). */
+const CELLS_X = 6, CELLS_Y = 4, CUT = 0.6;
+/** An integer hash (PCG's output permutation), the same in WGSL and here. */
+function cellHash(n: number): number {
+  let h = (Math.imul(n, 747796405) + 2891336453) >>> 0;
+  h = Math.imul(((h >>> ((h >>> 28) + 4)) ^ h) >>> 0, 277803737) >>> 0;
+  return ((h >>> 22) ^ h) >>> 0;
+}
+const cellValue = (i: number, j: number): number => Math.fround(Math.fround(cellHash(i + j * CELLS_X) & 65535) / 65535);
+const DISSOLVE: ShaderDesc = {
+  ...PLAIN, name: 'dissolve', blend: 'mask', params: { ...PLAIN.params, cut: 'f32' }, varyings: { uv: 'vec2f' },
+  wgsl: `${UV_VERTEX}
+fn fragment(f: MaterialFragmentIn) -> vec4f {
+  let p = f.params;
+  return vec4f(shade(f, MaterialSurface(p.base.rgb, f.normal, p.pbr.x, p.pbr.y, 1.0, p.emissive)), 1.0);
+}
+fn cellHash(n: u32) -> u32 {
+  var h = n * 747796405u + 2891336453u;
+  h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+  return (h >> 22u) ^ h;
+}
+fn coverage(f: MaterialFragmentIn) -> f32 {
+  let cell = vec2u(floor(f.varyings.uv * vec2f(${CELLS_X}.0, ${CELLS_Y}.0)));
+  let value = f32(cellHash(cell.x + cell.y * ${CELLS_X}u) & 65535u) / 65535.0;
+  return select(0.0, 1.0, value >= f.params.cut);
+}`,
+};
+
+/** 16 × 16 RGBA: white, its alpha graded over the whole range, so the cutoff falls inside texels and between them. */
+const HOLES = { width: 16, height: 16, data: Uint8Array.from({ length: 16 * 16 * 4 }, (_, i) => (i % 4 === 3 ? ((i >> 2) * 37 + ((i >> 2) >> 4) * 91) % 256 : 255)) };
+/** The panel: 1.6 × 1.2, facing the camera (+z), standing on the ground in front of the boxes; uv 0–2 across. */
+const PANEL_AT = [1, 0.25, 2.3];
+const panelMesh = buildMesh({
+  name: 'panel', positions: [-0.8, 0, 0, 0.8, 0, 0, 0.8, 1.2, 0, -0.8, 1.2, 0], normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+  uvs: [0, 2, 2, 2, 2, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3], material: 5,
+});
+/** The panel as CELLS_X × CELLS_Y cells of their own vertices, each with its centre's uv; `keep` picks the cells. */
+function cellsMesh(name: string, keep: (i: number, j: number) => boolean): ReturnType<typeof buildMesh> {
+  const positions: number[] = [], normals: number[] = [], uvs: number[] = [], indices: number[] = [];
+  for (let j = 0; j < CELLS_Y; j++) {
+    for (let i = 0; i < CELLS_X; i++) {
+      if (!keep(i, j)) continue;
+      const x0 = -0.8 + (1.6 * i) / CELLS_X, x1 = -0.8 + (1.6 * (i + 1)) / CELLS_X, y0 = (1.2 * j) / CELLS_Y, y1 = (1.2 * (j + 1)) / CELLS_Y;
+      const n = positions.length / 3, u = (i + 0.5) / CELLS_X, v = (j + 0.5) / CELLS_Y;
+      positions.push(x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y1, 0);
+      for (let k = 0; k < 4; k++) { normals.push(0, 0, 1); uvs.push(u, v); }
+      indices.push(n, n + 1, n + 2, n, n + 2, n + 3);
+    }
+  }
+  return buildMesh({ name, positions, normals, uvs, indices, material: 5 });
+}
 
 interface Look { readonly color: readonly number[]; readonly roughness: number; readonly metallic: number; readonly emissive?: readonly number[] }
 const LOOKS: readonly Look[] = [
@@ -74,8 +152,15 @@ function material(name: string, look: Look, shader: string | null, alpha = 1): R
   return { name, shader, hookParams: { base, pbr: [look.roughness, look.metallic], emissive: look.emissive ?? [0, 0, 0] } };
 }
 
+interface Panel {
+  readonly mesh: ReturnType<typeof buildMesh>;
+  readonly material: Record<string, unknown>;
+}
+
 interface Shot {
   readonly tier: Tier;
+  /** A panel in front of the boxes, with its material (index 5) and texture 0 (HOLES). */
+  readonly panel?: Panel;
   /** The definition each material names, or null for engine materials. */
   readonly shader: string | null;
   readonly groundShader?: string | null;
@@ -92,24 +177,28 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier: s.tier, fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+  // Definitions draw on WebGPU only so far: a start on another backend fails the page rather than pass without them.
+  const engine = await createEngine(canvas, { backend: 'webgpu', tier: s.tier, fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+  if (engine.backend !== 'webgpu') { engine.destroy(); throw new Error(`material-shader-check needs WebGPU, and the engine started ${engine.backend}`); }
   // The frames this page compares are drawn different ways otherwise (direct-pass.ts): keep every one HDR.
   engine.post.directOutput = false;
   try {
     const y = 0.5 + (s.lift ?? 0), alpha = s.alpha ?? 1;
     const groundShader = s.groundShader === undefined ? s.shader : s.groundShader;
     const content = {
-      textures: [],
+      textures: s.panel === undefined ? [] : [{ name: 'holes', usage: 'baseColor', image: HOLES }],
       meshes: [
         buildMesh({ name: 'ground', positions: [-5, 0, -5, 5, 0, -5, 5, 0, 5, -5, 0, 5], normals: [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], indices: [0, 2, 1, 0, 3, 2] }),
         geometryMesh('box', box(1, 1, 1)), geometryMesh('ball', sphere(0.55, 32, 16)),
         // A card whose front faces away from the camera (clockwise from it), drawn double-sided: its back face shows.
         buildMesh({ name: 'card', positions: [-0.7, 0, 0, 0.7, 0, 0, 0.7, 1.4, 0, -0.7, 1.4, 0], normals: [0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1], indices: [0, 2, 1, 0, 3, 2], material: 4 }),
+        ...(s.panel === undefined ? [] : [s.panel.mesh]),
       ],
       materials: [
         material('ground', LOOKS[0], groundShader), material('red', LOOKS[1], s.shader, alpha),
         material('blue', LOOKS[2], s.shader, alpha), material('lamp', LOOKS[3], s.shader, alpha),
         s.shader === null ? { ...material('card', LOOKS[1], null), doubleSided: true } : material('card', LOOKS[1], 'sided'),
+        ...(s.panel === undefined ? [] : [s.panel.material]),
       ],
       statics: [
         { mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-1.3, y, 0], materials: [1] }, { mesh: 1, position: [0.2, y, -1], materials: [2] },
@@ -117,13 +206,14 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
         // Curved, so the specular footprint the entry point takes (shaderFootprint) is not 0.
         { mesh: 2, position: [-0.2, y + 0.05, 1.1], materials: [2] },
         { mesh: 3, position: [-2.4, 0, -1.6] },
+        ...(s.panel === undefined ? [] : [{ mesh: 4, position: PANEL_AT }]),
       ],
       lights: [
         { kind: 'directional', direction: [-0.5, -1, -0.4], color: [1, 0.95, 0.9], intensity: 3, castShadows: true },
         { kind: 'point', position: [0, 2, 2], color: [0.4, 0.6, 1], intensity: 8, range: 8 },
       ],
     } as unknown as SceneContent;
-    const shaders = [PLAIN, CLEAR, LIFT, SIDED].filter((d) => s.options?.shaders === undefined && JSON.stringify(content.materials).includes(`"shader":"${d.name}"`));
+    const shaders = [PLAIN, CLEAR, LIFT, SIDED, MASKED, DISSOLVE].filter((d) => s.options?.shaders === undefined && JSON.stringify(content.materials).includes(`"shader":"${d.name}"`));
     const scene = await engine.createScene(content, { mergeStatics: false, ...(shaders.length > 0 ? { shaders } : {}), ...s.options });
     for (let k = 0; k < (s.spawns ?? 0); k++) {
       const h = scene.spawn(1, { materials: [1 + (k % 2)], position: [-2 + k * 1.2, y, 1.8] } as never);
@@ -192,6 +282,32 @@ async function main(): Promise<void> {
     const plainDraws = dynamicDraws;
     await shot({ tier, shader: 'plain', groundShader: null, spawns: 4 });
     check(`draws ${tier}`, dynamicDraws === plainDraws && late === 0, { dynamicDraws, plainDraws, late });
+
+    // Masked: the panel's material is the engine's mask material or the definition rebuilding it; the rest as plain.
+    const factors = { base: [0.85, 0.8, 0.35, 1], pbr: [0.5, 0], emissive: [0, 0, 0] };
+    const engineMask = { name: 'panel', baseColorTexture: 0, baseColorFactor: factors.base, roughnessFactor: 0.5, metallicFactor: 0, alphaMode: 'mask', alphaCutoff: 0.5 };
+    const maskedEngine = await shot({ tier, shader: null, panel: { mesh: panelMesh, material: engineMask } });
+    const maskedDef = await shot({ tier, shader: null, panel: { mesh: panelMesh, material: { name: 'panel', shader: 'masked', hookParams: factors, hookTextures: { holes: 0 }, alphaCutoff: 0.5 } } });
+    const maskedLate = late;
+    const solid = await shot({ tier, shader: null, panel: { mesh: panelMesh, material: { ...engineMask, alphaMode: 'opaque' } } });
+    const dm = agree(tier, maskedDef, maskedEngine);
+    const bare = await shot({ tier, shader: null });
+    const holes = diffImages(maskedEngine, solid, W).pixels, panelShown = diffImages(maskedEngine, bare, W).pixels;
+    check(`masked ${tier}`, dm.pass && maskedLate === 0 && holes > 1000 && panelShown > 3000, { ...dm, late: maskedLate, holes, panelShown });
+
+    // Dissolve: the definition on all cells against the engine's material on the cells it keeps.
+    const kept = (i: number, j: number): boolean => cellValue(i, j) >= Math.fround(CUT);
+    let margin = 1, keptCells = 0;
+    for (let j = 0; j < CELLS_Y; j++) for (let i = 0; i < CELLS_X; i++) { margin = Math.min(margin, Math.abs(cellValue(i, j) - CUT)); keptCells += kept(i, j) ? 1 : 0; }
+    const flat = { name: 'panel', baseColorFactor: factors.base, roughnessFactor: 0.5, metallicFactor: 0 };
+    const cut = await shot({ tier, shader: null, panel: { mesh: cellsMesh('cut', kept), material: flat } });
+    const dissolved = await shot({ tier, shader: null, panel: { mesh: cellsMesh('cells', () => true), material: { name: 'panel', shader: 'dissolve', hookParams: { ...factors, cut: CUT } } } });
+    const dissolvedLate = late;
+    const whole = await shot({ tier, shader: null, panel: { mesh: cellsMesh('whole', () => true), material: flat } });
+    const dv = agree(tier, dissolved, cut);
+    const gone = diffImages(cut, whole, W).pixels;
+    check(`dissolve ${tier}`, dv.pass && dissolvedLate === 0 && gone > 1000 && margin > 1e-3 && keptCells > 4 && keptCells < CELLS_X * CELLS_Y - 4,
+      { ...dv, late: dissolvedLate, gone, margin, keptCells });
   }
   finishChecks();
   const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;

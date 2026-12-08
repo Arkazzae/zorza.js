@@ -1,4 +1,4 @@
-// Custom material definitions (RFC 20 rung 2, `material`; slice 2.1): a definition is a whole vertex and fragment
+// Custom material definitions (RFC 20 rung 2, `material`; slices 2.1 and 2.2): a definition is a whole vertex and fragment
 // program of the game's, in the portable subset (wgsl-subset.ts), that a scene registers (SceneOptions.shaders) and its
 // materials name (MaterialDesc.shader). It keeps the engine's instancing, batching, draw order, culling, light walk,
 // shadows and fog: the vertex program returns its own clip position and world frame, the fragment program its own
@@ -8,21 +8,29 @@
 // custom variant range (forward-variants.ts customIndex), so its parameters (region 8, MaterialDesc.hookParams),
 // textures (group 1 at 10–17, hookSampler at 18), user values and shadow pipelines are the hooks' own. What differs is
 // the module: the engine's forward text of the material's word, unchanged, with the definition and four entry points
-// appended (vs_shader_static, vs_shader_skinned, fs_shader_opaque, fs_shader_blend), and the depth text with two
-// (vs_depth_static_shader, vs_depth_skinned_shader). No anchor of the engine's text is touched, so
-// forwardModuleWgsl(0) and shadowDepthWgsl stay as they are.
+// appended (vs_shader_static, vs_shader_skinned, fs_shader_opaque, fs_shader_blend; and fs_shader_mask for a masked
+// one), and the depth text with two (vs_depth_static_shader, vs_depth_skinned_shader; a masked one's carry what its
+// coverage reads, to fs_depth_shader_mask). No anchor of the engine's text is touched, so forwardModuleWgsl(0) and
+// shadowDepthWgsl stay as they are.
 //
 //   fn vertex(v: MaterialVertexIn) -> MaterialVertexOut    v: the vertex in its mesh's space after skinning, its uv
 //                                                          (the instance's UV transform applied), time, user values
 //                                                          and parameters; returns clip (toClip), world and normal
 //                                                          (toWorld, toWorldNormal) and the declared varyings
-//   fn fragment(f: MaterialFragmentIn) -> vec4f            premultiplied colour (rgb · a, a); an opaque definition's
-//                                                          alpha is ignored. shade(f, s) lights a MaterialSurface.
+//   fn fragment(f: MaterialFragmentIn) -> vec4f            premultiplied colour (rgb · a, a); an opaque or masked
+//                                                          definition's alpha is ignored. shade(f, s) lights a
+//                                                          MaterialSurface.
+//   fn coverage(f: MaterialFragmentIn) -> f32              a masked definition's (blend 'mask'): the fragment is
+//                                                          drawn where it is at least the material's alphaCutoff and
+//                                                          discarded below, as the engine's mask materials are, in the
+//                                                          colour pass and in the shadow pass, so its shadow has the
+//                                                          same holes. In the shadow pass f is the light's fragment:
+//                                                          its view is its normal and shade is a stand-in.
 //
-// The definition fixes blend ('opaque' or 'premultiplied') and cull ('back' or 'none'): a material naming it takes
-// them. Slice 2.1 refuses mask (coverage is 2.2), cull 'front', attributes and instance fields, display-space fog,
-// materials with engine textures or extensions, and use in a scene edit; WebGL 2 refuses definitions until 2.3 draws
-// their `compat` stand-in there. `compat`, required, is 'omit' or the name of a material hook (rung 1) that stands in
+// The definition fixes blend ('opaque', 'mask' or 'premultiplied') and cull ('back' or 'none'): a material naming it
+// takes them. Rung 2 refuses cull 'front' (2.5), attributes and instance fields, display-space fog, materials with
+// engine textures or extensions, and use in a scene edit; WebGL 2 refuses definitions until 2.3 draws their `compat`
+// stand-in there. `compat`, required, is 'omit' or the name of a material hook (rung 1) that stands in
 // for the definition where it cannot run; it is checked at registration.
 
 import { fail } from '../core/assert.ts';
@@ -46,8 +54,12 @@ export interface ShaderDesc {
   readonly wgsl: string;
   /** Values the vertex program hands the fragment program, interpolated, by name and type: 8 at most. */
   readonly varyings?: Readonly<Record<string, HookParamType>>;
-  /** Default 'opaque'. 'premultiplied' blends the fragment's (rgb · a, a) over what is behind, as blended materials do. */
-  readonly blend?: 'opaque' | 'premultiplied';
+  /**
+   * Default 'opaque'. 'mask' draws where `fn coverage` is at least the material's alphaCutoff and discards the rest, in
+   * the shadow too, as mask materials do; 'premultiplied' blends the fragment's (rgb · a, a) over what is behind, as
+   * blended materials do.
+   */
+  readonly blend?: 'opaque' | 'mask' | 'premultiplied';
   /** Default 'back'. 'none' draws both faces (f.front tells which). */
   readonly cull?: 'back' | 'none';
   /**
@@ -55,7 +67,10 @@ export interface ShaderDesc {
    * bounds grow by it. Required (0 when it does not move vertices).
    */
   readonly maxDisplacement: number;
-  /** Whether its meshes cast shadows, from the vertex program's positions (default false; opaque definitions only). */
+  /**
+   * Whether its meshes cast shadows, from the vertex program's positions, with a masked definition's coverage
+   * (default false; opaque and masked definitions only).
+   */
   readonly castShadows?: boolean;
   /** Default true: in a scene with fog, the fragment's colour is fogged as the engine's materials' is. */
   readonly fog?: boolean;
@@ -79,7 +94,7 @@ export interface ShaderVarying {
 
 export interface ShaderInfo {
   readonly varyings: readonly ShaderVarying[];
-  readonly blend: 'opaque' | 'premultiplied';
+  readonly blend: 'opaque' | 'mask' | 'premultiplied';
   readonly cull: 'back' | 'none';
   readonly fog: boolean;
   readonly compat: string;
@@ -107,8 +122,9 @@ const ENV_NAMES = ['MaterialVertexIn', 'MaterialVertexOut', 'MaterialVaryings', 
 /** Names the composition adds to the engine's modules; a definition may not declare them. */
 const COMPOSED_NAMES = [
   ...ENV_NAMES, 'ShaderVsOut', 'shaderFetched', 'shaderIn', 'shaderNg', 'shaderFootprint', 'shaderUserOf', 'shaderParamsOf', 'shaderVertex',
-  'shaderFragment', 'shaderDepth', 'shaderOctDecode', 'vs_shader_static', 'vs_shader_skinned', 'fs_shader_opaque', 'fs_shader_blend',
-  'vs_depth_static_shader', 'vs_depth_skinned_shader', 'HookParams', 'hookSampler', 'VertexHookIn', 'VertexHookOut', 'SurfaceHookIn',
+  'shaderFragment', 'shaderFragmentIn', 'shaderDepth', 'shaderOctDecode', 'ShaderDepthOut', 'vs_shader_static', 'vs_shader_skinned',
+  'fs_shader_opaque', 'fs_shader_blend', 'fs_shader_mask', 'vs_depth_static_shader', 'vs_depth_skinned_shader', 'fs_depth_shader_mask',
+  'HookParams', 'hookSampler', 'VertexHookIn', 'VertexHookOut', 'SurfaceHookIn',
 ];
 
 /** The structs a definition's functions take and return (and the hooks' environment its parameters and textures use). */
@@ -150,6 +166,7 @@ function packVaryings(where: string, given: unknown): ShaderVarying[] {
 }
 
 const V4: WType = { k: 'vec', n: 4, s: 'f32' };
+const F32: WType = { k: 'scalar', s: 'f32' };
 
 /**
  * Checks a definition's description and source and returns it, not yet registered (no id). `engineNames`: the names the
@@ -161,18 +178,16 @@ export function checkShaderDesc(d: ShaderDesc, engineNames: ReadonlySet<string>)
   const where = `shader ${d.name}`;
   if (typeof d.wgsl !== 'string') fail(`${where}: wgsl must be a string`);
   const extra = d as { attributes?: unknown; instance?: unknown };
-  if (extra.attributes !== undefined) fail(`${where}: attributes: not in rung 2 slice 2.1 (a hook reads mesh attributes: HookDesc.attributes)`);
-  if (extra.instance !== undefined) fail(`${where}: instance: not in rung 2 slice 2.1 (a hook reads instance fields: HookDesc.instance)`);
+  if (extra.attributes !== undefined) fail(`${where}: attributes: not in rung 2 yet (a hook reads mesh attributes: HookDesc.attributes)`);
+  if (extra.instance !== undefined) fail(`${where}: instance: not in rung 2 yet (a hook reads instance fields: HookDesc.instance)`);
   const blend = d.blend ?? 'opaque', cull = d.cull ?? 'back';
-  if (blend !== 'opaque' && blend !== 'premultiplied') {
-    fail(`${where}: blend ${String(blend)}: 'opaque' or 'premultiplied'${blend === 'mask' ? ' (mask needs a coverage function: rung 2 slice 2.2)' : ''}`);
-  }
+  if (blend !== 'opaque' && blend !== 'mask' && blend !== 'premultiplied') fail(`${where}: blend ${String(blend)}: 'opaque', 'mask' or 'premultiplied'`);
   if (cull !== 'back' && cull !== 'none') fail(`${where}: cull ${String(cull)}: 'back' or 'none'${cull === 'front' ? " ('front' comes with rung 2 slice 2.5)" : ''}`);
   if (!(typeof d.maxDisplacement === 'number' && Number.isFinite(d.maxDisplacement) && d.maxDisplacement >= 0)) {
     fail(`${where}: maxDisplacement, how far the vertex program moves a vertex (a finite number ≥ 0, 0 when it does not), is required, not ${String(d.maxDisplacement)}`);
   }
   if (d.castShadows !== undefined && typeof d.castShadows !== 'boolean') fail(`${where}: castShadows must be a boolean`);
-  if (d.castShadows === true && blend !== 'opaque') fail(`${where}: a premultiplied definition casts no shadow (castShadows needs blend 'opaque')`);
+  if (d.castShadows === true && blend === 'premultiplied') fail(`${where}: a premultiplied definition casts no shadow (castShadows needs blend 'opaque' or 'mask')`);
   if (d.fog !== undefined && typeof d.fog !== 'boolean') fail(`${where}: fog must be a boolean`);
   if (typeof d.compat !== 'string' || d.compat === '') {
     fail(`${where}: compat is required: 'omit', or the name of a material hook (SceneOptions.hooks) that stands in for it where it cannot run`);
@@ -187,9 +202,13 @@ export function checkShaderDesc(d: ShaderDesc, engineNames: ReadonlySet<string>)
   }
   const fn = (n: string): FnDecl | undefined => own.find((x): x is FnDecl => x.kind === 'fn' && x.name === n);
   const struct = (n: string): WType => (module.decls.find((x) => x.kind === 'struct' && x.name === n) as { type: WType }).type;
-  const vertex = fn('vertex'), fragment = fn('fragment');
+  const vertex = fn('vertex'), fragment = fn('fragment'), coverage = fn('coverage');
   if (vertex === undefined) fail(`${where}: declares no fn vertex(v: MaterialVertexIn) -> MaterialVertexOut`);
   if (fragment === undefined) fail(`${where}: declares no fn fragment(f: MaterialFragmentIn) -> vec4f`);
+  if (blend === 'mask' && coverage === undefined) fail(`${where}: blend 'mask' needs a coverage function: fn coverage(f: MaterialFragmentIn) -> f32`);
+  if (blend !== 'mask' && coverage !== undefined) {
+    fail(`${where}: ${coverage.pos.line}:${coverage.pos.col}: fn coverage is read only by a masked definition (blend 'mask'), and this one is '${blend}'`);
+  }
   const signature = (f: FnDecl, arg: WType, ret: WType, text: string): void => {
     if (f.params.length !== 1 || !sameType(f.params[0].type, arg) || !sameType(f.ret, ret)) {
       fail(`${where}: ${f.pos.line}:${f.pos.col}: ${f.name} must be ${text}, not (${f.params.map((p) => typeName(p.type)).join(', ')}) -> ${typeName(f.ret)}`);
@@ -197,6 +216,7 @@ export function checkShaderDesc(d: ShaderDesc, engineNames: ReadonlySet<string>)
   };
   signature(vertex, struct('MaterialVertexIn'), struct('MaterialVertexOut'), 'fn vertex(v: MaterialVertexIn) -> MaterialVertexOut');
   signature(fragment, struct('MaterialFragmentIn'), V4, 'fn fragment(f: MaterialFragmentIn) -> vec4f');
+  if (coverage !== undefined) signature(coverage, struct('MaterialFragmentIn'), F32, 'fn coverage(f: MaterialFragmentIn) -> f32');
   return {
     name: d.name, wgsl: d.wgsl, vertex: true, surface: false, light: false, maxDisplacement: d.maxDisplacement, castShadows: d.castShadows === true,
     params, attributes: [], attributeStride: 0, instance: [], instanceBlocks: 0, textures, module,
@@ -278,8 +298,8 @@ export async function registerShaders(reg: HookRegistry, device: GPUDevice, desc
 
 /**
  * The content with each material naming a definition (MaterialDesc.shader) made a hooked material of it: its hook is
- * the definition, its alpha mode and sidedness the definition's blend and cull, and its fog off where the definition
- * opts out. Refuses a material that also names a hook, gives an alpha mode or sidedness the definition does not have,
+ * the definition, its alpha mode and sidedness the definition's blend and cull (a masked one keeps the material's
+ * alphaCutoff, which its coverage meets), and its fog off where the definition opts out. Refuses a material that also names a hook, gives an alpha mode or sidedness the definition does not have,
  * or has engine textures or extensions (the definition shades it), and any in a scene with display-space fog.
  */
 export function withShaderMaterials(content: ResolvedContent, defs: readonly ShaderDef[], fog: FogSpace | null): ResolvedContent {
@@ -298,15 +318,17 @@ export function withShaderMaterials(content: ResolvedContent, defs: readonly Sha
       fail(`${where}: shader '${m.shader}' shades it, so it takes no engine textures, unlit, specular, transmission or other extension; give the definition's textures (hookTextures) and parameters (hookParams)`);
     }
     const s = def.shader;
-    const alphaMode = s.blend === 'premultiplied' ? 'blend' : 'opaque';
-    if (m.alphaMode !== 'opaque' && m.alphaMode !== alphaMode) fail(`${where}: alphaMode '${m.alphaMode}', but shader '${m.shader}' blends '${s.blend}'`);
+    const alphaMode = s.blend === 'premultiplied' ? 'blend' : s.blend;
+    if (m.alphaMode !== 'opaque' && m.alphaMode !== alphaMode) {
+      fail(`${where}: alphaMode '${m.alphaMode}', but shader '${m.shader}' blends '${s.blend}'${m.alphaMode === 'mask' ? " (a masked definition declares blend 'mask' and fn coverage)" : ''}`);
+    }
     if (m.doubleSided && s.cull === 'back') fail(`${where}: doubleSided, but shader '${m.shader}' culls back faces`);
     return { ...m, hook: def.name, alphaMode, doubleSided: s.cull === 'none', ...(s.fog ? {} : { fog: false }) } as ResolvedMaterial;
   });
   return { ...content, materials: out };
 }
 
-// namesShader (hook-core.ts) says whether a material names a definition: scene edits and WebGL 2 refuse them in slice 2.1.
+// namesShader (hook-core.ts) says whether a material names a definition: scene edits and WebGL 2 refuse them so far.
 
 // ---------------------------------------------------------------------------
 // Composition
@@ -349,7 +371,9 @@ function vertexIn(def: ShaderDef, time: string, stride: string): string {
  * (its world position, the lightmap uv, the material slot, flags and light mask) beside the definition's varyings, so
  * `shade` is the engine's shadeSurface of the surface the definition describes; the shading frame is the definition's
  * interpolated normal, facing the viewer, and its pixel footprint is taken in the entry point, in uniform control flow.
- * A module with fog (it defines applyFog) fogs the fragment's colour as the engine's entry points do.
+ * A module with fog (it defines applyFog) fogs the fragment's colour as the engine's entry points do. A masked
+ * definition's fs_shader_mask discards the fragment where its coverage is below the material's alphaCutoff (the
+ * material record's emissive.w, materials.ts), as fs_mask does, before its fragment program runs.
  */
 export function shaderForwardWgsl(module: string, def: ShaderDef): string {
   const v = def.shader.varyings;
@@ -422,13 +446,17 @@ fn vs_shader_skinned(v: SkinnedIn, @builtin(instance_index) ii: u32) -> ShaderVs
   return shaderVertex(f, vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind)), octDecode(v.normalTangent.xy) * s3, octDecode(v.normalTangent.zw) * s3, v.uv);
 }
 
-fn shaderFragment(p: ShaderVsOut, front: bool) -> vec4f {
+fn shaderFragmentIn(p: ShaderVsOut, front: bool) -> MaterialFragmentIn {
   var ng = normalize(p.normal);
   if (!front) { ng = -ng; }
   shaderNg = ng;
   shaderFootprint = specularFootprint(ng);
   shaderIn = VsOut(p.clip, p.world, p.normal, vec4f(0.0), vec4f(0.0, 0.0, p.lightmapUv), vec4f(1.0), p.ids);
-  return fragment(MaterialFragmentIn(p.world, ng, viewDirection(p.world), front, frame.time.x, p.user${def.params.length > 0 ? ', shaderParamsOf(p.ids.x, frame.counts.w)' : ''}${v.length > 0 ? `, MaterialVaryings(${v.map((_, k) => `p.v${k}`).join(', ')})` : ''}));
+  return MaterialFragmentIn(p.world, ng, viewDirection(p.world), front, frame.time.x, p.user${def.params.length > 0 ? ', shaderParamsOf(p.ids.x, frame.counts.w)' : ''}${v.length > 0 ? `, MaterialVaryings(${v.map((_, k) => `p.v${k}`).join(', ')})` : ''});
+}
+
+fn shaderFragment(p: ShaderVsOut, front: bool) -> vec4f {
+  return fragment(shaderFragmentIn(p, front));
 }
 
 @fragment
@@ -441,7 +469,15 @@ fn fs_shader_opaque(p: ShaderVsOut, @builtin(front_facing) front: bool) -> @loca
 fn fs_shader_blend(p: ShaderVsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   return ${fogged('shaderFragment(p, front)')};
 }
-`;
+${def.shader.blend === 'mask' ? `
+// Masked: the definition's coverage against the material's alphaCutoff (emissive.w), as fs_mask.
+@fragment
+fn fs_shader_mask(p: ShaderVsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  let f = shaderFragmentIn(p, front);
+  if (coverage(f) < materials[p.ids.x].emissive.w) { discard; }
+  return ${fogged('vec4f(fragment(f).rgb, 1.0)')};
+}
+` : ''}`;
 }
 
 /**
@@ -449,10 +485,17 @@ fn fs_shader_blend(p: ShaderVsOut, @builtin(front_facing) front: bool) -> @locat
  * vertex program, with toClip the light view's, and two entry points. The view's uniform carries the frame's time and
  * the material stride (the hooks' ShadowView, hooks.ts DEPTH_VIEW_ANCHOR; shadow-views.ts writes them for scenes with
  * such casters). The fragment program is in the text but no entry point calls it: shade is a stand-in there.
+ *
+ * A masked definition's vertex entry points hand on what its coverage reads (ShaderDepthOut: the world position and
+ * normal, the material slot and stride, the user values, the time and the varyings), and fs_depth_shader_mask discards
+ * where the coverage is below the material's alphaCutoff, as fs_depth_mask does for the engine's: the shadow has the
+ * colour pass's holes. Its MaterialFragmentIn is the light's fragment: `view` is the normal, facing the light's view.
  */
 export function shaderDepthWgsl(module: string, def: ShaderDef): string {
   const parts = module.split(DEPTH_VIEW_ANCHOR);
   if (parts.length !== 2) fail(`shader ${def.name}: the shadow depth module has its view struct ${parts.length - 1} times, not once; material-shaders.ts and the shader disagree`);
+  const masked = def.shader.blend === 'mask', v = def.shader.varyings;
+  const out = masked ? 'ShaderDepthOut' : 'DepthOut';
   return `${parts.join('struct ShadowView {\n  viewProj: mat4x4f,\n  hook: vec4f,\n}')}
 // ---- shader ${def.name} (material-shaders.ts)
 ${shaderStructs(def.params, def.textures, def.shader.varyings)}${def.wgsl}
@@ -475,7 +518,40 @@ fn shaderOctDecode(e: vec2f) -> vec3f {
   return normalize(n);
 }
 
-fn shaderDepth(f: Fetched, local: vec3f, n: vec3f, t: vec3f, uv: vec4f) -> DepthOut {
+${masked ? `// What a masked definition's coverage reads of the light's fragment.
+struct ShaderDepthOut {
+  @builtin(position) clip: vec4f,
+  @location(0) world: vec3f,
+  @location(1) normal: vec3f,
+  @location(2) @interpolate(flat) ids: vec2u,
+  @location(3) @interpolate(flat) user: vec3f,
+  @location(4) @interpolate(flat) time: f32,
+${v.map((x, k) => `  @location(${x.location}) v${k}: ${x.type},`).join('\n')}
+}
+
+fn shaderDepth(f: Fetched, local: vec3f, n: vec3f, t: vec3f, uv: vec4f) -> ShaderDepthOut {
+  shaderFetched = f;
+  let r = vertex(${vertexIn(def, 'shadowView.hook.x', 'u32(shadowView.hook.y)')});
+  var o: ShaderDepthOut;
+  o.clip = r.clip;
+  o.world = r.world;
+  o.normal = r.normal;
+  o.ids = vec2u(f.inst.material, u32(shadowView.hook.y));
+  o.user = shaderUserOf(f.inst);
+  o.time = shadowView.hook.x;
+${v.map((x, k) => `  o.v${k} = r.varyings.${x.name};`).join('\n')}
+  return o;
+}
+
+// The definition's coverage against the material's alphaCutoff, as fs_depth_mask.
+@fragment
+fn fs_depth_shader_mask(p: ShaderDepthOut, @builtin(front_facing) front: bool) {
+  var n = normalize(p.normal);
+  if (!front) { n = -n; }
+  let f = MaterialFragmentIn(p.world, n, n, front, p.time, p.user${def.params.length > 0 ? ', shaderParamsOf(p.ids.x, p.ids.y)' : ''}${v.length > 0 ? `, MaterialVaryings(${v.map((_, k) => `p.v${k}`).join(', ')})` : ''});
+  if (coverage(f) < materials[p.ids.x].emissive.w) { discard; }
+}
+` : `fn shaderDepth(f: Fetched, local: vec3f, n: vec3f, t: vec3f, uv: vec4f) -> DepthOut {
   shaderFetched = f;
   let r = vertex(${vertexIn(def, 'shadowView.hook.x', 'u32(shadowView.hook.y)')});
   var o: DepthOut;
@@ -485,15 +561,15 @@ fn shaderDepth(f: Fetched, local: vec3f, n: vec3f, t: vec3f, uv: vec4f) -> Depth
   o.alpha = f.inst.tint.a;
   return o;
 }
-
+`}
 @vertex
-fn vs_depth_static_shader(v: StaticIn, @builtin(instance_index) ii: u32) -> DepthOut {
+fn vs_depth_static_shader(v: StaticIn, @builtin(instance_index) ii: u32) -> ${out} {
   let f = fetchInstance(ii);
   return shaderDepth(f, f.inst.posOffset.xyz + v.position.xyz * f.inst.posScale.xyz, shaderOctDecode(v.normalTangent.xy), shaderOctDecode(v.normalTangent.zw), v.uv);
 }
 
 @vertex
-fn vs_depth_skinned_shader(v: SkinnedIn, @builtin(instance_index) ii: u32) -> DepthOut {
+fn vs_depth_skinned_shader(v: SkinnedIn, @builtin(instance_index) ii: u32) -> ${out} {
   let f = fetchInstance(ii);
   let s = skinRows(f, v.joints, v.weights);
   let bind = vec4f(f.inst.posOffset.xyz + v.position.xyz * f.inst.posScale.xyz, 1.0);

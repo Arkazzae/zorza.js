@@ -1,9 +1,9 @@
-// Custom material definitions (RFC 20 rung 2, slice 2.1; src/render/material-shaders.ts): the description is checked
-// by the portable subset with the two signatures, its compat against the registry; composing appends the definition to
-// the engine's forward and depth texts without changing them; a material naming a definition becomes a hooked material
-// of it with its blend and cull; and on the fake WebGPU device a scene with one compiles its pipelines at load, one
-// block per word, while a scene without one creates what it did before. examples/material-shader-check holds the GPU
-// side to engine materials.
+// Custom material definitions (RFC 20 rung 2, slices 2.1 and 2.2; src/render/material-shaders.ts): the description is
+// checked by the portable subset with the signatures (and a masked one's coverage), its compat against the registry;
+// composing appends the definition to the engine's forward and depth texts without changing them; a material naming a
+// definition becomes a hooked material of it with its blend and cull; and on the fake WebGPU device a scene with one
+// compiles its pipelines at load, one block per word, while a scene without one creates what it did before.
+// examples/material-shader-check holds the GPU side to engine materials.
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
@@ -51,10 +51,10 @@ test('a definition needs both programs with their signatures, maxDisplacement an
   bad({ wgsl: PLAIN.wgsl.replace('-> vec4f {\n  let p', '-> vec3f {\n  let p').replace(/vec4f\(shade\(([^]*)\), 1\.0\);/, 'shade($1);') }, /fragment must be fn fragment\(f: MaterialFragmentIn\) -> vec4f/);
   bad({ maxDisplacement: undefined as unknown as number }, /maxDisplacement[^]*is required/);
   bad({ compat: undefined as unknown as string }, /compat is required/);
-  bad({ blend: 'mask' as 'opaque' }, /mask needs a coverage function/);
+  bad({ blend: 'mask' }, /blend 'mask' needs a coverage function/);
   bad({ cull: 'front' as 'back' }, /'front' comes with rung 2 slice 2\.5/);
   bad({ blend: 'premultiplied' }, /a premultiplied definition casts no shadow/);
-  bad({ attributes: { bend: 'f32' } }, /attributes: not in rung 2 slice 2\.1/);
+  bad({ attributes: { bend: 'f32' } }, /attributes: not in rung 2 yet/);
   bad({ varyings: Object.fromEntries(Array.from({ length: 9 }, (_, k) => [`v${k}`, 'f32'])) }, /9 varyings; a definition has 8 at most/);
   bad({ wgsl: `fn shadeSurface() -> f32 { return 1.0; }\n${PLAIN.wgsl}` }, /'shadeSurface' is a name of the engine's shaders/);
   bad({ wgsl: `fn shaderFetched() -> f32 { return 1.0; }\n${PLAIN.wgsl}` }, /'shaderFetched' is a name of the engine's shaders/);
@@ -179,5 +179,100 @@ test('on the device: a definition\'s pipelines compile at load from its texts, o
     await assert.rejects(glEngine.createScene(sceneContent({ shader: 'plain' })), /drawn on WebGPU only so far/);
   } finally {
     glEngine.destroy();
+  }
+});
+
+/** A masked definition: PLAIN's programs, and its coverage from a texture's alpha times the base alpha. */
+const MASKED: ShaderDesc = {
+  ...PLAIN, name: 'masked', blend: 'mask', textures: ['mask'],
+  wgsl: `${PLAIN.wgsl}
+fn coverage(f: MaterialFragmentIn) -> f32 {
+  return textureSample(mask, hookSampler, f.varyings.uv).a * f.params.base.a;
+}`,
+};
+
+test('a masked definition (blend \'mask\') declares fn coverage, which no other definition may; it casts shadows', () => {
+  const def = defOf(MASKED);
+  assert.deepEqual([def.shader.blend, def.castShadows], ['mask', true]);
+  const bad = (d: Partial<ShaderDesc>, re: RegExp): void => { assert.throws(() => checkShaderDesc({ ...MASKED, ...d } as ShaderDesc, NAMES), re); };
+  bad({ wgsl: PLAIN.wgsl }, /blend 'mask' needs a coverage function: fn coverage\(f: MaterialFragmentIn\) -> f32/);
+  bad({ blend: 'opaque' }, /fn coverage is read only by a masked definition \(blend 'mask'\), and this one is 'opaque'/);
+  bad({ blend: 'premultiplied', castShadows: false }, /and this one is 'premultiplied'/);
+  bad({ wgsl: MASKED.wgsl.replace('fn coverage(f: MaterialFragmentIn) -> f32 {\n  return textureSample(mask, hookSampler, f.varyings.uv).a * f.params.base.a;', 'fn coverage(f: MaterialFragmentIn) -> vec2f {\n  return vec2f(f.params.base.a);') },
+    /coverage must be fn coverage\(f: MaterialFragmentIn\) -> f32, not \(MaterialFragmentIn\) -> vec2<f32>/);
+  bad({ blend: 'additive' as 'mask' }, /blend additive: 'opaque', 'mask' or 'premultiplied'/);
+});
+
+test('a masked definition discards below the material\'s alphaCutoff in its colour and depth texts; the others are as they were', () => {
+  const masked = defOf(MASKED), plain = defOf(PLAIN);
+  const forward = shaderForwardWgsl(forwardModuleWgsl(0), masked);
+  assert.equal(forward.split('fn fs_shader_mask(').length, 2);
+  assert.match(forward, /let f = shaderFragmentIn\(p, front\);\n {2}if \(coverage\(f\) < materials\[p\.ids\.x\]\.emissive\.w\) \{ discard; \}\n {2}return vec4f\(fragment\(f\)\.rgb, 1\.0\);/);
+  assert.match(shaderForwardWgsl(forwardModuleWgsl(MODULE_FOG), masked), /return applyFog\(vec4f\(fragment\(f\)\.rgb, 1\.0\), p\.clip\);/);
+  assert.ok(!shaderForwardWgsl(forwardModuleWgsl(0), plain).includes('fs_shader_mask'), 'an opaque definition has no masked entry point');
+  const depth = shaderDepthWgsl(shadowDepthWgsl, masked);
+  assert.ok(depth.startsWith(shadowDepthWgsl.split('struct ShadowView {')[0]), 'the engine\'s depth text comes first');
+  assert.equal(depth.split('fn fs_depth_shader_mask(').length, 2);
+  assert.match(depth, /fn vs_depth_static_shader\(v: StaticIn, @builtin\(instance_index\) ii: u32\) -> ShaderDepthOut \{/);
+  assert.match(depth, /fn vs_depth_skinned_shader\(v: SkinnedIn, @builtin\(instance_index\) ii: u32\) -> ShaderDepthOut \{/);
+  assert.match(depth, /@location\(5\) v0: vec2f,/);
+  assert.match(depth, /o\.ids = vec2u\(f\.inst\.material, u32\(shadowView\.hook\.y\)\);/);
+  assert.match(depth, /MaterialFragmentIn\(p\.world, n, n, front, p\.time, p\.user, shaderParamsOf\(p\.ids\.x, p\.ids\.y\), MaterialVaryings\(p\.v0\)\);\n {2}if \(coverage\(f\) < materials\[p\.ids\.x\]\.emissive\.w\) \{ discard; \}/);
+  const opaqueDepth = shaderDepthWgsl(shadowDepthWgsl, plain);
+  assert.ok(!opaqueDepth.includes('ShaderDepthOut') && /fn vs_depth_static_shader\(v: StaticIn, @builtin\(instance_index\) ii: u32\) -> DepthOut \{/.test(opaqueDepth), 'an opaque definition\'s casters hand on what fs_depth_mask reads');
+  assert.match(hookGlsl(masked.module), /float coverage\(MaterialFragmentIn f\)/);
+});
+
+test('a material naming a masked definition is a mask material with its own alphaCutoff', () => {
+  const masked = defOf(MASKED, 9), plain = defOf(PLAIN, 7);
+  const content = (materials: Record<string, unknown>[]): ResolvedContent => ({
+    meshes: [], textures: [], statics: [], lights: [], materials: materials.map((m, i) => resolveMaterial(m as never, i)),
+  }) as unknown as ResolvedContent;
+  const out = withShaderMaterials(content([{ name: 'a', shader: 'masked' }, { name: 'b', shader: 'masked', alphaMode: 'mask', alphaCutoff: 0.3 }]), [masked, plain], null);
+  assert.deepEqual(out.materials.map((m) => [m.hook, m.alphaMode, m.alphaCutoff]), [['masked', 'mask', 0.5], ['masked', 'mask', 0.3]]);
+  assert.throws(() => withShaderMaterials(content([{ name: 'x', shader: 'masked', alphaMode: 'blend' }]), [masked], null), /alphaMode 'blend', but shader 'masked' blends 'mask'/);
+  assert.throws(() => withShaderMaterials(content([{ name: 'x', shader: 'plain', alphaMode: 'mask' }]), [plain], null),
+    /alphaMode 'mask', but shader 'plain' blends 'opaque' \(a masked definition declares blend 'mask' and fn coverage\)/);
+});
+
+test('on the device: a masked definition\'s pipelines take its masked entry points and cost what an opaque one does; its scene draws the HDR way', async () => {
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { tier: 'medium', fixedDt: 1 / 60 });
+  const dev = fake.device() as unknown as Record<string, (d: { label?: string; vertex?: { entryPoint: string }; fragment?: { entryPoint: string } }) => unknown>;
+  const made: { label: string; vertex?: string; fragment?: string }[] = [];
+  for (const k of ['createRenderPipeline', 'createRenderPipelineAsync']) {
+    const f = dev[k]?.bind(dev);
+    if (f !== undefined) dev[k] = (d) => { made.push({ label: String(d.label), vertex: d.vertex?.entryPoint, fragment: d.fragment?.entryPoint }); return f(d); };
+  }
+  const withTexture = (c: SceneContent): SceneContent => ({ ...c, textures: [{ name: 'holes', usage: 'baseColor', image: { width: 2, height: 2, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 255]) } }] }) as SceneContent;
+  try {
+    const camera = engine.createCamera();
+    const base = await engine.createScene(sceneContent({}), { mergeStatics: false });
+    engine.frame(base, camera, 0);
+    const p0 = engine.stats.pipelines;
+    base.destroy();
+    const opaque = await engine.createScene(withTexture(sceneContent({ shader: 'plain', hookParams: VALUES })), { mergeStatics: false, shaders: [PLAIN] });
+    engine.frame(opaque, camera, 16);
+    assert.equal(engine.stats.direct, false, 'a definition draws the HDR way (direct-pass.ts directVariantsOk)');
+    const p1 = engine.stats.pipelines;
+    opaque.destroy();
+    const scene = await engine.createScene(withTexture(sceneContent({ shader: 'masked', hookParams: VALUES, hookTextures: { mask: 0 }, alphaCutoff: 0.25 })), { mergeStatics: false, shaders: [MASKED] });
+    engine.frame(scene, camera, 32);
+    const forward = made.filter((m) => /\.hook-masked(\.f\d+)?$/.test(m.label));
+    assert.ok(forward.length > 0 && forward.every((m) => m.vertex === 'vs_shader_static' && m.fragment === 'fs_shader_mask' && m.label.includes('.mask.')), JSON.stringify(forward));
+    assert.ok(made.some((m) => m.label === 'shadow.depth.static.mask.shader-masked' && m.vertex === 'vs_depth_static_shader' && m.fragment === 'fs_depth_shader_mask'), 'its casters meet its coverage');
+    assert.ok(made.some((m) => m.label === 'shadow.depth.static.mask.shader-plain' && m.fragment === 'fs_depth_mask'), 'an opaque definition keeps the engine\'s mask fragment');
+    assert.equal(engine.stats.pipelines - p1, p1 - p0, 'as many pipelines as the opaque definition made');
+    assert.equal(engine.stats.direct, false, 'a masked definition draws the HDR way');
+    const h = scene.spawn(1, { materials: [1] });
+    engine.frame(scene, camera, 48);
+    const set = (scene.internal as unknown as { dynamic: { firstItem: Uint32Array; itemVariant: Uint16Array } }).dynamic;
+    assert.ok(set.itemVariant[set.firstItem[h & 0xffff]] >= CUSTOM_VARIANT_FIRST);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.equal(engine.stats.gpuErrors, 0);
+    scene.destroy();
+  } finally {
+    engine.destroy();
+    fake.restore();
   }
 });

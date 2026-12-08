@@ -255,7 +255,7 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
     },
     fragment: {
       module,
-      entryPoint: shader !== null ? (alpha === ALPHA_BLEND ? 'fs_shader_blend' : 'fs_shader_opaque')
+      entryPoint: shader !== null ? (alpha === ALPHA_BLEND ? 'fs_shader_blend' : alpha === ALPHA_MASK ? 'fs_shader_mask' : 'fs_shader_opaque')
         : alpha === ALPHA_BLEND ? (additive ? 'fs_additive' : 'fs_blend') : alpha === ALPHA_MASK ? 'fs_mask' : 'fs_opaque',
       // A definition's entry points read none of the engine's material constants.
       constants: shader !== null ? {} : features !== 0

@@ -322,9 +322,9 @@ export interface MaterialDesc {
   readonly hookTextures?: Readonly<Record<string, number>>;
   /**
    * A custom material definition the scene registers (SceneOptions.shaders, src/render/material-shaders.ts; RFC 20
-   * rung 2), by name: its vertex and fragment programs draw this material, which takes the definition's blend and cull;
-   * hookParams and hookTextures give its parameters and textures. Not with `hook`, engine textures or extensions, and
-   * only on WebGPU so far.
+   * rung 2), by name: its vertex and fragment programs draw this material, which takes the definition's blend and cull
+   * (a masked definition's coverage meets this material's alphaCutoff); hookParams and hookTextures give its parameters
+   * and textures. Not with `hook`, engine textures or extensions, and only on WebGPU so far.
    */
   readonly shader?: string;
   /**

@@ -87,7 +87,7 @@ const DEPTH_STATE: GPUDepthStencilState = {
  */
 function depthJobs(
   cache: PipelineCache, module: GPUShaderModule, layout: GPUPipelineLayout, suffix: string, from: number, to: number, nameSuffix = suffix,
-  stream: GPUVertexBufferLayout | null = null,
+  stream: GPUVertexBufferLayout | null = null, maskEntry = 'fs_depth_mask',
 ): Promise<GPURenderPipeline>[] {
   const distinct = new Map<string, Promise<GPURenderPipeline>>();
   const jobs: Promise<GPURenderPipeline>[] = [];
@@ -106,7 +106,7 @@ function depthJobs(
           module, entryPoint: (skinned ? 'vs_depth_skinned' : 'vs_depth_static') + (suffix ? `_${suffix}` : ''),
           buffers: stream === null ? [vertexBufferLayout(skinned ? 'skinned' : 'static')] : [vertexBufferLayout(skinned ? 'skinned' : 'static'), stream],
         },
-        fragment: mask ? { module, entryPoint: 'fs_depth_mask', targets: [] } : undefined,
+        fragment: mask ? { module, entryPoint: maskEntry, targets: [] } : undefined,
         primitive: { topology: 'triangle-list', frontFace: 'ccw', cullMode: 'none' },
         depthStencil: DEPTH_STATE,
       });
@@ -169,8 +169,10 @@ export function ensureShadowHook(sp: ShadowPipelines, def: HookDef): Promise<voi
       const layout = pipelineLayout(sp.cache, group === 0 ? 'shadow.depth' : `shadow.depth.hook${group === 4 ? '' : `.g${group}`}`, [
         sp.viewLayout, group === 0 ? sp.forward.materialLayout : materialLayoutFor(sp.forward, group), sp.forward.drawLayout,
       ]);
-      // A hook that reads mesh vertex attributes takes its stream at slot 1, as its forward pipelines do.
-      const jobs = depthJobs(sp.cache, module, layout, shader !== null ? 'shader' : '', 0, BASE_VARIANTS, `${shader !== null ? 'shader' : 'hook'}-${def.name}`, def.attributes.length > 0 ? hookStreamLayout(def) : null);
+      // A hook that reads mesh vertex attributes takes its stream at slot 1, as its forward pipelines do. A masked
+      // definition's casters meet its coverage (fs_depth_shader_mask).
+      const jobs = depthJobs(sp.cache, module, layout, shader !== null ? 'shader' : '', 0, BASE_VARIANTS, `${shader !== null ? 'shader' : 'hook'}-${def.name}`,
+        def.attributes.length > 0 ? hookStreamLayout(def) : null, shader?.shader.blend === 'mask' ? 'fs_depth_shader_mask' : 'fs_depth_mask');
       ready = Promise.all(jobs).then(pipelines => { sp.hookDepth.set(def.id, pipelines); });
     }
     sp.hookReady.set(def.id, ready);
