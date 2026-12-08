@@ -2254,9 +2254,25 @@ export function viewVisibleOf(set: DynamicSet, mask: number): Uint8Array {
   return out;
 }
 
+/** The eye and the view axis prepareDynamic hands to prepareDynamicAt. */
+const eyeAxisScratch = new Float64Array(6);
+
 export function prepareDynamic(
   set: DynamicSet, arena: MeshArena, planes: Float32Array,
   eyeX: number, eyeY: number, eyeZ: number, checkBlendedGlass = false, axisX = 0, axisY = 0, axisZ = 0, mask = ALL_VISIBILITY,
+): void {
+  const e = eyeAxisScratch;
+  e[0] = eyeX; e[1] = eyeY; e[2] = eyeZ; e[3] = axisX; e[4] = axisY; e[5] = axisZ;
+  prepareDynamicAt(set, arena, planes, e, checkBlendedGlass, mask);
+}
+
+/**
+ * prepareDynamic with the eye (x, y, z) and the orthographic view axis (0, 0, 0 under a perspective projection) in
+ * `eyeAxis`: the renderer's form, which passes no double across the call (a double passed to a function that is not
+ * inlined is boxed, every frame).
+ */
+export function prepareDynamicAt(
+  set: DynamicSet, arena: MeshArena, planes: Float32Array, eyeAxis: Float64Array, checkBlendedGlass: boolean, mask: number,
 ): void {
   const t0 = performance.now();
   let uploadBytes = 0, moved = 0;
@@ -2371,6 +2387,7 @@ export function prepareDynamic(
 
   // 4. Blended: cull, key by distance (or depth along an orthographic view axis), sort far to near, append. Equal
   // distances keep the blend list's order.
+  const eyeX = eyeAxis[0], eyeY = eyeAxis[1], eyeZ = eyeAxis[2], axisX = eyeAxis[3], axisY = eyeAxis[4], axisZ = eyeAxis[5];
   const ortho = axisX !== 0 || axisY !== 0 || axisZ !== 0;
   if (set.blendOrderDirty) { if (set.blendMoveCount > BLEND_MOVES) sortBlendItems(set); else mergeBlendItems(set); }
   const keys = set.sorter.keys, values = set.sorter.values;

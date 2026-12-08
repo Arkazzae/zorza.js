@@ -11,6 +11,7 @@ import type { PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createBuffer, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import type { GpuTimer } from '../gpu/timestamps.ts';
+import type { Camera } from '../scene/camera.ts';
 import type { QualityKnobs } from './quality.ts';
 import { ensureSceneDepth, setRenderSize, type RenderTargets } from './targets.ts';
 import type { OutputInputs } from './output-pass.ts';
@@ -180,8 +181,12 @@ export function setColorLut(device: GPUDevice, mem: GpuMemory, chain: PostChain,
  */
 export function preparePost(
   device: GPUDevice, mem: GpuMemory, chain: PostChain, t: RenderTargets, timer: GpuTimer,
-  fovY: number, near: number, dt: number, frameIndex: number, frameMs: number, displayColor = false, orthographic = false,
+  camera: Camera, time: { readonly dt: number; readonly frame: number }, stats: { readonly frameMs: number }, displayColor = false,
 ): void {
+  // The camera, the frame's time and the stats go across the call, not their numbers: a double passed to a function
+  // that is not inlined is boxed, every frame.
+  const fovY = camera.fovY, near = camera.near, dt = time.dt, frameIndex = time.frame, frameMs = stats.frameMs;
+  const orthographic = camera.proj[15] !== 0;
   const s = chain.settings, cfg = chain.dynresConfig, st = chain.dynres;
   const canvasW = t.canvasWidth, canvasH = t.canvasHeight;
 

@@ -69,6 +69,20 @@ export function lookAt(cam: Camera, ex: number, ey: number, ez: number, tx: numb
 
 export function updateCamera(cam: Camera, aspect: number): void {
   cam.aspect = aspect;
+  refreshCamera(cam);
+}
+
+/**
+ * updateCamera for a `width` × `height` output (the renderers' form): integers cross the call and the aspect is made
+ * here, so a frame boxes no double to pass it.
+ */
+export function updateCameraSize(cam: Camera, width: number, height: number): void {
+  cam.aspect = width / height;
+  refreshCamera(cam);
+}
+
+/** View, projection, their product and inverse, and the frustum planes, from the camera's fields (cam.aspect set). */
+function refreshCamera(cam: Camera): void {
   mat4.lookAt(cam.view, cam.position, cam.target, cam.up);
   if (cam.projection !== 'perspective') checkProjection(cam);
   project(cam);

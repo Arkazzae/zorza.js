@@ -33,7 +33,7 @@ import {
 } from '../../gpu/resources.ts';
 import { ALL_VISIBILITY } from '../../scene/views.ts';
 import type { GlViewDestination, GlViewHost } from './views-gl.ts';
-import { updateCamera, type Camera } from '../../scene/camera.ts';
+import { updateCameraSize, type Camera } from '../../scene/camera.ts';
 import { OUTPUT_VERTEX_GLSL, outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
 import {
   FORWARD_UNITS, FRAGMENT_SAMPLERS, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_ENVIRONMENT, UNIT_INSTANCES, UNIT_JOINTS, UNIT_LIGHTS, UNIT_MATERIALS,
@@ -883,7 +883,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       if (scale < dynres.minSeen) dynres.minSeen = scale;
       const rw = Math.min(targets.width, Math.max(1, renderedSize(w, scale))), rh = Math.min(targets.height, Math.max(1, renderedSize(h, scale)));
       const canvas = record.canvas;
-      updateCamera(camera, view === null ? canvas.width / canvas.height : w / h);
+      updateCameraSize(camera, view === null ? canvas.width : w, view === null ? canvas.height : h);
       reportPost(ps);
       // The ambient cube, on the frames its light changed (before the frame word that says whether it holds any).
       prepareGlAmbient(gl, scene.ambientCube, scene.ambient, scene.envIntensity, record.report, scene.environment.basis);

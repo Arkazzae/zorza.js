@@ -16,7 +16,7 @@ import { createMipGenerator, type MipGenerator } from '../gpu/mipmaps.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer, type GpuTimer } from '../gpu/timestamps.ts';
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES } from '../core/handle.ts';
-import { updateCamera, type Camera } from '../scene/camera.ts';
+import { updateCameraSize, type Camera } from '../scene/camera.ts';
 import type { MeshDesc, SceneContent } from './content-types.ts';
 import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
 import {
@@ -46,7 +46,7 @@ import { buildStaticWorld, cullChunks, planStatics, staticReadsTargets, type Sta
 import { staticChunksOfBuild, type StaticChunks } from './static-edits.ts';
 import { checkStaticScale, stretchMeshes } from './stretch-plan.ts';
 import { staticAxes } from './static-merge.ts';
-import { createDynamicSet, enableDynamicMorph, prepareDynamic, roughGlassVisible, setDynamicJointBuffer, spawnStatics, type DynamicSet, type WebGpuDynamicStores } from './dynamic-draws.ts';
+import { createDynamicSet, enableDynamicMorph, prepareDynamicAt, roughGlassVisible, setDynamicJointBuffer, spawnStatics, type DynamicSet, type WebGpuDynamicStores } from './dynamic-draws.ts';
 import { loadMorph } from './morph-load.ts';
 import type { DrawResources, HookDrawStreams } from './draw-list.ts';
 import { CLEARCOAT_TEXTURES, FRAME_GROUP, fragmentTextures, MATERIAL_GROUP, SPECULAR_TEXTURES } from './bindings.ts';
@@ -971,6 +971,10 @@ function sortChunksNearFirst(scene: RenderScene, camera: Camera): void {
 }
 
 const displayClearColor = new Float64Array(3);
+/** What displayClearColor was made from (tone mapper, exposure, clear r g b): NaN until the first frame that needs it. */
+const displayClearSeen = new Float64Array(5).fill(NaN);
+/** renderFrame's eye and orthographic view axis for prepareDynamicAt. */
+const dynamicEyeAxis = new Float64Array(6);
 const viewCopySrc = { texture: undefined as unknown as GPUTexture, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } };
 const viewCopyDst = { texture: undefined as unknown as GPUTexture, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } };
 const viewCopySize = { width: 1, height: 1, depthOrArrayLayers: 1 };
@@ -1032,10 +1036,10 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     stats.colorFormat = targets.colorFormat;
     r.post.outputDirty = true;
   }
-  updateCamera(camera, w / h);
+  updateCameraSize(camera, w, h);
   const displayColor = scene.fog?.space === 'srgb';
   // Render scale (dynamic resolution), lazily allocated post targets, post uniform: the HDR way's.
-  if (!direct) preparePost(device, r.mem, r.post, targets, r.timer, camera.fovY, camera.near, t.dt, t.frame, stats.frameMs, displayColor, camera.proj[15] !== 0);
+  if (!direct) preparePost(device, r.mem, r.post, targets, r.timer, camera, t, stats, displayColor);
   // Camera views keep no temporal history yet: their frames are drawn unjittered and unresolved. A texture view keeps
   // its full size: its colour is copied out as it is, with no output pass to upscale it.
   if (view !== undefined) {
@@ -1079,11 +1083,11 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
 
   const dyn = scene.dynamic;
   // Blended draws sort by distance from the eye, or along the view axis under the orthographic projection.
-  const v = camera.view, ortho = camera.proj[15] !== 0;
-  prepareDynamic(
-    dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2], scene.hasBlendedGlass,
-    ortho ? -v[2] : 0, ortho ? -v[6] : 0, ortho ? -v[10] : 0, view === undefined ? ALL_VISIBILITY : view.mask,
-  );
+  // The eye and axis go in a scratch array, not as arguments: a double passed to a function not inlined is boxed.
+  const v = camera.view, eye = camera.position, ortho = camera.proj[15] !== 0, ea = dynamicEyeAxis;
+  ea[0] = eye[0]; ea[1] = eye[1]; ea[2] = eye[2];
+  ea[3] = ortho ? -v[2] : 0; ea[4] = ortho ? -v[6] : 0; ea[5] = ortho ? -v[10] : 0;
+  prepareDynamicAt(dyn, scene.arena, camera.planes, ea, scene.hasBlendedGlass, view === undefined ? ALL_VISIBILITY : view.mask);
   // Whether the main pass splits this frame (ARCHITECTURE §20, Frame slots); allocates only on its first frame and on resize.
   const glassInView = dyn.glassStart < dyn.opaqueEnd || dyn.blendedGlassVisible;
   const rough = glassInView && !scene.split.skipBlended ? scene.roughGlass : null;
@@ -1129,7 +1133,16 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
 
   const encoder = device.createCommandEncoder();
   const clear = scene.clearColor;
-  const targetClear = displayColor || direct ? sceneToDisplay(displayClearColor, toneMapper, scene.exposure, clear[0], clear[1], clear[2]) : clear;
+  let targetClear: ArrayLike<number> = clear;
+  if (displayColor || direct) {
+    // Converted when what it is made from changes, not every frame: the call takes four doubles, boxed each time.
+    const seen = displayClearSeen, exposure = scene.exposure;
+    if (seen[0] !== toneMapper || seen[1] !== exposure || seen[2] !== clear[0] || seen[3] !== clear[1] || seen[4] !== clear[2]) {
+      seen[0] = toneMapper; seen[1] = exposure; seen[2] = clear[0]; seen[3] = clear[1]; seen[4] = clear[2];
+      sceneToDisplay(displayClearColor, toneMapper, exposure, clear[0], clear[1], clear[2]);
+    }
+    targetClear = displayClearColor;
+  }
   if (direct) {
     // Straight into the canvas: the clear colour as the output pass would show it (exposed, tone-mapped, sRGB).
     const c = r.direct.color.clearValue as GPUColorDict;

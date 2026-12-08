@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createCamera, lookAt, updateCamera, type Camera, type CameraProjection } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera, updateCameraSize, type Camera, type CameraProjection } from '../../src/scene/camera.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import * as ray from '../../src/core/math/ray.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';
@@ -207,6 +207,28 @@ test('updateCamera projects exactly as mat4.perspectiveReverseZ and mat4.orthogr
       const h = height * 0.5, w = h * aspect;
       mat4.orthographicReverseZ(expected, -w, w, -h, h, near, far);
       assert.deepEqual(cam.proj, expected, `orthographic ${height} ${aspect} ${near} ${far}`);
+    }
+  }
+});
+
+test('updateCameraSize(cam, w, h) is updateCamera(cam, w / h) to the bit, h = 0 included (an Infinity or NaN aspect)', () => {
+  // The renderers pass the output size instead of the aspect (no double crosses the call); the division is the same
+  // one in the same order, so every matrix is the same bits, and a zero height gives what w / h gave before.
+  const bits = (m: Float32Array): string => Buffer.from(m.buffer, m.byteOffset, m.byteLength).toString('hex');
+  const sizes: [number, number][] = [[1920, 1080], [1280, 720], [1366, 768], [641, 359], [3, 7], [1, 1], [800, 0], [0, 0]];
+  for (const projection of ['perspective', 'orthographic'] as const) {
+    for (const [w, h] of sizes) {
+      const a = createCamera({ projection, fovY: 0.9, near: 0.1, far: 500, height: 12 }), b = createCamera({ projection, fovY: 0.9, near: 0.1, far: 500, height: 12 });
+      for (const c of [a, b]) lookAt(c, 3.25, 2.5, -7.75, 0.5, 1, 0.25);
+      let ra: unknown = null, rb: unknown = null;
+      try { updateCamera(a, w / h); } catch (e) { ra = e; }
+      try { updateCameraSize(b, w, h); } catch (e) { rb = e; }
+      assert.equal(String(rb), String(ra), `${projection} ${w}x${h}: the same outcome`);
+      if (ra !== null) continue;
+      assert.ok(Object.is(b.aspect, a.aspect), `${projection} ${w}x${h}: aspect ${b.aspect} vs ${a.aspect}`);
+      for (const k of ['view', 'proj', 'viewProj', 'invViewProj', 'planes'] as const) {
+        assert.equal(bits(b[k] as Float32Array), bits(a[k] as Float32Array), `${projection} ${w}x${h}: ${k}`);
+      }
     }
   }
 });
