@@ -33,6 +33,9 @@ const VELOCITY_FLOATS = 4 + 16 + 16;
 
 export interface TaaFrame {
   readonly device: GPUDevice;
+  readonly mem: GpuMemory;
+  /** The engine's post settings (engine.post), from its load: whether it is on. */
+  settings: PostSettings | null;
   readonly pass: TaaPass;
   readonly velocityPipeline: GPURenderPipeline;
   readonly velocityLayout: GPUBindGroupLayout;
@@ -110,7 +113,7 @@ export async function createTaaFrame(cache: PipelineCache, mem: GpuMemory, alpha
     }),
   ]);
   const tf: TaaFrame = {
-    device, pass, velocityPipeline, velocityLayout, copyLayout, copyModule: module, cache, copyPipelines: new Map(), copyLoading: new Set(),
+    device, mem, settings: null, pass, velocityPipeline, velocityLayout, copyLayout, copyModule: module, cache, copyPipelines: new Map(), copyLoading: new Set(),
     velocityParams: createBuffer(device, mem, 'taa velocity params', VELOCITY_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
     velocityData: new Float32Array(VELOCITY_FLOATS),
     velocity: null, velocityView: null, velocityDesc: null, velocityGroup: null, velocityDepth: null,
@@ -136,6 +139,7 @@ export async function loadTaaFrame(r: Renderer, format: GPUTextureFormat): Promi
   try {
     const tf = await createTaaFrame(cache, r.mem, r.post.settings.taaBlend);
     await prepareTaaCopy(tf, format);
+    tf.settings = r.post.settings;
     r.post.taa = tf;
   } finally {
     endLoad(cache);
@@ -236,6 +240,8 @@ export function beginTaaFrame(
 ): void {
   if (!on) {
     st.historyFrames = st.jitterX = st.jitterY = 0;
+    // Turned off, its targets go also when the frame skips the post chain (the direct way), which frees them otherwise.
+    if (!tf.settings!.taa && tf.width !== 0) releaseTaaFrame(tf.mem, tf);
     return;
   }
   const ortho = camera.proj[15] !== 0, proj = camera.proj, viewProj = camera.viewProj;

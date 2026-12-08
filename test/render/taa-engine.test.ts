@@ -2,8 +2,8 @@
 // fake device: nothing of it at a stock start; a scene created with it on loads its passes as load work; each frame
 // jitters what the shaders read while the Camera stays as it is, counts its history and starts afresh on a cut, a
 // render-rectangle change and a return after it was off, which also frees its targets; the direct way is left for the
-// HDR one; at the low tier the targets are made again with a readable depth. examples/taa-* (the fixture pages) hold
-// the images on a GPU.
+// HDR one, and turned off its targets go on either way; at the low tier the targets are made again with a readable
+// depth. examples/taa-* (the fixture pages) hold the images on a GPU.
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
@@ -16,7 +16,7 @@ import { installFakeWebGpu } from './fakes.ts';
 const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
 const content = (): SceneContent => ({ meshes: [panel], materials: [{ name: 'grey' }], statics: [{ mesh: 0, position: [0, 0, 0] }] });
 
-async function start(): Promise<{ engine: Awaited<ReturnType<typeof createEngine>>; labels: string[]; restore: () => void }> {
+async function start(): Promise<{ engine: Awaited<ReturnType<typeof createEngine>>; labels: string[]; restore: () => void; fake: ReturnType<typeof installFakeWebGpu> }> {
   const fake = installFakeWebGpu();
   const engine = await createEngine(fake.canvas, { tier: 'high', fixedDt: 1 / 60 });
   const dev = fake.device() as unknown as Record<string, (d: { label?: string }) => unknown>;
@@ -25,7 +25,7 @@ async function start(): Promise<{ engine: Awaited<ReturnType<typeof createEngine
     const f = dev[k]?.bind(dev);
     if (f !== undefined) dev[k] = (d) => { labels.push(String(d.label)); return f(d); };
   }
-  return { engine, labels, restore: () => { engine.destroy(); fake.restore(); } };
+  return { engine, labels, fake, restore: () => { engine.destroy(); fake.restore(); } };
 }
 
 test('taa: nothing at a stock start; a scene created with it on loads its passes as load work', async () => {
@@ -150,5 +150,33 @@ test('taa at the low tier: targets made without a readable depth are made again 
   } finally {
     engine.destroy();
     fake.restore();
+  }
+});
+
+test('taa turned off: its targets go also when the frames after draw straight into the canvas', async () => {
+  const { engine, fake, restore } = await start();
+  try {
+    const scene = await engine.createScene(content());
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    let now = 0;
+    engine.frame(scene, camera, now);
+    assert.equal(engine.stats.direct, true);
+    const taaTextures = (): string[] => [...fake.live].filter((x) => x.kind === 'texture' && /^taa (history|velocity)/.test(x.label)).map((x) => x.label);
+    engine.post.taa = true;
+    for (let i = 0; i < 50 && engine.stats.taa.historyFrames < 2; i++) {
+      await new Promise((r) => setTimeout(r, 1));
+      engine.frame(scene, camera, (now += 16));
+    }
+    assert.ok(engine.stats.taa.historyFrames >= 2);
+    assert.equal(taaTextures().length, 3, taaTextures().join());
+    engine.post.taa = false;
+    engine.frame(scene, camera, (now += 16));
+    assert.equal(engine.stats.direct, true, 'off: straight into the canvas again');
+    assert.deepEqual(taaTextures(), []);
+    assert.deepEqual(engine.stats.taa, { historyFrames: 0, jitterX: 0, jitterY: 0 });
+    scene.destroy();
+  } finally {
+    restore();
   }
 });
