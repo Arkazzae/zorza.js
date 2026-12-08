@@ -46,6 +46,23 @@ export const QUALITY_ENGINES = ['zorza', 'three-webgpu', 'babylon-webgpu'];
  */
 export const OTHER_QUALITY_ENGINES = ['three-webgl'];
 
+/** The backends Zorza can be drawn with (--zorza-backend). The references always draw on WebGPU. */
+export const ZORZA_BACKENDS = ['webgpu', 'webgl2'] as const;
+export type ZorzaBackend = (typeof ZORZA_BACKENDS)[number];
+
+/** --zorza-backend: WebGPU when it is not given; anything but webgpu or webgl2 is refused. */
+export function zorzaBackend(value?: string): ZorzaBackend {
+  if (value === undefined) return 'webgpu';
+  const known: readonly string[] = ZORZA_BACKENDS;
+  if (!known.includes(value)) throw new Error(`quality: --zorza-backend expects ${ZORZA_BACKENDS.join(' or ')}, not ${value}`);
+  return value as ZorzaBackend;
+}
+
+/** The quality page for one engine; Zorza's names the backend it must start (bench/quality/adapters/zorza.ts). */
+export function qualityPageUrl(port: number, engine: string, width: number, height: number, backend: ZorzaBackend): string {
+  return `http://127.0.0.1:${port}/bench/pages/quality.html?engine=${engine}&w=${width}&h=${height}${engine === QUALITY_ENGINES[0] ? `&backend=${backend}` : ''}`;
+}
+
 /** Zorza and the two engines a run compares it with: the suite's references, or two the run names (--references). */
 export function qualityEngines(references?: readonly string[]): string[] {
   const engines = [QUALITY_ENGINES[0], ...(references ?? QUALITY_ENGINES.slice(1))];
@@ -139,12 +156,17 @@ export interface QualityOptions {
    * QUALITY_ENGINES). For a measurement between other engines of the page (OTHER_QUALITY_ENGINES).
    */
   references?: string[];
+  /** The backend Zorza is forced to (default webgpu): the run stops if the engine starts another. */
+  zorzaBackend?: ZorzaBackend;
   /** Hash of the tree being measured (src/, shaders/, tools/pack/), from the caller that built it. */
   engineHash: string;
   engineRoot: string;
   benchDir: string;
   helpers: QualityHelpers;
 }
+
+/** Zorza started a backend other than the forced one: the run's pictures would be mislabelled, so it stops. */
+class WrongBackend extends Error {}
 
 class InvalidRun extends Error {
   kind: string;
@@ -200,7 +222,8 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
 
   const server = await h.startServer();
   const seen: { chrome: string; flags: string[]; gpu: QualityResult['meta']['machine']['gpu'] } = { chrome: '?', flags: [], gpu: null };
-  const pageUrl = (engine: string): string => `http://127.0.0.1:${server.port}/bench/pages/quality.html?engine=${engine}&w=${width}&h=${height}`;
+  const backend = o.zorzaBackend ?? 'webgpu';
+  const pageUrl = (engine: string): string => qualityPageUrl(server.port, engine, width, height, backend);
 
   /** One launch: the model in one engine, photographed until two pictures in a row are the same. */
   const launch = async (engine: string, file: string, scene: SceneSpec, shotFile: string): Promise<EngineOutcome> => {
@@ -214,6 +237,10 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
         if (s?.ready) break;
         if (Date.now() - t0 > 120000) throw new Error('not ready after 120 s');
         await sleep(100);
+      }
+      if (engine === QUALITY_ENGINES[0]) {
+        const started = await p.evaluate<unknown>('__quality.info()?.backend');
+        if (started !== backend) throw new WrongBackend(`quality: Zorza started ${String(started)}, not the forced ${backend}`);
       }
       const state = await p.evaluate<{ canvas: { width: number; height: number }; version: string }>('({ canvas: __quality.canvas, version: __quality.version })');
       if (state.canvas.width !== width || state.canvas.height !== height) throw new Error(`canvas is ${state.canvas.width}x${state.canvas.height}, not ${width}x${height}`);
@@ -258,6 +285,7 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
         const r = await launch(engine, file, scene, shotFile);
         return { ...r, attempts: attempt + 1 };
       } catch (e) {
+        if (e instanceof WrongBackend) throw e;
         const error = (e as Error).message.slice(0, 2000);
         const failure = e instanceof InvalidRun ? e.kind : failureKind(error);
         const repeated = last !== null && last.failure === failure && last.error.slice(0, 80) === error.slice(0, 80);
@@ -410,7 +438,7 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
       machine: { cpu: cpus()[0]?.model ?? '?', cores: cpus().length, memory: totalmem(), platform: process.platform, node: process.version, gpu: seen.gpu },
       chrome: seen.chrome, chromeFlags: seen.flags, engineHash: o.engineHash,
       versions: Object.fromEntries(['three', '@babylonjs/core', '@babylonjs/loaders', 'esbuild'].filter((k) => versions[k]).map((k) => [k, versions[k]])),
-      assets: { repo: ASSETS_REPO, commit: ASSETS_COMMIT }, size: { width, height }, engines, reportDir: rel(resultsDir),
+      assets: { repo: ASSETS_REPO, commit: ASSETS_COMMIT }, size: { width, height }, engines, zorzaBackend: backend, reportDir: rel(resultsDir),
     },
     tolerance,
     models: results,

@@ -21,6 +21,7 @@ node tools/bench.ts --suite quality --models UnlitTest,BoxAnimated --tolerance-f
 | `--previous <run>` | none | Compare reference image SHA-256 hashes against an earlier run |
 | `--launch-when '<cmd>'` | none | Poll a shell command until exit 0 before each Chrome launch |
 | `--references a,b` | `three-webgpu,babylon-webgpu` | Reference engines (`three-webgl` is also bundled for fog checks) |
+| `--zorza-backend` | `webgpu` | Backend Zorza is forced to: `webgpu` or `webgl2`. The references stay on WebGPU. The run stops if Zorza starts another backend. The report records the backend. |
 
 > [!TIP]
 > When running a subset with `--models` that includes fewer than 5 calibration models, pass `--tolerance-from <run>` to reuse tolerances from a full earlier run — otherwise cases come back `not judged`.

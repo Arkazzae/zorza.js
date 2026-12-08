@@ -22,7 +22,8 @@ export function createAdapter(): QualityAdapter {
   let engine: Engine;
   let es: EngineScene;
   let camera: Camera;
-  let device: GPUDevice;
+  let device: GPUDevice | null = null;
+  let gl: WebGL2RenderingContext | null = null;
   let world: AnimWorld | null = null;
   // Texture transform tracks (KHR_animation_pointer; ARCHITECTURE §8, Material animation), sampled at the photographed time.
   const materialTracks: MaterialTracks[] = [];
@@ -35,11 +36,16 @@ export function createAdapter(): QualityAdapter {
   return {
     id: 'zorza', version: 'working tree',
     async init(canvas: HTMLCanvasElement, width: number, height: number) {
+      // The backend the suite forces (--zorza-backend, the page's backend parameter), never 'auto': a picture must be
+      // the named backend's. The suite checks engine.backend (info) before it takes a picture.
+      const backend = new URLSearchParams(location.search).get('backend') ?? 'webgpu';
+      if (backend !== 'webgpu' && backend !== 'webgl2') throw new Error(`zorza: backend expects webgpu or webgl2, not ${backend}`);
       engine = await createEngine(canvas, {
-        tier: 'high', fixedDt: 1 / 60, timestamps: false,
+        tier: 'high', fixedDt: 1 / 60, timestamps: false, backend,
         // A GPU validation error is a page error to the driver: the launch gives no picture.
         onError: (m: string) => console.error(`zorza: ${m}`),
       });
+      if (engine.backend === 'webgl2') gl = canvas.getContext('webgl2');
       engine.resize(width, height, 1);
       Object.assign(engine.post, {
         toneMapper: 'neutral', bloom: 0, lutStrength: 0, vignette: 0, grain: 0, autoExposure: false,
@@ -116,7 +122,7 @@ export function createAdapter(): QualityAdapter {
       notes.push(spec.ibl ? `Custom RGBE environment at intensity ${es.envIntensity}, yaw ${spec.ibl.rotation} radians; clear black`
         : 'envIntensity 0: the procedural environment cube is not sampled; Scene.clearColor black');
       if (spec.ambient) notes.push('SceneOptions.ambient supplies the shared sky/ground hemisphere');
-      device = es.internal.dynamic.stores.device;
+      if (gl === null) device = es.internal.dynamic.stores.device;
 
       // One animated instance per skeleton; every mesh skinned to it shares its joint range.
       const names = spec.animation?.names ?? [];
@@ -180,11 +186,15 @@ export function createAdapter(): QualityAdapter {
       for (const t of materialTracks) sampleMaterialTracks(t, time, es);
       engine.frame(es, camera, performance.now());
     },
-    flush() { return device.queue.onSubmittedWorkDone(); },
+    flush() {
+      if (device !== null) return device.queue.onSubmittedWorkDone();
+      gl?.finish();
+      return Promise.resolve();
+    },
     info(): QualityInfo {
       const st = engine.stats;
       return {
-        warnings, notes, ...extra,
+        warnings, notes, ...extra, backend: engine.backend,
         drawCalls: st.drawCalls, triangles: st.triangles, pipelines: st.pipelines, lateCompiles: st.lateCompiles, gpuErrors: st.gpuErrors,
         msaa: st.msaa, colorFormat: st.colorFormat,
       };

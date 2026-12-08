@@ -1305,7 +1305,7 @@ async function main(): Promise<void> {
       seeds: { type: 'string' }, 'seed-timing': { type: 'string' }, 'physics-jobs': { type: 'string' },
       models: { type: 'string' }, 'tolerance-from': { type: 'string' }, previous: { type: 'string' }, 'launch-when': { type: 'string' },
       cpus: { type: 'string' },
-      references: { type: 'string' },
+      references: { type: 'string' }, 'zorza-backend': { type: 'string' },
       'zorza-tree': { type: 'string', multiple: true },
       'look-parity': { type: 'boolean', default: false },
       'look-engine': { type: 'string' },
@@ -1430,6 +1430,7 @@ async function main(): Promise<void> {
   const suite = values.suite ?? (hasGlass || hasPost || hasStream || gate || macReleasePlan || values['look-parity'] || engineTrees.size || doBundles ? 'render' : 'all');
   if (suite !== 'render' && suite !== 'physics' && suite !== 'quality' && suite !== 'all') throw new Error('--suite must be render, physics, quality or all');
   if (engineTrees.size && suite !== 'render' && suite !== 'all') throw new Error('--zorza-tree requires the render suite');
+  if (values['zorza-backend'] !== undefined && suite !== 'quality') throw new Error('--zorza-backend applies to the quality suite (a render row names its backend: zorza or zorza-webgl2)');
   if (gate && suite !== 'render' && suite !== 'all') throw new Error('--gate requires the render suite');
   if (values['look-parity'] && (suite !== 'render' || gate)) throw new Error('--look-parity runs the render suite in a separate invocation from --gate');
   if (doBundles && (values['look-parity'] || (suite !== 'render' && suite !== 'all'))) throw new Error('the bundle scene requires render measurements');
@@ -1531,7 +1532,7 @@ async function main(): Promise<void> {
   if (suite === 'physics') { await physics(); return; }
   if (suite === 'quality') {
     // Pictures, not timings (bench/quality/suite.ts); not part of `all`, which is the timing suites.
-    const { runQualitySuite } = await import(pathToFileURL(join(BENCH, 'quality', 'suite.ts')).href);
+    const { runQualitySuite, zorzaBackend } = await import(pathToFileURL(join(BENCH, 'quality', 'suite.ts')).href);
     // The packer is under test here too, so its sources are part of the hash; it always runs from the tree.
     const tree = await hashTree(['src', 'shaders', 'tools/pack']);
     await runQualitySuite({
@@ -1539,6 +1540,7 @@ async function main(): Promise<void> {
       ...(values.res ? resolutions[0] : { width: 1280, height: 960 }),
       toleranceFrom: values['tolerance-from'], previous: values.previous,
       references: values.references?.split(','),
+      zorzaBackend: zorzaBackend(values['zorza-backend']),
       engineHash: values['skip-build'] ? `unknown (browser code reused from an earlier build; current tree ${tree})` : tree,
       engineRoot: ENGINE_ROOT, benchDir: BENCH,
       helpers: { startServer: startBenchServer, launchChrome, closeChrome, openPage, decodePng, encodePng, vendorVersions, adapterProbe: ADAPTER_PROBE },

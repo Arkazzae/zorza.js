@@ -124,6 +124,8 @@ export interface QualityMeta {
   size: { width: number; height: number };
   /** Zorza first, then the references. */
   engines: string[];
+  /** The backend Zorza was forced to (--zorza-backend); absent in reports written before the option, which drew on WebGPU. */
+  zorzaBackend?: string;
   /** Where this file lies, from the repository root, so its links to the pictures can be relative. */
   reportDir: string;
 }
@@ -209,6 +211,7 @@ export function formatReport(r: QualityResult): string {
   L.push(`# Quality reference results ${meta.date}`, '');
   const gpu = meta.machine.gpu;
   L.push(`Machine: ${meta.machine.cpu} (${meta.machine.cores} cores, ${bytes(meta.machine.memory)}), ${meta.machine.platform}, Node ${meta.machine.node}. GPU adapter: ${gpu ? `${gpu.description || `${gpu.vendor} ${gpu.architecture}`}${gpu.fallback ? ' (a software adapter)' : ''}` : 'none reported'}. Browser: ${meta.chrome}${meta.chromeFlags.length ? ` with ${meta.chromeFlags.join(' ')}` : ''}.`, '');
+  L.push(`Zorza draws on ${meta.zorzaBackend === 'webgl2' ? 'WebGL 2' : 'WebGPU'} (--zorza-backend ${meta.zorzaBackend ?? 'webgpu'}); the references draw on WebGPU.`, '');
   L.push(`Engine tree hash ${meta.engineHash} (src/ + shaders/ + tools/pack/). Versions: ${Object.entries(meta.versions).map(([k, v]) => `${k} ${v}`).join(', ')}.`, '');
   L.push(`Models: Khronos glTF Sample Assets, ${meta.assets.repo} at commit ${meta.assets.commit}; each model's licence is listed at the end. Pictures: ${meta.size.width}×${meta.size.height}.`, '');
   L.push('Every launch proved it rendered: no lost GPU device, no page error, a lit frame, and the same picture when the moment was drawn and photographed a second time. A launch that failed is retried; a model with a picture missing is never compared as if it had one.', '');
