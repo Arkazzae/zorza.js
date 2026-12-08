@@ -14,13 +14,13 @@
 // instance from its controller → updateFollowCamera → streamer.update. The engine draws after the update returns.
 
 import {
-  createBodyBindings, createFollowCamera, createSceneStreamTarget, createWorldStreamer, distancePolicy, resetFollowCamera,
-  updateFollowCamera, type BodyBindings, type Camera, type FollowCamera, type MeshDesc, type MaterialDesc, type Scene, type SceneContent,
-  type StaticInstanceDesc, type StreamLevelContent, type WorldStreamer,
+  buildMesh, createBodyBindings, createFollowCamera, createSceneStreamTarget, createWorldStreamer, distancePolicy, resetFollowCamera,
+  updateFollowCamera, type BodyBindings, type Camera, type FollowCamera, type HookDesc, type MeshDesc, type MaterialDesc, type Scene,
+  type SceneContent, type SceneOptions, type StaticInstanceDesc, type StreamLevelContent, type TextureDesc, type WorldStreamer,
 } from '../../src/index.ts';
 import { boxShape, cameraObstruction, CharacterController, World } from '../../src/physics/index.ts';
 import { InputScript, Key, type Input } from '../../src/input/index.ts';
-import { box, createModel } from '../../src/asset/geometry.ts';
+import { box, createModel, extrude, plane } from '../../src/asset/geometry.ts';
 
 /** A room's extent along z: room r spans z from −ROOM·r to −ROOM·(r + 1); x from −HALF to HALF. */
 export const ROOM = 12, HALF = 5;
@@ -32,6 +32,31 @@ export const HERO_R = 0.3, HERO_HALF = 0.5;
 export const START: readonly [number, number, number] = [0, HERO_R + HERO_HALF + 0.02, -3];
 export const CRATE_AT: readonly [number, number, number] = [1.6, 3.2, -9];
 export const DROP_Z = -6;
+/**
+ * The platform the crate lands on: a 2 × 2 m slab 0.3 m thick extruded from a square outline with a square cutout,
+ * its corner at PLATFORM_AT (x to x + 2, z to z − 2). Its texture is editable: the crate paints a landing mark on it.
+ */
+export const PLATFORM_AT: readonly [number, number, number] = [0.5, 0, -7.9];
+export const PLATFORM_SIZE = 2, PLATFORM_TOP = 0.3, PLATFORM_TEXELS = 64;
+/** The cutout, in the outline's 0–1 units (x, and y running toward −z). */
+export const CUTOUT: readonly (readonly [number, number])[] = [[0.08, 0.08], [0.3, 0.08], [0.3, 0.3], [0.08, 0.3]];
+/** The landing mark's side in texels: a dark ring around the crate, wider than the crate (radius 0.47–0.59 m). */
+export const MARK = 40;
+/** The cloth: a curtain on the wall beside the doorway, facing room 0, its top row held, the rest swaying. */
+export const CLOTH_AT: readonly [number, number, number] = [-2.6, 2.0, WALL_Z + WALL_T / 2 + 0.06];
+export const CLOTH_W = 1.6, CLOTH_H = 2.4;
+/**
+ * The cloth's vertex hook: each vertex moves along its normal by a sine of time and its column, scaled by its bend
+ * weight (a vertex attribute: 0 on the held top row, 1 at the hem) and the material's `k`.
+ */
+export const CLOTH_HOOK: HookDesc = {
+  name: 'cloth', maxDisplacement: 0.25, castShadows: true, params: { k: 'f32' }, attributes: { bend: 'f32' },
+  wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { let s = sin(v.time * 2.0 + v.uv.x * 6.0) * v.attributes.bend * v.params.k; return VertexHookOut(v.position + v.normal * s, v.normal, v.tangent); }',
+};
+/** The scene's options: editable (the rooms stream in as edits, the mark is a texture write), with the cloth's hook. */
+export const SCENE_OPTIONS: SceneOptions = { editable: true, hooks: [CLOTH_HOOK] };
+/** Material indices in the base content. */
+export const MATERIAL_CLOTH = 2, MATERIAL_PLATFORM = 3;
 /** Walk speed (m/s), gravity (m/s²). */
 const SPEED = 3.2, GRAVITY = 9.81;
 /** The follow camera: behind and above the hero, its arm pulled in front of walls. */
@@ -58,17 +83,57 @@ export function roomSolids(): readonly (readonly [number, number, number, number
 /** Which room a solid's art streams with (by its z). */
 const roomOf = (z: number): number => (z > WALL_Z + WALL_T ? 0 : 1);
 
-/** The meshes the scene holds from the start: the hero and the crate, spawned (never merged, so never refused). */
+/** The cloth's mesh: a plane of 8 × 12 quads facing +z, with its bend weights (0 at the top row, 1 at the hem). */
+export function clothMesh(): MeshDesc {
+  const baked = createModel().add(plane(CLOTH_W, CLOTH_H, 8, 12), { material: MATERIAL_CLOTH }).toMeshInput('cloth');
+  const bend = new Float32Array(baked.positions.length / 3);
+  for (let i = 0; i < bend.length; i++) bend[i] = Math.min(1, Math.max(0, (CLOTH_H / 2 - baked.positions[i * 3 + 1]) / CLOTH_H));
+  return buildMesh({ ...baked, attributes: [{ name: 'bend', size: 1, values: bend }] });
+}
+
+/** The platform's mesh: the outline with its cutout extruded 0.15, laid flat (−90° about x) and scaled to 2 m. */
+export function platformMesh(): MeshDesc {
+  const slab = extrude([[0, 0], [1, 0], [1, 1], [0, 1]], { holes: [CUTOUT], depth: PLATFORM_TOP / PLATFORM_SIZE });
+  return createModel().add(slab, { material: MATERIAL_PLATFORM, rotation: [-Math.PI / 2, 0, 0], scale: PLATFORM_SIZE }).build('platform');
+}
+
+/** The platform's texture: a light tiled pattern, editable, so the mark is written to it. */
+function platformTexture(): TextureDesc {
+  const n = PLATFORM_TEXELS, data = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const v = ((x >> 3) + (y >> 3)) % 2 === 0 ? 210 : 185;
+    data.set([v, v - 6, v - 16, 255], (y * n + x) * 4);
+  }
+  return { name: 'platform', usage: 'baseColor', image: { width: n, height: n, data }, editable: true } as TextureDesc;
+}
+
+/** What the scene holds from the start: the hero and the crate (spawned), the cloth and the platform (statics). */
 export function baseContent(): SceneContent {
   const materials: MaterialDesc[] = [
     { name: 'hero', baseColorFactor: [0.2, 0.45, 0.85, 1], roughnessFactor: 0.5 },
     { name: 'crate', baseColorFactor: [0.75, 0.5, 0.25, 1], roughnessFactor: 0.7 },
+    { name: 'cloth', baseColorFactor: [0.72, 0.16, 0.2, 1], roughnessFactor: 0.85, doubleSided: true, hook: 'cloth', hookParams: { k: 0.15 } },
+    { name: 'platform', baseColorTexture: 0, roughnessFactor: 0.8 },
   ];
   const hero = createModel().add(box(2 * HERO_R, 2 * (HERO_R + HERO_HALF), 2 * HERO_R), { material: 0 }).build('hero');
   return {
-    materials, meshes: [hero, box3(0.6, 0.6, 0.6, 'crate', 1)], statics: [],
+    textures: [platformTexture()],
+    materials, meshes: [hero, box3(0.6, 0.6, 0.6, 'crate', 1), clothMesh(), platformMesh()],
+    statics: [{ mesh: 2, position: [...CLOTH_AT] }, { mesh: 3, position: [...PLATFORM_AT] }],
     lights: [{ kind: 'directional', direction: [-0.4, -1, -0.3], color: [1, 0.96, 0.9], intensity: 3, castShadows: true }],
   };
+}
+
+/** The platform's colliders: four boxes around the cutout, [w, h, d, cx, cy, cz]. */
+export function platformSolids(): readonly (readonly [number, number, number, number, number, number])[] {
+  const [px, , pz] = PLATFORM_AT, S = PLATFORM_SIZE, h = PLATFORM_TOP, y = h / 2;
+  const [x0, z0] = CUTOUT[0], [x1, z1] = CUTOUT[2];
+  return [
+    [x0 * S, h, S, px + (x0 * S) / 2, y, pz - S / 2],
+    [(1 - x1) * S, h, S, px + ((1 + x1) * S) / 2, y, pz - S / 2],
+    [(x1 - x0) * S, h, z0 * S, px + ((x0 + x1) * S) / 2, y, pz - (z0 * S) / 2],
+    [(x1 - x0) * S, h, (1 - z1) * S, px + ((x0 + x1) * S) / 2, y, pz - ((1 + z1) * S) / 2],
+  ];
 }
 
 /** Room `r`'s art as a streamed level: its floor, walls and ledge (one mesh each, placed as statics). */
@@ -102,6 +167,8 @@ export interface Room {
   /** The hero's vertical speed, and whether the crate has been let fall. */
   vy: number;
   dropped: boolean;
+  /** The landing mark once painted: its texel corner, the bytes its write sent, and whether it published. */
+  mark: { readonly x: number; readonly y: number; bytes: number; published: boolean } | null;
   /** The update to pass to engine.frame / engine.start. */
   readonly update: (dt: number) => void;
 }
@@ -109,7 +176,7 @@ export interface Room {
 /** Builds the game on an editable scene and its camera; `input` drives the hero (live or replaying). */
 export function createRoom(scene: Scene, camera: Camera, input: Input, outputHeight: () => number): Room {
   const world = new World();
-  for (const [w, h, d, x, y, z] of roomSolids()) world.createBody({ type: 'static', shape: boxShape(w, h, d), position: [x, y, z] });
+  for (const [w, h, d, x, y, z] of [...roomSolids(), ...platformSolids()]) world.createBody({ type: 'static', shape: boxShape(w, h, d), position: [x, y, z] });
   const hero = new CharacterController(world, { radius: HERO_R, halfHeight: HERO_HALF, position: START });
   const heroInstance = scene.spawn('hero', { position: START });
   const crateBody = world.createBody({ shape: boxShape(0.6, 0.6, 0.6), position: CRATE_AT, allowSleep: false });
@@ -128,10 +195,10 @@ export function createRoom(scene: Scene, camera: Camera, input: Input, outputHei
     target,
     source: { load: async (region) => roomLevel(region), uploadBytes: (content) => target.uploadBytes(content) },
   });
-  const pose = new Float64Array(7);
+  const pose = new Float64Array(7), crateVelocity = new Float64Array(3), cratePosition = new Float64Array(3);
   let vy = 0;
   const room: Room = {
-    world, hero, heroInstance, crateBody, crateInstance, bindings, rig, streamer, arm: fullArm, fullArm, vy, dropped: false,
+    world, hero, heroInstance, crateBody, crateInstance, bindings, rig, streamer, arm: fullArm, fullArm, vy, dropped: false, mark: null,
     update(dt: number): void {
       input.beginFrame();
       const k = input.keyboard;
@@ -143,6 +210,12 @@ export function createRoom(scene: Scene, camera: Camera, input: Input, outputHei
       if (!room.dropped && hero.position[2] < DROP_Z) { world.setGravityScale(crateBody, 1); room.dropped = true; }
       world.step(dt);
       bindings.sync(scene, world);
+      // Once the crate rests on the platform, a dark ring is written to the platform's texture under it.
+      if (room.dropped && room.mark === null) {
+        world.getLinearVelocity(crateBody, crateVelocity);
+        world.getPosition(crateBody, cratePosition);
+        if (Math.abs(crateVelocity[1]) < 0.01 && cratePosition[1] < PLATFORM_TOP + 0.31) room.mark = paintMark(scene, cratePosition);
+      }
       // The hero's instance follows the controller's position (its body is kinematic and lags by up to a step).
       const p = hero.position;
       scene.setPosition(heroInstance, p[0], p[1], p[2]);
@@ -154,6 +227,33 @@ export function createRoom(scene: Scene, camera: Camera, input: Input, outputHei
     },
   };
   return room;
+}
+
+/**
+ * The texel of the platform's texture under world point (x, z). The extrusion's uv is the outline's 0–1 units, and the
+ * model turns v as glTF does (rows top to bottom), so a texel row runs from the outline's far edge (y = 1) back.
+ */
+export function platformTexel(x: number, z: number): [number, number] {
+  const u = (x - PLATFORM_AT[0]) / PLATFORM_SIZE, y = (PLATFORM_AT[2] - z) / PLATFORM_SIZE;
+  return [Math.round(u * PLATFORM_TEXELS), Math.round((1 - y) * PLATFORM_TEXELS)];
+}
+
+/** Writes the landing mark (a dark ring MARK texels wide) to the platform's texture under `at`, as a scene edit. */
+function paintMark(scene: Scene, at: ArrayLike<number>): NonNullable<Room['mark']> {
+  const [cx, cy] = platformTexel(at[0], at[2]);
+  const x = Math.max(0, Math.min(PLATFORM_TEXELS - MARK, cx - MARK / 2)), y = Math.max(0, Math.min(PLATFORM_TEXELS - MARK, cy - MARK / 2));
+  const data = new Uint8Array(MARK * MARK * 4);
+  for (let j = 0; j < MARK; j++) for (let i = 0; i < MARK; i++) {
+    const r = Math.hypot(i + 0.5 - MARK / 2, j + 0.5 - MARK / 2), ring = r > MARK / 2 - 5 && r < MARK / 2 - 1;
+    // Outside the ring the texture's own pattern stays (the rectangle is written whole: the pattern is drawn again).
+    const v = ((((x + i) >> 3) + ((y + j) >> 3)) % 2 === 0 ? 210 : 185);
+    data.set(ring ? [40, 34, 30, 255] : [v, v - 6, v - 16, 255], (j * MARK + i) * 4);
+  }
+  const mark = { x, y, bytes: 0, published: false };
+  const edit = scene.edit();
+  edit.writeTextureRegion(0, { x, y, width: MARK, height: MARK }, data);
+  void edit.commit().then((report) => { mark.bytes = report.uploadBytes; mark.published = true; });
+  return mark;
 }
 
 /** Puts the hero back at the start and the crate on its ledge, and cuts the camera (a teleport). */
