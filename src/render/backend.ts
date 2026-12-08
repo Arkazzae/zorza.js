@@ -115,7 +115,7 @@ export interface RenderBackend<S extends SceneCore = SceneCore, E extends Prepar
   createLines(scene: S, desc: LinesDesc, options?: LineSetOptions): LineSet;
   /** Renders one frame of `scene` from `camera` into the canvas. Allocation-free. */
   renderFrame(scene: S, camera: Camera, t: FrameTime, output?: RenderOutputOverride): void;
-  /** Ordered camera views (Engine.frameViews; views-webgpu.ts), where the backend draws them; WebGL 2 has none yet. */
+  /** Ordered camera views (Engine.frameViews): views-webgpu.ts or gl/views-gl.ts, loaded on first use (lazyViews). */
   readonly views?: ViewBackend<S>;
   /** Closes the frame's stats after the engine has filled its CPU times. */
   finishFrameStats(clock: { frame: number; frameMs: number }): void;
