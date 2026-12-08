@@ -207,6 +207,57 @@ async function renderTerrain(tier: Tier, how: 'edited' | 'fresh'): Promise<{ fin
   }
 }
 
+// ---- attribute
+
+/** A hook that lifts each vertex by its `bend` attribute: a mesh's shape on the GPU follows its attribute values. */
+const LIFT = {
+  name: 'lift', maxDisplacement: 2, castShadows: true, attributes: { bend: 'f32' },
+  wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, v.attributes.bend, 0.0), v.normal, v.tangent); }',
+};
+
+/** The flat grid of the terrain case, its `bend` 1.5 inside the patch when `lifted`, else 0; positions never change. */
+function bentGrid(lifted: boolean): MeshDesc {
+  const positions: number[] = [], uvs: number[] = [], indices: number[] = [], bend: number[] = [];
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = (i / (N - 1) - 0.5) * SIZE, z = (j / (N - 1) - 0.5) * SIZE;
+    positions.push(x, 0, z);
+    uvs.push(i / (N - 1), j / (N - 1));
+    bend.push(lifted && Math.hypot(x - 0.5, z - 0.5) <= 1.2 ? 1.5 : 0);
+  }
+  for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {
+    const a = j * N + i;
+    indices.push(a, a + N, a + 1, a + 1, a + N, a + N + 1);
+  }
+  return buildMesh({ name: 'grid', positions, uvs, indices, material: 0, attributes: [{ name: 'bend', size: 1, values: bend }], mutable: true, ranges: RANGES } as Parameters<typeof buildMesh>[0]);
+}
+
+/** The grid lifted through its attribute by an edit ('edited'), or built lifted ('fresh'); the bytes the edit sent. */
+async function renderAttribute(tier: Tier, how: 'edited' | 'fresh'): Promise<{ final: Uint8ClampedArray; bytes: number; late: number }> {
+  const { engine, canvas } = await engineOn(tier);
+  try {
+    const camera = engine.createCamera();
+    lookAt(camera, 3, 5, 7, 0, 0, 0);
+    const clock = { f: 0 };
+    const content = (lifted: boolean): SceneContent => ({
+      textures: [checker('turf', [70, 140, 60, 255], [110, 170, 80, 255])],
+      materials: [{ name: 'turf', baseColorTexture: 0, roughnessFactor: 0.9, hook: 'lift' } as MaterialDesc],
+      meshes: [bentGrid(lifted)], statics: [{ mesh: 0, merge: false } as never], lights: [LIGHT],
+    });
+    const scene = await engine.createScene(content(how === 'fresh'), { editable: true, hooks: [LIFT] } as SceneOptions);
+    let bytes = 0;
+    if (how === 'edited') {
+      settle(engine, scene, camera, canvas, clock);
+      const edit = scene.edit();
+      edit.updateMesh(0, bentGrid(true));
+      bytes = (await publish(engine, scene, camera, edit, clock)).uploadBytes;
+    }
+    return { final: settle(engine, scene, camera, canvas, clock), bytes, late: engine.stats.lateCompiles };
+  } finally {
+    engine.destroy();
+    canvas.remove();
+  }
+}
+
 // ---- growth
 
 const TINTS = Array.from({ length: 70 }, (_, k) => ({ name: `tint${k}`, baseColorFactor: [0.2 + (k % 7) / 9, 0.2 + ((k >> 1) % 5) / 6, 0.9 - (k % 9) / 12, 1], roughnessFactor: 0.6 }));
@@ -426,6 +477,14 @@ async function main(): Promise<void> {
     check(`${tier}: terrain: only the changed vertices went up`, t.bytes === changed * 24 && changed < N * N / 4, { bytes: t.bytes, expected: changed * 24, of: N * N * 24 });
     check(`${tier}: terrain: a pick finds the patch at its new height`, Math.abs(t.height - 1.5) < 1e-3 && Math.abs(tf.height - 1.5) < 1e-3, { edited: t.height, fresh: tf.height });
     check(`${tier}: terrain: nothing compiled inside a frame`, t.late === 0, { lateCompiles: t.late });
+
+    const at = await renderAttribute(tier, 'edited'), atf = await renderAttribute(tier, 'fresh');
+    const attributeDiff = diffImages(at.final, atf.final, W);
+    check(`${tier}: attribute: a vertex attribute a hook reads, updated by an edit, as a fresh build draws it, shadow included`, attributeDiff.pixels === 0, { pixels: attributeDiff.pixels, maxDiff: attributeDiff.maxDiff, at: attributeDiff.at });
+    // Only the attribute's changed values went up, 4 bytes a vertex into the hook's stream; the positions did not change.
+    const lifted = Array.from({ length: N * N }, (_, v) => Math.hypot(((v % N) / (N - 1) - 0.5) * SIZE - 0.5, (Math.floor(v / N) / (N - 1) - 0.5) * SIZE - 0.5) <= 1.2).filter(Boolean).length;
+    check(`${tier}: attribute: only the changed values went up`, at.bytes === lifted * 4 && lifted > 0, { bytes: at.bytes, expected: lifted * 4 });
+    check(`${tier}: attribute: nothing compiled inside a frame`, at.late === 0, { lateCompiles: at.late });
 
     const g = await renderGrowth(tier, 'edited'), gf = await renderGrowth(tier, 'fresh');
     const growthDiff = diffImages(g.final, gf.final, W);

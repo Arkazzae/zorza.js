@@ -714,7 +714,8 @@ async function buildRenderScene(
     const byHook: ((GPUBuffer | null)[] | undefined)[] = [], rows: (Uint8Array | undefined)[] = [];
     for (const h of streamed) {
       byHook[h.id] = built.data.get(h.id)!.map((bytes, layout) => bytes === null ? null
-        : createBufferWithData(device, mem, `hook ${h.name} stream ${layout === LAYOUT_SKINNED ? 'skinned' : 'static'}`, bytes, GPUBufferUsage.VERTEX));
+        // COPY_DST: a scene edit's vertex update writes a changed attribute's runs into the stream (edit-updates.ts).
+        : createBufferWithData(device, mem, `hook ${h.name} stream ${layout === LAYOUT_SKINNED ? 'skinned' : 'static'}`, bytes, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST));
       rows[h.id] = built.rows.get(h.id);
     }
     arena.hookRows = rows;

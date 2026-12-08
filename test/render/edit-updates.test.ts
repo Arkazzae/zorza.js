@@ -35,11 +35,20 @@ const flat = terrain(() => 0);
 const bumped = terrain((x, z) => (Math.hypot(x - 4, z - 4) <= 1.5 ? 1.5 : 0), flat);
 
 /** Spies on queue.writeBuffer: label, offset and bytes of every write. */
-function spyWrites(device: GPUDevice): { label: string; offset: number; size: number }[] {
-  const writes: { label: string; offset: number; size: number }[] = [];
-  const q = device.queue as unknown as { writeBuffer: (b: { label: string }, o: number, d: ArrayBufferView, d0?: number, s?: number) => void };
+/**
+ * Records the queue's buffer writes, and in `denied` each write to a buffer made without COPY_DST, which WebGPU's
+ * validation drops on a device (the fake device does not check usage): a hook stream made VERTEX-only dropped every
+ * update. Each test asserts `denied` is empty.
+ */
+function spyWrites(device: GPUDevice): { label: string; offset: number; size: number }[] & { denied: string[] } {
+  const writes = Object.assign([] as { label: string; offset: number; size: number }[], { denied: [] as string[] });
+  const q = device.queue as unknown as { writeBuffer: (b: { label: string; usage: number }, o: number, d: ArrayBufferView, d0?: number, s?: number) => void };
   const write = q.writeBuffer.bind(q);
-  q.writeBuffer = (b, o, d, d0, s) => { writes.push({ label: b.label, offset: o, size: s ?? d.byteLength }); write(b, o, d, d0, s); };
+  q.writeBuffer = (b, o, d, d0, s) => {
+    if ((b.usage & GPUBufferUsage.COPY_DST) === 0) writes.denied.push(b.label);
+    writes.push({ label: b.label, offset: o, size: s ?? d.byteLength });
+    write(b, o, d, d0, s);
+  };
   return writes;
 }
 
@@ -77,6 +86,7 @@ test('webgpu: a vertex update writes the changed runs where the mesh draws from,
     assert.equal(writes.filter((w) => w.label.startsWith('vertices')).length, 0, 'nothing written before the publish point');
     engine.frame(scene, camera, 32);
     const report = await done;
+    assert.deepEqual(writes.denied, [], 'every write goes to a buffer made with COPY_DST');
     // The bump's vertices, in runs of the grid's rows: each at its place in the arena's vertex buffer.
     const stride = flat.vertices.byteLength / flat.vertexCount, base = gpu.arena.firstVertex[0];
     const changed: number[] = [];
@@ -165,6 +175,7 @@ test('webgpu: a vertex update of an attribute a hook reads writes the run into t
     await settle();
     engine.frame(scene, camera, 32);
     const report = await done;
+    assert.deepEqual(writes.denied, [], 'every write goes to a buffer made with COPY_DST');
     // Vertex 3's bend: one float in the hook's stream, at its vertex; the positions did not change.
     const base = scene.internal.arena.firstVertex[0];
     const streamWrites = writes.filter((w) => !w.label.startsWith('vertices') && w.size === 4 && w.offset === (base + 3) * 4);
@@ -203,6 +214,7 @@ test('webgpu: a static placed with merge: false stays instanced, so its mesh\'s 
     await settle();
     engine.frame(scene, camera, 32);
     const report = await done;
+    assert.deepEqual(writes.denied, [], 'every write goes to a buffer made with COPY_DST');
     assert.ok(report.uploadBytes > 0);
     assert.equal(writes.filter((w) => w.label.startsWith('vertices')).reduce((n, w) => n + w.size, 0), report.uploadBytes);
     engine.frame(scene, camera, 48);
