@@ -167,3 +167,41 @@ test('webgl2: a vertex update, a rectangle and the replacements go in at the pub
   assert.deepEqual(fake.misuse, []);
   engine.destroy();
 });
+
+test('webgl2: a vertex update of an attribute a hook reads writes the run into the hook\'s stream', async () => {
+  const { fake, engine } = await start();
+  const BEND = {
+    name: 'bend', maxDisplacement: 1, castShadows: true, attributes: { bend: 'f32' },
+    wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, v.attributes.bend, 0.0), v.normal, v.tangent); }',
+  };
+  const flag = (bend: number[]): MeshDesc => buildMesh({
+    name: 'flag', positions: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], uvs: [0, 0, 1, 0, 1, 1, 0, 1], indices: [0, 1, 2, 0, 2, 3], material: 1,
+    attributes: [{ name: 'bend', size: 1, values: bend }], mutable: true, ranges: { aabbMin: [0, 0, 0], aabbMax: [1, 1, 0], uvMin: [0, 0], uvMax: [1, 1] },
+  } as Parameters<typeof buildMesh>[0]);
+  const scene = await engine.createScene({
+    meshes: [flag([0, 0, 1, 1])], materials: [{ name: 'ground' }, { name: 'flag', hook: 'bend' }],
+    statics: [{ mesh: 0 }, { mesh: 0, position: [3, 0, 0] }],
+  } as unknown as SceneContent, { hooks: [BEND], editable: true, mergeStatics: false } as Parameters<typeof engine.createScene>[1]);
+  const clock = { t: 0 };
+  engine.frame(scene, engine.createCamera(), clock.t += 16);
+  const gl = scene.internal as unknown as GlRenderScene;
+  const stream = gl.hookStreams[0].buffers[0]!;
+  const from = fake.calls.length;
+  const report = await publish(engine, scene, (e) => e.updateMesh(0, flag([0, 0, 1, 0.25])), clock);
+  // Vertex 3's bend: one float in the hook's stream at its vertex, bound to the stream's buffer; the positions did not change.
+  const base = gl.arena.firstVertex[0];
+  const calls = fake.calls.slice(from);
+  const writes = calls.flatMap((c, i) => {
+    if (c[0] !== 'bufferSubData' || c[1] !== fake.gl.ARRAY_BUFFER) return [];
+    const bound = calls.slice(0, i).reverse().find((b) => b[0] === 'bindBuffer' && b[1] === fake.gl.ARRAY_BUFFER);
+    return [{ buffer: bound?.[2], offset: c[2] as number, data: c[3] as Uint8Array }];
+  });
+  const streamWrites = writes.filter((w) => w.buffer === stream.handle);
+  assert.equal(streamWrites.length, 1, JSON.stringify(writes.map((w) => [w.offset, w.data.byteLength])));
+  assert.equal(streamWrites[0].offset, (base + 3) * 4);
+  assert.deepEqual([...new Float32Array(streamWrites[0].data.buffer, streamWrites[0].data.byteOffset, 1)], [0.25]);
+  assert.equal(report.uploadBytes, 4);
+  assert.equal(engine.stats.lateCompiles, 0);
+  assert.deepEqual(fake.misuse, []);
+  engine.destroy();
+});

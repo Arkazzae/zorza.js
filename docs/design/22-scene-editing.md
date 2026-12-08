@@ -79,7 +79,7 @@ Plan row 41 extends v1 with explicit release. The CPU side lives in `src/scene/e
 | `addTextures`, `release.textures` | applied | applied |
 | `addMaterials`, `release.materials` | applied; past the room, which counts live materials, the set grows | applied; past its count the set grows |
 | `addMeshes`, `release.meshes` | applied: no morph targets, secondary UV set or vertex attributes of its own | applied, as on WebGPU; a full buffer grows |
-| `updateMeshes` | applied: the changed runs, written at the publish point | applied, as on WebGPU; no attribute runs yet |
+| `updateMeshes` | applied: the changed runs, written at the publish point | applied, as on WebGPU, a changed attribute's runs into the streams of the hooks that read it |
 | `replaceMeshes` | applied: no morph targets, secondary UV set, vertex attributes or stretch twins | applied, as on WebGPU |
 | `addStatics`, `removeStatics` | applied: no per-axis scale or glass; a glass static of the build is not removed | applied as dynamic instances: no per-axis scale |
 | `writeTextures` | applied: at the publish point, mips refreshed | applied: the chain made again (generateMipmap) |

@@ -33,6 +33,7 @@ import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } fro
 import { freeArenaMesh, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
 import { forwardVariantsFor, variantWord } from '../forward-variants.ts';
 import { checkImpostorEdit } from '../impostor-checks.ts';
+import { hookMeshProblem } from '../hook-streams.ts';
 import type { FogSpace } from '../fog.ts';
 import {
   buildResolvedMaterialTables, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_IMPOSTOR, materialFeatures, withCapacity, writeMaterialSlots,
@@ -149,27 +150,56 @@ function writeGlRectangles(gl: WebGL2RenderingContext, writes: readonly GlTextur
   gl.bindTexture(gl.TEXTURE_2D, null);
 }
 
-/** The changed runs of `plan`'s vertex updates, checked, and their bytes. */
+/**
+ * The changed runs of `plan`'s vertex updates, checked, and their bytes: the vertices, the secondary UVs, and for a
+ * changed vertex attribute the run in the stream of each hook that reads it (every attribute of the hook for the
+ * run's vertices, as edit-updates.ts writes it on WebGPU).
+ */
 function prepareGlUpdates(scene: GlRenderScene, edits: GlEdits, plan: EditPlan): { updates: GlPreparedEdit['updates']; bytes: number } {
-  const updates: { layout: number; secondary: boolean; offset: number; data: Uint8Array }[] = [], arena = scene.arena;
+  const updates: { layout: number; secondary: boolean; hook: number; offset: number; data: Uint8Array }[] = [], arena = scene.arena;
   for (const u of plan.updateMeshes) {
     const d = u.desc, where = `scene edit: updateMesh: mesh ${u.index} (${d.name})`;
     const a = edits.meshArena[u.index] ?? -1;
     if (a < 0) fail(`${where} is not in the scene`);
     if (arena.uploaded[a] === 0) fail(`${where} was merged into static geometry and never uploaded (set SceneOptions.keepMergedSources)`);
-    if (u.attributes.some((x) => x.runs.length > 0)) fail(`${where}: its vertex attributes changed, which an update does not write on WebGL 2 yet`);
     const layout = arena.meshLayout[a], base = arena.firstVertex[a], stride = strideOf(d.layout);
     for (let k = 0; k < u.vertices.length; k += 2) {
       const f = u.vertices[k], n = u.vertices[k + 1];
-      updates.push({ layout, secondary: false, offset: (base + f) * stride, data: d.vertices.subarray(f * stride, (f + n) * stride) });
+      updates.push({ layout, secondary: false, hook: -1, offset: (base + f) * stride, data: d.vertices.subarray(f * stride, (f + n) * stride) });
     }
     if (u.secondaryUv.length > 0) {
       if (arena.vertexBuffers[2 + layout] == null || d.secondaryUv === undefined) fail(`${where}: its secondary UV set is not on the build's stream`);
       for (let k = 0; k < u.secondaryUv.length; k += 2) {
         const f = u.secondaryUv[k], n = u.secondaryUv[k + 1];
-        updates.push({ layout, secondary: true, offset: (base + f) * 8, data: d.secondaryUv.subarray(f * 8, (f + n) * 8) });
+        updates.push({ layout, secondary: true, hook: -1, offset: (base + f) * 8, data: d.secondaryUv.subarray(f * 8, (f + n) * 8) });
       }
     }
+    // The streams of the hooks that read a changed attribute.
+    const changed = u.attributes.filter((x) => x.runs.length > 0);
+    if (changed.length === 0) continue;
+    scene.hookStreams.forEach(({ def, buffers }, h) => {
+      if (!def.attributes.some((x) => changed.some((c) => c.name === x.name))) return;
+      const stream = buffers[layout];
+      // A hook the scene has no stream of reads nothing here; a mesh the hook cannot draw has no part of its stream.
+      if (stream === null || stream === undefined || hookMeshProblem(d, def) !== null) return;
+      const floats = def.attributeStride / 4;
+      for (const c of changed) {
+        if (!def.attributes.some((x) => x.name === c.name)) continue;
+        for (let k = 0; k < c.runs.length; k += 2) {
+          const first = c.runs[k], count = c.runs[k + 1], offset = (base + first) * def.attributeStride;
+          if (offset + count * def.attributeStride > stream.size) fail(`${where}: its vertex attributes are read by hook '${def.name}', whose stream holds the build's meshes only`);
+          const out = new Float32Array(count * floats);
+          for (const x of def.attributes) {
+            const own = d.attributes!.find((y) => y.name === x.name)!;
+            const view = new DataView(own.data.buffer, own.data.byteOffset, own.data.byteLength);
+            for (let v = 0; v < count; v++) {
+              for (let i = 0; i < x.width; i++) out[v * floats + x.offset + i] = view.getFloat32(((first + v) * x.width + i) * 4, true);
+            }
+          }
+          updates.push({ layout, secondary: false, hook: h, offset, data: new Uint8Array(out.buffer) });
+        }
+      }
+    });
   }
   return { updates, bytes: updates.reduce((n, w) => n + w.data.byteLength, 0) };
 }
@@ -178,8 +208,11 @@ function prepareGlUpdates(scene: GlRenderScene, edits: GlEdits, plan: EditPlan):
 export interface GlPreparedEdit {
   readonly uploadBytes: number;
   readonly mem: GpuMemory;
-  /** The changed runs of the vertex updates, by layout: written at the publish point into the buffer the arena has then. */
-  readonly updates: readonly { readonly layout: number; readonly secondary: boolean; readonly offset: number; readonly data: Uint8Array }[];
+  /**
+   * The changed runs of the vertex updates, by layout: written at the publish point into the buffer the arena has then,
+   * its secondary UV stream, or (`hook` ≥ 0) the stream of scene.hookStreams[hook].
+   */
+  readonly updates: readonly { readonly layout: number; readonly secondary: boolean; readonly hook: number; readonly offset: number; readonly data: Uint8Array }[];
   /** Rectangles written to live editable textures at the publish point, in the order staged (a texture this edit adds or replaces took its own in the prepare). */
   readonly writes: readonly GlTextureWrite[];
   /** With replaced textures: every texture set a live material draws with, made again on the textures as the edit leaves them. */
@@ -546,7 +579,7 @@ export function publishGlEdit(scene: GlRenderScene, prepared: GlPreparedEdit, pl
   if (meshes !== null) publishGlMeshes(scene, edits, meshes, gl);
   // The vertex updates, into the buffers the arena has now (a larger one this edit made holds the old bytes too).
   for (const u of prepared.updates) {
-    const buffer = scene.arena.vertexBuffers[u.secondary ? 2 + u.layout : u.layout]!;
+    const buffer = u.hook >= 0 ? scene.hookStreams[u.hook].buffers[u.layout]! : scene.arena.vertexBuffers[u.secondary ? 2 + u.layout : u.layout]!;
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer.handle);
     gl.bufferSubData(gl.ARRAY_BUFFER, u.offset, u.data);
   }
