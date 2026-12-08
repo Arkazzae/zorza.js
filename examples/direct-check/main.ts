@@ -9,6 +9,8 @@
 // cases cover the tone mappers, the dither, a manual exposure, a mask material and merged statics. A hooked material
 // draws straight into the canvas too, against the same material without the hook. The switch cases flip a setting
 // mid-run: the frame goes the HDR way while it is on and comes back to the same picture, with nothing compiled late.
+// Drawing straight into the canvas is WebGPU's: every engine here is asked for WebGPU, and the page fails if one starts
+// on another backend (createEngine's default 'auto' may start WebGL 2).
 // Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/direct-check/index.html --frames 3
 
@@ -64,7 +66,11 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier: s.tier, fixedDt: FIXED_DT, maxDpr: 1, gpu: { disableFeatures: s.disable ?? [] } } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { backend: 'webgpu', tier: s.tier, fixedDt: FIXED_DT, maxDpr: 1, gpu: { disableFeatures: s.disable ?? [] } } as Parameters<typeof createEngine>[1]);
+  if (engine.backend !== 'webgpu') {
+    engine.destroy();
+    throw new Error(`direct-check: drawing straight into the canvas is WebGPU's; the engine started ${engine.backend}`);
+  }
   try {
     Object.assign(engine.post, s.post ?? {}, { directOutput: s.direct });
     const scene = await engine.createScene(s.content ?? CONTENT, { mergeStatics: false, ...s.options });
