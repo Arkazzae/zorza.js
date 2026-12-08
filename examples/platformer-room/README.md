@@ -1,6 +1,6 @@
 # Platformer room
 
-An end-to-end example of the 0.6.0 plan, built from the public package only. `room.ts` is the game: `main.ts` is the page that drives it and checks what it draws. These slices cover the room's movement, physics, camera and streaming, the cloth, the extruded platform and its painted mark. The hinged door, two cameras and the return trip come in the next slice.
+An end-to-end example of the 0.6.0 plan, built from the public package only. `room.ts` is the game: `main.ts` is the page that drives it and checks what it draws. These slices cover the room's movement, physics, camera and streaming, the cloth, the extruded platform and its painted mark, the return trip and a replay with two cameras sharing the canvas. The door on its retained hinge comes next.
 
 ## What it shows
 
@@ -10,7 +10,8 @@ An end-to-end example of the 0.6.0 plan, built from the public package only. `ro
 - A cloth hanging beside the doorway, a plane whose vertices carry bend weights as a vertex attribute (`bend`: 0 on the held top row, 1 at the hem). Its material's vertex hook (`SceneOptions.hooks`) moves each vertex along its normal by a sine of time scaled by its weight and the parameter `k`. Edits cannot add attribute meshes or hooked materials yet, so the cloth and the platform are in the scene's own content, not streamed.
 - A follow camera (`createFollowCamera`) whose arm `cameraObstruction` pulls in where a wall would stand between it and the hero.
 - Each room's art streamed into an editable scene as a region (`createWorldStreamer`, `createSceneStreamTarget`). The colliders are the game's own and stay put, so a replay meets the same physics whatever has loaded.
-- The reference walk replayed from an `InputScript` recording, so a run is the same frame for frame.
+- The reference walk replayed from an `InputScript` recording: there, aside behind the wall, back and out, so the far room is evicted.
+- The room put back as it was built (`resetRoom`: the world from its `World.snapshot`, the controller and the camera rig reset) and the same recording replayed, now with two cameras sharing the canvas (`engine.prepareViews`, `engine.frameViews`): the follow camera on the left, an overhead map tracking the hero on the right. Every pose matches the first run frame for frame.
 
 ## Minimal imports
 

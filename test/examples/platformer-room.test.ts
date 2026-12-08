@@ -10,8 +10,8 @@ import { createEngine, type Camera, type Engine, type Scene } from '../../src/en
 import { headless } from '../input/fake-dom.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 import {
-  baseContent, clothMesh, createRoom, CRATE_AT, CUTOUT, DOOR_HALF, DROP_Z, MARK, PLATFORM_AT, PLATFORM_SIZE, PLATFORM_TOP, SCENE_OPTIONS, scriptedWalk, START,
-  wallBetween, WALL_T, WALL_Z, type Room,
+  ASIDE_AT, baseContent, clothMesh, createRoom, CRATE_AT, CUTOUT, DOOR_HALF, DROP_Z, MARK, PLATFORM_AT, PLATFORM_SIZE, PLATFORM_TOP, resetRoom, SCENE_OPTIONS,
+  scriptedWalk, START, wallBetween, WALK_SECONDS, WALL_T, WALL_Z, type Room,
 } from '../../examples/platformer-room/room.ts';
 
 const FPS = 60;
@@ -26,47 +26,55 @@ test('the room imports the public package entries only', () => {
 
 interface Trace { hero: number[][]; crate: number[][]; arm: number[]; camera: number[][]; drawn: number[][] }
 
-/** Runs the room for `total` seconds of the replayed walk; the engine at a fixed 1/60 s, the loop yielded between frames. */
-async function run(total: number): Promise<{ trace: Trace; room: Room }> {
+/** Runs the replayed walk `passes` times in one scene, resetRoom between them; per pass its trace and, at its end, the scene's GPU bytes. */
+async function run(passes = 1): Promise<{ trace: Trace[]; bytes: number[]; room: Room }> {
   const fake = installFakeWebGpu();
   const engine: Engine = await createEngine(fake.canvas, { tier: 'high', fixedDt: 1 / FPS });
   try {
     const scene: Scene = await engine.createScene(baseContent(), SCENE_OPTIONS);
     const camera: Camera = engine.createCamera();
     const input = headless();
-    input.replay(scriptedWalk(total, FPS));
     const room = createRoom(scene, camera, input, () => 720);
-    const trace: Trace = { hero: [], crate: [], arm: [], camera: [], drawn: [] };
+    const recording = scriptedWalk(WALK_SECONDS, FPS);
+    const traces: Trace[] = [], bytes: number[] = [];
     const pose = new Float64Array(7);
-    for (let f = 0; f < Math.round(total * FPS); f++) {
-      engine.frame(scene, camera, (f * 1000) / FPS, room.update);
-      // Let the streamer's loads and the scene's edits run between frames.
-      await new Promise((r) => setImmediate(r));
-      trace.hero.push([...room.hero.position]);
-      room.world.writePose(room.crateBody, pose);
-      trace.crate.push([...pose]);
-      trace.arm.push(room.arm);
-      trace.camera.push([...camera.position]);
-      trace.drawn.push([room.streamer.drawn(0), room.streamer.drawn(1)]);
+    let f = 0;
+    for (let pass = 0; pass < passes; pass++) {
+      if (pass > 0) resetRoom(room, scene);
+      input.replay(recording);
+      const trace: Trace = { hero: [], crate: [], arm: [], camera: [], drawn: [] };
+      for (let k = 0; k < Math.round(WALK_SECONDS * FPS); k++, f++) {
+        engine.frame(scene, camera, (f * 1000) / FPS, room.update);
+        // Let the streamer's loads and the scene's edits run between frames.
+        await new Promise((r) => setImmediate(r));
+        trace.hero.push([...room.hero.position]);
+        room.world.writePose(room.crateBody, pose);
+        trace.crate.push([...pose]);
+        trace.arm.push(room.arm);
+        trace.camera.push([...camera.position]);
+        trace.drawn.push([room.streamer.drawn(0), room.streamer.drawn(1)]);
+      }
+      traces.push(trace);
+      bytes.push(engine.stats.textureBytes + engine.stats.bufferBytes);
     }
     assert.deepEqual(fake.misuse, []);
-    return { trace, room };
+    return { trace: traces, bytes, room };
   } finally {
     engine.destroy();
     fake.restore();
   }
 }
 
-test('a scripted walk: through the doorway, the crate falls and lands, the camera clears the wall, both rooms stream in', async () => {
-  const { trace, room } = await run(7);
-  const last = trace.hero.at(-1)!;
+test('a scripted walk: through the doorway and back, the crate falls and lands, the camera clears the wall, the far room streams in and out', async () => {
+  const { trace: [trace], room } = await run();
+  const aside = Math.round(ASIDE_AT * FPS), at = trace.hero[aside];
   // Through the doorway (its half width plus the capsule's radius fits) and into the second room.
-  assert.ok(last[2] < WALL_Z - WALL_T, `the hero ends at z ${last[2].toFixed(2)}, past the wall at ${WALL_Z}`);
+  assert.ok(at[2] < WALL_Z - WALL_T, `the hero is at z ${at[2].toFixed(2)}, past the wall at ${WALL_Z}`);
   const through = trace.hero.findIndex((h) => h[2] < WALL_Z - WALL_T);
   assert.ok(Math.abs(trace.hero[through][0]) < DOOR_HALF, `through the doorway: x ${trace.hero[through][0].toFixed(3)}`);
-  assert.ok(last[0] > DOOR_HALF + 0.5, `then aside, behind the wall: x ${last[0].toFixed(2)}`);
-  assert.ok(Math.abs(last[1] - START[1]) < 0.05, `on the floor: y ${last[1].toFixed(3)}`);
-  // The crate hung until the hero passed DROP_Z, then fell to the floor (its half size above it) and rests there.
+  assert.ok(at[0] > DOOR_HALF + 0.5, `then aside, behind the wall: x ${at[0].toFixed(2)}`);
+  assert.ok(Math.abs(at[1] - START[1]) < 0.05, `on the floor: y ${at[1].toFixed(3)}`);
+  // The crate hung until the hero passed DROP_Z, then fell and rests on the platform...
   const dropAt = trace.hero.findIndex((h) => h[2] < DROP_Z);
   assert.ok(dropAt > 0, 'the hero passed the drop line');
   assert.ok(Math.abs(trace.crate[dropAt - 1][1] - CRATE_AT[1]) < 1e-9, 'the crate hung until then');
@@ -81,19 +89,27 @@ test('a scripted walk: through the doorway, the crate falls and lands, the camer
     const wall = wallBetween(trace.camera[f], trace.hero[f]);
     assert.equal(wall, null, `frame ${f}: the wall at z ${wall} stands between the camera and the hero`);
   }
-  // The arm: full in the open, shorter while the wall stood between the camera and the hero, never past the wall.
+  // The arm: full in the open, shorter while the wall stood between the camera and the hero.
   const shortest = Math.min(...trace.arm);
   assert.ok(shortest < room.fullArm - 0.5, `the arm shortened to ${shortest.toFixed(2)} of ${room.fullArm.toFixed(2)}`);
-  // Both rooms drew by the end (the second streamed in as the hero neared it).
-  assert.deepEqual(trace.drawn.at(-1), [0, 0]);
-  assert.ok(trace.drawn.some((d) => d[1] < 0), 'the second room was not drawn at the start');
+  // The far room: not drawn at the start, drawn while the hero is in it, evicted once the walk took the camera away.
+  assert.ok(trace.drawn[0][1] < 0, 'the second room was not drawn at the start');
+  assert.deepEqual(trace.drawn[aside], [0, 0]);
+  const last = trace.hero.at(-1)!;
+  assert.ok(last[2] > WALL_Z + 6, `the hero walked back out: z ${last[2].toFixed(2)}`);
+  assert.deepEqual(trace.drawn.at(-1), [0, -1], 'the second room was evicted');
 });
 
-test('the same input gives the same poses, frame for frame', async () => {
-  const a = await run(5), b = await run(5);
-  assert.deepEqual(a.trace.hero, b.trace.hero);
-  assert.deepEqual(a.trace.crate, b.trace.crate);
-  assert.deepEqual(a.trace.arm, b.trace.arm);
+test('the recorded input replayed after a reset gives the same poses, frame for frame; memory after eviction is the same', async () => {
+  const { trace: [a, b], bytes } = await run(2);
+  assert.deepEqual(b.hero, a.hero);
+  assert.deepEqual(b.crate, a.crate);
+  assert.deepEqual(b.arm, a.arm);
+  assert.deepEqual(b.camera, a.camera);
+  // The far room streamed in and out again; the scene holds the same bytes after each eviction.
+  assert.deepEqual(b.drawn[Math.round(ASIDE_AT * FPS)], [0, 0]);
+  assert.deepEqual(b.drawn.at(-1), [0, -1]);
+  assert.equal(bytes[1], bytes[0], `bytes after the second eviction ${bytes[1]}, after the first ${bytes[0]}`);
 });
 
 test('the cloth carries its bend weights; the platform has its cutout, in its mesh and in its colliders', async () => {

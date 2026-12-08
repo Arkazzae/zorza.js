@@ -28,6 +28,8 @@ export const ROOM = 12, HALF = 5;
 export const WALL_Z = -ROOM, WALL_T = 0.4, WALL_H = 4, DOOR_HALF = 0.6, DOOR_H = 2.4;
 /** The hero's capsule: radius and half the height of its straight part (CharacterOptions). */
 export const HERO_R = 0.3, HERO_HALF = 0.5;
+/** The hero's top above its capsule centre (its box is the capsule's height). */
+export const HERO_TOP = HERO_R + HERO_HALF;
 /** Where the hero starts (capsule centre), where the crate hangs, and the z past which the hero lets it fall. */
 export const START: readonly [number, number, number] = [0, HERO_R + HERO_HALF + 0.02, -3];
 export const CRATE_AT: readonly [number, number, number] = [1.6, 3.2, -9];
@@ -57,6 +59,8 @@ export const CLOTH_HOOK: HookDesc = {
 export const SCENE_OPTIONS: SceneOptions = { editable: true, hooks: [CLOTH_HOOK] };
 /** Material indices in the base content. */
 export const MATERIAL_CLOTH = 2, MATERIAL_PLATFORM = 3;
+/** How near the camera a room's region streams in (m; it stays until 1.25 × this). */
+export const ROOM_RANGE = 9;
 /** Walk speed (m/s), gravity (m/s²). */
 const SPEED = 3.2, GRAVITY = 9.81;
 /** The follow camera: behind and above the hero, its arm pulled in front of walls. */
@@ -169,6 +173,8 @@ export interface Room {
   dropped: boolean;
   /** The landing mark once painted: its texel corner, the bytes its write sent, and whether it published. */
   mark: { readonly x: number; readonly y: number; bytes: number; published: boolean } | null;
+  /** The world as built, before its first step (World.snapshot): resetRoom restores it, so a replay meets the same physics. */
+  readonly start: Uint8Array;
   /** The update to pass to engine.frame / engine.start. */
   readonly update: (dt: number) => void;
 }
@@ -191,21 +197,21 @@ export function createRoom(scene: Scene, camera: Camera, input: Input, outputHei
   const target = createSceneStreamTarget(scene);
   const streamer = createWorldStreamer<StreamLevelContent>({
     regions: [0, 1].map((r) => ({ name: `room.${r}`, min: [-HALF - 1, -1, -ROOM * (r + 1) - 1], max: [HALF + 1, WALL_H + 1, -ROOM * r + 1] })),
-    policy: distancePolicy([14]),
+    policy: distancePolicy([ROOM_RANGE]),
     target,
     source: { load: async (region) => roomLevel(region), uploadBytes: (content) => target.uploadBytes(content) },
   });
   const pose = new Float64Array(7), crateVelocity = new Float64Array(3), cratePosition = new Float64Array(3);
-  let vy = 0;
   const room: Room = {
-    world, hero, heroInstance, crateBody, crateInstance, bindings, rig, streamer, arm: fullArm, fullArm, vy, dropped: false, mark: null,
+    world, hero, heroInstance, crateBody, crateInstance, bindings, rig, streamer, arm: fullArm, fullArm, vy: 0, dropped: false, mark: null,
+    start: world.snapshot(),
     update(dt: number): void {
       input.beginFrame();
       const k = input.keyboard;
       const x = (k.held(Key.KeyD) ? 1 : 0) - (k.held(Key.KeyA) ? 1 : 0), z = (k.held(Key.KeyS) ? 1 : 0) - (k.held(Key.KeyW) ? 1 : 0);
       // Gravity is the caller's (CharacterController.move takes a displacement): kept at a small push while grounded.
-      vy = hero.grounded ? -0.5 : vy - GRAVITY * dt;
-      hero.move(SPEED * x * dt, vy * dt, SPEED * z * dt, dt);
+      room.vy = hero.grounded ? -0.5 : room.vy - GRAVITY * dt;
+      hero.move(SPEED * x * dt, room.vy * dt, SPEED * z * dt, dt);
       // The crate falls once the hero passes DROP_Z (read before the step, so the same frame of a replay drops it).
       if (!room.dropped && hero.position[2] < DROP_Z) { world.setGravityScale(crateBody, 1); room.dropped = true; }
       world.step(dt);
@@ -222,7 +228,6 @@ export function createRoom(scene: Scene, camera: Camera, input: Input, outputHei
       pose[0] = p[0]; pose[1] = p[1] - (HERO_R + HERO_HALF); pose[2] = p[2]; pose[3] = 0; pose[4] = 0; pose[5] = 0; pose[6] = 1;
       updateFollowCamera(rig, camera, pose, dt, obstruction);
       room.arm = rig.distance;
-      room.vy = vy;
       streamer.update(camera, outputHeight(), dt);
     },
   };
@@ -256,19 +261,30 @@ function paintMark(scene: Scene, at: ArrayLike<number>): NonNullable<Room['mark'
   return mark;
 }
 
-/** Puts the hero back at the start and the crate on its ledge, and cuts the camera (a teleport). */
+/**
+ * Puts the room back as it was built, for a replay of the same input: the world from its snapshot, the hero's
+ * controller and instance at the start, the crate hanging again, the camera cut. What a run streamed or painted stays.
+ */
 export function resetRoom(room: Room, scene: Scene): void {
-  room.hero.setPosition(START[0], START[1], START[2]);
-  room.world.setTransform(room.crateBody, CRATE_AT, [0, 0, 0, 1]);
-  room.world.setLinearVelocity(room.crateBody, 0, 0, 0);
-  room.world.setGravityScale(room.crateBody, 0);
+  room.world.restore(room.start);
+  room.hero.position.set(START);
+  room.hero.velocity.fill(0);
+  room.hero.grounded = false;
+  room.hero.groundNormal.set([0, 1, 0]);
+  room.vy = 0;
   room.dropped = false;
+  room.arm = room.fullArm;
   scene.setPosition(room.heroInstance, START[0], START[1], START[2]);
   resetFollowCamera(room.rig);
 }
 
-/** The reference walk's keys: [down at s, up at s, DOM code]. Forward through the doorway, then a step aside behind the wall. */
-export const WALK: readonly (readonly [number, number, string])[] = [[0.5, 3.9, 'KeyW'], [3.9, 4.6, 'KeyD']];
+/**
+ * The reference walk's keys: [down at s, up at s, DOM code]. Forward through the doorway, a step aside behind the wall,
+ * back in line with the doorway, and out of the second room to where the walk began, so its region is evicted.
+ */
+export const WALK: readonly (readonly [number, number, string])[] = [[0.5, 3.9, 'KeyW'], [3.9, 4.6, 'KeyD'], [4.9, 5.6, 'KeyA'], [5.8, 9.5, 'KeyS']];
+/** When the hero stands aside behind the wall (s), and how long the walk runs with the return (s). */
+export const ASIDE_AT = 4.75, WALK_SECONDS = 11;
 
 /** The reference walk as a recording for Input.replay, `total` seconds at `fps`. */
 export function scriptedWalk(total: number, fps: number): Uint8Array {
