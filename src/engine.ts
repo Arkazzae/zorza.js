@@ -172,10 +172,9 @@ export interface ViewList {
 
 export interface EngineOptions {
   /**
-   * The backend to start: 'webgpu', 'webgl2', or 'auto', which tries WebGPU first, its software adapter included,
-   * and falls back to WebGL 2 while the canvas is still unbound. A forced one starts or names why it did not.
-   * Default 'webgpu' while the WebGL 2 renderer is incomplete: a scene it cannot draw fails at load, naming what it
-   * needs.
+   * The backend to start: 'webgpu', 'webgl2', or 'auto' (the default), which tries WebGPU first, its software adapter
+   * included, and falls back to WebGL 2 while the canvas is still unbound. A forced one starts or names why it did not.
+   * engine.backend tells which started; a scene WebGL 2 cannot draw yet fails at load, naming what it needs.
    */
   backend?: BackendPreference;
   tier?: Tier;
@@ -946,9 +945,9 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   const knobs = knobsFor(options.tier);
   const transparent = options.transparent ?? false;
   if (typeof transparent !== 'boolean') fail(`createEngine: transparent must be a boolean, not ${JSON.stringify(transparent)}`);
-  // 'webgpu' unless asked: until the WebGL 2 renderer draws lit content, 'auto' would trade a clear start-up
-  // failure for a load failure in every lit game (docs/development/plan-0.6.0.md makes 'auto' the default later).
-  const preference = options.backend ?? 'webgpu';
+  // 'auto' unless asked: WebGPU where it starts, else WebGL 2, which draws what WebGPU draws but for the few features it
+  // refuses at load (docs/reference/api/engine-and-scene.md, Backends).
+  const preference = options.backend ?? 'auto';
   // WebGPU's renderer (and its WGSL) downloads while the adapter is requested when WebGPU is likely to start: forced, or
   // 'auto' in a browser that has it. WebGL 2's renderer loads only once that backend has started, so a browser
   // without WebGPU loads no WebGPU code; 'auto' falling back on a browser with WebGPU may have fetched both.

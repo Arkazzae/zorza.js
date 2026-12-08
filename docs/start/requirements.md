@@ -7,7 +7,7 @@ What the player's browser needs, what your dev machine needs, where Zorza has be
 > [!IMPORTANT]
 > WebGPU requires a secure context (`https://` or `localhost`). Over plain HTTP, `navigator.gpu` is hidden and `checkSupport()` returns `insecure-context`.
 
-Call `checkSupport()` (or `isWebGPUAvailable()`) before `createEngine()` if you want to show your own fallback screen. When `createEngine()` can't get an adapter or canvas context, it throws an `EngineError` with the matching reason and fix.
+Call `checkSupport()` (or `isWebGPUAvailable()`) before `createEngine()` if you want to know whether WebGPU will start. With the default `backend: 'auto'`, a browser without it starts on WebGL 2 instead. When `createEngine()` can't get a context on any backend it may use (or on the one you forced), it throws an `EngineError` with the matching reason and fix.
 
 | Status | What's missing | What to do |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ Call `checkSupport()` (or `isWebGPUAvailable()`) before `createEngine()` if you 
 | `no-webgpu` | `navigator.gpu` (older browser, WebGPU disabled, or unsupported OS build). | Ask the player to update their browser or enable WebGPU. |
 | `no-adapter` | Usable GPU adapter (hardware acceleration off, blocklisted driver, or headless Linux without Vulkan display). | Turn on hardware acceleration and update GPU drivers. For Linux testing, see [GPU testing](../development/gpu-testing.md). |
 
-The 2D renderer (`zorzajs/2d`) can also run on WebGL 2, which does not need a secure context. With the default `backend: 'auto'`, it uses WebGL 2 when WebGPU can't start, and `checkBackendSupport()` predicts which backend it will pick. See [Backends](../reference/api/2d.md#backends). The 3D engine runs on WebGPU by default. Its WebGL 2 renderer (`backend: 'webgl2'` or `'auto'`) draws lit and unlit materials with shadow maps so far, and rejects other content when the scene loads. See [Backends](../reference/api/engine-and-scene.md#backends).
+The 2D renderer (`zorzajs/2d`) can also run on WebGL 2, which does not need a secure context. With the default `backend: 'auto'`, it uses WebGL 2 when WebGPU can't start, and `checkBackendSupport()` predicts which backend it will pick. See [Backends](../reference/api/2d.md#backends). The 3D engine also defaults to `backend: 'auto'`: WebGPU where it starts, else its WebGL 2 renderer, which rejects the few features it does not draw yet when the scene loads. See [Backends](../reference/api/engine-and-scene.md#backends).
 
 Beyond WebGPU, Zorza uses a handful of standard browser APIs:
 

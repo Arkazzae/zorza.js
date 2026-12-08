@@ -54,15 +54,16 @@ test('support: under Node there is no WebGPU; checkSupport says so and createEng
   const s = await checkSupport();
   assert.deepEqual(s, { supported: false, status: 'no-webgpu', message: supportMessage('no-webgpu') });
   assert.equal(await isWebGPUAvailable(), false);
-  // The default backend is WebGPU (EngineOptions.backend): its reason alone.
-  await assert.rejects(createEngine({} as Canvas), (e: Error) => {
+  // Forced WebGPU: its reason alone.
+  await assert.rejects(createEngine({} as Canvas, { backend: 'webgpu' }), (e: Error) => {
     assert.equal(e.name, 'EngineError');
     assert.match(e.message, /^createEngine: This browser does not offer WebGPU \(navigator\.gpu is missing\)/);
     assert.ok(e.message.includes('docs/start/requirements.md'));
     return true;
   });
-  // 'auto' falls through to WebGL 2, which a non-canvas does not give either: both reasons.
-  await assert.rejects(createEngine({} as Canvas, { backend: 'auto' }), (e: Error) => {
+  // 'auto', the default (EngineOptions.backend), falls through to WebGL 2, which a non-canvas does not give either:
+  // both reasons, with the option given and without it.
+  for (const options of [undefined, { backend: 'auto' as const }]) await assert.rejects(createEngine({} as Canvas, options), (e: Error) => {
     assert.equal(e.name, 'EngineError');
     assert.match(e.message, /^createEngine: neither backend could start\. WebGPU \(adapter\): This browser does not offer WebGPU/);
     assert.match(e.message, /WebGL 2: The browser gave no WebGL 2 context/);
