@@ -72,9 +72,8 @@ export interface PostChain {
   exposure: ExposurePass | null;
   depth: DepthResolvePass | null;
   dof: DofPass | null;
-  /** Temporal antialiasing and its functions, once loaded (renderer.ts loadTaa); null before. */
+  /** Temporal antialiasing, once loaded (renderer.ts loadTaa); null before. */
   taa: TaaFrame | null;
-  taaFns: typeof import('./taa-frame.ts') | null;
   /** The resolve runs this frame (PostSettings.taa, loaded, a frame with a post chain). */
   taaOn: boolean;
   lut: GPUTexture;
@@ -120,7 +119,7 @@ export function createPostChain(
     settings: createPostSettings(), knobs, buffer, f32, u32: new Uint32Array(f32.buffer), frame: createPostFrame(), exposureState, black,
     dynres: createDynRes(maxScale),
     dynresConfig: { minScale: Math.min(knobs.minRenderScale, maxScale), maxScale, targetMs: 14 },
-    bloom: null, exposure: null, depth: null, dof: null, taa: null, taaFns: null, taaOn: false,
+    bloom: null, exposure: null, depth: null, dof: null, taa: null, taaOn: false,
     lut, lutDesc, lutView, lutSize: LUT_DEFAULT_SIZE, lutNeutral: true,
     inputs: { postBuffer: buffer, bloomView: black, lutView, dofView: black, exposureState },
     outputDirty: true, scale: maxScale, flags: 0, needsDepth: false, dynresOn: false, exposureOn: false, timerSamples: 0,
@@ -228,17 +227,8 @@ export function preparePost(
     }
     bindExposurePass(device, chain.exposure!, bloom.views[bloom.mips - 1], chain.buffer, chain.exposureState);
   }
-  // Temporal antialiasing (taa-frame.ts), once loaded with this format's copy (renderer.ts loadTaa). Off, its targets
-  // are freed, and the next frame with it on starts afresh.
-  const taa = chain.taa;
-  chain.taaOn = s.taa && taa !== null && taa.copyPipelines.has(t.colorFormat);
-  if (chain.taaOn) {
-    chain.taaFns!.resizeTaaFrame(device, mem, taa!, t.width, t.height);
-    const blend = s.taaBlend;
-    taa!.pass.data[6] = blend > 0 && blend <= 1 ? blend : 0.1;
-  } else if (taa !== null && taa.width !== 0) {
-    chain.taaFns!.releaseTaaFrame(mem, taa);
-  }
+  // Temporal antialiasing (taa-frame.ts), once loaded (renderer.ts loadTaa).
+  chain.taaOn = chain.taa?.prepare(device, mem, s, t) === true;
   chain.needsDepth = (flags & FLAG_DOF) !== 0 || chain.taaOn;
   t.sceneDepthValid = false;
   if (chain.needsDepth) {
@@ -285,15 +275,18 @@ export function executePost(chain: PostChain, encoder: GPUCommandEncoder, t: Ren
   const reps = Math.max(1, Math.min(64, chain.settings.passRepeat | 0));
   let mask = 0;
   // The scene depth, then the temporal resolve (which writes the scene colour the later passes read), then depth of field.
-  if (chain.needsDepth && chain.depth) {
-    for (let r = 0; r < reps; r++) {
-      chain.depth.desc.timestampWrites = ts !== null && r === reps - 1 ? ts.depth.both : undefined;
-      executeDepthResolve(chain.depth, encoder, t);
+  if (chain.needsDepth) {
+    const depth = chain.depth;
+    if (depth) {
+      for (let r = 0; r < reps; r++) {
+        depth.desc.timestampWrites = ts !== null && r === reps - 1 ? ts.depth.both : undefined;
+        executeDepthResolve(depth, encoder, t);
+      }
+      mask |= 1 << PASS_DEPTH;
     }
-    mask |= 1 << PASS_DEPTH;
+    t.sceneDepthValid = true;
   }
-  if (chain.needsDepth) t.sceneDepthValid = true;
-  if (chain.taaOn) chain.taaFns!.encodeTaaFrame(chain.taa!, encoder, t.sceneView!, t.colorFormat, t.sceneDepthView!, t.renderWidth, t.renderHeight);
+  if (chain.taaOn) chain.taa!.encode(encoder, t);
   if ((flags & FLAG_DOF) !== 0) {
     const dof = chain.dof!;
     for (let r = 0; r < reps; r++) {

@@ -2,7 +2,8 @@
 // fake device: nothing of it at a stock start; a scene created with it on loads its passes as load work; each frame
 // jitters what the shaders read while the Camera stays as it is, counts its history and starts afresh on a cut, a
 // render-rectangle change and a return after it was off, which also frees its targets; the direct way is left for the
-// HDR one. examples/taa-* (the fixture pages) hold the images on a GPU.
+// HDR one; at the low tier the targets are made again with a readable depth. examples/taa-* (the fixture pages) hold
+// the images on a GPU.
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
@@ -124,5 +125,30 @@ test('taa turned on after the scene loaded: the frame that asks draws without it
     scene.destroy();
   } finally {
     restore();
+  }
+});
+
+test('taa at the low tier: targets made without a readable depth are made again with it, and the frame after resolves', async () => {
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { tier: 'low', fixedDt: 1 / 60 });
+  try {
+    engine.post.taa = true;
+    const scene = await engine.createScene(content());
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    const counts: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      engine.frame(scene, camera, i * 16);
+      counts.push(engine.stats.taa.historyFrames);
+    }
+    assert.equal(engine.stats.direct, false);
+    assert.ok(counts.at(-1)! >= 2, `the resolve runs once the depth is readable: ${counts.join()}`);
+    assert.notEqual(engine.stats.taa.jitterX, 0);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.deepEqual(fake.misuse, []);
+    scene.destroy();
+  } finally {
+    engine.destroy();
+    fake.restore();
   }
 });

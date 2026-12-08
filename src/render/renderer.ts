@@ -149,8 +149,6 @@ export interface Renderer {
   canvasSlot: number;
   /** Temporal antialiasing's load (loadTaa), once started; null before. */
   taaLoading: Promise<void> | null;
-  /** PostSettings.ssr turned on before WebGPU draws it: reported once. */
-  ssrReported: boolean;
   readonly submitList: GPUCommandBuffer[];
 }
 
@@ -200,7 +198,7 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
     fpass: initForwardPass(timer.writes[PASS_MAIN], transparent ? 0 : 1),
     direct: initDirectPass(gpu.format, sampleCount, timer.writes[PASS_MAIN]),
     timer, stats, history: createStatsHistory(),
-    canvasTextures: [null, null, null], canvasViews: [null, null, null], canvasSlot: 0, taaLoading: null, ssrReported: false,
+    canvasTextures: [null, null, null], canvasViews: [null, null, null], canvasSlot: 0, taaLoading: null,
     submitList: [null as unknown as GPUCommandBuffer],
   };
 }
@@ -504,29 +502,11 @@ function groupState(set: MaterialSet, n: number): Pick<SceneEdits, 'groupUsers' 
 /**
  * Loads temporal antialiasing (taa-frame.ts) by dynamic import, makes its passes and its copy into `format` (the scene
  * colour's), as load work: the first scene or frame that turns it on. A failure is reported once and leaves it off.
+ * The rest of what it does on the start is a call into that module each in the frame and the post chain.
  */
 export function loadTaa(r: Renderer, format: GPUTextureFormat): Promise<void> {
-  r.taaLoading ??= (async () => {
-    beginLoad(r.cache);
-    try {
-      const fns = await import('./taa-frame.ts');
-      const taa = await fns.createTaaFrame(r.cache, r.mem, r.post.settings.taaBlend);
-      r.post.taaFns = fns;
-      r.post.taa = taa;
-    } finally {
-      endLoad(r.cache);
-    }
-  })().catch((error: unknown) => r.reportError(`engine.post.taa: temporal antialiasing could not load (${error instanceof Error ? error.message : String(error)})`));
-  return r.taaLoading.then(async () => {
-    const taa = r.post.taa;
-    if (taa === null || taa.copyPipelines.has(format)) return;
-    beginLoad(r.cache);
-    try {
-      await r.post.taaFns!.prepareTaaCopy(taa, format);
-    } finally {
-      endLoad(r.cache);
-    }
-  });
+  return r.taaLoading ??= import('./taa-frame.ts').then((fns) => fns.loadTaaFrame(r, format))
+    .catch((error: unknown) => r.reportError(`engine.post.taa: could not load (${String(error)})`));
 }
 
 export async function createRenderScene(r: Renderer, content: SceneContent, opts: SceneOptions = {}): Promise<RenderScene> {
@@ -1006,9 +986,6 @@ export interface ViewDestination {
  * Renders one frame of `scene` from `camera` into the canvas, or, as one view of a multi-view frame, into `view`'s
  * destination (renderViews passes a renderer whose targets, passes and post chain are the view's). Allocation-free.
  */
-/** A frame's jittered projection, view-projection and inverse under temporal antialiasing (taa-frame.ts beginTaaFrame). */
-const taaProj = new Float32Array(16), taaViewProj = new Float32Array(16), taaInvViewProj = new Float32Array(16);
-
 export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: FrameTime, output?: RenderOutputOverride, view?: ViewDestination): void {
   const device = r.device, stats = r.stats;
   const c0 = performance.now();
@@ -1029,8 +1006,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   stats.direct = direct;
   const targets = scene.colorFormat === r.colorFormat ? r.hdrTargets
     : (r.displayTargets ??= createTargets(scene.colorFormat, r.knobs.msaa, r.knobs.maxRenderScale, r.knobs.depthOfField));
-  // Temporal antialiasing reads the scene depth: targets made without it readable are made again with it.
-  if (!direct && r.post.settings.taa && r.post.taa !== null && !targets.depthReadable) { targets.depthReadable = true; targets.canvasWidth = 0; }
+  // Temporal antialiasing turned on (never on the direct way): its code loads once (loadTaa), and the frames after draw it.
+  if (r.post.settings.taa) void loadTaa(r, targets.colorFormat);
   if (direct) resizeDirectPass(device, r.mem, r.direct, w, h, targets);
   else if (targets !== r.targets || w !== targets.canvasWidth || h !== targets.canvasHeight) {
     resizeTargets(device, r.mem, targets, w, h);
@@ -1041,38 +1018,25 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   }
   updateCamera(camera, w / h);
   const displayColor = scene.fog?.space === 'srgb';
-  if (r.post.settings.ssr && !r.ssrReported) {
-    r.ssrReported = true;
-    r.reportError('engine.post: screen-space reflections are not drawn yet; the setting has no effect');
-  }
-  // Temporal antialiasing turned on: its code loads (loadTaa), and the frames after draw it.
-  if (!direct && r.post.settings.taa && (r.post.taa === null || !r.post.taa.copyPipelines.has(targets.colorFormat))) void loadTaa(r, targets.colorFormat);
   // Render scale (dynamic resolution), lazily allocated post targets, post uniform: the HDR way's.
   if (!direct) preparePost(device, r.mem, r.post, targets, r.timer, camera.fovY, camera.near, t.dt, t.frame, stats.frameMs, displayColor, camera.proj[15] !== 0);
-  // A texture view keeps its full size: its colour is copied out as it is, with no output pass to upscale it.
-  if (view !== undefined && view.texture !== null) { setRenderSize(targets, w, h); r.post.scale = 1; r.post.needsDepth = false; }
-  // Camera views keep no temporal history yet: their frames are drawn unjittered and unresolved.
-  if (view !== undefined) r.post.taaOn = false;
+  // Camera views keep no temporal history yet: their frames are drawn unjittered and unresolved. A texture view keeps
+  // its full size: its colour is copied out as it is, with no output pass to upscale it.
+  if (view !== undefined) {
+    r.post.taaOn = false;
+    if (view.texture !== null) { setRenderSize(targets, w, h); r.post.scale = 1; r.post.needsDepth = false; }
+  }
   // Particles (ARCHITECTURE §18) with the final camera: whether a soft one in view reads part A's depth decides the split.
   const fx = scene.effects;
   if (fx !== null) fx.prepare(camera, t);
   const rw = direct ? w : targets.renderWidth, rh = direct ? h : targets.renderHeight;
 
   const f = r.frame.f32, u = r.frame.u32;
-  if (!direct && r.post.taaOn) {
-    // The jitter goes into what the shaders read only: the Camera stays unjittered (taa-frame.ts).
-    const taa = r.post.taa!;
-    r.post.taaFns!.beginTaaFrame(taa, scene, camera, camera.proj[15] !== 0, camera.proj, camera.view, camera.viewProj, rw, rh, taaProj, taaViewProj, taaInvViewProj);
-    stats.taa.historyFrames = taa.frames; stats.taa.jitterX = taa.jitterX; stats.taa.jitterY = taa.jitterY;
-    f.set(taaViewProj, F_VIEW_PROJ);
-    f.set(taaProj, F_PROJ);
-    f.set(taaInvViewProj, F_INV_VIEW_PROJ);
-  } else {
-    stats.taa.historyFrames = 0; stats.taa.jitterX = 0; stats.taa.jitterY = 0;
-    f.set(camera.viewProj, F_VIEW_PROJ);
-    f.set(camera.proj, F_PROJ);
-    f.set(camera.invViewProj, F_INV_VIEW_PROJ);
-  }
+  f.set(camera.viewProj, F_VIEW_PROJ);
+  f.set(camera.proj, F_PROJ);
+  f.set(camera.invViewProj, F_INV_VIEW_PROJ);
+  // Temporal antialiasing, once loaded, jitters what the shaders read only, over these: the Camera stays unjittered.
+  r.post.taa?.begin(scene, camera, rw, rh, f, stats.taa, !direct && r.post.taaOn);
   f.set(camera.view, F_VIEW);
   f[F_CAMERA] = camera.position[0]; f[F_CAMERA + 1] = camera.position[1]; f[F_CAMERA + 2] = camera.position[2]; f[F_CAMERA + 3] = camera.near;
   f[F_TIME] = t.time; f[F_TIME + 1] = t.dt; f[F_TIME + 2] = t.frame % 4096; f[F_TIME + 3] = ambientCube.lit ? 1 : 0;

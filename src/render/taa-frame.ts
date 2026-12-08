@@ -1,5 +1,6 @@
 // Temporal antialiasing in the WebGPU renderer (plan-0.6.0; engine.post.taa), loaded by dynamic import the first time
-// a scene or a frame turns it on, so a start without it fetches none of it. Per frame:
+// a scene or a frame turns it on, so a start without it fetches none of it: what the renderer and the post chain do
+// for it on the start is a call into this module each. Per frame:
 //   - the jitter (taa-math.ts taaJitter, indexed by frames since the last reset) goes into the frame uniform's
 //     projection, view-projection and inverse only (taaJitterMatrices): the Camera stays unjittered, so culling,
 //     cascade fits, clusters, particles, anchors and picking do not move;
@@ -13,8 +14,14 @@
 
 import velocityWgsl from '../../shaders/taa-velocity.wgsl.ts';
 import * as mat4 from '../core/math/mat4.ts';
-import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
+import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createBuffer, createTexture, release, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import type { Camera } from '../scene/camera.ts';
+import { F_INV_VIEW_PROJ, F_PROJ, F_VIEW_PROJ } from './frame-uniforms.ts';
+import type { PostSettings } from './post-settings.ts';
+import type { Renderer } from './renderer.ts';
+import type { Stats } from './stats.ts';
+import type { RenderTargets } from './targets.ts';
 import { encodeTaaPass, initTaaPass, releaseTaaPass, resizeTaaPass, taaJitter, type TaaPass } from './taa.ts';
 import { TAA_JITTER_LENGTH } from './taa-math.ts';
 
@@ -33,6 +40,8 @@ export interface TaaFrame {
   readonly velocityData: Float32Array;
   readonly copyLayout: GPUBindGroupLayout;
   readonly copyPipelines: Map<GPUTextureFormat, GPURenderPipeline>;
+  /** Formats whose copy is being made (taaReady). */
+  readonly copyLoading: Set<GPUTextureFormat>;
   readonly copyModule: GPUShaderModule;
   readonly cache: PipelineCache;
   velocity: GPUTexture | null;
@@ -65,6 +74,19 @@ export interface TaaFrame {
   jitterX: number;
   jitterY: number;
   readonly scratch: Float32Array;
+  /** This frame's jittered projection, view-projection and inverse (beginTaaFrame). */
+  readonly proj: Float32Array;
+  readonly viewProj: Float32Array;
+  readonly invViewProj: Float32Array;
+  /**
+   * What the start calls, on this frame: prepareTaaChain, encodeTaaFrame, beginTaaFrame and a cut (Engine.cut). The
+   * renderer, the post chain and the backend reach them through the object they hold, so the start names none of
+   * this module.
+   */
+  readonly prepare: (device: GPUDevice, mem: GpuMemory, s: PostSettings, t: RenderTargets) => boolean;
+  readonly encode: (encoder: GPUCommandEncoder, t: RenderTargets) => void;
+  readonly begin: (scene: object, camera: Camera, rw: number, rh: number, f: Float32Array, st: Stats['taa'], on: boolean) => void;
+  readonly cut: () => void;
 }
 
 /** Creates the passes (load time; the first scene or frame with TAA on). */
@@ -87,19 +109,40 @@ export async function createTaaFrame(cache: PipelineCache, mem: GpuMemory, alpha
       primitive: { topology: 'triangle-list' },
     }),
   ]);
-  return {
-    device, pass, velocityPipeline, velocityLayout, copyLayout, copyModule: module, cache, copyPipelines: new Map(),
+  const tf: TaaFrame = {
+    device, pass, velocityPipeline, velocityLayout, copyLayout, copyModule: module, cache, copyPipelines: new Map(), copyLoading: new Set(),
     velocityParams: createBuffer(device, mem, 'taa velocity params', VELOCITY_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
     velocityData: new Float32Array(VELOCITY_FLOATS),
     velocity: null, velocityView: null, velocityDesc: null, velocityGroup: null, velocityDepth: null,
     copyGroups: [null, null], copyFrom: [null, null], copyDesc: null, copyTarget: null,
     width: 0, height: 0, frames: 0, reset: true, scene: null, camera: null, ortho: false, renderWidth: 0, renderHeight: 0,
     prevViewProj: new Float32Array(16), reproject: new Float32Array(16), jitter: new Float32Array(2), jitterX: 0, jitterY: 0,
-    scratch: new Float32Array(16),
+    scratch: new Float32Array(16), proj: new Float32Array(16), viewProj: new Float32Array(16), invViewProj: new Float32Array(16),
+    prepare: (d, m, s, t) => prepareTaaChain(tf, d, m, s, t),
+    encode: (encoder, t) => encodeTaaFrame(tf, encoder, t),
+    begin: (scene, camera, rw, rh, f, st, on) => beginTaaFrame(tf, scene, camera, rw, rh, f, st, on),
+    cut: () => { tf.reset = true; },
   };
+  return tf;
 }
 
-/** The copy into a scene colour format: made once per format, at the first frame that needs it (load-time cost). */
+/**
+ * Makes the passes and their copy into `format` (the scene colour's) into the post chain's `taa`, as load work:
+ * renderer.ts loadTaa, once this module is in.
+ */
+export async function loadTaaFrame(r: Renderer, format: GPUTextureFormat): Promise<void> {
+  const cache = r.cache;
+  beginLoad(cache);
+  try {
+    const tf = await createTaaFrame(cache, r.mem, r.post.settings.taaBlend);
+    await prepareTaaCopy(tf, format);
+    r.post.taa = tf;
+  } finally {
+    endLoad(cache);
+  }
+}
+
+/** The copy into a scene colour format: made once per format. */
 export async function prepareTaaCopy(tf: TaaFrame, format: GPUTextureFormat): Promise<void> {
   if (tf.copyPipelines.has(format)) return;
   tf.copyPipelines.set(format, await renderPipeline(tf.cache, `post.taa.copy.${format}`, {
@@ -108,6 +151,46 @@ export async function prepareTaaCopy(tf: TaaFrame, format: GPUTextureFormat): Pr
     fragment: { module: tf.copyModule, entryPoint: 'fs_copy', targets: [{ format }] },
     primitive: { topology: 'triangle-list' },
   }));
+}
+
+/**
+ * Whether the resolve can run on `t`: its format's copy is made (else it is made now, as load work, for a frame after:
+ * a scene of another colour format) and its depth is readable (else the targets are made again with it at the next
+ * frame).
+ */
+function taaReady(tf: TaaFrame, t: RenderTargets): boolean {
+  const format = t.colorFormat;
+  if (!tf.copyPipelines.has(format)) {
+    if (!tf.copyLoading.has(format)) {
+      tf.copyLoading.add(format);
+      beginLoad(tf.cache);
+      void prepareTaaCopy(tf, format).finally(() => endLoad(tf.cache));
+    }
+    return false;
+  }
+  if (!t.depthReadable) {
+    t.depthReadable = true;
+    t.canvasWidth = 0;
+    return false;
+  }
+  return true;
+}
+
+/**
+ * The post chain's frame preparation (post-chain.ts preparePost): whether the resolve runs this frame (on and ready,
+ * taaReady). Running, its targets follow the scene target's size; not, they are freed and the next frame it runs
+ * starts afresh.
+ */
+export function prepareTaaChain(tf: TaaFrame, device: GPUDevice, mem: GpuMemory, s: PostSettings, t: RenderTargets): boolean {
+  const on = s.taa && taaReady(tf, t);
+  if (on) {
+    resizeTaaFrame(device, mem, tf, t.width, t.height);
+    const blend = s.taaBlend;
+    tf.pass.data[6] = blend > 0 && blend <= 1 ? blend : 0.1;
+  } else if (tf.width !== 0) {
+    releaseTaaFrame(mem, tf);
+  }
+  return on;
 }
 
 /** (Re)allocates the history and velocity for the scene target's allocated size; the history starts afresh. */
@@ -143,13 +226,19 @@ export function destroyTaaFrame(mem: GpuMemory, tf: TaaFrame): void {
 }
 
 /**
- * Starts a frame: whether the history starts afresh, this frame's jitter, and the jittered projection, view-projection
- * and inverse (into the outputs) from the unjittered `proj`, `view` and `viewProj`, for a render rectangle of `rw` × `rh`.
+ * The frame's start, after the renderer wrote the camera's fields of the frame uniform `f`. When the resolve runs
+ * (`on`), its jittered projection, view-projection and inverse go into `f` over the camera's and the stats get the
+ * jitter and the history's frames; when not, the stats are zero. The Camera stays unjittered. A different scene,
+ * camera, projection or render rectangle starts the history afresh.
  */
 export function beginTaaFrame(
-  tf: TaaFrame, scene: object, camera: object, ortho: boolean, proj: Float32Array, view: Float32Array, viewProj: Float32Array, rw: number, rh: number,
-  outProj: Float32Array, outViewProj: Float32Array, outInvViewProj: Float32Array,
+  tf: TaaFrame, scene: object, camera: Camera, rw: number, rh: number, f: Float32Array, st: Stats['taa'], on: boolean,
 ): void {
+  if (!on) {
+    st.historyFrames = st.jitterX = st.jitterY = 0;
+    return;
+  }
+  const ortho = camera.proj[15] !== 0, proj = camera.proj, viewProj = camera.viewProj;
   if (tf.scene !== scene || tf.camera !== camera || tf.ortho !== ortho || tf.renderWidth !== rw || tf.renderHeight !== rh) {
     tf.reset = true; tf.scene = scene; tf.camera = camera; tf.ortho = ortho; tf.renderWidth = rw; tf.renderHeight = rh;
   }
@@ -158,10 +247,15 @@ export function beginTaaFrame(
   tf.jitterX = tf.jitter[0]; tf.jitterY = tf.jitter[1];
   // A translation of NDC by the jitter, applied after the projection: row 0 += jx · row 3, row 1 += jy · row 3.
   const jx = 2 * tf.jitterX / rw, jy = -2 * tf.jitterY / rh;
+  const outProj = tf.proj;
   outProj.set(proj);
   for (let c = 0; c < 4; c++) { outProj[c * 4] += jx * proj[c * 4 + 3]; outProj[c * 4 + 1] += jy * proj[c * 4 + 3]; }
-  mat4.mul(outViewProj, outProj, view);
-  mat4.invert(outInvViewProj, outViewProj);
+  mat4.mul(tf.viewProj, outProj, camera.view);
+  mat4.invert(tf.invViewProj, tf.viewProj);
+  f.set(tf.viewProj, F_VIEW_PROJ);
+  f.set(outProj, F_PROJ);
+  f.set(tf.invViewProj, F_INV_VIEW_PROJ);
+  st.historyFrames = tf.frames; st.jitterX = tf.jitterX; st.jitterY = tf.jitterY;
   // The resolve's and the velocity pass's reprojection: last frame's unjittered view-projection × this frame's inverse.
   mat4.invert(tf.scratch, viewProj);
   if (tf.reset) tf.prevViewProj.set(viewProj);
@@ -174,13 +268,11 @@ export function beginTaaFrame(
 }
 
 /**
- * Encodes the velocity pass, the resolve and the copy back into `scene` (the scene colour, of `format`). `depth`: the
- * single-sample scene depth. Allocation-free once the bind groups for these views are made.
+ * Encodes the velocity pass, the resolve and the copy back into the scene colour, from the single-sample scene depth.
+ * Allocation-free once the bind groups for these views are made.
  */
-export function encodeTaaFrame(
-  tf: TaaFrame, encoder: GPUCommandEncoder, scene: GPUTextureView, format: GPUTextureFormat, depth: GPUTextureView, rw: number, rh: number,
-): void {
-  const device = tf.device;
+export function encodeTaaFrame(tf: TaaFrame, encoder: GPUCommandEncoder, t: RenderTargets): void {
+  const device = tf.device, scene = t.sceneView!, format = t.colorFormat, depth = t.sceneDepthView!, rw = t.renderWidth, rh = t.renderHeight;
   device.queue.writeBuffer(tf.velocityParams, 0, tf.velocityData.buffer, tf.velocityData.byteOffset, tf.velocityData.byteLength);
   if (tf.velocityGroup === null || tf.velocityDepth !== depth) {
     tf.velocityGroup = device.createBindGroup({
