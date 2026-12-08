@@ -269,6 +269,35 @@ test('an edit cannot add or replace a view target texture', async () => {
   assert.throws(() => EDIT_DESC_CHECKS.texture({ name: 't', target: { width: 64, height: 64 } } as never, 3), /texture 3: .*cannot be a view target/);
 });
 
+test('every frame draws its visible chunks nearest the eye first, from last frame\'s order', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const { engine } = await engineOn(fake);
+    const n = 64;
+    const statics = Array.from({ length: n }, (_, i) => ({ mesh: 0, position: [i * 8, 0, 0] }));
+    const scene = await engine.createScene(content(statics as SceneContent['statics']), { mergeStatics: false, chunkSize: 4 });
+    type Internal = { vis: { visible: Int32Array; visibleCount: number }; chunkCenter: Float32Array; chunkSortShifts: number };
+    const internal = (scene as unknown as { internal: Internal }).internal;
+    const cam = engine.createCamera();
+    // The eye walks along the row 60 m to its side, looking across it, so which chunk is nearest changes from frame to
+    // frame.
+    for (let f = 0; f < 41; f++) {
+      const x = 40 + f * 11;
+      lookAt(cam, x, 2, 60, x, 0, -600);
+      engine.frame(scene, cam, f * 16);
+      const list = [...internal.vis.visible.subarray(0, internal.vis.visibleCount)];
+      assert.ok(list.length > 4, `frame ${f}: the camera sees part of the row`);
+      const d = list.map((c) => Math.hypot(internal.chunkCenter[c * 3] - x, internal.chunkCenter[c * 3 + 1] - 2, internal.chunkCenter[c * 3 + 2] - 60));
+      for (let i = 1; i < d.length; i++) assert.ok(d[i - 1] <= d[i], `frame ${f}: chunk ${list[i]} at ${d[i]} after one at ${d[i - 1]}`);
+    }
+    assert.equal(engine.stats.lateCompiles, 0);
+    scene.destroy();
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
+
 test('each view keeps its own chunk order: two far-apart cameras in turn sort in linear time, the scene\'s order untouched', async () => {
   const fake = installFakeWebGpu();
   try {
@@ -276,14 +305,14 @@ test('each view keeps its own chunk order: two far-apart cameras in turn sort in
     const n = 64;
     const statics = Array.from({ length: n }, (_, i) => ({ mesh: 0, position: [i * 8, 0, 0] }));
     const scene = await engine.createScene(content(statics as SceneContent['statics']), { mergeStatics: false, chunkSize: 4 });
-    const internal = (scene as unknown as { internal: { chunkSortShifts: number; chunkOrder: Int32Array; world: { chunkCount: number } } }).internal;
+    const internal = (scene as unknown as { internal: { chunkSortShifts: number; nearOrder: Int32Array; nearCount: number; world: { chunkCount: number } } }).internal;
     assert.equal(internal.world.chunkCount, n);
     // A at the row's low end looking along it, B at its high end looking back: each one's order is the other's reversed.
     const a = engine.createCamera(), b = engine.createCamera();
     lookAt(a, -40, 2, 0, 600, 0, 0);
     lookAt(b, n * 8 + 40, 2, 0, -600, 0, 0);
     engine.frame(scene, a, 0);
-    const own = Int32Array.from(internal.chunkOrder);
+    const own = Int32Array.from(internal.nearOrder.subarray(0, internal.nearCount));
     const views = await engine.prepareViews(scene, [
       { camera: a, rect: { x: 0, y: 0, width: 32, height: 48 } },
       { camera: b, rect: { x: 32, y: 0, width: 32, height: 48 } },
@@ -298,7 +327,7 @@ test('each view keeps its own chunk order: two far-apart cameras in turn sort in
     }
     // A shared order re-sorted between the cameras moves about n² / 2 = 2048 entries per view; each its own, none.
     assert.ok(perFrame.every((s) => s <= n), `moves per frame ${perFrame.join(', ')}`);
-    assert.deepEqual([...internal.chunkOrder], [...own], 'frame()\'s order is left as frame() left it');
+    assert.deepEqual([...internal.nearOrder.subarray(0, internal.nearCount)], [...own], 'frame()\'s order is left as frame() left it');
     const before = internal.chunkSortShifts;
     engine.frame(scene, a, 200);
     assert.equal(internal.chunkSortShifts - before, 0, 'and frame() finds it sorted for its camera');

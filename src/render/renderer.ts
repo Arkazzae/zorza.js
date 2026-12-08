@@ -345,12 +345,15 @@ export interface RenderScene {
   /** What the scene draws with on frames that go straight into the canvas (direct-pass.ts), or null: it never does. */
   readonly direct: DirectScene | null;
   /**
-   * Every chunk index, nearest the eye first as of the last frame (cullStatic), and each one's distance key: the
-   * forward pass draws opaque chunks in this order. Rebuilt when an edit changes the chunk count.
+   * The chunks the last frame drew, nearest its eye first (cullStatic), and how many: this frame's visible chunks start
+   * in that order, so sorting them is linear while the camera moves. A camera view keeps its own (views-webgpu.ts).
    */
-  chunkOrder: Int32Array;
-  chunkKey: Float32Array;
-  /** Moves the chunk order's insertion sort made since the scene was built (sortChunksNearFirst): a test reads it. */
+  nearOrder: Int32Array;
+  nearCount: number;
+  /** Per chunk, the stamp of the last cull that kept it (cullStatic), and the last stamp given. */
+  chunkMark: Uint32Array;
+  chunkMarkValue: number;
+  /** Moves the near-first insertion sort made since the scene was built (orderNearFirst): a test reads it. */
   chunkSortShifts: number;
   readonly blendDistance: Float32Array;
   readonly dynamic: DynamicSet<WebGpuDynamicStores>;
@@ -839,7 +842,7 @@ async function buildRenderScene(
   return {
     backend: 'webgpu',
     mem, colorFormat, arena, materials, fieldLayout, textures, world, chunkCenter, frameSet,
-    chunkOrder: Int32Array.from({ length: world.chunkCount }, (_, i) => i), chunkKey: new Float32Array(world.chunkCount), chunkSortShifts: 0,
+    nearOrder: new Int32Array(world.chunkCount), nearCount: 0, chunkMark: new Uint32Array(world.chunkCount), chunkMarkValue: 0, chunkSortShifts: 0,
     vis: { visible: new Int32Array(world.chunkCount), visibleCount: 0, blend: new Int32Array(world.chunkCount), blendCount: 0 },
     blendDistance: new Float32Array(world.chunkCount),
     dynamic, lights, shadows, clusters, split: createSplitRequest(), frameBindGroup,
@@ -907,11 +910,9 @@ function canvasView(r: Renderer): GPUTextureView {
  */
 function cullStatic(scene: RenderScene, camera: Camera, mask = ALL_VISIBILITY): void {
   const world = scene.world, vis = scene.vis;
-  // The camera goes across the call, not its coordinates: a double passed to a function not inlined is boxed.
-  sortChunksNearFirst(scene, camera);
-  vis.visibleCount = cullChunks(world, camera.planes, vis.visible, scene.chunkOrder);
+  vis.visibleCount = cullChunks(world, camera.planes, vis.visible);
   // A camera view's mask (views-webgpu.ts) keeps the chunks whose statics' bits it admits; a single-camera frame admits
-  // all. The filter keeps the near-to-far order.
+  // all.
   mask >>>= 0;
   const bits = world.chunkVisibility;
   if (mask !== ALL_VISIBILITY && (bits !== null || (mask & DEFAULT_VISIBILITY) === 0)) {
@@ -922,6 +923,8 @@ function cullStatic(scene: RenderScene, camera: Camera, mask = ALL_VISIBILITY): 
     }
     vis.visibleCount = n;
   }
+  // The camera goes across the call, not its coordinates: a double passed to a function not inlined is boxed.
+  orderNearFirst(scene, camera);
   vis.blendCount = 0;
   const ex = camera.position[0], ey = camera.position[1], ez = camera.position[2];
   const ortho = camera.proj[15] !== 0, fx = -camera.view[2], fy = -camera.view[6], fz = -camera.view[10];
@@ -942,31 +945,55 @@ function cullStatic(scene: RenderScene, camera: Camera, mask = ALL_VISIBILITY): 
 }
 
 /**
- * Re-sorts scene.chunkOrder by this frame's distance from the eye, nearest first, so the forward pass draws opaque
- * chunks near to far and early depth testing rejects what nearer chunks cover: GPUs without hidden-surface removal
- * otherwise shade the overdraw (bench static10k on a Radeon RDNA 4 GPU: 15% of the GPU frame). Last frame's order is the start, so
- * under a moving camera the list is nearly sorted and the insertion sort is linear in the chunk count.
- * Allocation-free.
+ * Puts this frame's visible chunks (scene.vis.visible, from the cull in index order) nearest the eye first, the order
+ * the forward pass draws opaque chunks in, so early depth testing rejects what nearer chunks cover: GPUs without
+ * hidden-surface removal otherwise shade the overdraw (bench static10k on a Radeon RDNA 4 GPU: 15% of the GPU frame).
+ * The chunks the last frame also drew keep its order (scene.nearOrder), the new ones follow, and an insertion sort by
+ * this frame's distances finishes: under a moving camera the list is nearly sorted, so the work is linear in the
+ * visible count. The cull itself runs in index order, where neighbouring chunks are neighbours on the ground and its
+ * plane tests' branches predict. Nothing else is touched per chunk of the scene. scene.blendDistance is the scratch for
+ * the keys: the blend list that uses it is built after. Allocation-free once the scene's chunk count is known.
  */
-function sortChunksNearFirst(scene: RenderScene, camera: Camera): void {
-  const count = scene.world.chunkCount;
+function orderNearFirst(scene: RenderScene, camera: Camera): void {
+  const count = scene.world.chunkCount, vis = scene.vis, list = vis.visible, k = vis.visibleCount;
+  if (scene.chunkMark.length !== count) {
+    scene.chunkMark = new Uint32Array(count);
+    scene.chunkMarkValue = 0;
+  }
+  if (scene.nearOrder.length !== count) {
+    scene.nearOrder = new Int32Array(count);
+    scene.nearCount = 0;
+  }
+  const mark = scene.chunkMark, near = scene.nearOrder;
+  // Two stamps a frame: `seen` for this frame's visible chunks, `taken` once one is placed.
+  const seen = scene.chunkMarkValue + 1, taken = seen + 1;
+  scene.chunkMarkValue = taken;
+  for (let i = 0; i < k; i++) mark[list[i]] = seen;
+  // Last frame's order, kept for the chunks still visible, written into near, then the newly visible ones after them.
+  let n = 0;
+  for (let i = 0; i < scene.nearCount; i++) {
+    const c = near[i];
+    if (mark[c] === seen) { near[n++] = c; mark[c] = taken; }
+  }
+  for (let i = 0; i < k; i++) {
+    const c = list[i];
+    if (mark[c] === seen) near[n++] = c;
+  }
+  const key = scene.blendDistance, center = scene.chunkCenter;
   const ex = camera.position[0], ey = camera.position[1], ez = camera.position[2];
   const ortho = camera.proj[15] !== 0, fx = -camera.view[2], fy = -camera.view[6], fz = -camera.view[10];
-  if (scene.chunkOrder.length !== count) {
-    scene.chunkOrder = Int32Array.from({ length: count }, (_, i) => i);
-    scene.chunkKey = new Float32Array(count);
-  }
-  const order = scene.chunkOrder, key = scene.chunkKey, center = scene.chunkCenter;
   let shifts = 0;
-  for (let i = 0; i < count; i++) {
-    const c = order[i];
+  for (let i = 0; i < n; i++) {
+    const c = near[i];
     const dx = center[c * 3] - ex, dy = center[c * 3 + 1] - ey, dz = center[c * 3 + 2] - ez;
     const d = ortho ? dx * fx + dy * fy + dz * fz : dx * dx + dy * dy + dz * dz;
     let j = i;
-    while (j > 0 && key[j - 1] > d) { order[j] = order[j - 1]; key[j] = key[j - 1]; j--; }
+    while (j > 0 && key[j - 1] > d) { near[j] = near[j - 1]; key[j] = key[j - 1]; j--; }
     shifts += i - j;
-    order[j] = c; key[j] = d;
+    near[j] = c; key[j] = d;
   }
+  scene.nearCount = n;
+  for (let i = 0; i < n; i++) list[i] = near[i];
   scene.chunkSortShifts += shifts;
 }
 
