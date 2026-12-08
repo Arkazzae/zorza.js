@@ -2,7 +2,7 @@ import { fail } from '../core/assert.ts';
 import { MAX_HANDLE_SLOTS } from '../core/handle.ts';
 import { openBackend, type Backend, type BackendFailure, type BackendPreference } from '../gpu/backend.ts';
 import { destroyGl } from '../gpu/gl.ts';
-import { destroyGpu, type GpuOptions } from '../gpu/gpu.ts';
+import type { GpuOptions } from '../gpu/gpu.ts';
 import { createMemory, releaseScope } from '../gpu/resources.ts';
 import { Camera2D, finite32, screenOffset, type CameraOptions2D, type Point2D } from './camera.ts';
 import type { Renderer2D } from './renderer.ts';
@@ -102,7 +102,8 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
     if (opened.gpu) return engineOn(canvas, await (await import('./webgpu.ts')).createWebGPURenderer2D(opened.gpu, options), opened.skipped);
     return engineOn(canvas, await (await import('./webgl2.ts')).createWebGL2Renderer2D(opened.gl, options), opened.skipped);
   } catch (error) {
-    if (opened.gpu) destroyGpu(opened.gpu);
+    // gpu.ts is loaded: it started the device.
+    if (opened.gpu) (await import('../gpu/gpu.ts')).destroyGpu(opened.gpu);
     else destroyGl(opened.gl);
     throw error;
   }

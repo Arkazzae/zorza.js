@@ -164,12 +164,21 @@ export type GpuStart = { readonly gpu: Gpu; readonly failure: null } | { readonl
 export async function startGpu(
   canvas: HTMLCanvasElement | OffscreenCanvas, options: GpuOptions = {}, srgbView = false, alphaMode: GPUCanvasAlphaMode = 'opaque',
 ): Promise<GpuStart> {
-  const failed = (stage: GpuStartStage, error: unknown, message = error instanceof Error ? error.message : String(error)): GpuStart =>
-    ({ gpu: null, failure: { stage, error, message, canvasBound: stage === 'configure' } });
   // The request checkSupport makes; no adapter fails with an EngineError naming the reason (a fallback adapter starts).
   const result = await requestAdapter(options.powerPreference ?? 'high-performance');
-  const adapter = result.adapter;
-  if (!adapter) return failed('adapter', supportError(result), supportReason(result));
+  if (!result.adapter) return { gpu: null, failure: { stage: 'adapter', error: supportError(result), message: supportReason(result), canvasBound: false } };
+  return startGpuOn(result.adapter, canvas, options, srgbView, alphaMode);
+}
+
+/**
+ * startGpu from an adapter the caller already has: backend.ts asks for it itself (support.ts), so that this module
+ * loads only where there is a WebGPU to start.
+ */
+export async function startGpuOn(
+  adapter: GPUAdapter, canvas: HTMLCanvasElement | OffscreenCanvas, options: GpuOptions = {}, srgbView = false, alphaMode: GPUCanvasAlphaMode = 'opaque',
+): Promise<GpuStart> {
+  const failed = (stage: GpuStartStage, error: unknown, message = error instanceof Error ? error.message : String(error)): GpuStart =>
+    ({ gpu: null, failure: { stage, error, message, canvasBound: stage === 'configure' } });
   const features = requestableFeatures(adapter, options.disableFeatures);
   // Default device limits are far below the adapter's (ARCHITECTURE §14): ask for the
   // adapter's values on the limits large scenes hit. Bind group layouts stay within the

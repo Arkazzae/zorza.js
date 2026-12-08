@@ -200,6 +200,28 @@ describe('rules on generated trees', () => {
     assert.match(v[1].message, /src\/scene\/gone\.ts is no longer loaded statically by a WebGPU start: drop its pending \(someone\)/);
   });
 
+  test("lazy: a backend's own module stays out of the starts its entry names, and is another start's by right", () => {
+    const lazy = [{ path: 'src/gpu/device.ts', why: "the WebGPU device's start", from: ['src/engine.ts', 'src/render/gl/r.ts'] }];
+    const files = {
+      'src/engine.ts': `export const e = (): unknown => import('./gpu/device.ts');
+`,
+      'src/render/w.ts': `import { device } from '../gpu/device.ts';
+export const w = device;
+`,
+      'src/render/gl/r.ts': `export const r = 1;
+`,
+      'src/gpu/device.ts': `export const device = 1;
+`,
+    };
+    const start = ['src/engine.ts', 'src/render/w.ts', 'src/render/gl/r.ts'];
+    assert.deepEqual(check(files, { start, lazy }).filter(x => x.rule === 'lazy'), []);
+    const v = check({ ...files, 'src/render/gl/r.ts': `import { device } from '../../gpu/device.ts';
+export const r = device;
+` }, { start, lazy }).filter(x => x.rule === 'lazy');
+    assert.deepEqual(brief(v), ['src/render/gl/r.ts:1 lazy']);
+    assert.match(v[0].message, /loads src\/gpu\/device\.ts through static imports \(the WebGPU device's start loads only where that backend starts/);
+  });
+
   test('erasable: enum, namespace, parameter properties and decorators', () => {
     const v = check({
       'src/core/e.ts': `export const x = 1;\nexport enum E { A }\n`,
@@ -307,6 +329,9 @@ describe('mutation check: each kind of violation in a copy of this repository is
     has(mutate([['src/render/webgpu-backend.ts', '', `import { createLineSet } from './line-pass.ts';\nexport const lineSetFn = createLineSet;\n`]]), 'src/render/webgpu-backend.ts:1 lazy');
     has(mutate([['src/engine.ts', '', `import { pickMeshes } from './scene/mesh-picking.ts';\nexport const pickFn = pickMeshes;\n`]]), 'src/engine.ts:1 lazy');
     has(mutate([['src/render/gl/renderer.ts', '', `import { createGlLineRenderer } from './line-draw.ts';\nexport const lineRendererFn = createGlLineRenderer;\n`]]), 'src/render/gl/renderer.ts:1 lazy');
+    // The WebGPU device's start: the engine's entry asks for the adapter only (gpu/backend.ts).
+    const device = mutate([['src/gpu/backend.ts', '', `import { destroyGpu } from './gpu.ts';\nexport const destroyFn = destroyGpu;\n`]]).filter(x => x.rule === 'lazy');
+    assert.ok(device.some(x => x.file === 'src/engine.ts' && x.message.includes('loads src/gpu/backend.ts → src/gpu/gpu.ts through static imports')), brief(device).join('\n'));
   });
   test('backend: WGSL loaded by WebGL 2 code, and by a package entry', () => {
     has(mutate([['src/render/gl/tables.ts', '', `import { DEPTH_FORMAT } from '../forward-pipelines.ts';\nexport const depthFormat = DEPTH_FORMAT;\n`]]), 'src/render/gl/tables.ts:1 backend');

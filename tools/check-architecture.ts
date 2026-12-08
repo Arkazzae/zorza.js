@@ -188,6 +188,8 @@ export interface LazyModule {
   readonly path: string;
   readonly why: string;
   readonly pending?: string;
+  /** The starts it stays out of, when another start loads it by right (a backend's own code); default: every start. */
+  readonly from?: readonly string[];
 }
 /**
  * Opt-in subsystems that a scene which does not declare them never loads (§3: a backend loads only its own code;
@@ -234,6 +236,8 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'shaders/gl/ssr.glsl.ts', why: 'SSR on WebGL 2' },
   { path: 'shaders/gl/impostor-draw.glsl.ts', why: 'baked impostors drawn in a scene on WebGL 2 (MaterialDesc.impostor)' },
   { path: 'shaders/gl/impostor-view.glsl.ts', why: 'baked impostors on WebGL 2: the view math their text composes' },
+  // A backend's own code that the other backend's start must not load.
+  { path: 'src/gpu/gpu.ts', why: "the WebGPU device's start", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
 ];
 /**
  * Code whose results must be bit-identical on every machine and browser (§12). Not listed, though
@@ -585,12 +589,14 @@ export function checkArchitecture(root: string, options: CheckOptions = {}): Che
       const { chain, line } = queue.shift()!;
       const here = chain[chain.length - 1];
       const entry = lazyByPath.get(here);
-      if (entry && chain.length > 1) {
+      if (entry && chain.length > 1 && (entry.from === undefined || entry.from.includes(start))) {
         reached.add(here);
         if (entry.pending === undefined) {
           violations.push({
             file: start, line, rule: 'lazy',
-            message: `loads ${chain.slice(1).join(' → ')} through static imports (${entry.why} is opt-in: import it dynamically once a scene declares it)`,
+            message: entry.from === undefined
+              ? `loads ${chain.slice(1).join(' → ')} through static imports (${entry.why} is opt-in: import it dynamically once a scene declares it)`
+              : `loads ${chain.slice(1).join(' → ')} through static imports (${entry.why} loads only where that backend starts: import it dynamically there)`,
           });
         }
       }

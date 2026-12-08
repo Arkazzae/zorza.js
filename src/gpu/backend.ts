@@ -3,12 +3,14 @@
 // through to WebGL 2 only while the canvas is still unbound; a forced backend starts or names why it did not.
 // WebGPU's device draws a test pixel and reads it back before the caller's canvas is touched (gpu.ts probeDevice),
 // so a device that cannot draw is passed over like one that could not be had.
-// Nothing here runs at module load, and the renderers of each backend are loaded by their factories.
+// Nothing here runs at module load, and the renderers of each backend are loaded by their factories. The WebGPU
+// device's start (gpu.ts) is loaded here, while the adapter is asked for and only in a browser that has WebGPU: a
+// WebGL 2 start downloads none of it.
 
 import { EngineError, fail } from '../core/assert.ts';
-import { startGpu, type Gpu, type GpuOptions } from './gpu.ts';
+import type { Gpu, GpuOptions, GpuStartFailure } from './gpu.ts';
 import { acquireGl, createGl, isSoftwareRenderer, NO_WEBGL2, type Gl } from './gl.ts';
-import { checkSupport, REQUIREMENTS_URL, type WebGPUSupport } from './support.ts';
+import { checkSupport, requestAdapter, REQUIREMENTS_URL, supportError, supportReason, type WebGPUSupport } from './support.ts';
 
 export type Backend = 'webgpu' | 'webgl2';
 /** What a factory's `backend` option accepts. */
@@ -62,9 +64,18 @@ export async function openBackend(canvas: HTMLCanvasElement | OffscreenCanvas, w
   const skipped: BackendFailure[] = [];
   if (preference !== 'webgl2') {
     const gpuOptions: GpuOptions = { powerPreference: options.powerPreference, disableFeatures: options.disableFeatures, onError: options.onError };
-    const start = await startGpu(canvas, gpuOptions, options.srgbView ?? false, options.alphaMode ?? 'opaque');
-    if (start.gpu) return { backend: 'webgpu', gpu: start.gpu, gl: null, skipped };
-    const failure = start.failure;
+    // gpu.ts loads while the adapter is asked for (the request checkSupport makes), where the browser has a WebGPU to
+    // ask; without one the request alone names the reason, as startGpu's would.
+    const loading = typeof navigator !== 'undefined' && navigator.gpu !== undefined ? import('./gpu.ts') : null;
+    loading?.catch(() => {}); // awaited only once an adapter answered
+    const result = await requestAdapter(gpuOptions.powerPreference ?? 'high-performance');
+    let failure: GpuStartFailure;
+    if (!result.adapter) failure = { stage: 'adapter', error: supportError(result), message: supportReason(result), canvasBound: false };
+    else {
+      const start = await (await (loading ?? import('./gpu.ts'))).startGpuOn(result.adapter, canvas, gpuOptions, options.srgbView ?? false, options.alphaMode ?? 'opaque');
+      if (start.gpu) return { backend: 'webgpu', gpu: start.gpu, gl: null, skipped };
+      failure = start.failure;
+    }
     // Bound to WebGPU, the canvas can give no other context: forced or not, the start ends with WebGPU's reason.
     if (failure.canvasBound) {
       throw new EngineError(`${what}: WebGPU failed after the canvas was bound to it (${failure.stage}): ${failure.message} ` +

@@ -28,7 +28,7 @@
 // it held: every method reaches the state through one variable that destroy
 // sets to null.
 
-import { destroyGpu, type GpuOptions } from './gpu/gpu.ts';
+import type { GpuOptions } from './gpu/gpu.ts';
 import { openBackend, type Backend, type BackendFailure, type BackendPreference } from './gpu/backend.ts';
 import { destroyGl } from './gpu/gl.ts';
 import type { Caps } from './gpu/caps.ts';
@@ -974,8 +974,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       ? await (await (gpuModule ?? import('./render/webgpu-backend.ts'))).createWebGpuBackend(opened.gpu, knobs, { timestamps: options.timestamps, transparent })
       : await (await import('./render/gl/renderer.ts')).createGlBackend(opened.gl, knobs, { transparent });
   } catch (e) {
-    // A failed start-up keeps no device and lets go of the context.
-    if (opened.gpu) destroyGpu(opened.gpu);
+    // A failed start-up keeps no device and lets go of the context (gpu.ts is loaded: it started the device).
+    if (opened.gpu) (await import('./gpu/gpu.ts')).destroyGpu(opened.gpu);
     else destroyGl(opened.gl);
     throw e;
   }
