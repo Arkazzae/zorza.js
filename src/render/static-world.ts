@@ -41,7 +41,8 @@ import {
 } from './instance-layout.ts';
 import { ALPHA_BLEND, FEATURE_FOG, FEATURE_LOW, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, type MeshArena } from './meshes.ts';
-import { checkMorphWeights, createStaticMorphBlocks, type MorphMeshes } from './morph.ts';
+import type { MorphMeshes } from './morph.ts';
+import { morph } from './morph-load.ts';
 import { staticAxes, staticUniform } from './static-merge.ts';
 import { planStatics, staticCell, staticReadsTargets, type StaticPlan } from './static-plan.ts';
 
@@ -209,12 +210,12 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
       if (s.morphWeights !== undefined) fail(`static ${si}: morph weights given for mesh ${s.mesh}, which has no morph targets`);
       continue;
     }
-    checkMorphWeights(mm, s.mesh, s.morphWeights, `static ${si}`);
+    morph!.checkMorphWeights(mm, s.mesh, s.morphWeights, `static ${si}`);
     morphOf[si] = morphMeshes.length;
     morphMeshes.push(s.mesh);
     morphWeights.push(s.morphWeights);
   }
-  const morphBlocks = mm !== null && morphMeshes.length > 0 ? createStaticMorphBlocks(device, mem, mm, morphMeshes, morphWeights) : null;
+  const morphBlocks = mm !== null && morphMeshes.length > 0 ? morph!.createStaticMorphBlocks(device, mem, mm, morphMeshes, morphWeights) : null;
   for (const si of plan.instanced) {
     const s = input.statics[si];
     if (s.lightmap && !(s.lightmap.atlas >= 0 && s.lightmap.atlas < 256)) fail(`static ${si}: lightmap atlas out of range`);
@@ -316,7 +317,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
       { binding: 2, resource: { buffer: input.jointBuffer } },
       { binding: 3, resource: { buffer: orderBuffer } },
       { binding: 4, resource: { buffer: mm.buffer } },
-      { binding: 5, resource: { buffer: morphBlocks !== null ? morphBlocks.buffer : createStaticMorphBlocks(device, mem, mm, [], []).buffer } },
+      { binding: 5, resource: { buffer: morphBlocks !== null ? morphBlocks.buffer : morph!.createStaticMorphBlocks(device, mem, mm, [], []).buffer } },
     ],
   });
   const resources: DrawResources = {

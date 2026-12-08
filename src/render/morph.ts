@@ -17,13 +17,9 @@
 import { fail } from '../core/assert.ts';
 import { createBuffer, createBufferWithData, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
 import type { MeshDesc } from './content-types.ts';
-import type { MeshArena } from './meshes.ts';
+import { MORPH_WORDS, type MeshArena } from './meshes.ts';
 
-/**
- * u32 words per target and vertex, by MorphDesc.attributes (1 position; 2 and normal; 3 and tangent): the pack's
- * layout (src/asset/pack-format.ts MORPH_WORDS, which render may not import; test/render/morph.test.ts compares them).
- */
-export const MORPH_WORDS: readonly number[] = [0, 2, 3, 5];
+export { MORPH_WORDS };
 
 /** What an instance block of each of a scene's meshes needs: the tables both renderers share. */
 export interface MorphTables {

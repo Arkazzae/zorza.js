@@ -101,10 +101,9 @@ import {
 import { ALPHA_BLEND, ALPHA_MASK, FEATURE_GLASS, FEATURE_LOW, FEATURE_MIRROR, checkMaterialOverride, overrideFits, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, MI_UV0, type GeometryTable, type MeshArena } from './meshes.ts';
 import { writeGivenFields, type InstanceFieldLayout } from './instance-fields.ts';
-import {
-  createDynamicMorph, createWebGpuMorphStore, growMorphSlots, initMorph, setMorphWeights, uploadMorph, type DynamicMorph, type MorphBlockStore,
-  type MorphMeshes, type MorphTables, type WebGpuMorphStore,
-} from './morph.ts';
+import type { DynamicMorph, MorphBlockStore, MorphMeshes, MorphTables, WebGpuMorphStore } from './morph.ts';
+// morph.ts's functions: a set has blocks (set.morph) only in a scene that loaded it.
+import { morph } from './morph-load.ts';
 import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
 import { ALL_VISIBILITY, checkVisibilityBits, DEFAULT_VISIBILITY } from '../scene/views.ts';
 import { staticAxes, staticUniform, type MergedStatic } from './static-merge.ts';
@@ -544,7 +543,7 @@ function makeMorphBindGroup(set: WebGpuDynamicStores): GPUBindGroup {
  */
 export function enableDynamicMorph(set: DynamicSet<WebGpuDynamicStores>, mm: MorphMeshes, layout: GPUBindGroupLayout): void {
   const g = set.stores;
-  set.morph = g.morph = createDynamicMorph(mm, set.capacity, 16, bytes => createWebGpuMorphStore(g.device, g.mem, bytes));
+  set.morph = g.morph = morph!.createDynamicMorph(mm, set.capacity, 16, bytes => morph!.createWebGpuMorphStore(g.device, g.mem, bytes));
   g.morphLayout = layout;
   g.morphDeltas = mm.buffer;
   g.morphBindGroup = makeMorphBindGroup(g);
@@ -555,7 +554,7 @@ export function enableDynamicMorph(set: DynamicSet<WebGpuDynamicStores>, mm: Mor
  * `makeStore` the GPU copy of the blocks (the stores' morphGrown is called when it grows). Load time.
  */
 export function enableDynamicMorphOn<S extends DynamicStores>(set: DynamicSet<S>, mm: MorphTables, makeStore: (bytes: number) => MorphBlockStore): void {
-  set.morph = createDynamicMorph(mm, set.capacity, 16, makeStore);
+  set.morph = morph!.createDynamicMorph(mm, set.capacity, 16, makeStore);
 }
 
 const STORE_LABELS: readonly string[] = ['dynamic records', 'dynamic transforms', 'dynamic draw order'];
@@ -804,7 +803,7 @@ function growInstances(set: DynamicSet, capacity: number): void {
   set.changed = grownU8(set.changed, capacity);
   const cl = new Int32Array(capacity); cl.set(set.changedList.subarray(0, set.changedCount)); set.changedList = cl;
   set.uploadSorter = createKeySorter(Math.max(capacity, set.itemCapacity));
-  if (set.morph !== null) growMorphSlots(set.morph, capacity);
+  if (set.morph !== null) morph!.growMorphSlots(set.morph, capacity);
   if (set.uvx !== null) growUv(set.uvx, old, capacity);
   const slotBytes = slotBytesOf(set.st !== null, set.fields === null ? null : set.fields.layout);
   set.stores.resize(STORE_TRANSFORMS, capacity * slotBytes);
@@ -1122,7 +1121,7 @@ function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOp
   if (set.morph !== null) {
     const w = opts.morphWeights;
     if (w !== undefined && w.length !== set.morph.meshes.targets[mesh]) fail(`spawn: ${w.length} morph weights for mesh ${mesh}, which has ${set.morph.meshes.targets[mesh]} targets`);
-    initMorph(set.morph, slot, mesh, w);
+    morph!.initMorph(set.morph, slot, mesh, w);
     if (set.morph.replaced) { set.morph.replaced = false; set.stores.morphGrown?.(); }
   } else if (opts.morphWeights !== undefined) fail(`spawn: morph weights given for mesh ${mesh}, which has no morph targets`);
   if (set.st !== null) initStretch(set.st, slot, set.st.listed[mesh] === 1);
@@ -1887,7 +1886,7 @@ export function setDynamicMaterial(
  */
 export function setDynamicMorphWeights(set: DynamicSet, h: number, weights: ArrayLike<number>, offset: number): void {
   if (set.morph === null || set.morph.meshes.targets[set.mesh[h]] === 0) return;
-  if (setMorphWeights(set.morph, h, set.mesh[h], weights, offset) && set.trackMoves && set.castShadow[h] !== 0 && set.visible[h] !== 0) {
+  if (morph!.setMorphWeights(set.morph, h, set.mesh[h], weights, offset) && set.trackMoves && set.castShadow[h] !== 0 && set.visible[h] !== 0) {
     markChanged(set, h);
   }
 }
@@ -2314,7 +2313,7 @@ export function prepareDynamic(
   // Morph blocks whose weights changed (only in a scene with morph targets).
   if (set.morph !== null && set.morph.dirtyCount > 0) {
     set.uploadWrites += set.morph.dirtyCount;
-    uploadBytes += uploadMorph(set.morph);
+    uploadBytes += morph!.uploadMorph(set.morph);
   }
   if (set.orderDirty) rebuildOrder(set);
   set.listOps = 0;

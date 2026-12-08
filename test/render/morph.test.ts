@@ -25,6 +25,7 @@ import { INSTANCE_FLOATS, I_POS_SCALE } from '../../src/render/instance-layout.t
 import { ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE, FEATURE_MORPH, SPECULAR_STATES, TEXTURE_SETS, TEX_ALL, UVX_NORMAL } from '../../src/render/materials.ts';
 import { createMeshArena, LAYOUT_SKINNED, LAYOUT_STATIC } from '../../src/render/meshes.ts';
 import { createMorphMeshes, createStaticMorphBlocks, MORPH_WORDS, writeMorphBlock } from '../../src/render/morph.ts';
+import { loadMorph } from '../../src/render/morph-load.ts';
 import { forwardVariantsFor } from '../../src/render/renderer.ts';
 import { tablePages, tablePipelines } from '../../src/render/pipeline-table.ts';
 import { createShadowPipelines, ensureShadowMorph, fillShadowDepth } from '../../src/render/shadow-pipelines.ts';
@@ -320,6 +321,8 @@ test('blocks: the header and the active targets, weights already multiplied by t
 });
 
 test('dynamic instances: a block per slot, kept through reuse; weights uploaded only when one changed; casters refresh their views', async () => {
+  // What a scene with morph targets awaits before it builds (morph-load.ts): the set's blocks need morph.ts loaded.
+  await loadMorph();
   const { mesh } = await morphedPatch();
   const { device, uploads } = memoryDevice();
   const mem = createMemory();

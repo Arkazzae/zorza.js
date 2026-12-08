@@ -28,7 +28,7 @@ import { createFog, type Fog, type FogSpace } from '../fog.ts';
 import type { LightmapSetDesc, SceneContent } from '../content-types.ts';
 import { createDynamicSetOn, enableDynamicMorphOn, spawnMergedStatics, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
 import { planGlStatics } from './static-plan.ts';
-import { checkMorphWeights, morphTables } from '../morph.ts';
+import { loadMorph, morph as morphCode } from '../morph-load.ts';
 import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
 import {
@@ -304,9 +304,10 @@ function roughGlassOf(content: ResolvedContent): Uint8Array | null {
 function createGlMorph(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, arena: MeshArena<GlBuffer>, dynamic: DynamicSet<GlDynamicStores>,
 ): { deltas: GlTable; blocks: GlTable } | null {
-  const m = morphTables(content.meshes, arena);
+  // morph.ts is loaded when a mesh has targets (buildGlScene), so without it there are none.
+  const m = morphCode === null ? null : morphCode.morphTables(content.meshes, arena);
   if (m === null) return null;
-  for (const [i, s] of content.statics.entries()) checkMorphWeights(m.tables, s.mesh, s.morphWeights, `static ${i}`);
+  for (const [i, s] of content.statics.entries()) morphCode!.checkMorphWeights(m.tables, s.mesh, s.morphWeights, `static ${i}`);
   const gl = host.record.gl, owner = host.record, rows = host.maxTableRows;
   // Whole texels: the last one padded with zero words.
   const words = new Uint32Array(Math.max(4, Math.ceil(m.deltas.byteLength / 16) * 4));
@@ -562,6 +563,8 @@ export async function buildGlScene(
   if (content.materials.some(m => impostorFeatures(m) !== 0)) {
     host.programs.impostorText ??= (await import('../../../shaders/gl/impostor-draw.glsl.ts')).impostorForwardGlsl;
   }
+  // Morph targets' code, likewise only for a scene whose meshes have them (createGlMorph reads it).
+  if (content.meshes.some((m) => m.morph !== undefined)) await loadMorph();
   // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones,
   // as on WebGPU (renderer.ts).
   const fieldLayout = packInstanceFields(opts.instanceFields);

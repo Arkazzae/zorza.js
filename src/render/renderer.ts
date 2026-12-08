@@ -44,7 +44,7 @@ import { staticChunksOfBuild, type StaticChunks } from './static-edits.ts';
 import { checkStaticScale, stretchMeshes } from './stretch-plan.ts';
 import { staticAxes } from './static-merge.ts';
 import { createDynamicSet, enableDynamicMorph, prepareDynamic, roughGlassVisible, setDynamicJointBuffer, spawnStatics, type DynamicSet, type WebGpuDynamicStores } from './dynamic-draws.ts';
-import { createMorphMeshes } from './morph.ts';
+import { loadMorph } from './morph-load.ts';
 import type { DrawResources, HookDrawStreams } from './draw-list.ts';
 import { CLEARCOAT_TEXTURES, FRAME_GROUP, fragmentTextures, MATERIAL_GROUP, SPECULAR_TEXTURES } from './bindings.ts';
 import { buildHookStreams, hookMeshProblem } from './hook-streams.ts';
@@ -617,6 +617,8 @@ async function buildRenderScene(
     && directVariantsOk(r.forward, variants);
   const directFrame = frameSet | FRAME_DIRECT;
   if (directOk) jobs.push(ensureForwardVariants(r.forward, variants, directFrame));
+  // morph.ts itself, for the scene's deltas and blocks below.
+  const morphLoad = morphed ? loadMorph() : null;
   if (morphed && r.shadowPipelines !== null) jobs.push(ensureShadowMorph(r.shadowPipelines));
   // Stretched casters add the stretch depth pipelines (4, and 4 for morph targets), made once by the first such scene.
   if (stretched && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, false));
@@ -705,7 +707,7 @@ async function buildRenderScene(
     arena.hookRows = rows;
     hookStreams = { customHook: r.forward.features.customHook, byHook };
   }
-  const morph = morphed ? createMorphMeshes(device, mem, allMeshes, arena) : null;
+  const morph = morphLoad !== null ? (await morphLoad).createMorphMeshes(device, mem, allMeshes, arena) : null;
 
   const lights = createLightList(device, mem, lightCapacity);
   content.lights.forEach((l, i) => writeLight(lights, i, l));

@@ -241,6 +241,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/gl/views-gl.ts', why: 'camera views (Engine.prepareViews) on WebGL 2' },
   { path: 'src/render/gl/environment-bake.ts', why: 'custom environments on WebGL 2 (Engine.createEnvironment): the bake' },
   { path: 'shaders/gl/environment.glsl.ts', why: 'custom environments on WebGL 2: the bake\'s GLSL' },
+  { path: 'src/render/morph.ts', why: 'morph targets (MeshDesc.morph)' },
   // A backend's own code that the other backend's start must not load.
   { path: 'src/gpu/gpu.ts', why: "the WebGPU device's start", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
 ];

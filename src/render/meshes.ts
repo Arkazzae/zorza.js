@@ -12,8 +12,13 @@ import { fail } from '../core/assert.ts';
 import { createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
 import type { MeshDesc } from './content-types.ts';
 import { FEATURE_MIRROR, FEATURE_STRETCH, geometryFeatures } from './materials.ts';
-import { MORPH_WORDS } from './morph.ts';
 import { SECONDARY_UV_STRIDE, strideOf } from './vertex-layout.ts';
+
+/**
+ * u32 words per target and vertex, by MorphDesc.attributes (1 position; 2 and normal; 3 and tangent): the pack's
+ * layout (src/asset/pack-format.ts MORPH_WORDS, which render may not import; test/render/morph.test.ts compares them).
+ */
+export const MORPH_WORDS: readonly number[] = [0, 2, 3, 5];
 
 export const LAYOUT_STATIC = 0;
 export const LAYOUT_SKINNED = 1;
