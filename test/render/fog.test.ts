@@ -297,7 +297,7 @@ test('variants: a scene with fog compiles the fog variant of each material and t
   await ensureForwardVariants(forward, fogged);
   assert.deepEqual(modules.filter((m) => !before.has(m)).sort(), ['forward.extended.fog', 'forward.fog']);
   for (const v of fogged) {
-    const d = pipelines.get((forward.pipelines[v] as unknown as { label: string }).label)!;
+    const d = pipelines.get((forward.pipelines.get(v) as unknown as { label: string }).label)!;
     const word = variantWord(forward.features, v);
     const module = (d.fragment!.module as unknown as { label: string }).label;
     assert.equal(module.endsWith('.fog'), (word & FEATURE_FOG) !== 0);
@@ -313,8 +313,8 @@ test('variants: a scene with fog compiles the fog variant of each material and t
   const morphVariant = variantOf(featureIndex(forward.features, morphWord, 'm'), LAYOUT_STATIC, ALPHA_OPAQUE, 0);
   await ensureShadowMorph(shadows);
   fillShadowDepth(shadows);
-  for (const v of fogged) assert.equal(shadows.depth[v], shadows.byBase[v % BASE_VARIANTS]);
-  assert.equal(shadows.depth[morphVariant], shadows.morphDepth[0]);
+  for (const v of fogged) assert.equal(shadows.depth.get(v), shadows.byBase[v % BASE_VARIANTS]);
+  assert.equal(shadows.depth.get(morphVariant), shadows.morphDepth[0]);
 });
 
 test('display fog compiles colour conversion for every surface and mixes before premultiplying alpha', async () => {

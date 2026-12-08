@@ -24,6 +24,7 @@ import { encodeDraws } from './draw-list.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
 import { DIRECT_NAMES, directReady, FRAME_DIRECT, frameSpecializedWgsl } from './forward-frame.ts';
 import { DEPTH_FORMAT, moduleFeatures, type ForwardPipelines } from './forward-pipelines.ts';
+import type { PipelineTable } from './pipeline-table.ts';
 import { baseVariant, variantHook, variantWord } from './forward-variants.ts';
 import { isShaderDef } from './hook-core.ts';
 import { ALPHA_BLEND, FEATURE_ADDITIVE, FEATURE_DISPLAY_COLOR, FEATURE_GLASS, FEATURE_IMPOSTOR } from './materials.ts';
@@ -140,7 +141,7 @@ export function checkDirectText(frame: number): void {
 
 /** Records each static chunk's opaque bundle with the FRAME_DIRECT pipelines (scene build). */
 export function recordDirectBundles(
-  device: GPUDevice, world: StaticWorld, pipelines: GPURenderPipeline[], format: GPUTextureFormat, sampleCount: number,
+  device: GPUDevice, world: StaticWorld, pipelines: PipelineTable, format: GPUTextureFormat, sampleCount: number,
 ): (GPURenderBundle | null)[] {
   const resources: DrawResources = { ...world.resources, pipelines };
   const out: (GPURenderBundle | null)[] = [];

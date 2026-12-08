@@ -86,6 +86,7 @@
 // the sorted list and the blend list) as a re-keyed spawn moves it; the slot is
 // filed under the materials it then holds, so its reuse sees them.
 
+import type { PipelineLookup, PipelineTable } from './pipeline-table.ts';
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
 import { createBuffer, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
@@ -1723,7 +1724,7 @@ function hookRowFits(arena: MeshArena, materials: MaterialSet, material: number,
   return own === undefined || own[g] === 1;
 }
 
-function swapVariant(set: DynamicSet, arena: MeshArena, materials: MaterialSet, g: number, material: number, pipelines: ArrayLike<unknown> | null): number {
+function swapVariant(set: DynamicSet, arena: MeshArena, materials: MaterialSet, g: number, material: number, pipelines: PipelineLookup | null): number {
   const word = materials.featuresOf[material] | arena.geometry.features[g];
   let index = word;
   const hook = materials.hookOf !== undefined ? materials.hookOf[material] : 0;
@@ -1738,7 +1739,10 @@ function swapVariant(set: DynamicSet, arena: MeshArena, materials: MaterialSet, 
     if (set.features.words[index] !== (word | 0)) return -1;
   }
   const variant = variantOf(index, arena.geometry.layout[g], materials.alphaOf[material], materials.doubleSidedOf[material]);
-  return pipelines !== null && pipelines[variant] === undefined ? -1 : variant;
+  // WebGPU's table (pipeline-table.ts) is told from WebGL 2's array of programs by its method, not its class, so this
+  // file imports no table code and the WebGL 2 bundle carries none.
+  const table = pipelines as PipelineTable | null;
+  return table !== null && (typeof table.get === 'function' ? table.get(variant) : (pipelines as ArrayLike<unknown>)[variant]) === undefined ? -1 : variant;
 }
 
 /**
@@ -1773,7 +1777,7 @@ function swapVariant(set: DynamicSet, arena: MeshArena, materials: MaterialSet, 
  */
 export function setDynamicMaterial(
   set: DynamicSet, arena: MeshArena, materials: MaterialSet, h: number, material: number, submesh: number | undefined,
-  pipelines: ArrayLike<unknown> | null = null,
+  pipelines: PipelineLookup | null = null,
 ): void {
   const mesh = set.mesh[h], subs = set.itemCount[h], count = materials.alphaOf.length;
   if (!(Number.isInteger(material) && material >= 0 && material < count)) fail(`setMaterial: material ${material} out of range (the scene has ${count} materials)`);

@@ -128,7 +128,7 @@ test('the unlit and colour bits reach the pipeline: the extended module, UNLIT i
   await ensureForwardVariants(forward, [unlitMask, unlitBlendColor, litColor, placedColor]);
   assert.deepEqual(modules, [START, 'forward.extended', 'forward.placed.extended']);
   const get = (v: number): GPURenderPipelineDescriptor => {
-    const d = [...pipelines.values()].find((p) => forward.pipelines[v] && (forward.pipelines[v] as unknown as { label: string }).label === p.label);
+    const d = [...pipelines.values()].find((p) => forward.pipelines.get(v) && (forward.pipelines.get(v) as unknown as { label: string }).label === p.label);
     assert.ok(d, `variant ${v}`);
     return d;
   };

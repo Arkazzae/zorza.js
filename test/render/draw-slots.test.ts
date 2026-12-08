@@ -2,11 +2,19 @@
 // indexSlot): page 0 from DrawResources.vertexBuffers and indexBuffers, as a scene without SceneOptions.editable has
 // only, and an editable scene's later arena pages from vertexPages, secondaryPages and indexPages (RFC 22). A buffer is
 // bound again only when the slot changes.
+import { PipelineTable } from '../../src/render/pipeline-table.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDrawList, DRAW_FIELDS, D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, encodeDraws, type DrawResources } from '../../src/render/draw-list.ts';
 import { FEATURE_SECONDARY_UV } from '../../src/render/materials.ts';
 import type { GeometryTable } from '../../src/render/meshes.ts';
+
+/** A table holding one pipeline at variant 0. */
+function oneTable(): PipelineTable {
+  const t = new PipelineTable();
+  t.set(0, {} as GPURenderPipeline);
+  return t;
+}
 
 const buffer = (label: string): GPUBuffer => ({ label }) as unknown as GPUBuffer;
 
@@ -40,7 +48,7 @@ function encode(g: GeometryTable, resources: Partial<DrawResources>): string[] {
   }
   list.count = g.count;
   encodeDraws(enc, list, 0, g.count, {
-    pipelines: [{} as GPURenderPipeline], materialBindGroups: [{} as GPUBindGroup], frameBindGroup: {} as GPUBindGroup, drawBindGroup: {} as GPUBindGroup,
+    pipelines: oneTable(), materialBindGroups: [{} as GPUBindGroup], frameBindGroup: {} as GPUBindGroup, drawBindGroup: {} as GPUBindGroup,
     morphDrawBindGroup: null, geometry: g, vertexBuffers: [buffer('static'), buffer('skinned'), buffer('static.uv1'), buffer('skinned.uv1')],
     indexBuffers: [buffer('u16'), buffer('u32')], ...resources,
   });

@@ -25,6 +25,7 @@
 // the chunks (StaticPlan.spawned) and the scene build spawns them into the
 // dynamic set (spawnStatics), whose per-frame path draws them.
 
+import type { PipelineTable } from './pipeline-table.ts';
 import * as mat34 from '../core/math/mat34.ts';
 import * as aabb from '../core/math/aabb.ts';
 import { fail } from '../core/assert.ts';
@@ -126,7 +127,7 @@ export interface StaticWorldInput {
   mem: GpuMemory;
   forward: ForwardPipelines;
   /** The scene's frame set's forward pipelines (forward-pipelines.ts pipelinesFor); default the engine's set 0. */
-  pipelines?: GPURenderPipeline[];
+  pipelines?: PipelineTable;
   colorFormat: GPUTextureFormat;
   arena: MeshArena<GPUBuffer>;
   materials: MaterialSet<GPUBuffer, GPUBindGroup>;
@@ -357,7 +358,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
  * shadowBindGroups, which have the depth pipelines' group-1 layout.
  */
 export function recordShadowBundles(
-  world: StaticWorld, device: GPUDevice, depthPipelines: GPURenderPipeline[], viewGroup: GPUBindGroup, materialBindGroups: GPUBindGroup[],
+  world: StaticWorld, device: GPUDevice, depthPipelines: PipelineTable, viewGroup: GPUBindGroup, materialBindGroups: GPUBindGroup[],
 ): void {
   const resources: DrawResources = { ...world.resources, pipelines: depthPipelines, materialBindGroups, frameBindGroup: viewGroup };
   for (let c = 0; c < world.chunkCount; c++) {

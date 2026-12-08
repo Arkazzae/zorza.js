@@ -5,6 +5,7 @@
 // scene both renderers build alike. Type imports only, besides the benchmark's output handoff, so the engine can
 // import this module without loading either renderer.
 
+import type { PipelineLookup } from './pipeline-table.ts';
 import type { Backend } from '../gpu/backend.ts';
 import type { Caps } from '../gpu/caps.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
@@ -52,7 +53,7 @@ export interface SceneCore extends JointState {
   /** Its screen hook's parameter values (SceneOptions.screen; Scene.setScreenParam), or null; absent where screen hooks are refused. */
   readonly screen?: { readonly values: ScreenParamValues } | null;
   /** The forward variants by number (Scene.setMaterial checks the one it needs exists). */
-  readonly dynamicResources: { readonly pipelines: ArrayLike<unknown> };
+  readonly dynamicResources: { readonly pipelines: PipelineLookup };
   exposure: number;
   envIntensity: number;
   readonly buildMs: number;

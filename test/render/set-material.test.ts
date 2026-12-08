@@ -8,6 +8,7 @@
 // before anything is written; dead handles; and allocation. The fields hold glass too (a feature word with the glass
 // bit, ARCHITECTURE §20, piece G1): opaque and mask glass in sort class 3 at the tail of the solids, blended glass
 // in the blend list, swapped in and out of every class (glass-check.ts).
+import { forgetPipeline, type PipelineTable } from '../../src/render/pipeline-table.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemory } from '../../src/gpu/resources.ts';
@@ -671,20 +672,20 @@ test('a scene: the shadow views refresh when a caster\'s depth changes and stay 
     assert.throws(() => scene.setMaterial(post, BAKED), /setMaterial: mesh 1 submesh 0: material 8 \(baked\) cannot replace material 0 \(grass\)/);
     // Every material of the scene has its pipeline on every mesh, from the build. Without one (taken out here), the
     // call fails naming the material, before anything changes.
-    const dyn = scene.internal.dynamic, pipelines = scene.internal.dynamicResources.pipelines;
+    const dyn = scene.internal.dynamic, pipelines = scene.internal.dynamicResources.pipelines as PipelineTable;
     const slot = scene.slotOf(post), held = (): number[] => [0, 1].map((j) => dyn.recordsU32[itemOf(dyn, slot, j) * INSTANCE_FLOATS + I_MATERIAL]);
     scene.setMaterial(post, SHINY, 1);
     const variant = dyn.itemVariant[itemOf(dyn, slot, 1)];
     scene.setMaterial(post, GLASS, 1);
     assert.deepEqual(held(), [GRASS, GLASS]);
-    const pipeline = pipelines[variant];
+    const pipeline = pipelines.get(variant);
     assert.ok(pipeline !== undefined, 'compiled at build');
-    delete pipelines[variant];
+    forgetPipeline(pipelines, variant);
     try {
       assert.throws(() => scene.setMaterial(post, SHINY), (e: Error) => e instanceof EngineError
         && /setMaterial: material 7 \(shiny\) on mesh 1 submesh 0: the scene has no pipeline for it on this geometry \(feature word 0x200\); pipelines are compiled when a scene is built, for its materials on its meshes, and never in a frame/.test(e.message));
     } finally {
-      pipelines[variant] = pipeline;
+      pipelines.set(variant, pipeline!);
     }
     assert.deepEqual(held(), [GRASS, GLASS], 'nothing changed');
 

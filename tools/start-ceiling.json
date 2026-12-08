@@ -3,11 +3,11 @@
   "rolldown": "1.3.4",
   "starts": {
     "webgpu": {
-      "minified": 387239,
-      "brotli": 118797
+      "minified": 387508,
+      "brotli": 118807
     },
     "webgl2": {
-      "minified": 343146,
+      "minified": 343173,
       "brotli": 108450
     }
   }

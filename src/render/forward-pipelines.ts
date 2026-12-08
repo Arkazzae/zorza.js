@@ -30,6 +30,7 @@
 // created (ensureForwardVariants), before its first frame. All creation is
 // asynchronous.
 
+import { PipelineTable } from './pipeline-table.ts';
 import { FRAME_DIRECT, FRAME_TYPICAL, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
 import forwardWgsl, {
   forwardModuleName, forwardModuleWgsl, loadImpostorText, MODULE_ADDITIVE, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_MORPH, MODULE_PLACED,
@@ -51,7 +52,7 @@ import {
 } from './materials.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
 import {
-  BASE_VARIANTS, baseVariant, createFeatureTable, CUSTOM_BLOCKS, CUSTOM_VARIANT_FIRST, FEATURE_INDICES, VARIANT_SLOTS, variantHook, variantWord, type FeatureTable,
+  BASE_VARIANTS, baseVariant, createFeatureTable, CUSTOM_BLOCKS, CUSTOM_VARIANT_FIRST, FEATURE_INDICES, variantHook, variantWord, type FeatureTable,
 } from './forward-variants.ts';
 import { createHookRegistry, hookStreamLayout, isShaderDef, type HookRegistry } from './hook-core.ts';
 import { hookTools } from './hook-tools.ts';
@@ -144,13 +145,13 @@ export interface ForwardPipelines {
   readonly features: FeatureTable;
   /** The engine's hooks (SceneOptions.hooks), by the id their custom variants carry (forward-variants.ts customIndex). */
   readonly hooks: HookRegistry;
-  /** Indexed by variant (VARIANT_SLOTS entries from creation); only compiled variants are set. Frame set 0's. */
-  readonly pipelines: GPURenderPipeline[];
+  /** By variant (pipeline-table.ts); only compiled variants are set. Frame set 0's. */
+  readonly pipelines: PipelineTable;
   /**
    * Each frame set's pipelines (forward-frame.ts), indexed as `pipelines` is, which is set 0's: a scene draws with its
    * frame set's (pipelinesFor), its variants compiled from the forward text with what the set rules out made constant.
    */
-  readonly byFrame: Map<number, GPURenderPipeline[]>;
+  readonly byFrame: Map<number, PipelineTable>;
   readonly colorFormat: GPUTextureFormat;
   /** The canvas's format: what a FRAME_DIRECT pipeline draws into (direct-pass.ts). */
   readonly canvasFormat: GPUTextureFormat;
@@ -176,13 +177,13 @@ export function ensureMorphLayouts(fp: ForwardPipelines): GPUBindGroupLayout {
 }
 
 /** Frame set `frame`'s pipelines, indexed by variant (made empty the first time a scene asks for the set). */
-export function pipelinesFor(fp: ForwardPipelines, frame: number): GPURenderPipeline[] {
-  let list = fp.byFrame.get(frame);
-  if (list === undefined) {
-    list = new Array<GPURenderPipeline>(VARIANT_SLOTS);
-    fp.byFrame.set(frame, list);
+export function pipelinesFor(fp: ForwardPipelines, frame: number): PipelineTable {
+  let table = fp.byFrame.get(frame);
+  if (table === undefined) {
+    table = new PipelineTable();
+    fp.byFrame.set(frame, table);
   }
-  return list;
+  return table;
 }
 
 function compileVariant(fp: ForwardPipelines, variant: number, frame: number): Promise<GPURenderPipeline> {
@@ -266,14 +267,14 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
     primitive: { topology: 'triangle-list', frontFace: mirror ? 'cw' : 'ccw', cullMode: doubleSided ? 'none' : 'back' },
     depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: alpha !== ALPHA_BLEND, depthCompare: 'greater-equal' },
     multisample: { count: fp.sampleCount },
-  }).then(p => { pipelinesFor(fp, frame)[variant] = p; return p; });
+  }).then(p => { pipelinesFor(fp, frame).set(variant, p); return p; });
 }
 
 /** Compiles the variants in `variants` that frame set `frame` does not have yet (load time). */
 export async function ensureForwardVariants(fp: ForwardPipelines, variants: Iterable<number>, frame = 0): Promise<void> {
   const pipelines = pipelinesFor(fp, frame);
   const todo: number[] = [];
-  for (const v of variants) if (pipelines[v] === undefined) todo.push(v);
+  for (const v of variants) if (pipelines.get(v) === undefined) todo.push(v);
   // An impostor's text loads only for a scene that draws one (shaders/forward.wgsl.ts loadImpostorText).
   if (todo.some((v) => (variantWord(fp.features, v) & FEATURE_IMPOSTOR) !== 0)) await loadImpostorText();
   await Promise.all(todo.map((v) => compileVariant(fp, v, frame)));
@@ -293,8 +294,7 @@ export function createForwardPipelines(
   const layout = pipelineLayout(cache, 'forward', [frameLayout, materialLayout, drawLayout]);
   const forward: ForwardPipelines = {
     frameLayout, materialLayout, drawLayout, morphDrawLayout: null, morphLayout: null, features: createFeatureTable(), hooks: createHookRegistry(),
-    // Every 16-bit variant number from the start (fast holey elements), so no scene build lengthens the array.
-    pipelines: new Array<GPURenderPipeline>(VARIANT_SLOTS), byFrame: new Map(),
+    pipelines: new PipelineTable(), byFrame: new Map(),
     colorFormat, canvasFormat, sampleCount, module, layout, cache,
   };
   forward.byFrame.set(0, forward.pipelines);

@@ -16,6 +16,7 @@
 //                   matter to shadows.
 //   clear           a tile back to depth 0 (reverse-Z far) under a viewport.
 
+import { PipelineTable } from './pipeline-table.ts';
 import {
   shadowDepthMorphStretchWgsl, shadowDepthMorphWgsl, shadowDepthStretchWgsl, shadowDepthWgsl, shadowTileWgsl,
 } from '../../shaders/shadow.wgsl.ts';
@@ -26,7 +27,7 @@ import { ALPHA_MASK } from './materials.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
 import { FEATURE_MORPH, FEATURE_STRETCH, hookGroupOf } from './materials.ts';
 import {
-  BASE_VARIANTS, baseVariant, DEPTH_FORMAT, ensureMorphLayouts, FEATURE_INDEX_FIRST, materialLayoutFor, PIPELINE_VARIANTS, VARIANT_SLOTS,
+  BASE_VARIANTS, baseVariant, DEPTH_FORMAT, ensureMorphLayouts, FEATURE_INDEX_FIRST, materialLayoutFor, PIPELINE_VARIANTS,
   type ForwardPipelines,
 } from './forward-pipelines.ts';
 import { FEATURE_INDICES } from './forward-variants.ts';
@@ -42,10 +43,10 @@ export interface ShadowPipelines {
   /** Group 0 of the depth pipelines: one uniform view matrix. */
   readonly viewLayout: GPUBindGroupLayout;
   /**
-   * Indexed by forward variant (VARIANT_SLOTS entries): the variants of words that are their own index from the
+   * By forward variant (pipeline-table.ts): the variants of words that are their own index from the
    * start, those of words the engine's table gives an index to by fillShadowDepth.
    */
-  readonly depth: GPURenderPipeline[];
+  readonly depth: PipelineTable;
   /** The depth pipelines by base variant (12; four distinct). */
   readonly byBase: readonly GPURenderPipeline[];
   /** Feature indices from FEATURE_INDEX_FIRST whose depth pipelines are set (fillShadowDepth). */
@@ -137,9 +138,9 @@ export async function createShadowPipelines(cache: PipelineCache, forward: Forwa
     }),
     ...jobs,
   ]);
-  // Every 16-bit variant number from the start, as the forward array; the custom range stays empty.
-  const depth = new Array<GPURenderPipeline>(VARIANT_SLOTS);
-  for (let variant = 0; variant < PIPELINE_VARIANTS; variant++) depth[variant] = byBase[baseVariant(variant)];
+  // The variants of the words that are their own index take their base variant's pipeline without being stored
+  // (pipeline-table.ts); the custom range stays empty.
+  const depth = new PipelineTable(PIPELINE_VARIANTS, byBase);
   return {
     viewLayout, depth, byBase, filled: FEATURE_INDEX_FIRST, clear, cache, forward, morphReady: null, morphDepth: [],
     stretchReady: null, morphStretchReady: null, stretchDepth: [], morphStretchDepth: [],
@@ -232,7 +233,7 @@ export function fillShadowDepth(sp: ShadowPipelines): void {
     const morph = (word & FEATURE_MORPH) !== 0, stretch = (word & FEATURE_STRETCH) !== 0;
     const source = stretch ? (morph ? sp.morphStretchDepth : sp.stretchDepth) : morph ? sp.morphDepth : sp.byBase;
     if (source.length === 0) return;
-    for (let b = 0; b < BASE_VARIANTS; b++) sp.depth[sp.filled * BASE_VARIANTS + b] = source[b];
+    for (let b = 0; b < BASE_VARIANTS; b++) sp.depth.set(sp.filled * BASE_VARIANTS + b, source[b]);
   }
   // Hooked words: the hook's depth pipelines, which a scene whose hooked materials cast has awaited (ensureShadowHook).
   // A hook that casts no shadow leaves its variants without one: its items never reach the depth pass.
@@ -241,6 +242,6 @@ export function fillShadowDepth(sp: ShadowPipelines): void {
     if (!sp.forward.hooks.list[id]!.castShadows) continue;
     const source = sp.hookDepth.get(id);
     if (source === undefined) return;
-    for (let b = 0; b < BASE_VARIANTS; b++) sp.depth[sp.filledCustom * BASE_VARIANTS + b] = source[b];
+    for (let b = 0; b < BASE_VARIANTS; b++) sp.depth.set(sp.filledCustom * BASE_VARIANTS + b, source[b]);
   }
 }

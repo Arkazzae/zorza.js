@@ -20,6 +20,7 @@ import {
 } from '../../src/render/materials.ts';
 import { LAYOUT_SKINNED, LAYOUT_STATIC } from '../../src/render/meshes.ts';
 import { forwardVariantsFor } from '../../src/render/renderer.ts';
+import { tablePages } from '../../src/render/pipeline-table.ts';
 import { createShadowPipelines, ensureShadowMorph, fillShadowDepth } from '../../src/render/shadow-pipelines.ts';
 import { MODULE_EXTENDED, MODULE_MORPH, MODULE_PLACED, MODULE_SPECULAR } from '../../shaders/forward.wgsl.ts';
 
@@ -149,11 +150,11 @@ test('past index 5 439 a scene build fails with an EngineError naming the materi
   await ensureForwardVariants(forward, [last]);
   await ensureShadowMorph(shadows);
   fillShadowDepth(shadows);
-  assert.ok(forward.pipelines[last] !== undefined && shadows.depth[last] !== undefined);
-  assert.equal(shadows.depth[last], shadows.morphDepth[baseVariant(last)]);
-  for (let v = CUSTOM_VARIANT_FIRST; v < VARIANT_SLOTS; v++) assert.ok(forward.pipelines[v] === undefined && shadows.depth[v] === undefined, `variant ${v}`);
-  assert.equal(forward.pipelines.length, VARIANT_SLOTS);
-  assert.equal(shadows.depth.length, VARIANT_SLOTS);
+  assert.ok(forward.pipelines.get(last) !== undefined && shadows.depth.get(last) !== undefined);
+  assert.equal(shadows.depth.get(last), shadows.morphDepth[baseVariant(last)]);
+  for (let v = CUSTOM_VARIANT_FIRST; v < VARIANT_SLOTS; v++) assert.ok(forward.pipelines.get(v) === undefined && shadows.depth.get(v) === undefined, `variant ${v}`);
+  // Paged tables (pipeline-table.ts): the forward table holds the pages of what compiled, not a 65 536-slot array.
+  assert.ok(tablePages(forward.pipelines) <= 2, `${tablePages(forward.pipelines)} pages`);
   // A number the table never gave out is refused at compile time.
   await assert.rejects(ensureForwardVariants(forward, [CUSTOM_VARIANT_FIRST]), /no feature word/);
 });
@@ -175,7 +176,7 @@ test('morph and specular combinations: each word picks its module, layout and co
         (tex & UVX_NORMAL ? MODULE_PLACED : 0) | (morph || colors || tex & UNLIT ? MODULE_EXTENDED : 0) | (morph ? MODULE_MORPH : 0) | (s ? MODULE_SPECULAR : 0));
       assert.equal(groupFeatures(word), s ? GROUP_SPECULAR : 0);
       await ensureForwardVariants(forward, [v]);
-      const d = pipelines.get((forward.pipelines[v] as unknown as { label: string }).label)!;
+      const d = pipelines.get((forward.pipelines.get(v) as unknown as { label: string }).label)!;
       assert.equal(d.vertex.entryPoint, morph ? 'vs_skinned_morph' : 'vs_skinned');
       assert.equal((d.layout as unknown as { label: string }).label, `forward${morph ? '.morph' : ''}${s ? '.specular' : ''}`);
       assert.equal(d.label, `forward.skinned.blend.double.rgba16float.x4${tex === TEX_ALL ? '' : `.t${tex}`}${colors ? '.vc' : ''}${s ? `.s${s}` : ''}${morph ? '.morph' : ''}`);

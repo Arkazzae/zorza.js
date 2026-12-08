@@ -413,8 +413,8 @@ test('pipelines: the bit takes its own name, module and bind-group key; a word w
   const v = variantOf(featureIndex(forward.features, word, 'fall'), LAYOUT_STATIC, ALPHA_BLEND, 1);
   const plain = variantOf(featureIndex(forward.features, word & ~FEATURE_BASE_UV, 'fall'), LAYOUT_STATIC, ALPHA_BLEND, 1);
   await ensureForwardVariants(forward, [v, plain]);
-  const d = pipelines.get((forward.pipelines[v] as unknown as { label: string }).label)!;
+  const d = pipelines.get((forward.pipelines.get(v) as unknown as { label: string }).label)!;
   assert.equal(d.label, `forward.static.blend.double.rgba16float.x4.t${TEX_BASE | UNLIT}.baseuv`);
   assert.equal((d.fragment!.module as unknown as { label: string }).label, 'forward.extended.baseuv');
-  assert.equal(pipelines.get((forward.pipelines[plain] as unknown as { label: string }).label)!.label, `forward.static.blend.double.rgba16float.x4.t${TEX_BASE | UNLIT}`);
+  assert.equal(pipelines.get((forward.pipelines.get(plain) as unknown as { label: string }).label)!.label, `forward.static.blend.double.rgba16float.x4.t${TEX_BASE | UNLIT}`);
 });

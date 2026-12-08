@@ -238,7 +238,7 @@ test('variants: an additive material draws with fs_additive under the blend stat
   assert.ok(modules.every((m) => !m.includes('additive')), modules.join());
   const blendVariant = variantOf(0, LAYOUT_STATIC, ALPHA_BLEND, 0);
   assert.ok(before.has(blendVariant));
-  const blend = descriptorOf(pipelines, forward.pipelines[blendVariant]);
+  const blend = descriptorOf(pipelines, forward.pipelines.get(blendVariant));
   assert.equal(blend.fragment!.entryPoint, 'fs_blend');
   assert.equal((blend.fragment!.module as unknown as { label: string }).label, 'forward');
   const seen = new Set(modules);
@@ -249,7 +249,7 @@ test('variants: an additive material draws with fs_additive under the blend stat
     await ensureForwardVariants(forward, variants);
     let additive = 0;
     for (const v of variants) {
-      const word = variantWord(forward.features, v), d = descriptorOf(pipelines, forward.pipelines[v]);
+      const word = variantWord(forward.features, v), d = descriptorOf(pipelines, forward.pipelines.get(v));
       const module = (d.fragment!.module as unknown as { label: string }).label;
       const isAdditive = (word & FEATURE_ADDITIVE) !== 0;
       assert.equal(module.endsWith('.additive'), isAdditive, d.label);
@@ -296,7 +296,7 @@ test('variants: an additive material draws with fs_additive under the blend stat
   for (const w of [FEATURE_ADDITIVE, FEATURE_ADDITIVE | FEATURE_FOG, TEX_BASE | UNLIT | FEATURE_ADDITIVE]) {
     for (let base = 0; base < BASE_VARIANTS; base++) {
       const v = featureIndexOf(forward.features, w) * BASE_VARIANTS + base;
-      assert.equal(shadows.depth[v], shadows.byBase[base]);
+      assert.equal(shadows.depth.get(v), shadows.byBase[base]);
     }
   }
 });

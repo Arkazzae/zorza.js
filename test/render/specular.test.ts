@@ -231,7 +231,7 @@ test('the specular state reaches the pipeline: its module, its layout and its co
   const weight = pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, 0, 0, SPECULAR_WEIGHT_MAP);
   await ensureForwardVariants(forward, [factors, colorOnly, both, weight]);
   assert.deepEqual(modules, [START, 'forward.specular', 'forward.placed.extended.specular']);
-  const get = (v: number): GPURenderPipelineDescriptor => pipelines.get((forward.pipelines[v] as unknown as { label: string }).label)!;
+  const get = (v: number): GPURenderPipelineDescriptor => pipelines.get((forward.pipelines.get(v) as unknown as { label: string }).label)!;
   const layoutOf = (d: GPURenderPipelineDescriptor): string => (d.layout as unknown as { label: string }).label;
   for (const v of [factors, colorOnly, both, weight]) {
     assert.equal(layoutOf(get(v)), 'forward.specular');
@@ -268,7 +268,7 @@ test('a specular material on a mesh with morph targets: its word holds the state
   assert.equal(twin % BASE_VARIANTS, pipelineVariant(LAYOUT_SKINNED, ALPHA_MASK, 0, 0));
   await ensureForwardVariants(forward, [twin, plainTwin]);
   assert.deepEqual(modules.slice(1).sort(), ['forward.morph.specular', 'forward.placed.morph.specular']);
-  const d = pipelines.get((forward.pipelines[twin] as unknown as { label: string }).label)!;
+  const d = pipelines.get((forward.pipelines.get(twin) as unknown as { label: string }).label)!;
   assert.equal(d.label, 'forward.skinned.mask.back.rgba16float.x4.t31.s4.morph');
   const layout = d.layout as unknown as { label: string; groups: unknown[] };
   assert.equal(layout.label, 'forward.morph.specular');
@@ -279,7 +279,7 @@ test('a specular material on a mesh with morph targets: its word holds the state
   assert.deepEqual(d.fragment!.constants, {
     MAP_BASE: 1, MAP_NORMAL: 1, MAP_ORM: 1, MAP_EMISSIVE: 1, UVX_NORMAL: 1, UVX_ORM: 0, UVX_EMISSIVE: 0, UNLIT: 0, MAP_SPECULAR: 1, MAP_SPECULAR_COLOR: 1,
   });
-  const e = pipelines.get((forward.pipelines[plainTwin] as unknown as { label: string }).label)!;
+  const e = pipelines.get((forward.pipelines.get(plainTwin) as unknown as { label: string }).label)!;
   assert.equal(e.label, 'forward.static.opaque.back.rgba16float.x4.t1.s1.morph');
   assert.equal((e.vertex.module as unknown as { label: string }).label, 'forward.morph.specular');
 });

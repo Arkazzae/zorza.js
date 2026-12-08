@@ -26,6 +26,7 @@ import { ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE, FEATURE_MORPH, SPECULAR_STATES, 
 import { createMeshArena, LAYOUT_SKINNED, LAYOUT_STATIC } from '../../src/render/meshes.ts';
 import { createMorphMeshes, createStaticMorphBlocks, MORPH_WORDS, writeMorphBlock } from '../../src/render/morph.ts';
 import { forwardVariantsFor } from '../../src/render/renderer.ts';
+import { tablePages, tablePipelines } from '../../src/render/pipeline-table.ts';
 import { createShadowPipelines, ensureShadowMorph, fillShadowDepth } from '../../src/render/shadow-pipelines.ts';
 import { mergeStatics } from '../../src/render/static-merge.ts';
 import { buildPack } from '../../tools/pack/build.ts';
@@ -201,24 +202,23 @@ test('pipelines: the morph module, group 2 layout and depth pipelines are made o
   assert.equal(forward.morphDrawLayout, null);
   assert.equal(pipelines.size, 12 + 5 + 1);
   // Depth pipelines for exactly the variants that existed before; both arrays hold every 16-bit number from the start.
-  assert.equal(shadows.depth.filter((p) => p !== undefined).length, PIPELINE_VARIANTS);
-  assert.equal(shadows.depth.length, VARIANT_SLOTS);
-  assert.equal(forward.pipelines.length, VARIANT_SLOTS);
+  assert.equal(tablePipelines(shadows.depth).length, PIPELINE_VARIANTS);
+  assert.ok(tablePages(shadows.depth) < 64 && tablePages(forward.pipelines) < 32, 'paged tables, not 65 536-slot arrays');
   assert.equal(forward.features.next, FEATURE_INDEX_FIRST);
 
   const staticMorph = morphTwin(forward, pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, TEX_DEFAULT));
   const skinnedMorph = morphTwin(forward, pipelineVariant(LAYOUT_SKINNED, ALPHA_MASK, 1, TEX_ALL | UVX_NORMAL, 1));
   assert.ok(isMorph(forward, staticMorph));
-  assert.equal(shadows.depth[staticMorph], undefined);
+  assert.equal(shadows.depth.get(staticMorph), undefined);
   await ensureForwardVariants(forward, [staticMorph, skinnedMorph]);
   // Before the morph depth pipelines exist, nothing is filled for the morph words; after, both are.
   fillShadowDepth(shadows);
-  assert.equal(shadows.depth[staticMorph], undefined);
+  assert.equal(shadows.depth.get(staticMorph), undefined);
   await ensureShadowMorph(shadows);
   fillShadowDepth(shadows);
   assert.deepEqual(modules.slice(4).sort(), ['forward.morph', 'forward.placed.morph', 'shadow.depth.morph']);
   assert.ok(layouts.includes('forward.draw.morph') && layouts.includes('forward.morph') && layouts.includes('shadow.depth.morph'));
-  const label = (v: number): string => (forward.pipelines[v] as unknown as { label: string }).label;
+  const label = (v: number): string => (forward.pipelines.get(v) as unknown as { label: string }).label;
   const a = pipelines.get(label(staticMorph))!, b = pipelines.get(label(skinnedMorph))!;
   assert.ok(a.label!.endsWith('.morph') && b.label!.endsWith('.vc.morph'));
   assert.equal((a.layout as unknown as { label: string }).label, 'forward.morph');
@@ -232,10 +232,10 @@ test('pipelines: the morph module, group 2 layout and depth pipelines are made o
   const depth = [...pipelines.keys()].filter((k) => k.startsWith('shadow.depth') && k.endsWith('.morph'));
   assert.deepEqual(depth.sort(), ['shadow.depth.skinned.mask.morph', 'shadow.depth.skinned.opaque.morph', 'shadow.depth.static.mask.morph', 'shadow.depth.static.opaque.morph']);
   assert.equal(pipelines.get('shadow.depth.skinned.mask.morph')!.vertex.entryPoint, 'vs_depth_skinned_morph');
-  assert.equal((shadows.depth[skinnedMorph] as unknown as { label: string }).label, 'shadow.depth.skinned.mask.morph');
-  assert.equal((shadows.depth[staticMorph] as unknown as { label: string }).label, 'shadow.depth.static.opaque.morph');
+  assert.equal((shadows.depth.get(skinnedMorph) as unknown as { label: string }).label, 'shadow.depth.skinned.mask.morph');
+  assert.equal((shadows.depth.get(staticMorph) as unknown as { label: string }).label, 'shadow.depth.static.opaque.morph');
   // Two words numbered: 24 morph variants have a depth pipeline, the four new ones.
-  assert.equal(shadows.depth.filter((p) => p !== undefined).length, PIPELINE_VARIANTS + 2 * BASE_VARIANTS);
+  assert.equal(tablePipelines(shadows.depth).length, PIPELINE_VARIANTS + 2 * BASE_VARIANTS);
 });
 
 test('variants of a scene: content without morph targets asks for what it did before; morph variants only for meshes with targets', async () => {

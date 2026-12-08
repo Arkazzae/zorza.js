@@ -2,6 +2,7 @@
 // records static lists into render bundles at scene build and replays the
 // per-frame dynamic list into the pass, setting state only when it changes.
 
+import type { PipelineTable } from './pipeline-table.ts';
 import { BASE_VARIANTS, CUSTOM_VARIANT_FIRST } from './forward-variants.ts';
 import { FEATURE_SECONDARY_UV } from './materials.ts';
 import type { GeometryTable } from './meshes.ts';
@@ -36,7 +37,7 @@ export function pushDraw(list: DrawList, pipeline: number, bindGroup: number, ge
 
 /** Everything a list refers to by index. */
 export interface DrawResources {
-  pipelines: GPURenderPipeline[];
+  pipelines: PipelineTable;
   materialBindGroups: GPUBindGroup[];
   frameBindGroup: GPUBindGroup;
   drawBindGroup: GPUBindGroup;
@@ -95,7 +96,7 @@ export function encodeDraws(
     const o = i * DRAW_FIELDS;
     const p = d[o + D_PIPELINE], b = d[o + D_BIND_GROUP], geo = d[o + D_GEOMETRY];
     if (p !== pipeline) {
-      enc.setPipeline(r.pipelines[p]); pipeline = p;
+      enc.setPipeline(r.pipelines.get(p)!); pipeline = p;
       if ((g.morph[geo] !== 0) !== morph) { morph = !morph; enc.setBindGroup(2, morph ? r.morphDrawBindGroup! : r.drawBindGroup); }
       // A hook's pipeline draws one layout, so its stream is bound with the pipeline (a secondary UV set's slot,
       // which a hooked mesh cannot have).

@@ -159,7 +159,7 @@ test('the coat reaches the pipeline: its module, its layout and its constants, a
   assert.equal(variantWord(forward.features, variant), word);
   await ensureForwardVariants(forward, [variant]);
   assert.deepEqual(modules, [START, 'forward.clearcoat']);
-  const d = pipelines.get((forward.pipelines[variant] as unknown as { label: string }).label)!;
+  const d = pipelines.get((forward.pipelines.get(variant) as unknown as { label: string }).label)!;
   assert.equal(d.label, 'forward.static.opaque.back.rgba16float.x4.t1.cc9');
   assert.deepEqual(d.fragment!.constants, { MAP_BASE: 1, MAP_NORMAL: 0, MAP_ORM: 0, MAP_EMISSIVE: 0, MAP_CLEARCOAT: 0, MAP_CLEARCOAT_ROUGHNESS: 0, MAP_CLEARCOAT_NORMAL: 1 });
   assert.equal((d.layout as unknown as { label: string }).label, 'forward.clearcoat');

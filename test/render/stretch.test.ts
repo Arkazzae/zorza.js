@@ -22,6 +22,7 @@ import {
   BASE_VARIANTS, createForwardPipelines, ensureForwardVariants, featureIndex, moduleFeatures, PIPELINE_VARIANTS, TEX_DEFAULT, variantOf, variantWord,
   type FeatureTable,
 } from '../../src/render/forward-pipelines.ts';
+import { tablePipelines } from '../../src/render/pipeline-table.ts';
 import { createShadowPipelines, ensureShadowStretch, fillShadowDepth } from '../../src/render/shadow-pipelines.ts';
 import {
   ALPHA_MASK, ALPHA_OPAQUE, FEATURE_FOG, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_STRETCH, type MaterialSet,
@@ -110,7 +111,7 @@ test('pipelines: stretch twins use the stretch entry points; mirror twins the sa
   assert.equal(variantWord(forward.features, mirrored), (word | FEATURE_STRETCH | FEATURE_MIRROR) | 0);
   await ensureForwardVariants(forward, [stretched, mirrored, morphed]);
   assert.deepEqual(modules.slice(3).sort(), ['forward.morph.stretch', 'forward.stretch']);
-  const label = (v: number): string => (forward.pipelines[v] as unknown as { label: string }).label;
+  const label = (v: number): string => (forward.pipelines.get(v) as unknown as { label: string }).label;
   const a = pipelines.get(label(stretched))!, b = pipelines.get(label(mirrored))!, c = pipelines.get(label(morphed))!;
   assert.equal(a.label, 'forward.static.opaque.back.rgba16float.x4.t7.stretch');
   assert.equal(b.label, 'forward.skinned.mask.double.rgba16float.x4.t7.stretch.mirror');
@@ -124,11 +125,11 @@ test('pipelines: stretch twins use the stretch entry points; mirror twins the sa
   assert.equal(pipelines.size, before + 3);
   // Depth: four stretch pipelines (eight with morph targets); a mirror twin casts with the same ones, since no depth pipeline culls a face.
   fillShadowDepth(shadows);
-  assert.equal(shadows.depth[stretched], undefined);
+  assert.equal(shadows.depth.get(stretched), undefined);
   await ensureShadowStretch(shadows, false);
   await ensureShadowStretch(shadows, true);
   fillShadowDepth(shadows);
-  const depth = (v: number): string => (shadows.depth[v] as unknown as { label: string }).label;
+  const depth = (v: number): string => (shadows.depth.get(v) as unknown as { label: string }).label;
   assert.equal(depth(stretched), 'shadow.depth.static.opaque.stretch');
   assert.equal(depth(mirrored), 'shadow.depth.skinned.mask.stretch');
   assert.equal(depth(morphed), 'shadow.depth.static.opaque.morph_stretch');
@@ -136,7 +137,7 @@ test('pipelines: stretch twins use the stretch entry points; mirror twins the sa
   assert.equal(pipelines.get('shadow.depth.static.opaque.morph_stretch')!.vertex.entryPoint, 'vs_depth_static_morph_stretch');
   assert.equal(pipelines.get('shadow.depth.skinned.mask.stretch')!.primitive!.cullMode, 'none');
   assert.ok(modules.includes('shadow.depth.stretch') && modules.includes('shadow.depth.morph.stretch'));
-  assert.equal(shadows.depth.filter((p) => p !== undefined).length, PIPELINE_VARIANTS + 3 * BASE_VARIANTS);
+  assert.equal(tablePipelines(shadows.depth).length, PIPELINE_VARIANTS + 3 * BASE_VARIANTS);
 });
 
 const MATERIAL = { };
@@ -190,7 +191,7 @@ test('fog and stretch: a fogged material on a twin row draws from the fog stretc
   const fogStretch = forwardModuleWgsl(MODULE_EXTENDED | MODULE_STRETCH | MODULE_FOG);
   assert.equal(fogStretch, forwardModuleWgsl(MODULE_EXTENDED | MODULE_FOG) + forwardStretchPiece(false));
   for (const v of variants) {
-    const w = variantWord(forward.features, v), d = pipelines.get((forward.pipelines[v] as unknown as { label: string }).label)!;
+    const w = variantWord(forward.features, v), d = pipelines.get((forward.pipelines.get(v) as unknown as { label: string }).label)!;
     const stretch = (w & FEATURE_STRETCH) !== 0, mirror = (w & FEATURE_MIRROR) !== 0, fog = (w & FEATURE_FOG) !== 0;
     assert.equal(d.vertex.entryPoint, stretch ? 'vs_static_stretch' : 'vs_static', d.label);
     assert.equal((d.vertex.module as unknown as { label: string }).label, forwardModuleName(moduleFeatures(w)), d.label);
@@ -201,7 +202,7 @@ test('fog and stretch: a fogged material on a twin row draws from the fog stretc
   await ensureShadowStretch(shadows, false);
   fillShadowDepth(shadows);
   for (const v of variants) {
-    const w = variantWord(forward.features, v), label = (shadows.depth[v] as unknown as { label: string }).label;
+    const w = variantWord(forward.features, v), label = (shadows.depth.get(v) as unknown as { label: string }).label;
     assert.equal(label.endsWith('.stretch'), (w & FEATURE_STRETCH) !== 0, label);
   }
 });
