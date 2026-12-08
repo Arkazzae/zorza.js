@@ -6,11 +6,13 @@
 //     [--dry-run]
 //
 // For each table row it reads the page path, the example --url-params (*(none)* for none) and the row text, and
-// from the page's own source (examples/<page>/main.ts) which backends it can start:
+// from the page's own source (examples/<page>/main.ts, and the example modules it imports) which backends it can start:
 //   - a page that reads ?backend= runs twice, with backend=webgpu and backend=webgl2 (replacing any backend in the
 //     example parameters);
 //   - a page that forces one backend in its createEngine options runs once, on that backend, and says so;
-//   - a page with neither runs once with the engine's default ('auto') and says so.
+//   - a page that reads ?backend= through a module it imports from examples/ (examples/shared/temporal-page.ts) runs
+//     twice, as above;
+//   - a page with none of these runs once with the engine's default ('auto') and says so.
 // A row whose text asks for a command after the build (`node bench/gen/<x>.ts dist/examples/<x>`) has it run once
 // first, and a row that asks for a longer `--timeout N` gets it. Each run's tools/shot.ts report is kept as
 // <out>/<page>-<backend>.json with its screenshot; the pass prints one line a run and writes <out>/summary.json and
@@ -44,12 +46,30 @@ export function pageRows(markdown: string): PageRow[] {
   return rows;
 }
 
-/** Which backends a page can start, from its source: a ?backend= parameter, a backend its createEngine forces, or neither. */
-export function pageBackends(source: string): Backends {
-  if (/get\(\s*'backend'\s*\)/.test(source)) return { kind: 'both' };
+const READS_BACKEND = /get\(\s*'backend'\s*\)/;
+
+/**
+ * Which backends a page can start, from its source: a ?backend= parameter, a backend its createEngine forces, a
+ * ?backend= parameter read by an example module it imports (`imported`: those modules' sources), or none of these.
+ */
+export function pageBackends(source: string, imported: readonly string[] = []): Backends {
+  if (READS_BACKEND.test(source)) return { kind: 'both' };
   const forced = [...new Set([...source.matchAll(/backend:\s*'(webgpu|webgl2)'/g)].map((m) => m[1]))];
   if (forced.length === 1) return { kind: 'forced', backend: forced[0] as 'webgpu' | 'webgl2' };
+  if (imported.some((s) => READS_BACKEND.test(s))) return { kind: 'both' };
   return { kind: 'default' };
+}
+
+/** The sources of the example modules (under examples/, not src/) that a page's main.ts imports, one level deep. */
+export function importedExampleSources(mainPath: string, read: (path: string) => string | null): string[] {
+  const main = read(mainPath) ?? '';
+  const out: string[] = [];
+  for (const m of main.matchAll(/from\s+'(\.\.?\/[^']+\.ts)'/g)) {
+    if (m[1].includes('/src/') || m[1].startsWith('../../')) continue;
+    const s = read(join(dirname(mainPath), m[1]));
+    if (s !== null) out.push(s);
+  }
+  return out;
 }
 
 /** The example parameters with `backend` set to `backend` ('auto': left as the example has it). */
@@ -60,10 +80,10 @@ export function withBackend(params: string, backend: 'webgpu' | 'webgl2' | 'auto
 }
 
 /** The runs of one row. */
-export function planRow(row: PageRow, source: string): PlannedRun[] {
+export function planRow(row: PageRow, source: string, imported: readonly string[] = []): PlannedRun[] {
   const prepare = [...row.text.matchAll(/`(node bench\/gen\/[\w.-]+\.ts dist\/examples\/[\w.-]+)`/g)].map((m) => m[1]);
   const timeout = Number(/--timeout (\d+)/.exec(row.text)?.[1] ?? 180);
-  const b = pageBackends(source);
+  const b = pageBackends(source, imported);
   const base = { page: row.page, timeout, prepare };
   if (b.kind === 'both') {
     return (['webgpu', 'webgl2'] as const).map((backend) => ({ ...base, backend, params: withBackend(row.params, backend), note: '' }));
@@ -101,7 +121,11 @@ function main(): void {
   const only = values.only?.split(',').map((s) => s.trim()).filter(Boolean);
   const rows = pageRows(readFileSync(join(ROOT, 'docs', 'development', 'gpu-testing.md'), 'utf8'))
     .filter((r) => !only || only.some((o) => r.page.includes(`/${o}/`)));
-  const plan = rows.flatMap((row) => planRow(row, readFileSync(join(ROOT, dirname(row.page), 'main.ts'), 'utf8')));
+  const read = (path: string): string | null => { try { return readFileSync(path, 'utf8'); } catch { return null; } };
+  const plan = rows.flatMap((row) => {
+    const main = join(ROOT, dirname(row.page), 'main.ts');
+    return planRow(row, read(main) ?? '', importedExampleSources(main, read));
+  });
   if (values['dry-run']) {
     for (const r of plan) console.log(`${r.page} ${r.backend} ${r.params ? `"${r.params}"` : '(none)'} timeout ${r.timeout}${r.prepare.length ? ` prepare ${r.prepare.join('; ')}` : ''}${r.note ? ` — ${r.note}` : ''}`);
     return;
