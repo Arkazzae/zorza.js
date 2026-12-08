@@ -58,6 +58,7 @@ for (const transparent of [false, true]) {
     const { modules, passes } = recordDevice();
     try {
       const engine = await createEngine(fake.canvas, { tier: 'high', fixedDt: 1 / 60, transparent });
+      engine.post.directOutput = true; // opt-in since 0.6.0: the opaque canvas then draws straight in
       assert.equal(fake.canvasConfig()?.alphaMode, transparent ? 'premultiplied' : 'opaque');
       // The fake adapter renders rg11b10ufloat, which has no alpha channel: a transparent canvas keeps rgba16float.
       assert.equal(engine.stats.colorFormat, transparent ? 'rgba16float' : 'rg11b10ufloat');

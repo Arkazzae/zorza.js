@@ -83,7 +83,8 @@ export interface PostSettings {
    */
   passRepeat: number;
   /**
-   * Draw a frame straight into the canvas when nothing in it needs the HDR scene colour (default true): no post effect
+   * Draw a frame straight into the canvas when nothing in it needs the HDR scene colour (default false, opt-in: on
+   * Apple GPUs it made alpha-tested foliage about 3.5x slower to draw, so 0.6.0 ships it off): no post effect
    * here on, no screen hook, camera view, glass, blended item, line set or particle, an opaque canvas and the full
    * render scale. Its solids tone-map and dither their own colour, with no HDR target and no output pass, so the frame
    * costs less GPU time; antialiased edges average display colour rather than radiance. False always draws the HDR way.
@@ -98,7 +99,7 @@ export function createPostSettings(): PostSettings {
     depthOfField: false, focusDistance: 5, aperture: 0.05, maxBlur: 0.02,
     dynamicResolution: false, targetGpuMs: 14, renderScale: 1, sharpen: 0.5,
     taa: false, taaBlend: 0.1,
-    debugRamp: false, passRepeat: 1, directOutput: true,
+    debugRamp: false, passRepeat: 1, directOutput: false,
   };
 }
 

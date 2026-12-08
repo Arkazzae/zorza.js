@@ -19,7 +19,7 @@ Engine.start(scene, cam, update?: (dt, time) => void, after?: () => void);  fram
 Engine.resize(cssW, cssH, dpr);  setColorLut(lut | null);  destroy();  stats;  knobs;  caps;  clock;  post
 Engine.post: { toneMapper: 'neutral' | 'aces' | 'agx' | 'none', bloom, bloomRadius, lutStrength, vignette, grain, grainSeed,
   dither, autoExposure, exposureCompensation, autoExposureMin, autoExposureMax, adaptBrighter, adaptDarker,
-  depthOfField, focusDistance, aperture, maxBlur, dynamicResolution, targetGpuMs, renderScale, sharpen, directOutput = true }
+  depthOfField, focusDistance, aperture, maxBlur, dynamicResolution, targetGpuMs, renderScale, sharpen, directOutput = false }
 createOrbit(yaw = 0.6, pitch = 0.35, dist = 6, opts?);  attachOrbit(o, el, keyTarget?);  updateOrbit(o, dt);  applyOrbit(o, cam)
 focusOrbit(o, x, y, z, dist?, time?);  stopOrbit(o)
 createFollowCamera({ anchor? = [0, 1, 0], offset? = [0, 2, 6], turnWithTarget? = false, turnTime? = 0.25, recoverTime? = 0.35, margin? = 0.2 })

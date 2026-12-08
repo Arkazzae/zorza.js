@@ -75,7 +75,8 @@ test('the dither and the colour path are the output pass\'s: exposure, tone mapp
 });
 
 function settings(change: Partial<PostSettings> = {}, lutNeutral = true): PostChain {
-  return { settings: { ...createPostSettings(), ...change }, lutNeutral } as unknown as PostChain;
+  // The defaults with the direct path turned on (it is opt-in since 0.6.0): what each other setting does to it.
+  return { settings: { ...createPostSettings(), directOutput: true, ...change }, lutNeutral } as unknown as PostChain;
 }
 
 // Every PostSettings field, by what it means to a frame drawn straight into the canvas. A field added to PostSettings
@@ -99,14 +100,14 @@ test('each post setting that needs the HDR scene colour sends the frame the HDR 
     Object.keys(createPostSettings()).sort(), [...HONOURED, ...Object.keys(HDR), 'lutStrength', ...PARAMETERS].sort(),
     'a PostSettings field is not placed: does its pass need the HDR way? (directSettingsOk, and the lists above)',
   );
-  assert.equal(directSettingsOk(settings(), 1), true, 'the defaults draw straight in');
+  assert.equal(directSettingsOk(settings(), 1), true, 'the defaults, with directOutput on, draw straight in');
   assert.equal(directSettingsOk(settings({ dither: 0, toneMapper: 'aces' }), 1), true, 'dither and the tone mapper are in the material (and scene.exposure: the frame uniform)');
   for (const [field, on] of Object.entries(HDR)) assert.equal(directSettingsOk(settings({ [field]: on } as Partial<PostSettings>), 1), false, field);
   // A parameter alone, its effect off, changes nothing.
   const other = { ...createPostSettings(), bloomRadius: 0.2, grainSeed: 7, exposureCompensation: 1, autoExposureMin: -1, autoExposureMax: 1, adaptBrighter: 1, adaptDarker: 2,
     focusDistance: 2, aperture: 0.1, maxBlur: 0.05, targetGpuMs: 8, sharpen: 1, passRepeat: 4, taaBlend: 0.3 };
   assert.deepEqual(Object.keys(other).filter((k) => (other as Record<string, unknown>)[k] !== (createPostSettings() as unknown as Record<string, unknown>)[k]).sort(), [...PARAMETERS].sort());
-  assert.equal(directSettingsOk(settings(other), 1), true, 'parameters of effects that are off');
+  assert.equal(directSettingsOk(settings({ ...other, directOutput: true }), 1), true, 'parameters of effects that are off');
   assert.equal(directSettingsOk(settings({ lutStrength: 1 } as Partial<PostSettings>, false), 1), false, 'a colour LUT');
   assert.equal(directSettingsOk(settings({ lutStrength: 0 } as Partial<PostSettings>, false), 1), true, 'a LUT at strength 0');
   assert.equal(directSettingsOk(settings({ lutStrength: 1 } as Partial<PostSettings>, true), 1), true, 'the neutral LUT');
@@ -132,16 +133,17 @@ const content = (material: MaterialDesc = { name: 'm', baseColorFactor: [1, 1, 1
 } as unknown as SceneContent);
 const KINDS = ['texture', 'bindGroup', 'bundle', 'pipeline', 'buffer', 'shaderModule', 'querySet', 'sampler'] as const;
 
-test('a scene draws straight into the canvas by default, goes the HDR way while bloom is on and comes back, allocating nothing', async () => {
+test('a scene draws straight into the canvas when directOutput is on, goes the HDR way while bloom is on and comes back, allocating nothing', async () => {
   const fake = installFakeWebGpu();
   try {
     const engine = await createEngine(fake.canvas, { tier: 'high' });
+    engine.post.directOutput = true; // opt-in since 0.6.0 (createPostSettings)
     const camera = engine.createCamera();
     lookAt(camera, 0, 2, 5, 0, 0, 0);
     const scene = await engine.createScene(content());
     let t = 0;
     engine.frame(scene, camera, t += 16);
-    assert.equal(engine.stats.direct, true, 'the default draws straight in');
+    assert.equal(engine.stats.direct, true, 'drawn straight in once directOutput is on');
     assert.ok([...fake.live].some((r) => r.kind === 'texture' && r.label === 'canvas colour msaa'), 'the MSAA target is the canvas format\'s');
     const textures = (label: string): number => [...fake.live].filter((r) => r.kind === 'texture' && r.label === label).length;
     assert.deepEqual([textures('canvas depth'), textures('depth')], [1, 0], 'before any HDR frame the pass has a depth of its own');
@@ -181,6 +183,7 @@ test('a frame goes the HDR way for what needs the scene colour: a screen hook, a
   const fake = installFakeWebGpu();
   try {
     const engine = await createEngine(fake.canvas, { tier: 'high' });
+    engine.post.directOutput = true; // opt-in since 0.6.0 (createPostSettings)
     const camera = engine.createCamera();
     lookAt(camera, 0, 2, 5, 0, 0, 0);
     let t = 0;
@@ -210,12 +213,14 @@ test('a frame goes the HDR way for what needs the scene colour: a screen hook, a
     assert.deepEqual(fake.misuse, []);
     engine.destroy();
     const clear = await createEngine(fake.canvas, { tier: 'high', transparent: true });
+    clear.post.directOutput = true; // opt-in since 0.6.0 (createPostSettings)
     const s = await clear.createScene(content());
     clear.frame(s, clear.createCamera(), 16);
     assert.equal(clear.stats.direct, false, 'a transparent canvas');
     s.destroy();
     clear.destroy();
     const low = await createEngine(fake.canvas, { tier: 'low' });
+    low.post.directOutput = true; // opt-in since 0.6.0 (createPostSettings)
     const l = await low.createScene(content());
     low.frame(l, low.createCamera(), 16);
     assert.equal(low.stats.direct, false, 'a tier that renders below full size');
@@ -230,6 +235,7 @@ test('a resize while drawing straight in: the next HDR frame makes its targets a
   const fake = installFakeWebGpu();
   try {
     const engine = await createEngine(fake.canvas, { tier: 'high' });
+    engine.post.directOutput = true; // opt-in since 0.6.0 (createPostSettings)
     const camera = engine.createCamera();
     lookAt(camera, 0, 2, 5, 0, 0, 0);
     const scene = await engine.createScene(content());
@@ -281,6 +287,7 @@ test('temporal antialiasing makes the shared depth readable for both ways: the H
   const fake = installFakeWebGpu();
   try {
     const engine = await createEngine(fake.canvas, { tier: 'medium' });
+    engine.post.directOutput = true; // opt-in since 0.6.0 (createPostSettings)
     const dev = fake.device() as unknown as { createTexture: (d: GPUTextureDescriptor) => unknown };
     const made: { label: string; usage: number; texture: unknown }[] = [];
     const create = dev.createTexture.bind(dev);
@@ -345,6 +352,7 @@ test('a direct frame after an HDR frame at a lower render scale reports full siz
   const fake = installFakeWebGpu({ width: 200, height: 100 });
   try {
     const engine = await createEngine(fake.canvas, { tier: 'high' });
+    engine.post.directOutput = true; // opt-in since 0.6.0 (createPostSettings)
     const camera = engine.createCamera();
     lookAt(camera, 0, 2, 5, 0, 0, 0);
     const scene = await engine.createScene(content());
@@ -361,6 +369,7 @@ test('a direct frame after an HDR frame at a lower render scale reports full siz
     scene.destroy();
     engine.destroy();
     const low = await createEngine(fake.canvas, { tier: 'low' });
+    low.post.directOutput = true; // opt-in since 0.6.0 (createPostSettings)
     const l = await low.createScene(content());
     assert.equal((l.internal as unknown as { direct: unknown }).direct, null, 'no FRAME_DIRECT pipelines or bundles at a tier below full size');
     l.destroy();
@@ -391,4 +400,24 @@ test('the direct pass\'s frame work (the settings test, the bundles, the dynamic
     }
   }, 4, { frames: 20000 });
   assert.ok(drawn > 0);
+});
+
+test('directOutput is off by default: a plain scene draws the HDR way until a game turns it on', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    assert.equal(engine.post.directOutput, false);
+    const scene = await engine.createScene(content());
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    engine.frame(scene, camera, 0);
+    assert.equal(engine.stats.direct, false, 'off by default');
+    engine.post.directOutput = true;
+    engine.frame(scene, camera, 16);
+    assert.equal(engine.stats.direct, true, 'opt-in');
+    scene.destroy();
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
 });

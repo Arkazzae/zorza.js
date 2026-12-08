@@ -160,6 +160,7 @@ test('taa at the low tier: targets made without a readable depth are made again 
 
 test('taa turned off: its targets go also when the frames after draw straight into the canvas', async () => {
   const { engine, fake, restore } = await start();
+  engine.post.directOutput = true; // opt-in since 0.6.0
   try {
     const scene = await engine.createScene(content());
     const camera = engine.createCamera();

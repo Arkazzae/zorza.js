@@ -181,6 +181,7 @@ async function main(): Promise<void> {
     canvas.width = W; canvas.height = H;
     document.body.append(canvas);
     const engine = await createEngine(canvas, { backend: 'webgpu', tier: 'medium', fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+    engine.post.directOutput = true; // opt-in since 0.6.0
     try {
       if (engine.backend !== 'webgpu') throw new Error(`direct-check: drawing straight into the canvas is WebGPU's; the engine started ${engine.backend}`);
       const scene = await engine.createScene(CONTENT, { mergeStatics: false });

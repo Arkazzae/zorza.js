@@ -157,7 +157,7 @@ export function createAdapter(): Adapter {
       legacyFk = o.params.get('fk') === '1';
       parity = o.params.get('parity') === '1';
       streaming = o.params.get('scene') === 'stream';
-      const direct = o.params.get('direct') ?? '1';
+      const direct = o.params.get('direct') ?? '0';
       // The comparison engines do not dither: every row draws without Zorza's 8-bit dither unless dither=1 asks for it.
       const dither = o.params.get('dither') ?? '0';
       if (dither !== '0' && dither !== '1') throw new Error('dither expects 0 or 1');
@@ -206,8 +206,8 @@ export function createAdapter(): Adapter {
           ? 'dither=1: Zorza\'s default 8-bit dither kept (±1 LSB triangular, PostSettings.dither 1)'
           : 'dither off (PostSettings.dither 0), as three.js, Babylon.js and PlayCanvas draw by default; zorza:dither=1 keeps Zorza\'s default');
         notes.push(direct === '1'
-          ? 'direct=1 (default): a frame that needs nothing from the HDR scene colour tone-maps in its solids and draws straight into the canvas (PostSettings.directOutput); info().direct says whether the last frame did'
-          : 'direct=0: every frame draws the HDR scene colour and the output pass (PostSettings.directOutput off)');
+          ? 'direct=1: a frame that needs nothing from the HDR scene colour tone-maps in its solids and draws straight into the canvas (PostSettings.directOutput); info().direct says whether the last frame did'
+          : 'direct=0 (default, as the engine): every frame draws the HDR scene colour and the output pass (PostSettings.directOutput off)');
       }
       const quality = TIERS[tier as Tier];
       notes.push(`tier ${tier}: MSAA ${quality.msaa}×, anisotropy ${quality.anisotropy}, opaqueColor ${opaqueColor ?? quality.opaqueColor}; ${direct === '1' ? 'straight into the canvas when no setting needs it, else ' : ''}HDR scene colour (${engine.stats.colorFormat}) + PBR Neutral output`);
