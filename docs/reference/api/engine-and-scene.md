@@ -71,7 +71,7 @@ The WebGL 2 renderer is incomplete. It draws metallic-roughness and unlit materi
 | `pick` | none | `{ meshes: (string \| number)[] }` (`PickOptions`): meshes `scene.pick` can hit. See [Mesh picking](#mesh-picking) |
 | `lines` | `false` | `true` makes what points and lines draw with (WebGPU pipelines, WebGL 2 programs) while the scene loads and enables `scene.createLines`. See [Points and lines](#points-and-lines) |
 | `hooks` | none | `HookDesc[]`: portable shader hooks the scene's materials may name (`MaterialDesc.hook`). See [Portable shader hooks](#portable-shader-hooks) |
-| `shaders` | none | `ShaderDesc[]`: custom material definitions the scene's materials may name (`MaterialDesc.shader`). See [Custom material definitions](#custom-material-definitions). WebGPU only |
+| `shaders` | none | `ShaderDesc[]`: custom material definitions the scene's materials may name (`MaterialDesc.shader`). See [Custom material definitions](#custom-material-definitions). WebGL 2 draws each with its `compat` stand-in |
 | `screen` | none | `ScreenHookDesc`: a screen hook the output pass runs for this scene. See [Screen hooks](#screen-hooks). WebGPU only |
 | `screenParams` | none | Values of the screen hook's parameters by name: a number for an `f32`, 2–4 numbers for a vector; 0 where unset. Change them with `setScreenParam` |
 | `editable` | `false` | `true` keeps what scene edits need and enables `scene.edit()`. See [Scene edits](#scene-edits). A scene that is never edited draws as it would without the option |
@@ -217,7 +217,7 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'pillar
 | `name` | Unique in the engine among hooks and definitions for its life. A later scene may register it again only with the same description |
 | `wgsl` | `fn vertex(v: MaterialVertexIn) -> MaterialVertexOut` and `fn fragment(f: MaterialFragmentIn) -> vec4f`, with any helper functions, structs and constants. A masked definition also has `fn coverage(f: MaterialFragmentIn) -> f32` |
 | `maxDisplacement` | Required: how far the vertex program moves a vertex from where the mesh puts it, in the mesh's units at scale 1 (0 when it does not). Culling bounds grow by it |
-| `compat` | Required: `'omit'` or the name of a material hook (`SceneOptions.hooks`) that stands in for the definition where it cannot run. Parameters that both declare must have one type |
+| `compat` | Required: `'omit'` or the name of a material hook (`SceneOptions.hooks`) that stands in for the definition where it cannot run, as on WebGL 2. Parameters that both declare must have one type |
 | `blend` | Default `'opaque'`. `'mask'` draws where `coverage` is at least the material's `alphaCutoff` and discards the rest, in its shadow too. `'premultiplied'` blends the fragment's `(rgb · a, a)`, and its materials draw with the blended ones |
 | `cull` | Default `'back'`. `'none'` draws both faces (`f.front`) |
 | `castShadows` | Default `false`. For opaque and masked definitions: the shadow pass runs the vertex program with the light's view, and a masked definition's coverage |
@@ -230,7 +230,8 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'pillar
 - `MaterialFragmentIn` holds `world`, `normal` (facing the viewer), `view`, `front`, `time`, `user`, `tint` (the instance's tint, `Scene.setTint`), `params` and `varyings`. `shade(f, s)` lights a `MaterialSurface` (`base`, `normal`, `roughness`, `metallic`, `occlusion`, `emissive`) with the engine's lights, shadows, environment and ambient.
 - A masked definition's `coverage` runs before its fragment program, on the same `f`, and the fragment is discarded where the coverage is below the material's `alphaCutoff` (default 0.5). The instance's tint applies only where the definition reads it: to cut and colour as the engine's mask materials do, multiply `f.tint.a` into the coverage and `f.tint.rgb` into the colour. In the shadow pass the coverage sees the light's fragment: `view` is its normal and `shade` returns `s.base`, so coverage that should cut the same holes in the shadow must not depend on either.
 - A material that names a definition takes its blend and cull. It takes no engine textures or extensions. Materials of one definition share pipelines and draws. Values differ per material, and `user` values per instance. A masked definition's materials keep their own `alphaCutoff`.
-- Not yet supported: cull `'front'`, procedural geometry, attributes and instance fields, display-space fog, definitions in scene edits, and definitions on WebGL 2 (`createScene` refuses them there).
+- On WebGL 2 a definition's program does not run: `createScene` checks the definition as WebGPU does, then draws each material naming it with its `compat` stand-in. A material hook draws it with the definition's blend, cull and fog, and with the material's `hookParams` and `hookTextures` that the hook declares. `'omit'` draws nothing there: its fragments are discarded, so it leaves no colour, depth or shadow, though its draws are made, and the engine reports it once through `EngineOptions.onError`.
+- Not yet supported: cull `'front'`, procedural geometry, attributes and instance fields, display-space fog, and definitions in scene edits.
 
 A masked definition that dissolves its mesh, and its shadow with it, as a parameter rises:
 

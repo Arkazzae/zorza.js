@@ -45,6 +45,7 @@ import {
   type HookRegistry,
 } from './hooks.ts';
 import { isShaderDef } from './hook-core.ts';
+import { HOOK_ENGINE_NAMES } from './hook-engine-names.ts';
 import { REGION_HOOK } from './material-layout.ts';
 import { materialFeatures } from './materials.ts';
 import { WGSL_RESERVED } from './struct-layout.ts';
@@ -313,22 +314,111 @@ export function withShaderMaterials(content: ResolvedContent, defs: readonly Sha
   const byName = new Map(defs.map((d) => [d.name, d]));
   const out = materials.map((m, i): ResolvedMaterial => {
     if (m.shader === undefined) return m;
-    const where = `material ${i} (${m.name})`;
-    if (typeof m.shader !== 'string') fail(`${where}: shader must be the name of a definition the scene registers`);
-    const def = byName.get(m.shader);
-    if (def === undefined) fail(`${where}: shader '${m.shader}' is not one of the scene's definitions (SceneOptions.shaders)`);
-    if (m.hook !== undefined) fail(`${where}: names both a hook and a shader definition; a definition is the whole program`);
-    if (fog === 'srgb') fail(`${where}: shader '${m.shader}': not in a scene with display-space fog yet`);
-    if (materialFeatures(m, null, false) !== 0) {
-      fail(`${where}: shader '${m.shader}' shades it, so it takes no engine textures, unlit, specular, transmission or other extension; give the definition's textures (hookTextures) and parameters (hookParams)`);
+    const { def, alphaMode, doubleSided } = definitionOf(m, i, byName, fog);
+    return { ...m, hook: def.name, alphaMode, doubleSided, ...(def.shader.fog ? {} : { fog: false }) } as ResolvedMaterial;
+  });
+  return { ...content, materials: out };
+}
+
+/**
+ * The definition material i names, and the alpha mode and sidedness it takes from it; refuses, naming the material, a
+ * name the scene does not register, a hook beside it, display-space fog, engine textures or extensions, and an alpha
+ * mode or sidedness the definition does not have. Both backends check a material this way.
+ */
+function definitionOf(
+  m: ResolvedMaterial, i: number, byName: ReadonlyMap<string, Omit<ShaderDef, 'id'>>, fog: FogSpace | null,
+): { def: Omit<ShaderDef, 'id'>; alphaMode: 'opaque' | 'mask' | 'blend'; doubleSided: boolean } {
+  const where = `material ${i} (${m.name})`;
+  if (typeof m.shader !== 'string') fail(`${where}: shader must be the name of a definition the scene registers`);
+  const def = byName.get(m.shader);
+  if (def === undefined) fail(`${where}: shader '${m.shader}' is not one of the scene's definitions (SceneOptions.shaders)`);
+  if (m.hook !== undefined) fail(`${where}: names both a hook and a shader definition; a definition is the whole program`);
+  if (fog === 'srgb') fail(`${where}: shader '${m.shader}': not in a scene with display-space fog yet`);
+  if (materialFeatures(m, null, false) !== 0) {
+    fail(`${where}: shader '${m.shader}' shades it, so it takes no engine textures, unlit, specular, transmission or other extension; give the definition's textures (hookTextures) and parameters (hookParams)`);
+  }
+  const s = def.shader;
+  const alphaMode = s.blend === 'premultiplied' ? 'blend' : s.blend;
+  if (m.alphaMode !== 'opaque' && m.alphaMode !== alphaMode) {
+    fail(`${where}: alphaMode '${m.alphaMode}', but shader '${m.shader}' blends '${s.blend}'${m.alphaMode === 'mask' ? " (a masked definition declares blend 'mask' and fn coverage)" : ''}`);
+  }
+  if (m.doubleSided && s.cull === 'back') fail(`${where}: doubleSided, but shader '${m.shader}' culls back faces`);
+  return { def, alphaMode, doubleSided: s.cull === 'none' };
+}
+
+// ---------------------------------------------------------------------------
+// WebGL 2: the compat stand-in (slice 2.3)
+
+/**
+ * The names the WGSL forward modules with fog and with the extended features declare beyond HOOK_ENGINE_NAMES
+ * (renderer.ts shaderEngineNames is engineModuleNames of those and of the plain forward and depth modules): with that
+ * list, the names a definition may not take, written out so that WebGL 2, which loads no WGSL, refuses the definitions
+ * WebGPU refuses. test/render/material-shaders.test.ts holds the two equal.
+ */
+export const SHADER_ENGINE_NAMES_BEYOND_HOOKS: readonly string[] = ['fogFactor', 'applyFog', 'UNLIT', 'VERTEX_COLOR'];
+
+/** Per engine (its hook registry): the definitions WebGL 2 has checked, by name, and the 'omit' ones it reported. */
+const glDefinitions = new WeakMap<HookRegistry, { readonly byName: Map<string, Omit<ShaderDef, 'id'>>; readonly reported: Set<string> }>();
+
+/**
+ * WebGL 2 (RFC 20 rung 2 slice 2.3): the content with each material naming a definition (of `opts.shaders`) made its
+ * compat stand-in, after the scene's hooks are registered in `reg`; `sceneFog` is the scene's fog. The definitions are checked as WebGPU checks them (the description,
+ * its source by the portable subset, its compat against the registry, a name kept for the engine's life with one
+ * description), but never compiled: WebGL 2 does not draw their programs. A material naming one whose compat is a
+ * material hook becomes a hooked material of that hook, with the definition's blend, cull and fog, and with the
+ * parameters (hookParams) and textures (hookTextures) of the material's that the hook declares. One whose compat is
+ * 'omit' draws nothing: its fragments are all discarded (a mask material of alpha 0), so it leaves no colour, depth
+ * or shadow, though its draws are made; each such definition is named once per engine through `record.onError`
+ * (the WebGL 2 context record's; else the console), not counted as a GPU error.
+ */
+export function compatContent(
+  content: ResolvedContent, opts: { readonly shaders?: unknown }, reg: HookRegistry, sceneFog: { readonly space: FogSpace } | null,
+  record: { readonly onError: ((message: string) => void) | null },
+): ResolvedContent {
+  // The notice is no GPU error: it goes to onError (else the console) without the record's count (stats.gpuErrors).
+  const report = (m: string): void => { if (record.onError !== null) record.onError(m); else console.error('[zorza gl]', m); };
+  const descs = opts.shaders, fog = sceneFog?.space ?? null;
+  const materials = content.materials ?? DEFAULT_MATERIALS;
+  if (descs === undefined && !materials.some((m) => m.shader !== undefined)) return content;
+  if (descs !== undefined && !Array.isArray(descs)) fail('shaders: expected an array of shader definitions');
+  let engine = glDefinitions.get(reg);
+  if (engine === undefined) glDefinitions.set(reg, engine = { byName: new Map(), reported: new Set() });
+  const names = new Set([...HOOK_ENGINE_NAMES, ...SHADER_ENGINE_NAMES_BEYOND_HOOKS]);
+  const scene = new Map<string, Omit<ShaderDef, 'id'>>();
+  for (const d of (descs ?? []) as ShaderDesc[]) {
+    const c = checkShaderDesc(d, names);
+    if (scene.has(c.name)) fail(`shaders: '${c.name}' is given twice`);
+    const known = engine.byName.get(c.name);
+    if (reg.byName.has(c.name) || (known !== undefined && !sameShader({ ...known, id: 0 }, c))) {
+      fail(`shader ${c.name}: ${known !== undefined ? 'another scene registered this name with other source or options' : 'a hook has this name'}; hooks and definitions keep their name for the engine's life`);
     }
-    const s = def.shader;
-    const alphaMode = s.blend === 'premultiplied' ? 'blend' : s.blend;
-    if (m.alphaMode !== 'opaque' && m.alphaMode !== alphaMode) {
-      fail(`${where}: alphaMode '${m.alphaMode}', but shader '${m.shader}' blends '${s.blend}'${m.alphaMode === 'mask' ? " (a masked definition declares blend 'mask' and fn coverage)" : ''}`);
+    checkCompat(reg, c);
+    scene.set(c.name, c);
+  }
+  for (const c of scene.values()) engine.byName.set(c.name, c);
+  if (!materials.some((m) => m.shader !== undefined)) return content;
+  const out = materials.map((m, i): ResolvedMaterial => {
+    if (m.shader === undefined) return m;
+    const { def, alphaMode, doubleSided } = definitionOf(m, i, scene, fog);
+    const { shader: _, hookParams, hookTextures, ...rest } = m;
+    if (def.shader.compat === 'omit') {
+      if (!engine.reported.has(def.name)) {
+        engine.reported.add(def.name);
+        report(`shader '${def.name}': its compat is 'omit', so its materials draw nothing on WebGL 2`);
+      }
+      return { ...rest, baseColorFactor: [0, 0, 0, 0], alphaMode: 'mask', alphaCutoff: 0.5, doubleSided } as ResolvedMaterial;
     }
-    if (m.doubleSided && s.cull === 'back') fail(`${where}: doubleSided, but shader '${m.shader}' culls back faces`);
-    return { ...m, hook: def.name, alphaMode, doubleSided: s.cull === 'none', ...(s.fog ? {} : { fog: false }) } as ResolvedMaterial;
+    const stand = reg.byName.get(def.shader.compat)!;
+    const pick = <T>(given: Readonly<Record<string, T>> | undefined, keep: readonly string[]): Record<string, T> | undefined => {
+      if (given === undefined) return undefined;
+      const kept = Object.entries(given).filter(([k]) => keep.includes(k));
+      return kept.length === 0 ? undefined : Object.fromEntries(kept);
+    };
+    const params = pick(hookParams, stand.params.map((p) => p.name)), textures = pick(hookTextures, stand.textures);
+    return {
+      ...rest, hook: stand.name, alphaMode, doubleSided, ...(def.shader.fog ? {} : { fog: false }),
+      ...(params === undefined ? {} : { hookParams: params }), ...(textures === undefined ? {} : { hookTextures: textures }),
+    } as ResolvedMaterial;
   });
   return { ...content, materials: out };
 }

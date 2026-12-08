@@ -1,4 +1,4 @@
-// GPU check of custom material definitions (RFC 20 rung 2, slices 2.1 and 2.2; src/render/material-shaders.ts): each case draws
+// GPU check of custom material definitions (RFC 20 rung 2, slices 2.1, 2.2 and 2.3; src/render/material-shaders.ts): each case draws
 // a scene whose materials name a definition and a scene of engine materials that should give the same image, from
 // fresh engines on canvases of their own, at tiers medium (MSAA, shadow maps) and low, and the frames must agree to
 // the bit. The cases:
@@ -20,6 +20,11 @@
 //               the panel and its shadow where the cells went;
 //   tinted      the masked panel with an instance tint, a definition reading MaterialFragmentIn.tint into its colour
 //               and coverage against the engine's mask material, which multiplies the tint into both.
+// With ?backend=webgl2 the page checks the compat stand-in instead (slice 2.3; WebGL 2 draws no definition's program):
+//   compat      every material naming a definition whose compat is a material hook, against the same scene with the
+//               materials naming that hook directly, with the values it declares: to the bit;
+//   omit        the lamp box's material naming a definition whose compat is 'omit', against the scene without the
+//               lamp box: to the bit, shadow included; the omission is reported once (EngineOptions.onError).
 // At tier medium the frames agree to the bit. At tier low (no MSAA, the scene upscaled from 0.85 with sharpening) the
 // ball's curved surface differs by up to 4 in 8 bits on a few pixels (at most 16 of 76 800 measured): the compiler
 // rounds the definition's world, normal and clip position, the same expressions as the engine's in other functions,
@@ -35,6 +40,7 @@ import { lookAt } from '../../src/scene/camera.ts';
 import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 
 const W = 320, H = 240, FIXED_DT = 0.25, FRAMES = 3;
+const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 type Tier = 'low' | 'medium';
 
 const geometryMesh = (name: string, g: ReturnType<typeof box>): ReturnType<typeof buildMesh> =>
@@ -166,6 +172,12 @@ interface Panel {
   readonly tint?: readonly number[];
 }
 
+/** The stand-in hook of the compat cases: the base colour from its parameters, the rest as the engine's surface. */
+const STANDIN = {
+  name: 'standin', params: { base: 'vec4f' },
+  wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn {\n  var o = s;\n  o.base = s.params.base.rgb;\n  return o;\n}',
+};
+
 interface Shot {
   readonly tier: Tier;
   /** A panel in front of the boxes, with its material (index 5) and texture 0 (HOLES). */
@@ -178,17 +190,21 @@ interface Shot {
   readonly options?: SceneOptions;
   /** Spawn this many boxes on materials 1 and 2 in turn. */
   readonly spawns?: number;
+  /** Changes the scene's content before it is built. */
+  readonly edit?: (c: { materials: Record<string, unknown>[]; statics: Record<string, unknown>[] }) => void;
 }
 
-let late = 0, dynamicDraws = 0;
+let late = 0, dynamicDraws = 0, gpuErrors = 0;
+/** What the engines reported through EngineOptions.onError. */
+const reported: string[] = [];
 
 async function shot(s: Shot): Promise<Uint8ClampedArray> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  // Definitions draw on WebGPU only so far: a start on another backend fails the page rather than pass without them.
-  const engine = await createEngine(canvas, { backend: 'webgpu', tier: s.tier, fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
-  if (engine.backend !== 'webgpu') { engine.destroy(); throw new Error(`material-shader-check needs WebGPU, and the engine started ${engine.backend}`); }
+  // The backend the page asks for, or a failure: a start on another backend must not pass in its place.
+  const engine = await createEngine(canvas, { backend: BACKEND, tier: s.tier, fixedDt: FIXED_DT, maxDpr: 1, onError: (m: string) => { reported.push(m); } } as Parameters<typeof createEngine>[1]);
+  if (engine.backend !== BACKEND) { engine.destroy(); throw new Error(`material-shader-check?backend=${BACKEND} started ${engine.backend}`); }
   // The frames this page compares are drawn different ways otherwise (direct-pass.ts): keep every one HDR.
   engine.post.directOutput = false;
   try {
@@ -222,6 +238,7 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
         { kind: 'point', position: [0, 2, 2], color: [0.4, 0.6, 1], intensity: 8, range: 8 },
       ],
     } as unknown as SceneContent;
+    s.edit?.(content as unknown as Parameters<NonNullable<Shot['edit']>>[0]);
     const shaders = [PLAIN, CLEAR, LIFT, SIDED, MASKED, TINTED, DISSOLVE].filter((d) => s.options?.shaders === undefined && JSON.stringify(content.materials).includes(`"shader":"${d.name}"`));
     const scene = await engine.createScene(content, { mergeStatics: false, ...(shaders.length > 0 ? { shaders } : {}), ...s.options });
     for (let k = 0; k < (s.spawns ?? 0); k++) {
@@ -237,6 +254,7 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
     }
     late = engine.stats.lateCompiles;
     dynamicDraws = engine.stats.dynamicDraws;
+    gpuErrors = engine.stats.gpuErrors;
     scene.destroy();
     return pixels!;
   } finally {
@@ -261,7 +279,49 @@ function agree(tier: Tier, a: Uint8ClampedArray, b: Uint8ClampedArray): { pass: 
   return { ...d, pass: tier === 'medium' ? d.pixels === 0 : d.maxDiff <= LOW_SLACK.diff && d.pixels <= LOW_SLACK.pixels };
 }
 
+/** WebGL 2: the compat stand-in (slice 2.3). */
+async function compatCases(): Promise<void> {
+  for (const tier of ['medium', 'low'] as const) {
+    // Compat: the materials of a definition whose compat is STANDIN, against the materials naming STANDIN directly.
+    const standIn = { ...PLAIN, name: 'plainstand', compat: 'standin' }, sidedStand = { ...SIDED, name: 'sidedstand', compat: 'standin' };
+    const naming = (shader: boolean) => (c: Parameters<NonNullable<Shot['edit']>>[0]): void => {
+      for (const m of c.materials) {
+        if (m.shader === undefined) continue;
+        const base = (m.hookParams as { base: number[] }).base;
+        if (shader) m.shader = m.name === 'card' ? 'sidedstand' : 'plainstand';
+        else { delete m.shader; m.hook = 'standin'; m.hookParams = { base }; if (m.name === 'card') m.doubleSided = true; }
+      }
+    };
+    const viaCompat = await shot({ tier, shader: 'plain', spawns: 2, edit: naming(true), options: { mergeStatics: false, hooks: [STANDIN], shaders: [standIn, sidedStand] } as unknown as SceneOptions });
+    const compatLate = late;
+    const viaHook = await shot({ tier, shader: 'plain', spawns: 2, edit: naming(false), options: { mergeStatics: false, hooks: [STANDIN] } as unknown as SceneOptions });
+    const engineMaterials = await shot({ tier, shader: null, spawns: 2 });
+    const dc = diffImages(viaCompat, viaHook, W);
+    check(`compat ${tier}`, dc.pixels === 0 && compatLate === 0 && diffImages(viaHook, engineMaterials, W).pixels > 1000, { ...dc, late: compatLate });
+
+    // Omit: the lamp box's material names a definition whose compat is 'omit', against the scene without the lamp box.
+    const gone = { ...PLAIN, name: 'gone', compat: 'omit' };
+    reported.length = 0;
+    const omitted = await shot({ tier, shader: null, edit: (c) => { c.materials[3] = { name: 'lamp', shader: 'gone', hookParams: { base: [1, 1, 1, 1] } }; }, options: { mergeStatics: false, shaders: [gone] } as unknown as SceneOptions });
+    const omittedLate = late, omittedErrors = gpuErrors;
+    const without = await shot({ tier, shader: null, edit: (c) => { c.statics.splice(3, 1); } });
+    const withLamp = await shot({ tier, shader: null });
+    const dm = diffImages(omitted, without, W);
+    const once = reported.filter((m) => m.includes("compat is 'omit'")).length;
+    check(`omit ${tier}`, dm.pixels === 0 && omittedLate === 0 && omittedErrors === 0 && once === 1 && diffImages(without, withLamp, W).pixels > 500,
+      { ...dm, late: omittedLate, once, gpuErrors: omittedErrors });
+  }
+}
+
 async function main(): Promise<void> {
+  if (BACKEND === 'webgl2') {
+    await compatCases();
+    finishChecks();
+    const g = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;
+    const tock = (): void => { g.frame++; requestAnimationFrame(tock); };
+    requestAnimationFrame(tock);
+    return;
+  }
   for (const tier of ['medium', 'low'] as const) {
     const plain = await shot({ tier, shader: null, spawns: 2 });
     const lit = await shot({ tier, shader: 'plain', spawns: 2 });

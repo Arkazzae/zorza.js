@@ -16,9 +16,10 @@ import { resolveMaterial, type ResolvedContent } from '../../src/render/content-
 import { EDIT_DESC_CHECKS } from '../../src/render/edit-checks.ts';
 import { CUSTOM_VARIANT_FIRST } from '../../src/render/forward-variants.ts';
 import { hookGlsl } from '../../src/render/gl/wgsl-glsl.ts';
-import { createHookRegistry, type HookDef, type HookDesc } from '../../src/render/hooks.ts';
+import { checkHookDesc, createHookRegistry, type HookDef, type HookDesc } from '../../src/render/hooks.ts';
+import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import {
-  checkCompat, checkShaderDesc, isShaderDef, shaderDepthWgsl, shaderForwardWgsl, TINT_LOCATION, VARYING_LOCATION, withShaderMaterials, type ShaderDef, type ShaderDesc,
+  checkCompat, checkShaderDesc, compatContent, isShaderDef, SHADER_ENGINE_NAMES_BEYOND_HOOKS, shaderDepthWgsl, shaderForwardWgsl, TINT_LOCATION, VARYING_LOCATION, withShaderMaterials, type ShaderDef, type ShaderDesc,
 } from '../../src/render/material-shaders.ts';
 import { shaderEngineNames } from '../../src/render/renderer.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
@@ -172,11 +173,72 @@ test('on the device: a definition\'s pipelines compile at load from its texts, o
     engine.destroy();
     fake.restore();
   }
+});
+
+test('the names a definition may not take are written out for WebGL 2 as the WGSL declares them', () => {
+  // On a mismatch, write the names shaderEngineNames() has beyond HOOK_ENGINE_NAMES into SHADER_ENGINE_NAMES_BEYOND_HOOKS.
+  assert.deepEqual([...HOOK_ENGINE_NAMES, ...SHADER_ENGINE_NAMES_BEYOND_HOOKS].sort(), [...NAMES].sort());
+});
+
+const STAND: HookDesc = {
+  name: 'stand', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn {\n  var o = s;\n  o.base = s.params.base.rgb;\n  return o;\n}',
+  params: { base: 'vec4f' }, textures: ['detail'],
+};
+
+test('WebGL 2 draws a material naming a definition with its compat stand-in: a hook with the values it declares, or nothing', () => {
+  const reg = createHookRegistry();
+  const stand = { id: 1, ...checkHookDesc(STAND, new Set(HOOK_ENGINE_NAMES)) } as HookDef;
+  reg.list.push(stand); reg.byName.set('stand', stand);
+  const content = (materials: Record<string, unknown>[]): ResolvedContent => ({
+    meshes: [], textures: [], statics: [], lights: [], materials: materials.map((m, i) => resolveMaterial(m as never, i)),
+  }) as unknown as ResolvedContent;
+  const reports: string[] = [];
+  const report = { onError: (m: string): void => { reports.push(m); } };
+  const shaders = [{ ...PLAIN, compat: 'stand', cull: 'none' as const, fog: false }, { ...PLAIN, name: 'gone', compat: 'omit' }];
+  const out = compatContent(content([
+    { name: 'a', shader: 'plain', hookParams: VALUES, hookTextures: { detail: 0, other: 1 } }, { name: 'b', shader: 'gone', hookParams: VALUES }, { name: 'c' },
+  ]), { shaders }, reg, null, report);
+  const [a, b, c] = out.materials;
+  assert.deepEqual([a.hook, a.shader, a.hookParams, a.hookTextures, a.doubleSided, a.fog], ['stand', undefined, { base: VALUES.base }, { detail: 0 }, true, false]);
+  assert.deepEqual([b.hook, b.shader, b.hookParams, b.baseColorFactor, b.alphaMode, b.alphaCutoff], [undefined, undefined, undefined, [0, 0, 0, 0], 'mask', 0.5]);
+  assert.deepEqual([c.name, c.hook, c.shader], ['c', undefined, undefined]);
+  assert.deepEqual(reports, ["shader 'gone': its compat is 'omit', so its materials draw nothing on WebGL 2"]);
+  // Another scene of the same engine: the same definitions are taken, and 'omit' is not reported again.
+  compatContent(content([{ name: 'b', shader: 'gone' }]), { shaders }, reg, null, report);
+  assert.equal(reports.length, 1);
+  // What WebGPU refuses, WebGL 2 refuses with the same words.
+  const bad = (descs: unknown, materials: Record<string, unknown>[], re: RegExp, space: 'hdr' | 'srgb' | null = null): void => {
+    assert.throws(() => compatContent(content(materials), { shaders: descs }, reg, space === null ? null : { space }, report), re);
+  };
+  bad([{ ...PLAIN, wgsl: PLAIN.wgsl.replace('p.pbr.y, 1.0,', 'p.pbr.y, 0.5,'), compat: 'stand', cull: 'none', fog: false }], [], /another scene registered this name with other source/);
+  bad([{ ...PLAIN, name: 'stand' }], [], /a hook has this name/);
+  bad([{ ...PLAIN, name: 'lost', compat: 'nobody' }], [], /compat 'nobody' is neither 'omit' nor a material hook/);
+  bad([{ ...PLAIN, name: 'clash', wgsl: `fn applyFog(c: vec4f) -> vec4f { return c; }\n${PLAIN.wgsl}` }], [], /'applyFog' is a name of the engine's shaders/);
+  bad(undefined, [{ name: 'x', shader: 'plain' }], /shader 'plain' is not one of the scene's definitions/);
+  bad(shaders, [{ name: 'x', shader: 'plain', baseColorTexture: 0 }], /takes no engine textures/);
+  bad(shaders, [{ name: 'x', shader: 'gone' }], /display-space fog/, 'srgb');
+  const plainContent = content([{ name: 'c' }]);
+  assert.equal(compatContent(plainContent, {}, reg, null, report), plainContent, 'content without definitions is returned as it is');
+});
+
+test('on WebGL 2 a scene with definitions loads: the stand-in hook\'s program draws one material, and an omitted one is reported once', async () => {
   const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
-  const glEngine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  const errors: string[] = [];
+  const glEngine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60, onError: (m) => { errors.push(m); } });
   try {
-    await assert.rejects(glEngine.createScene(sceneContent({ shader: 'plain' }), { shaders: [PLAIN] }), /drawn on WebGPU only so far/);
-    await assert.rejects(glEngine.createScene(sceneContent({ shader: 'plain' })), /drawn on WebGPU only so far/);
+    const camera = glEngine.createCamera();
+    const scene = await glEngine.createScene(sceneContent({ shader: 'plain', hookParams: VALUES }, [{ name: 'gone', shader: 'gone', hookParams: VALUES }]),
+      { mergeStatics: false, hooks: [{ ...STAND, textures: undefined }], shaders: [{ ...PLAIN, compat: 'stand' }, { ...PLAIN, name: 'gone', compat: 'omit' }] });
+    const sources = gl.named('shaderSource').map((c) => c[2] as string);
+    assert.ok(sources.some((s) => s.includes('Surface s = hookSurfaceApply(sampleSurface(gl_FrontFacing));')), 'the stand-in hook is composed');
+    scene.spawn(1, { materials: [2] });
+    glEngine.frame(scene, camera, 16);
+    assert.deepEqual(errors.filter((e) => e.includes("compat is 'omit'")), ["shader 'gone': its compat is 'omit', so its materials draw nothing on WebGL 2"]);
+    assert.equal(glEngine.stats.gpuErrors, 0, 'the notice is not counted as a GPU error');
+    assert.equal(glEngine.stats.lateCompiles, 0);
+    scene.destroy();
+    await assert.rejects(glEngine.createScene(sceneContent({ shader: 'plain' })), /shader 'plain' is not one of the scene's definitions/);
+    assert.deepEqual(gl.misuse, []);
   } finally {
     glEngine.destroy();
   }

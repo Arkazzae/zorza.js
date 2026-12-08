@@ -516,7 +516,7 @@ export async function buildGlScene(
   host: GlSceneHost, mem: GpuMemory, source: SceneContent, opts: SceneOptions & { particles?: unknown }, environment: GlEnvironmentBinding,
 ): Promise<GlRenderScene> {
   const t0 = performance.now();
-  const content = resolveContent(source);
+  let content = resolveContent(source);
   const glassFallback = host.glassFallback();
   checkContent(content, opts, host.programs.rangeCompressed, glassFallback);
   checkStatics(content);
@@ -552,6 +552,8 @@ export async function buildGlScene(
       if (problem !== null) fail(`createScene: hook '${def.name}' has ${problem}, ${GL_REFUSES}`);
     }
     hookMap = new Map(tools.hooks.registerHooks(host.programs.hooks, hookDescs, engineNames).map(h => [h.name, h]));
+    // Rung-2 definitions draw with their compat stand-in here (material-shaders.ts compatContent): a hook, or nothing.
+    content = tools.shaders.compatContent(content, opts, host.programs.hooks, fog, host.record);
     // The hooks the scene's line sets may name (SceneOptions.lineHooks), checked as on WebGPU (line-hooks.ts).
     lineHooks = tools.lines.lineHooksOf(opts, hookMap);
   }
