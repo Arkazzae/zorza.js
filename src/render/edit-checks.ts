@@ -4,6 +4,7 @@
 // What depends on the device (a texture's size against the tier, a block format the device lacks) is the backend's
 // prepare to refuse.
 
+import { checkVisibilityBits } from '../scene/views.ts';
 import { fail } from '../core/assert.ts';
 import { resolveMaterial, resolveTexture } from './content-defaults.ts';
 import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from './content-types.ts';
@@ -46,6 +47,7 @@ export const EDIT_DESC_CHECKS = {
   },
   static(desc: StaticInstanceDesc, index: number): void {
     if (desc.position !== undefined) finite(desc.position, 3, `static ${index}: position`);
+    if (desc.visibility !== undefined) checkVisibilityBits(desc.visibility, `static ${index}`);
     if (desc.rotation !== undefined) finite(desc.rotation, 4, `static ${index}: rotation`);
     if (desc.scale !== undefined) checkStaticScale(desc.scale, index);
   },

@@ -33,6 +33,7 @@ import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } fro
 import { freeArenaMesh, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
 import { forwardVariantsFor, variantWord } from '../forward-variants.ts';
 import { checkImpostorEdit } from '../impostor-checks.ts';
+import { checkViewTargetEdit } from '../view-edits.ts';
 import { hookMeshProblem } from '../hook-streams.ts';
 import type { FogSpace } from '../fog.ts';
 import {
@@ -261,6 +262,8 @@ export async function prepareGlEdit(scene: GlRenderScene, plan: EditPlan): Promi
   const edits = editsOf(scene), host = edits.host;
   // An impostor it adds draws only on an impostor quad, as at createScene (impostor-checks.ts).
   checkImpostorEdit(plan, edits.meshes, edits.materials);
+  // It keeps the scene's view targets as its build recorded them (view-edits.ts).
+  checkViewTargetEdit(plan, new Set(scene.viewTargets.map((t) => t.index)), edits.meshes, edits.materials);
   const mem = createMemory(scene.mem);
   try {
     // The vertex updates' runs, checked first: one this backend cannot apply fails before any GPU work.

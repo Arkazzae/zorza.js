@@ -520,8 +520,8 @@ export async function buildGlScene(
   const glassFallback = host.glassFallback();
   checkContent(content, opts, host.programs.rangeCompressed, glassFallback);
   checkStatics(content);
-  // Visibility bits and view targets (camera views, view-targets.ts): checked, and not yet in editable scenes.
-  checkViewContent(content, opts.editable === true);
+  // Visibility bits and view targets (camera views, view-targets.ts): checked; an edit keeps them (view-edits.ts).
+  checkViewContent(content);
   // Baked impostors: on impostor quads only (impostor-checks.ts), as on WebGPU; the check loads only for a scene with one.
   if (content.materials.some(m => impostorFeatures(m) !== 0)) {
     (await import('../impostor-checks.ts')).checkImpostorContent(content.meshes, content.statics, content.materials);

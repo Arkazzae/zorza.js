@@ -52,6 +52,7 @@ import { padMeshBounds, type Renderer, type RenderScene, type SceneEdits } from 
 import { uploadTextures } from './texture-upload.ts';
 import { hookMeshProblem } from './hook-streams.ts';
 import { checkImpostorEdit } from './impostor-checks.ts';
+import { checkViewTargetEdit } from './view-edits.ts';
 
 /** The plan fields the WebGPU backend applies (RFC 22's table). */
 export const WEBGPU_EDIT_FIELDS: readonly EditField[] = [
@@ -421,7 +422,11 @@ function contentMaterial(scene: RenderScene, plan: EditPlan, m: PreparedMaterial
 export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: EditPlan): Promise<WebGpuPreparedEdit> {
   checkApplied(plan, WEBGPU_EDIT_FIELDS, 'WebGPU');
   // An impostor it adds draws only on an impostor quad, as at createScene (impostor-checks.ts).
-  if (scene.edits != null) checkImpostorEdit(plan, scene.edits.meshes, scene.edits.materials);
+  if (scene.edits != null) {
+    checkImpostorEdit(plan, scene.edits.meshes, scene.edits.materials);
+    // It keeps the scene's view targets as its build recorded them (view-edits.ts).
+    checkViewTargetEdit(plan, new Set(scene.viewTargets.map((t) => t.index)), scene.edits.meshes, scene.edits.materials);
+  }
   const mem = createMemory(scene.mem);
   // The CPU work in slices of plan.budgetMs between frames (edit-slice.ts): statics planned and recorded chunk by chunk.
   const slicer = createEditSlicer(plan.budgetMs);

@@ -462,7 +462,7 @@ export interface StaticInstanceDesc {
   /**
    * Visibility bits (default 1): a camera view draws and picks the placement when they overlap the view's mask
    * (src/scene/views.ts). Not 0. Statics with other bits than their neighbours get chunks of their own, and merging
-   * keeps them apart. Shadows and light channels ignore them. Not yet in editable scenes.
+   * keeps them apart. Shadows and light channels ignore them. In an editable scene an edit may add statics with them.
    */
   readonly visibility?: number;
   /** Morph weights of a mesh with morph targets, one per target (default: MorphDesc.weights). Fixed, as statics are. */

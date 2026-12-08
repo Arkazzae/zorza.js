@@ -545,8 +545,8 @@ async function buildRenderScene(
   // Validate statics up front so planning and upload never see bad references.
   checkStatics(content);
   for (const [i, s] of content.statics.entries()) checkStaticScale(s.scale, i);
-  // Visibility bits (camera views, src/scene/views.ts) and view targets (TextureDesc.target): not yet in editable scenes.
-  const viewTargetIndices = checkViewContent(content, opts.editable === true);
+  // Visibility bits (camera views, src/scene/views.ts) and view targets (TextureDesc.target); an edit keeps them (view-edits.ts).
+  const viewTargetIndices = checkViewContent(content);
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
   const fogSpace = fog?.space ?? null;
   const colorFormat = fogSpace === 'srgb' ? DISPLAY_COLOR_FORMAT : r.colorFormat;

@@ -69,11 +69,59 @@ test('a camera mask draws the statics and instances whose bits it admits; static
     assert.deepEqual(await counts(0), [0, 0], 'a zero mask draws nothing');
     assert.throws(() => scene.spawn('q', { visibility: 0 }), /visibility 0 is not a non-zero 32-bit integer/);
     await assert.rejects(engine.createScene(content([{ mesh: 0, visibility: 0 }])), /static 0: visibility 0/);
-    await assert.rejects(engine.createScene(content([{ mesh: 0, visibility: 2 }]), { editable: true }), /not yet in editable scenes/);
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
     scene.destroy();
     engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
+
+test('an editable scene keeps its statics\' visibility bits through edits and its view targets as built', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const { engine, camera } = await engineOn(fake);
+    // The screen (mesh 1) samples the map target; a static with bits 2 has a chunk of its own, as without edits.
+    const scene = await engine.createScene(content([{ mesh: 0, position: [0, 0, 0] }, { mesh: 0, position: [0.2, 0, 0], visibility: 2 }, { mesh: 1, position: [3, 0, 0] }], true),
+      { editable: true, mergeStatics: false });
+    const counts = async (mask: number): Promise<number> => {
+      const views = await engine.prepareViews(scene, [{ camera, mask }]);
+      engine.frameViews(scene, views, 16);
+      const n = engine.stats.staticDraws;
+      views.release();
+      return n;
+    };
+    const publish = async (stage: (e: ReturnType<typeof scene.edit>) => void): Promise<void> => {
+      const edit = scene.edit();
+      stage(edit);
+      const done = edit.commit();
+      for (let k = 0; k < 4; k++) { await new Promise((r) => setImmediate(r)); engine.frame(scene, camera, 16 * (k + 2)); }
+      await done;
+    };
+    engine.frame(scene, camera, 0);
+    assert.equal(await counts(2), 1, 'the build\'s static with bits 2 alone');
+    // An edit adds a static with bits 4: its chunk keeps them, so a mask of 4 draws it alone and 2 still draws the other.
+    await publish((e) => e.addStatics([{ mesh: 0, position: [0.4, 0, 0], visibility: 4 }]));
+    assert.equal(await counts(4), 1, 'the edit\'s static with bits 4 alone');
+    assert.equal(await counts(2), 1);
+    // What would change which materials sample the target, or what draws with them, is refused by name.
+    const refused = async (stage: (e: ReturnType<typeof scene.edit>) => void, why: RegExp): Promise<void> => {
+      const edit = scene.edit();
+      stage(edit);
+      // The rejection is awaited from the start: the prepare refuses inside the frames that follow.
+      const rejected = assert.rejects(edit.commit(), why);
+      for (let k = 0; k < 4; k++) { await new Promise((r) => setImmediate(r)); engine.frame(scene, camera, 100 + k * 16); }
+      await rejected;
+    };
+    await refused((e) => e.addStatics([{ mesh: 1, position: [5, 0, 0] }]), /draws material 1, which samples a view target/);
+    await refused((e) => e.addMaterials([{ name: 'screen2', emissiveTexture: 0, emissiveFactor: [1, 1, 1] }]), /samples a view target/);
+    assert.throws(() => scene.edit().addStatics([{ mesh: 0, visibility: 0 }]), /visibility 0/);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.equal(engine.stats.gpuErrors, 0);
+    scene.destroy();
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
   } finally {
     fake.restore();
   }

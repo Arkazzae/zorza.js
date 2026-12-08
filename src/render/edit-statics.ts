@@ -10,6 +10,7 @@
 // shadow system when a cell is new, frees what the chunk had before, and marks every shadow view's static depth for
 // redrawing. Untouched chunks keep their bundles and buffers.
 
+import { DEFAULT_VISIBILITY } from '../scene/views.ts';
 import type { EditSlicer } from './edit-slice.ts';
 import { fail } from '../core/assert.ts';
 import { release, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
@@ -186,6 +187,7 @@ export function publishStatics(r: Renderer, scene: RenderScene, p: PreparedStati
       w.chunkAabb.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], c * 6);
       w.opaqueBundles[c] = null; w.blendBundles[c] = null; w.shadowBundles[c] = null;
       w.chunkDraws[c] = 0; w.shadowDraws[c] = 0; w.chunkCasts[c] = 0; w.chunkTriangles[c] = 0;
+      if (w.chunkVisibility !== null) w.chunkVisibility[c] = DEFAULT_VISIBILITY;
       (w.casterLists as unknown as ReturnType<typeof createDrawList>[])[c] = createDrawList(0);
       (w.blendLists as unknown as ReturnType<typeof createDrawList>[])[c] = createDrawList(0);
       continue;
@@ -194,6 +196,10 @@ export function publishStatics(r: Renderer, scene: RenderScene, p: PreparedStati
     w.opaqueBundles[c] = world.opaqueBundles[0]; w.blendBundles[c] = world.blendBundles[0]; w.shadowBundles[c] = world.shadowBundles[0];
     w.chunkDraws[c] = world.chunkDraws[0]; w.shadowDraws[c] = world.shadowDraws[0]; w.chunkCasts[c] = world.chunkCasts[0];
     w.chunkTriangles[c] = world.chunkTriangles[0];
+    // The chunk's visibility bits (its statics share them: staticCell keys cells by them), which a view's mask filters.
+    const bits = world.chunkVisibility?.[0] ?? DEFAULT_VISIBILITY;
+    if (w.chunkVisibility === null && bits !== DEFAULT_VISIBILITY) w.chunkVisibility = new Uint32Array(w.chunkCount).fill(DEFAULT_VISIBILITY);
+    if (w.chunkVisibility !== null) w.chunkVisibility[c] = bits;
     (w.casterLists as unknown as ReturnType<typeof createDrawList>[])[c] = world.casterLists[0];
     (w.blendLists as unknown as ReturnType<typeof createDrawList>[])[c] = world.blendLists[0];
     filler ??= world.opaqueBundles[0]?.[0] ?? world.blendBundles[0]?.[0] ?? null;
@@ -231,6 +237,7 @@ function growChunks(scene: RenderScene, count: number): void {
   w.chunkAabb = aabb;
   w.chunkDraws = grow(w.chunkDraws, 1); w.shadowDraws = grow(w.shadowDraws, 1); w.chunkCasts = grow(w.chunkCasts, 1);
   w.chunkTriangles = grow(w.chunkTriangles, 1);
+  if (w.chunkVisibility !== null) w.chunkVisibility = grow(w.chunkVisibility, 1, DEFAULT_VISIBILITY);
   for (let c = n; c < count; c++) {
     w.opaqueBundles.push(null); w.blendBundles.push(null); w.shadowBundles.push(null);
     (w.casterLists as unknown as ReturnType<typeof createDrawList>[]).push(createDrawList(0));

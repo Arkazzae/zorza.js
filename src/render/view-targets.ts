@@ -1,7 +1,7 @@
 // What a scene build records for camera views (src/scene/views.ts) on either backend: the statics' visibility bits
 // checked, its view targets (TextureDesc.target) found, and which materials sample each target, with the union of the
 // visibility bits of the statics that draw with them, which a view list is planned against (views-webgpu.ts,
-// gl/views-gl.ts). Visibility bits and view targets are not yet in editable scenes.
+// gl/views-gl.ts). In an editable scene an edit keeps what it records here true (view-edits.ts).
 
 import { fail } from '../core/assert.ts';
 import { checkVisibilityBits, DEFAULT_VISIBILITY } from '../scene/views.ts';
@@ -17,15 +17,13 @@ export function viewTargetIndices(content: ResolvedContent): number[] {
 }
 
 /** Checks the statics' visibility bits and the view targets of `content`; returns the targets' content indices in order. */
-export function checkViewContent(content: ResolvedContent, editable: boolean): number[] {
+export function checkViewContent(content: ResolvedContent): number[] {
   const indices = viewTargetIndices(content);
   for (const [i, s] of content.statics.entries()) {
     if (s.visibility === undefined) continue;
     checkVisibilityBits(s.visibility, `static ${i}`);
-    if (editable) fail(`static ${i}: visibility bits are not yet in editable scenes (SceneOptions.editable)`);
   }
   if (indices.length > 0) {
-    if (editable) fail(`texture ${content.textures[indices[0]].name}: view targets are not yet in editable scenes (SceneOptions.editable)`);
     if (indices.length > MAX_VIEW_TARGETS) fail(`textures: a scene takes at most ${MAX_VIEW_TARGETS} view targets, not ${indices.length}`);
   }
   return indices;
