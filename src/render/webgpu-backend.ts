@@ -3,11 +3,11 @@
 // started.
 
 import { destroyGpu, type Gpu } from '../gpu/gpu.ts';
-import type { RenderBackend } from './backend.ts';
+import { lazyViews, type RenderBackend } from './backend.ts';
 import type { WebGpuPreparedEdit } from './edit-webgpu.ts';
 import { setColorLut } from './post-chain.ts';
 import type { QualityKnobs } from './quality.ts';
-import { prepareRenderViews, releaseRenderViews, renderViews, type RenderViews } from './views-webgpu.ts';
+import type { RenderViews } from './views-webgpu.ts';
 import {
   allocateJoints, createRenderScene, createRenderer, finishFrameStats, releaseRenderScene, releaseRenderer, renderFrame,
   type RenderScene, type Renderer, type RendererOptions,
@@ -38,11 +38,12 @@ export async function createWebGpuBackend(gpu: Gpu, knobs: QualityKnobs, opts: R
     allocateJoints: (scene, count) => allocateJoints(r, scene, count),
     createLines: (scene, desc, options) => scene.lines!.ops.createLineSet(scene.lines!, desc, options),
     renderFrame: (scene, camera, t, output) => renderFrame(r, scene, camera, t, output),
-    views: {
-      prepare: (scene, views) => prepareRenderViews(r, scene, views),
-      render: (list, t) => renderViews(r, list as RenderViews, t),
-      release: (list) => releaseRenderViews(list as RenderViews),
-    },
+    // Camera views (views-webgpu.ts): loaded by the first view list a scene prepares (backend.ts lazyViews).
+    views: lazyViews(() => import('./views-webgpu.ts'), (m) => ({
+      prepare: (scene, specs) => m.prepareRenderViews(r, scene, specs),
+      render: (list, t) => m.renderViews(r, list as RenderViews, t),
+      release: (list) => m.releaseRenderViews(list as RenderViews),
+    })),
     finishFrameStats: (clock) => finishFrameStats(r, clock),
     cut: () => r.post.taa?.cut(),
     // Scene edits (RFC 22): what edit-webgpu.ts applies; it refuses the rest of a plan by name. Only an editable scene

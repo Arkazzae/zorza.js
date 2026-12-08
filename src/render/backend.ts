@@ -153,6 +153,25 @@ export interface ViewBackend<S> {
   release(list: ViewListCore): void;
 }
 
+/**
+ * A backend's camera views whose code loads with the first list a scene prepares: `load` imports the module and `make`
+ * makes the views from it. The import is awaited before the views are looked at, and nothing is awaited between that
+ * look and their making, so first prepare calls racing each other make them once. A list is rendered and released only
+ * once prepared, so render and release find them made.
+ */
+export function lazyViews<S, M>(load: () => Promise<M>, make: (module: M) => ViewBackend<S>): ViewBackend<S> {
+  let views: ViewBackend<S> | null = null;
+  return {
+    async prepare(scene, specs) {
+      const module = await load();
+      views ??= make(module);
+      return views.prepare(scene, specs);
+    },
+    render: (list, t) => views!.render(list, t),
+    release: (list) => views!.release(list),
+  };
+}
+
 /** A prepared view list as the backend keeps it: its plan's rectangles and each view's history. */
 export interface ViewListCore {
   readonly plan: { readonly rects: readonly ViewRect[] };

@@ -32,7 +32,7 @@ import {
   type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
 import { ALL_VISIBILITY } from '../../scene/views.ts';
-import { createGlViews, type GlViewDestination } from './views-gl.ts';
+import type { GlViewDestination, GlViewHost } from './views-gl.ts';
 import { updateCamera, type Camera } from '../../scene/camera.ts';
 import { OUTPUT_VERTEX_GLSL, outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
 import {
@@ -43,7 +43,7 @@ import {
 } from '../../../shaders/gl/forward.glsl.ts';
 import { PARTICLE_UNITS } from '../../../shaders/gl/particle-units.glsl.ts';
 import type { ParticleStats } from '../stats.ts';
-import type { FrameTime, RenderBackend } from '../backend.ts';
+import { lazyViews, type FrameTime, type RenderBackend } from '../backend.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
 import { prepareDynamic, roughGlassVisible, STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.ts';
 import { mipCount } from '../../gpu/texture-levels.ts';
@@ -1193,6 +1193,14 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       stats.renderScaleChanges = dynres.changes;
     }
 
+    // Camera views (views-gl.ts), made when a scene first prepares a list (backend.ts lazyViews).
+    const viewHost: GlViewHost = {
+      record, stats, mem, floatColor,
+      createViewState: (viewMem) => createViewState(viewMem),
+      renderView: (scene, camera, t, dest, state) => renderView(scene, camera, t, dest, state as GlViewState),
+      deleteViewState: (state) => deleteViewState(state as GlViewState),
+    };
+
     return {
       backend: 'webgl2', gl: record, stats, mem, caps: gpuCaps, post, defaultEnvironment: studioHandle,
       particleHost: { record, programs, maxTableRows: caps.maxTextureSize, stats: stats.particles, sampler: particleSampler!, soft: softCapable },
@@ -1256,12 +1264,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       },
       createLines: (scene, desc, options) => createGlLineSet(scene.lines!, desc, options),
       renderFrame,
-      views: createGlViews({
-        record, stats, mem, floatColor,
-        createViewState: (viewMem) => createViewState(viewMem),
-        renderView: (scene, camera, t, dest, state) => renderView(scene, camera, t, dest, state as GlViewState),
-        deleteViewState: (state) => deleteViewState(state as GlViewState),
-      }),
+      views: lazyViews(() => import('./views-gl.ts'), (m) => m.createGlViews(viewHost)),
       finishFrameStats(clock) {
         stats.frame = clock.frame;
         stats.frameMs = clock.frameMs;

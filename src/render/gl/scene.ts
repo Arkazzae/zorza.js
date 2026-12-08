@@ -62,7 +62,7 @@ import type { GlLineRenderer } from './lines.ts';
 import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
 import { createGlTable, growGlTable, writeGlTable, type GlTable } from './tables.ts';
 import { checkViewContent, noteViewTargets, viewTargetIndices } from '../view-targets.ts';
-import { createGlViewTarget } from './views-gl.ts';
+import { createGlViewTarget } from './view-target.ts';
 import { enableAttributes, pointAttributes } from './vertex.ts';
 import { forwardFragmentSamplers, SECONDARY_UV_LOCATION } from '../../../shaders/gl/forward.glsl.ts';
 import { SECONDARY_UV_STRIDE } from '../vertex-layout.ts';

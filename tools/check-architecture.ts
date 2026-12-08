@@ -67,7 +67,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     {
       to: 'src/scene/views.ts', from: [
         'src/render/backend.ts', 'src/render/dynamic-draws.ts', 'src/render/renderer.ts', 'src/render/static-plan.ts', 'src/render/views-webgpu.ts',
-        'src/render/view-targets.ts', 'src/render/gl/renderer.ts', 'src/render/gl/views-gl.ts',
+        'src/render/view-targets.ts', 'src/render/view-plan.ts', 'src/render/gl/renderer.ts', 'src/render/gl/views-gl.ts',
       ],
       why: 'the renderer draws the camera views views.ts plans and filters draws by their visibility bits; §3 puts scene above render, views.ts depends on core only', exception: true, back: true,
     },
@@ -236,6 +236,9 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'shaders/gl/ssr.glsl.ts', why: 'SSR on WebGL 2' },
   { path: 'shaders/gl/impostor-draw.glsl.ts', why: 'baked impostors drawn in a scene on WebGL 2 (MaterialDesc.impostor)' },
   { path: 'shaders/gl/impostor-view.glsl.ts', why: 'baked impostors on WebGL 2: the view math their text composes' },
+  { path: 'src/render/view-plan.ts', why: 'camera views (Engine.prepareViews): the plan of a view list' },
+  { path: 'src/render/views-webgpu.ts', why: 'camera views (Engine.prepareViews) on WebGPU' },
+  { path: 'src/render/gl/views-gl.ts', why: 'camera views (Engine.prepareViews) on WebGL 2' },
   // A backend's own code that the other backend's start must not load.
   { path: 'src/gpu/gpu.ts', why: "the WebGPU device's start", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
 ];

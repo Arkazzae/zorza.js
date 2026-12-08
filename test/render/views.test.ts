@@ -213,6 +213,57 @@ test('WebGL 2 draws camera views and view targets with float colour targets, and
   }
 });
 
+test('lazyViews: first prepare calls racing each other make the views once, and every list goes to them', async () => {
+  const { lazyViews } = await import('../../src/render/backend.ts');
+  let made = 0, prepared = 0, rendered = 0;
+  let resolve: (m: { tag: string }) => void = () => {};
+  const loading = new Promise<{ tag: string }>((r) => { resolve = r; });
+  const views = lazyViews(() => loading, (m) => {
+    made++;
+    return {
+      prepare: async () => ({ plan: { rects: [] }, released: false, by: m.tag, n: ++prepared }) as never,
+      render: () => { rendered++; },
+      release: () => {},
+    };
+  });
+  const a = views.prepare(null as never, []), b = views.prepare(null as never, []);
+  resolve({ tag: 'module' });
+  const [la, lb] = await Promise.all([a, b]);
+  assert.equal(made, 1, 'one views for both first calls');
+  assert.equal(prepared, 2);
+  views.render(la, null as never);
+  views.render(lb, null as never);
+  assert.equal(rendered, 2);
+  await views.prepare(null as never, []);
+  assert.equal(made, 1, 'and none later');
+});
+
+test('WebGL 2: two view lists prepared at once on first use both draw and give their bytes back', async () => {
+  const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const glEngine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  try {
+    const camera = glEngine.createCamera();
+    lookAt(camera, 0.5, 0.5, 3, 0.5, 0.5, 0);
+    const scene = await glEngine.createScene(content([{ mesh: 0, position: [0, 0, 0] }], true), { mergeStatics: false });
+    glEngine.frame(scene, camera, 0);
+    const before = glEngine.stats.targetBytes;
+    const [left, right] = await Promise.all([
+      glEngine.prepareViews(scene, [{ camera, rect: { x: 0, y: 0, width: 32, height: 48 } }]),
+      glEngine.prepareViews(scene, [{ camera, rect: { x: 32, y: 0, width: 32, height: 48 } }]),
+    ]);
+    glEngine.frameViews(scene, left, 16);
+    glEngine.frameViews(scene, right, 32);
+    assert.equal(left.framesSince(0), 1);
+    assert.equal(right.framesSince(0), 1);
+    left.release();
+    right.release();
+    assert.equal(glEngine.stats.targetBytes, before, 'both lists give their bytes back');
+    scene.destroy();
+  } finally {
+    glEngine.destroy();
+  }
+});
+
 test('an edit cannot add or replace a view target texture', async () => {
   const { EDIT_DESC_CHECKS } = await import('../../src/render/edit-checks.ts');
   assert.throws(() => EDIT_DESC_CHECKS.texture({ name: 't', target: { width: 64, height: 64 } } as never, 3), /texture 3: .*cannot be a view target/);
