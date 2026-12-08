@@ -5,7 +5,8 @@
 import { PipelineTable } from '../../src/render/pipeline-table.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDrawList, DRAW_FIELDS, D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, encodeDraws, type DrawResources } from '../../src/render/draw-list.ts';
+import { createDrawList, DRAW_FIELDS, D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, type DrawResources } from '../../src/render/draw-list.ts';
+import { encodeDraws } from '../../src/render/draw-list-webgpu.ts';
 import { FEATURE_SECONDARY_UV } from '../../src/render/materials.ts';
 import type { GeometryTable } from '../../src/render/meshes.ts';
 

@@ -10,7 +10,8 @@
 
 import { createBuffer, release, type GpuMemory } from '../gpu/resources.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
-import { encodeDraws, type DrawList, type DrawResources } from './draw-list.ts';
+import type { DrawList, DrawResources } from './draw-list.ts';
+import { encodeDraws } from './draw-list-webgpu.ts';
 import { fail } from '../core/assert.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
 import {

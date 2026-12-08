@@ -1,0 +1,59 @@
+// The WebGPU side of draw-list.ts: encoding a list's draws into a render pass or bundle. Only WebGPU passes import it,
+// so a WebGL 2 start, which shares draw-list.ts's list and its records, does not download it
+// (tools/check-architecture.ts).
+
+import { BASE_VARIANTS, CUSTOM_VARIANT_FIRST } from './forward-variants.ts';
+import { FEATURE_SECONDARY_UV } from './materials.ts';
+import { DRAW_FIELDS, D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, type DrawList, type DrawResources } from './draw-list.ts';
+
+const INDEX_FORMATS: GPUIndexFormat[] = ['uint16', 'uint32'];
+
+/**
+ * Encodes draws [begin, end) of `list`. Sets groups 0 and 2 first because a
+ * bundle starts with empty state and executeBundles resets the pass state.
+ * A morph variant's pipeline has another group 2 layout, so group 2 is set
+ * again where draws go from other variants to morph ones and back (lists keep
+ * equal variants together; content without morph targets never switches). A
+ * variant is a morph one exactly when its geometry has morph targets, since the
+ * geometry's half of the feature word holds that bit, so the draw's geometry
+ * tells, where its pipeline changes.
+ * Returns the triangle count.
+ */
+export function encodeDraws(
+  enc: GPURenderPassEncoder | GPURenderBundleEncoder, list: DrawList, begin: number, end: number, r: DrawResources,
+): number {
+  if (end <= begin) return 0;
+  enc.setBindGroup(0, r.frameBindGroup);
+  enc.setBindGroup(2, r.drawBindGroup);
+  const d = list.data, g = r.geometry;
+  // The vertex and index slots bound (GeometryTable.vertexSlot, indexSlot): a row's layout and index format on page 0.
+  let pipeline = -1, bindGroup = -1, vertexSlot = -1, indexSlot = -1, triangles = 0, morph = false, secondarySlot = -1;
+  for (let i = begin; i < end; i++) {
+    const o = i * DRAW_FIELDS;
+    const p = d[o + D_PIPELINE], b = d[o + D_BIND_GROUP], geo = d[o + D_GEOMETRY];
+    if (p !== pipeline) {
+      enc.setPipeline(r.pipelines.get(p)!); pipeline = p;
+      if ((g.morph[geo] !== 0) !== morph) { morph = !morph; enc.setBindGroup(2, morph ? r.morphDrawBindGroup! : r.drawBindGroup); }
+      // A hook's pipeline draws one layout, so its stream is bound with the pipeline (a secondary UV set's slot,
+      // which a hooked mesh cannot have).
+      const hs = r.hookStreams;
+      if (hs !== undefined && p >= CUSTOM_VARIANT_FIRST) {
+        const streams = hs.byHook[hs.customHook[((p - CUSTOM_VARIANT_FIRST) / BASE_VARIANTS) | 0]];
+        if (streams !== undefined) { enc.setVertexBuffer(1, streams[g.layout[geo]]!); secondarySlot = -1; }
+      }
+    }
+    if (b !== bindGroup) { enc.setBindGroup(1, r.materialBindGroups[b]); bindGroup = b; }
+    const vs = g.vertexSlot[geo];
+    if (vs !== vertexSlot) { enc.setVertexBuffer(0, (vs < 2 ? r.vertexBuffers[vs] : r.vertexPages![vs])!); vertexSlot = vs; }
+    if (r.secondaryUv === true && (g.features[geo] & FEATURE_SECONDARY_UV) !== 0 && secondarySlot !== vs) {
+      enc.setVertexBuffer(1, (vs < 2 ? r.vertexBuffers[2 + vs] : r.secondaryPages![vs])!);
+      secondarySlot = vs;
+    }
+    const is = g.indexSlot[geo];
+    if (is !== indexSlot) { enc.setIndexBuffer((is < 2 ? r.indexBuffers[is] : r.indexPages![is])!, INDEX_FORMATS[is & 1]); indexSlot = is; }
+    const n = d[o + D_INSTANCE_COUNT];
+    enc.drawIndexed(g.indexCount[geo], n, g.firstIndex[geo], g.baseVertex[geo], d[o + D_FIRST_INSTANCE]);
+    triangles += (g.indexCount[geo] / 3) * n;
+  }
+  return triangles;
+}

@@ -45,7 +45,8 @@
 import { createBuffer, replaceBuffer, textureBytes, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import type { Camera } from '../scene/camera.ts';
-import { encodeDraws, type DrawResources, type HookDrawStreams } from './draw-list.ts';
+import type { DrawResources, HookDrawStreams } from './draw-list.ts';
+import { encodeDraws } from './draw-list-webgpu.ts';
 import type { DynamicSet, WebGpuDynamicStores } from './dynamic-draws.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import type { LightList } from './lights.ts';

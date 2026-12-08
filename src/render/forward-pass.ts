@@ -22,7 +22,8 @@
 
 import { DEFAULT_CLEAR_COLOR } from './content-defaults.ts';
 import { setSceneViewport, ensureOpaqueColor, ensureSceneDepth, type RenderTargets } from './targets.ts';
-import { encodeDraws, type DrawResources } from './draw-list.ts';
+import type { DrawResources } from './draw-list.ts';
+import { encodeDraws } from './draw-list-webgpu.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
 import type { StaticWorld } from './static-world.ts';
 import { bindGroupLayout, type PipelineCache } from '../gpu/pipeline-cache.ts';
