@@ -1,27 +1,43 @@
 // Minimal-app size comparison: the same scene (a metallic ball over a floor, a shadowing sun, sky/ground ambient,
 // tone mapping, a camera, resize) written for Zorza.js and for three.js, Babylon.js and PlayCanvas the way each
-// recommends (bench/size/apps), bundled alike with the vendored esbuild (ESM, code splitting, minified, tree-shaken),
+// recommends (bench/size/apps), bundled alike (ESM, code splitting, tree-shaken, minified by the vendored esbuild),
 // opened in Chrome on each backend, and measured as what the page downloads until it has drawn FRAMES frames (from the
 // browser's own requests: tools/bench/size.ts) and its JS heap after a forced garbage collection.
 //
-//   node tools/size.ts [--frames 30] [--out bench/.runs/size] [--only zorza,three-webgpu,...]
+// The package ships one module per file, so an application's bundler decides its chunks, and bundlers differ: esbuild
+// makes a chunk for every distinct set of entries that reach a module; Rollup and Rolldown also know what a dynamic
+// import's page has loaded already, and make far fewer. `--bundler` picks which to build with, and every engine is
+// built by the same one:
+//
+//   vite      a `vite build` of the page with Vite's defaults (the pinned Vite and Rolldown of tools/check-package.ts,
+//             whose start ceiling this agrees with): what an application built with Vite downloads today;
+//   rollup    Rollup's chunks, each minified by esbuild: Vite 7's pipeline;
+//   esbuild   esbuild alone: its chunks, its minifier.
+//
+//   node tools/size.ts [--frames 30] [--out bench/.runs/size] [--only zorza,three-webgpu,...] [--bundler esbuild|rollup|vite, or several with commas] [--build-only]
+//
+// --build-only builds the apps and stops: no browser, no table.
 //
 // Needs bench/.vendor (sh bench/fetch-vendors.sh). Linux needs the CHROME settings of docs/development/gpu-testing.md.
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join, normalize, resolve } from 'node:path';
+import { dirname, extname, join, normalize, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
 import { connectToChrome } from './cdp.ts';
-import { countStart, sizeTable, type SizeRow } from './bench/size.ts';
-import { productionPlugin } from './production.ts';
+import { countStart, sizeTable, type Bundler, type SizeRow } from './bench/size.ts';
+import { stripFile } from './build.ts';
+import { ROLLDOWN_VERSION, VITE_VERSION } from './check-package.ts';
+import { commentIndex, productionModule, productionPlugin } from './production.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const VENDOR = join(ROOT, 'bench', '.vendor');
+/** Where the vendored packages really are (a worktree's bench/.vendor may be a link). */
+const VENDOR_REAL = existsSync(VENDOR) ? realpathSync(VENDOR) : VENDOR;
 const APPS = join(ROOT, 'bench', 'size', 'apps');
 
 /** The apps: an id, its entry, the backends it runs, and build-time constants. */
@@ -35,20 +51,160 @@ const APP_LIST: readonly { id: string; engine: string; entry: string; backends: 
   { id: 'playcanvas-webgl', engine: 'PlayCanvas', entry: 'playcanvas-webgl.ts', backends: ['webgl2'] },
 ];
 
-const PAGE = `<!doctype html>
+const page = (script: string): string => `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <link rel="icon" href="data:,">
 <style>html, body { margin: 0; height: 100%; overflow: hidden; background: #000 } canvas { display: block; width: 100%; height: 100% }</style>
 <canvas></canvas>
-<script type="module" src="./app.js"></script>
+<script type="module" src="${script}"></script>
 </html>
 `;
+const PAGE = page('./app.js');
 
-async function build(out: string, ids: readonly string[]): Promise<void> {
-  const esbuild = await import(pathToFileURL(join(VENDOR, 'node_modules/esbuild/lib/main.js')).href) as {
-    build(o: Record<string, unknown>): Promise<{ warnings: { text: string }[] }>;
+interface Esbuild {
+  build(o: Record<string, unknown>): Promise<{ warnings: { text: string }[] }>;
+  transform(code: string, o: Record<string, unknown>): Promise<{ code: string }>;
+}
+const loadEsbuild = async (): Promise<Esbuild> => await import(pathToFileURL(join(VENDOR, 'node_modules/esbuild/lib/main.js')).href) as Esbuild;
+/** What both bundlers ask of the minifier and the output. */
+const TARGET = { format: 'esm', target: 'es2022', legalComments: 'none' } as const;
+
+interface RollupChunk {
+  type: 'chunk' | 'asset'; fileName: string; code: string; imports: string[]; dynamicImports: string[];
+  modules: Record<string, { renderedLength: number }>;
+}
+interface RollupResolved { id: string }
+interface RollupContext { resolve(source: string, importer: string | undefined, o: { skipSelf: boolean }): Promise<RollupResolved | null> }
+interface Rollup {
+  rollup(o: Record<string, unknown>): Promise<{ generate(o: Record<string, unknown>): Promise<{ output: RollupChunk[] }>; close(): Promise<void> }>;
+}
+
+/** The version of a vendored package, or null when bench/.vendor has none. */
+function vendored(name: string): string | null {
+  try { return (JSON.parse(readFileSync(join(VENDOR, 'node_modules', name, 'package.json'), 'utf8')) as { version: string }).version; } catch { return null; }
+}
+
+/**
+ * A Rollup (and Rolldown, Vite) plugin that gives a build its sources: the engines from bench/.vendor only, by their
+ * packages' own browser and production entries, and Zorza's modules as the package ships them, in their production
+ * form (tools/production.ts), type-stripped (tools/build.ts).
+ */
+function sourcesPlugin(): Record<string, unknown> {
+  const index = commentIndex(ROOT);
+  return {
+    name: 'sources',
+    enforce: 'pre',
+    async resolveId(this: RollupContext, source: string, importer: string | undefined): Promise<RollupResolved | string | null> {
+      if (/^(three|@babylonjs\/|playcanvas)/.test(source) && !importer?.startsWith(VENDOR_REAL)) return this.resolve(source, join(VENDOR_REAL, 'package.json'), { skipSelf: true });
+      return source.startsWith('.') && source.endsWith('.ts') && importer ? resolve(dirname(importer), source) : null;
+    },
+    load(id: string): string | null {
+      if (!id.endsWith('.ts')) return null;
+      const rel = relative(ROOT, id).split(sep).join('/');
+      const code = readFileSync(id, 'utf8');
+      return stripFile(/^(src|shaders)\//.test(rel) ? productionModule(code, rel, index) : code, rel);
+    },
   };
+}
+
+/** A metafile of esbuild's shape from a Rollup or Rolldown bundle, for the tools that read which module is in which file. */
+function metaOf(dir: string, chunks: readonly RollupChunk[], bytes: (c: RollupChunk) => number): string {
+  const outKey = (file: string): string => relative(ROOT, join(dir, file)).split(sep).join('/');
+  const outputs: Record<string, { bytes: number; inputs: Record<string, { bytesInOutput: number }>; imports: { path: string; kind: string }[] }> = {};
+  for (const chunk of chunks) {
+    if (chunk.type !== 'chunk') continue;
+    outputs[outKey(chunk.fileName)] = {
+      bytes: bytes(chunk),
+      inputs: Object.fromEntries(Object.entries(chunk.modules).map(([id, m]) => [relative(ROOT, id).split(sep).join('/'), { bytesInOutput: m.renderedLength }])),
+      imports: [...chunk.imports.map((f) => ({ path: outKey(f), kind: 'import-statement' })), ...chunk.dynamicImports.map((f) => ({ path: outKey(f), kind: 'dynamic-import' }))],
+    };
+  }
+  return JSON.stringify({ outputs });
+}
+
+/** The apps with Rollup's chunks, each minified by esbuild (Vite 7's pipeline). */
+async function buildRollup(out: string, ids: readonly string[]): Promise<void> {
+  const rollupMain = join(VENDOR, 'node_modules/rollup/dist/es/rollup.js');
+  const resolveMain = join(VENDOR, 'node_modules/@rollup/plugin-node-resolve/dist/es/index.js');
+  if (!existsSync(rollupMain) || !existsSync(resolveMain)) throw new Error('bench/.vendor has no rollup: run sh bench/fetch-vendors.sh');
+  const { rollup } = await import(pathToFileURL(rollupMain).href) as Rollup;
+  const nodeResolve = (await import(pathToFileURL(resolveMain).href) as { default(o: Record<string, unknown>): unknown }).default;
+  const esbuild = await loadEsbuild();
+  const sources = {
+    ...sourcesPlugin(),
+    transform(code: string): string | null {
+      return code.includes('process.env.NODE_ENV') ? code.replaceAll('process.env.NODE_ENV', '"production"') : null;
+    },
+  };
+  for (const app of APP_LIST.filter((a) => ids.includes(a.id))) {
+    const dir = join(out, app.id);
+    await rm(dir, { recursive: true, force: true });
+    await mkdir(dir, { recursive: true });
+    const warnings: string[] = [];
+    const bundle = await rollup({
+      input: { app: join(APPS, app.entry) }, treeshake: true,
+      plugins: [sources, nodeResolve({ browser: true, exportConditions: ['production'] })],
+      onwarn(w: { code?: string; message: string }) { if (w.code !== 'CIRCULAR_DEPENDENCY' && w.code !== 'THIS_IS_UNDEFINED') warnings.push(w.message); },
+    });
+    const { output } = await bundle.generate({ format: 'es', entryFileNames: '[name].js', chunkFileNames: 'chunks/[name]-[hash].js' });
+    await bundle.close();
+    for (const w of new Set(warnings)) console.warn(`size: ${app.id}: ${w}`);
+    const minified = new Map<string, string>();
+    for (const chunk of output) {
+      if (chunk.type !== 'chunk') continue;
+      const code = (await esbuild.transform(chunk.code, { ...TARGET, minify: true })).code;
+      minified.set(chunk.fileName, code);
+      await mkdir(dirname(join(dir, chunk.fileName)), { recursive: true });
+      await writeFile(join(dir, chunk.fileName), code);
+    }
+    await writeFile(join(dir, 'index.html'), PAGE);
+    await writeFile(join(dir, 'meta.json'), metaOf(dir, output, (c) => Buffer.byteLength(minified.get(c.fileName)!)));
+  }
+}
+
+interface Vite { build(o: Record<string, unknown>): Promise<unknown> }
+
+/**
+ * The apps as `vite build` makes them with its defaults (its chunks, its minifier, its target and its module preload),
+ * as tools/check-package.ts builds the page whose start has a ceiling: the same Vite and Rolldown, or this throws.
+ */
+async function buildVite(out: string, ids: readonly string[]): Promise<void> {
+  const vite = vendored('vite'), rolldown = vendored('rolldown');
+  if (vite !== VITE_VERSION || rolldown !== ROLLDOWN_VERSION) {
+    throw new Error(`bench/.vendor has vite ${vite ?? 'missing'} and rolldown ${rolldown ?? 'missing'}, not the ${VITE_VERSION} and ${ROLLDOWN_VERSION} of tools/check-package.ts: run sh bench/fetch-vendors.sh`);
+  }
+  const { build } = await import(pathToFileURL(join(VENDOR, 'node_modules/vite/dist/node/index.js')).href) as Vite;
+  for (const app of APP_LIST.filter((a) => ids.includes(a.id))) {
+    const dir = join(out, app.id);
+    await rm(dir, { recursive: true, force: true });
+    // The page's root holds the page alone (Vite takes its entry from the page): its script is the app itself, by
+    // name, as a module that only imported the app would be dropped as free of side effects (package.json).
+    const root = await mkdtemp(join(tmpdir(), 'zorza-size-vite-'));
+    try {
+      await writeFile(join(root, 'index.html'), page('./app.js'));
+      let chunks: RollupChunk[] = [];
+      const entry = {
+        name: 'entry', enforce: 'pre',
+        resolveId: (source: string, importer: string | undefined): string | null => (importer?.endsWith('index.html') && source.endsWith('app.js') ? join(APPS, app.entry) : null),
+        generateBundle(_: unknown, bundle: Record<string, RollupChunk>) { chunks = Object.values(bundle); },
+      };
+      await build({
+        root, configFile: false, envDir: false, logLevel: 'warn', base: './', publicDir: false,
+        // The size warning's limit is the one option that is not Vite's default: it only silences the reporter.
+        build: { outDir: dir, emptyOutDir: true, manifest: true, reportCompressedSize: false, chunkSizeWarningLimit: 1e9 },
+        plugins: [entry, sourcesPlugin()],
+      });
+      await writeFile(join(dir, 'meta.json'), metaOf(dir, chunks, (c) => Buffer.byteLength(c.code)));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+}
+
+/** The apps built by esbuild alone: its chunks, its minifier. */
+async function buildEsbuild(out: string, ids: readonly string[]): Promise<void> {
+  const esbuild = await loadEsbuild();
   const vendor = {
     name: 'vendor',
     setup(b: { onResolve(o: { filter: RegExp }, cb: (a: { path: string; kind: string; pluginData?: unknown }) => unknown): void; resolve(p: string, o: Record<string, unknown>): Promise<unknown> }) {
@@ -61,7 +217,7 @@ async function build(out: string, ids: readonly string[]): Promise<void> {
     await mkdir(dir, { recursive: true });
     const res = await esbuild.build({
       entryPoints: { app: join(APPS, app.entry) }, outdir: dir, entryNames: '[name]', chunkNames: 'chunks/[name]-[hash]', absWorkingDir: ROOT,
-      bundle: true, splitting: true, format: 'esm', minify: true, treeShaking: true, target: 'es2022', platform: 'browser', legalComments: 'none',
+      bundle: true, splitting: true, minify: true, treeShaking: true, platform: 'browser', ...TARGET,
       conditions: ['production'], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent', metafile: true,
       // Zorza's modules as the package ships them (tools/production.ts).
       plugins: [vendor, productionPlugin([ROOT])],
@@ -74,7 +230,7 @@ async function build(out: string, ids: readonly string[]): Promise<void> {
 
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm' };
 
-async function measure(out: string, ids: readonly string[], frames: number): Promise<SizeRow[]> {
+async function measure(out: string, ids: readonly string[], frames: number, bundler: Bundler): Promise<SizeRow[]> {
   const server = createServer(async (req, res) => {
     const path = normalize(decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
     try {
@@ -124,12 +280,12 @@ async function measure(out: string, ids: readonly string[], frames: number): Pro
           // A picture of what it drew, for a reader to check the apps draw the same scene.
           const shot = (await cdp.send('Page.captureScreenshot', { format: 'png' }, sessionId)) as { data: string };
           await mkdir(join(out, '..', 'shots'), { recursive: true });
-          await writeFile(join(out, '..', 'shots', `${app.id}-${backend}.png`), Buffer.from(shot.data, 'base64'));
+          await writeFile(join(out, '..', 'shots', `${app.id}-${backend}${bundler === 'esbuild' ? '' : `-${bundler}`}.png`), Buffer.from(shot.data, 'base64'));
           const start = countStart(urls, base, 'index.html', (p) => {
             try { return readFileSync(join(out, app.id, p)); } catch { return null; }
           });
-          rows.push({ engine: app.engine, backend, start, heap: heap.usedSize, frames: state.frames });
-          console.log(`size: ${app.id} ${backend}: ${start.files.length} files, ${start.min} min, ${start.gzip} gzip, ${start.brotli} brotli, heap ${heap.usedSize}${start.external.length ? `, external ${start.external.join(' ')}` : ''}`);
+          rows.push({ engine: app.engine, backend, bundler, start, heap: heap.usedSize, frames: state.frames });
+          console.log(`size: ${bundler} ${app.id} ${backend}: ${start.files.length} files, ${start.min} min, ${start.gzip} gzip, ${start.brotli} brotli, heap ${heap.usedSize}${start.external.length ? `, external ${start.external.join(' ')}` : ''}`);
         } finally {
           proc.kill('SIGKILL');
           await rm(profile, { recursive: true, force: true });
@@ -142,16 +298,32 @@ async function measure(out: string, ids: readonly string[], frames: number): Pro
   return rows;
 }
 
+const BUILDERS: Readonly<Record<Bundler, (out: string, ids: readonly string[]) => Promise<void>>> = { esbuild: buildEsbuild, rollup: buildRollup, vite: buildVite };
+
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: { frames: { type: 'string', default: '30' }, out: { type: 'string', default: join(ROOT, 'bench', '.runs', 'size') }, only: { type: 'string' } } });
+  const { values } = parseArgs({ options: {
+    frames: { type: 'string', default: '30' }, out: { type: 'string', default: join(ROOT, 'bench', '.runs', 'size') }, only: { type: 'string' },
+    bundler: { type: 'string', default: 'esbuild' }, 'build-only': { type: 'boolean', default: false },
+  } });
   const ids = values.only ? values.only.split(',') : APP_LIST.map((a) => a.id);
+  const bundlers = values.bundler!.split(',') as Bundler[];
+  for (const b of bundlers) if (!(b in BUILDERS)) throw new Error(`--bundler takes ${Object.keys(BUILDERS).join(', ')}, or several with commas, not ${b}`);
   const out = resolve(values.out!);
-  const apps = join(out, 'apps');
-  await build(apps, ids);
-  const rows = await measure(apps, ids, Number(values.frames));
+  const rows: SizeRow[] = [];
+  for (const bundler of bundlers) {
+    // esbuild's apps stay where a run without --bundler has always put them.
+    const apps = join(out, bundler === 'esbuild' ? 'apps' : `apps-${bundler}`);
+    await BUILDERS[bundler](apps, ids);
+    if (!values['build-only']) rows.push(...await measure(apps, ids, Number(values.frames), bundler));
+  }
+  if (values['build-only']) return;
   const chrome = await new Promise<string>((r) => { const p = spawn(CHROME, ['--version']); let s = ''; p.stdout.on('data', (d) => { s += d; }); p.on('close', () => r(s.trim())); p.on('error', () => r('unknown')); });
-  await writeFile(join(out, 'report.json'), JSON.stringify({ chrome, frames: Number(values.frames), rows }, null, 2));
-  await writeFile(join(out, 'report.md'), `# Minimal-app downloads\n\n${chrome}. Bytes a page downloads until it has drawn ${values.frames} frames (each file once; gzip -9, brotli 11), and the JS heap after a forced collection.\n\n${sizeTable(rows)}`);
+  // The bundlers that built the tables, as bench/.vendor has them.
+  const tools: Record<string, string> = {};
+  for (const name of [...new Set(bundlers.flatMap((b) => (b === 'vite' ? ['vite', 'rolldown'] : b === 'rollup' ? ['rollup', 'esbuild'] : ['esbuild'])))]) tools[name] = vendored(name) ?? '?';
+  const built = Object.entries(tools).map(([name, version]) => `${name} ${version}`).join(', ');
+  await writeFile(join(out, 'report.json'), JSON.stringify({ chrome, frames: Number(values.frames), tools, rows }, null, 2));
+  await writeFile(join(out, 'report.md'), `# Minimal-app downloads\n\n${chrome}; ${built}. Bytes a page downloads until it has drawn ${values.frames} frames (each file once; gzip -9, brotli 11), and the JS heap after a forced collection.\n\n${sizeTable(rows)}`);
   console.log(sizeTable(rows));
 }
 

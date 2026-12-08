@@ -52,9 +52,14 @@ export function countStart(urls: readonly string[], base: string, page: string, 
   return total;
 }
 
+/** What built an app's chunks (tools/size.ts --bundler). */
+export type Bundler = 'esbuild' | 'rollup' | 'vite';
+
 export interface SizeRow {
   readonly engine: string;
   readonly backend: 'webgpu' | 'webgl2';
+  /** Absent in a report from before --bundler: esbuild. */
+  readonly bundler?: Bundler;
   readonly start: StartCount;
   /** JS heap used after the first frames and a forced garbage collection, bytes. */
   readonly heap: number;
@@ -63,18 +68,27 @@ export interface SizeRow {
 
 const kb = (n: number): string => (n / 1000).toFixed(1);
 
-/** The report table: per backend, engines sorted by brotli start bytes, with each one's ratio to the smallest. */
+const BUNDLER_NAMES: Readonly<Record<Bundler, string>> = { esbuild: 'esbuild', rollup: 'Rollup', vite: 'Vite' };
+
+/**
+ * The report table: per backend, engines sorted by brotli start bytes, with each one's ratio to the smallest. Rows of
+ * more than one bundler give a table per bundler, in the order the rows name them.
+ */
 export function sizeTable(rows: readonly SizeRow[]): string {
+  const bundlers = [...new Set(rows.map((r) => r.bundler ?? 'esbuild'))];
   const out: string[] = [];
-  for (const backend of ['webgpu', 'webgl2'] as const) {
-    const these = rows.filter((r) => r.backend === backend).sort((a, b) => a.start.brotli - b.start.brotli);
-    if (these.length === 0) continue;
-    const best = these[0].start.brotli;
-    out.push(`### ${backend === 'webgpu' ? 'WebGPU' : 'WebGL 2'}`, '', '| Engine | Files | Min kB | Gzip kB | Brotli kB | × smallest | Heap MB |', '|---|---:|---:|---:|---:|---:|---:|');
-    for (const r of these) {
-      out.push(`| ${r.engine} | ${r.start.files.length} | ${kb(r.start.min)} | ${kb(r.start.gzip)} | ${kb(r.start.brotli)} | ${(r.start.brotli / best).toFixed(2)} | ${(r.heap / 1e6).toFixed(2)} |`);
+  for (const bundler of bundlers) {
+    if (bundlers.length > 1) out.push(`## Chunks by ${BUNDLER_NAMES[bundler]}`, '');
+    for (const backend of ['webgpu', 'webgl2'] as const) {
+      const these = rows.filter((r) => r.backend === backend && (r.bundler ?? 'esbuild') === bundler).sort((a, b) => a.start.brotli - b.start.brotli);
+      if (these.length === 0) continue;
+      const best = these[0].start.brotli;
+      out.push(`### ${backend === 'webgpu' ? 'WebGPU' : 'WebGL 2'}`, '', '| Engine | Files | Min kB | Gzip kB | Brotli kB | × smallest | Heap MB |', '|---|---:|---:|---:|---:|---:|---:|');
+      for (const r of these) {
+        out.push(`| ${r.engine} | ${r.start.files.length} | ${kb(r.start.min)} | ${kb(r.start.gzip)} | ${kb(r.start.brotli)} | ${(r.start.brotli / best).toFixed(2)} | ${(r.heap / 1e6).toFixed(2)} |`);
+      }
+      out.push('');
     }
-    out.push('');
   }
   return out.join('\n');
 }

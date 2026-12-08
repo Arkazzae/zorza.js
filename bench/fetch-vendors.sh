@@ -1,7 +1,9 @@
 #!/bin/sh
 # Reproduces bench/.vendor/ from scratch: the competing rendering engines,
-# the competing physics engines (bench/physics/) and the bundler used to
-# package their adapters. Nothing here is committed
+# the competing physics engines (bench/physics/) and the bundlers used to
+# package their adapters and the minimal apps of tools/size.ts (esbuild; Rollup
+# with its node resolution; Vite with the Rolldown tools/check-package.ts pins,
+# so both measure one toolchain). Nothing here is committed
 # (bench/.gitignore) and nothing outside bench/ ever imports it.
 #
 #   sh bench/fetch-vendors.sh
@@ -32,7 +34,11 @@ cat > "$vendor/package.json" <<'JSON'
     "@babylonjs/havok": "1.3.14",
     "cannon-es": "0.20.0",
     "jolt-physics": "1.1.2",
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "rollup": "4.70.0",
+    "@rollup/plugin-node-resolve": "16.0.3",
+    "vite": "8.4.0",
+    "rolldown": "1.3.4"
   }
 }
 JSON

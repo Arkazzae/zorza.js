@@ -33,3 +33,14 @@ test('the table sorts each backend by brotli bytes and gives each engine its rat
   assert.match(gpu, /\| zorza \| 1 \| 1200\.0 \| 360\.0 \| 300\.0 \| 1\.50 \| 2\.00 \|/);
   assert.match(t, /### WebGL 2[^]*\| zorza \| 1 \| 1000\.0/);
 });
+
+test('rows of two bundlers give a table each, in the order named; a row without one is esbuild\'s', () => {
+  const row = (engine: string, brotli: number, bundler?: 'esbuild' | 'rollup') => ({ engine, backend: 'webgl2' as const, bundler, frames: 30, heap: 2e6, start: { min: brotli * 4, gzip: brotli * 1.2, brotli, files: ['a.js'], external: [] } });
+  const t = sizeTable([row('zorza', 110_000, 'rollup'), row('three', 111_000, 'rollup'), row('zorza', 127_000), row('three', 111_000, 'esbuild')]);
+  const [, rollup, esbuild] = t.split(/## Chunks by /);
+  assert.ok(rollup.startsWith('Rollup\n') && esbuild.startsWith('esbuild\n'));
+  assert.ok(rollup.indexOf('| zorza |') < rollup.indexOf('| three |'), 'smallest first under Rollup');
+  assert.ok(esbuild.indexOf('| three |') < esbuild.indexOf('| zorza |'), 'and under esbuild');
+  assert.match(esbuild, /\| zorza \| 1 \| 508\.0 \| 152\.4 \| 127\.0 \| 1\.14 \|/);
+  assert.ok(!sizeTable([row('zorza', 127_000)]).includes('## Chunks by'), 'one bundler: no heading');
+});
