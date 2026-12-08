@@ -2,7 +2,7 @@
 // own index, so every variant number of the content that existed before the word is what it was; any other word
 // gets an index from one table kept for the engine's life, numbered in the order scene builds meet them and never
 // reordered; past the last index a scene build fails naming the material; the variant numbers stay below the
-// custom pipelines' 65 280–65 535 and inside the 16 bits of the item variant.
+// custom pipelines' 61 440–65 535 and inside the 16 bits of the item variant.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EngineError } from '../../src/core/assert.ts';
@@ -123,20 +123,20 @@ test('the table: words above bit 11 numbered from 2 560 in the order scene build
   assert.equal(createForwardPipelines(recordingCache().cache, 'rgba16float', 4).forward.features.next, FEATURE_INDEX_FIRST);
 });
 
-test('past index 5 439 a scene build fails with an EngineError naming the material; the variants stay below the custom pipelines and in 16 bits', async () => {
+test('past index 5 119 a scene build fails with an EngineError naming the material; the variants stay below the custom pipelines and in 16 bits', async () => {
   const { cache } = recordingCache();
   const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
   await ready;
   const shadows = await createShadowPipelines(cache, forward);
-  assert.equal(FEATURE_INDICES, 5440);
+  assert.equal(FEATURE_INDICES, 5120);
   assert.equal(CUSTOM_VARIANT_FIRST, FEATURE_INDICES * BASE_VARIANTS);
   assert.equal(CUSTOM_VARIANT_FIRST + CUSTOM_VARIANTS, 65536);
   assert.equal(VARIANT_SLOTS, 65536);
-  // Fill one engine's life: 2 880 words with the morph bit, as many scenes with morphed meshes would.
+  // Fill one engine's life: 2 560 words with the morph bit, as many scenes with morphed meshes would.
   for (let k = 0; forward.features.next < FEATURE_INDICES; k++) featureIndex(forward.features, FEATURE_MORPH | (k << 12) | (k & 0xff), `material ${k}`);
   assert.equal(forward.features.next, FEATURE_INDICES);
   const last = (FEATURE_INDICES - 1) * BASE_VARIANTS + BASE_VARIANTS - 1;
-  assert.equal(last, 65279);
+  assert.equal(last, 61439);
   assert.equal(new Uint16Array([last])[0], last);
   // A word met before still has its index; a new one is refused by name.
   assert.equal(featureIndex(forward.features, FEATURE_MORPH, 'x'), FEATURE_INDEX_FIRST);
@@ -144,7 +144,7 @@ test('past index 5 439 a scene build fails with an EngineError naming the materi
     meshes: [mesh('static', false, true)], textures: [], statics: [], lights: [],
     materials: [MATERIAL, { ...MATERIAL, name: 'last straw', specular: {} }],
   };
-  assert.throws(() => forwardVariantsFor(content, forward), (e: unknown) => e instanceof EngineError && /material 1 \(last straw\): more than 2880 combinations/.test(e.message));
+  assert.throws(() => forwardVariantsFor(content, forward), (e: unknown) => e instanceof EngineError && /material 1 \(last straw\): more than 2560 combinations/.test(e.message));
   assert.equal(forward.features.next, FEATURE_INDICES);
   // The last index compiles; the depth pipelines of every index are set and the custom range is left alone.
   await ensureForwardVariants(forward, [last]);

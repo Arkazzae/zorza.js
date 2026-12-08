@@ -22,17 +22,21 @@ export const BASE_VARIANTS = 12;
 export const FEATURE_INDEX_FIRST = SPECULAR_STATES << FEATURE_SPECULAR_SHIFT;
 /** Variant numbers of the words that are their own index: 12 × 256 × 2 × 5, the numbers that existed before the word. */
 export const PIPELINE_VARIANTS = FEATURE_INDEX_FIRST * BASE_VARIANTS;
-/** The custom pipelines of ARCHITECTURE §20 (owner decision 10): variant numbers 65 280–65 535, forward and depth. */
-export const CUSTOM_VARIANT_FIRST = 65280;
-export const CUSTOM_VARIANTS = 256;
-/** Indices the engine's words can have, 0–5 439: their variants end where the custom pipelines start. */
+/**
+ * The custom pipelines of ARCHITECTURE §20 (owner decision 10): variant numbers 61 440–65 535, forward and depth, 341
+ * blocks for the engine's life. Until 2026-12-08 the range was 65 280–65 535, 21 blocks, which a two-level game with
+ * three hooks ran out of (test/render/custom-blocks.test.ts).
+ */
+export const CUSTOM_VARIANT_FIRST = 61440;
+export const CUSTOM_VARIANTS = 4096;
+/** Indices the engine's words can have, 0–5 119: their variants end where the custom pipelines start. */
 export const FEATURE_INDICES = CUSTOM_VARIANT_FIRST / BASE_VARIANTS;
 /** Length of the arrays the draw lists index (forward and depth pipelines): every 16-bit variant number. */
 export const VARIANT_SLOTS = CUSTOM_VARIANT_FIRST + CUSTOM_VARIANTS;
 /**
  * Custom feature indices: a hooked material's word (hooks.ts) gets one from FEATURE_INDICES on, a block of 12
  * variants (one per base variant) in the custom range, so `variant % 12` stays the base variant and variantWord the
- * word. 21 blocks: 252 of the 256 custom numbers.
+ * word. 341 blocks: 4 092 of the 4 096 custom numbers.
  */
 export const CUSTOM_BLOCKS = (CUSTOM_VARIANTS / BASE_VARIANTS) | 0;
 
@@ -65,7 +69,7 @@ const HASH_MASK = (1 << HASH_BITS) - 1;
 export function createFeatureTable(): FeatureTable {
   const words = new Int32Array(FEATURE_INDICES + CUSTOM_BLOCKS);
   for (let i = 0; i < FEATURE_INDEX_FIRST; i++) words[i] = i;
-  // 8 192 places for at most 2 880 words: a load of 35 % at the very most.
+  // 8 192 places for at most 2 560 words: a load of 31 % at the very most.
   return {
     keys: new Int32Array(1 << HASH_BITS), values: new Uint16Array(1 << HASH_BITS), words, next: FEATURE_INDEX_FIRST,
     custom: new Map(), customHook: new Uint8Array(CUSTOM_BLOCKS), customNext: FEATURE_INDICES,

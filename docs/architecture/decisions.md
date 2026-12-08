@@ -13,7 +13,7 @@ Recorded design decisions (2026-11-30 to 2026-12-01) referenced across `docs/arc
 | 7 | Networking / multiplayer | Out of engine scope. | Decided |
 | 8 | Transparent canvas (§1) | `EngineOptions.transparent` on both backends ([0.6.0 plan](../development/plan-0.6.0.md) row 23): the scene clears to alpha 0, the output pass makes each tap straight and premultiplies its result by the coverage. Zero cost when opaque: the same passes and output text. TAA and SSR keep the coverage when they land. | Decided |
 | 9 | Engine positioning | Games first, web projects secondary; no visual editor. | Decided |
-| 10 | Custom pipeline cap (§20) | 256 forward + 256 depth per engine life across all tiers. | Delegated |
+| 10 | Custom pipeline cap (§20) | 4,092 custom variant numbers (341 blocks of 12) per engine life; changed 2026-12-08 because a two-level game with three hooks ran out of the old 21 blocks (256 numbers). | Delegated |
 | 11 | Per-material tone-mapping opt-out | No; display-referred drawing uses `overlay` slot; `toneMapper: 'none'` is global. | Delegated |
 | 12 | Mandatory `compat` on rungs 2–5 | Yes; registration fails on every tier if missing. | Delegated |
 | 13 | Custom shader registration window | Before first frame by rule; open after first frame as scene-load work unless late compile hitch measurement fails. | Delegated (measurement open) |
@@ -24,7 +24,7 @@ Recorded design decisions (2026-11-30 to 2026-12-01) referenced across `docs/arc
 | 18 | Disputed tiles in quality suite | 32×32 tiles where refs differ `> local limit` group by 8-connectivity and judge against the nearer capable ref (`†`). | Built |
 | 19 | Unsteady reference pictures | SHA-256 diff across runs; unsteady ref runs 3× and all choices resolve conservatively against Zorza. | Built |
 | 20 | Engine glass (§20) | Opaque/mask glass = class 3, code 15, drawn first in Part B (writes depth); rough glass builds mip chain only when visible; casts no shadows. | Pieces G1–G3 built |
-| 21 | Material feature word (§6) | 32-bit word + engine-life table (0–2,559 identity, 2,560–5,439 table, 65,280–65,535 custom); 16-bit item variant preserved. | Built (piece W) |
+| 21 | Material feature word (§6) | 32-bit word + engine-life table (0–2,559 identity, 2,560–5,119 table, 61,440–65,535 custom); 16-bit item variant preserved. | Built (piece W) |
 | 22 | Second UV set (`TEXCOORD_1`, §8) | Pack into `uv.zw` (`TocMesh.uv1`) on meshes without vertex colors or lightmaps; dequantize via `instance.lightmap` words. | Planned |
 | 23 | Material animation (`KHR_animation_pointer`, §8) | Pack texture-transform tracks into `sampled-f32` clips; drive via `sampleMaterialTracks` → `scene.setTextureTransform`. | Built 2026-12-01, with deviations ([assets-and-packs](assets-and-packs.md#material-animation-khr_animation_pointer-decision-23)) |
 | 24 | Particle liquid simulation (§21 Layer 4) | Deterministic CPU PBF (Macklin & Müller 2013) in `src/physics/`, 2×2 substeps/iters, two-way rigid coupling. Target `1.5 µs/particle`. | Planned |

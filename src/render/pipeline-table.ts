@@ -1,6 +1,7 @@
 // Pipelines by 16-bit variant number (forward-variants.ts: 0–65 535, the custom range at the top), in pages of 256
 // made when a pipeline is first set in them. A scene uses a few hundred variant numbers at most, spread over the low
-// pages and the custom page, so a table costs a few pages instead of a 65 536-slot array, of which an engine keeps one
+// pages and the custom pages (from 61 440, given out in order), so a table costs a few pages instead of a 65 536-slot
+// array, of which an engine keeps one
 // per frame set (forward-frame.ts) and one for the shadow pass. A lookup is two loads; draw lists make one per
 // pipeline change.
 

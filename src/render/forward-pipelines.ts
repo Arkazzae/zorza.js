@@ -8,9 +8,9 @@
 // life, because the pipeline arrays it indexes are shared by every scene; a word
 // with nothing above bit 11 (today's fields: texture set, vertex colours,
 // specular state) is its own index, so its variant keeps the number it had
-// before the word existed. The variant is index × 12 + base variant: 0–65 279,
-// below the 256 custom pipelines of §20 (65 280–65 535), so the item variant
-// stays 16 bits.
+// before the word existed. The variant is index × 12 + base variant: 0–61 439,
+// below the custom pipelines of §20 (61 440–65 535), so the item variant stays
+// 16 bits.
 //
 // The texture set (which of the base colour, normal, ORM and emissive slots
 // hold a texture) specialises the fragment stage through pipeline-overridable

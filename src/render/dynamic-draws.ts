@@ -391,7 +391,7 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   itemCapacity: number;
   itemTotal: number;
   itemGeometry: Uint32Array;
-  /** The forward variant (forward-variants.ts: feature index × 12 + base variant, below 65 280): 16 bits. */
+  /** The forward variant (forward-variants.ts: feature index × 12 + base variant; custom from 61 440): 16 bits. */
   itemVariant: Uint16Array;
   itemBindGroup: Uint16Array;
   itemBlend: Uint8Array;

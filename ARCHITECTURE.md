@@ -106,7 +106,7 @@ Defined once in `src/render/instance-layout.ts`:
 
 Full feature-word bit map and pipeline table details live in [GPU and shaders internals](docs/architecture/gpu-and-shaders.md).
 
-WGSL modules (`shaders/*.wgsl.ts`) export explicitly typed `: string` constants so `.d.ts` files never inline shader text (checked by `tools/build-package.ts`). Twelve base variants (`{static, skinned} × {opaque, mask, blend} × {culled, double-sided}`) multiply by a 32-bit material and geometry feature word covering texture slots, per-slot UV transforms, unlit, vertex colors, specular, morphs, fog, additive blending, stretch, and mirrors. Engine variants occupy indices `0–65,279` (identity indices `0–2,559` plus an engine-life table of up to `2,880` extended words); indices `65,280–65,535` are reserved for custom pipelines. Shadow depth casters render both faces regardless of cull mode.
+WGSL modules (`shaders/*.wgsl.ts`) export explicitly typed `: string` constants so `.d.ts` files never inline shader text (checked by `tools/build-package.ts`). Twelve base variants (`{static, skinned} × {opaque, mask, blend} × {culled, double-sided}`) multiply by a 32-bit material and geometry feature word covering texture slots, per-slot UV transforms, unlit, vertex colors, specular, morphs, fog, additive blending, stretch, and mirrors. Engine variants occupy indices `0–61,439` (identity indices `0–2,559` plus an engine-life table of up to `2,560` extended words); indices `61,440–65,535` are reserved for custom pipelines. Shadow depth casters render both faces regardless of cull mode.
 
 ## 7. Rendering (`src/render/`)
 
