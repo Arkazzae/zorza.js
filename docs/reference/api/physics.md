@@ -52,7 +52,7 @@ new World(options?: WorldOptions): World
 | **Water** | Types `WaterDef`, `PlaneWaterDef`, `BoxWaterDef`, `WavesWaterDef`, `HeightfieldWaterDef`, `WaterProperties`, `GerstnerWave` |
 | **Events** | `EventQueue`, `EVENT_CONTACT_BEGIN`, `EVENT_CONTACT_PERSIST`, `EVENT_CONTACT_END`, `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT`, `EVENT_JOINT_BREAK`, `EVENT_WATER_ENTER`, `EVENT_WATER_EXIT` |
 | **Queries** | `QueryFilter`, `RayHit`, `ShapeHit`, `PointHit`, `rayCastCollider`, `cameraObstruction` |
-| **Character** | `CharacterController`, `CharacterOptions` (`move`, `setPosition`, `position`, `velocity`, `grounded`, `groundNormal`, `body`) |
+| **Character** | `CharacterController`, `CharacterOptions` (`move`, `setPosition`, `position`, `velocity`, `grounded`, `groundNormal`, `body`). It sweeps with `shapeCast`, so it collides with boxes and rounded shapes but passes through triangle-mesh and heightfield colliders: give walkable geometry box or convex colliders |
 | **Builders & debug** | `stack`, `pyramid`, `chain`, `ragdoll`, `axisAngle`, `rotationFromTo`, `debugDraw`, `DEBUG_SHAPES/AABBS/CONTACTS/JOINTS/COLORS` |
 | **Profiling** | `PHASE_BROAD/NARROW/SOLVER/POSITIONS/EVENTS/ISLANDS/SLEEP/COUNT/NAMES`, `COUNT_NARROW/CONSTRAINTS/VISITS/PASSES/SIZE`, `WorldStats` |
 

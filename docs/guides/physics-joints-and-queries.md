@@ -81,7 +81,7 @@ Every body gets speculative contacts automatically. For fast or thin objects lik
 
 ## Character controller
 
-`CharacterController` moves a kinematic capsule with collide-and-slide, slope limits, ledge stepping, and ground snapping:
+`CharacterController` moves a kinematic capsule with collide-and-slide, slope limits, ledge stepping, and ground snapping. It sweeps with `shapeCast`, so it collides with boxes and rounded shapes but passes through triangle-mesh and heightfield colliders: give walkable geometry box or convex colliders. Create one like this:
 
 ```ts
 import { CharacterController } from 'zorzajs/physics';

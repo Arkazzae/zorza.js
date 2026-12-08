@@ -4,7 +4,7 @@ An end-to-end example of the 0.6.0 plan, built from the public package only. `ro
 
 ## What it shows
 
-- A `CharacterController` walking through a narrow doorway into the next room. Gravity is integrated by the game, and `move` runs before the world steps.
+- A `CharacterController` walking through a narrow doorway into the next room. Gravity is integrated by the game, and `move` runs before the world steps. The rooms' colliders are boxes: the controller sweeps with `shapeCast`, which passes through triangle-mesh and heightfield colliders.
 - A crate bound to its instance with `createBodyBindings`, falling once the hero passes a line.
 - A follow camera (`createFollowCamera`) whose arm `cameraObstruction` pulls in where a wall would stand between it and the hero.
 - Each room's art streamed into an editable scene as a region (`createWorldStreamer`, `createSceneStreamTarget`). The colliders are the game's own and stay put, so a replay meets the same physics whatever has loaded.
