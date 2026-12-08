@@ -71,6 +71,7 @@ The WebGL 2 renderer is incomplete. It draws metallic-roughness and unlit materi
 | `pick` | none | `{ meshes: (string \| number)[] }` (`PickOptions`): meshes `scene.pick` can hit. See [Mesh picking](#mesh-picking) |
 | `lines` | `false` | `true` makes what points and lines draw with (WebGPU pipelines, WebGL 2 programs) while the scene loads and enables `scene.createLines`. See [Points and lines](#points-and-lines) |
 | `hooks` | none | `HookDesc[]`: portable shader hooks the scene's materials may name (`MaterialDesc.hook`). See [Portable shader hooks](#portable-shader-hooks) |
+| `shaders` | none | `ShaderDesc[]`: custom material definitions the scene's materials may name (`MaterialDesc.shader`). See [Custom material definitions](#custom-material-definitions). WebGPU only |
 | `screen` | none | `ScreenHookDesc`: a screen hook the output pass runs for this scene. See [Screen hooks](#screen-hooks). WebGPU only |
 | `screenParams` | none | Values of the screen hook's parameters by name: a number for an `f32`, 2–4 numbers for a vector; 0 where unset. Change them with `setScreenParam` |
 | `editable` | `false` | `true` keeps what scene edits need and enables `scene.edit()`. See [Scene edits](#scene-edits). A scene that is never edited draws as it would without the option |
@@ -190,6 +191,66 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'leaf',
 - The source keeps to a portable subset of WGSL, so the same hook can run on WebGL 2. The subset leaves out `f16`, pointers, atomics, runtime-sized arrays, recursion, `discard`, `textureGather`, comparison and storage textures, 4 × 8 pack functions, `arrayLength`, and workgroup and subgroup operations. `createScene` reports a hook that leaves it, or that WebGPU's compiler refuses, at the hook's own line and column.
 - Hooked materials draw with pipelines of their own, compiled while the scene loads. An engine has 21 combinations of hook and material features for its life. Statics drawn with a vertex hook are never merged, and a scene with casting vertex hooks redraws its shadow maps every frame.
 - On WebGL 2 a hook draws as on WebGPU: its vertex and surface functions, parameters, vertex attributes, instance fields, textures, user values and shadows; `createScene` refuses what it does not draw there yet, naming the hook. Not yet: hooks on additive or glass materials, or on meshes with morph targets, a secondary UV set or per-axis instance scale (`SceneOptions.stretch`). `createScene` and `spawn` refuse those, naming the material. A mesh's attribute values cannot be edited after the scene is built, and instance fields do not mix with per-axis instance scale (`SceneOptions.stretch`) yet.
+
+### Custom material definitions
+
+A definition is a whole vertex and fragment program (RFC 20, rung 2). It keeps the engine's instancing, batching, draw order, culling, lights, shadows and fog. A scene registers definitions in `SceneOptions.shaders`. A material names one in `MaterialDesc.shader`, with its values in `hookParams` and its textures in `hookTextures`:
+
+```ts
+const glow = {
+  name: 'glow', maxDisplacement: 0, castShadows: true, compat: 'omit',
+  params: { tint: 'vec3f' }, varyings: { height: 'f32' },
+  wgsl: `fn vertex(v: MaterialVertexIn) -> MaterialVertexOut {
+    let world = toWorld(v.position);
+    return MaterialVertexOut(toClip(world), world, toWorldNormal(v.normal), MaterialVaryings(v.position.y));
+  }
+  fn fragment(f: MaterialFragmentIn) -> vec4f {
+    let lit = shade(f, MaterialSurface(f.params.tint, f.normal, 0.5, 0.0, 1.0, vec3f(0.0)));
+    return vec4f(lit * (0.5 + 0.5 * f.varyings.height), 1.0);
+  }`,
+};
+const scene = await engine.createScene({ ...content, materials: [{ name: 'pillar', shader: 'glow', hookParams: { tint: [1, 0.6, 0.2] } }] }, { shaders: [glow] });
+```
+
+| `ShaderDesc` field | Meaning |
+| --- | --- |
+| `name` | Unique in the engine among hooks and definitions for its life. A later scene may register it again only with the same description |
+| `wgsl` | `fn vertex(v: MaterialVertexIn) -> MaterialVertexOut` and `fn fragment(f: MaterialFragmentIn) -> vec4f`, with any helper functions, structs and constants. A masked definition also has `fn coverage(f: MaterialFragmentIn) -> f32` |
+| `maxDisplacement` | Required: how far the vertex program moves a vertex from where the mesh puts it, in the mesh's units at scale 1 (0 when it does not). Culling bounds grow by it |
+| `compat` | Required: `'omit'` or the name of a material hook (`SceneOptions.hooks`) that stands in for the definition where it cannot run. Parameters that both declare must have one type |
+| `blend` | Default `'opaque'`. `'mask'` draws where `coverage` is at least the material's `alphaCutoff` and discards the rest, in its shadow too. `'premultiplied'` blends the fragment's `(rgb · a, a)`, and its materials draw with the blended ones |
+| `cull` | Default `'back'`. `'none'` draws both faces (`f.front`) |
+| `castShadows` | Default `false`. For opaque and masked definitions: the shadow pass runs the vertex program with the light's view, and a masked definition's coverage |
+| `fog` | Default `true`: in a scene with fog, the fragment's colour is fogged as the engine's materials' colour is |
+| `varyings` | Default none. Values the vertex program hands the fragment program, interpolated, by name and type, 8 at most |
+| `params`, `textures` | As `HookDesc.params` (12 floats, `f.params.<name>` and `v.params.<name>`) and `HookDesc.textures` (8, with `hookSampler`) |
+
+- `MaterialVertexIn` holds the vertex's `position`, `normal` and `tangent` in the mesh's space after skinning, its `uv` (with the instance's UV transform applied), the frame's `time`, the instance's `user` values and `params`. `MaterialVertexOut` returns `clip`, the `world` position and `normal` the fragment is lit at, and `varyings`.
+- `toWorld(local)`, `toWorldNormal(n)` and `toClip(world)` place a point the way the instance places the mesh. In the shadow pass, `toClip` is the light's.
+- `MaterialFragmentIn` holds `world`, `normal` (facing the viewer), `view`, `front`, `time`, `user`, `tint` (the instance's tint, `Scene.setTint`), `params` and `varyings`. `shade(f, s)` lights a `MaterialSurface` (`base`, `normal`, `roughness`, `metallic`, `occlusion`, `emissive`) with the engine's lights, shadows, environment and ambient.
+- A masked definition's `coverage` runs before its fragment program, on the same `f`, and the fragment is discarded where the coverage is below the material's `alphaCutoff` (default 0.5). The instance's tint applies only where the definition reads it: to cut and colour as the engine's mask materials do, multiply `f.tint.a` into the coverage and `f.tint.rgb` into the colour. In the shadow pass the coverage sees the light's fragment: `view` is its normal and `shade` returns `s.base`, so coverage that should cut the same holes in the shadow must not depend on either.
+- A material that names a definition takes its blend and cull. It takes no engine textures or extensions. Materials of one definition share pipelines and draws. Values differ per material, and `user` values per instance. A masked definition's materials keep their own `alphaCutoff`.
+- Not yet supported: cull `'front'`, procedural geometry, attributes and instance fields, display-space fog, definitions in scene edits, and definitions on WebGL 2 (`createScene` refuses them there).
+
+A masked definition that dissolves its mesh, and its shadow with it, as a parameter rises:
+
+```ts
+const dissolve = {
+  name: 'dissolve', blend: 'mask', castShadows: true, maxDisplacement: 0, compat: 'omit',
+  params: { cut: 'f32' }, varyings: { uv: 'vec2f' },
+  wgsl: `fn vertex(v: MaterialVertexIn) -> MaterialVertexOut {
+    let world = toWorld(v.position);
+    return MaterialVertexOut(toClip(world), world, toWorldNormal(v.normal), MaterialVaryings(v.uv));
+  }
+  fn fragment(f: MaterialFragmentIn) -> vec4f {
+    return vec4f(shade(f, MaterialSurface(vec3f(0.8), f.normal, 0.5, 0.0, 1.0, vec3f(0.0))), 1.0);
+  }
+  fn coverage(f: MaterialFragmentIn) -> f32 {
+    return fract(sin(dot(floor(f.varyings.uv * 32.0), vec2f(12.9898, 78.233))) * 43758.5453) - f.params.cut + 0.5;
+  }`,
+};
+// scene.setHookParam(material, 'cut', t) dissolves it over time.
+```
 
 ### Screen hooks
 

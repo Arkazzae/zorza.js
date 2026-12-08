@@ -18,7 +18,7 @@ import { CUSTOM_VARIANT_FIRST } from '../../src/render/forward-variants.ts';
 import { hookGlsl } from '../../src/render/gl/wgsl-glsl.ts';
 import { createHookRegistry, type HookDef, type HookDesc } from '../../src/render/hooks.ts';
 import {
-  checkCompat, checkShaderDesc, isShaderDef, shaderDepthWgsl, shaderForwardWgsl, VARYING_LOCATION, withShaderMaterials, type ShaderDef, type ShaderDesc,
+  checkCompat, checkShaderDesc, isShaderDef, shaderDepthWgsl, shaderForwardWgsl, TINT_LOCATION, VARYING_LOCATION, withShaderMaterials, type ShaderDef, type ShaderDesc,
 } from '../../src/render/material-shaders.ts';
 import { shaderEngineNames } from '../../src/render/renderer.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
@@ -217,10 +217,19 @@ test('a masked definition discards below the material\'s alphaCutoff in its colo
   assert.match(depth, /fn vs_depth_skinned_shader\(v: SkinnedIn, @builtin\(instance_index\) ii: u32\) -> ShaderDepthOut \{/);
   assert.match(depth, /@location\(5\) v0: vec2f,/);
   assert.match(depth, /o\.ids = vec2u\(f\.inst\.material, u32\(shadowView\.hook\.y\)\);/);
-  assert.match(depth, /MaterialFragmentIn\(p\.world, n, n, front, p\.time, p\.user, shaderParamsOf\(p\.ids\.x, p\.ids\.y\), MaterialVaryings\(p\.v0\)\);\n {2}if \(coverage\(f\) < materials\[p\.ids\.x\]\.emissive\.w\) \{ discard; \}/);
+  assert.match(depth, /MaterialFragmentIn\(p\.world, n, n, front, p\.time, p\.user, p\.tint, shaderParamsOf\(p\.ids\.x, p\.ids\.y\), MaterialVaryings\(p\.v0\)\);\n {2}if \(coverage\(f\) < materials\[p\.ids\.x\]\.emissive\.w\) \{ discard; \}/);
   const opaqueDepth = shaderDepthWgsl(shadowDepthWgsl, plain);
   assert.ok(!opaqueDepth.includes('ShaderDepthOut') && /fn vs_depth_static_shader\(v: StaticIn, @builtin\(instance_index\) ii: u32\) -> DepthOut \{/.test(opaqueDepth), 'an opaque definition\'s casters hand on what fs_depth_mask reads');
   assert.match(hookGlsl(masked.module), /float coverage\(MaterialFragmentIn f\)/);
+  // The instance's tint reaches both programs' fragments: interpolated as the engine's in the colour pass, flat as its
+  // alpha is in the shadow pass, at the location after the varyings'.
+  assert.equal(TINT_LOCATION, 13);
+  assert.match(forward, /@location\(13\) tint: vec4f,\n\}/);
+  assert.match(forward, /o\.tint = f\.inst\.tint;/);
+  assert.match(forward, /viewDirection\(p\.world\), front, frame\.time\.x, p\.user, p\.tint, shaderParamsOf/);
+  assert.match(depth, /@location\(13\) @interpolate\(flat\) tint: vec4f,\n\}/);
+  assert.match(MASKED.wgsl, /f\.params\.base\.a/);
+  defOf({ ...MASKED, name: 'tinted', wgsl: MASKED.wgsl.replace('* f.params.base.a;', '* f.params.base.a * f.tint.a;') });
 });
 
 test('a material naming a masked definition is a mask material with its own alphaCutoff', () => {

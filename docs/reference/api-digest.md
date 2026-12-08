@@ -33,7 +33,7 @@ nodeWorldPose(scene, handle, animInstance, joint, out, offset = 0) -> boolean   
 SceneContent { meshes: MeshDesc[]; textures?: TextureDesc[]; materials?: MaterialDesc[]; statics?: StaticInstanceDesc[]; lights?: LightDesc[] }
 SceneOptions { dynamicCapacity? = 1024, maxInstances?, jointCapacity? = 1024, maxLights?, mergeStatics? = true, chunkSize? = 16,
   keepMergedSources? = false, lightCulling?: 'auto' | 'flat' | 'clustered', fog?: { color?, density? }, ambient?: HemisphereLight,
-  environment?: Environment, stretch?: boolean | (number | string)[], particles?: ParticleKindDesc[], pick?: { meshes: (number | string)[] }, lines? = false, hooks?: HookDesc[] }
+  environment?: Environment, stretch?: boolean | (number | string)[], particles?: ParticleKindDesc[], pick?: { meshes: (number | string)[] }, lines? = false, hooks?: HookDesc[], shaders?: ShaderDesc[] }
 StaticInstanceDesc { mesh; position?; rotation?; scale?: s | [sx, sy, sz]; materials?; tint?; lightMask?; castShadows?; morphWeights? }
 MaterialDesc { name?; baseColorFactor?: [r, g, b, a]; emissiveFactor?: [r, g, b]; roughnessFactor?; metallicFactor?;
   normalScale?; occlusionStrength?; alphaMode?: 'opaque' | 'mask' | 'blend' | 'additive'; alphaCutoff?; doubleSided?;
@@ -70,6 +70,7 @@ Scene.createLines(LinesDesc { kind: 'points' | 'segments' | 'strip'; positions; 
   { world?, label?, fog? = true, pickable? = false }) -> LineSet { handle, desc, world, version, pointCount, segmentCount, visible, update(desc), setWorld(m), destroy() }   // SceneOptions.lines
 Scene.pickLines(camera, viewport { x, y, width, height }, cx, cy, hit = createPrimitiveHit(), slop? = 0 px) -> boolean   // pickable sets; output px; hit: handle, kind 'point' | 'segment', ordinal, point, depth, distance
 HookDesc { name; wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut' and/or 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn'; maxDisplacement (vertex); castShadows? = false; params?: { [name]: 'f32' | 'vec2f' | 'vec3f' | 'vec4f' } (≤ 12 floats); attributes?: { [mesh attribute]: 'f32' | … | 'vec4f' } (≤ 4); instance?: { [field]: … } (a prefix of SceneOptions.instanceFields); textures?: string[] (≤ 8; MaterialDesc.hookTextures) }   // MaterialDesc.hook, hookParams; both backends
+ShaderDesc { name; wgsl: 'fn vertex(v: MaterialVertexIn) -> MaterialVertexOut' and 'fn fragment(f: MaterialFragmentIn) -> vec4f' (and 'fn coverage(f: MaterialFragmentIn) -> f32' when masked); maxDisplacement; compat: 'omit' | hook name; blend? = 'opaque' | 'mask' | 'premultiplied'; cull? = 'back' | 'none'; castShadows? = false; fog? = true; varyings?: { [name]: 'f32' | … | 'vec4f' } (≤ 8); params?; textures? }   // MaterialDesc.shader, hookParams, hookTextures; WebGPU only
 Scene.setHookParam(material, name, x, y?, z?, w?)   // a hook parameter of everything drawn with the material
 createAnchorElements(scene.anchors, cap?, thresh?);  bindAnchorElement(e, a, el);  rebindAnchorElement(e, idx, a);  applyAnchorElements(e)
 sceneColorForDisplay(out, srgb, toneMapper?, exposure?);  generateLut / neutralLut / neutralStrip / lutFromStrip / lutFromImage

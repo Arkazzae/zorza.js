@@ -17,7 +17,9 @@
 //               texture: the same pixels are cut out of the panel and of its shadow, and the panel is lit alike;
 //   dissolve    a panel of 6 × 4 cells whose masked definition dissolves cells by a hash of the cell its uv falls in
 //               against a parameter, against a mesh of only the cells it keeps, with the engine's material: holes in
-//               the panel and its shadow where the cells went.
+//               the panel and its shadow where the cells went;
+//   tinted      the masked panel with an instance tint, a definition reading MaterialFragmentIn.tint into its colour
+//               and coverage against the engine's mask material, which multiplies the tint into both.
 // At tier medium the frames agree to the bit. At tier low (no MSAA, the scene upscaled from 0.85 with sharpening) the
 // ball's curved surface differs by up to 4 in 8 bits on a few pixels (at most 16 of 76 800 measured): the compiler
 // rounds the definition's world, normal and clip position, the same expressions as the engine's in other functions,
@@ -82,6 +84,11 @@ fn fragment(f: MaterialFragmentIn) -> vec4f {
 fn coverage(f: MaterialFragmentIn) -> f32 {
   return textureSample(holes, hookSampler, f.varyings.uv).a * f.params.base.a;
 }`,
+};
+/** MASKED reading the instance's tint as the engine's mask material does: into the colour and the coverage. */
+const TINTED: ShaderDesc = {
+  ...MASKED, name: 'tinted',
+  wgsl: MASKED.wgsl.replace('.rgb * p.base.rgb;', '.rgb * p.base.rgb * f.tint.rgb;').replace('* f.params.base.a;', '* f.params.base.a * f.tint.a;'),
 };
 /** The dissolve's cells: the panel's uv is the centre of its cell on every vertex of the cell (cellsMesh). */
 const CELLS_X = 6, CELLS_Y = 4, CUT = 0.6;
@@ -155,6 +162,8 @@ function material(name: string, look: Look, shader: string | null, alpha = 1): R
 interface Panel {
   readonly mesh: ReturnType<typeof buildMesh>;
   readonly material: Record<string, unknown>;
+  /** The panel's instance tint (StaticInstanceDesc.tint). */
+  readonly tint?: readonly number[];
 }
 
 interface Shot {
@@ -206,14 +215,14 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
         // Curved, so the specular footprint the entry point takes (shaderFootprint) is not 0.
         { mesh: 2, position: [-0.2, y + 0.05, 1.1], materials: [2] },
         { mesh: 3, position: [-2.4, 0, -1.6] },
-        ...(s.panel === undefined ? [] : [{ mesh: 4, position: PANEL_AT }]),
+        ...(s.panel === undefined ? [] : [{ mesh: 4, position: PANEL_AT, ...(s.panel.tint === undefined ? {} : { tint: s.panel.tint }) }]),
       ],
       lights: [
         { kind: 'directional', direction: [-0.5, -1, -0.4], color: [1, 0.95, 0.9], intensity: 3, castShadows: true },
         { kind: 'point', position: [0, 2, 2], color: [0.4, 0.6, 1], intensity: 8, range: 8 },
       ],
     } as unknown as SceneContent;
-    const shaders = [PLAIN, CLEAR, LIFT, SIDED, MASKED, DISSOLVE].filter((d) => s.options?.shaders === undefined && JSON.stringify(content.materials).includes(`"shader":"${d.name}"`));
+    const shaders = [PLAIN, CLEAR, LIFT, SIDED, MASKED, TINTED, DISSOLVE].filter((d) => s.options?.shaders === undefined && JSON.stringify(content.materials).includes(`"shader":"${d.name}"`));
     const scene = await engine.createScene(content, { mergeStatics: false, ...(shaders.length > 0 ? { shaders } : {}), ...s.options });
     for (let k = 0; k < (s.spawns ?? 0); k++) {
       const h = scene.spawn(1, { materials: [1 + (k % 2)], position: [-2 + k * 1.2, y, 1.8] } as never);
@@ -294,6 +303,16 @@ async function main(): Promise<void> {
     const bare = await shot({ tier, shader: null });
     const holes = diffImages(maskedEngine, solid, W).pixels, panelShown = diffImages(maskedEngine, bare, W).pixels;
     check(`masked ${tier}`, dm.pass && maskedLate === 0 && holes > 1000 && panelShown > 3000, { ...dm, late: maskedLate, holes, panelShown });
+
+    // Tinted: the panel's instance tint, which the engine's mask material multiplies into its colour and coverage and
+    // a definition applies where it reads MaterialFragmentIn.tint.
+    const tint = [0.9, 0.75, 1, 0.8];
+    const tintedEngine = await shot({ tier, shader: null, panel: { mesh: panelMesh, material: engineMask, tint } });
+    const tintedDef = await shot({ tier, shader: null, panel: { mesh: panelMesh, material: { name: 'panel', shader: 'tinted', hookParams: factors, hookTextures: { holes: 0 }, alphaCutoff: 0.5 }, tint } });
+    const tintedLate = late;
+    const dt = agree(tier, tintedDef, tintedEngine);
+    const tinted = diffImages(tintedEngine, maskedEngine, W).pixels;
+    check(`tinted ${tier}`, dt.pass && tintedLate === 0 && tinted > 1000, { ...dt, late: tintedLate, tinted });
 
     // Dissolve: the definition on all cells against the engine's material on the cells it keeps.
     const kept = (i: number, j: number): boolean => cellValue(i, j) >= Math.fround(CUT);

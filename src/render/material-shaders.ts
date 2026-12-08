@@ -26,6 +26,9 @@
 //                                                          colour pass and in the shadow pass, so its shadow has the
 //                                                          same holes. In the shadow pass f is the light's fragment:
 //                                                          its view is its normal and shade is a stand-in.
+//   MaterialFragmentIn.tint                                the instance's tint (Scene.setTint), which the engine's
+//                                                          materials multiply into their colour and coverage and a
+//                                                          definition applies only where it reads it.
 //
 // The definition fixes blend ('opaque', 'mask' or 'premultiplied') and cull ('back' or 'none'): a material naming it
 // takes them. Rung 2 refuses cull 'front' (2.5), attributes and instance fields, display-space fog, materials with
@@ -115,6 +118,8 @@ export const MAX_SHADER_VARYINGS = 8;
  * the light walk reads, the user values), so a definition's end at 12, within WebGL 2's 15.
  */
 export const VARYING_LOCATION = 5;
+/** The location of the instance's tint (MaterialFragmentIn.tint), after the declared varyings': 13, within WebGL 2's 15. */
+export const TINT_LOCATION = VARYING_LOCATION + MAX_SHADER_VARYINGS;
 
 const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const VARYING_NAME = /^[a-z][A-Za-z0-9]{0,31}$/;
@@ -133,7 +138,7 @@ function shaderStructs(params: readonly HookParam[], textures: readonly string[]
   return `${hookEnvironment(params, [], [], textures)}
 struct MaterialVertexIn { position: vec3f, normal: vec3f, tangent: vec3f, uv: vec2f, time: f32, user: vec3f${p ? ', params: HookParams' : ''} }
 ${v ? `struct MaterialVaryings { ${varyings.map((x) => `${x.name}: ${x.type}`).join(', ')} }\n` : ''}struct MaterialVertexOut { clip: vec4f, world: vec3f, normal: vec3f${v ? ', varyings: MaterialVaryings' : ''} }
-struct MaterialFragmentIn { world: vec3f, normal: vec3f, view: vec3f, front: bool, time: f32, user: vec3f${p ? ', params: HookParams' : ''}${v ? ', varyings: MaterialVaryings' : ''} }
+struct MaterialFragmentIn { world: vec3f, normal: vec3f, view: vec3f, front: bool, time: f32, user: vec3f, tint: vec4f${p ? ', params: HookParams' : ''}${v ? ', varyings: MaterialVaryings' : ''} }
 struct MaterialSurface { base: vec3f, normal: vec3f, roughness: f32, metallic: f32, occlusion: f32, emissive: vec3f }
 `;
 }
@@ -415,6 +420,7 @@ struct ShaderVsOut {
   @location(3) @interpolate(flat) ids: vec4u,
   @location(4) @interpolate(flat) user: vec3f,
 ${v.map((x, k) => `  @location(${x.location}) v${k}: ${x.type},`).join('\n')}
+  @location(${TINT_LOCATION}) tint: vec4f,
 }
 
 fn shaderVertex(f: Fetched, local: vec3f, n: vec3f, t: vec3f, uv: vec4f) -> ShaderVsOut {
@@ -428,6 +434,7 @@ fn shaderVertex(f: Fetched, local: vec3f, n: vec3f, t: vec3f, uv: vec4f) -> Shad
   o.ids = vec4u(f.inst.material, f.inst.flags, f.inst.lightMask, 0u);
   o.user = shaderUserOf(f.inst);
 ${v.map((x, k) => `  o.v${k} = r.varyings.${x.name};`).join('\n')}
+  o.tint = f.inst.tint;
   return o;
 }
 
@@ -452,7 +459,7 @@ fn shaderFragmentIn(p: ShaderVsOut, front: bool) -> MaterialFragmentIn {
   shaderNg = ng;
   shaderFootprint = specularFootprint(ng);
   shaderIn = VsOut(p.clip, p.world, p.normal, vec4f(0.0), vec4f(0.0, 0.0, p.lightmapUv), vec4f(1.0), p.ids);
-  return MaterialFragmentIn(p.world, ng, viewDirection(p.world), front, frame.time.x, p.user${def.params.length > 0 ? ', shaderParamsOf(p.ids.x, frame.counts.w)' : ''}${v.length > 0 ? `, MaterialVaryings(${v.map((_, k) => `p.v${k}`).join(', ')})` : ''});
+  return MaterialFragmentIn(p.world, ng, viewDirection(p.world), front, frame.time.x, p.user, p.tint${def.params.length > 0 ? ', shaderParamsOf(p.ids.x, frame.counts.w)' : ''}${v.length > 0 ? `, MaterialVaryings(${v.map((_, k) => `p.v${k}`).join(', ')})` : ''});
 }
 
 fn shaderFragment(p: ShaderVsOut, front: bool) -> vec4f {
@@ -487,7 +494,7 @@ fn fs_shader_mask(p: ShaderVsOut, @builtin(front_facing) front: bool) -> @locati
  * such casters). The fragment program is in the text but no entry point calls it: shade is a stand-in there.
  *
  * A masked definition's vertex entry points hand on what its coverage reads (ShaderDepthOut: the world position and
- * normal, the material slot and stride, the user values, the time and the varyings), and fs_depth_shader_mask discards
+ * normal, the material slot and stride, the user values, the time, the varyings and the tint), and fs_depth_shader_mask discards
  * where the coverage is below the material's alphaCutoff, as fs_depth_mask does for the engine's: the shadow has the
  * colour pass's holes. Its MaterialFragmentIn is the light's fragment: `view` is the normal, facing the light's view.
  */
@@ -527,6 +534,7 @@ struct ShaderDepthOut {
   @location(3) @interpolate(flat) user: vec3f,
   @location(4) @interpolate(flat) time: f32,
 ${v.map((x, k) => `  @location(${x.location}) v${k}: ${x.type},`).join('\n')}
+  @location(${TINT_LOCATION}) @interpolate(flat) tint: vec4f,
 }
 
 fn shaderDepth(f: Fetched, local: vec3f, n: vec3f, t: vec3f, uv: vec4f) -> ShaderDepthOut {
@@ -540,6 +548,7 @@ fn shaderDepth(f: Fetched, local: vec3f, n: vec3f, t: vec3f, uv: vec4f) -> Shade
   o.user = shaderUserOf(f.inst);
   o.time = shadowView.hook.x;
 ${v.map((x, k) => `  o.v${k} = r.varyings.${x.name};`).join('\n')}
+  o.tint = f.inst.tint;
   return o;
 }
 
@@ -548,7 +557,7 @@ ${v.map((x, k) => `  o.v${k} = r.varyings.${x.name};`).join('\n')}
 fn fs_depth_shader_mask(p: ShaderDepthOut, @builtin(front_facing) front: bool) {
   var n = normalize(p.normal);
   if (!front) { n = -n; }
-  let f = MaterialFragmentIn(p.world, n, n, front, p.time, p.user${def.params.length > 0 ? ', shaderParamsOf(p.ids.x, p.ids.y)' : ''}${v.length > 0 ? `, MaterialVaryings(${v.map((_, k) => `p.v${k}`).join(', ')})` : ''});
+  let f = MaterialFragmentIn(p.world, n, n, front, p.time, p.user, p.tint${def.params.length > 0 ? ', shaderParamsOf(p.ids.x, p.ids.y)' : ''}${v.length > 0 ? `, MaterialVaryings(${v.map((_, k) => `p.v${k}`).join(', ')})` : ''});
   if (coverage(f) < materials[p.ids.x].emissive.w) { discard; }
 }
 ` : `fn shaderDepth(f: Fetched, local: vec3f, n: vec3f, t: vec3f, uv: vec4f) -> DepthOut {
