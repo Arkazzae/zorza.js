@@ -83,6 +83,19 @@ export function createTargets(colorFormat: GPUTextureFormat, sampleCount: number
 
 export { allocatedSize };
 
+/**
+ * The scene depth target's descriptor: the one place its format and usage are decided, for these targets
+ * (resizeTargets) and for the depth a frame drawn straight into the canvas makes while it cannot draw with theirs
+ * (direct-pass.ts resizeDirectPass), so the two ways' depth is always the same kind of texture and either can take
+ * the other's place. Readable (TEXTURE_BINDING) when `t.depthReadable`. Resize time only.
+ */
+export function depthTargetDesc(t: RenderTargets, width: number, height: number, label = 'depth'): GPUTextureDescriptor {
+  return {
+    label, size: [width, height], format: DEPTH_FORMAT, sampleCount: t.sampleCount,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | (t.depthReadable ? GPUTextureUsage.TEXTURE_BINDING : 0),
+  };
+}
+
 export function resizeTargets(device: GPUDevice, mem: GpuMemory, t: RenderTargets, canvasWidth: number, canvasHeight: number): void {
   canvasWidth = Math.max(1, canvasWidth | 0); canvasHeight = Math.max(1, canvasHeight | 0);
   if (canvasWidth === t.canvasWidth && canvasHeight === t.canvasHeight) return;
@@ -105,10 +118,7 @@ export function resizeTargets(device: GPUDevice, mem: GpuMemory, t: RenderTarget
     label: 'scene colour', size: [width, height], format: t.colorFormat,
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | (msaa && !t.copySource ? 0 : GPUTextureUsage.COPY_SRC),
   };
-  const depthDesc: GPUTextureDescriptor = {
-    label: 'depth', size: [width, height], format: DEPTH_FORMAT, sampleCount: t.sampleCount,
-    usage: GPUTextureUsage.RENDER_ATTACHMENT | (t.depthReadable ? GPUTextureUsage.TEXTURE_BINDING : 0),
-  };
+  const depthDesc = depthTargetDesc(t, width, height);
   const msaaDesc: GPUTextureDescriptor | null = msaa ? {
     label: 'scene colour msaa', size: [width, height], format: t.colorFormat, sampleCount: t.sampleCount,
     usage: GPUTextureUsage.RENDER_ATTACHMENT,

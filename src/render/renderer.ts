@@ -1031,7 +1031,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     : (r.displayTargets ??= createTargets(scene.colorFormat, r.knobs.msaa, r.knobs.maxRenderScale, r.knobs.depthOfField));
   // Temporal antialiasing reads the scene depth: targets made without it readable are made again with it.
   if (!direct && r.post.settings.taa && r.post.taa !== null && !targets.depthReadable) { targets.depthReadable = true; targets.canvasWidth = 0; }
-  if (direct) resizeDirectPass(device, r.mem, r.direct, w, h);
+  if (direct) resizeDirectPass(device, r.mem, r.direct, w, h, targets);
   else if (targets !== r.targets || w !== targets.canvasWidth || h !== targets.canvasHeight) {
     resizeTargets(device, r.mem, targets, w, h);
     resizeForwardPass(r.fpass, targets);

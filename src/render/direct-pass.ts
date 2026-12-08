@@ -15,7 +15,8 @@
 // draw is an opaque or mask variant whose text FRAME_DIRECT can wrap, the tier renders at full size, and the scene is
 // neither editable nor fogged in display space. Its FRAME_DIRECT pipelines compile with the scene, and its static
 // chunks get bundles of their own (recordDirectBundles), so a frame can switch ways without compiling. Each way makes
-// its targets on its first frame (and on resize) and keeps them: after both have run, both sets are allocated.
+// its colour targets on its first frame (and on resize) and keeps them; the depth target is one for both ways once the
+// HDR way's exists at the canvas's size (resizeDirectPass), so after both have run there is one depth, not two.
 
 import { createTexture, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import type { DrawResources } from './draw-list.ts';
@@ -27,6 +28,7 @@ import { baseVariant, variantHook, variantWord } from './forward-variants.ts';
 import { isShaderDef } from './hook-core.ts';
 import { ALPHA_BLEND, FEATURE_ADDITIVE, FEATURE_DISPLAY_COLOR, FEATURE_GLASS, FEATURE_IMPOSTOR } from './materials.ts';
 import type { PostChain } from './post-chain.ts';
+import { depthTargetDesc, type RenderTargets } from './targets.ts';
 import { executeBatched, type ChunkVisibility, type ForwardPass } from './forward-pass.ts';
 import type { StaticWorld } from './static-world.ts';
 import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
@@ -41,6 +43,7 @@ export interface DirectPass {
   /** The multisampled colour target of the canvas's format (null without MSAA: the pass draws into the canvas). */
   msaa: GPUTexture | null;
   msaaView: GPUTextureView | null;
+  /** The pass's own depth target: only while the HDR way's cannot be used (resizeDirectPass), else null. */
   depth: GPUTexture | null;
   depthView: GPUTextureView | null;
   readonly color: GPURenderPassColorAttachment;
@@ -72,27 +75,42 @@ export function initDirectPass(format: GPUTextureFormat, sampleCount: number, ti
   return { format, sampleCount, width: 0, height: 0, msaa: null, msaaView: null, depth: null, depthView: null, color, depthAttachment, desc };
 }
 
-/** Allocates the pass's targets for a canvas of `width` × `height` (first such frame, resize). Else allocation-free. */
-export function resizeDirectPass(device: GPUDevice, mem: GpuMemory, pass: DirectPass, width: number, height: number): void {
+/**
+ * Fits the pass's targets to a canvas of `width` × `height`, each frame drawn this way: the colour target on the
+ * first such frame and on a resize, and the depth. The depth is the HDR way's (`hdr`, targets.ts) whenever that one
+ * exists at this size and sample count: a frame draws one way, and each way clears the depth and keeps nothing of it,
+ * so one target serves both. The pass makes a depth of its own only while the HDR way's cannot be used (before the
+ * first HDR frame, or after a resize no HDR frame has followed), from the same descriptor (targets.ts depthTargetDesc:
+ * format and usage are decided there), and releases it on the first frame that can. Read from `hdr` every frame, so a
+ * view of a target the HDR way has since replaced is never kept.
+ * Allocation-free unless the size changed or the depth changes hands. The renderer's release frees the targets with
+ * its memory scope.
+ */
+export function resizeDirectPass(device: GPUDevice, mem: GpuMemory, pass: DirectPass, width: number, height: number, hdr: RenderTargets): void {
   width = Math.max(1, width | 0); height = Math.max(1, height | 0);
-  if (width === pass.width && height === pass.height) return;
-  releaseTexture(mem, pass.msaa);
-  releaseTexture(mem, pass.depth);
-  pass.width = width; pass.height = height;
-  pass.msaa = pass.sampleCount > 1
-    ? createTexture(device, mem, { label: 'canvas colour msaa', size: [width, height], format: pass.format, sampleCount: pass.sampleCount, usage: GPUTextureUsage.RENDER_ATTACHMENT }, true)
-    : null;
-  pass.msaaView = pass.msaa === null ? null : pass.msaa.createView();
-  pass.depth = createTexture(device, mem, { label: 'canvas depth', size: [width, height], format: DEPTH_FORMAT, sampleCount: pass.sampleCount, usage: GPUTextureUsage.RENDER_ATTACHMENT }, true);
-  pass.depthView = pass.depth.createView();
-  pass.depthAttachment.view = pass.depthView;
-}
-
-/** Releases the pass's targets (the renderer's release). */
-export function releaseDirectPass(mem: GpuMemory, pass: DirectPass): void {
-  releaseTexture(mem, pass.msaa);
-  releaseTexture(mem, pass.depth);
-  pass.msaa = null; pass.msaaView = null; pass.depth = null; pass.depthView = null; pass.width = 0; pass.height = 0;
+  if (width !== pass.width || height !== pass.height) {
+    releaseTexture(mem, pass.msaa);
+    releaseTexture(mem, pass.depth);
+    pass.depth = null; pass.depthView = null;
+    pass.width = width; pass.height = height;
+    pass.msaa = pass.sampleCount > 1
+      ? createTexture(device, mem, { label: 'canvas colour msaa', size: [width, height], format: pass.format, sampleCount: pass.sampleCount, usage: GPUTextureUsage.RENDER_ATTACHMENT }, true)
+      : null;
+    pass.msaaView = pass.msaa === null ? null : pass.msaa.createView();
+  }
+  if (hdr.depthView !== null && hdr.width === width && hdr.height === height && hdr.sampleCount === pass.sampleCount) {
+    if (pass.depth !== null) {
+      releaseTexture(mem, pass.depth);
+      pass.depth = null; pass.depthView = null;
+    }
+    pass.depthAttachment.view = hdr.depthView;
+    return;
+  }
+  if (pass.depth === null) {
+    pass.depth = createTexture(device, mem, { ...depthTargetDesc(hdr, width, height, 'canvas depth'), sampleCount: pass.sampleCount }, true);
+    pass.depthView = pass.depth.createView();
+  }
+  pass.depthAttachment.view = pass.depthView!;
 }
 
 /**
@@ -145,7 +163,10 @@ export function recordDirectBundles(
  */
 export function directSettingsOk(post: PostChain, maxRenderScale: number): boolean {
   const s = post.settings;
-  // Temporal antialiasing and screen-space reflections read the HDR scene colour, as bloom and depth of field do.
+  // Every setting whose pass reads the HDR scene colour, the scene depth or an earlier frame is tested here, so a frame
+  // with it on draws the HDR way: temporal antialiasing and screen-space reflections among them, as bloom and depth of
+  // field. test/render/direct-pass.test.ts fails for a PostSettings field that is neither tested here nor listed there
+  // as one the direct way honours or as a parameter of an effect that is off.
   return s.directOutput && s.bloom <= 0 && !s.depthOfField && !s.autoExposure && !s.taa && !s.ssr && s.vignette <= 0 && s.grain <= 0 && !s.debugRamp
     && (post.lutNeutral || s.lutStrength <= 0) && !s.dynamicResolution && Math.min(s.renderScale, maxRenderScale) >= 1;
 }

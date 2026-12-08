@@ -172,6 +172,45 @@ async function main(): Promise<void> {
     for (let i = 0; i < plain.length; i += 4) for (let k = 0; k < 3; k++) max = Math.max(max, Math.abs(plain[i + k] - switched[i + k]));
     check('switch bloom', ways === 'true,false,false,true' && max === 0 && late === 0, { ways, max, late });
   }
+  // Temporal antialiasing on the same engine, then off: its first frames make the scene depth readable (the targets are
+  // made again), and the direct way, back, draws with that depth (direct-pass.ts resizeDirectPass), to the picture a
+  // run that never switched draws.
+  {
+    const plain = await shot({ tier: 'medium', direct: true });
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    document.body.append(canvas);
+    const engine = await createEngine(canvas, { backend: 'webgpu', tier: 'medium', fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+    try {
+      if (engine.backend !== 'webgpu') throw new Error(`direct-check: drawing straight into the canvas is WebGPU's; the engine started ${engine.backend}`);
+      const scene = await engine.createScene(CONTENT, { mergeStatics: false });
+      const camera = engine.createCamera();
+      lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
+      const ways: boolean[] = [];
+      let f = 0;
+      const frame = (): void => { engine.frame(scene, camera, (f++ % FRAMES) * 1000 * FIXED_DT); ways.push(engine.stats.direct); };
+      for (let i = 0; i < FRAMES; i++) frame();
+      engine.post.taa = true;
+      let jittered = 0;
+      for (let i = 0; i < 100 && jittered < 3; i++) {
+        await new Promise((r) => setTimeout(r, 4));
+        frame();
+        if (engine.stats.taa.jitterX !== 0) jittered++;
+      }
+      engine.post.taa = false;
+      for (let i = 0; i < FRAMES; i++) frame();
+      const back = readCanvas(canvas);
+      let max = 0;
+      for (let i = 0; i < plain.length; i += 4) for (let k = 0; k < 3; k++) max = Math.max(max, Math.abs(plain[i + k] - back[i + k]));
+      const taaFrames = ways.filter((d) => !d).length, late = engine.stats.lateCompiles;
+      check('taa on then off: the direct way draws with TAA\'s readable depth', jittered === 3 && ways.slice(-FRAMES).every((d) => d) && ways.slice(0, FRAMES).every((d) => d)
+        && max === 0 && late === 0, { jittered, taaFrames, max, late });
+      scene.destroy();
+    } finally {
+      engine.destroy();
+      canvas.remove();
+    }
+  }
   {
     await shot({ tier: 'medium', direct: true, frame: (engine, f) => { engine.post.vignette = f === 2 ? 0.3 : 0; } });
     check('switch vignette', lastDirect.join() === 'true,true,false,true' && late === 0, { ways: lastDirect.join(), late });

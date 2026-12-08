@@ -4,8 +4,9 @@
 // scene colour turns the frame back to it, and on the fake WebGPU a scene draws straight in by default, goes the HDR
 // way while bloom, a screen hook, a camera view, a transparent canvas, an editable scene, lines or display fog asks for
 // it, comes back, and switching compiles nothing late and creates nothing once both ways have run; a resize while
-// drawing straight in resizes the HDR targets the next HDR frame makes; and the direct pass's frame work allocates
-// nothing on the JS heap.
+// drawing straight in resizes the HDR targets the next HDR frame makes; the two ways share one depth target once the
+// HDR way's exists at the canvas's size, and temporal antialiasing making the scene depth readable reaches the depth
+// both ways draw with; and the direct pass's frame work allocates nothing on the JS heap.
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
@@ -77,15 +78,36 @@ function settings(change: Partial<PostSettings> = {}, lutNeutral = true): PostCh
   return { settings: { ...createPostSettings(), ...change }, lutNeutral } as unknown as PostChain;
 }
 
-test('each post setting that needs the HDR scene colour sends the frame the HDR way', () => {
+// Every PostSettings field, by what it means to a frame drawn straight into the canvas. A field added to PostSettings
+// fails the test below until it is placed: one whose pass reads the HDR scene colour, the scene depth or an earlier
+// frame goes in HDR with a value that turns it on, and directSettingsOk (src/render/direct-pass.ts) tests it.
+/** The direct way does these itself, in the material. */
+const HONOURED: (keyof PostSettings)[] = ['toneMapper', 'dither'];
+/** A value of each that needs the HDR way; lutStrength too, with a LUT other than the neutral one (tested apart). */
+const HDR: Partial<PostSettings> = {
+  directOutput: false, bloom: 0.04, depthOfField: true, autoExposure: true, vignette: 0.3, grain: 0.05, debugRamp: true, dynamicResolution: true,
+  renderScale: 0.75, taa: true, ssr: true,
+};
+/** Parameters of an effect that is itself in HDR, read only while it is on. */
+const PARAMETERS: (keyof PostSettings)[] = [
+  'bloomRadius', 'grainSeed', 'exposureCompensation', 'autoExposureMin', 'autoExposureMax', 'adaptBrighter', 'adaptDarker', 'focusDistance', 'aperture',
+  'maxBlur', 'targetGpuMs', 'sharpen', 'passRepeat', 'taaBlend', 'ssrSteps', 'ssrMaxDistance', 'ssrThickness', 'ssrResolution',
+];
+
+test('each post setting that needs the HDR scene colour sends the frame the HDR way; every setting is placed', () => {
+  assert.deepEqual(
+    Object.keys(createPostSettings()).sort(), [...HONOURED, ...Object.keys(HDR), 'lutStrength', ...PARAMETERS].sort(),
+    'a PostSettings field is not placed: does its pass need the HDR way? (directSettingsOk, and the lists above)',
+  );
   assert.equal(directSettingsOk(settings(), 1), true, 'the defaults draw straight in');
   assert.equal(directSettingsOk(settings({ dither: 0, toneMapper: 'aces' }), 1), true, 'dither and the tone mapper are in the material (and scene.exposure: the frame uniform)');
-  const hdr: [string, Partial<PostSettings>][] = [
-    ['off', { directOutput: false }], ['bloom', { bloom: 0.04 }], ['depth of field', { depthOfField: true }], ['auto exposure', { autoExposure: true }],
-    ['vignette', { vignette: 0.3 }], ['grain', { grain: 0.05 }], ['debug ramp', { debugRamp: true }], ['dynamic resolution', { dynamicResolution: true }],
-    ['render scale', { renderScale: 0.75 }], ['temporal antialiasing', { taa: true }], ['screen-space reflections', { ssr: true }],
-  ];
-  for (const [what, change] of hdr) assert.equal(directSettingsOk(settings(change as Partial<PostSettings>), 1), false, what);
+  for (const [field, on] of Object.entries(HDR)) assert.equal(directSettingsOk(settings({ [field]: on } as Partial<PostSettings>), 1), false, field);
+  // A parameter alone, its effect off, changes nothing.
+  const other = { ...createPostSettings(), bloomRadius: 0.2, grainSeed: 7, exposureCompensation: 1, autoExposureMin: -1, autoExposureMax: 1, adaptBrighter: 1, adaptDarker: 2,
+    focusDistance: 2, aperture: 0.1, maxBlur: 0.05, targetGpuMs: 8, sharpen: 1, passRepeat: 4, taaBlend: 0.3, ssrSteps: 8, ssrMaxDistance: 5, ssrThickness: 0.5,
+    ssrResolution: 1 as const };
+  assert.deepEqual(Object.keys(other).filter((k) => (other as Record<string, unknown>)[k] !== (createPostSettings() as unknown as Record<string, unknown>)[k]).sort(), [...PARAMETERS].sort());
+  assert.equal(directSettingsOk(settings(other), 1), true, 'parameters of effects that are off');
   assert.equal(directSettingsOk(settings({ lutStrength: 1 } as Partial<PostSettings>, false), 1), false, 'a colour LUT');
   assert.equal(directSettingsOk(settings({ lutStrength: 0 } as Partial<PostSettings>, false), 1), true, 'a LUT at strength 0');
   assert.equal(directSettingsOk(settings({ lutStrength: 1 } as Partial<PostSettings>, true), 1), true, 'the neutral LUT');
@@ -122,12 +144,18 @@ test('a scene draws straight into the canvas by default, goes the HDR way while 
     engine.frame(scene, camera, t += 16);
     assert.equal(engine.stats.direct, true, 'the default draws straight in');
     assert.ok([...fake.live].some((r) => r.kind === 'texture' && r.label === 'canvas colour msaa'), 'the MSAA target is the canvas format\'s');
+    const textures = (label: string): number => [...fake.live].filter((r) => r.kind === 'texture' && r.label === label).length;
+    assert.deepEqual([textures('canvas depth'), textures('depth')], [1, 0], 'before any HDR frame the pass has a depth of its own');
     engine.post.bloom = 0.04;
     engine.frame(scene, camera, t += 16);
     assert.equal(engine.stats.direct, false, 'bloom needs the HDR scene colour');
+    const both = engine.stats.targetBytes;
     engine.post.bloom = 0;
     engine.frame(scene, camera, t += 16);
     assert.equal(engine.stats.direct, true, 'and back');
+    // One depth for both ways from here on: the HDR way's, at the canvas's size. 64 × 48, 4 samples, 4 bytes.
+    assert.deepEqual([textures('canvas depth'), textures('depth')], [0, 1], 'the pass draws with the HDR way\'s depth and gave its own back');
+    assert.equal(both - engine.stats.targetBytes, 64 * 48 * 4 * 4, 'a depth target less');
     // Both ways have run: switching every frame creates nothing more.
     const before = KINDS.map((k) => fake.created[k] ?? 0);
     for (let i = 0; i < 8; i++) {
@@ -225,8 +253,88 @@ test('a resize while drawing straight in: the next HDR frame makes its targets a
     engine.post.bloom = 0;
     engine.frame(scene, camera, 64);
     assert.equal(engine.stats.direct, true);
+    assert.deepEqual([sized('canvas depth'), sized('depth')], [[], [96]], 'one depth, the HDR way\'s');
+    // A resize the HDR way has not seen: its depth is of the old size, so the pass draws with one of its own until an
+    // HDR frame has made the new one, and never with the one that frame replaced.
+    fake.canvas.width = 128; fake.canvas.height = 96;
+    engine.resize(128, 96, 1);
+    engine.frame(scene, camera, 80);
+    assert.equal(engine.stats.direct, true);
+    assert.deepEqual([sized('canvas depth'), sized('depth')], [[128], [96]]);
+    engine.post.bloom = 0.04;
+    engine.frame(scene, camera, 96);
+    engine.post.bloom = 0;
+    engine.frame(scene, camera, 112);
+    assert.equal(engine.stats.direct, true);
+    assert.deepEqual([sized('canvas depth'), sized('depth')], [[], [128]]);
+    engine.frame(scene, camera, 128);
     assert.deepEqual(fake.misuse, []);
     assert.equal(engine.stats.lateCompiles, 0);
+    scene.destroy();
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
+
+test('temporal antialiasing makes the shared depth readable for both ways: the HDR way\'s, and a depth the direct way makes later', async () => {
+  // Medium: no depth of field, so the scene depth starts without TEXTURE_BINDING until TAA asks for it (renderer.ts).
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'medium' });
+    const dev = fake.device() as unknown as { createTexture: (d: GPUTextureDescriptor) => unknown };
+    const made: { label: string; usage: number; texture: unknown }[] = [];
+    const create = dev.createTexture.bind(dev);
+    dev.createTexture = (d) => { const texture = create(d); made.push({ label: String(d.label), usage: d.usage, texture }); return texture; };
+    const live = new Set<unknown>();
+    const readable = (label: string): boolean[] => {
+      live.clear();
+      for (const r of fake.live) live.add(r);
+      return made.filter((m) => m.label === label && live.has(m.texture)).map((m) => (m.usage & GPUTextureUsage.TEXTURE_BINDING) !== 0);
+    };
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 2, 5, 0, 0, 0);
+    const scene = await engine.createScene(content());
+    let t = 0;
+    const frame = (): void => { engine.frame(scene, camera, t += 16); };
+    frame();
+    assert.equal(engine.stats.direct, true);
+    assert.deepEqual([readable('canvas depth'), readable('depth')], [[false], []], 'the direct way\'s own depth, not readable');
+    engine.post.bloom = 0.04;
+    frame();
+    engine.post.bloom = 0;
+    frame();
+    assert.equal(engine.stats.direct, true);
+    assert.deepEqual([readable('canvas depth'), readable('depth')], [[], [false]], 'one depth, the HDR way\'s, not readable yet');
+    // TAA: an HDR frame; once its passes have loaded, the targets are made again with readable depth.
+    engine.post.taa = true;
+    frame();
+    assert.equal(engine.stats.direct, false, 'temporal antialiasing draws the HDR way');
+    for (let i = 0; i < 50 && engine.stats.taa.jitterX === 0; i++) {
+      await new Promise((r) => setTimeout(r, 1));
+      frame();
+    }
+    assert.notEqual(engine.stats.taa.jitterX, 0, 'TAA loaded and drawing');
+    assert.deepEqual([readable('canvas depth'), readable('depth')], [[], [true]], 'the HDR way\'s depth is readable');
+    // Back to the direct way: it draws with that readable depth.
+    engine.post.taa = false;
+    frame();
+    assert.equal(engine.stats.direct, true);
+    assert.deepEqual([readable('canvas depth'), readable('depth')], [[], [true]], 'the direct way shares the readable depth');
+    // A resize the HDR way has not seen: the direct way's own depth is made from the same descriptor, readable too.
+    fake.canvas.width = 96; fake.canvas.height = 72;
+    engine.resize(96, 72, 1);
+    frame();
+    assert.equal(engine.stats.direct, true);
+    assert.deepEqual(readable('canvas depth'), [true], 'the direct way\'s own depth takes the readable usage');
+    engine.post.taa = true;
+    for (let i = 0; i < 3; i++) frame();
+    engine.post.taa = false;
+    frame();
+    assert.deepEqual([readable('canvas depth'), readable('depth')], [[], [true]], 'shared again at the new size, still readable');
+    assert.deepEqual(fake.misuse, []);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.equal(engine.stats.gpuErrors, 0);
     scene.destroy();
     engine.destroy();
   } finally {
