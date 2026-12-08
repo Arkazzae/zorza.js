@@ -218,6 +218,19 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/gl/line-draw.ts', why: '3D points and lines on WebGL 2 (SceneOptions.lines)' },
   { path: 'shaders/gl/lines.glsl.ts', why: '3D points and lines on WebGL 2 (SceneOptions.lines)' },
   { path: 'src/render/lines.ts', why: '3D points and lines: packing a description into records' },
+  { path: 'src/render/gl/bloom.ts', why: 'bloom and auto exposure on WebGL 2 (engine.post.bloom, autoExposure)' },
+  { path: 'shaders/gl/bloom.glsl.ts', why: 'bloom and auto exposure on WebGL 2: their GLSL' },
+  { path: 'src/render/gl/dof.ts', why: 'depth of field on WebGL 2 (engine.post.depthOfField)' },
+  { path: 'shaders/gl/dof.glsl.ts', why: 'depth of field on WebGL 2: its GLSL' },
+  { path: 'src/fx/particles-gl.ts', why: 'particles on WebGL 2 (SceneContent.particles)' },
+  { path: 'shaders/gl/particles.glsl.ts', why: 'particles on WebGL 2: their GLSL' },
+  { path: 'src/fx/particles.ts', why: 'particles on WebGPU (SceneContent.particles)' },
+  { path: 'src/render/gl/edit-gl.ts', why: 'scene edits (RFC 22) on WebGL 2' },
+  { path: 'src/render/gl/hooks.ts', why: 'portable hooks on WebGL 2 (RFC 20)' },
+  { path: 'src/render/gl/screen-hooks.ts', why: 'screen hooks on WebGL 2 (RFC 20)' },
+  { path: 'src/render/gl/wgsl-glsl.ts', why: 'portable hooks on WebGL 2: the WGSL to GLSL translator' },
+  { path: 'shaders/gl/taa.glsl.ts', why: 'TAA on WebGL 2' },
+  { path: 'shaders/gl/ssr.glsl.ts', why: 'SSR on WebGL 2' },
 ];
 /**
  * Code whose results must be bit-identical on every machine and browser (§12). Not listed, though
