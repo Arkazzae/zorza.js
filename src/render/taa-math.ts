@@ -24,6 +24,7 @@
 // Velocities are in pixels of the scene target, current minus previous (previous = position − velocity), y down;
 // jitter is not in them.
 
+import * as mat4 from '../core/math/mat4.ts';
 import { defineStruct } from './struct-layout.ts';
 
 /** The resolve's uniform (shaders/taa.wgsl.ts, shaders/gl/taa.glsl.ts), written by src/render/taa.ts. */
@@ -59,6 +60,76 @@ export function taaJitter(frame: number, out: Float32Array | Float64Array): void
   const i = (frame % TAA_JITTER_LENGTH) + 1;
   out[0] = halton(i, 2) - 0.5;
   out[1] = halton(i, 3) - 0.5;
+}
+
+/**
+ * What a frame's start keeps for temporal antialiasing on either backend (taa-frame.ts on WebGPU, gl/taa.ts on WebGL 2):
+ * frames since the history started afresh, what the history was made of, the jitter, the jittered matrices and the
+ * reprojection.
+ */
+export interface TaaClock {
+  /** Frames since the history started afresh (0 on a reset frame); indexes the jitter. */
+  frames: number;
+  /** Start afresh at this frame (Engine.cut, TAA turned back on). */
+  reset: boolean;
+  /** What the history was made of: a different scene, camera or projection starts afresh. */
+  scene: object | null;
+  camera: object | null;
+  ortho: boolean;
+  /** Last frame's render rectangle: another size (render scale, dynamic resolution, resize) starts afresh. */
+  renderWidth: number;
+  renderHeight: number;
+  readonly jitter: Float32Array;
+  /** This frame's jitter in pixels. */
+  jitterX: number;
+  jitterY: number;
+  /** This frame's jittered projection, view-projection and inverse. */
+  readonly proj: Float32Array;
+  readonly viewProj: Float32Array;
+  readonly invViewProj: Float32Array;
+  /** The inverse of this frame's unjittered view-projection. */
+  readonly scratch: Float32Array;
+  /** Last frame's unjittered view-projection (taaEndFrame moves this frame's in). */
+  readonly prevViewProj: Float32Array;
+  /** Last frame's unjittered view-projection × this frame's inverse: the resolve's and the velocity's reprojection. */
+  readonly reproject: Float32Array;
+}
+
+/** The camera fields a frame's start reads. */
+export interface TaaCamera {
+  readonly proj: Float32Array;
+  readonly view: Float32Array;
+  readonly viewProj: Float32Array;
+}
+
+/**
+ * A frame's start: the history starts afresh for another scene, camera, projection or render rectangle (and on
+ * `reset`), this frame's jitter, the jittered projection, view-projection and inverse (a translation of NDC by the
+ * jitter after the projection), and the reprojection from this frame's unjittered NDC to last frame's. The Camera is
+ * not changed. prevViewProj stays last frame's until taaEndFrame. Allocation-free.
+ */
+export function taaBeginFrame(c: TaaClock, scene: object, camera: TaaCamera, rw: number, rh: number): void {
+  const proj = camera.proj, viewProj = camera.viewProj, ortho = proj[15] !== 0;
+  if (c.scene !== scene || c.camera !== camera || c.ortho !== ortho || c.renderWidth !== rw || c.renderHeight !== rh) {
+    c.reset = true; c.scene = scene; c.camera = camera; c.ortho = ortho; c.renderWidth = rw; c.renderHeight = rh;
+  }
+  if (c.reset) c.frames = 0;
+  taaJitter(c.frames % TAA_JITTER_LENGTH, c.jitter);
+  c.jitterX = c.jitter[0]; c.jitterY = c.jitter[1];
+  // Row 0 += jx · row 3, row 1 += jy · row 3, with the jitter in NDC (y up).
+  const jx = 2 * c.jitterX / rw, jy = -2 * c.jitterY / rh, out = c.proj;
+  out.set(proj);
+  for (let k = 0; k < 4; k++) { out[k * 4] += jx * proj[k * 4 + 3]; out[k * 4 + 1] += jy * proj[k * 4 + 3]; }
+  mat4.mul(c.viewProj, out, camera.view);
+  mat4.invert(c.invViewProj, c.viewProj);
+  mat4.invert(c.scratch, viewProj);
+  if (c.reset) c.prevViewProj.set(viewProj);
+  mat4.mul(c.reproject, c.prevViewProj, c.scratch);
+}
+
+/** The frame's end of the start: this frame's unjittered view-projection becomes next frame's previous one. */
+export function taaEndFrame(c: TaaClock, camera: TaaCamera): void {
+  c.prevViewProj.set(camera.viewProj);
 }
 
 /** One frame's images for the CPU resolve: RGBA floats, depth, velocity (xy) per pixel of a `width` × `height` target. */

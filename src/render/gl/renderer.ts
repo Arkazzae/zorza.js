@@ -222,6 +222,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
   let dof: GlDof | null = null, environments: GlEnvironmentStore | null = null;
   // Their modules (gl/bloom.ts, gl/dof.ts), once loaded: a start that never turns them on fetches neither.
   let bloomModule: typeof import('./bloom.ts') | null = null, dofModule: typeof import('./dof.ts') | null = null;
+  // Temporal antialiasing (gl/taa.ts), once loaded (loadPost).
+  let taa: import('./taa.ts').GlTaa | null = null;
   let released = false;
   // Screen hooks (gl/screen-hooks.ts): the engine's by name, and the output program each was composed into.
   const screenHooks = new Map<string, ScreenHookDef>(), screenPrograms = new Map<string, WebGLProgram>();
@@ -254,6 +256,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     deleteGlPrograms(programs, record.lost);
     if (bloom !== null) bloomModule!.deleteGlBloom(bloom, record.lost);
     if (dof !== null) dofModule!.deleteGlDof(dof, record.lost);
+    taa?.destroy(record.lost);
+    taa = null;
     samplers.clear();
     screenPrograms.clear();
     opaqueLevels.length = 0;
@@ -375,18 +379,25 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
      * Loads bloom (with auto exposure) and depth of field where asked for and drawable, and links their programs; one
      * load at a time, each once. A failure is reported once and leaves the effect off.
      */
-    function loadPost(wantBloom: boolean, wantDof: boolean): Promise<void> {
+    function loadPost(wantBloom: boolean, wantDof: boolean, wantTaa = false): Promise<void> {
       const needBloom = wantBloom && canBloom && bloom === null, needDof = wantDof && canDof && dof === null;
-      if ((!needBloom && !needDof) || postFailed) return postLoading;
+      const needTaa = wantTaa && floatColor && taa === null;
+      if ((!needBloom && !needDof && !needTaa) || postFailed) return postLoading;
       postLoading = postLoading.then(async () => {
         if (needBloom && bloomModule === null) bloomModule = await import('./bloom.ts');
         if (needDof && dofModule === null) dofModule = await import('./dof.ts');
+        const taaModule = needTaa ? await import('./taa.ts') : null;
         if (released || record.lost) return;
         if (needBloom && bloom === null) bloom = bloomModule!.createGlBloom(gl, knobs.bloomMips, knobs.bloomDivisor, transparent);
         if (needDof && dof === null) dof = dofModule!.createGlDof(gl);
+        if (taaModule !== null && taa === null) {
+          taa = taaModule.createGlTaa(record, frameMem, post, programs);
+          // Its velocity, resolve and two movers' programs (stats.pipelines), linked once.
+          programs.linked += 4;
+        }
       }).catch((error: unknown) => {
         postFailed = true;
-        notify(`engine.post: bloom or depth of field could not load (${error instanceof Error ? error.message : String(error)})`);
+        notify(`engine.post: bloom, depth of field or temporal antialiasing could not load (${error instanceof Error ? error.message : String(error)})`);
       });
       return postLoading;
     }
@@ -401,9 +412,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     if (!floatColor) {
       unusedPost.push([p => p.bloom > 0, `bloom ${NEEDS_FLOAT}`], [p => p.autoExposure, `auto exposure ${NEEDS_FLOAT}`]);
       if (knobs.depthOfField) unusedPost.push([p => p.depthOfField, `depth of field ${NEEDS_FLOAT}`]);
+      unusedPost.push([p => p.taa, `temporal antialiasing ${NEEDS_FLOAT}`]);
     }
-    // Temporal antialiasing is WebGPU's so far (Caps.taa).
-    unusedPost.push([p => p.taa, 'temporal antialiasing is drawn on WebGPU only so far; the setting has no effect']);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // forward-pipelines.ts PREMULTIPLIED, the only blend state
     gl.cullFace(gl.BACK);
     checkGlError(gl, 'WebGL 2 renderer setup');
@@ -425,8 +435,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // BC7 and BC5, the block formats packs carry (gpu/resources.ts BlockFormat), need both extensions.
       bc: caps.bptc && caps.rgtc, astc: false, etc2: false, timestampQuery: false, hdrCompact: false, floatFilter: caps.floatLinear,
       vendor: caps.vendor, architecture: caps.renderer, isFallbackAdapter: caps.isSoftware,
-      // Temporal antialiasing is WebGPU's so far.
-      taa: false,
+      // Temporal antialiasing with float colour targets (gl/taa.ts).
+      taa: floatColor,
     };
     let targets: Targets = { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels, opaqueBytes: 0, opaqueDepth: null };
     // Where the frame's targets and post textures are allocated: the engine's scope, or a camera view's while it draws.
@@ -885,6 +895,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const canvas = record.canvas;
       updateCameraSize(camera, view === null ? canvas.width : w, view === null ? canvas.height : h);
       reportPost(ps);
+      // Temporal antialiasing turned on: its code loads (loadPost), and the canvas frames after draw it.
+      const taaOn = ps.taa && view === null && taa !== null;
+      if (ps.taa && view === null && taa === null) void loadPost(false, false, true);
       // The ambient cube, on the frames its light changed (before the frame word that says whether it holds any).
       prepareGlAmbient(gl, scene.ambientCube, scene.ambient, scene.envIntensity, record.report, scene.environment.basis);
 
@@ -898,6 +911,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // Instance fields' stride V for the hooks that read them (instance-fields.ts; a word no other text reads).
       if (scene.fieldLayout !== null) f[F_SHADOW_ATLAS + 2] = scene.fieldLayout.vec4s;
       f[F_VIEWPORT] = rw; f[F_VIEWPORT + 1] = rh; f[F_VIEWPORT + 2] = 1 / rw; f[F_VIEWPORT + 3] = 1 / rh;
+      // Temporal antialiasing jitters what the shaders read only, over the camera's: the Camera stays unjittered.
+      if (view === null) taa?.begin(scene, camera, rw, rh, f, stats.taa, taaOn);
       f[F_OUTPUT] = w; f[F_OUTPUT + 1] = h; f[F_OUTPUT + 2] = 1 / w; f[F_OUTPUT + 3] = 1 / h;
       for (let i = 0; i < LIGHT_LAYERS; i++) f[F_LAYERS + i] = scene.layers[i];
       f[F_EXPOSURE] = scene.exposure; f[F_EXPOSURE + 1] = scene.envIntensity; f[F_EXPOSURE + 2] = scene.environment.maxMip; f[F_EXPOSURE + 3] = scale;
@@ -1087,6 +1102,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       }
       gl.bindVertexArray(emptyVao);
+      // The temporal resolve, into the scene colour that depth of field, bloom and the output pass read (gl/taa.ts).
+      if (taaOn) taa!.encode(drawFbo!, samples > 1 ? resolveFbo! : drawFbo!, targets, rw, rh);
       const reps = Math.max(1, Math.min(64, ps.passRepeat | 0));
       if (dofOn && !intoTexture) dofModule!.drawGlDof(dof!, drawFbo!, targets.color!.handle, sceneSampler!, rw, rh, reps);
       if ((bloomOn || exposureOn) && !intoTexture) {
@@ -1227,7 +1244,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       },
       async createScene(content, options: SceneOptions = {}) {
         // Effects engine.post has on when the scene loads are ready for its first frame.
-        await loadPost(post.bloom > 0 || post.autoExposure, post.depthOfField);
+        await loadPost(post.bloom > 0 || post.autoExposure, post.depthOfField, post.taa);
         // Scene edits' applier, for an editable scene (see glEdits).
         if (options.editable === true) glEdits ??= await import('./edit-gl.ts');
         // A screen hook (screen-hooks.ts, gl/screen-hooks.ts): checked as WebGPU checks it, its program linked the first
@@ -1267,6 +1284,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       },
       createLines: (scene, desc, options) => createGlLineSet(scene.lines!, desc, options),
       renderFrame,
+      cut: () => taa?.cut(),
       views: lazyViews(() => import('./views-gl.ts'), (m) => m.createGlViews(viewHost)),
       finishFrameStats(clock) {
         stats.frame = clock.frame;

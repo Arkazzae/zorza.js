@@ -2,7 +2,7 @@
 // a scene or a frame turns it on, so a start without it fetches none of it: what the renderer and the post chain do
 // for it on the start is a call into this module each. Per frame:
 //   - the jitter (taa-math.ts taaJitter, indexed by frames since the last reset) goes into the frame uniform's
-//     projection, view-projection and inverse only (taaJitterMatrices): the Camera stays unjittered, so culling,
+//     projection, view-projection and inverse only (taa-math.ts taaBeginFrame): the Camera stays unjittered, so culling,
 //     cascade fits, clusters, particles, anchors and picking do not move;
 //   - after the main pass and the depth resolve, the velocity target gets the camera's motion for every pixel from the
 //     single-sample scene depth (shaders/taa-velocity.wgsl.ts);
@@ -14,7 +14,6 @@
 
 import velocityWgsl from '../../shaders/taa-velocity.wgsl.ts';
 import velocityDrawWgsl from '../../shaders/taa-velocity-draw.wgsl.ts';
-import * as mat4 from '../core/math/mat4.ts';
 import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createBuffer, release, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
@@ -29,8 +28,8 @@ import type { PostSettings } from './post-settings.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import type { Stats } from './stats.ts';
 import type { RenderTargets } from './targets.ts';
-import { encodeTaaPass, initTaaPass, releaseTaaPass, resizeTaaPass, taaJitter, type TaaPass } from './taa.ts';
-import { TAA_JITTER_LENGTH } from './taa-math.ts';
+import { encodeTaaPass, initTaaPass, releaseTaaPass, resizeTaaPass, type TaaPass } from './taa.ts';
+import { taaBeginFrame, taaEndFrame } from './taa-math.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
 
 const FRAGMENT = 2;
@@ -448,28 +447,14 @@ export function beginTaaFrame(
     if (!tf.settings!.taa && tf.width !== 0) releaseTaaFrame(tf.mem, tf);
     return;
   }
-  const ortho = camera.proj[15] !== 0, proj = camera.proj, viewProj = camera.viewProj;
-  if (tf.scene !== scene || tf.camera !== camera || tf.ortho !== ortho || tf.renderWidth !== rw || tf.renderHeight !== rh) {
-    tf.reset = true; tf.scene = scene; tf.camera = camera; tf.ortho = ortho; tf.renderWidth = rw; tf.renderHeight = rh;
-  }
-  if (tf.reset) tf.frames = 0;
-  taaJitter(tf.frames % TAA_JITTER_LENGTH, tf.jitter);
-  tf.jitterX = tf.jitter[0]; tf.jitterY = tf.jitter[1];
-  // A translation of NDC by the jitter, applied after the projection: row 0 += jx · row 3, row 1 += jy · row 3.
+  const viewProj = camera.viewProj;
+  taaBeginFrame(tf, scene, camera, rw, rh);
   const jx = 2 * tf.jitterX / rw, jy = -2 * tf.jitterY / rh;
-  const outProj = tf.proj;
-  outProj.set(proj);
-  for (let c = 0; c < 4; c++) { outProj[c * 4] += jx * proj[c * 4 + 3]; outProj[c * 4 + 1] += jy * proj[c * 4 + 3]; }
-  mat4.mul(tf.viewProj, outProj, camera.view);
-  mat4.invert(tf.invViewProj, tf.viewProj);
   f.set(tf.viewProj, F_VIEW_PROJ);
-  f.set(outProj, F_PROJ);
+  f.set(tf.proj, F_PROJ);
   f.set(tf.invViewProj, F_INV_VIEW_PROJ);
   st.historyFrames = tf.frames; st.jitterX = tf.jitterX; st.jitterY = tf.jitterY;
-  // The resolve's and the velocity pass's reprojection: last frame's unjittered view-projection × this frame's inverse.
-  mat4.invert(tf.scratch, viewProj);
-  if (tf.reset) tf.prevViewProj.set(viewProj);
-  mat4.mul(tf.reproject, tf.prevViewProj, tf.scratch);
+  // The velocity pass: the rectangle, the jitter in NDC, this frame's unjittered inverse and last frame's view-projection.
   const d = tf.velocityData;
   d[0] = rw; d[1] = rh; d[2] = jx; d[3] = jy;
   d.set(tf.scratch, 4);
@@ -483,7 +468,7 @@ export function beginTaaFrame(
     v[48] = rw; v[49] = rh;
     snapshotTaaPrevious(tf, m, scene);
   }
-  tf.prevViewProj.set(viewProj);
+  taaEndFrame(tf, camera);
 }
 
 /**
