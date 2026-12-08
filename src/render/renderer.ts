@@ -84,7 +84,10 @@ export { attachRenderOutput, takeRenderOutput, type FrameTime, type RenderOutput
 export { forwardVariantsFor } from './forward-variants.ts';
 import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, type ShadowSystem } from './shadow-maps.ts';
 import { clustersPossible, createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
-import { FRAME_NO_SHADOWS, sceneFrameSet } from './forward-frame.ts';
+import { FRAME_DIRECT, FRAME_NO_SHADOWS, sceneFrameSet } from './forward-frame.ts';
+import {
+  directSettingsOk, directVariantsOk, executeDirectPass, initDirectPass, recordDirectBundles, resizeDirectPass, type DirectPass, type DirectScene,
+} from './direct-pass.ts';
 import { recordShadowBundles } from './static-world.ts';
 import { createFog, writeFogUniforms, type Fog, type FogDesc, type FogSpace } from './fog.ts';
 import {
@@ -137,6 +140,8 @@ export interface Renderer {
   readonly hdrTargets: RenderTargets;
   displayTargets: RenderTargets | null;
   readonly fpass: ForwardPass;
+  /** The main pass of frames drawn straight into the canvas (direct-pass.ts); its targets are made by the first such frame. */
+  readonly direct: DirectPass;
   readonly timer: GpuTimer;
   readonly stats: Stats;
   readonly history: StatsHistory;
@@ -160,7 +165,7 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
   const post = createPostChain(device, mem, knobs, res.black.createView(), timer);
   // Every pipeline is issued before any await, so the driver compiles them all at once while this
   // thread fills the environment cube; then their compilation reports and results are awaited.
-  const { forward, ready: forwardReady } = createForwardPipelines(cache, colorFormat, sampleCount);
+  const { forward, ready: forwardReady } = createForwardPipelines(cache, colorFormat, sampleCount, gpu.format);
   const compiled = Promise.all([
     forwardReady,
     initOutputPass(cache, gpu.format, frame.buffer, timer.writes[PASS_OUTPUT], transparent),
@@ -190,6 +195,7 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
     defaults: createMaterialDefaults(device, mem, knobs.anisotropy),
     targets, hdrTargets: targets, displayTargets: null,
     fpass: initForwardPass(timer.writes[PASS_MAIN], transparent ? 0 : 1),
+    direct: initDirectPass(gpu.format, sampleCount, timer.writes[PASS_MAIN]),
     timer, stats, history: createStatsHistory(),
     canvasTextures: [null, null, null], canvasViews: [null, null, null], canvasSlot: 0,
     submitList: [null as unknown as GPUCommandBuffer],
@@ -328,6 +334,8 @@ export interface RenderScene {
   readonly chunkCenter: Float32Array;
   /** What the scene's forward pipelines leave out (forward-frame.ts): their set in ForwardPipelines.byFrame. */
   readonly frameSet: number;
+  /** What the scene draws with on frames that go straight into the canvas (direct-pass.ts), or null: it never does. */
+  readonly direct: DirectScene | null;
   /**
    * Every chunk index, nearest the eye first as of the last frame (cullStatic), and each one's distance key: the
    * forward pass draws opaque chunks in this order. Rebuilt when an edit changes the chunk count.
@@ -587,6 +595,13 @@ async function buildRenderScene(
   });
   const scenePipelines = pipelinesFor(r.forward, frameSet);
   const jobs = [ensureForwardVariants(r.forward, variants, frameSet)];
+  // Frames straight into the canvas (direct-pass.ts): a scene on an opaque canvas at a tier that renders at full size,
+  // neither editable nor fogged in display space, without lines, whose every variant can, compiles its FRAME_DIRECT
+  // pipelines with the rest.
+  const directOk = !r.transparent && r.knobs.maxRenderScale >= 1 && opts.editable !== true && fogSpace !== 'srgb' && opts.lines !== true
+    && directVariantsOk(r.forward, variants);
+  const directFrame = frameSet | FRAME_DIRECT;
+  if (directOk) jobs.push(ensureForwardVariants(r.forward, variants, directFrame));
   if (morphed && r.shadowPipelines !== null) jobs.push(ensureShadowMorph(r.shadowPipelines));
   // Stretched casters add the stretch depth pipelines (4, and 4 for morph targets), made once by the first such scene.
   if (stretched && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, false));
@@ -731,6 +746,10 @@ async function buildRenderScene(
   }) : null;
   const filler = world.opaqueBundles.find(b => b !== null) ?? world.blendBundles.find(b => b !== null);
   if (filler) prepareBundleBatches(r.fpass, world.chunkCount, filler[0]);
+  // The static chunks' bundles for frames straight into the canvas: the same draws with the FRAME_DIRECT pipelines.
+  const directPipelines = directOk ? pipelinesFor(r.forward, directFrame) : null;
+  const directBundles = directPipelines === null ? null
+    : recordDirectBundles(device, world, directPipelines, r.forward.canvasFormat, r.forward.sampleCount);
   const chunkCenter = new Float32Array(world.chunkCount * 3);
   for (let c = 0; c < world.chunkCount; c++) for (let k = 0; k < 3; k++) {
     chunkCenter[c * 3 + k] = (world.chunkAabb[c * 6 + k] + world.chunkAabb[c * 6 + 3 + k]) * 0.5;
@@ -802,6 +821,15 @@ async function buildRenderScene(
       drawBindGroup: dynamic.stores.bindGroup, morphDrawBindGroup: dynamic.stores.morphBindGroup,
       geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers, secondaryUv: arena.vertexBuffers.length > 2,
       ...(hookStreams !== undefined ? { hookStreams } : {}),
+    },
+    direct: directPipelines === null ? null : {
+      frame: directFrame, bundles: directBundles!,
+      resources: {
+        pipelines: directPipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
+        drawBindGroup: dynamic.stores.bindGroup, morphDrawBindGroup: dynamic.stores.morphBindGroup,
+        geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers, secondaryUv: arena.vertexBuffers.length > 2,
+        ...(hookStreams !== undefined ? { hookStreams } : {}),
+      },
     },
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0, jointPeak: IDENTITY_JOINTS,
@@ -950,9 +978,19 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   if (!r.cache.frozen) freeze(r.cache);
   const canvas = r.gpu.canvas;
   const w = view === undefined ? canvas.width : view.width, h = view === undefined ? canvas.height : view.height;
+  // Straight into the canvas (direct-pass.ts) when the scene can and nothing this frame needs the HDR scene colour: no
+  // camera view or bench output, screen hook, particles, line set, glass, split request or post effect, full render
+  // scale. Decided each frame; the HDR targets are then left as they are (made by the first frame that needs them).
+  const sd = scene.direct;
+  const sp = scene.split;
+  const direct = sd !== null && view === undefined && output === undefined && scene.screen === null && scene.effects === null
+    && scene.lines === null && !scene.hasBlendedGlass && !sp.force && !sp.depth && !sp.show && !sp.skipBlended
+    && directSettingsOk(r.post, r.knobs.maxRenderScale);
+  stats.direct = direct;
   const targets = scene.colorFormat === r.colorFormat ? r.hdrTargets
     : (r.displayTargets ??= createTargets(scene.colorFormat, r.knobs.msaa, r.knobs.maxRenderScale, r.knobs.depthOfField));
-  if (targets !== r.targets || w !== targets.canvasWidth || h !== targets.canvasHeight) {
+  if (direct) resizeDirectPass(device, r.mem, r.direct, w, h);
+  else if (targets !== r.targets || w !== targets.canvasWidth || h !== targets.canvasHeight) {
     resizeTargets(device, r.mem, targets, w, h);
     resizeForwardPass(r.fpass, targets);
     r.targets = targets;
@@ -961,14 +999,14 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   }
   updateCamera(camera, w / h);
   const displayColor = scene.fog?.space === 'srgb';
-  // Render scale (dynamic resolution), lazily allocated post targets, post uniform.
-  preparePost(device, r.mem, r.post, targets, r.timer, camera.fovY, camera.near, t.dt, t.frame, stats.frameMs, displayColor, camera.proj[15] !== 0);
+  // Render scale (dynamic resolution), lazily allocated post targets, post uniform: the HDR way's.
+  if (!direct) preparePost(device, r.mem, r.post, targets, r.timer, camera.fovY, camera.near, t.dt, t.frame, stats.frameMs, displayColor, camera.proj[15] !== 0);
   // A texture view keeps its full size: its colour is copied out as it is, with no output pass to upscale it.
   if (view !== undefined && view.texture !== null) { setRenderSize(targets, w, h); r.post.scale = 1; r.post.needsDepth = false; }
   // Particles (ARCHITECTURE §18) with the final camera: whether a soft one in view reads part A's depth decides the split.
   const fx = scene.effects;
   if (fx !== null) fx.prepare(camera, t);
-  const rw = targets.renderWidth, rh = targets.renderHeight;
+  const rw = direct ? w : targets.renderWidth, rh = direct ? h : targets.renderHeight;
 
   const f = r.frame.f32, u = r.frame.u32;
   f.set(camera.viewProj, F_VIEW_PROJ);
@@ -980,7 +1018,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   f[F_VIEWPORT] = rw; f[F_VIEWPORT + 1] = rh; f[F_VIEWPORT + 2] = 1 / rw; f[F_VIEWPORT + 3] = 1 / rh;
   f[F_OUTPUT] = w; f[F_OUTPUT + 1] = h; f[F_OUTPUT + 2] = 1 / w; f[F_OUTPUT + 3] = 1 / h;
   for (let i = 0; i < LIGHT_LAYERS; i++) f[F_LAYERS + i] = scene.layers[i];
-  f[F_EXPOSURE] = scene.exposure; f[F_EXPOSURE + 1] = scene.envIntensity; f[F_EXPOSURE + 2] = scene.environment.maxMip; f[F_EXPOSURE + 3] = r.post.scale;
+  f[F_EXPOSURE] = scene.exposure; f[F_EXPOSURE + 1] = scene.envIntensity; f[F_EXPOSURE + 2] = scene.environment.maxMip; f[F_EXPOSURE + 3] = direct ? 1 : r.post.scale;
   const ps = r.post.settings;
   const toneMapper = toneMapperId(ps.toneMapper);
   f[F_POST] = ps.bloom; f[F_POST + 1] = ps.dither; f[F_POST + 2] = toneMapper;
@@ -1010,18 +1048,21 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const rough = glassInView && !scene.split.skipBlended ? scene.roughGlass : null;
   const glassMipPipeline = rough !== null && roughGlassVisible(dyn, rough.materials)
     ? rough.mipPipeline : null;
-  prepareSplit(device, r.cache, r.mem, r.fpass, targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth, glassInView, glassMipPipeline);
-  r.fpass.late = fx;
-  r.fpass.lines = scene.lines;
-  if (r.post.outputDirty) {
-    resizeOutputPass(device, r.output, targets, r.post.inputs, r.fpass.shown);
-    r.post.outputDirty = false;
+  if (!direct) {
+    prepareSplit(device, r.cache, r.mem, r.fpass, targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth, glassInView, glassMipPipeline);
+    r.fpass.late = fx;
+    r.fpass.lines = scene.lines;
+    if (r.post.outputDirty) {
+      resizeOutputPass(device, r.output, targets, r.post.inputs, r.fpass.shown);
+      r.post.outputDirty = false;
+    }
+    // The main pass keeps its depth only on frames something reads the scene depth.
+    r.fpass.depth.depthStoreOp = r.post.needsDepth || output?.depth ? 'store' : 'discard';
+    if (output?.depth && r.fpass.split) r.fpass.depthB.depthStoreOp = 'store';
   }
-  // The main pass keeps its depth only on frames something reads the scene depth.
-  r.fpass.depth.depthStoreOp = r.post.needsDepth || output?.depth ? 'store' : 'discard';
-  if (output?.depth && r.fpass.split) r.fpass.depthB.depthStoreOp = 'store';
   scene.dynamicResources.drawBindGroup = dyn.stores.bindGroup; // replaced when the dynamic set grows
   scene.dynamicResources.morphDrawBindGroup = dyn.stores.morphBindGroup;
+  if (sd !== null) { sd.resources.drawBindGroup = dyn.stores.bindGroup; sd.resources.morphDrawBindGroup = dyn.stores.morphBindGroup; }
   const jointsDirty = scene.jointDirtyEnd > scene.jointDirtyFirst;
   let uploadBytes = dyn.uploadBytes;
   if (scene.jointDirtyEnd > scene.jointDirtyFirst) {
@@ -1047,15 +1088,21 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
 
   const encoder = device.createCommandEncoder();
   const clear = scene.clearColor;
-  const targetClear = displayColor ? sceneToDisplay(displayClearColor, toneMapper, scene.exposure, clear[0], clear[1], clear[2]) : clear;
-  // A transparent canvas clears to premultiplied nothing (alpha 0 is set once, initForwardPass).
-  if (r.transparent) setClearColor(r.fpass, 0, 0, 0);
+  const targetClear = displayColor || direct ? sceneToDisplay(displayClearColor, toneMapper, scene.exposure, clear[0], clear[1], clear[2]) : clear;
+  if (direct) {
+    // Straight into the canvas: the clear colour as the output pass would show it (exposed, tone-mapped, sRGB).
+    const c = r.direct.color.clearValue as GPUColorDict;
+    c.r = targetClear[0]; c.g = targetClear[1]; c.b = targetClear[2];
+  } else if (r.transparent) setClearColor(r.fpass, 0, 0, 0); // a transparent canvas clears to premultiplied nothing (alpha 0 is set once, initForwardPass)
   else setClearColor(r.fpass, targetClear[0], targetClear[1], targetClear[2]);
   const shadowPasses = encodeShadows(scene.shadows, encoder);
   const ambientMade = ambientCube.dirty;
   if (ambientMade) encodeAmbient(r.ambient, ambientCube, encoder);
-  const dynTriangles = executeForwardPass(r.fpass, encoder, scene.world, scene.vis, dyn, scene.dynamicResources, targets);
-  if (output) {
+  const dynTriangles = direct ? executeDirectPass(r.direct, r.fpass, encoder, canvasView(r), sd!, scene.vis, dyn)
+    : executeForwardPass(r.fpass, encoder, scene.world, scene.vis, dyn, scene.dynamicResources, targets);
+  if (direct) {
+    // Nothing more: the canvas holds the frame.
+  } else if (output) {
     output.encode(encoder, canvasView(r), targets.sceneView!, output.depth ? targets.depthView! : undefined);
   } else if (view !== undefined && view.texture !== null) {
     // The view's resolved scene colour, scene-linear, into its target: what a later view's material samples.
@@ -1068,8 +1115,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     executeOutputPass(r.output, encoder, canvasView(r), screen, view);
   }
   // Timer slots written this frame; a pass that did not run must not feed the span.
-  r.timer.frameMask = (1 << PASS_MAIN) | (output ? 0 : (1 << PASS_OUTPUT) | r.post.passMask) | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0) | r.fpass.timerMask
-    | (ambientMade ? 1 << PASS_AMBIENT : 0);
+  r.timer.frameMask = (1 << PASS_MAIN) | (output || direct ? 0 : (1 << PASS_OUTPUT) | r.post.passMask) | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0)
+    | (direct ? 0 : r.fpass.timerMask) | (ambientMade ? 1 << PASS_AMBIENT : 0);
   resolveTimer(r.timer, encoder);
   r.submitList[0] = encoder.finish();
   device.queue.submit(r.submitList);
@@ -1164,7 +1211,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   stats.clusterOverflow = cl.overflow;
   stats.clusterUploadBytes = cl.uploadBytes;
   stats.gpuMs.total = r.timer.spanMs;
-  stats.renderScale = r.post.scale;
+  stats.renderScale = direct ? 1 : r.post.scale;
   stats.renderWidth = rw; stats.renderHeight = rh;
   stats.renderScaleMin = r.post.dynres.minSeen;
   stats.renderScaleChanges = r.post.dynres.changes;

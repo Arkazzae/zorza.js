@@ -73,6 +73,13 @@ export interface PostSettings {
    * on a busy machine.
    */
   passRepeat: number;
+  /**
+   * Draw a frame straight into the canvas when nothing in it needs the HDR scene colour (default true): no post effect
+   * here on, no screen hook, camera view, glass, blended item, line set or particle, an opaque canvas and the full
+   * render scale. Its solids tone-map and dither their own colour, with no HDR target and no output pass, so the frame
+   * costs less GPU time; antialiased edges average display colour rather than radiance. False always draws the HDR way.
+   */
+  directOutput: boolean;
 }
 
 export function createPostSettings(): PostSettings {
@@ -81,7 +88,7 @@ export function createPostSettings(): PostSettings {
     autoExposure: false, exposureCompensation: 0, autoExposureMin: -4, autoExposureMax: 4, adaptBrighter: 3, adaptDarker: 1,
     depthOfField: false, focusDistance: 5, aperture: 0.05, maxBlur: 0.02,
     dynamicResolution: false, targetGpuMs: 14, renderScale: 1, sharpen: 0.5,
-    debugRamp: false, passRepeat: 1,
+    debugRamp: false, passRepeat: 1, directOutput: true,
   };
 }
 

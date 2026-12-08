@@ -93,6 +93,8 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
   const engine = await createEngine(canvas, { tier: s.tier, fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+  // The frames this page compares are drawn different ways otherwise (direct-pass.ts): keep every one HDR.
+  engine.post.directOutput = false;
   try {
     const y = 0.5 + (s.lift ?? 0), alpha = s.alpha ?? 1;
     const groundShader = s.groundShader === undefined ? s.shader : s.groundShader;

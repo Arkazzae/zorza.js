@@ -68,7 +68,11 @@ async function engineOn(tier: Tier): Promise<{ engine: Engine; canvas: HTMLCanva
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  return { engine: await createEngine(canvas, { backend: BACKEND, tier, fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]), canvas };
+  const engine = await createEngine(canvas, { backend: BACKEND, tier, fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+  // An editable scene always draws the HDR way and a fresh build may draw straight into the canvas (direct-pass.ts):
+  // the frames compared here draw the HDR way alike.
+  engine.post.directOutput = false;
+  return { engine, canvas };
 }
 
 /** Commits `edit` and draws frames until it publishes. */

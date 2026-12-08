@@ -30,7 +30,7 @@
 // created (ensureForwardVariants), before its first frame. All creation is
 // asynchronous.
 
-import { FRAME_TYPICAL, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
+import { FRAME_DIRECT, FRAME_TYPICAL, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
 import forwardWgsl, {
   forwardModuleName, forwardModuleWgsl, loadImpostorText, MODULE_ADDITIVE, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_MORPH, MODULE_PLACED,
   MODULE_CLEARCOAT, MODULE_DISPERSION, MODULE_IMPOSTOR, MODULE_GLASS, MODULE_GLASS_FALLBACK, MODULE_SECONDARY_UV, MODULE_SPECULAR, MODULE_STRETCH,
@@ -152,6 +152,8 @@ export interface ForwardPipelines {
    */
   readonly byFrame: Map<number, GPURenderPipeline[]>;
   readonly colorFormat: GPUTextureFormat;
+  /** The canvas's format: what a FRAME_DIRECT pipeline draws into (direct-pass.ts). */
+  readonly canvasFormat: GPUTextureFormat;
   readonly sampleCount: number;
   /** The base forward module (no module features) in the typical frame set (forward-frame.ts FRAME_TYPICAL). */
   readonly module: GPUShaderModule;
@@ -197,7 +199,8 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   const morph = (word & FEATURE_MORPH) !== 0, fog = (word & FEATURE_FOG) !== 0;
   const displayColor = (word & FEATURE_DISPLAY_COLOR) !== 0;
   const glass = (word & FEATURE_GLASS) !== 0, glassFallback = (word & FEATURE_GLASS_FALLBACK) !== 0;
-  const colorFormat = displayColor ? DISPLAY_COLOR_FORMAT : fp.colorFormat;
+  // A frame set that draws straight into the canvas (forward-frame.ts FRAME_DIRECT) targets the canvas's format.
+  const colorFormat = displayColor ? DISPLAY_COLOR_FORMAT : (frame & FRAME_DIRECT) !== 0 ? fp.canvasFormat : fp.colorFormat;
   // An additive material is blended (ALPHA_BLEND) and draws with fs_additive, under the same blend state (materials.ts FEATURE_ADDITIVE).
   const additive = (word & FEATURE_ADDITIVE) !== 0;
   // A stretch twin draws with the stretch entry points; its mirror twin with the same ones and clockwise front faces.
@@ -281,7 +284,7 @@ export async function ensureForwardVariants(fp: ForwardPipelines, variants: Iter
  * texture set (TEX_DEFAULT) in the typical frame set issued for compilation; `ready` settles when they exist.
  */
 export function createForwardPipelines(
-  cache: PipelineCache, colorFormat: GPUTextureFormat, sampleCount: number,
+  cache: PipelineCache, colorFormat: GPUTextureFormat, sampleCount: number, canvasFormat: GPUTextureFormat = colorFormat,
 ): { forward: ForwardPipelines; ready: Promise<void> } {
   const module = shaderModule(cache, `forward${frameSetName(FRAME_TYPICAL)}`, frameSpecializedWgsl(forwardWgsl, FRAME_TYPICAL, 'forward'));
   const frameLayout = bindGroupLayout(cache, 'forward.frame', layoutEntries(FRAME_GROUP));
@@ -292,7 +295,7 @@ export function createForwardPipelines(
     frameLayout, materialLayout, drawLayout, morphDrawLayout: null, morphLayout: null, features: createFeatureTable(), hooks: createHookRegistry(),
     // Every 16-bit variant number from the start (fast holey elements), so no scene build lengthens the array.
     pipelines: new Array<GPURenderPipeline>(VARIANT_SLOTS), byFrame: new Map(),
-    colorFormat, sampleCount, module, layout, cache,
+    colorFormat, canvasFormat, sampleCount, module, layout, cache,
   };
   forward.byFrame.set(0, forward.pipelines);
   const initial: number[] = [];

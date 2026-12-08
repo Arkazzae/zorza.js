@@ -20,6 +20,7 @@ engine.start(scene, camera, update, () => {
 | --- | --- | --- |
 | `frame` | count | Clock frame counter |
 | `tier`, `msaa`, `colorFormat` | metadata | Active quality tier, MSAA samples (`1` or `4`), HDR format (`rg11b10ufloat` or `rgba16float`) |
+| `direct` | flag | The last frame drew straight into the canvas, with no HDR target and no output pass (`PostSettings.directOutput`, WebGPU) |
 | `width`, `height` | px | Canvas backing-store dimensions |
 | `frameMs`, `frameMsP50`, `frameMsP95`, `frameMsP99` | ms | Wall-clock frame interval and rolling percentiles |
 | `readyMs` | ms | Optional host-populated time from navigation start to first frames |

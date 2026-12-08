@@ -66,6 +66,8 @@ async function render(tier: 'low' | 'medium', c: SceneContent, options: SceneOpt
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
   const engine = await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  // The frames this page compares are drawn different ways otherwise (direct-pass.ts): keep every one HDR.
+  engine.post.directOutput = false;
   try {
     const scene = await engine.createScene(c, { mergeStatics: false, ...options });
     const camera = engine.createCamera();

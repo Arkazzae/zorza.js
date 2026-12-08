@@ -68,6 +68,11 @@ export interface Stats {
   height: number;
   msaa: number;
   colorFormat: string;
+  /**
+   * Whether the last frame was drawn straight into the canvas (PostSettings.directOutput), tone-mapped in its solids'
+   * fragments with no HDR scene target and no output pass; false when it drew the HDR way.
+   */
+  direct: boolean;
   /** Interval between the last two frames (wall clock). */
   frameMs: number;
   frameMsP50: number;
@@ -211,7 +216,7 @@ function split(): CpuSplit {
 
 export function createStats(): Stats {
   return {
-    frame: 0, tier: '', width: 0, height: 0, msaa: 0, colorFormat: '',
+    frame: 0, tier: '', width: 0, height: 0, msaa: 0, colorFormat: '', direct: false,
     frameMs: 0, frameMsP50: 0, frameMsP95: 0, frameMsP99: 0,
     cpuMs: split(), cpuMean: split(), cpuMsP50: 0, cpuMsP95: 0, cpuMsMax: 0,
     gpuMs: { main: 0, output: 0, total: 0, shadow: 0, bloom: 0, dof: 0, depth: 0, glass: 0, ambient: 0 },

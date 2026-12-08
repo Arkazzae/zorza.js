@@ -86,6 +86,8 @@ async function engineAt(width: number, height: number, tier: 'low' | 'medium' = 
   canvas.width = width; canvas.height = height;
   document.body.append(canvas);
   const engine = await createEngine(canvas, { tier, fixedDt: 1 / 60, maxDpr: 2, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  // The frames this page compares are drawn different ways otherwise (direct-pass.ts): keep every one HDR.
+  engine.post.directOutput = false;
   engine.post.dither = 0;
   return { engine, canvas };
 }

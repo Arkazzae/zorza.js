@@ -72,6 +72,16 @@ for (const transparent of [false, true]) {
       const camera = engine.createCamera();
       lookAt(camera, 0, 0, 5, 0, 0, 0);
       engine.frame(scene, camera, 0);
+      // An opaque canvas draws a plain scene straight into the canvas (direct-pass.ts), clearing to the clear colour as
+      // the output pass would show it; the HDR way, which the transparent canvas always takes, clears the scene target.
+      const direct = passes.find(p => p.label === 'forward direct');
+      assert.equal(direct !== undefined, !transparent, passes.map(p => p.label).join());
+      if (direct) {
+        const [r, g, b, a] = direct.clear!;
+        assert.ok(a === 1 && r > g && g > b && b > 0.125 && r < 1, `${direct.clear}`);
+        engine.post.directOutput = false;
+        engine.frame(scene, camera, 16);
+      }
       const forward = passes.find(p => p.label === 'forward');
       assert.ok(forward, passes.map(p => p.label).join());
       // The scene clear: premultiplied nothing on a transparent canvas, whatever Scene.clearColor holds.

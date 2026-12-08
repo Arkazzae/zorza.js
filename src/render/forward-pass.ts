@@ -160,7 +160,7 @@ export function releaseBundleBatches(pass: ForwardPass): void {
 }
 
 /** Runs pending[0, n) in order, in one executeBundles call per set bit of n. Allocation-free. */
-function executeBatched(p: GPURenderPassEncoder, pass: ForwardPass, n: number): void {
+export function executeBatched(p: GPURenderPassEncoder, pass: ForwardPass, n: number): void {
   let at = 0;
   for (let k = pass.batches.length - 1; k >= 0; k--) {
     const size = 1 << k;

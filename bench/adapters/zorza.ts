@@ -155,6 +155,8 @@ export function createAdapter(): Adapter {
       legacyFk = o.params.get('fk') === '1';
       parity = o.params.get('parity') === '1';
       streaming = o.params.get('scene') === 'stream';
+      const direct = o.params.get('direct') ?? '1';
+      if (direct !== '0' && direct !== '1') throw new Error('direct expects 0 or 1');
       const tier = o.params.get('tier') ?? 'high';
       if (!Object.hasOwn(TIERS, tier)) throw new Error(`unknown Zorza quality tier ${tier}`);
       const opaqueColor = o.params.get('opaqueColor');
@@ -191,12 +193,15 @@ export function createAdapter(): Adapter {
       if (post) {
         Object.assign(post, {
           toneMapper: 'neutral', bloom: 0, lutStrength: 0, vignette: 0, grain: 0, autoExposure: false,
-          depthOfField: false, dynamicResolution: false, renderScale: 1,
+          depthOfField: false, dynamicResolution: false, renderScale: 1, directOutput: direct === '1',
         });
         notes.push('engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)');
+        notes.push(direct === '1'
+          ? 'direct=1 (default): a frame that needs nothing from the HDR scene colour tone-maps in its solids and draws straight into the canvas (PostSettings.directOutput); info().direct says whether the last frame did'
+          : 'direct=0: every frame draws the HDR scene colour and the output pass (PostSettings.directOutput off)');
       }
       const quality = TIERS[tier as Tier];
-      notes.push(`tier ${tier}: MSAA ${quality.msaa}×, anisotropy ${quality.anisotropy}, opaqueColor ${opaqueColor ?? quality.opaqueColor}; HDR scene colour (${engine.stats.colorFormat}) + PBR Neutral output`);
+      notes.push(`tier ${tier}: MSAA ${quality.msaa}×, anisotropy ${quality.anisotropy}, opaqueColor ${opaqueColor ?? quality.opaqueColor}; ${direct === '1' ? 'straight into the canvas when no setting needs it, else ' : ''}HDR scene colour (${engine.stats.colorFormat}) + PBR Neutral output`);
 
       notes.push(mergeStatics ? 'statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)' : 'merge=0: every static drawn on its own (mergeStatics: false)');
       notes.push('dynamic instances culled per instance by bounding sphere on the CPU');
@@ -458,7 +463,8 @@ export function createAdapter(): Adapter {
         chunks: st.chunks, chunksVisible: st.chunksVisible, dynamicDraws: st.dynamicDraws, dynamicVisible: st.dynamicVisible,
         dynamicInstances: st.dynamicInstances, uploadBytes: st.uploadBytes, particles: { ...st.particles },
         gpuBufferBytes: st.bufferBytes, gpuTextureBytes: st.textureBytes, gpuTargetBytes: st.targetBytes,
-        msaa: st.msaa, hdrTarget: !st.colorFormat.startsWith('rgba8'), colorFormat: st.colorFormat, toneMapping: 'PBR Neutral (output pass)',
+        msaa: st.msaa, hdrTarget: !st.direct && !st.colorFormat.startsWith('rgba8'), colorFormat: st.colorFormat,
+        toneMapping: st.direct ? 'PBR Neutral (in the material, straight into the canvas)' : 'PBR Neutral (output pass)', direct: st.direct,
         // The selected backend and its effective settings (plan-0.6.0 milestone 11: every result names them).
         backend: startedBackend(engine), skippedBackends: (engine.skippedBackends ?? []).map(f => ({ ...f })), ...(glRenderer ? { glRenderer } : {}),
         settings: {

@@ -83,6 +83,8 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
   const engine = await createEngine(canvas, { tier: s.tier, fixedDt: FIXED_DT, maxDpr: 1, backend: BACKEND, ...(s.transparent ? { transparent: true } : {}) } as Parameters<typeof createEngine>[1]);
+  // The frames this page compares are drawn different ways otherwise (direct-pass.ts): keep every one HDR.
+  engine.post.directOutput = false;
   try {
     setPost(engine, s.post ?? {});
     if (s.lut) engine.setColorLut(contrastLut());
@@ -151,6 +153,8 @@ async function alternate(tier: Tier, sizes: readonly (readonly [number, number])
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
   const engine = await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  // The frames this page compares are drawn different ways otherwise (direct-pass.ts): keep every one HDR.
+  engine.post.directOutput = false;
   try {
     setPost(engine, { ...QUIET, bloom: 0.05 });
     const plain = await engine.createScene(CONTENT, { mergeStatics: false });
