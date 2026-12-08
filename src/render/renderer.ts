@@ -47,7 +47,6 @@ import { createDynamicSet, enableDynamicMorph, prepareDynamic, roughGlassVisible
 import { loadMorph } from './morph-load.ts';
 import type { DrawResources, HookDrawStreams } from './draw-list.ts';
 import { CLEARCOAT_TEXTURES, FRAME_GROUP, fragmentTextures, MATERIAL_GROUP, SPECULAR_TEXTURES } from './bindings.ts';
-import { buildHookStreams, hookMeshProblem } from './hook-streams.ts';
 import { checkHookFields, packInstanceFields, type InstanceFieldLayout, type InstanceFieldsDesc } from './instance-fields.ts';
 import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts';
 import type { LineRenderer } from './line-pass.ts';
@@ -72,7 +71,7 @@ import type { QualityKnobs } from './quality.ts';
 import { F_DIRECTIONAL } from './frame-uniforms.ts';
 import { createShadowPipelines, ensureShadowHook, ensureShadowMorph, ensureShadowStretch, fillShadowDepth, type ShadowPipelines } from './shadow-pipelines.ts';
 import { engineModuleNames, type HookDef, type HookDesc } from './hook-core.ts';
-import { loadHookTools, usesHooks } from './hook-tools.ts';
+import { hookTools, loadHookTools, usesHooks } from './hook-tools.ts';
 import type { ShaderDesc } from './material-shaders.ts';
 import { forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
@@ -697,7 +696,7 @@ async function buildRenderScene(
   const streamed = hookUsed(h => h.attributes.length > 0);
   let hookStreams: HookDrawStreams | undefined;
   if (streamed.length > 0) {
-    const built = buildHookStreams(allMeshes, arena, streamed);
+    const built = hookTools().streams.buildHookStreams(allMeshes, arena, streamed);
     const byHook: ((GPUBuffer | null)[] | undefined)[] = [], rows: (Uint8Array | undefined)[] = [];
     for (const h of streamed) {
       byHook[h.id] = built.data.get(h.id)!.map((bytes, layout) => bytes === null ? null
@@ -1326,7 +1325,7 @@ function checkHookedGeometry(content: ResolvedContent, hookOf: Uint8Array, twins
     const m = content.meshes[mesh];
     const why = m.morph !== undefined ? 'morph targets' : m.secondaryUv !== undefined ? 'a secondary UV set' : twins[mesh] ? 'per-axis instance scale (SceneOptions.stretch)' : null;
     if (why !== null) fail(`${where}: material ${material} (${content.materials[material].name}) has a hook, which cannot draw a mesh with ${why} yet`);
-    const missing = hookMeshProblem(m, hooks[hookOf[material]]!);
+    const missing = hookTools().streams.hookMeshProblem(m, hooks[hookOf[material]]!);
     if (missing !== null) fail(`${where}: material ${material} (${content.materials[material].name}): ${missing}`);
   };
   for (const [i, m] of content.meshes.entries()) for (const sm of m.submeshes) check(i, sm.material, `mesh ${i} (${m.name})`);

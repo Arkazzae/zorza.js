@@ -244,6 +244,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/morph.ts', why: 'morph targets (MeshDesc.morph)' },
   { path: 'src/render/environment-source.ts', why: 'custom environments (Engine.createEnvironment): the checks of a source and its options' },
   { path: 'src/render/environment-bake.ts', why: 'custom environments on WebGPU (Engine.createEnvironment): the bake' },
+  { path: 'src/render/hook-streams.ts', why: 'portable hooks (RFC 20): the vertex streams of hooks that read mesh attributes' },
   // A backend's own code that the other backend's start must not load.
   { path: 'src/gpu/gpu.ts', why: "the WebGPU device's start", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
 ];

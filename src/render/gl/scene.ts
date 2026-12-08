@@ -54,9 +54,8 @@ import {
 } from './programs.ts';
 import type { GlEnvironmentBinding } from './environments.ts';
 import { HOOK_ENGINE_NAMES } from '../hook-engine-names.ts';
-import { buildHookStreams, hookMeshProblem } from '../hook-streams.ts';
 import type { HookDef } from '../hook-core.ts';
-import { loadGlHookTools, usesHooks } from '../hook-tools.ts';
+import { hookTools, loadGlHookTools, usesHooks } from '../hook-tools.ts';
 import { checkHookFields, packInstanceFields, type InstanceFieldLayout } from '../instance-fields.ts';
 import type { GlLineRenderer } from './lines.ts';
 import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
@@ -250,7 +249,7 @@ function checkHookedGeometry(content: ResolvedContent, hookOf: Uint8Array, twins
     const m = content.meshes[mesh];
     const why = m.morph !== undefined ? 'morph targets' : m.secondaryUv !== undefined ? 'a secondary UV set' : twins[mesh] ? 'per-axis instance scale (SceneOptions.stretch)' : null;
     if (why !== null) fail(`${where}: material ${material} (${content.materials[material].name}) has a hook, which cannot draw a mesh with ${why} yet`);
-    const missing = hookMeshProblem(m, hooks[hookOf[material]]!);
+    const missing = hookTools().streams.hookMeshProblem(m, hooks[hookOf[material]]!);
     if (missing !== null) fail(`${where}: material ${material} (${content.materials[material].name}): ${missing}`);
   };
   for (const [i, m] of content.meshes.entries()) for (const sm of m.submeshes) check(i, sm.material, `mesh ${i} (${m.name})`);
@@ -696,7 +695,7 @@ async function fillGlScene(
   const hookStreams: { def: HookDef; buffers: (GlBuffer | null)[] }[] = [];
   const hookSlot = new Uint8Array(host.programs.hooks.list.length);
   if (streamed.length > 0) {
-    const built = buildHookStreams(placing.meshes, arena, streamed);
+    const built = hookTools().streams.buildHookStreams(placing.meshes, arena, streamed);
     const rows: (Uint8Array | undefined)[] = [];
     for (const h of streamed) {
       const buffers = built.data.get(h.id)!.map((bytes, layout) => {

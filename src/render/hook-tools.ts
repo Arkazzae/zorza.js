@@ -1,6 +1,6 @@
 // The portable hooks' checking, composition and translation (RFC 20), loaded on demand: hooks.ts with the WGSL subset
-// checker, screen-hooks.ts, line-hooks.ts and material-shaders.ts for both backends, and gl/hooks.ts with the GLSL
-// translation for WebGL 2. A scene that registers or declares hooks (SceneOptions.hooks, screen, screenParams,
+// checker, screen-hooks.ts, line-hooks.ts, material-shaders.ts and hook-streams.ts (the vertex streams of hooks that
+// read mesh attributes) for both backends, and gl/hooks.ts with the GLSL translation for WebGL 2. A scene that registers or declares hooks (SceneOptions.hooks, screen, screenParams,
 // lineHooks, shaders, or a material naming a hook or a definition) awaits loadHookTools while it loads, before
 // anything is compiled; code that runs only for such content (custom variants, hooked line sets, a screen hook's
 // output pipeline, their per-frame setters) then reads hookTools() synchronously. A scene without hooks never
@@ -14,6 +14,7 @@ export interface HookTools {
   readonly screen: typeof import('./screen-hooks.ts');
   readonly lines: typeof import('./line-hooks.ts');
   readonly shaders: typeof import('./material-shaders.ts');
+  readonly streams: typeof import('./hook-streams.ts');
 }
 
 /** The WebGL 2 renderer's part, once loaded (loadGlHookTools). */
@@ -28,10 +29,10 @@ let glTools: GlHookTools | null = null;
 /** Loads the hook modules (once; later calls return the same). */
 export async function loadHookTools(): Promise<HookTools> {
   if (tools === null) {
-    const [hooks, screen, lines, shaders] = await Promise.all([
-      import('./hooks.ts'), import('./screen-hooks.ts'), import('./line-hooks.ts'), import('./material-shaders.ts'),
+    const [hooks, screen, lines, shaders, streams] = await Promise.all([
+      import('./hooks.ts'), import('./screen-hooks.ts'), import('./line-hooks.ts'), import('./material-shaders.ts'), import('./hook-streams.ts'),
     ]);
-    tools ??= { hooks, screen, lines, shaders };
+    tools ??= { hooks, screen, lines, shaders, streams };
   }
   return tools;
 }
