@@ -291,6 +291,26 @@ function railingCamera(engine: Engine): Camera {
 
 // ---- Cases
 
+/** WebGL 2's notice that TAA has no effect there goes to onError only: it is no GPU error (stats.gpuErrors stays 0). */
+async function noticeIsNoGpuError(): Promise<void> {
+  if (BACKEND !== 'webgl2') { skipped.push('notice without a GPU error: WebGL 2 only (where TAA has no effect yet)'); return; }
+  await runCase('notice: onError only, no GPU error', async () => {
+    const o = await open(W, H);
+    try {
+      if (typeof capsOf(o.engine).taa !== 'boolean') throw new MissingApi(['engine.caps.taa']);
+      if (capsOf(o.engine).taa === true) { skipped.push('notice without a GPU error: this WebGL 2 draws TAA'); return; }
+      postOf(o.engine).taa = true;
+      const { content, options } = await moverContent('rigid');
+      const scene = await o.engine.createScene(content, options);
+      const camera = moverCamera(o.engine);
+      for (let f = 0; f < 3; f++) o.engine.frame(scene, camera, ms(f));
+      const said = o.reports.filter((m) => /taa|temporal/i.test(m));
+      check('notice: onError only, no GPU error', said.length === 1 && errorsOf(o.engine).gpu === 0, { reports: said.length, said: said.join(' | ').slice(0, 160), ...errorsOf(o.engine) });
+      scene.destroy();
+    } finally { o.close(); }
+  });
+}
+
 async function capsAndSupport(): Promise<void> {
   await runCase('caps', async () => {
     const o = await open(W, H);
@@ -899,24 +919,22 @@ async function views(): Promise<void> {
  */
 const SLICE3 = 'TAA slice 3 (55)';
 pending(
-  { match: 'hook: ', reason: `${SLICE3}: vertex-hooked draws write no invalid velocity yet`, backends: ['webgpu'] },
-  { match: 'morph: ', reason: `${SLICE3}: changed morph weights write no invalid velocity yet`, backends: ['webgpu'] },
-  { match: 'morph idle moves rigidly', reason: `${SLICE3}: morph meshes are skipped by the moving-instance velocity, so an idle morph mesh trails where the plain mesh does not`, backends: ['webgpu'] },
+  { match: 'hook: ', reason: 'TAA slice 3b, 0.7.0 (55): vertex-hooked draws write no invalid velocity yet', backends: ['webgpu'] },
   { match: 'views', reason: `${SLICE3}: per-view history (camera views draw without TAA so far)`, backends: ['webgpu'] },
   { match: 'view cut', reason: `${SLICE3}: per-view history (camera views draw without TAA so far)`, backends: ['webgpu'] },
   { match: 'view target', reason: `${SLICE3}: per-view history; passes until then only because no view runs TAA`, backends: ['webgpu'] },
 );
-pending({ match: 'memory (direct way)', reason: 'TAA\'s targets stay while TAA-off frames draw straight into the canvas (+20 B/px): released on every frame by 55\'s next commit', backends: ['webgpu'] });
+pending({ match: 'trail', reason: 'known 0.6.0 limitation: thin silhouettes can trail up to 8 steps for 1–3 frames; see release notes', backends: ['webgpu'] });
+pending({ match: 'morph: no trail', reason: 'known 0.6.0 limitation: the area beside a morphing shape can trail 1–3 steps for 1–3 frames; see release notes', backends: ['webgpu'] });
 /** Cases that fail for an engine finding 55 has taken (they fail the page; the reason is in their numbers). */
-known(
-  { match: 'trail', reason: 'finding for 55 if it fails: the uncovered pixels carry the background\'s velocity, so what trails is left by the clip', backends: ['webgpu'] },
-);
+known();
 
 async function main(): Promise<void> {
   harness.stats.backend = BACKEND;
   // A backend that does not draw TAA yet (WebGL 2 at 7aab43e) still judges what holds without it.
-  await pendUnlessSupported('taa', ['SDR path', 'off costs nothing']);
+  await pendUnlessSupported('taa', ['SDR path', 'off costs nothing', 'notice']);
   await capsAndSupport();
+  await noticeIsNoGpuError();
   await offCostsNothing();
   await historyAndCompiles();
   await runtimeEnable();

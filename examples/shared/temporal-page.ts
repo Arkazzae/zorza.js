@@ -204,10 +204,13 @@ function pendingFor(name: string): Pending | undefined {
 export async function pendUnlessSupported(effect: 'taa' | 'ssr', judged: readonly string[]): Promise<boolean> {
   const o = await open(16, 16);
   try {
-    const supported = capsOf(o.engine)[effect] === true;
+    const value = capsOf(o.engine)[effect], supported = value === true;
     if (!supported) {
       const what = effect === 'taa' ? 'temporal antialiasing' : 'screen-space reflections';
-      pending({ match: '', reason: `engine.caps.${effect} is not true on ${BACKEND}: ${what} is not drawn here yet (55)`, except: judged });
+      // Without engine.caps.<effect> at all the effect is not in this release's API (SSR left 0.6.0's: 427055b): then
+      // nothing of it can be judged, not even its unsupported-backend report.
+      if (typeof value === 'boolean') pending({ match: '', reason: `engine.caps.${effect} is false on ${BACKEND}: ${what} is not drawn here yet (55)`, except: judged });
+      else pending({ match: '', reason: `engine.caps.${effect} is not in the API: ${what} left the 0.6.0 API (427055b) for 0.7.0`, except: judged.filter((j) => j !== 'SDR path') });
     }
     harness.stats.supported = supported;
     return supported;
