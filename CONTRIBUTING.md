@@ -27,7 +27,7 @@ Allowed types are `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `ci`, `cho
 | `npm run typecheck` | Checks browser and Node code with the repository compiler. |
 | `node tools/build.ts [--watch]` | Strips types from `src/`, `shaders/`, and `examples/` into `dist/`. |
 | `node tools/build-package.ts` | Builds the publishable npm package into `package/` (git-ignored). |
-| `node tools/check-package.ts` | Packs `package/` and tests the tarball against supported TypeScript versions, Node, and Vite in a temp folder (needs network). |
+| `node tools/check-package.ts` | Packs `package/` and tests the tarball against supported TypeScript versions, Node, and Vite in a temp folder (needs network). Fails when a backend's start in the Vite build grows past `tools/start-ceiling.json`; `--write-ceiling` lowers that ceiling and never raises it. |
 | `node tools/serve.ts [--mode opaque\|origin\|plain]` | Serves `dist/` on `http://localhost:4180/` (defaults to an `opaque` sandbox iframe). |
 | `node tools/shot.ts --page examples/<name>/index.html` | Runs a page in Chrome via CDP, saves a screenshot, and prints JSON stats. Exits non-zero on any error. |
 | `node tools/pack.ts <model.glb> --out <pack.bin>` | Packs GLB files into a `.bin` asset pack (`--inspect <pack.bin>` verifies one). |
@@ -52,5 +52,6 @@ Set `CHROME_BIN=/path/to/chrome` to pick a specific Chrome binary. Check `adapte
 2. If you touched browser or renderer code, run the affected example pages through `tools/shot.ts` and check for zero errors and flat heap growth.
 3. If you changed rendering or materials, verify the matching models pass in `node tools/bench.ts --suite quality`.
 4. If you changed package exports or public types, run `build-package.ts` and `check-package.ts`.
+5. If you made what a backend loads at start smaller, run `build-package.ts` and `check-package.ts --write-ceiling` and commit the lower `tools/start-ceiling.json`.
 
 For the full repository layout and CI details, read [Setup and testing](docs/development/setup-and-testing.md) and [ARCHITECTURE.md](ARCHITECTURE.md).

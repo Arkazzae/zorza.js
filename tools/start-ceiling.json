@@ -1,0 +1,14 @@
+{
+  "vite": "8.4.0",
+  "rolldown": "1.3.4",
+  "starts": {
+    "webgpu": {
+      "minified": 401510,
+      "brotli": 124006
+    },
+    "webgl2": {
+      "minified": 354170,
+      "brotli": 112627
+    }
+  }
+}

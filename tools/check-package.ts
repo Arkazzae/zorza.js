@@ -23,12 +23,23 @@
 //   audio      the installed audio CLI generates a manifest and diagnoses missing FFmpeg;
 //   vite       a Vite build of a page that imports only createEngine, and of
 //              one that imports only createOrbit, EngineError and vec3, with
-//              their sizes.
+//              their sizes;
+//   start      each backend's start in the createEngine build: the page's entry
+//              and the backend's dynamic entry with every chunk they import
+//              statically, minified and with brotli per file, held under the
+//              ceiling in tools/start-ceiling.json. Vite merges chunks that
+//              esbuild keeps apart, so these figures run a few percent under an
+//              esbuild metafile's and are not what tools/size.ts reports.
 //
-//   node tools/check-package.ts [--package <dir> | --from-npm <tag-or-version>] [--out <dir>] [--typescript <versions>] [--vite 8.4.0] [--cli-node <path>] [--keep]
+//   node tools/check-package.ts [--package <dir> | --from-npm <tag-or-version>] [--out <dir>] [--typescript <versions>] [--vite 8.4.0] [--cli-node <path>] [--keep] [--write-ceiling]
 //
 // --out keeps the tarball it checked in that directory: the publish workflow
 // uploads exactly that file and publishes it.
+//
+// --write-ceiling lowers the ceiling to what this build measured; it never
+// raises a figure, so raising one is a hand edit that review sees. The ceiling
+// holds for the pinned Vite and rolldown on the local package: with another
+// --vite or with --from-npm the starts are reported, not compared.
 //
 // TypeScript and Vite are installed from npm into the temporary directory,
 // so each consumer is tested independently of the repository toolchain.
@@ -39,7 +50,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { gzipSync } from 'node:zlib';
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 import { DIST, PACKAGE_DIR, ROOT_FILES } from './build-package.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -48,6 +59,20 @@ export const TYPESCRIPT_VERSIONS: readonly string[] = ['5.7.2', '5.9.3', '6.0.3'
 const WEBGPU_TYPES = '@webgpu/types';
 const WEBGPU_TYPES_VERSION = '0.1.74';
 export const VITE_VERSION = '8.4.0';
+/** Vite 8.4.0 takes rolldown ~1.3.2, and a patch can change the minified bytes: the start ratchet installs this one. */
+export const ROLLDOWN_VERSION = '1.3.4';
+/** The committed ceiling on each backend's start; it only moves down (--write-ceiling). */
+export const START_CEILING_FILE = 'tools/start-ceiling.json';
+/** Where each backend's start begins in the Vite build of the engine page: the dynamic import createEngine makes. */
+export const START_BACKENDS: Readonly<Record<string, string>> = {
+  webgpu: 'zorzajs/dist/src/render/webgpu-backend.js',
+  webgl2: 'zorzajs/dist/src/render/gl/renderer.js',
+};
+/**
+ * Brotli may exceed its ceiling by this fraction, since two Node 26 releases can bundle different brotli
+ * builds. Minified bytes come from the pinned Vite and rolldown alone and get no slack.
+ */
+export const BROTLI_SLACK = 0.002;
 
 /** Paths a published tarball must hold besides the built files: manifest, readme and licence. */
 export const REQUIRED_IN_TARBALL: readonly string[] = ['package.json', ...ROOT_FILES];
@@ -601,12 +626,120 @@ function checkAudioCli(consumer: string, cli: InstalledCli, name: string): Outco
   return { name, ok: true, detail: 'listed all four commands, generated a manifest and diagnosed missing FFmpeg for all codec commands' };
 }
 
-function checkVite(tarball: string, temp: string, version: string): Outcome[] {
+export interface ViteChunk { file: string; isEntry?: boolean; isDynamicEntry?: boolean; imports?: readonly string[] }
+export type ViteManifest = Readonly<Record<string, ViteChunk>>;
+export interface StartSize { minified: number; brotli: number }
+export interface StartCeiling { vite: string; rolldown: string; starts: Record<string, StartSize> }
+
+/**
+ * The files a start of each backend loads, from a Vite build manifest: the page's entry and the
+ * backend's dynamic entry, each with every chunk it imports statically. Throws when the manifest
+ * lacks the entry or a backend, so a moved backend cannot pass by measuring as nothing.
+ */
+export function startFiles(manifest: ViteManifest, backends: Readonly<Record<string, string>> = START_BACKENDS): Record<string, string[]> {
+  const entries = Object.keys(manifest).filter(key => manifest[key]?.isEntry === true);
+  const [entry] = entries;
+  if (entry === undefined || entries.length !== 1) throw new Error(`the Vite manifest has ${entries.length} entries, not one`);
+  const files: Record<string, string[]> = {};
+  for (const [backend, path] of Object.entries(backends)) {
+    const dynamic = Object.keys(manifest).find(key => key === `node_modules/${path}` || key.endsWith(`/node_modules/${path}`));
+    if (dynamic === undefined || manifest[dynamic]?.isDynamicEntry !== true) throw new Error(`the Vite manifest has no dynamic entry for ${path}`);
+    const seen = new Set<string>();
+    const todo = [entry, dynamic];
+    for (let key = todo.pop(); key !== undefined; key = todo.pop()) {
+      if (seen.has(key)) continue;
+      const chunk = manifest[key];
+      if (chunk === undefined) throw new Error(`the Vite manifest imports ${key} but does not list it`);
+      seen.add(key);
+      todo.push(...chunk.imports ?? []);
+    }
+    files[backend] = [...new Set([...seen].map(key => manifest[key]!.file))].sort();
+  }
+  return files;
+}
+
+/** Minified bytes and brotli bytes at quality 11, each file compressed on its own as a server sends it. */
+export function startSize(dir: string, files: readonly string[]): StartSize {
+  let minified = 0, brotli = 0;
+  for (const file of files) {
+    const code = readFileSync(join(dir, file));
+    minified += code.length;
+    brotli += brotliCompressSync(code, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 } }).length;
+  }
+  return { minified, brotli };
+}
+
+/** Whether one backend's start fits its ceiling, and what to do when it does not or when the ceiling could come down. */
+export function compareStart(backend: string, measured: StartSize, ceiling: StartSize | undefined): { ok: boolean; detail: string } {
+  if (ceiling === undefined) return { ok: false, detail: `${START_CEILING_FILE} has no ceiling for ${backend}: add it with --write-ceiling` };
+  const bytes = (n: number): string => `${n.toLocaleString('en-US')} B`;
+  const sizes = `${bytes(measured.minified)} minified (ceiling ${bytes(ceiling.minified)}), ${bytes(measured.brotli)} brotli (ceiling ${bytes(ceiling.brotli)})`;
+  const over = [
+    measured.minified > ceiling.minified ? `${bytes(measured.minified - ceiling.minified)} minified` : null,
+    measured.brotli > Math.floor(ceiling.brotli * (1 + BROTLI_SLACK)) ? `${bytes(measured.brotli - ceiling.brotli)} brotli` : null,
+  ].filter(s => s !== null);
+  if (over.length > 0) return { ok: false, detail: `${sizes}: the start grew by ${over.join(' and ')}; trim it, the ceiling only moves down` };
+  const lower = measured.minified < ceiling.minified || measured.brotli < ceiling.brotli;
+  return { ok: true, detail: lower ? `${sizes}; lower the ceiling with node tools/check-package.ts --write-ceiling` : sizes };
+}
+
+/** The ceiling --write-ceiling writes: each figure lowered to what was measured, never raised unless the toolchain changed. */
+export function lowerCeiling(previous: StartCeiling | null, measured: StartCeiling): StartCeiling {
+  if (previous === null || previous.vite !== measured.vite || previous.rolldown !== measured.rolldown) return measured;
+  const starts: Record<string, StartSize> = {};
+  for (const [backend, size] of Object.entries(measured.starts)) {
+    const old = previous.starts[backend];
+    starts[backend] = old === undefined ? size : { minified: Math.min(old.minified, size.minified), brotli: Math.min(old.brotli, size.brotli) };
+  }
+  return { ...measured, starts };
+}
+
+/** How checkVite treats each backend's start: compare it with the committed ceiling, write a lowered ceiling, or only report it. */
+export type StartRatchet = 'compare' | 'write' | 'report';
+
+function readCeiling(): StartCeiling | null {
+  const path = join(ENGINE_ROOT, START_CEILING_FILE);
+  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) as StartCeiling : null;
+}
+
+function checkStarts(project: string, outDir: string, version: string, ratchet: StartRatchet): Outcome[] {
+  const name = `Vite ${version}, start of each backend`;
+  let measured: StartCeiling;
+  try {
+    const rolldown = (JSON.parse(readFileSync(join(project, 'node_modules', 'rolldown', 'package.json'), 'utf8')) as { version: string }).version;
+    const files = startFiles(JSON.parse(readFileSync(join(outDir, '.vite', 'manifest.json'), 'utf8')) as ViteManifest);
+    measured = { vite: version, rolldown, starts: Object.fromEntries(Object.entries(files).map(([b, f]) => [b, startSize(outDir, f)])) };
+  } catch (error) {
+    return [{ name, ok: false, detail: (error as Error).message }];
+  }
+  if (ratchet !== 'report' && measured.rolldown !== ROLLDOWN_VERSION) {
+    return [{ name, ok: false, detail: `Vite ${version} built with rolldown ${measured.rolldown}, not the pinned ${ROLLDOWN_VERSION}` }];
+  }
+  const previous = readCeiling();
+  if (ratchet === 'write') {
+    const next = lowerCeiling(previous, measured);
+    writeFileSync(join(ENGINE_ROOT, START_CEILING_FILE), `${JSON.stringify(next, null, 2)}\n`);
+    console.log(`check-package: wrote ${START_CEILING_FILE}`);
+  }
+  const ceiling = ratchet === 'write' ? readCeiling() : previous;
+  const toolchain = ceiling !== null && ceiling.vite === measured.vite && ceiling.rolldown === measured.rolldown;
+  return Object.entries(measured.starts).map(([backend, size]) => {
+    const what = `${name}, ${backend}`;
+    if (ratchet === 'report') return { name: what, ok: true, detail: `${size.minified} B minified, ${size.brotli} B brotli (not compared with ${START_CEILING_FILE})` };
+    if (!toolchain) {
+      const why = ceiling === null ? 'is missing' : `was measured with Vite ${ceiling.vite} and rolldown ${ceiling.rolldown}`;
+      return { name: what, ok: false, detail: `${START_CEILING_FILE} ${why}: measure it with --write-ceiling` };
+    }
+    return { name: what, ...compareStart(backend, size, ceiling.starts[backend]) };
+  });
+}
+
+function checkVite(tarball: string, temp: string, version: string, ratchet: StartRatchet): Outcome[] {
   const project = join(temp, 'vite');
   mkdirSync(project, { recursive: true });
   writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'zorza-package-check-vite', version: '0.0.0', private: true, type: 'module' }));
   try {
-    npm(['install', tarball, `vite@${version}`], project);
+    npm(['install', tarball, `vite@${version}`, ...ratchet === 'report' ? [] : [`rolldown@${ROLLDOWN_VERSION}`]], project);
   } catch (error) {
     return [{ name: `Vite ${version}`, ok: false, detail: (error as Error).message }];
   }
@@ -618,7 +751,7 @@ function checkVite(tarball: string, temp: string, version: string): Outcome[] {
     writeFileSync(join(root, 'index.html'), page('main.js'));
     writeFileSync(join(root, 'main.js'), main);
     const outDir = join(project, 'out', name);
-    const r = run(process.execPath, [vite, 'build', root, '--outDir', outDir, '--emptyOutDir', '--logLevel', 'warn'], project);
+    const r = run(process.execPath, [vite, 'build', root, '--outDir', outDir, '--emptyOutDir', '--manifest', '--logLevel', 'warn'], project);
     if (r.status !== 0) { outcomes.push({ name: `Vite ${version}, ${name}`, ok: false, detail: `${what}: vite build failed:\n${r.stderr || r.stdout}` }); continue; }
     const scripts = existsSync(join(outDir, 'assets')) ? listFiles(join(outDir, 'assets')).filter(f => f.endsWith('.js')) : [];
     let bytes = 0, gzip = 0;
@@ -627,6 +760,7 @@ function checkVite(tarball: string, temp: string, version: string): Outcome[] {
       name: `Vite ${version}, ${name}`, ok: scripts.length > 0,
       detail: `${what}: ${scripts.length} script${scripts.length === 1 ? '' : 's'}, ${kB(bytes)} minified, ${kB(gzip)} with gzip`,
     });
+    if (name === 'engine') outcomes.push(...checkStarts(project, outDir, version, ratchet));
   }
   return outcomes;
 }
@@ -641,6 +775,7 @@ function main(): number {
       'cli-node': { type: 'string' },
       keep: { type: 'boolean', default: false },
       out: { type: 'string' },
+      'write-ceiling': { type: 'boolean', default: false },
     },
   });
   const registryVersion = values['from-npm'];
@@ -648,6 +783,12 @@ function main(): number {
     console.error('check-package: --from-npm takes a registry tag or version and cannot be combined with --package');
     return 1;
   }
+  const compared = registryVersion === undefined && values.vite === VITE_VERSION;
+  if (values['write-ceiling'] && !compared) {
+    console.error(`check-package: --write-ceiling measures the local package with Vite ${VITE_VERSION}, so it cannot be combined with --from-npm or --vite`);
+    return 1;
+  }
+  const ratchet: StartRatchet = !compared ? 'report' : values['write-ceiling'] ? 'write' : 'compare';
   const packageDir = resolve(values.package ?? join(ENGINE_ROOT, PACKAGE_DIR));
   if (registryVersion === undefined && !existsSync(join(packageDir, 'package.json'))) {
     console.error(`check-package: no package at ${packageDir}; build it first with node tools/build-package.ts`);
@@ -673,7 +814,7 @@ function main(): number {
     report(checkNode(consumer));
     for (const o of checkCli(consumer, values['cli-node'])) report(o);
     for (const o of checkTypes(consumer, temp, values.typescript.split(',').map(v => v.trim()).filter(Boolean))) report(o);
-    for (const o of checkVite(tarball, temp, values.vite)) report(o);
+    for (const o of checkVite(tarball, temp, values.vite, ratchet)) report(o);
   } catch (error) {
     report({ name: 'run', ok: false, detail: (error as Error).message });
   } finally {

@@ -57,11 +57,11 @@ Run `build-package.ts` and `check-package.ts` whenever you touch `package.json` 
 
 ### `.github/workflows/contributions.yml`
 
-Runs on pushes and pull requests to `main` and `dev` (Ubuntu, Node 26) in two jobs. Job 1 checks `.githooks/commit-msg` against the PR title and every commit, then runs `npm test`, `node tools/check-architecture.ts`, `npm run typecheck` with the locked compiler, and `node tools/build.ts`. Job 2 (`package`) builds the npm package via `tools/build-package.ts` and runs the consumer checks in `tools/check-package.ts`.
+Runs on pushes and pull requests to `main` and `dev` (Ubuntu, Node 26) in two jobs. Job 1 checks `.githooks/commit-msg` against the PR title and every commit, then runs `npm test`, `node tools/check-architecture.ts`, `npm run typecheck` with the locked compiler, and `node tools/build.ts`. Job 2 (`package`) builds the npm package via `tools/build-package.ts` and runs the consumer checks in `tools/check-package.ts`, which also fail when either backend's start in the Vite build of a `createEngine` page grows past `tools/start-ceiling.json`. A start is the page's entry and the backend's dynamic entry with every chunk they import statically, minified and with brotli per file. The ceiling only moves down: `check-package.ts --write-ceiling` lowers it to what the build measured. Its figures come from Vite, which merges chunks, so they differ from an esbuild metafile's and from what `tools/size.ts` reports.
 
 ### `.github/workflows/publish.yml`
 
-Triggered by `v*` tags or manual dispatch on `main`. The build job checks that the tag matches `package.json` (rejecting `-dev`), runs tests, architecture checks, `build-package.ts`, and `check-package.ts --out`, then uploads the verified tarball. A separate publish job (`id-token: write`) verifies the tarball digest and manifest before running `npm publish --provenance`, targeting the `next` dist-tag for pre-releases containing `-` and `latest` otherwise.
+Triggered by `v*` tags or manual dispatch on `main`. The build job checks that the tag matches `package.json` (rejecting `-dev`), runs tests, architecture checks, `build-package.ts`, and `check-package.ts --out`, then uploads the verified tarball. A start over its ceiling stops the release there. A separate publish job (`id-token: write`) verifies the tarball digest and manifest before running `npm publish --provenance`, targeting the `next` dist-tag for pre-releases containing `-` and `latest` otherwise.
 
 After publishing a release candidate to `next`, run `node tools/check-package.ts --from-npm next`. The output names the downloaded version and reports the consumer checks against that tarball.
 
