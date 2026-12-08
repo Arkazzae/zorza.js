@@ -42,13 +42,14 @@ import { ensureForwardVariants, materialLayoutFor } from './forward-pipelines.ts
 import { forwardVariantsFor } from './forward-variants.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
 import {
-  buildResolvedMaterialTables, FEATURE_GLASS, FEATURE_IMPOSTOR, makeMaterialGroup, materialGroupKeys, materialHookGroup, materialSamplerState, writeMaterialSlots,
+  buildResolvedMaterialTables, FEATURE_GLASS, makeMaterialGroup, materialGroupKeys, materialHookGroup, materialSamplerState, writeMaterialSlots,
   type MaterialGroupContext, type MaterialSet, type MaterialTables,
 } from './materials.ts';
 import { fillShadowDepth } from './shadow-pipelines.ts';
 import { padMeshBounds, type Renderer, type RenderScene, type SceneEdits } from './renderer.ts';
 import { uploadTextures } from './texture-upload.ts';
 import { hookMeshProblem } from './hook-streams.ts';
+import { checkImpostorEdit } from './impostor-checks.ts';
 
 /** The plan fields the WebGPU backend applies (RFC 22's table). */
 export const WEBGPU_EDIT_FIELDS: readonly EditField[] = [
@@ -329,7 +330,6 @@ async function prepareMaterials(
   const separateShadow = set.shadowBindGroups !== set.bindGroups;
   for (const [k, m] of resolved.entries()) {
     const i = slots[k], why = (tables.featuresOf[i] & FEATURE_GLASS) !== 0 ? 'is glass, whose per-material state an edit does not extend yet'
-      : (tables.featuresOf[i] & FEATURE_IMPOSTOR) !== 0 ? 'is an impostor, which an edit does not draw yet'
       : tables.hookOf[i] !== 0 ? 'names a hook'
         // Fewer regions than the set's are fine (the rest stay zero for its slot): the scene's last hooked, specular or
         // placed material may have been released.
@@ -418,6 +418,8 @@ function contentMaterial(scene: RenderScene, plan: EditPlan, m: PreparedMaterial
 /** The load phase: uploads what `plan` adds. Rejects after freeing what it made. */
 export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: EditPlan): Promise<WebGpuPreparedEdit> {
   checkApplied(plan, WEBGPU_EDIT_FIELDS, 'WebGPU');
+  // An impostor it adds draws only on an impostor quad, as at createScene (impostor-checks.ts).
+  if (scene.edits != null) checkImpostorEdit(plan, scene.edits.meshes, scene.edits.materials);
   const mem = createMemory(scene.mem);
   try {
     // The vertex updates' writes, found first: an update this backend cannot apply fails before any GPU work.

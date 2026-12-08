@@ -31,10 +31,11 @@ import type { MeshDesc } from '../content-types.ts';
 import { despawnDynamic, forgetMesh, refreshMeshRecords, spawnStatics } from '../dynamic-draws.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } from '../edit-apply.ts';
 import { freeArenaMesh, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
-import { forwardVariantsFor } from '../forward-variants.ts';
+import { forwardVariantsFor, variantWord } from '../forward-variants.ts';
+import { checkImpostorEdit } from '../impostor-checks.ts';
 import type { FogSpace } from '../fog.ts';
 import {
-  buildResolvedMaterialTables, EDITABLE_MATERIALS, FEATURE_GLASS, materialFeatures, withCapacity, writeMaterialSlots,
+  buildResolvedMaterialTables, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_IMPOSTOR, materialFeatures, withCapacity, writeMaterialSlots,
   type MaterialSet, type MaterialTables,
 } from '../materials.ts';
 import { MATERIAL_FLOATS } from '../material-layout.ts';
@@ -225,6 +226,8 @@ const editsOf = (scene: GlRenderScene): GlEdits => sceneEdits.get(scene) ?? fail
 export async function prepareGlEdit(scene: GlRenderScene, plan: EditPlan): Promise<GlPreparedEdit> {
   checkApplied(plan, GL_EDIT_FIELDS, 'WebGL 2');
   const edits = editsOf(scene), host = edits.host;
+  // An impostor it adds draws only on an impostor quad, as at createScene (impostor-checks.ts).
+  checkImpostorEdit(plan, edits.meshes, edits.materials);
   const mem = createMemory(scene.mem);
   try {
     // The vertex updates' runs, checked first: one this backend cannot apply fails before any GPU work.
@@ -357,6 +360,10 @@ async function compileVariants(scene: GlRenderScene, host: GlSceneHost, variants
   const ggx = scene.environment.ggx, table = ggx ? host.programs.customVariants : host.programs.variants;
   const missing = variants.filter((v) => table[v] === undefined);
   if (missing.length === 0) return;
+  // An impostor's text loads with the first one an edit adds, as at createScene (gl/scene.ts, GlPrograms.impostorText).
+  if (missing.some((v) => (variantWord(host.features, v) & FEATURE_IMPOSTOR) !== 0)) {
+    host.programs.impostorText ??= (await import('../../../shaders/gl/impostor-draw.glsl.ts')).impostorForwardGlsl;
+  }
   const batch = startVariants(host.programs, host.features, missing, where, ggx, scene.roughGlass !== null);
   try {
     await finishVariants(host.programs, batch);

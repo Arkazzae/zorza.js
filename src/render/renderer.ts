@@ -606,8 +606,8 @@ async function buildRenderScene(
     : await tools.screen.sceneScreenHook(r.screenHooks, opts.screen, fogSpace, screenEngineNames(), (d) => tools.screen.checkScreenHookCompiles(device, d));
   const screenValues = screenDef === null ? null : tools!.screen.screenParamValues(screenDef, opts.screenParams);
   checkHookedGeometry(content, hookOf, twins, r.forward.hooks.list);
-  // Baked impostors (MaterialDesc.impostor) draw on impostor quads only, and not yet in an editable scene.
-  checkImpostorContent(content.meshes, content.statics, content.materials, opts.editable === true);
+  // Baked impostors (MaterialDesc.impostor) draw on impostor quads only.
+  checkImpostorContent(content.meshes, content.statics, content.materials);
   checkHookTextureBudget(content, hookOf, r.forward.hooks.list, device.limits.maxSampledTexturesPerShaderStage ?? 16, fogSpace, glassFallback);
   const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback, hookOf);
   // Meshes with morph targets add the morph group 2 layout and the morph depth pipelines (made once, by the
@@ -821,7 +821,9 @@ async function buildRenderScene(
     ...groupState(materials, content.materials.length), groupPlainKeys: [], freeGroups: [],
     statics: {
       chunks: staticChunksOfBuild(content.meshes, content.statics, plan, chunkSize, noCast), chunkSize, merge: opts.mergeStatics !== false,
-      mergeable: (set, m) => set.alphaOf[m] !== ALPHA_BLEND && !(set.hookOf !== undefined && set.hookOf[m] !== 0 && r.forward.hooks.list[set.hookOf[m]]!.vertex),
+      // As the build's (an impostor's quad turns to the camera about its instance: never merged).
+      mergeable: (set, m) => set.alphaOf[m] !== ALPHA_BLEND && (set.featuresOf[m] & FEATURE_IMPOSTOR) === 0
+        && !(set.hookOf !== undefined && set.hookOf[m] !== 0 && r.forward.hooks.list[set.hookOf[m]]!.vertex),
       noCast: noCast === null ? null : (set, m) => (set.noCastOf?.[m] ?? 0) !== 0,
       world: {
         device, forward: r.forward, pipelines: scenePipelines, colorFormat, frameBindGroup, jointBuffer: staticJoints, morph, morphLayout: r.forward.morphDrawLayout,

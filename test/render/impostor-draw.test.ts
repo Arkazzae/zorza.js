@@ -12,7 +12,8 @@ import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { resolveMaterial } from '../../src/render/content-defaults.ts';
 import type { MaterialDesc } from '../../src/render/content-types.ts';
 import { moduleFeatures } from '../../src/render/forward-pipelines.ts';
-import { checkImpostorContent, impostorQuadProblem } from '../../src/render/impostor-checks.ts';
+import { checkImpostorContent, checkImpostorEdit, impostorQuadProblem } from '../../src/render/impostor-checks.ts';
+import type { EditPlan } from '../../src/scene/edit-plan.ts';
 import {
   buildMaterialTables, FEATURE_IMPOSTOR, materialFeatures, materialGroupKeys, materialSamplerState, overrideFits, TEX_BASE, TEX_ORM, UNLIT,
 } from '../../src/render/materials.ts';
@@ -82,7 +83,7 @@ test('the impostor text is its module with three entry points, vs_static and VsO
   assert.ok(!forwardModuleWgsl(0).includes('impostor'));
 });
 
-test('an impostor draws only on an impostor quad, and not yet in an editable scene', () => {
+test('an impostor draws only on an impostor quad, at createScene and in what an edit adds', () => {
   const quad = impostorQuad('q', [1, 2, 3], 2);
   assert.equal(impostorQuadProblem(quad), null);
   assert.deepEqual(Array.from(quad.aabbMin), [-1, 0, 1]);
@@ -92,10 +93,21 @@ test('an impostor draws only on an impostor quad, and not yet in an editable sce
   const tri = buildMesh({ name: 'tri', positions: [0, 0, 0, 1, 0, 1, 0, 1, 0], indices: [0, 1, 2] });
   assert.match(impostorQuadProblem(tri)!, /3 vertices/);
   const mats = [resolveMaterial(IMP, 0), resolveMaterial(PLAIN, 1)];
-  checkImpostorContent([quad, flat], [], mats, false);
-  assert.throws(() => checkImpostorContent([quad, { ...flat, submeshes: [{ ...flat.submeshes[0], material: 0 }] }], [], mats, false), /mesh 1 \(flat\) has a box that is not a cube/);
-  assert.throws(() => checkImpostorContent([quad], [{ mesh: 0, materials: [1] }], mats, false), /cannot replace material 0/);
-  assert.throws(() => checkImpostorContent([quad], [], mats, true), /not yet drawn in an editable scene/);
+  checkImpostorContent([quad, flat], [], mats);
+  assert.throws(() => checkImpostorContent([quad, { ...flat, submeshes: [{ ...flat.submeshes[0], material: 0 }] }], [], mats), /mesh 1 \(flat\) has a box that is not a cube/);
+  assert.throws(() => checkImpostorContent([quad], [{ mesh: 0, materials: [1] }], mats), /cannot replace material 0/);
+  // An edit: what it adds is held to the same rules, against the scene's meshes and materials with its own added.
+  const none = { first: 0, descs: [] };
+  const plan = (p: Partial<EditPlan>): EditPlan => ({ addMeshes: none, replaceMeshes: [], addMaterials: none, addStatics: none, ...p }) as unknown as EditPlan;
+  checkImpostorEdit(plan({ addStatics: { first: 3, descs: [{ mesh: 0 }, { mesh: 1 }] } }), [quad, flat], mats);
+  assert.throws(() => checkImpostorEdit(plan({ addMeshes: { first: 2, descs: [{ ...flat, submeshes: [{ ...flat.submeshes[0], material: 0 }] }] } }), [quad, flat], mats),
+    /mesh 2 \(flat\) has a box that is not a cube/);
+  assert.throws(() => checkImpostorEdit(plan({ replaceMeshes: [{ index: 0, desc: tri }] }), [quad, flat], mats), /mesh 0 \(tri\) has 3 vertices/);
+  assert.throws(() => checkImpostorEdit(plan({ addStatics: { first: 5, descs: [{ mesh: 1, materials: [0] }] } }), [quad, flat], mats), /static 5: material 0 \(imp\) cannot replace material 1/);
+  // A material the edit adds counts: a quad mesh of the scene drawn with it, the plain one refused.
+  const addImp = { first: 2, descs: [IMP as MaterialDesc] };
+  assert.throws(() => checkImpostorEdit(plan({ addMaterials: addImp, addMeshes: { first: 2, descs: [{ ...flat, submeshes: [{ ...flat.submeshes[0], material: 2 }] }] } }), [quad, flat], mats),
+    /material 2 \(.*\) is an impostor, but mesh 2 \(flat\)/);
   assert.throws(() => impostorQuad('bad', [0, 0, 0], 0), /radius 0/);
 });
 
@@ -107,7 +119,7 @@ function content(statics: SceneContent['statics'] = []): SceneContent {
   } as unknown as SceneContent;
 }
 
-test('on the engine: impostor statics load and draw with no late compile on both backends; an editable scene refuses them', async () => {
+test('on the engine: impostor statics load and draw with no late compile on both backends, editable scenes too', async () => {
   const fake = installFakeWebGpu();
   try {
     const engine = await createEngine(fake.canvas, { tier: 'high' });
@@ -117,7 +129,17 @@ test('on the engine: impostor statics load and draw with no late compile on both
     engine.frame(scene, camera, 16);
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
-    await assert.rejects(engine.createScene(content(), { editable: true }), /not yet drawn in an editable scene/);
+    // An editable scene draws them, and an edit adds another beside them.
+    const editable = await engine.createScene(content(statics), { editable: true });
+    const edit = editable.edit();
+    edit.addStatics([{ mesh: 0, position: [20, 0, 0] }]);
+    let committed = false;
+    const done = edit.commit().then(() => { committed = true; });
+    // Frames until it publishes, the loop let go between them so the edit's load work runs.
+    for (let f = 0; f < 40 && !committed; f++) { await new Promise((r) => setImmediate(r)); engine.frame(editable, camera, 32 + f * 16); }
+    await done;
+    assert.equal(engine.stats.lateCompiles, 0);
+    editable.destroy();
     scene.destroy();
     engine.destroy();
   } finally {
@@ -140,7 +162,17 @@ test('on the engine: impostor statics load and draw with no late compile on both
     const sources = gl.named('shaderSource').map(c => c[2] as string);
     assert.ok(sources.some(t => t.includes('Surface s = impostorSurface();')), 'the fragment shades the impostor\'s surface');
     assert.ok(sources.some(t => t.includes('v_impCentre = vec4(centre, scale);')), 'the vertex turns the quad to the camera');
-    await assert.rejects(glEngine.createScene(content(), { editable: true }), /not yet drawn in an editable scene/);
+    const editable = await glEngine.createScene(content(statics), { editable: true });
+    const edit = editable.edit();
+    edit.addStatics([{ mesh: 0, position: [20, 0, 0] }]);
+    let committed = false;
+    const done = edit.commit().then(() => { committed = true; });
+    // Frames until it publishes, the loop let go between them so the edit's load work runs.
+    for (let f = 0; f < 40 && !committed; f++) { await new Promise((r) => setImmediate(r)); glEngine.frame(editable, camera, 32 + f * 16); }
+    await done;
+    assert.equal(glEngine.stats.lateCompiles, 0);
+    assert.deepEqual(gl.misuse, []);
+    editable.destroy();
   } finally {
     glEngine.destroy();
   }

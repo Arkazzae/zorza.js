@@ -23,7 +23,7 @@
 //   node tools/build.ts && node tools/shot.ts --page examples/edit-check/index.html --frames 3
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { createEngine, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
+import { createEngine, impostorQuad, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '../../src/render/content-types.ts';
 import { lookAt } from '../../src/scene/camera.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
@@ -337,6 +337,70 @@ async function renderReshape(tier: Tier, how: 'edited' | 'fresh'): Promise<{ fin
   }
 }
 
+// ---- impostor
+
+/** A grid × grid atlas pair of one colour: every texel covered, its normal toward the tile's camera, at mid depth. */
+function impostorAtlas(name: string, rgb: [number, number, number], side: number): TextureDesc[] {
+  const color = new Uint8Array(side * side * 4), normal = new Uint8Array(side * side * 4);
+  for (let k = 0; k < side * side; k++) {
+    color.set([...rgb, 255], k * 4);
+    // Octahedral (0.5, 0.5) is +z, the tile camera's own direction (the bake's normal frame), depth 0.5 (the centre).
+    normal.set([128, 128, 128, 255], k * 4);
+  }
+  return [
+    { name: `${name}.color`, usage: 'baseColor', image: { width: side, height: side, data: color }, mipmaps: false },
+    { name: `${name}.normal`, usage: 'orm', image: { width: side, height: side, data: normal }, mipmaps: false },
+  ] as TextureDesc[];
+}
+
+/**
+ * Baked impostors in an editable scene: two impostor statics and a crate; the edit adds a second crate beside them,
+ * another impostor static and an impostor material of its own on a quad of its own ('edited'), or the scene is built
+ * with all of it ('fresh'). Statics are merged where they may be: impostors never are.
+ */
+async function renderImpostor(tier: Tier, how: 'edited' | 'fresh'): Promise<{ final: Uint8ClampedArray; late: number }> {
+  const { engine, canvas } = await engineOn(tier);
+  try {
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 2.5, 7, 0, 0.8, 0);
+    const clock = { f: 0 };
+    const crate = box('crate', 0.6, 0.6, 0.6);
+    const impMaterial = (name: string, first: number): MaterialDesc => ({
+      name, alphaMode: 'mask', alphaCutoff: 0.5, baseColorTexture: first, ormTexture: first + 1, impostor: { grid: 2, kind: 'hemisphere' },
+    }) as MaterialDesc;
+    const base: SceneContent = {
+      textures: impostorAtlas('tree', [60, 140, 70], 16),
+      meshes: [ground, { ...crate, submeshes: crate.submeshes.map((sm) => ({ ...sm, material: 1 })) }, impostorQuad('tree', [0, 0.8, 0], 0.8, 2)],
+      materials: [{ name: 'ground', baseColorFactor: [0.55, 0.55, 0.5, 1] }, { name: 'crate', baseColorFactor: [0.8, 0.5, 0.2, 1], roughnessFactor: 0.6 }, impMaterial('tree', 0)],
+      statics: [{ mesh: 0 }, { mesh: 2, position: [-1.6, 0, 0] }, { mesh: 2, position: [1.6, 0, -0.5] }, { mesh: 1, position: [0, 0.05, 0.5] }],
+      lights: [LIGHT],
+    };
+    // What the edit adds: a crate beside the impostors, a third impostor static, and a red impostor of its own.
+    const added = {
+      textures: impostorAtlas('bush', [170, 50, 40], 16), material: impMaterial('bush', 2), mesh: impostorQuad('bush', [0, 0.4, 0], 0.4, 3),
+      statics: [{ mesh: 1, position: [-0.7, 0.05, 1.2] }, { mesh: 2, position: [0, 0, -1.5] }, { mesh: 3, position: [2.4, 0, 1] }] as StaticInstanceDesc[],
+    };
+    const full: SceneContent = {
+      ...base, textures: [...base.textures!, ...added.textures], materials: [...base.materials!, added.material],
+      meshes: [...base.meshes, added.mesh], statics: [...base.statics!, ...added.statics],
+    };
+    const scene = await engine.createScene(how === 'fresh' ? full : base, { editable: true });
+    if (how === 'edited') {
+      settle(engine, scene, camera, canvas, clock);
+      const edit = scene.edit();
+      edit.addTextures(added.textures);
+      edit.addMaterials([added.material]);
+      edit.addMeshes([added.mesh]);
+      edit.addStatics(added.statics);
+      await publish(engine, scene, camera, edit, clock);
+    }
+    return { final: settle(engine, scene, camera, canvas, clock), late: engine.stats.lateCompiles };
+  } finally {
+    engine.destroy();
+    canvas.remove();
+  }
+}
+
 async function main(): Promise<void> {
   // The backend the engines run on is the one asked for (no fallback).
   const probe = await engineOn('low');
@@ -384,6 +448,10 @@ async function main(): Promise<void> {
     const reshapeDiff = diffImages(rs.final, rsf.final, W);
     check(`${tier}: reshape: the new shape as a fresh build draws it, statics and the dynamic instance`, reshapeDiff.pixels === 0, { pixels: reshapeDiff.pixels, maxDiff: reshapeDiff.maxDiff, at: reshapeDiff.at });
     check(`${tier}: reshape: nothing compiled inside a frame`, rs.late === 0, { lateCompiles: rs.late });
+    const imp = await renderImpostor(tier, 'edited'), impFresh = await renderImpostor(tier, 'fresh');
+    const impDiff = diffImages(imp.final, impFresh.final, W, H);
+    check(`${tier}: impostor: impostors, a crate and an impostor material added by an edit as a fresh build draws them`, impDiff.pixels === 0, { pixels: impDiff.pixels, maxDiff: impDiff.maxDiff, at: impDiff.at });
+    check(`${tier}: impostor: nothing compiled inside a frame`, imp.late === 0, { lateCompiles: imp.late });
   }
   finishChecks();
   const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;

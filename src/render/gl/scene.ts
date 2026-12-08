@@ -523,8 +523,8 @@ export async function buildGlScene(
   checkStatics(content);
   // Visibility bits and view targets (camera views, view-targets.ts): checked, and not yet in editable scenes.
   checkViewContent(content, opts.editable === true);
-  // Baked impostors: on impostor quads, not in editable scenes (impostor-checks.ts), as on WebGPU.
-  checkImpostorContent(content.meshes, content.statics, content.materials, opts.editable === true);
+  // Baked impostors: on impostor quads only (impostor-checks.ts), as on WebGPU.
+  checkImpostorContent(content.meshes, content.statics, content.materials);
   // Lightmaps are checked before anything is made (their counts, data and the context's limits).
   if (content.lightmaps) checkLightmapSet(content.lightmaps, host.record.caps.maxTextureSize, host.record.caps.maxArrayLayers);
   for (const [i, s] of content.statics.entries()) {
