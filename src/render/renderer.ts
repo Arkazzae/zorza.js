@@ -28,7 +28,7 @@ import {
 } from './frame-uniforms.ts';
 import { createLightList, uploadLights, writeLight, type LightList } from './lights.ts';
 import {
-  checkMaterialOverride, createMaterialDefaults, createMaterialSet, geometryFeatures, materialFeatures, ALPHA_BLEND,
+  checkMaterialOverride, createMaterialDefaults, createMaterialSet, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND,
   FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_IMPOSTOR, FEATURE_SPECULAR, uploadMaterialParams, type MaterialDefaults, type MaterialSet, materialHookIds,
   type MaterialHook,
   EDITABLE_MATERIALS,
@@ -64,7 +64,6 @@ import {
   createSplitRequest, executeForwardPass, initForwardPass, prepareBundleBatches, prepareSplit, releaseBundleBatches,
   resizeForwardPass, setClearColor, type ChunkVisibility, type ForwardPass, type LateDraws, type SplitRequest,
 } from './forward-pass.ts';
-import { checkImpostorContent } from './impostor-checks.ts';
 import { executeOutputPass, initOutputPass, resizeOutputPass, screenOutputPipeline, type OutputPass, type ScreenOutput } from './output-pass.ts';
 import type { ScreenHookDef, ScreenHookDesc, ScreenParamValues } from './screen-hooks.ts';
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
@@ -606,8 +605,10 @@ async function buildRenderScene(
     : await tools.screen.sceneScreenHook(r.screenHooks, opts.screen, fogSpace, screenEngineNames(), (d) => tools.screen.checkScreenHookCompiles(device, d));
   const screenValues = screenDef === null ? null : tools!.screen.screenParamValues(screenDef, opts.screenParams);
   checkHookedGeometry(content, hookOf, twins, r.forward.hooks.list);
-  // Baked impostors (MaterialDesc.impostor) draw on impostor quads only.
-  checkImpostorContent(content.meshes, content.statics, content.materials);
+  // Baked impostors (MaterialDesc.impostor) draw on impostor quads only; the check loads only for a scene with one.
+  if (content.materials.some(m => impostorFeatures(m) !== 0)) {
+    (await import('./impostor-checks.ts')).checkImpostorContent(content.meshes, content.statics, content.materials);
+  }
   checkHookTextureBudget(content, hookOf, r.forward.hooks.list, device.limits.maxSampledTexturesPerShaderStage ?? 16, fogSpace, glassFallback);
   const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback, hookOf);
   // Meshes with morph targets add the morph group 2 layout and the morph depth pipelines (made once, by the

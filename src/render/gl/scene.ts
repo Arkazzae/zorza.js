@@ -28,7 +28,6 @@ import { createFog, type Fog, type FogSpace } from '../fog.ts';
 import type { LightmapSetDesc, SceneContent } from '../content-types.ts';
 import { createDynamicSetOn, enableDynamicMorphOn, spawnMergedStatics, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
 import { planGlStatics } from './static-plan.ts';
-import { checkImpostorContent } from '../impostor-checks.ts';
 import { checkMorphWeights, morphTables } from '../morph.ts';
 import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
@@ -523,8 +522,10 @@ export async function buildGlScene(
   checkStatics(content);
   // Visibility bits and view targets (camera views, view-targets.ts): checked, and not yet in editable scenes.
   checkViewContent(content, opts.editable === true);
-  // Baked impostors: on impostor quads only (impostor-checks.ts), as on WebGPU.
-  checkImpostorContent(content.meshes, content.statics, content.materials);
+  // Baked impostors: on impostor quads only (impostor-checks.ts), as on WebGPU; the check loads only for a scene with one.
+  if (content.materials.some(m => impostorFeatures(m) !== 0)) {
+    (await import('../impostor-checks.ts')).checkImpostorContent(content.meshes, content.statics, content.materials);
+  }
   // Lightmaps are checked before anything is made (their counts, data and the context's limits).
   if (content.lightmaps) checkLightmapSet(content.lightmaps, host.record.caps.maxTextureSize, host.record.caps.maxArrayLayers);
   for (const [i, s] of content.statics.entries()) {

@@ -213,6 +213,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/scene/line-picking.ts', why: 'point and line picking (SceneOptions.lines)' },
   { path: 'src/render/line-pass.ts', why: '3D points and lines (SceneOptions.lines)' },
   { path: 'shaders/impostor-draw.wgsl.ts', why: 'baked impostors drawn in a scene (MaterialDesc.impostor)' },
+  { path: 'src/render/impostor-checks.ts', why: 'baked impostors: where an impostor material may be drawn' },
   { path: 'shaders/impostor-view.wgsl.ts', why: 'baked impostors: the view math their text composes' },
   { path: 'shaders/lines.wgsl.ts', why: '3D points and lines (SceneOptions.lines)' },
   { path: 'src/render/gl/line-draw.ts', why: '3D points and lines on WebGL 2 (SceneOptions.lines)' },
