@@ -279,17 +279,19 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
    */
   transforms: Float32Array;
   tint: Float32Array;
-  /** Three user values per slot (SpawnOptions.user, setDynamicUser), copied into each of its records (I_USER). */
-  user: Float32Array;
+  /**
+   * Three user values per slot (SpawnOptions.user, setDynamicUser), copied into each of its records (I_USER); null, and
+   * every value 0, until an instance is given some (a scene without user values holds no array for them).
+   */
+  user: Float32Array | null;
   /** 0 or 1 and no other value: the cull loops add it to their counts instead of branching on it. */
   visible: Uint8Array;
   /**
    * The instance's visibility bits (SpawnOptions.visibility, default DEFAULT_VISIBILITY): a camera view draws it when
-   * they overlap its mask (src/scene/views.ts admits). Shadows ignore them.
+   * they overlap its mask (src/scene/views.ts admits). Shadows ignore them. Null, and every instance's bits the default,
+   * until one is given others (until then every view's cull reads `visible`).
    */
-  visibility: Uint32Array;
-  /** Whether any instance was given bits other than the default (until then every view's cull reads `visible`). */
-  anyVisibility: boolean;
+  visibility: Uint32Array | null;
   /** A view's `visible` with its mask applied (prepareDynamic), made by the first view that needs it. */
   viewVisible: Uint8Array | null;
   /**
@@ -642,8 +644,8 @@ export function createDynamicSetOn<S extends DynamicStores>(
   const sigs = 16;
   const set = {
     stores: makeStores(ic * INSTANCE_BYTES, n * slotBytes, ic * 4), capacity: n, count: 1, alive: 0,
-    transforms, tint: new Float32Array(n * 4).fill(1), user: new Float32Array(n * 3),
-    visible: new Uint8Array(n), visibility: new Uint32Array(n).fill(DEFAULT_VISIBILITY), anyVisibility: false, viewVisible: null,
+    transforms, tint: new Float32Array(n * 4).fill(1), user: null,
+    visible: new Uint8Array(n), visibility: null, viewVisible: null,
     targetMaterials: null, targetBits: new Uint32Array(0), targetBitsVersion: 0, mesh: new Int32Array(n),
     firstItem: new Uint32Array(n), itemCount: new Uint8Array(n),
     dirty: new Uint8Array(n), dirtyList: new Int32Array(n), dirtyCount: 0, rangeFirst: 0, rangeEnd: 0,
@@ -781,9 +783,9 @@ function growInstances(set: DynamicSet, capacity: number): void {
   else set.transforms = grownF32(set.transforms, capacity * TRANSFORM_FLOATS);
   identityTransforms(set.transforms, old, capacity);
   set.tint = grownF32(set.tint, capacity * 4); set.tint.fill(1, old * 4);
-  set.user = grownF32(set.user, capacity * 3);
+  if (set.user !== null) set.user = grownF32(set.user, capacity * 3);
   set.visible = grownU8(set.visible, capacity);
-  set.visibility = grownU32(set.visibility, capacity); set.visibility.fill(DEFAULT_VISIBILITY, old);
+  if (set.visibility !== null) { set.visibility = grownU32(set.visibility, capacity); set.visibility.fill(DEFAULT_VISIBILITY, old); }
   if (set.viewVisible !== null) set.viewVisible = grownU8(set.viewVisible, capacity);
   const m = new Int32Array(capacity); m.set(set.mesh); set.mesh = m;
   set.firstItem = grownU32(set.firstItem, capacity);
@@ -1096,13 +1098,14 @@ function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOp
   set.mesh[slot] = mesh;
   set.visible[slot] = opts.visible === false ? 0 : 1;
   const bits = opts.visibility === undefined ? DEFAULT_VISIBILITY : opts.visibility >>> 0;
-  set.visibility[slot] = bits;
-  if (bits !== DEFAULT_VISIBILITY) set.anyVisibility = true;
+  if (set.visibility !== null) set.visibility[slot] = bits;
+  else if (bits !== DEFAULT_VISIBILITY) (set.visibility = new Uint32Array(set.capacity).fill(DEFAULT_VISIBILITY))[slot] = bits;
   set.castShadow[slot] = opts.castShadows === false ? 0 : 1;
   const tint = set.tint, ti = slot * 4, src = opts.tint;
   for (let k = 0; k < 4; k++) tint[ti + k] = src !== undefined && k < src.length ? src[k] : 1;
-  const user = set.user, ui = slot * 3, us = opts.user;
-  for (let k = 0; k < 3; k++) user[ui + k] = us !== undefined && k < us.length ? us[k] : 0;
+  const ui = slot * 3, us = opts.user;
+  const user = us !== undefined ? set.user ??= new Float32Array(set.capacity * 3) : set.user;
+  if (user !== null) for (let k = 0; k < 3; k++) user[ui + k] = us !== undefined && k < us.length ? us[k] : 0;
   // A reused slot's block goes back to the defaults before the spawn's own fields.
   const fl = set.fields;
   if (fl !== null) {
@@ -1196,8 +1199,8 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   // geometry, so the base variant (code 15 for glass), the bind group and the geometry order the full variant.
   set.itemKey[it] = itemKeyOf(materials, material, alpha, baseVariant(variant), materials.bindGroupOf[material], geometry, (word & FEATURE_GLASS) !== 0);
   writeInstanceFloats(set.records, o, arena.meshInfo, mesh * MESH_FLOATS, 1, 1, 0, 0, set.tint, slot * 4);
-  const ui = slot * 3;
-  set.records[o + I_USER] = set.user[ui]; set.records[o + I_USER + 1] = set.user[ui + 1]; set.records[o + I_USER + 2] = set.user[ui + 2];
+  const ui = slot * 3, user = set.user;
+  set.records[o + I_USER] = user === null ? 0 : user[ui]; set.records[o + I_USER + 1] = user === null ? 0 : user[ui + 1]; set.records[o + I_USER + 2] = user === null ? 0 : user[ui + 2];
   // The material's texture placement joins the mesh's uv0 range in the record (instance-layout.ts foldUv).
   if (materials.uvFold[material] !== 0) foldUv(set.records, o, materials.uv, material * 4);
   // Then the instance's UV transform, when it has one (setDynamicUvTransform; rewriteUv0 composes the same way). Every
@@ -1641,10 +1644,12 @@ export function setDynamicTint(set: DynamicSet, h: number, r: number, g: number,
 
 /**
  * Instance h's user values (Scene.setUser): every record of it, which portable hooks read as `user`. A vertex hook may
- * move a caster by them, so a change is a change to the shadow views, as a moved caster's (Allocation-free).
+ * move a caster by them, so a change is a change to the shadow views, as a moved caster's. Allocation-free once the set
+ * holds user values: the first values other than 0, 0, 0 a set is given allocate them (SpawnOptions.user does too).
  */
 export function setDynamicUser(set: DynamicSet, h: number, a: number, b: number, c: number): void {
-  const u = set.user, o = h * 3;
+  if (set.user === null && a === 0 && b === 0 && c === 0) return;
+  const u = set.user ??= new Float32Array(set.capacity * 3), o = h * 3;
   if (u[o] === a && u[o + 1] === b && u[o + 2] === c) return;
   u[o] = a; u[o + 1] = b; u[o + 2] = c;
   let it = set.firstItem[h];
@@ -1827,7 +1832,7 @@ export function setDynamicMaterial(
     ou = ou * v[o] + v[o + 2]; ov = ov * v[o + 1] + v[o + 3]; su *= v[o]; sv *= v[o + 1];
   }
   // 3. The items.
-  if (set.targetMaterials !== null) noteTargetSampler(set, material, set.visibility[h]);
+  if (set.targetMaterials !== null) noteTargetSampler(set, material, set.visibility === null ? DEFAULT_VISIBILITY : set.visibility[h]);
   const f = set.records, alpha = materials.alphaOf[material], group = materials.bindGroupOf[material];
   const glass = (materials.featuresOf[material] & FEATURE_GLASS) !== 0;
   let depth = false, leaves = false;
@@ -2239,10 +2244,12 @@ function uploadStretch(set: DynamicSet, st: DynamicStretch, track: boolean): num
  */
 export function viewVisibleOf(set: DynamicSet, mask: number): Uint8Array {
   mask >>>= 0;
-  if (mask === ALL_VISIBILITY || (!set.anyVisibility && (mask & DEFAULT_VISIBILITY) !== 0)) return set.visible;
+  const bits = set.visibility;
+  if (mask === ALL_VISIBILITY || (bits === null && (mask & DEFAULT_VISIBILITY) !== 0)) return set.visible;
   const out = set.viewVisible ??= new Uint8Array(set.capacity);
-  const vis = set.visible, bits = set.visibility, n = set.count;
-  for (let h = 0; h < n; h++) out[h] = vis[h] & (((bits[h] & mask) >>> 0) !== 0 ? 1 : 0);
+  const vis = set.visible, n = set.count;
+  if (bits === null) out.fill(0, 0, n);
+  else for (let h = 0; h < n; h++) out[h] = vis[h] & (((bits[h] & mask) >>> 0) !== 0 ? 1 : 0);
   return out;
 }
 
