@@ -99,7 +99,6 @@ On WebGL 2 the applier is `src/render/gl/edit-gl.ts`, on the CPU modules WebGPU'
 - The off-proof (`test/render/off-proof.test.ts`): on the recording fake WebGPU (`test/render/gpu-log.ts`), an editable scene never edited makes the calls a scene without the option makes, with the same contents, but for its room for edits (the material parameter buffer and the frame uniform's material stride). Before a slice that changes how scenes are built lands, `node test/render/off-proof-diff.ts <before> <after>` compares the log of a scene without the option between the two checkouts, and it must not change.
 - Each backend's applier tests check the engine's side of the publish path too, as `test/render/edit-textures.test.ts` does on WebGPU: an edit publishes on the next `engine.frame` after its prepare resolves and not before, `scene.destroy()` with a prepared edit frees what it made, and the report's `uploadBytes` equals what the prepare uploaded.
 - Slicing a commit's CPU work between frames within `budgetMs` (E1): prepares run as one task today.
-- Editable textures (`editable: true`) keep their size on every tier; until region writes are applied, an edit that adds one is refused by name.
 
 ## Rejected for the appliers
 
