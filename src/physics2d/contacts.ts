@@ -34,6 +34,10 @@ const FEATURE = 0, POINT_X = 1, POINT_Y = 2, DEPTH = 3, NORMAL_IMPULSE = 4, TANG
 const POINT_STRIDE = 6;
 const RX_A = 0, RY_A = 1, RX_B = 2, RY_B = 3, NORMAL_MASS = 4, TANGENT_MASS = 5, TARGET = 6;
 const SOLVE_STRIDE = 7;
+// The solver's helpers take their doubles from Contacts2D's #args and leave #speed's result there. A double passed
+// to or returned from a call V8 does not inline is boxed, and with two-point manifolds #solveBlock is inlined into
+// solve and spends its budget, so #speed and #impulse stayed calls: 3-11 kB a step in a scene of box stacks.
+const ARG_X = 0, ARG_Y = 1, ARG_SPEED = 2, ARG_NX = 3, ARG_NY = 4, ARG_WEIGHT = 5, ARGS = 6;
 const SOLVE_SPEED_TOLERANCE = 0.0001;
 const MIN_RELAXED_SUPPORTS = 8;
 const SUPPORT_ALIGNMENT = 0.8;
@@ -89,6 +93,7 @@ export class Contacts2D {
   readonly #previous: ContactFrame2D;
   readonly #manifold = new Manifold2D();
   readonly #scratch = new Float64Array(4);
+  readonly #args = new Float64Array(ARGS);
   readonly #solve: Float64Array;
   readonly #bodyOffsets: Int32Array;
   readonly #coupling: Float64Array;
@@ -372,7 +377,7 @@ export class Contacts2D {
   }
 
   solve(store: Store2D, h: number, iterations: number, islandsReady: boolean): void {
-    const frame = this.frame, bodies = store.bodies, data = this.#solve;
+    const frame = this.frame, bodies = store.bodies, data = this.#solve, args = this.#args;
     const countSupports = frame.count >= MIN_RELAXED_SUPPORTS && (this.#downX !== 0 || this.#downY !== 0);
     let supports = 0;
     for (let i = 0; i < frame.count; i++) {
@@ -391,27 +396,36 @@ export class Contacts2D {
         const a = this.#bodyOffsets[i * 2], b = this.#bodyOffsets[i * 2 + 1];
         const nx = frame.manifolds[o + NX], ny = frame.manifolds[o + NY], count = frame.manifolds[o + COUNT];
         const weight = relax && this.#supports[i] ? NORMAL_RELAXATION : 1;
-        const block = count === 2 && this.#solveBlock(bodies, i, a, b, nx, ny, quiet, weight);
+        let block = false;
+        if (count === 2) { args[ARG_NX] = nx; args[ARG_NY] = ny; args[ARG_WEIGHT] = weight; block = this.#solveBlock(bodies, i, a, b, quiet); }
         if (block && quiet) quiet = this.#blockQuiet;
         for (let j = 0; j < count; j++) {
           const index = i * 2 + j, p = index * POINT_STRIDE, s = index * SOLVE_STRIDE;
           if (data[s + NORMAL_MASS] === 0) continue;
           const normal = frame.points[p + NORMAL_IMPULSE], tangent = frame.points[p + TANGENT_IMPULSE];
           const massN = data[s + NORMAL_MASS], massT = data[s + TANGENT_MASS];
-          const newNormal = block ? normal :
-            Math.max(0, normal + (data[s + TARGET] - this.#speed(bodies, a, b, s, nx, ny)) * massN * weight);
+          let newNormal = normal;
+          if (!block) {
+            args[ARG_X] = nx; args[ARG_Y] = ny;
+            this.#speed(bodies, a, b, s);
+            newNormal = Math.max(0, normal + (data[s + TARGET] - args[ARG_SPEED]) * massN * weight);
+          }
           const deltaN = newNormal - normal;
           if (deltaN !== 0) {
             if (quiet) quiet = Math.abs(deltaN) / massN <= SOLVE_SPEED_TOLERANCE;
-            this.#impulse(bodies, a, b, s, nx * deltaN, ny * deltaN);
+            args[ARG_X] = nx * deltaN; args[ARG_Y] = ny * deltaN;
+            this.#impulse(bodies, a, b, s);
           }
           const limit = frame.points[p + DEPTH] >= -CONTACT_SLOP ? this.#friction[i] * newNormal : 0;
-          const newTangent = Math.max(-limit, Math.min(limit, tangent - this.#speed(bodies, a, b, s, -ny, nx) * massT));
+          args[ARG_X] = -ny; args[ARG_Y] = nx;
+          this.#speed(bodies, a, b, s);
+          const newTangent = Math.max(-limit, Math.min(limit, tangent - args[ARG_SPEED] * massT));
           const deltaT = newTangent - tangent;
           frame.points[p + NORMAL_IMPULSE] = newNormal; frame.points[p + TANGENT_IMPULSE] = newTangent;
           if (deltaT !== 0) {
             if (quiet) quiet = Math.abs(deltaT) / massT <= SOLVE_SPEED_TOLERANCE;
-            this.#impulse(bodies, a, b, s, -ny * deltaT, nx * deltaT);
+            args[ARG_X] = -ny * deltaT; args[ARG_Y] = nx * deltaT;
+            this.#impulse(bodies, a, b, s);
           }
         }
       }
@@ -422,7 +436,7 @@ export class Contacts2D {
   }
 
   #prepare(store: Store2D, i: number, h: number, countSupports: boolean): void {
-    const frame = this.frame, o = i * 4, data = this.#solve, bodies = store.bodies;
+    const frame = this.frame, o = i * 4, data = this.#solve, bodies = store.bodies, args = this.#args;
     if (countSupports) this.#supports[i] = 0;
     if (frame.manifolds[o + SENSOR]) return;
     const a = this.#bodyOffsets[i * 2], b = this.#bodyOffsets[i * 2 + 1];
@@ -464,19 +478,23 @@ export class Contacts2D {
       const index = i * 2 + j, p = index * POINT_STRIDE, s = index * SOLVE_STRIDE;
       if (data[s + NORMAL_MASS] === 0) continue;
       const normal = frame.points[p + NORMAL_IMPULSE], tangent = frame.points[p + TANGENT_IMPULSE];
-      this.#impulse(bodies, a, b, s, nx * normal - ny * tangent, ny * normal + nx * tangent);
+      args[ARG_X] = nx * normal - ny * tangent; args[ARG_Y] = ny * normal + nx * tangent;
+      this.#impulse(bodies, a, b, s);
     }
   }
 
-  #speed(bodies: Float64Array, a: number, b: number, s: number, x: number, y: number): number {
-    const data = this.#solve;
-    return x * (bodies[b + B.vx] - bodies[a + B.vx]) + y * (bodies[b + B.vy] - bodies[a + B.vy]) +
+  /** Relative speed along (#args X, Y) at contact point s, into #args SPEED. */
+  #speed(bodies: Float64Array, a: number, b: number, s: number): void {
+    const data = this.#solve, args = this.#args, x = args[ARG_X], y = args[ARG_Y];
+    args[ARG_SPEED] = x * (bodies[b + B.vx] - bodies[a + B.vx]) + y * (bodies[b + B.vy] - bodies[a + B.vy]) +
       bodies[b + B.omega] * (data[s + RX_B] * y - data[s + RY_B] * x) -
       bodies[a + B.omega] * (data[s + RX_A] * y - data[s + RY_A] * x);
   }
 
-  #solveBlock(bodies: Float64Array, i: number, a: number, b: number, nx: number, ny: number, checkQuiet: boolean, weight: number): boolean {
-    const s = i * 2 * SOLVE_STRIDE, t = s + SOLVE_STRIDE, data = this.#solve;
+  /** The two-point block solve along the normal (#args NX, NY) with relaxation #args WEIGHT. */
+  #solveBlock(bodies: Float64Array, i: number, a: number, b: number, checkQuiet: boolean): boolean {
+    const s = i * 2 * SOLVE_STRIDE, t = s + SOLVE_STRIDE, data = this.#solve, args = this.#args;
+    const nx = args[ARG_NX], ny = args[ARG_NY], weight = args[ARG_WEIGHT];
     const mass1 = data[s + NORMAL_MASS], mass2 = data[t + NORMAL_MASS];
     if (mass1 === 0 || mass2 === 0) return false;
     const k1 = 1 / mass1, k2 = 1 / mass2, cross = this.#coupling[i];
@@ -484,8 +502,11 @@ export class Contacts2D {
     if (determinant < 1e-4 * k1 * k2) return false;
     const p = i * 2 * POINT_STRIDE + NORMAL_IMPULSE, q = p + POINT_STRIDE, points = this.frame.points;
     const old1 = points[p], old2 = points[q];
-    const v1 = this.#speed(bodies, a, b, s, nx, ny) - data[s + TARGET] - k1 * old1 - cross * old2;
-    const v2 = this.#speed(bodies, a, b, t, nx, ny) - data[t + TARGET] - cross * old1 - k2 * old2;
+    args[ARG_X] = nx; args[ARG_Y] = ny;
+    this.#speed(bodies, a, b, s);
+    const v1 = args[ARG_SPEED] - data[s + TARGET] - k1 * old1 - cross * old2;
+    this.#speed(bodies, a, b, t);
+    const v2 = args[ARG_SPEED] - data[t + TARGET] - cross * old1 - k2 * old2;
     // Enumerate which constraints stay active in the two-point manifold.
     // The complement of a positive impulse is zero normal-speed error.
     let now1 = (cross * v2 - k2 * v1) / determinant, now2 = (cross * v1 - k1 * v2) / determinant;
@@ -510,13 +531,14 @@ export class Contacts2D {
     if (checkQuiet) {
       this.#blockQuiet = Math.abs(delta1) * k1 <= SOLVE_SPEED_TOLERANCE && Math.abs(delta2) * k2 <= SOLVE_SPEED_TOLERANCE;
     }
-    if (delta1 !== 0) this.#impulse(bodies, a, b, s, nx * delta1, ny * delta1);
-    if (delta2 !== 0) this.#impulse(bodies, a, b, t, nx * delta2, ny * delta2);
+    if (delta1 !== 0) { args[ARG_X] = nx * delta1; args[ARG_Y] = ny * delta1; this.#impulse(bodies, a, b, s); }
+    if (delta2 !== 0) { args[ARG_X] = nx * delta2; args[ARG_Y] = ny * delta2; this.#impulse(bodies, a, b, t); }
     return true;
   }
 
-  #impulse(bodies: Float64Array, a: number, b: number, s: number, x: number, y: number): void {
-    const data = this.#solve;
+  /** Applies the impulse (#args X, Y) at contact point s to bodies a and b. */
+  #impulse(bodies: Float64Array, a: number, b: number, s: number): void {
+    const data = this.#solve, args = this.#args, x = args[ARG_X], y = args[ARG_Y];
     bodies[a + B.vx] -= x * bodies[a + B.invMass];
     bodies[a + B.vy] -= y * bodies[a + B.invMass];
     bodies[a + B.omega] -= (data[s + RX_A] * y - data[s + RY_A] * x) * bodies[a + B.invInertia];
