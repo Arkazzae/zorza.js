@@ -71,6 +71,8 @@ engine.start(scene, camera, update, () => {
 
 ## Example test pages (`examples/`)
 
+`node tools/gpu-pass.ts` runs every page in this table through `tools/shot.ts` in one pass, after `node tools/build.ts`. A page that reads `?backend=` runs on WebGPU and on WebGL 2. A page that forces one backend, or has no backend parameter, runs once, and the summary says which case applies. The pass runs a row's `node bench/gen/...` command first and uses its `--timeout`. It writes each report, screenshot, `summary.json` and `summary.md` to `--out` (default `.shots/gpu-pass`), and exits non-zero if any run fails. `--only viewer,edit-check` limits it to those pages, and `--dry-run` prints the plan. The release check runs it on the frozen commit on each machine.
+
 | Page | Example `--url-params` | Covers |
 | --- | --- | --- |
 | `examples/2d/index.html` | `"fixture=1"` | Atlas orientation, layer order, alpha and line overlays. Use `surface=1` for repeated 448 × 252 RGBA8 uploads and `sprites=1000` or `sprites=10000` for the one-atlas batch. Add `backend=webgpu` or `backend=webgl2` to force a backend; the report's `backend` field names the one that started. |
