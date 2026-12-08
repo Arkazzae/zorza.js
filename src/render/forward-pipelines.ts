@@ -211,9 +211,10 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   // The frame set's constants go in after every other edit (forward-frame.ts), so set 0 compiles the text of before.
   const frameName = frameSetName(frame);
   const moduleName = `${forwardModuleName(features)}${hook !== null ? `.hook${hook.id}` : ''}${frameName}`;
-  const module = hook !== null
-    ? shaderModule(fp.cache, moduleName, frameSpecializedWgsl(shader !== null ? hookTools().shaders.shaderForwardWgsl(forwardModuleWgsl(features), shader) : hookTools().hooks.hookForwardWgsl(forwardModuleWgsl(features), hook), frame, moduleName))
-    : features === 0 && frame === FRAME_TYPICAL ? fp.module : shaderModule(fp.cache, moduleName, frameSpecializedWgsl(forwardModuleWgsl(features), frame, moduleName));
+  // The text is built only when the cache has no module of that name: the cache keeps modules, not their text.
+  const module = hook === null && features === 0 && frame === FRAME_TYPICAL ? fp.module
+    : fp.cache.shaderModules.get(moduleName) ?? shaderModule(fp.cache, moduleName, frameSpecializedWgsl(hook === null ? forwardModuleWgsl(features)
+      : shader !== null ? hookTools().shaders.shaderForwardWgsl(forwardModuleWgsl(features), shader) : hookTools().hooks.hookForwardWgsl(forwardModuleWgsl(features), hook), frame, moduleName));
   const secondaryUv = (word & FEATURE_SECONDARY_UV) !== 0;
   const maps = {
     MAP_BASE: textures & TEX_BASE ? 1 : 0, MAP_NORMAL: textures & TEX_NORMAL ? 1 : 0,

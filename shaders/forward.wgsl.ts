@@ -423,23 +423,17 @@ const FORWARD_TEXT = forwardWgsl(false);
 
 export default FORWARD_TEXT;
 
-let placedText: string | null = null;
-
-/** The forward module for materials that place a texture on its own; built when first asked for. */
+/** The forward module for materials that place a texture on its own. */
 export function forwardPlacedWgsl(): string {
-  if (placedText === null) placedText = forwardWgsl(true);
-  return placedText;
+  return forwardWgsl(true);
 }
-
-const extendedText: (string | null)[] = [null, null];
 
 /**
  * The default (or, with `placed`, the placed) forward module plus the code for unlit materials and for meshes
- * with vertex colours; built when first asked for.
+ * with vertex colours.
  */
 export function forwardExtendedWgsl(placed: boolean): string {
-  const k = placed ? 1 : 0;
-  return extendedText[k] ??= forwardWgsl(placed, true);
+  return forwardWgsl(placed, true);
 }
 
 // Meshes with morph targets (shaders/morph.wgsl.ts): two more vertex entry points that move the bind-space
@@ -473,12 +467,9 @@ fn vs_skinned_morph(v: SkinnedIn, @builtin(instance_index) ii: u32, @builtin(ver
 /** The piece the morph module adds, for the test that it is the extended text with this appended. */
 export const FORWARD_MORPH_PIECE: string = MORPH_PIECE;
 
-const morphText: (string | null)[] = [null, null];
-
-/** The extended module (placed or not) plus the morph target vertex entry points; built when first asked for. */
+/** The extended module (placed or not) plus the morph target vertex entry points. */
 export function forwardMorphWgsl(placed: boolean): string {
-  const k = placed ? 1 : 0;
-  return morphText[k] ??= forwardExtendedWgsl(placed) + MORPH_PIECE;
+  return forwardExtendedWgsl(placed) + MORPH_PIECE;
 }
 
 // KHR_materials_specular (materials.ts SPECULAR_*). The specular module is one of the texts above (default,
@@ -534,8 +525,6 @@ export const FORWARD_SPECULAR_EDITS: readonly (readonly [string, string, number]
   ['envBRDFApprox(f0, s.roughness, NoV)', 'envBRDFApproxSpecular(f0, f90, s.roughness, NoV)', 1],
 ];
 
-const specularText: (string | null)[] = [null, null, null, null, null, null];
-
 /** `text` with each [anchor, replacement, occurrences] of `edits` made; fails unless every anchor occurs as listed. */
 function editText(text: string, edits: readonly (readonly [string, string, number])[], what: string): string {
   for (const [anchor, replacement, count] of edits) {
@@ -550,14 +539,11 @@ function editText(text: string, edits: readonly (readonly [string, string, numbe
 
 /**
  * The forward module for KHR_materials_specular materials: the default, placed, extended, placed extended, morph
- * or placed morph text (morph implies extended) with FORWARD_SPECULAR_EDITS; built when first asked for.
+ * or placed morph text (morph implies extended) with FORWARD_SPECULAR_EDITS.
  */
 export function forwardSpecularWgsl(placed: boolean, extended: boolean, morph = false): string {
-  const k = (placed ? 1 : 0) + (morph ? 4 : extended ? 2 : 0);
-  const cached = specularText[k];
-  if (cached !== null) return cached;
-  const text = morph ? forwardMorphWgsl(placed) : extended ? forwardExtendedWgsl(placed) : placed ? forwardPlacedWgsl() : forwardWgsl(false);
-  return specularText[k] = editText(text, FORWARD_SPECULAR_EDITS, 'specular');
+  const text = morph ? forwardMorphWgsl(placed) : extended ? forwardExtendedWgsl(placed) : placed ? forwardPlacedWgsl() : FORWARD_TEXT;
+  return editText(text, FORWARD_SPECULAR_EDITS, 'specular');
 }
 
 // Glass samples its own material textures before the mask test. The resolved background is sampled explicitly
@@ -647,11 +633,7 @@ fn linearizeGlassColor(srgb: vec3f) -> vec3f {
 `;
 }
 
-const glassText = new Map<number, string>();
-
 function forwardGlassWgsl(features: number): string {
-  const cached = glassText.get(features);
-  if (cached !== undefined) return cached;
   const fallback = (features & MODULE_GLASS_FALLBACK) !== 0;
   const display = (features & MODULE_GLASS_DISPLAY) !== 0;
   const dispersion = (features & MODULE_DISPERSION) !== 0;
@@ -688,9 +670,7 @@ fn shadeSurface(`, 1],
   out.modelScale *= abs(stretchRatios(f));
   return out;`, features & MODULE_MORPH ? 4 : 2]);
   }
-  const text = editText(base, edits, 'glass');
-  glassText.set(features, text);
-  return text;
+  return editText(base, edits, 'glass');
 }
 
 // KHR_materials_clearcoat (materials.ts FEATURE_CLEARCOAT, MODULE_CLEARCOAT): a clear dielectric layer over the
@@ -798,18 +778,12 @@ export const FORWARD_CLEARCOAT_EDITS: readonly (readonly [string, string, number
   ],
 ];
 
-const clearcoatText = new Map<number, string>();
-
 /** The text of the module with `features` (MODULE_*, MODULE_CLEARCOAT among them): the coat edits on the text without it. */
 function forwardClearcoatWgsl(features: number): string {
-  const cached = clearcoatText.get(features);
-  if (cached !== undefined) return cached;
-  let text = editText(forwardModuleWgsl(features & ~MODULE_CLEARCOAT), FORWARD_CLEARCOAT_EDITS, 'clear coat');
+  const text = editText(forwardModuleWgsl(features & ~MODULE_CLEARCOAT), FORWARD_CLEARCOAT_EDITS, 'clear coat');
   const lines = text.match(DIRECT_LINE)?.length ?? 0;
   if (lines !== 3) throw new Error(`forward.wgsl.ts: the clear coat edit expects 3 light loop lines adding to direct (flat, clustered, directional), the text has ${lines}`);
-  text = text.replace(DIRECT_LINE, '$1\n    coatDirect += coatSpecular(s.coatN, V, L, coatNoV, coatA, s.footprint) * radiance;');
-  clearcoatText.set(features, text);
-  return text;
+  return text.replace(DIRECT_LINE, '$1\n    coatDirect += coatSpecular(s.coatN, V, L, coatNoV, coatA, s.footprint) * radiance;');
 }
 
 // Fog (ARCHITECTURE §17; shaders/fog.wgsl.ts). The fog module of a text is that text with the edits below, made by
@@ -829,16 +803,11 @@ export const FORWARD_FOG_EDITS: readonly (readonly [string, string, number])[] =
   ],
 ];
 
-const fogText = new Map<number, string>();
-
-/** The text of the module with `features` (MODULE_*, without MODULE_FOG) and the fog; built when first asked for. */
+/** The text of the module with `features` (MODULE_*, without MODULE_FOG) and the fog. */
 export function forwardFogWgsl(features: number): string {
   // The additive piece goes on the fog text, in its fog form (forwardModuleWgsl).
   if (features & MODULE_ADDITIVE) return forwardModuleWgsl(features | MODULE_FOG);
-  const base = features & ~MODULE_FOG;
-  let text = fogText.get(base);
-  if (text === undefined) fogText.set(base, text = editText(forwardModuleWgsl(base), FORWARD_FOG_EDITS, 'fog'));
-  return text;
+  return editText(forwardModuleWgsl(features & ~MODULE_FOG), FORWARD_FOG_EDITS, 'fog');
 }
 
 /**
@@ -889,8 +858,6 @@ export const FORWARD_BASE_UV_EDITS: readonly (readonly [string, string, number])
   ['  if (MAP_BASE) { baseTex = textureSample(baseColorTex, materialSampler, uv); }', BASE_UV_SAMPLE, 1],
 ];
 
-const baseUvText = new Map<number, string>();
-
 // Additive blending (materials.ts FEATURE_ADDITIVE, ARCHITECTURE §7): a fragment entry point that returns the light the
 // surface adds, colour × alpha, with alpha 0. Under the engine's one blend state (one, one-minus-src-alpha) that adds it
 // to what lies behind and hides nothing, so overlapping additive surfaces sum in any order, and additive items sort
@@ -913,14 +880,7 @@ export const FORWARD_ADDITIVE_PIECE: readonly [string, string] = [
   ADDITIVE_PIECE.replace('  return vec4f(shadeSurface(in, s) * s.alpha, 0.0);', '  return applyFog(vec4f(shadeSurface(in, s) * s.alpha, 0.0), in.clip);'),
 ];
 
-const stretchText = new Map<number, string>();
-const additiveText = new Map<number, string>();
-const displayText = new Map<number, string>();
-
 function forwardDisplayWgsl(features: number): string {
-  const cached = displayText.get(features);
-  if (cached !== undefined) return cached;
-
   const fog = (features & MODULE_FOG) !== 0;
   const exactGlass = (features & (MODULE_GLASS | MODULE_GLASS_FALLBACK)) === MODULE_GLASS;
   const base = forwardModuleWgsl((features & ~(MODULE_DISPLAY_COLOR | MODULE_FOG)) | (exactGlass ? MODULE_GLASS_DISPLAY : 0));
@@ -944,16 +904,10 @@ fn composeDisplayGlass(in: VsOut, s: Surface, surface: vec3f) -> vec3f {
   if (features & MODULE_ADDITIVE) {
     edits.push(['  return vec4f(shadeSurface(in, s) * s.alpha, 0.0);', `  return vec4f(${color} * s.alpha, 0.0);`, 1]);
   }
-  const text = editText(base, edits, 'display colour');
-  displayText.set(features, text);
-  return text;
+  return editText(base, edits, 'display colour');
 }
 
-const secondaryUvText = new Map<number, string>();
-
 function forwardSecondaryUvWgsl(features: number): string {
-  const cached = secondaryUvText.get(features);
-  if (cached !== undefined) return cached;
   const placed = (features & MODULE_PLACED) !== 0;
   let text = forwardModuleWgsl(features & ~MODULE_SECONDARY_UV);
   text = text.replace(/(struct (?:StaticIn|SkinnedIn) \{)/g, '$1\n  @location(5) secondaryUv: vec2f,');
@@ -1005,11 +959,9 @@ function forwardSecondaryUvWgsl(features: number): string {
     text = text.replace(new RegExp(String.raw`(let coord = vec2f[^\n]*;\n      s\.glass\.[xy] \*= textureSample\(${texture})`), line =>
       line.replaceAll(', uv)', `, select(uv, in.secondaryUv, (uvSlots & ${bit}u) != 0u))`));
   }
-  secondaryUvText.set(features, text);
   return text;
 }
 
-const impostorText = new Map<number, string>();
 /**
  * The impostor composer (shaders/impostor-draw.wgsl.ts impostorForwardWgsl), loaded by loadImpostorText: a page whose
  * scenes draw no impostor never fetches its text.
@@ -1021,17 +973,16 @@ export async function loadImpostorText(): Promise<void> {
   impostorCompose ??= (await import('./impostor-draw.wgsl.ts')).impostorForwardWgsl;
 }
 
-/** The text of the forward module with `features` (MODULE_*): the default text without any; built when first asked for. */
+/**
+ * The text of the forward module with `features` (MODULE_*): the default text without any. Built each time it is asked
+ * for and kept by no one: asked for only when the pipeline cache has no module of that name (forward-pipelines.ts
+ * compileVariant), so a scene's heap holds its modules, not their text.
+ */
 export function forwardModuleWgsl(features: number): string {
   // An impostor is composed onto the text with every other feature it can have (fog and display colour included).
   if (features & MODULE_IMPOSTOR) {
-    const base = features & ~MODULE_IMPOSTOR;
-    let text = impostorText.get(base);
-    if (text === undefined) {
-      if (impostorCompose === null) throw new Error('forward.wgsl.ts: the impostor text is not loaded (await loadImpostorText first)');
-      impostorText.set(base, text = impostorCompose(forwardModuleWgsl(base)));
-    }
-    return text;
+    if (impostorCompose === null) throw new Error('forward.wgsl.ts: the impostor text is not loaded (await loadImpostorText first)');
+    return impostorCompose(forwardModuleWgsl(features & ~MODULE_IMPOSTOR));
   }
   if (features & MODULE_SECONDARY_UV) return forwardSecondaryUvWgsl(features);
   // Display fog mixes after colour conversion, while each fragment still has its own depth and straight alpha.
@@ -1039,17 +990,10 @@ export function forwardModuleWgsl(features: number): string {
   // Additive is made last of all: its piece is appended to the text with every other feature, fog included.
   if (features & MODULE_ADDITIVE) {
     const base = features & ~MODULE_ADDITIVE;
-    let text = additiveText.get(base);
-    if (text === undefined) additiveText.set(base, text = forwardModuleWgsl(base) + FORWARD_ADDITIVE_PIECE[base & MODULE_FOG ? 1 : 0]);
-    return text;
+    return forwardModuleWgsl(base) + FORWARD_ADDITIVE_PIECE[base & MODULE_FOG ? 1 : 0];
   }
   // The animated base placement edits the sampling line of the text with every other feature but additive (fog included).
-  if (features & MODULE_BASE_UV) {
-    const base = features & ~MODULE_BASE_UV;
-    let text = baseUvText.get(base);
-    if (text === undefined) baseUvText.set(base, text = editText(forwardModuleWgsl(base), FORWARD_BASE_UV_EDITS, 'base placement'));
-    return text;
-  }
+  if (features & MODULE_BASE_UV) return editText(forwardModuleWgsl(features & ~MODULE_BASE_UV), FORWARD_BASE_UV_EDITS, 'base placement');
   // Fog is made from the text with every other feature but additive: with MODULE_STRETCH that is the stretch text, whose
   // appended piece is vertex code only, so the fog edits find their anchors in the base text exactly as often as
   // without it, and the fog stretch text is the fog text of the base with the same piece appended.
@@ -1058,10 +1002,7 @@ export function forwardModuleWgsl(features: number): string {
   if (features & MODULE_CLEARCOAT) return forwardClearcoatWgsl(features);
   if (features & MODULE_GLASS) return forwardGlassWgsl(features);
   if (features & MODULE_STRETCH) {
-    const base = (features & ~MODULE_STRETCH) | MODULE_EXTENDED;
-    let text = stretchText.get(base);
-    if (text === undefined) stretchText.set(base, text = forwardModuleWgsl(base) + forwardStretchPiece((features & MODULE_MORPH) !== 0));
-    return text;
+    return forwardModuleWgsl((features & ~MODULE_STRETCH) | MODULE_EXTENDED) + forwardStretchPiece((features & MODULE_MORPH) !== 0);
   }
   const placed = (features & MODULE_PLACED) !== 0, morph = (features & MODULE_MORPH) !== 0, extended = morph || (features & MODULE_EXTENDED) !== 0;
   if (features & MODULE_SPECULAR) return forwardSpecularWgsl(placed, extended, morph);
