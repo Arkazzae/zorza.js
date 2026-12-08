@@ -286,7 +286,7 @@ scene.setScreenParam('strength', 4);
 
 ### Scene edits
 
-A scene created with `SceneOptions.editable` changes while it draws. `scene.edit()` opens a `SceneEdit`. You stage changes on it, and `commit()` queues the edit. The edit's uploads and program compiles run while frames go on, and the edit publishes whole between two frames. `commit()` resolves then, with an `EditReport` (`revision`, `removedStatics`, `released`, `retained`, `uploadBytes`). Edits of a scene publish one after another, in the order committed. Both backends apply every field, and an edit not yet published leaves every frame drawing the scene as it was.
+A scene created with `SceneOptions.editable` changes while it draws. `scene.edit()` opens a `SceneEdit`. You stage changes on it, and `commit()` queues the edit. The edit's uploads and program compiles run while frames go on, and the edit publishes whole between two frames. `commit()` resolves then, with an `EditReport` (`revision`, `removedStatics`, `released`, `retained`, `uploadBytes`, `slices`, `longestSliceMs`). Edits of a scene publish one after another, in the order committed. Both backends apply every field, and an edit not yet published leaves every frame drawing the scene as it was.
 
 ```ts
 const scene = await engine.createScene(content, { editable: true });
@@ -311,7 +311,7 @@ await out.commit();
 | `updateMesh(index, desc)` | New vertices for a mesh built with `buildMesh`'s `mutable: true`, built again with the mesh as its `ranges`: only the vertices whose bytes changed go up. Refused while a merged static places the mesh |
 | `writeTextureRegion(index, region, data, layout?)` | Writes a rectangle of RGBA8 texels to an editable texture (`editable: true` on its description: RGBA8 at its image's size on every tier). The texels are copied when staged; writes apply in staging order |
 | `claim(group, refs)`, `release(refs)`, `releaseGroup(group)` | Ownership: `claim` makes a group one more owner of existing assets (a texture two levels share); `release` frees assets nothing refers to; `releaseGroup` removes the group's statics and frees what only it owned and nothing uses (the rest becomes the scene's: `EditReport.retained`) |
-| `commit(options?)`, `abort()`, `state` | `commit({ budgetMs? })` queues the edit or retries a failed one with the same indices; `abort()` gives it up unless it has published |
+| `commit(options?)`, `abort()`, `state` | `commit({ budgetMs? })` queues the edit or retries a failed one with the same indices; `abort()` gives it up unless it has published. On WebGPU the prepare's CPU work (the static chunks it plans and records, and those it records again when the material set grows) runs in slices of `budgetMs` (default 4), the task yielding between them so frames go on; a chunk is never cut, so one longer than the budget makes a longer slice. The report gives `slices` and `longestSliceMs`. On WebGL 2 statics are instances spawned at the publish point, so the prepare runs as one slice |
 
 Indices are never reused: a released index stays dead, so a handle a game holds always names what it named. Assets a dynamic instance uses cannot be released until it is despawned. The release is refused, naming the instance count. The backend's limits are listed in [RFC 22](../../design/22-scene-editing.md#open-items), and every limit is refused by name when the edit is prepared.
 

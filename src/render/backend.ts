@@ -89,6 +89,9 @@ export function materialSlot(scene: Pick<SceneCore, 'materialSlot'>, index: numb
 export interface PreparedEdit {
   /** Bytes the prepare wrote to the GPU: buffers, texture levels, staged region texels (EditReport.uploadBytes). */
   readonly uploadBytes: number;
+  /** The slices of plan.budgetMs its CPU work ran in, and the longest of them in ms (edit-slice.ts; EditReport). */
+  readonly slices?: number;
+  readonly longestSliceMs?: number;
 }
 
 export interface FrameTime {

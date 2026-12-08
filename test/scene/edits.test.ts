@@ -267,7 +267,7 @@ test('an edit publishes between frames: the plan, the revision, the ledger and l
   assert.equal(r.editor.published.meshes[0]!.desc, floor);
   assert.deepEqual([...r.editor.published.statics.keys()], [2, 3]);
   assert.deepEqual(heard, [plan]);
-  assert.deepEqual(await done, { revision: 1, uploadBytes: 0, removedStatics: 2, released: { meshes: [], textures: [], materials: [] }, retained: { meshes: [], textures: [], materials: [] } });
+  assert.deepEqual(await done, { revision: 1, uploadBytes: 0, slices: 1, longestSliceMs: 0, removedStatics: 2, released: { meshes: [], textures: [], materials: [] }, retained: { meshes: [], textures: [], materials: [] } });
   sameCounts(r.editor.published);
 });
 

@@ -8,6 +8,7 @@
 // buffer at the next frame's upload, swaps the groups into the arrays every DrawResources binds from, installs the
 // bundles and frees the old buffer, which the last submitted frame may still read (WebGPU frees it after that work).
 
+import type { EditSlicer } from './edit-slice.ts';
 import { createBuffer, release, type GpuMemory } from '../gpu/resources.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import type { DrawList, DrawResources } from './draw-list.ts';
@@ -96,9 +97,10 @@ export function widenedTables(set: MaterialSet<GPUBuffer, GPUBindGroup>, count: 
  * Records the bundles of every chunk but `skip` again with the groups of `set` (a grown set as the edit leaves it), on
  * the arena and pages `meshes` leaves: each from the draw lists its world keeps and what it was recorded with.
  */
-export function encodeChunksAgain(
+export async function encodeChunksAgain(
   r: Renderer, scene: RenderScene, set: MaterialSet<GPUBuffer, GPUBindGroup>, meshes: PreparedMeshes, skip: ReadonlySet<number>,
-): RegrownChunk[] {
+  slicer: EditSlicer | null = null,
+): Promise<RegrownChunk[]> {
   const w = scene.world, st = scene.edits!.statics, out: RegrownChunk[] = [];
   const shadows = scene.shadows.viewCount > 0 ? r.shadowPipelines!.depth : null;
   const record = (list: DrawList, label: string, res: DrawResources, colour: boolean): GPURenderBundle[] | null => {
@@ -110,6 +112,9 @@ export function encodeChunksAgain(
     return [enc.finish({ label })];
   };
   for (let c = 0; c < w.chunkCount; c++) {
+    // A chunk is a unit of work: past the slice's budget the task yields first (edit-slice.ts).
+    const due = slicer?.next();
+    if (due !== undefined) await due;
     if (skip.has(c)) continue;
     const opaqueList = w.casterLists[c], blendList = w.blendLists[c];
     if (opaqueList.count === 0 && blendList.count === 0) continue;

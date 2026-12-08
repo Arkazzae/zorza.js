@@ -10,6 +10,7 @@
 // shadow system when a cell is new, frees what the chunk had before, and marks every shadow view's static depth for
 // redrawing. Untouched chunks keep their bundles and buffers.
 
+import type { EditSlicer } from './edit-slice.ts';
 import { fail } from '../core/assert.ts';
 import { release, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
 import type { EditPlan } from '../scene/edit-plan.ts';
@@ -50,10 +51,10 @@ const resolveStatic = (s: EditPlan['addStatics']['descs'][number]): ResolvedStat
  * extending: merged meshes and late uploads are written into its pools and joined onto its arena) and `materials`.
  * Null when the plan adds and removes no statics.
  */
-export function prepareStatics(
+export async function prepareStatics(
   r: Renderer, scene: RenderScene, plan: EditPlan, mem: GpuMemory, meshes: PreparedMeshes, materials: MaterialSet<GPUBuffer, GPUBindGroup>,
-  contentOf: (slot: number) => number = (slot) => slot,
-): PreparedStatics | null {
+  contentOf: (slot: number) => number = (slot) => slot, slicer: EditSlicer | null = null,
+): Promise<PreparedStatics | null> {
   const { first, descs } = plan.addStatics;
   const edits = scene.edits ?? fail('scene edit: the scene keeps no build state (not created with SceneOptions.editable)');
   const st = edits.statics;
@@ -94,6 +95,9 @@ export function prepareStatics(
   const mergeable = (m: number): boolean => st.mergeable(materials, m);
   const recorded: PreparedStatics['recorded'][number][] = [];
   for (const c of touched) {
+    // A chunk is a unit of work: past the slice's budget the task yields first, so a frame can run (edit-slice.ts).
+    const due = slicer?.next();
+    if (due !== undefined) await due;
     // The merged meshes this chunk had from an earlier edit: given back.
     for (const old of st.chunkMerged[c] ?? []) {
       if (freeRange(meshes.vertexPools[old.layout], old.vertex)) meshes.emptied.push({ vertex: true, slot: old.vertex.page * 2 + old.layout });

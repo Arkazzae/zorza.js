@@ -21,6 +21,7 @@
 // and no bundle is recorded again. A released material's slot, and its group once no live material draws with it, are
 // free for the edits after it. An edit whose live materials need more slots than the set has grows it (edit-grow.ts).
 
+import { createEditSlicer } from './edit-slice.ts';
 import { adoptScope, createMemory, release, releaseScope, type GpuMemory } from '../gpu/resources.ts';
 import { copyArenaFree, freeRange, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
 import { buildMeshArena, type MeshArena } from './meshes.ts';
@@ -422,6 +423,8 @@ export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: Ed
   // An impostor it adds draws only on an impostor quad, as at createScene (impostor-checks.ts).
   if (scene.edits != null) checkImpostorEdit(plan, scene.edits.meshes, scene.edits.materials);
   const mem = createMemory(scene.mem);
+  // The CPU work in slices of plan.budgetMs between frames (edit-slice.ts): statics planned and recorded chunk by chunk.
+  const slicer = createEditSlicer(plan.budgetMs);
   try {
     // The vertex updates' writes, found first: an update this backend cannot apply fails before any GPU work.
     const updates = prepareVertexUpdates(r, scene, plan);
@@ -450,7 +453,7 @@ export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: Ed
     for (const m of [...meshes.descs, ...meshes.replaced.map((p) => p.desc)]) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
     const written = new Set(mem.owned.keys());
     const view = materialsAfter(scene.materials, materials);
-    const statics = prepareStatics(r, scene, slotted, mem, meshes, view, contentOf);
+    const statics = await prepareStatics(r, scene, slotted, mem, meshes, view, contentOf, slicer);
     // What the statics wrote: the buffers of the chunks they recorded again (made with their contents) and the bytes of
     // the meshes they put in the pools.
     if (statics !== null) {
@@ -458,8 +461,9 @@ export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: Ed
       for (const c of statics.recorded) for (const m of c.merged) uploadBytes += m.vertex.size + m.index.size;
     }
     // A grown set's groups are new objects: every chunk the statics did not record is recorded again with them.
-    const regrown = materials === null || materials.grown === null ? [] : encodeChunksAgain(r, scene, view, meshes, new Set(statics?.recorded.map((c) => c.chunk) ?? []));
-    return { uploadBytes, mem, textures, materials, meshes, statics, regrown, updates: updates.writes, writes };
+    const regrown = materials === null || materials.grown === null ? [] : await encodeChunksAgain(r, scene, view, meshes, new Set(statics?.recorded.map((c) => c.chunk) ?? []), slicer);
+    slicer.end();
+    return { uploadBytes, mem, textures, materials, meshes, statics, regrown, updates: updates.writes, writes, slices: slicer.slices, longestSliceMs: slicer.longestMs };
   } catch (e) {
     releaseScope(mem);
     throw e;

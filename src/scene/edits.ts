@@ -38,6 +38,8 @@ export interface EditApplier<P = unknown> {
   discard(prepared: P): void;
   /** The bytes a prepared edit wrote to the GPU (EditReport.uploadBytes); 0 when left out. */
   uploadBytes?(prepared: P): number;
+  /** The slices its prepare ran in and the longest (EditReport.slices, longestSliceMs); one slice of 0 ms when left out. */
+  slices?(prepared: P): { readonly count: number; readonly longestMs: number };
 }
 
 /**
@@ -56,6 +58,12 @@ export interface EditReport {
   readonly retained: EditIndices;
   /** Bytes the backend's prepare wrote to the GPU for this edit: buffers, texture levels, region texels. */
   readonly uploadBytes: number;
+  /**
+   * The slices of CommitOptions.budgetMs the prepare's CPU work ran in, a frame able to run between two of them, and
+   * the longest slice in ms: a unit of work (a chunk planned and recorded) is never cut, so one past the budget shows here.
+   */
+  readonly slices: number;
+  readonly longestSliceMs: number;
 }
 
 export type EditState = 'open' | 'queued' | 'preparing' | 'ready' | 'published' | 'failed' | 'aborted';
@@ -198,7 +206,10 @@ export function publishEdits(q: EditQueue): void {
   }
   ed.published = r.next!;
   ed.revision = plan.revision;
-  const resolve = r.resolve!, report: EditReport = { ...r.report!, uploadBytes: ed.applier.uploadBytes?.(prepared) ?? 0 };
+  const sliced = ed.applier.slices?.(prepared);
+  const resolve = r.resolve!, report: EditReport = {
+    ...r.report!, uploadBytes: ed.applier.uploadBytes?.(prepared) ?? 0, slices: sliced?.count ?? 1, longestSliceMs: sliced?.longestMs ?? 0,
+  };
   r.state = 'published';
   r.ops.length = 0;
   r.plan = null; r.next = null; r.prepared = undefined; r.resolve = null; r.reject = null; r.report = null;
@@ -597,8 +608,8 @@ function plan(ed: EditorState, r: EditRecord): void {
   r.next = next;
   r.report = {
     revision: ed.revision + 1,
-    // Known once the edit is prepared; publishEdits fills it in.
-    uploadBytes: 0,
+    // Known once the edit is prepared; publishEdits fills them in.
+    uploadBytes: 0, slices: 1, longestSliceMs: 0,
     removedStatics: acc.removedStatics.size,
     released,
     retained: {

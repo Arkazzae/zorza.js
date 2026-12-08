@@ -29,6 +29,7 @@ export function createEditor(backend: RenderBackend, internal: SceneCore, conten
     },
     discard: (prepared) => backend.discardEdit(prepared),
     uploadBytes: (prepared) => prepared.uploadBytes,
+    slices: (prepared) => ({ count: prepared.slices ?? 1, longestMs: prepared.longestSliceMs ?? 0 }),
   };
   return createSceneEditor(queue, ledgerFromContent(content), applier, {
     // createScene's checks of each description, at the call that stages it.
