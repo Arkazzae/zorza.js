@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import { createRng } from '../../src/core/math/scalar.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
-import { createLightList, writeLight, LIGHT_DIRECTIONAL, type LightList } from '../../src/render/lights.ts';
+import { writeLight, LIGHT_DIRECTIONAL, type LightList } from '../../src/render/lights.ts';
+import { createLightList } from '../../src/render/lights-webgpu.ts';
 import { buildClusters, changedRange, clusterSlice, createClusterGrid, sliceEnd, sliceStart, type ClusterGrid } from '../../src/render/cluster-grid.ts';
 
 const g = globalThis as Record<string, unknown>;

@@ -3,7 +3,8 @@ import environmentWgsl, { ENV_GRID_SIZE as GRID_SIZE } from '../../shaders/envir
 import { fail } from '../core/assert.ts';
 import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import { bindGroupLayout, createPipelineCache, pipelineLayout, renderPipeline, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
-import { createBufferWithData, createMemory, createTexture, mipCount, releaseTexture, releaseScope, type GpuMemory } from '../gpu/resources.ts';
+import { createMemory, mipCount, releaseTexture, releaseScope, type GpuMemory } from '../gpu/resources.ts';
+import { createBufferWithData, createTexture } from '../gpu/resources-webgpu.ts';
 import { checkEnvironmentSource, gridDirections, halfPixels } from './environment-source.ts';
 
 import { IRRADIANCE_SIZE } from './environment.ts';

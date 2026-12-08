@@ -18,7 +18,8 @@
 // its colour targets on its first frame (and on resize) and keeps them; the depth target is one for both ways once the
 // HDR way's exists at the canvas's size (resizeDirectPass), so after both have run there is one depth, not two.
 
-import { createTexture, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import { createTexture } from '../gpu/resources-webgpu.ts';
 import type { DrawResources } from './draw-list.ts';
 import { encodeDraws } from './draw-list.ts';
 import type { DynamicSet } from './dynamic-draws.ts';

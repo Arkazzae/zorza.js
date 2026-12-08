@@ -11,7 +11,8 @@ import {
 } from '../../src/render/dynamic-draws.ts';
 import { attach, createAttachments, detach, resolveAttachments, setOffset, type Attachments, type JointSource } from '../../src/scene/attachments.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
-import { createMeshArena, type MeshArena } from '../../src/render/meshes.ts';
+import type { MeshArena } from '../../src/render/meshes.ts';
+import { createMeshArena } from '../../src/render/meshes-webgpu.ts';
 import { createForwardPipelines, featureIndex } from '../../src/render/forward-pipelines.ts';
 import { FEATURE_MIRROR, FEATURE_STRETCH, type MaterialSet } from '../../src/render/materials.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';

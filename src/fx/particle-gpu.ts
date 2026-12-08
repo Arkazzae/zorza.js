@@ -8,7 +8,8 @@ import particlesWgsl, {
   PARTICLE_DEPTH_GROUP, PARTICLE_FRAGMENT_CONSTANTS, PARTICLE_GROUP, PARTICLE_RECORD_FLOATS, PARTICLE_VERTEX_CONSTANTS, ParticleFrameStruct,
 } from '../../shaders/particles.wgsl.ts';
 import { bindGroupLayout, beginLoad, endLoad, pipelineLayout, renderPipeline, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
-import { createBuffer, createBufferWithData } from '../gpu/resources.ts';
+import { createBuffer } from '../gpu/resources.ts';
+import { createBufferWithData } from '../gpu/resources-webgpu.ts';
 import { layoutEntries } from '../render/bindings.ts';
 import { DEPTH_FORMAT } from '../render/forward-pipelines.ts';
 import type { Renderer, RenderScene } from '../render/renderer.ts';

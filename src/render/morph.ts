@@ -15,7 +15,8 @@
 // a weight changed (setMorphWeights compares them): an unchanged pose uploads nothing.
 
 import { fail } from '../core/assert.ts';
-import { createBuffer, createBufferWithData, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
+import { createBuffer, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
+import { createBufferWithData } from '../gpu/resources-webgpu.ts';
 import type { MeshDesc } from './content-types.ts';
 import { MORPH_WORDS, type MeshArena } from './meshes.ts';
 

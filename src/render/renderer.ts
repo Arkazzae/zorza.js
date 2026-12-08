@@ -10,7 +10,8 @@
 
 import type { Gpu } from '../gpu/gpu.ts';
 import { beginLoad, createPipelineCache, endLoad, freeze, shaderChecks, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { createMemory, createBufferWithData, releaseScope, replaceBuffer, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
+import { createMemory, releaseScope, replaceBuffer, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
+import { createBufferWithData } from '../gpu/resources-webgpu.ts';
 import { createMipGenerator, type MipGenerator } from '../gpu/mipmaps.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer, type GpuTimer } from '../gpu/timestamps.ts';
 import { fail } from '../core/assert.ts';
@@ -23,16 +24,18 @@ import {
 } from './forward-pipelines.ts';
 import { forwardVariantsFor } from './forward-variants.ts';
 import {
-  createFrameUniforms, uploadFrameUniforms, F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ,
-  F_SHADOW_ATLAS, F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT, LIGHT_LAYERS, type FrameUniforms,
+  F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT, LIGHT_LAYERS, type FrameUniforms,
 } from './frame-uniforms.ts';
-import { createLightList, uploadLights, writeLight, type LightList } from './lights.ts';
+import { createFrameUniforms, uploadFrameUniforms } from './frame-uniforms-webgpu.ts';
+import { writeLight, type LightList } from './lights.ts';
+import { createLightList, uploadLights } from './lights-webgpu.ts';
 import {
   checkMaterialOverride, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_IMPOSTOR,
   FEATURE_SPECULAR, type MaterialSet, materialHookIds, type MaterialHook, EDITABLE_MATERIALS,
 } from './materials.ts';
 import { createMaterialDefaults, createMaterialSet, uploadMaterialParams, type MaterialDefaults } from './materials-webgpu.ts';
-import { createMeshArena, LAYOUT_SKINNED, padMeshBounds, type MeshArena } from './meshes.ts';
+import { LAYOUT_SKINNED, padMeshBounds, type MeshArena } from './meshes.ts';
+import { createMeshArena } from './meshes-webgpu.ts';
 import { createArenaPool, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
 import { strideOf } from './vertex-layout.ts';
 import { uploadTextures } from './texture-upload.ts';

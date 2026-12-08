@@ -9,7 +9,6 @@
 // whose geometry field tells them apart, still decides the whole pipeline.
 
 import { fail } from '../core/assert.ts';
-import { createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
 import type { MeshDesc } from './content-types.ts';
 import { FEATURE_MIRROR, FEATURE_STRETCH, geometryFeatures } from './materials.ts';
 import { SECONDARY_UV_STRIDE, strideOf } from './vertex-layout.ts';
@@ -167,30 +166,6 @@ export interface MeshArenaData {
   readonly secondary: readonly (Uint8Array | null)[] | null;
   /** Index bytes per format (INDEX_*); each mesh's block starts 4-byte aligned. */
   readonly indices: readonly Uint8Array[];
-}
-
-/**
- * Uploads an arena on WebGPU. `skip[i] = 1` keeps mesh i out of the GPU buffers (its geometry rows still exist
- * for bookkeeping). `twins[i] = 1` gives mesh i stretch and mirror twin rows (MeshArena.twinGeometry).
- */
-/**
- * The arena on the GPU. `editable` (SceneOptions.editable) gives its buffers COPY_DST, so that scene edits write meshes
- * into their free ranges (RFC 22): they are page 0 of the arena's pages (arena-pages.ts).
- */
-export function createMeshArena(
-  device: GPUDevice, mem: GpuMemory, meshes: readonly MeshDesc[], materialCount: number, skip?: Uint8Array, twins?: ArrayLike<number>,
-  editable = false,
-): MeshArena<GPUBuffer> {
-  const data = buildMeshArena(meshes, materialCount, skip, twins);
-  const copy = editable ? GPUBufferUsage.COPY_DST : 0;
-  const vertexBuffers = data.vertices.map((d, k) => d.byteLength ? createBufferWithData(device, mem, k ? 'vertices.skinned' : 'vertices.static', d, GPUBufferUsage.VERTEX | copy) : null);
-  if (data.secondary !== null) {
-    for (const [layout, bytes] of data.secondary.entries()) {
-      vertexBuffers[2 + layout] = bytes ? createBufferWithData(device, mem, `vertices.secondaryUv.${layout}`, bytes, GPUBufferUsage.VERTEX | copy) : null;
-    }
-  }
-  const indexBuffers = data.indices.map((d, k) => d.byteLength ? createBufferWithData(device, mem, k ? 'indices.u32' : 'indices.u16', d, GPUBufferUsage.INDEX | copy) : null);
-  return { ...data.tables, vertexBuffers, indexBuffers };
 }
 
 /** Validates the meshes and lays out the arena's tables and bytes, with no GPU work (createMeshArena's arguments). */

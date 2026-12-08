@@ -11,7 +11,8 @@
 // number the caller wants back with the sample (the dynamic-resolution scale
 // the frame was rendered at); it comes back as `sampleTag`.
 
-import { createBuffer, createQuerySet, type GpuMemory } from './resources.ts';
+import { createBuffer, type GpuMemory } from './resources.ts';
+import { createQuerySet } from './resources-webgpu.ts';
 
 const RING = 3;
 

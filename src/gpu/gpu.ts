@@ -3,7 +3,8 @@
 
 import { capsFromDevice, requestableFeatures, type Caps } from './caps.ts';
 import { EngineError } from '../core/assert.ts';
-import { createBuffer, createMemory, createTexture, releaseScope } from './resources.ts';
+import { createBuffer, createMemory, releaseScope } from './resources.ts';
+import { createTexture } from './resources-webgpu.ts';
 import { requestAdapter, REQUIREMENTS_URL, supportError, supportReason } from './support.ts';
 
 export interface GpuOptions {

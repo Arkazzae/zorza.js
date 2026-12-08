@@ -27,7 +27,8 @@ import { createShadowPipelines, ensureShadowStretch, fillShadowDepth } from '../
 import {
   ALPHA_MASK, ALPHA_OPAQUE, FEATURE_FOG, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_STRETCH, type MaterialSet,
 } from '../../src/render/materials.ts';
-import { createMeshArena, LAYOUT_SKINNED, LAYOUT_STATIC, type MeshArena } from '../../src/render/meshes.ts';
+import { LAYOUT_SKINNED, LAYOUT_STATIC, type MeshArena } from '../../src/render/meshes.ts';
+import { createMeshArena } from '../../src/render/meshes-webgpu.ts';
 import type { MeshDesc, SceneContent } from '../../src/render/content-types.ts';
 import type { ResolvedStatic } from '../../src/render/content-defaults.ts';
 import {
@@ -37,7 +38,8 @@ import { STRETCH_SLOT_BYTES, TRANSFORM_BYTES, writeScale } from '../../src/rende
 import { forwardVariantsFor } from '../../src/render/renderer.ts';
 import { mergeStatics } from '../../src/render/static-merge.ts';
 import { decodeVertices, encodeVertices } from '../../src/render/vertex-layout.ts';
-import { createLightList, writeLight } from '../../src/render/lights.ts';
+import { writeLight } from '../../src/render/lights.ts';
+import { createLightList } from '../../src/render/lights-webgpu.ts';
 import { bindShadowScene, createShadowSystem, prepareShadows, SHADOW_CASCADE } from '../../src/render/shadow-maps.ts';
 import type { StaticWorld } from '../../src/render/static-world.ts';
 import { FRAME_FLOATS } from '../../src/render/frame-uniforms.ts';

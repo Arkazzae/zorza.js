@@ -6,7 +6,8 @@
 
 import dofWgsl from '../../shaders/post-dof.wgsl.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { createTexture, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import { createTexture } from '../gpu/resources-webgpu.ts';
 import { dofSizes } from './post-settings.ts';
 
 export { dofSizes };

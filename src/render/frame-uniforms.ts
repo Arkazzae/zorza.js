@@ -5,7 +5,6 @@
 // at the end: the output shader compiles the same struct.
 
 import { defineStruct, f32Index, type FieldDef } from './struct-layout.ts';
-import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
 
 export const LIGHT_LAYERS = 8;
 /** Shadow views (a spot light 1, a point light 6, a directional light one per cascade). */
@@ -107,23 +106,6 @@ export interface FrameUniforms {
   readonly f32: Float32Array;
   readonly u32: Uint32Array;
   readonly buffer: GPUBuffer;
-}
-
-export function createFrameUniforms(device: GPUDevice, mem: GpuMemory): FrameUniforms {
-  const f32 = new Float32Array(FRAME_FLOATS);
-  const u32 = new Uint32Array(f32.buffer);
-  const buffer = createBuffer(device, mem, 'frame', FrameFogStruct.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
-  for (let i = 0; i < LIGHT_LAYERS; i++) f32[F_LAYERS + i] = 1;
-  f32[F_EXPOSURE] = 1;
-  f32[F_EXPOSURE + 1] = 1;
-  f32[F_EXPOSURE + 3] = 1;
-  f32[F_POST + 1] = 1;
-  return { f32, u32, buffer };
-}
-
-/** Uploads the block; the fog field only when `fog` (a scene with fog is drawn). */
-export function uploadFrameUniforms(device: GPUDevice, fu: FrameUniforms, fog = false): void {
-  device.queue.writeBuffer(fu.buffer, 0, fu.f32.buffer, 0, fog ? FrameFogStruct.size : FrameStruct.size);
 }
 
 export const FRAME_WGSL = FrameStruct.wgsl + /* wgsl */ `

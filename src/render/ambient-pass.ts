@@ -10,7 +10,8 @@
 
 import ambientWgsl from '../../shaders/ambient.wgsl.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { createBuffer, createTexture, type GpuMemory } from '../gpu/resources.ts';
+import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
+import { createTexture } from '../gpu/resources-webgpu.ts';
 import { IRRADIANCE_SIZE } from './environment.ts';
 import { AMBIENT_UNIFORM_FLOATS, createAmbientState, updateAmbient, type Ambient, type AmbientState } from './ambient.ts';
 

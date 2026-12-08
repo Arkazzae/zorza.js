@@ -42,7 +42,8 @@
 // the WebGL 2 renderer; this module adds the atlases, the static cache and
 // its bundles, and the passes.
 
-import { createBuffer, createTexture, replaceBuffer, textureBytes, type GpuMemory } from '../gpu/resources.ts';
+import { createBuffer, replaceBuffer, textureBytes, type GpuMemory } from '../gpu/resources.ts';
+import { createTexture } from '../gpu/resources-webgpu.ts';
 import type { Camera } from '../scene/camera.ts';
 import { encodeDraws, type DrawResources, type HookDrawStreams } from './draw-list.ts';
 import type { DynamicSet, WebGpuDynamicStores } from './dynamic-draws.ts';

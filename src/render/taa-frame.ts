@@ -15,7 +15,8 @@
 import velocityWgsl from '../../shaders/taa-velocity.wgsl.ts';
 import * as mat4 from '../core/math/mat4.ts';
 import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { createBuffer, createTexture, release, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import { createBuffer, release, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import { createTexture } from '../gpu/resources-webgpu.ts';
 import type { Camera } from '../scene/camera.ts';
 import { F_INV_VIEW_PROJ, F_PROJ, F_VIEW_PROJ } from './frame-uniforms.ts';
 import type { PostSettings } from './post-settings.ts';

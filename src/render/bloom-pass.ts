@@ -9,7 +9,8 @@
 
 import bloomWgsl, { BLOOM_TRANSPARENT_WGSL } from '../../shaders/bloom.wgsl.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { createTexture, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import { createTexture } from '../gpu/resources-webgpu.ts';
 import { bloomMipSizes } from './post-settings.ts';
 
 const FRAGMENT = 2;

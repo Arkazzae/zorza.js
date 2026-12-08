@@ -3,7 +3,8 @@
 // start, which shares materials.ts's tables and checks, does not download it (tools/check-architecture.ts).
 
 import { fail } from '../core/assert.ts';
-import { createBufferWithData, createTexture, type GpuMemory } from '../gpu/resources.ts';
+import type { GpuMemory } from '../gpu/resources.ts';
+import { createBufferWithData, createTexture } from '../gpu/resources-webgpu.ts';
 import type { ResolvedMaterial, ResolvedTexture } from './content-defaults.ts';
 import type { TextureDesc } from './content-types.ts';
 import type { FogSpace } from './fog.ts';

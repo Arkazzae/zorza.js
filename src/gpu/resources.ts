@@ -67,10 +67,10 @@ export interface GlRenderbuffer extends GlObject {
 /** What can be destroyed: the objects a scope records. */
 export type OwnedGpuObject = GPUBuffer | GPUTexture | GPUQuerySet | GlObject;
 
-const COUNT_BUFFER = 0;
-const COUNT_TEXTURE = 1;
-const COUNT_TARGET = 2;
-const COUNT_NONE = 3;
+export const COUNT_BUFFER = 0;
+export const COUNT_TEXTURE = 1;
+export const COUNT_TARGET = 2;
+export const COUNT_NONE = 3;
 
 interface Owned {
   readonly bytes: number;
@@ -105,13 +105,13 @@ function count(mem: GpuMemory, counter: number, bytes: number): void {
   }
 }
 
-function record<T extends OwnedGpuObject>(mem: GpuMemory, object: T, counter: number, bytes: number): T {
+export function record<T extends OwnedGpuObject>(mem: GpuMemory, object: T, counter: number, bytes: number): T {
   mem.owned.set(object, { bytes, counter });
   count(mem, counter, bytes);
   return object;
 }
 
-function checkOpen(mem: GpuMemory, what: string): void {
+export function checkOpen(mem: GpuMemory, what: string): void {
   if (mem.released) throw new EngineError(`${what}: its scene or engine was destroyed`);
 }
 
@@ -156,24 +156,12 @@ export function adoptScope(parent: GpuMemory, child: GpuMemory): void {
   child.released = true;
 }
 
-const align4 = (n: number): number => (n + 3) & ~3;
+export const align4 = (n: number): number => (n + 3) & ~3;
 
 export function createBuffer(device: GPUDevice, mem: GpuMemory, label: string, size: number, usage: GPUBufferUsageFlags): GPUBuffer {
   checkOpen(mem, label);
   const bytes = Math.max(16, align4(size));
   return record(mem, device.createBuffer({ label, size: bytes, usage }), COUNT_BUFFER, bytes);
-}
-
-/** Buffer initialised from bytes through mappedAtCreation (no staging copy). */
-export function createBufferWithData(
-  device: GPUDevice, mem: GpuMemory, label: string, data: ArrayBufferView, usage: GPUBufferUsageFlags,
-): GPUBuffer {
-  checkOpen(mem, label);
-  const bytes = Math.max(16, align4(data.byteLength));
-  const buffer = device.createBuffer({ label, size: bytes, usage, mappedAtCreation: true });
-  new Uint8Array(buffer.getMappedRange()).set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
-  buffer.unmap();
-  return record(mem, buffer, COUNT_BUFFER, bytes);
 }
 
 /** A new buffer in place of `old` (released): storage that grows. Load and spawn time, never per frame. */
@@ -182,12 +170,6 @@ export function replaceBuffer(
 ): GPUBuffer {
   release(mem, old);
   return createBuffer(device, mem, label, size, usage);
-}
-
-/** A query set (no bytes counted: the stats count buffer and texture memory). */
-export function createQuerySet(device: GPUDevice, mem: GpuMemory, desc: GPUQuerySetDescriptor): GPUQuerySet {
-  checkOpen(mem, desc.label ?? 'query set');
-  return record(mem, device.createQuerySet(desc), COUNT_NONE, 0);
 }
 
 const BYTES_PER_TEXEL: Partial<Record<GPUTextureFormat, number>> = {
@@ -212,53 +194,21 @@ export function textureBytes(desc: GPUTextureDescriptor): number {
   return total * layers * (desc.sampleCount ?? 1);
 }
 
-/** A texture; `target` counts it as a render target (size-dependent) rather than an asset texture. */
-export function createTexture(device: GPUDevice, mem: GpuMemory, desc: GPUTextureDescriptor, target = false): GPUTexture {
-  checkOpen(mem, desc.label ?? 'texture');
-  return record(mem, device.createTexture(desc), target ? COUNT_TARGET : COUNT_TEXTURE, textureBytes(desc));
-}
-
 /** Destroys a texture of the scope (resize, replacement) and takes its bytes out of the counters. */
 export function releaseTexture(mem: GpuMemory, texture: GPUTexture | null): void {
   release(mem, texture);
 }
 
-// ---- Block-compressed textures ----
-// Texels prepared offline (a pack's texture variants, tools/pack/bc.ts), uploaded as they are with their mip chain:
-// they stay compressed in GPU memory, and the ledger counts their block bytes. Their formats and checks are
-// texture-levels.ts, which content types and the pack reader use without this ledger.
+// ---- WebGL 2 ----
+// The same ledger for the compatibility backend. Constants come from the context, never from the
+// WebGL2RenderingContext global, so the module still loads in Node.
 
 /** Bytes a compressed texture occupies: the sum of its levels. */
-function compressedBytes(src: CompressedLevels): number {
+export function compressedBytes(src: CompressedLevels): number {
   let bytes = 0;
   for (const level of src.levels) bytes += level.byteLength;
   return bytes;
 }
-
-/**
- * A sampled texture of a block format with every level of `src` written (checkCompressedLevels first). The device
- * must have the format's feature (texture-compression-bc). Counted as an asset texture at its block bytes.
- */
-export function createCompressedTexture(device: GPUDevice, mem: GpuMemory, label: string, src: CompressedLevels): GPUTexture {
-  checkOpen(mem, label);
-  checkCompressedLevels(label, src);
-  const texture = device.createTexture({
-    label, size: [src.width, src.height], format: src.format, mipLevelCount: src.levels.length,
-    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-  });
-  for (let i = 0; i < src.levels.length; i++) {
-    // A level smaller than a block is copied as the whole block it occupies.
-    const bw = Math.ceil(Math.max(1, src.width >> i) / 4), bh = Math.ceil(Math.max(1, src.height >> i) / 4);
-    device.queue.writeTexture(
-      { texture, mipLevel: i }, src.levels[i] as Uint8Array<ArrayBuffer>, { bytesPerRow: bw * 16, rowsPerImage: bh }, [bw * 4, bh * 4],
-    );
-  }
-  return record(mem, texture, COUNT_TEXTURE, compressedBytes(src));
-}
-
-// ---- WebGL 2 ----
-// The same ledger for the compatibility backend. Constants come from the context, never from the
-// WebGL2RenderingContext global, so the module still loads in Node.
 
 /**
  * A WebGL buffer of `size` bytes bound to `target` (ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER, UNIFORM_BUFFER) and

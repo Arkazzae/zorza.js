@@ -18,7 +18,8 @@ import { installFakeWebGpu, type FakeResource, type FakeWebGpu } from './fakes.t
 import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
 import { ENVIRONMENT_BRDF_SIZE } from '../../src/render/brdf.ts';
-import { createBuffer, createMemory, createTexture, release, releaseScope, replaceBuffer } from '../../src/gpu/resources.ts';
+import { createBuffer, createMemory, release, releaseScope, replaceBuffer } from '../../src/gpu/resources.ts';
+import { createTexture } from '../../src/gpu/resources-webgpu.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import { isAnchorAlive } from '../../src/ui/anchors.ts';
 
@@ -304,7 +305,7 @@ function countingFree(): { device: GPUDevice } {
   return { device: { createBuffer: (d: { label: string }) => make(d.label), createTexture: (d: { label?: string }) => make(d.label ?? '') } as unknown as GPUDevice };
 }
 
-test('every buffer, texture and query set is created through the ledger (src/gpu/resources.ts)', () => {
+test('every buffer, texture and query set is created through the ledger (src/gpu/resources.ts, resources-webgpu.ts)', () => {
   // A direct device.createBuffer elsewhere would be an object no scope records, so no destroy() would free it.
   // src/audio is excluded: AudioContext.createBuffer is Web Audio, not WebGPU.
   const offenders: string[] = [];
@@ -312,7 +313,7 @@ test('every buffer, texture and query set is created through the ledger (src/gpu
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) { if (path !== join(ROOT, 'src', 'audio')) walk(path); continue; }
-      if (!entry.name.endsWith('.ts') || path === join(ROOT, 'src', 'gpu', 'resources.ts')) continue;
+      if (!entry.name.endsWith('.ts') || path === join(ROOT, 'src', 'gpu', 'resources.ts') || path === join(ROOT, 'src', 'gpu', 'resources-webgpu.ts')) continue;
       readFileSync(path, 'utf8').split('\n').forEach((line, i) => {
         if (/\.(createBuffer|createTexture|createQuerySet)\s*\(/.test(line)) offenders.push(`${relative(ROOT, path)}:${i + 1}: ${line.trim()}`);
         if (/\.requestDevice\s*\(/.test(line) && !path.endsWith(join('gpu', 'gpu.ts'))) offenders.push(`${relative(ROOT, path)}:${i + 1}: ${line.trim()}`);

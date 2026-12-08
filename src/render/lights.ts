@@ -20,7 +20,6 @@ import { defineStruct, f32Index } from './struct-layout.ts';
 import { LIGHT_LAYERS } from './frame-uniforms.ts';
 import type { LightDesc } from './content-types.ts';
 import { fail } from '../core/assert.ts';
-import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
 
 export const LightStruct = defineStruct('Light', [
   // xyz position, w range (zero contribution beyond it; 0 for directional lights)
@@ -74,11 +73,6 @@ export interface LightList<B = unknown> {
   directionalCount: number;
   /** The description each light was last written from (shadow settings are read from it at load). */
   readonly descs: (LightDesc | null)[];
-}
-
-export function createLightList(device: GPUDevice, mem: GpuMemory, capacity: number): LightList<GPUBuffer> {
-  const n = Math.max(1, capacity);
-  return createLightRecords(n, createBuffer(device, mem, 'lights', LIGHT_FLOATS * 4 * n, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST));
 }
 
 /** A light list of `capacity` records (at least 1) with `buffer` as the backend's copy. */
@@ -186,13 +180,4 @@ export function setLightDirection(list: LightList, i: number, x: number, y: numb
   const o = i * LIGHT_FLOATS + L_DIR;
   list.f32[o] = x / l; list.f32[o + 1] = y / l; list.f32[o + 2] = z / l;
   markLight(list, i);
-}
-
-/** Uploads the dirty light range only. */
-export function uploadLights(device: GPUDevice, list: LightList<GPUBuffer>): void {
-  if (list.dirtyEnd <= list.dirtyFirst) return;
-  const bytes = LIGHT_FLOATS * 4;
-  device.queue.writeBuffer(list.buffer, list.dirtyFirst * bytes, list.f32.buffer, list.dirtyFirst * bytes, (list.dirtyEnd - list.dirtyFirst) * bytes);
-  list.dirtyFirst = 0;
-  list.dirtyEnd = 0;
 }

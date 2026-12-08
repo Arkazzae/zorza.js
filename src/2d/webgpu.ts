@@ -3,7 +3,8 @@
 
 import { destroyGpu, srgbCanvasView, withErrorScope, type Gpu } from '../gpu/gpu.ts';
 import { createPipelineCache, freeze } from '../gpu/pipeline-cache.ts';
-import { createBuffer, createMemory, createTexture, releaseScope, releaseTexture } from '../gpu/resources.ts';
+import { createBuffer, createMemory, releaseScope, releaseTexture } from '../gpu/resources.ts';
+import { createTexture } from '../gpu/resources-webgpu.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer } from '../gpu/timestamps.ts';
 import { createQuadPipeline } from './quad.ts';
 import type { Renderer2D, RendererOptions2D } from './renderer.ts';

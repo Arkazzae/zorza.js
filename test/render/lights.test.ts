@@ -6,8 +6,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemory } from '../../src/gpu/resources.ts';
 import {
-  createLightList, setLightDirection, writeLight, writeShadowWord, LIGHT_DIRECTIONAL, LIGHT_FLOATS, LIGHT_SPOT, L_COLOR, L_DIR, L_INFO, L_POS,
+  setLightDirection, writeLight, writeShadowWord, LIGHT_DIRECTIONAL, LIGHT_FLOATS, LIGHT_SPOT, L_COLOR, L_DIR, L_INFO, L_POS,
 } from '../../src/render/lights.ts';
+import { createLightList } from '../../src/render/lights-webgpu.ts';
 
 const g = globalThis as Record<string, unknown>;
 g.GPUBufferUsage ??= { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256, QUERY_RESOLVE: 512 };

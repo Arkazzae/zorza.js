@@ -2,7 +2,8 @@
 // textures with every mip level, made by the mip generator (gpu/mipmaps.ts), whose shaders only this renderer loads.
 
 import { fail } from '../core/assert.ts';
-import { createCompressedTexture, createTexture, mipCount, type GpuMemory } from '../gpu/resources.ts';
+import { mipCount, type GpuMemory } from '../gpu/resources.ts';
+import { createCompressedTexture, createTexture } from '../gpu/resources-webgpu.ts';
 import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import type { ResolvedTexture } from './content-defaults.ts';
 import { decodeTextures } from './materials.ts';

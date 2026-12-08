@@ -8,7 +8,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDynamicSet, prepareDynamic } from '../../src/render/dynamic-draws.ts';
-import { createLightList, writeLight } from '../../src/render/lights.ts';
+import { writeLight } from '../../src/render/lights.ts';
+import { createLightList } from '../../src/render/lights-webgpu.ts';
 import { bindShadowScene, createShadowSystem, prepareShadows } from '../../src/render/shadow-maps.ts';
 import type { ShadowPipelines } from '../../src/render/shadow-pipelines.ts';
 import type { StaticWorld } from '../../src/render/static-world.ts';

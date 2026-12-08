@@ -23,7 +23,8 @@ import {
 } from '../../src/render/forward-pipelines.ts';
 import { INSTANCE_FLOATS, I_POS_SCALE } from '../../src/render/instance-layout.ts';
 import { ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE, FEATURE_MORPH, SPECULAR_STATES, TEXTURE_SETS, TEX_ALL, UVX_NORMAL } from '../../src/render/materials.ts';
-import { createMeshArena, LAYOUT_SKINNED, LAYOUT_STATIC } from '../../src/render/meshes.ts';
+import { LAYOUT_SKINNED, LAYOUT_STATIC } from '../../src/render/meshes.ts';
+import { createMeshArena } from '../../src/render/meshes-webgpu.ts';
 import { createMorphMeshes, createStaticMorphBlocks, MORPH_WORDS, writeMorphBlock } from '../../src/render/morph.ts';
 import { loadMorph } from '../../src/render/morph-load.ts';
 import { forwardVariantsFor } from '../../src/render/renderer.ts';

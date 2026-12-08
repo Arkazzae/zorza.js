@@ -7,9 +7,9 @@ import { test } from 'node:test';
 import { EngineError } from '../../src/core/assert.ts';
 import { createGl } from '../../src/gpu/gl.ts';
 import {
-  blockBytes, checkCompressedLevels, createCompressedTexture, createGlCompressedTexture, createMemory, fitCompressedLevels,
-  mipCount, releaseTexture, type BlockFormat, type CompressedLevels,
+  blockBytes, checkCompressedLevels, createGlCompressedTexture, createMemory, fitCompressedLevels, mipCount, releaseTexture, type BlockFormat, type CompressedLevels,
 } from '../../src/gpu/resources.ts';
+import { createCompressedTexture } from '../../src/gpu/resources-webgpu.ts';
 import { createFakeGl, FakeCanvas } from './fake-gl.ts';
 
 const g = globalThis as Record<string, unknown>;

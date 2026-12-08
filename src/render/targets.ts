@@ -21,7 +21,8 @@
 // without MSAA the destination of the copy of the scene colour; the levels above
 // it are filled on frames with visible rough glass.
 
-import { createTexture, mipCount, releaseTexture, textureBytes, type GpuMemory } from '../gpu/resources.ts';
+import { mipCount, releaseTexture, textureBytes, type GpuMemory } from '../gpu/resources.ts';
+import { createTexture } from '../gpu/resources-webgpu.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import type { GlassMipChain } from './glass-mip-pass.ts';
 import { allocatedSize } from './post-dynres.ts';

@@ -249,6 +249,10 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/gpu/gpu.ts', why: "the WebGPU device's start", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
   { path: 'src/render/materials-webgpu.ts', why: "WebGPU's material bind groups and set", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
   { path: 'src/render/environment-webgpu.ts', why: "WebGPU's frame environment textures and lightmaps", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
+  { path: 'src/gpu/resources-webgpu.ts', why: "WebGPU's textures, query sets and buffers with data", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
+  { path: 'src/render/meshes-webgpu.ts', why: "WebGPU's mesh arena buffers", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
+  { path: 'src/render/frame-uniforms-webgpu.ts', why: "WebGPU's frame uniform buffer", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
+  { path: 'src/render/lights-webgpu.ts', why: "WebGPU's light list buffer", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
 ];
 /**
  * Code whose results must be bit-identical on every machine and browser (§12). Not listed, though
