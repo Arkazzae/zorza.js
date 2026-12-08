@@ -1,0 +1,232 @@
+[
+ {
+  "id": "fog",
+  "mean": 0.48,
+  "local": 1.28,
+  "rgb": "within",
+  "control": {
+   "mean": 0.48,
+   "local": 1.28,
+   "rgb": "within"
+  },
+  "shadow": {
+   "verdict": "agrees",
+   "agreement": 100,
+   "outsideEdges": {
+    "mean": 0.48,
+    "local": 1.28
+   },
+   "shadowed": [
+    1372,
+    1375
+   ]
+  }
+ },
+ {
+  "id": "morph",
+  "mean": 0.49,
+  "local": 0.94,
+  "rgb": "within",
+  "control": {
+   "mean": 0.49,
+   "local": 0.94,
+   "rgb": "within"
+  },
+  "shadow": {
+   "verdict": "agrees",
+   "agreement": 99.93,
+   "outsideEdges": {
+    "mean": 0.5,
+    "local": 0.94
+   },
+   "shadowed": [
+    19891,
+    19803
+   ]
+  }
+ },
+ {
+  "id": "particles",
+  "mean": 0.88,
+  "local": 6.12,
+  "rgb": "within",
+  "control": {
+   "mean": 0.88,
+   "local": 6.12,
+   "rgb": "within"
+  },
+  "shadow": {
+   "verdict": "agrees",
+   "agreement": 99.99,
+   "outsideEdges": {
+    "mean": 0.88,
+    "local": 6.12
+   },
+   "shadowed": [
+    1583,
+    1575
+   ]
+  }
+ },
+ {
+  "id": "placement",
+  "mean": 0.42,
+  "local": 0.83,
+  "rgb": "within",
+  "control": {
+   "mean": 0.42,
+   "local": 0.83,
+   "rgb": "within"
+  },
+  "shadow": {
+   "verdict": "agrees",
+   "agreement": 99.96,
+   "outsideEdges": {
+    "mean": 0.41,
+    "local": 0.83
+   },
+   "shadowed": [
+    5122,
+    5167
+   ]
+  }
+ },
+ {
+  "id": "shadows",
+  "mean": 0.27,
+  "local": 1.45,
+  "rgb": "within",
+  "control": {
+   "mean": 0.3,
+   "local": 1.51,
+   "rgb": "within"
+  },
+  "shadow": {
+   "verdict": "agrees",
+   "agreement": 99.84,
+   "outsideEdges": {
+    "mean": 0.24,
+    "local": 0.9
+   },
+   "shadowed": [
+    71700,
+    71556
+   ]
+  }
+ },
+ {
+  "id": "specular",
+  "mean": 0.51,
+  "local": 1.16,
+  "rgb": "within",
+  "control": {
+   "mean": 0.51,
+   "local": 1.12,
+   "rgb": "within"
+  },
+  "shadow": {
+   "verdict": "agrees",
+   "agreement": 99.95,
+   "outsideEdges": {
+    "mean": 0.5,
+    "local": 1.16
+   },
+   "shadowed": [
+    22861,
+    22914
+   ]
+  }
+ },
+ {
+  "id": "stretch",
+  "mean": 0.47,
+  "local": 1.19,
+  "rgb": "within",
+  "control": {
+   "mean": 0.48,
+   "local": 1.19,
+   "rgb": "within"
+  },
+  "shadow": {
+   "verdict": "agrees",
+   "agreement": 99.94,
+   "outsideEdges": {
+    "mean": 0.46,
+    "local": 1.19
+   },
+   "shadowed": [
+    16975,
+    17034
+   ]
+  }
+ },
+ {
+  "id": "swap",
+  "mean": 0.42,
+  "local": 1.5,
+  "rgb": "within",
+  "control": {
+   "mean": 0.43,
+   "local": 1.5,
+   "rgb": "within"
+  },
+  "shadow": {
+   "verdict": "agrees",
+   "agreement": 99.95,
+   "outsideEdges": {
+    "mean": 0.44,
+    "local": 1.5
+   },
+   "shadowed": [
+    17983,
+    18013
+   ]
+  }
+ },
+ {
+  "id": "unlit",
+  "mean": 0.46,
+  "local": 1.16,
+  "rgb": "within",
+  "control": {
+   "mean": 0.46,
+   "local": 1.15,
+   "rgb": "within"
+  },
+  "shadow": {
+   "verdict": "agrees",
+   "agreement": 99.95,
+   "outsideEdges": {
+    "mean": 0.46,
+    "local": 1.16
+   },
+   "shadowed": [
+    19153,
+    19198
+   ]
+  }
+ },
+ {
+  "id": "uvanim",
+  "mean": 0.39,
+  "local": 0.72,
+  "rgb": "within",
+  "control": {
+   "mean": 0.4,
+   "local": 0.72,
+   "rgb": "within"
+  },
+  "shadow": {
+   "verdict": "agrees",
+   "agreement": 99.99,
+   "outsideEdges": {
+    "mean": 0.39,
+    "local": 0.72
+   },
+   "shadowed": [
+    27830,
+    27830
+   ]
+  }
+ }
+]
