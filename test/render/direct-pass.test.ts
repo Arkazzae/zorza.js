@@ -86,12 +86,12 @@ const HONOURED: (keyof PostSettings)[] = ['toneMapper', 'dither'];
 /** A value of each that needs the HDR way; lutStrength too, with a LUT other than the neutral one (tested apart). */
 const HDR: Partial<PostSettings> = {
   directOutput: false, bloom: 0.04, depthOfField: true, autoExposure: true, vignette: 0.3, grain: 0.05, debugRamp: true, dynamicResolution: true,
-  renderScale: 0.75, taa: true, ssr: true,
+  renderScale: 0.75, taa: true,
 };
 /** Parameters of an effect that is itself in HDR, read only while it is on. */
 const PARAMETERS: (keyof PostSettings)[] = [
   'bloomRadius', 'grainSeed', 'exposureCompensation', 'autoExposureMin', 'autoExposureMax', 'adaptBrighter', 'adaptDarker', 'focusDistance', 'aperture',
-  'maxBlur', 'targetGpuMs', 'sharpen', 'passRepeat', 'taaBlend', 'ssrSteps', 'ssrMaxDistance', 'ssrThickness', 'ssrResolution',
+  'maxBlur', 'targetGpuMs', 'sharpen', 'passRepeat', 'taaBlend',
 ];
 
 test('each post setting that needs the HDR scene colour sends the frame the HDR way; every setting is placed', () => {
@@ -104,8 +104,7 @@ test('each post setting that needs the HDR scene colour sends the frame the HDR 
   for (const [field, on] of Object.entries(HDR)) assert.equal(directSettingsOk(settings({ [field]: on } as Partial<PostSettings>), 1), false, field);
   // A parameter alone, its effect off, changes nothing.
   const other = { ...createPostSettings(), bloomRadius: 0.2, grainSeed: 7, exposureCompensation: 1, autoExposureMin: -1, autoExposureMax: 1, adaptBrighter: 1, adaptDarker: 2,
-    focusDistance: 2, aperture: 0.1, maxBlur: 0.05, targetGpuMs: 8, sharpen: 1, passRepeat: 4, taaBlend: 0.3, ssrSteps: 8, ssrMaxDistance: 5, ssrThickness: 0.5,
-    ssrResolution: 1 as const };
+    focusDistance: 2, aperture: 0.1, maxBlur: 0.05, targetGpuMs: 8, sharpen: 1, passRepeat: 4, taaBlend: 0.3 };
   assert.deepEqual(Object.keys(other).filter((k) => (other as Record<string, unknown>)[k] !== (createPostSettings() as unknown as Record<string, unknown>)[k]).sort(), [...PARAMETERS].sort());
   assert.equal(directSettingsOk(settings(other), 1), true, 'parameters of effects that are off');
   assert.equal(directSettingsOk(settings({ lutStrength: 1 } as Partial<PostSettings>, false), 1), false, 'a colour LUT');

@@ -166,10 +166,10 @@ export function recordDirectBundles(
 export function directSettingsOk(post: PostChain, maxRenderScale: number): boolean {
   const s = post.settings;
   // Every setting whose pass reads the HDR scene colour, the scene depth or an earlier frame is tested here, so a frame
-  // with it on draws the HDR way: temporal antialiasing and screen-space reflections among them, as bloom and depth of
-  // field. test/render/direct-pass.test.ts fails for a PostSettings field that is neither tested here nor listed there
-  // as one the direct way honours or as a parameter of an effect that is off.
-  return s.directOutput && s.bloom <= 0 && !s.depthOfField && !s.autoExposure && !s.taa && !s.ssr && s.vignette <= 0 && s.grain <= 0 && !s.debugRamp
+  // with it on draws the HDR way: temporal antialiasing among them, as bloom and depth of field.
+  // test/render/direct-pass.test.ts fails for a PostSettings field that is neither tested here nor listed there as one
+  // the direct way honours or as a parameter of an effect that is off.
+  return s.directOutput && s.bloom <= 0 && !s.depthOfField && !s.autoExposure && !s.taa && s.vignette <= 0 && s.grain <= 0 && !s.debugRamp
     && (post.lutNeutral || s.lutStrength <= 0) && !s.dynamicResolution && Math.min(s.renderScale, maxRenderScale) >= 1;
 }
 

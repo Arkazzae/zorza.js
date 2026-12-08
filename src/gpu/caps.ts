@@ -20,8 +20,6 @@ export interface Caps {
   isFallbackAdapter: boolean;
   /** The backend draws temporal antialiasing (PostSettings.taa); fixed at startup. */
   taa: boolean;
-  /** The backend draws screen-space reflections (PostSettings.ssr); fixed at startup. */
-  ssr: boolean;
 }
 
 export const OPTIONAL_FEATURES: readonly GPUFeatureName[] = [
@@ -51,6 +49,6 @@ export function capsFromDevice(device: GPUDevice, adapter: GPUAdapter): Caps {
     architecture: info?.architecture ?? '',
     isFallbackAdapter: !!(info as { isFallbackAdapter?: boolean } | undefined)?.isFallbackAdapter,
     // WebGPU draws temporal antialiasing; screen-space reflections come next (plan-0.6.0).
-    taa: true, ssr: false,
+    taa: true,
   };
 }

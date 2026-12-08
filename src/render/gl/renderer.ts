@@ -396,11 +396,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       unusedPost.push([p => p.bloom > 0, `bloom ${NEEDS_FLOAT}`], [p => p.autoExposure, `auto exposure ${NEEDS_FLOAT}`]);
       if (knobs.depthOfField) unusedPost.push([p => p.depthOfField, `depth of field ${NEEDS_FLOAT}`]);
     }
-    // Temporal antialiasing and screen-space reflections are WebGPU's so far (Caps.taa, Caps.ssr).
-    unusedPost.push(
-      [p => p.taa, 'temporal antialiasing is drawn on WebGPU only so far; the setting has no effect'],
-      [p => p.ssr, 'screen-space reflections are drawn on WebGPU only so far; the setting has no effect'],
-    );
+    // Temporal antialiasing is WebGPU's so far (Caps.taa).
+    unusedPost.push([p => p.taa, 'temporal antialiasing is drawn on WebGPU only so far; the setting has no effect']);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // forward-pipelines.ts PREMULTIPLIED, the only blend state
     gl.cullFace(gl.BACK);
     checkGlError(gl, 'WebGL 2 renderer setup');
@@ -422,8 +419,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // BC7 and BC5, the block formats packs carry (gpu/resources.ts BlockFormat), need both extensions.
       bc: caps.bptc && caps.rgtc, astc: false, etc2: false, timestampQuery: false, hdrCompact: false, floatFilter: caps.floatLinear,
       vendor: caps.vendor, architecture: caps.renderer, isFallbackAdapter: caps.isSoftware,
-      // Temporal antialiasing and screen-space reflections are WebGPU's so far.
-      taa: false, ssr: false,
+      // Temporal antialiasing is WebGPU's so far.
+      taa: false,
     };
     let targets: Targets = { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels, opaqueBytes: 0, opaqueDepth: null };
     // Where the frame's targets and post textures are allocated: the engine's scope, or a camera view's while it draws.

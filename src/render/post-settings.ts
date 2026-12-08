@@ -73,19 +73,6 @@ export interface PostSettings {
   taa: boolean;
   /** The current frame's weight in the temporal blend, (0, 1] (default 0.1): higher follows motion faster, lower smooths more. */
   taaBlend: number;
-  /**
-   * Screen-space reflections (default false; Engine.caps.ssr says whether the backend draws them): smooth surfaces
-   * reflect what the frame shows, before the temporal resolve and tone mapping. Its code loads the first time it is on.
-   */
-  ssr: boolean;
-  /** Steps a reflected ray takes at most (default 32). */
-  ssrSteps: number;
-  /** View-space length of the longest reflected ray, metres (default 20). */
-  ssrMaxDistance: number;
-  /** How far behind a surface a ray still hits it, as a share of its distance (default 0.1). */
-  ssrThickness: number;
-  /** Trace resolution: 1 (full) or 0.5 (half, default). */
-  ssrResolution: 1 | 0.5;
   /** Test aid: replace the scene with HDR ramps to check tone mapping and banding (default false). */
   debugRamp: boolean;
   /**
@@ -110,7 +97,7 @@ export function createPostSettings(): PostSettings {
     autoExposure: false, exposureCompensation: 0, autoExposureMin: -4, autoExposureMax: 4, adaptBrighter: 3, adaptDarker: 1,
     depthOfField: false, focusDistance: 5, aperture: 0.05, maxBlur: 0.02,
     dynamicResolution: false, targetGpuMs: 14, renderScale: 1, sharpen: 0.5,
-    taa: false, taaBlend: 0.1, ssr: false, ssrSteps: 32, ssrMaxDistance: 20, ssrThickness: 0.1, ssrResolution: 0.5,
+    taa: false, taaBlend: 0.1,
     debugRamp: false, passRepeat: 1, directOutput: true,
   };
 }
