@@ -1,0 +1,125 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "index.html",
+  "mode": "opaque",
+  "url": "http://localhost:44727/?page=index.html",
+  "size": {
+    "width": 640,
+    "height": 360
+  },
+  "dpr": 1,
+  "frames": 5,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=640,360",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--use-angle=gl",
+      "--ignore-gpu-blocklist",
+      "--disable-features=WebGPUService"
+    ]
+  },
+  "readyMs": 429,
+  "devicePixelRatio": 1,
+  "adapter": null,
+  "frameIntervalMs": {
+    "count": 5,
+    "p50": 16.7,
+    "p95": 16.7,
+    "p99": 16.7,
+    "max": 16.7,
+    "mean": 16.66,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "backend": {
+    "selected": "webgl2",
+    "skipped": [
+      {
+        "backend": "webgpu",
+        "stage": "adapter",
+        "message": "The browser offers WebGPU but no GPU adapter: hardware acceleration may be off, the GPU or its driver blocklisted, or the machine (a headless or virtual one) without a usable GPU. Turn hardware acceleration on in the browser settings and update the GPU driver."
+      }
+    ],
+    "glRenderer": "ANGLE (Mesa, llvmpipe (LLVM 22.1.5 256 bits), OpenGL 4.6)"
+  },
+  "stats": {
+    "backend": "webgl2",
+    "frame": 27,
+    "drawCalls": 2,
+    "triangles": 14,
+    "gpuErrors": 0,
+    "lateCompiles": 0,
+    "colorFormat": "rgba16float",
+    "direct": false
+  },
+  "pageFrames": 12,
+  "heap": {
+    "before": {
+      "usedSize": 2255476,
+      "totalSize": 2621440,
+      "embedderHeapUsedSize": 358464,
+      "backingStorageSize": 1272935
+    },
+    "after": {
+      "usedSize": 2259480,
+      "totalSize": 2621440,
+      "embedderHeapUsedSize": 358368,
+      "backingStorageSize": 1272935
+    },
+    "growthBytes": 4004,
+    "usedGrowthBytes": 4004,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "../cov-out2/nogpu-pkg-3d-opaque-relative.png",
+    "width": 640,
+    "height": 360,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 360
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 22,
+      "bytes": 535047,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 21,
+        "204": 1
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": [
+      {
+        "target": "iframe",
+        "level": "warning",
+        "source": "rendering",
+        "text": "Failed to create WebGPU Context Provider",
+        "url": "http://localhost:44727/_frame/e0432dd2-e9ce-4e5e-80cd-8376f0081eeb/assets/report-DtXuIuPW.js"
+      }
+    ]
+  },
+  "exceptions": []
+}

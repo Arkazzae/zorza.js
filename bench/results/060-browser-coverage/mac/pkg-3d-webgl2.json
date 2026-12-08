@@ -1,0 +1,112 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "index.html",
+  "mode": "plain",
+  "url": "http://localhost:57413/index.html?backend=webgl2",
+  "size": {
+    "width": 640,
+    "height": 360
+  },
+  "dpr": 1,
+  "frames": 5,
+  "chrome": {
+    "version": "Chrome/158.0.8127.36",
+    "flags": [
+      "--headless=new",
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=640,360",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio"
+    ]
+  },
+  "readyMs": 363,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "apple",
+    "architecture": "metal-3",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 5,
+    "p50": 16.7,
+    "p95": 16.7,
+    "p99": 16.7,
+    "max": 16.7,
+    "mean": 16.66,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "backend": {
+    "selected": "webgl2",
+    "skipped": []
+  },
+  "stats": {
+    "backend": "webgl2",
+    "frame": 26,
+    "drawCalls": 2,
+    "triangles": 14,
+    "gpuErrors": 0,
+    "lateCompiles": 0,
+    "colorFormat": "rgba16float",
+    "direct": false
+  },
+  "pageFrames": 13,
+  "heap": {
+    "before": {
+      "usedSize": 2036368,
+      "totalSize": 2621440,
+      "embedderHeapUsedSize": 344536,
+      "backingStorageSize": 1100516
+    },
+    "after": {
+      "usedSize": 2039744,
+      "totalSize": 2621440,
+      "embedderHeapUsedSize": 344440,
+      "backingStorageSize": 1100516
+    },
+    "growthBytes": 3376,
+    "usedGrowthBytes": 3376,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "../coverage/mac/pkg-3d-webgl2.png",
+    "width": 640,
+    "height": 360,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 360
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 13,
+      "bytes": 363708,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 13
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": []
+}

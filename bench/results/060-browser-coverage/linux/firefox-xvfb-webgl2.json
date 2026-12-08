@@ -1,0 +1,25 @@
+{
+ "url": "http://localhost:4393/index.html?backend=webgl2",
+ "firefox": "161.0.1",
+ "navigatorGpu": "undefined",
+ "glRenderer": "llvmpipe, or similar",
+ "ready": true,
+ "error": null,
+ "frame": 14,
+ "backend": {
+  "selected": "webgl2",
+  "skipped": [],
+  "glRenderer": "llvmpipe, or similar"
+ },
+ "stats": {
+  "backend": "webgl2",
+  "frame": 14,
+  "drawCalls": 2,
+  "triangles": 14,
+  "gpuErrors": 0,
+  "lateCompiles": 0,
+  "colorFormat": "rgba16float",
+  "direct": false
+ },
+ "screenshot": "~/zorza-bench/fx-probe/b/1.png"
+}

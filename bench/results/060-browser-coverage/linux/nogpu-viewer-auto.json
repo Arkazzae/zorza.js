@@ -1,0 +1,264 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "examples/viewer/index.html",
+  "mode": "opaque",
+  "url": "http://localhost:42049/?page=examples%2Fviewer%2Findex.html&scene=materials&shot=1",
+  "size": {
+    "width": 640,
+    "height": 360
+  },
+  "dpr": 1,
+  "frames": 5,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=640,360",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--use-angle=gl",
+      "--ignore-gpu-blocklist",
+      "--disable-features=WebGPUService"
+    ]
+  },
+  "readyMs": 2685,
+  "devicePixelRatio": 1,
+  "adapter": null,
+  "frameIntervalMs": {
+    "count": 5,
+    "p50": 733.3,
+    "p95": 733.4,
+    "p99": 733.4,
+    "max": 733.4,
+    "mean": 729.98,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "backend": {
+    "selected": "webgl2",
+    "skipped": [
+      {
+        "backend": "webgpu",
+        "stage": "adapter",
+        "message": "The browser offers WebGPU but no GPU adapter: hardware acceleration may be off, the GPU or its driver blocklisted, or the machine (a headless or virtual one) without a usable GPU. Turn hardware acceleration on in the browser settings and update the GPU driver."
+      }
+    ]
+  },
+  "stats": {
+    "frame": 10,
+    "tier": "high",
+    "width": 640,
+    "height": 360,
+    "msaa": 4,
+    "colorFormat": "rgba16float",
+    "direct": false,
+    "frameMs": 733.3999999999996,
+    "frameMsP50": 0,
+    "frameMsP95": 0,
+    "frameMsP99": 0,
+    "cpuMs": {
+      "update": 0.09999942779541016,
+      "frame": 0.19999980926513672,
+      "transforms": 0,
+      "cull": 0.10000038146972656,
+      "sort": 0,
+      "drawList": 0,
+      "encode": 0,
+      "render": 0.3000001907348633,
+      "total": 0.39999961853027344,
+      "shadow": 0,
+      "cluster": 0,
+      "lifecycle": 0,
+      "particles": 0
+    },
+    "cpuMean": {
+      "update": 0,
+      "frame": 0,
+      "transforms": 0,
+      "cull": 0,
+      "sort": 0,
+      "drawList": 0,
+      "encode": 0,
+      "render": 0,
+      "total": 0,
+      "shadow": 0,
+      "cluster": 0,
+      "lifecycle": 0,
+      "particles": 0
+    },
+    "cpuMsP50": 0,
+    "cpuMsP95": 0,
+    "cpuMsMax": 0,
+    "gpuMs": {
+      "main": 0,
+      "output": 0,
+      "total": 0,
+      "shadow": 0,
+      "bloom": 0,
+      "dof": 0,
+      "depth": 0,
+      "glass": 0,
+      "ambient": 0
+    },
+    "gpuPassMean": {
+      "main": 0,
+      "output": 0,
+      "shadow": 0,
+      "bloom": 0,
+      "dof": 0,
+      "depth": 0,
+      "glass": 0,
+      "ambient": 0
+    },
+    "gpuMsMean": 0,
+    "gpuMsP50": 0,
+    "gpuMsP95": 0,
+    "timestampQuery": false,
+    "gpuSamples": 0,
+    "renderScale": 1,
+    "renderWidth": 640,
+    "renderHeight": 360,
+    "renderScaleMin": 1,
+    "renderScaleChanges": 0,
+    "drawCalls": 13,
+    "staticDraws": 0,
+    "staticDrawsTotal": 0,
+    "dynamicDraws": 13,
+    "chunks": 0,
+    "chunksVisible": 0,
+    "bundlesExecuted": 0,
+    "triangles": 272330,
+    "staticTriangles": 0,
+    "staticTrianglesTotal": 0,
+    "dynamicTriangles": 272330,
+    "instances": 49,
+    "staticInstances": 0,
+    "dynamicInstances": 48,
+    "dynamicVisible": 49,
+    "dynamicMoved": 2,
+    "culled": 0,
+    "staticMeshesMerged": 0,
+    "lights": 5,
+    "uploadBytes": 404,
+    "textureBytes": 8029514,
+    "targetBytes": 12902400,
+    "bufferBytes": 4139540,
+    "pipelines": 18,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "sceneBuildMs": 192.80000019073486,
+    "readyMs": 2597.6000003814697,
+    "shadowViews": 0,
+    "shadowViewsUpdated": 0,
+    "shadowStaticRenders": 0,
+    "shadowDraws": 0,
+    "shadowPasses": 0,
+    "shadowCacheHits": 0,
+    "shadowCacheMisses": 0,
+    "shadowViewsIdle": 0,
+    "shadowCacheHitRate": 0,
+    "shadowBytes": 0,
+    "clustered": 0,
+    "clusterEntries": 0,
+    "clusterOverflow": 0,
+    "clusterUploadBytes": 0,
+    "instancesAlive": 48,
+    "instanceSlots": 48,
+    "instanceSlotsFree": 0,
+    "instancesSpawned": 0,
+    "instancesRemoved": 0,
+    "dynamicSortRebuilds": 0,
+    "instanceGenerationWraps": 0,
+    "attachments": 0,
+    "attachmentsVisited": 0,
+    "attachmentsResolved": 0,
+    "attachmentsSheared": 0,
+    "anchors": 0,
+    "anchorsVisible": 0,
+    "opaqueColor": 0,
+    "opaqueDepth": 0,
+    "opaqueColorBytes": 0,
+    "particles": {
+      "emitters": 0,
+      "live": 0,
+      "drawn": 0,
+      "spawned": 0,
+      "dropped": 0,
+      "sorted": 0,
+      "draws": 0,
+      "uploadBytes": 0
+    },
+    "taa": {
+      "historyFrames": 0,
+      "jitterX": 0,
+      "jitterY": 0
+    }
+  },
+  "pageFrames": 6,
+  "heap": {
+    "before": {
+      "usedSize": 3657628,
+      "totalSize": 4194304,
+      "embedderHeapUsedSize": 577008,
+      "backingStorageSize": 6814977
+    },
+    "after": {
+      "usedSize": 3836228,
+      "totalSize": 4456448,
+      "embedderHeapUsedSize": 578000,
+      "backingStorageSize": 6814977
+    },
+    "growthBytes": 178600,
+    "usedGrowthBytes": 178600,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "../cov-out2/nogpu-viewer-auto.png",
+    "width": 640,
+    "height": 360,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 360
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 199,
+      "bytes": 2266429,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 198,
+        "204": 1
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": [
+      {
+        "target": "iframe",
+        "level": "warning",
+        "source": "rendering",
+        "text": "Failed to create WebGPU Context Provider",
+        "url": "http://localhost:42049/_frame/fc7c6e9b-7cb0-4d0b-905f-9ef5e236353b/src/gpu/support.js"
+      }
+    ]
+  },
+  "exceptions": []
+}
