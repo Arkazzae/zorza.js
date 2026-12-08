@@ -75,6 +75,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Benchmarks and quality](development/benchmarks-and-quality.md) | What to run after a change, plus links into [`bench/`](../bench/README.md) |
 | [Plan 0.5.0: performance and first use](development/plan-0.5.0.md) | Release gate, tracks and order of work, with the [baseline and findings](development/plan-0.5.0-baseline.md) and the [physics reading pass](development/physics-reading-pass.md) |
 | [Plan 0.6.0 — programmable rendering, editable worlds and WebGL 2](development/plan-0.6.0.md) | Custom shaders, TAA and SSR, scene edits and streaming, physics bindings, cameras, mesh picking, asset preparation and backend qualification |
+| [Plan 0.7.0 — worlds as data on the GPU](development/plan-0.7.0.md) | Data textures and colour maps, 2D hooks, blend modes and bloom, shape batches, render targets and capture, fixed-rate stepping, camera fitting, 2D anchors and chunked surfaces. Volumetric media and safe-area framing in 3D. Performance gates against named alternatives, two non-blocking tracks and conditional work |
 | [Native 2D plan](development/plan-2d.md) | 0.5.0 WebGPU 2D renderer and standalone rigid-body solver |
 | [Architecture internals](architecture/gpu-and-shaders.md) | Deep-dive technical contracts extracted from `ARCHITECTURE.md` |
 | [Design RFCs](design/README.md) | Upcoming module designs (§§16–23) and decision ledger |
