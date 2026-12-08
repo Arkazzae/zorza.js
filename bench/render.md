@@ -340,7 +340,11 @@ That column is one file per engine, with every dynamic import inlined: for Zorza
 node tools/bench.ts --look-parity --scenes static10k,instances100k,load --out parity
 ```
 
-The comparison captures frames 60, 180 and 420 at 1080p, with an opaque black clear color. The load scene contributes its first completed frame. The report uses the glTF quality suite's display RGB measures with fixed limits of 6.17 mean and 18.46 local. Both references must agree before the Zorza.js frame can pass. A missing picture and a reference disagreement each leave the comparison unqualified.
+The comparison captures frames 60, 180 and 420 at 1080p, with an opaque black clear color. The load scene contributes its first completed frame. The report uses the glTF quality suite's display RGB measures with fixed limits of 6.17 mean and 18.46 local. While three.js and Babylon.js are within those limits of each other, the Zorza.js frame must be within them of both.
+
+Where the references miss a limit against each other, the frame is judged by their spread. On what they miss, Zorza.js may be no further from either reference than they are from each other. On what they meet, the fixed limit stands. The mean is compared over the whole picture and the local measure tile by tile, so a dispute on one tile leaves every other tile at 18.46. A frame that lies between the two references passes, and one that is off where they agree does not. The report prints such a pass as `agrees, within the references' spread`, never as a plain `agrees`. It lists the frame with its three differences (Zorza.js to each reference, and the references to each other) and counts it in `withinSpread`. A miss is `differs`. A missing picture still leaves the comparison unqualified.
+
+The controls of the effect checks (shadows off, effects off, hook off, depth off) keep the plain rule: references that miss a limit there leave the frame as a `reference disagreement`. S6 and S16 judge their effects by their own rules, described in their sections.
 
 Pass a comma-separated `--look-engine` list to compare several candidates to the same reference captures. For example, `--look-engine zorza,playcanvas-webgpu,three-webgl,babylon-webgl,playcanvas-webgl` opens each browser in turn and writes one report per candidate under `<name>-<candidate>-look-parity`.
 
@@ -348,7 +352,7 @@ Results are stored in `bench/.runs/<name>/look-parity/report.{json,md}` with PNG
 
 Use `--look-engine` to audit another adapter against the same reference frames. Examples include `three-webgpu:batch=1`, `babylon-webgpu:snapshot=fast`, and `playcanvas-webgpu`.
 
-For S1, `--scenes shadows --look-parity` also captures the same frame and lighting with the shadow maps disabled. The control must pass the normal RGB limits. The report compares visible masks at the same pixels using half the unshadowed luminance as the cutoff. It requires 98% agreement and applies the RGB limits outside tiles that touch a mask edge. Running `shadows:shadows=0` on its own measures the control. [three.js WebGPU cascades](https://threejs.org/docs/pages/CSMShadowNode.html), [Babylon.js cascades](https://doc.babylonjs.com/features/featuresDeepDive/lights/shadows_csm)
+For S1, `--scenes shadows --look-parity` also captures the same frame and lighting with the shadow maps disabled. The control must pass the normal RGB limits. The report compares visible masks at the same pixels using half the unshadowed luminance as the cutoff. It requires 98% agreement and applies the RGB limits outside tiles that touch a mask edge. Where the references' masks agree on less than 98%, or their colours outside those tiles miss a limit, the spread rule above applies: Zorza.js's mask must agree with each reference's at least as well as theirs agree with each other, and its colours may differ from each by what the references differ by. The control is judged without the spread rule, and references of which one draws no shadow leave the frame unqualified. Running `shadows:shadows=0` on its own measures the control. [three.js WebGPU cascades](https://threejs.org/docs/pages/CSMShadowNode.html), [Babylon.js cascades](https://doc.babylonjs.com/features/featuresDeepDive/lights/shadows_csm)
 
 ### Comparing Zorza.js checkouts
 

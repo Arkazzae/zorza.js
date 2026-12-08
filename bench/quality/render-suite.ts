@@ -1,7 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { runDirectory } from '../../tools/bench/paths.ts';
-import { judgeRenderFrame, LOOK_PARITY_FRAMES, LOOK_PARITY_TOLERANCE, type RenderFrameJudgement, type RenderPictures } from './look-parity.ts';
+import {
+  judgeLookFrame, judgeRenderFrame, LOOK_PARITY_FRAMES, LOOK_PARITY_TOLERANCE, SPREAD_LABEL, verdictLabel,
+  type RenderFrameJudgement, type RenderPictures,
+} from './look-parity.ts';
 import { judgeShadowFrame, type ShadowJudgement } from './shadows.ts';
 import { CHANGE_DICE_MIN, CHANGE_TILE_MIN, CHANGE_TOLERANCE_PX, judgeSwayFrame, type SwayJudgement } from './sway-parity.ts';
 import { formatBloomPercent, judgePostFrame, postControlScenes, type PostMeasurements, type ReportedBloomDistance } from './post-parity.ts';
@@ -186,7 +189,7 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
           let result = post && frame !== 'first'
             ? judgePostFrame(on, pictures(post.off), post.bloom ? pictures(post.bloom) : null, post.dof ? pictures(post.dof) : null, frame)
             : hookOff && hookOffShadowsOff && shadowsOff ? judgeSwayFrame(on, pictures(shadowsOff), pictures(hookOff), pictures(hookOffShadowsOff))
-            : shadowsOff ? judgeShadowFrame(on, pictures(shadowsOff)) : judgeRenderFrame(...on);
+            : shadowsOff ? judgeShadowFrame(on, pictures(shadowsOff)) : judgeLookFrame(...on);
           const controls = post ? Object.fromEntries(
             Object.entries(post).flatMap(([effect, path]) => path ? [[effect, images(path)]] : [])) : softOff ? { depthOff: images(softOff) }
             : hookOff && hookOffShadowsOff ? { hookOff: images(hookOff), hookOffShadowsOff: images(hookOffShadowsOff) } : undefined;
@@ -199,12 +202,13 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
           const particles = baseScene === 'particles' ? Object.fromEntries(frameAt(scene).map((shot, i) =>
             [rows[i], shot?.particle ? { work: shot.particle, rewind: shot.rewind, depth: softProbes?.[i] ?? undefined } : null])) : undefined;
           if (softOff && result.verdict === 'agrees') {
+            // The depth-off control is judged without the spread rule, and a verdict it or the probes replace is not a spread verdict.
             const hard = judgeRenderFrame(...pictures(softOff));
             if (hard.verdict !== 'agrees') result = { ...hard, note: `depth-off control: ${hard.note}` };
             else if (!softProbes?.every(probe => probe?.passed)) {
               const referenceMiss = !softProbes?.[1]?.passed || !softProbes?.[2]?.passed;
               const note = shifted ? 'particle fade did not follow the depth panel' : 'soft particle did not fade against the depth wall';
-              result = { ...result, verdict: referenceMiss ? 'reference disagreement' : 'differs', note };
+              result = { verdict: referenceMiss ? 'reference disagreement' : 'differs', note, distances: result.distances };
             }
           }
           allCells.get(candidate)!.push({
@@ -213,7 +217,7 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
             ...(shadowsOff ? { controlImages: images(shadowsOff) } : {}),
             captureErrors, attempts: { [candidate]: tested.attempts, 'three-webgpu': three.attempts, 'babylon-webgpu': babylon.attempts },
           });
-          console.log(`look parity: ${candidate} ${scene} frame ${frame} ${result.verdict}`);
+          console.log(`look parity: ${candidate} ${scene} frame ${frame} ${verdictLabel(result)}`);
         }
       }
     }
@@ -223,8 +227,11 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
   for (const [candidate, cells] of allCells) {
     const passed = cells.length > 0 && cells.every(cell => cell.verdict === 'agrees');
     const qualifyingResolution = width === 1920 && height === 1080;
+    // Frames whose references missed a limit against each other and that were judged by their spread (look-parity.ts
+    // judgeLookFrame, shadows.ts): `withinSpread` counts those that passed that way, so `passed` never hides them.
+    const spreadCells = cells.filter(cell => cell.spread);
     const report = { engineHash: options.candidateHashes[candidate], candidate, width, height, browser: [...versions], versions: options.versions,
-      qualifyingResolution, passed, tolerance: LOOK_PARITY_TOLERANCE, cells };
+      qualifyingResolution, passed, withinSpread: spreadCells.filter(cell => cell.verdict === 'agrees').length, tolerance: LOOK_PARITY_TOLERANCE, cells };
     const suffix = candidates.length === 1 ? '' : '-' + encodeURIComponent(candidate);
     const path = join(resultsDir, 'report' + suffix);
     await writeFile(path + '.json', JSON.stringify(report, null, 2) + '\n');
@@ -240,7 +247,11 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
       qualifyingResolution ? 'Release resolution.' : 'Diagnostic resolution.', '',
       `| Scene | Frame | ${candidate} ↔ three.js | ${candidate} ↔ Babylon.js | References | Verdict |`,
       '|---|---:|---:|---:|---:|---|',
-      ...cells.map(cell => `| ${cell.scene} | ${cell.frame} | ${dist(cell.distances.three)} | ${dist(cell.distances.babylon)} | ${dist(cell.distances.references)} | ${cell.verdict} |`),
+      ...cells.map(cell => `| ${cell.scene} | ${cell.frame} | ${dist(cell.distances.three)} | ${dist(cell.distances.babylon)} | ${dist(cell.distances.references)} | ${verdictLabel(cell)} |`),
+      ...(spreadCells.length ? ['',
+        `Judged by the references' spread: three.js and Babylon.js missed a limit against each other on these frames. On what they miss, ${candidate} may be no further from either than they are from each other; on the rest the fixed limits stand. A pass is "${SPREAD_LABEL}", not a plain one.`, '',
+        ...spreadCells.map(cell => `- ${cell.scene} frame ${cell.frame}: ${cell.note}`),
+      ] : []),
       ...(shadowRows.length ? ['', 'Shadow-mask agreement over pixels visible in both controls.', '',
         '| Frame | Candidate and three.js | Candidate and Babylon.js | References |', '|---:|---:|---:|---:|',
         ...shadowRows.map(({ frame, shadow }) => `| ${frame} | ${(100 * shadow!.three.agreement).toFixed(2)}% | ${(100 * shadow!.babylon.agreement).toFixed(2)}% | ${(100 * shadow!.references.agreement).toFixed(2)}% |`),
