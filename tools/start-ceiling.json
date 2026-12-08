@@ -4,11 +4,11 @@
   "starts": {
     "webgpu": {
       "minified": 384138,
-      "brotli": 118414
+      "brotli": 118423
     },
     "webgl2": {
-      "minified": 335509,
-      "brotli": 105991
+      "minified": 324690,
+      "brotli": 103141
     }
   }
 }

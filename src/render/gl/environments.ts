@@ -1,15 +1,13 @@
 // The WebGL 2 renderer's environments (RFC 23, decision 3; environments.ts on WebGPU): the default studio and the
-// custom ones Engine.createEnvironment bakes (gl/environment-bake.ts), shared by the engine's scenes, counted while a
-// scene uses one, and released by destroy() once none does.
+// custom ones Engine.createEnvironment bakes (gl/environment-bake.ts, loaded with the first one, as on WebGPU), shared
+// by the engine's scenes, counted while a scene uses one, and released by destroy() once none does.
 
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import { release, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import { checkEnvironmentOptions } from '../environment-source.ts';
 import type { Environment, EnvironmentOptions, EnvironmentSource } from '../environments.ts';
-import {
-  bakeGlEnvironment, bakeGlEnvironmentBrdf, createGlEnvironmentKernels, deleteGlEnvironmentKernels, type GlEnvironmentKernels,
-} from './environment-bake.ts';
+import type { GlEnvironmentKernels } from './environment-bake.ts';
 import { ambientBasisOf, type GlStudio } from './environment.ts';
 
 /** What a scene draws with: the specular cube, its last level, and for a custom one the BRDF table and ambient basis. */
@@ -54,6 +52,8 @@ export function createGlEnvironmentStore(record: Gl, mem: GpuMemory, studio: GlS
   const studioBinding: GlEnvironmentBinding = { cube: studio.cube, maxMip: studio.maxMip, ggx: false, brdf: null, basis: null, users: 0 };
   const live = new Map<Environment, { binding: GlEnvironmentBinding; lifetime: Lifetime }>();
   let kernels: GlEnvironmentKernels | null = null, brdf: GlTexture | null = null;
+  // The bake and its GLSL: an engine that bakes no environment never loads them.
+  let baker: typeof import('./environment-bake.ts') | null = null;
 
   return {
     studio: studioHandle,
@@ -63,9 +63,11 @@ export function createGlEnvironmentStore(record: Gl, mem: GpuMemory, studio: GlS
       if (!floatColor) {
         fail('createEnvironment: a custom environment is baked into float cube maps, which WebGL 2 renders only with EXT_color_buffer_float');
       }
-      kernels ??= createGlEnvironmentKernels(record, mem);
-      brdf ??= bakeGlEnvironmentBrdf(record, mem, kernels);
-      const baked = bakeGlEnvironment(record, mem, kernels, source, size, rotation, maxRadiance);
+      baker ??= await import('./environment-bake.ts');
+      if (mem.released) fail('createEnvironment: the engine was destroyed');
+      kernels ??= baker.createGlEnvironmentKernels(record, mem);
+      brdf ??= baker.bakeGlEnvironmentBrdf(record, mem, kernels);
+      const baked = baker.bakeGlEnvironment(record, mem, kernels, source, size, rotation, maxRadiance);
       const binding: GlEnvironmentBinding = {
         cube: baked.specular, maxMip: baked.maxMip, ggx: true, brdf, basis: ambientBasisOf(baked.irradianceTexels), users: 0,
       };
@@ -92,7 +94,7 @@ export function createGlEnvironmentStore(record: Gl, mem: GpuMemory, studio: GlS
       studioLifetime.dispose = null;
       for (const asset of live.values()) asset.lifetime.dispose = null;
       live.clear();
-      if (kernels !== null) deleteGlEnvironmentKernels(record.gl, kernels, lost);
+      if (kernels !== null) baker!.deleteGlEnvironmentKernels(record.gl, kernels, lost);
       kernels = null;
     },
   };
