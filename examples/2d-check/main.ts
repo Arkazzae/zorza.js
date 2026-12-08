@@ -1,0 +1,93 @@
+// Native 2D acceptance on the page's backend (?backend=webgpu|webgl2; plan-0.6.0 "Native 2D"): translucent sprites of
+// alternating textures in painter order against linear-light blending, a texture uploaded each frame, a line, then a
+// resize to a fractional device pixel ratio with a zoomed, pixel-snapped camera, where a sprite must draw where
+// worldToScreen puts it and screenToWorld must give back its world point. Each probe is recorded in stats.probes, so
+// the two backends' runs can be compared value for value (they must agree within 1 step).
+
+import { createEngine2D, type BackendPreference } from '../../src/2d/index.ts';
+import { check, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
+
+const W = 320, H = 200;
+const canvas = document.querySelector('canvas')!;
+const backend = (new URLSearchParams(location.search).get('backend') ?? 'webgpu') as BackendPreference;
+
+const toLinear = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const toSrgb = (c: number): number => Math.round(255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055));
+/** Painter's order over black, in linear light: [r, g, b, a] layers of 8-bit sRGB colour and coverage a. */
+function blend(layers: [number, number, number, number][]): number[] {
+  const out = [0, 0, 0];
+  for (const [r, g, b, a] of layers) [r, g, b].forEach((c, k) => { out[k] = out[k] * (1 - a) + toLinear(c / 255) * a; });
+  return out.map(toSrgb);
+}
+
+async function main(): Promise<void> {
+  const engine = await createEngine2D(canvas, { backend, onError: (m) => { throw new Error(m); } });
+  check('backend', engine.backend === backend, { asked: backend, started: engine.backend });
+  const probes: Record<string, number[]> = {};
+  const scene = engine.createScene({ spriteCapacity: 16, lineCapacity: 2, clearColor: [0, 0, 0] });
+  const camera = engine.createCamera({ x: W / 2, y: H / 2 });
+  engine.resize(W, H, 1);
+  const tex = (r: number, g: number, b: number) => engine.createTexture({ width: 1, height: 1, data: new Uint8Array([r, g, b, 255]) });
+  const red = tex(255, 0, 0), green = tex(0, 255, 0);
+  // Stacks of alternating textures: green under red at half, and red, green at half, red at half.
+  scene.addSprite({ texture: green, x: 20, y: 20, width: 40, height: 40, layer: 0 });
+  scene.addSprite({ texture: red, x: 20, y: 20, width: 40, height: 40, tint: [1, 1, 1, 0.5], layer: 1 });
+  scene.addSprite({ texture: red, x: 80, y: 20, width: 40, height: 40, layer: 0 });
+  scene.addSprite({ texture: green, x: 80, y: 20, width: 40, height: 40, tint: [1, 1, 1, 0.5], layer: 1 });
+  scene.addSprite({ texture: red, x: 80, y: 20, width: 40, height: 40, tint: [1, 1, 1, 0.5], layer: 2 });
+  // A texture written every frame: the last write is what shows.
+  const live = engine.createTexture({ width: 2, height: 2 });
+  const pixels = new Uint8Array(16);
+  scene.addSprite({ texture: live, x: 140, y: 20, width: 40, height: 40 });
+  scene.addLine({ x0: 200, y0: 40, x1: 260, y1: 40, width: 6, color: [0, 0, 1, 1], layer: 3 });
+  const color = (f: number): number[] => [(f * 37) % 256, (f * 91) % 256, 255 - ((f * 53) % 256)];
+  let f = 0;
+  for (; f < 6; f++) {
+    const c = color(f);
+    for (let p = 0; p < 4; p++) pixels.set([c[0], c[1], c[2], 255], p * 4);
+    engine.writeTexture(live, pixels);
+    engine.render(scene, camera);
+  }
+  const at = (px: Uint8ClampedArray, x: number, y: number, w: number): number[] => { const o = (y * w + x) * 4; return [px[o], px[o + 1], px[o + 2]]; };
+  const near = (a: number[], b: number[], tol = 1): boolean => a.every((v, k) => Math.abs(v - b[k]) <= tol);
+  let px = readCanvas(canvas);
+  const one = {
+    stackA: [at(px, 40, 40, W), blend([[0, 255, 0, 1], [255, 0, 0, 0.5]])],
+    stackB: [at(px, 100, 40, W), blend([[255, 0, 0, 1], [0, 255, 0, 0.5], [255, 0, 0, 0.5]])],
+    live: [at(px, 160, 40, W), color(f - 1)],
+    line: [at(px, 230, 40, W), [0, 0, 255]],
+    clear: [at(px, 300, 180, W), [0, 0, 0]],
+  };
+  for (const [name, [got, want]] of Object.entries(one)) {
+    probes[`dpr1 ${name}`] = got;
+    check(`dpr 1: ${name}`, near(got, want), { got: got.join(), want: want.join() });
+  }
+  // Fractional DPR and a zoomed, pixel-snapped camera: a sprite at a world point draws where worldToScreen says.
+  engine.resize(W, H, 1.5);
+  const snapped = engine.createCamera({ x: 123.4, y: 77.7, zoom: 1.75, pixelSnap: true });
+  const mark = { x: 130, y: 80 };
+  scene.addSprite({ texture: green, x: mark.x - 4, y: mark.y - 4, width: 8, height: 8, layer: 4 });
+  for (let k = 0; k < 3; k++, f++) engine.render(scene, snapped);
+  px = readCanvas(canvas);
+  check('dpr 1.5: backing size', canvas.width === Math.round(W * 1.5) && canvas.height === Math.round(H * 1.5), { width: canvas.width, height: canvas.height });
+  const s = engine.worldToScreen(snapped, mark.x, mark.y, { x: 0, y: 0 });
+  const hit = at(px, Math.floor(s.x * 1.5), Math.floor(s.y * 1.5), canvas.width);
+  probes['dpr1.5 mark'] = hit;
+  check('dpr 1.5: the sprite at a world point draws where worldToScreen puts it', near(hit, [0, 255, 0]), { screen: `${s.x},${s.y}`, hit: hit.join() });
+  const w = engine.screenToWorld(snapped, s.x, s.y, { x: 0, y: 0 });
+  check('dpr 1.5: screenToWorld gives the world point back', Math.abs(w.x - mark.x) < 1e-4 && Math.abs(w.y - mark.y) < 1e-4, { world: `${w.x},${w.y}` });
+  // The snap: the world origin lands on a physical pixel.
+  const o = engine.worldToScreen(snapped, 0, 0, { x: 0, y: 0 });
+  check('dpr 1.5: the snapped origin is on the pixel grid', Math.abs(o.x * 1.5 - Math.round(o.x * 1.5)) < 1e-6 && Math.abs(o.y * 1.5 - Math.round(o.y * 1.5)) < 1e-6, { origin: `${o.x},${o.y}` });
+  const stackA = at(px, Math.floor(engine.worldToScreen(snapped, 40, 40, { x: 0, y: 0 }).x * 1.5), Math.floor(engine.worldToScreen(snapped, 40, 40, { x: 0, y: 0 }).y * 1.5), canvas.width);
+  probes['dpr1.5 stackA'] = stackA;
+  check('dpr 1.5: the blend holds when zoomed', near(stackA, one.stackA[1]), { got: stackA.join() });
+  check('nothing compiled late, no GPU error', engine.stats.lateCompiles === 0 && engine.stats.gpuErrors === 0, { late: engine.stats.lateCompiles, gpu: engine.stats.gpuErrors });
+  harness.stats.probes = JSON.stringify(probes);
+  harness.stats.backend = engine.backend;
+  finishChecks();
+  const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;
+  const tick = (): void => { h.frame++; requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
+main().catch((e: unknown) => { (globalThis as unknown as { __zorza: { error: string | null } }).__zorza.error = e instanceof Error ? `${e.message}\n${e.stack}` : String(e); });
