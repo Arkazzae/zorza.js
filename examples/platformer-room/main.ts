@@ -5,14 +5,16 @@
 // room streamed in, nothing compiled inside a frame and no GPU error. ?backend=webgl2 runs it on WebGL 2; ?play=1
 // skips the checks and lets the keys (W A S D) drive the hero; ?final=top shows the overhead camera after the checks.
 // A failed check sets __zorza.error.
-//   node tools/build.ts && node tools/shot.ts --page examples/platformer-room/index.html --frames 3 [--url-params backend=webgl2]
+//   node tools/build.ts && node bench/gen/platformer-door.ts dist/examples/platformer-room && node tools/shot.ts --page examples/platformer-room/index.html --frames 3 [--url-params backend=webgl2]
 
 import { createEngine, lookAt, type Camera } from '../../src/index.ts';
 import { createInput } from '../../src/input/index.ts';
+import { openPack } from '../../src/asset/pack-reader.ts';
+import { loadModelAnimations, nodeJoint } from '../../src/anim/index.ts';
 import { check, diffImages, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 import {
-  ASIDE_AT, baseContent, createRoom, DOOR_HALF, DROP_Z, HERO_TOP, MARK, MATERIAL_CLOTH, PLATFORM_TOP, resetRoom, SCENE_OPTIONS, scriptedWalk, START,
-  wallBetween, WALK_SECONDS, WALL_T, WALL_Z,
+  ASIDE_AT, baseContent, createRoom, DOOR_H, DOOR_HALF, DOOR_OPEN, DROP_Z, HERO_R, HERO_TOP, hingePose, MARK, MATERIAL_CLOTH, OPEN_Z, PLATFORM_TOP, resetRoom,
+  SCENE_OPTIONS, scriptedWalk, START, wallBetween, WALK_SECONDS, WALL_T, WALL_Z,
 } from './room.ts';
 
 const params = new URLSearchParams(location.search);
@@ -32,10 +34,13 @@ async function main(): Promise<void> {
   const canvas = document.getElementById('c') as HTMLCanvasElement;
   canvas.width = 960; canvas.height = 540;
   const engine = await createEngine(canvas, { backend: BACKEND, tier: 'high', fixedDt: 1 / FPS, onError: (m) => { harness.error ??= m; } });
-  const scene = await engine.createScene(baseContent(), SCENE_OPTIONS);
+  // The door's pack (bench/gen/platformer-door.ts): its content goes into the scene, its skeleton and selected hinge to the game.
+  const pack = await openPack(new Uint8Array(await (await fetch(new URL('./door.bin', import.meta.url))).arrayBuffer()));
+  const { skeleton, nodes } = await loadModelAnimations(pack, 'door');
+  const scene = await engine.createScene(baseContent(await pack.content()), SCENE_OPTIONS);
   const camera = engine.createCamera();
   const input = createInput({ element: canvas });
-  const room = createRoom(scene, camera, input, () => canvas.height);
+  const room = createRoom(scene, camera, input, () => canvas.height, { skeleton, hinge: nodeJoint(nodes, 'DoorHinge') });
   if (PLAY) {
     harness.ready = true;
     engine.start(scene, camera, room.update);
@@ -47,7 +52,7 @@ async function main(): Promise<void> {
 
   // ---- Pass 1: the walk there and back, one camera.
   input.replay(recording);
-  const hero: number[][] = [], crates: number[][] = [], eye: number[][] = [], arm: number[] = [], drawn: number[][] = [];
+  const hero: number[][] = [], crates: number[][] = [], eye: number[][] = [], arm: number[] = [], drawn: number[][] = [], door: number[] = [], hinge: number[][] = [];
   const crate = new Float64Array(7);
   // The cloth, while the hero stands still (the walk starts at 0.5 s): frames apart differ with its hook's k on and
   // are equal with k 0, so the hook, and only the hook, moves it.
@@ -61,6 +66,7 @@ async function main(): Promise<void> {
     room.world.writePose(room.crateBody, crate);
     hero.push([...room.hero.position]); crates.push([...crate]); eye.push([...camera.position]); arm.push(room.arm);
     drawn.push([room.streamer.drawn(0), room.streamer.drawn(1)]);
+    door.push(room.world.getJointValue(room.door!.joint)); hinge.push([...hingePose(room, scene)!]);
     harness.frame = f;
     await new Promise((r) => setTimeout(r, 0));
   }
@@ -78,6 +84,15 @@ async function main(): Promise<void> {
   check('the camera sees the hero past every wall, each frame', blocked < 0, { frame: blocked });
   const shortest = Math.min(...arm);
   check('the camera pulled in where the wall stood behind the hero', shortest < room.fullArm - 0.5, { shortest, full: room.fullArm });
+  // The door at its retained hinge: shut until the hero passed OPEN_Z, open before it reached the wall, its hinge node
+  // (the pack's selected node, posed from the joint's angle) at the jamb and turned about y by that angle.
+  const opensAt = hero.findIndex((h) => h[2] < OPEN_Z), reach = hero.findIndex((h) => h[2] < WALL_Z + WALL_T / 2 + HERO_R);
+  const turned = [opensAt - 1, reach, FRAMES - 1].every((f) => {
+    const p = hinge[f], a = door[f], dot = Math.abs(Math.sin(a / 2) * p[5] + Math.cos(a / 2) * p[7]);
+    return Math.hypot(p[0] + DOOR_HALF, p[1], p[2] - WALL_Z) < 1e-4 && dot > 1 - 1e-6;
+  });
+  check('the door opens at its retained hinge before the hero reaches it', Math.abs(door[opensAt - 1]) < 1e-3 && door[reach] > DOOR_OPEN - 0.05 && turned,
+    { shut: door[opensAt - 1], atWall: door[reach], hingePosed: turned });
   check('the far room streams in as the hero nears it and out once the walk took the camera away',
     drawn[0][1] < 0 && drawn[aside][0] === 0 && drawn[aside][1] === 0 && last[2] > WALL_Z + 6 && drawn.at(-1)![0] === 0 && drawn.at(-1)![1] < 0,
     { start: drawn[0].join(','), aside: drawn[aside].join(','), end: drawn.at(-1)!.join(','), z: last[2] });
@@ -112,12 +127,19 @@ async function main(): Promise<void> {
     const p = room.hero.position;
     lookAt(map, p[0], 12, p[2], p[0], 0, p[2]);
   };
-  let differs = -1, heroInMap = 0;
+  let differs = -1, heroInMap = 0, leafInMap = 0;
   for (let f = 0; f < FRAMES; f++) {
     engine.frameViews(scene, views, (clock++ * 1000) / FPS, update);
     room.world.writePose(room.crateBody, crate);
     const h = room.hero.position;
-    if (differs < 0 && (h[0] !== hero[f][0] || h[1] !== hero[f][1] || h[2] !== hero[f][2] || crate[1] !== crates[f][1] || camera.position[2] !== eye[f][2])) differs = f;
+    if (differs < 0 && (h[0] !== hero[f][0] || h[1] !== hero[f][1] || h[2] !== hero[f][2] || crate[1] !== crates[f][1] || camera.position[2] !== eye[f][2]
+      || room.world.getJointValue(room.door!.joint) !== door[f])) differs = f;
+    if (f === reach) {
+      // The open leaf from above: its top edge half way along, in the map's half, the door's brown.
+      const a = door[f], img = readCanvas(canvas);
+      const c = pixelAt(img, canvas.width, map, views.rects[1], -DOOR_HALF + Math.cos(a) * DOOR_HALF, DOOR_H, WALL_Z - Math.sin(a) * DOOR_HALF);
+      leafInMap = c[0] - c[2];
+    }
     if (f === aside) {
       // The hero, seen from straight above in the map's half: its blue top at the centre of that half.
       const img = readCanvas(canvas), c = pixelAt(img, canvas.width, map, views.rects[1], h[0], h[1] + HERO_TOP, h[2]);
@@ -127,8 +149,8 @@ async function main(): Promise<void> {
     await new Promise((r) => setTimeout(r, 0));
   }
   check('the replay gives the same poses frame for frame: hero, crate and camera', differs < 0, { firstDifference: differs });
-  check('two cameras share the canvas: both views drew every frame, the map shows the hero', views.framesSince(0) === FRAMES && views.framesSince(1) === FRAMES && heroInMap > 40,
-    { follow: views.framesSince(0), map: views.framesSince(1), heroBlue: heroInMap });
+  check('two cameras share the canvas: both views drew every frame, the map shows the hero and the open door', views.framesSince(0) === FRAMES && views.framesSince(1) === FRAMES && heroInMap > 40 && leafInMap > 40,
+    { follow: views.framesSince(0), map: views.framesSince(1), heroBlue: heroInMap, leafBrown: leafInMap });
   // The views' own targets released, the scene holds after the second eviction what it held after the first.
   const viewTargets = sceneBytes();
   views.release();
