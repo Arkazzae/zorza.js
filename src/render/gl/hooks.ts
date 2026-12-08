@@ -270,6 +270,28 @@ export function hookDepthGlsl(vertex: string, fragment: string, def: HookDef): {
   return { vertex: v.replace('uniform mat4 shadowViewProj;', 'uniform mat4 shadowViewProj;\nuniform vec4 shadowHook;'), fragment };
 }
 
+/**
+ * A temporal antialiasing movers' vertex text (shaders/gl/taa-movers.glsl.ts) with a vertex hook composed in at its
+ * anchors (`main`, `anchor`, passed in so that this module does not take the movers' text along): the normal frame
+ * decoded and skinned as the depth programs hand it over, the hook's position taken, and the vertex marked invalid
+ * (no position of last frame), so the resolve takes the current sample where the hooked surface is. The time and
+ * strides come in the movers' block (mv.hook).
+ */
+export function hookMoversGlsl(vertex: string, def: HookDef, main: string, anchor: string): string {
+  if (!def.vertex) return vertex;
+  return withVertexHook(vertex, def, main, anchor, (fn, input) => `  {
+    vec3 hn = octDecode(a_normalTangent.xy), ht = octDecode(a_normalTangent.zw);
+#ifdef SKINNED
+    mat3 hs = mat3(r0.xyz, r1.xyz, r2.xyz);
+    hn = hn * hs;
+    ht = ht * hs;
+#endif
+    local = ${fn}(${input}).position;
+    invalid = true;
+  }
+`, 'mv.hook.x', 'uint(mv.hook.y)', 'uint(mv.hook.z)', 'the movers vertex stage');
+}
+
 /** The uniform block of a hooked line program's hook values (line-hooks.ts LINE_HOOK_FLOATS): user, then parameters. */
 export const GL_LINE_HOOK_BLOCK = 'LineHook';
 

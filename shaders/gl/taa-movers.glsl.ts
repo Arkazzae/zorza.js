@@ -8,21 +8,30 @@
 // frame's copy (prevBlocks) writes TAA_INVALID_VELOCITY, so the resolve takes the current sample there. An instance
 // that did not move, whose ratios did not change and which is not skinned is moved out of the view; a slot, joint row,
 // ratio or block past last frame's copy counts as not moved (counts: the copies' texels, and the stretch region's
-// first texel now and in the copy). Velocities are WebGPU's (pixels, y down), written at the fragment's own row
-// (gl/taa.glsl.ts).
+// first texel now and in the copy). A material's vertex hook is composed in at TAA_MOVERS_HOOK_ANCHOR (gl/hooks.ts
+// hookMoversGlsl) with the frame's time and strides (hook): it covers what the forward pass drew and writes
+// TAA_INVALID_VELOCITY, having no position of last frame. Velocities are WebGPU's (pixels, y down), written at the
+// fragment's own row (gl/taa.glsl.ts).
 
-import { CLIP_GLSL, GLSL_HEADER } from './common.glsl.ts';
+import { CLIP_GLSL, GLSL_HEADER, VECTOR_GLSL } from './common.glsl.ts';
 import { FETCH_DECLARATIONS_GLSL, FETCH_GLSL } from './forward.glsl.ts';
 import { MORPH_DECLARATIONS_GLSL, MORPH_POSITION_GLSL } from './morph.glsl.ts';
 import { TAA_INVALID_VELOCITY } from '../../src/render/taa-math.ts';
 
 const float = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 
-/** Floats of the MoversView block: jittered, current and previous view-projection, rect, counts, more counts. */
-export const TAA_MOVERS_FLOATS = 16 * 3 + 4 + 4 + 4;
+/** Floats of the MoversView block: jittered, current and previous view-projection, rect, counts, more counts, hook. */
+export const TAA_MOVERS_FLOATS = 16 * 3 + 4 * 4;
 
-/** The units of the previous tables (the forward's vertex tables use 0–3 and its morph tables 14–15). */
-export const UNIT_PREV_TRANSFORMS = 4, UNIT_PREV_JOINTS = 5, UNIT_PREV_BLOCKS = 6;
+/**
+ * The units of the previous tables: the forward's vertex tables use 0–3, the material table 4 (a vertex hook's
+ * parameters) and its morph tables 14–15.
+ */
+export const UNIT_PREV_TRANSFORMS = 5, UNIT_PREV_JOINTS = 6, UNIT_PREV_BLOCKS = 7;
+
+/** Where gl/hooks.ts hookMoversGlsl puts a vertex hook's text (before the entry) and its call (after skinning). */
+export const TAA_MOVERS_MAIN_ANCHOR: string = '\nvoid main() {\n  Fetched f = fetchInstance(firstInstance + uint(gl_InstanceID));';
+export const TAA_MOVERS_HOOK_ANCHOR: string = '  // The vertex hook, after skinning.\n';
 
 /** A movers program's kind (taa-frame.ts MOVER_*): bit 0 skinned, bit 1 stretched (per-axis scale), bit 2 morph targets. */
 export const MOVER_SKINNED = 1, MOVER_STRETCH = 2, MOVER_MORPH = 4;
@@ -34,6 +43,7 @@ const VIEW_BLOCK = `layout(std140) uniform MoversView {
   vec4 rect;    // render rectangle width, height
   vec4 counts;  // texels of the previous transforms and joints copies; the stretch region's first texel now and in the copy
   vec4 blocks;  // texels of the previous morph blocks copy
+  vec4 hook;    // a vertex hook's frame time, material stride and instance fields' stride
 } mv;`;
 
 /** The vertex stage of one kind (MOVER_*); `attributes` declares its inputs (gl/vertex.ts, programs.layouts[layout].glsl). */
@@ -46,6 +56,7 @@ ${FETCH_DECLARATIONS_GLSL}${attributes}
 uniform highp sampler2D prevTransforms;
 uniform highp sampler2D prevJoints;
 ${CLIP_GLSL}
+${VECTOR_GLSL}
 ${FETCH_GLSL}
 #ifdef MORPH
 ${MORPH_DECLARATIONS_GLSL}
@@ -66,14 +77,7 @@ bool morphChanged(Fetched f) {
 out vec4 v_now;
 out vec4 v_was;
 flat out uint v_invalid;
-
-vec3 rotate(vec4 q, vec3 v) {
-  vec3 t = 2.0 * cross(q.xyz, v);
-  return v + q.w * t + cross(q.xyz, t);
-}
-
-void main() {
-  Fetched f = fetchInstance(firstInstance + uint(gl_InstanceID));
+${TAA_MOVERS_MAIN_ANCHOR}
   uint s = f.inst.transform * 2u;
   bool inCopy = s + 1u < uint(mv.counts.x);
   vec4 pps = inCopy ? texelFetch(prevTransforms, tableCoord(s), 0) : f.ps;
@@ -104,7 +108,7 @@ void main() {
   }
   moving = true;
 #endif
-#ifdef STRETCH
+${TAA_MOVERS_HOOK_ANCHOR}#ifdef STRETCH
   // The ratios now (forward.glsl.ts STRETCH) and in the copy, where its stretch region starts (now's when it moved).
   uint now = uint(mv.counts.z) + f.inst.transform, was = uint(mv.counts.w) + f.inst.transform;
   vec3 r = texelFetch(transforms, tableCoord(now), 0).xyz;
@@ -113,8 +117,8 @@ void main() {
   prevLocal = prevLocal * pr;
   moving = moving || any(notEqual(r, pr));
 #endif
-  vec4 world = vec4(f.ps.xyz + rotate(f.q, local * f.ps.w), 1.0);
-  vec4 prevWorld = vec4(pps.xyz + rotate(pq, prevLocal * pps.w), 1.0);
+  vec4 world = vec4(f.ps.xyz + quatRotate(f.q, local * f.ps.w), 1.0);
+  vec4 prevWorld = vec4(pps.xyz + quatRotate(pq, prevLocal * pps.w), 1.0);
   v_now = mv.current * world;
   v_was = mv.previous * prevWorld;
   v_invalid = invalid ? 1u : 0u;

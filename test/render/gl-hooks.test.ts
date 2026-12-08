@@ -321,3 +321,40 @@ test('the fragment sampler count matches what each program\'s text declares', ()
     }
   }
 });
+
+test('webgl2 temporal antialiasing: a vertex-hooked static draws the invalid velocity with its hook, linked with the scene; a plain static does not', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  engine.post.taa = true;
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 2, 5, 0, 0, 0);
+  const lift = 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, v.params.k * v.time, 0.0), v.normal, v.tangent); }';
+  const c = content('lift');
+  const scene = await engine.createScene({ ...c, materials: [c.materials![0], { name: 'hooked', hook: 'lift', hookParams: { k: 0.5 } }] },
+    { hooks: [{ name: 'lift', wgsl: lift, maxDisplacement: 2, params: { k: 'f32' } }] });
+  const sources = fake.named('shaderSource').map(x => x[2] as string);
+  const movers = sources.find(t => t.includes('uniform MoversView') && t.includes('vertex(VertexHookIn(local, hn, ht, a_uv.xy, mv.hook.x,'));
+  assert.ok(movers !== undefined, 'the hooked movers program linked as the scene loads');
+  assert.ok(movers.includes('hookParamsOf(f.inst.material, uint(mv.hook.y))') && movers.includes('invalid = true;'), 'its parameters, and the invalid velocity');
+  assert.ok(movers.indexOf('invalid = true;') < movers.indexOf('vec4 world = vec4(f.ps.xyz + quatRotate(f.q, local * f.ps.w), 1.0);'), 'before the world position');
+  const draws = (t: number): number => {
+    fake.calls.length = 0;
+    engine.frame(scene, camera, t);
+    return fake.calls.filter(x => x[0] === 'drawElementsInstanced').length;
+  };
+  draws(16);
+  const pipelines = engine.stats.pipelines;
+  draws(32);
+  const on = draws(48);
+  assert.equal(engine.stats.pipelines, pipelines, 'no program linked as the frames draw');
+  // The movers' block carries the hook's time and material stride.
+  const block = fake.named('bufferSubData').map(x => x[3]).filter((x): x is Float32Array => x instanceof Float32Array && x.length === 64).at(-1)!;
+  assert.ok(block[60] > 0 && block[61] > 0, `time ${block[60]}, stride ${block[61]}`);
+  engine.post.taa = false;
+  const off = draws(64);
+  assert.equal(on, off + 1, `the hooked static drawn again, the plain one not: ${on} against ${off}`);
+  assert.equal(engine.stats.gpuErrors, 0);
+  scene.destroy();
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+});
