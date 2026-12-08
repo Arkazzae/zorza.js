@@ -5,7 +5,10 @@
 // which reprojects it through the same matrix. Moving instances overwrite their pixels afterwards.
 //
 // And the copy of the resolved colour back into the scene colour, in the scene's format, which depth of field, bloom
-// and the output pass read.
+// and the output pass read. Into rg11b10ufloat the copy rounds each channel to the nearest value the format holds
+// (6 mantissa bits for red and green, 5 for blue) before the store, whatever rounding the GPU's conversion does: a
+// history converging on a flat colour from below stops a fraction of a step short of it, which a conversion toward
+// zero turned into one whole step (up to 3 of 255 in blue) for as long as it took the history to cross the step.
 
 import fullscreen from './fullscreen.wgsl.ts';
 import { TAA_INVALID_VELOCITY } from '../src/render/taa-math.ts';
@@ -46,5 +49,17 @@ fn fs_camera_velocity(v: FullscreenOut) -> @location(0) vec4f {
 @fragment
 fn fs_copy(v: FullscreenOut) -> @location(0) vec4f {
   return textureLoad(resolvedTex, vec2i(v.position.xy), 0);
+}
+
+/** x ≥ 0 with its f32 mantissa rounded to nearest (ties away from zero), its low drop bits cleared. */
+fn roundMantissa(x: f32, drop: u32) -> f32 {
+  let b = bitcast<u32>(max(x, 0.0));
+  return bitcast<f32>((b + (1u << (drop - 1u))) & ~((1u << drop) - 1u));
+}
+
+@fragment
+fn fs_copy_rg11b10(v: FullscreenOut) -> @location(0) vec4f {
+  let c = textureLoad(resolvedTex, vec2i(v.position.xy), 0);
+  return vec4f(roundMantissa(c.r, 17u), roundMantissa(c.g, 17u), roundMantissa(c.b, 18u), c.a);
 }
 ` as string;

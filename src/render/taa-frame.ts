@@ -347,13 +347,13 @@ function encodeTaaMovers(tf: TaaFrame, encoder: GPUCommandEncoder, depth: GPUTex
   p.end();
 }
 
-/** The copy into a scene colour format: made once per format. */
+/** The copy into a scene colour format: made once per format, rounding to nearest into rg11b10ufloat (fs_copy_rg11b10). */
 export async function prepareTaaCopy(tf: TaaFrame, format: GPUTextureFormat): Promise<void> {
   if (tf.copyPipelines.has(format)) return;
   tf.copyPipelines.set(format, await renderPipeline(tf.cache, `post.taa.copy.${format}`, {
     layout: pipelineLayout(tf.cache, 'post.taa.copy', [tf.copyLayout]),
     vertex: { module: tf.copyModule, entryPoint: 'vs_fullscreen' },
-    fragment: { module: tf.copyModule, entryPoint: 'fs_copy', targets: [{ format }] },
+    fragment: { module: tf.copyModule, entryPoint: format === 'rg11b10ufloat' ? 'fs_copy_rg11b10' : 'fs_copy', targets: [{ format }] },
     primitive: { topology: 'triangle-list' },
   }));
 }

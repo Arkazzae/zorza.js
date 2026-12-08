@@ -927,7 +927,6 @@ pending(
   { match: 'view target', reason: `${SLICE3}: per-view history; passes until then only because no view runs TAA`, backends: BOTH },
 );
 pending({ match: 'trail', reason: 'known limitation: beside thin silhouettes a few pixels can trail up to 13 steps for a frame (the clip toward the current colour took 0.6.0\'s 29 px down to 4); see release notes', backends: BOTH });
-pending({ match: 'morph: no trail', reason: 'known 0.6.0 limitation: the area beside a morphing shape can trail 1–3 steps for 1–3 frames; see release notes', backends: ['webgpu'] });
 /** Cases that fail for an engine finding 55 has taken (they fail the page; the reason is in their numbers). */
 known();
 

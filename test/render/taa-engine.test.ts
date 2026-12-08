@@ -17,6 +17,7 @@ import { buildPack } from '../../tools/pack/build.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { lookAt } from '../../src/scene/camera.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import taaVelocityWgsl from '../../shaders/taa-velocity.wgsl.ts';
 
 const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
 const content = (): SceneContent => ({ meshes: [panel], materials: [{ name: 'grey' }], statics: [{ mesh: 0, position: [0, 0, 0] }] });
@@ -350,5 +351,49 @@ test('taa with camera views: their frames neither load nor draw it; the canvas f
     scene.destroy();
   } finally {
     restore();
+  }
+});
+
+test('taa: the copy into rg11b10ufloat rounds to the nearest value the format holds; into rgba16float it copies', async () => {
+  for (const transparent of [false, true]) {
+    const fake = installFakeWebGpu();
+    const engine = await createEngine(fake.canvas, { tier: 'high', fixedDt: 1 / 60, transparent });
+    const dev = fake.device() as unknown as Record<string, (d: { label?: string; fragment?: { entryPoint: string } }) => unknown>;
+    const copies: string[] = [];
+    const f = dev.createRenderPipelineAsync.bind(dev);
+    dev.createRenderPipelineAsync = (d) => { if (String(d.label).startsWith('post.taa.copy.')) copies.push(`${d.label}:${d.fragment?.entryPoint}`); return f(d); };
+    try {
+      engine.post.taa = true;
+      const scene = await engine.createScene(content());
+      // A transparent canvas keeps its coverage in rgba16float (renderer.ts colorFormat).
+      assert.deepEqual(copies, [transparent ? 'post.taa.copy.rgba16float:fs_copy' : 'post.taa.copy.rg11b10ufloat:fs_copy_rg11b10']);
+      scene.destroy();
+    } finally {
+      engine.destroy();
+      fake.restore();
+    }
+  }
+  // The WGSL's bits: red and green keep 6 mantissa bits (17 of the f32's dropped), blue 5 (18). The same bit operation
+  // here gives the nearest value of an unsigned float with that mantissa, as Math computes it, ties away from zero.
+  const drops = [...taaVelocityWgsl.matchAll(/roundMantissa\(c\.([rgb]), (\d+)u\)/g)].map((m) => [m[1], Number(m[2])]);
+  assert.deepEqual(drops, [['r', 17], ['g', 17], ['b', 18]]);
+  const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
+  const bits = (x: number, drop: number): number => {
+    f32[0] = Math.max(x, 0);
+    u32[0] = ((u32[0] + (1 << (drop - 1))) & ~((1 << drop) - 1)) >>> 0;
+    return f32[0];
+  };
+  const nearest = (x: number, mantissa: number): number => {
+    const e = Math.floor(Math.log2(x)), step = 2 ** (e - mantissa);
+    const lo = Math.floor(x / step) * step;
+    return x - lo >= step / 2 ? lo + step : lo;
+  };
+  let seed = 11;
+  const rnd = (): number => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  for (let i = 0; i < 2000; i++) {
+    const x = Math.fround(2 ** (rnd() * 20 - 12) * (1 + rnd()));
+    for (const [drop, mantissa] of [[17, 6], [18, 5]]) {
+      assert.equal(bits(x, drop), Math.fround(nearest(x, mantissa)), `${x} with ${mantissa} mantissa bits`);
+    }
   }
 });
