@@ -895,9 +895,8 @@ function canvasView(r: Renderer): GPUTextureView {
  */
 function cullStatic(scene: RenderScene, camera: Camera, mask = ALL_VISIBILITY): void {
   const world = scene.world, vis = scene.vis;
-  const ex = camera.position[0], ey = camera.position[1], ez = camera.position[2];
-  const ortho = camera.proj[15] !== 0, fx = -camera.view[2], fy = -camera.view[6], fz = -camera.view[10];
-  sortChunksNearFirst(scene, ex, ey, ez, ortho, fx, fy, fz);
+  // The camera goes across the call, not its coordinates: a double passed to a function not inlined is boxed.
+  sortChunksNearFirst(scene, camera);
   vis.visibleCount = cullChunks(world, camera.planes, vis.visible, scene.chunkOrder);
   // A camera view's mask (views-webgpu.ts) keeps the chunks whose statics' bits it admits; a single-camera frame admits
   // all. The filter keeps the near-to-far order.
@@ -912,6 +911,8 @@ function cullStatic(scene: RenderScene, camera: Camera, mask = ALL_VISIBILITY): 
     vis.visibleCount = n;
   }
   vis.blendCount = 0;
+  const ex = camera.position[0], ey = camera.position[1], ez = camera.position[2];
+  const ortho = camera.proj[15] !== 0, fx = -camera.view[2], fy = -camera.view[6], fz = -camera.view[10];
   for (let i = 0; i < vis.visibleCount; i++) {
     const c = vis.visible[i];
     if (world.blendBundles[c] === null) continue;
@@ -935,8 +936,10 @@ function cullStatic(scene: RenderScene, camera: Camera, mask = ALL_VISIBILITY): 
  * under a moving camera the list is nearly sorted and the insertion sort is linear in the chunk count.
  * Allocation-free.
  */
-function sortChunksNearFirst(scene: RenderScene, ex: number, ey: number, ez: number, ortho: boolean, fx: number, fy: number, fz: number): void {
+function sortChunksNearFirst(scene: RenderScene, camera: Camera): void {
   const count = scene.world.chunkCount;
+  const ex = camera.position[0], ey = camera.position[1], ez = camera.position[2];
+  const ortho = camera.proj[15] !== 0, fx = -camera.view[2], fy = -camera.view[6], fz = -camera.view[10];
   if (scene.chunkOrder.length !== count) {
     scene.chunkOrder = Int32Array.from({ length: count }, (_, i) => i);
     scene.chunkKey = new Float32Array(count);
