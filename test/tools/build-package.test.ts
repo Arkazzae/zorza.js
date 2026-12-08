@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { rewriteSpecifiers } from '../../tools/build.ts';
-import { CODE_PATTERN, errorTable, productionModule } from '../../tools/error-codes.ts';
+import { CODE_PATTERN, errorTable } from '../../tools/error-codes.ts';
+import { commentIndex, productionModule } from '../../tools/production.ts';
 import {
   buildPackage, declarationPathOf, DIST, entriesOf, jsPathOf, leftoverTsSpecifiers, multilineLiteralTypes,
   publishedManifest, reachedFiles, referenceDirectives, rewriteReadmeForNpm, type PackageResult, type RepoManifest,
@@ -178,15 +179,16 @@ describe('the published build of the entries', () => {
     assert.deepEqual(JSON.parse(JSON.stringify(result.manifest)), publishedManifest(repo));
   });
 
-  test('every .js keeps the line and column of its source (its error messages coded), and no relative .ts specifier is left', async () => {
+  test('every .js keeps the line and column of its production form (tools/production.ts), and no relative .ts specifier is left', async () => {
+    const index = commentIndex(ROOT);
     for (const source of result.sources.filter(s => !s.endsWith('.d.ts'))) {
       const original = await readFile(join(ROOT, source), 'utf8');
       const library = source.startsWith('src/') || source.startsWith('shaders/');
-      const ts = library ? productionModule(original, source) : original;
+      const ts = library ? productionModule(original, source, index) : original;
       const js = await readFile(join(result.outDir, jsPathOf(source)), 'utf8');
       assert.equal(js.length, ts.length, source);
       assert.deepEqual(js.split('\n').map(l => l.length), ts.split('\n').map(l => l.length), source);
-      assert.equal(js.split('\n').length, original.split('\n').length, `${source}: the coded messages keep the line count`);
+      assert.equal(js.split('\n').length, original.split('\n').length, `${source}: the production form keeps the line count`);
       assert.deepEqual(leftoverTsSpecifiers(js), [], source);
     }
   });
@@ -215,6 +217,58 @@ describe('the published build of the entries', () => {
     const mesh = geometry.createModel().add(geometry.box(1, 2, 1), { material: 1 }).add(geometry.sphere(0.5, 8, 4), { position: [0, 1.5, 0] }).build('m');
     assert.equal(mesh.vertexCount, 24 + 9 * 5);
     assert.equal(mesh.submeshes.length, 2);
+  });
+
+  test('shader text ships without its comments and composes as the sources do: every text, forward module and GL program', async () => {
+    // A text as it reads without its comments: each line up to its `//`, without the spaces that end it.
+    const bare = (t: string): string => t.split('\n').map(l => l.replace(/\s*\/\/.*$/, '').trimEnd()).join('\n');
+    const both = async (source: string): Promise<[Record<string, unknown>, Record<string, unknown>]> => [
+      await import(pathToFileURL(join(ROOT, source)).href) as Record<string, unknown>,
+      await import(pathToFileURL(join(result.outDir, jsPathOf(source))).href) as Record<string, unknown>,
+    ];
+    const same = (what: string, make: (m: Record<string, unknown>) => unknown, dev: Record<string, unknown>, shipped: Record<string, unknown>): number => {
+      let a: unknown, b: unknown;
+      try { a = make(dev); } catch { a = Error; }
+      try { b = make(shipped); } catch { b = Error; }
+      const text = (v: unknown): string => typeof v === 'string' ? v : JSON.stringify(v);
+      assert.equal(a === Error, b === Error, `${what}: one throws`);
+      if (a !== Error) assert.equal(bare(text(b)), bare(text(a)), what);
+      return a === Error ? 0 : text(a).length - text(b).length;
+    };
+    // Every string a shaders/ module exports; an anchor (a string with a comment that another one holds) stays in it.
+    let devBytes = 0, shippedBytes = 0;
+    const strings: [string, string, string][] = [];
+    for (const source of result.sources.filter(s => s.startsWith('shaders/') && !s.endsWith('.d.ts'))) {
+      const [dev, shipped] = await both(source);
+      for (const [name, value] of Object.entries(dev)) {
+        if (typeof value !== 'string') continue;
+        same(`${source} ${name}`, m => m[name], dev, shipped);
+        devBytes += value.length; shippedBytes += (shipped[name] as string).length;
+        strings.push([`${source} ${name}`, value, shipped[name] as string]);
+      }
+    }
+    for (const [anchor, devAnchor, shippedAnchor] of strings.filter(([, v]) => v.includes('//') && v.length < 400)) {
+      for (const [holder, devText, shippedText] of strings) {
+        if (holder !== anchor && devText.includes(devAnchor)) assert.ok(shippedText.includes(shippedAnchor), `${holder} holds ${anchor}`);
+      }
+    }
+    assert.ok(devBytes - shippedBytes > 5000, `the exported texts lost ${devBytes - shippedBytes} bytes of comments`);
+    // Every forward module of one feature and of two, with the impostor text loaded.
+    const [fd, fs] = await both('shaders/forward.wgsl.ts');
+    await (fd.loadImpostorText as () => Promise<void>)();
+    await (fs.loadImpostorText as () => Promise<void>)();
+    const flags = Object.entries(fd).filter(([k, v]) => k.startsWith('MODULE_') && typeof v === 'number').map(([, v]) => v as number);
+    let forward = 0;
+    for (const f of [0, ...flags]) for (const g of [0, ...flags]) {
+      forward += same(`forwardModuleWgsl(${f | g})`, m => (m.forwardModuleWgsl as (w: number) => string)(f | g), fd, fs);
+    }
+    assert.ok(forward > 0, 'the forward modules lost their comments');
+    // The GL programs of the output pass (with the anchor screen hooks are put before) and of the bloom chain.
+    const [od, os] = await both('shaders/gl/output.glsl.ts');
+    for (const range of [false, true]) for (const transparent of [false, true]) {
+      same(`outputFragmentGlsl(${range}, ${transparent})`, m => (m.outputFragmentGlsl as (r: boolean, t: boolean) => string)(range, transparent), od, os);
+      assert.ok((os.outputFragmentGlsl as (r: boolean, t: boolean) => string)(range, transparent).includes(os.GL_OUTPUT_DISPLAY_ANCHOR as string));
+    }
   });
 
   test('the library throws coded EngineErrors with their values and a link; no long message text ships; every code resolves', async () => {

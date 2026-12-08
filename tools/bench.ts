@@ -431,9 +431,9 @@ async function buildBundles(jobs: readonly BundleJob[], warnings: string[]): Pro
   const esbuild = await import(pathToFileURL(join(VENDOR, 'node_modules/esbuild/lib/main.js')).href) as {
     build(o: Record<string, unknown>): Promise<{ warnings: { text: string }[] }>;
   };
-  // Zorza's bundles hold its modules as the package ships them: error messages coded (tools/error-codes.ts). Loaded
-  // only to build them: the TypeScript compiler it needs is no dependency of merging or reporting.
-  const errorCodes = jobs.some(j => j.id === 'zorza') ? (await import('./error-codes.ts')).errorCodesPlugin : null;
+  // Zorza's bundles hold its modules as the package ships them (tools/production.ts). Loaded only to build them: the
+  // TypeScript compiler it needs is no dependency of merging or reporting.
+  const production = jobs.some(j => j.id === 'zorza') ? (await import('./production.ts')).productionPlugin : null;
   const bundleBytes: Record<string, number> = {};
   for (const { id, entry, outfile, tree } of jobs) {
     // Resolve the engines from bench/.vendor only. For three's WebGPU build, bare 'three'
@@ -453,7 +453,7 @@ async function buildBundles(jobs: readonly BundleJob[], warnings: string[]): Pro
       },
     };
     if (!(await stat(entry).catch(() => null))) { warnings.push(`${id}: no adapter entry ${relative(ENGINE_ROOT, entry)}`); continue; }
-    const plugins = id === 'zorza' && errorCodes ? [vendorResolve, errorCodes([tree?.output ?? OUT])] : [vendorResolve];
+    const plugins = id === 'zorza' && production ? [vendorResolve, production([tree?.output ?? OUT])] : [vendorResolve];
     let res;
     try {
       res = await esbuild.build({

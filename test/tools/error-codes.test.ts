@@ -6,7 +6,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ERRORS_DOC, errorCode, errorSites, errorTable, errorsDoc, productionModule, transformAssert, transformErrors } from '../../tools/error-codes.ts';
+import { ERRORS_DOC, errorCode, errorSites, errorTable, errorsDoc, transformAssert, transformErrors } from '../../tools/error-codes.ts';
+import { productionModule } from '../../tools/production.ts';
 
 const SOURCE = `import { assert, EngineError, fail } from '../core/assert.ts';
 export function f(i: number, m: { name: string }, a: number, b: number, msg: string): void {
@@ -76,7 +77,7 @@ test('a transformed module is transformed again to itself; EngineError links a c
   const linked = transformAssert(assertTs);
   assert.match(linked, /super\(\/\^ZE\[0-9A-Z\]\{5\}\( \|\$\)\/\.test\(message\) \? `\$\{message\} \(https:\/\/github\.com\/.+\/errors\.md#\$\{message\.slice\(0, 7\)\.toLowerCase\(\)\}\)` : message\);/);
   assert.throws(() => transformAssert('class EngineError { constructor(m) { super(m); } }'), /no longer reads/);
-  assert.equal(productionModule(assertTs, 'src/core/assert.ts'), linked);
+  assert.equal(productionModule(assertTs, 'src/core/assert.ts', { anchors: [], outside: [] }), linked);
 });
 
 test('every message of the sources has a code no other text shares, and the table documents them all', () => {

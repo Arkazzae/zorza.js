@@ -1,6 +1,6 @@
 // Error codes of the production build. The sources keep their full messages (fail, assert, new EngineError in
 // src/core/assert.ts), and so do the dev build (tools/build.ts) and the tests. The shipped package
-// (tools/build-package.ts) and the benchmarks' production bundles replace each message written in place (a string, a
+// (tools/build-package.ts) and the benchmarks' production bundles (tools/production.ts) replace each message written in place (a string, a
 // template, or a `+` of them) by a short code and the message's interpolated values, `ZE3K9QF 3 leaf`, and EngineError
 // adds a link to docs/reference/errors.md, which lists every code with its full text (`node tools/error-codes.ts
 // --docs`). A code is stable: a hash of the message's text with its placeholders and of its file, so moving the line
@@ -14,9 +14,9 @@
 //   node tools/error-codes.ts --check    fail unless docs/reference/errors.md is current
 import ts from 'typescript';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -148,38 +148,6 @@ export function transformAssert(code: string): string {
   const anchor = '    super(message);\n';
   if (code.split(anchor).length !== 2) throw new Error('error-codes.ts: EngineError\'s constructor no longer reads `super(message);`');
   return code.replace(anchor, `    super(/^ZE[0-9A-Z]{5}( |$)/.test(message) ? \`\${message} (${ERRORS_URL}#\${message.slice(0, 7).toLowerCase()})\` : message);\n`);
-}
-
-/** The production transform of one module of the package or a bundle (`file`: its repository path). */
-export function productionModule(code: string, file: string): string {
-  const transformed = transformErrors(code, file).code;
-  return file === 'src/core/assert.ts' || file === 'src/core/assert.js' ? transformAssert(transformed) : transformed;
-}
-
-interface LoadArgs { path: string }
-interface PluginBuild { onLoad(o: { filter: RegExp }, cb: (a: LoadArgs) => { contents: string; loader: string } | undefined): void }
-
-/**
- * An esbuild plugin for a production bundle: each module of src/ or shaders/ under one of `roots` (the repository, or
- * a type-stripped build of it whose files are `.js`) is loaded through productionModule, coded as the package is.
- */
-export function errorCodesPlugin(roots: readonly string[]): { name: string; setup(b: PluginBuild): void } {
-  const real = roots.map((r) => realpathSync(r));
-  return {
-    name: 'error-codes',
-    setup(b) {
-      b.onLoad({ filter: /[\\/](src|shaders)[\\/].*\.[jt]s$/ }, ({ path }) => {
-        for (const root of real) {
-          const rel = relative(root, path).split(sep).join('/');
-          if (!/^(src|shaders)\//.test(rel) || rel.endsWith('.d.ts')) continue;
-          // The code is keyed on the source's path: a stripped module has the codes its TypeScript has.
-          const file = rel.replace(/\.js$/, '.ts');
-          return { contents: productionModule(readFileSync(path, 'utf8'), file), loader: path.endsWith('.ts') ? 'ts' : 'js' };
-        }
-        return undefined;
-      });
-    },
-  };
 }
 
 /**
