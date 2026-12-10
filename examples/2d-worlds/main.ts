@@ -235,6 +235,7 @@ async function main(): Promise<void> {
   }, { passive: false });
   new ResizeObserver(resize).observe(canvas);
   resize();
+  if (params.get('world') === 'artillery') choose(true);
 
   function paint(now: number): void {
     simulation.advance(last ? (now - last) / 1000 : 0);
