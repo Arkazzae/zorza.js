@@ -95,6 +95,8 @@ import {
   createAmbientCube, encodeAmbient, initAmbientPass, prepareAmbient, type AmbientCube, type AmbientPass,
 } from './ambient-pass.ts';
 import { createAmbient, type Ambient, type AmbientDesc } from './ambient.ts';
+import type { VolumeDesc } from './volume-fields.ts';
+import type { GpuVolumes } from './volume-pass.ts';
 
 /** Default static chunk edge in metres. */
 export const DEFAULT_CHUNK_SIZE = 16;
@@ -211,6 +213,8 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
 }
 
 export interface SceneOptions {
+  /** Fixed set of oriented density boxes, allocated during scene creation. */
+  volumes?: readonly VolumeDesc[];
   /**
    * Portable shader hooks its materials may name (MaterialDesc.hook; src/render/hooks.ts HookDesc): WGSL `vertex` and
    * `surface` functions composed into the engine's forward and shadow pipelines. Registered for the engine's life:
@@ -390,6 +394,7 @@ export interface RenderScene {
   readonly clearColor: Float64Array;
   /** The fog of a scene built with one (SceneOptions.fog), written to the frame uniform every frame; else null. */
   readonly fog: Fog | null;
+  volumes?: GpuVolumes;
   /** The hemisphere (Scene.ambient), compared every frame and put into the ambient cube when it changes. */
   readonly ambient: Ambient;
   /** The scene's ambient cube (group 0 binding 10) and what makes it. */
@@ -527,6 +532,10 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
   const mem = createMemory(r.mem);
   try {
     const scene = await buildRenderScene(r, resolveContent(content), opts, mem, environment);
+    if (opts.volumes?.length) {
+      const { createGpuVolumePass } = await import('./volume-pass.ts');
+      scene.volumes = await createGpuVolumePass(r, mem, scene.colorFormat, scene, scene.ambientCube.view, opts.volumes);
+    }
     // Temporal antialiasing's movers of the scene's kinds (morph targets, stretched instances), as load work.
     await r.post.taa?.forScene(scene);
     return scene;
@@ -1042,17 +1051,24 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   if (!r.cache.frozen) freeze(r.cache);
   const canvas = r.gpu.canvas;
   const w = view === undefined ? canvas.width : view.width, h = view === undefined ? canvas.height : view.height;
+  const volumes = scene.volumes;
+  updateCameraSize(camera, w, h);
+  const drawVolumes = volumes?.prepare(camera) === true;
   // Straight into the canvas (direct-pass.ts) when the scene can and nothing this frame needs the HDR scene colour: no
   // camera view or bench output, screen hook, particles, line set, glass, split request or post effect, full render
   // scale. Decided each frame; the HDR targets are then left as they are (made by the first frame that needs them).
   const sd = scene.direct;
   const sp = scene.split;
-  const direct = sd !== null && view === undefined && output === undefined && scene.screen === null && scene.effects === null
+  const direct = !drawVolumes && sd !== null && view === undefined && output === undefined && scene.screen === null && scene.effects === null
     && scene.lines === null && !scene.hasBlendedGlass && !sp.force && !sp.depth && !sp.show && !sp.skipBlended
     && directSettingsOk(r.post, r.knobs.maxRenderScale);
   stats.direct = direct;
   const targets = scene.colorFormat === r.colorFormat ? r.hdrTargets
     : (r.displayTargets ??= createTargets(scene.colorFormat, r.knobs.msaa, r.knobs.maxRenderScale, r.knobs.depthOfField));
+  if (drawVolumes && !targets.depthReadable) {
+    targets.depthReadable = true;
+    targets.canvasWidth = 0;
+  }
   // Temporal antialiasing turned on (never on the direct way): its code loads once (loadTaa), and the frames after draw
   // it. Camera views keep no history yet: their frames neither load nor draw it.
   if (r.post.settings.taa && view === undefined) void loadTaa(r, targets.colorFormat);
@@ -1064,7 +1080,6 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     stats.colorFormat = targets.colorFormat;
     r.post.outputDirty = true;
   }
-  updateCameraSize(camera, w, h);
   const displayColor = scene.fog?.space === 'srgb';
   // Render scale (dynamic resolution), lazily allocated post targets, post uniform: the HDR way's.
   if (!direct) preparePost(device, r.mem, r.post, targets, r.timer, camera, t, stats, displayColor);
@@ -1122,6 +1137,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const glassMipPipeline = rough !== null && roughGlassVisible(dyn, rough.materials)
     ? rough.mipPipeline : null;
   if (!direct) {
+    r.fpass.volumes = drawVolumes ? volumes! : null;
     prepareSplit(device, r.cache, r.mem, r.fpass, targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth, glassInView, glassMipPipeline);
     r.fpass.late = fx;
     r.fpass.lines = scene.lines;
@@ -1130,7 +1146,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
       r.post.outputDirty = false;
     }
     // The main pass keeps its depth only on frames something reads the scene depth.
-    r.fpass.depth.depthStoreOp = r.post.needsDepth || output?.depth ? 'store' : 'discard';
+    r.fpass.depth.depthStoreOp = drawVolumes || r.post.needsDepth || output?.depth ? 'store' : 'discard';
     if (output?.depth && r.fpass.split) r.fpass.depthB.depthStoreOp = 'store';
   }
   scene.dynamicResources.drawBindGroup = dyn.stores.bindGroup; // replaced when the dynamic set grows
@@ -1138,6 +1154,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   if (sd !== null) { sd.resources.drawBindGroup = dyn.stores.bindGroup; sd.resources.morphDrawBindGroup = dyn.stores.morphBindGroup; }
   const jointsDirty = scene.jointDirtyEnd > scene.jointDirtyFirst;
   let uploadBytes = dyn.uploadBytes;
+  if (volumes !== undefined) { uploadBytes += volumes.uploadBytes; volumes.uploadBytes = 0; }
   if (scene.jointDirtyEnd > scene.jointDirtyFirst) {
     const first = scene.jointDirtyFirst * JOINT_FLOATS * 4, bytes = (scene.jointDirtyEnd - scene.jointDirtyFirst) * JOINT_FLOATS * 4;
     device.queue.writeBuffer(scene.jointBuffer, first, scene.joints.buffer, first, bytes);
@@ -1322,6 +1339,7 @@ export function releaseRenderScene(r: Renderer, scene: RenderScene): void {
   releaseBundleBatches(r.fpass);
   r.fpass.late = null;
   r.fpass.lines = null;
+  r.fpass.volumes = null;
   if (scene.lines !== null) scene.lines.ops.destroyLineRenderer(scene.lines);
   scene.effects = null;
   r.submitList[0] = null as unknown as GPUCommandBuffer;

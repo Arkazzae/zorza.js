@@ -53,6 +53,7 @@ import {
   dropVariants, ensureVariant, finishVariants, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
 } from './programs.ts';
 import type { GlEnvironmentBinding } from './environments.ts';
+import type { GlVolumes } from './volume-pass.ts';
 import { HOOK_ENGINE_NAMES } from '../hook-engine-names.ts';
 import type { HookDef } from '../hook-core.ts';
 import { hookTools, loadGlHookTools, usesHooks } from '../hook-tools.ts';
@@ -139,6 +140,7 @@ export interface GlSceneEffects {
 
 export interface GlRenderScene {
   readonly backend: 'webgl2';
+  volumes?: GlVolumes;
   /** The scene's memory scope: everything the scene created, released with it. */
   readonly mem: GpuMemory;
   readonly arena: MeshArena<GlBuffer>;

@@ -363,6 +363,14 @@ if (scene.pickLines(camera, view, x, y, hit, 2)) select(hit.handle, hit.kind, hi
 - Only visible sets created pickable take part, as they are drawn now: an `update` or `setWorld` is picked at once, a destroyed set never. The hit gives the set's `handle`, `kind` (`'point'` or `'segment'`), the `ordinal` of the point or segment in the draw range, the world `point` and its `depth` and pixel `distance`. Picking allocates nothing while no set changes.
 - `pickLines` throws in a scene created without `SceneOptions.lines` and returns false once the scene is destroyed.
 
+## Volumetric media
+
+Declare oriented density boxes in `SceneOptions.volumes`. Each has a fixed `size` in texels, a `position`, a `halfSize` in metres, an optional `rotation` quaternion, and a `medium` with linear `scattering` albedo, `extinction` per metre and optional `anisotropy` and linear `emission`. Box indices follow declaration order. The initial `density` is optional and defaults to zero. A `detail` grid multiplies the box density with a tile whose `scale` and `scroll` can change between frames.
+
+`scene.writeVolume(i, bytes)` replaces the full density. `scene.writeVolumeRegion(i, bytes, region)` writes a box of texels from a `Uint8Array`. The region has `x`, `y`, `z`, `width`, `height` and `depth`, and can specify `byteOffset`, `bytesPerRow` and `bytesPerSlice`. Extents and strides are checked before uploading. `setVolumePose(i, pose)` and `setVolumeMedium(i, medium)` update the box between frames.
+
+The pass clips the march at opaque scene depth, lights it with the scene's ambient cube and the first directional light, and applies HDR scene fog as it accumulates scattering. The [weather-map example](../../../examples/weather-map/index.html) combines cloud cover, damp ground mist and a docked control panel.
+
 ## Camera and Orbit camera
 
 ### `Camera`

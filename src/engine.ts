@@ -80,6 +80,8 @@ import type { Environment, EnvironmentOptions, EnvironmentSource } from './rende
 import type { BodyPoseSource } from './scene/body-bindings.ts';
 import type { LineSet, LineSetOptions } from './render/line-pass.ts';
 import type { LinesDesc } from './render/lines.ts';
+import type { VolumeDensityRegion } from './render/volume-density.ts';
+import type { VolumeMedium, VolumePose } from './render/volume-fields.ts';
 
 export type {
   SceneContent, MeshDesc, MorphDesc, SubmeshDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
@@ -92,6 +94,8 @@ export type { MeshInput, SubmeshInput } from './asset/mesh-builder.ts';
 export type { TextureImage, TexturePixels } from './render/content-types.ts';
 export type { BlockFormat, CompressedLevels } from './gpu/texture-levels.ts';
 export type { LinesDesc, PrimitiveKind } from './render/lines.ts';
+export type { VolumeDensityRegion, VolumeGridSize } from './render/volume-density.ts';
+export type { VolumeDesc, VolumeDetail, VolumeMedium, VolumePose } from './render/volume-fields.ts';
 export type { LineSet, LineSetHook, LineSetOptions } from './render/line-pass.ts';
 export { normalMapFromHeight } from './render/normal-map.ts';
 export type { HeightPixels, HeightSource, NormalMapOptions } from './render/normal-map.ts';
@@ -469,6 +473,11 @@ export interface Scene {
    * and its density at any time to update the next frame. The space is fixed at scene build.
    */
   readonly fog: Fog | null;
+  /** Write R8 density bytes to a volume declared in SceneOptions.volumes, in declaration order. */
+  writeVolume(volume: number, density: Uint8Array): void;
+  writeVolumeRegion(volume: number, density: Uint8Array, region: VolumeDensityRegion): void;
+  setVolumePose(volume: number, pose: VolumePose): void;
+  setVolumeMedium(volume: number, medium: VolumeMedium): void;
   /**
    * The hemisphere ambient light (ARCHITECTURE §23), three.js's HemisphereLight: irradiance intensity × mix(ground,
    * sky, ½·(n·direction) + ½), diffuse only, no shadows, added to the environment's. A plain record, always present
@@ -640,6 +649,16 @@ function wrapScene(
   let st: SceneState | null = { renderer, internal, dyn: internal.dynamic, att, anchors: createAnchors(), poseScratch: new Float64Array(7) };
   let lightCulling: LightCulling = internal.clusters.mode;
   let linePicker: LinePicker | null = null;
+  function volumeAt(index: number) {
+    const volumes = (st ?? destroyedScene('volume')).internal.volumes;
+    const field = volumes?.fields[index];
+    if (field === undefined || volumes === undefined) fail('volume index was not declared by this scene');
+    return field;
+  }
+  function writeVolume(index: number, density: Uint8Array, region?: VolumeDensityRegion): void {
+    const field = volumeAt(index);
+    st!.internal.volumes!.uploadBytes += field.density.write(density, region);
+  }
   const scene: Scene = {
     get destroyed() { return st === null; },
     // The WebGPU record, or the WebGL 2 one in its place (the getter's documentation says to check `backend`).
@@ -662,6 +681,10 @@ function wrapScene(
     },
     clearColor: internal.clearColor,
     fog: internal.fog,
+    writeVolume,
+    writeVolumeRegion: writeVolume,
+    setVolumePose(index, pose) { volumeAt(index).setPose(pose); },
+    setVolumeMedium(index, medium) { volumeAt(index).setMedium(medium); },
     ambient: internal.ambient,
     particles: fx !== null ? fx.api : null,
     get instancesAlive() { return st !== null ? st.dyn.alive - st.dyn.reserved : 0; },

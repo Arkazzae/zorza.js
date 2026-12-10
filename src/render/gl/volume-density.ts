@@ -6,7 +6,7 @@ export interface GlVolumeDensity {
   write(data: Uint8Array, region?: VolumeDensityRegion): number;
 }
 
-export function createGlVolumeDensity(owner: GlOwner, memory: GpuMemory, size: VolumeGridSize): GlVolumeDensity {
+export function createGlVolumeDensity(owner: GlOwner, memory: GpuMemory, size: VolumeGridSize, repeat = false): GlVolumeDensity {
   const { gl } = owner, { width, height, depth } = size;
   const grid = { width, height, depth };
   checkVolumeGridSize(grid, gl.getParameter(gl.MAX_3D_TEXTURE_SIZE));
@@ -15,9 +15,10 @@ export function createGlVolumeDensity(owner: GlOwner, memory: GpuMemory, size: V
   });
   gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+  const wrap = repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, wrap);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, wrap);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, wrap);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); // The renderer's texture upload convention.
   const upload = new VolumeDensityLayout();
   return {
