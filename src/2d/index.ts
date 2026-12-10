@@ -10,3 +10,4 @@ export {
 } from '../gpu/backend.ts';
 export type { ColorMap2D } from './color-map.ts';
 export type { TextureFormat2D } from './texture-formats.ts';
+export type { ChunkedSurface2D, ChunkedSurfaceOptions2D } from './chunked-surface.ts';
