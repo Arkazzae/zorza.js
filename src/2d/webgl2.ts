@@ -521,7 +521,7 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
       },
       async readTexture(target, out) {
         const { width, height } = target;
-        const buffer = target.readback ??= createGlBuffer(record, mem, '2D capture readback', width * height * 4, gl.PIXEL_PACK_BUFFER);
+        const buffer = target.readback ??= createGlBuffer(record, mem, '2D capture readback', width * height * 4, gl.PIXEL_PACK_BUFFER, gl.STREAM_READ);
         gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer.handle);
         gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
@@ -534,7 +534,9 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
         try {
           let status: GLenum;
           do {
-            await new Promise<void>(resolve => setTimeout(resolve, 0));
+            // Leave time for the copy before polling again. Repeated zero-delay
+            // polls reach the browser's nested-timer minimum before a large copy completes.
+            await new Promise<void>(resolve => setTimeout(resolve, 1));
             if (mem.released) throw new EngineError('2D engine was destroyed');
             if (record.lost || gl.isContextLost()) throw new EngineError('2D engine lost its WebGL 2 context');
             status = gl.clientWaitSync(fence, 0, 0);
