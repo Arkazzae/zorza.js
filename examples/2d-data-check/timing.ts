@@ -1,7 +1,7 @@
-import { createEngine2D, type BackendPreference } from '../../src/2d/index.ts';
+import { createEngine2D, type BackendPreference, type Stats2D } from '../../src/2d/index.ts';
 import { frames, readCanvas } from '../lifecycle/harness.ts';
 
-export async function timeData(canvas: HTMLCanvasElement, backend: BackendPreference, mode: string, width: number): Promise<object> {
+export async function timeData(canvas: HTMLCanvasElement, backend: BackendPreference, mode: string, width: number, sampleGpu = false): Promise<object> {
   const height = width * 9 / 16;
   const cells = width * height, nFrames = 12;
   const palette = new Uint8Array(256 * 32 * 4);
@@ -30,6 +30,7 @@ export async function timeData(canvas: HTMLCanvasElement, backend: BackendPrefer
 
   let observedBackend: string = mode === 'canvas2d' ? 'canvas2d' : backend;
   let draw: (frame: number) => void, dispose: () => void;
+  let stats: Stats2D | undefined;
   let bytesPerUpload = bytes.byteLength;
   if (mode === 'canvas2d') {
     canvas.width = width; canvas.height = height;
@@ -49,10 +50,11 @@ export async function timeData(canvas: HTMLCanvasElement, backend: BackendPrefer
   } else {
     const v060 = './v060/src/2d/index.js';
     const create = mode === 'rgba060' ? (await import(v060) as { createEngine2D: typeof createEngine2D }).createEngine2D : createEngine2D;
-    const engine = await create(canvas, { backend, onError: message => { throw new Error(message); } });
+    const engine = await create(canvas, { backend, timestamps: sampleGpu, onError: message => { throw new Error(message); } });
     engine.resize(width, height);
     const camera = engine.createCamera({ x: width / 2, y: height / 2 });
     observedBackend = engine.backend;
+    if (sampleGpu) stats = engine.stats;
     const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 1 });
     if (mode === 'map') {
       const texture = engine.createTexture({ width, height, format: 'rg8' });
@@ -73,7 +75,8 @@ export async function timeData(canvas: HTMLCanvasElement, backend: BackendPrefer
   const firstDrawMs = performance.now() - start;
   let firstFrameMs = 0;
   const cpu: number[] = [], intervals: number[] = [];
-  let tick = 0, previous = 0;
+  const gpuPass: number[] = [];
+  let tick = 0, previous = 0, sampledFrame = 0;
   let result: Uint8ClampedArray | undefined;
   await frames(now => {
     const startDraw = performance.now();
@@ -82,6 +85,10 @@ export async function timeData(canvas: HTMLCanvasElement, backend: BackendPrefer
     if (tick >= 24) {
       cpu.push(performance.now() - startDraw);
       intervals.push(now - previous);
+      if (stats && stats.gpuSampleFrame > sampledFrame && stats.gpuPassMs !== null) {
+        gpuPass.push(stats.gpuPassMs);
+        sampledFrame = stats.gpuSampleFrame;
+      }
     }
     previous = now;
     if (tick === 95) result = readCanvas(canvas);
@@ -104,6 +111,6 @@ export async function timeData(canvas: HTMLCanvasElement, backend: BackendPrefer
     mode, backend: observedBackend, glRenderer, width, height, firstDrawMs, firstFrameMs, bytesPerUpload, maxDiff,
     hash: Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join(''),
     frameP99Ms: percentile(intervals, 0.99), cpuMeanMs: cpu.reduce((sum, item) => sum + item, 0) / cpu.length,
-    cpuP99Ms: percentile(cpu, 0.99),
+    cpuP99Ms: percentile(cpu, 0.99), gpuSamples: gpuPass.length, gpuMs: percentile(gpuPass, 0.5),
   };
 }
