@@ -75,7 +75,9 @@ async function main(): Promise<void> {
   preview.width = width;
   preview.height = height;
   document.body.append(preview);
-  preview.getContext('2d')!.putImageData(new ImageData(shifted[0].pixels, width, height), 0, 0);
+  const image = new ImageData(width, height);
+  image.data.set(shifted[0].pixels);
+  preview.getContext('2d')!.putImageData(image, 0, 0);
   harness.stats.backend = backend;
   harness.stats.checks = checks;
   finishChecks();
