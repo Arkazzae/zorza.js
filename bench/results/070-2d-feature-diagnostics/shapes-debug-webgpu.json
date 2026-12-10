@@ -1,0 +1,473 @@
+{
+  "case": "shapes-debug",
+  "backend": "webgpu",
+  "revision": "23f36b0ac2ac96092170870c3d1838bb5898f0ee",
+  "baselineRevision": "ec9611e1ec3318190520be7695f78928c723dbff",
+  "harnessRevision": "23f36b0ac2ac96092170870c3d1838bb5898f0ee",
+  "harnessDirty": false,
+  "hash": "c86930fe95be988a39232adab1f8874997c57f43157ac443a1c53b910d058358",
+  "match": "exact",
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=896,504",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "hardware": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "glRenderer": null,
+  "pixi": "8.22.0",
+  "pixiFilters": null,
+  "strict": false,
+  "stopped": null,
+  "platform": "linux",
+  "os": "6.8.0-142-generic",
+  "arch": "x64",
+  "cpu": "AMD Ryzen 9 9900X 12-Core Processor",
+  "reps": 1,
+  "powerLimit": null,
+  "warmedFirstFrame": false,
+  "comparison": [
+    {
+      "metric": "cpuMeanMs",
+      "noise": null,
+      "validation": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 1,
+        "lower": 0,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "replay": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 1,
+        "lower": 0,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "margin": null,
+      "variants": [
+        {
+          "variant": "a",
+          "median": 0.13611119323306614,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "b",
+          "median": 0.11527772744496663,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "c",
+          "median": 0.1472221745385064,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "retained060",
+          "median": 0.18888884120517307,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "pixi",
+          "median": 0.805555542310079,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "canvas2d",
+          "median": 0.13750000794728598,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        }
+      ]
+    },
+    {
+      "metric": "frameP99Ms",
+      "noise": null,
+      "validation": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 0,
+        "lower": 1,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "replay": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 0,
+        "lower": 1,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "margin": null,
+      "variants": [
+        {
+          "variant": "a",
+          "median": 16.800000000000182,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "b",
+          "median": 16.800000000000182,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "c",
+          "median": 16.799999999999727,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "retained060",
+          "median": 16.800000000000182,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "pixi",
+          "median": 16.800000000000182,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "canvas2d",
+          "median": 16.799999999999727,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        }
+      ]
+    },
+    {
+      "metric": "firstFrameMs",
+      "noise": null,
+      "validation": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 0,
+        "lower": 1,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "replay": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 0,
+        "lower": 1,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "margin": null,
+      "variants": [
+        {
+          "variant": "a",
+          "median": 31.699999809265137,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "b",
+          "median": 28,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "c",
+          "median": 26.600000381469727,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "retained060",
+          "median": 30.5,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "pixi",
+          "median": 68.79999923706055,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "canvas2d",
+          "median": 1.1000003814697266,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        }
+      ]
+    }
+  ],
+  "samples": {
+    "a": [
+      {
+        "mode": "engine",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "hash": "c86930fe95be988a39232adab1f8874997c57f43157ac443a1c53b910d058358",
+        "cpuMeanMs": 0.13611119323306614,
+        "cpuP99Ms": 0.3000001907348633,
+        "frameP99Ms": 16.800000000000182,
+        "firstDrawMs": 1.5,
+        "firstFrameMs": 31.699999809265137,
+        "gpuSamples": 0,
+        "shapes": 2000,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 96000,
+        "health": {
+          "power": null
+        }
+      }
+    ],
+    "b": [
+      {
+        "mode": "engine",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "hash": "c86930fe95be988a39232adab1f8874997c57f43157ac443a1c53b910d058358",
+        "cpuMeanMs": 0.11527772744496663,
+        "cpuP99Ms": 0.3000001907348633,
+        "frameP99Ms": 16.800000000000182,
+        "firstDrawMs": 1.7000007629394531,
+        "firstFrameMs": 28,
+        "gpuSamples": 0,
+        "shapes": 2000,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 96000,
+        "health": {
+          "power": null
+        }
+      }
+    ],
+    "c": [
+      {
+        "mode": "engine",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "hash": "c86930fe95be988a39232adab1f8874997c57f43157ac443a1c53b910d058358",
+        "cpuMeanMs": 0.1472221745385064,
+        "cpuP99Ms": 0.3000001907348633,
+        "frameP99Ms": 16.799999999999727,
+        "firstDrawMs": 1.5,
+        "firstFrameMs": 26.600000381469727,
+        "gpuSamples": 0,
+        "shapes": 2000,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 96000,
+        "health": {
+          "power": null
+        }
+      }
+    ],
+    "retained060": [
+      {
+        "mode": "retained060",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "hash": "c86930fe95be988a39232adab1f8874997c57f43157ac443a1c53b910d058358",
+        "cpuMeanMs": 0.18888884120517307,
+        "cpuP99Ms": 0.5,
+        "frameP99Ms": 16.800000000000182,
+        "firstDrawMs": 2.1000003814697266,
+        "firstFrameMs": 30.5,
+        "gpuSamples": 0,
+        "shapes": 2000,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 112000,
+        "health": {
+          "power": null
+        }
+      }
+    ],
+    "pixi": [
+      {
+        "mode": "pixi",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "hash": "c86930fe95be988a39232adab1f8874997c57f43157ac443a1c53b910d058358",
+        "cpuMeanMs": 0.805555542310079,
+        "cpuP99Ms": 1.5,
+        "frameP99Ms": 16.800000000000182,
+        "firstDrawMs": 11,
+        "firstFrameMs": 68.79999923706055,
+        "gpuSamples": 0,
+        "health": {
+          "power": null
+        }
+      }
+    ],
+    "canvas2d": [
+      {
+        "mode": "canvas2d",
+        "backend": "canvas2d",
+        "glRenderer": null,
+        "hash": "c86930fe95be988a39232adab1f8874997c57f43157ac443a1c53b910d058358",
+        "cpuMeanMs": 0.13750000794728598,
+        "cpuP99Ms": 0.20000076293945312,
+        "frameP99Ms": 16.799999999999727,
+        "firstDrawMs": 1,
+        "firstFrameMs": 1.1000003814697266,
+        "gpuSamples": 0,
+        "health": {
+          "power": null
+        }
+      }
+    ]
+  }
+}
