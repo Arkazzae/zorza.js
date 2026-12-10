@@ -31,3 +31,22 @@ The first five Zorza A/B pairs set a per-fixture and per-backend margin using th
 | Minimap, split-screen and capture | `RenderTexture` and renderer extraction APIs provide the rendering and pixel-read paths. The multi-view and capture timings still need to be measured. |
 | Sprite hook | A custom `Shader` on a `Mesh` can express the contour effect. Both backend programs and matched input/sampling fixtures still need to be implemented. |
 | Fixed-rate stepping, camera fitting and DOM labels | The gate compares against the pilot's implementations. |
+
+## 0.7.0 feature workloads
+
+```sh
+node bench/render2d/features.ts --case chunks --backend webgpu
+node bench/render2d/features.ts --case shapes-debug --backend webgl2
+node bench/render2d/features.ts --case shapes-flow --backend webgpu
+node bench/render2d/features.ts --case blend-alpha10000 --backend webgpu
+node bench/render2d/features.ts --case blend-mixed10000 --backend webgpu
+node bench/render2d/features.ts --case bloom448 --backend webgpu
+node bench/render2d/features.ts --case bloom896 --backend webgl2
+```
+
+The feature runner measures 72 capped frames per fresh launch after 24 warm-up frames. It runs nine paired repetitions by default, waits for quiet machine telemetry, validates fixture-scoped A/A margins and reports first-draw and p99 CPU and frame timings. Pin the engine with `--ref <commit>`. Use `--reps 1 --diagnostic` for parity and instrumentation checks. The output includes partial samples if a strict launch stops.
+
+- `chunks` changes the top half of an 896 × 504 RG8 surface. It compares horizontal tile-run uploads with a full upload in the same format and dirty-rectangle Canvas2D recolouring. All three lanes check every output pixel against a CPU reference.
+- `shapes-debug` draws 2,000 packed debug segments through a shape batch, the 0.6.0 retained line pool, PixiJS Graphics and a Canvas2D path. The workload checks every output pixel. `shapes-flow` draws an arrow at each air cell in a 448 × 252 view. It checks occupied spans and empty margins because the paths, retained line heads and analytic shapes rasterize edge pixels differently.
+- The alpha sprite cases at 1,000 and 10,000 sprites compare with the 0.6.0 atlas path and require matching images. The mixed sprite cases compare alpha, add and multiply layers with three alpha layers at the same item count and validate their corresponding blend probe. These four cases report no regression when the native median stays within the validated margin.
+- The bloom cases use the same emission ramp and board at 448 × 252 and 896 × 504. PixiJS 8.22.0 uses `AdvancedBloomFilter` from pixi-filters 6.1.5. Its scale is calibrated to match the native increase in mean display luma in the unlit band around the board, within 0.5 channel units or 5% of the gain. The runner reports GPU busy time on WebGPU and elapsed GPU time on WebGL 2, with timestamps in separate measurement windows. It checks the extra native target bytes against the PixiJS filter's recorded pooled color allocations. The first PixiJS frame is calibrated before timing, so interpret its first-use figure in that context.
