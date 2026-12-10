@@ -12,4 +12,6 @@ Verified on Apple M5 (Mac17,3), Node 26.13.0 and Chrome 158.0.8127.36.
 
 The Node allocation probe for the camera update and orbit passed its 4 B/frame noise floor under both V8 configurations, with and without a safe area. The release timing gate is pending nine paired clean browser launches, a validated A/A margin, capped p99 frame intervals and first-frame timing.
 
+Run the timing gate with `node test/tools/gate-safe-area.ts --out <report.json>`. It animates the safe area of a 960 × 640 map orbit in both projections, compares with centred frames, and verifies equal draw counts, render route and framebuffer bytes. The one-group smoke completed on Linux on both backends. The release run uses the Mac on AC power.
+
 Run the fixture with `node tools/build.ts`, then `node tools/shot.ts --page examples/safe-area-check/index.html --mode plain --size 640x480 --frames 2` on WebGPU. Add `--url-params backend=webgl2` for WebGL 2. Run the numeric checks with `node --test test/scene/{camera,safe-area}.test.ts test/render/cluster-grid.test.ts`.
