@@ -28,6 +28,7 @@ export async function timeData(canvas: HTMLCanvasElement, backend: BackendPrefer
     for (let i = 0; i < cells; i++) packedPixels[i] = palettePixels[words[i * 2] + words[i * 2 + 1] * 256];
   }
 
+  let observedBackend: string = mode === 'canvas2d' ? 'canvas2d' : backend;
   let draw: (frame: number) => void, dispose: () => void;
   let bytesPerUpload = bytes.byteLength;
   if (mode === 'canvas2d') {
@@ -46,9 +47,12 @@ export async function timeData(canvas: HTMLCanvasElement, backend: BackendPrefer
     draw = frame => { paintOnCpu(frame); source.update(); renderer.render(scene); };
     dispose = () => renderer.destroy();
   } else {
-    const engine = await createEngine2D(canvas, { backend, onError: message => { throw new Error(message); } });
+    const v060 = './v060/src/2d/index.js';
+    const create = mode === 'rgba060' ? (await import(v060) as { createEngine2D: typeof createEngine2D }).createEngine2D : createEngine2D;
+    const engine = await create(canvas, { backend, onError: message => { throw new Error(message); } });
     engine.resize(width, height);
     const camera = engine.createCamera({ x: width / 2, y: height / 2 });
+    observedBackend = engine.backend;
     const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 1 });
     if (mode === 'map') {
       const texture = engine.createTexture({ width, height, format: 'rg8' });
@@ -67,11 +71,13 @@ export async function timeData(canvas: HTMLCanvasElement, backend: BackendPrefer
   const start = performance.now();
   draw(0);
   const firstDrawMs = performance.now() - start;
+  let firstFrameMs = 0;
   const cpu: number[] = [], intervals: number[] = [];
   let tick = 0, previous = 0;
   let result: Uint8ClampedArray | undefined;
   await frames(now => {
     const startDraw = performance.now();
+    if (tick === 0) firstFrameMs = startDraw - start;
     draw(tick % nFrames);
     if (tick >= 24) {
       cpu.push(performance.now() - startDraw);
@@ -86,13 +92,16 @@ export async function timeData(canvas: HTMLCanvasElement, backend: BackendPrefer
   for (let i = 0; i < bytes.length; i++) maxDiff = Math.max(maxDiff, Math.abs(bytes[i] - result![i]));
   if (maxDiff > 0) throw new Error(`data-texture raster differs by ${maxDiff} for ${mode}`);
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(result!)));
+  const gl = backend === 'webgl2' && mode !== 'canvas2d' ? canvas.getContext('webgl2') : null;
+  const info = gl?.getExtension('WEBGL_debug_renderer_info');
+  const glRenderer = gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null;
   dispose();
   const percentile = (values: number[], value: number): number => {
     values.sort((a, b) => a - b);
     return values[Math.ceil(values.length * value) - 1];
   };
   return {
-    mode, backend, width, height, firstDrawMs, bytesPerUpload, maxDiff,
+    mode, backend: observedBackend, glRenderer, width, height, firstDrawMs, firstFrameMs, bytesPerUpload, maxDiff,
     hash: Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join(''),
     frameP99Ms: percentile(intervals, 0.99), cpuMeanMs: cpu.reduce((sum, item) => sum + item, 0) / cpu.length,
     cpuP99Ms: percentile(cpu, 0.99),

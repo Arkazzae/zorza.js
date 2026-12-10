@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { build } from '../../tools/build.ts';
 import { judgePairedRatios, noiseMargin, pairedRatio } from '../../tools/bench/gate.ts';
 import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
-import { cleanTimingLaunch, readTimingHealth, type TimingHealth } from './browser-gate-health.ts';
+import { cleanTimingLaunch, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
 
 
 type Mode = 'a' | 'b' | 'c' | 'safe-area';

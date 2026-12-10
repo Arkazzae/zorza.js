@@ -1,4 +1,4 @@
-import { linuxDirtyReasons, powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
+import { linuxDirtyReasons, powerLimits, type LaunchMachine } from './machine.ts';
 
 export interface TimingHealth {
   readonly machine?: LaunchMachine;
