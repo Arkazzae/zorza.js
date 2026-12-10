@@ -1,0 +1,5815 @@
+{
+  "revision": "ec9611e1ec3318190520be7695f78928c723dbff",
+  "dirty": true,
+  "harnessRevision": "3772c61518b2a2d5a79d5b89cb378a8916a0a8ba",
+  "harnessDirty": false,
+  "platform": "darwin",
+  "osRelease": "27.0.0",
+  "architecture": "arm64",
+  "cpu": "Apple M5",
+  "chrome": "Chrome/158.0.8127.36",
+  "serveMode": "plain",
+  "pixi": "8.22.0",
+  "reps": 1,
+  "scenes": [
+    {
+      "scene": "surface448",
+      "backend": "webgpu",
+      "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+      "rows": [
+        {
+          "mode": "canvas2d",
+          "cpuMeanMs": 0.06250000993410747,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 2.1999999284744263,
+          "firstFrameMs": 1.5,
+          "warmedCpuP99Ms": 0.20000004768371582,
+          "uploadBytes": 21676032,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=448,252",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+              "powerLimit": "on battery",
+              "name": "surface448",
+              "mode": "canvas2d",
+              "width": 448,
+              "height": 252,
+              "observedBackend": "canvas2d",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 21676032,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 2.1999999284744263,
+              "firstFrameMs": 1.5,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.06250000993410747,
+                "median": 0.09999990463256836,
+                "p95": 0.20000004768371582,
+                "p99": 0.20000004768371582,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-a",
+          "cpuMeanMs": 0.3083333389626609,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.5,
+          "firstDrawMs": 33.60000002384186,
+          "firstFrameMs": 0.3999999761581421,
+          "warmedCpuP99Ms": 0.8000000715255737,
+          "uploadBytes": 21676032,
+          "instanceBytes": 0,
+          "targetBytes": 0,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=448,252",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+              "powerLimit": "on battery",
+              "name": "surface448",
+              "mode": "zorza",
+              "width": 448,
+              "height": 252,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 21676032,
+              "instanceBytes": 0,
+              "targetBytes": 0,
+              "initMs": 33.60000002384186,
+              "firstFrameMs": 0.3999999761581421,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.3083333389626609,
+                "median": 0.2999999523162842,
+                "p95": 0.8000000715255737,
+                "p99": 0.8000000715255737,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.33194444444445,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.5,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-b",
+          "cpuMeanMs": 0.3888888938559426,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 22.100000023841858,
+          "firstFrameMs": 0.3999999761581421,
+          "warmedCpuP99Ms": 0.8999999761581421,
+          "uploadBytes": 21676032,
+          "instanceBytes": 0,
+          "targetBytes": 0,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=448,252",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+              "powerLimit": "on battery",
+              "name": "surface448",
+              "mode": "zorza",
+              "width": 448,
+              "height": 252,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 21676032,
+              "instanceBytes": 0,
+              "targetBytes": 0,
+              "initMs": 22.100000023841858,
+              "firstFrameMs": 0.3999999761581421,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.3888888938559426,
+                "median": 0.3999999761581421,
+                "p95": 0.7999999523162842,
+                "p99": 0.8999999761581421,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.330555555555556,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-c",
+          "cpuMeanMs": 0.3930555648273892,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 53.40000009536743,
+          "firstFrameMs": 0.40000009536743164,
+          "warmedCpuP99Ms": 0.8000000715255737,
+          "uploadBytes": 21676032,
+          "instanceBytes": 0,
+          "targetBytes": 0,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=448,252",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+              "powerLimit": "on battery",
+              "name": "surface448",
+              "mode": "zorza",
+              "width": 448,
+              "height": 252,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 21676032,
+              "instanceBytes": 0,
+              "targetBytes": 0,
+              "initMs": 53.40000009536743,
+              "firstFrameMs": 0.40000009536743164,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.3930555648273892,
+                "median": 0.40000009536743164,
+                "p95": 0.8000000715255737,
+                "p99": 0.8000000715255737,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "pixi",
+          "cpuMeanMs": 0.4375,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 55.39999997615814,
+          "firstFrameMs": 3,
+          "warmedCpuP99Ms": 1,
+          "uploadBytes": 21676032,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=448,252",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+              "powerLimit": "on battery",
+              "name": "surface448",
+              "mode": "pixi",
+              "width": 448,
+              "height": 252,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": null,
+              "uploadBytes": 21676032,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 55.39999997615814,
+              "firstFrameMs": 3,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.4375,
+                "median": 0.5,
+                "p95": 0.9000000953674316,
+                "p99": 1,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.33194444444444,
+                "median": 33.299999999999955,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        }
+      ],
+      "gpu": [
+        {
+          "mode": "zorza",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=448,252",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+          "powerLimit": "on battery",
+          "name": "surface448",
+          "width": 448,
+          "height": 252,
+          "observedBackend": "webgpu",
+          "glRenderer": null,
+          "updates": 48,
+          "drawCalls": 1,
+          "uploadBytes": 21676032,
+          "instanceBytes": 0,
+          "targetBytes": 0,
+          "initMs": 52.299999952316284,
+          "firstFrameMs": 0.6000000238418579,
+          "cpuUploadMs": null,
+          "cpuDrawMs": null,
+          "cpu": {
+            "mean": 0.33888889186912113,
+            "median": 0.3999999761581421,
+            "p95": 0.7999999523162842,
+            "p99": 0.8000000715255737,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.330555555555556,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.40000000000009,
+            "count": 72
+          },
+          "gpuPassMs": {
+            "mean": 0.06553600000000001,
+            "median": 0.065536,
+            "p95": 0.262144,
+            "p99": 0.524288,
+            "count": 48
+          },
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        }
+      ],
+      "uploadProfile": [
+        {
+          "mode": "canvas2d",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=448,252",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+          "powerLimit": "on battery",
+          "name": "surface448",
+          "width": 448,
+          "height": 252,
+          "observedBackend": "canvas2d",
+          "glRenderer": null,
+          "updates": 48,
+          "drawCalls": 1,
+          "uploadBytes": 21676032,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "initMs": 19.59999990463257,
+          "firstFrameMs": 0.2999999523162842,
+          "cpuUploadMs": {
+            "mean": 0.037499999006589256,
+            "median": 0,
+            "p95": 0.10000002384185791,
+            "p99": 0.19999992847442627,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0,
+            "p99": 0,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 0.027777777777777776,
+            "median": 0,
+            "p95": 0.10000002384185791,
+            "p99": 0.19999992847442627,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.331944444444446,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.40000000000009,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        },
+        {
+          "mode": "zorza",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=448,252",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+          "powerLimit": "on battery",
+          "name": "surface448",
+          "width": 448,
+          "height": 252,
+          "observedBackend": "webgpu",
+          "glRenderer": null,
+          "updates": 48,
+          "drawCalls": 1,
+          "uploadBytes": 21676032,
+          "instanceBytes": 0,
+          "targetBytes": 0,
+          "initMs": 16.600000023841858,
+          "firstFrameMs": 0.40000009536743164,
+          "cpuUploadMs": {
+            "mean": 0.3958333358168602,
+            "median": 0.3999999761581421,
+            "p95": 0.6000000238418579,
+            "p99": 0.7000000476837158,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0.12708332389593124,
+            "median": 0.10000002384185791,
+            "p95": 0.20000004768371582,
+            "p99": 0.2999999523162842,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 0.3486111064751943,
+            "median": 0.2999999523162842,
+            "p95": 0.7999999523162842,
+            "p99": 0.8999999761581421,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.333333333333336,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.40000000000009,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        },
+        {
+          "mode": "pixi",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=448,252",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+          "powerLimit": "on battery",
+          "name": "surface448",
+          "width": 448,
+          "height": 252,
+          "observedBackend": "webgpu",
+          "glRenderer": null,
+          "updates": 48,
+          "drawCalls": null,
+          "uploadBytes": 21676032,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "initMs": 55.700000047683716,
+          "firstFrameMs": 3,
+          "cpuUploadMs": {
+            "mean": 0.14166666318972906,
+            "median": 0.10000002384185791,
+            "p95": 0.20000004768371582,
+            "p99": 0.20000004768371582,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0.08541665226221085,
+            "median": 0.10000002384185791,
+            "p95": 0.19999992847442627,
+            "p99": 0.19999992847442627,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 0.15138887696795994,
+            "median": 0.19999992847442627,
+            "p95": 0.30000007152557373,
+            "p99": 0.3999999761581421,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.331944444444446,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.40000000000009,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        }
+      ],
+      "cpuCalibration": {
+        "measuredMargin": null,
+        "margin": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "powerLimitsSeen": [
+          "on battery"
+        ]
+      },
+      "referenceToZorza": 0.20270273122062937,
+      "maxAaDifference": 0.0805555548932817
+    },
+    {
+      "scene": "surface448",
+      "backend": "webgl2",
+      "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+      "rows": [
+        {
+          "mode": "canvas2d",
+          "cpuMeanMs": 0.050000005298190646,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 18.299999952316284,
+          "firstFrameMs": 0.2999999523162842,
+          "warmedCpuP99Ms": 0.20000004768371582,
+          "uploadBytes": 21676032,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=448,252",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+              "powerLimit": "on battery",
+              "name": "surface448",
+              "mode": "canvas2d",
+              "width": 448,
+              "height": 252,
+              "observedBackend": "canvas2d",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 21676032,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 18.299999952316284,
+              "firstFrameMs": 0.2999999523162842,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.050000005298190646,
+                "median": 0,
+                "p95": 0.20000004768371582,
+                "p99": 0.20000004768371582,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-a",
+          "cpuMeanMs": 0.10000000397364299,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 57.5,
+          "firstFrameMs": 0.3999999761581421,
+          "warmedCpuP99Ms": 0.30000007152557373,
+          "uploadBytes": 21676032,
+          "instanceBytes": 0,
+          "targetBytes": 451584,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=448,252",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+              "powerLimit": "on battery",
+              "name": "surface448",
+              "mode": "zorza",
+              "width": 448,
+              "height": 252,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 21676032,
+              "instanceBytes": 0,
+              "targetBytes": 451584,
+              "initMs": 57.5,
+              "firstFrameMs": 0.3999999761581421,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.10000000397364299,
+                "median": 0.10000002384185791,
+                "p95": 0.20000004768371582,
+                "p99": 0.30000007152557373,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-b",
+          "cpuMeanMs": 0.08611110846201579,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 43.60000002384186,
+          "firstFrameMs": 0.3999999761581421,
+          "warmedCpuP99Ms": 0.30000007152557373,
+          "uploadBytes": 21676032,
+          "instanceBytes": 0,
+          "targetBytes": 451584,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=448,252",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+              "powerLimit": "on battery",
+              "name": "surface448",
+              "mode": "zorza",
+              "width": 448,
+              "height": 252,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 21676032,
+              "instanceBytes": 0,
+              "targetBytes": 451584,
+              "initMs": 43.60000002384186,
+              "firstFrameMs": 0.3999999761581421,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.08611110846201579,
+                "median": 0.10000002384185791,
+                "p95": 0.20000004768371582,
+                "p99": 0.30000007152557373,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-c",
+          "cpuMeanMs": 0.04722221361266242,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 39.89999997615814,
+          "firstFrameMs": 0.3999999761581421,
+          "warmedCpuP99Ms": 0.20000004768371582,
+          "uploadBytes": 21676032,
+          "instanceBytes": 0,
+          "targetBytes": 451584,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=448,252",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+              "powerLimit": "on battery",
+              "name": "surface448",
+              "mode": "zorza",
+              "width": 448,
+              "height": 252,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 21676032,
+              "instanceBytes": 0,
+              "targetBytes": 451584,
+              "initMs": 39.89999997615814,
+              "firstFrameMs": 0.3999999761581421,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.04722221361266242,
+                "median": 0,
+                "p95": 0.19999992847442627,
+                "p99": 0.20000004768371582,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.33194444444444,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "pixi",
+          "cpuMeanMs": 0.17916665805710685,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 49.5,
+          "firstFrameMs": 10.199999928474426,
+          "warmedCpuP99Ms": 1,
+          "uploadBytes": 21676032,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=448,252",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+              "powerLimit": "on battery",
+              "name": "surface448",
+              "mode": "pixi",
+              "width": 448,
+              "height": 252,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 48,
+              "drawCalls": null,
+              "uploadBytes": 21676032,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 49.5,
+              "firstFrameMs": 10.199999928474426,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.17916665805710685,
+                "median": 0.10000002384185791,
+                "p95": 0.7000000476837158,
+                "p99": 1,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.330555555555556,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        }
+      ],
+      "gpu": [],
+      "uploadProfile": [
+        {
+          "mode": "canvas2d",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=448,252",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+          "powerLimit": "on battery",
+          "name": "surface448",
+          "width": 448,
+          "height": 252,
+          "observedBackend": "canvas2d",
+          "glRenderer": null,
+          "updates": 48,
+          "drawCalls": 1,
+          "uploadBytes": 21676032,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "initMs": 3.799999952316284,
+          "firstFrameMs": 2.299999952316284,
+          "cpuUploadMs": {
+            "mean": 0.07500000298023224,
+            "median": 0.10000002384185791,
+            "p95": 0.20000004768371582,
+            "p99": 0.20000004768371582,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0.0020833338300387063,
+            "median": 0,
+            "p95": 0,
+            "p99": 0.10000002384185791,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 0.0527777804268731,
+            "median": 0,
+            "p95": 0.19999992847442627,
+            "p99": 0.30000007152557373,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.333333333333336,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.40000000000009,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        },
+        {
+          "mode": "zorza",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=448,252",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+          "powerLimit": "on battery",
+          "name": "surface448",
+          "width": 448,
+          "height": 252,
+          "observedBackend": "webgl2",
+          "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+          "updates": 48,
+          "drawCalls": 1,
+          "uploadBytes": 21676032,
+          "instanceBytes": 0,
+          "targetBytes": 451584,
+          "initMs": 15.800000071525574,
+          "firstFrameMs": 0.30000007152557373,
+          "cpuUploadMs": {
+            "mean": 0.08124998956918716,
+            "median": 0.09999990463256836,
+            "p95": 0.20000004768371582,
+            "p99": 0.2999999523162842,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0.0625,
+            "median": 0.09999990463256836,
+            "p95": 0.19999992847442627,
+            "p99": 0.20000004768371582,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 0.09583332637945811,
+            "median": 0.10000002384185791,
+            "p95": 0.20000004768371582,
+            "p99": 0.2999999523162842,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.33194444444445,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.40000000000009,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        },
+        {
+          "mode": "pixi",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=448,252",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+          "powerLimit": "on battery",
+          "name": "surface448",
+          "width": 448,
+          "height": 252,
+          "observedBackend": "webgl2",
+          "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+          "updates": 48,
+          "drawCalls": null,
+          "uploadBytes": 21676032,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "initMs": 47.200000047683716,
+          "firstFrameMs": 4,
+          "cpuUploadMs": {
+            "mean": 0.5541666547457377,
+            "median": 0.6000000238418579,
+            "p95": 0.7000000476837158,
+            "p99": 0.7999999523162842,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0.1541666661699613,
+            "median": 0.19999992847442627,
+            "p95": 0.2999999523162842,
+            "p99": 0.30000007152557373,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 0.4722222139437993,
+            "median": 0.5,
+            "p95": 0.8999999761581421,
+            "p99": 1,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.330555555555556,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.40000000000009,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        }
+      ],
+      "cpuCalibration": {
+        "measuredMargin": null,
+        "margin": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "powerLimitsSeen": [
+          "on battery"
+        ]
+      },
+      "referenceToZorza": 0.5000000331136902,
+      "maxAaDifference": 0.013888895511627197
+    },
+    {
+      "scene": "surface896",
+      "backend": "webgpu",
+      "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+      "rows": [
+        {
+          "mode": "canvas2d",
+          "cpuMeanMs": 0.13750000132454765,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 6.899999976158142,
+          "firstFrameMs": 0.3999999761581421,
+          "warmedCpuP99Ms": 0.3999999761581421,
+          "uploadBytes": 86704128,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+              "powerLimit": "on battery",
+              "name": "surface896",
+              "mode": "canvas2d",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "canvas2d",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 86704128,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 6.899999976158142,
+              "firstFrameMs": 0.3999999761581421,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.13750000132454765,
+                "median": 0.19999992847442627,
+                "p95": 0.30000007152557373,
+                "p99": 0.3999999761581421,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.330555555555556,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-a",
+          "cpuMeanMs": 1.083333330021964,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.5,
+          "firstDrawMs": 41.5,
+          "firstFrameMs": 0.8000000715255737,
+          "warmedCpuP99Ms": 2.100000023841858,
+          "uploadBytes": 86704128,
+          "instanceBytes": 0,
+          "targetBytes": 0,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+              "powerLimit": "on battery",
+              "name": "surface896",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 86704128,
+              "instanceBytes": 0,
+              "targetBytes": 0,
+              "initMs": 41.5,
+              "firstFrameMs": 0.8000000715255737,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 1.083333330021964,
+                "median": 1.100000023841858,
+                "p95": 2.100000023841858,
+                "p99": 2.100000023841858,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.33333333333334,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.5,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-b",
+          "cpuMeanMs": 1.1916666560702853,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 44.299999952316284,
+          "firstFrameMs": 0.8999999761581421,
+          "warmedCpuP99Ms": 2.3000000715255737,
+          "uploadBytes": 86704128,
+          "instanceBytes": 0,
+          "targetBytes": 0,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+              "powerLimit": "on battery",
+              "name": "surface896",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 86704128,
+              "instanceBytes": 0,
+              "targetBytes": 0,
+              "initMs": 44.299999952316284,
+              "firstFrameMs": 0.8999999761581421,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 1.1916666560702853,
+                "median": 1.100000023841858,
+                "p95": 2.299999952316284,
+                "p99": 2.3000000715255737,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.33194444444445,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-c",
+          "cpuMeanMs": 1.0277777877118852,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.5,
+          "firstDrawMs": 41.699999928474426,
+          "firstFrameMs": 0.8999999761581421,
+          "warmedCpuP99Ms": 2.3000000715255737,
+          "uploadBytes": 86704128,
+          "instanceBytes": 0,
+          "targetBytes": 0,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+              "powerLimit": "on battery",
+              "name": "surface896",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 86704128,
+              "instanceBytes": 0,
+              "targetBytes": 0,
+              "initMs": 41.699999928474426,
+              "firstFrameMs": 0.8999999761581421,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 1.0277777877118852,
+                "median": 0.8999999761581421,
+                "p95": 2.3000000715255737,
+                "p99": 2.3000000715255737,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.33333333333334,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.5,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "pixi",
+          "cpuMeanMs": 0.8194444378217062,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 40.299999952316284,
+          "firstFrameMs": 3.399999976158142,
+          "warmedCpuP99Ms": 2.5,
+          "uploadBytes": 86704128,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+              "powerLimit": "on battery",
+              "name": "surface896",
+              "mode": "pixi",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": null,
+              "uploadBytes": 86704128,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 40.299999952316284,
+              "firstFrameMs": 3.399999976158142,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.8194444378217062,
+                "median": 0.6000000238418579,
+                "p95": 2.399999976158142,
+                "p99": 2.5,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        }
+      ],
+      "gpu": [
+        {
+          "mode": "zorza",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+          "powerLimit": "on battery",
+          "name": "surface896",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "webgpu",
+          "glRenderer": null,
+          "updates": 48,
+          "drawCalls": 1,
+          "uploadBytes": 86704128,
+          "instanceBytes": 0,
+          "targetBytes": 0,
+          "initMs": 42.800000071525574,
+          "firstFrameMs": 0.9000000953674316,
+          "cpuUploadMs": null,
+          "cpuDrawMs": null,
+          "cpu": {
+            "mean": 0.9833333392937978,
+            "median": 0.7000000476837158,
+            "p95": 2.3000000715255737,
+            "p99": 2.399999976158142,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.330555555555556,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.5,
+            "count": 72
+          },
+          "gpuPassMs": {
+            "mean": 0.09557333333333333,
+            "median": 0.065536,
+            "p95": 0.131072,
+            "p99": 1.048576,
+            "count": 48
+          },
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        }
+      ],
+      "uploadProfile": [
+        {
+          "mode": "canvas2d",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+          "powerLimit": "on battery",
+          "name": "surface896",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "canvas2d",
+          "glRenderer": null,
+          "updates": 48,
+          "drawCalls": 1,
+          "uploadBytes": 86704128,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "initMs": 5,
+          "firstFrameMs": 0.2999999523162842,
+          "cpuUploadMs": {
+            "mean": 0.19375000397364298,
+            "median": 0.20000004768371582,
+            "p95": 0.30000007152557373,
+            "p99": 0.30000007152557373,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0,
+            "p99": 0,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 0.12916666931576198,
+            "median": 0.10000002384185791,
+            "p95": 0.30000007152557373,
+            "p99": 0.30000007152557373,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.33194444444444,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.40000000000009,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        },
+        {
+          "mode": "zorza",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+          "powerLimit": "on battery",
+          "name": "surface896",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "webgpu",
+          "glRenderer": null,
+          "updates": 48,
+          "drawCalls": 1,
+          "uploadBytes": 86704128,
+          "instanceBytes": 0,
+          "targetBytes": 0,
+          "initMs": 13.200000047683716,
+          "firstFrameMs": 0.8000000715255737,
+          "cpuUploadMs": {
+            "mean": 0.9395833189288775,
+            "median": 0.5,
+            "p95": 2.100000023841858,
+            "p99": 2.100000023841858,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0.10000001390775044,
+            "median": 0.10000002384185791,
+            "p95": 0.20000004768371582,
+            "p99": 0.30000007152557373,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 0.6944444444444444,
+            "median": 0.5,
+            "p95": 2.299999952316284,
+            "p99": 2.3000000715255737,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.330555555555556,
+            "median": 33.30000000000007,
+            "p95": 33.40000000000009,
+            "p99": 33.5,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        },
+        {
+          "mode": "pixi",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+          "powerLimit": "on battery",
+          "name": "surface896",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "webgpu",
+          "glRenderer": null,
+          "updates": 48,
+          "drawCalls": null,
+          "uploadBytes": 86704128,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "initMs": 45.199999928474426,
+          "firstFrameMs": 3.1999999284744263,
+          "cpuUploadMs": {
+            "mean": 1.4500000129143398,
+            "median": 1.7000000476837158,
+            "p95": 2.200000047683716,
+            "p99": 2.200000047683716,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0.25208332141240436,
+            "median": 0.2999999523162842,
+            "p95": 0.3999999761581421,
+            "p99": 0.5,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 1.134722222884496,
+            "median": 1,
+            "p95": 2.5,
+            "p99": 2.600000023841858,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.33333333333334,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.40000000000009,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        }
+      ],
+      "cpuCalibration": {
+        "measuredMargin": null,
+        "margin": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "powerLimitsSeen": [
+          "on battery"
+        ]
+      },
+      "referenceToZorza": 0.12692307853369553,
+      "maxAaDifference": 0.10833332604832124
+    },
+    {
+      "scene": "surface896",
+      "backend": "webgl2",
+      "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+      "rows": [
+        {
+          "mode": "canvas2d",
+          "cpuMeanMs": 0.03472223050064511,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 2.200000047683716,
+          "firstFrameMs": 1.2999999523162842,
+          "warmedCpuP99Ms": 0.20000004768371582,
+          "uploadBytes": 86704128,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+              "powerLimit": "on battery",
+              "name": "surface896",
+              "mode": "canvas2d",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "canvas2d",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 86704128,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 2.200000047683716,
+              "firstFrameMs": 1.2999999523162842,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.03472223050064511,
+                "median": 0,
+                "p95": 0.10000002384185791,
+                "p99": 0.20000004768371582,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-a",
+          "cpuMeanMs": 0.050000008609559804,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 14.100000023841858,
+          "firstFrameMs": 0.5,
+          "warmedCpuP99Ms": 0.20000004768371582,
+          "uploadBytes": 86704128,
+          "instanceBytes": 0,
+          "targetBytes": 1806336,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+              "powerLimit": "on battery",
+              "name": "surface896",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 86704128,
+              "instanceBytes": 0,
+              "targetBytes": 1806336,
+              "initMs": 14.100000023841858,
+              "firstFrameMs": 0.5,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.050000008609559804,
+                "median": 0,
+                "p95": 0.20000004768371582,
+                "p99": 0.20000004768371582,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.33194444444445,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-b",
+          "cpuMeanMs": 0.058333322405815125,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.5,
+          "firstDrawMs": 15.899999976158142,
+          "firstFrameMs": 0.7999999523162842,
+          "warmedCpuP99Ms": 0.20000004768371582,
+          "uploadBytes": 86704128,
+          "instanceBytes": 0,
+          "targetBytes": 1806336,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+              "powerLimit": "on battery",
+              "name": "surface896",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 86704128,
+              "instanceBytes": 0,
+              "targetBytes": 1806336,
+              "initMs": 15.899999976158142,
+              "firstFrameMs": 0.7999999523162842,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.058333322405815125,
+                "median": 0.09999990463256836,
+                "p95": 0.10000002384185791,
+                "p99": 0.20000004768371582,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.333333333333336,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.5,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-c",
+          "cpuMeanMs": 0.05833334392971463,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.5,
+          "firstDrawMs": 37.699999928474426,
+          "firstFrameMs": 0.6999999284744263,
+          "warmedCpuP99Ms": 0.20000004768371582,
+          "uploadBytes": 86704128,
+          "instanceBytes": 0,
+          "targetBytes": 1806336,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+              "powerLimit": "on battery",
+              "name": "surface896",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 86704128,
+              "instanceBytes": 0,
+              "targetBytes": 1806336,
+              "initMs": 37.699999928474426,
+              "firstFrameMs": 0.6999999284744263,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.05833334392971463,
+                "median": 0.09999990463256836,
+                "p95": 0.20000004768371582,
+                "p99": 0.20000004768371582,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.33055555555555,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.5,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "pixi",
+          "cpuMeanMs": 0.4972222215599484,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 58.299999952316284,
+          "firstFrameMs": 6.600000023841858,
+          "warmedCpuP99Ms": 0.8999999761581421,
+          "uploadBytes": 86704128,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+              "powerLimit": "on battery",
+              "name": "surface896",
+              "mode": "pixi",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 48,
+              "drawCalls": null,
+              "uploadBytes": 86704128,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 58.299999952316284,
+              "firstFrameMs": 6.600000023841858,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.4972222215599484,
+                "median": 0.6999999284744263,
+                "p95": 0.8000000715255737,
+                "p99": 0.8999999761581421,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.33194444444445,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        }
+      ],
+      "gpu": [],
+      "uploadProfile": [
+        {
+          "mode": "canvas2d",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+          "powerLimit": "on battery",
+          "name": "surface896",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "canvas2d",
+          "glRenderer": null,
+          "updates": 48,
+          "drawCalls": 1,
+          "uploadBytes": 86704128,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "initMs": 4,
+          "firstFrameMs": 0.7000000476837158,
+          "cpuUploadMs": {
+            "mean": 0.05208334575096766,
+            "median": 0,
+            "p95": 0.10000002384185791,
+            "p99": 0.20000004768371582,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0,
+            "p99": 0,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 0.03472223050064511,
+            "median": 0,
+            "p95": 0.10000002384185791,
+            "p99": 0.20000004768371582,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.333333333333336,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.5,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        },
+        {
+          "mode": "zorza",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+          "powerLimit": "on battery",
+          "name": "surface896",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "webgl2",
+          "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+          "updates": 48,
+          "drawCalls": 1,
+          "uploadBytes": 86704128,
+          "instanceBytes": 0,
+          "targetBytes": 1806336,
+          "initMs": 45.89999997615814,
+          "firstFrameMs": 0.5,
+          "cpuUploadMs": {
+            "mean": 0.0625,
+            "median": 0.09999990463256836,
+            "p95": 0.10000002384185791,
+            "p99": 0.19999992847442627,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0.02291667213042577,
+            "median": 0,
+            "p95": 0.10000002384185791,
+            "p99": 0.10000002384185791,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 0.05694444808695051,
+            "median": 0,
+            "p95": 0.20000004768371582,
+            "p99": 0.20000004768371582,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.331944444444446,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.5,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        },
+        {
+          "mode": "pixi",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+          "powerLimit": "on battery",
+          "name": "surface896",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "webgl2",
+          "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+          "updates": 48,
+          "drawCalls": null,
+          "uploadBytes": 86704128,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "initMs": 46,
+          "firstFrameMs": 4.5,
+          "cpuUploadMs": {
+            "mean": 0.5416666492819786,
+            "median": 0.5,
+            "p95": 0.6000000238418579,
+            "p99": 0.7000000476837158,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0.04791665573914846,
+            "median": 0,
+            "p95": 0.10000002384185791,
+            "p99": 0.20000004768371582,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 0.3930555366807514,
+            "median": 0.5,
+            "p95": 0.6999999284744263,
+            "p99": 0.7999999523162842,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.33194444444444,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.40000000000009,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        }
+      ],
+      "cpuCalibration": {
+        "measuredMargin": null,
+        "margin": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "powerLimitsSeen": [
+          "on battery"
+        ]
+      },
+      "referenceToZorza": 0.6944444904356748,
+      "maxAaDifference": 0.00833331379625532
+    },
+    {
+      "scene": "patch896",
+      "backend": "webgpu",
+      "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+      "rows": [
+        {
+          "mode": "canvas2d",
+          "cpuMeanMs": 0.015277778108914694,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 1.100000023841858,
+          "firstFrameMs": 0.5,
+          "warmedCpuP99Ms": 0.10000002384185791,
+          "uploadBytes": 239616,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+              "powerLimit": "on battery",
+              "name": "patch896",
+              "mode": "canvas2d",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "canvas2d",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 239616,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 1.100000023841858,
+              "firstFrameMs": 0.5,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.015277778108914694,
+                "median": 0,
+                "p95": 0.10000002384185791,
+                "p99": 0.10000002384185791,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.333333333333336,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-a",
+          "cpuMeanMs": 0.33472222255335915,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.5,
+          "firstDrawMs": 34.60000002384186,
+          "firstFrameMs": 1.100000023841858,
+          "warmedCpuP99Ms": 0.6000000238418579,
+          "uploadBytes": 86704128,
+          "instanceBytes": 0,
+          "targetBytes": 0,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+              "powerLimit": "on battery",
+              "name": "patch896",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 86704128,
+              "instanceBytes": 0,
+              "targetBytes": 0,
+              "initMs": 34.60000002384186,
+              "firstFrameMs": 1.100000023841858,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.33472222255335915,
+                "median": 0.5,
+                "p95": 0.6000000238418579,
+                "p99": 0.6000000238418579,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.5,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-b",
+          "cpuMeanMs": 0.8375000009934107,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.5,
+          "firstDrawMs": 31.200000047683716,
+          "firstFrameMs": 0.8999999761581421,
+          "warmedCpuP99Ms": 2.3000000715255737,
+          "uploadBytes": 86704128,
+          "instanceBytes": 0,
+          "targetBytes": 0,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+              "powerLimit": "on battery",
+              "name": "patch896",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 86704128,
+              "instanceBytes": 0,
+              "targetBytes": 0,
+              "initMs": 31.200000047683716,
+              "firstFrameMs": 0.8999999761581421,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.8375000009934107,
+                "median": 0.5,
+                "p95": 2.3000000715255737,
+                "p99": 2.3000000715255737,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.5,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-c",
+          "cpuMeanMs": 0.7569444378217062,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.5,
+          "firstDrawMs": 24,
+          "firstFrameMs": 1,
+          "warmedCpuP99Ms": 2.3000000715255737,
+          "uploadBytes": 86704128,
+          "instanceBytes": 0,
+          "targetBytes": 0,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+              "powerLimit": "on battery",
+              "name": "patch896",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 86704128,
+              "instanceBytes": 0,
+              "targetBytes": 0,
+              "initMs": 24,
+              "firstFrameMs": 1,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.7569444378217062,
+                "median": 0.5999999046325684,
+                "p95": 2.299999952316284,
+                "p99": 2.3000000715255737,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.5,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "pixi",
+          "cpuMeanMs": 1.3194444510671828,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.5,
+          "firstDrawMs": 42.799999952316284,
+          "firstFrameMs": 3.299999952316284,
+          "warmedCpuP99Ms": 2.600000023841858,
+          "uploadBytes": 86704128,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+              "powerLimit": "on battery",
+              "name": "patch896",
+              "mode": "pixi",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": null,
+              "uploadBytes": 86704128,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 42.799999952316284,
+              "firstFrameMs": 3.299999952316284,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 1.3194444510671828,
+                "median": 1.7000000476837158,
+                "p95": 2.5,
+                "p99": 2.600000023841858,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.5,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "region",
+          "cpuMeanMs": 0.14861110515064663,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.5,
+          "firstDrawMs": 37.10000002384186,
+          "firstFrameMs": 0.7000000476837158,
+          "warmedCpuP99Ms": 0.5,
+          "uploadBytes": 239616,
+          "instanceBytes": 0,
+          "targetBytes": 0,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+              "powerLimit": "on battery",
+              "name": "patch896",
+              "mode": "region",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 239616,
+              "instanceBytes": 0,
+              "targetBytes": 0,
+              "initMs": 37.10000002384186,
+              "firstFrameMs": 0.7000000476837158,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.14861110515064663,
+                "median": 0.10000002384185791,
+                "p95": 0.3999999761581421,
+                "p99": 0.5,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.33194444444444,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.5,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        }
+      ],
+      "gpu": [
+        {
+          "mode": "zorza",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+          "powerLimit": "on battery",
+          "name": "patch896",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "webgpu",
+          "glRenderer": null,
+          "updates": 48,
+          "drawCalls": 1,
+          "uploadBytes": 86704128,
+          "instanceBytes": 0,
+          "targetBytes": 0,
+          "initMs": 30.5,
+          "firstFrameMs": 0.8000000715255737,
+          "cpuUploadMs": null,
+          "cpuDrawMs": null,
+          "cpu": {
+            "mean": 0.9875000036425061,
+            "median": 1,
+            "p95": 2.299999952316284,
+            "p99": 2.3000000715255737,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.331944444444446,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.40000000000009,
+            "count": 72
+          },
+          "gpuPassMs": {
+            "mean": 0.08328533333333334,
+            "median": 0.065536,
+            "p95": 0.131072,
+            "p99": 0.196608,
+            "count": 48
+          },
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        },
+        {
+          "mode": "region",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+          "powerLimit": "on battery",
+          "name": "patch896",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "webgpu",
+          "glRenderer": null,
+          "updates": 48,
+          "drawCalls": 1,
+          "uploadBytes": 239616,
+          "instanceBytes": 0,
+          "targetBytes": 0,
+          "initMs": 39.39999997615814,
+          "firstFrameMs": 0.8999999761581421,
+          "cpuUploadMs": null,
+          "cpuDrawMs": null,
+          "cpu": {
+            "mean": 0.20000000132454765,
+            "median": 0.20000004768371582,
+            "p95": 0.40000009536743164,
+            "p99": 0.5,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.331944444444446,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.40000000000009,
+            "count": 72
+          },
+          "gpuPassMs": {
+            "mean": 0.08192,
+            "median": 0.065536,
+            "p95": 0.131072,
+            "p99": 0.131072,
+            "count": 48
+          },
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        }
+      ],
+      "uploadProfile": [
+        {
+          "mode": "canvas2d",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+          "powerLimit": "on battery",
+          "name": "patch896",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "canvas2d",
+          "glRenderer": null,
+          "updates": 48,
+          "drawCalls": 1,
+          "uploadBytes": 239616,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "initMs": 7.5,
+          "firstFrameMs": 0.40000009536743164,
+          "cpuUploadMs": {
+            "mean": 0.05000000695387522,
+            "median": 0,
+            "p95": 0.10000002384185791,
+            "p99": 0.20000004768371582,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0,
+            "p99": 0,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 0.03333333796925015,
+            "median": 0,
+            "p95": 0.10000002384185791,
+            "p99": 0.20000004768371582,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.33333333333334,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.40000000000009,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        },
+        {
+          "mode": "zorza",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+          "powerLimit": "on battery",
+          "name": "patch896",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "webgpu",
+          "glRenderer": null,
+          "updates": 48,
+          "drawCalls": 1,
+          "uploadBytes": 86704128,
+          "instanceBytes": 0,
+          "targetBytes": 0,
+          "initMs": 30.700000047683716,
+          "firstFrameMs": 0.8999999761581421,
+          "cpuUploadMs": {
+            "mean": 1.5333333363135655,
+            "median": 1.899999976158142,
+            "p95": 2.100000023841858,
+            "p99": 2.100000023841858,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0.1645833303531011,
+            "median": 0.19999992847442627,
+            "p95": 0.2999999523162842,
+            "p99": 0.2999999523162842,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 1.1319444444444444,
+            "median": 1,
+            "p95": 2.3000000715255737,
+            "p99": 2.399999976158142,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.333333333333336,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.5,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        },
+        {
+          "mode": "pixi",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+          "powerLimit": "on battery",
+          "name": "patch896",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "webgpu",
+          "glRenderer": null,
+          "updates": 48,
+          "drawCalls": null,
+          "uploadBytes": 86704128,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "initMs": 247,
+          "firstFrameMs": 3.6999999284744263,
+          "cpuUploadMs": {
+            "mean": 1.4312499985098839,
+            "median": 1.899999976158142,
+            "p95": 2.100000023841858,
+            "p99": 2.100000023841858,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0.2916666641831398,
+            "median": 0.3999999761581421,
+            "p95": 0.5,
+            "p99": 0.5,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 1.1486111084620159,
+            "median": 0.8999999761581421,
+            "p95": 2.5,
+            "p99": 2.600000023841858,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.331944444444446,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.40000000000009,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        },
+        {
+          "mode": "region",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+          "powerLimit": "on battery",
+          "name": "patch896",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "webgpu",
+          "glRenderer": null,
+          "updates": 48,
+          "drawCalls": 1,
+          "uploadBytes": 239616,
+          "instanceBytes": 0,
+          "targetBytes": 0,
+          "initMs": 41.299999952316284,
+          "firstFrameMs": 1,
+          "cpuUploadMs": {
+            "mean": 0.06041666120290756,
+            "median": 0,
+            "p95": 0.20000004768371582,
+            "p99": 0.2999999523162842,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0.05624999354283015,
+            "median": 0.09999990463256836,
+            "p95": 0.10000002384185791,
+            "p99": 0.20000004768371582,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 0.07777776983049181,
+            "median": 0.09999990463256836,
+            "p95": 0.2999999523162842,
+            "p99": 0.40000009536743164,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.331944444444446,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.40000000000009,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        }
+      ],
+      "cpuCalibration": {
+        "measuredMargin": null,
+        "margin": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "powerLimitsSeen": [
+          "on battery"
+        ]
+      },
+      "referenceToZorza": 0.04564315447110541,
+      "maxAaDifference": 0.5027777784400516
+    },
+    {
+      "scene": "patch896",
+      "backend": "webgl2",
+      "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+      "rows": [
+        {
+          "mode": "canvas2d",
+          "cpuMeanMs": 0.0347222238779068,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 2.8000000715255737,
+          "firstFrameMs": 2,
+          "warmedCpuP99Ms": 0.20000004768371582,
+          "uploadBytes": 239616,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+              "powerLimit": "on battery",
+              "name": "patch896",
+              "mode": "canvas2d",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "canvas2d",
+              "glRenderer": null,
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 239616,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 2.8000000715255737,
+              "firstFrameMs": 2,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.0347222238779068,
+                "median": 0,
+                "p95": 0.10000002384185791,
+                "p99": 0.20000004768371582,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.330555555555556,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-a",
+          "cpuMeanMs": 0.1513888802793291,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 14.600000023841858,
+          "firstFrameMs": 0.5,
+          "warmedCpuP99Ms": 0.5,
+          "uploadBytes": 86704128,
+          "instanceBytes": 0,
+          "targetBytes": 1806336,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+              "powerLimit": "on battery",
+              "name": "patch896",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 86704128,
+              "instanceBytes": 0,
+              "targetBytes": 1806336,
+              "initMs": 14.600000023841858,
+              "firstFrameMs": 0.5,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.1513888802793291,
+                "median": 0.10000002384185791,
+                "p95": 0.3999999761581421,
+                "p99": 0.5,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.33194444444445,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-b",
+          "cpuMeanMs": 0.058333329028553434,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 22,
+          "firstFrameMs": 0.5,
+          "warmedCpuP99Ms": 0.20000004768371582,
+          "uploadBytes": 86704128,
+          "instanceBytes": 0,
+          "targetBytes": 1806336,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+              "powerLimit": "on battery",
+              "name": "patch896",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 86704128,
+              "instanceBytes": 0,
+              "targetBytes": 1806336,
+              "initMs": 22,
+              "firstFrameMs": 0.5,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.058333329028553434,
+                "median": 0,
+                "p95": 0.19999992847442627,
+                "p99": 0.20000004768371582,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-c",
+          "cpuMeanMs": 0.051388891206847295,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 16.700000047683716,
+          "firstFrameMs": 0.5,
+          "warmedCpuP99Ms": 0.20000004768371582,
+          "uploadBytes": 86704128,
+          "instanceBytes": 0,
+          "targetBytes": 1806336,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+              "powerLimit": "on battery",
+              "name": "patch896",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 86704128,
+              "instanceBytes": 0,
+              "targetBytes": 1806336,
+              "initMs": 16.700000047683716,
+              "firstFrameMs": 0.5,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.051388891206847295,
+                "median": 0,
+                "p95": 0.10000002384185791,
+                "p99": 0.20000004768371582,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.333333333333336,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "pixi",
+          "cpuMeanMs": 0.668055557542377,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 45.799999952316284,
+          "firstFrameMs": 4.700000047683716,
+          "warmedCpuP99Ms": 2.8000000715255737,
+          "uploadBytes": 86704128,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+              "powerLimit": "on battery",
+              "name": "patch896",
+              "mode": "pixi",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 48,
+              "drawCalls": null,
+              "uploadBytes": 86704128,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 45.799999952316284,
+              "firstFrameMs": 4.700000047683716,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.668055557542377,
+                "median": 0.6000000238418579,
+                "p95": 2.3000000715255737,
+                "p99": 2.8000000715255737,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "region",
+          "cpuMeanMs": 0.04166666997803582,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 9,
+          "firstFrameMs": 0.3999999761581421,
+          "warmedCpuP99Ms": 0.20000004768371582,
+          "uploadBytes": 239616,
+          "instanceBytes": 0,
+          "targetBytes": 1806336,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+              "powerLimit": "on battery",
+              "name": "patch896",
+              "mode": "region",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 48,
+              "drawCalls": 1,
+              "uploadBytes": 239616,
+              "instanceBytes": 0,
+              "targetBytes": 1806336,
+              "initMs": 9,
+              "firstFrameMs": 0.3999999761581421,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.04166666997803582,
+                "median": 0,
+                "p95": 0.20000004768371582,
+                "p99": 0.20000004768371582,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        }
+      ],
+      "gpu": [],
+      "uploadProfile": [
+        {
+          "mode": "canvas2d",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+          "powerLimit": "on battery",
+          "name": "patch896",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "canvas2d",
+          "glRenderer": null,
+          "updates": 48,
+          "drawCalls": 1,
+          "uploadBytes": 239616,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "initMs": 10.100000023841858,
+          "firstFrameMs": 0.30000007152557373,
+          "cpuUploadMs": {
+            "mean": 0.06666666517655055,
+            "median": 0.09999990463256836,
+            "p95": 0.19999992847442627,
+            "p99": 0.20000004768371582,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0.004166665176550548,
+            "median": 0,
+            "p95": 0,
+            "p99": 0.10000002384185791,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 0.051388884584108986,
+            "median": 0,
+            "p95": 0.19999992847442627,
+            "p99": 0.20000004768371582,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.33194444444445,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.5,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        },
+        {
+          "mode": "zorza",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+          "powerLimit": "on battery",
+          "name": "patch896",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "webgl2",
+          "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+          "updates": 48,
+          "drawCalls": 1,
+          "uploadBytes": 86704128,
+          "instanceBytes": 0,
+          "targetBytes": 1806336,
+          "initMs": 37.799999952316284,
+          "firstFrameMs": 0.2999999523162842,
+          "cpuUploadMs": {
+            "mean": 0.17708334078391394,
+            "median": 0.20000004768371582,
+            "p95": 0.2999999523162842,
+            "p99": 0.40000009536743164,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0.06875000397364299,
+            "median": 0.10000002384185791,
+            "p95": 0.19999992847442627,
+            "p99": 0.20000004768371582,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 0.16805556250943077,
+            "median": 0.10000002384185791,
+            "p95": 0.3999999761581421,
+            "p99": 0.5,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.331944444444446,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.40000000000009,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        },
+        {
+          "mode": "pixi",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+          "powerLimit": "on battery",
+          "name": "patch896",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "webgl2",
+          "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+          "updates": 48,
+          "drawCalls": null,
+          "uploadBytes": 86704128,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "initMs": 42.60000002384186,
+          "firstFrameMs": 4.300000071525574,
+          "cpuUploadMs": {
+            "mean": 1.864583323399226,
+            "median": 2,
+            "p95": 3,
+            "p99": 3.100000023841858,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0.15833333631356558,
+            "median": 0.19999992847442627,
+            "p95": 0.2999999523162842,
+            "p99": 0.30000007152557373,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 1.3486111064751942,
+            "median": 1.5,
+            "p95": 3.1999999284744263,
+            "p99": 3.299999952316284,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.333333333333336,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.40000000000009,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        },
+        {
+          "mode": "region",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+          "powerLimit": "on battery",
+          "name": "patch896",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "webgl2",
+          "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+          "updates": 48,
+          "drawCalls": 1,
+          "uploadBytes": 239616,
+          "instanceBytes": 0,
+          "targetBytes": 1806336,
+          "initMs": 10.400000095367432,
+          "firstFrameMs": 0.40000009536743164,
+          "cpuUploadMs": {
+            "mean": 0.04166665921608607,
+            "median": 0,
+            "p95": 0.10000002384185791,
+            "p99": 0.20000004768371582,
+            "count": 48
+          },
+          "cpuDrawMs": {
+            "mean": 0.07499998807907104,
+            "median": 0.09999990463256836,
+            "p95": 0.19999992847442627,
+            "p99": 0.20000004768371582,
+            "count": 48
+          },
+          "cpu": {
+            "mean": 0.07777776486343807,
+            "median": 0.09999990463256836,
+            "p95": 0.20000004768371582,
+            "p99": 0.20000004768371582,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.333333333333336,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.5,
+            "count": 72
+          },
+          "gpuPassMs": null,
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        }
+      ],
+      "cpuCalibration": {
+        "measuredMargin": null,
+        "margin": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "powerLimitsSeen": [
+          "on battery"
+        ]
+      },
+      "referenceToZorza": 0.22935782214546066,
+      "maxAaDifference": 0.09305555125077566
+    },
+    {
+      "scene": "atlas1000",
+      "backend": "webgpu",
+      "pixelHash": "63c229a91c3b4e64bd97715aac2924f4bd6b5fd7f239867eca3a6ae8f47fa210",
+      "rows": [
+        {
+          "mode": "canvas2d",
+          "cpuMeanMs": 0.8583333277040057,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 23.300000071525574,
+          "firstFrameMs": 0.5,
+          "warmedCpuP99Ms": 1.600000023841858,
+          "uploadBytes": 0,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "63c229a91c3b4e64bd97715aac2924f4bd6b5fd7f239867eca3a6ae8f47fa210",
+              "powerLimit": "on battery",
+              "name": "atlas1000",
+              "mode": "canvas2d",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "canvas2d",
+              "glRenderer": null,
+              "updates": 72,
+              "drawCalls": 1000,
+              "uploadBytes": 0,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 23.300000071525574,
+              "firstFrameMs": 0.5,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.8583333277040057,
+                "median": 0.6000000238418579,
+                "p95": 1.5,
+                "p99": 1.600000023841858,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.330555555555556,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-a",
+          "cpuMeanMs": 0.386111103826099,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.5,
+          "firstDrawMs": 55.60000002384186,
+          "firstFrameMs": 0.8999999761581421,
+          "warmedCpuP99Ms": 1,
+          "uploadBytes": 0,
+          "instanceBytes": 4032000,
+          "targetBytes": 0,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "63c229a91c3b4e64bd97715aac2924f4bd6b5fd7f239867eca3a6ae8f47fa210",
+              "powerLimit": "on battery",
+              "name": "atlas1000",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 72,
+              "drawCalls": 1,
+              "uploadBytes": 0,
+              "instanceBytes": 4032000,
+              "targetBytes": 0,
+              "initMs": 55.60000002384186,
+              "firstFrameMs": 0.8999999761581421,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.386111103826099,
+                "median": 0.20000004768371582,
+                "p95": 1,
+                "p99": 1,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.5,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-b",
+          "cpuMeanMs": 0.6708333243926367,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 58.699999928474426,
+          "firstFrameMs": 1,
+          "warmedCpuP99Ms": 1.1999999284744263,
+          "uploadBytes": 0,
+          "instanceBytes": 4032000,
+          "targetBytes": 0,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "63c229a91c3b4e64bd97715aac2924f4bd6b5fd7f239867eca3a6ae8f47fa210",
+              "powerLimit": "on battery",
+              "name": "atlas1000",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 72,
+              "drawCalls": 1,
+              "uploadBytes": 0,
+              "instanceBytes": 4032000,
+              "targetBytes": 0,
+              "initMs": 58.699999928474426,
+              "firstFrameMs": 1,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.6708333243926367,
+                "median": 0.8000000715255737,
+                "p95": 1.0999999046325684,
+                "p99": 1.1999999284744263,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-c",
+          "cpuMeanMs": 0.4638888935248057,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 20.5,
+          "firstFrameMs": 0.8999999761581421,
+          "warmedCpuP99Ms": 1.100000023841858,
+          "uploadBytes": 0,
+          "instanceBytes": 4032000,
+          "targetBytes": 0,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "63c229a91c3b4e64bd97715aac2924f4bd6b5fd7f239867eca3a6ae8f47fa210",
+              "powerLimit": "on battery",
+              "name": "atlas1000",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 72,
+              "drawCalls": 1,
+              "uploadBytes": 0,
+              "instanceBytes": 4032000,
+              "targetBytes": 0,
+              "initMs": 20.5,
+              "firstFrameMs": 0.8999999761581421,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.4638888935248057,
+                "median": 0.20000004768371582,
+                "p95": 1,
+                "p99": 1.100000023841858,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "pixi",
+          "cpuMeanMs": 0.8097222099701563,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 71.19999992847443,
+          "firstFrameMs": 5.799999952316284,
+          "warmedCpuP99Ms": 1.7999999523162842,
+          "uploadBytes": 0,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "63c229a91c3b4e64bd97715aac2924f4bd6b5fd7f239867eca3a6ae8f47fa210",
+              "powerLimit": "on battery",
+              "name": "atlas1000",
+              "mode": "pixi",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 72,
+              "drawCalls": null,
+              "uploadBytes": 0,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 71.19999992847443,
+              "firstFrameMs": 5.799999952316284,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.8097222099701563,
+                "median": 0.6000000238418579,
+                "p95": 1.600000023841858,
+                "p99": 1.7999999523162842,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        }
+      ],
+      "gpu": [
+        {
+          "mode": "zorza",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "63c229a91c3b4e64bd97715aac2924f4bd6b5fd7f239867eca3a6ae8f47fa210",
+          "powerLimit": "on battery",
+          "name": "atlas1000",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "webgpu",
+          "glRenderer": null,
+          "updates": 72,
+          "drawCalls": 1,
+          "uploadBytes": 0,
+          "instanceBytes": 4032000,
+          "targetBytes": 0,
+          "initMs": 23.799999952316284,
+          "firstFrameMs": 0.8999999761581421,
+          "cpuUploadMs": null,
+          "cpuDrawMs": null,
+          "cpu": {
+            "mean": 0.7569444477558136,
+            "median": 0.8999999761581421,
+            "p95": 1.0999999046325684,
+            "p99": 1.100000023841858,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.331944444444446,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.5,
+            "count": 72
+          },
+          "gpuPassMs": {
+            "mean": 0.09739377777777766,
+            "median": 0.065536,
+            "p95": 0.131072,
+            "p99": 0.131072,
+            "count": 72
+          },
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        }
+      ],
+      "uploadProfile": [],
+      "cpuCalibration": {
+        "measuredMargin": null,
+        "margin": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "powerLimitsSeen": [
+          "on battery"
+        ]
+      },
+      "referenceToZorza": 2.2230216100974696,
+      "maxAaDifference": 0.2847222205665377
+    },
+    {
+      "scene": "atlas1000",
+      "backend": "webgl2",
+      "pixelHash": "63c229a91c3b4e64bd97715aac2924f4bd6b5fd7f239867eca3a6ae8f47fa210",
+      "rows": [
+        {
+          "mode": "canvas2d",
+          "cpuMeanMs": 0.22500000066227382,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.5,
+          "firstDrawMs": 23,
+          "firstFrameMs": 0.5,
+          "warmedCpuP99Ms": 0.5,
+          "uploadBytes": 0,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "63c229a91c3b4e64bd97715aac2924f4bd6b5fd7f239867eca3a6ae8f47fa210",
+              "powerLimit": "on battery",
+              "name": "atlas1000",
+              "mode": "canvas2d",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "canvas2d",
+              "glRenderer": null,
+              "updates": 72,
+              "drawCalls": 1000,
+              "uploadBytes": 0,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 23,
+              "firstFrameMs": 0.5,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.22500000066227382,
+                "median": 0.20000004768371582,
+                "p95": 0.30000007152557373,
+                "p99": 0.5,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.5,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-a",
+          "cpuMeanMs": 0.13749999635749394,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.5,
+          "firstDrawMs": 58.10000002384186,
+          "firstFrameMs": 1.2000000476837158,
+          "warmedCpuP99Ms": 0.30000007152557373,
+          "uploadBytes": 0,
+          "instanceBytes": 4032000,
+          "targetBytes": 1806336,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "63c229a91c3b4e64bd97715aac2924f4bd6b5fd7f239867eca3a6ae8f47fa210",
+              "powerLimit": "on battery",
+              "name": "atlas1000",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 72,
+              "drawCalls": 1,
+              "uploadBytes": 0,
+              "instanceBytes": 4032000,
+              "targetBytes": 1806336,
+              "initMs": 58.10000002384186,
+              "firstFrameMs": 1.2000000476837158,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.13749999635749394,
+                "median": 0.10000002384185791,
+                "p95": 0.20000004768371582,
+                "p99": 0.30000007152557373,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.5,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-b",
+          "cpuMeanMs": 0.12361110746860504,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 16.799999952316284,
+          "firstFrameMs": 1.1999999284744263,
+          "warmedCpuP99Ms": 0.20000004768371582,
+          "uploadBytes": 0,
+          "instanceBytes": 4032000,
+          "targetBytes": 1806336,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "63c229a91c3b4e64bd97715aac2924f4bd6b5fd7f239867eca3a6ae8f47fa210",
+              "powerLimit": "on battery",
+              "name": "atlas1000",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 72,
+              "drawCalls": 1,
+              "uploadBytes": 0,
+              "instanceBytes": 4032000,
+              "targetBytes": 1806336,
+              "initMs": 16.799999952316284,
+              "firstFrameMs": 1.1999999284744263,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.12361110746860504,
+                "median": 0.10000002384185791,
+                "p95": 0.20000004768371582,
+                "p99": 0.20000004768371582,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-c",
+          "cpuMeanMs": 0.14305555820465088,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.5,
+          "firstDrawMs": 16.399999976158142,
+          "firstFrameMs": 1.399999976158142,
+          "warmedCpuP99Ms": 0.2999999523162842,
+          "uploadBytes": 0,
+          "instanceBytes": 4032000,
+          "targetBytes": 1806336,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "63c229a91c3b4e64bd97715aac2924f4bd6b5fd7f239867eca3a6ae8f47fa210",
+              "powerLimit": "on battery",
+              "name": "atlas1000",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 72,
+              "drawCalls": 1,
+              "uploadBytes": 0,
+              "instanceBytes": 4032000,
+              "targetBytes": 1806336,
+              "initMs": 16.399999976158142,
+              "firstFrameMs": 1.399999976158142,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.14305555820465088,
+                "median": 0.10000002384185791,
+                "p95": 0.20000004768371582,
+                "p99": 0.2999999523162842,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.5,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "pixi",
+          "cpuMeanMs": 0.21250000761614907,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 63,
+          "firstFrameMs": 8.200000047683716,
+          "warmedCpuP99Ms": 0.3999999761581421,
+          "uploadBytes": 0,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "63c229a91c3b4e64bd97715aac2924f4bd6b5fd7f239867eca3a6ae8f47fa210",
+              "powerLimit": "on battery",
+              "name": "atlas1000",
+              "mode": "pixi",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 72,
+              "drawCalls": null,
+              "uploadBytes": 0,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 63,
+              "firstFrameMs": 8.200000047683716,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.21250000761614907,
+                "median": 0.20000004768371582,
+                "p95": 0.30000007152557373,
+                "p99": 0.3999999761581421,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        }
+      ],
+      "gpu": [],
+      "uploadProfile": [],
+      "cpuCalibration": {
+        "measuredMargin": null,
+        "margin": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "powerLimitsSeen": [
+          "on battery"
+        ]
+      },
+      "referenceToZorza": 1.636363684529007,
+      "maxAaDifference": 0.013888888888888895
+    },
+    {
+      "scene": "atlas10000",
+      "backend": "webgpu",
+      "pixelHash": "21950ae7b2ceb2ee787c406f5562ac3aa04b9cf4d525dd4a9b6678327034268f",
+      "rows": [
+        {
+          "mode": "canvas2d",
+          "cpuMeanMs": 2.7791666703091726,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 9.399999976158142,
+          "firstFrameMs": 4.199999928474426,
+          "warmedCpuP99Ms": 3,
+          "uploadBytes": 0,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "21950ae7b2ceb2ee787c406f5562ac3aa04b9cf4d525dd4a9b6678327034268f",
+              "powerLimit": "on battery",
+              "name": "atlas10000",
+              "mode": "canvas2d",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "canvas2d",
+              "glRenderer": null,
+              "updates": 72,
+              "drawCalls": 10000,
+              "uploadBytes": 0,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 9.399999976158142,
+              "firstFrameMs": 4.199999928474426,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 2.7791666703091726,
+                "median": 2.700000047683716,
+                "p95": 3,
+                "p99": 3,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.333333333333336,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-a",
+          "cpuMeanMs": 1.1374999980131786,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 27.399999976158142,
+          "firstFrameMs": 2.6999999284744263,
+          "warmedCpuP99Ms": 1.399999976158142,
+          "uploadBytes": 0,
+          "instanceBytes": 40320000,
+          "targetBytes": 0,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "21950ae7b2ceb2ee787c406f5562ac3aa04b9cf4d525dd4a9b6678327034268f",
+              "powerLimit": "on battery",
+              "name": "atlas10000",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 72,
+              "drawCalls": 1,
+              "uploadBytes": 0,
+              "instanceBytes": 40320000,
+              "targetBytes": 0,
+              "initMs": 27.399999976158142,
+              "firstFrameMs": 2.6999999284744263,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 1.1374999980131786,
+                "median": 1.100000023841858,
+                "p95": 1.3000000715255737,
+                "p99": 1.399999976158142,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-b",
+          "cpuMeanMs": 0.9958333323399226,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 43.10000002384186,
+          "firstFrameMs": 2,
+          "warmedCpuP99Ms": 1.399999976158142,
+          "uploadBytes": 0,
+          "instanceBytes": 40320000,
+          "targetBytes": 0,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "21950ae7b2ceb2ee787c406f5562ac3aa04b9cf4d525dd4a9b6678327034268f",
+              "powerLimit": "on battery",
+              "name": "atlas10000",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 72,
+              "drawCalls": 1,
+              "uploadBytes": 0,
+              "instanceBytes": 40320000,
+              "targetBytes": 0,
+              "initMs": 43.10000002384186,
+              "firstFrameMs": 2,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.9958333323399226,
+                "median": 1,
+                "p95": 1.100000023841858,
+                "p99": 1.399999976158142,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-c",
+          "cpuMeanMs": 1.0027777718173132,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.5,
+          "firstDrawMs": 57.89999997615814,
+          "firstFrameMs": 2.100000023841858,
+          "warmedCpuP99Ms": 1.6999999284744263,
+          "uploadBytes": 0,
+          "instanceBytes": 40320000,
+          "targetBytes": 0,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "21950ae7b2ceb2ee787c406f5562ac3aa04b9cf4d525dd4a9b6678327034268f",
+              "powerLimit": "on battery",
+              "name": "atlas10000",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 72,
+              "drawCalls": 1,
+              "uploadBytes": 0,
+              "instanceBytes": 40320000,
+              "targetBytes": 0,
+              "initMs": 57.89999997615814,
+              "firstFrameMs": 2.100000023841858,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 1.0027777718173132,
+                "median": 1,
+                "p95": 1.100000023841858,
+                "p99": 1.6999999284744263,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.5,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "pixi",
+          "cpuMeanMs": 2.979166669978036,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.5,
+          "firstDrawMs": 72.5,
+          "firstFrameMs": 15.399999976158142,
+          "warmedCpuP99Ms": 8.399999976158142,
+          "uploadBytes": 0,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "21950ae7b2ceb2ee787c406f5562ac3aa04b9cf4d525dd4a9b6678327034268f",
+              "powerLimit": "on battery",
+              "name": "atlas10000",
+              "mode": "pixi",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgpu",
+              "glRenderer": null,
+              "updates": 72,
+              "drawCalls": null,
+              "uploadBytes": 0,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 72.5,
+              "firstFrameMs": 15.399999976158142,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 2.979166669978036,
+                "median": 1.899999976158142,
+                "p95": 8,
+                "p99": 8.399999976158142,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.333333333333336,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.5,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        }
+      ],
+      "gpu": [
+        {
+          "mode": "zorza",
+          "chrome": {
+            "version": "Chrome/158.0.8127.36",
+            "flags": [
+              "--headless=new",
+              "--autoplay-policy=document-user-activation-required",
+              "--window-size=896,504",
+              "--force-device-scale-factor=1",
+              "--hide-scrollbars",
+              "--mute-audio"
+            ]
+          },
+          "adapter": {
+            "vendor": "apple",
+            "architecture": "metal-3",
+            "description": "",
+            "fallback": false
+          },
+          "pixelHash": "21950ae7b2ceb2ee787c406f5562ac3aa04b9cf4d525dd4a9b6678327034268f",
+          "powerLimit": "on battery",
+          "name": "atlas10000",
+          "width": 896,
+          "height": 504,
+          "observedBackend": "webgpu",
+          "glRenderer": null,
+          "updates": 72,
+          "drawCalls": 1,
+          "uploadBytes": 0,
+          "instanceBytes": 40320000,
+          "targetBytes": 0,
+          "initMs": 58,
+          "firstFrameMs": 2.100000023841858,
+          "cpuUploadMs": null,
+          "cpuDrawMs": null,
+          "cpu": {
+            "mean": 4.322222221228811,
+            "median": 4.800000071525574,
+            "p95": 6.199999928474426,
+            "p99": 6.5,
+            "count": 72
+          },
+          "frameMs": {
+            "mean": 33.331944444444446,
+            "median": 33.30000000000018,
+            "p95": 33.40000000000009,
+            "p99": 33.40000000000009,
+            "count": 72
+          },
+          "gpuPassMs": {
+            "mean": 0.2557724444444441,
+            "median": 0.262144,
+            "p95": 0.262144,
+            "p99": 0.262144,
+            "count": 72
+          },
+          "gpuErrors": 0,
+          "lateCompiles": 0,
+          "fallbackAdapter": false
+        }
+      ],
+      "uploadProfile": [],
+      "cpuCalibration": {
+        "measuredMargin": null,
+        "margin": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "powerLimitsSeen": [
+          "on battery"
+        ]
+      },
+      "referenceToZorza": 2.4432234506931176,
+      "maxAaDifference": 0.14166666567325603
+    },
+    {
+      "scene": "atlas10000",
+      "backend": "webgl2",
+      "pixelHash": "21950ae7b2ceb2ee787c406f5562ac3aa04b9cf4d525dd4a9b6678327034268f",
+      "rows": [
+        {
+          "mode": "canvas2d",
+          "cpuMeanMs": 2.719444458683332,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 29.600000023841858,
+          "firstFrameMs": 3.299999952316284,
+          "warmedCpuP99Ms": 2.9000000953674316,
+          "uploadBytes": 0,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "21950ae7b2ceb2ee787c406f5562ac3aa04b9cf4d525dd4a9b6678327034268f",
+              "powerLimit": "on battery",
+              "name": "atlas10000",
+              "mode": "canvas2d",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "canvas2d",
+              "glRenderer": null,
+              "updates": 72,
+              "drawCalls": 10000,
+              "uploadBytes": 0,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 29.600000023841858,
+              "firstFrameMs": 3.299999952316284,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 2.719444458683332,
+                "median": 2.799999952316284,
+                "p95": 2.899999976158142,
+                "p99": 2.9000000953674316,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.33194444444444,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-a",
+          "cpuMeanMs": 3.0222222258647284,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 62.10000002384186,
+          "firstFrameMs": 1.6999999284744263,
+          "warmedCpuP99Ms": 5.600000023841858,
+          "uploadBytes": 0,
+          "instanceBytes": 40320000,
+          "targetBytes": 1806336,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "21950ae7b2ceb2ee787c406f5562ac3aa04b9cf4d525dd4a9b6678327034268f",
+              "powerLimit": "on battery",
+              "name": "atlas10000",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 72,
+              "drawCalls": 1,
+              "uploadBytes": 0,
+              "instanceBytes": 40320000,
+              "targetBytes": 1806336,
+              "initMs": 62.10000002384186,
+              "firstFrameMs": 1.6999999284744263,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 3.0222222258647284,
+                "median": 3.1999999284744263,
+                "p95": 4.899999976158142,
+                "p99": 5.600000023841858,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-b",
+          "cpuMeanMs": 3.091666673620542,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 26.200000047683716,
+          "firstFrameMs": 1.600000023841858,
+          "warmedCpuP99Ms": 5.5,
+          "uploadBytes": 0,
+          "instanceBytes": 40320000,
+          "targetBytes": 1806336,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "21950ae7b2ceb2ee787c406f5562ac3aa04b9cf4d525dd4a9b6678327034268f",
+              "powerLimit": "on battery",
+              "name": "atlas10000",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 72,
+              "drawCalls": 1,
+              "uploadBytes": 0,
+              "instanceBytes": 40320000,
+              "targetBytes": 1806336,
+              "initMs": 26.200000047683716,
+              "firstFrameMs": 1.600000023841858,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 3.091666673620542,
+                "median": 3.299999952316284,
+                "p95": 5.200000047683716,
+                "p99": 5.5,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "zorza-c",
+          "cpuMeanMs": 0.8791666709714465,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 58.10000002384186,
+          "firstFrameMs": 1.899999976158142,
+          "warmedCpuP99Ms": 1.399999976158142,
+          "uploadBytes": 0,
+          "instanceBytes": 40320000,
+          "targetBytes": 1806336,
+          "cpuGate": null,
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "21950ae7b2ceb2ee787c406f5562ac3aa04b9cf4d525dd4a9b6678327034268f",
+              "powerLimit": "on battery",
+              "name": "atlas10000",
+              "mode": "zorza",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 72,
+              "drawCalls": 1,
+              "uploadBytes": 0,
+              "instanceBytes": 40320000,
+              "targetBytes": 1806336,
+              "initMs": 58.10000002384186,
+              "firstFrameMs": 1.899999976158142,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 0.8791666709714465,
+                "median": 0.8999999761581421,
+                "p95": 1.100000023841858,
+                "p99": 1.399999976158142,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.331944444444446,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        },
+        {
+          "mode": "pixi",
+          "cpuMeanMs": 1.2416666729582682,
+          "frameP95Ms": 33.40000000000009,
+          "frameP99Ms": 33.40000000000009,
+          "firstDrawMs": 178.70000004768372,
+          "firstFrameMs": 122.60000002384186,
+          "warmedCpuP99Ms": 1.899999976158142,
+          "uploadBytes": 0,
+          "instanceBytes": null,
+          "targetBytes": null,
+          "cpuGate": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          },
+          "runs": [
+            {
+              "chrome": {
+                "version": "Chrome/158.0.8127.36",
+                "flags": [
+                  "--headless=new",
+                  "--autoplay-policy=document-user-activation-required",
+                  "--window-size=896,504",
+                  "--force-device-scale-factor=1",
+                  "--hide-scrollbars",
+                  "--mute-audio"
+                ]
+              },
+              "adapter": {
+                "vendor": "apple",
+                "architecture": "metal-3",
+                "description": "",
+                "fallback": false
+              },
+              "pixelHash": "21950ae7b2ceb2ee787c406f5562ac3aa04b9cf4d525dd4a9b6678327034268f",
+              "powerLimit": "on battery",
+              "name": "atlas10000",
+              "mode": "pixi",
+              "width": 896,
+              "height": 504,
+              "observedBackend": "webgl2",
+              "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+              "updates": 72,
+              "drawCalls": null,
+              "uploadBytes": 0,
+              "instanceBytes": null,
+              "targetBytes": null,
+              "initMs": 178.70000004768372,
+              "firstFrameMs": 122.60000002384186,
+              "cpuUploadMs": null,
+              "cpuDrawMs": null,
+              "cpu": {
+                "mean": 1.2416666729582682,
+                "median": 1.5,
+                "p95": 1.8000000715255737,
+                "p99": 1.899999976158142,
+                "count": 72
+              },
+              "frameMs": {
+                "mean": 33.33194444444444,
+                "median": 33.30000000000018,
+                "p95": 33.40000000000009,
+                "p99": 33.40000000000009,
+                "count": 72
+              },
+              "gpuPassMs": null,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "fallbackAdapter": false
+            }
+          ]
+        }
+      ],
+      "gpu": [],
+      "uploadProfile": [],
+      "cpuCalibration": {
+        "measuredMargin": null,
+        "margin": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "powerLimitsSeen": [
+          "on battery"
+        ]
+      },
+      "referenceToZorza": 0.8998161800974894,
+      "maxAaDifference": 0.0694444477558136
+    }
+  ]
+}
