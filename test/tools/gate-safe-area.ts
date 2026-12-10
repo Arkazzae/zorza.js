@@ -1,0 +1,113 @@
+import { spawnSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { arch, cpus, platform, release, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { build } from '../../tools/build.ts';
+import { judgePairedRatios, noiseMargin, pairedRatio } from '../../tools/bench/gate.ts';
+
+type Mode = 'a' | 'b' | 'c' | 'safe-area';
+type Backend = 'webgpu' | 'webgl2';
+
+interface Timings {
+  firstFrameMs: number;
+  warmedCpuP99Ms: number;
+  meanCpuMs: number;
+  cappedP99FrameIntervalMs: number;
+}
+interface Stats extends Timings {
+  variant: Mode;
+  backend: Backend;
+  width: number;
+  height: number;
+  stable: boolean;
+  drawCalls: number;
+  direct: boolean;
+  targets: number;
+  lateCompiles: number;
+  gpuErrors: number;
+}
+interface Shot {
+  ok: boolean;
+  error: string | null;
+  chrome: { version: string; flags: string[] };
+  stats: Stats;
+  exceptions: unknown[];
+}
+
+const { values } = parseArgs({ options: { out: { type: 'string' }, smoke: { type: 'boolean' }, backend: { type: 'string' } } });
+assert.ok(values.backend === undefined || values.backend === 'webgpu' || values.backend === 'webgl2');
+const backends: Backend[] = values.backend === undefined ? ['webgpu', 'webgl2'] : [values.backend];
+const groups = values.smoke ? 1 : 9;
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const dir = await mkdtemp(join(tmpdir(), 'zorza-safe-area-gate-'));
+const modes: Mode[] = ['a', 'b', 'c', 'safe-area'];
+let chrome: Shot['chrome'] | undefined;
+
+function checkPower(): void {
+  if (values.smoke || platform() !== 'darwin') return;
+  const power = spawnSync('pmset', ['-g', 'batt'], { encoding: 'utf8' });
+  assert.ok(power.status === 0 && power.stdout.includes("'AC Power'"), 'release timings require the Mac to stay on AC power');
+}
+
+function launch(backend: Backend, mode: Mode): Stats {
+  checkPower();
+  const result = spawnSync(process.execPath, [join(root, 'tools/shot.ts'), '--root', dir, '--page', 'examples/safe-area-check/index.html',
+    '--mode', 'plain', '--size', '960x640', '--frames', '2', '--url-params', `backend=${backend}&variant=${mode}`, '--out', join(dir, 'page.png'),
+  ], { encoding: 'utf8', timeout: 40_000 });
+  assert.equal(result.status, 0, result.error?.message ?? result.stderr ?? result.stdout);
+  const shot = JSON.parse(result.stdout) as Shot;
+  assert.ok(shot.ok && shot.exceptions.length === 0, shot.error ?? 'browser benchmark failed');
+  chrome ??= shot.chrome;
+  assert.deepEqual(shot.chrome, chrome);
+  const s = shot.stats;
+  assert.equal(s.backend, backend);
+  assert.equal(s.variant, mode);
+  assert.equal(s.lateCompiles + s.gpuErrors, 0);
+  assert.ok(s.stable, `draw count or forward route varied within ${backend}/${mode}`);
+  checkPower();
+  return s;
+}
+
+try {
+  await build({ root, outDir: dir });
+  const result = [];
+  for (const backend of backends) {
+    const rows: Record<Mode, Stats[]> = { a: [], b: [], c: [], 'safe-area': [] };
+    let reference: Stats | undefined;
+    for (let rep = 0; rep < groups; rep++) {
+      for (let i = 0; i < modes.length; i++) {
+        const mode = modes[(i + rep) % modes.length];
+        const stats = launch(backend, mode);
+        reference ??= stats;
+        assert.equal(stats.drawCalls, reference.drawCalls);
+        assert.equal(stats.direct, reference.direct);
+        assert.equal(stats.targets, reference.targets);
+        rows[mode].push(stats);
+      }
+      console.error(`Safe-area ${backend} gate completed ${rep + 1}/${groups} groups`);
+    }
+    const ratios = (mode: Mode): number[] => rows[mode].map((r, i) => pairedRatio(r.meanCpuMs, rows.a[i].meanCpuMs) ?? NaN);
+    const calibrated = noiseMargin(ratios('b').slice(0, 5));
+    const validation = judgePairedRatios(ratios('c').slice(0, 5), calibrated, 5);
+    const replay = judgePairedRatios(ratios('c'), validation.verdict === 'tie' ? calibrated : null, 9);
+    const margin = replay.verdict === 'tie' ? calibrated : null;
+    const gate = judgePairedRatios(ratios('safe-area'), margin, 9);
+    const med = (r: Stats[], field: keyof Timings): number => r.map(x => x[field]).sort((a, b) => a - b)[groups >> 1];
+    const summary = Object.fromEntries(modes.map(mode => [mode, {
+      meanCpuMs: med(rows[mode], 'meanCpuMs'), firstFrameMs: med(rows[mode], 'firstFrameMs'),
+      warmedCpuP99Ms: med(rows[mode], 'warmedCpuP99Ms'), cappedP99FrameIntervalMs: med(rows[mode], 'cappedP99FrameIntervalMs'),
+    }]));
+    result.push({ backend, calibrated, validation, replay, margin, gate, summary, rows });
+  }
+  const revision = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+  const json = JSON.stringify({ revision, host: { platform: platform(), release: release(), arch: arch(), cpu: cpus()[0]?.model },
+    chrome, smoke: values.smoke ?? false, result }, null, 2) + '\n';
+  if (values.out) await writeFile(values.out, json);
+  console.log(json);
+  process.exitCode = values.smoke || result.every(row => row.gate.verdict === 'win' || row.gate.verdict === 'tie') ? 0 : 1;
+} finally {
+  await rm(dir, { recursive: true, force: true });
+}

@@ -4,7 +4,8 @@ import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { applyOrbit, createOrbit } from '../../src/scene/orbit.ts';
 import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
-const backend = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
+const params = new URLSearchParams(location.search);
+const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const width = 320, height = 240, largeWidth = 448, largeHeight = 352;
 const area = { x: 0, y: 30, width: 220, height: 190 };
 const orbit = createOrbit(0.6, 0.55, 22);
@@ -85,4 +86,60 @@ async function main(): Promise<void> {
   requestAnimationFrame(tick);
 }
 
-void main().catch(error => fail(error instanceof Error ? error.message : String(error)));
+async function benchmark(variant: string): Promise<void> {
+  const canvas = document.createElement('canvas');
+  canvas.width = 960;
+  canvas.height = 640;
+  document.body.append(canvas);
+  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, backend });
+  engine.post.directOutput = false;
+  engine.post.dither = 0;
+  const scene = await engine.createScene(content);
+  const moving = { x: 0, y: 0, width: canvas.width, height: canvas.height };
+  const camera = engine.createCamera({ safeArea: variant === 'safe-area' ? moving : undefined, near: 0.1, far: 100 });
+  const motion = createOrbit(0.6, 0.55, 37);
+  const warmup = 30, samples = 90;
+  const cpu = new Float64Array(samples), intervals = new Float64Array(samples);
+  let firstFrameMs = 0, previous = 0, observedDrawCalls = 0, observedDirect = false, stable = true;
+  const p99 = (values: Float64Array): number => values.sort()[Math.ceil(values.length * 0.99) - 1];
+  const tick = (now: number): void => {
+    if (!harness.ready) {
+      const start = performance.now(), frame = harness.frame;
+      camera.projection = frame % 2 === 0 ? 'perspective' : 'orthographic';
+      motion.yaw = 0.6 + Math.sin(frame * 0.02) * 0.3;
+      applyOrbit(motion, camera);
+      moving.width = canvas.width * (0.88 + 0.12 * Math.cos(frame * 0.045));
+      moving.height = canvas.height * (0.94 + 0.06 * Math.cos(frame * 0.06));
+      engine.frame(scene, camera, now);
+      const elapsed = performance.now() - start;
+      const stats = engine.stats;
+      if (frame === 0) firstFrameMs = elapsed;
+      if (frame === warmup) {
+        observedDrawCalls = stats.drawCalls;
+        observedDirect = stats.direct;
+        stable = observedDrawCalls > 0;
+      }
+      if (frame >= warmup) {
+        stable &&= stats.drawCalls === observedDrawCalls && stats.direct === observedDirect;
+        cpu[frame - warmup] = elapsed;
+        intervals[frame - warmup] = now - previous;
+      }
+      if (frame === warmup + samples - 1) {
+        harness.stats = {
+          variant, backend: engine.backend, width: canvas.width, height: canvas.height, stable, drawCalls: observedDrawCalls,
+          direct: observedDirect, targets: stats.targetBytes, lateCompiles: stats.lateCompiles, gpuErrors: stats.gpuErrors,
+          meanCpuMs: cpu.reduce((sum, duration) => sum + duration, 0) / samples,
+          warmedCpuP99Ms: p99(cpu), cappedP99FrameIntervalMs: p99(intervals), firstFrameMs,
+        };
+        harness.ready = true;
+      }
+      previous = now;
+    }
+    harness.frame++;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+const variant = params.get('variant');
+void (variant === null ? main() : benchmark(variant)).catch(error => fail(error instanceof Error ? error.message : String(error)));
