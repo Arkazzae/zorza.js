@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { connectToChrome, type Cdp } from './cdp.ts';
+import { trackMachine } from './bench/machine.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
 import { SERVE_MODES, startServer, type ServeHandle, type ServeMode } from './serve.ts';
 
@@ -87,6 +88,7 @@ async function main(): Promise<number> {
       root: { type: 'string', default: join(ENGINE_ROOT, 'dist') },
       ranges: { type: 'string', default: 'media' },
       headful: { type: 'boolean', default: false },
+      'timing-health': { type: 'boolean', default: false },
     },
   });
 
@@ -108,6 +110,7 @@ async function main(): Promise<number> {
   let server: ServeHandle | null = null;
   let chrome: { proc: ChildProcess; cdp: Cdp; stderr: () => string } | null = null;
   let profile = '';
+  const machine = values['timing-health'] ? trackMachine() : null;
 
   const cleanup = async (): Promise<void> => {
     if (chrome) {
@@ -148,6 +151,7 @@ async function main(): Promise<number> {
     ];
     profile = await mkdtemp(join(tmpdir(), 'zorza-shot-'));
     const headful = values.headful || !CHROME_HEADLESS;
+    await machine?.start();
     chrome = await launchChrome(flags, profile, headful);
     const cdp = chrome.cdp;
     result.chrome = { version: (await cdp.send('Browser.getVersion')).product, flags: [...(headful ? [] : ['--headless=new']), ...flags] };
@@ -217,6 +221,7 @@ async function main(): Promise<number> {
     await ps('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false });
     if (mode === 'plain') sessions.set(pageSession, { type: 'page', targetId, url });
     const navigated = Date.now();
+    machine?.mark('cpu');
     await ps('Page.navigate', { url });
 
     // The page code runs in the shell's iframe (opaque, origin) or in the page itself (plain).
@@ -360,6 +365,10 @@ async function main(): Promise<number> {
     if (!result.error && result.console.errors.length) result.error = `${result.console.errors.length} console error(s)`;
     if (!result.error && result.gpuErrors.count) result.error = `${result.gpuErrors.count} GPU validation error(s)`;
     result.ok = !result.error;
+    if (machine) {
+      await machine.finish(profile);
+      result.machine = machine.data;
+    }
     await cleanup();
   }
   process.stdout.write(JSON.stringify(result, null, 2) + '\n');

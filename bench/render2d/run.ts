@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { comparisonOutput, writeComparisonJson } from '../../tools/bench/paths.ts';
 import { build } from '../../tools/build.ts';
 import { decodePng } from '../../tools/bench/png.ts';
-import { powerLimits } from '../../tools/bench/machine.ts';
+import { linuxDirtyReasons, powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
 import { judgePairedRatios, noiseMargin, pairedRatio } from '../../tools/bench/gate.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -26,7 +26,7 @@ type FrameStats = {
   updates: number; drawCalls: number | null; uploadBytes: number; instanceBytes: number | null;
   gpuErrors: number; lateCompiles: number; fallbackAdapter: boolean;
 };
-type Launch = { chrome: { version: string; flags: string[] }; adapter: { vendor: string; architecture: string; description: string; fallback: boolean } | null; stats: FrameStats };
+type Launch = { chrome: { version: string; flags: string[] }; adapter: { vendor: string; architecture: string; description: string; fallback: boolean } | null; stats: FrameStats; machine?: LaunchMachine };
 
 function median(values: number[]): number {
   const sorted = values.slice().sort((a, b) => a - b), mid = sorted.length >> 1;
@@ -40,6 +40,7 @@ const { values } = parseArgs({
     'engine-root': { type: 'string' },
     'no-pixi': { type: 'boolean', default: false },
     mode: { type: 'string' },
+    'allow-busy': { type: 'boolean', default: false },
     'profile-upload': { type: 'boolean', default: false },
     cases: { type: 'string', default: Object.keys(sizes).join(',') },
     timestamps: { type: 'boolean', default: false },
@@ -58,6 +59,7 @@ const selectedBackends = values.backends.split(',') as Backend[];
 if (selectedBackends.some(backend => !backends.includes(backend)) || new Set(selectedBackends).size !== selectedBackends.length) {
   throw new Error('--backends takes webgpu, webgl2 or both.');
 }
+const strict = reps === 9 && !values['allow-busy'];
 const engineRoot = resolve(values['engine-root'] ?? root);
 const serveMode = values.mode ?? (values['no-pixi'] ? 'opaque' : 'plain');
 if (!['opaque', 'plain', 'origin'].includes(serveMode)) throw new Error('--mode takes opaque, plain or origin.');
@@ -71,9 +73,9 @@ async function launch(stage: string, scene: Scene, backend: Backend, mode: Mode,
   const screenshot = join(stage, 'frame.png');
   const result = spawnSync(process.execPath, [join(root, 'tools/shot.ts'), '--root', stage,
     '--page', 'bench/render2d/index.html', '--mode', serveMode, '--size', sizes[scene], '--frames', '2',
-    '--url-params', params.toString(), '--out', screenshot], { encoding: 'utf8', timeout: 90_000 });
+    '--url-params', params.toString(), '--out', screenshot, ...(strict ? ['--timing-health'] : [])], { encoding: 'utf8', timeout: 90_000 });
   if (result.status !== 0) throw new Error(result.stderr || result.stdout || result.error?.message || 'Chrome benchmark failed.');
-  const { chrome, adapter, stats } = JSON.parse(result.stdout) as Launch;
+  const { chrome, adapter, stats, machine } = JSON.parse(result.stdout) as Launch;
   if (stats.observedBackend !== (mode === 'canvas2d' ? 'canvas2d' : backend)) {
     throw new Error(`${scene}/${mode} started ${stats.observedBackend}, expected ${backend}.`);
   }
@@ -93,7 +95,16 @@ async function launch(stage: string, scene: Scene, backend: Backend, mode: Mode,
   }
   if (mode !== 'canvas2d' && mode !== 'pixi' && stats.drawCalls !== 1) throw new Error(`${scene}/${mode} should draw one batch.`);
   const pixelHash = createHash('sha256').update(rgb).digest('hex');
-  return { chrome, adapter, pixelHash, powerLimit: preLaunchPowerLimit ?? powerLimits(), ...stats };
+  const powerLimit = preLaunchPowerLimit ?? machine?.limits ?? powerLimits();
+  const dirtyReasons: string[] = [];
+  if (powerLimit) dirtyReasons.push(powerLimit);
+  if (machine?.foreignCpu && machine.foreignCpu.cores > 0.5) {
+    dirtyReasons.push(`foreign CPU ${machine.foreignCpu.cores} cores (${machine.foreignCpu.top.map(item => item.command).join(', ')})`);
+  }
+  if (machine?.idleGpuPercent != null && machine.idleGpuPercent > 10) dirtyReasons.push(`idle GPU ${machine.idleGpuPercent}% busy`);
+  if (machine?.linux) dirtyReasons.push(...linuxDirtyReasons(machine.linux));
+  if (strict && !machine?.foreignCpu) dirtyReasons.push('missing machine telemetry');
+  return { chrome, adapter, pixelHash, powerLimit, machine, dirtyReasons, ...stats };
 }
 
 type Sample = Awaited<ReturnType<typeof launch>>;
@@ -129,7 +140,15 @@ try {
       const samples = new Map(modes.map(mode => [mode, [] as Sample[]]));
       let pixelHash: string | undefined;
       async function checkedLaunch(mode: Mode, timestamps = false, profile = false): Promise<Sample> {
-        const sample = await launch(stage, scene, backend, mode, timestamps, profile);
+        let sample = await launch(stage, scene, backend, mode, timestamps, profile);
+        if (strict) {
+          for (let retry = 0; sample.dirtyReasons.length; retry++) {
+            const reason = `${scene}/${backend}/${mode}: ${sample.dirtyReasons.join('; ')}`;
+            if (retry >= 2) throw new Error(`Timing launch stayed dirty: ${reason}`);
+            process.stderr.write(`Retrying dirty launch ${reason}\n`);
+            sample = await launch(stage, scene, backend, mode, timestamps, profile);
+          }
+        }
         if (!pixelHash && values.shots) {
           const directory = resolve(values.shots);
           await mkdir(directory, { recursive: true });
@@ -159,7 +178,7 @@ try {
       const replay = judgePairedRatios(ratios(a, c), validation.verdict === 'tie' ? measuredMargin : null, 9);
       const powerLimitsSeen = [...new Set([...samples.values()].flat()
         .map(sample => sample.powerLimit).filter(limit => limit !== null))];
-      const margin = replay.verdict === 'tie' && powerLimitsSeen.length === 0 ? measuredMargin : null;
+      const margin = strict && replay.verdict === 'tie' && powerLimitsSeen.length === 0 ? measuredMargin : null;
       const rows = [...samples].map(([mode, runs]) => ({
         mode, cpuMeanMs: median(runs.map(run => run.cpu.mean)), frameP95Ms: median(runs.map(run => run.frameMs.p95)),
         frameP99Ms: median(runs.map(run => run.frameMs.p99)), firstDrawMs: median(runs.map(run => run.initMs)),
@@ -194,7 +213,7 @@ try {
   const report = {
     revision: git(engineRoot, 'rev-parse', 'HEAD'), dirty: Boolean(git(engineRoot, 'status', '--porcelain')),
     harnessRevision: git(root, 'rev-parse', 'HEAD'), harnessDirty: Boolean(git(root, 'status', '--porcelain', '--', 'bench/render2d')),
-    platform: platform(), osRelease: release(), architecture: arch(), cpu: cpus()[0]?.model, chrome: browserKey, serveMode, pixi, reps, scenes,
+    platform: platform(), osRelease: release(), architecture: arch(), cpu: cpus()[0]?.model, chrome: browserKey, serveMode, pixi, reps, strict, scenes,
   };
   const json = JSON.stringify(report, null, 2) + '\n';
   await writeComparisonJson(output, json);
