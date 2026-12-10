@@ -4,6 +4,8 @@ The renderer checkout is the release tag `v0.6.0` at `ec9611e1ec3318190520be7695
 
 The Mac was running on battery. The strict 3D preflight built all six competitor backend bundles for `static10k` then exited before the first timed cell. During its quiet check other processes used 1.09 CPU cores and the GPU was 14% busy. The 3D manifest, validated A/A margins and nine paired comparisons still require a quiet release machine on AC power. The KTX-Software 4.4.2 encoder for the cold fixture was verified separately. [Strict preflight record](070-baseline/mac-3d-preflight.txt) · [Power record](070-baseline/mac-power.txt) · [Release manifest](../render.md#collecting-the-macos-release-data)
 
+The retry on AC power also stopped before a strict 3D pair. When its quiet wait expired, other processes used 0.77 CPU cores and idle GPU use was 16%. The first 2D atlas cell stayed dirty through three fresh launches. The last used 1.04 foreign cores and reported 20% idle GPU use, over the suite limits of 0.5 cores and 10%. [3D AC preflight](070-baseline/mac-3d-ac-preflight.txt) · [2D AC preflight](070-baseline/mac-2d-ac-preflight.txt)
+
 ## Stock fixtures and packaged Pyre
 
 The 640 × 360 2D fixture showed seven draw calls, zero GPU errors and zero late compiles in both runs. Its RGB hashes matched byte for byte. It submitted no texture writes in steady state. The WebGL 2 color target used 921,600 bytes. WebGPU drew directly to the canvas. The reports include a single frame's renderer CPU time. The stock example leaves timestamp queries disabled. [WebGPU report](070-baseline/2d-webgpu.json) · [WebGL 2 report](070-baseline/2d-webgl2.json) · [Frame](070-baseline/2d-webgpu.png)

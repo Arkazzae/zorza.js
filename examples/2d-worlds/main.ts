@@ -126,7 +126,10 @@ async function fixture(engine: Engine2D): Promise<void> {
 
 async function main(): Promise<void> {
   const backend = (params.get('backend') ?? 'auto') as BackendPreference;
-  const engine = await createEngine2D(canvas, { backend, onError: message => { harness.error = message; } });
+  const engine = await createEngine2D(canvas, {
+    backend, bloom: params.has('fixture') ? undefined : { strength: 0.4, radius: 0.7 },
+    onError: message => { harness.error = message; },
+  });
   harness.backend = { selected: engine.backend };
   if (params.has('fixture')) {
     document.body.classList.add('fixture');
@@ -144,10 +147,11 @@ async function main(): Promise<void> {
   const status = document.getElementById('status')!;
   const choiceSandbox = document.getElementById('sandbox')!;
   const choiceArtillery = document.getElementById('artillery')!;
+  const glowButton = document.getElementById('glow')!;
   const pointer = { x: 0, y: 0 };
   const boardBounds = { x: 0, y: 0, width: BOARD_WIDTH, height: BOARD_HEIGHT };
   const fieldBounds = { x: 0, y: 0, width: TERRAIN_WIDTH, height: TERRAIN_HEIGHT };
-  let artillery = false, last = 0;
+  let artillery = false, glow = true, last = 0;
 
   const simulation = new Stepper({ rate: 30, maxSteps: 3 }, () => {
     if (artillery) return;
@@ -182,6 +186,8 @@ async function main(): Promise<void> {
     artillery = mode;
     choiceSandbox.setAttribute('aria-pressed', String(!mode));
     choiceArtillery.setAttribute('aria-pressed', String(mode));
+    glowButton.hidden = mode;
+    engine.setBloom(!mode && glow ? 0.4 : 0);
     status.textContent = mode ? 'Click to carve a crater. Scroll to zoom.' : 'Drag sand onto the bedrock. Scroll to zoom.';
     fit();
   }
@@ -207,6 +213,11 @@ async function main(): Promise<void> {
   choiceSandbox.addEventListener('click', () => choose(false));
   choiceArtillery.addEventListener('click', () => choose(true));
   document.getElementById('fit')!.addEventListener('click', fit);
+  glowButton.addEventListener('click', () => {
+    glow = !glow;
+    glowButton.setAttribute('aria-pressed', String(glow));
+    engine.setBloom(glow ? 0.4 : 0);
+  });
   document.getElementById('pause')!.addEventListener('click', event => {
     simulation.paused = !simulation.paused;
     (event.currentTarget as HTMLButtonElement).setAttribute('aria-pressed', String(simulation.paused));
