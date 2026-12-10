@@ -27,6 +27,8 @@ export interface VolumeDesc extends VolumePose {
   medium: VolumeMedium;
   density?: Uint8Array;
   detail?: VolumeDetail;
+  /** Apply the first directional light's shadow cascades where the quality tier provides them. */
+  receiveShadows?: boolean;
 }
 
 export interface VolumeDetail {
@@ -44,7 +46,17 @@ export interface DensityWriter {
 
 export interface VolumeStorage {
   readonly fields: readonly VolumeField<DensityWriter>[];
+  readonly caps: VolumeCapabilities;
   uploadBytes: number;
+}
+
+export interface VolumeCapabilities {
+  /** The composite and low-resolution targets can represent HDR radiance. */
+  readonly hdr: boolean;
+  /** This quality tier can sample the first directional light's shadow cascades. */
+  readonly receiveShadows: boolean;
+  /** The volume pass runs before blended surfaces. */
+  readonly beforeBlended: boolean;
 }
 
 const ZERO = [0, 0, 0];
@@ -63,6 +75,7 @@ export class VolumeField<Texture extends DensityWriter> {
   readonly detail: Texture | null;
   /** The caller-owned detail controls, live between frames. */
   readonly detailSettings: VolumeDetail | null;
+  readonly receiveShadows: boolean;
   /** Box-to-world includes half extents. Its columns give the three world half axes. */
   readonly box = mat4.create();
   /** World-to-grid, where the box runs from -1 to 1 on each axis. */
@@ -75,6 +88,7 @@ export class VolumeField<Texture extends DensityWriter> {
     this.density = density;
     this.detail = detail;
     this.detailSettings = desc.detail ?? null;
+    this.receiveShadows = desc.receiveShadows === true;
     this.setPose(desc);
     this.setMedium(desc.medium);
   }

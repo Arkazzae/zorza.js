@@ -909,6 +909,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       f[F_VIEWPORT] = rw; f[F_VIEWPORT + 1] = rh; f[F_VIEWPORT + 2] = 1 / rw; f[F_VIEWPORT + 3] = 1 / rh;
       // Temporal antialiasing jitters what the shaders read only, over the camera's: the Camera stays unjittered.
       if (view === null) taa?.begin(scene, camera, rw, rh, f, stats.taa, taaOn);
+      const volumeHistoryFrames = taaOn ? stats.taa.historyFrames : -1;
       f[F_OUTPUT] = w; f[F_OUTPUT + 1] = h; f[F_OUTPUT + 2] = 1 / w; f[F_OUTPUT + 3] = 1 / h;
       for (let i = 0; i < LIGHT_LAYERS; i++) f[F_LAYERS + i] = scene.layers[i];
       f[F_EXPOSURE] = scene.exposure; f[F_EXPOSURE + 1] = scene.envIntensity; f[F_EXPOSURE + 2] = scene.environment.maxMip; f[F_EXPOSURE + 3] = scale;
@@ -1081,7 +1082,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (!skip && scene.roughGlass !== null && programs.glassMip !== null && roughGlassVisible(dyn, scene.roughGlass)) {
           drawGlassMips(opaque!, rw, rh);
         }
-        if (drawVolumes) volumes!.draw(targets, rw, rh, drawFbo!, emptyVao!, opaqueDepth!.handle, scene.ambientCube.lit);
+        if (drawVolumes) volumes!.draw(targets, rw, rh, drawFbo!, emptyVao!, opaqueDepth!.handle, scene.ambientCube.lit, volumeHistoryFrames);
         // What the glass refracts (forward.glsl.ts refractedColor), bound before part B.
         if (opaque !== null) {
           gl.activeTexture(gl.TEXTURE0 + UNIT_OPAQUE_COLOR);
@@ -1102,7 +1103,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, opaqueDepthFbo);
         gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
-        volumes!.draw(targets, rw, rh, drawFbo!, emptyVao!, depth.handle, scene.ambientCube.lit);
+        volumes!.draw(targets, rw, rh, drawFbo!, emptyVao!, depth.handle, scene.ambientCube.lit, volumeHistoryFrames);
       }
       gl.disable(gl.CULL_FACE);
       gl.disable(gl.BLEND);
@@ -1281,7 +1282,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           if (options.volumes?.length) {
             const { createGlVolumePass } = await import('./volume-pass.ts');
             scene.volumes = createGlVolumePass(record, sceneMem, knobs, floatColor, frame, scene, options.volumes);
-            programs.linked += 2;
+            programs.linked += scene.volumes.programCount;
           }
           // The temporal antialiasing movers' programs the scene's instances need (gl/taa.ts), linked with it.
           taa?.forScene(scene);

@@ -114,6 +114,7 @@ export function wrapScene(
     },
     clearColor: internal.clearColor,
     fog: internal.fog,
+    get volumeCaps() { return st?.internal.volumes?.caps ?? null; },
     writeVolume,
     writeVolumeRegion: writeVolume,
     setVolumePose(index, pose) { volumeAt(index).setPose(pose); },

@@ -1,6 +1,6 @@
 import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { createEngine, lookAt, type VolumeDesc } from '../../src/engine.ts';
+import { createEngine, lookAt, type Engine, type VolumeDesc } from '../../src/engine.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
 const params = new URLSearchParams(location.search);
@@ -16,12 +16,44 @@ function sample(data: Uint8ClampedArray, x: number, y: number): readonly [number
   return [data[offset], data[offset + 1], data[offset + 2]];
 }
 
+async function shadowFixture(engine: Engine, size: VolumeDesc['size']): Promise<void> {
+  const tower = box(0.35, 3, 2.8);
+  const mesh = buildMesh({ name: 'shadow tower', positions: tower.positions, normals: tower.normals, indices: tower.indices });
+  const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 20, height: 5 });
+  const pixels: number[] = [];
+  for (const receiveShadows of [false, true]) {
+    const scene = await engine.createScene({
+      meshes: [mesh],
+      materials: [{ name: 'tower', unlit: true, baseColorFactor: [0.2, 0.2, 0.2, 1] }],
+      statics: [{ mesh: 0, position: [-2, 0, 0] }],
+      lights: [{ kind: 'directional', direction: [1, 0, 0], color: [1, 1, 1], intensity: 30, castShadows: true }],
+    }, { volumes: [{ size, position: [0, 0, 0], halfSize: [1, 1, 1], medium: { scattering: [1, 1, 1], extinction: 0.5 },
+      density: new Uint8Array(size.width * size.height * size.depth).fill(255), receiveShadows }] });
+    scene.clearColor.fill(0);
+    scene.envIntensity = 0;
+    check('volume reports its tier shadow capability', scene.volumeCaps?.receiveShadows === (tier !== 'low'), { tier });
+    for (const projection of ['perspective', 'orthographic'] as const) {
+      camera.projection = projection;
+      engine.frame(scene, camera, 0);
+      engine.frame(scene, camera, 16);
+      pixels.push(sample(readCanvas(canvas), canvas.width / 2, canvas.height / 2)[0]);
+    }
+    scene.destroy();
+  }
+  for (let i = 0; i < 2; i++) {
+    check(`${i === 0 ? 'perspective' : 'orthographic'} volume cascade shaft`,
+      pixels[i] > 170 && (tier === 'low' ? pixels[i] === pixels[i + 2] : pixels[i + 2] < pixels[i] * 0.65),
+      { unshadowed: pixels[i], shadowed: pixels[i + 2] });
+  }
+}
+
 async function main(): Promise<void> {
   const engine = await createEngine(canvas, { tier, backend, fixedDt: 1 / 60 });
   engine.post.directOutput = false;
   engine.post.dither = 0;
   engine.post.toneMapper = 'none';
   engine.post.renderScale = 1;
+  engine.post.taa = params.has('taa');
   const size = { width: 7, height: 5, depth: 3 };
   const fog: VolumeDesc = { size, position: [0, 0, 0], halfSize: [1, 1, 1], medium: {
     scattering: [0, 0, 0], extinction: 1, emission: [0.6, 0.1, 0.03],
@@ -42,6 +74,7 @@ async function main(): Promise<void> {
   for (const projection of ['perspective', 'orthographic'] as const) {
     camera.projection = projection;
     engine.frame(scene, camera, frame++ * 16);
+    if (engine.post.taa) engine.frame(scene, camera, frame++ * 16);
     const pixels = readCanvas(canvas), center = sample(pixels, canvas.width / 2, canvas.height / 2);
     check(`${projection} emission through a homogeneous box`, center[0] > 170 && center[0] < 210 && center[1] > 60 && center[1] < 100,
       { r: center[0], g: center[1], b: center[2] });
@@ -57,10 +90,14 @@ async function main(): Promise<void> {
   lookAt(camera, 0, 0, 0, 0, 0, -1);
   camera.projection = 'perspective';
   engine.frame(scene, camera, frame++ * 16);
+  if (engine.post.taa) engine.frame(scene, camera, frame++ * 16);
   const inside = sample(readCanvas(canvas), canvas.width / 2, canvas.height / 2);
   check('camera inside the volume', inside[0] > 130 && inside[0] < 180, { r: inside[0] });
   check('zero GPU errors and late compiles', engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0,
     { errors: engine.stats.gpuErrors, late: engine.stats.lateCompiles });
+  if (engine.post.taa) check('volume frames used temporal antialiasing', engine.stats.taa.historyFrames > 0,
+    { history: engine.stats.taa.historyFrames });
+  if (params.has('shadow')) await shadowFixture(engine, size);
   lookAt(camera, 0, 0, 6, 0, 0, 0);
   harness.stats.checks = checks;
   harness.stats.backend = engine.backend;

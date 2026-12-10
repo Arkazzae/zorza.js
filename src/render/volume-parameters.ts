@@ -37,8 +37,9 @@ export function writeVolumeParameters(
     const strength = lighting.layers[u32[o + L_INFO + 1]];
     out[40] = -f32[o + L_DIR]; out[41] = -f32[o + L_DIR + 1]; out[42] = -f32[o + L_DIR + 2]; out[43] = strength > 0 ? 1 : 0;
     out[44] = f32[o + L_COLOR] * strength; out[45] = f32[o + L_COLOR + 1] * strength; out[46] = f32[o + L_COLOR + 2] * strength;
+    out[47] = field.receiveShadows ? u32[o + L_INFO + 2] : 0;
   } else {
-    out.fill(0, 40, 47);
+    out.fill(0, 40, 48);
   }
   out[51] = frame.ambient ? 1 : 0;
   const fog = lighting.fog;

@@ -1,3 +1,6 @@
+import { FRAME_GLSL } from './common.glsl.ts';
+import { SHADOW_SAMPLE_GLSL } from './shadow-sample.glsl.ts';
+
 export const VOLUME_VERTEX_GLSL: string = /* glsl */ `#version 300 es
 void main() {
   vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
@@ -5,11 +8,19 @@ void main() {
 }
 `;
 
-export function volumeMarchGlsl(sdr: boolean): string {
+export function volumeMarchGlsl(sdr: boolean, shadows = false): string {
+  const updateShadow = shadows ? /* glsl */ `
+    if (sunColor.w > 0.0 && i % shadowInterval == 0) {
+      float depth = march.w + t * dot(rayDirection, cameraForward.xyz);
+      uint view = uint(sunColor.w) - 1u;
+      sceneShadow = cascadeShadow(view, worldPoint, sunDirection.xyz, sunDirection.xyz, depth);
+    }
+` : '';
   return /* glsl */ `#version 300 es
 precision highp float;
 precision highp int;
 
+${shadows ? FRAME_GLSL + SHADOW_SAMPLE_GLSL : ''}
 layout(std140) uniform Volume {
   mat4 inverseViewProjection;
   mat4 worldToBox;
@@ -89,16 +100,18 @@ void main() {
   vec3 ambientLight = ambient.w > 0.0 ? textureLod(ambientCube, -rayDirection, 0.0).rgb : vec3(0.0);
   vec3 scatter = vec3(0.0);
   float transmittance = 1.0;
+  ${shadows ? 'float sceneShadow = 1.0; int shadowInterval = max(1, count / 8);' : ''}
   for (int i = 0; i < count; i++) {
     float t = entry + ds * (float(i) + dither);
     vec3 boxPoint = boxOrigin + boxDirection * t;
     vec3 worldPoint = origin + rayDirection * t;
+    ${updateShadow}
     float densitySample = sampleDensity(boxPoint, worldPoint);
     if (densitySample <= 0.0) continue;
     float sigma = densitySample * scattering.w;
     float stepTransmittance = exp(-sigma * ds);
     vec3 illumination = ambientLight;
-    if (sunDirection.w > 0.0) illumination += sun * sunTransmission(boxPoint, sunBox, worldPoint);
+    if (sunDirection.w > 0.0) illumination += sun * sunTransmission(boxPoint, sunBox, worldPoint)${shadows ? " * sceneShadow" : ""};
     vec3 source = scattering.xyz * illumination * sigma + emission.xyz * densitySample;
     float integral = sigma > 1e-5 ? (1.0 - stepTransmittance) / sigma : ds;
     float fogDistance = (march.w + t * dot(rayDirection, cameraForward.xyz)) * fog.w;
@@ -116,7 +129,43 @@ void main() {
 `;
 }
 
-export function volumeCompositeGlsl(sdr: boolean): string {
+export function volumeCompositeGlsl(sdr: boolean, temporal = false): string {
+  const history = temporal ? /* glsl */ `
+layout(std140) uniform History {
+  mat4 previous;
+  mat4 inverseView;
+  vec4 options;
+};
+uniform highp sampler2D lastVolume;
+
+vec3 volumeWorld(vec2 uv, float d) {
+  vec4 p = inverseView * vec4(uv * 2.0 - 1.0, d, 1.0);
+  return p.xyz / p.w;
+}
+vec4 stabilize(vec4 current, vec2 pixel, ivec2 center, ivec2 high) {
+  if (options.x == 0.0) return current;
+  vec4 metadata = texelFetch(volumeDepth, center, 0);
+  if (metadata.w == 0.0) return current;
+  vec2 uv = pixel / size.xy;
+  vec3 begin = volumeWorld(uv, 1.0);
+  vec3 rayDirection = normalize(volumeWorld(uv, 0.5) - begin);
+  vec3 world = begin + rayDirection * ((metadata.y + metadata.z) * 0.5);
+  vec4 projected = previous * vec4(world, 1.0);
+  if (projected.w <= 0.0) return current;
+  vec2 lastUv = projected.xy / projected.w * 0.5 + 0.5;
+  if (any(lessThan(lastUv, vec2(0.0))) || any(greaterThan(lastUv, vec2(1.0)))) return current;
+  vec4 lo = current, hi = current;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec4 value = texelFetch(volumeColor, clamp(center + ivec2(x, y), ivec2(0), high), 0);
+      lo = min(lo, value);
+      hi = max(hi, value);
+    }
+  }
+  vec2 sampleUv = clamp(lastUv * size.zw, vec2(0.5), size.zw - 0.5) / vec2(textureSize(lastVolume, 0));
+  return mix(current, clamp(textureLod(lastVolume, sampleUv, 0.0), lo, hi), 0.8);
+}
+` : '';
   return /* glsl */ `#version 300 es
 precision highp float;
 precision highp int;
@@ -128,6 +177,7 @@ uniform highp sampler2D volumeColor;
 uniform highp sampler2D volumeDepth;
 uniform highp sampler2D opaqueDepth;
 out vec4 outColor;
+${history}
 float viewDepth(float z) {
   vec4 p = projectionDepth;
   return (p.x - z * p.y) / max(p.z - z * p.w, 1e-6);
@@ -150,7 +200,8 @@ void main() {
       normalizer += weight;
     }
   }
-  outColor = sum / max(normalizer, 1e-5);
+  vec4 current = sum / max(normalizer, 1e-5);
+  outColor = ${temporal ? 'stabilize(current, gl_FragCoord.xy, clamp(ivec2(p + 0.5), ivec2(0), high), high)' : 'current'};
 }
 `;
 }
