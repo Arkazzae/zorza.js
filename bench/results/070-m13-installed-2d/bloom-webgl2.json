@@ -1,0 +1,127 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "examples/2d-bloom-check/index.html",
+  "mode": "plain",
+  "url": "http://localhost:34757/examples/2d-bloom-check/index.html?backend=webgl2",
+  "size": {
+    "width": 448,
+    "height": 224
+  },
+  "dpr": 1,
+  "frames": 2,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=448,224",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "readyMs": 1884,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 2,
+    "p50": 16.6,
+    "p95": 16.7,
+    "p99": 16.7,
+    "max": 16.7,
+    "mean": 16.65,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "backend": {
+    "selected": "webgl2"
+  },
+  "stats": {
+    "mode": "hdr",
+    "offPasses": 2,
+    "onPasses": 9,
+    "noUpsamples": 6,
+    "offBytes": 301056,
+    "onBytes": 468048,
+    "plainHalo": 94,
+    "paletteHalo": 154,
+    "shapeHalo": 87,
+    "targetDifference": 0,
+    "offRestored": true,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "gpuPassMs": 0.03888,
+    "gpuSamples": 18
+  },
+  "pageFrames": 12,
+  "heap": {
+    "before": {
+      "usedSize": 1044776,
+      "totalSize": 1835008,
+      "embedderHeapUsedSize": 359608,
+      "backingStorageSize": 312634
+    },
+    "after": {
+      "usedSize": 1056220,
+      "totalSize": 2097152,
+      "embedderHeapUsedSize": 550376,
+      "backingStorageSize": 312634
+    },
+    "growthBytes": 11444,
+    "usedGrowthBytes": 11444,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "bench/results/070-m13-installed-2d/bloom-webgl2.png",
+    "width": 448,
+    "height": 224,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 448,
+      "height": 224
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 30,
+      "bytes": 204260,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 30
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": [],
+  "packageHash": "ff83cd4fee1df20c4f31472037a8f8710522521da88247339b639ce6806074aa",
+  "installedExports": {
+    "zorzajs/2d": "../../node_modules/zorzajs/dist/src/2d/index.js",
+    "zorzajs/core": "../../node_modules/zorzajs/dist/src/core/index.js",
+    "zorzajs/physics2d": "../../node_modules/zorzajs/dist/src/physics2d/index.js"
+  }
+}
