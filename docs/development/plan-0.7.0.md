@@ -159,7 +159,7 @@ Four positions need a decision in this plan, and each has one:
 
 ## Integration status
 
-Development started at `5e0e247` on top of the published `v0.6.0` baseline (`ec9611e`). This table tracks the evidence available for release decisions.
+Development started at `5e0e247` on top of the published `v0.6.0` baseline (`ec9611e`). The owner confirmed on 11 December 2026 that the Apple M5 on AC power under the project's quiet-machine limits decides the performance gates. The Linux h3 results provide supplementary evidence for individual workloads.
 
 | Milestone | Verified so far | Remaining release evidence |
 | --- | --- | --- |
@@ -167,7 +167,7 @@ Development started at `5e0e247` on top of the published `v0.6.0` baseline (`ec9
 | 2. Stepper | Node, Chrome and worker traces passed. Nine AC-powered Chrome pairs tied with a 44.41% A/A margin. [Stepper report](../../bench/results/070-m2-stepper.md) | Repeat with CPU, idle GPU and thermal telemetry. |
 | 3. Item state and shapes | Both backends passed 21 capture probes and the disabled path matched the 0.6.0 stock image. [Shape report](../../bench/results/070-m3-shapes.md) | Paired blend and shape costs, including the full flow overlay and 2,000 debug segments. |
 | 4. Render targets and capture | Split views, resizing, overlapping captures and loss during readback passed on both backends. [Capture report](../../bench/results/070-2d-targets.md) | The first WebGL 2 capture comparison measured 8.30 ms against PixiJS at 7.85 ms. Profile it and run the paired gate, artillery and bloom fixtures. |
-| 5. Data textures and colour maps | The four data formats matched the CPU reference on both backends. [Data report](../../bench/results/070-2d-data.md) | Paired full-board recolour and upload comparisons at both sizes. |
+| 5. Data textures and colour maps | The four data formats matched the CPU reference on both backends. On h3 the 448 × 252 WebGPU path won against all three CPU references over nine clean pairs. [Data report](../../bench/results/070-2d-data.md) | M5 comparisons at both sizes and on both backends. |
 | 6. Sprite hooks | Eight checks per backend passed in the opaque embed on Linux. [Linux report](../../bench/results/070-linux.md) | GPU time against the comparator, CPU time against Canvas2D and first-use timing. |
 | 7. Bloom | Hardware WebGPU and WebGL 2 HDR matched at the glow probes. The forced WebGL 2 SDR fallback passed its emission and capture checks. [Bloom report](../../bench/results/070-m7-bloom.md) | Compare GPU time and allocated target bytes at matched luma at both resolutions. |
 | 8. Cameras and anchors | Both backends passed the cursor, projection and raster probes at fractional DPR. [Camera report](../../bench/results/070-2d-cameras.md) | Independent launches, validated A/A and frame timings in the pilot. |
@@ -175,7 +175,7 @@ Development started at `5e0e247` on top of the published `v0.6.0` baseline (`ec9
 | 10. Safe-area framing | Perspective and orthographic frames matched the centred reference crops exactly on both backends. [Safe-area report](../../bench/results/070-m10-safe-area.md) | Nine paired clean launches and frame timings over the animated map. |
 | 11. Volume pass | Both projections clip the density march to opaque depth. Volume-specific TAA reprojection and clamping passed browser smoke tests. [Volume report](../../bench/results/070-m11-volumes.md) | Cloud and smoke references, transparent coverage and the paired GPU comparison. |
 | 12. Volume extensions | Cascaded sun shadows and point and spot lighting passed focused probes. Named density pack sections round-tripped PNG and raw inputs. [Volume report](../../bench/results/070-m11-volumes.md) · [Pack format](../reference/pack-format.md) | Glass integration and an independently measured verdict for each extension. |
-| 13. Pilot and package | Installed 2D examples passed ten browser launches. Packaged Demo kept the original simulation hashes through a WebGL 2 guest edit in a WebGPU-hosted room. [Installed examples](../../bench/results/070-m13-installed-2d.md) · [Demo pilot](../../bench/results/070-demo-pilot.md) | Installed weather example, remaining pilot measurements, release-machine timings and final package and browser matrix. |
+| 13. Pilot and package | The installed sandbox, artillery and weather map passed on both M5 backends. Packaged Demo retained the original simulation hashes through a WebGL 2 guest edit in a WebGPU-hosted room. Seven candidate fixtures passed in Safari. [Installed examples](../../bench/results/070-m13-installed-2d.md) · [Demo pilot](../../bench/results/070-demo-pilot.md) · [Safari](../../bench/results/070-safari.md) | Release-machine timings, pilot adoption decisions and a final check of the selected package contents. |
 
 At `91bf943`, the integrated tree passed 1,973 unit tests with four skipped, both TypeScript projects, architecture checks and the build. At `8a23d96`, all 22 installed-package checks passed with the density pack changes present.
 
