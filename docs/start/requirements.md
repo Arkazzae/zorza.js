@@ -19,6 +19,8 @@ Call `checkSupport()` (or `isWebGPUAvailable()`) before `createEngine()` if you 
 
 The 2D renderer (`zorzajs/2d`) can also run on WebGL 2, which does not need a secure context. With the default `backend: 'auto'`, it uses WebGL 2 when WebGPU can't start, and `checkBackendSupport()` predicts which backend it will pick. See [Backends](../reference/api/2d.md#backends). The 3D engine also defaults to `backend: 'auto'`: WebGPU where it starts, else its WebGL 2 renderer, which rejects the few features it does not draw yet when the scene loads. See [Backends](../reference/api/engine-and-scene.md#backends).
 
+On the 0.7.0 development branch, a 2D engine reports its supported pixel formats in `engine.textureFormats`. The four data formats use nearest sampling on WebGPU and WebGL 2. When bloom is requested, WebGL 2 uses an HDR target if `EXT_color_buffer_float` is available and otherwise uses an SDR emission path. Read `engine.bloomMode` to choose artwork or settings for that path. The data and shape fixtures also ran on Firefox's software WebGL 2 renderer. [2D API](../reference/api/2d.md) · [HDR and SDR fixture](../../bench/results/070-m7-bloom.md) · [Browser coverage](../../bench/results/070-linux.md)
+
 Beyond WebGPU, Zorza uses a handful of standard browser APIs:
 
 | Feature | Used by |
