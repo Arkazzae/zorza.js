@@ -6,7 +6,7 @@ The Mac was running on battery. The strict 3D preflight built all six competitor
 
 ## Stock fixtures and packaged Demo
 
-The 640 × 360 2D fixture showed seven draw calls, zero GPU errors and zero late compiles in both runs. Its RGB hashes matched byte for byte. It submitted no texture writes in steady state. The WebGL 2 color target used 921,600 bytes. WebGPU drew directly to the canvas. The stock example does not time renderer CPU or enable timestamp queries. [WebGPU report](070-baseline/2d-webgpu.json) · [WebGL 2 report](070-baseline/2d-webgl2.json) · [Frame](070-baseline/2d-webgpu.png)
+The 640 × 360 2D fixture showed seven draw calls, zero GPU errors and zero late compiles in both runs. Its RGB hashes matched byte for byte. It submitted no texture writes in steady state. The WebGL 2 color target used 921,600 bytes. WebGPU drew directly to the canvas. The reports include a single frame's renderer CPU time. The stock example leaves timestamp queries disabled. [WebGPU report](070-baseline/2d-webgpu.json) · [WebGL 2 report](070-baseline/2d-webgl2.json) · [Frame](070-baseline/2d-webgpu.png)
 
 The 640 × 360 physics2d playground passed its replay and snapshot continuation with digest `2616328434`, 182 events and 143 CCD hits on both backends. Its screenshot shows the live playground. The frames took different numbers of physics steps because the playground advances against the browser clock. The report's `timing` values describe the bundled solver workload, separate from the playground render. [WebGPU report](070-baseline/physics2d-webgpu.json) · [WebGL 2 report](070-baseline/physics2d-webgl2.json) · [WebGPU frame](070-baseline/physics2d-webgpu.png) · [WebGL 2 frame](070-baseline/physics2d-webgl2.png)
 
