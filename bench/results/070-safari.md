@@ -11,3 +11,5 @@ Safari 27.0 on macOS 27.0 (build 26A428, Apple M5) ran seven repository fixtures
 | [Bloom](070-safari/2d-bloom-check.json) | HDR glow rendered with nine passes. Switching it off restored the original target bytes. |
 | [Volume](070-safari/volume-check.json) | Seven medium-tier probes passed, including opaque depth, strided uploads and the view from inside the box. |
 | [Safe-area framing](070-safari/safe-area-check.json) | Four probes passed across the two projections. |
+
+With the later `93ee731` candidate, the same browser passed 26 checks in the combined medium-tier fixture. Clear and rough glass, cascaded shadows, local lights and fading of alpha-blended and additive meshes and particles ran together. The fixture reported zero GPU errors and late compiles. [Combined volume fixture](070-safari/volume-extensions.json)
