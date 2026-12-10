@@ -179,6 +179,14 @@ Development started at `5e0e247` on top of the published `v0.6.0` baseline (`ec9
 
 At `91bf943`, the integrated tree passed 1,973 unit tests with four skipped, both TypeScript projects, architecture checks and the build. At `8a23d96`, all 22 installed-package checks passed with the density pack changes present.
 
+### Trying the candidate with a 0.6.0 game
+
+- Existing 2D sprites can continue to use their RGBA8 colour textures. To move a scalar field onto the GPU, choose a data format when creating the texture, supply its matching typed array and draw it with a colour map or sprite hook. Upload offsets and row strides are in bytes. [2D texture API](../reference/api/2d.md)
+- A game with one physics2d simulation can keep calling `world.step(dt)`. A shared fixed-rate clock for physics and game logic calls `world.stepFixed()` once per simulation tick. The stepper accepts elapsed real seconds and reports dropped simulation time after a stall. [2D guide](../guides/2d.md)
+- Use the capture result directly when the consumer takes top-row-first sRGB RGBA8 bytes. PNG export still needs an encoder. The Pyre comparison measures readback and final PNG production separately, including the cost of updating its minimap mirror. [Capture API](../reference/api/2d.md) · [Pilot measurements](../../bench/results/070-pyre-pilot.md)
+- For a 3D interface that occupies part of a view, express the camera safe area in that view's output pixels. Refresh it when the layout or device pixel ratio changes. A density volume belongs to its scene and reports its tier capabilities through `scene.volumeCaps`. [Scene and camera API](../reference/api/engine-and-scene.md)
+- Content with a named density section requires the candidate reader. The 0.6.0 reader rejects that section with a pack error. When distributing the same game to both engine versions, keep the previous pack available for the older client. [Pack format and compatibility](../reference/pack-format.md)
+
 ## Order of work
 
 | Milestone | Work | Ready to move on when |
