@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { copyFile, cp, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { arch, cpus, platform, release, tmpdir } from 'node:os';
@@ -6,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { judgePairedRatios, noiseMargin, pairedRatio } from '../../tools/bench/gate.ts';
 import { cleanTimingLaunchWhenQuiet, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
-import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
+import { linuxDirtyReasons, powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
 import { comparisonOutput, writeComparisonJson } from '../../tools/bench/paths.ts';
 import { build } from '../../tools/build.ts';
 
@@ -70,7 +71,7 @@ const fixtures: Record<string, Fixture> = {
 const { values } = parseArgs({ options: {
   case: { type: 'string', default: 'targets' }, backend: { type: 'string', default: 'webgpu' },
   reps: { type: 'string', default: '9' }, ref: { type: 'string', default: 'HEAD' },
-  'quiet-wait': { type: 'string', default: '300' }, diagnostic: { type: 'boolean' }, name: { type: 'string' }, out: { type: 'string' },
+  'quiet-wait': { type: 'string', default: '300' }, resume: { type: 'string' }, diagnostic: { type: 'boolean' }, name: { type: 'string' }, out: { type: 'string' },
 } });
 if (!Object.hasOwn(fixtures, values.case)) throw new Error(`--case must be one of ${Object.keys(fixtures).join(', ')}`);
 if (values.backend !== 'webgpu' && values.backend !== 'webgl2') throw new Error('--backend must be webgpu or webgl2');
@@ -110,9 +111,53 @@ type Shot = {
   stats: Record<string, Timing | string>; error: string | null; machine?: LaunchMachine;
 };
 
+interface EarlierAttempt {
+  stopped: string;
+  completeGroups: number;
+  incompleteGroup: Record<string, Run[]>;
+}
+
+interface PartialReport {
+  case: string;
+  backend: Backend;
+  revision: string;
+  harnessRevision: string;
+  harnessDirty: boolean;
+  pixi: string | null;
+  pixiFilters?: string | null;
+  pixiSha256?: string | null;
+  baselineRevision?: string;
+  platform: string;
+  os: string;
+  arch: string;
+  cpu: string;
+  strict: boolean;
+  reps: number;
+  stopped: string;
+  hash?: string;
+  nativeGain?: number;
+  chrome?: Shot['chrome'];
+  hardware?: Shot['adapter'];
+  glRenderer?: string | null;
+  match: string;
+  powerLimit: string | null;
+  samples: Record<string, Run[]>;
+  earlierAttempts?: EarlierAttempt[];
+}
+
+function accepted(run: Run): boolean {
+  const { machine, power } = run.health;
+  return power === null && !!machine?.foreignCpu && machine.foreignCpu.cores <= 0.5 &&
+    (machine.idleGpuPercent === null || machine.idleGpuPercent <= 10) &&
+    (!machine.linux || linuxDirtyReasons(machine.linux).length === 0);
+}
+
 try {
   const engine = join(stage, 'engine'), built = join(stage, 'dist');
   const revision = await stageRef(values.ref, engine);
+  const harnessRevision = git('rev-parse', 'HEAD');
+  const harnessDirty = Boolean(git('status', '--porcelain', '--', fixture.page, 'bench/render2d/features.ts'));
+  const runnerSha256 = createHash('sha256').update(await readFile(fileURLToPath(import.meta.url))).digest('hex');
   await build({ root: engine, outDir: built, dirs: ['src', 'shaders'] });
   const fixturesStage = join(stage, 'harness');
   const dirs = [fixture.page, 'examples/lifecycle',
@@ -121,17 +166,19 @@ try {
   for (const dir of dirs) await cp(join(fixturesStage, dir), join(built, dir), { recursive: true });
   const targetFixture = join(built, fixture.page);
   const vendor = join(root, 'bench/.vendor');
-  let pixi: string | null = null, pixiFilters: string | null = null;
+  let pixi: string | null = null, pixiFilters: string | null = null, pixiSha256: string | null = null;
   if (fixture.alternatives.includes('pixi')) {
     const pixiDir = join(vendor, 'node_modules/pixi.js');
     pixi = JSON.parse(await readFile(join(pixiDir, 'package.json'), 'utf8')).version;
+    const pixiFile = join(pixiDir, 'dist/pixi.min.mjs');
+    pixiSha256 = createHash('sha256').update(await readFile(pixiFile)).digest('hex');
     if (fixture.match === 'luma') {
       pixiFilters = JSON.parse(await readFile(join(vendor, 'node_modules/pixi-filters/package.json'), 'utf8')).version;
       const result = spawnSync(join(vendor, 'node_modules/.bin/esbuild'), [
         '--bundle', '--minify', '--platform=browser', '--format=esm', `--outfile=${join(targetFixture, 'pixi-bloom.mjs')}`,
       ], { cwd: vendor, encoding: 'utf8', input: "export * from 'pixi.js'; export { AdvancedBloomFilter } from 'pixi-filters/advanced-bloom';" });
       if (result.status !== 0) throw new Error(result.stderr || result.error?.message || 'Could not bundle PixiJS bloom');
-    } else await copyFile(join(pixiDir, 'dist/pixi.min.mjs'), join(targetFixture, 'pixi.min.mjs'));
+    } else await copyFile(pixiFile, join(targetFixture, 'pixi.min.mjs'));
   }
   let baselineRevision: string | undefined;
   if (fixture.alternatives.includes('rgba060') || fixture.alternatives.includes('retained060') || fixture.alternatives.includes('alpha060')) {
@@ -144,8 +191,47 @@ try {
   let hash: string | undefined, chrome: Shot['chrome'] | undefined, hardware: Shot['adapter'] | undefined;
   let maxPower: string | null = null, glRenderer: string | null = null;
   let stopped: string | null = null, nativeGain: number | undefined;
+  const earlierAttempts: EarlierAttempt[] = [];
+  let startGroup = 0;
+  if (values.resume !== undefined) {
+    const earlier = JSON.parse(await readFile(resolve(values.resume), 'utf8')) as PartialReport;
+    if (!strict || !earlier.strict || earlier.powerLimit !== null || earlier.reps !== reps || earlier.case !== values.case ||
+      earlier.backend !== backend || earlier.revision !== revision || earlier.harnessRevision !== harnessRevision || earlier.harnessDirty || harnessDirty ||
+      earlier.pixi !== pixi || (earlier.pixiFilters ?? null) !== pixiFilters || earlier.baselineRevision !== baselineRevision ||
+      (earlier.pixiSha256 !== undefined && earlier.pixiSha256 !== pixiSha256) ||
+      earlier.platform !== platform() || earlier.os !== release() || earlier.arch !== arch() || earlier.cpu !== cpus()[0]?.model ||
+      earlier.match !== (fixture.match ?? 'exact') || !/Timing launch stayed dirty|machine did not become quiet/.test(earlier.stopped) ||
+      Object.keys(earlier.samples).length !== variants.length) {
+      throw new Error('Resume requires the same clean, pinned feature experiment stopped by machine health');
+    }
+    startGroup = Math.min(...variants.map(variant => earlier.samples[variant]?.length ?? -1));
+    if (startGroup < 0 || startGroup >= reps) throw new Error('Resume requires an incomplete strict run');
+    const incompleteGroup: Record<string, Run[]> = {};
+    let incompleteEnded = false;
+    for (let i = 0; i < variants.length; i++) {
+      const variant = variants[(i + startGroup) % variants.length], runs = earlier.samples[variant];
+      const mode = variant.length === 1 ? fixture.native : variant;
+      if (runs.length > startGroup + 1 || runs.some(run => run.mode !== mode || !accepted(run))) {
+        throw new Error(`The prior run contains invalid ${variant} samples`);
+      }
+      if (runs.length > startGroup) {
+        if (incompleteEnded) throw new Error('Prior samples do not form the scheduled group order');
+        incompleteGroup[variant] = runs.slice(startGroup);
+      } else {
+        incompleteEnded = true;
+      }
+      samples.set(variant, runs.slice(0, startGroup));
+    }
+    earlierAttempts.push(...(earlier.earlierAttempts ?? []), { stopped: earlier.stopped, completeGroups: startGroup, incompleteGroup });
+    hash = earlier.hash;
+    chrome = earlier.chrome;
+    hardware = earlier.hardware;
+    glRenderer = earlier.glRenderer ?? null;
+    nativeGain = earlier.nativeGain;
+    process.stderr.write(`Resuming ${values.case}/${backend} with ${startGroup}/${reps} accepted groups\n`);
+  }
   try {
-    for (let rep = 0; rep < reps; rep++) {
+    for (let rep = startGroup; rep < reps; rep++) {
       for (let i = 0; i < variants.length; i++) {
         const variant = variants[(i + rep) % variants.length], mode = variant.length === 1 ? fixture.native : variant;
         const sample = await cleanTimingLaunchWhenQuiet(`${values.case}/${backend}/${variant}`, strict, () => {
@@ -186,7 +272,7 @@ try {
             if (hash !== timing.hash) throw new Error(`Matched-output fixture differs in ${variant}`);
           }
           chrome ??= report.chrome;
-          if (chrome.version !== report.chrome.version) throw new Error('Chrome version changed during comparison');
+          if (JSON.stringify(chrome) !== JSON.stringify(report.chrome)) throw new Error('Chrome version or flags changed during comparison');
           if (mode !== 'canvas2d') {
             hardware ??= report.adapter;
             if (JSON.stringify(hardware) !== JSON.stringify(report.adapter)) throw new Error('Adapter changed during comparison');
@@ -225,9 +311,8 @@ try {
   });
 
   const report = {
-    case: values.case, backend, revision, baselineRevision, harnessRevision: git('rev-parse', 'HEAD'),
-    harnessDirty: Boolean(git('status', '--porcelain', '--', fixture.page, 'bench/render2d/features.ts')),
-    hash, nativeGain, match: fixture.match ?? 'exact', chrome, hardware, glRenderer, pixi, pixiFilters, strict, stopped, platform: platform(), os: release(), arch: arch(), cpu: cpus()[0]?.model, reps, powerLimit: maxPower,
+    case: values.case, backend, revision, baselineRevision, harnessRevision, harnessDirty, runnerSha256,
+    hash, nativeGain, match: fixture.match ?? 'exact', chrome, hardware, glRenderer, pixi, pixiSha256, pixiFilters, strict, stopped, earlierAttempts, platform: platform(), os: release(), arch: arch(), cpu: cpus()[0]?.model, reps, powerLimit: maxPower,
     bloomTargetBytes: fixture.match === 'luma' ? {
       native: a.map(sample => sample.targetBytes),
       comparator: samples.get('pixi')!.map(sample => sample.targetBytes),
