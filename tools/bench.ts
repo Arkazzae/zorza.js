@@ -49,7 +49,10 @@ import {
   FRAME_METRICS, LOAD_METRIC, LOAD_SCENES, MAC_RELEASE_MANIFEST, metricsFor, releaseMetrics, RENDER_COMPARISONS,
   STANDARD_FRAME_SCENES, isLoadScene, type LoadScene, type GateMargins, type GateReport, type GateRun,
 } from './bench/gate.ts';
-import { linuxDirtyReasons, powerLimits, startLinuxProbe, workingSmClocks, type LinuxTelemetry, type ProbePhase, type SmClocks } from './bench/machine.ts';
+import {
+  foreignCpu, idleGpuSample, linuxDirtyReasons, powerLimits, procTimes, startLinuxProbe, trackMachine, workingSmClocks,
+  type LaunchMachine, type ProbePhase, type SmClocks,
+} from './bench/machine.ts';
 import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench/trees.ts';
 import { chromeFlagsFor, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, zorzaBackendParams } from './bench/engines.ts';
 import { build } from './build.ts';
@@ -142,110 +145,6 @@ function backgroundLoad(): { loadavg: number[]; top: { cpu: number; command: str
 
 // ---------------------------------------------------------------------------
 // machine state: is anything else using the CPU or the GPU while we measure?
-
-interface ProcTimes { at: number; procs: Map<number, { sec: number; command: string }> }
-
-/** CPU seconds used so far by every process (ps time: [[dd-]hh:]mm:ss.ss). */
-function procTimes(): ProcTimes {
-  const ps = spawnSync('ps', ['-A', '-o', 'pid=,time=,command='], { encoding: 'utf8' });
-  const procs = new Map<number, { sec: number; command: string }>();
-  for (const line of (ps.stdout ?? '').split('\n')) {
-    const m = /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line);
-    if (!m) continue;
-    const [days, rest] = m[2].includes('-') ? m[2].split('-') : ['0', m[2]];
-    const parts = rest.split(':').map(Number);
-    const sec = Number(days) * 86400 + parts.reduce((a, v) => a * 60 + v, 0);
-    if (Number.isFinite(sec)) procs.set(Number(m[1]), { sec, command: m[3] });
-  }
-  return { at: performance.now(), procs };
-}
-
-/** A readable name: the app bundle's executable (e.g. "Google Chrome Helper (Renderer)") or the command without option flags. */
-function processName(command: string): string {
-  const exe = command.split(' --')[0];
-  const name = /\.app\/Contents\/MacOS\//.test(exe) ? exe.slice(exe.lastIndexOf('/') + 1) : exe.split(' ').map((t, i) => (i === 0 ? t.slice(t.lastIndexOf('/') + 1) : t)).join(' ');
-  return name.slice(0, 60);
-}
-
-/**
- * Our own processes: this driver and the Chrome instance of this launch (its profile path is in every helper's command
- * line), with the display server a wrapper starts for it (tools/chrome-xvfb.sh keeps its authority file in the profile).
- */
-const isOurs = (pid: number, command: string, profile: string): boolean => pid === process.pid || command.includes(profile);
-
-/** Average CPU cores other processes used between two snapshots, with the busiest of them. */
-function foreignCpu(a: ProcTimes, b: ProcTimes, profile: string): { cores: number; top: { command: string; cores: number }[] } {
-  const wall = (b.at - a.at) / 1000;
-  const list: { command: string; cores: number }[] = [];
-  let total = 0;
-  for (const [pid, p] of b.procs) {
-    const q = a.procs.get(pid);
-    if (!q || isOurs(pid, p.command, profile)) continue;
-    const cores = (p.sec - q.sec) / wall;
-    if (cores <= 0) continue;
-    total += cores;
-    list.push({ command: processName(p.command), cores: round(cores, 2) });
-  }
-  list.sort((x, y) => y.cores - x.cores);
-  return { cores: round(total, 2), top: list.slice(0, 5) };
-}
-
-/** GPU utilisation (%) reported by the GPU driver (macOS IOAccelerator statistics), or null where unavailable. */
-function gpuUtilization(): number | null {
-  if (process.platform !== 'darwin') return null;
-  const r = spawnSync('ioreg', ['-r', '-d', '1', '-w', '0', '-c', 'IOAccelerator'], { encoding: 'utf8' });
-  const m = /"Device Utilization %"=(\d+)/.exec(r.stdout ?? '');
-  return m ? Number(m[1]) : null;
-}
-
-/** GPU utilisation while none of our browsers runs: median of a few samples, so any of it is someone else's. */
-async function idleGpuSample(): Promise<number | null> {
-  const v: number[] = [];
-  for (let i = 0; i < 4; i++) { const u = gpuUtilization(); if (u !== null) v.push(u); await sleep(120); }
-  return v.length ? median(v) : null;
-}
-
-interface LaunchMachine {
-  idleGpuPercent: number | null;
-  limits: string | null;
-  foreignCpu?: ReturnType<typeof foreignCpu>;
-  linux?: LinuxTelemetry;
-}
-
-/** Start after the launch gate, and stop sampling before shutting down Chrome. */
-function trackMachine(referenceSmMHz?: SmClocks): {
-  data: LaunchMachine;
-  start(): Promise<void>;
-  mark(phase: ProbePhase): void;
-  finish(profile?: string): Promise<void>;
-} {
-  const data: LaunchMachine = { idleGpuPercent: null, limits: null };
-  let t0: ProcTimes | undefined;
-  let linux: ReturnType<typeof startLinuxProbe> | undefined;
-  return {
-    data,
-    async start() {
-      t0 = procTimes();
-      data.limits = powerLimits();
-      if (process.platform === 'linux') {
-        linux = startLinuxProbe();
-        await sleep(480);
-        data.idleGpuPercent = linux.idleGpuPercent();
-        linux.mark('setup');
-      } else {
-        data.idleGpuPercent = await idleGpuSample();
-      }
-    },
-    mark(phase) { linux?.mark(phase); },
-    async finish(profile) {
-      if (t0) data.foreignCpu = foreignCpu(t0, procTimes(), profile ?? '\0no-profile');
-      if (linux) {
-        data.linux = await linux.finish();
-        if (referenceSmMHz) data.linux.referenceSmMHz = referenceSmMHz;
-      }
-    },
-  };
-}
 
 /**
  * A launch is clean when, during it, other processes used at most `foreignCores` CPU cores on

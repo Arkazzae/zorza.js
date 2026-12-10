@@ -2,6 +2,7 @@ import { execFile, spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { median, round } from './stats.ts';
 
 /** Thermal or power limits the OS reports (macOS pmset), or null when none. */
 export function powerLimits(): string | null {
@@ -257,6 +258,111 @@ function sampleDrm(samples: GpuSample[], phase: () => ProbePhase, atMs: () => nu
     async stop() {
       clearInterval(timer);
       return error ?? (samples.length ? null : 'no gpu_busy_percent readings');
+    },
+  };
+}
+
+interface ProcTimes { at: number; procs: Map<number, { sec: number; command: string }> }
+
+/** CPU seconds used so far by every process (ps time: [[dd-]hh:]mm:ss.ss). */
+export function procTimes(): ProcTimes {
+  const ps = spawnSync('ps', ['-A', '-o', 'pid=,time=,command='], { encoding: 'utf8' });
+  const procs = new Map<number, { sec: number; command: string }>();
+  for (const line of (ps.stdout ?? '').split('\n')) {
+    const m = /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line);
+    if (!m) continue;
+    const [days, rest] = m[2].includes('-') ? m[2].split('-') : ['0', m[2]];
+    const parts = rest.split(':').map(Number);
+    const sec = Number(days) * 86400 + parts.reduce((a, v) => a * 60 + v, 0);
+    if (Number.isFinite(sec)) procs.set(Number(m[1]), { sec, command: m[3] });
+  }
+  return { at: performance.now(), procs };
+}
+
+/** A readable name: the app bundle's executable (e.g. "Google Chrome Helper (Renderer)") or the command without option flags. */
+function processName(command: string): string {
+  const exe = command.split(' --')[0];
+  const name = /\.app\/Contents\/MacOS\//.test(exe) ? exe.slice(exe.lastIndexOf('/') + 1) : exe.split(' ').map((t, i) => (i === 0 ? t.slice(t.lastIndexOf('/') + 1) : t)).join(' ');
+  return name.slice(0, 60);
+}
+
+/**
+ * Our own processes: this driver and the Chrome instance of this launch (its profile path is in every helper's command
+ * line), with the display server a wrapper starts for it (tools/chrome-xvfb.sh keeps its authority file in the profile).
+ */
+const isOurs = (pid: number, command: string, profile: string): boolean => pid === process.pid || command.includes(profile);
+
+/** Average CPU cores other processes used between two snapshots, with the busiest of them. */
+export function foreignCpu(a: ProcTimes, b: ProcTimes, profile: string): { cores: number; top: { command: string; cores: number }[] } {
+  const wall = (b.at - a.at) / 1000;
+  const list: { command: string; cores: number }[] = [];
+  let total = 0;
+  for (const [pid, p] of b.procs) {
+    const q = a.procs.get(pid);
+    if (!q || isOurs(pid, p.command, profile)) continue;
+    const cores = (p.sec - q.sec) / wall;
+    if (cores <= 0) continue;
+    total += cores;
+    list.push({ command: processName(p.command), cores: round(cores, 2) });
+  }
+  list.sort((x, y) => y.cores - x.cores);
+  return { cores: round(total, 2), top: list.slice(0, 5) };
+}
+
+/** GPU utilisation (%) reported by the GPU driver (macOS IOAccelerator statistics), or null where unavailable. */
+function gpuUtilization(): number | null {
+  if (process.platform !== 'darwin') return null;
+  const r = spawnSync('ioreg', ['-r', '-d', '1', '-w', '0', '-c', 'IOAccelerator'], { encoding: 'utf8' });
+  const m = /"Device Utilization %"=(\d+)/.exec(r.stdout ?? '');
+  return m ? Number(m[1]) : null;
+}
+
+/** GPU utilisation while none of our browsers runs: median of a few samples, so any of it is someone else's. */
+export async function idleGpuSample(): Promise<number | null> {
+  const v: number[] = [];
+  for (let i = 0; i < 4; i++) { const u = gpuUtilization(); if (u !== null) v.push(u); await sleep(120); }
+  return v.length ? median(v) : null;
+}
+
+export interface LaunchMachine {
+  idleGpuPercent: number | null;
+  limits: string | null;
+  foreignCpu?: ReturnType<typeof foreignCpu>;
+  linux?: LinuxTelemetry;
+}
+
+/** Start after the launch gate, and stop sampling before shutting down Chrome. */
+export function trackMachine(referenceSmMHz?: SmClocks): {
+  data: LaunchMachine;
+  start(): Promise<void>;
+  mark(phase: ProbePhase): void;
+  finish(profile?: string): Promise<void>;
+} {
+  const data: LaunchMachine = { idleGpuPercent: null, limits: null };
+  let t0: ProcTimes | undefined;
+  let linux: ReturnType<typeof startLinuxProbe> | undefined;
+  return {
+    data,
+    async start() {
+      t0 = procTimes();
+      data.limits = powerLimits();
+      if (process.platform === 'linux') {
+        linux = startLinuxProbe();
+        await sleep(480);
+        data.idleGpuPercent = linux.idleGpuPercent();
+        linux.mark('setup');
+      } else {
+        data.idleGpuPercent = await idleGpuSample();
+      }
+    },
+    mark(phase) { linux?.mark(phase); },
+    async finish(profile) {
+      data.limits ??= powerLimits();
+      if (t0) data.foreignCpu = foreignCpu(t0, procTimes(), profile ?? '\0no-profile');
+      if (linux) {
+        data.linux = await linux.finish();
+        if (referenceSmMHz) data.linux.referenceSmMHz = referenceSmMHz;
+      }
     },
   };
 }
