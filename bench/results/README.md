@@ -6,6 +6,7 @@
 | --- | --- |
 | [0.6.0 renderer baselines](070-baseline.md) | Stock 2D, physics2d and packaged Pyre captures. The Mac timing gates are pending. |
 | [Linux baseline and browser checks](070-linux.md) | Strict 50-launch 3D baseline on R9700, dual-backend candidate fixtures and Firefox WebGL 2 smoke coverage. |
+| [Safari WebGL 2](070-safari.md) | Seven candidate smoke fixtures on macOS, including HDR bloom, targets, volumes and framing. |
 | [Render targets and capture](070-2d-targets.md) | Asynchronous readback, concurrent captures, forced loss and diagnostic capture costs. |
 | [Data textures and colour maps](070-2d-data.md) | All four GPU data formats checked against CPU output. |
 | [2D cameras and anchors](070-2d-cameras.md) | Zoom and label accuracy at fractional DPR on both backends. |
