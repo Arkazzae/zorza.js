@@ -930,9 +930,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       );
       // Particles (gl/particles.ts) with the final camera, after the instances their emitters may follow.
       const fx = scene.effects;
+      const volumes = scene.volumes;
+      const drawVolumes = volumes?.prepare(camera) === true;
       if (fx !== null) fx.prepare(camera, t);
       const jointsDirty = scene.jointDirtyEnd > scene.jointDirtyFirst;
       let uploadBytes = dyn.uploadBytes + (fx !== null ? fx.uploadBytes : 0);
+      if (volumes !== undefined) { uploadBytes += volumes.uploadBytes; volumes.uploadBytes = 0; }
       if (scene.jointDirtyEnd > scene.jointDirtyFirst) {
         const first = scene.jointDirtyFirst * JOINT_FLOATS * 4, bytes = (scene.jointDirtyEnd - scene.jointDirtyFirst) * JOINT_FLOATS * 4;
         writeGlTable(gl, scene.jointTable, first, scene.joints.buffer, first, bytes);
@@ -1000,8 +1003,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const glassInView = dyn.glassStart < dyn.opaqueEnd || dyn.blendedGlassVisible;
       // Part A's depth for a part-B reader (a soft particle in view, or the request), where the tier keeps scene depth.
       const wantsDepth = (req.depth || (fx !== null && fx.wantsDepth)) && softCapable();
-      const split = knobs.opaqueColor === 'exact' && (req.force || req.depth || req.show || wantsDepth || (glassInView && !req.skipBlended));
-      const opaque = split ? fitOpaque() : null, shown = req.show ? opaque : null;
+      const capture = req.force || req.depth || req.show || wantsDepth || (glassInView && !req.skipBlended);
+      const split = knobs.opaqueColor === 'exact' && (capture || drawVolumes);
+      const opaque = split && capture ? fitOpaque() : null, shown = req.show ? opaque : null;
 
       // The main pass: every dynamic draw, opaque then blended (the list's order), into the render size's sub-rectangle.
       gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
@@ -1058,13 +1062,16 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       if (split) {
         // Part A ends where the glass begins, with the opaque sets (the glass shows them): its colour over the rendered
         // rectangle into opaqueColor, resolved under MSAA. Part B goes on in the same framebuffer, its samples kept.
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, opaqueFbo);
-        gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-        if (wantsDepth) {
+        if (opaque !== null) {
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, opaqueFbo);
+          gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        }
+        if (wantsDepth || drawVolumes) {
           // The depth samples as the context resolves them (gl/dof.ts: WebGPU keeps the nearest), so a soft particle's
           // fade may differ at an antialiased edge.
           fitOpaqueDepth();
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
           gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, opaqueDepthFbo);
           gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
           opaqueDepth = targets.opaqueDepth;
@@ -1074,10 +1081,13 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (!skip && scene.roughGlass !== null && programs.glassMip !== null && roughGlassVisible(dyn, scene.roughGlass)) {
           drawGlassMips(opaque!, rw, rh);
         }
+        if (drawVolumes) volumes!.draw(targets, rw, rh, drawFbo!, emptyVao!, opaqueDepth!.handle, scene.ambientCube.lit);
         // What the glass refracts (forward.glsl.ts refractedColor), bound before part B.
-        gl.activeTexture(gl.TEXTURE0 + UNIT_OPAQUE_COLOR);
-        gl.bindTexture(gl.TEXTURE_2D, opaque!.handle);
-        gl.bindSampler(UNIT_OPAQUE_COLOR, opaqueSampler);
+        if (opaque !== null) {
+          gl.activeTexture(gl.TEXTURE0 + UNIT_OPAQUE_COLOR);
+          gl.bindTexture(gl.TEXTURE_2D, opaque.handle);
+          gl.bindSampler(UNIT_OPAQUE_COLOR, opaqueSampler);
+        }
         if (!skip) {
           triangles += drawList(scene, dyn.glassStart, dyn.opaqueEnd);
           gl.disable(gl.CULL_FACE);
@@ -1087,6 +1097,13 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       if (!skip) triangles += drawList(scene, dyn.opaqueEnd, dyn.list.count);
       // The particles after the blended items, as WebGPU's late draws (forward-pass.ts LateDraws).
       if (!skip && fx !== null) fx.draw(emptyVao!, opaqueDepth);
+      if (!split && drawVolumes) {
+        const depth = fitOpaqueDepth();
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, opaqueDepthFbo);
+        gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+        volumes!.draw(targets, rw, rh, drawFbo!, emptyVao!, depth.handle, scene.ambientCube.lit);
+      }
       gl.disable(gl.CULL_FACE);
       gl.disable(gl.BLEND);
       gl.disable(gl.DEPTH_TEST);
@@ -1261,6 +1278,11 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         const sceneMem = createMemory(mem);
         try {
           const scene = await buildGlScene(host, sceneMem, content, options, environment);
+          if (options.volumes?.length) {
+            const { createGlVolumePass } = await import('./volume-pass.ts');
+            scene.volumes = createGlVolumePass(record, sceneMem, knobs, floatColor, frame, scene, options.volumes);
+            programs.linked += 2;
+          }
           // The temporal antialiasing movers' programs the scene's instances need (gl/taa.ts), linked with it.
           taa?.forScene(scene);
           // An editable scene keeps what its edits need (edit-gl.ts), from the content it was built from.

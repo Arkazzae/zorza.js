@@ -1,0 +1,156 @@
+export const VOLUME_VERTEX_GLSL = /* glsl */ `#version 300 es
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(2.0 * p - 1.0, 0.0, 1.0);
+}
+`;
+
+export function volumeMarchGlsl(sdr: boolean): string {
+  return /* glsl */ `#version 300 es
+precision highp float;
+precision highp int;
+
+layout(std140) uniform Volume {
+  mat4 inverseViewProjection;
+  mat4 worldToBox;
+  vec4 scattering;
+  vec4 emission;
+  vec4 sunDirection;
+  vec4 sunColor;
+  vec4 ambient;
+  vec4 fog;
+  vec4 cameraForward;
+  vec4 size;
+  vec4 march;
+  vec4 detail;
+};
+uniform mediump sampler3D density;
+uniform highp sampler2D opaqueDepth;
+uniform mediump samplerCube ambientCube;
+uniform mediump sampler3D detailDensity;
+layout(location = 0) out vec4 scattered;
+layout(location = 1) out vec4 depths;
+
+vec3 unproject(vec2 uv, float depth) {
+  vec4 p = inverseViewProjection * vec4(uv * 2.0 - 1.0, depth, 1.0);
+  return p.xyz / p.w;
+}
+vec2 interval(vec3 origin, vec3 direction) {
+  vec2 bounds = vec2(-1e30, 1e30);
+  for (int axis = 0; axis < 3; axis++) {
+    float v = direction[axis], p = origin[axis];
+    if (abs(v) < 1e-12) {
+      if (abs(p) > 1.0) return vec2(1.0, -1.0);
+    } else {
+      float a = (-1.0 - p) / v, b = (1.0 - p) / v;
+      bounds = vec2(max(bounds.x, min(a, b)), min(bounds.y, max(a, b)));
+    }
+  }
+  return bounds;
+}
+float sampleDensity(vec3 p, vec3 world) {
+  float d = textureLod(density, p * 0.5 + 0.5, 0.0).r;
+  if (detail.w > 0.0) d *= textureLod(detailDensity, world * detail.w + detail.xyz, 0.0).r;
+  return d;
+}
+float sunTransmission(vec3 p, vec3 direction, vec3 world) {
+  int count = int(march.y);
+  if (count == 0) return 1.0;
+  float ds = max(0.0, interval(p, direction).y) / float(count), sum = 0.0;
+  for (int j = 0; j < count; j++) {
+    float t = ds * (float(j) + 0.5);
+    sum += sampleDensity(p + direction * t, world + sunDirection.xyz * t);
+  }
+  return exp(-sum * ds * scattering.w);
+}
+void main() {
+  vec2 uv = gl_FragCoord.xy / size.zw;
+  float stopDepth = texelFetch(opaqueDepth, ivec2(uv * size.xy), 0).r;
+  vec3 origin = unproject(uv, 1.0);
+  vec3 rayDirection = normalize(unproject(uv, 0.5) - origin);
+  vec3 boxOrigin = (worldToBox * vec4(origin, 1.0)).xyz;
+  vec3 boxDirection = (worldToBox * vec4(rayDirection, 0.0)).xyz;
+  vec2 hit = interval(boxOrigin, boxDirection);
+  float entry = max(0.0, hit.x), exit = hit.y;
+  if (stopDepth > 0.0) exit = min(exit, dot(unproject(uv, stopDepth) - origin, rayDirection));
+  if (exit <= entry) {
+    scattered = vec4(0.0);
+    depths = vec4(stopDepth, 0.0, 0.0, 0.0);
+    return;
+  }
+  int count = int(march.x);
+  float ds = (exit - entry) / float(count);
+  vec2 noisePixel = vec2(gl_FragCoord.x, size.w - gl_FragCoord.y);
+  float dither = fract(52.9829189 * fract(dot(noisePixel, vec2(0.06711056, 0.00583715)) + march.z));
+  float g = emission.w, mu = dot(rayDirection, sunDirection.xyz);
+  float phase = (1.0 - g * g) * 0.0795774715 / pow(max(1e-6, 1.0 + g * g - 2.0 * g * mu), 1.5);
+  vec3 sun = sunColor.xyz * phase;
+  vec3 sunBox = (worldToBox * vec4(sunDirection.xyz, 0.0)).xyz;
+  vec3 ambientLight = ambient.w > 0.0 ? textureLod(ambientCube, -rayDirection, 0.0).rgb : vec3(0.0);
+  vec3 scatter = vec3(0.0);
+  float transmittance = 1.0;
+  for (int i = 0; i < count; i++) {
+    float t = entry + ds * (float(i) + dither);
+    vec3 boxPoint = boxOrigin + boxDirection * t;
+    vec3 worldPoint = origin + rayDirection * t;
+    float densitySample = sampleDensity(boxPoint, worldPoint);
+    if (densitySample <= 0.0) continue;
+    float sigma = densitySample * scattering.w;
+    float stepTransmittance = exp(-sigma * ds);
+    vec3 illumination = ambientLight;
+    if (sunDirection.w > 0.0) illumination += sun * sunTransmission(boxPoint, sunBox, worldPoint);
+    vec3 source = scattering.xyz * illumination * sigma + emission.xyz * densitySample;
+    float integral = sigma > 1e-5 ? (1.0 - stepTransmittance) / sigma : ds;
+    float fogDistance = (march.w + t * dot(rayDirection, cameraForward.xyz)) * fog.w;
+    float fogWeight = 1.0 - exp(-fogDistance * fogDistance);
+    scatter += transmittance * mix(source * integral, fog.xyz * (1.0 - stepTransmittance), fogWeight);
+    transmittance *= stepTransmittance;
+    if (transmittance < 0.001) break;
+  }
+  ${sdr ? 'scatter /= 1.0 + max(scatter.r, max(scatter.g, scatter.b));' : ''}
+  scattered = vec4(scatter, 1.0 - transmittance);
+  // Keep opaque depth in 16 bits even on the guaranteed RGBA8 path.
+  float packedDepth = floor(stopDepth * 65535.0 + 0.5);
+  depths = ${sdr ? 'vec4(floor(packedDepth / 256.0) / 255.0, mod(packedDepth, 256.0) / 255.0, 0.0, 1.0)' : 'vec4(stopDepth, entry, exit, 1.0)'};
+}
+`;
+}
+
+export function volumeCompositeGlsl(sdr: boolean): string {
+  return /* glsl */ `#version 300 es
+precision highp float;
+precision highp int;
+layout(std140) uniform Composite {
+  vec4 size;
+  vec4 projectionDepth;
+};
+uniform highp sampler2D volumeColor;
+uniform highp sampler2D volumeDepth;
+uniform highp sampler2D opaqueDepth;
+out vec4 outColor;
+float viewDepth(float z) {
+  vec4 p = projectionDepth;
+  return (p.x - z * p.y) / max(p.z - z * p.w, 1e-6);
+}
+void main() {
+  vec2 p = gl_FragCoord.xy * size.zw / size.xy - 0.5;
+  ivec2 origin = ivec2(floor(p)), high = ivec2(size.zw) - 1;
+  vec2 fraction = fract(p);
+  float depth = viewDepth(texelFetch(opaqueDepth, ivec2(gl_FragCoord.xy), 0).r);
+  vec4 sum = vec4(0.0);
+  float normalizer = 0.0;
+  for (int y = 0; y < 2; y++) {
+    for (int x = 0; x < 2; x++) {
+      ivec2 coord = clamp(origin + ivec2(x, y), ivec2(0), high);
+      vec2 stored = texelFetch(volumeDepth, coord, 0).rg;
+      float coarse = viewDepth(${sdr ? 'dot(stored, vec2(65280.0, 255.0)) / 65535.0' : 'stored.r'});
+      float limit = max(0.005 * min(depth, coarse), 0.02);
+      float weight = (1.0 - abs(float(x) - fraction.x)) * (1.0 - abs(float(y) - fraction.y)) * exp(-abs(coarse - depth) / limit);
+      sum += texelFetch(volumeColor, coord, 0) * weight;
+      normalizer += weight;
+    }
+  }
+  outColor = sum / max(normalizer, 1e-5);
+}
+`;
+}

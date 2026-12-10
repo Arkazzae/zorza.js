@@ -32,6 +32,7 @@ import { layoutEntries, TARGETS_GROUP } from './bindings.ts';
 import { bindDepthResolve, executeDepthResolve, type DepthResolvePass } from './post-depth-pass.ts';
 import { PASS_GLASS, type PostChain } from './post-chain.ts';
 import type { QualityKnobs } from './quality.ts';
+import type { GpuVolumes } from './volume-pass.ts';
 import { bindGlassMipChain, executeGlassMipChain, type GlassMipChain, type GlassMipPipeline } from './glass-mip-pass.ts';
 import type { LineRenderer } from './line-pass.ts';
 
@@ -74,6 +75,7 @@ export interface ForwardPass {
   pending: GPURenderBundle[];
   /** This frame (prepareSplit): the main pass splits; part A's depth is made for part B; blended items are skipped. */
   split: boolean;
+  captureOpaque: boolean;
   opaqueDepth: boolean;
   /** The frame builds mips only when it draws rough glass. */
   glassMips: GlassMipChain | null;
@@ -91,6 +93,7 @@ export interface ForwardPass {
   shown: GPUTextureView | null;
   /** Drawn after the blended items this frame (the scene's particles), set by the renderer; null: nothing. */
   late: LateDraws | null;
+  volumes: GpuVolumes | null;
   /** The scene's points and lines (SceneOptions.lines), set by the renderer each frame; null: none. */
   lines: LineRenderer | null;
   /** The line draws the last executeForwardPass encoded. */
@@ -134,9 +137,9 @@ export function initForwardPass(timestampWrites: GPURenderPassTimestampWrites | 
     copyDst: { texture: undefined as unknown as GPUTexture, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } },
     copySize: { width: 1, height: 1, depthOrArrayLayers: 1 },
     batches: [], pending: [],
-    split: false, opaqueDepth: false, glassMips: null, skipBlended: false, timerMask: 0,
+    split: false, captureOpaque: false, opaqueDepth: false, glassMips: null, skipBlended: false, timerMask: 0,
     targetsLayout: null, targetsSampler: null, targetsGroup: null, targetsView: null, depthResolve: null, shown: null, late: null,
-    lines: null, lineDraws: 0,
+    lines: null, volumes: null, lineDraws: 0,
   };
 }
 
@@ -199,16 +202,18 @@ export function prepareSplit(
   req: SplitRequest, knobs: QualityKnobs, readerDepth = false, glassInView = false, glassMipPipeline: GlassMipPipeline | null = null,
 ): void {
   const wantsDepth = req.depth || readerDepth;
-  const split = knobs.opaqueColor === 'exact' && (req.force || wantsDepth || req.show || (glassInView && !req.skipBlended));
+  const capture = req.force || wantsDepth || req.show || (glassInView && !req.skipBlended);
+  const split = knobs.opaqueColor === 'exact' && (capture || pass.volumes !== null);
   pass.split = split;
+  pass.captureOpaque = split && capture;
   pass.skipBlended = req.skipBlended;
   pass.timerMask = 0;
   pass.opaqueDepth = false;
   pass.glassMips = null;
   let shown: GPUTextureView | null = null;
   if (split) {
-    ensureOpaqueColor(device, mem, t);
-    if (pass.targetsView !== t.opaqueColorView) {
+    if (capture) ensureOpaqueColor(device, mem, t);
+    if (capture && pass.targetsView !== t.opaqueColorView) {
       pass.targetsLayout ??= bindGroupLayout(cache, 'forward.targets', layoutEntries(TARGETS_GROUP));
       pass.targetsSampler ??= device.createSampler({
         label: 'opaque colour', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge',
@@ -227,13 +232,13 @@ export function prepareSplit(
     const a = pass.colorA, b = pass.colorB;
     if (t.msaaView) {
       // Part A keeps its samples for part B and resolves the opaque picture; part B resolves the frame.
-      a.view = t.msaaView; a.resolveTarget = t.opaqueColorLevel0!;
+      a.view = t.msaaView; a.resolveTarget = capture ? t.opaqueColorLevel0! : undefined;
       b.view = t.msaaView; b.resolveTarget = t.sceneView!; b.storeOp = 'discard';
     } else {
       a.view = t.sceneView!; a.resolveTarget = undefined;
       b.view = t.sceneView!; b.resolveTarget = undefined; b.storeOp = 'store';
       pass.copySrc.texture = t.scene!;
-      pass.copyDst.texture = t.opaqueColor!;
+      if (capture) pass.copyDst.texture = t.opaqueColor!;
       pass.copySize.width = t.renderWidth; pass.copySize.height = t.renderHeight;
     }
     pass.depthA.view = t.depthView!;
@@ -291,6 +296,7 @@ export function executeForwardPass(
     if (pass.late !== null) pass.late.encode(p, t, false);
   }
   p.end();
+  pass.volumes?.draw(encoder, t, false);
   return triangles;
 }
 
@@ -322,17 +328,18 @@ function executeSplit(
   let triangles = encodeSolids(a, pass, world, vis, dyn, dynResources, dyn.glassStart);
   if (pass.lines !== null) pass.lineDraws += pass.lines.ops.encodeLines(pass.lines, a, 'opaque');
   a.end();
-  if (t.sampleCount === 1) encoder.copyTextureToTexture(pass.copySrc, pass.copyDst, pass.copySize);
+  if (pass.captureOpaque && t.sampleCount === 1) encoder.copyTextureToTexture(pass.copySrc, pass.copyDst, pass.copySize);
   if (pass.glassMips !== null) executeGlassMipChain(pass.glassMips, encoder);
   if (pass.opaqueDepth) {
     const resolve = pass.depthResolve!;
     resolve.desc.timestampWrites = undefined; // timed with the gap (PASS_GLASS); the post chain times its own run
     executeDepthResolve(resolve, encoder, t);
   }
+  pass.volumes?.draw(encoder, t, true);
   const b = encoder.beginRenderPass(pass.descB);
   setSceneViewport(b, t);
-  const group = pass.targetsGroup!;
-  b.setBindGroup(3, group);
+  const group = pass.captureOpaque ? pass.targetsGroup : null;
+  if (group !== null) b.setBindGroup(3, group);
   if (!pass.skipBlended) {
     // The glass first: solids that read opaqueColor and write depth, so a blended item behind a pane is hidden.
     triangles += encodeDraws(b, dyn.list, dyn.glassStart, dyn.opaqueEnd, dynResources);
@@ -341,7 +348,7 @@ function executeSplit(
     for (let i = 0; i < vis.blendCount; i++) pending[i] = world.blendBundles[vis.blend[i]]![0];
     executeBatched(b, pass, vis.blendCount);
     // Executing bundles clears the pass's bindings.
-    if (vis.blendCount > 0) b.setBindGroup(3, group);
+    if (vis.blendCount > 0 && group !== null) b.setBindGroup(3, group);
     triangles += encodeDraws(b, dyn.list, dyn.opaqueEnd, dyn.list.count, dynResources);
     if (pass.late !== null) pass.late.encode(b, t, pass.opaqueDepth);
   }
