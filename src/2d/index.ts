@@ -3,6 +3,7 @@ export { Camera2D, type CameraOptions2D, type CameraFitOptions2D, type CameraBou
 export type {
   Color2D, LineOptions2D, Pixels2D, Region2D, Scene2D, SceneOptions2D, SpriteOptions2D, Texture2D, TextureOptions2D,
 } from './scene.ts';
+export type { BlendMode2D, ShapeBatch2D, ShapeBatchOptions2D, ShapeCap2D, ShapeStyle2D } from './shapes.ts';
 export {
   checkBackendSupport, type Backend, type BackendFailure, type BackendPreference, type BackendSupport, type WebGL2Status,
   type WebGL2Support,

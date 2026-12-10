@@ -40,11 +40,14 @@ export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown
   releaseTexture(record: R): void;
   /** A quad buffer of `bytes` in the scene's scope (released with it). */
   createQuadBuffer(mem: GpuMemory, bytes: number): B;
+  /** Prepare only the extra pipelines a scene declares, before its first draw. */
+  prepareStyles(blendMask: number, emission: boolean, shapeBlendMask: number): void;
   /**
    * Clears the canvas to the scene's colour and draws its prepared batches; the first `upload` bytes of
    * scene.upload changed since the last draw of this scene. `frame` is the number this frame will have.
+   * Returns additional bytes uploaded for shape and emission records.
    */
-  draw(scene: DrawScene<R, B>, projection: Float32Array, upload: number, frame: number, target?: R): void;
+  draw(scene: DrawScene<R, B>, projection: Float32Array, upload: number, frame: number, target?: R, pixelWorld?: number): number;
   /** Reads the target to a tightly packed RGBA8 array without waiting on the CPU. */
   readTexture(target: R, out: Uint8Array): Promise<Uint8Array>;
   /** Releases everything and lets go of the device or context. Scenes are destroyed first. */

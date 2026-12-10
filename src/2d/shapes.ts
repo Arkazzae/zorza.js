@@ -93,10 +93,11 @@ export class ShapeBatch implements ShapeBatch2D {
   #count = 0;
   #dropped = 0;
   #crisp: number;
+  readonly #emissionAllowed: boolean;
   #destroyed = false;
   #dirty = true;
 
-  constructor(options: ShapeBatchOptions2D) {
+  constructor(options: ShapeBatchOptions2D, emissionAllowed = true) {
     const { capacity, layer = 0, blend = 'alpha', crisp = false } = options;
     if (!Number.isSafeInteger(capacity) || capacity < 0 || capacity > Math.floor(0x7fff_ffff / SHAPE_BYTES)) {
       fail('2D shape capacity: expected a non-negative integer within the buffer limit');
@@ -107,6 +108,7 @@ export class ShapeBatch implements ShapeBatch2D {
     this.layer = layer;
     this.blend = blend;
     this.#crisp = crisp ? CRISP : 0;
+    this.#emissionAllowed = emissionAllowed;
     this.records = new Float32Array(capacity * SHAPE_FLOATS);
   }
 
@@ -144,6 +146,7 @@ export class ShapeBatch implements ShapeBatch2D {
     }
     const emission = style?.emission ?? 0;
     if (!finite32(emission) || emission < 0) fail('2D shape emission: expected a finite non-negative strength');
+    if (emission > 0 && !this.#emissionAllowed) fail('2D scene: emission was not declared');
     const data = this.records, i = this.#count++ * SHAPE_FLOATS;
     data[i] = x0; data[i + 1] = y0; data[i + 2] = x1; data[i + 3] = y1;
     data[i + 4] = width; data[i + 5] = kind + this.#crisp; data[i + 6] = head; data[i + 7] = emission;
