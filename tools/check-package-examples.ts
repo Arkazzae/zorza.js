@@ -12,13 +12,16 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const { values } = parseArgs({ options: {
   tarball: { type: 'string' }, out: { type: 'string' },
   backends: { type: 'string', default: 'webgpu,webgl2' },
+  'opaque-fallback': { type: 'boolean' },
 } });
 if (!values.tarball || !values.out) throw new Error('Use --tarball <file.tgz> --out <directory>.');
 const tarball = resolve(values.tarball), output = resolve(values.out);
 const backends = values.backends.split(',');
 if (backends.some(backend => backend !== 'webgpu' && backend !== 'webgl2')) throw new Error('--backends takes webgpu or webgl2.');
 
-const demos = [
+const fallback = values['opaque-fallback'] === true;
+const bloomFallback = { id: 'opaque-fallback', page: '2d-bloom-check', params: { sdr: '1', fallback: '1' }, size: '448x224' } as const;
+const demos = fallback ? [bloomFallback] : [
   { id: 'sandbox', page: '2d-worlds', params: { world: 'sandbox', exercise: '1' }, size: '640x360' },
   { id: 'artillery', page: '2d-worlds', params: { world: 'artillery', exercise: '1' }, size: '640x360' },
   { id: 'surfaces', page: '2d-worlds', params: { fixture: '1' }, size: '640x360' },
@@ -81,17 +84,21 @@ try {
   await mkdir(output, { recursive: true });
   const packageHash = createHash('sha256').update(await readFile(tarball)).digest('hex');
   for (const demo of demos) {
-    for (const backend of backends) {
+    for (const backend of fallback ? ['auto'] : backends) {
+      const expected = fallback ? 'webgl2' : backend;
       const file = `${demo.id}-${backend}`, page = `examples/${demo.page}/index.html`;
       const screenshot = join(output, `${file}.png`);
       const params = new URLSearchParams({ ...demo.params, backend });
-      const result = run(process.execPath, [join(root, 'tools/shot.ts'), '--root', consumer, '--mode', 'plain',
+      const result = run(process.execPath, [join(root, 'tools/shot.ts'), '--root', consumer, '--mode', fallback ? 'opaque' : 'plain',
         '--page', page, '--size', demo.size, '--frames', '2', '--url-params', params.toString(), '--out', screenshot], root);
       const capture = JSON.parse(result) as {
-        ok: boolean; backend?: { selected: string }; gpuErrors?: { count: number }; stats?: { backend?: string; exercise?: boolean };
+        ok: boolean; backend?: { selected: string }; gpuErrors?: { count: number };
+        stats?: { backend?: string; exercise?: boolean; opaque?: boolean; skippedWebgpuStage?: string; hardware?: boolean; mode?: string };
       };
-      if (!capture.ok || (capture.backend?.selected ?? capture.stats?.backend) !== backend || capture.gpuErrors?.count || ('exercise' in demo.params && !capture.stats?.exercise)) {
-        throw new Error(`${file} did not complete on ${backend}`);
+      if (!capture.ok || (capture.backend?.selected ?? capture.stats?.backend) !== expected || capture.gpuErrors?.count ||
+        ('exercise' in demo.params && !capture.stats?.exercise) ||
+        (fallback && (!capture.stats?.opaque || capture.stats.skippedWebgpuStage !== 'adapter' || !capture.stats.hardware || capture.stats.mode !== 'sdr'))) {
+        throw new Error(`${file} did not complete on ${expected}`);
       }
       await writeFile(join(output, `${file}.json`), JSON.stringify({ ...capture, packageHash, installedExports: imports }, null, 2) + '\n');
       process.stderr.write(`Captured installed ${file}\n`);

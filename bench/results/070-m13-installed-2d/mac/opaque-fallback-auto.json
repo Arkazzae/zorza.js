@@ -1,0 +1,144 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "examples/2d-bloom-check/index.html",
+  "mode": "opaque",
+  "url": "http://localhost:61725/?page=examples%2F2d-bloom-check%2Findex.html&sdr=1&fallback=1&backend=auto",
+  "size": {
+    "width": 448,
+    "height": 224
+  },
+  "dpr": 1,
+  "frames": 2,
+  "chrome": {
+    "version": "Chrome/158.0.8127.36",
+    "flags": [
+      "--headless=new",
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=448,224",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--use-webgpu-adapter=d3d11"
+    ]
+  },
+  "readyMs": 487,
+  "devicePixelRatio": 1,
+  "adapter": null,
+  "frameIntervalMs": {
+    "count": 2,
+    "p50": 16.7,
+    "p95": 16.7,
+    "p99": 16.7,
+    "max": 16.7,
+    "mean": 16.7,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "backend": {
+    "selected": "webgl2"
+  },
+  "stats": {
+    "mode": "sdr",
+    "offPasses": 2,
+    "onPasses": 9,
+    "noUpsamples": 6,
+    "offBytes": 301056,
+    "onBytes": 434728,
+    "plainHalo": 0,
+    "paletteHalo": 75,
+    "shapeHalo": 49,
+    "targetDifference": 0,
+    "offRestored": true,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "gpuPassMs": 0.17825,
+    "gpuSamples": 17,
+    "opaque": true,
+    "webgpuExposed": true,
+    "requestedBackend": "auto",
+    "skippedWebgpuStage": "adapter",
+    "skippedWebgpuReason": "The browser offers WebGPU but no GPU adapter: hardware acceleration may be off, the GPU or its driver blocklisted, or the machine (a headless or virtual one) without a usable GPU. Turn hardware acceleration on in the browser settings and update the GPU driver.",
+    "hardware": true
+  },
+  "pageFrames": 12,
+  "heap": {
+    "before": {
+      "usedSize": 1069632,
+      "totalSize": 2359296,
+      "embedderHeapUsedSize": 499664,
+      "backingStorageSize": 332919
+    },
+    "after": {
+      "usedSize": 1079748,
+      "totalSize": 1835008,
+      "embedderHeapUsedSize": 365376,
+      "backingStorageSize": 332919
+    },
+    "growthBytes": 10116,
+    "usedGrowthBytes": 10116,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "../../../private/tmp/zorza070-opaque-installed/opaque-fallback-auto.png",
+    "width": 448,
+    "height": 224,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 448,
+      "height": 224
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 35,
+      "bytes": 225138,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 34,
+        "204": 1
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": [
+      {
+        "target": "iframe",
+        "level": "warning",
+        "source": "rendering",
+        "text": "No available adapters.",
+        "url": "http://localhost:61725/_frame/3029d729-26b5-4e58-87b5-d3b4c0717ec9/examples/2d-bloom-check/index.html?sdr=1&fallback=1&backend=auto#launch=34d56dae-09c6-41ba-b3f2-74c191af37cb"
+      },
+      {
+        "target": "iframe",
+        "level": "warning",
+        "source": "rendering",
+        "text": "performance warning: READ-usage buffer was written, then fenced, but written again before being read back. This discarded the shadow copy that was created to accelerate readback.",
+        "url": "http://localhost:61725/_frame/3029d729-26b5-4e58-87b5-d3b4c0717ec9/node_modules/zorzajs/dist/src/2d/webgl2.js"
+      }
+    ]
+  },
+  "exceptions": [],
+  "packageHash": "834168877159dd1f43140a6494b7f1ee2d81018b83ec98839042602627d1904f",
+  "installedExports": {
+    "zorzajs": "../../node_modules/zorzajs/dist/src/index.js",
+    "zorzajs/geometry": "../../node_modules/zorzajs/dist/src/asset/geometry.js",
+    "zorzajs/2d": "../../node_modules/zorzajs/dist/src/2d/index.js",
+    "zorzajs/core": "../../node_modules/zorzajs/dist/src/core/index.js",
+    "zorzajs/physics2d": "../../node_modules/zorzajs/dist/src/physics2d/index.js"
+  }
+}

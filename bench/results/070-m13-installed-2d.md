@@ -23,3 +23,14 @@ Twelve additional Chrome 158.0.8127.36 runs installed the tarball from `70f7256`
 - The sandbox switched its palette view, drew 80,381 flow arrows, composited its minimap, and encoded a 50,254-byte PNG on each backend. [WebGPU](070-m13-installed-2d/mac/sandbox-webgpu.json) · [WebGL 2](070-m13-installed-2d/mac/sandbox-webgl2.json) · [Frame](070-m13-installed-2d/mac/sandbox-webgpu.png)
 - Artillery stepped its projectile through 15 physics2d ticks, carved one crater and encoded a round summary PNG on each backend. [WebGPU](070-m13-installed-2d/mac/artillery-webgpu.json) · [WebGL 2](070-m13-installed-2d/mac/artillery-webgl2.json) · [Frame](070-m13-installed-2d/mac/artillery-webgl2.png)
 - The weather map drew volumes and framed the map within the viewport with its docked panel open through the installed package on both backends. [WebGPU](070-m13-installed-2d/mac/weather-webgpu.json) · [WebGL 2](070-m13-installed-2d/mac/weather-webgl2.json) · [Frame](070-m13-installed-2d/mac/weather-webgpu.png)
+
+## Automatic WebGL 2 fallback in an opaque sandbox
+
+The installed tarball from `caff49f` ran in an iframe whose origin was `null` on Apple M5, Chrome 158.0.8127.36. The browser exposed the WebGPU API but could provide no adapter with `--use-webgpu-adapter=d3d11`. Zorza requested `auto`, recorded the WebGPU adapter-stage failure, and selected hardware WebGL 2.
+
+SDR bloom drew halos around both the palette-mapped data sprite and the circle. The captured image matched the sampled render target byte for byte, and disabling bloom restored the original capture. The run logged zero GPU errors. The report lists the exact Chrome arguments and the tarball digest. [Browser report](070-m13-installed-2d/mac/opaque-fallback-auto.json) · [Frame](070-m13-installed-2d/mac/opaque-fallback-auto.png)
+
+```sh
+CHROME_FLAGS=--use-webgpu-adapter=d3d11 node tools/check-package-examples.ts \
+  --tarball /path/to/zorzajs.tgz --out /path/to/reports --opaque-fallback
+```
