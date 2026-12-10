@@ -5,11 +5,11 @@
 // them fetches none of that code.
 
 import { fail } from '../core/assert.ts';
-import { glslReserves } from './glsl-reserved.ts';
+import { glslReserves } from '../gpu/hooks/glsl-reserved.ts';
 import type { ShaderDef } from './material-shaders.ts';
 import type { MaterialDesc } from './content-types.ts';
-import { WGSL_RESERVED } from './struct-layout.ts';
-import type { HookModule } from './wgsl-subset.ts';
+import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
+import type { HookModule } from '../gpu/hooks/wgsl-subset.ts';
 
 /** A hook parameter's type: one to four floats. */
 export type HookParamType = 'f32' | 'vec2f' | 'vec3f' | 'vec4f';

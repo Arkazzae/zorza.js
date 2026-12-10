@@ -20,10 +20,10 @@
 // no `grade`.
 
 import { fail } from '../core/assert.ts';
-import { glslReserves } from './glsl-reserved.ts';
+import { glslReserves } from '../gpu/hooks/glsl-reserved.ts';
 import { packNamedFloats, SCREEN_PARAMS_GROUP, type HookParam, type HookParamType } from './hook-core.ts';
 import { writeFieldValue } from './instance-fields.ts';
-import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType } from './wgsl-subset.ts';
+import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType } from '../gpu/hooks/wgsl-subset.ts';
 
 /** Floats a screen hook's parameters take at most: one uniform block of four vec4f. */
 export const SCREEN_PARAM_FLOATS = 16;

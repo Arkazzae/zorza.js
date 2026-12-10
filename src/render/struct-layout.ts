@@ -6,6 +6,7 @@
 // places vec4, uvec4, mat4 and arrays of them exactly where WGSL does (glslBlock
 // rejects a struct with another field type), and records read from a table
 // texture (src/render/gl/tables.ts) one vec4 texel at a time.
+import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
 
 export type FieldType =
   | 'f32' | 'u32' | 'i32'
@@ -42,23 +43,6 @@ const TYPE_INFO: Record<FieldType, { align: number; size: number }> = {
 };
 
 const roundUp = (align: number, n: number): number => Math.ceil(n / align) * align;
-
-// WGSL keywords and reserved words (WGSL spec §15.1–15.2): a struct field
-// named like one fails shader compilation, so reject it at definition time.
-export const WGSL_RESERVED = new Set((
-  'alias break case const const_assert continue continuing default diagnostic discard else enable false fn for if let loop '
-  + 'override requires return struct switch true var while '
-  + 'NULL Self abstract active alignas alignof as asm asm_fragment async attribute auto await become binding_array cast catch '
-  + 'class co_await co_return co_yield coherent column_major common compile compile_fragment concept const_cast consteval '
-  + 'constexpr constinit crate debugger decltype delete demote demote_to_helper do dynamic_cast enum explicit export extends '
-  + 'extern external fallthrough filter final finally friend from fxgroup get goto groupshared highp impl implements import '
-  + 'inline instanceof interface layout lowp macro macro_rules match mediump meta mod module move mut mutable namespace new '
-  + 'nil noexcept noinline nointerpolation non_coherent noncoherent noperspective null nullptr of operator package packoffset '
-  + 'partition pass patch pixelfragment precise precision premerge priv protected pub public readonly ref regardless register '
-  + 'reinterpret_cast require resource restrict self set shared sizeof smooth snorm static static_assert static_cast std '
-  + 'subroutine super target template this thread_local throw trait try type typedef typeid typename typeof union unless '
-  + 'unorm unsafe unsized use using varying virtual volatile wgsl where with writeonly yield'
-).split(' '));
 
 export function defineStruct(name: string, fields: readonly FieldDef[]): StructLayout {
   let offset = 0;

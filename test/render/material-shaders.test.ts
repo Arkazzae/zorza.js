@@ -15,7 +15,7 @@ import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { resolveMaterial, type ResolvedContent } from '../../src/render/content-defaults.ts';
 import { EDIT_DESC_CHECKS } from '../../src/render/edit-checks.ts';
 import { CUSTOM_VARIANT_FIRST } from '../../src/render/forward-variants.ts';
-import { hookGlsl } from '../../src/render/gl/wgsl-glsl.ts';
+import { hookGlsl } from '../../src/gpu/hooks/wgsl-glsl.ts';
 import { checkHookDesc, createHookRegistry, type HookDef, type HookDesc } from '../../src/render/hooks.ts';
 import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import {

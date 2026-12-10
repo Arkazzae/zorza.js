@@ -10,8 +10,8 @@
 //   node tools/build.ts && node tools/shot.ts --page examples/hook-check/index.html --frames 5
 // A failed row sets __zorza.error, so tools/shot.ts exits non-zero.
 
-import { hookGlsl } from '../../src/render/gl/wgsl-glsl.ts';
-import { checkHook } from '../../src/render/wgsl-subset.ts';
+import { hookGlsl } from '../../src/gpu/hooks/wgsl-glsl.ts';
+import { checkHook } from '../../src/gpu/hooks/wgsl-subset.ts';
 
 const harness = { ready: false, error: null as string | null, frame: 0, stats: {} as Record<string, unknown>, backend: 'webgpu+webgl2' };
 Object.assign(globalThis, { __zorza: harness });

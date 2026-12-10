@@ -39,7 +39,7 @@
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MATERIALS, type ResolvedContent, type ResolvedMaterial } from './content-defaults.ts';
 import type { FogSpace } from './fog.ts';
-import { glslReserves } from './glsl-reserved.ts';
+import { glslReserves } from '../gpu/hooks/glsl-reserved.ts';
 import {
   BLOCK_FIELDS, checkTextureNames, DEPTH_VIEW_ANCHOR, hookEnvironment, MAX_HOOKS, packHookParams, type HookDef, type HookParam, type HookParamType,
   type HookRegistry,
@@ -48,8 +48,8 @@ import { isShaderDef } from './hook-core.ts';
 import { HOOK_ENGINE_NAMES } from './hook-engine-names.ts';
 import { REGION_HOOK } from './material-layout.ts';
 import { materialFeatures } from './materials.ts';
-import { WGSL_RESERVED } from './struct-layout.ts';
-import { checkHook, sameType, typeName, type FnDecl, type WType } from './wgsl-subset.ts';
+import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
+import { checkHook, sameType, typeName, type FnDecl, type WType } from '../gpu/hooks/wgsl-subset.ts';
 
 export interface ShaderDesc {
   /** Unique in the engine among hooks and definitions: another scene may give it only with the same description. */

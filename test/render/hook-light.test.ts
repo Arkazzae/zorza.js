@@ -11,8 +11,8 @@ import {
 } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { resolveMaterial } from '../../src/render/content-defaults.ts';
-import { hookGlsl } from '../../src/render/gl/wgsl-glsl.ts';
-import { glslReserves } from '../../src/render/glsl-reserved.ts';
+import { hookGlsl } from '../../src/gpu/hooks/wgsl-glsl.ts';
+import { glslReserves } from '../../src/gpu/hooks/glsl-reserved.ts';
 import {
   checkHookDesc, engineModuleNames, FORWARD_LIGHT_TERM, FORWARD_LIGHTS_ANCHOR, HOOK_ENVIRONMENT, hookDepthWgsl, hookEnvironment, hookForwardWgsl,
   LIGHT_HOOK_IN, type HookDef,
