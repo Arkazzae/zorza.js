@@ -1,7 +1,7 @@
 // Inputs are the three vec4s written by ShapeBatch: geometry, style and straight linear RGBA.
 // Segment and arrow distances use coordinates oriented along the segment. Circle and rectangle
 // distances use axes aligned with the world. The same geometry and coverage is used on both backends.
-export const SHAPE_WGSL = /* wgsl */ `
+export const SHAPE_WGSL: string = /* wgsl */ `
 struct Frame {
   camera: vec4f,
   pixelWorld: f32,
@@ -111,7 +111,7 @@ fn fragment(in: Vertex) -> @location(0) vec4f {
 }
 `;
 
-export const SHAPE_GL_VERTEX = /* glsl */ `#version 300 es
+export const SHAPE_GL_VERTEX: string = /* glsl */ `#version 300 es
 precision highp float;
 uniform vec4 uCamera;
 uniform float uPixelWorld;
@@ -164,7 +164,7 @@ void main() {
 }
 `;
 
-export const SHAPE_GL_FRAGMENT = /* glsl */ `#version 300 es
+export const SHAPE_GL_FRAGMENT: string = /* glsl */ `#version 300 es
 precision highp float;
 uniform float uPixelWorld;
 in vec2 vLocal;
