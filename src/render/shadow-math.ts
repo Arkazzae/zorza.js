@@ -12,6 +12,7 @@
 // Everything writes into caller-owned arrays and allocates nothing.
 
 import * as mat4 from '../core/math/mat4.ts';
+import type { Camera } from '../scene/camera.ts';
 
 /**
  * Extra texels on each side of a perspective shadow tile, so a PCF kernel
@@ -224,6 +225,7 @@ export function fitCascade(
   fit: CascadeFit,
   cx: number, cy: number, cz: number, fx: number, fy: number, fz: number, tanHalfFovY: number, aspect: number,
   d0: number, d1: number, lx: number, ly: number, lz: number, res: number, sceneNear: number, snap = true, orthoHalfHeight = 0,
+  camera?: Camera,
 ): void {
   // Minimal sphere through the slice's near and far corner rings (centre on the view axis). Under the
   // orthographic projection (orthoHalfHeight > 0, tanHalfFovY unused) both rings have the same radius.
@@ -236,7 +238,25 @@ export function fitCascade(
     c = Math.min((d0 + d1) * (1 + t2) * 0.5, d1);
     r = Math.sqrt((d1 - c) * (d1 - c) + d1 * d1 * t2);
   }
-  const wx = cx + fx * c, wy = cy + fy * c, wz = cz + fz * c;
+  let wx = cx + fx * c, wy = cy + fy * c, wz = cz + fz * c;
+  if (camera !== undefined) {
+    const p = camera.proj, v = camera.view;
+    const ortho = orthoHalfHeight > 0;
+    const sx = ortho ? -p[12] / p[0] : p[8] / p[0];
+    const sy = ortho ? -p[13] / p[5] : p[9] / p[5];
+    const x = ortho ? sx : sx * c, y = ortho ? sy : sy * c;
+    wx += v[0] * x + v[1] * y;
+    wy += v[4] * x + v[5] * y;
+    wz += v[8] * x + v[9] * y;
+    // The perspective slice's near and far rectangles shift by different
+    // amounts. Bound the farthest corner of each from the shifted sphere centre.
+    if (!ortho) {
+      const w = tanHalfFovY * aspect, h = tanHalfFovY;
+      const nearX = w * d0 + Math.abs(sx * (d0 - c)), nearY = h * d0 + Math.abs(sy * (d0 - c));
+      const farX = w * d1 + Math.abs(sx * (d1 - c)), farY = h * d1 + Math.abs(sy * (d1 - c));
+      r = Math.sqrt(Math.max(nearX ** 2 + nearY ** 2 + (d0 - c) ** 2, farX ** 2 + farY ** 2 + (d1 - c) ** 2));
+    }
+  }
   lightRotation(view, lx, ly, lz);
   // Light-space coordinates: x = dot(p, right), y = dot(p, up), depth = dot(p, l).
   const sx0 = view[0] * wx + view[4] * wy + view[8] * wz;
