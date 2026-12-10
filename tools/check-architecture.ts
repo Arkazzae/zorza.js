@@ -140,6 +140,9 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/engine-views.ts': [
     { to: 'src/*', why: '§3: the engine loads the view-list lifecycle on first prepareViews' },
   ],
+  'src/engine-scene.ts': [
+    { to: 'src/*', why: '§3: the engine loads the public scene methods on first createScene' },
+  ],
   'src/index.ts': [
     { to: 'src/*', why: '§3, §10: the package entry (package.json "exports" ".") re-exports engine.ts and the public parts of the modules' },
   ],
@@ -211,6 +214,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/material-shaders.ts', why: 'custom material definitions (RFC 20 rung 2)' },
   { path: 'src/engine-edits.ts', why: 'scene edits (RFC 22): the editor and its queue' },
   { path: 'src/engine-views.ts', why: 'camera view lists and their lifecycle' },
+  { path: 'src/engine-scene.ts', why: 'public scene methods, loaded on first createScene' },
   { path: 'src/render/volume-pass.ts', why: 'WebGPU volumetric media, loaded only when a scene declares a volume' },
   { path: 'src/render/gl/volume-pass.ts', why: 'WebGL 2 volumetric media, loaded only when a scene declares a volume' },
   { path: 'src/scene/edits.ts', why: 'scene edits (RFC 22)' },
