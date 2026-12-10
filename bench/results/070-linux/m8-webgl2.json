@@ -1,0 +1,111 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "examples/2d-check/index.html",
+  "mode": "opaque",
+  "url": "http://localhost:37209/?page=examples%2F2d-check%2Findex.html&backend=webgl2",
+  "size": {
+    "width": 420,
+    "height": 800
+  },
+  "dpr": 1,
+  "frames": 15,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=420,800",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "readyMs": 220,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 15,
+    "p50": 16.7,
+    "p95": 16.7,
+    "p99": 16.7,
+    "max": 16.7,
+    "mean": 16.667,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "stats": {
+    "checksDone": true,
+    "maximumZoomError": 2.8990143619012088e-12,
+    "maximumAnchorError": 0.00000427246163781092,
+    "probes": "{\"dpr1 stackA\":[188,188,0],\"dpr1 stackB\":[225,137,0],\"dpr1 live\":[185,199,246],\"dpr1 line\":[0,0,255],\"dpr1 clear\":[0,0,0],\"dpr1.5 mark\":[0,255,0],\"dpr1.5 stackA\":[188,188,0]}",
+    "backend": "webgl2",
+    "passed": 14,
+    "failed": 0
+  },
+  "pageFrames": 25,
+  "heap": {
+    "before": {
+      "usedSize": 967520,
+      "totalSize": 1572864,
+      "embedderHeapUsedSize": 339992,
+      "backingStorageSize": 169624
+    },
+    "after": {
+      "usedSize": 966508,
+      "totalSize": 1572864,
+      "embedderHeapUsedSize": 339896,
+      "backingStorageSize": 169624
+    },
+    "growthBytes": -1012,
+    "usedGrowthBytes": -1012,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "../m8-webgl2.png",
+    "width": 187,
+    "height": 309,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 187,
+      "height": 309
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 21,
+      "bytes": 140567,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 20,
+        "204": 1
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": []
+}

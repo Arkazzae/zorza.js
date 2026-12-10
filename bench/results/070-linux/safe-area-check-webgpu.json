@@ -1,0 +1,143 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "examples/safe-area-check/index.html",
+  "mode": "plain",
+  "url": "http://localhost:33815/examples/safe-area-check/index.html?backend=webgpu&loss=1",
+  "size": {
+    "width": 640,
+    "height": 480
+  },
+  "dpr": 1,
+  "frames": 2,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=640,480",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "readyMs": 769,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 2,
+    "p50": 16.6,
+    "p95": 16.7,
+    "p99": 16.7,
+    "max": 16.7,
+    "mean": 16.65,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "stats": {
+    "checksDone": true,
+    "backend": "webgpu",
+    "checks": [
+      {
+        "name": "perspective matches the centred crop",
+        "pass": true,
+        "measured": {
+          "pixels": 0,
+          "maxDiff": 0,
+          "at": ""
+        }
+      },
+      {
+        "name": "perspective GPU errors and late compiles",
+        "pass": true,
+        "measured": {
+          "errors": 0,
+          "late": 0
+        }
+      },
+      {
+        "name": "orthographic matches the centred crop",
+        "pass": true,
+        "measured": {
+          "pixels": 0,
+          "maxDiff": 0,
+          "at": ""
+        }
+      },
+      {
+        "name": "orthographic GPU errors and late compiles",
+        "pass": true,
+        "measured": {
+          "errors": 0,
+          "late": 0
+        }
+      }
+    ],
+    "passed": 4,
+    "failed": 0
+  },
+  "pageFrames": 13,
+  "heap": {
+    "before": {
+      "usedSize": 2708488,
+      "totalSize": 3670016,
+      "embedderHeapUsedSize": 830432,
+      "backingStorageSize": 1609074
+    },
+    "after": {
+      "usedSize": 2707608,
+      "totalSize": 3670016,
+      "embedderHeapUsedSize": 729944,
+      "backingStorageSize": 1609074
+    },
+    "growthBytes": -880,
+    "usedGrowthBytes": -880,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "../safe-area-check-webgpu.png",
+    "width": 320,
+    "height": 240,
+    "clipCss": {
+      "x": 8,
+      "y": 8,
+      "width": 320,
+      "height": 240
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 143,
+      "bytes": 1560411,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 143
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": []
+}
