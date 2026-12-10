@@ -10,7 +10,22 @@ Run the shared fixtures with `node --test test/core/stepper.test.ts` and `node t
 
 ## CPU and allocation
 
-The measurements below are a Node microbenchmark from implementation commit `4e04862`. Run the release gate with `node test/tools/gate-stepper.ts --out <report.json>`. It launches nine groups of four Chrome profiles and records A/A calibration, validation and replay, capped p99 frame intervals, warmed CPU p99 and first-frame timing. Each animation frame replays 2,048 elapsed intervals, giving the browser enough work to measure the scheduling cost. The one-group `--smoke` check completed all four profiles on battery power and matched their simulation digests. The release gate requires the Mac on AC power.
+### Paired Chrome gate
+
+The AC-powered release-machine run passed the no-regression rule as a tie. The nine paired CPU ratios have a median of 1.0108 (reference ÷ stepper). The five-pair A/A validation and the nine-pair replay both tied. The validated 44.41% margin is broad and limits what the run can resolve.
+
+| Chrome timing, median across launches | Hand-written | Stepper |
+| --- | ---: | ---: |
+| Mean CPU per frame | 2.466 ms | 2.591 ms |
+| First frame CPU | 1.8 ms | 2.1 ms |
+| Warmed CPU p99 | 3.8 ms | 3.8 ms |
+| Capped frame interval p99 | 16.8 ms | 16.8 ms |
+
+Run `node test/tools/gate-stepper.ts --out <report.json>`. It launches nine groups of four Chrome profiles. Each animation frame replays 2,048 elapsed intervals, giving the browser enough work to measure the scheduling cost. [Raw launch data](070-m2-stepper-gate.json)
+
+### Node diagnostics
+
+The measurements below are a Node microbenchmark from implementation commit `4e04862`.
 
 Run `node test/tools/bench-stepper.ts`. The unbudgeted comparison replays a 250 ms stall every eight frames, with matching 40 Hz, 16-step catch-up settings and a 256-cell update per tick. The hand-written scheduler uses the accumulator loop from the Pyre pilot worker at `5a78c3a`. Both variants receive identical elapsed times and do the same simulation work. The probe isolates scheduling and the shared simulation callback, omitting the worker host's elapsed-time clamp, wall-clock instrumentation, messaging and rendering.
 
