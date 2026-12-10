@@ -29,6 +29,7 @@ cat > "$vendor/package.json" <<'JSON'
     "babylonjs-ktx2decoder": "9.38.0",
     "playcanvas": "2.24.3",
     "pixi.js": "8.22.0",
+    "pixi-filters": "6.1.5",
     "@dimforge/rapier3d-compat": "0.21.0",
     "@dimforge/rapier3d-simd-compat": "0.21.0",
     "@dimforge/rapier2d-compat": "0.21.0",
