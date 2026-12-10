@@ -27,7 +27,7 @@ import {
   GL_LINE_ENTRY_ANCHOR, GL_LINE_POINT_ANCHOR, GL_LINE_SEGMENT_A_ANCHOR, GL_LINE_SEGMENT_B_ANCHOR, type GlLineShape,
 } from '../../../shaders/gl/lines.glsl.ts';
 import { LINE_HOOK_FLOATS, LINE_HOOK_PARAMS_AT } from '../line-hooks.ts';
-import { hookGlslNames } from './wgsl-glsl.ts';
+import { hookGlslNames } from '../../gpu/hooks/wgsl-glsl.ts';
 
 /**
  * What WebGL 2 does not draw of a hook yet, as words for a refusal, or null when it draws all of it: null for every

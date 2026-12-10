@@ -14,8 +14,8 @@ import { usesHooks } from '../../src/render/hook-tools.ts';
 
 /** The modules that load only for a scene that uses hooks. */
 const LAZY = [
-  'src/render/hooks.ts', 'src/render/wgsl-subset.ts', 'src/render/screen-hooks.ts', 'src/render/line-hooks.ts', 'src/render/material-shaders.ts',
-  'src/render/gl/hooks.ts', 'src/render/gl/screen-hooks.ts', 'src/render/gl/wgsl-glsl.ts',
+  'src/render/hooks.ts', 'src/gpu/hooks/wgsl-subset.ts', 'src/render/screen-hooks.ts', 'src/render/line-hooks.ts', 'src/render/material-shaders.ts',
+  'src/render/gl/hooks.ts', 'src/render/gl/screen-hooks.ts', 'src/gpu/hooks/wgsl-glsl.ts',
 ];
 
 // The bench's vendored esbuild (sh bench/fetch-vendors.sh), as the bundle census uses it.

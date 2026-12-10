@@ -17,10 +17,10 @@
 // so a change to the forward or depth shader cannot drop a hook silently).
 
 import { fail } from '../core/assert.ts';
-import { glslReserves } from './glsl-reserved.ts';
+import { glslReserves } from '../gpu/hooks/glsl-reserved.ts';
 import { REGION_HOOK } from './material-layout.ts';
-import { WGSL_RESERVED } from './struct-layout.ts';
-import { checkHook, sameType, typeName, type FnDecl, type WType } from './wgsl-subset.ts';
+import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
+import { checkHook, sameType, typeName, type FnDecl, type WType } from '../gpu/hooks/wgsl-subset.ts';
 import {
   HOOK_PARAM_FLOATS, MAX_HOOK_ATTRIBUTES, HOOK_ATTRIBUTE_LOCATION, HOOK_ATTRIBUTE_VARYING, MAX_HOOK_VARYINGS, INSTANCE_FIELD_FLOATS, MAX_HOOK_TEXTURES, HOOK_TEXTURE_BINDING, HOOK_SAMPLER_BINDING, MAX_HOOKS, packNamedFloats, PARAM_NAME, PARAM_WIDTH,
   type HookParamType, type HookParam, type HookAttribute, type HookDesc, type HookDef, type HookRegistry,

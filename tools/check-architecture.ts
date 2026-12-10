@@ -184,8 +184,11 @@ export const GL_CODE: readonly string[] = [
 ];
 const WGSL_MODULE = /^shaders\/.*\.wgsl\.ts$/;
 
-/** Where a WebGPU start begins: the engine, and the WebGPU backend it imports once chosen. */
-export const START: readonly string[] = ['src/engine.ts', 'src/render/webgpu-backend.ts', 'src/render/gl/renderer.ts'];
+/** Entry points and the backends each engine may load without optional features. */
+export const START: readonly string[] = [
+  'src/engine.ts', 'src/render/webgpu-backend.ts', 'src/render/gl/renderer.ts',
+  'src/2d/index.ts', 'src/2d/webgpu.ts', 'src/2d/webgl2.ts',
+];
 /** An opt-in subsystem's module; `pending` names who is moving it behind a dynamic import, while a static path remains. */
 export interface LazyModule {
   readonly path: string;
@@ -201,7 +204,7 @@ export interface LazyModule {
  * reported once nothing loads it statically any more, so the move and the list change together.
  */
 export const LAZY: readonly LazyModule[] = [
-  { path: 'src/render/wgsl-subset.ts', why: 'portable hooks (RFC 20): the WGSL subset check' },
+  { path: 'src/gpu/hooks/wgsl-subset.ts', why: 'portable hooks (RFC 20): the WGSL subset check' },
   { path: 'src/render/hooks.ts', why: 'portable hooks (RFC 20)' },
   { path: 'src/render/screen-hooks.ts', why: 'screen hooks (RFC 20)' },
   { path: 'src/render/line-hooks.ts', why: 'vertex hooks on points and lines (RFC 20)' },
@@ -235,7 +238,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/gl/edit-gl.ts', why: 'scene edits (RFC 22) on WebGL 2' },
   { path: 'src/render/gl/hooks.ts', why: 'portable hooks on WebGL 2 (RFC 20)' },
   { path: 'src/render/gl/screen-hooks.ts', why: 'screen hooks on WebGL 2 (RFC 20)' },
-  { path: 'src/render/gl/wgsl-glsl.ts', why: 'portable hooks on WebGL 2: the WGSL to GLSL translator' },
+  { path: 'src/gpu/hooks/wgsl-glsl.ts', why: 'portable hooks on WebGL 2: the WGSL to GLSL translator' },
   { path: 'shaders/gl/taa.glsl.ts', why: 'TAA on WebGL 2' },
   { path: 'shaders/gl/ssr.glsl.ts', why: 'SSR on WebGL 2' },
   { path: 'shaders/gl/impostor-draw.glsl.ts', why: 'baked impostors drawn in a scene on WebGL 2 (MaterialDesc.impostor)' },

@@ -1,4 +1,4 @@
-// WebGL 2's form of a portable hook (RFC 20 rung 1): the GLSL ES 3.00 text of a module src/render/wgsl-subset.ts
+// WebGL 2's form of a portable hook (RFC 20 rung 1): the GLSL ES 3.00 text of a module src/gpu/hooks/wgsl-subset.ts
 // checked and typed. The text holds the hook's structs, constants, private variables and functions, and the helpers
 // it needs; the engine declares the environment (its structs, uniform blocks, samplers) itself and puts this after it.
 // With `environment: true` the environment is emitted too (tests and the check page do that).
@@ -18,8 +18,8 @@
 // A name GLSL reserves (a keyword, a built-in function, gl_…, a double underscore) gets a suffix.
 
 import { fail } from '../../core/assert.ts';
-import { scalarOf, sameType, type Expr, type FnDecl, type GlobalDecl, type HookModule, type ScalarKind, type Stmt, type StructDecl, type WType } from '../wgsl-subset.ts';
-import { GLSL_RESERVED, glslReserves } from '../glsl-reserved.ts';
+import { scalarOf, sameType, type Expr, type FnDecl, type GlobalDecl, type HookModule, type ScalarKind, type Stmt, type StructDecl, type WType } from './wgsl-subset.ts';
+import { GLSL_RESERVED, glslReserves } from './glsl-reserved.ts';
 
 export interface HookGlslOptions {
   /** Emit the environment's structs, constants, uniform blocks and samplers too. */

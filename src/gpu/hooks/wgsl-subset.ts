@@ -1,5 +1,5 @@
 // RFC 20 rung 1, the portable part: the WGSL a hook may use, parsed, checked and typed on the CPU. A hook runs as
-// WGSL on WebGPU and as GLSL ES 3.00 on WebGL 2 (src/render/gl/wgsl-glsl.ts translates the module this returns), so
+// WGSL on WebGPU and as GLSL ES 3.00 on WebGL 2 (src/gpu/hooks/wgsl-glsl.ts translates the module this returns), so
 // its source keeps to the RFC's translatable subset: no f16, pointers, atomics, runtime arrays, recursion, discard,
 // textureGather, comparison or storage textures, 4 × 8 pack ops, arrayLength, workgroup or subgroup operations. A
 // construct outside it is refused with an EngineError naming the hook, the line and the column.
@@ -15,8 +15,8 @@
 // checks what WGSL requires besides (uniform control flow around derivatives and sampling, for one), so a hook is
 // compiled on its backend at registration too.
 
-import { fail } from '../core/assert.ts';
-import { WGSL_RESERVED } from './struct-layout.ts';
+import { fail } from '../../core/assert.ts';
+import { WGSL_RESERVED } from './wgsl-reserved.ts';
 
 // ---------------------------------------------------------------------------
 // Types

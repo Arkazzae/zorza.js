@@ -18,7 +18,7 @@ import {
 } from '../../../shaders/gl/output.glsl.ts';
 import { SCREEN_ENGINE_NAMES, type ScreenHookDef, type ScreenParamValues } from '../screen-hooks.ts';
 import { glslIdentifiers } from './hooks.ts';
-import { hookGlslNames } from './wgsl-glsl.ts';
+import { hookGlslNames } from '../../gpu/hooks/wgsl-glsl.ts';
 
 // The uniform buffer binding of a screen hook's parameter block (frame 0, post 1, line sets 2) and its block's name in
 // the GLSL: hook-core.ts, which the output program link reads without this module.
