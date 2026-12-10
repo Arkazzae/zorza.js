@@ -26,6 +26,8 @@ export function extend(scene: SceneContent, field: Field, extension: Extension, 
     const mesh = scene.meshes.length, material = scene.materials!.length;
     const buildings = Array.from({ length: 10 }, (_, i) =>
       ({ mesh, position: [(i % 5 - 2) * 1.8, Math.floor(i / 5) * 2 - 1.1, 1.35], materials: [material] }));
+    volume.position = [0, -0.75, 0];
+    volume.halfSize = [5.1, 1.3, 2.8];
     volume.medium = { extinction: 0.4, scattering: [0.84, 0.9, 0.96] };
     volume.receiveShadows = lane !== 'unshadowed';
     const lights: LightDesc[] = [{ kind: 'directional', direction: [-0.56, -0.5, -0.68], intensity: 5, castShadows: true }];
