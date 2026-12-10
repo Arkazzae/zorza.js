@@ -1,0 +1,139 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "baseline.html",
+  "mode": "plain",
+  "url": "http://localhost:54401/baseline.html?backend=webgpu",
+  "size": {
+    "width": 448,
+    "height": 252
+  },
+  "dpr": 1,
+  "frames": 2,
+  "chrome": {
+    "version": "Chrome/158.0.8127.36",
+    "flags": [
+      "--headless=new",
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=448,252",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio"
+    ]
+  },
+  "readyMs": 3298,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "apple",
+    "architecture": "metal-3",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 2,
+    "p50": 33.3,
+    "p95": 33.4,
+    "p99": 33.4,
+    "max": 33.4,
+    "mean": 33.35,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "backend": {
+    "selected": "webgpu"
+  },
+  "stats": {
+    "fixture": "section",
+    "width": 448,
+    "height": 252,
+    "warm": 24,
+    "frames": 72,
+    "captureMs": 11.600000023841858,
+    "captureBytes": 160206,
+    "firstDrawMs": 9.200000047683716,
+    "steps": {
+      "count": 72,
+      "mean": 11.59583333465788,
+      "median": 11.5,
+      "p99": 14.5
+    },
+    "draw": {
+      "count": 72,
+      "mean": 3.888888883921835,
+      "median": 3.899999976158142,
+      "p99": 4.100000023841858
+    },
+    "intervals": {
+      "count": 72,
+      "mean": 33.331944444444446,
+      "median": 33.30000000000018,
+      "p99": 33.40000000000009
+    },
+    "gpuPassMs": {
+      "count": 72,
+      "mean": 0.09466311111111107,
+      "median": 0.065536,
+      "p99": 0.65536
+    },
+    "uploadBytes": 32514048,
+    "targetBytes": 0,
+    "lateCompiles": 0,
+    "gpuErrors": 0
+  },
+  "pageFrames": 6,
+  "heap": {
+    "before": {
+      "usedSize": 2306864,
+      "totalSize": 3145728,
+      "embedderHeapUsedSize": 370760,
+      "backingStorageSize": 15953874
+    },
+    "after": {
+      "usedSize": 2312472,
+      "totalSize": 2883584,
+      "embedderHeapUsedSize": 370664,
+      "backingStorageSize": 15953874
+    },
+    "growthBytes": 5608,
+    "usedGrowthBytes": 5608,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "bench/results/070-baseline/pyre-webgpu.png",
+    "width": 448,
+    "height": 252,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 448,
+      "height": 252
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 38,
+      "bytes": 673322,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 38
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": []
+}

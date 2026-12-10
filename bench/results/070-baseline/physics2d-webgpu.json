@@ -1,0 +1,167 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "examples/physics2d/index.html",
+  "mode": "opaque",
+  "url": "http://localhost:54374/?page=examples%2Fphysics2d%2Findex.html&backend=webgpu&replay=1&bench=1",
+  "size": {
+    "width": 640,
+    "height": 360
+  },
+  "dpr": 1,
+  "frames": 2,
+  "chrome": {
+    "version": "Chrome/158.0.8127.36",
+    "flags": [
+      "--headless=new",
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=640,360",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio"
+    ]
+  },
+  "readyMs": 404,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "apple",
+    "architecture": "metal-3",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 2,
+    "p50": 33.3,
+    "p95": 33.3,
+    "p99": 33.3,
+    "max": 33.3,
+    "mean": 33.3,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "backend": {
+    "selected": "webgpu"
+  },
+  "stats": {
+    "replay": {
+      "digest": 2616328434,
+      "resumed": 2616328434,
+      "eventCount": 182,
+      "ccdHits": 143
+    },
+    "timing": [
+      {
+        "scene": "stack",
+        "medianMs": 0.012500002980232239,
+        "p95Ms": 0.03749999403953552,
+        "maxSweepChecks": 12,
+        "maxPairs": 12,
+        "maxContacts": 12,
+        "dropped": 0,
+        "ccdHits": 0
+      },
+      {
+        "scene": "pile",
+        "medianMs": 0.037500008940696716,
+        "p95Ms": 0.11249999701976776,
+        "maxSweepChecks": 288,
+        "maxPairs": 64,
+        "maxContacts": 64,
+        "dropped": 0,
+        "ccdHits": 0
+      },
+      {
+        "scene": "sparse",
+        "medianMs": 0.012500002980232239,
+        "p95Ms": 0.024999991059303284,
+        "maxSweepChecks": 1056,
+        "maxPairs": 1,
+        "maxContacts": 1,
+        "dropped": 0,
+        "ccdHits": 0
+      },
+      {
+        "scene": "shared-x",
+        "medianMs": 0.012499988079071045,
+        "p95Ms": 0.012500002980232239,
+        "maxSweepChecks": 1,
+        "maxPairs": 1,
+        "maxContacts": 1,
+        "dropped": 0,
+        "ccdHits": 0
+      },
+      {
+        "scene": "ccd",
+        "medianMs": 0,
+        "p95Ms": 0.012500002980232239,
+        "maxSweepChecks": 11,
+        "maxPairs": 10,
+        "maxContacts": 8,
+        "dropped": 0,
+        "ccdHits": 576
+      }
+    ],
+    "hits": 1,
+    "sensorEnters": 1,
+    "physicsTicks": 23,
+    "lateCompiles": 0,
+    "gpuErrors": 0
+  },
+  "pageFrames": 6,
+  "heap": {
+    "before": {
+      "usedSize": 1559592,
+      "totalSize": 2359296,
+      "embedderHeapUsedSize": 366264,
+      "backingStorageSize": 325507
+    },
+    "after": {
+      "usedSize": 1559604,
+      "totalSize": 2097152,
+      "embedderHeapUsedSize": 366168,
+      "backingStorageSize": 325507
+    },
+    "growthBytes": 12,
+    "usedGrowthBytes": 12,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "bench/results/070-baseline/physics2d-webgpu.png",
+    "width": 640,
+    "height": 360,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 360
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 34,
+      "bytes": 225981,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 33,
+        "204": 1
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": []
+}
