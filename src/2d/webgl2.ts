@@ -13,12 +13,16 @@ import { EngineError } from '../core/assert.ts';
 import { checkGlError, destroyGl, linkProgram, type Gl } from '../gpu/gl.ts';
 import { createGlBuffer, createGlTexture, createMemory, release, releaseScope, type GlBuffer, type GlTexture } from '../gpu/resources.ts';
 import type { Renderer2D, RendererOptions2D } from './renderer.ts';
+import { colorMapGlsl } from './color-map-shaders.ts';
+import { textureFormatInfo, type TextureFormat2D, type TextureFormatInfo2D } from './texture-formats.ts';
 import { QUAD_BYTES, type DrawScene, type Pixels2D, type TextureRecord } from './scene.ts';
 import { SHAPE_GL_FRAGMENT, SHAPE_GL_VERTEX } from './shape-shaders.ts';
 import { SHAPE_BYTES, SHAPE_FLOATS } from './shapes.ts';
 
 export interface GlTextureRecord extends TextureRecord {
   readonly texture: GlTexture;
+  readonly format: TextureFormat2D;
+  readonly formatInfo: TextureFormatInfo2D;
   readonly framebuffer: WebGLFramebuffer | null;
   readback?: GlBuffer;
 }
@@ -47,17 +51,17 @@ void main() {
 `;
 }
 
-function quadFragment(emission: boolean): string {
+function quadFragment(emission: boolean, map?: 'float' | 'uint'): string {
   return /* glsl */ `#version 300 es
 precision highp float;
-uniform highp sampler2D source;
+${map ? 'precision highp int;\n' + colorMapGlsl(map === 'uint') : 'uniform highp sampler2D source;'}
 in vec2 uv;
 flat in vec4 color;${emission ? '\nflat in float glow;' : ''}
 out vec4 fragColor;
 
 void main() {
-  vec4 c = texture(source, uv) * color;
-  fragColor = vec4(c.rgb * c.a${emission ? ' * (1.0 + glow)' : ''}, c.a);
+  ${map ? 'PaletteSample value = samplePalette(uv);\n  vec4 c = value.color * color;' : 'vec4 c = texture(source, uv) * color;'}
+  fragColor = vec4(c.rgb * c.a${emission ? ` * (1.0 + glow${map ? ' * value.emission' : ''})` : ''}, c.a);
 }
 `;
 }
@@ -155,10 +159,11 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
 
     const caps = record.caps, maxCanvasSize = Math.min(caps.maxTextureSize, caps.maxViewport);
 
-    function makeTexture(width: number, height: number, renderTarget = false): GlTextureRecord {
-      const texture = createGlTexture(record, mem, { label: '2d texture', width, height, internalFormat: gl.SRGB8_ALPHA8, bytesPerTexel: 4 },
-        renderTarget ? 'target' : 'texture');
-      if (!renderTarget) return { width, height, texture, framebuffer: null, users: 0 };
+    function makeTexture(width: number, height: number, renderTarget = false, format: TextureFormat2D = 'rgba8'): GlTextureRecord {
+      const formatInfo = textureFormatInfo(format);
+      const texture = createGlTexture(record, mem, { label: '2d texture', width, height, internalFormat: gl[formatInfo.internal],
+        bytesPerTexel: formatInfo.bytesPerTexel }, renderTarget ? 'target' : 'texture');
+      if (!renderTarget) return { width, height, format, formatInfo, texture, framebuffer: null, users: 0 };
       const target = gl.createFramebuffer();
       try {
         if (!target) throw new EngineError('2D WebGL 2 could not create a framebuffer');
@@ -167,7 +172,7 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
         const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
         if (status !== gl.FRAMEBUFFER_COMPLETE) throw new EngineError('2D WebGL 2 render target is incomplete');
         targetFrames.add(target);
-        return { width, height, renderTarget, texture, framebuffer: target, users: 0 };
+        return { width, height, format, formatInfo, renderTarget, texture, framebuffer: target, users: 0 };
       } catch (error) {
         if (target) gl.deleteFramebuffer(target);
         release(mem, texture);
@@ -181,14 +186,15 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
       texture: GlTextureRecord, data: Pixels2D, x: number, y: number, width: number, height: number, stride: number, offset: number,
     ): void {
       gl.bindTexture(gl.TEXTURE_2D, texture.texture.handle);
-      if (stride % 4 === 0) {
-        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, stride / 4);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data, offset);
+      const info = texture.formatInfo, external = gl[info.external], element = gl[info.element];
+      if (stride % info.bytesPerTexel === 0) {
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, stride / info.bytesPerTexel);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, width, height, external, element, data, offset / info.bytesPerElement);
         gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
       } else {
         // UNPACK_ROW_LENGTH counts whole pixels: a stride that is not one takes a row at a time.
         for (let row = 0; row < height; row++) {
-          gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y + row, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, data, offset + row * stride);
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y + row, width, 1, external, element, data, (offset + row * stride) / info.bytesPerElement);
         }
       }
     }
@@ -240,12 +246,26 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
       return { ...program, camera: gl.getUniformLocation(program.program, 'camera') };
     }
 
+    function mapProgram(kind: 'float' | 'uint', emission: boolean) {
+      const program = linkProgram(gl, `2D ${kind} colour map`, quadVertex(emission), quadFragment(emission, kind));
+      programs.push(program);
+      gl.useProgram(program);
+      gl.uniform1i(gl.getUniformLocation(program, 'source'), 0);
+      gl.uniform1i(gl.getUniformLocation(program, 'palette'), 1);
+      gl.uniform1i(gl.getUniformLocation(program, 'emissionPalette'), 2);
+      gl.bindSampler(1, sampler);
+      gl.bindSampler(2, sampler);
+      gl.useProgram(null);
+      return { program, lookup: gl.getUniformLocation(program, 'lookup'), camera: gl.getUniformLocation(program, 'camera') };
+    }
+
     function shapeProgram() {
       const program = styleProgram('2D shapes', SHAPE_GL_VERTEX, SHAPE_GL_FRAGMENT, 3);
       return { ...program, camera: gl.getUniformLocation(program.program, 'uCamera'),
         pixel: gl.getUniformLocation(program.program, 'uPixelWorld') };
     }
 
+    const mapPrograms: Record<'float' | 'uint', ReturnType<typeof mapProgram>[]> = { float: [], uint: [] };
     let emissive: ReturnType<typeof emissiveProgram> | undefined;
     let shape: ReturnType<typeof shapeProgram> | undefined;
 
@@ -277,6 +297,11 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
         return buffer;
       },
+      prepareColorMap(_scope, source, _map, _blends, emission) {
+        const kind = source.format === 'r16uint' ? 'uint' : 'float';
+        mapPrograms[kind][Number(emission)] ??= mapProgram(kind, emission);
+      },
+      releaseColorMap() {},
       prepareStyles(_blendMask, emission, shapeBlendMask) {
         if (emission) emissive ??= emissiveProgram();
         if (shapeBlendMask) shape ??= shapeProgram();
@@ -300,7 +325,7 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
           gl.bufferSubData(gl.ARRAY_BUFFER, 0, scene.uploadEmission!, 0, scene.visible);
           extraUpload += scene.visible * 4;
         }
-        if (scene.batchCount > 0 && !shapes && !emission && !scene.batchBlend) {
+        if (scene.batchCount > 0 && !shapes && !emission && !scene.batchBlend && !scene.batchColorMap) {
           gl.useProgram(quad);
           // Offscreen textures keep the top world row at v=0, just like uploaded textures.
           const y = destination ? -1 : 1;
@@ -351,10 +376,13 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
               }
               gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, batch.count);
             } else {
-              if (currentProgram !== styledQuad) {
-                currentProgram = styledQuad;
-                gl.useProgram(styledQuad);
-                const uniform = emission ? emissive!.camera : camera;
+              const texture = scene.batchTexture[i]!, map = scene.batchColorMap?.[i];
+              const mapping = map ? mapPrograms[texture.format === 'r16uint' ? 'uint' : 'float'][emission ? 1 : 0] : undefined;
+              const selected = mapping?.program ?? styledQuad;
+              if (currentProgram !== selected) {
+                currentProgram = selected;
+                gl.useProgram(selected);
+                const uniform = mapping?.camera ?? (emission ? emissive!.camera : camera);
                 gl.uniform4f(uniform, projection[0], y * projection[1], projection[2], y * projection[3]);
                 gl.bindVertexArray(emission ? emissive!.array : quadArray);
               }
@@ -365,7 +393,15 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
                 gl.vertexAttribPointer(EMISSION, 1, gl.FLOAT, false, 4, start * 4);
               }
               gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
-              gl.bindTexture(gl.TEXTURE_2D, scene.batchTexture[i]!.texture.handle);
+              if (map) {
+                gl.uniform4fv(mapping!.lookup, map.words);
+                gl.activeTexture(gl.TEXTURE1);
+                gl.bindTexture(gl.TEXTURE_2D, map.palette.texture.handle);
+                gl.activeTexture(gl.TEXTURE2);
+                gl.bindTexture(gl.TEXTURE_2D, (map.emission ?? white).texture.handle);
+                gl.activeTexture(gl.TEXTURE0);
+              }
+              gl.bindTexture(gl.TEXTURE_2D, texture.texture.handle);
               pointQuadAttributes(start * QUAD_BYTES);
               gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, end - start);
             }

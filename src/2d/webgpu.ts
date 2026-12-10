@@ -7,7 +7,9 @@ import { beginLoad, bindGroupLayout, createPipelineCache, endLoad, freeze, pipel
 import { createBuffer, createMemory, release, releaseScope, releaseTexture } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer } from '../gpu/timestamps.ts';
-import { blend2D, createQuadPipeline } from './quad.ts';
+import { createGpuColorMaps } from './color-map-webgpu.ts';
+import { textureFormatInfo, type TextureFormat2D } from './texture-formats.ts';
+import { blend2D, createQuadPipeline, type MapSample2D } from './quad.ts';
 import { SHAPE_WGSL } from './shape-shaders.ts';
 import { SHAPE_BYTES } from './shapes.ts';
 import type { Renderer2D, RendererOptions2D } from './renderer.ts';
@@ -17,7 +19,8 @@ export interface GpuTextureRecord extends TextureRecord {
   readonly texture: GPUTexture;
   readonly view: GPUTextureView;
   readback?: GPUBuffer;
-  readonly group: GPUBindGroup;
+  readonly group: GPUBindGroup | null;
+  readonly format: TextureFormat2D;
   readonly target: GPUTexelCopyTextureInfo;
   readonly origin: GPUOrigin3DDict;
   readonly layout: GPUTexelCopyBufferLayout;
@@ -34,7 +37,9 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
   const passDesc: GPURenderPassDescriptor = { label: '2d frame', colorAttachments: [attachment] };
   const commands: GPUCommandBuffer[] = [null!];
   try {
-    const { pipeline, targetPipeline, frameLayout, textureLayout, variant } = await withErrorScope(device, '2D pipeline', () => createQuadPipeline(cache, format));
+    const colorMaps = createGpuColorMaps<GpuTextureRecord>(cache);
+    const { pipeline, frameLayout, textureLayout, variant } =
+      await withErrorScope(device, '2D pipeline', () => createQuadPipeline(cache, format, colorMaps));
     const timer = options.timestamps && gpu.caps.timestampQuery ? createGpuTimer(device, mem, true, 1) : null;
     if (timer) passDesc.timestampWrites = timer.writes[0];
     const uniform = createBuffer(device, mem, '2d camera', 16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
@@ -43,9 +48,24 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
       layout: frameLayout, entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: sampler }],
     });
 
-    type PipelinePair = { canvas: GPURenderPipeline; target: GPURenderPipeline };
+    type PipelinePair = { canvas: GPURenderPipeline; target: GPURenderPipeline | null };
     const rgba: GPUTextureFormat = 'rgba8unorm-srgb';
+    const targetInitializers: (() => void)[] = [];
+    let hasTargets = false;
+    function prepareTargetPipelines(): void {
+      if (hasTargets) return;
+      for (const initialize of targetInitializers) initialize();
+      targetInitializers.length = 0;
+      hasTargets = true;
+    }
+    function pair(canvas: GPURenderPipeline, target: () => GPURenderPipeline): PipelinePair {
+      const result = { canvas, target: format === rgba ? canvas : hasTargets ? target() : null };
+      if (result.target === null) targetInitializers.push(() => { result.target ??= target(); });
+      return result;
+    }
+    const basePipelines = pair(pipeline, () => variant(rgba, 0, false));
     let styles: PipelinePair[] | undefined;
+    const mapStyles: Record<MapSample2D, PipelinePair[]> = { float: [], uint: [] };
     let shape: ReturnType<typeof setupShapes> | undefined;
     function setupShapes() {
       const layout = bindGroupLayout(cache, '2d shape frame', [
@@ -75,16 +95,20 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
       return { values, camera, group, pipelines, compile };
     }
 
-    function makeTexture(width: number, height: number, renderTarget = false): GpuTextureRecord {
+    function makeTexture(width: number, height: number, renderTarget = false, format: TextureFormat2D = 'rgba8'): GpuTextureRecord {
+      const info = textureFormatInfo(format);
       const extent = { width, height }, origin = { x: 0, y: 0 };
       let usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST;
-      if (renderTarget) usage |= GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC;
-      const texture = createTexture(device, mem, { size: extent, format: 'rgba8unorm-srgb', usage }, renderTarget);
+      if (renderTarget) {
+        prepareTargetPipelines();
+        usage |= GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC;
+      }
+      const texture = createTexture(device, mem, { size: extent, format: info.gpu, usage }, renderTarget);
       try {
         const view = texture.createView();
-        const group = device.createBindGroup({ layout: textureLayout, entries: [{ binding: 0, resource: view }] });
-        return { width, height, renderTarget, texture, view, group, extent, origin, target: { texture, origin },
-          layout: { bytesPerRow: width * 4 }, users: 0 };
+        const group = format === 'rgba8' ? device.createBindGroup({ layout: textureLayout, entries: [{ binding: 0, resource: view }] }) : null;
+        return { width, height, format, renderTarget, texture, view, group, extent, origin, target: { texture, origin },
+          layout: { bytesPerRow: width * info.bytesPerTexel }, users: 0 };
       } catch (error) {
         releaseTexture(mem, texture);
         throw error;
@@ -124,6 +148,24 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
       createQuadBuffer(sceneMem, bytes) {
         return createBuffer(device, sceneMem, '2d instances', bytes, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST);
       },
+      prepareColorMap(scope, source, map, blends, emission) {
+        beginLoad(cache);
+        try {
+          const sample = source.format === 'r16uint' ? 'uint' : 'float';
+          for (let mode = 0; mode < 3; mode++) {
+            const index = mode + (emission ? 3 : 0);
+            if ((blends & (1 << mode)) !== 0 && !mapStyles[sample][index]) {
+              const canvas = variant(format, mode, emission, sample);
+              mapStyles[sample][index] = pair(canvas, () => variant(rgba, mode, emission, sample));
+            }
+          }
+          void shaderChecks(cache).catch((error: unknown) => gpu.onError?.(String(error)));
+          colorMaps.prepare(map, source, white.view, scope);
+        } finally {
+          endLoad(cache);
+        }
+      },
+      releaseColorMap(scope, map) { colorMaps.release(map, scope); },
       prepareStyles(blendMask, emission, shapeBlendMask) {
         beginLoad(cache);
         try {
@@ -134,7 +176,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
               const key = mode + (emission ? 3 : 0);
               if (!styles[key]) {
                 const canvas = variant(format, mode, emission);
-                styles[key] = { canvas, target: format === rgba ? canvas : variant(rgba, mode, emission) };
+                styles[key] = pair(canvas, () => variant(rgba, mode, emission));
               }
             }
           }
@@ -143,7 +185,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
             for (let mode = 0; mode < 3; mode++) {
               if ((shapeBlendMask & (1 << mode)) !== 0 && !state.pipelines[mode]) {
                 const canvas = state.compile(format, mode);
-                state.pipelines[mode] = { canvas, target: format === rgba ? canvas : state.compile(rgba, mode) };
+                state.pipelines[mode] = pair(canvas, () => state.compile(rgba, mode));
               }
             }
           }
@@ -181,18 +223,18 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
         attachment.clearValue = scene.clear;
         if (timer) passDesc.timestampWrites = target ? undefined : timer.writes[0];
         const pass = encoder.beginRenderPass(passDesc);
-        if (!shapes && !scene.batchBlend && !scene.emissionBuffer) {
-          pass.setPipeline(target ? targetPipeline : pipeline);
+        if (!shapes && !scene.batchBlend && !scene.emissionBuffer && !scene.batchColorMap) {
+          pass.setPipeline(target ? basePipelines.target! : basePipelines.canvas);
           pass.setBindGroup(0, frameGroup);
           pass.setVertexBuffer(0, scene.buffer);
           for (let i = 0; i < scene.batchCount; i++) {
             const start = scene.batchStart[i];
             const end = i + 1 < scene.batchCount ? scene.batchStart[i + 1] : scene.visible;
-            pass.setBindGroup(1, scene.batchTexture[i]!.group);
+            pass.setBindGroup(1, scene.batchTexture[i]!.group!);
             pass.draw(6, end - start, 0, start);
           }
         } else {
-          const base = target ? targetPipeline : pipeline;
+          const base = target ? basePipelines.target! : basePipelines.canvas;
           const emissive = scene.emissionBuffer;
           let current: GPURenderPipeline | undefined;
           for (let i = 0; i < scene.batchCount; i++) {
@@ -200,7 +242,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
             if (shapeIndex >= 0) {
               const batch = shapes!.batches[shapeIndex];
               if (!batch.count) continue;
-              const pair = shape!.pipelines[batch.code], chosen = target ? pair.target : pair.canvas;
+              const pair = shape!.pipelines[batch.code], chosen = target ? pair.target! : pair.canvas;
               if (current !== chosen) {
                 pass.setPipeline(chosen);
                 pass.setBindGroup(0, shape!.group);
@@ -210,8 +252,10 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
               pass.draw(6, batch.count);
             } else {
               const mode = scene.batchBlend?.[i] ?? 0;
-              const pair = styles?.[mode + (emissive ? 3 : 0)];
-              const chosen = pair ? (target ? pair.target : pair.canvas) : base;
+              const texture = scene.batchTexture[i]!, map = scene.batchColorMap?.[i];
+              const index = mode + (emissive ? 3 : 0);
+              const pair = map ? mapStyles[texture.format === 'r16uint' ? 'uint' : 'float'][index] : styles?.[index];
+              const chosen = pair ? (target ? pair.target! : pair.canvas) : base;
               if (current !== chosen) {
                 pass.setPipeline(chosen);
                 pass.setBindGroup(0, frameGroup);
@@ -221,7 +265,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
               }
               const start = scene.batchStart[i];
               const end = i + 1 < scene.batchCount ? scene.batchStart[i + 1] : scene.visible;
-              pass.setBindGroup(1, scene.batchTexture[i]!.group);
+              pass.setBindGroup(1, map ? colorMaps.group(map) : texture.group!);
               pass.draw(6, end - start, 0, start);
             }
           }

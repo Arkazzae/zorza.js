@@ -2,6 +2,8 @@ import { fail } from '../core/assert.ts';
 import { handleSplit, nextGeneration } from '../core/handle.ts';
 import { acquire, createIndexPool, release as freeSlot, type IndexPool } from '../core/pool.ts';
 import { releaseScope, type GpuMemory } from '../gpu/resources.ts';
+import { createColorMapRecord, type ColorMap2D, type ColorMapBackend, type ColorMapRecord } from './color-map.ts';
+import type { Pixels2D, TextureFormat2D } from './texture-formats.ts';
 import { finite32 } from './camera.ts';
 import { blendCode, type BlendMode2D, type ShapeBatch, type ShapeBatch2D, type ShapeBatchOptions2D } from './shapes.ts';
 
@@ -9,18 +11,19 @@ import { blendCode, type BlendMode2D, type ShapeBatch, type ShapeBatch2D, type S
 export const QUAD_FLOATS = 14;
 export const QUAD_BYTES = QUAD_FLOATS * 4;
 
-export type Pixels2D = Uint8Array | Uint8ClampedArray;
+export type { Pixels2D } from './texture-formats.ts';
 /** Linear RGB with straight alpha, all components in [0, 1]. */
 export type Color2D = readonly [r: number, g: number, b: number, a: number];
-export interface Texture2D { readonly width: number; readonly height: number }
+export interface Texture2D { readonly width: number; readonly height: number; readonly format?: TextureFormat2D }
 export interface TextureOptions2D extends Texture2D {
-  /** Tightly packed, sRGB RGBA8 rows with straight alpha. */
+  /** Tightly packed rows in the selected format. The default is sRGB RGBA8 with straight alpha. */
   data?: Pixels2D;
 }
 
 export interface Region2D { x: number; y: number; width: number; height: number }
 export interface SpriteOptions2D {
   texture: Texture2D;
+  colorMap?: ColorMap2D;
   region?: Region2D;
   x?: number;
   y?: number;
@@ -71,6 +74,7 @@ export interface Scene2D {
   setSpritePose(handle: number, x: number, y: number, angle?: number): void;
   setSpriteTransform(handle: number, x: number, y: number, width: number, height: number, angle?: number): void;
   setSpriteRegion(handle: number, x: number, y: number, width: number, height: number): void;
+  setSpriteColorMap(handle: number, colorMap: ColorMap2D): void;
   addLine(options: LineOptions2D): number;
   setLine(handle: number, x0: number, y0: number, x1: number, y1: number, width?: number): void;
   setTint(handle: number, r: number, g: number, b: number, a?: number): void;
@@ -140,6 +144,13 @@ function culled(q: Float32Array, o: number, x0: number, y0: number, x1: number, 
     y + Math.max(0, xy) + Math.max(0, yy) < y0 || y + Math.min(0, xy) + Math.min(0, yy) > y1;
 }
 
+interface RetainedColorMap<R extends TextureRecord> {
+  readonly definition: ColorMap2D;
+  readonly colorMap: ColorMapRecord<R>;
+  readonly source: R;
+  users: number;
+}
+
 /**
  * A scene's items and their painter order. `R` is the backend's texture record and `B` its quad buffer; prepare()
  * gathers the visible quads into `upload` and splits them into batches of one texture each.
@@ -151,6 +162,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   readonly upload: Float32Array<ArrayBuffer>;
   readonly batchStart: Uint32Array;
   readonly batchTexture: (R | null)[];
+  batchColorMap: (ColorMapRecord<R> | null)[] | null = null;
   /** Null for the stock alpha-only path. */
   readonly batchBlend: Uint8Array | null;
   /** Zero for a retained batch, otherwise the shape batch's declaration index plus one. */
@@ -177,6 +189,9 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   readonly #creation: Float64Array;
   #hidden = 0;
   readonly #blendModes: number;
+  readonly #mapBackend?: ColorMapBackend<R>;
+  #maps: (RetainedColorMap<R> | null)[] | null = null;
+  #mapCache?: WeakMap<ColorMap2D, WeakMap<R, RetainedColorMap<R>>>;
   readonly #blends: Uint8Array | null;
   readonly #emissions: Float32Array | null;
   readonly #sortedShapes: number[] | null;
@@ -195,6 +210,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     mem: GpuMemory, buffer: B, clear: ClearColor2D, spriteCapacity: number, lineCapacity: number,
     textureLookup: ReadonlyMap<Texture2D, R>, white: R, onDestroy: (scene: DrawScene<R, B>) => void,
     blendModes = 1, emissionBuffer: B | null = null, shapeStream: ShapeStream2D<B> | null = null,
+    mapBackend?: ColorMapBackend<R>,
   ) {
     const capacity = spriteCapacity + lineCapacity;
     this.mem = mem;
@@ -211,6 +227,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.emissionBuffer = emissionBuffer;
     this.uploadEmission = emissionBuffer === null ? null : new Float32Array(capacity);
     this.#blendModes = blendModes;
+    this.#mapBackend = mapBackend;
     this.#blends = blendModes === 1 ? null : new Uint8Array(capacity);
     this.#emissions = emissionBuffer === null ? null : new Float32Array(capacity);
     this.#sortedShapes = shapeStream
@@ -339,6 +356,31 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.#writeQuad(slot, x - px * xx - py * yx, y - px * xy - py * yy, xx, xy, yx, yy);
   }
 
+  #retainMap(definition: ColorMap2D, texture: R): RetainedColorMap<R> {
+    this.#mapCache ??= new WeakMap();
+    let bySource = this.#mapCache.get(definition);
+    if (!bySource) this.#mapCache.set(definition, bySource = new WeakMap());
+    let retained = bySource.get(texture);
+    if (!retained) {
+      const colorMap = createColorMapRecord(definition, texture.format ?? 'rgba8', this.#textureLookup);
+      this.#mapBackend?.prepareColorMap(this.mem, texture, colorMap, this.#blendModes, this.emissionBuffer !== null);
+      colorMap.palette.users++;
+      if (colorMap.emission) colorMap.emission.users++;
+      retained = { definition, source: texture, colorMap, users: 0 };
+      bySource.set(texture, retained);
+    }
+    retained.users++;
+    return retained;
+  }
+
+  #releaseMap(map: RetainedColorMap<R>): void {
+    if (--map.users > 0) return;
+    this.#mapBackend?.releaseColorMap(this.mem, map.colorMap);
+    map.colorMap.palette.users--;
+    if (map.colorMap.emission) map.colorMap.emission.users--;
+    this.#mapCache!.get(map.definition)!.delete(map.source);
+  }
+
   addSprite(options: SpriteOptions2D): number {
     this.#checkOpen();
     if (this.#spriteCount >= this.#spriteCapacity) fail('2D scene sprite capacity exceeded');
@@ -355,13 +397,32 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     if (!validColor(tint[0], tint[1], tint[2], tint[3])) fail('2D tint: expected RGBA components in [0, 1]');
     const blend = this.#checkBlend(options.blend ?? 'alpha'), emission = options.emission ?? 0;
     this.#checkEmission(emission);
+    let map: RetainedColorMap<R> | null = null;
+    if (options.colorMap) {
+      this.#maps ??= Array<RetainedColorMap<R> | null>(this.#textures.length).fill(null);
+      this.batchColorMap ??= Array<ColorMapRecord<R> | null>(this.batchTexture.length).fill(null);
+      map = this.#retainMap(options.colorMap, texture);
+    } else if ((texture.format ?? 'rgba8') !== 'rgba8') {
+      fail('2D sprite: a data texture requires a colour map');
+    }
     const slot = this.#allocate(texture, layer, blend, emission);
+    if (map) this.#maps![slot] = map;
     this.#spriteCount++;
     this.#spriteLayout[slot * 4] = px; this.#spriteLayout[slot * 4 + 1] = py;
     this.#writeSprite(slot, x, y, width, height, angle);
     this.#writeRegion(slot, texture, rx, ry, rw, rh);
     this.#writeTint(slot, tint[0], tint[1], tint[2], tint[3]);
     return this.#handles[slot];
+  }
+
+  setSpriteColorMap(handle: number, colorMap: ColorMap2D): void {
+    const slot = this.#slot(handle);
+    const previous = this.#maps?.[slot];
+    if (!previous) fail('2D sprite: expected a colour-mapped sprite');
+    if (previous.definition === colorMap) return;
+    this.#maps![slot] = this.#retainMap(colorMap, this.#textures[slot]!);
+    this.#releaseMap(previous);
+    this.#dirty = true;
   }
 
   setSpritePose(handle: number, x: number, y: number, angle = 0): void {
@@ -467,6 +528,11 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.#handles[slot] = 0;
     this.#textures[slot] = null;
     texture.users--;
+    const map = this.#maps?.[slot];
+    if (map) {
+      this.#releaseMap(map);
+      this.#maps![slot] = null;
+    }
     if (texture !== this.#white) this.#spriteCount--;
     freeSlot(this.#slots, slot);
     this.#dirty = true;
@@ -481,7 +547,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     if (!this.#dirty && bounds[0] === x0 && bounds[1] === y0 && bounds[2] === x1 && bounds[3] === y1) return false;
     bounds[0] = x0; bounds[1] = y0; bounds[2] = x1; bounds[3] = y1;
     this.#dirty = false;
-    if (this.#hidden || this.#blends || this.uploadEmission || this.#sortedShapes) {
+    if (this.#hidden || this.#blends || this.uploadEmission || this.#sortedShapes || this.#maps) {
       this.#gatherStyled(x0, y0, x1, y1);
     } else {
       this.#gatherQuads(x0, y0, x1, y1);
@@ -513,7 +579,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     const q = this.#quads, sortedShapes = this.#sortedShapes;
     const visibility = this.#hidden ? this.#creation : null;
     const shapeBatches = this.shapeStream?.batches;
-    const blendModes = this.#blends;
+    const blendModes = this.#blends, maps = this.#maps, batchMaps = this.batchColorMap;
+    let previousMap: ColorMapRecord<R> | null = null;
     let visible = 0, batches = 0, quads = 0, shapes = 0, previous: R | null = null, previousBlend = 0;
     for (let i = 0; i < this.#slots.count; i++) {
       const slot = this.#order[i], o = slot * QUAD_FLOATS;
@@ -522,6 +589,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
         while (shapes < sortedShapes.length && shapeBatches[sortedShapes[shapes]].layer <= this.#layers[slot]) {
           this.batchStart[batches] = visible;
           this.batchTexture[batches] = null;
+          if (batchMaps) batchMaps[batches] = null;
           this.batchShape![batches++] = sortedShapes[shapes++] + 1;
           previous = null;
         }
@@ -529,14 +597,17 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
       if (culled(q, o, x0, y0, x1, y1)) continue;
       const texture = this.#textures[slot]!;
       const blend = blendModes?.[slot] ?? 0;
-      if (texture !== previous || blend !== previousBlend) {
+      const map = maps?.[slot]?.colorMap ?? null;
+      if (texture !== previous || blend !== previousBlend || map !== previousMap) {
         this.batchStart[batches] = visible;
         this.batchTexture[batches] = texture;
+        if (batchMaps) batchMaps[batches] = map;
         if (this.batchBlend) this.batchBlend[batches] = blend;
         if (this.batchShape) this.batchShape[batches] = 0;
         batches++;
         quads++;
         previous = texture;
+        previousMap = map;
         previousBlend = blend;
       }
       if (this.uploadEmission) this.uploadEmission[visible] = this.#emissions![slot];
@@ -547,10 +618,12 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
       while (shapes < sortedShapes.length) {
         this.batchStart[batches] = visible;
         this.batchTexture[batches] = null;
+        if (batchMaps) batchMaps[batches] = null;
         this.batchShape![batches++] = sortedShapes[shapes++] + 1;
       }
     }
     this.batchTexture.fill(null, batches, this.batchCount);
+    batchMaps?.fill(null, batches, this.batchCount);
     this.quadBatches = quads;
     this.batchCount = batches;
     this.visible = visible;
@@ -559,7 +632,12 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   destroy(): void {
     if (this.#destroyed) return;
     this.#destroyed = true;
-    for (let i = 0; i < this.#slots.count; i++) this.#textures[this.#order[i]]!.users--;
+    for (let i = 0; i < this.#slots.count; i++) {
+      const slot = this.#order[i], map = this.#maps?.[slot];
+      this.#textures[slot]!.users--;
+      if (map) this.#releaseMap(map);
+    }
+    this.#maps = this.batchColorMap = null;
     this.#textures.fill(null);
     this.batchTexture.fill(null);
     if (this.shapeStream) for (const batch of this.shapeStream.batches) batch.close();
