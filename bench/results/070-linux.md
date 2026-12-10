@@ -22,3 +22,5 @@ Each row ran twice on the same host, with Chrome forced to WebGPU or WebGL 2 and
 | `187f81c` | 2D camera and anchors | [14 passed](070-linux/m8-webgpu.json) | [14 passed](070-linux/m8-webgl2.json) |
 | `dadfbad` | 2D targets, capture and loss during readback | [10 passed](070-linux/2d-target-check-webgpu.json) | [10 passed](070-linux/2d-target-check-webgl2.json) |
 | `dadfbad` | 3D safe-area crop and centred reference | [4 passed](070-linux/safe-area-check-webgpu.json) | [4 passed](070-linux/safe-area-check-webgl2.json) |
+| `3bdc8f8` | Data formats and colour maps in the opaque embed | [18 passed](070-linux/2d-data-check-webgpu.json) | [18 passed](070-linux/2d-data-check-webgl2.json) |
+| `3bdc8f8` | Shapes, blend modes and emission in the opaque embed | [21 passed](070-linux/2d-shape-check-webgpu.json) | [21 passed](070-linux/2d-shape-check-webgl2.json) |

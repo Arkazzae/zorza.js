@@ -1,0 +1,108 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "examples/2d-data-check/index.html",
+  "mode": "opaque",
+  "url": "http://localhost:43869/?page=examples%2F2d-data-check%2Findex.html&backend=webgl2",
+  "size": {
+    "width": 640,
+    "height": 480
+  },
+  "dpr": 1,
+  "frames": 2,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=640,480",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "readyMs": 287,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 2,
+    "p50": 16.6,
+    "p95": 16.7,
+    "p99": 16.7,
+    "max": 16.7,
+    "mean": 16.65,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "stats": {
+    "checksDone": true,
+    "maxDiffs": "{\"r8\":0,\"rg8\":0,\"r16uint\":0,\"r32float\":0}",
+    "passed": 18,
+    "failed": 0
+  },
+  "pageFrames": 12,
+  "heap": {
+    "before": {
+      "usedSize": 941516,
+      "totalSize": 2097152,
+      "embedderHeapUsedSize": 465672,
+      "backingStorageSize": 178445
+    },
+    "after": {
+      "usedSize": 940432,
+      "totalSize": 2097152,
+      "embedderHeapUsedSize": 525392,
+      "backingStorageSize": 178445
+    },
+    "growthBytes": -1084,
+    "usedGrowthBytes": -1084,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "../2d-data-check-webgl2.png",
+    "width": 8,
+    "height": 2,
+    "clipCss": {
+      "x": 8,
+      "y": 20,
+      "width": 8,
+      "height": 2
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 25,
+      "bytes": 176054,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 24,
+        "204": 1
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": []
+}
