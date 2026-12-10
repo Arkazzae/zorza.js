@@ -1,26 +1,32 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { arch, cpus, platform, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
+import { arch, cpus, platform, release, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { comparisonOutput, writeComparisonJson } from '../../tools/bench/paths.ts';
 import { build } from '../../tools/build.ts';
 import { decodePng } from '../../tools/bench/png.ts';
+import { powerLimits } from '../../tools/bench/machine.ts';
+import { judgePairedRatios, noiseMargin, pairedRatio } from '../../tools/bench/gate.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const sizes = { surface448: '448x252', surface896: '896x504', patch896: '896x504',
   atlas1000: '896x504', atlas10000: '896x504' } as const;
 type Scene = keyof typeof sizes;
-type Mode = 'canvas2d' | 'zorza-a' | 'zorza-b' | 'region';
+type Mode = 'canvas2d' | 'zorza-a' | 'zorza-b' | 'zorza-c' | 'region' | 'pixi';
+type Backend = 'webgpu' | 'webgl2';
+const backends: Backend[] = ['webgpu', 'webgl2'];
 type Timing = { mean: number; median: number; p95: number; p99: number; count: number };
 type FrameStats = {
-  cpu: Timing; frameMs: Timing; gpuPassMs: Timing | null; initMs: number;
-  updates: number; drawCalls: number; uploadBytes: number; instanceBytes: number;
+  cpu: Timing; frameMs: Timing; gpuPassMs: Timing | null; initMs: number; firstFrameMs: number;
+  cpuUploadMs: Timing | null; cpuDrawMs: Timing | null;
+  observedBackend: string; glRenderer: string | null; targetBytes: number | null;
+  updates: number; drawCalls: number | null; uploadBytes: number; instanceBytes: number | null;
   gpuErrors: number; lateCompiles: number; fallbackAdapter: boolean;
 };
-type Launch = { chrome: { version: string }; adapter: { architecture: string; description: string; fallback: boolean } | null; stats: FrameStats };
+type Launch = { chrome: { version: string; flags: string[] }; adapter: { vendor: string; architecture: string; description: string; fallback: boolean } | null; stats: FrameStats };
 
 function median(values: number[]): number {
   const sorted = values.slice().sort((a, b) => a - b), mid = sorted.length >> 1;
@@ -29,10 +35,15 @@ function median(values: number[]): number {
 
 const { values } = parseArgs({
   options: {
-    reps: { type: 'string', default: '5' },
+    reps: { type: 'string', default: '9' },
+    backends: { type: 'string', default: backends.join(',') },
+    'engine-root': { type: 'string' },
+    'no-pixi': { type: 'boolean', default: false },
+    mode: { type: 'string' },
+    'profile-upload': { type: 'boolean', default: false },
     cases: { type: 'string', default: Object.keys(sizes).join(',') },
     timestamps: { type: 'boolean', default: false },
-    name: { type: 'string' }, out: { type: 'string' },
+    name: { type: 'string' }, out: { type: 'string' }, shots: { type: 'string' },
   },
 });
 const output = comparisonOutput(join(root, 'bench'), 'render2d', values);
@@ -43,17 +54,35 @@ if (names.some(name => !Object.hasOwn(sizes, name)) || new Set(names).size !== n
   throw new Error(`--cases takes a comma-separated selection of ${Object.keys(sizes).join(', ')}.`);
 }
 
-async function launch(stage: string, scene: Scene, mode: Mode, timestamps = false) {
-  const params = new URLSearchParams({ case: scene, mode: mode.startsWith('zorza-') ? 'zorza' : mode });
+const selectedBackends = values.backends.split(',') as Backend[];
+if (selectedBackends.some(backend => !backends.includes(backend)) || new Set(selectedBackends).size !== selectedBackends.length) {
+  throw new Error('--backends takes webgpu, webgl2 or both.');
+}
+const engineRoot = resolve(values['engine-root'] ?? root);
+const serveMode = values.mode ?? (values['no-pixi'] ? 'opaque' : 'plain');
+if (!['opaque', 'plain', 'origin'].includes(serveMode)) throw new Error('--mode takes opaque, plain or origin.');
+if (!values['no-pixi'] && serveMode !== 'plain') throw new Error('PixiJS requires --mode plain. Use --no-pixi for iframe modes.');
+
+async function launch(stage: string, scene: Scene, backend: Backend, mode: Mode, timestamps = false, profile = false) {
+  const preLaunchPowerLimit = powerLimits();
+  const params = new URLSearchParams({ case: scene, backend, mode: mode.startsWith('zorza-') ? 'zorza' : mode });
+  if (profile) params.set('profile', '1');
   if (timestamps) params.set('gpu', '1');
   const screenshot = join(stage, 'frame.png');
   const result = spawnSync(process.execPath, [join(root, 'tools/shot.ts'), '--root', stage,
-    '--page', 'bench/render2d/index.html', '--mode', 'opaque', '--size', sizes[scene], '--frames', '2',
+    '--page', 'bench/render2d/index.html', '--mode', serveMode, '--size', sizes[scene], '--frames', '2',
     '--url-params', params.toString(), '--out', screenshot], { encoding: 'utf8', timeout: 90_000 });
   if (result.status !== 0) throw new Error(result.stderr || result.stdout || result.error?.message || 'Chrome benchmark failed.');
   const { chrome, adapter, stats } = JSON.parse(result.stdout) as Launch;
-  if (mode !== 'canvas2d' && (!adapter || adapter.fallback || stats.fallbackAdapter)) {
+  if (stats.observedBackend !== (mode === 'canvas2d' ? 'canvas2d' : backend)) {
+    throw new Error(`${scene}/${mode} started ${stats.observedBackend}, expected ${backend}.`);
+  }
+  if (mode !== 'canvas2d' && backend === 'webgpu' && (!adapter || adapter.fallback || stats.fallbackAdapter)) {
     throw new Error(`${scene}/${mode} did not use a hardware WebGPU adapter.`);
+  }
+  if (mode !== 'canvas2d' && backend === 'webgl2'
+    && (!stats.glRenderer || /swiftshader|llvmpipe|software/i.test(stats.glRenderer))) {
+    throw new Error(`${scene}/${mode} did not use a hardware WebGL 2 renderer.`);
   }
   if (stats.gpuErrors || stats.lateCompiles) throw new Error(`${scene}/${mode} reported GPU errors or late compiles.`);
   if (timestamps && !stats.gpuPassMs) throw new Error(`${scene}/${mode} returned no GPU timestamps.`);
@@ -62,52 +91,111 @@ async function launch(stage: string, scene: Scene, mode: Mode, timestamps = fals
   if (!rgb.some((value, i) => i % 3 === 0 && value === 201)) {
     throw new Error(`${scene}/${mode} did not capture the fixture palette.`);
   }
-  if (mode !== 'canvas2d' && stats.drawCalls !== 1) throw new Error(`${scene}/${mode} should draw one batch.`);
+  if (mode !== 'canvas2d' && mode !== 'pixi' && stats.drawCalls !== 1) throw new Error(`${scene}/${mode} should draw one batch.`);
   const pixelHash = createHash('sha256').update(rgb).digest('hex');
-  return { chrome: chrome.version, adapter, pixelHash, ...stats };
+  return { chrome, adapter, pixelHash, powerLimit: preLaunchPowerLimit ?? powerLimits(), ...stats };
+}
+
+type Sample = Awaited<ReturnType<typeof launch>>;
+function ratios(reference: Sample[], candidate: Sample[], count = reference.length): number[] {
+  return reference.slice(0, count).map((sample, i) => pairedRatio(sample.cpu.mean, candidate[i].cpu.mean) ?? NaN);
 }
 
 const stage = await mkdtemp(join(tmpdir(), 'zorza-render2d-'));
 try {
-  await build({ root, outDir: stage, dirs: ['src', 'shaders', 'bench/render2d'] });
-  const scenes = [];
-  for (const scene of names as Scene[]) {
-    const modes: Mode[] = ['canvas2d', 'zorza-a', 'zorza-b'];
-    if (scene === 'patch896') modes.push('region');
-    type Sample = Awaited<ReturnType<typeof launch>>;
-    const samples = new Map(modes.map(mode => [mode, [] as Sample[]]));
-    let pixelHash: string | undefined;
-    for (let rep = 0; rep < reps; rep++) {
-      for (let i = 0; i < modes.length; i++) {
-        const mode = modes[(i + rep) % modes.length];
-        const sample = await launch(stage, scene, mode);
-        pixelHash ??= sample.pixelHash;
-        if (sample.pixelHash !== pixelHash) throw new Error(`${scene}/${mode} screenshot differs from the reference.`);
-        samples.get(mode)!.push(sample);
-      }
+  await build({ root: engineRoot, outDir: stage, dirs: ['src', 'shaders'] });
+  const harnessStage = join(stage, 'harness');
+  await build({ root, outDir: harnessStage, dirs: ['bench/render2d'] });
+  await rename(join(harnessStage, 'bench'), join(stage, 'bench'));
+  let pixi: string | null = null;
+  if (!values['no-pixi']) {
+    const packageDir = join(root, 'bench/.vendor/node_modules/pixi.js');
+    try {
+      pixi = JSON.parse(await readFile(join(packageDir, 'package.json'), 'utf8')).version;
+      await copyFile(join(packageDir, 'dist/pixi.min.mjs'), join(stage, 'bench/render2d/pixi.min.mjs'));
+    } catch (error) {
+      throw new Error('PixiJS is missing. Run sh bench/fetch-vendors.sh.', { cause: error });
     }
-    const reference = samples.get('canvas2d')!, a = samples.get('zorza-a')!, b = samples.get('zorza-b')!;
-    const rows = [...samples].map(([mode, runs]) => ({
-      mode, cpuMeanMs: median(runs.map(run => run.cpu.mean)), frameP95Ms: median(runs.map(run => run.frameMs.p95)),
-      frameP99Ms: median(runs.map(run => run.frameMs.p99)), firstDrawMs: median(runs.map(run => run.initMs)),
-      uploadBytes: runs[0].uploadBytes, instanceBytes: runs[0].instanceBytes, runs,
-    }));
-    const gpu = [];
-    if (values.timestamps) {
-      for (const mode of modes.filter(mode => mode === 'zorza-a' || mode === 'region')) {
-        const sample = await launch(stage, scene, mode, true);
-        if (sample.pixelHash !== pixelHash) throw new Error(`${scene}/${mode} with timestamps differs from the reference.`);
-        gpu.push({ mode, ...sample });
-      }
-    }
-    scenes.push({ scene, pixelHash, rows, gpu,
-      referenceToZorza: median(reference.map((sample, i) => sample.cpu.mean / a[i].cpu.mean)),
-      maxAaDifference: Math.max(...a.map((sample, i) => Math.abs(sample.cpu.mean - b[i].cpu.mean))),
-    });
   }
-  const git = (...args: string[]) => spawnSync('git', args, { cwd: root, encoding: 'utf8' }).stdout?.trim();
-  const report = { revision: git('rev-parse', 'HEAD'), dirty: Boolean(git('status', '--porcelain')),
-    platform: platform(), architecture: arch(), cpu: cpus()[0]?.model, reps, scenes };
+
+  const scenes = [];
+  let browserKey: string | undefined;
+  const hardware = new Map<Backend, string>();
+  for (const scene of names as Scene[]) {
+    for (const backend of selectedBackends) {
+      const modes: Mode[] = ['canvas2d', 'zorza-a', 'zorza-b', 'zorza-c'];
+      if (pixi) modes.push('pixi');
+      if (scene === 'patch896') modes.push('region');
+      const samples = new Map(modes.map(mode => [mode, [] as Sample[]]));
+      let pixelHash: string | undefined;
+      async function checkedLaunch(mode: Mode, timestamps = false, profile = false): Promise<Sample> {
+        const sample = await launch(stage, scene, backend, mode, timestamps, profile);
+        if (!pixelHash && values.shots) {
+          const directory = resolve(values.shots);
+          await mkdir(directory, { recursive: true });
+          await copyFile(join(stage, 'frame.png'), join(directory, `${scene}-${backend}.png`));
+        }
+        pixelHash ??= sample.pixelHash;
+        if (sample.pixelHash !== pixelHash) throw new Error(`${scene}/${backend}/${mode} screenshot differs from the reference.`);
+        browserKey ??= sample.chrome.version;
+        if (sample.chrome.version !== browserKey) throw new Error('Chrome version changed during comparison.');
+        if (mode !== 'canvas2d') {
+          const key = backend === 'webgpu' ? JSON.stringify(sample.adapter) : sample.glRenderer!;
+          if (hardware.has(backend) && key !== hardware.get(backend)) throw new Error(`${backend} adapter changed during comparison.`);
+          hardware.set(backend, key);
+        }
+        return sample;
+      }
+      for (let rep = 0; rep < reps; rep++) {
+        for (let i = 0; i < modes.length; i++) {
+          const mode = modes[(i + rep) % modes.length];
+          samples.get(mode)!.push(await checkedLaunch(mode));
+        }
+      }
+      const a = samples.get('zorza-a')!, b = samples.get('zorza-b')!, c = samples.get('zorza-c')!;
+      const calibrationRatios = ratios(a, b, 5);
+      const measuredMargin = noiseMargin(calibrationRatios);
+      const validation = judgePairedRatios(ratios(a, c, 5), measuredMargin, 5);
+      const replay = judgePairedRatios(ratios(a, c), validation.verdict === 'tie' ? measuredMargin : null, 9);
+      const powerLimitsSeen = [...new Set([...samples.values()].flat()
+        .map(sample => sample.powerLimit).filter(limit => limit !== null))];
+      const margin = replay.verdict === 'tie' && powerLimitsSeen.length === 0 ? measuredMargin : null;
+      const rows = [...samples].map(([mode, runs]) => ({
+        mode, cpuMeanMs: median(runs.map(run => run.cpu.mean)), frameP95Ms: median(runs.map(run => run.frameMs.p95)),
+        frameP99Ms: median(runs.map(run => run.frameMs.p99)), firstDrawMs: median(runs.map(run => run.initMs)),
+        firstFrameMs: median(runs.map(run => run.firstFrameMs)),
+        warmedCpuP99Ms: median(runs.map(run => run.cpu.p99)),
+        uploadBytes: runs[0].uploadBytes, instanceBytes: runs[0].instanceBytes, targetBytes: runs[0].targetBytes,
+        cpuGate: mode === 'canvas2d' || mode === 'pixi'
+          ? judgePairedRatios(ratios(a, runs), margin, 9) : null,
+        runs,
+      }));
+      const gpu = [];
+      if (values.timestamps && backend === 'webgpu') {
+        for (const mode of modes.filter(mode => mode === 'zorza-a' || mode === 'region')) {
+          gpu.push({ mode, ...await checkedLaunch(mode, true) });
+        }
+      }
+      const uploadProfile = [];
+      if (values['profile-upload'] && (scene.startsWith('surface') || scene === 'patch896')) {
+        for (const mode of modes.filter(mode => ['canvas2d', 'zorza-a', 'region', 'pixi'].includes(mode))) {
+          uploadProfile.push({ mode, ...await checkedLaunch(mode, false, true) });
+        }
+      }
+      scenes.push({ scene, backend, pixelHash, rows, gpu, uploadProfile,
+        cpuCalibration: { measuredMargin, margin, validation, replay, powerLimitsSeen },
+        referenceToZorza: median(ratios(a, samples.get('canvas2d')!)),
+        maxAaDifference: Math.max(...a.map((sample, i) => Math.abs(sample.cpu.mean - b[i].cpu.mean))),
+      });
+      process.stderr.write(`Captured ${scene}/${backend} (${reps} repetitions)\n`);
+    }
+  }
+  const git = (cwd: string, ...args: string[]) => spawnSync('git', args, { cwd, encoding: 'utf8' }).stdout?.trim();
+  const report = {
+    revision: git(engineRoot, 'rev-parse', 'HEAD'), dirty: Boolean(git(engineRoot, 'status', '--porcelain')),
+    harnessRevision: git(root, 'rev-parse', 'HEAD'), harnessDirty: Boolean(git(root, 'status', '--porcelain', '--', 'bench/render2d')),
+    platform: platform(), osRelease: release(), architecture: arch(), cpu: cpus()[0]?.model, chrome: browserKey, serveMode, pixi, reps, scenes,
+  };
   const json = JSON.stringify(report, null, 2) + '\n';
   await writeComparisonJson(output, json);
   process.stdout.write(json);

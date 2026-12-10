@@ -1,4 +1,4 @@
-import { createEngine2D, type Stats2D } from '../../src/2d/index.ts';
+import { createEngine2D, type BackendPreference, type Stats2D } from '../../src/2d/index.ts';
 
 const canvas = document.querySelector('canvas')!;
 const harness = { frame: 0, ready: false, error: null as string | null, stats: {} };
@@ -49,7 +49,9 @@ async function main(): Promise<void> {
   const width = name === 'surface448' ? 448 : 896, height = width * 9 / 16;
   const patch = name === 'patch896', sprites = name === 'atlas1000' ? 1000 : name === 'atlas10000' ? 10000 : 0;
   const canvas2d = mode === 'canvas2d', regionUpload = mode === 'region';
-  const timestamps = params.has('gpu');
+  const backend = (params.get('backend') ?? 'webgpu') as BackendPreference;
+  const timestamps = params.has('gpu'), profile = params.has('profile');
+  const pixiMode = mode === 'pixi';
   const frames = sprites ? null : makeSurface(width, height, patch);
   const atlas = sprites ? makeAtlas() : null;
   const cols = sprites ? Math.ceil(Math.sqrt(sprites * width / height)) : 0;
@@ -61,6 +63,10 @@ async function main(): Promise<void> {
   const layout = { bytesPerRow: width * 4, offset: 0 };
   let paint: (sample: number, changed: boolean) => void;
   let stats: Stats2D | null = null, lastSurface = -1;
+  let observedBackend = 'canvas2d', uploadEnd = 0;
+  let gl: WebGL2RenderingContext | null = null;
+  let glRenderer: string | null = null;
+  const uploadCpu = new Float64Array(MEASURED), drawCpu = new Float64Array(MEASURED);
   const started = performance.now();
   canvas.width = width; canvas.height = height;
   if (canvas2d) {
@@ -81,13 +87,60 @@ async function main(): Promise<void> {
       const data = frames![sample];
       if (patch && lastSurface >= 0) ctx.putImageData(data, 0, 0, region.x, region.y, region.width, region.height);
       else ctx.putImageData(data, 0, 0);
+      if (profile) uploadEnd = performance.now();
     };
+  } else if (pixiMode) {
+    // Serve the pinned standalone ESM file to the benchmark page only.
+    const pixiModule = './pixi.min.mjs';
+    const { BufferImageSource, Container, Rectangle, Sprite, Texture, WebGLRenderer, WebGPURenderer } = await import(pixiModule);
+    const renderer = backend === 'webgpu' ? new WebGPURenderer() : new WebGLRenderer();
+    if (backend === 'webgl2') {
+      gl = canvas.getContext('webgl2', { alpha: false, antialias: false });
+      if (!gl) throw new Error('PixiJS requires WebGL 2 for this benchmark.');
+    }
+    await renderer.init({ canvas, context: gl, width, height, resolution: 1, antialias: false, backgroundAlpha: 1 });
+    observedBackend = backend;
+    const stage = new Container();
+    const image = atlas ?? frames![0];
+    const source = new BufferImageSource({
+      resource: new Uint8Array(image.data.buffer), width: image.width, height: image.height,
+      format: 'rgba8unorm', scaleMode: 'nearest',
+    });
+    if (atlas) {
+      const tiles = [0, 4].map(x => new Texture({ source, frame: new Rectangle(x, 0, 4, 4) }));
+      const items = Array.from({ length: sprites }, () => {
+        const item = new Sprite(tiles[0]);
+        item.width = side; item.height = side;
+        stage.addChild(item);
+        return item;
+      });
+      paint = sample => {
+        for (let i = 0; i < sprites; i++) {
+          const item = items[i];
+          item.texture = tiles[(i + sample) & 1];
+          item.position.set(offsetX + (i % cols) * cell + (sample & 1), offsetY + Math.floor(i / cols) * cell);
+        }
+        renderer.render(stage);
+      };
+    } else {
+      const data = frames!.map(frame => new Uint8Array(frame.data.buffer));
+      stage.addChild(new Sprite(new Texture({ source })));
+      paint = (sample, changed) => {
+        if (!changed) return;
+        source.resource = data[sample];
+        source.update();
+        if (profile) uploadEnd = performance.now();
+        renderer.render(stage);
+      };
+    }
   } else {
-    const engine = await createEngine2D(canvas, { timestamps, onError: message => { harness.error = message; } });
+    const engine = await createEngine2D(canvas, { backend, timestamps, onError: message => { harness.error = message; } });
     const scene = engine.createScene({ spriteCapacity: sprites || 1, lineCapacity: 0 });
     const camera = engine.createCamera({ x: width / 2, y: height / 2 });
     engine.resize(width, height, 1);
     stats = engine.stats;
+    observedBackend = engine.backend;
+    if (observedBackend === 'webgl2') gl = canvas.getContext('webgl2');
     if (atlas) {
       const texture = engine.createTexture({ width: atlas.width, height: atlas.height, data: atlas.data });
       const handles = new Uint32Array(sprites);
@@ -108,12 +161,19 @@ async function main(): Promise<void> {
         const data = frames![sample].data;
         if (patch && regionUpload && lastSurface >= 0) engine.writeTextureRegion(texture, region, data, layout);
         else engine.writeTexture(texture, data);
+        if (profile) uploadEnd = performance.now();
         engine.render(scene, camera);
       };
     }
   }
 
+  if (gl) {
+    const debug = gl.getExtension('WEBGL_debug_renderer_info');
+    if (debug) glRenderer = gl.getParameter(debug.UNMASKED_RENDERER_WEBGL);
+    if (!glRenderer) glRenderer = gl.getParameter(gl.RENDERER);
+  }
   const cpu = new Float64Array(MEASURED), gpu = new Float64Array(MEASURED), intervals = new Float64Array(MEASURED);
+  let firstFrameMs = 0;
   let i = 0, gpuCount = 0, previousGpuFrame = 0, previous = 0, initMs = 0, uploadBytes = 0, instanceBytes = 0, updates = 0;
   function draw(sample: number, changed: boolean): void {
     if (patch && changed && lastSurface >= 0) {
@@ -130,14 +190,21 @@ async function main(): Promise<void> {
     const before = performance.now();
     draw(sample, changed);
     const after = performance.now();
-    if (i === 0) initMs = after - started;
+    if (i === 0) {
+      firstFrameMs = after - before;
+      initMs = after - started;
+    }
     if (i >= WARM) {
       const index = i - WARM;
       cpu[index] = after - before;
       intervals[index] = now - previous;
       if (changed) {
+        if (profile && !sprites) {
+          uploadCpu[updates] = uploadEnd - before;
+          drawCpu[updates] = after - uploadEnd;
+        }
         updates++;
-        uploadBytes += stats?.textureUploadBytes ?? (sprites ? 0 : (patch ? region.width * region.height : width * height) * 4);
+        uploadBytes += stats?.textureUploadBytes ?? (sprites ? 0 : (patch && canvas2d ? region.width * region.height : width * height) * 4);
         instanceBytes += stats?.instanceUploadBytes ?? 0;
       }
       if (stats && stats.gpuPassMs !== null && stats.gpuSampleFrame !== previousGpuFrame) {
@@ -149,8 +216,12 @@ async function main(): Promise<void> {
     i++;
     if (i < WARM + MEASURED) requestAnimationFrame(finish);
     else {
-      harness.stats = { name, mode, width, height, updates, drawCalls: stats?.drawCalls ?? (sprites || 1),
-        uploadBytes, instanceBytes, initMs, cpu: summarize(cpu), frameMs: summarize(intervals), gpuPassMs: summarize(gpu, gpuCount),
+      harness.stats = { name, mode, width, height, observedBackend, glRenderer, updates, drawCalls: stats?.drawCalls ?? (canvas2d ? sprites || 1 : null),
+        uploadBytes, instanceBytes: stats?.instanceUploadBytes === undefined ? null : instanceBytes,
+        targetBytes: stats?.targetBytes ?? null, initMs, firstFrameMs,
+        cpuUploadMs: profile && !sprites ? summarize(uploadCpu, updates) : null,
+        cpuDrawMs: profile && !sprites ? summarize(drawCpu, updates) : null,
+        cpu: summarize(cpu), frameMs: summarize(intervals), gpuPassMs: summarize(gpu, gpuCount),
         gpuErrors: stats?.gpuErrors ?? 0, lateCompiles: stats?.lateCompiles ?? 0,
         fallbackAdapter: stats?.fallbackAdapter ?? false };
       draw(3, true); // Every launch captures the same fixture frame after timing.
