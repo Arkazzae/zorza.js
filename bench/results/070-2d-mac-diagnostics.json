@@ -1,0 +1,1785 @@
+{
+  "targets": {
+    "backend": "webgl2",
+    "revision": "444581e0ab9bb89c8e18acde2e62771c8bf67f2f",
+    "harnessRevision": "806b509882eaaa6ba674fa0cdfcdbd7be9384ea8",
+    "strict": false,
+    "hash": "9a8131be363636f392b2d096c21ac4ad3507ea0bea319537971cbb74a58c86de",
+    "chrome": {
+      "version": "Chrome/158.0.8127.36",
+      "flags": [
+        "--headless=new",
+        "--autoplay-policy=document-user-activation-required",
+        "--window-size=448,252",
+        "--force-device-scale-factor=1",
+        "--hide-scrollbars",
+        "--mute-audio"
+      ]
+    },
+    "hardware": {
+      "vendor": "apple",
+      "architecture": "metal-3",
+      "description": "",
+      "fallback": false
+    },
+    "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+    "powerLimit": "on battery",
+    "comparison": [
+      {
+        "metric": "cpuMeanMs",
+        "noise": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "margin": null,
+        "variants": [
+          {
+            "variant": "a",
+            "median": 0.052777770492765635,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "b",
+            "median": 0.04444445172945658,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "c",
+            "median": 0.04861111276679569,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "pixi",
+            "median": 0.09305555952919854,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "canvas2d",
+            "median": 0.022222222553359136,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          }
+        ]
+      },
+      {
+        "metric": "captureMs",
+        "noise": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "margin": null,
+        "variants": [
+          {
+            "variant": "a",
+            "median": 4.399999976158142,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "b",
+            "median": 5.249999940395355,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "c",
+            "median": 4.600000023841858,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "pixi",
+            "median": 6.100000023841858,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "canvas2d",
+            "median": 2.3000000715255737,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          }
+        ]
+      },
+      {
+        "metric": "frameP99Ms",
+        "noise": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "margin": null,
+        "variants": [
+          {
+            "variant": "a",
+            "median": 16.80000000000001,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "b",
+            "median": 16.799999999999955,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "c",
+            "median": 16.800000000000182,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "pixi",
+            "median": 16.799999999999955,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "canvas2d",
+            "median": 16.800000000000068,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          }
+        ]
+      },
+      {
+        "metric": "firstFrameMs",
+        "noise": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "margin": null,
+        "variants": [
+          {
+            "variant": "a",
+            "median": 4,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "b",
+            "median": 10.600000023841858,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "c",
+            "median": 2.6999999284744263,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "pixi",
+            "median": 6.799999952316284,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "canvas2d",
+            "median": 0.8999999761581421,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          }
+        ]
+      }
+    ],
+    "samples": {
+      "a": [
+        {
+          "mode": "engine",
+          "backend": "webgl2",
+          "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+          "width": 448,
+          "height": 252,
+          "firstDrawMs": 3.700000047683716,
+          "firstFrameMs": 4,
+          "captures": [
+            7.300000071525574,
+            4.399999976158142,
+            4.300000071525574,
+            4.399999976158142
+          ],
+          "hash": "9a8131be363636f392b2d096c21ac4ad3507ea0bea319537971cbb74a58c86de",
+          "frameP99Ms": 16.80000000000001,
+          "cpuMeanMs": 0.052777770492765635,
+          "cpuP99Ms": 0.10000002384185791,
+          "health": {
+            "power": "on battery"
+          },
+          "captureMs": 4.399999976158142
+        }
+      ],
+      "b": [
+        {
+          "mode": "engine",
+          "backend": "webgl2",
+          "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+          "width": 448,
+          "height": 252,
+          "firstDrawMs": 1.2999999523162842,
+          "firstFrameMs": 10.600000023841858,
+          "captures": [
+            7.099999904632568,
+            5.299999952316284,
+            5.199999928474426,
+            5.099999904632568
+          ],
+          "hash": "9a8131be363636f392b2d096c21ac4ad3507ea0bea319537971cbb74a58c86de",
+          "frameP99Ms": 16.799999999999955,
+          "cpuMeanMs": 0.04444445172945658,
+          "cpuP99Ms": 0.20000004768371582,
+          "health": {
+            "power": "on battery"
+          },
+          "captureMs": 5.249999940395355
+        }
+      ],
+      "c": [
+        {
+          "mode": "engine",
+          "backend": "webgl2",
+          "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+          "width": 448,
+          "height": 252,
+          "firstDrawMs": 1.0999999046325684,
+          "firstFrameMs": 2.6999999284744263,
+          "captures": [
+            4.700000047683716,
+            4.700000047683716,
+            4.5,
+            4.5
+          ],
+          "hash": "9a8131be363636f392b2d096c21ac4ad3507ea0bea319537971cbb74a58c86de",
+          "frameP99Ms": 16.800000000000182,
+          "cpuMeanMs": 0.04861111276679569,
+          "cpuP99Ms": 0.20000004768371582,
+          "health": {
+            "power": "on battery"
+          },
+          "captureMs": 4.600000023841858
+        }
+      ],
+      "pixi": [
+        {
+          "mode": "pixi",
+          "backend": "webgl2",
+          "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+          "width": 448,
+          "height": 252,
+          "firstDrawMs": 6.600000023841858,
+          "firstFrameMs": 6.799999952316284,
+          "captures": [
+            6.100000023841858,
+            6.100000023841858,
+            5.899999976158142,
+            6.199999928474426
+          ],
+          "hash": "9a8131be363636f392b2d096c21ac4ad3507ea0bea319537971cbb74a58c86de",
+          "frameP99Ms": 16.799999999999955,
+          "cpuMeanMs": 0.09305555952919854,
+          "cpuP99Ms": 0.20000004768371582,
+          "health": {
+            "power": "on battery"
+          },
+          "captureMs": 6.100000023841858
+        }
+      ],
+      "canvas2d": [
+        {
+          "mode": "canvas2d",
+          "backend": "canvas2d",
+          "glRenderer": null,
+          "width": 448,
+          "height": 252,
+          "firstDrawMs": 0.2999999523162842,
+          "firstFrameMs": 0.8999999761581421,
+          "captures": [
+            2.3000000715255737,
+            2.4000000953674316,
+            2.3000000715255737,
+            2.3000000715255737
+          ],
+          "hash": "9a8131be363636f392b2d096c21ac4ad3507ea0bea319537971cbb74a58c86de",
+          "frameP99Ms": 16.800000000000068,
+          "cpuMeanMs": 0.022222222553359136,
+          "cpuP99Ms": 0.10000002384185791,
+          "health": {
+            "power": "on battery"
+          },
+          "captureMs": 2.3000000715255737
+        }
+      ]
+    }
+  },
+  "data448": {
+    "backend": "webgpu",
+    "revision": "444581e0ab9bb89c8e18acde2e62771c8bf67f2f",
+    "harnessRevision": "806b509882eaaa6ba674fa0cdfcdbd7be9384ea8",
+    "strict": false,
+    "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+    "chrome": {
+      "version": "Chrome/158.0.8127.36",
+      "flags": [
+        "--headless=new",
+        "--autoplay-policy=document-user-activation-required",
+        "--window-size=448,252",
+        "--force-device-scale-factor=1",
+        "--hide-scrollbars",
+        "--mute-audio"
+      ]
+    },
+    "hardware": {
+      "vendor": "apple",
+      "architecture": "metal-3",
+      "description": "",
+      "fallback": false
+    },
+    "glRenderer": null,
+    "powerLimit": "on battery",
+    "comparison": [
+      {
+        "metric": "cpuMeanMs",
+        "noise": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "margin": null,
+        "variants": [
+          {
+            "variant": "a",
+            "median": 0.11944444643126594,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "b",
+            "median": 0.10138888988229963,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "c",
+            "median": 0.10833333101537493,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "rgba060",
+            "median": 1.1347222261958652,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "pixi",
+            "median": 0.8958333300219642,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "canvas2d",
+            "median": 0.3888888822661506,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          }
+        ]
+      },
+      {
+        "metric": "frameP99Ms",
+        "noise": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "margin": null,
+        "variants": [
+          {
+            "variant": "a",
+            "median": 16.800000000000182,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "b",
+            "median": 16.800000000000068,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "c",
+            "median": 16.800000000000068,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "rgba060",
+            "median": 16.800000000000068,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "pixi",
+            "median": 16.800000000000068,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "canvas2d",
+            "median": 16.800000000000068,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          }
+        ]
+      },
+      {
+        "metric": "firstFrameMs",
+        "noise": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "margin": null,
+        "variants": [
+          {
+            "variant": "a",
+            "median": 0.6999999284744263,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "b",
+            "median": 0.5,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "c",
+            "median": 10.099999904632568,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "rgba060",
+            "median": 0.9000000953674316,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "pixi",
+            "median": 4,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "canvas2d",
+            "median": 3.0999999046325684,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          }
+        ]
+      }
+    ],
+    "samples": {
+      "a": [
+        {
+          "mode": "map",
+          "backend": "webgpu",
+          "glRenderer": null,
+          "width": 448,
+          "height": 252,
+          "firstDrawMs": 0.5999999046325684,
+          "firstFrameMs": 0.6999999284744263,
+          "bytesPerUpload": 225792,
+          "maxDiff": 0,
+          "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+          "frameP99Ms": 16.800000000000182,
+          "cpuMeanMs": 0.11944444643126594,
+          "cpuP99Ms": 0.20000004768371582,
+          "health": {
+            "power": "on battery"
+          }
+        }
+      ],
+      "b": [
+        {
+          "mode": "map",
+          "backend": "webgpu",
+          "glRenderer": null,
+          "width": 448,
+          "height": 252,
+          "firstDrawMs": 0.3999999761581421,
+          "firstFrameMs": 0.5,
+          "bytesPerUpload": 225792,
+          "maxDiff": 0,
+          "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+          "frameP99Ms": 16.800000000000068,
+          "cpuMeanMs": 0.10138888988229963,
+          "cpuP99Ms": 0.20000004768371582,
+          "health": {
+            "power": "on battery"
+          }
+        }
+      ],
+      "c": [
+        {
+          "mode": "map",
+          "backend": "webgpu",
+          "glRenderer": null,
+          "width": 448,
+          "height": 252,
+          "firstDrawMs": 0.5,
+          "firstFrameMs": 10.099999904632568,
+          "bytesPerUpload": 225792,
+          "maxDiff": 0,
+          "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+          "frameP99Ms": 16.800000000000068,
+          "cpuMeanMs": 0.10833333101537493,
+          "cpuP99Ms": 0.20000004768371582,
+          "health": {
+            "power": "on battery"
+          }
+        }
+      ],
+      "rgba060": [
+        {
+          "mode": "rgba060",
+          "backend": "webgpu",
+          "glRenderer": null,
+          "width": 448,
+          "height": 252,
+          "firstDrawMs": 0.9000000953674316,
+          "firstFrameMs": 0.9000000953674316,
+          "bytesPerUpload": 451584,
+          "maxDiff": 0,
+          "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+          "frameP99Ms": 16.800000000000068,
+          "cpuMeanMs": 1.1347222261958652,
+          "cpuP99Ms": 1.5,
+          "health": {
+            "power": "on battery"
+          }
+        }
+      ],
+      "pixi": [
+        {
+          "mode": "pixi",
+          "backend": "webgpu",
+          "glRenderer": null,
+          "width": 448,
+          "height": 252,
+          "firstDrawMs": 3.899999976158142,
+          "firstFrameMs": 4,
+          "bytesPerUpload": 451584,
+          "maxDiff": 0,
+          "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+          "frameP99Ms": 16.800000000000068,
+          "cpuMeanMs": 0.8958333300219642,
+          "cpuP99Ms": 1.399999976158142,
+          "health": {
+            "power": "on battery"
+          }
+        }
+      ],
+      "canvas2d": [
+        {
+          "mode": "canvas2d",
+          "backend": "canvas2d",
+          "glRenderer": null,
+          "width": 448,
+          "height": 252,
+          "firstDrawMs": 2.5999999046325684,
+          "firstFrameMs": 3.0999999046325684,
+          "bytesPerUpload": 451584,
+          "maxDiff": 0,
+          "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+          "frameP99Ms": 16.800000000000068,
+          "cpuMeanMs": 0.3888888822661506,
+          "cpuP99Ms": 0.7999999523162842,
+          "health": {
+            "power": "on battery"
+          }
+        }
+      ]
+    }
+  },
+  "cameras": {
+    "backend": "webgpu",
+    "revision": "444581e0ab9bb89c8e18acde2e62771c8bf67f2f",
+    "harnessRevision": "a55e8a07524641800abdde90df1d2e35028239a7",
+    "strict": false,
+    "hash": "d20e75b53a8bb86f5cb548e5405186d906099361fd14ac6910a0fae1da3df1e3",
+    "chrome": {
+      "version": "Chrome/158.0.8127.36",
+      "flags": [
+        "--headless=new",
+        "--autoplay-policy=document-user-activation-required",
+        "--window-size=391,739",
+        "--force-device-scale-factor=1",
+        "--hide-scrollbars",
+        "--mute-audio"
+      ]
+    },
+    "hardware": {
+      "vendor": "apple",
+      "architecture": "metal-3",
+      "description": "",
+      "fallback": false
+    },
+    "glRenderer": null,
+    "powerLimit": "on battery",
+    "comparison": [
+      {
+        "metric": "cpuMeanMs",
+        "noise": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "margin": null,
+        "variants": [
+          {
+            "variant": "a",
+            "median": 0.0012231481472651166,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "b",
+            "median": 0.001227777776894746,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "c",
+            "median": 0.0012268518518518516,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "canvas2d",
+            "median": 0.0013259259252636519,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          }
+        ]
+      },
+      {
+        "metric": "frameP99Ms",
+        "noise": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "margin": null,
+        "variants": [
+          {
+            "variant": "a",
+            "median": 16.799999999999955,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "b",
+            "median": 16.799999999999955,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "c",
+            "median": 16.799999999999955,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "canvas2d",
+            "median": 16.799999999999955,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          }
+        ]
+      },
+      {
+        "metric": "firstFrameMs",
+        "noise": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "margin": null,
+        "variants": [
+          {
+            "variant": "a",
+            "median": 2,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "b",
+            "median": 0.20000004768371582,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "c",
+            "median": 0.30000007152557373,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "canvas2d",
+            "median": 1.1999999284744263,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          }
+        ]
+      }
+    ],
+    "samples": {
+      "a": [
+        {
+          "mode": "engine",
+          "backend": "webgpu",
+          "glRenderer": null,
+          "hash": "d20e75b53a8bb86f5cb548e5405186d906099361fd14ac6910a0fae1da3df1e3",
+          "firstDrawMs": 0.19999992847442627,
+          "firstFrameMs": 2,
+          "frameP99Ms": 16.799999999999955,
+          "cpuMeanMs": 0.0012231481472651166,
+          "cpuP99Ms": 0.0014444444411330752,
+          "health": {
+            "power": "on battery"
+          }
+        }
+      ],
+      "b": [
+        {
+          "mode": "engine",
+          "backend": "webgpu",
+          "glRenderer": null,
+          "hash": "d20e75b53a8bb86f5cb548e5405186d906099361fd14ac6910a0fae1da3df1e3",
+          "firstDrawMs": 0.10000002384185791,
+          "firstFrameMs": 0.20000004768371582,
+          "frameP99Ms": 16.799999999999955,
+          "cpuMeanMs": 0.001227777776894746,
+          "cpuP99Ms": 0.0013472222122881147,
+          "health": {
+            "power": "on battery"
+          }
+        }
+      ],
+      "c": [
+        {
+          "mode": "engine",
+          "backend": "webgpu",
+          "glRenderer": null,
+          "hash": "d20e75b53a8bb86f5cb548e5405186d906099361fd14ac6910a0fae1da3df1e3",
+          "firstDrawMs": 0.20000004768371582,
+          "firstFrameMs": 0.30000007152557373,
+          "frameP99Ms": 16.799999999999955,
+          "cpuMeanMs": 0.0012268518518518516,
+          "cpuP99Ms": 0.001374999996688631,
+          "health": {
+            "power": "on battery"
+          }
+        }
+      ],
+      "canvas2d": [
+        {
+          "mode": "canvas2d",
+          "backend": "canvas2d",
+          "glRenderer": null,
+          "hash": "d20e75b53a8bb86f5cb548e5405186d906099361fd14ac6910a0fae1da3df1e3",
+          "firstDrawMs": 0.10000002384185791,
+          "firstFrameMs": 1.1999999284744263,
+          "frameP99Ms": 16.799999999999955,
+          "cpuMeanMs": 0.0013259259252636519,
+          "cpuP99Ms": 0.0016250000066227383,
+          "health": {
+            "power": "on battery"
+          }
+        }
+      ]
+    }
+  },
+  "hooks": {
+    "backend": "webgl2",
+    "revision": "444581e0ab9bb89c8e18acde2e62771c8bf67f2f",
+    "harnessRevision": "a55e8a07524641800abdde90df1d2e35028239a7",
+    "strict": false,
+    "hash": "d58d7452787b423b5d355310623a2721c5b7e62877d89cb313d9aa8babda47d6",
+    "chrome": {
+      "version": "Chrome/158.0.8127.36",
+      "flags": [
+        "--headless=new",
+        "--autoplay-policy=document-user-activation-required",
+        "--window-size=896,504",
+        "--force-device-scale-factor=1",
+        "--hide-scrollbars",
+        "--mute-audio"
+      ]
+    },
+    "hardware": {
+      "vendor": "apple",
+      "architecture": "metal-3",
+      "description": "",
+      "fallback": false
+    },
+    "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+    "powerLimit": "on battery",
+    "comparison": [
+      {
+        "metric": "cpuMeanMs",
+        "noise": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "margin": null,
+        "variants": [
+          {
+            "variant": "a",
+            "median": 0.21249999768204159,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "b",
+            "median": 0.2500000049670537,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "c",
+            "median": 0.19722222454018062,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "pixi",
+            "median": 0.9736111097865634,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "canvas2d",
+            "median": 0.590277784400516,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          }
+        ]
+      },
+      {
+        "metric": "gpuMs",
+        "noise": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 0,
+          "lower": 1,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "margin": null,
+        "variants": [
+          {
+            "variant": "a",
+            "median": 0.359041,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "b",
+            "median": 0.235208,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "c",
+            "median": 0.237458,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "pixi",
+            "median": 0.1595,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "canvas2d",
+            "median": null,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          }
+        ]
+      },
+      {
+        "metric": "frameP99Ms",
+        "noise": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "margin": null,
+        "variants": [
+          {
+            "variant": "a",
+            "median": 16.799999999999955,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "b",
+            "median": 16.800000000000182,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "c",
+            "median": 16.800000000000182,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "pixi",
+            "median": 16.799999999999955,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "canvas2d",
+            "median": 16.799999999999955,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          }
+        ]
+      },
+      {
+        "metric": "firstFrameMs",
+        "noise": null,
+        "validation": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "replay": {
+          "verdict": "incomplete",
+          "pairs": 1,
+          "higher": 1,
+          "lower": 0,
+          "medianRatio": null,
+          "winP": null,
+          "lossP": null
+        },
+        "margin": null,
+        "variants": [
+          {
+            "variant": "a",
+            "median": 7.700000047683716,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "b",
+            "median": 1,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "c",
+            "median": 8.700000047683716,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "pixi",
+            "median": 72.29999995231628,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 1,
+              "lower": 0,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          },
+          {
+            "variant": "canvas2d",
+            "median": 4.100000023841858,
+            "verdict": {
+              "verdict": "incomplete",
+              "pairs": 1,
+              "higher": 0,
+              "lower": 1,
+              "medianRatio": null,
+              "winP": null,
+              "lossP": null
+            }
+          }
+        ]
+      }
+    ],
+    "samples": {
+      "a": [
+        {
+          "mode": "engine",
+          "backend": "webgl2",
+          "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+          "firstDrawMs": 0.8999999761581421,
+          "firstFrameMs": 7.700000047683716,
+          "maxDiff": 0,
+          "hash": "d58d7452787b423b5d355310623a2721c5b7e62877d89cb313d9aa8babda47d6",
+          "frameP99Ms": 16.799999999999955,
+          "cpuMeanMs": 0.21249999768204159,
+          "cpuP99Ms": 0.6000000238418579,
+          "gpuMs": 0.359041,
+          "gpuSamples": 24,
+          "health": {
+            "power": "on battery"
+          }
+        }
+      ],
+      "b": [
+        {
+          "mode": "engine",
+          "backend": "webgl2",
+          "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+          "firstDrawMs": 0.7999999523162842,
+          "firstFrameMs": 1,
+          "maxDiff": 0,
+          "hash": "d58d7452787b423b5d355310623a2721c5b7e62877d89cb313d9aa8babda47d6",
+          "frameP99Ms": 16.800000000000182,
+          "cpuMeanMs": 0.2500000049670537,
+          "cpuP99Ms": 0.5,
+          "gpuMs": 0.235208,
+          "gpuSamples": 24,
+          "health": {
+            "power": "on battery"
+          }
+        }
+      ],
+      "c": [
+        {
+          "mode": "engine",
+          "backend": "webgl2",
+          "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+          "firstDrawMs": 1,
+          "firstFrameMs": 8.700000047683716,
+          "maxDiff": 0,
+          "hash": "d58d7452787b423b5d355310623a2721c5b7e62877d89cb313d9aa8babda47d6",
+          "frameP99Ms": 16.800000000000182,
+          "cpuMeanMs": 0.19722222454018062,
+          "cpuP99Ms": 0.5,
+          "gpuMs": 0.237458,
+          "gpuSamples": 24,
+          "health": {
+            "power": "on battery"
+          }
+        }
+      ],
+      "pixi": [
+        {
+          "mode": "pixi",
+          "backend": "webgl2",
+          "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+          "firstDrawMs": 72.10000002384186,
+          "firstFrameMs": 72.29999995231628,
+          "maxDiff": 0,
+          "hash": "d58d7452787b423b5d355310623a2721c5b7e62877d89cb313d9aa8babda47d6",
+          "frameP99Ms": 16.799999999999955,
+          "cpuMeanMs": 0.9736111097865634,
+          "cpuP99Ms": 1.5,
+          "gpuMs": 0.1595,
+          "gpuSamples": 24,
+          "health": {
+            "power": "on battery"
+          }
+        }
+      ],
+      "canvas2d": [
+        {
+          "mode": "canvas2d",
+          "backend": "canvas2d",
+          "glRenderer": null,
+          "firstDrawMs": 3.700000047683716,
+          "firstFrameMs": 4.100000023841858,
+          "maxDiff": 0,
+          "hash": "d58d7452787b423b5d355310623a2721c5b7e62877d89cb313d9aa8babda47d6",
+          "frameP99Ms": 16.799999999999955,
+          "cpuMeanMs": 0.590277784400516,
+          "cpuP99Ms": 1.899999976158142,
+          "gpuSamples": 0,
+          "health": {
+            "power": "on battery"
+          }
+        }
+      ]
+    }
+  }
+}
