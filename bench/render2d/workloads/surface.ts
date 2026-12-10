@@ -1,5 +1,5 @@
 import { createEngine2D } from '../../../src/2d/index.ts';
-import type { Fixture, Inputs } from './page.ts';
+import type { Fixture, Inputs } from './setup.ts';
 
 const CHANGED_ROWS = 252;
 const PALETTE = Uint8Array.of(17, 26, 34, 255, 215, 187, 105, 255, 236, 83, 55, 255, 51, 117, 129, 255);

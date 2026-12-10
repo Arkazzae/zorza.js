@@ -1,6 +1,6 @@
 import { createEngine2D } from '../../../src/2d/index.ts';
 import { readCanvas } from '../../../examples/lifecycle/harness.ts';
-import { pixi, type Fixture, type Inputs } from './page.ts';
+import { pixi, type Fixture, type Inputs } from './setup.ts';
 
 const EMISSION = 1.2;
 
