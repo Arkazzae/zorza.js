@@ -2,6 +2,7 @@
 // camera maths and the stats; a renderer owns the GPU objects: textures, quad buffers, programs and submission.
 // webgpu.ts and webgl2.ts implement it, and the factory loads only the one it selected.
 
+import type { BloomConfig2D, BloomMode2D } from './bloom-options.ts';
 import type { Backend } from '../gpu/backend.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
 import type { SpriteHookBackend, SpriteHookDef2D } from './sprite-hook-record.ts';
@@ -12,11 +13,16 @@ import type { DrawScene, Pixels2D, TextureRecord } from './scene.ts';
 export interface RendererOptions2D {
   /** Sample GPU pass time where the backend can. */
   timestamps?: boolean;
+  bloom?: BloomConfig2D;
   spriteHookDefinitions?: ReadonlyMap<string, SpriteHookDef2D>;
 }
 
 export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown> extends ColorMapBackend<R>, SpriteHookBackend<R> {
   readonly backend: Backend;
+  readonly bloomMode: BloomMode2D;
+  readonly bloomRadius: number;
+  readonly passCount: number;
+  configureBloom(strength: number, radius: number): void;
   /** The engine's root scope; scene scopes are its children. */
   readonly mem: GpuMemory;
   /** Largest texture edge in texels. */

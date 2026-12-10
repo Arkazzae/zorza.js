@@ -111,6 +111,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/2d': [
     { to: 'src/core', why: '§3: 2D handles and math' },
     { to: 'src/gpu', why: '§3: the 2D renderer uses the shared GPU layer' },
+    { to: 'shaders', from: ['src/2d/bloom-webgpu-shaders.ts', 'src/2d/bloom-gl-shaders.ts'], why: '§3: opt-in 2D bloom uses the shared bloom filters' },
   ],
   'src/audio': [
     { to: 'src/core', why: '§3: audio depends on core only' },
@@ -182,6 +183,7 @@ export const BROWSER_CODE: readonly string[] = ['src/', 'shaders/', 'examples/']
 /** The WebGL 2 renderers and their shaders (§3): they load no WGSL module. */
 export const GL_CODE: readonly string[] = [
   'src/render/gl/', 'shaders/gl/', 'src/2d/webgl2.ts',
+  'src/2d/bloom-gl.ts', 'src/2d/bloom-gl-shaders.ts',
   // WebGL 2's particles and the CPU side they share with WebGPU's.
   'src/fx/particles-gl.ts', 'src/fx/particle-system.ts', 'src/fx/particle-kinds.ts', 'src/fx/particle-motion.ts',
 ];
@@ -207,6 +209,11 @@ export interface LazyModule {
  * reported once nothing loads it statically any more, so the move and the list change together.
  */
 export const LAZY: readonly LazyModule[] = [
+  { path: 'src/2d/bloom-webgpu.ts', why: 'WebGPU 2D bloom, loaded at engine creation when requested' },
+  { path: 'src/2d/bloom-gl.ts', why: 'WebGL 2 2D bloom, loaded at engine creation when requested' },
+  { path: 'src/2d/sprite-hooks.ts', why: 'portable sprite hook registration (RFC 20)' },
+  { path: 'src/2d/sprite-hook-glsl.ts', why: 'portable sprite hook translation on WebGL 2' },
+  { path: 'src/2d/sprite-hook-webgpu.ts', why: 'portable sprite hook bindings on WebGPU' },
   { path: 'src/gpu/hooks/wgsl-subset.ts', why: 'portable hooks (RFC 20): the WGSL subset check' },
   { path: 'src/render/hooks.ts', why: 'portable hooks (RFC 20)' },
   { path: 'src/render/screen-hooks.ts', why: 'screen hooks (RFC 20)' },
