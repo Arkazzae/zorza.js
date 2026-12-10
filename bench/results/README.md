@@ -1,5 +1,11 @@
 # Published benchmark results
 
+## 0.7.0 on Apple M5, in progress
+
+| Workload | Result |
+| --- | --- |
+| [Fixed-rate stepping](070-m2-stepper.md) | Node and Chrome trace parity, including workers. The Node timing and heap probe are recorded. The release timing gate is pending. |
+
 ## 0.6.0 on Apple M5, in progress
 
 | Workload | Result |
@@ -14,7 +20,7 @@
 | [Ambient light and animation](050-s15-s2-look-parity.md) | 48 additional comparisons agree across WebGL and Babylon WebGPU FAST for the ambient and layered animation fixtures. |
 | [glTF and lighting registry](g6-khronos-full-quality.json) | 47 of 51 cases agree. The reference renderers differ in three cases. Zorza omits the copper pot's clearcoat in one case. |
 | [3D physics](050-physics-release.md) | Zorza and Jolt retained all 1,000 boxes in the container. Zorza had the shorter mean step in all nine pairs in each runtime. |
-| [Native 2D and Pyre](050-native-2d.md) | Pixel comparisons, upload sizes, Node and Chrome replay, and Pyre host and guest state. |
+| [Native 2D and Demo](050-native-2d.md) | Pixel comparisons, upload sizes, Node and Chrome replay, and Demo host and guest state. |
 | [Dense 2D pile](050-2d-pile-gate.md) | Both solvers met the 5 mm limit. Rapier ran faster in every validated pair at both Zorza solver caps. |
 
 ### Rendering evidence

@@ -10,6 +10,8 @@ Run the shared fixtures with `node --test test/core/stepper.test.ts` and `node t
 
 ## CPU and allocation
 
+The measurements below are a Node microbenchmark. The release gate is pending nine paired clean browser launches, a validated A/A margin, capped p99 frame intervals and first-frame timing.
+
 Run `node test/tools/bench-stepper.ts`. The unbudgeted comparison replays a 250 ms stall every eight frames, with matching 40 Hz, 16-step catch-up settings and a 256-cell update per tick. The hand-written scheduler uses the accumulator loop from the Demo pilot worker at `5a78c3a`. Both variants receive identical elapsed times and do the same simulation work. The probe isolates scheduling and the shared simulation callback, omitting the worker host's elapsed-time clamp, wall-clock instrumentation, messaging and rendering.
 
 | Node measurement | Hand-written | Stepper |
