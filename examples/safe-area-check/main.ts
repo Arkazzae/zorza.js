@@ -127,6 +127,7 @@ async function benchmark(variant: string): Promise<void> {
       if (frame === warmup + samples - 1) {
         harness.stats = {
           variant, backend: engine.backend, width: canvas.width, height: canvas.height, stable, drawCalls: observedDrawCalls,
+          adapter: engine.caps.architecture, fallback: engine.caps.isFallbackAdapter,
           direct: observedDirect, targets: stats.targetBytes, lateCompiles: stats.lateCompiles, gpuErrors: stats.gpuErrors,
           meanCpuMs: cpu.reduce((sum, duration) => sum + duration, 0) / samples,
           warmedCpuP99Ms: p99(cpu), cappedP99FrameIntervalMs: p99(intervals), firstFrameMs,
