@@ -1232,6 +1232,8 @@ export interface TocVolume {
   width: number;
   height: number;
   depth: number;
+  /** Adjacent slices are delta-coded modulo 256 before DEFLATE. */
+  predictor?: 'z-delta';
 }
 
 export interface PackToc {
@@ -1389,6 +1391,9 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
       const width = int(v.width, `${p}.width`, 1, PACK_MAX_SECTION_BYTES);
       const height = int(v.height, `${p}.height`, 1, Math.floor(PACK_MAX_SECTION_BYTES / width));
       const depth = int(v.depth, `${p}.depth`, 1, Math.floor(PACK_MAX_SECTION_BYTES / (width * height)));
+      if (v.predictor !== undefined && (v.predictor !== 'z-delta' || section.codec !== 'deflate-raw' || depth < 2)) {
+        fail(`${p}.predictor`, 'must be z-delta on a DEFLATE volume with more than one slice');
+      }
       if (section.rawLength !== width * height * depth) fail(`${p}.section`, `holds ${section.rawLength} bytes for a ${width} × ${height} × ${depth} R8 grid`);
     }
   }

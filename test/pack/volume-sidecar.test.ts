@@ -63,3 +63,40 @@ test('ordinary pack bytes are unchanged and invalid density entries fail on load
   assert.throws(() => validatePackToc(invalid, 0), /expected 'volume'/);
   await assert.rejects(openPack(build.bytes.subarray(0, -1)), PackError);
 });
+
+test('compressed density can predict adjacent slices and still returns its original R8 bytes', async () => {
+  const width = 193, height = 191, depth = 4, slice = width * height;
+  const density = new Uint8Array(slice * depth);
+  let seed = 0x321f08b7;
+  for (let i = 0; i < slice; i++) {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    density[i] = seed;
+  }
+  for (let i = slice; i < density.length; i++) density[i] = density[i - slice] + 1;
+  const asset = model();
+  const storage = Buffer.alloc(density.length + 37, 127);
+  storage.set(density, 19);
+  const bytes = storage.subarray(19, 19 + density.length);
+  const before = Buffer.from(storage);
+  const volume = { name: 'cloud', file: 'cloud.r8', width, height, depth, bytes };
+  const compressed = buildPack([{ ...asset, volumes: [{ ...volume, codec: 'deflate-raw' }] }]);
+  assert.deepEqual(storage, before);
+  const raw = buildPack([{ ...asset, volumes: [{ ...volume, codec: 'raw' }] }]);
+  assert.deepEqual(storage, before);
+  const entry = compressed.toc.volumes![0];
+  assert.equal(entry.predictor, 'z-delta');
+  assert.equal(raw.toc.volumes![0].predictor, undefined);
+  assert.equal(compressed.toc.sections[entry.section].rawLength, density.length);
+  assert.ok(compressed.bytes.length < raw.bytes.length / 2);
+  const buffer = await openPack(compressed.bytes);
+  const stream = await openPackStream(new Blob([Uint8Array.from(compressed.bytes)]).stream());
+  for (const pack of [buffer, stream, await openPack(raw.bytes)]) {
+    assert.deepEqual((await pack.volume('cloud')).density, density);
+    assert.deepEqual((await pack.volume('cloud')).density, density);
+  }
+  const invalid = structuredClone(raw.toc);
+  invalid.volumes![0].predictor = 'z-delta';
+  assert.throws(() => validatePackToc(invalid, 0), PackError);
+});

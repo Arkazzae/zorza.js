@@ -651,7 +651,14 @@ export class Pack {
   async volume(name: string): Promise<PackedVolumeDensity> {
     const v = this.toc.volumes?.find((entry) => entry.name === name);
     if (v === undefined) throw new PackError(`pack: no volume '${name}'`);
-    return { size: { width: v.width, height: v.height, depth: v.depth }, density: await this.section(v.section) };
+    let density = await this.section(v.section);
+    if (v.predictor === 'z-delta') {
+      // The decoded section is shared with the section cache and other calls to volume().
+      density = Uint8Array.from(density);
+      const slice = v.width * v.height;
+      for (let i = slice; i < density.length; i++) density[i] += density[i - slice];
+    }
+    return { size: { width: v.width, height: v.height, depth: v.depth }, density };
   }
 
   /**
