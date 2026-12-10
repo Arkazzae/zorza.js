@@ -376,6 +376,10 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
       anchors: [[], { check: (v) => !isAnchorAlive(v as Scene['anchors'], anchor) }],
       internal: [[], { throws: true }], attachments: [[], { throws: true }],
       clearColor: [[], { check: (v) => (v as Float64Array).length === 3 }], fog: [[], { returns: null }], particles: [[], { returns: null }], maxInstances: [[], { check: (v) => typeof v === 'number' }],
+      writeVolume: [[0, new Uint8Array(1)], { throws: true }],
+      writeVolumeRegion: [[0, new Uint8Array(1), { x: 0, y: 0, z: 0, width: 1, height: 1, depth: 1 }], { throws: true }],
+      setVolumePose: [[0, { position: [1, 0, 0], halfSize: [1, 1, 1] }], { throws: true }],
+      setVolumeMedium: [[0, { scattering: [1, 1, 1], extinction: 1 }], { throws: true }],
       // The record stays readable and writable; nothing reads it any more.
       ambient: [[], { check: (v) => (v as Scene['ambient']).sky.length === 3 && (v as Scene['ambient']).intensity === 0 }],
       generationLimit: [[], { check: (v) => typeof v === 'number' }], exposure: [[], { returns: 1 }], envIntensity: [[], { returns: 1 }],

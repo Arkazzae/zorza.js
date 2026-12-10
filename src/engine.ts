@@ -766,8 +766,6 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     },
     async createScene(content, sceneOptions) {
       const e = st ?? destroyedEngine('createScene');
-      const { wrapScene } = await import('./engine-scene.ts');
-      if (st === null) destroyedEngine('createScene');
       // Picking's code and copy, before any GPU work: its option errors throw with nothing to release, and a scene that
       // picks nothing loads no picker. Without pick or lines the build starts in this call, as before picking was lazy.
       const wantsPicking = sceneOptions?.pick !== undefined || sceneOptions?.lines === true;
@@ -781,11 +779,17 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
         const edits = await import('./engine-edits.ts');
         editing ??= { edits, queue: edits.createEditQueue() };
       }
-      let internal: SceneCore;
+      // Fetch the scene methods alongside the build. The backend must still begin now so it
+      // retains any shared environment before returning control to the caller.
+      const runtime = import('./engine-scene.ts');
+      void runtime.catch(() => {}); // handled below even when the backend takes longer to build
+      let internal: SceneCore | undefined, wrapScene: typeof import('./engine-scene.ts').wrapScene;
       try {
         internal = await e.backend.createScene(content, sceneOptions);
+        ({ wrapScene } = await runtime);
       } catch (err) {
-        // The build released its own objects; the counters engine.destroy() synced may have included them.
+        // A failed build released itself. If the scene methods failed to load, release the completed build.
+        if (internal !== undefined) { e.backend.releaseScene(internal); syncMemory(e.backend); }
         if (st === null) { syncMemory(e.backend); fail('createScene: the engine was destroyed while the scene was loading'); }
         throw err;
       }
