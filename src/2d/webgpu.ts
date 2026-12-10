@@ -47,12 +47,13 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
     const bloomFormat = bloomModule?.BLOOM_FORMAT_2D;
     let passCount = 0;
     const timer = options.timestamps && gpu.caps.timestampQuery ? createGpuTimer(device, mem, true, 1) : null;
-    if (timer) passDesc.timestampWrites = timer.writes[0];
-    const beginBloomTiming = bloom && timer ? {
-      querySet: timer.writes[0].querySet, beginningOfPassWriteIndex: timer.writes[0].beginningOfPassWriteIndex,
+    const timing = timer?.writes[0];
+    if (timing) passDesc.timestampWrites = timing;
+    const beginBloomTiming = bloom && timing ? {
+      querySet: timing.querySet, beginningOfPassWriteIndex: timing.beginningOfPassWriteIndex,
     } : undefined;
-    const endBloomTiming = bloom && timer ? {
-      querySet: timer.writes[0].querySet, endOfPassWriteIndex: timer.writes[0].endOfPassWriteIndex,
+    const endBloomTiming = bloom && timing ? {
+      querySet: timing.querySet, endOfPassWriteIndex: timing.endOfPassWriteIndex,
     } : undefined;
     const uniform = createBuffer(device, mem, '2d camera', 16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     const sampler = device.createSampler({ label: '2d nearest' });
@@ -272,7 +273,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
         const encoder = device.createCommandEncoder();
         attachment.view = glowFrame?.scene ?? outputView;
         attachment.clearValue = scene.clear;
-        if (timer) passDesc.timestampWrites = target ? undefined : glowFrame ? beginBloomTiming : timer.writes[0];
+        if (timing) passDesc.timestampWrites = target ? undefined : glowFrame ? beginBloomTiming : timing;
         const pass = encoder.beginRenderPass(passDesc);
         const base = glowFrame ? basePipelines.bloom! : target ? basePipelines.target! : basePipelines.canvas;
         if (!shapes && !scene.batchBlend && !scene.emissionBuffer && !scene.batchEffect) {
