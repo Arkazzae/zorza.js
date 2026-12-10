@@ -156,7 +156,9 @@ try {
   const engine = join(stage, 'engine'), built = join(stage, 'dist');
   const revision = await stageRef(values.ref, engine);
   const harnessRevision = git('rev-parse', 'HEAD');
-  const harnessDirty = Boolean(git('status', '--porcelain', '--', fixture.page, 'bench/render2d/features.ts'));
+  const harnessDirty = Boolean(git('status', '--porcelain', '--', fixture.page, 'examples/lifecycle', 'bench/harness',
+    'bench/render2d/features.ts', 'tools/build.ts', 'tools/chrome.ts', 'tools/chrome-xvfb.sh', 'tools/shot.ts', 'tools/bench/browser-gate-health.ts',
+    'tools/bench/machine.ts'));
   const runnerSha256 = createHash('sha256').update(await readFile(fileURLToPath(import.meta.url))).digest('hex');
   await build({ root: engine, outDir: built, dirs: ['src', 'shaders'] });
   const fixturesStage = join(stage, 'harness');
@@ -200,7 +202,7 @@ try {
       earlier.pixi !== pixi || (earlier.pixiFilters ?? null) !== pixiFilters || earlier.baselineRevision !== baselineRevision ||
       (earlier.pixiSha256 !== undefined && earlier.pixiSha256 !== pixiSha256) ||
       earlier.platform !== platform() || earlier.os !== release() || earlier.arch !== arch() || earlier.cpu !== cpus()[0]?.model ||
-      earlier.match !== (fixture.match ?? 'exact') || !/Timing launch stayed dirty|machine did not become quiet/.test(earlier.stopped) ||
+      (earlier.match ?? 'exact') !== (fixture.match ?? 'exact') || !/Timing launch stayed dirty|machine did not become quiet/.test(earlier.stopped) ||
       Object.keys(earlier.samples).length !== variants.length) {
       throw new Error('Resume requires the same clean, pinned feature experiment stopped by machine health');
     }
