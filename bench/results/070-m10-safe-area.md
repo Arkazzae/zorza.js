@@ -14,4 +14,6 @@ The Node allocation probe for the camera update and orbit passed its 4 B/frame n
 
 Run the timing gate with `node test/tools/gate-safe-area.ts --out <report.json>`. It animates the safe area of a 960 × 640 map orbit in both projections, compares with centred frames, and verifies equal draw counts, render route and framebuffer bytes. The one-group smoke completed on Linux on both backends. The release run uses the Mac on AC power.
 
+The strict Mac attempt stopped before accepting its first control launch. The three attempts saw 4.00, 4.03 and 2.25 foreign CPU cores. Two also saw 11% and 22% idle GPU load. These attempts supplied no accepted pairs.
+
 Run the fixture with `node tools/build.ts`, then `node tools/shot.ts --page examples/safe-area-check/index.html --mode plain --size 640x480 --frames 2` on WebGPU. Add `--url-params backend=webgl2` for WebGL 2. Run the numeric checks with `node --test test/scene/{camera,safe-area}.test.ts test/render/cluster-grid.test.ts`.
