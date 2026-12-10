@@ -12,7 +12,7 @@ Run the shared fixtures with `node --test test/core/stepper.test.ts` and `node t
 
 ### Paired Chrome gate
 
-The AC-powered release-machine run passed the no-regression rule as a tie. The nine paired CPU ratios have a median of 1.0108 (reference ÷ stepper). The five-pair A/A validation and the nine-pair replay both tied. The validated 44.41% margin is broad and limits what the run can resolve.
+The AC-powered release-machine run tied on nine pairs from independent browser profiles. The median paired CPU ratio was 1.0108 (reference ÷ stepper). The five-pair A/A validation and the nine-pair replay both tied. The 44.41% margin is broad and limits what the run can resolve. The run did not record other-process CPU, idle GPU or thermal telemetry, so machine-quiet release qualification remains pending.
 
 | Chrome timing, median across launches | Hand-written | Stepper |
 | --- | ---: | ---: |
@@ -21,7 +21,7 @@ The AC-powered release-machine run passed the no-regression rule as a tie. The n
 | Warmed CPU p99 | 3.8 ms | 3.8 ms |
 | Capped frame interval p99 | 16.8 ms | 16.8 ms |
 
-Run `node test/tools/gate-stepper.ts --out <report.json>`. It launches nine groups of four Chrome profiles. Each animation frame replays 2,048 elapsed intervals, giving the browser enough work to measure the scheduling cost. [Raw launch data](070-m2-stepper-gate.json)
+Run `node test/tools/gate-stepper.ts --out <report.json>`. The runner launches nine groups of four Chrome profiles, records machine telemetry and retries a busy launch. Each animation frame replays 2,048 elapsed intervals, giving the browser enough work to measure the scheduling cost. [AC-only launch data](070-m2-stepper-gate.json)
 
 ### Node diagnostics
 

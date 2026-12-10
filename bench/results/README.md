@@ -7,7 +7,7 @@
 | [0.6.0 renderer baselines](070-baseline.md) | Stock 2D, physics2d and packaged Demo captures. The Mac timing gates are pending. |
 | [Shape batches and blend modes](070-m3-shapes.md) | Capture probes pass on both backends. Paired release timing is pending. |
 | [Chunked world surfaces](070-m9-surfaces.md) | Dirty upload counts, terrain page culling and fractional-zoom seam checks on both backends. |
-| [Fixed-rate stepping](070-m2-stepper.md) | Node and Chrome trace parity, including workers. Nine Chrome pairs tied with the hand-written loop under a validated, broad A/A margin. |
+| [Fixed-rate stepping](070-m2-stepper.md) | Node and Chrome trace parity, including workers. Nine AC-powered Chrome pairs tied within a broad A/A margin. Machine-quiet verification is pending. |
 | [Safe-area framing](070-m10-safe-area.md) | Perspective and orthographic crop parity on both backends. Paired release timing is pending. |
 | [Volume pass](070-m11-volumes.md) | Opaque-depth, inside-camera and upload fixtures on both backends. Release qualification is pending. |
 
