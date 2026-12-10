@@ -173,7 +173,7 @@ export function replaceBuffer(
 }
 
 const BYTES_PER_TEXEL: Partial<Record<GPUTextureFormat, number>> = {
-  'r8unorm': 1, 'rg8unorm': 2, 'rgba8unorm': 4, 'rgba8unorm-srgb': 4, 'bgra8unorm': 4,
+  'r8unorm': 1, 'rg8unorm': 2, 'r16uint': 2, 'rgba8unorm': 4, 'rgba8unorm-srgb': 4, 'bgra8unorm': 4,
   'rg11b10ufloat': 4, 'rgba16float': 8, 'depth32float': 4, 'r32float': 4, 'rgba32float': 16,
 };
 
