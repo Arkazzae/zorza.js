@@ -38,8 +38,8 @@ export async function overlay(inputs: Inputs): Promise<Fixture> {
     }
   }
 
-  function paths(path: Path): void {
-    for (let i = 0; i < coords.length; i += 4) {
+  function paths(path: Path, start = 0, end = coords.length): void {
+    for (let i = start; i < end; i += 4) {
       const x = coords[i], y = coords[i + 1];
       if (flow) arrow(path, x, y);
       else path.rect(x, y - 0.5, coords[i + 2] - x, 1);
@@ -71,9 +71,13 @@ export async function overlay(inputs: Inputs): Promise<Fixture> {
       coordinates(frame);
       context.clearRect(0, 0, width, height);
       context.fillStyle = '#fff';
-      context.beginPath();
-      paths(context);
-      context.fill();
+      // Bound the Canvas2D path tessellator to one row of overlapping arrows.
+      const batchSize = flow ? (width - 4) * 4 : coords.length;
+      for (let start = 0; start < coords.length; start += batchSize) {
+        context.beginPath();
+        paths(context, start, start + batchSize);
+        context.fill();
+      }
     } };
   }
   if (mode === 'pixi') {
