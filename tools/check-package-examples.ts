@@ -38,6 +38,7 @@ const publicImports = {
   '../../src/asset/mesh-builder.js': 'zorzajs/geometry',
   '../../src/2d/index.js': 'zorzajs/2d',
   '../../src/core/index.js': 'zorzajs/core',
+  '../../src/input/picking.js': 'zorzajs/input',
   '../../src/physics2d/index.js': 'zorzajs/physics2d',
 };
 const temp = await mkdtemp(join(tmpdir(), 'zorza-installed-2d-'));
