@@ -1,5 +1,5 @@
 import {
-  createEngine2D, type BackendPreference, type ChunkedSurface2D, type Color2D, type Engine2D, type Scene2D,
+  createEngine2D, type BackendPreference, type ChunkedSurface2D, type Engine2D, type Scene2D,
   type ShapeStyle2D,
 } from '../../src/2d/index.ts';
 import { Stepper } from '../../src/core/index.ts';
