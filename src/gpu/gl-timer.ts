@@ -33,9 +33,10 @@ export function createGlTimer(owner: Gl) {
       let available: Slot | null = null;
       for (let i = 0; i < slots.length; i++) {
         const slot = slots[i];
+        if (disjoint && slot.pending) slot.frame = 0;
         if (slot.pending && gl.getQueryParameter(slot.query, gl.QUERY_RESULT_AVAILABLE)) {
           slot.pending = false;
-          if (!disjoint && slot.frame >= frame) {
+          if (!disjoint && slot.frame > 0 && slot.frame >= frame) {
             ms = (gl.getQueryParameter(slot.query, gl.QUERY_RESULT) as number) / 1e6;
             frame = slot.frame;
             samples++;

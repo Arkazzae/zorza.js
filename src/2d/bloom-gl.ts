@@ -27,7 +27,8 @@ interface BloomFrame {
 
 export function makeBloomGl2D(owner: Gl, mem: GpuMemory, config: BloomConfig2D) {
   const { gl } = owner;
-  const hdr = owner.caps.floatColor && !config.forceSdr;
+  // The advertised extension must be enabled before attaching half-float colour.
+  const hdr = owner.caps.floatColor && !config.forceSdr && gl.getExtension('EXT_color_buffer_float') !== null;
   const chainFormat = hdr ? gl.RGBA16F : gl.RGBA8;
   const bytes = hdr ? 8 : 4;
   const programs: WebGLProgram[] = [];
