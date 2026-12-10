@@ -1,0 +1,24 @@
+# Linux development checks for 0.7.0
+
+## Renderer baseline
+
+At `v0.6.0` (`ec9611e`), the strict runner completed 50 clean browser launches of `static10k` at 1920 × 1080 on h3. It used Chrome 158.0.8127.107, a Ryzen 9 9900X and a Radeon AI Pro R9700 (RADV, Vulkan). Each of the four WebGPU engines and the empty reference ran five times capped and five times uncapped. The runner accepted every launch on the first attempt. The compressed report contains the samples, machine telemetry, bundle versions and settings. [Benchmark report](070-linux/static10k.json.gz)
+
+| WebGPU engine | Capped engine CPU median (ms) | Uncapped GPU busy median (ms) | Capped frame interval p99 (ms) |
+| --- | ---: | ---: | ---: |
+| Zorza 0.6.0 | 0.125 | 0.21 | 16.7 |
+| three.js | 1.848 | 0.24 | 16.7 |
+| Babylon.js | 3.035 | 0.19 | 16.7 |
+| PlayCanvas | 0.966 | 0.19 | 16.7 |
+
+These figures cover one Linux baseline scene. The full release manifest and candidate comparisons run separately. [Release protocol](../render.md#collecting-the-macos-release-data)
+
+## Candidate browser fixtures
+
+Each row ran twice on the same host, with Chrome forced to WebGPU or WebGL 2 and ANGLE configured for Vulkan.
+
+| Revision | Fixture | WebGPU | WebGL 2 |
+| --- | --- | --- | --- |
+| `187f81c` | 2D camera and anchors | [14 passed](070-linux/m8-webgpu.json) | [14 passed](070-linux/m8-webgl2.json) |
+| `dadfbad` | 2D targets, capture and loss during readback | [10 passed](070-linux/2d-target-check-webgpu.json) | [10 passed](070-linux/2d-target-check-webgl2.json) |
+| `dadfbad` | 3D safe-area crop and centred reference | [4 passed](070-linux/safe-area-check-webgpu.json) | [4 passed](070-linux/safe-area-check-webgl2.json) |

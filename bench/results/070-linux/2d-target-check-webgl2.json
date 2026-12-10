@@ -1,0 +1,107 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "examples/2d-target-check/index.html",
+  "mode": "plain",
+  "url": "http://localhost:36161/examples/2d-target-check/index.html?backend=webgl2&loss=1",
+  "size": {
+    "width": 640,
+    "height": 480
+  },
+  "dpr": 1,
+  "frames": 2,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=640,480",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "readyMs": 291,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 2,
+    "p50": 16.6,
+    "p95": 16.7,
+    "p99": 16.7,
+    "max": 16.7,
+    "mean": 16.65,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "stats": {
+    "checksDone": true,
+    "captureMs": 16.799999237060547,
+    "passed": 10,
+    "failed": 0
+  },
+  "pageFrames": 13,
+  "heap": {
+    "before": {
+      "usedSize": 893328,
+      "totalSize": 2097152,
+      "embedderHeapUsedSize": 490464,
+      "backingStorageSize": 132373
+    },
+    "after": {
+      "usedSize": 892280,
+      "totalSize": 2097152,
+      "embedderHeapUsedSize": 483640,
+      "backingStorageSize": 132373
+    },
+    "growthBytes": -1048,
+    "usedGrowthBytes": -1048,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "../2d-target-check-webgl2.png",
+    "width": 83,
+    "height": 55,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 83,
+      "height": 55
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 18,
+      "bytes": 130248,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 18
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": []
+}
