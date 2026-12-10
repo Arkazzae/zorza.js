@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,7 @@ import { judgePairedRatios, noiseMargin, pairedRatio } from '../../tools/bench/g
 import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
 import type { Extension } from './extensions.ts';
 import { makeVolumeAssets } from './pack.ts';
+import type { shadowError } from './shadow-quality.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const { values } = parseArgs({ options: {
@@ -38,12 +39,16 @@ if (extension === 'shadows' && values.tier === 'low') throw new Error('The low t
 if (lights && values.backend !== 'webgpu') throw new Error('The WebGL 2 volume backend uses the flat light list');
 const comparison = storage ? 'png' : !extension ? 'slices' : lights ? 'flat' : glass ? 'fog' : 'unshadowed';
 const backdropLane = !extension && !storage ? 'backdrop' : glass ? 'panes' : undefined;
-const lanes = ['a', 'b', 'c', comparison, ...(backdropLane ? [backdropLane] : [])];
+const compareShadows = extension === 'shadows' && values.backend === 'webgpu';
+let lanes = ['a', 'b', 'c', comparison, ...(backdropLane ? [backdropLane] : [])];
 const [width, height] = dimensions;
 const revision = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
 const dirty = Boolean(spawnSync('git', ['status', '--porcelain', '--', 'bench/volume', 'src', 'shaders'], { cwd: root, encoding: 'utf8' }).stdout.trim());
 if (strict && dirty) throw new Error('Commit engine and volume harness changes before a strict gate');
 
+type ShadowError = ReturnType<typeof shadowError>;
+type GodraysSettings = { scale: number; steps: number; falloff: number };
+type GodraysMatch = ShadowError & { density: number; settings: GodraysSettings };
 interface VolumeStats {
   rmse: number | null;
   densityRmse: number | null;
@@ -58,6 +63,9 @@ interface VolumeStats {
   payloadBytes?: number;
   densityHash?: string;
   rgba?: number[];
+  comparison?: ShadowError;
+  rows?: (ShadowError & { density: number })[];
+  targetBytes?: number;
 }
 interface Shot {
   readonly stats: { volume: VolumeStats };
@@ -73,7 +81,9 @@ interface ErrorMetrics { rmse: number; densityRmse: number; silhouetteRmse: numb
 const calibration: (ErrorMetrics & { slices: number })[] = [];
 let matched: ErrorMetrics & { slices: number } | undefined;
 let nativeError: ErrorMetrics | undefined, stopped: string | undefined;
-let densityHash: string | undefined, capture: string | undefined;
+let assets: Awaited<ReturnType<typeof makeVolumeAssets>> | undefined, capture: string | undefined;
+const godrays: { threeVersion?: string; native?: ShadowError; attempts: GodraysMatch[]; matched?: GodraysMatch } = { attempts: [] };
+let godraysCase = false;
 function measureError(stats: VolumeStats): ErrorMetrics {
   const { rmse, densityRmse, silhouetteRmse } = stats;
   if (rmse === null || densityRmse === null || silhouetteRmse === null ||
@@ -84,17 +94,18 @@ function measureError(stats: VolumeStats): ErrorMetrics {
 try {
   const built = join(stage, 'site');
   await build({ root, outDir: built, dirs: ['src', 'shaders', 'bench/volume', 'bench/harness', 'examples/lifecycle'] });
-  if (storage) densityHash = await makeVolumeAssets(join(built, 'bench/volume'));
+  if (storage) assets = await makeVolumeAssets(join(built, 'bench/volume'));
   const workload = values.case === 'smoke' || lights || extension === 'glass' ? 'smoke' : 'cloud';
-  function launch(lane: string, count: number, quality: boolean): Shot {
+  function launch(lane: string, count: number, quality: boolean, extra?: URLSearchParams, picture = join(stage, 'sample.png')): Shot {
     const params = new URLSearchParams({ backend: values.backend, tier: values.tier, workload, lane,
       slices: String(count), width: String(width), height: String(height) });
     if (quality) params.set('quality', '');
     if (extension) params.set('extension', extension);
     if (storage) params.set('storage', '');
+    extra?.forEach((value, key) => params.set(key, value));
     const call = spawnSync(process.execPath, [join(root, 'tools/shot.ts'), '--root', built,
       '--page', 'bench/volume/index.html', '--mode', 'plain', '--size', `${width}x${height}`, '--frames', '1',
-      '--out', join(stage, 'sample.png'), '--url-params', params.toString(), ...(strict && !quality ? ['--timing-health'] : [])],
+      '--out', picture, '--url-params', params.toString(), ...(strict && !quality && !params.has('shadow-probe') ? ['--timing-health'] : [])],
     { encoding: 'utf8', timeout: 90_000 });
     if (call.status !== 0) throw new Error(call.stderr || call.stdout || String(call.error));
     const report = JSON.parse(call.stdout) as Shot, stats = report.stats.volume;
@@ -105,7 +116,7 @@ try {
     }
     if (storage) {
       const shown = JSON.stringify(stats.rgba);
-      if (stats.densityHash !== densityHash || !Number.isFinite(stats.loadMs) ||
+      if (stats.densityHash !== assets?.hash || !Number.isFinite(stats.loadMs) ||
         (stats.rgba?.[0] ?? 0) < 70 || (capture && shown !== capture)) throw new Error('Volume asset bytes or display probe differ');
       capture = shown;
     }
@@ -113,6 +124,39 @@ try {
     return report;
   }
 
+  if (compareShadows) {
+    const vendor = join(root, 'bench/.vendor');
+    const tools = join(vendor, 'node_modules/.bin/esbuild');
+    godrays.threeVersion = JSON.parse(await readFile(join(vendor, 'node_modules/three/package.json'), 'utf8')).version;
+    const bundle = spawnSync(tools, [join(root, 'bench/volume/three-godrays.mjs'), '--bundle', '--minify',
+      '--platform=browser', '--format=esm', `--outfile=${join(built, 'bench/volume/three-godrays-bundle.mjs')}`],
+    { cwd: vendor, encoding: 'utf8', env: { ...process.env, NODE_PATH: join(vendor, 'node_modules') } });
+    if (bundle.status !== 0) throw new Error(bundle.stderr || String(bundle.error));
+    for (const [lane, name] of [['volume', 'shadowed'], ['unshadowed', 'unshadowed'], ['empty', 'empty']]) {
+      launch(lane, 1, false, new URLSearchParams({ tier: 'ultra', 'shadow-probe': '' }), join(built, 'bench/volume', name + '.png'));
+    }
+    const nativeProbe = launch('volume', 1, false, new URLSearchParams({ 'shadow-probe': '', 'shadow-compare': '' }));
+    const native = nativeProbe.stats.volume.comparison;
+    if (!native) throw new Error('Missing native shadow quality report');
+    godrays.native = native;
+    for (const [scale, steps, falloff] of [[0.5, 40, 2], [0.5, 60, 0], [1, 80, 2], [1, 80, 0]]) {
+      const settings = { scale, steps, falloff };
+      const params = new URLSearchParams(Object.entries(settings).map(([key, n]) => [key, String(n)]));
+      const rows = launch('godrays', 1, true, params).stats.volume.rows ?? [];
+      for (const row of rows) {
+        const result = { ...row, settings };
+        godrays.attempts.push(result);
+        if (!godrays.matched && (['rmse', 'shaftRmse', 'outsideRmse'] as const).every(metric =>
+          row[metric] <= native[metric] + Math.max(0.35, native[metric] * 0.1))) godrays.matched = result;
+      }
+      if (godrays.matched) break;
+    }
+    godraysCase = Boolean(godrays.matched);
+    if (godraysCase) {
+      lanes = [...lanes, 'godrays'];
+      shots.godrays = [];
+    } else console.error('Three.js Godrays did not match reference shafts and bounded density');
+  }
   if (!extension && !storage) {
     const native = measureError(launch('volume', 1, true).stats.volume);
     nativeError = native;
@@ -133,7 +177,9 @@ try {
       const lane = lanes[(i + rep) % lanes.length];
       const result = await cleanTimingLaunchWhenQuiet(`${values.case}/${values.backend}/${lane}`, strict, () => {
         const before = powerLimits();
-        const shot = launch(lane.length === 1 ? (storage ? 'pack' : 'volume') : lane, matched?.slices ?? 1, false);
+        const settings = lane === 'godrays' ? { ...godrays.matched!.settings, density: godrays.matched!.density } : null;
+        const params = settings ? new URLSearchParams(Object.entries(settings).map(([key, n]) => [key, String(n)])) : undefined;
+        const shot = launch(lane.length === 1 ? (storage ? 'pack' : 'volume') : lane, matched?.slices ?? 1, false, params);
         return { shot, health: readTimingHealth(shot.machine, before) };
       });
       shots[lane].push(result.shot);
@@ -156,7 +202,7 @@ try {
     ...shot, stats: { volume: { ...shot.stats.volume,
       gpuMs: (shot.stats.volume.gpuMs ?? NaN) + (shots.panes[i]?.stats.volume.gpuMs ?? NaN),
     } },
-  })) : shots[comparison];
+  })) : shots[godraysCase ? 'godrays' : comparison];
   const verdict = qualified ? judgePairedRatios(ratio(alternate, 9), noise, 9) : null;
   const payloadNoHigher = !storage || shots.a.length === reps && shots.png.length === reps &&
     shots.a.every((shot, i) => (shot.stats.volume.payloadBytes ?? Infinity) <= (shots.png[i].stats.volume.payloadBytes ?? 0));
@@ -164,8 +210,9 @@ try {
   await mkdir(dirname(output), { recursive: true });
   await writeFile(output, JSON.stringify({
     case: values.case, backend: values.backend, tier: values.tier, strict, revision, dirty, reps, width, height,
-    nativeError, calibration, matched, qualified, stopped, noise, validation, replay, verdict, metric, densityHash, payloadNoHigher,
-    releaseGate: qualified && payloadNoHigher && extension !== 'shadows' && (glass || extension === 'lights4'
+    nativeError, calibration, matched, qualified, stopped, noise, validation, replay, verdict, metric, assets, payloadNoHigher,
+    godrays: compareShadows ? godrays : undefined,
+    releaseGate: qualified && payloadNoHigher && (extension !== 'shadows' || godraysCase) && (glass || extension === 'lights4'
       ? verdict?.verdict === 'win' || verdict?.verdict === 'tie' : verdict?.verdict === 'win'), shots,
   }, null, 2) + '\n');
   await rm(stage, { recursive: true, force: true });
