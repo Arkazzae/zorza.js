@@ -2,6 +2,7 @@ import { createEngine, type Engine, type Scene, type Tier } from '../../src/engi
 import { frames, harness, readCanvas } from '../../examples/lifecycle/harness.ts';
 import { installGpuTimer } from '../harness/gpu-timer.ts';
 import { extend, type Extension } from './extensions.ts';
+import { coldLoad } from './load.ts';
 import { backdrop, makeField, OCCLUDER, reference, slices, type Workload } from './field.ts';
 
 function rgbErrors(actual: Uint8ClampedArray, expected: Uint8ClampedArray, background: Uint8ClampedArray,
@@ -77,6 +78,16 @@ async function main(): Promise<void> {
   engine.post.renderScale = 1;
   engine.post.taa = false;
   const camera = engine.createCamera({ position: [0, 0, 9], target: [0, 0, 0], projection: 'orthographic', height: 6, near: 0.1, far: 30 });
+  const gl = backend === 'webgl2' ? canvas.getContext('webgl2') : null;
+  const info = gl?.getExtension('WEBGL_debug_renderer_info');
+  const glRenderer = gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null;
+  if (params.has('storage')) {
+    const result = await coldLoad(engine, camera, canvas, lane);
+    harness.stats.volume = { ...result, backend: engine.backend, glRenderer, firstLateCompiles: engine.stats.lateCompiles };
+    harness.ready = true;
+    requestAnimationFrame(tick);
+    return;
+  }
   const field = makeField(workload), stage = backdrop(workload);
 
   const baseline = initialize(await engine.createScene(stage));
@@ -98,19 +109,19 @@ async function main(): Promise<void> {
   let totalDensityBytes = 0, framesWithWrongBytes = 0, firstLateCompiles = 0, frameNumber = 0, priorPhase = -1;
   function paint(frame: number): void {
     const phase = frame % field.fields.length;
-    const before = engine.stats.uploadBytes;
-    if ((lane === 'volume' || extra?.volume) && workload === 'smoke') {
-      scene.writeVolume(0, field.fields[phase]);
-      const bytes = engine.stats.uploadBytes - before;
-      totalDensityBytes += bytes;
-      if (bytes !== field.fields[phase].byteLength) framesWithWrongBytes++;
-    }
+    const writeDensity = (lane === 'volume' || extra?.volume) && workload === 'smoke';
+    if (writeDensity) scene.writeVolume(0, field.fields[phase]);
     if (geometry && phase !== priorPhase) {
       const first = geometry.originalCount + phase * count;
       for (let i = 0; i < handles.length; i++) scene.setMaterial(handles[i], first + i);
     }
     priorPhase = phase;
     engine.frame(scene, camera, frameNumber * (1000 / 60));
+    if (writeDensity) {
+      const bytes = engine.stats.uploadBytes;
+      totalDensityBytes += bytes;
+      if (bytes !== field.fields[phase].byteLength) framesWithWrongBytes++;
+    }
     if (frameNumber++ === 0) firstLateCompiles = engine.stats.lateCompiles;
   }
 
@@ -144,9 +155,6 @@ async function main(): Promise<void> {
     if (timings.length !== 24) throw new Error(`expected 24 valid hardware GPU timestamps, found ${timings.length}`);
   }
   const sorted = [...timings].sort((a, b) => a - b);
-  const gl = backend === 'webgl2' ? canvas.getContext('webgl2') : null;
-  const info = gl?.getExtension('WEBGL_debug_renderer_info');
-  const glRenderer = gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null;
   harness.stats.volume = {
     workload, lane, backend: engine.backend, glRenderer, tier, extension, clustered: engine.stats.clustered, count: geometry ? count : null,
     rmse: errors.length ? Math.max(...errors.map(error => error.rmse)) : null,

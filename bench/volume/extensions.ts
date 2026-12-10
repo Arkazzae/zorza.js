@@ -2,7 +2,7 @@ import { box } from '../../src/asset/primitives.ts';
 import { buildMesh, type LightDesc, type SceneContent, type VolumeDesc } from '../../src/engine.ts';
 import { type Field } from './field.ts';
 
-export type Extension = 'lights4' | 'lights16' | 'lights64' | 'shadows' | 'glass';
+export type Extension = 'lights4' | 'lights16' | 'lights64' | 'shadows' | 'glass' | 'glasshouse';
 
 export function extend(scene: SceneContent, field: Field, extension: Extension, lane: string) {
   const volume: VolumeDesc = { ...field.volume };
@@ -35,12 +35,19 @@ export function extend(scene: SceneContent, field: Field, extension: Extension, 
   }
 
   if (lane === 'fog') return { content: scene, volume, clustered: false };
-  const slab = box(2.3, 3.1, 0.025);
   const mesh = scene.meshes.length, material = scene.materials!.length;
-  const panes = [3.15, 0, -3.1].map((z, i) =>
-    ({ mesh, position: [(i - 1) * 2.45, 0, z], materials: [material] }));
+  const glasshouse = extension === 'glasshouse';
+  const panes = glasshouse ? [
+    { mesh, position: [0, 0, 1.15], materials: [material] },
+    { mesh, position: [0, 0, -1.15], materials: [material] },
+    { mesh: mesh + 1, position: [-1.6, 0, 0], materials: [material] },
+    { mesh: mesh + 1, position: [1.6, 0, 0], materials: [material] },
+    { mesh: mesh + 2, position: [0, 1.28, 0], materials: [material] },
+  ] : [3.15, 0, -3.1].map((z, i) => ({ mesh, position: [(i - 1) * 2.45, 0, z], materials: [material] }));
+  const shapes = glasshouse ? [box(3.2, 2.56, 0.025), box(0.025, 2.56, 2.3), box(3.2, 0.025, 2.3)]
+    : [box(2.3, 3.1, 0.025)];
   volume.glass = true;
-  return { content: { ...scene, meshes: [...scene.meshes, buildMesh({ ...slab, name: 'glass panes' })],
+  return { content: { ...scene, meshes: [...scene.meshes, ...shapes.map((shape, i) => buildMesh({ ...shape, name: `glass panel ${i + 1}` }))],
     materials: [...scene.materials!, { name: 'glass', ior: 1.48, roughnessFactor: 0.1, glass: {
       transmissionFactor: 1, thicknessFactor: 0.2, attenuationColor: [0.66, 0.87, 0.97], attenuationDistance: 0.6,
     } }], statics: [...scene.statics!, ...panes] }, volume: lane === 'panes' ? undefined : volume, clustered: false };

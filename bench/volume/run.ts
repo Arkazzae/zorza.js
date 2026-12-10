@@ -9,6 +9,7 @@ import { cleanTimingLaunchWhenQuiet, readTimingHealth } from '../../tools/bench/
 import { judgePairedRatios, noiseMargin, pairedRatio } from '../../tools/bench/gate.ts';
 import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
 import type { Extension } from './extensions.ts';
+import { makeVolumeAssets } from './pack.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const { values } = parseArgs({ options: {
@@ -21,8 +22,10 @@ const { values } = parseArgs({ options: {
   diagnostic: { type: 'boolean' },
 } });
 const cases = { cloud1080: [1920, 1080], cloud1664: [2560, 1664], smoke: [1920, 1080],
-  lights4: [1920, 1080], lights16: [1920, 1080], lights64: [1920, 1080], shadows: [1920, 1080], glass: [1920, 1080] } as const;
+  pack: [640, 360], lights4: [1920, 1080], lights16: [1920, 1080], lights64: [1920, 1080], shadows: [1920, 1080], glass: [1920, 1080], glasshouse: [1920, 1080] } as const;
 const extension = /^(lights|shadows|glass)/.test(values.case) ? values.case as Extension : undefined;
+const storage = values.case === 'pack';
+const glass = Boolean(extension?.startsWith('glass'));
 const lights = Boolean(extension?.startsWith('lights'));
 const dimensions = cases[values.case as keyof typeof cases];
 const reps = Number(values.reps), strict = !values.diagnostic;
@@ -33,8 +36,8 @@ if (!dimensions || !['webgpu', 'webgl2'].includes(values.backend) || !['low', 'm
 }
 if (extension === 'shadows' && values.tier === 'low') throw new Error('The low tier has no volume shadow maps');
 if (lights && values.backend !== 'webgpu') throw new Error('The WebGL 2 volume backend uses the flat light list');
-const comparison = !extension ? 'slices' : lights ? 'flat' : extension === 'glass' ? 'fog' : 'unshadowed';
-const backdropLane = !extension ? 'backdrop' : extension === 'glass' ? 'panes' : undefined;
+const comparison = storage ? 'png' : !extension ? 'slices' : lights ? 'flat' : glass ? 'fog' : 'unshadowed';
+const backdropLane = !extension && !storage ? 'backdrop' : glass ? 'panes' : undefined;
 const lanes = ['a', 'b', 'c', comparison, ...(backdropLane ? [backdropLane] : [])];
 const [width, height] = dimensions;
 const revision = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
@@ -51,6 +54,10 @@ interface VolumeStats {
   firstLateCompiles: number;
   glRenderer: string | null;
   clustered: number;
+  loadMs?: number;
+  payloadBytes?: number;
+  densityHash?: string;
+  rgba?: number[];
 }
 interface Shot {
   readonly stats: { volume: VolumeStats };
@@ -66,6 +73,7 @@ interface ErrorMetrics { rmse: number; densityRmse: number; silhouetteRmse: numb
 const calibration: (ErrorMetrics & { slices: number })[] = [];
 let matched: ErrorMetrics & { slices: number } | undefined;
 let nativeError: ErrorMetrics | undefined, stopped: string | undefined;
+let densityHash: string | undefined, capture: string | undefined;
 function measureError(stats: VolumeStats): ErrorMetrics {
   const { rmse, densityRmse, silhouetteRmse } = stats;
   if (rmse === null || densityRmse === null || silhouetteRmse === null ||
@@ -76,12 +84,14 @@ function measureError(stats: VolumeStats): ErrorMetrics {
 try {
   const built = join(stage, 'site');
   await build({ root, outDir: built, dirs: ['src', 'shaders', 'bench/volume', 'bench/harness', 'examples/lifecycle'] });
+  if (storage) densityHash = await makeVolumeAssets(join(built, 'bench/volume'));
   const workload = values.case === 'smoke' || lights || extension === 'glass' ? 'smoke' : 'cloud';
   function launch(lane: string, count: number, quality: boolean): Shot {
     const params = new URLSearchParams({ backend: values.backend, tier: values.tier, workload, lane,
       slices: String(count), width: String(width), height: String(height) });
     if (quality) params.set('quality', '');
     if (extension) params.set('extension', extension);
+    if (storage) params.set('storage', '');
     const call = spawnSync(process.execPath, [join(root, 'tools/shot.ts'), '--root', built,
       '--page', 'bench/volume/index.html', '--mode', 'plain', '--size', `${width}x${height}`, '--frames', '1',
       '--out', join(stage, 'sample.png'), '--url-params', params.toString(), ...(strict && !quality ? ['--timing-health'] : [])],
@@ -93,11 +103,17 @@ try {
       (values.backend === 'webgl2' && (!stats.glRenderer || /swiftshader|llvmpipe|software/i.test(stats.glRenderer)))) {
       throw new Error('Volume workload did not use the requested hardware backend');
     }
+    if (storage) {
+      const shown = JSON.stringify(stats.rgba);
+      if (stats.densityHash !== densityHash || !Number.isFinite(stats.loadMs) ||
+        (stats.rgba?.[0] ?? 0) < 70 || (capture && shown !== capture)) throw new Error('Volume asset bytes or display probe differ');
+      capture = shown;
+    }
     if (lights && stats.clustered !== Number(lane !== 'flat')) throw new Error('Volume light lane used the wrong light list');
     return report;
   }
 
-  if (!extension) {
+  if (!extension && !storage) {
     const native = measureError(launch('volume', 1, true).stats.volume);
     nativeError = native;
     const metrics = ['rmse', 'densityRmse', 'silhouetteRmse'] as const;
@@ -117,7 +133,7 @@ try {
       const lane = lanes[(i + rep) % lanes.length];
       const result = await cleanTimingLaunchWhenQuiet(`${values.case}/${values.backend}/${lane}`, strict, () => {
         const before = powerLimits();
-        const shot = launch(lane.length === 1 ? 'volume' : lane, matched?.slices ?? 1, false);
+        const shot = launch(lane.length === 1 ? (storage ? 'pack' : 'volume') : lane, matched?.slices ?? 1, false);
         return { shot, health: readTimingHealth(shot.machine, before) };
       });
       shots[lane].push(result.shot);
@@ -129,24 +145,27 @@ try {
   console.error(stopped);
   process.exitCode = 1;
 } finally {
+  const metric = storage ? 'loadMs' : 'gpuMs';
   const ratio = (comparison: Shot[], count: number): number[] => shots.a.slice(0, count).map((shot, i) =>
-    pairedRatio(shot.stats.volume.gpuMs ?? NaN, comparison[i]?.stats.volume.gpuMs ?? NaN) ?? NaN);
+    pairedRatio(shot.stats.volume[metric] ?? NaN, comparison[i]?.stats.volume[metric] ?? NaN) ?? NaN);
   const noise = noiseMargin(ratio(shots.b, 5));
   const validation = judgePairedRatios(ratio(shots.c, 5), noise, 5);
   const replay = judgePairedRatios(ratio(shots.c, 9), validation.verdict === 'tie' ? noise : null, 9);
   const qualified = strict && !stopped && replay.verdict === 'tie';
-  const alternate = extension === 'glass' ? shots.fog.map((shot, i) => ({
+  const alternate = glass ? shots.fog.map((shot, i) => ({
     ...shot, stats: { volume: { ...shot.stats.volume,
       gpuMs: (shot.stats.volume.gpuMs ?? NaN) + (shots.panes[i]?.stats.volume.gpuMs ?? NaN),
     } },
   })) : shots[comparison];
   const verdict = qualified ? judgePairedRatios(ratio(alternate, 9), noise, 9) : null;
+  const payloadNoHigher = !storage || shots.a.length === reps && shots.png.length === reps &&
+    shots.a.every((shot, i) => (shot.stats.volume.payloadBytes ?? Infinity) <= (shots.png[i].stats.volume.payloadBytes ?? 0));
   const output = resolve(values.out);
   await mkdir(dirname(output), { recursive: true });
   await writeFile(output, JSON.stringify({
     case: values.case, backend: values.backend, tier: values.tier, strict, revision, dirty, reps, width, height,
-    nativeError, calibration, matched, qualified, stopped, noise, validation, replay, verdict,
-    releaseGate: qualified && extension !== 'shadows' && (extension === 'glass' || extension === 'lights4'
+    nativeError, calibration, matched, qualified, stopped, noise, validation, replay, verdict, metric, densityHash, payloadNoHigher,
+    releaseGate: qualified && payloadNoHigher && extension !== 'shadows' && (glass || extension === 'lights4'
       ? verdict?.verdict === 'win' || verdict?.verdict === 'tie' : verdict?.verdict === 'win'), shots,
   }, null, 2) + '\n');
   await rm(stage, { recursive: true, force: true });
