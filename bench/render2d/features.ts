@@ -24,13 +24,29 @@ interface Timing {
   cpuP99Ms: number;
   frameP99Ms: number;
   gpuMs?: number;
+  lumaGain?: number;
+  targetBytes?: number;
   glRenderer?: string | null;
 }
 type Run = Timing & { captureMs?: number; health: TimingHealth };
 interface Fixture {
   page: string; stats: string; native: string; alternatives: string[]; width: number; height: number; metrics: Metric[];
+  match?: 'probes' | 'luma';
 }
+const workload = 'bench/render2d/workloads';
+const cpuMetrics: Metric[] = ['cpuMeanMs', 'frameP99Ms', 'firstFrameMs'];
+const gpuMetrics: Metric[] = ['gpuMs', 'cpuMeanMs', 'frameP99Ms', 'firstFrameMs'];
 const fixtures: Record<string, Fixture> = {
+  chunks: { page: workload, stats: 'workload', native: 'chunks', alternatives: ['full', 'canvas2d'],
+    width: 896, height: 504, metrics: cpuMetrics },
+  'shapes-debug': { page: workload, stats: 'workload', native: 'engine', alternatives: ['retained060', 'pixi', 'canvas2d'],
+    width: 896, height: 504, metrics: cpuMetrics },
+  'shapes-flow': { page: workload, stats: 'workload', native: 'engine', alternatives: ['retained060', 'pixi', 'canvas2d'],
+    width: 448, height: 252, metrics: cpuMetrics, match: 'probes' },
+  bloom448: { page: workload, stats: 'workload', native: 'engine', alternatives: ['pixi'],
+    width: 448, height: 252, metrics: gpuMetrics, match: 'luma' },
+  bloom896: { page: workload, stats: 'workload', native: 'engine', alternatives: ['pixi'],
+    width: 896, height: 504, metrics: gpuMetrics, match: 'luma' },
   cameras: { page: 'examples/2d-check', stats: 'cameraTiming', native: 'engine', alternatives: ['canvas2d'],
     width: 391, height: 739, metrics: ['cpuMeanMs', 'frameP99Ms', 'firstFrameMs'] },
   hooks: { page: 'bench/render2d/sprite-hook', stats: 'hookTiming', native: 'engine', alternatives: ['pixi', 'canvas2d'],
@@ -89,15 +105,26 @@ try {
   const revision = await stageRef(values.ref, engine);
   await build({ root: engine, outDir: built, dirs: ['src', 'shaders'] });
   const fixturesStage = join(stage, 'harness');
-  const dirs = [fixture.page, 'examples/lifecycle', ...(values.case === 'hooks' ? ['bench/harness'] : [])];
+  const dirs = [fixture.page, 'examples/lifecycle',
+    ...(values.case === 'hooks' || fixture.page === workload ? ['bench/harness'] : [])];
   await build({ root, outDir: fixturesStage, dirs });
   for (const dir of dirs) await cp(join(fixturesStage, dir), join(built, dir), { recursive: true });
   const targetFixture = join(built, fixture.page);
-  const pixiDir = join(root, 'bench/.vendor/node_modules/pixi.js');
-  const pixi = JSON.parse(await readFile(join(pixiDir, 'package.json'), 'utf8')).version;
-  await copyFile(join(pixiDir, 'dist/pixi.min.mjs'), join(targetFixture, 'pixi.min.mjs'));
+  const vendor = join(root, 'bench/.vendor');
+  let pixi: string | null = null, pixiFilters: string | null = null;
+  if (fixture.alternatives.includes('pixi')) {
+    const pixiDir = join(vendor, 'node_modules/pixi.js');
+    pixi = JSON.parse(await readFile(join(pixiDir, 'package.json'), 'utf8')).version;
+    if (fixture.match === 'luma') {
+      pixiFilters = JSON.parse(await readFile(join(vendor, 'node_modules/pixi-filters/package.json'), 'utf8')).version;
+      const result = spawnSync(join(vendor, 'node_modules/.bin/esbuild'), [
+        '--bundle', '--minify', '--platform=browser', '--format=esm', `--outfile=${join(targetFixture, 'pixi-bloom.mjs')}`,
+      ], { cwd: vendor, encoding: 'utf8', input: "export * from 'pixi.js'; export { AdvancedBloomFilter } from 'pixi-filters/advanced-bloom';" });
+      if (result.status !== 0) throw new Error(result.stderr || result.error?.message || 'Could not bundle PixiJS bloom');
+    } else await copyFile(join(pixiDir, 'dist/pixi.min.mjs'), join(targetFixture, 'pixi.min.mjs'));
+  }
   let baselineRevision: string | undefined;
-  if (fixture.alternatives.includes('rgba060')) {
+  if (fixture.alternatives.includes('rgba060') || fixture.alternatives.includes('retained060')) {
     const baseline = join(stage, 'baseline');
     baselineRevision = await stageRef('v0.6.0', baseline);
     await build({ root: baseline, outDir: join(targetFixture, 'v060'), dirs: ['src', 'shaders'] });
@@ -106,14 +133,17 @@ try {
   const samples = new Map(variants.map(variant => [variant, [] as Run[]]));
   let hash: string | undefined, chrome: Shot['chrome'] | undefined, hardware: Shot['adapter'] | undefined;
   let maxPower: string | null = null, glRenderer: string | null = null;
-  let stopped: string | null = null;
+  let stopped: string | null = null, nativeGain: number | undefined;
   try {
     for (let rep = 0; rep < reps; rep++) {
       for (let i = 0; i < variants.length; i++) {
         const variant = variants[(i + rep) % variants.length], mode = variant.length === 1 ? fixture.native : variant;
         const sample = cleanTimingLaunch(`${values.case}/${backend}/${variant}`, strict, () => {
           const before = powerLimits();
-          const p = new URLSearchParams({ backend, timings: mode, width: String(fixture.width) });
+          const p = new URLSearchParams({
+            backend, timings: mode, fixture: values.case, width: String(fixture.width), height: String(fixture.height),
+          });
+          if (fixture.match === 'luma' && mode === 'pixi' && nativeGain !== undefined) p.set('match', String(nativeGain));
           const result = spawnSync(process.execPath, [join(root, 'tools/shot.ts'), '--root', built,
             '--page', `${fixture.page}/index.html`, '--mode', 'plain',
             '--size', `${fixture.width}x${fixture.height}`, '--frames', '1',
@@ -132,8 +162,19 @@ try {
             glRenderer ??= timing.glRenderer;
             if (glRenderer !== timing.glRenderer) throw new Error('WebGL renderer changed during comparison');
           }
-          hash ??= timing.hash;
-          if (hash !== timing.hash) throw new Error(`Matched-output fixture differs in ${variant}`);
+          if (fixture.match === 'luma') {
+            if (timing.lumaGain === undefined || !Number.isFinite(timing.lumaGain) || timing.lumaGain <= 0 ||
+              timing.targetBytes === undefined || !Number.isFinite(timing.targetBytes)) {
+              throw new Error(`Missing luma gain or render target bytes in ${variant}`);
+            }
+            if (mode === fixture.native) nativeGain ??= timing.lumaGain;
+            if (nativeGain === undefined || Math.abs(timing.lumaGain - nativeGain) > Math.max(0.5, nativeGain * 0.05)) {
+              throw new Error(`Measured luma gain differs in ${variant}`);
+            }
+          } else if (fixture.match !== 'probes') {
+            hash ??= timing.hash;
+            if (hash !== timing.hash) throw new Error(`Matched-output fixture differs in ${variant}`);
+          }
           chrome ??= report.chrome;
           if (chrome.version !== report.chrome.version) throw new Error('Chrome version changed during comparison');
           if (mode !== 'canvas2d') {
@@ -174,7 +215,13 @@ try {
   const report = {
     case: values.case, backend, revision, baselineRevision, harnessRevision: git('rev-parse', 'HEAD'),
     harnessDirty: Boolean(git('status', '--porcelain', '--', fixture.page, 'bench/render2d/features.ts')),
-    hash, chrome, hardware, glRenderer, pixi, strict, stopped, platform: platform(), os: release(), arch: arch(), cpu: cpus()[0]?.model, reps, powerLimit: maxPower,
+    hash, nativeGain, match: fixture.match ?? 'exact', chrome, hardware, glRenderer, pixi, pixiFilters, strict, stopped, platform: platform(), os: release(), arch: arch(), cpu: cpus()[0]?.model, reps, powerLimit: maxPower,
+    bloomTargetBytes: fixture.match === 'luma' ? {
+      native: a.map(sample => sample.targetBytes),
+      comparator: samples.get('pixi')!.map(sample => sample.targetBytes),
+      noHigher: a.length === reps && samples.get('pixi')!.length === reps &&
+        a.every((sample, i) => sample.targetBytes! <= samples.get('pixi')![i].targetBytes!),
+    } : undefined,
     warmedFirstFrame: a.length === reps && a.every(sample => sample.firstDrawMs <= sample.cpuP99Ms), comparison, samples: Object.fromEntries(samples),
   };
   const printed = JSON.stringify(report, null, 2) + '\n';
