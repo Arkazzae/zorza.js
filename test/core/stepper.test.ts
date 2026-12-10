@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Worker } from 'node:worker_threads';
+import { Stepper } from '../../src/core/index.ts';
+import { runStepperTraces, stepSeconds } from '../support/stepper-traces.ts';
+
+test('fixed-rate traces and a physics2d replay pass in Node', () => {
+  runStepperTraces();
+});
+
+test('fixed-rate traces pass in a Node worker', async () => {
+  const fixture = new URL('../support/stepper-traces.ts', import.meta.url);
+  const worker = new Worker(`
+    import { parentPort } from 'node:worker_threads';
+    import { runStepperTraces } from ${JSON.stringify(fixture.href)};
+    parentPort.postMessage(runStepperTraces());
+  `, { eval: true });
+  const result = await new Promise((resolve, reject) => {
+    worker.once('message', resolve);
+    worker.once('error', reject);
+    worker.once('exit', code => reject(new Error(`trace worker exited before reporting (code ${code})`)));
+  });
+  assert.deepEqual(result, runStepperTraces());
+});
+
+test('pause preserves fractional time and single step runs only while paused', () => {
+  let ticks = 0;
+  const stepper = new Stepper({ rate: 60, maxSteps: 4 }, () => ticks++);
+  assert.equal(stepper.advance(stepSeconds / 2), 0);
+  assert.equal(stepper.fraction, 0.5);
+  assert.equal(stepper.singleStep(), 0);
+  stepper.paused = true;
+  assert.equal(stepper.advance(0.25), 0);
+  assert.equal(stepper.singleStep(), 1);
+  assert.equal(stepper.fraction, 0.5);
+  assert.equal(stepper.droppedTime, 0);
+  stepper.paused = false;
+  assert.equal(stepper.advance(stepSeconds / 2), 1);
+  assert.equal(stepper.fraction, 0);
+  assert.equal(ticks, 2);
+});
+
+test('tempo changes preserve elapsed real time stored in the backlog', () => {
+  const stepper = new Stepper({ rate: 60, maxSteps: 4 }, () => {});
+  assert.equal(stepper.advance(stepSeconds / 4), 0);
+  stepper.tempo = 2;
+  assert.equal(stepper.fraction, 0.5);
+  assert.equal(stepper.advance(stepSeconds / 4), 1);
+  assert.equal(stepper.advance(stepSeconds / 4), 0);
+  stepper.tempo = 0.25;
+  assert.equal(stepper.fraction, 0.0625);
+  assert.equal(stepper.advance(stepSeconds * 3.75), 1);
+  assert.equal(stepper.advance(0), 0);
+});
+
+test('a zero budget keeps one due step and permits a manual step while paused', () => {
+  let ticks = 0;
+  const stepper = new Stepper({ rate: 60, maxSteps: 4, budgetMs: 0, now: () => 0 }, () => ticks++);
+  assert.equal(stepper.advance(stepSeconds), 0);
+  assert.ok(stepper.fraction > 0.999 && stepper.fraction < 1);
+  stepper.paused = true;
+  assert.equal(stepper.singleStep(), 1);
+  assert.equal(ticks, 1);
+});
