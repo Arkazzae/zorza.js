@@ -1,0 +1,156 @@
+{
+  "webgpu": {
+    "chrome": {
+      "version": "Chrome/158.0.8127.36",
+      "flags": [
+        "--headless=new",
+        "--autoplay-policy=document-user-activation-required",
+        "--window-size=448,252",
+        "--force-device-scale-factor=1",
+        "--hide-scrollbars",
+        "--mute-audio"
+      ]
+    },
+    "adapter": {
+      "vendor": "apple",
+      "architecture": "metal-3",
+      "description": "",
+      "fallback": false
+    },
+    "stats": {
+      "backend": "webgpu",
+      "initialHash": 1937280654,
+      "finalHash": 1937280654,
+      "captureErrors": {
+        "heat": 0,
+        "pressure": 0,
+        "velocity": 0,
+        "life": 0,
+        "matter": 0
+      },
+      "captureMs": 3.799999952316284,
+      "baselinePngMs": 9.399999976158142,
+      "capturePngMs": 9.699999928474426,
+      "overlayPixels": {
+        "velocity": 11,
+        "flow": 3472,
+        "gravity": 3472
+      },
+      "elapsed": {
+        "rgba": [
+          4,
+          1.7000000476837158,
+          1.6999999284744263,
+          1.8000000715255737,
+          2,
+          1.399999976158142,
+          1.4000000953674316,
+          1.399999976158142,
+          1.4000000953674316,
+          1.399999976158142
+        ],
+        "scalar": [
+          1.1999999284744263,
+          1,
+          1.100000023841858,
+          1,
+          0.8999999761581421,
+          0.7999999523162842,
+          0.7999999523162842,
+          0.8999999761581421,
+          0.7999999523162842,
+          0.8000000715255737
+        ]
+      }
+    }
+  },
+  "webgl2": {
+    "chrome": {
+      "version": "Chrome/158.0.8127.36",
+      "flags": [
+        "--headless=new",
+        "--autoplay-policy=document-user-activation-required",
+        "--window-size=448,252",
+        "--force-device-scale-factor=1",
+        "--hide-scrollbars",
+        "--mute-audio"
+      ]
+    },
+    "adapter": {
+      "vendor": "apple",
+      "architecture": "metal-3",
+      "description": "",
+      "fallback": false
+    },
+    "stats": {
+      "backend": "webgl2",
+      "initialHash": 1937280654,
+      "finalHash": 1937280654,
+      "captureErrors": {
+        "heat": 0,
+        "pressure": 0,
+        "velocity": 0,
+        "life": 0,
+        "matter": 0
+      },
+      "captureMs": 13.799999952316284,
+      "baselinePngMs": 10,
+      "capturePngMs": 19.199999928474426,
+      "overlayPixels": {
+        "velocity": 11,
+        "flow": 3472,
+        "gravity": 3472
+      },
+      "elapsed": {
+        "rgba": [
+          1,
+          0.7999999523162842,
+          0.8999999761581421,
+          0.7999999523162842,
+          0.8999999761581421,
+          0.8999999761581421,
+          0.7999999523162842,
+          0.8999999761581421,
+          0.8999999761581421,
+          1
+        ],
+        "scalar": [
+          0.8999999761581421,
+          0.7000000476837158,
+          0.8000000715255737,
+          0.6000000238418579,
+          0.6000000238418579,
+          0.6000000238418579,
+          0.6000000238418579,
+          0.7000000476837158,
+          0.6000000238418579,
+          0.6000000238418579
+        ]
+      }
+    }
+  },
+  "room": {
+    "before": {
+      "backend": "webgpu",
+      "tick": 10,
+      "hash": 886618661,
+      "paused": true
+    },
+    "afterHost": {
+      "backend": "webgpu",
+      "tick": 10,
+      "hash": 770282031,
+      "paused": true
+    },
+    "afterGuest": {
+      "backend": "webgl2",
+      "tick": 10,
+      "hash": 770282031,
+      "paused": true
+    },
+    "baseline": true
+  },
+  "engine": "854f4f3",
+  "pyre": "5a78c3ae770a831eb35e968fb5a93581744ab22e",
+  "nodeTests": 595
+}

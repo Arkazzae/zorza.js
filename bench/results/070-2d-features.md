@@ -17,3 +17,7 @@ Use `--reps 1 --diagnostic` to check a workload and its output hashes before res
 On Apple M5, Chrome 158.0.8127.36, forced WebGPU Metal, the contour diagnostic matched the Canvas2D reference exactly by SHA-256. Native and PixiJS launches each recorded 24 GPU samples. The native GPU median varied from 0.0655 to 0.1311 ms across the three same-engine controls, and PixiJS recorded 0.0655 ms. Capped-frame p99 was 16.8 ms across all paths. The controls and sample count leave the GPU comparison unqualified.
 
 The strict camera run accepted zero launches. Its three attempts at the first launch recorded 2.19, 1.71 and 1.69 foreign CPU cores, and 22%, 13% and 11% idle GPU use. These readings exceeded the quiet-machine thresholds of 0.5 CPU cores and 10% idle GPU use. See the [camera diagnostic](070-2d-cameras.md), [target and readback diagnostic](070-2d-targets.md) and [colour-map correctness](070-2d-data.md).
+
+## Linux timing evidence
+
+On Ryzen 9 9900X, Radeon RDNA 4, Chrome 158.0.8127.107, the strict contour WebGPU run accepted three full groups before group four's repeated control exceeded the foreign CPU limit. Native median GPU busy time was 0.00892 ms and PixiJS recorded 0.00900 ms. The two native controls recorded 0.00876 and 0.00880 ms. Native CPU time was 0.619 ms and Canvas2D recorded 0.428 ms. The GPU difference is small relative to the controls. Both output hashes matched. [Partial Linux results](070-2d-hooks-h3-partial.json)

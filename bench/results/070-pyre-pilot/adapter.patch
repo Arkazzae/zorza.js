@@ -1,0 +1,1010 @@
+diff --git a/pyre/bench.html b/pyre/bench.html
+index 97b8b7d..37234c7 100644
+--- a/pyre/bench.html
++++ b/pyre/bench.html
+@@ -4,7 +4,7 @@
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <title>Pyre · sim bench</title>
+-<script type="importmap">{"imports":{"zorzajs/2d":"./vendor/zorzajs/2d/index.js"}}</script>
++<script type="importmap">{"imports":{"zorzajs/core":"./vendor/zorzajs/src/core/index.js","zorzajs/2d":"./vendor/zorzajs/src/2d/index.js"}}</script>
+ <style>
+   body { margin: 0; background: #111214; color: #cfd3da; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+   #s { display: block; width: 100vw; height: auto; aspect-ratio: 16 / 9; image-rendering: pixelated; }
+diff --git a/pyre/index.html b/pyre/index.html
+index 5f9b8f7..350c8b4 100644
+--- a/pyre/index.html
++++ b/pyre/index.html
+@@ -5,7 +5,7 @@
+   <meta name="theme-color" content="#111214"><title data-tr-en="Pyre — the matter laboratory">Pyre — laboratorium materii</title>
+   <link rel="icon" href="./mark.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css">
+   <!-- Zorza.js ships as plain ESM next to the activity (no bundler here). -->
+-  <script type="importmap">{"imports":{"zorzajs/2d":"./vendor/zorzajs/2d/index.js","zorzajs/input":"./vendor/zorzajs/input/index.js"}}</script>
++  <script type="importmap">{"imports":{"zorzajs/core":"./vendor/zorzajs/src/core/index.js","zorzajs/2d":"./vendor/zorzajs/src/2d/index.js","zorzajs/input":"./vendor/zorzajs/src/input/index.js"}}</script>
+ </head>
+ <body>
+ <header class="topbar">
+diff --git a/pyre/src/main.ts b/pyre/src/main.ts
+index 1dd132c..027ef22 100644
+--- a/pyre/src/main.ts
++++ b/pyre/src/main.ts
+@@ -1,3 +1,4 @@
++import { Stepper } from 'zorzajs/core';
+ import { MIN_TEMPERATURE, MAX_TEMPERATURE, UNIT_SUFFIX, formatTemperature, heatIndex, setTemperatureUnit, toDisplay, temperatureUnit, type TemperatureUnit } from './temperature.ts';
+ import { TEMPO, initSettingsPanel } from './settings-panel.ts';
+ import { clockText, shiftTempo, type SimSettings } from './settings.ts';
+@@ -96,8 +97,12 @@ let world: World;
+ // back to WebGL 2. Without either there is nothing to draw on: say so plainly
+ // and stop, instead of failing a frame every sixteenth of a second.
+ let renderer: ZorzaView;
++const pilotParams = new URLSearchParams(location.search);
++const pilot = pilotParams.get('pilot') === '070';
+ try {
+-  renderer = await ZorzaView.create(canvas, WORLD_WIDTH, WORLD_HEIGHT);
++  const forced = pilotParams.get('backend');
++  renderer = await ZorzaView.create(canvas, WORLD_WIDTH, WORLD_HEIGHT, { shapes: pilot, scalars: pilot, capture: pilot,
++    backend: forced === 'webgpu' || forced === 'webgl2' ? forced : undefined });
+ } catch (error) {
+   console.error('Pyre: neither WebGPU nor WebGL 2 could start.', error);
+   const fatal = document.createElement('div');
+@@ -169,7 +174,7 @@ function startHost() {
+   if (link) return;
+   let host: SimLink;
+   try {
+-    host = new SimLink();
++    host = new SimLink(pilot ? './src/sim-worker-app.js?pilot=070' : undefined);
+   } catch {
+     workerFailed = true;
+     return;
+@@ -297,6 +302,22 @@ let paused = false;
+ let wakeAllowed = false;
+ let dirty = true;
+ let accumulator = 0;
++const soloStep = () => {
++  world.step();
++  dirty = true;
++  changedSinceAutosave = true;
++  stepsInWindow++;
++};
++const sharedStep = () => {
++  try { shared?.tick(); } catch (error) { console.error('[pyre] shared tick failed', error); }
++};
++let soloStepper: Stepper | undefined, sharedStepper: Stepper | undefined;
++function resetPilotSteppers() {
++  if (!pilot) return;
++  soloStepper = new Stepper({ rate: STEP_HZ, maxSteps: 17 }, soloStep);
++  sharedStepper = new Stepper({ rate: STEP_HZ, maxSteps: 8 }, sharedStep);
++}
++resetPilotSteppers();
+ let radius = 5;
+ let brushShape: BrushShape = 'circle';
+ let strength = 1;            // index into STRENGTHS
+@@ -929,6 +950,7 @@ function showPaused(value: boolean, by = '') {
+   paused = value;
+   setWakeLock(wakeAllowed && !value);
+   accumulator = 0;
++  resetPilotSteppers();
+   const play = element('play');
+   play.querySelector('i')!.innerHTML = icon(paused ? 'play' : 'pause', 16);
+   play.querySelector('span')!.textContent = paused ? s.room.resume : s.room.pausedPlain;
+@@ -969,6 +991,7 @@ function switchScene(next: Scene) {
+   link?.send({ type: 'scene', scene: next });
+   settingsPanel.sync();
+   accumulator = 0;
++  resetPilotSteppers();
+   dirty = true;
+ }
+ 
+@@ -1078,9 +1101,15 @@ async function exportPyre() {
+     showDialog(s.ui.saveTitle, (error as Error).message);
+   }
+ }
+-function screenshot() {
++async function screenshot() {
+   // Crisp pixels: the last painted frame with its arrows, three times larger.
+-  const out = renderer.toCanvas(3);
++  let out: HTMLCanvasElement;
++  try {
++    out = await renderer.captureCanvas(3);
++  } catch (error) {
++    showDialog(s.ui.saveTitle, (error as Error).message);
++    return;
++  }
+   out.toBlob(blob => {
+     if (!blob) return;
+     const name = 'osyp-' + stamp() + '.png';
+@@ -2397,26 +2426,32 @@ function frame(now: number) {
+     } else if (shared) {
+       // The shared chamber advances in lockstep slots; the host's tempo sets
+       // how fast frames come, guests just keep up.
+-      accumulator += elapsed;
+-      const slot = 1000 / (STEP_HZ * (shared.isHost ? world.settings.tempo : 1));
+-      let slots = 0;
+-      while (accumulator >= slot && slots < 8) {
+-        // A throw here would end the requestAnimationFrame loop for good.
+-        try { shared.tick(); } catch (error) { console.error('[pyre] shared tick failed', error); }
+-        accumulator -= slot; slots++;
++      if (sharedStepper) {
++        sharedStepper.tempo = shared.isHost ? world.settings.tempo : 1;
++        sharedStepper.advance(elapsed / 1000);
++      } else {
++        accumulator += elapsed;
++        const slot = 1000 / (STEP_HZ * (shared.isHost ? world.settings.tempo : 1));
++        let slots = 0;
++        while (accumulator >= slot && slots < 8) {
++          sharedStep();
++          accumulator -= slot; slots++;
++        }
++        if (accumulator > slot * 8) accumulator = 0;
+       }
+-      if (accumulator > slot * 8) accumulator = 0;
+       if (paused !== shared.paused || element('state').children[1].textContent !== (shared.paused && shared.pausedBy ? s.room.pausedBy(nameOf(shared.pausedBy)) : s.room.pausedPlain)) showPaused(shared.paused, shared.pausedBy);
+     } else if (!paused) {
+-      accumulator += elapsed;
+-      // The chamber's tempo scales the step rate (40 steps/s at 1×).
+-      const stepMs = 1000 / (STEP_HZ * world.settings.tempo);
+-      while (accumulator >= stepMs) {
+-        world.step();
+-        accumulator -= stepMs;
+-        dirty = true;
+-        changedSinceAutosave = true;
+-        stepsInWindow++;
++      if (soloStepper) {
++        soloStepper.tempo = world.settings.tempo;
++        soloStepper.advance(elapsed / 1000);
++      } else {
++        accumulator += elapsed;
++        // The chamber's tempo scales the step rate (40 steps/s at 1×).
++        const stepMs = 1000 / (STEP_HZ * world.settings.tempo);
++        while (accumulator >= stepMs) {
++          soloStep();
++          accumulator -= stepMs;
++        }
+       }
+     }
+   }
+@@ -3123,6 +3158,7 @@ export let stellarr: StellarrSession | null = null;
+ // A small handle for tests and the console: read the chamber, hash it, edit.
+ (window as unknown as { pyre: object }).pyre = {
+   world: () => world,
++  backend: () => renderer.backend,
+   hash: () => fnv1a(packWorld(world)),
+   edit: (command: Command) => edit(command),
+   shared: () => shared && { host: shared.host, next: shared.next, paused: shared.paused, waiting: shared.waiting, isHost: shared.isHost },
+diff --git a/pyre/src/raster.ts b/pyre/src/raster.ts
+index 3a82e2e..712b089 100644
+--- a/pyre/src/raster.ts
++++ b/pyre/src/raster.ts
+@@ -45,6 +45,57 @@ const speedRamp = gradient(speedColors, 256);
+ const lifeRamp = gradient(lifeColors, 256);
+ /** Steps of life that read as "just born" in the lifetime view. */
+ export const LIFE_SPAN = 240;
++/**
++ * Pilot-only palette. The indices include the original solid/empty overrides
++ * for pressure, velocity and lifetime so these views keep their colours.
++ */
++export function createScalarPalette() {
++  const values: number[] = [];
++  const byColor = new Map<number, number>();
++  function cell(color: number): number {
++    const key = color >>> 0;
++    let index = byColor.get(key);
++    if (index === undefined) {
++      index = values.length;
++      byColor.set(key, index);
++      values.push(key);
++    }
++    return index;
++  }
++  const empty = cell(packed(17, 18, 20));
++  const heatCells = heat.map(cell), pressureCells = pressure.map(cell), speedCells = speedRamp.map(cell), lifeCells = lifeRamp.map(cell);
++  const solidCells = palettes.map(row => row.subarray(0, 64).map(cell));
++  const greys = palettes.map(row => row.subarray(0, 64).map(color => {
++    const g = ((color & 255) + (color >>> 8 & 255) + (color >>> 16 & 255)) / 3 * .55;
++    return cell(packed(g, g, g + 4));
++  }));
++  function write(world: World, view: 'pressure' | 'heat' | 'velocity' | 'life', out: Float32Array): void {
++    const { kind, shade, temp, air, drift, fall, life } = world;
++    if (view === 'pressure') {
++      for (let i = 0; i < out.length; i++) {
++        const p = world.pressureAt(i), abs = Math.abs(p), k = kind[i];
++        if (k && !(abs > .05)) out[i] = solidCells[k][shade[i] >> 2];
++        else if (!k && !(abs > .015)) out[i] = empty;
++        else out[i] = pressureCells[bounded(128 + Math.sign(p) * Math.sqrt(abs) * 78, 255)];
++      }
++    } else if (view === 'heat') {
++      for (let i = 0; i < out.length; i++) out[i] = heatCells[heatIndex(kind[i] ? temp[i] : air.heat[air.map[i]])];
++    } else if (view === 'velocity') {
++      for (let i = 0; i < out.length; i++) {
++        const vx = drift[i], vy = fall[i];
++        out[i] = kind[i] ? speedCells[bounded(Math.sqrt(vx * vx + vy * vy) * 64, 255)] : empty;
++      }
++    } else {
++      for (let i = 0; i < out.length; i++) {
++        const left = life[i], k = kind[i];
++        out[i] = !k ? empty : left > 0 ? lifeCells[bounded((1 - left / LIFE_SPAN) * 255, 255)] : greys[k][shade[i] >> 2];
++      }
++    }
++  }
++  const rgba = new Uint8Array(Uint32Array.from(values).buffer);
++  return { write, rgba, size: values.length };
++}
++
+ const lightRGB = [0, packed(113,164,255), packed(143,238,148), packed(158,242,239),
+   packed(255,120,101), packed(252,158,238), packed(252,229,160), packed(255,248,217)];
+ export const bounded = (v: number, max: number) => Math.max(0, Math.min(max, v | 0));
+diff --git a/pyre/src/sim-worker-app.ts b/pyre/src/sim-worker-app.ts
+index e692524..f78a173 100644
+--- a/pyre/src/sim-worker-app.ts
++++ b/pyre/src/sim-worker-app.ts
+@@ -1,3 +1,4 @@
++import { Stepper } from 'zorzajs/core';
+ // The app's chamber host: owns the World and the Raster off the page thread
+ // and answers the page with finished frames, cell samples and packed saves.
+ // This is the production counterpart of the bench's sim-worker.ts — same
+@@ -33,7 +34,7 @@ const OVERLAY_CAPACITY = 8192;
+ 
+ export type Post = (message: FromWorker, transfer?: Transferable[]) => void;
+ 
+-export function createHost(send: Post, clock: () => number = () => performance.now()) {
++export function createHost(send: Post, clock: () => number = () => performance.now(), pilot = false) {
+   let world = new World(WORLD_WIDTH, WORLD_HEIGHT);
+   let raster = new Raster(world.width, world.height);
+   const overlay = new Overlay(OVERLAY_CAPACITY);
+@@ -53,6 +54,14 @@ export function createHost(send: Post, clock: () => number = () => performance.n
+   // Whole-run counters; the page turns the deltas into rates per window.
+   let stepsTotal = 0, msTotal = 0, statsAt = clock(), stepsMark = 0, msMark = 0;
+ 
++  function step() {
++    const t0 = clock();
++    world.step();
++    msTotal += clock() - t0;
++    stepsTotal++;
++  }
++  const stepper = pilot ? new Stepper({ rate: STEP_HZ, maxSteps: MAX_CATCHUP }, step) : null;
++
+   const frameBytes = () => world.width * world.height * 4;
+ 
+   function sampleAt(x: number, y: number) {
+@@ -111,16 +120,16 @@ export function createHost(send: Post, clock: () => number = () => performance.n
+     const now = clock();
+     const elapsed = Math.min(200, now - previous);
+     previous = now;
+-    if (!paused) {
++    if (!paused && stepper) {
++      stepper.tempo = world.settings.tempo;
++      stepper.advance(elapsed / 1000);
++    } else if (!paused) {
+       accumulator += elapsed;
+       const stepMs = 1000 / (STEP_HZ * world.settings.tempo);
+       let caught = 0;
+       while (accumulator >= stepMs && caught < MAX_CATCHUP) {
+-        const t0 = clock();
+-        world.step();
+-        msTotal += clock() - t0;
++        step();
+         accumulator -= stepMs;
+-        stepsTotal++;
+         caught++;
+       }
+       // A chamber slower than the clock drops the unpayable backlog instead of
+@@ -240,7 +249,8 @@ if (scope.WorkerGlobalScope && self instanceof scope.WorkerGlobalScope) {
+     postMessage(message: unknown, transfer?: Transferable[]): void;
+     onmessage: ((event: MessageEvent<ToWorker>) => void) | null;
+   };
+-  const host = createHost((message, transfer) => ctx.postMessage(message, transfer));
++  const pilot = new URL(import.meta.url).searchParams.get('pilot') === '070';
++  const host = createHost((message, transfer) => ctx.postMessage(message, transfer), undefined, pilot);
+   ctx.onmessage = event => host.handle(event.data);
+   host.ready();
+   setInterval(host.pump, 4);
+diff --git a/pyre/src/zorza-view.ts b/pyre/src/zorza-view.ts
+index 9b2a76c..50c2b98 100644
+--- a/pyre/src/zorza-view.ts
++++ b/pyre/src/zorza-view.ts
+@@ -8,9 +8,9 @@
+ // The engine renders at chamber resolution into the canvas' backing store —
+ // the same size the old 2D canvas used — while DOM/CSS keeps zooming and
+ // panning the sheet, so cells stay crisp squares at every scale.
+-import { createEngine2D, type Camera2D, type Engine2D, type Scene2D, type Texture2D } from 'zorzajs/2d';
++import { createEngine2D, type BackendPreference, type Camera2D, type Engine2D, type ShapeStyle2D, type Scene2D, type Texture2D } from 'zorzajs/2d';
+ import type { View } from './materials.ts';
+-import { bandColor, collectOverlay, Overlay, Raster, type OverlayData } from './raster.ts';
++import { bandColor, collectOverlay, createScalarPalette, Overlay, Raster, type OverlayData } from './raster.ts';
+ import type { World } from './world.ts';
+ 
+ /** Worst case: an arrow every 2 air cells, two segments each, plus the band. */
+@@ -40,6 +40,8 @@ export function strokeOverlay(ctx: CanvasRenderingContext2D, overlay: Overlay, s
+ // Linear back to sRGB bytes, the exact inverse of the raster's toLinear.
+ const css = (l: number) => Math.round(255 * (l <= 0.0031308 ? l * 12.92 : 1.055 * Math.pow(l, 1 / 2.4) - 0.055));
+ 
++export interface PilotOptions { shapes?: boolean; capture?: boolean; scalars?: boolean; backend?: BackendPreference }
++
+ export class ZorzaView {
+   private readonly engine: Engine2D;
+   private readonly scene: Scene2D;
+@@ -52,18 +54,58 @@ export class ZorzaView {
+   private raster: Raster;
+   private imageData: ImageData;
+   private band: Band | null = null;
++  private readonly pilot: PilotOptions;
++  private scalarPalette: ReturnType<typeof createScalarPalette> | null = null;
++  private scalarTexture: Texture2D | null = null;
++  private scalarColors: Texture2D | null = null;
++  private scalarPixels: Float32Array | null = null;
++  private scalarSprite = 0;
++  private scalarShown = false;
++  private mirrorWorld: World | null = null;
++  private mirrorView: 'pressure' | 'heat' | 'velocity' | 'life' = 'heat';
++  private readonly styleColor: [number, number, number, number] = [1, 1, 1, 1];
++  private readonly style: ShapeStyle2D = { color: this.styleColor };
++
++  private useScalarSprite(visible: boolean): void {
++    if (this.scalarShown === visible) return;
++    this.scalarShown = visible;
++    this.scene.setVisible(this.sprite, !visible);
++    if (this.scalarSprite) this.scene.setVisible(this.scalarSprite, visible);
++  }
++
++  private mirror(): void {
++    if (!this.mirrorWorld) return;
++    this.raster.paint(this.mirrorWorld, this.mirrorView);
++    this.mirrorWorld = null;
++  }
++
++  private createScalarSprite(w: number, h: number): void {
++    const palette = this.scalarPalette!;
++    this.scalarTexture = this.engine.createTexture({ width: w, height: h, format: 'r32float' });
++    this.scalarPixels = new Float32Array(w * h);
++    this.scalarSprite = this.scene.addSprite({ texture: this.scalarTexture, width: w, height: h,
++      colorMap: { mode: 'range', palette: this.scalarColors!, min: 0, max: palette.size - 1 } });
++    this.scene.setVisible(this.scalarSprite, false);
++  }
+ 
+-  private constructor(engine: Engine2D, w: number, h: number) {
++  private constructor(engine: Engine2D, w: number, h: number, pilot: PilotOptions) {
+     this.engine = engine;
+-    this.scene = engine.createScene({ spriteCapacity: 1, lineCapacity: LINE_CAPACITY, clearColor: CLEAR });
++    this.pilot = pilot;
++    this.scene = engine.createScene({ spriteCapacity: pilot.scalars ? 2 : 1, lineCapacity: pilot.shapes ? 0 : LINE_CAPACITY,
++      shapeBatches: pilot.shapes ? [{ capacity: LINE_CAPACITY + 1, layer: 1 }] : undefined, clearColor: CLEAR });
+     this.camera = engine.createCamera({ x: w / 2, y: h / 2, zoom: 1, pixelSnap: true });
+     this.texture = engine.createTexture({ width: w, height: h });
+     this.sprite = this.scene.addSprite({ texture: this.texture, width: w, height: h });
+-    for (let n = 0; n < LINE_CAPACITY; n++) {
++    for (let n = 0; !pilot.shapes && n < LINE_CAPACITY; n++) {
+       this.lines.push(this.scene.addLine({ x0: -8, y0: -8, x1: -8, y1: -8, width: 1, color: [0, 0, 0, 0] }));
+     }
+     this.raster = new Raster(w, h);
+     this.imageData = new ImageData(this.raster.bytes, w, h);
++    if (pilot.scalars) {
++      this.scalarPalette = createScalarPalette();
++      this.scalarColors = engine.createTexture({ width: this.scalarPalette.size, height: 1, data: this.scalarPalette.rgba });
++      this.createScalarSprite(w, h);
++    }
+   }
+ 
+   /**
+@@ -71,18 +113,19 @@ export class ZorzaView {
+    * WebGL 2 can start — the error names both reasons — so the caller can tell
+    * the player instead of running a second stack.
+    */
+-  static async create(canvas: HTMLCanvasElement, w: number, h: number): Promise<ZorzaView> {
+-    const engine = await createEngine2D(canvas, { onError: error => console.warn('Zorza:', error) });
++  static async create(canvas: HTMLCanvasElement, w: number, h: number, pilot: PilotOptions = {}): Promise<ZorzaView> {
++    const engine = await createEngine2D(canvas, { backend: pilot.backend, onError: error => console.warn('Zorza:', error) });
+     engine.resize(w, h, 1);
+-    return new ZorzaView(engine, w, h);
++    return new ZorzaView(engine, w, h, pilot);
+   }
+ 
+   /** The device was lost; nothing more will present. */
+   get lost() { return this.engine.lost; }
++  get backend() { return this.engine.backend; }
+ 
+   /** The finished frame: sRGB RGBA8 bytes, for the minimap and exports. */
+-  get bytes() { return this.raster.bytes; }
+-  get frame() { return this.imageData; }
++  get bytes() { this.mirror(); return this.raster.bytes; }
++  get frame() { this.mirror(); return this.imageData; }
+ 
+   set showDecor(value: boolean) { this.raster.showDecor = value; }
+ 
+@@ -94,14 +137,32 @@ export class ZorzaView {
+     this.texture = this.engine.createTexture({ width: w, height: h });
+     this.sprite = this.scene.addSprite({ texture: this.texture, width: w, height: h });
+     this.camera.setView(w / 2, h / 2);
++    this.engine.resize(w, h);
++    this.mirrorWorld = null;
++    this.scalarShown = false;
++    if (this.scalarTexture) {
++      this.scene.remove(this.scalarSprite);
++      this.engine.destroyTexture(this.scalarTexture);
++      this.createScalarSprite(w, h);
++    }
+     this.raster = new Raster(w, h);
+     this.imageData = new ImageData(this.raster.bytes, w, h);
+   }
+ 
+   /** Repaint the world, upload it and present one frame. */
+   draw(world: World, view: View) {
+-    this.raster.paint(world, view);
+-    this.engine.writeTexture(this.texture, this.raster.bytes);
++    if (this.scalarPalette && (view === 'pressure' || view === 'heat' || view === 'velocity' || view === 'life')) {
++      this.scalarPalette.write(world, view, this.scalarPixels!);
++      this.engine.writeTexture(this.scalarTexture!, this.scalarPixels!);
++      this.useScalarSprite(true);
++      this.mirrorWorld = world;
++      this.mirrorView = view;
++    } else {
++      this.mirrorWorld = null;
++      this.useScalarSprite(false);
++      this.raster.paint(world, view);
++      this.engine.writeTexture(this.texture, this.raster.bytes);
++    }
+     this.overlay.clear();
+     collectOverlay(world, view, this.overlay);
+     this.present();
+@@ -113,6 +174,8 @@ export class ZorzaView {
+    * exports and the minimap keep working off the presented frame alone.
+    */
+   presentBytes(b: Uint8ClampedArray, ov?: OverlayData) {
++    this.mirrorWorld = null;
++    this.useScalarSprite(false);
+     this.raster.bytes.set(b);
+     this.engine.writeTexture(this.texture, this.raster.bytes);
+     this.overlay.clear();
+@@ -127,6 +190,7 @@ export class ZorzaView {
+ 
+   /** The last drawn frame with its arrows, as crisp upscaled pixels: the PNG export. */
+   toCanvas(scale: number) {
++    this.mirror();
+     const out = document.createElement('canvas');
+     out.width = this.raster.width * scale;
+     out.height = this.raster.height * scale;
+@@ -141,6 +205,30 @@ export class ZorzaView {
+     return out;
+   }
+ 
++  async captureCanvas(scale: number): Promise<HTMLCanvasElement> {
++    if (!this.pilot.capture) return this.toCanvas(scale);
++    const width = this.raster.width * scale, height = this.raster.height * scale;
++    const band = this.band;
++    if (band) {
++      this.band = null;
++      this.present(false);
++    }
++    let pending: Promise<Uint8Array>;
++    try {
++      pending = this.engine.capture(this.scene, this.camera, { width, height });
++    } finally {
++      if (band) {
++        this.band = band;
++        this.present(false);
++      }
++    }
++    const pixels = new Uint8ClampedArray(await pending);
++    const out = document.createElement('canvas');
++    out.width = width; out.height = height;
++    out.getContext('2d')!.putImageData(new ImageData(pixels, width, height), 0, 0);
++    return out;
++  }
++
+   /** The line tool's rubber band; null hides it. Presents right away. */
+   setRubberBand(band: Band | null) {
+     if (!band && !this.band) return;
+@@ -148,7 +236,29 @@ export class ZorzaView {
+     this.present();
+   }
+ 
+-  private present() {
++  private present(render = true) {
++    const shapes = this.scene.shapeBatches[0];
++    if (shapes) {
++      shapes.clear();
++      const { seg, widths, rgba, n } = this.overlay;
++      const style = this.style, color = this.styleColor;
++      style.cap = 'butt';
++      for (let i = 0; i < n; i++) {
++        const s = i * 4;
++        style.width = widths[i];
++        color[0] = rgba[s]; color[1] = rgba[s + 1]; color[2] = rgba[s + 2]; color[3] = rgba[s + 3];
++        shapes.pushSegment(seg[s], seg[s + 1], seg[s + 2], seg[s + 3], style);
++      }
++      const band = this.band;
++      if (band) {
++        const c = band.erase ? bandColor.erase : bandColor.normal;
++        style.width = band.radius * 2 + 1; style.cap = 'round';
++        color[0] = c[0]; color[1] = c[1]; color[2] = c[2]; color[3] = .5;
++        shapes.pushSegment(band.x0, band.y0, band.x1, band.y1, style);
++      }
++      if (render) this.engine.render(this.scene, this.camera);
++      return;
++    }
+     let used = this.overlay.n;
+     const seg = this.overlay.seg, widths = this.overlay.widths, rgba = this.overlay.rgba;
+     const band = this.band;
+@@ -171,6 +281,6 @@ export class ZorzaView {
+     }
+     for (let i = used; i < this.shown; i++) this.scene.setTint(this.lines[i], 0, 0, 0, 0);
+     this.shown = used;
+-    this.engine.render(this.scene, this.camera);
++    if (render) this.engine.render(this.scene, this.camera);
+   }
+ }
+diff --git a/pyre/tools/build.mjs b/pyre/tools/build.mjs
+index 0efa54c..77ed47b 100644
+--- a/pyre/tools/build.mjs
++++ b/pyre/tools/build.mjs
+@@ -6,7 +6,7 @@ const root = new URL('../', import.meta.url);
+ export const output = new URL('dist/', root);
+ // The dev harness (bench.html driving src/sim-worker.ts) is served by
+ // `pnpm dev` but stays out of the release folder.
+-const BENCH = ['bench.html', 'src/bench.ts', 'src/sim-worker.ts'];
++const BENCH = ['bench.html', 'pilot070.html', 'src/bench.ts', 'src/sim-worker.ts', 'src/pilot070.ts'];
+ 
+ /**
+  * Builds dist/, the complete Stellarr activity folder the release packs:
+@@ -17,7 +17,7 @@ export async function build({ bench = false } = {}) {
+   await rm(output, { recursive: true, force: true });
+   await mkdir(new URL('src/', output), { recursive: true });
+   // stellarr.json and icon.png make dist/ a complete Stellarr activity folder.
+-  for (const name of ['index.html', 'style.css', 'mark.svg', 'icon.png', 'stellarr.json', ...(bench ? ['bench.html'] : [])]) {
++  for (const name of ['index.html', 'style.css', 'mark.svg', 'icon.png', 'stellarr.json', ...(bench ? ['bench.html', 'pilot070.html'] : [])]) {
+     await cp(new URL(name, root), new URL(name, output));
+   }
+   // Fonts ship with the activity, with their licence: Stellar instances may
+@@ -33,7 +33,9 @@ export async function build({ bench = false } = {}) {
+       if (entry.isDirectory()) { await strip(dir + entry.name + '/'); continue; }
+       if (!entry.name.endsWith('.ts') || (!bench && BENCH.includes(dir + entry.name))) continue;
+       const source = await readFile(new URL(dir + entry.name, root), 'utf8');
+-      const js = stripTypeScriptTypes(source).replace(/(from ['"]\.\.?\/[^'"]+)\.ts(['"])/g, '$1.js$2');
++      let js = stripTypeScriptTypes(source).replace(/(from ['"]\.\.?\/[^'"]+)\.ts(['"])/g, '$1.js$2');
++      // Module workers have no access to the page's import map.
++      if (dir === 'src/') js = js.replace(/(from ['"])zorzajs\/core(['"])/g, '$1../vendor/zorzajs/src/core/index.js$2');
+       await mkdir(new URL(dir, output), { recursive: true });
+       await writeFile(new URL(dir + entry.name.replace(/\.ts$/, '.js'), output), js);
+     }
+diff --git a/pyre/tools/vendor.mjs b/pyre/tools/vendor.mjs
+index 858dde6..ef0cfa0 100644
+--- a/pyre/tools/vendor.mjs
++++ b/pyre/tools/vendor.mjs
+@@ -4,17 +4,17 @@
+ // entries and copies every reachable module into the given folder, keeping the
+ // layout the package uses so relative imports keep resolving in the browser.
+ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+-import { dirname, join, relative } from 'node:path';
++import { dirname, isAbsolute, join, relative } from 'node:path';
+ import { fileURLToPath } from 'node:url';
+ 
+ const root = new URL('../', import.meta.url);
+ const PKG = 'zorzajs';
+-const ENTRIES = ['2d/index.js', 'input/index.js'];
++const ENTRIES = ['src/2d/index.js', 'src/input/index.js', 'src/core/index.js'];
+ 
+ // Every static `from './x.js'`, `import './x.js'` and `import('./x.js')`.
+ const IMPORTS = /(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]/g;
+ 
+-/** All files reachable from the entries, as paths inside dist/src. */
++/** All files reachable from the entries, as paths inside dist. */
+ async function closure(src, entries) {
+   const seen = new Set();
+   const queue = entries.map(entry => join(src, entry));
+@@ -25,7 +25,7 @@ async function closure(src, entries) {
+     const text = await readFile(file, 'utf8');
+     for (const match of text.matchAll(IMPORTS)) {
+       const next = join(dirname(file), match[1]);
+-      if (!next.startsWith(src)) throw new Error(`${PKG}: import outside dist/src from ${file}: ${match[1]}`);
++      if (relative(src, next).startsWith('..') || isAbsolute(relative(src, next))) throw new Error(`${PKG}: import outside dist from ${file}: ${match[1]}`);
+       queue.push(next);
+     }
+   }
+@@ -38,14 +38,14 @@ export async function vendorZorza(target) {
+   const vendor = fileURLToPath(target);
+   let names;
+   try {
+-    names = await closure(join(pkgDir, 'dist', 'src'), ENTRIES);
++    names = await closure(join(pkgDir, 'dist'), ENTRIES);
+   } catch (error) {
+     if (error?.code === 'ENOENT') throw new Error(`${PKG} is not installed: run \`pnpm install\` in pyre/ first`);
+     throw error;
+   }
+   for (const name of names) {
+     await mkdir(dirname(join(vendor, name)), { recursive: true });
+-    await copyFile(join(pkgDir, 'dist', 'src', name), join(vendor, name));
++    await copyFile(join(pkgDir, 'dist', name), join(vendor, name));
+   }
+   await copyFile(join(pkgDir, 'LICENSE'), join(vendor, 'LICENSE'));
+   const { version } = JSON.parse(await readFile(join(pkgDir, 'package.json'), 'utf8'));
+diff --git a/pyre/pilot070.html b/pyre/pilot070.html
+new file mode 100644
+index 0000000..2fc3e57
+--- /dev/null
++++ b/pyre/pilot070.html
+@@ -0,0 +1,9 @@
++<!doctype html>
++<html lang="en">
++<meta charset="utf-8">
++<title>Pyre packaged release pilot check</title>
++<link rel="icon" href="data:,">
++<script type="importmap">{"imports":{"zorzajs/2d":"./vendor/zorzajs/src/2d/index.js","zorzajs/core":"./vendor/zorzajs/src/core/index.js"}}</script>
++<canvas id="pilot"></canvas>
++<script type="module" src="./src/pilot070.js"></script>
++</html>
+diff --git a/pyre/src/pilot070.ts b/pyre/src/pilot070.ts
+new file mode 100644
+index 0000000..b9e30be
+--- /dev/null
++++ b/pyre/src/pilot070.ts
+@@ -0,0 +1,79 @@
++// Dev-only packaged pilot fixture. The production activity continues to opt in via ?pilot=070.
++import type { BackendPreference } from 'zorzajs/2d';
++import { fnv1a } from './lockstep.ts';
++import { M } from './materials.ts';
++import { loadScene } from './scenes.ts';
++import { packWorld } from './snapshot.ts';
++import { World } from './world.ts';
++import { ZorzaView } from './zorza-view.ts';
++
++const h = { ready: false, error: null as string | null, frame: 0, stats: {} as Record<string, unknown> };
++(globalThis as unknown as { __zorza: typeof h }).__zorza = h;
++const canvas = document.querySelector('canvas')!;
++const backend = (new URLSearchParams(location.search).get('backend') ?? 'webgpu') as BackendPreference;
++const width = 448, height = 252;
++
++async function main() {
++  const old = await ZorzaView.create(document.createElement('canvas'), width, height, { backend });
++  const pilot = await ZorzaView.create(canvas, width, height, { backend, shapes: true, capture: true, scalars: true });
++  const world = new World(width, height);
++  loadScene(world, 'section');
++  const initialHash = fnv1a(packWorld(world)), captureErrors: Record<string, number> = {};
++  for (const view of ['heat', 'pressure', 'velocity', 'life', 'matter'] as const) {
++    old.draw(world, view);
++    pilot.draw(world, view);
++    const captured = (await pilot.captureCanvas(1)).getContext('2d')!.getImageData(0, 0, width, height).data;
++    const reference = old.frame.data;
++    let max = 0;
++    for (let i = 0; i < captured.length; i++) max = Math.max(max, Math.abs(reference[i] - captured[i]));
++    captureErrors[view] = max;
++    if (max > 1) throw new Error(`${view}: packaged capture differs by ${max}`);
++  }
++  const elapsed: Record<string, number[]> = { rgba: [], scalar: [] };
++  for (let i = 0; i < 10; i++) {
++    const t = performance.now();
++    old.draw(world, 'heat');
++    elapsed.rgba.push(performance.now() - t);
++    const next = performance.now();
++    pilot.draw(world, 'heat');
++    elapsed.scalar.push(performance.now() - next);
++  }
++  const png = (canvas: HTMLCanvasElement): Promise<Blob> => new Promise((resolve, reject) =>
++    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG encoding failed')), 'image/png'));
++  const pngHash = async (blob: Blob) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))].join(',');
++  const cpuStart = performance.now();
++  const cpuPng = await png(old.toCanvas(3));
++  const baselinePngMs = performance.now() - cpuStart;
++  const start = performance.now();
++  const capture = await pilot.captureCanvas(3);
++  const captureMs = performance.now() - start;
++  const gpuPng = await png(capture);
++  const capturePngMs = performance.now() - start;
++  if (capture.width !== width * 3 || capture.height !== height * 3) throw new Error('3× capture has the wrong dimensions');
++  if (await pngHash(cpuPng) !== await pngHash(gpuPng)) throw new Error('3× heat PNG differs from the original capture');
++  const finalHash = fnv1a(packWorld(world));
++  if (initialHash !== finalHash) throw new Error('the presenter changed the world');
++
++  const vectors = new World(width, height);
++  vectors.set(4 * width + 4, M.sand);
++  vectors.drift[4 * width + 4] = 3;
++  vectors.air.u.fill(0.08);
++  vectors.gravity.gx.fill(0.08);
++  const overlayPixels: Record<string, number> = {};
++  for (const view of ['velocity', 'flow', 'gravity'] as const) {
++    pilot.draw(vectors, view);
++    const rgba = (await pilot.captureCanvas(1)).getContext('2d')!.getImageData(0, 0, width, height).data;
++    const base = pilot.frame.data;
++    let visible = 0;
++    for (let i = 0; i < rgba.length; i += 4) {
++      if (rgba[i] !== base[i] || rgba[i + 1] !== base[i + 1] || rgba[i + 2] !== base[i + 2]) visible++;
++    }
++    if (!visible) throw new Error(`${view} shape overlays are missing from capture`);
++    overlayPixels[view] = visible;
++  }
++  h.stats = { backend: pilot.backend, initialHash, finalHash, captureErrors, captureMs, baselinePngMs, capturePngMs, overlayPixels, elapsed };
++  h.ready = true;
++  const tick = () => { h.frame++; requestAnimationFrame(tick); };
++  requestAnimationFrame(tick);
++}
++main().catch(error => { h.error = error instanceof Error ? error.message : String(error); });
+diff --git a/pyre/test/pilot070-shared.mjs b/pyre/test/pilot070-shared.mjs
+new file mode 100644
+index 0000000..e3b23f9
+--- /dev/null
++++ b/pyre/test/pilot070-shared.mjs
+@@ -0,0 +1,233 @@
++// Local Stellarr room using the packaged 0.7 pilot, with one forced backend per client.
++import { spawn, spawnSync } from 'node:child_process';
++import { mkdtemp, rm } from 'node:fs/promises';
++import { existsSync } from 'node:fs';
++import { createServer } from 'node:net';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { fileURLToPath, pathToFileURL } from 'node:url';
++import assert from 'node:assert/strict';
++
++const root = fileURLToPath(new URL('..', import.meta.url));
++const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
++const log = (...a) => console.log('pilot070:', ...a);
++const WATER = 4; // M.water
++
++function freePort() {
++  return new Promise((resolve, reject) => {
++    const s = createServer();
++    s.once('error', reject);
++    s.listen(0, '127.0.0.1', () => { const port = s.address().port; s.close(() => resolve(port)); });
++  });
++}
++async function waitHttp(url, timeout = 25000) {
++  const end = Date.now() + timeout;
++  for (;;) {
++    try { const r = await fetch(url); if (r.ok) return await r.json(); } catch { /* not up yet */ }
++    if (Date.now() > end) throw new Error('timeout waiting for ' + url);
++    await sleep(150);
++  }
++}
++function run(cmd, args, cwd) {
++  return new Promise((resolve, reject) => {
++    const child = spawn(cmd, args, { cwd, stdio: 'inherit' });
++    child.once('error', reject);
++    child.once('exit', code => code === 0 ? resolve() : reject(new Error(`${cmd} exited with ${code}`)));
++  });
++}
++async function waitFor(fn, label = '', timeout = 20000, step = 200) {
++  const end = Date.now() + timeout;
++  for (;;) {
++    if (await fn()) return;
++    if (Date.now() > end) throw new Error('timeout waiting for ' + (label || 'a page condition'));
++    await sleep(step);
++  }
++}
++
++// A tiny CDP client over the browser WebSocket; flat sessions route by id.
++class CDP {
++  constructor(ws) {
++    this.ws = ws; this.seq = 0; this.pending = new Map(); this.listeners = [];
++    ws.addEventListener('message', ev => {
++      const m = JSON.parse(ev.data);
++      if (m.id !== undefined && this.pending.has(m.id)) {
++        const { resolve, reject } = this.pending.get(m.id);
++        this.pending.delete(m.id);
++        m.error ? reject(new Error(m.error.message)) : resolve(m.result);
++      } else for (const fn of this.listeners) fn(m);
++    });
++  }
++  static async connect(url) {
++    const ws = new WebSocket(url);
++    await new Promise((resolve, reject) => {
++      ws.addEventListener('open', resolve, { once: true });
++      ws.addEventListener('error', () => reject(new Error('CDP connect failed')), { once: true });
++    });
++    return new CDP(ws);
++  }
++  send(method, params = {}, sessionId) {
++    const id = ++this.seq;
++    return new Promise((resolve, reject) => {
++      this.pending.set(id, { resolve, reject });
++      this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
++    });
++  }
++  on(fn) { this.listeners.push(fn); }
++}
++
++// One player = one tab (fresh sessionStorage = fresh identity). The activity
++// runs in a cross-origin iframe: an OOPIF target when site isolation is on,
++// an execution context of the page when it is off. Support both.
++async function newPlayer(browser, url, frameOrigin) {
++  const { targetId } = await browser.send('Target.createTarget', { url });
++  const { sessionId: page } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
++  let frameSession = null;
++  const contexts = new Map();
++  browser.on(m => {
++    if (m.sessionId !== page) return;
++    // The shell has exactly one iframe (the activity). Its target attaches
++    // before the URL commits, so match the type, not the address.
++    if (m.method === 'Target.attachedToTarget' && m.params.targetInfo.type === 'iframe')
++      frameSession = m.params.sessionId;
++    if (m.method === 'Runtime.executionContextCreated') contexts.set(m.params.context.id, m.params.context);
++  });
++  await browser.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, page);
++  await browser.send('Runtime.enable', {}, page);
++  // Headless backgrounds every tab but the last; the activity must keep its
++  // frames running in all of them, so emulate focus and an active lifecycle.
++  await browser.send('Emulation.setFocusEmulationEnabled', { enabled: true }, page);
++  await browser.send('Page.setWebLifecycleState', { state: 'active' }, page).catch(() => {});
++  const evaluate = async expression => {
++    const contextId = frameSession ? undefined : [...contexts.values()].find(c => c.origin.startsWith(frameOrigin))?.id;
++    if (!frameSession && contextId === undefined) throw new Error('activity frame not ready');
++    const r = await browser.send('Runtime.evaluate',
++      { expression, returnByValue: true, awaitPromise: true, ...(contextId !== undefined ? { contextId } : {}) },
++      frameSession ?? page);
++    if (r.exceptionDetails) throw new Error('page eval: ' + (r.exceptionDetails.exception?.description ?? r.exceptionDetails.text));
++    return r.result.value;
++  };
++  await waitFor(async () => { try { return await evaluate('!!window.pyre'); } catch { return false; } }, 'pyre handle', 30000);
++  return { evaluate };
++}
++
++const MENU_OPEN = '!!window.pyre && document.getElementById("main-menu").open';
++const START_SHARED = `(() => {
++  const b = [...document.querySelectorAll('.mm-modes button')].find(x => x.querySelector('b')?.textContent === 'Wspólna komora');
++  if (!b) return 'no shared button';
++  if (b.getAttribute('aria-disabled') === 'true') return 'shared blocked: ' + b.querySelector('small').textContent;
++  b.click();
++  const start = document.querySelector('[data-mm=start]');
++  if (start.getAttribute('aria-disabled') === 'true') return 'start disabled: ' + document.querySelector('.mm-who').textContent;
++  start.click();
++  return 'ok';
++})()`;
++
++let chrome, sim, profile;
++async function main() {
++  await run(process.execPath, ['tools/build.mjs'], root);
++  const simPort = await freePort(), cdpPort = await freePort();
++  profile = await mkdtemp(join(tmpdir(), 'osyp-duo-'));
++  // The system chromium on Linux, Chrome where chromium is not installed.
++  const chromeBin = [process.env.CHROME_BIN, 'chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
++    .filter(Boolean).find(c => c.includes('/') ? existsSync(c) : spawnSync('which', [c], { stdio: 'ignore' }).status === 0);
++  if (!chromeBin) throw new Error('no chromium or Chrome found; set CHROME_BIN');
++  log('browser:', chromeBin);
++  sim = spawn(process.execPath, ['node_modules/@stellarr/sdk/cli.js', 'dev', '--dir', 'dist', '--port', String(simPort), '--mode', 'voice', '--dedicated-origin'], { cwd: root, stdio: 'ignore' });
++  chrome = spawn(chromeBin, [
++    '--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
++    // Current headless Chrome gates WebGPU behind SwiftShader on this flag,
++    // and --disable-gpu kills the software adapter outright: without both
++    // choices the app takes its no-GPU fatal path before window.pyre.
++    '--enable-unsafe-swiftshader',
++    '--no-first-run', '--no-default-browser-check', '--window-size=1280,800',
++    // Every player window must keep running its frames: a backgrounded tab
++    // would (correctly) fall silent, and the test could not tell the modes apart.
++    '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows',
++    '--disable-renderer-backgrounding', '--disable-features=IntensiveWakeUpThrottling,CalculateNativeWinOcclusion',
++    `--remote-debugging-port=${cdpPort}`, `--user-data-dir=${profile}`, 'about:blank',
++  ], { stdio: 'ignore' });
++  try {
++    const origin = `http://127.0.0.1:${simPort}`;
++    const config = await waitHttp(origin + '/_stellarr/config');
++    const { webSocketDebuggerUrl } = await waitHttp(`http://127.0.0.1:${cdpPort}/json/version`);
++    const browser = await CDP.connect(webSocketDebuggerUrl);
++    const player = () => newPlayer(browser, origin + '/', config.frame);
++
++    async function forced(renderer) {
++      const client = await player();
++      await client.evaluate(`(() => {
++        const url = new URL(location.href);
++        url.searchParams.set('pilot', '070');
++        url.searchParams.set('backend', ${JSON.stringify(renderer)});
++        setTimeout(() => { location.href = url.href; }, 0);
++        return true;
++      })()`).catch(() => {});
++      await waitFor(async () => {
++        try {
++          return await client.evaluate(`new URLSearchParams(location.search).get('pilot') === '070'
++            && !!window.pyre && pyre.backend() === ${JSON.stringify(renderer)}`);
++        } catch { return false; }
++      }, 'Pyre forced ' + renderer, 30000);
++      return client;
++    }
++    const a = await forced('webgpu');
++    await waitFor(() => a.evaluate(MENU_OPEN), 'host menu');
++    const b = await forced('webgl2');
++    await waitFor(() => b.evaluate(MENU_OPEN), 'guest menu');
++    await waitFor(() => a.evaluate(`document.querySelectorAll('.mm-people .avatar').length >= 2`), 'host sees guest');
++    assert.equal(await a.evaluate(START_SHARED), 'ok');
++    await waitFor(() => a.evaluate('pyre.shared()?.isHost === true'), 'WebGPU host');
++    await waitFor(() => b.evaluate('pyre.shared()?.isHost === false'), 'WebGL 2 guest');
++    await a.evaluate(`document.getElementById('play').click()`);
++    const status = `() => ({ backend: pyre.backend(), tick: pyre.world().tick, hash: pyre.hash(), paused: pyre.shared().paused })`;
++    const states = () => Promise.all([a.evaluate('(' + status + ')()'), b.evaluate('(' + status + ')()')]);
++    await waitFor(async () => {
++      const [a, b] = await states();
++      return a.paused && b.paused && a.tick === b.tick && a.hash === b.hash;
++    }, 'equal paused tick and hash before guest edit');
++    const [before] = await states();
++    await b.evaluate(`pyre.edit({ type: 'rect', x0: 20, y0: 60, x1: 30, y1: 64, erase: false, material: ${WATER}, filled: true })`);
++    await waitFor(async () => {
++      const [a, b] = await states();
++      return a.paused && b.paused && a.tick === b.tick && a.hash === b.hash && a.hash !== before.hash;
++    }, 'equal paused tick and changed hash after guest edit');
++    const [afterHost, afterGuest] = await states();
++    assert.equal(afterHost.backend, 'webgpu');
++    assert.equal(afterGuest.backend, 'webgl2');
++    assert.equal(before.tick, afterHost.tick);
++    const baseline = process.env.PYRE_BASELINE;
++    if (baseline) {
++      const [{ World }, { loadScene }, { packWorld }, { fnv1a }, { Session }] = await Promise.all(
++        ['world', 'scenes', 'snapshot', 'lockstep', 'session'].map(name => import(pathToFileURL(join(baseline, `${name}.ts`)).href)));
++      const world = new World(448, 252);
++      loadScene(world, 'section');
++      for (let i = 0; i < before.tick; i++) world.step();
++      assert.equal(fnv1a(packWorld(world)), before.hash, 'matches baseline before the edit');
++      const session = new Session(world);
++      session.submit({ type: 'rect', x0: 20, y0: 60, x1: 30, y1: 64, erase: false, material: WATER, filled: true });
++      session.flush();
++      assert.equal(fnv1a(packWorld(world)), afterHost.hash, 'matches baseline after the edit');
++    }
++    log('PASS: shared room mixed backends', JSON.stringify({ before, afterHost, afterGuest, baseline: Boolean(baseline) }));
++  } finally {
++    await cleanup();
++  }
++}
++
++async function cleanup() {
++  for (const child of [chrome, sim]) {
++    if (!child || child.exitCode !== null || child.signalCode !== null) continue;
++    child.kill('SIGTERM');
++    await Promise.race([new Promise(resolve => child.once('exit', resolve)), sleep(3000)]);
++    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
++  }
++  // Chromium may still be flushing its profile; retry, never mask the result.
++  if (profile) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 }).catch(() => {});
++}
++const watchdog = setTimeout(() => { console.error('duo: FAIL (watchdog, 150 s)'); void cleanup().then(() => process.exit(1)); }, 150_000);
++main().then(() => { clearTimeout(watchdog); process.exit(0); }, async error => {
++  clearTimeout(watchdog);
++  console.error('duo: FAIL:', error.message);
++  await cleanup();
++  process.exit(1);
++});
+\ No newline at end of file
+diff --git a/pyre/test/pilot070.test.ts b/pyre/test/pilot070.test.ts
+new file mode 100644
+index 0000000..ec3ee1a
+--- /dev/null
++++ b/pyre/test/pilot070.test.ts
+@@ -0,0 +1,46 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { createScalarPalette, Raster } from '../src/raster.ts';
++import { loadScene } from '../src/scenes.ts';
++import { createHost } from '../src/sim-worker-app.ts';
++import { packWorld } from '../src/snapshot.ts';
++import { World } from '../src/world.ts';
++
++test('pilot scalar ranges preserve the shipped raster with the same chamber state', () => {
++  const width = 448, height = 252;
++  const world = new World(width, height);
++  loadScene(world, 'section');
++  const palette = createScalarPalette();
++  const values = new Float32Array(width * height), reference = new Raster(width, height);
++  const bytes = new Uint8ClampedArray(width * height * 4);
++  const packed = new Uint32Array(bytes.buffer), colors = new Uint32Array(palette.rgba.buffer);
++  for (const tick of [0, 4, 12]) {
++    while (world.tick < tick) world.step();
++    const snapshot = packWorld(world);
++    for (const view of ['pressure', 'heat', 'velocity', 'life'] as const) {
++      palette.write(world, view, values);
++      for (let i = 0; i < values.length; i++) packed[i] = colors[values[i]];
++      reference.paint(world, view);
++      assert.deepEqual(bytes, reference.bytes, `${view} at tick ${tick}`);
++      assert.deepEqual(packWorld(world), snapshot, 'presenters keep the state and save data the same');
++    }
++  }
++});
++
++test('opt-in worker stepper matches the shipped worker at rated tempos and capped stalls', () => {
++  let now = 0;
++  const normal = createHost(() => {}, () => now), pilot = createHost(() => {}, () => now, true);
++  loadScene(normal.world, 'section');
++  loadScene(pilot.world, 'section');
++  for (const tempo of [1, 2, 4, 0.5]) {
++    normal.world.settings.tempo = tempo;
++    pilot.world.settings.tempo = tempo;
++    for (const elapsed of [25, 50, 25, 250, 50]) {
++      now += elapsed;
++      normal.pump();
++      pilot.pump();
++      assert.equal(pilot.world.tick, normal.world.tick);
++      assert.deepEqual(packWorld(pilot.world), packWorld(normal.world));
++    }
++  }
++});
