@@ -54,7 +54,7 @@ import { encodePng } from '../bench/png.ts';
 import { decodePngPixels } from './png-pixels.ts';
 import { writePack } from './writer.ts';
 import type { SectionInput } from './writer.ts';
-import { volumeSidecar, type VolumeSidecarInput } from './volume-sidecar.ts';
+import { prepareVolumeSection, type VolumeSidecarInput } from './volume-sidecar.ts';
 import { extractLines, LINE_MODES, type SourceLines } from './lines.ts';
 
 export const GENERATOR = 'Zorza.js tools/pack.ts v1';
@@ -357,10 +357,11 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       const modelIndex = models.length;
       currentModel = modelIndex;
       for (const volume of input.volumes ?? []) {
-        const { name: id, width, height, depth, codec } = volume;
+        const { name: id, width, height, depth } = volume;
         if (id.length === 0 || densityVolumes.some(v => v.name === id)) throw new GlbError(`${input.file}: volume name '${id}' must be nonempty and unique`);
-        const section = addSection({ name: id, kind: 'volume', bytes: volumeSidecar(volume), compressible: true, codec });
-        densityVolumes.push({ name: id, model: modelIndex, section, width, height, depth });
+        const payload = prepareVolumeSection(volume);
+        const section = addSection(payload.section);
+        densityVolumes.push({ name: id, model: modelIndex, section, width, height, depth, ...(payload.predictor === undefined ? {} : { predictor: payload.predictor }) });
       }
       const nodes = readNodes(glb);
       const nodeDefs: any[] = json.nodes ?? [];

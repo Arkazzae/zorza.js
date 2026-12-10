@@ -1,6 +1,7 @@
-import { PACK_MAX_SECTION_BYTES, type SectionCodec } from '../../src/asset/pack-format.ts';
+import { PACK_MAX_SECTION_BYTES, type SectionCodec, type TocVolume } from '../../src/asset/pack-format.ts';
 import { GlbError } from './glb.ts';
 import { decodePngPixels } from './png-pixels.ts';
+import { deflateRaw, type SectionInput } from './writer.ts';
 
 export interface VolumeSidecarInput {
   readonly name: string;
@@ -49,4 +50,20 @@ export function volumeSidecar(input: VolumeSidecarInput): Uint8Array {
     }
   }
   return density;
+}
+
+
+/** Raw sections retain their original bytes. Try a slice predictor only when it can reduce a compressed section. */
+export function prepareVolumeSection(input: VolumeSidecarInput): { section: SectionInput; predictor?: TocVolume['predictor'] } {
+  const { name, codec, width, height, depth } = input;
+  const bytes = volumeSidecar(input);
+  const section: SectionInput = { name, kind: 'volume', bytes, compressible: true, codec };
+  if (codec === 'raw' || depth < 2) return { section };
+  const predicted = Uint8Array.from(bytes), slice = width * height;
+  for (let i = slice; i < bytes.length; i++) predicted[i] = bytes[i] - bytes[i - slice];
+  const size = deflateRaw(predicted).length;
+  // Include space for the TOC's predictor field; preserve the writer's raw fallback on incompressible inputs.
+  if ((codec === undefined && (size + 32 > bytes.length || size > bytes.length * 0.99))
+    || size + 32 > deflateRaw(bytes).length) return { section };
+  return { section: { ...section, bytes: predicted, codec: 'deflate-raw' }, predictor: 'z-delta' };
 }
