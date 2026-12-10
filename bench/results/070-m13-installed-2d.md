@@ -13,5 +13,5 @@ Ten Chrome runs on h3's RDNA 4 hardware passed using an npm tarball built from `
 The same checkout passed 32 focused Node checks covering package entry graphs, transparent 3D bloom, 2D WebGL 2 and chunked surfaces. Architecture checks reported zero violations. This report covers installed 2D correctness. Release timing remains tracked by the [performance plan](../../docs/development/plan-0.7.0.md#performance-gates).
 
 ```sh
-node tools/check-package-2d.ts --tarball /path/to/zorzajs.tgz --out /path/to/reports
+node tools/check-package-examples.ts --tarball /path/to/zorzajs.tgz --out /path/to/reports
 ```
