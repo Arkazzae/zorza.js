@@ -69,6 +69,7 @@ export interface Scene2D {
 
 /** The engine's record of a texture; each backend extends it with its GPU objects. */
 export interface TextureRecord extends Texture2D {
+  readonly renderTarget?: boolean;
   /** Live scene items that draw it. */
   users: number;
 }
@@ -348,6 +349,10 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     if (texture !== this.#white) this.#spriteCount--;
     freeSlot(this.#slots, slot);
     this.#dirty = true;
+  }
+
+  referencesTexture(texture: R): boolean {
+    return texture.users > 0 && this.#textures.includes(texture);
   }
 
   prepare(x0: number, y0: number, x1: number, y1: number): boolean {

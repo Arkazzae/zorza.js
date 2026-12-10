@@ -1,0 +1,130 @@
+import { createEngine2D, type BackendPreference } from '../../src/2d/index.ts';
+import { frames } from '../lifecycle/harness.ts';
+
+export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPreference, mode: string): Promise<object> {
+  const width = 448, height = 252, outputWidth = width * 3, outputHeight = height * 3;
+  const half = width / 2;
+  const pixels = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const o = (y * width + x) * 4;
+      pixels[o] = x < width / 2 ? 200 : 20;
+      pixels[o + 1] = y < height / 2 ? 40 : 180;
+      pixels[o + 2] = 60; pixels[o + 3] = 255;
+    }
+  }
+  let draw: () => void, capture: () => Promise<Uint8Array | Uint8ClampedArray>, dispose: () => void;
+  if (mode === 'pixi') {
+    // The pinned benchmark dependency is copied beside this file by the runner.
+    const pixiPath = './pixi.min.mjs';
+    const { BufferImageSource, Container, RenderTexture, Sprite, Texture, WebGLRenderer, WebGPURenderer } = await import(pixiPath);
+    const renderer = backend === 'webgpu' ? new WebGPURenderer() : new WebGLRenderer();
+    await renderer.init({ canvas, width, height, resolution: 1, antialias: false, backgroundAlpha: 1 });
+    const scene = new Container(), output = new Container();
+    const source = new BufferImageSource({ resource: pixels, width, height, format: 'rgba8unorm', scaleMode: 'nearest' });
+    const board = new Sprite(new Texture({ source }));
+    scene.addChild(board);
+    const left = RenderTexture.create({ width: half, height, scaleMode: 'nearest' });
+    const right = RenderTexture.create({ width: half, height, scaleMode: 'nearest' });
+    const large = RenderTexture.create({ width, height, resolution: 3, scaleMode: 'nearest', format: 'bgra8unorm' });
+    const first = new Sprite(left), second = new Sprite(right);
+    second.x = half;
+    output.addChild(first, second);
+    const view1 = { container: scene, target: left, clear: true };
+    const view2 = { container: scene, target: right, clear: true };
+    const captureView = { container: scene, target: large, clear: true };
+    draw = () => {
+      board.x = 0; renderer.render(view1);
+      board.x = -half + 12; renderer.render(view2);
+      renderer.render(output);
+    };
+    capture = async () => {
+      board.x = 0; renderer.render(captureView);
+      return renderer.extract.pixels(large).pixels;
+    };
+    dispose = () => { left.destroy(true); right.destroy(true); large.destroy(true); renderer.destroy(); };
+  } else if (mode === 'canvas2d') {
+    const source = new OffscreenCanvas(width, height);
+    source.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
+    const large = new OffscreenCanvas(outputWidth, outputHeight);
+    const read = large.getContext('2d', { willReadFrequently: true, alpha: false })!;
+    const screen = canvas.getContext('2d', { alpha: false })!;
+    canvas.width = width; canvas.height = height;
+    read.imageSmoothingEnabled = false;
+    screen.imageSmoothingEnabled = false;
+    draw = () => {
+      screen.drawImage(source, 0, 0, half, height, 0, 0, half, height);
+      screen.drawImage(source, half - 12, 0, half, height, half, 0, half, height);
+    };
+    capture = async () => {
+      read.drawImage(source, 0, 0, outputWidth, outputHeight);
+      return read.getImageData(0, 0, outputWidth, outputHeight).data;
+    };
+    dispose = () => {};
+  } else {
+    const engine = await createEngine2D(canvas, { backend, onError: message => { throw new Error(message); } });
+    const scene = engine.createScene(), output = engine.createScene();
+    const board = engine.createTexture({ width, height, data: pixels });
+    const first = engine.createRenderTarget(half, height), second = engine.createRenderTarget(half, height);
+    scene.addSprite({ texture: board });
+    output.addSprite({ texture: first });
+    output.addSprite({ texture: second, x: half });
+    const view1 = engine.createCamera({ x: half / 2, y: height / 2 });
+    const view2 = engine.createCamera({ x: half + half / 2 - 12, y: height / 2 });
+    const viewOutput = engine.createCamera({ x: half, y: height / 2 });
+    const captureView = engine.createCamera({ x: half, y: height / 2 });
+    engine.resize(width, height);
+    const options = { width: outputWidth, height: outputHeight, out: new Uint8Array(outputWidth * outputHeight * 4) };
+    draw = () => {
+      engine.render(scene, view1, first);
+      engine.render(scene, view2, second);
+      engine.render(output, viewOutput);
+    };
+    capture = () => engine.capture(scene, captureView, options);
+    dispose = () => engine.destroy();
+  }
+
+  const firstStarted = performance.now();
+  draw();
+  const firstDrawMs = performance.now() - firstStarted;
+  let previous = 0, tick = 0;
+  let pending: Promise<Uint8Array | Uint8ClampedArray> | undefined;
+  let frameCaptures = 0;
+  let readbackError: unknown;
+  const cpu: number[] = [], intervals: number[] = [], captures: number[] = [];
+  await frames(now => {
+    const start = performance.now();
+    draw();
+    if (tick >= 24) {
+      cpu.push(performance.now() - start);
+      intervals.push(now - previous);
+    }
+    const take = [12, 24, 42, 60, 78].includes(tick);
+    if (take && !pending) {
+      const started = performance.now();
+      const measured = tick >= 24;
+      pending = capture();
+      void pending.then(() => {
+        if (measured) { captures.push(performance.now() - started); frameCaptures++; }
+        pending = undefined;
+      }, error => { readbackError = error; pending = undefined; });
+    }
+    previous = now;
+    return tick++ < 95;
+  });
+  await pending;
+  if (readbackError) throw readbackError;
+  if (frameCaptures !== 4) throw new Error(`expected 4 completed timed captures, got ${frameCaptures}`);
+  const result = await capture();
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(result)));
+  dispose();
+  const percentile = (values: number[], value: number): number => {
+    values.sort((a, b) => a - b);
+    return values[Math.ceil(values.length * value) - 1];
+  };
+  return {
+    mode, backend, width, height, firstDrawMs, captures, hash: Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join(''),
+    frameP99Ms: percentile(intervals, 0.99), cpuMeanMs: cpu.reduce((sum, item) => sum + item, 0) / cpu.length,
+    cpuP99Ms: percentile(cpu, 0.99),
+  };
+}

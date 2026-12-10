@@ -76,6 +76,11 @@ export function createFakeGl(options: FakeGlOptions = {}): FakeGl {
     createBuffer: make('Buffer'), createTexture: make('Texture'), createFramebuffer: make('Framebuffer'),
     createVertexArray: make('VertexArray'), createSampler: make('Sampler'), createShader: make('Shader'), createProgram: make('Program'),
     createRenderbuffer: make('Renderbuffer'),
+    fenceSync: make('Sync'), deleteSync: remove('Sync'),
+    clientWaitSync: (sync: FakeObject, flags: number, timeout: number) => {
+      use('clientWaitSync', 0)(sync, flags, timeout);
+      return constant('CONDITION_SATISFIED');
+    },
     deleteBuffer: remove('Buffer'), deleteTexture: remove('Texture'), deleteFramebuffer: remove('Framebuffer'),
     deleteVertexArray: remove('VertexArray'), deleteSampler: remove('Sampler'), deleteShader: remove('Shader'), deleteProgram: remove('Program'),
     deleteRenderbuffer: remove('Renderbuffer'),

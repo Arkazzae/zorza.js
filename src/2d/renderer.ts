@@ -34,7 +34,7 @@ export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown
   readonly gpuSamples: number;
   readonly gpuSampleFrame: number;
   /** A zero-filled RGBA texture. */
-  makeTexture(width: number, height: number): R;
+  makeTexture(width: number, height: number, renderTarget?: boolean): R;
   /** Writes a validated rectangle; the caller may reuse `data` afterwards. */
   writeTexture(record: R, data: Pixels2D, x: number, y: number, width: number, height: number, stride: number, offset: number): void;
   releaseTexture(record: R): void;
@@ -44,7 +44,9 @@ export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown
    * Clears the canvas to the scene's colour and draws its prepared batches; the first `upload` bytes of
    * scene.upload changed since the last draw of this scene. `frame` is the number this frame will have.
    */
-  draw(scene: DrawScene<R, B>, projection: Float32Array, upload: number, frame: number): void;
+  draw(scene: DrawScene<R, B>, projection: Float32Array, upload: number, frame: number, target?: R): void;
+  /** Reads the target to a tightly packed RGBA8 array without waiting on the CPU. */
+  readTexture(target: R, out: Uint8Array): Promise<Uint8Array>;
   /** Releases everything and lets go of the device or context. Scenes are destroyed first. */
   destroy(): void;
 }

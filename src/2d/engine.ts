@@ -29,6 +29,13 @@ export interface PixelLayout2D {
   bytesPerRow?: number;
 }
 
+export interface CaptureOptions2D {
+  width: number;
+  height: number;
+  /** Optional output storage with room for width × height × 4 bytes. */
+  out?: Uint8Array;
+}
+
 export interface Stats2D {
   readonly frame: number;
   readonly drawCalls: number;
@@ -41,7 +48,7 @@ export interface Stats2D {
   readonly gpuSampleFrame: number;
   readonly bufferBytes: number;
   readonly textureBytes: number;
-  /** Size-dependent render targets the engine holds (WebGL 2: the linear-light target; WebGPU draws into the canvas). */
+  /** Render-target memory, including the WebGL 2 presentation target and any retained capture target. */
   readonly targetBytes: number;
   readonly lateCompiles: number;
   readonly gpuErrors: number;
@@ -59,6 +66,10 @@ export interface Engine2D {
   createScene(options?: SceneOptions2D): Scene2D;
   createCamera(options?: CameraOptions2D): Camera2D;
   createTexture(options: TextureOptions2D): Texture2D;
+  /** Creates an offscreen render target that can be sampled by sprites. */
+  createRenderTarget(width: number, height: number): Texture2D;
+  /** Replaces the backing of an existing target. Sprites retain their normalized texture coordinates. */
+  resizeRenderTarget(target: Texture2D, width: number, height: number): void;
   /** Replaces every pixel in the texture. The caller can reuse data after this call. */
   writeTexture(texture: Texture2D, data: Pixels2D): void;
   /** Updates a rectangle from tightly packed pixels or an explicitly strided source. */
@@ -74,7 +85,10 @@ export interface Engine2D {
   zoomCameraAt(camera: Camera2D, x: number, y: number, zoom: number): void;
   screenToWorld(camera: Camera2D, x: number, y: number, out: Point2D): Point2D;
   worldToScreen(camera: Camera2D, x: number, y: number, out: Point2D): Point2D;
-  render(scene: Scene2D, camera: Camera2D): void;
+  /** Draws to the canvas or a target. A target's dimensions define its viewport. */
+  render(scene: Scene2D, camera: Camera2D, target?: Texture2D): void;
+  /** Rerenders the current logical view and asynchronously returns top-row-first sRGB RGBA8 bytes. */
+  capture(scene: Scene2D, camera: Camera2D, options: CaptureOptions2D): Promise<Uint8Array>;
   destroy(): void;
 }
 
@@ -126,6 +140,7 @@ function engineOn<R extends TextureRecord, B>(
   const last = { frame: 0, drawCalls: 0, visibleItems: 0, textureUploadBytes: 0, instanceUploadBytes: 0, cpuMs: 0 };
   let textureUploadBytes = 0, destroyed = false;
   let cssWidth = canvas.width, cssHeight = canvas.height;
+  let idleCapture: R | undefined;
 
   function checkOpen(): void {
     if (destroyed) fail('2D engine was destroyed');
@@ -153,6 +168,37 @@ function engineOn<R extends TextureRecord, B>(
     const record = textures.get(texture);
     if (!record) fail('2D texture is destroyed or belongs to another engine');
     return record;
+  }
+
+  function checkSize(width: number, height: number, maximum: number): void {
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > maximum || height > maximum) {
+      fail('2D texture: dimensions lie outside the GPU limits');
+    }
+  }
+
+  function ownedTarget(target: Texture2D): R {
+    const record = owned(target);
+    if (!record.renderTarget) fail('2D texture: expected a render target');
+    return record;
+  }
+
+  function ownedScene(scene: Scene2D): DrawScene<R, B> {
+    if (!(scene instanceof DrawScene) || !scenes.has(scene as DrawScene<R, B>)) fail('2D scene is destroyed or belongs to another engine');
+    return scene as DrawScene<R, B>;
+  }
+
+  function drawTo(
+    scene: DrawScene<R, B>, camera: Camera2D, width: number, height: number, pixelsX: number, pixelsY: number, target?: R,
+  ): number {
+    const zoom = camera.zoom;
+    const x = screenOffset(camera.x, zoom, width, pixelsX, camera.pixelSnap, camera.snapPhaseX);
+    const y = screenOffset(camera.y, zoom, height, pixelsY, camera.pixelSnap, camera.snapPhaseY);
+    projection[0] = 2 * zoom / width; projection[1] = -2 * zoom / height;
+    projection[2] = 2 * x / width - 1; projection[3] = 1 - 2 * y / height;
+    const changed = scene.prepare(-x / zoom, -y / zoom, (width - x) / zoom, (height - y) / zoom);
+    const upload = changed ? scene.visible * QUAD_BYTES : 0;
+    renderer.draw(scene, projection, upload, last.frame + 1, target);
+    return upload;
   }
 
   return {
@@ -202,9 +248,7 @@ function engineOn<R extends TextureRecord, B>(
     },
     createTexture({ width, height, data }) {
       checkOpen();
-      if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > limit || height > limit) {
-        fail('2D texture: dimensions lie outside the GPU limits');
-      }
+      checkSize(width, height, limit);
       if (data !== undefined) checkPixels(data, width, height);
       const record = renderer.makeTexture(width, height);
       try {
@@ -216,6 +260,24 @@ function engineOn<R extends TextureRecord, B>(
         renderer.releaseTexture(record);
         throw error;
       }
+    },
+    createRenderTarget(width, height) {
+      checkOpen();
+      checkSize(width, height, canvasLimit);
+      const record = renderer.makeTexture(width, height, true);
+      const handle = Object.freeze({ get width() { return record.width; }, get height() { return record.height; } });
+      textures.set(handle, record);
+      return handle;
+    },
+    resizeRenderTarget(target, width, height) {
+      checkOpen();
+      const record = ownedTarget(target);
+      checkSize(width, height, canvasLimit);
+      if (record.width === width && record.height === height) return;
+      const next = renderer.makeTexture(width, height, true);
+      renderer.releaseTexture(record);
+      next.users = record.users;
+      Object.assign(record, next);
     },
     writeTexture(texture, data) {
       checkOpen();
@@ -303,31 +365,55 @@ function engineOn<R extends TextureRecord, B>(
       out.y = y * zoom + offsetY(camera);
       return out;
     },
-    render(scene, camera) {
+    render(scene, camera, target) {
       checkOpen();
-      if (!(scene instanceof DrawScene) || !scenes.has(scene as DrawScene<R, B>)) fail('2D scene is destroyed or belongs to another engine');
-      if (canvas.width === 0 || canvas.height === 0) return;
-      const started = performance.now(), zoom = camera.zoom;
-      const x = offsetX(camera);
-      const y = offsetY(camera);
-      projection[0] = 2 * zoom / cssWidth; projection[1] = -2 * zoom / cssHeight;
-      projection[2] = 2 * x / cssWidth - 1; projection[3] = 1 - 2 * y / cssHeight;
-      const changed = scene.prepare(-x / zoom, -y / zoom, (cssWidth - x) / zoom, (cssHeight - y) / zoom);
-      const upload = changed ? scene.visible * QUAD_BYTES : 0;
-      renderer.draw(scene as DrawScene<R, B>, projection, upload, last.frame + 1);
+      const drawScene = ownedScene(scene), destination = target ? ownedTarget(target) : undefined;
+      if (destination && drawScene.referencesTexture(destination)) fail('2D render: the scene samples its destination');
+      const pixelsX = destination?.width ?? canvas.width, pixelsY = destination?.height ?? canvas.height;
+      if (pixelsX === 0 || pixelsY === 0) return;
+      const started = performance.now();
+      last.instanceUploadBytes = drawTo(drawScene, camera, destination?.width ?? cssWidth, destination?.height ?? cssHeight, pixelsX, pixelsY, destination);
       last.frame++;
       last.cpuMs = performance.now() - started;
-      last.drawCalls = scene.batchCount;
-      last.visibleItems = scene.visible;
-      last.instanceUploadBytes = upload;
+      last.drawCalls = drawScene.batchCount;
+      last.visibleItems = drawScene.visible;
       last.textureUploadBytes = textureUploadBytes;
       textureUploadBytes = 0;
+    },
+    async capture(scene, camera, { width, height, out }) {
+      checkOpen();
+      const drawScene = ownedScene(scene);
+      checkSize(width, height, canvasLimit);
+      if (Math.ceil(width / 64) * 256 * height > renderer.maxBufferBytes) fail('2D capture: readback exceeds the GPU buffer limit');
+      const bytes = width * height * 4;
+      if (out !== undefined && (!(out instanceof Uint8Array) || out.byteLength < bytes)) fail('2D capture: output buffer is too small');
+      const result = out ?? new Uint8Array(bytes);
+      let target = idleCapture;
+      idleCapture = undefined;
+      if (target && (target.width !== width || target.height !== height)) {
+        renderer.releaseTexture(target);
+        target = undefined;
+      }
+      target ??= renderer.makeTexture(width, height, true);
+      let reusable = false;
+      try {
+        drawTo(drawScene, camera, cssWidth || width, cssHeight || height, width, height, target);
+        await renderer.readTexture(target, result);
+        reusable = true;
+        return result;
+      } finally {
+        if (!destroyed) {
+          if (reusable && idleCapture === undefined) idleCapture = target;
+          else renderer.releaseTexture(target);
+        }
+      }
     },
     destroy() {
       if (destroyed) return;
       destroyed = true;
       for (const scene of scenes) scene.destroy();
       textures.clear();
+      idleCapture = undefined;
       renderer.destroy();
     },
   };
