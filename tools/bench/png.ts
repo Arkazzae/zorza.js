@@ -51,10 +51,10 @@ function chunk(name: string, data: Uint8Array): Buffer {
 }
 
 /** Use the Up filter for the load benchmark's smooth textures. */
-export function encodePng(image: Rgb8 | { width: number; height: number; rgba: Uint8Array }, filter: 'none' | 'up' = 'none'): Buffer {
+export function encodePng(image: Rgb8 | { width: number; height: number; rgba: Uint8Array } | { width: number; height: number; gray: Uint8Array }, filter: 'none' | 'up' = 'none'): Buffer {
   const { width, height } = image;
-  const pixels = 'rgba' in image ? image.rgba : image.rgb;
-  const stride = width * ('rgba' in image ? 4 : 3);
+  const pixels = 'gray' in image ? image.gray : 'rgba' in image ? image.rgba : image.rgb;
+  const stride = width * ('gray' in image ? 1 : 'rgba' in image ? 4 : 3);
   if (pixels.length !== stride * height) throw new Error(`png: ${pixels.length} bytes for ${width}x${height}`);
   const raw = new Uint8Array((stride + 1) * height);
   for (let y = 0; y < height; y++) {
@@ -70,7 +70,7 @@ export function encodePng(image: Rgb8 | { width: number; height: number; rgba: U
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
   header[8] = 8; // bit depth
-  header[9] = 'rgba' in image ? 6 : 2;
+  header[9] = 'gray' in image ? 0 : 'rgba' in image ? 6 : 2;
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', new Uint8Array(0)),

@@ -18,8 +18,10 @@ The additional cases use the same independent browser launches and controls.
 | --- | --- |
 | `lights4`, `lights16`, `lights64` | Clustered and flat light lists over the same 32³ corridor smoke on WebGPU |
 | `shadows --tier medium`, `high`, `ultra` | Shadowed and unshadowed ground mist with the same buildings |
-| `glass` | Combined panes and smoke against the sum of each separate full frame |
+| `glass`, `glasshouse` | Glass panes and smoke or a glasshouse and mist, each compared with the sum of the separate full frames |
 
-The shadow row measures cost over unshadowed mist. A matched-error three.js godrays comparison and a dedicated glasshouse scene remain open.
+The shadow row measures cost over unshadowed mist. A matched-error three.js godrays comparison remains open.
 
 Each strict case takes nine interleaved groups with two native controls, hardware timestamps and the shared machine-quiescence check. WebGPU reports the union of pass intervals. WebGL 2 reports elapsed GPU timer queries when supported. Use `--diagnostic --reps 1` for a correctness and instrumentation check. Diagnostic reports carry no release verdict.
+
+Use `--case pack` for the cold asset benchmark. Both lanes fetch the same 128³ grid, create the volume scene and read a display pixel before stopping the timer. The pack uses a compressed R8 section. The PNG is an 8-bit grayscale slice sheet and uses the smaller of the Up-filtered and unfiltered encodings. Each launch verifies the uploaded source hash and display pixel. The report compares response payload bytes and time from fetch to the first presented volume.
