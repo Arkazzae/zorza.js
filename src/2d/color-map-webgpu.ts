@@ -24,17 +24,18 @@ export function createGpuColorMaps<R extends MapTexture>(cache: PipelineCache) {
       { binding: 3, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform', minBindingSize: 16 } },
     ]);
   }
-  const floatLayout = layout(false), uintLayout = layout(true);
+  let floatLayout: GPUBindGroupLayout | undefined, uintLayout: GPUBindGroupLayout | undefined;
   const bindings = new WeakMap<ColorMapRecord<R>, MapBinding>();
   const device = cache.device;
   return {
-    floatLayout, uintLayout,
+    get floatLayout() { return floatLayout ??= layout(false); },
+    get uintLayout() { return uintLayout ??= layout(true); },
     prepare(map: ColorMapRecord<R>, source: R, white: GPUTextureView, scope: GpuMemory): void {
       const buffer = createBuffer(device, scope, '2d colour map', 16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
       try {
         device.queue.writeBuffer(buffer, 0, map.words);
         const group = device.createBindGroup({
-          layout: source.format === 'r16uint' ? uintLayout : floatLayout,
+          layout: source.format === 'r16uint' ? this.uintLayout : this.floatLayout,
           entries: [
             { binding: 0, resource: source.view },
             { binding: 1, resource: map.palette.view },

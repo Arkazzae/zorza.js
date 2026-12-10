@@ -8,3 +8,5 @@ export {
   checkBackendSupport, type Backend, type BackendFailure, type BackendPreference, type BackendSupport, type WebGL2Status,
   type WebGL2Support,
 } from '../gpu/backend.ts';
+export type { ColorMap2D } from './color-map.ts';
+export type { TextureFormat2D } from './texture-formats.ts';

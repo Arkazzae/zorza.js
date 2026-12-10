@@ -220,3 +220,31 @@ test('capture awaiting a WebGL fence rejects on context loss', async () => {
   assert.equal(engine.stats.targetBytes, 64 * 48 * 4);
   engine.destroy();
 });
+
+test('WebGL 2 data regions count bytes and convert padded offsets to source elements', async () => {
+  const { fake, engine } = await rig();
+  const { gl } = fake;
+  const data = engine.createTexture({ width: 4, height: 3, format: 'r16uint' });
+  assert.equal(engine.stats.textureBytes, 4 + 4 * 3 * 2);
+  fake.calls.length = 0;
+  engine.writeTextureRegion(data, { x: 2, y: 1, width: 2, height: 2 }, new Uint16Array(12), { offset: 4, bytesPerRow: 8 });
+  assert.deepEqual(fake.named('texSubImage2D').map(c => [c[3], c[4], c[7], c[8], c[10]]),
+    [[2, 1, gl.RED_INTEGER, gl.UNSIGNED_SHORT, 2]]);
+  const scene = engine.createScene(), camera = engine.createCamera();
+  assert.throws(() => scene.addSprite({ texture: data }), /data texture requires/);
+  const palette = engine.createTexture({ width: 4, height: 1 });
+  const map = { mode: 'index', palette } as const;
+  const item1 = scene.addSprite({ texture: data, colorMap: map });
+  const item2 = scene.addSprite({ texture: data, colorMap: map });
+  engine.render(scene, camera);
+  assert.equal(engine.stats.drawCalls, 1);
+  assert.equal(engine.stats.textureUploadBytes, 8);
+  assert.throws(() => engine.destroyTexture(palette), /referenced/);
+  scene.remove(item1);
+  assert.throws(() => engine.destroyTexture(palette), /referenced/);
+  scene.remove(item2);
+  engine.destroyTexture(palette);
+  engine.destroyTexture(data);
+  engine.destroy();
+  assert.equal(fake.live.size, 0);
+});

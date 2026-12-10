@@ -1,4 +1,5 @@
 import { fail } from '../core/assert.ts';
+import type { GpuMemory } from '../gpu/resources.ts';
 import { finite32 } from './camera.ts';
 import type { Texture2D } from './scene.ts';
 import type { TextureFormat2D } from './texture-formats.ts';
@@ -31,6 +32,11 @@ export interface ColorMapRecord<R extends ColorMapTexture> {
   readonly emission: R | null;
   /** Uniform words: lookup code, row, minimum scalar, reciprocal input span. */
   readonly words: Float32Array<ArrayBuffer>;
+}
+
+export interface ColorMapBackend<R extends ColorMapTexture> {
+  prepareColorMap(scope: GpuMemory, source: R, map: ColorMapRecord<R>, blends: number, emission: boolean): void;
+  releaseColorMap(scope: GpuMemory, map: ColorMapRecord<R>): void;
 }
 
 const INDEX = 0, INDEX_RG = 1, RANGE_NEAREST = 2, RANGE_LINEAR = 3;

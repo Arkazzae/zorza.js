@@ -6,6 +6,9 @@ import type { GpuOptions } from '../gpu/gpu.ts';
 import { createMemory, releaseScope } from '../gpu/resources.ts';
 import { Camera2D, checkBounds, clampOrigin, constrainOrigin, finite32, screenOffset,
   type CameraBounds2D, type CameraFitOptions2D, type CameraOptions2D, type Point2D } from './camera.ts';
+import {
+  checkTexturePixelLayout, checkTexturePixels, textureFormatInfo, textureFormats2D, type TextureFormat2D,
+} from './texture-formats.ts';
 import type { Renderer2D } from './renderer.ts';
 import { blendCode, SHAPE_BYTES, ShapeBatch } from './shapes.ts';
 import { DrawScene, QUAD_BYTES, validColor, type Pixels2D, type Scene2D, type SceneOptions2D, type Texture2D,
@@ -64,6 +67,8 @@ export interface Engine2D {
   /** The backends 'auto' passed over, with the stage that failed; empty when the first choice started. */
   readonly skippedBackends: readonly BackendFailure[];
   readonly stats: Stats2D;
+  /** Core colour and linear data formats supported by the selected backend. */
+  readonly textureFormats: Readonly<Record<TextureFormat2D, boolean>>;
   readonly lost: boolean;
   createScene(options?: SceneOptions2D): Scene2D;
   createCamera(options?: CameraOptions2D): Camera2D;
@@ -94,24 +99,10 @@ export interface Engine2D {
   destroy(): void;
 }
 
-function checkPixels(data: Pixels2D, width: number, height: number): void {
-  if (!(data instanceof Uint8Array || data instanceof Uint8ClampedArray) || data.byteLength !== width * height * 4) {
-    fail('2D texture: expected tightly packed RGBA8 pixels for the full texture');
-  }
-}
-
-function checkPixelRegion(
-  texture: Texture2D, x: number, y: number, width: number, height: number, data: Pixels2D, stride: number, offset: number,
-): void {
+function checkPixelRegion(texture: Texture2D, x: number, y: number, width: number, height: number): void {
   if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(width) || !Number.isInteger(height) ||
     x < 0 || y < 0 || width < 1 || height < 1 || x + width > texture.width || y + height > texture.height) {
     fail('2D texture: upload region lies outside the texture');
-  }
-  const row = width * 4;
-  if (!(data instanceof Uint8Array || data instanceof Uint8ClampedArray) || !Number.isSafeInteger(offset) || offset < 0 ||
-    !Number.isInteger(stride) || stride < row || stride > 0xffffffff ||
-    offset + stride * (height - 1) + row > data.byteLength) {
-    fail('2D texture: RGBA8 upload region exceeds its source layout');
   }
 }
 
@@ -160,10 +151,11 @@ function engineOn<R extends TextureRecord, B>(
   function onDestroy(scene: DrawScene<R, B>): void { scenes.delete(scene); }
 
   function write(
-    record: R, data: Pixels2D, x = 0, y = 0, width = record.width, height = record.height, stride = width * 4, offset = 0,
+    record: R, data: Pixels2D, x = 0, y = 0, width = record.width, height = record.height,
+    bytesPerTexel = 4, stride = width * bytesPerTexel, offset = 0,
   ): void {
     renderer.writeTexture(record, data, x, y, width, height, stride, offset);
-    textureUploadBytes += width * height * 4;
+    textureUploadBytes += width * height * bytesPerTexel;
   }
 
   function owned(texture: Texture2D): R {
@@ -205,6 +197,7 @@ function engineOn<R extends TextureRecord, B>(
 
   return {
     backend: renderer.backend,
+    textureFormats: textureFormats2D,
     skippedBackends: Object.freeze(skipped.slice()),
     stats: {
       get frame() { return last.frame; },
@@ -268,7 +261,7 @@ function engineOn<R extends TextureRecord, B>(
         const buffer = renderer.createQuadBuffer(sceneMem, Math.max(4, capacity * QUAD_BYTES));
         const emissionBuffer = emission && capacity ? renderer.createQuadBuffer(sceneMem, capacity * 4) : null;
         const scene = new DrawScene(sceneMem, buffer, { r, g, b, a: 1 }, spriteCapacity, lineCapacity, textures, renderer.white, onDestroy,
-          blendMask, emissionBuffer, shapeStream);
+          blendMask, emissionBuffer, shapeStream, renderer);
         scenes.add(scene);
         return scene;
       } catch (error) {
@@ -276,14 +269,15 @@ function engineOn<R extends TextureRecord, B>(
         throw error;
       }
     },
-    createTexture({ width, height, data }) {
+    createTexture({ width, height, data, format = 'rgba8' }) {
       checkOpen();
       checkSize(width, height, limit);
-      if (data !== undefined) checkPixels(data, width, height);
-      const record = renderer.makeTexture(width, height);
+      const info = textureFormatInfo(format);
+      if (data !== undefined) checkTexturePixels(data, width, height, format);
+      const record = renderer.makeTexture(width, height, false, format);
       try {
-        if (data !== undefined) write(record, data);
-        const handle = Object.freeze({ width, height });
+        if (data !== undefined) write(record, data, 0, 0, width, height, info.bytesPerTexel);
+        const handle = Object.freeze({ width, height, format });
         textures.set(handle, record);
         return handle;
       } catch (error) {
@@ -295,7 +289,7 @@ function engineOn<R extends TextureRecord, B>(
       checkOpen();
       checkSize(width, height, canvasLimit);
       const record = renderer.makeTexture(width, height, true);
-      const handle = Object.freeze({ get width() { return record.width; }, get height() { return record.height; } });
+      const handle = Object.freeze({ get width() { return record.width; }, get height() { return record.height; }, format: 'rgba8' as const });
       textures.set(handle, record);
       return handle;
     },
@@ -312,14 +306,17 @@ function engineOn<R extends TextureRecord, B>(
     writeTexture(texture, data) {
       checkOpen();
       const record = owned(texture);
-      checkPixels(data, record.width, record.height);
-      write(record, data);
+      const format = record.format ?? 'rgba8', bytes = textureFormatInfo(format).bytesPerTexel;
+      checkTexturePixels(data, record.width, record.height, format);
+      write(record, data, 0, 0, record.width, record.height, bytes);
     },
     writeTextureRegion(texture, { x, y, width, height }, data, layout) {
       checkOpen();
-      const record = owned(texture), stride = layout?.bytesPerRow ?? width * 4, offset = layout?.offset ?? 0;
-      checkPixelRegion(record, x, y, width, height, data, stride, offset);
-      write(record, data, x, y, width, height, stride, offset);
+      const record = owned(texture), format = record.format ?? 'rgba8', bytes = textureFormatInfo(format).bytesPerTexel;
+      const stride = layout?.bytesPerRow ?? width * bytes, offset = layout?.offset ?? 0;
+      checkPixelRegion(record, x, y, width, height);
+      checkTexturePixelLayout(data, width, height, format, stride, offset);
+      write(record, data, x, y, width, height, bytes, stride, offset);
     },
     destroyTexture(texture) {
       checkOpen();

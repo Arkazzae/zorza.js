@@ -4,6 +4,8 @@
 
 import type { Backend } from '../gpu/backend.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
+import type { ColorMapBackend } from './color-map.ts';
+import type { TextureFormat2D } from './texture-formats.ts';
 import type { DrawScene, Pixels2D, TextureRecord } from './scene.ts';
 
 export interface RendererOptions2D {
@@ -11,7 +13,7 @@ export interface RendererOptions2D {
   timestamps?: boolean;
 }
 
-export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown> {
+export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown> extends ColorMapBackend<R> {
   readonly backend: Backend;
   /** The engine's root scope; scene scopes are its children. */
   readonly mem: GpuMemory;
@@ -34,7 +36,7 @@ export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown
   readonly gpuSamples: number;
   readonly gpuSampleFrame: number;
   /** A zero-filled RGBA texture. */
-  makeTexture(width: number, height: number, renderTarget?: boolean): R;
+  makeTexture(width: number, height: number, renderTarget?: boolean, format?: TextureFormat2D): R;
   /** Writes a validated rectangle; the caller may reuse `data` afterwards. */
   writeTexture(record: R, data: Pixels2D, x: number, y: number, width: number, height: number, stride: number, offset: number): void;
   releaseTexture(record: R): void;
