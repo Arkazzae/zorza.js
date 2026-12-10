@@ -8,7 +8,8 @@
 // The 13 taps, the tent and the metering grid are symmetric top to bottom, so the turned rows change nothing else.
 
 import { editText } from '../edit-text.ts';
-import { DOWN13_GLSL, POST_PASS_PREFIX as PREFIX } from './down13.glsl.ts';
+import { POST_PASS_PREFIX as PREFIX } from './down13.glsl.ts';
+import { DOWN13_GLSL } from './down13-kernel.glsl.ts';
 import { UP9_GLSL } from './up9.glsl.ts';
 
 export type BloomStage = 'first' | 'down' | 'up';
