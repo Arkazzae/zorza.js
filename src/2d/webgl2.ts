@@ -17,6 +17,8 @@ import { QUAD_BYTES, type DrawScene, type Pixels2D, type TextureRecord } from '.
 
 export interface GlTextureRecord extends TextureRecord {
   readonly texture: GlTexture;
+  readonly framebuffer: WebGLFramebuffer | null;
+  readback?: GlBuffer;
 }
 
 const ORIGIN_AND_X = 0, Y_AND_UV = 1, UV_SIZE = 2, TINT = 3;
@@ -84,6 +86,8 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
   const gl = record.gl, mem = createMemory();
   const programs: WebGLProgram[] = [];
   const arrays: WebGLVertexArrayObject[] = [];
+  const targetFrames = new Set<WebGLFramebuffer>();
+  const captureFences = new Set<WebGLSync>();
   let framebuffer: WebGLFramebuffer | null = null, sampler: WebGLSampler | null = null, target: GlTexture | null = null;
   const clear = new Float32Array(4);
 
@@ -93,9 +97,11 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
       for (const program of programs) gl.deleteProgram(program);
       for (const array of arrays) gl.deleteVertexArray(array);
       gl.deleteFramebuffer(framebuffer);
+      for (const target of targetFrames) gl.deleteFramebuffer(target);
+      for (const fence of captureFences) gl.deleteSync(fence);
       gl.deleteSampler(sampler);
     }
-    programs.length = 0; arrays.length = 0;
+    programs.length = 0; arrays.length = 0; targetFrames.clear(); captureFences.clear();
     framebuffer = null; sampler = null; target = null;
   }
 
@@ -143,9 +149,26 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
 
     const caps = record.caps, maxCanvasSize = Math.min(caps.maxTextureSize, caps.maxViewport);
 
-    function makeTexture(width: number, height: number): GlTextureRecord {
-      const texture = createGlTexture(record, mem, { label: '2d texture', width, height, internalFormat: gl.SRGB8_ALPHA8, bytesPerTexel: 4 });
-      return { width, height, texture, users: 0 };
+    function makeTexture(width: number, height: number, renderTarget = false): GlTextureRecord {
+      const texture = createGlTexture(record, mem, { label: '2d texture', width, height, internalFormat: gl.SRGB8_ALPHA8, bytesPerTexel: 4 },
+        renderTarget ? 'target' : 'texture');
+      if (!renderTarget) return { width, height, texture, framebuffer: null, users: 0 };
+      const target = gl.createFramebuffer();
+      try {
+        if (!target) throw new EngineError('2D WebGL 2 could not create a framebuffer');
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
+        const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+        if (status !== gl.FRAMEBUFFER_COMPLETE) throw new EngineError('2D WebGL 2 render target is incomplete');
+        targetFrames.add(target);
+        return { width, height, renderTarget, texture, framebuffer: target, users: 0 };
+      } catch (error) {
+        if (target) gl.deleteFramebuffer(target);
+        release(mem, texture);
+        throw error;
+      } finally {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
     }
 
     function writeTexture(
@@ -196,17 +219,22 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
       gpuPassMs: null, gpuSamples: 0, gpuSampleFrame: 0,
       makeTexture,
       writeTexture,
-      releaseTexture(texture) { release(mem, texture.texture); },
+      releaseTexture(texture) {
+        if (texture.framebuffer && targetFrames.delete(texture.framebuffer) && !record.lost) gl.deleteFramebuffer(texture.framebuffer);
+        release(mem, texture.texture);
+        if (texture.readback) release(mem, texture.readback);
+      },
       createQuadBuffer(sceneMem, bytes) {
         const buffer = createGlBuffer(record, sceneMem, '2d instances', bytes, gl.ARRAY_BUFFER);
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
         return buffer;
       },
-      draw(scene: DrawScene<GlTextureRecord, GlBuffer>, projection, upload) {
-        // The drawing buffer, not the canvas attributes: a browser may give a smaller buffer than asked for.
-        const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
-        fitTarget(width, height);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      draw(scene: DrawScene<GlTextureRecord, GlBuffer>, projection, upload, _frame, destination) {
+        // The drawing buffer can be smaller than the canvas attributes request.
+        const width = destination?.width ?? gl.drawingBufferWidth;
+        const height = destination?.height ?? gl.drawingBufferHeight;
+        if (!destination) fitTarget(width, height);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, destination?.framebuffer ?? framebuffer);
         gl.viewport(0, 0, width, height);
         const c = scene.clear;
         clear[0] = c.r; clear[1] = c.g; clear[2] = c.b; clear[3] = c.a;
@@ -215,7 +243,9 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
         if (upload > 0) gl.bufferSubData(gl.ARRAY_BUFFER, 0, scene.upload, 0, upload / 4);
         if (scene.batchCount > 0) {
           gl.useProgram(quad);
-          gl.uniform4f(camera, projection[0], projection[1], projection[2], projection[3]);
+          // Offscreen textures keep the top world row at v=0, just like uploaded textures.
+          const y = destination ? -1 : 1;
+          gl.uniform4f(camera, projection[0], y * projection[1], projection[2], y * projection[3]);
           gl.bindVertexArray(quadArray);
           gl.enable(gl.BLEND);
           for (let i = 0; i < scene.batchCount; i++) {
@@ -233,11 +263,47 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
         }
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        if (destination) {
+          gl.bindVertexArray(null);
+          return;
+        }
         gl.useProgram(present);
         gl.bindVertexArray(emptyArray);
         gl.bindTexture(gl.TEXTURE_2D, target!.handle);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.bindVertexArray(null);
+      },
+      async readTexture(target, out) {
+        const { width, height } = target;
+        const buffer = target.readback ??= createGlBuffer(record, mem, '2D capture readback', width * height * 4, gl.PIXEL_PACK_BUFFER);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer.handle);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        if (!fence) throw new EngineError('2D WebGL 2 could not create a capture fence');
+        captureFences.add(fence);
+        gl.flush();
+        try {
+          let status: GLenum;
+          do {
+            await new Promise<void>(resolve => setTimeout(resolve, 0));
+            if (mem.released) throw new EngineError('2D engine was destroyed');
+            if (record.lost || gl.isContextLost()) throw new EngineError('2D engine lost its WebGL 2 context');
+            status = gl.clientWaitSync(fence, 0, 0);
+          } while (status === gl.TIMEOUT_EXPIRED);
+          if (status === gl.WAIT_FAILED) throw new EngineError('2D WebGL 2 capture fence failed');
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer.handle);
+          try {
+            gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, out, 0, width * height * 4);
+          } finally {
+            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+          }
+          return out;
+        } finally {
+          if (captureFences.delete(fence) && !record.lost && !gl.isContextLost()) gl.deleteSync(fence);
+        }
       },
       destroy() {
         releaseScope(mem);

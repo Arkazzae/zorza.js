@@ -53,9 +53,9 @@ async function main(): Promise<void> {
     engine.writeTexture(live, pixels);
     engine.render(scene, camera);
   }
-  const at = (px: Uint8ClampedArray, x: number, y: number, w: number): number[] => { const o = (y * w + x) * 4; return [px[o], px[o + 1], px[o + 2]]; };
+  const at = (px: Uint8ClampedArray | Uint8Array, x: number, y: number, w: number): number[] => { const o = (y * w + x) * 4; return [px[o], px[o + 1], px[o + 2]]; };
   const near = (a: number[], b: number[], tol = 1): boolean => a.every((v, k) => Math.abs(v - b[k]) <= tol);
-  let px = readCanvas(canvas);
+  const px = await engine.capture(scene, camera, { width: W, height: H });
   const one = {
     stackA: [at(px, 40, 40, W), blend([[0, 255, 0, 1], [255, 0, 0, 0.5]])],
     stackB: [at(px, 100, 40, W), blend([[255, 0, 0, 1], [0, 255, 0, 0.5], [255, 0, 0, 0.5]])],
@@ -73,10 +73,10 @@ async function main(): Promise<void> {
   const mark = { x: 130, y: 80 };
   scene.addSprite({ texture: green, x: mark.x - 4, y: mark.y - 4, width: 8, height: 8, layer: 4 });
   for (let k = 0; k < 3; k++, f++) engine.render(scene, snapped);
-  px = readCanvas(canvas);
+  const snappedPixels = readCanvas(canvas);
   check('dpr 1.5: backing size', canvas.width === Math.round(W * 1.5) && canvas.height === Math.round(H * 1.5), { width: canvas.width, height: canvas.height });
   const s = engine.worldToScreen(snapped, mark.x, mark.y, { x: 0, y: 0 });
-  const hit = at(px, Math.floor(s.x * 1.5), Math.floor(s.y * 1.5), canvas.width);
+  const hit = at(snappedPixels, Math.floor(s.x * 1.5), Math.floor(s.y * 1.5), canvas.width);
   probes['dpr1.5 mark'] = hit;
   check('dpr 1.5: the sprite at a world point draws where worldToScreen puts it', near(hit, [0, 255, 0]), { screen: `${s.x},${s.y}`, hit: hit.join() });
   const w = engine.screenToWorld(snapped, s.x, s.y, { x: 0, y: 0 });
@@ -84,7 +84,7 @@ async function main(): Promise<void> {
   // The snap: the world origin lands on a physical pixel.
   const o = engine.worldToScreen(snapped, 0, 0, { x: 0, y: 0 });
   check('dpr 1.5: the snapped origin is on the pixel grid', Math.abs(o.x * 1.5 - Math.round(o.x * 1.5)) < 1e-6 && Math.abs(o.y * 1.5 - Math.round(o.y * 1.5)) < 1e-6, { origin: `${o.x},${o.y}` });
-  const stackA = at(px, Math.floor(engine.worldToScreen(snapped, 40, 40, { x: 0, y: 0 }).x * 1.5), Math.floor(engine.worldToScreen(snapped, 40, 40, { x: 0, y: 0 }).y * 1.5), canvas.width);
+  const stackA = at(snappedPixels, Math.floor(engine.worldToScreen(snapped, 40, 40, { x: 0, y: 0 }).x * 1.5), Math.floor(engine.worldToScreen(snapped, 40, 40, { x: 0, y: 0 }).y * 1.5), canvas.width);
   probes['dpr1.5 stackA'] = stackA;
   check('dpr 1.5: the blend holds when zoomed', near(stackA, one.stackA[1]), { got: stackA.join() });
   // The sandbox homes in landscape and fills the height in portrait; a marker is its cell inspector.

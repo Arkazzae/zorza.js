@@ -154,3 +154,69 @@ test('WebGL 2 2D: context loss is reported once, keeps the context restorable an
   next.destroy();
   assert.equal(canvas.listeners, 0);
 });
+
+test('2D targets reject a feedback loop, retain their handle when resized and release every resource', async () => {
+  const { fake, engine } = await rig();
+  const camera = engine.createCamera(), source = engine.createScene(), sink = engine.createScene();
+  const start = engine.stats.targetBytes;
+  const target = engine.createRenderTarget(17, 15);
+  assert.equal(engine.stats.targetBytes, start + 17 * 15 * 4);
+  const marker = sink.addSprite({ texture: target });
+  assert.throws(() => engine.render(sink, camera, target), /destination/);
+  assert.throws(() => engine.destroyTexture(target), /referenced/);
+  fake.calls.length = 0;
+  engine.render(source, camera, target);
+  assert.deepEqual(fake.named('viewport').at(-1)?.slice(1), [0, 0, 17, 15]);
+  assert.equal(fake.named('drawArrays').length, 0);
+  assert.throws(() => engine.resizeRenderTarget(target, 0, 4), /dimensions/);
+  engine.resizeRenderTarget(target, 12, 12);
+  assert.equal(target.width, 12);
+  assert.equal(target.height, 12);
+  assert.equal(engine.stats.targetBytes, start + 12 * 12 * 4);
+  engine.render(sink, camera);
+  assert.equal(engine.stats.visibleItems, 1);
+  sink.remove(marker);
+  engine.destroyTexture(target);
+  assert.equal(engine.stats.targetBytes, start);
+  engine.destroy();
+  assert.equal(fake.live.size, 0);
+});
+
+test('capture waits asynchronously, supports concurrent captures, and reuses a completed target', async () => {
+  const { fake, engine } = await rig();
+  const camera = engine.createCamera(), scene = engine.createScene();
+  const options = { width: 15, height: 7 };
+  const out = new Uint8Array(15 * 7 * 4);
+  fake.calls.length = 0;
+  const first = engine.capture(scene, camera, { ...options, out });
+  const second = engine.capture(scene, camera, options);
+  assert.equal(fake.named('readPixels').length, 2);
+  assert.equal(fake.named('getBufferSubData').length, 0);
+  assert.equal(fake.named('createTexture').length, 2);
+  engine.resize(100, 100, 1.25);
+  assert.equal(await first, out);
+  assert.equal((await second).length, out.length);
+  assert.equal(fake.named('getBufferSubData').length, 2);
+  assert.equal(fake.named('deleteSync').length, 2);
+  await engine.capture(scene, camera, options);
+  assert.equal(fake.named('createTexture').length, 2);
+  assert.equal(fake.named('deleteTexture').length, 1);
+  await assert.rejects(engine.capture(scene, camera, { ...options, out: new Uint8Array(4) }), /output buffer/);
+
+  const pending = engine.capture(scene, camera, options);
+  engine.destroy();
+  await assert.rejects(pending, /destroyed/);
+  assert.equal(fake.live.size, 0);
+});
+
+test('capture awaiting a WebGL fence rejects on context loss', async () => {
+  const { fake, canvas, engine } = await rig();
+  const scene = engine.createScene(), camera = engine.createCamera();
+  const pending = engine.capture(scene, camera, { width: 10, height: 10 });
+  fake.lost = true;
+  canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+  await assert.rejects(pending, /lost its WebGL 2 context/);
+  assert.equal(fake.named('getBufferSubData').length, 0);
+  assert.equal(engine.stats.targetBytes, 64 * 48 * 4);
+  engine.destroy();
+});

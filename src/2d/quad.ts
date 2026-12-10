@@ -40,6 +40,7 @@ fn fragment(in: Vertex) -> @location(0) vec4f {
 
 export async function createQuadPipeline(cache: PipelineCache, format: GPUTextureFormat): Promise<{
   pipeline: GPURenderPipeline;
+  targetPipeline: GPURenderPipeline;
   frameLayout: GPUBindGroupLayout;
   textureLayout: GPUBindGroupLayout;
 }> {
@@ -53,8 +54,8 @@ export async function createQuadPipeline(cache: PipelineCache, format: GPUTextur
   const layout = pipelineLayout(cache, '2d pipeline', [frameLayout, textureLayout]);
   const module = shaderModule(cache, '2d quads', QUAD_SHADER);
   const blend: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' };
-  const [pipeline] = await Promise.all([
-    renderPipeline(cache, '2d quads', {
+  function forFormat(output: GPUTextureFormat) {
+    return renderPipeline(cache, `2d quads ${output}`, {
       layout,
       vertex: {
         module, entryPoint: 'vertex', buffers: [{
@@ -67,9 +68,9 @@ export async function createQuadPipeline(cache: PipelineCache, format: GPUTextur
           ],
         }],
       },
-      fragment: { module, entryPoint: 'fragment', targets: [{ format, blend: { color: blend, alpha: blend } }] },
-    }),
-    shaderChecks(cache),
-  ]);
-  return { pipeline, frameLayout, textureLayout };
+      fragment: { module, entryPoint: 'fragment', targets: [{ format: output, blend: { color: blend, alpha: blend } }] },
+    });
+  }
+  const [pipeline, targetPipeline] = await Promise.all([forFormat(format), forFormat('rgba8unorm-srgb'), shaderChecks(cache)]);
+  return { pipeline, targetPipeline, frameLayout, textureLayout };
 }
