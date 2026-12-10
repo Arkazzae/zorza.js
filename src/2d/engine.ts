@@ -10,6 +10,7 @@ import {
   checkTexturePixelLayout, checkTexturePixels, textureFormatInfo, textureFormats2D, type TextureFormat2D,
 } from './texture-formats.ts';
 import type { Renderer2D } from './renderer.ts';
+import { buildChunkedSurface, type ChunkedSurface2D, type ChunkedSurfaceOptions2D } from './chunked-surface.ts';
 import { blendCode, SHAPE_BYTES, ShapeBatch } from './shapes.ts';
 import { DrawScene, QUAD_BYTES, validColor, type Pixels2D, type Scene2D, type SceneOptions2D, type Texture2D,
   type Region2D, type TextureOptions2D, type TextureRecord } from './scene.ts';
@@ -71,6 +72,7 @@ export interface Engine2D {
   readonly textureFormats: Readonly<Record<TextureFormat2D, boolean>>;
   readonly lost: boolean;
   createScene(options?: SceneOptions2D): Scene2D;
+  createChunkedSurface(scene: Scene2D, options: ChunkedSurfaceOptions2D): ChunkedSurface2D;
   createCamera(options?: CameraOptions2D): Camera2D;
   createTexture(options: TextureOptions2D): Texture2D;
   /** Creates an offscreen render target that can be sampled by sprites. */
@@ -195,7 +197,7 @@ function engineOn<R extends TextureRecord, B>(
     return upload + renderer.draw(scene, projection, upload, last.frame + 1, target, pixelWorld);
   }
 
-  return {
+  const engine: Engine2D = {
     backend: renderer.backend,
     textureFormats: textureFormats2D,
     skippedBackends: Object.freeze(skipped.slice()),
@@ -268,6 +270,10 @@ function engineOn<R extends TextureRecord, B>(
         releaseScope(sceneMem);
         throw error;
       }
+    },
+    createChunkedSurface(scene, options) {
+      checkOpen();
+      return buildChunkedSurface(engine, ownedScene(scene), options, limit, () => destroyed || renderer.lost);
     },
     createTexture({ width, height, data, format = 'rgba8' }) {
       checkOpen();
@@ -445,4 +451,5 @@ function engineOn<R extends TextureRecord, B>(
       renderer.destroy();
     },
   };
+  return engine;
 }
