@@ -212,15 +212,15 @@ export function compressedBytes(src: CompressedLevels): number {
 
 /**
  * A WebGL buffer of `size` bytes bound to `target` (ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER, UNIFORM_BUFFER) and
- * left bound there. Its storage is allocated now with DYNAMIC_DRAW and filled later with bufferSubData.
+ * left bound there. Its default usage is DYNAMIC_DRAW. Readback buffers can specify STREAM_READ.
  */
-export function createGlBuffer(owner: GlOwner, mem: GpuMemory, label: string, size: number, target: GLenum): GlBuffer {
+export function createGlBuffer(owner: GlOwner, mem: GpuMemory, label: string, size: number, target: GLenum, usage: GLenum = owner.gl.DYNAMIC_DRAW): GlBuffer {
   checkOpen(mem, label);
   const gl = owner.gl, handle = gl.createBuffer();
   if (handle === null) throw new EngineError(`${label}: WebGL could not create a buffer (context lost?)`);
   const bytes = Math.max(16, align4(size));
   gl.bindBuffer(target, handle);
-  gl.bufferData(target, bytes, gl.DYNAMIC_DRAW);
+  gl.bufferData(target, bytes, usage);
   const buffer: GlBuffer = { label, gl, handle, size: bytes, destroy: () => { if (!owner.lost) gl.deleteBuffer(handle); } };
   return record(mem, buffer, COUNT_BUFFER, bytes);
 }
