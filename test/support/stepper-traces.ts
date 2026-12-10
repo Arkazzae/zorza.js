@@ -50,6 +50,24 @@ export function runStepperTraces(): ReturnType<typeof replayPhysics2D> {
       checkFraction(stepper);
     }
     check(cells > 0, 'sandbox simulation ran');
+    let ms = 0, ticksInBudgetedFrame = 0, cost = 1;
+    const budgeted = new Stepper({ rate: 60, maxSteps, tempo, budgetMs: 5, now: () => ms }, () => {
+      cells = ((cells << 1) ^ (cells >>> 1)) & 0xff;
+      ms += cost;
+      ticksInBudgetedFrame++;
+    });
+    for (let frame = 0; frame < sandboxTrace.length; frame++) {
+      ticksInBudgetedFrame = 0;
+      cost = frame === 3 ? 7 : 1;
+      const count = budgeted.advance(sandboxTrace[frame]);
+      check(count === ticksInBudgetedFrame, 'budgeted sandbox callback count');
+      checkFraction(budgeted);
+      if (frame === 3) {
+        check(count === 1, `budgeted sandbox ${tempo}×: stall steps`);
+        check(Math.abs(budgeted.droppedTime - (droppedSteps + 2) * stepSeconds) < 1e-12,
+          `budgeted sandbox ${tempo}×: dropped time`);
+      }
+    }
   }
 
   let wallMs = 0, budgetTicks = 0, tickCostMs = 7;
@@ -65,11 +83,23 @@ export function runStepperTraces(): ReturnType<typeof replayPhysics2D> {
   check(budget.fraction === 0 && budget.droppedTime === 0, 'budget backlog is empty after recovery');
 
   for (const fps of [30, 60, 120]) {
-    const direct = platformer(), fixed = platformer();
+    const direct = platformer(), fixed = platformer(), budgeted = platformer();
     const stepper = new Stepper({ rate: 60, maxSteps }, () => fixed.world.stepFixed());
+    let ms = 0, cost = 1;
+    const limited = new Stepper({ rate: 60, maxSteps, budgetMs: 5, now: () => ms }, () => {
+      budgeted.world.stepFixed();
+      ms += cost;
+    });
     const directPose = new Float64Array(3), fixedPose = new Float64Array(3);
     for (let frame = 0; frame < fps * 3; frame++) {
       const dt = frame === fps ? 0.25 : 1 / fps;
+      cost = frame === fps ? 7 : 1;
+      const limitedSteps = limited.advance(dt);
+      checkFraction(limited);
+      if (frame === fps) {
+        check(limitedSteps === 1, `budgeted platformer ${fps} fps: stall steps`);
+        check(Math.abs(limited.droppedTime - (dt - 2 * stepSeconds)) < 1e-12, `budgeted platformer ${fps} fps: dropped time`);
+      }
       check(stepper.advance(dt) === direct.world.step(dt), `platformer ${fps} fps frame ${frame}: step count`);
       check(stepper.droppedTime === direct.world.stats.droppedTime, `platformer ${fps} fps frame ${frame}: dropped time`);
       checkFraction(stepper);
