@@ -324,6 +324,26 @@ export async function idleGpuSample(): Promise<number | null> {
   return v.length ? median(v) : null;
 }
 
+/** Sample a closed-browser interval so the strict runners can wait out foreign load. */
+export async function measureQuietMachine(seconds: number, threshold: { foreignCores: number; idleGpu: number }) {
+  const started = procTimes();
+  const linux = process.platform === 'linux' ? startLinuxProbe() : null;
+  await sleep(seconds * 1000);
+  const cpu = foreignCpu(started, procTimes(), '\0no-profile');
+  const idleGpu = linux ? linux.idleGpuPercent() : await idleGpuSample();
+  const telemetry = await linux?.finish();
+  const limits = powerLimits();
+  const reasons: string[] = [];
+  if (cpu.cores > threshold.foreignCores) {
+    const busiest = cpu.top.slice(0, 3).map(process => `${process.command} ${process.cores}`).join(', ');
+    reasons.push(`other processes use ${cpu.cores} CPU cores (${busiest})`);
+  }
+  if (idleGpu !== null && idleGpu > threshold.idleGpu) reasons.push(`the GPU is ${idleGpu} % busy`);
+  if (limits) reasons.push(`power: ${limits}`);
+  if (telemetry) reasons.push(...linuxDirtyReasons(telemetry));
+  return { quiet: reasons.length === 0, reasons, foreignCores: cpu.cores, top: cpu.top, idleGpu, limits };
+}
+
 export interface LaunchMachine {
   idleGpuPercent: number | null;
   limits: string | null;

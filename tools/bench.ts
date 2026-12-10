@@ -50,7 +50,7 @@ import {
   STANDARD_FRAME_SCENES, isLoadScene, type LoadScene, type GateMargins, type GateReport, type GateRun,
 } from './bench/gate.ts';
 import {
-  foreignCpu, idleGpuSample, linuxDirtyReasons, powerLimits, procTimes, startLinuxProbe, trackMachine, workingSmClocks,
+  linuxDirtyReasons, measureQuietMachine, powerLimits, startLinuxProbe, trackMachine, workingSmClocks,
   type LaunchMachine, type ProbePhase, type SmClocks,
 } from './bench/machine.ts';
 import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench/trees.ts';
@@ -200,28 +200,11 @@ function dirtyReasons(r: Run, best: Best): string[] {
   return out;
 }
 
-/** The machine right now, over `seconds`: every process except this one counts. */
-async function machineNow(seconds: number): Promise<{ quiet: boolean; reasons: string[]; foreignCores: number; top: { command: string; cores: number }[]; idleGpu: number | null; limits: string | null }> {
-  const t0 = procTimes();
-  const linux = process.platform === 'linux' ? startLinuxProbe() : null;
-  await sleep(seconds * 1000);
-  const f = foreignCpu(t0, procTimes(), '\0no-profile');
-  const idleGpu = linux ? linux.idleGpuPercent() : await idleGpuSample();
-  const telemetry = await linux?.finish();
-  const limits = powerLimits();
-  const reasons: string[] = [];
-  if (f.cores > CLEAN.foreignCores) reasons.push(`other processes use ${f.cores} CPU cores (${f.top.slice(0, 3).map(t => `${t.command} ${t.cores}`).join(', ')})`);
-  if (idleGpu !== null && idleGpu > CLEAN.idleGpu) reasons.push(`the GPU is ${idleGpu} % busy`);
-  if (limits) reasons.push(`power: ${limits}`);
-  if (telemetry) reasons.push(...linuxDirtyReasons(telemetry));
-  return { quiet: reasons.length === 0, reasons, foreignCores: f.cores, top: f.top, idleGpu, limits };
-}
-
 /** Wait with Chrome closed so background work can finish before calibration or retry. */
-async function waitForQuiet(seconds: number, sampleSeconds: number, note: (message: string) => void): Promise<Awaited<ReturnType<typeof machineNow>>> {
+async function waitForQuiet(seconds: number, sampleSeconds: number, note: (message: string) => void): Promise<Awaited<ReturnType<typeof measureQuietMachine>>> {
   const deadline = performance.now() + seconds * 1000;
   for (;;) {
-    const state = await machineNow(sampleSeconds);
+    const state = await measureQuietMachine(sampleSeconds, CLEAN);
     if (state.quiet) return state;
     const reason = state.reasons.join('; ');
     if (performance.now() >= deadline) throw new StopRun(`--strict: the machine did not become quiet within ${seconds} s: ${reason}`);
