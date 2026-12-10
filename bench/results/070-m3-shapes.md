@@ -4,4 +4,4 @@ The [shape fixture](../../examples/2d-shape-check/main.ts) ran against the candi
 
 The disabled stock fixture matched `v0.6.0` byte for byte on each backend. It used seven draw calls, and target memory was 0 bytes on WebGPU and 921,600 bytes on WebGL 2. Both reported zero texture writes and late compiles in the captured frame. [0.6.0 baseline](070-baseline.md)
 
-Node tests rebuilt batches across 600 frames with the same backing store and checked overflow and packed input. The outline capture reports are correctness evidence. Paired timings for rebuilt shapes and the three-layer blend workloads still require validation on the release machine.
+Node tests rebuilt batches across 600 frames with the same backing store and checked overflow and packed input. A warmed loop rebuilding 2,000 debug segments and one arrow measured 5.813 bytes per frame before collection, below the probe's 8-byte tolerance. The outline capture reports are correctness evidence. Paired timings for rebuilt shapes and the three-layer blend workloads still require validation on the release machine.
