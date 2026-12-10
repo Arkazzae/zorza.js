@@ -19,3 +19,14 @@ for backend in webgpu webgl2; do
   done
 done
 ```
+
+## WebGPU render-pass timestamps
+
+The separate timestamp diagnostic runs the exact-output board at each size on Apple M5, Chrome 158.0.8127.36, forced WebGPU Metal. Each variant completed 72 samples. Times exclude upload and presentation. The battery-powered launches do not qualify for the performance gate.
+
+| Output | Colour map | 0.6.0 RGBA |
+|---|---:|---:|
+| 448 × 252 | 0.066 ms | below the timestamp resolution |
+| 896 × 504 | 0.459 ms | 0.066 ms |
+
+The colour map performs its data and palette lookups in the render pass. [Raw GPU diagnostic](070-2d-data-gpu-diagnostic.json)
