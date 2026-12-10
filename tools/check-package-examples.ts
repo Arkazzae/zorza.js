@@ -1,4 +1,4 @@
-// Run the public 2D examples in a throwaway npm consumer, against the installed package's exports.
+// Run the public renderer examples in a throwaway npm consumer, against the installed package's exports.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -24,8 +24,14 @@ const demos = [
   { id: 'surfaces', page: '2d-worlds', params: { fixture: '1' }, size: '640x360' },
   { id: 'shapes', page: '2d-shape-check', params: {}, size: '448x224' },
   { id: 'bloom', page: '2d-bloom-check', params: {}, size: '448x224' },
+  { id: 'weather', page: 'weather-map', params: {}, size: '960x600' },
 ] as const;
 const publicImports = {
+  '../../src/engine.js': 'zorzajs',
+  '../../src/index.js': 'zorzajs',
+  '../../src/scene/orbit.js': 'zorzajs',
+  '../../src/asset/primitives.js': 'zorzajs/geometry',
+  '../../src/asset/mesh-builder.js': 'zorzajs/geometry',
   '../../src/2d/index.js': 'zorzajs/2d',
   '../../src/core/index.js': 'zorzajs/core',
   '../../src/physics2d/index.js': 'zorzajs/physics2d',
@@ -44,7 +50,7 @@ try {
   run('npm', ['install', '--ignore-scripts', '--no-fund', '--no-audit', tarball], consumer);
   const consumerRoot = await realpath(consumer);
   const npmPackage = await realpath(join(consumer, 'node_modules/zorzajs'));
-  const exports = Object.values(publicImports);
+  const exports = [...new Set(Object.values(publicImports))];
   const resolved = JSON.parse(run(process.execPath, ['--input-type=module', '-e',
     `process.stdout.write(JSON.stringify(Object.fromEntries(${JSON.stringify(exports)}.map(name => [name, import.meta.resolve(name)]))));`,
   ], consumer)) as Record<string, string>;
@@ -56,7 +62,10 @@ try {
   }
 
   const pages = Array.from(new Set(demos.map(demo => `examples/${demo.page}`)));
-  await build({ root, outDir: compiled, dirs: pages });
+  await build({ root, outDir: compiled, dirs: [...pages, 'examples/lifecycle'] });
+  const lifecycleDir = join(consumer, 'examples/lifecycle');
+  await mkdir(lifecycleDir, { recursive: true });
+  await cp(join(compiled, 'examples/lifecycle/harness.js'), join(lifecycleDir, 'harness.js'));
   for (const page of pages) {
     const src = join(compiled, page), dest = join(consumer, page);
     await cp(src, dest, { recursive: true });
@@ -78,8 +87,10 @@ try {
       const params = new URLSearchParams({ ...demo.params, backend });
       const result = run(process.execPath, [join(root, 'tools/shot.ts'), '--root', consumer, '--mode', 'plain',
         '--page', page, '--size', demo.size, '--frames', '2', '--url-params', params.toString(), '--out', screenshot], root);
-      const capture = JSON.parse(result) as { ok: boolean; backend: { selected: string }; gpuErrors: { count: number } };
-      if (!capture.ok || capture.backend?.selected !== backend || capture.gpuErrors?.count) {
+      const capture = JSON.parse(result) as {
+        ok: boolean; backend?: { selected: string }; gpuErrors?: { count: number }; stats?: { backend?: string };
+      };
+      if (!capture.ok || (capture.backend?.selected ?? capture.stats?.backend) !== backend || capture.gpuErrors?.count) {
         throw new Error(`${file} did not complete on ${backend}`);
       }
       await writeFile(join(output, `${file}.json`), JSON.stringify({ ...capture, packageHash, installedExports: imports }, null, 2) + '\n');
