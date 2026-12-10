@@ -5,7 +5,8 @@ import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifec
 
 const params = new URLSearchParams(location.search);
 const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
-const tier = params.get('tier') === 'low' ? 'low' : 'medium';
+const requestedTier = params.get('tier');
+const tier = requestedTier === 'low' || requestedTier === 'high' ? requestedTier : 'medium';
 const canvas = document.createElement('canvas');
 canvas.width = 256;
 canvas.height = 192;
@@ -119,6 +120,84 @@ async function glassFixture(engine: Engine, size: VolumeDesc['size']): Promise<v
   scene.destroy();
 }
 
+async function fadeFixture(engine: Engine): Promise<void> {
+  const shape = box(0.65, 0.65, 0.02);
+  const size = { width: 32, height: 32, depth: 32 };
+  const density = new Uint8Array(32 ** 3).fill(210);
+  const scene = await engine.createScene({
+    meshes: [buildMesh({ name: 'sprite', positions: shape.positions, indices: shape.indices, normals: shape.normals })],
+    materials: [
+      { name: 'blue blend', unlit: true, baseColorFactor: [0, 0, 0.8, 0.65], alphaMode: 'blend', volumeFade: true },
+      { name: 'blue additive', unlit: true, baseColorFactor: [0, 0, 0.8, 0.65], alphaMode: 'additive', volumeFade: true },
+    ],
+  }, {
+    ambient: { sky: [0, 0, 0], ground: [0, 0, 0] },
+    volumes: [{ size, position: [0, 0, 0], halfSize: [1, 1, 1], density,
+      medium: { scattering: [0, 0, 0], extinction: 0.6, emission: [0.5, 0, 0] } }],
+  });
+  scene.envIntensity = 0;
+  scene.clearColor.fill(0);
+  const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 20 });
+  check('volume reports blended coverage support', scene.volumeCaps?.fade === true, { fade: scene.volumeCaps?.fade ?? false });
+  let frame = 0;
+  for (const [material, label] of ['alpha', 'additive'].entries()) {
+    const sprite = scene.spawn(0, { materials: [material] });
+    const samples = [];
+    for (const z of [1.3, 0, -1.3]) {
+      density[frame] += 1;
+      scene.setPosition(sprite, 0, 0, z);
+      engine.frame(scene, camera, frame++ * 16);
+      scene.writeVolume(0, density);
+      engine.frame(scene, camera, frame++ * 16);
+      if (frame === 4) {
+        const uploaded = engine.stats.uploadBytes;
+        engine.frame(scene, camera, frame++ * 16);
+        const bytes = uploaded - engine.stats.uploadBytes;
+        check('32³ smoke uploads one byte per cell', bytes === density.length, { bytes });
+      }
+      samples.push(sample(readCanvas(canvas), canvas.width / 2, canvas.height / 2)[2]);
+    }
+    check(`volume attenuates ${label} sprites behind its entry`,
+      samples[0] > 170 && samples[0] > samples[1] + 20 && samples[1] > samples[2] + 15, { samples: JSON.stringify(samples) });
+    scene.despawn(sprite);
+  }
+  scene.destroy();
+}
+
+async function particleFadeFixture(engine: Engine, size: VolumeDesc['size']): Promise<void> {
+  const scene = await engine.createScene({ meshes: [] }, {
+    ambient: { sky: [0, 0, 0], ground: [0, 0, 0] },
+    particles: [
+      { name: 'mist sprite', capacity: 1, maxEmitters: 1, life: 3, size: 1, color: [0, 0, 0.8, 0.65],
+        blend: 'premultiplied', volumeFade: true },
+      { name: 'flare sprite', capacity: 1, maxEmitters: 1, life: 3, size: 1, color: [0, 0, 0.8, 0.65],
+        blend: 'additive', volumeFade: true, soft: 0.1 },
+    ],
+    volumes: [{ size, position: [0, 0, 0], halfSize: [1, 1, 1],
+      density: new Uint8Array(size.width * size.height * size.depth).fill(210),
+      medium: { scattering: [0, 0, 0], extinction: 0.6, emission: [0.5, 0, 0] } }],
+  });
+  scene.envIntensity = 0;
+  scene.clearColor.fill(0);
+  const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 20 });
+  const particles = scene.particles;
+  if (particles === null) throw new Error('particle system missing from volume scene');
+  let frame = 0;
+  for (const kind of ['mist sprite', 'flare sprite']) {
+    const samples = [];
+    for (const z of [1.3, 0, -1.3]) {
+      const emitter = particles.addEmitter(kind, { position: [0, 0, z] });
+      particles.burst(emitter, 1);
+      engine.frame(scene, camera, frame++ * 16);
+      samples.push(sample(readCanvas(canvas), canvas.width / 2, canvas.height / 2)[2]);
+      particles.removeEmitter(emitter, true);
+    }
+    check(`volume attenuates ${kind} particles behind its entry`,
+      samples[0] > 170 && samples[0] > samples[1] + 20 && samples[1] > samples[2] + 15, { samples: JSON.stringify(samples) });
+  }
+  scene.destroy();
+}
+
 async function main(): Promise<void> {
   const engine = await createEngine(canvas, { tier, backend, fixedDt: 1 / 60 });
   engine.post.directOutput = false;
@@ -169,6 +248,10 @@ async function main(): Promise<void> {
     { history: engine.stats.taa.historyFrames });
   if (params.has('shadow')) await shadowFixture(engine, size);
   if (params.has('glass')) await glassFixture(engine, size);
+  if (params.has('fade')) {
+    await fadeFixture(engine);
+    await particleFadeFixture(engine, size);
+  }
   if (params.has('locals')) {
     const taa = engine.post.taa;
     engine.post.taa = false;

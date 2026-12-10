@@ -33,9 +33,17 @@ export function pushDraw(list: DrawList, pipeline: number, bindGroup: number, ge
   list.count++;
 }
 
+export interface DrawTargets {
+  opaque: GPUBindGroup | null;
+  fade: GPUBindGroup | null;
+  glass: GPUBindGroup | null;
+}
+
 /** Everything a list refers to by index. */
 export interface DrawResources {
   pipelines: PipelineTable;
+  /** Group 3 used by a variant in scenes that have volume-faded blends. */
+  bindCoverage?: (encoder: GPURenderPassEncoder | GPURenderBundleEncoder, variant: number, targets: DrawTargets) => void;
   materialBindGroups: GPUBindGroup[];
   frameBindGroup: GPUBindGroup;
   drawBindGroup: GPUBindGroup;

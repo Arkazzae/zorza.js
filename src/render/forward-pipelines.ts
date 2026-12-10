@@ -31,7 +31,7 @@
 // asynchronous.
 
 import { PipelineTable } from './pipeline-table.ts';
-import { FRAME_DIRECT, FRAME_TYPICAL, FRAME_VOLUME_GLASS, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
+import { FRAME_DIRECT, FRAME_TYPICAL, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
 import forwardWgsl, {
   forwardModuleName, forwardModuleWgsl, loadImpostorText, MODULE_ADDITIVE, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_MORPH, MODULE_PLACED,
   MODULE_CLEARCOAT, MODULE_DISPERSION, MODULE_IMPOSTOR, MODULE_GLASS, MODULE_GLASS_FALLBACK, MODULE_SECONDARY_UV, MODULE_SPECULAR, MODULE_STRETCH,
@@ -39,13 +39,13 @@ import forwardWgsl, {
 import { fail } from '../core/assert.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import {
-  CLEARCOAT_TEXTURES, DRAW_GROUP, FRAME_GROUP, GLASS_TEXTURES, hookTextureBindings, MATERIAL_GROUP, MATERIAL_GROUP_HOOK, MORPH_DRAW_GROUP, SPECULAR_TEXTURES, TARGETS_GROUP, VOLUME_GLASS_GROUP, layoutEntries,
+  CLEARCOAT_TEXTURES, DRAW_GROUP, FRAME_GROUP, GLASS_TEXTURES, hookTextureBindings, MATERIAL_GROUP, MATERIAL_GROUP_HOOK, MORPH_DRAW_GROUP, SPECULAR_TEXTURES, TARGETS_GROUP, VOLUME_GLASS_GROUP, VOLUME_FADE_GROUP, layoutEntries,
 } from './bindings.ts';
 import { SECONDARY_UV_LAYOUT, vertexBufferLayout } from './vertex-layout.ts';
 import {
   ALPHA_BLEND, ALPHA_MASK, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_MIRROR, FEATURE_MORPH,
   FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_ALL, FEATURE_IMPOSTOR, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP, GROUP_CLEARCOAT,
-  FEATURE_DISPERSION, FEATURE_GLASS, FEATURE_GLASS_FALLBACK, FEATURE_TRANSMISSION_MAP, FEATURE_THICKNESS_MAP,
+  FEATURE_DISPERSION, FEATURE_GLASS, FEATURE_GLASS_FALLBACK, FEATURE_VOLUME_FADE, FEATURE_TRANSMISSION_MAP, FEATURE_THICKNESS_MAP,
   FEATURE_SECONDARY_UV, FEATURE_STRETCH, FEATURE_TEXTURES, GROUP_GLASS, GROUP_HOOK, GROUP_HOOK_TEXTURES_SHIFT, GROUP_SPECULAR, hookGroupOf,
   SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_WEIGHT_MAP, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT,
   UVX_ALL, UVX_EMISSIVE, UVX_NORMAL, UVX_ORM, featureSpecular, groupFeatures,
@@ -118,12 +118,16 @@ export function specularMaterialLayout(fp: ForwardPipelines): GPUBindGroupLayout
 }
 
 /** The pipeline layout of a variant: group 1 of its group features, group 2 the morph draw group for a mesh with morph targets. */
-function pipelineLayoutFor(fp: ForwardPipelines, features: number, morph: boolean, targets: boolean, volumeGlass: boolean): GPUPipelineLayout {
-  if (features === 0) return morph ? (ensureMorphLayouts(fp), fp.morphLayout!) : fp.layout;
-  const name = `forward${morph ? '.morph' : ''}${groupSuffix(features)}${targets ? (volumeGlass ? '.volume-glass' : '.targets') : ''}`;
+function pipelineLayoutFor(fp: ForwardPipelines, features: number, morph: boolean, targets: boolean, volumeGlass: boolean, volumeFade: boolean): GPUPipelineLayout {
+  if (features === 0 && !volumeFade) return morph ? (ensureMorphLayouts(fp), fp.morphLayout!) : fp.layout;
+  const name = `forward${morph ? '.morph' : ''}${groupSuffix(features)}${targets ? (volumeGlass ? '.volume-glass' : '.targets') : volumeFade ? '.volume-fade' : ''}`;
   const layouts = [fp.frameLayout, materialLayoutFor(fp, features), morph ? ensureMorphLayouts(fp) : fp.drawLayout];
   if (targets) layouts.push(bindGroupLayout(fp.cache, volumeGlass ? 'forward.volume-glass' : 'forward.targets',
     layoutEntries(volumeGlass ? VOLUME_GLASS_GROUP : TARGETS_GROUP)));
+  if (volumeFade) {
+    // Group 2 remains the mesh's draw layout, including for a plain untextured material.
+    layouts.push(bindGroupLayout(fp.cache, 'forward.volume-fade', layoutEntries(VOLUME_FADE_GROUP)));
+  }
   return pipelineLayout(fp.cache, name, layouts);
 }
 
@@ -133,7 +137,7 @@ function groupSuffix(features: number): string {
 }
 
 export interface ForwardPipelines {
-  volumeGlassText?: (text: string, fog: boolean) => string;
+  volumeText?: typeof import('../../shaders/volume-glass.wgsl.ts');
   readonly frameLayout: GPUBindGroupLayout;
   readonly materialLayout: GPUBindGroupLayout;
   readonly drawLayout: GPUBindGroupLayout;
@@ -210,17 +214,19 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   const stretch = (word & FEATURE_STRETCH) !== 0, mirror = (word & FEATURE_MIRROR) !== 0;
   const textures = set & TEX_ALL, placed = (set & UVX_ALL) !== 0, unlit = (set & UNLIT) !== 0;
   const volumeGlass = glass && !glassFallback && (frame & FRAME_VOLUME_GLASS) !== 0;
+  const volumeFade = (word & FEATURE_VOLUME_FADE) !== 0 && (frame & FRAME_VOLUME_FADE) !== 0;
   const features = moduleFeatures(word), extended = (features & MODULE_EXTENDED) !== 0;
   // The frame set's constants go in after every other edit (forward-frame.ts), so set 0 compiles the text of before.
   const frameName = frameSetName(frame);
-  const moduleName = `${forwardModuleName(features)}${hook !== null ? `.hook${hook.id}` : ''}${frameName}`;
+  const moduleName = `${forwardModuleName(features)}${hook !== null ? `.hook${hook.id}` : ''}${volumeFade ? '.volume-fade' : ''}${frameName}`;
   // The text is built only when the cache has no module of that name: the cache keeps modules, not their text.
   const forwardText = (): string => {
     const text = forwardModuleWgsl(features);
-    if (volumeGlass) return fp.volumeGlassText!(text, fog);
-    return hook === null ? text : shader !== null
+    if (volumeGlass) return fp.volumeText!.volumeGlassWgsl(text, fog);
+    const composed = hook === null ? text : shader !== null
       ? hookTools().shaders.shaderForwardWgsl(text, shader)
       : hookTools().hooks.hookForwardWgsl(text, hook);
+    return volumeFade ? fp.volumeText!.volumeFadeWgsl(composed, fog, additive) : composed;
   };
   const module = hook === null && features === 0 && frame === FRAME_TYPICAL ? fp.module
     : fp.cache.shaderModules.get(moduleName) ?? shaderModule(fp.cache, moduleName, frameSpecializedWgsl(forwardText(), frame, moduleName));
@@ -233,7 +239,7 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   const alpha = ((base % 6) / 2) | 0;
   const doubleSided = base & 1;
   // Texture set ALL keeps the names the base variants always had; the name is made from the features, not the number.
-  const name = `forward.${vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][alpha]}.${doubleSided ? 'double' : 'back'}.${colorFormat}.x${fp.sampleCount}${set === TEX_ALL ? '' : `.t${set}`}${colors ? '.vc' : ''}${specular ? `.s${specular}` : ''}${morph ? '.morph' : ''}${stretch ? '.stretch' : ''}${mirror ? '.mirror' : ''}${fog ? '.fog' : ''}${additive ? '.additive' : ''}${word & FEATURE_BASE_UV ? '.baseuv' : ''}${displayColor ? '.srgb' : ''}${glass ? `.glass${(word >> 13) & 3}${glassFallback ? '.fallback' : ''}` : ''}${secondaryUv ? '.uv1' : ''}${word & FEATURE_DISPERSION ? '.dispersion' : ''}${word & FEATURE_CLEARCOAT ? `.cc${(word & FEATURE_CLEARCOAT_ALL) >>> 17}` : ''}${hook !== null ? `.hook-${hook.name}` : ''}${frameName}`;
+  const name = `forward.${vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][alpha]}.${doubleSided ? 'double' : 'back'}.${colorFormat}.x${fp.sampleCount}${set === TEX_ALL ? '' : `.t${set}`}${colors ? '.vc' : ''}${specular ? `.s${specular}` : ''}${morph ? '.morph' : ''}${stretch ? '.stretch' : ''}${mirror ? '.mirror' : ''}${fog ? '.fog' : ''}${additive ? '.additive' : ''}${word & FEATURE_BASE_UV ? '.baseuv' : ''}${displayColor ? '.srgb' : ''}${glass ? `.glass${(word >> 13) & 3}${glassFallback ? '.fallback' : ''}` : ''}${secondaryUv ? '.uv1' : ''}${word & FEATURE_DISPERSION ? '.dispersion' : ''}${word & FEATURE_CLEARCOAT ? `.cc${(word & FEATURE_CLEARCOAT_ALL) >>> 17}` : ''}${hook !== null ? `.hook-${hook.name}` : ''}${volumeFade ? '.volume-fade' : ''}${frameName}`;
   // The placement, extended and specular constants exist only in their modules; naming one the module lacks is an
   // error. Each is given to the stage that reads it: VERTEX_COLOR to the vertex stage, the others to the fragment stage.
   const placements = placed ? { UVX_NORMAL: set & UVX_NORMAL ? 1 : 0, UVX_ORM: set & UVX_ORM ? 1 : 0, UVX_EMISSIVE: set & UVX_EMISSIVE ? 1 : 0 } : {};
@@ -253,7 +259,7 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   return renderPipeline(fp.cache, name, {
     // A vertex hook with parameters reads the material's hook block in the vertex stage, and a hook's textures are
     // bound after the engine's (materials.ts hookGroupOf).
-    layout: pipelineLayoutFor(fp, groupFeatures(word) | (hook !== null ? hookGroupOf(hook) : 0), morph, glass && !glassFallback, volumeGlass),
+    layout: pipelineLayoutFor(fp, groupFeatures(word) | (hook !== null ? hookGroupOf(hook) : 0), morph, glass && !glassFallback, volumeGlass, volumeFade),
     vertex: {
       module,
       entryPoint: shader !== null ? (vlayout === LAYOUT_SKINNED ? 'vs_shader_skinned' : 'vs_shader_static')
@@ -269,8 +275,8 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
       entryPoint: shader !== null ? (alpha === ALPHA_BLEND ? 'fs_shader_blend' : alpha === ALPHA_MASK ? 'fs_shader_mask' : 'fs_shader_opaque')
         : alpha === ALPHA_BLEND ? (additive ? 'fs_additive' : 'fs_blend') : alpha === ALPHA_MASK ? 'fs_mask' : 'fs_opaque',
       // A definition's entry points read none of the engine's material constants.
-      constants: shader !== null ? {} : features !== 0
-        ? { ...maps, ...placements, ...(extended ? { UNLIT: unlit ? 1 : 0 } : {}), ...specularMaps, ...glassMaps, ...coatMaps, ...(volumeGlass ? { VOLUME_DIVISOR: fp.sampleCount === 1 ? 4 : 2 } : {}) }
+      constants: shader !== null ? {} : (features !== 0 || volumeFade)
+        ? { ...maps, ...placements, ...(extended ? { UNLIT: unlit ? 1 : 0 } : {}), ...specularMaps, ...glassMaps, ...coatMaps, ...((volumeGlass || volumeFade) ? { VOLUME_DIVISOR: fp.sampleCount === 1 ? 4 : 2 } : {}) }
         : maps,
       targets: [{ format: colorFormat, blend: alpha === ALPHA_BLEND ? PREMULTIPLIED : undefined }],
     },

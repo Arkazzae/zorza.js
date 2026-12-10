@@ -612,11 +612,17 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           if (v.program !== program) {
             program = v.program;
             gl.useProgram(program.program);
-            if (v.volumeGlass) {
+            if ((scene.volumeMode & 2) !== 0 && v.exactGlass) {
+              gl.activeTexture(gl.TEXTURE0 + UNIT_OPAQUE_COLOR);
+              gl.bindTexture(gl.TEXTURE_2D, targets.opaque!.handle);
+              gl.bindSampler(UNIT_OPAQUE_COLOR, opaqueSampler);
+            }
+            if (v.volumeCoverage) {
               const coverage = scene.volumes!.coverage!;
-              gl.activeTexture(gl.TEXTURE0 + UNIT_VOLUME_COLOR);
+              const colorUnit = v.volumeCoverage === 1 ? UNIT_VOLUME_COLOR : UNIT_OPAQUE_COLOR;
+              gl.activeTexture(gl.TEXTURE0 + colorUnit);
               gl.bindTexture(gl.TEXTURE_2D, coverage[0]);
-              gl.bindSampler(UNIT_VOLUME_COLOR, null);
+              gl.bindSampler(colorUnit, null);
               gl.activeTexture(gl.TEXTURE0 + UNIT_VOLUME_INTERVAL);
               gl.bindTexture(gl.TEXTURE_2D, coverage[1]);
               gl.bindSampler(UNIT_VOLUME_INTERVAL, null);
@@ -1014,7 +1020,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // Part A's depth for a part-B reader (a soft particle in view, or the request), where the tier keeps scene depth.
       const wantsDepth = (req.depth || (fx !== null && fx.wantsDepth)) && softCapable();
       const capture = req.force || req.depth || req.show || wantsDepth || (glassInView && !req.skipBlended);
-      const split = knobs.opaqueColor === 'exact' && (capture || drawVolumes);
+      const split = knobs.opaqueColor === 'exact' && (capture || drawVolumes || (scene.volumeMode & 2) !== 0);
       const opaque = split && capture ? fitOpaque() : null, shown = req.show ? opaque : null;
 
       // The main pass: every dynamic draw, opaque then blended (the list's order), into the render size's sub-rectangle.
@@ -1091,7 +1097,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (!skip && scene.roughGlass !== null && programs.glassMip !== null && roughGlassVisible(dyn, scene.roughGlass)) {
           drawGlassMips(opaque!, rw, rh);
         }
-        if (drawVolumes || (glassInView && scene.volumeGlass)) {
+        if (drawVolumes || ((scene.volumeMode & 2) !== 0 || (glassInView && (scene.volumeMode & 1) !== 0))) {
           volumes!.draw(targets, rw, rh, drawFbo!, emptyVao!, opaqueDepth?.handle ?? null, scene.ambientCube.lit, volumeHistoryFrames);
         }
         // What the glass refracts (forward.glsl.ts refractedColor), bound before part B.
@@ -1292,7 +1298,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           const scene = await buildGlScene(host, sceneMem, content, options, environment);
           if (options.volumes?.length) {
             const { createGlVolumePass } = await import('./volume-pass.ts');
-            scene.volumes = createGlVolumePass(record, sceneMem, knobs, floatColor, frame, scene, options.volumes, scene.volumeGlass);
+            scene.volumes = createGlVolumePass(record, sceneMem, knobs, floatColor, frame, scene, options.volumes, scene.volumeMode);
             programs.linked += scene.volumes.programCount;
           }
           // The temporal antialiasing movers' programs the scene's instances need (gl/taa.ts), linked with it.

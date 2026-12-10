@@ -3,7 +3,10 @@ import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, sh
 import { createBuffer, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import type { Camera } from '../scene/camera.ts';
-import { VOLUME_GLASS_GROUP, layoutEntries } from './bindings.ts';
+import { VOLUME_GLASS_GROUP, VOLUME_FADE_GROUP, layoutEntries } from './bindings.ts';
+import type { DrawResources } from './draw-list.ts';
+import { variantWord, type FeatureTable } from './forward-variants.ts';
+import { FEATURE_GLASS, FEATURE_VOLUME_FADE } from './materials.ts';
 import type { ClusterLights } from './cluster-lights.ts';
 import { F_CAMERA, F_TIME } from './frame-uniforms.ts';
 import type { Renderer } from './renderer.ts';
@@ -17,6 +20,7 @@ export interface GpuVolumes {
   readonly fields: readonly VolumeField<GpuVolumeDensity>[];
   uploadBytes: number;
   readonly caps: VolumeCapabilities;
+  fadeGroup?: () => GPUBindGroup;
   glassGroup?: (opaque: GPUTextureView, sampler: GPUSampler) => GPUBindGroup;
   prepare(camera: Camera): boolean;
   draw(encoder: GPUCommandEncoder, targets: RenderTargets, inSplit: boolean): void;
@@ -30,9 +34,10 @@ const EMPTY_INTERVAL = [-65504, 0, 0, 0];
 
 export async function createGpuVolumePass(
   renderer: Renderer, memory: GpuMemory, outputFormat: GPUTextureFormat, lighting: VolumeLighting & { lights: { buffer: GPUBuffer }; clusters: ClusterLights },
-  ambientCube: GPUTextureView, shadowAtlas: GPUTextureView, descriptors: readonly VolumeDesc[], coverageEnabled = false,
+  ambientCube: GPUTextureView, shadowAtlas: GPUTextureView, descriptors: readonly VolumeDesc[], glass = false, fade = false,
 ): Promise<GpuVolumes> {
   const { device, cache, knobs } = renderer;
+  const coverageEnabled = glass || fade;
   const fields = descriptors.map((desc) => new VolumeField(desc, createGpuVolumeDensity(device, memory, desc.size),
     desc.detail === undefined ? null : createGpuVolumeDensity(device, memory, desc.detail.size)));
   const visibility = createVolumeVisibility(fields.length);
@@ -144,7 +149,7 @@ export async function createGpuVolumePass(
   let rg: GPUTexture | null = null, metadata: GPUTexture | null = null;
   let coverageColor: GPUTexture | null = null, coverageDepth: GPUTexture | null = null;
   const coverageViews: [GPUTextureView, GPUTextureView] = [null!, null!];
-  let glassGroup: GPUBindGroup | null = null, glassOpaque: GPUTextureView | null = null;
+  let fadeGroup: GPUBindGroup | null = null, glassGroup: GPUBindGroup | null = null, glassOpaque: GPUTextureView | null = null;
   let compositeGroup: GPUBindGroup | null = null, depthView: GPUTextureView | null = null;
   let width = 0, height = 0;
   const frame: VolumeFrame = {
@@ -189,7 +194,7 @@ export async function createGpuVolumePass(
       marchAttachments[0].view = rg.createView();
       marchAttachments[1].view = metadata.createView();
       if (coverageEnabled) {
-        glassGroup = null;
+        glassGroup = fadeGroup = null;
         coverageColor = createTexture(device, memory, { ...desc, label: 'volume coverage radiance' }, true);
         coverageDepth = createTexture(device, memory, { ...desc, label: 'volume coverage interval' }, true);
         coverageAttachments[0].view = coverageViews[0] = coverageColor.createView();
@@ -242,11 +247,19 @@ export async function createGpuVolumePass(
   }
 
   return {
-    fields, caps: { hdr: outputFormat === 'rgba16float' || outputFormat === 'rg11b10ufloat', receiveShadows: shadowMaps, glass: coverageEnabled,
+    fields, caps: { hdr: outputFormat === 'rgba16float' || outputFormat === 'rg11b10ufloat', receiveShadows: shadowMaps, glass, fade,
       beforeBlended: knobs.opaqueColor === 'exact' },
     uploadBytes: descriptors.reduce((total, desc, i) => total + (desc.density === undefined ? 0 : fields[i].density.write(desc.density))
       + (desc.detail === undefined ? 0 : fields[i].detail!.write(desc.detail.density)), 0),
-    ...(coverageEnabled ? { glassGroup(opaque: GPUTextureView, sampler: GPUSampler): GPUBindGroup {
+    ...(fade ? { fadeGroup(): GPUBindGroup {
+      return fadeGroup ??= device.createBindGroup({
+        label: 'volume fade', layout: bindGroupLayout(cache, 'forward.volume-fade', layoutEntries(VOLUME_FADE_GROUP)),
+        entries: [
+          { binding: 2, resource: coverageViews[0] }, { binding: 3, resource: coverageViews[1] },
+        ],
+      });
+    } } : {}),
+    ...(glass ? { glassGroup(opaque: GPUTextureView, sampler: GPUSampler): GPUBindGroup {
       if (glassGroup === null || opaque !== glassOpaque) {
         glassOpaque = opaque;
         glassGroup = device.createBindGroup({
@@ -320,5 +333,13 @@ export async function createGpuVolumePass(
         }
       }
     },
+  };
+}
+
+export function volumeDrawBinding(features: FeatureTable): NonNullable<DrawResources['bindCoverage']> {
+  return (encoder, variant, targets) => {
+    const word = variantWord(features, variant);
+    const group = word & FEATURE_VOLUME_FADE ? targets.fade : word & FEATURE_GLASS ? targets.glass ?? targets.opaque : null;
+    if (group !== null) encoder.setBindGroup(3, group);
   };
 }

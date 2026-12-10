@@ -1,3 +1,4 @@
+import type { DrawTargets } from './draw-list.ts';
 // Main scene pass: opaque + mask (visible static chunks' bundles, then dynamic
 // draws), then blend (visible chunks' blend bundles far to near, then
 // back-to-front dynamic draws), all in one MSAA pass that resolves into the
@@ -86,6 +87,7 @@ export interface ForwardPass {
   targetsLayout: GPUBindGroupLayout | null;
   targetsSampler: GPUSampler | null;
   targetsGroup: GPUBindGroup | null;
+  drawTargets: DrawTargets;
   targetsView: GPUTextureView | null;
   /** The depth resolve run between the parts (the post chain's), on frames with opaqueDepth. */
   depthResolve: DepthResolvePass | null;
@@ -138,7 +140,7 @@ export function initForwardPass(timestampWrites: GPURenderPassTimestampWrites | 
     copySize: { width: 1, height: 1, depthOrArrayLayers: 1 },
     batches: [], pending: [],
     split: false, captureOpaque: false, opaqueDepth: false, glassMips: null, skipBlended: false, timerMask: 0,
-    targetsLayout: null, targetsSampler: null, targetsGroup: null, targetsView: null, depthResolve: null, shown: null, late: null,
+    targetsLayout: null, targetsSampler: null, targetsGroup: null, drawTargets: { opaque: null, glass: null, fade: null }, targetsView: null, depthResolve: null, shown: null, late: null,
     lines: null, volumes: null, lineDraws: 0,
   };
 }
@@ -338,19 +340,22 @@ function executeSplit(
   pass.volumes?.draw(encoder, t, true);
   const b = encoder.beginRenderPass(pass.descB);
   setSceneViewport(b, t);
-  const group = !pass.captureOpaque ? null
-    : pass.volumes?.glassGroup?.(pass.targetsView!, pass.targetsSampler!) ?? pass.targetsGroup;
+  const bindings = pass.drawTargets;
+  bindings.opaque = pass.captureOpaque ? pass.targetsGroup : null;
+  bindings.glass = pass.captureOpaque ? pass.volumes?.glassGroup?.(pass.targetsView!, pass.targetsSampler!) ?? null : null;
+  bindings.fade = pass.volumes?.fadeGroup?.() ?? null;
+  const group = bindings.glass ?? bindings.opaque;
   if (group !== null) b.setBindGroup(3, group);
   if (!pass.skipBlended) {
     // The glass first: solids that read opaqueColor and write depth, so a blended item behind a pane is hidden.
-    triangles += encodeDraws(b, dyn.list, dyn.glassStart, dyn.opaqueEnd, dynResources);
+    triangles += encodeDraws(b, dyn.list, dyn.glassStart, dyn.opaqueEnd, dynResources, bindings);
     if (pass.lines !== null) pass.lineDraws += pass.lines.ops.encodeLines(pass.lines, b, 'translucent');
     const pending = pass.pending;
     for (let i = 0; i < vis.blendCount; i++) pending[i] = world.blendBundles[vis.blend[i]]![0];
     executeBatched(b, pass, vis.blendCount);
     // Executing bundles clears the pass's bindings.
     if (vis.blendCount > 0 && group !== null) b.setBindGroup(3, group);
-    triangles += encodeDraws(b, dyn.list, dyn.opaqueEnd, dyn.list.count, dynResources);
+    triangles += encodeDraws(b, dyn.list, dyn.opaqueEnd, dyn.list.count, dynResources, bindings);
     if (pass.late !== null) pass.late.encode(b, t, pass.opaqueDepth);
   }
   b.end();

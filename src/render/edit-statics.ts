@@ -19,7 +19,7 @@ import { freeRange, type ArenaRange } from './arena-pages.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import type { MeshDesc } from './content-types.ts';
 import { prepareBundleBatches } from './forward-pass.ts';
-import { FEATURE_GLASS, type MaterialSet } from './materials.ts';
+import { FEATURE_GLASS, FEATURE_VOLUME_FADE, type MaterialSet } from './materials.ts';
 import { hookMeshProblem } from './hook-streams.ts';
 import { buildMeshArena, type GeometryTable } from './meshes.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
@@ -75,7 +75,7 @@ export async function prepareStatics(
   const added = descs.map((d, k) => {
     const s = resolveStatic(d), i = first + k;
     const why = staticAxes(s.scale) !== null ? 'has a per-axis scale'
-        : content[s.mesh]?.submeshes.some((sm, j) => (materials.featuresOf[s.materials?.[j] ?? sm.material] & FEATURE_GLASS) !== 0) ? 'has a glass material'
+        : content[s.mesh]?.submeshes.some((sm, j) => (materials.featuresOf[s.materials?.[j] ?? sm.material] & (FEATURE_GLASS | FEATURE_VOLUME_FADE)) !== 0) ? 'has a glass or volume-faded material'
           : null;
     if (why !== null) fail(`scene edit: static ${i} ${why}, which an edit does not place yet; place it at createScene`);
     // A hooked material on a mesh without the vertex attributes its hook reads, as createScene refuses it.
@@ -88,7 +88,7 @@ export async function prepareStatics(
     return s;
   });
   for (const i of plan.removeStatics) {
-    if (st.chunks.spawned.has(i)) fail(`scene edit: static ${i} is drawn as a dynamic instance (glass), which an edit does not remove yet`);
+    if (st.chunks.spawned.has(i)) fail(`scene edit: static ${i} is drawn as a dynamic instance (glass or volume fade), which an edit does not remove yet`);
   }
   // Read from the set as the edit leaves it: a slot it gives a material, or one past a grown set's old room.
   const noCast = st.noCast === null ? null : (m: number): boolean => st.noCast!(materials, m);

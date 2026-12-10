@@ -134,6 +134,7 @@ export const FEATURE_CLEARCOAT_ALL = FEATURE_CLEARCOAT | FEATURE_CLEARCOAT_MAP |
  * pbr.w (an impostor has no normal scale or occlusion of its own). A material without one keeps its word.
  */
 export const FEATURE_IMPOSTOR = 1 << 21;
+export const FEATURE_VOLUME_FADE = 1 << 22;
 
 /** The impostor bit of a material's word. */
 export function impostorFeatures(m: MaterialDesc): number {
@@ -217,7 +218,8 @@ function featuresOfPlacement(m: MaterialDesc, p: MaterialPlacement, fog: FogSpac
   return texturesOfPlacement(m, p) | (materialSpecular(m) << FEATURE_SPECULAR_SHIFT)
     | (fog !== null && m.fog !== false ? FEATURE_FOG : 0) | (fog === 'srgb' ? FEATURE_DISPLAY_COLOR : 0)
     | (m.alphaMode === 'additive' ? FEATURE_ADDITIVE : 0) | (p.base !== null ? FEATURE_BASE_UV : 0)
-    | glassFeatures(m, glassFallback) | clearcoatFeatures(m) | impostorFeatures(m);
+    | glassFeatures(m, glassFallback) | clearcoatFeatures(m) | impostorFeatures(m)
+    | (m.volumeFade && m.shader === undefined && (m.alphaMode === 'blend' || m.alphaMode === 'additive') && !hasGlass(m) ? FEATURE_VOLUME_FADE : 0);
 }
 
 /** The geometry's half of the feature words of the materials drawn on a mesh: vertex colours and morph targets. */
@@ -1369,7 +1371,7 @@ export function materialGroupKeys(
   // And the hook: the sort key holds no feature index, so a hooked material whose group would match a plain one's (a
   // hook without textures or vertex parameters) needs a group of its own, or both draw in one run with one pipeline.
   const hookKey = m.hook !== undefined ? `|h:${m.hook}` : '';
-  const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey + coatKey + impostorKey + hookKey;
+  const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey + coatKey + impostorKey + hookKey + (word & FEATURE_VOLUME_FADE ? '|vf' : '');
   return [key, fullKey];
 }
 

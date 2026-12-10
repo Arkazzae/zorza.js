@@ -28,6 +28,8 @@ export const FRAME_ENV_LEGACY = 16;
 export const FRAME_DIRECT = 32;
 /** Glass in this scene samples the volume transport targets between the two main passes. */
 export const FRAME_VOLUME_GLASS = 64;
+/** Opt-in blended items sample transport for the part of the ray in front of them. */
+export const FRAME_VOLUME_FADE = 128;
 
 /**
  * The frame set of a typical scene: up to 64 lights (a cluster grid), a light that casts, no lightmaps and the default

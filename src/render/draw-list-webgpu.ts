@@ -4,7 +4,7 @@
 
 import { BASE_VARIANTS, CUSTOM_VARIANT_FIRST } from './forward-variants.ts';
 import { FEATURE_SECONDARY_UV } from './materials.ts';
-import { DRAW_FIELDS, D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, type DrawList, type DrawResources } from './draw-list.ts';
+import { DRAW_FIELDS, D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, type DrawList, type DrawResources, type DrawTargets } from './draw-list.ts';
 
 const INDEX_FORMATS: GPUIndexFormat[] = ['uint16', 'uint32'];
 
@@ -20,19 +20,21 @@ const INDEX_FORMATS: GPUIndexFormat[] = ['uint16', 'uint32'];
  * Returns the triangle count.
  */
 export function encodeDraws(
-  enc: GPURenderPassEncoder | GPURenderBundleEncoder, list: DrawList, begin: number, end: number, r: DrawResources,
+  enc: GPURenderPassEncoder | GPURenderBundleEncoder, list: DrawList, begin: number, end: number, r: DrawResources, targets?: DrawTargets,
 ): number {
   if (end <= begin) return 0;
   enc.setBindGroup(0, r.frameBindGroup);
   enc.setBindGroup(2, r.drawBindGroup);
   const d = list.data, g = r.geometry;
   // The vertex and index slots bound (GeometryTable.vertexSlot, indexSlot): a row's layout and index format on page 0.
+  const bindCoverage = targets === undefined ? undefined : r.bindCoverage;
   let pipeline = -1, bindGroup = -1, vertexSlot = -1, indexSlot = -1, triangles = 0, morph = false, secondarySlot = -1;
   for (let i = begin; i < end; i++) {
     const o = i * DRAW_FIELDS;
     const p = d[o + D_PIPELINE], b = d[o + D_BIND_GROUP], geo = d[o + D_GEOMETRY];
     if (p !== pipeline) {
       enc.setPipeline(r.pipelines.get(p)!); pipeline = p;
+      bindCoverage?.(enc, p, targets!);
       if ((g.morph[geo] !== 0) !== morph) { morph = !morph; enc.setBindGroup(2, morph ? r.morphDrawBindGroup! : r.drawBindGroup); }
       // A hook's pipeline draws one layout, so its stream is bound with the pipeline (a secondary UV set's slot,
       // which a hooked mesh cannot have).

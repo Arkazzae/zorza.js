@@ -39,24 +39,28 @@ export async function createParticles(r: Renderer, rs: RenderScene, descs: reado
   const system = createParticleSystem(kinds, rs.dynamic, r.stats.particles, writer, gpu.pipelineNames) as ParticleSystem;
   (system as { encode: SceneEffects['encode'] }).encode = (p, targets, depth) => {
     const st = system.debug;
-    if (st !== null) encodeDraws(st, gpu, p, targets, depth);
+    if (st !== null) encodeDraws(st, gpu, p, targets, depth, rs.volumes?.fadeGroup);
   };
   return system;
 }
 
 /** The frame's draws at the end of the main pass (forward-pass.ts LateDraws). */
-function encodeDraws(st: SystemState, gpu: ParticleGpu, p: GPURenderPassEncoder, t: RenderTargets, depth: boolean): void {
+function encodeDraws(st: SystemState, gpu: ParticleGpu, p: GPURenderPassEncoder, t: RenderTargets, depth: boolean, fadeGroup?: () => GPUBindGroup): void {
   const n = st.drawN;
   if (n === 0) return;
   p.setBindGroup(0, gpu.frameGroup);
   const softOk = depth && t.sceneDepthView !== null && gpu.depthLayout !== null;
-  let lastKind = -1, lastPipeline: GPURenderPipeline | null = null, depthBound = false;
+  let lastKind = -1, lastPipeline: GPURenderPipeline | null = null, depthBound = false, fadeBound = false;
   for (let i = 0; i < n; i++) {
     const slot = st.drawSlot[i], k = st.kindOf[slot], kg = gpu.kinds[k];
     const soft = softOk && kg.softPipeline !== null;
     if (soft && !depthBound) {
       p.setBindGroup(2, depthGroupFor(gpu, t.sceneDepthView!));
       depthBound = true;
+    }
+    if (kg.volumeFade && !fadeBound) {
+      p.setBindGroup(3, fadeGroup!());
+      fadeBound = true;
     }
     const pipeline = soft ? kg.softPipeline! : kg.pipeline;
     if (pipeline !== lastPipeline) { p.setPipeline(pipeline); lastPipeline = pipeline; }

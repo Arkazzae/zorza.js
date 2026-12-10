@@ -61,6 +61,8 @@ export interface VolumeCapabilities {
   readonly receiveShadows: boolean;
   /** Refracting glass in this scene includes volume transport. */
   readonly glass: boolean;
+  /** Blended items can opt in to transport between the viewer and each fragment. */
+  readonly fade: boolean;
   /** The volume pass runs before blended surfaces. */
   readonly beforeBlended: boolean;
 }
