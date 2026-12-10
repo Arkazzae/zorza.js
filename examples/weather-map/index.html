@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weather map · Zorza</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; font: 15px system-ui, sans-serif; background: #10191c; color: #e9eee7; }
+  * { box-sizing: border-box; }
+  body { margin: 0; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  button, select, input { font: inherit; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid #e6d294; outline-offset: 3px; }
+  #toggle { position: absolute; z-index: 1; top: 16px; right: 16px; padding: 8px 12px; color: inherit; background: #202b2c; border: 1px solid #62726e; cursor: pointer; }
+  #weather { position: absolute; inset: 0 0 0 auto; width: min(320px, 44vw); padding: 64px 18px 22px;
+    background: #192526; border-left: 1px solid #576763; overflow: auto; }
+  h1 { margin: 0 0 24px; font-size: clamp(20px, 3vw, 30px); letter-spacing: -0.035em; font-weight: 560; }
+  label { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 8px; }
+  input[type=range], select { width: 100%; margin: 0 0 24px; accent-color: #b7c8a9; }
+  select { padding: 7px; color: inherit; border: 1px solid #62726e; background: #202b2c; }
+  #error { display: none; position: absolute; inset: 16px auto auto 16px; max-width: 90vw; padding: 12px; color: white; background: #4a211a; white-space: pre-wrap; }
+  @media (max-width: 600px) {
+    #weather { inset: auto 0 0; width: 100%; max-height: 48vh; padding: 18px; border-left: 0; border-top: 1px solid #576763; }
+    h1 { margin-bottom: 16px; }
+    input[type=range], select { margin-bottom: 12px; }
+  }
+</style>
+<canvas aria-label="Interactive relief map showing clouds and ground mist"></canvas>
+<button id="toggle" type="button" aria-controls="weather" aria-expanded="true">Hide weather</button>
+<aside id="weather">
+  <h1>Weather map</h1>
+  <label for="cloud">Cloud cover <output id="cloud-value" for="cloud">65%</output></label>
+  <input id="cloud" type="range" min="0" max="100" value="65">
+  <label for="mist">Ground mist <output id="mist-value" for="mist">55%</output></label>
+  <input id="mist" type="range" min="0" max="100" value="55">
+  <label for="projection">Projection</label>
+  <select id="projection">
+    <option value="perspective">Perspective</option>
+    <option value="orthographic">Orthographic</option>
+  </select>
+</aside>
+<pre id="error" role="alert"></pre>
+<script type="module" src="./main.js"></script>
+</html>
