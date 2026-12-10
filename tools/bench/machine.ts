@@ -1,7 +1,22 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
+
+/** Thermal or power limits the OS reports (macOS pmset), or null when none. */
+export function powerLimits(): string | null {
+  if (process.platform !== 'darwin') return null;
+  const t = spawnSync('pmset', ['-g', 'therm'], { encoding: 'utf8' }).stdout ?? '';
+  const b = spawnSync('pmset', ['-g', 'batt'], { encoding: 'utf8' }).stdout ?? '';
+  const g = spawnSync('pmset', ['-g'], { encoding: 'utf8' }).stdout ?? '';
+  const out: string[] = [];
+  const speed = /CPU_Speed_Limit\s*=\s*(\d+)/.exec(t);
+  if (speed && Number(speed[1]) < 100) out.push(`CPU speed limited to ${speed[1]} %`);
+  if (/thermal warning level\s*[:=]\s*[1-9]/i.test(t)) out.push('thermal warning');
+  if (/Battery Power/.test(b)) out.push('on battery');
+  if (/lowpowermode\s+1/.test(g)) out.push('low power mode');
+  return out.length ? out.join(', ') : null;
+}
 
 const GPU_SAMPLE_MS = 100;
 const GAMESCOPE_SAMPLE_MS = 1000;

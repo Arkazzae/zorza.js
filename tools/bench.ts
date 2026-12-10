@@ -49,7 +49,7 @@ import {
   FRAME_METRICS, LOAD_METRIC, LOAD_SCENES, MAC_RELEASE_MANIFEST, metricsFor, releaseMetrics, RENDER_COMPARISONS,
   STANDARD_FRAME_SCENES, isLoadScene, type LoadScene, type GateMargins, type GateReport, type GateRun,
 } from './bench/gate.ts';
-import { linuxDirtyReasons, startLinuxProbe, workingSmClocks, type LinuxTelemetry, type ProbePhase, type SmClocks } from './bench/machine.ts';
+import { linuxDirtyReasons, powerLimits, startLinuxProbe, workingSmClocks, type LinuxTelemetry, type ProbePhase, type SmClocks } from './bench/machine.ts';
 import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench/trees.ts';
 import { chromeFlagsFor, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, zorzaBackendParams } from './bench/engines.ts';
 import { build } from './build.ts';
@@ -203,21 +203,6 @@ async function idleGpuSample(): Promise<number | null> {
   const v: number[] = [];
   for (let i = 0; i < 4; i++) { const u = gpuUtilization(); if (u !== null) v.push(u); await sleep(120); }
   return v.length ? median(v) : null;
-}
-
-/** Thermal or power limits the OS reports (macOS pmset), or null when none. */
-function powerLimits(): string | null {
-  if (process.platform !== 'darwin') return null;
-  const t = spawnSync('pmset', ['-g', 'therm'], { encoding: 'utf8' }).stdout ?? '';
-  const b = spawnSync('pmset', ['-g', 'batt'], { encoding: 'utf8' }).stdout ?? '';
-  const g = spawnSync('pmset', ['-g'], { encoding: 'utf8' }).stdout ?? '';
-  const out: string[] = [];
-  const speed = /CPU_Speed_Limit\s*=\s*(\d+)/.exec(t);
-  if (speed && Number(speed[1]) < 100) out.push(`CPU speed limited to ${speed[1]} %`);
-  if (/thermal warning level\s*[:=]\s*[1-9]/i.test(t)) out.push('thermal warning');
-  if (/Battery Power/.test(b)) out.push('on battery');
-  if (/lowpowermode\s+1/.test(g)) out.push('low power mode');
-  return out.length ? out.join(', ') : null;
 }
 
 interface LaunchMachine {
