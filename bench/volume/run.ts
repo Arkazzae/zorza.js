@@ -1,0 +1,144 @@
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { build } from '../../tools/build.ts';
+import { cleanTimingLaunchWhenQuiet, readTimingHealth } from '../../tools/bench/browser-gate-health.ts';
+import { judgePairedRatios, noiseMargin, pairedRatio } from '../../tools/bench/gate.ts';
+import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
+import type { Extension } from './extensions.ts';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const { values } = parseArgs({ options: {
+  case: { type: 'string', default: 'cloud1080' },
+  backend: { type: 'string', default: 'webgpu' },
+  tier: { type: 'string', default: 'medium' },
+  reps: { type: 'string', default: '9' },
+  slices: { type: 'string', default: '1,2,3,4,5,6,7,8,10,12,16,24,32,48,64,96,128' },
+  out: { type: 'string', default: 'bench/results/volume-gate.json' },
+  diagnostic: { type: 'boolean' },
+} });
+const cases = { cloud1080: [1920, 1080], cloud1664: [2560, 1664], smoke: [1920, 1080],
+  lights4: [1920, 1080], lights16: [1920, 1080], lights64: [1920, 1080], shadows: [1920, 1080], glass: [1920, 1080] } as const;
+const extension = /^(lights|shadows|glass)/.test(values.case) ? values.case as Extension : undefined;
+const lights = Boolean(extension?.startsWith('lights'));
+const dimensions = cases[values.case as keyof typeof cases];
+const reps = Number(values.reps), strict = !values.diagnostic;
+const counts = values.slices.split(',').map(Number).sort((a, b) => a - b);
+if (!dimensions || !['webgpu', 'webgl2'].includes(values.backend) || !['low', 'medium', 'high', 'ultra'].includes(values.tier) ||
+  !Number.isSafeInteger(reps) || (strict ? reps !== 9 : reps < 1) || !counts.every(n => Number.isSafeInteger(n) && n > 0 && n <= 192)) {
+  throw new Error('Provide a supported volume case, backend and tier, and exactly nine repetitions for a strict gate');
+}
+if (extension === 'shadows' && values.tier === 'low') throw new Error('The low tier has no volume shadow maps');
+if (lights && values.backend !== 'webgpu') throw new Error('The WebGL 2 volume backend uses the flat light list');
+const comparison = !extension ? 'slices' : lights ? 'flat' : extension === 'glass' ? 'fog' : 'unshadowed';
+const backdropLane = !extension ? 'backdrop' : extension === 'glass' ? 'panes' : undefined;
+const lanes = ['a', 'b', 'c', comparison, ...(backdropLane ? [backdropLane] : [])];
+const [width, height] = dimensions;
+const revision = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+const dirty = Boolean(spawnSync('git', ['status', '--porcelain', '--', 'bench/volume', 'src', 'shaders'], { cwd: root, encoding: 'utf8' }).stdout.trim());
+if (strict && dirty) throw new Error('Commit engine and volume harness changes before a strict gate');
+
+interface VolumeStats {
+  rmse: number | null;
+  gpuMs: number | null;
+  backend: string;
+  densityBytesPerFrame: number;
+  firstLateCompiles: number;
+  glRenderer: string | null;
+  clustered: number;
+}
+interface Shot {
+  readonly stats: { volume: VolumeStats };
+  readonly chrome: { version: string };
+  readonly adapter?: { fallback: boolean; description?: string };
+  readonly machine?: LaunchMachine;
+  readonly gpuErrors: { count: number };
+}
+
+const stage = await mkdtemp(join(tmpdir(), 'zorza-volume-'));
+const shots: Record<string, Shot[]> = Object.fromEntries(lanes.map(lane => [lane, []]));
+const calibration: { slices: number; rmse: number }[] = [];
+let matched: { slices: number; rmse: number } | undefined;
+let nativeError: number | undefined, stopped: string | undefined;
+
+try {
+  const built = join(stage, 'site');
+  await build({ root, outDir: built, dirs: ['src', 'shaders', 'bench/volume', 'bench/harness', 'examples/lifecycle'] });
+  const workload = values.case === 'smoke' || lights || extension === 'glass' ? 'smoke' : 'cloud';
+  function launch(lane: string, count: number, quality: boolean): Shot {
+    const params = new URLSearchParams({ backend: values.backend, tier: values.tier, workload, lane,
+      slices: String(count), width: String(width), height: String(height) });
+    if (quality) params.set('quality', '');
+    if (extension) params.set('extension', extension);
+    const call = spawnSync(process.execPath, [join(root, 'tools/shot.ts'), '--root', built,
+      '--page', 'bench/volume/index.html', '--mode', 'plain', '--size', `${width}x${height}`, '--frames', '1',
+      '--out', join(stage, 'sample.png'), '--url-params', params.toString(), ...(strict && !quality ? ['--timing-health'] : [])],
+    { encoding: 'utf8', timeout: 90_000 });
+    if (call.status !== 0) throw new Error(call.stderr || call.stdout || String(call.error));
+    const report = JSON.parse(call.stdout) as Shot, stats = report.stats.volume;
+    if (report.gpuErrors.count || stats.backend !== values.backend || stats.firstLateCompiles ||
+      (values.backend === 'webgpu' && (!report.adapter || report.adapter.fallback)) ||
+      (values.backend === 'webgl2' && (!stats.glRenderer || /swiftshader|llvmpipe|software/i.test(stats.glRenderer)))) {
+      throw new Error('Volume workload did not use the requested hardware backend');
+    }
+    if (lights && stats.clustered !== Number(lane !== 'flat')) throw new Error('Volume light lane used the wrong light list');
+    return report;
+  }
+
+  if (!extension) {
+    nativeError = launch('volume', 1, true).stats.volume.rmse!;
+    // A finer stack is valid, but it may exceed native RGB error by at most the display-code tolerance.
+    const tolerance = Math.max(0.35, nativeError * 0.1);
+    for (const count of counts) {
+      const rmse = launch('slices', count, true).stats.volume.rmse!;
+      calibration.push({ slices: count, rmse });
+      if (rmse <= nativeError + tolerance) {
+        matched = { slices: count, rmse };
+        break;
+      }
+    }
+    if (!matched) throw new Error(`No tested stack matched native RGB RMSE ${nativeError}`);
+    console.error(`${values.case}/${values.backend}: native RMSE ${nativeError.toFixed(3)}, ${matched.slices} slices at ${matched.rmse.toFixed(3)}`);
+  }
+  for (let rep = 0; rep < reps; rep++) {
+    for (let i = 0; i < lanes.length; i++) {
+      const lane = lanes[(i + rep) % lanes.length];
+      const result = await cleanTimingLaunchWhenQuiet(`${values.case}/${values.backend}/${lane}`, strict, () => {
+        const before = powerLimits();
+        const shot = launch(lane.length === 1 ? 'volume' : lane, matched?.slices ?? 1, false);
+        return { shot, health: readTimingHealth(shot.machine, before) };
+      });
+      shots[lane].push(result.shot);
+    }
+    console.error(`${values.case}/${values.backend}: group ${rep + 1}/${reps}`);
+  }
+} catch (error) {
+  stopped = error instanceof Error ? error.message : String(error);
+  console.error(stopped);
+  process.exitCode = 1;
+} finally {
+  const ratio = (comparison: Shot[], count: number): number[] => shots.a.slice(0, count).map((shot, i) =>
+    pairedRatio(shot.stats.volume.gpuMs ?? NaN, comparison[i]?.stats.volume.gpuMs ?? NaN) ?? NaN);
+  const noise = noiseMargin(ratio(shots.b, 5));
+  const validation = judgePairedRatios(ratio(shots.c, 5), noise, 5);
+  const replay = judgePairedRatios(ratio(shots.c, 9), validation.verdict === 'tie' ? noise : null, 9);
+  const qualified = strict && !stopped && replay.verdict === 'tie';
+  const alternate = extension === 'glass' ? shots.fog.map((shot, i) => ({
+    ...shot, stats: { volume: { ...shot.stats.volume,
+      gpuMs: (shot.stats.volume.gpuMs ?? NaN) + (shots.panes[i]?.stats.volume.gpuMs ?? NaN),
+    } },
+  })) : shots[comparison];
+  const verdict = qualified ? judgePairedRatios(ratio(alternate, 9), noise, 9) : null;
+  const output = resolve(values.out);
+  await mkdir(dirname(output), { recursive: true });
+  await writeFile(output, JSON.stringify({
+    case: values.case, backend: values.backend, tier: values.tier, strict, revision, dirty, reps, width, height,
+    nativeError, calibration, matched, qualified, stopped, noise, validation, replay, verdict,
+    releaseGate: qualified && extension !== 'shadows' && (extension === 'glass' || extension === 'lights4'
+      ? verdict?.verdict === 'win' || verdict?.verdict === 'tie' : verdict?.verdict === 'win'), shots,
+  }, null, 2) + '\n');
+  await rm(stage, { recursive: true, force: true });
+}

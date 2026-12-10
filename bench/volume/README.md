@@ -1,0 +1,25 @@
+# Volume benchmarks
+
+Run a workload on the same machine and browser used for release verification.
+
+```sh
+node bench/volume/run.ts --case cloud1080 --backend webgpu --out bench/results/volume-cloud1080.json
+node bench/volume/run.ts --case cloud1664 --backend webgpu --out bench/results/volume-cloud1664.json
+node bench/volume/run.ts --case smoke --backend webgpu --out bench/results/volume-smoke.json
+```
+
+Clouds use a 52³ grid over an opaque map at 1920 × 1080 and 2560 × 1664. Corridor smoke cycles four deterministic 32³ grids, uploading exactly 32,768 R8 bytes per native frame. The slice workaround builds an alpha atlas for each smoke phase and changes the slice materials as the field advances. Both paths use the same scene-linear RGBA16F setup on WebGPU. The default packed opaque HDR target can accumulate quantization across repeated blends, which changes the matched-error slice count.
+
+The CPU reference integrates the clamped trilinear density field down orthographic rays. All opaque terrain is behind the volume for this comparison. The reference composites the result over the captured backdrop in linear light and encodes it to display RGB. Calibration tests each supplied slice count in ascending order and selects the first whose worst phase RGB RMSE is within 0.35 display codes, or 10% of the native error when that is greater. The separate timing page launches omit readbacks and calibration. The full frame GPU busy median includes the split main pass. The backdrop lane records the common scene cost.
+
+The additional cases use the same independent browser launches and controls.
+
+| Case | Comparison |
+| --- | --- |
+| `lights4`, `lights16`, `lights64` | Clustered and flat light lists over the same 32³ corridor smoke on WebGPU |
+| `shadows --tier medium`, `high`, `ultra` | Shadowed and unshadowed ground mist with the same buildings |
+| `glass` | Combined panes and smoke against the sum of each separate full frame |
+
+The shadow row measures cost over unshadowed mist. A matched-error three.js godrays comparison and a dedicated glasshouse scene remain open.
+
+Each strict case takes nine interleaved groups with two native controls, hardware timestamps and the shared machine-quiescence check. WebGPU reports the union of pass intervals. WebGL 2 reports elapsed GPU timer queries when supported. Use `--diagnostic --reps 1` for a correctness and instrumentation check. Diagnostic reports carry no release verdict.
