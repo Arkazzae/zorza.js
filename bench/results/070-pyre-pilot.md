@@ -17,7 +17,9 @@ Single-run diagnostics in milliseconds. Heat paint uses ten in-page samples. “
 | WebGPU | 1.55 | 0.90 | 3.80 | 9.70 | 9.40 |
 | WebGL 2 | 0.90 | 0.60 | 13.80 | 19.20 | 10.00 |
 
-The timings are diagnostic, with the original RGBA and Canvas2D composition retained as opt-in alternatives. Paired capture qualification, the minimap measurement and acceptance of the optional camera migration remain pending.
+The unchanged 192 × 108 minimap copy took less than 0.1 ms at the timer's resolution when the CPU painter had already produced its mirror. With the scalar presenter, lazily creating the CPU mirror and copying it to the minimap took a median of 0.8 ms on WebGPU and 0.7 ms on WebGL 2. This work runs when the minimap is visible, at most ten times per second.
+
+The timings are diagnostic. Paired capture qualification and acceptance of the optional camera migration remain pending.
 
 To reproduce, apply the patch to a copy of the named Pyre revision and install a locally packed engine from the named Zorza commit:
 

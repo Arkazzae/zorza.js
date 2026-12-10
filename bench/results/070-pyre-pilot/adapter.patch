@@ -633,10 +633,10 @@ index 0000000..2fc3e57
 +</html>
 diff --git a/pyre/src/pilot070.ts b/pyre/src/pilot070.ts
 new file mode 100644
-index 0000000..b9e30be
+index 0000000..2a4a445
 --- /dev/null
 +++ b/pyre/src/pilot070.ts
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,93 @@
 +// Dev-only packaged pilot fixture. The production activity continues to opt in via ?pilot=070.
 +import type { BackendPreference } from 'zorzajs/2d';
 +import { fnv1a } from './lockstep.ts';
@@ -677,6 +677,20 @@ index 0000000..b9e30be
 +    pilot.draw(world, 'heat');
 +    elapsed.scalar.push(performance.now() - next);
 +  }
++  const mirror = document.createElement('canvas'), thumbnail = document.createElement('canvas');
++  mirror.width = width; mirror.height = height;
++  thumbnail.width = 192; thumbnail.height = 108;
++  const mirrorContext = mirror.getContext('2d')!, thumbnailContext = thumbnail.getContext('2d')!;
++  const minimap: Record<string, number[]> = { rgba: [], scalar: [] };
++  for (const [mode, renderer] of [['rgba', old], ['scalar', pilot]] as const) {
++    for (let i = 0; i < 10; i++) {
++      renderer.draw(world, 'heat');
++      const started = performance.now();
++      mirrorContext.putImageData(renderer.frame, 0, 0);
++      thumbnailContext.drawImage(mirror, 0, 0, thumbnail.width, thumbnail.height);
++      minimap[mode].push(performance.now() - started);
++    }
++  }
 +  const png = (canvas: HTMLCanvasElement): Promise<Blob> => new Promise((resolve, reject) =>
 +    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG encoding failed')), 'image/png'));
 +  const pngHash = async (blob: Blob) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))].join(',');
@@ -710,7 +724,7 @@ index 0000000..b9e30be
 +    if (!visible) throw new Error(`${view} shape overlays are missing from capture`);
 +    overlayPixels[view] = visible;
 +  }
-+  h.stats = { backend: pilot.backend, initialHash, finalHash, captureErrors, captureMs, baselinePngMs, capturePngMs, overlayPixels, elapsed };
++  h.stats = { backend: pilot.backend, initialHash, finalHash, captureErrors, captureMs, baselinePngMs, capturePngMs, overlayPixels, elapsed, minimap };
 +  h.ready = true;
 +  const tick = () => { h.frame++; requestAnimationFrame(tick); };
 +  requestAnimationFrame(tick);
