@@ -46,7 +46,8 @@ function cellOf(grid: ClusterGrid, s: Setup, x: number, y: number, z: number): n
   const vx = v[0] * x + v[4] * y + v[8] * z + v[12], vy = v[1] * x + v[5] * y + v[9] * z + v[13], vz = v[2] * x + v[6] * y + v[10] * z + v[14];
   const depth = -vz;
   if (depth < s.near) return -1;
-  const nx = s.ortho ? p[0] * vx : (p[0] * vx) / depth, ny = s.ortho ? p[5] * vy : (p[5] * vy) / depth;
+  const nx = s.ortho ? p[0] * vx + p[12] : (p[0] * vx) / depth - p[8];
+  const ny = s.ortho ? p[5] * vy + p[13] : (p[5] * vy) / depth - p[9];
   if (nx < -1 || nx >= 1 || ny <= -1 || ny > 1) return -1;
   const tx = Math.min(grid.dimX - 1, Math.floor((nx * 0.5 + 0.5) * grid.dimX));
   const ty = Math.min(grid.dimY - 1, Math.floor((0.5 - ny * 0.5) * grid.dimY));
@@ -60,10 +61,14 @@ function listed(grid: ClusterGrid, cell: number, light: number): boolean {
 }
 
 test('cluster assignment is conservative against dense sampling of every light sphere, in perspective and orthographic views', () => {
-  for (const [seed, aspect, ortho] of [[1, 16 / 9, false], [2, 2560 / 1664, false], [3, 0.6, false], [4, 16 / 9, true], [5, 0.6, true]] as const) {
+  const cases = [[1, 16 / 9, false, 0, 0], [2, 2560 / 1664, false, -0.5, 0.4],
+    [3, 0.6, false, 0, 0], [4, 16 / 9, true, 0.4, -0.3], [5, 0.6, true, 0, 0]] as const;
+  for (const [seed, aspect, ortho, shiftX, shiftY] of cases) {
     const s = setup(300, seed, aspect, ortho);
+    s.proj[ortho ? 12 : 8] = ortho ? shiftX : -shiftX;
+    s.proj[ortho ? 13 : 9] = ortho ? shiftY : -shiftY;
     const grid = createClusterGrid(200000);
-    const n = buildClusters(grid, s.lights.f32, s.lights.u32, s.lights.count, s.view, s.proj[0], s.proj[5], s.near, ortho);
+    const n = buildClusters(grid, s.lights.f32, s.lights.u32, s.lights.count, s.view, s.proj[0], s.proj[5], s.near, ortho, shiftX, shiftY);
     assert.equal(grid.overflow, 0);
     assert.ok(n > 0);
     const rng = createRng(seed + 100);

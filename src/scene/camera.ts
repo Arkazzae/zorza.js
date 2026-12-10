@@ -7,6 +7,14 @@ import * as mat4 from '../core/math/mat4.ts';
 /** How updateCamera projects the view: perspective (fovY, near) or orthographic (height, near, far). */
 export type CameraProjection = 'perspective' | 'orthographic';
 
+/** Output pixels from the top left of this camera's view. */
+export interface CameraSafeArea {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface Camera {
   readonly position: Float32Array;
   readonly target: Float32Array;
@@ -21,6 +29,8 @@ export interface Camera {
   near: number;
   /** Orthographic: distance from the position to the far plane, finite and beyond near. Perspective has none and ignores it. */
   far: number;
+  /** Optional rectangle that receives the optical centre of the view. */
+  safeArea?: CameraSafeArea;
   aspect: number;
   readonly view: Float32Array;
   readonly proj: Float32Array;
@@ -42,6 +52,7 @@ export interface CameraOptions {
   near?: number;
   /** Orthographic far plane distance (default 1000). */
   far?: number;
+  safeArea?: CameraSafeArea;
 }
 
 export function createCamera(optionsOrFov: CameraOptions | number = {}, near = 0.05): Camera {
@@ -54,7 +65,7 @@ export function createCamera(optionsOrFov: CameraOptions | number = {}, near = 0
     projection: options?.projection ?? 'perspective',
     fovY: typeof optionsOrFov === 'number' ? optionsOrFov : optionsOrFov.fovY ?? (50 * Math.PI) / 180,
     height: options?.height ?? 10,
-    near: options?.near ?? near, far: options?.far ?? 1000, aspect: 1,
+    near: options?.near ?? near, far: options?.far ?? 1000, safeArea: options?.safeArea, aspect: 1,
     view: mat4.create(), proj: mat4.create(), viewProj: mat4.create(), invViewProj: mat4.create(),
     planes: new Float32Array(24),
   };
@@ -67,9 +78,14 @@ export function lookAt(cam: Camera, ex: number, ey: number, ez: number, tx: numb
   cam.target[0] = tx; cam.target[1] = ty; cam.target[2] = tz;
 }
 
-export function updateCamera(cam: Camera, aspect: number): void {
-  cam.aspect = aspect;
-  refreshCamera(cam);
+export function updateCamera(cam: Camera, aspect: number): void;
+export function updateCamera(cam: Camera, width: number, height: number): void;
+export function updateCamera(cam: Camera, widthOrAspect: number, height?: number): void {
+  if (height !== undefined) updateCameraSize(cam, widthOrAspect, height);
+  else {
+    cam.aspect = widthOrAspect;
+    refreshCamera(cam, 0, 0);
+  }
 }
 
 /**
@@ -78,17 +94,39 @@ export function updateCamera(cam: Camera, aspect: number): void {
  */
 export function updateCameraSize(cam: Camera, width: number, height: number): void {
   cam.aspect = width / height;
-  refreshCamera(cam);
+  refreshCamera(cam, width, height);
 }
 
 /** View, projection, their product and inverse, and the frustum planes, from the camera's fields (cam.aspect set). */
-function refreshCamera(cam: Camera): void {
+function refreshCamera(cam: Camera, width: number, height: number): void {
+  const area = cam.safeArea;
+  if (area !== undefined) checkSafeArea(area, width, height);
   mat4.lookAt(cam.view, cam.position, cam.target, cam.up);
   if (cam.projection !== 'perspective') checkProjection(cam);
   project(cam);
+  if (area !== undefined) {
+    const dx = (2 * area.x + area.width) / width - 1;
+    const dy = 1 - (2 * area.y + area.height) / height;
+    const proj = cam.proj;
+    if (cam.projection === 'perspective') {
+      proj[8] = dx === 0 ? 0 : -dx;
+      proj[9] = dy === 0 ? 0 : -dy;
+    } else {
+      proj[12] = dx;
+      proj[13] = dy;
+    }
+  }
   mat4.mul(cam.viewProj, cam.proj, cam.view);
   mat4.invert(cam.invViewProj, cam.viewProj);
   mat4.frustumPlanes(cam.planes, cam.viewProj);
+}
+
+export function checkSafeArea(area: CameraSafeArea, width: number, height: number): void {
+  if (!(area.x >= 0 && area.y >= 0 && area.width > 0 && area.height > 0
+    && area.x + area.width <= width && area.y + area.height <= height
+    && Number.isFinite(width) && Number.isFinite(height))) {
+    throw new EngineError('camera.safeArea must be a positive rectangle inside the output view');
+  }
 }
 
 /**
@@ -118,7 +156,7 @@ function project(cam: Camera): void {
 }
 
 /** Throws EngineError for an unknown projection or orthographic values that give no view volume. */
-function checkProjection(cam: Camera): void {
+export function checkProjection(cam: Camera): void {
   if (cam.projection === 'perspective') return;
   if (cam.projection !== 'orthographic') throw new EngineError(`camera.projection must be 'perspective' or 'orthographic', not ${String(cam.projection)}`);
   if (!(cam.height > 0 && cam.height < Infinity)) throw new EngineError(`orthographic camera.height must be positive and finite, not ${cam.height}`);

@@ -381,7 +381,14 @@ function updateCascades(sys: ShadowViews, e: LightEntry, lf: Float32Array, camer
   if (ortho) {
     end = camera.far;
     if (w[0] <= w[3]) {
-      orthoBoxDepths(boxDepths, w, cp[0], cp[1], cp[2], fx, fy, fz, view[0], view[4], view[8], view[1], view[5], view[9], halfHeight * camera.aspect, halfHeight);
+      let x = cp[0], y = cp[1], z = cp[2];
+      if (camera.safeArea !== undefined) {
+        const p = camera.proj, sx = -p[12] / p[0], sy = -p[13] / p[5];
+        x += view[0] * sx + view[1] * sy;
+        y += view[4] * sx + view[5] * sy;
+        z += view[8] * sx + view[9] * sy;
+      }
+      orthoBoxDepths(boxDepths, w, x, y, z, fx, fy, fz, view[0], view[4], view[8], view[1], view[5], view[9], halfHeight * camera.aspect, halfHeight);
       const a = Math.max(start, boxDepths[0]), b = Math.min(end, boxDepths[1]);
       if (b > a) { start = a; end = b; }
     }
@@ -409,7 +416,8 @@ function updateCascades(sys: ShadowViews, e: LightEntry, lf: Float32Array, camer
     const v = e.first + c, fit = sys.fits[c];
     const d1 = splits[c];
     const fo = sys.fitOffset;
-    fitCascade(fit, cp[0] + fo[0], cp[1] + fo[1], cp[2] + fo[2], fx, fy, fz, tanHalf, camera.aspect, from, d1, lx, ly, lz, sys.size[v], sceneNear, sys.snapCascades, halfHeight);
+    fitCascade(fit, cp[0] + fo[0], cp[1] + fo[1], cp[2] + fo[2], fx, fy, fz, tanHalf, camera.aspect, from, d1, lx, ly, lz,
+      sys.size[v], sceneNear, sys.snapCascades, halfHeight, camera.safeArea === undefined ? undefined : camera);
     from = ortho ? d1 - (d1 - d0) * fade : d1;
     d0 = d1;
     const p = sys.pose, b = v * POSE, k = fit.key;
