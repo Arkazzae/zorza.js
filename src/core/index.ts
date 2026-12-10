@@ -15,3 +15,4 @@ export * as color from './math/color.ts';
 export * as scalar from './math/scalar.ts';
 export { EngineError } from './assert.ts';
 export type { Clock } from './clock.ts';
+export { Stepper, type StepperOptions } from './stepper.ts';
