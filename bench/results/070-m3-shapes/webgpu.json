@@ -1,0 +1,132 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "examples/2d-shape-check/index.html",
+  "mode": "opaque",
+  "url": "http://localhost:56174/?page=examples%2F2d-shape-check%2Findex.html&backend=webgpu",
+  "size": {
+    "width": 448,
+    "height": 224
+  },
+  "dpr": 1,
+  "frames": 2,
+  "chrome": {
+    "version": "Chrome/158.0.8127.36",
+    "flags": [
+      "--headless=new",
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=448,224",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio"
+    ]
+  },
+  "readyMs": 116,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "apple",
+    "architecture": "metal-3",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 2,
+    "p50": 33.3,
+    "p95": 33.3,
+    "p99": 33.3,
+    "max": 33.3,
+    "mean": 33.3,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "backend": {
+    "selected": "webgpu"
+  },
+  "stats": {
+    "passed": [
+      "alpha–add–alpha painter order",
+      "alpha-weighted multiply",
+      "emission and white clamp",
+      "additive emission on a bright floor",
+      "retained line emission",
+      "higher shape layer over retained items",
+      "butt cap stays within its endpoint",
+      "square cap extends beyond its endpoint",
+      "round cap cuts the square corner",
+      "round cap covers its center",
+      "one-world-unit segment",
+      "physical hairline",
+      "physical hairline does not cover adjacent rows",
+      "arrow head",
+      "filled circle",
+      "ring stroke",
+      "ring interior is clear",
+      "rectangle stroke",
+      "unmodified physics debug buffer",
+      "hidden retained item is absent",
+      "visibility preserves retained order"
+    ],
+    "counts": {
+      "drawCalls": 9,
+      "droppedShapes": 1,
+      "firstUpload": 1260
+    }
+  },
+  "pageFrames": 6,
+  "heap": {
+    "before": {
+      "usedSize": 926004,
+      "totalSize": 1572864,
+      "embedderHeapUsedSize": 347136,
+      "backingStorageSize": 371567
+    },
+    "after": {
+      "usedSize": 926008,
+      "totalSize": 1572864,
+      "embedderHeapUsedSize": 347040,
+      "backingStorageSize": 371567
+    },
+    "growthBytes": 4,
+    "usedGrowthBytes": 4,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "bench/results/070-m3-shapes/webgpu.png",
+    "width": 448,
+    "height": 224,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 448,
+      "height": 224
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 34,
+      "bytes": 262165,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 33,
+        "204": 1
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": []
+}
