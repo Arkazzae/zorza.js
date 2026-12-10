@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { judgePairedRatios, noiseMargin, pairedRatio } from '../../tools/bench/gate.ts';
-import { cleanTimingLaunch, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
+import { cleanTimingLaunchWhenQuiet, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
 import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
 import { comparisonOutput, writeComparisonJson } from '../../tools/bench/paths.ts';
 import { build } from '../../tools/build.ts';
@@ -70,13 +70,14 @@ const fixtures: Record<string, Fixture> = {
 const { values } = parseArgs({ options: {
   case: { type: 'string', default: 'targets' }, backend: { type: 'string', default: 'webgpu' },
   reps: { type: 'string', default: '9' }, ref: { type: 'string', default: 'HEAD' },
-  diagnostic: { type: 'boolean' }, name: { type: 'string' }, out: { type: 'string' },
+  'quiet-wait': { type: 'string', default: '300' }, diagnostic: { type: 'boolean' }, name: { type: 'string' }, out: { type: 'string' },
 } });
 if (!Object.hasOwn(fixtures, values.case)) throw new Error(`--case must be one of ${Object.keys(fixtures).join(', ')}`);
 if (values.backend !== 'webgpu' && values.backend !== 'webgl2') throw new Error('--backend must be webgpu or webgl2');
 const fixture = fixtures[values.case], backend: Backend = values.backend, reps = Number(values.reps);
 if (!Number.isInteger(reps) || reps < 1 || reps > 9) throw new Error('--reps must be an integer from 1 to 9');
-const strict = values.diagnostic !== true;
+const strict = values.diagnostic !== true, quietWait = Number(values['quiet-wait']);
+if (!Number.isFinite(quietWait) || quietWait < 0) throw new Error('--quiet-wait must be a nonnegative number of seconds');
 const out = comparisonOutput(join(root, 'bench'), 'render2d', {
   name: values.name ?? (values.out === undefined ? `070-${values.case}-${backend}` : undefined), out: values.out,
 });
@@ -147,7 +148,7 @@ try {
     for (let rep = 0; rep < reps; rep++) {
       for (let i = 0; i < variants.length; i++) {
         const variant = variants[(i + rep) % variants.length], mode = variant.length === 1 ? fixture.native : variant;
-        const sample = cleanTimingLaunch(`${values.case}/${backend}/${variant}`, strict, () => {
+        const sample = await cleanTimingLaunchWhenQuiet(`${values.case}/${backend}/${variant}`, strict, () => {
           const before = powerLimits();
           const p = new URLSearchParams({
             backend, timings: mode, fixture: values.case, width: String(fixture.width), height: String(fixture.height),
@@ -192,7 +193,7 @@ try {
           }
           return { ...timing, health: readTimingHealth(report.machine, before),
             captureMs: timing.captures?.length ? median(timing.captures) : undefined };
-        });
+        }, quietWait);
         maxPower ??= sample.health.power;
         samples.get(variant)!.push(sample);
       }

@@ -1,4 +1,6 @@
-import { linuxDirtyReasons, powerLimits, type LaunchMachine } from './machine.ts';
+import { linuxDirtyReasons, measureQuietMachine, powerLimits, type LaunchMachine } from './machine.ts';
+
+const QUIET = { foreignCores: 0.5, idleGpu: 10 };
 
 export interface TimingHealth {
   readonly machine?: LaunchMachine;
@@ -14,8 +16,8 @@ function reasons(health: TimingHealth): string[] {
   const out: string[] = [];
   if (power) out.push(power);
   if (!machine?.foreignCpu) out.push('missing machine telemetry');
-  else if (machine.foreignCpu.cores > 0.5) out.push(`foreign CPU ${machine.foreignCpu.cores} cores`);
-  if (machine?.idleGpuPercent != null && machine.idleGpuPercent > 10) out.push(`idle GPU ${machine.idleGpuPercent}% busy`);
+  else if (machine.foreignCpu.cores > QUIET.foreignCores) out.push(`foreign CPU ${machine.foreignCpu.cores} cores`);
+  if (machine?.idleGpuPercent != null && machine.idleGpuPercent > QUIET.idleGpu) out.push(`idle GPU ${machine.idleGpuPercent}% busy`);
   if (machine?.linux) out.push(...linuxDirtyReasons(machine.linux));
   return out;
 }
@@ -29,5 +31,34 @@ export function cleanTimingLaunch<T extends { health: TimingHealth }>(name: stri
     const reason = `${name}: ${dirty.join('; ')}`;
     if (retry >= 2) throw new Error(`Timing launch stayed dirty: ${reason}`);
     console.error(`Retrying dirty launch ${reason}`);
+  }
+}
+
+
+/** Wait with Chrome closed so foreign processes can finish before a launch. */
+export async function waitForQuietTiming(name: string, waitSeconds = 300): Promise<void> {
+  const deadline = performance.now() + waitSeconds * 1000;
+  for (;;) {
+    const idle = await measureQuietMachine(3, QUIET);
+    if (idle.quiet) return;
+    const message = `${name}: ${idle.reasons.join('; ')}`;
+    if (performance.now() >= deadline) throw new Error(`The machine did not become quiet within ${waitSeconds} s: ${message}`);
+    console.error(`Waiting for quiet before ${message}`);
+  }
+}
+
+/** Apply the postlaunch check only after a quiet opportunity, retrying a dirty launch at most twice. */
+export async function cleanTimingLaunchWhenQuiet<T extends { health: TimingHealth }>(
+  name: string, strict: boolean, launch: () => T, waitSeconds = 300,
+): Promise<T> {
+  if (!strict) return launch();
+  for (let retry = 0; ; retry++) {
+    await waitForQuietTiming(name, waitSeconds);
+    const sample = launch();
+    const dirty = reasons(sample.health);
+    if (!dirty.length) return sample;
+    const message = `${name}: ${dirty.join('; ')}`;
+    if (retry >= 2) throw new Error(`Timing launch stayed dirty: ${message}`);
+    console.error(`Retrying dirty launch ${message}`);
   }
 }

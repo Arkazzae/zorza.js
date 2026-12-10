@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util';
 import { comparisonOutput, writeComparisonJson } from '../../tools/bench/paths.ts';
 import { build } from '../../tools/build.ts';
 import { decodePng } from '../../tools/bench/png.ts';
+import { waitForQuietTiming } from '../../tools/bench/browser-gate-health.ts';
 import { linuxDirtyReasons, powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
 import { judgePairedRatios, noiseMargin, pairedRatio } from '../../tools/bench/gate.ts';
 
@@ -36,6 +37,7 @@ function median(values: number[]): number {
 const { values } = parseArgs({
   options: {
     reps: { type: 'string', default: '9' },
+    'quiet-wait': { type: 'string', default: '300' },
     backends: { type: 'string', default: backends.join(',') },
     'engine-root': { type: 'string' },
     'no-pixi': { type: 'boolean', default: false },
@@ -59,13 +61,15 @@ const selectedBackends = values.backends.split(',') as Backend[];
 if (selectedBackends.some(backend => !backends.includes(backend)) || new Set(selectedBackends).size !== selectedBackends.length) {
   throw new Error('--backends takes webgpu, webgl2 or both.');
 }
-const strict = reps === 9 && !values['allow-busy'];
+const strict = reps === 9 && !values['allow-busy'], quietWait = Number(values['quiet-wait']);
+if (!Number.isFinite(quietWait) || quietWait < 0) throw new Error('--quiet-wait must be a nonnegative number of seconds');
 const engineRoot = resolve(values['engine-root'] ?? root);
 const serveMode = values.mode ?? (values['no-pixi'] ? 'opaque' : 'plain');
 if (!['opaque', 'plain', 'origin'].includes(serveMode)) throw new Error('--mode takes opaque, plain or origin.');
 if (!values['no-pixi'] && serveMode !== 'plain') throw new Error('PixiJS requires --mode plain. Use --no-pixi for iframe modes.');
 
 async function launch(stage: string, scene: Scene, backend: Backend, mode: Mode, timestamps = false, profile = false) {
+  if (strict) await waitForQuietTiming(`${scene}/${backend}/${mode}`, quietWait);
   const preLaunchPowerLimit = powerLimits();
   const params = new URLSearchParams({ case: scene, backend, mode: mode.startsWith('zorza-') ? 'zorza' : mode });
   if (profile) params.set('profile', '1');
