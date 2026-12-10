@@ -55,3 +55,5 @@ Build the two stock fixtures from a clean `v0.6.0` checkout with `node tools/bui
 In an isolated copy of the exact Pyre revision, run `pnpm install --frozen-lockfile` and `pnpm run build` inside `pyre`. Copy the three [Pyre fixture files](../render2d/pyre-fixture/) into its `dist` and use that directory as `--root` for `tools/shot.ts --page baseline.html --mode plain --size 448x252 --frames 2` with the chosen backend. The fixture selects and observes the requested renderer using an import mapping and leaves the packaged application sources as built.
 
 For A/A and engine comparisons, use the [2D benchmark commands](../render2d/README.md) with the release checkout as `--engine-root`.
+
+The legacy opaque-origin runner also reproduced the exact `surface448` hash on both hardware backends. Its native output matches the loopback runner used to host PixiJS, with RGB SHA-256 `7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696`. [Opaque-origin diagnostic](070-baseline/render2d-opaque-diagnostic.json)
