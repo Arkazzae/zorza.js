@@ -30,3 +30,16 @@ The separate timestamp diagnostic runs the exact-output board at each size on Ap
 | 896 × 504 | 0.459 ms | 0.066 ms |
 
 The colour map performs its data and palette lookups in the render pass. [Raw GPU diagnostic](070-2d-data-gpu-diagnostic.json)
+
+## Linux 448 × 252 strict attempt
+
+Seven complete clean WebGPU groups ran on Ryzen 9 9900X, Radeon RDNA 4, Chrome 158.0.8127.107. The eighth group stopped before its baseline RGBA launch when the host exceeded the foreign CPU limit for 300 seconds. All accepted outputs matched by digest.
+
+| Painter | Mean CPU time, median of runs |
+|---|---:|
+| Zorza colour map | 0.153 ms |
+| Zorza 0.6.0 RGBA | 0.399 ms |
+| PixiJS | 0.422 ms |
+| Canvas2D | 0.260 ms |
+
+The complete A/A validation replay and performance verdict remain pending after this attempt. Capped-frame p99 was 16.8 ms on every path. [Partial Linux results](070-2d-data448-h3-partial.json)

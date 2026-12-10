@@ -34,3 +34,7 @@ All four cases matched output on Apple M5, Chrome 158.0.8127.36. These runs reco
 | 896 × 504 contour hook, WebGL 2 median GPU time | 0.359 ms | 0.160 ms for PixiJS |
 
 The colour map submitted 225,792 bytes per update, compared with 451,584 for the RGBA paths. Capped-frame p99 was 16.8 ms in the WebGL 2 capture and contour launches. The sampled WebGL 2 contour CPU cost was 0.212 ms, compared with 0.590 ms for Canvas2D. [Raw diagnostic data](070-2d-mac-diagnostics.json)
+
+## Resuming a strict comparison
+
+If machine health stops the run, use `--resume /path/to/earlier-report.json` in the same pinned checkout on the same host. The runner retains completed clean groups and reruns the incomplete group in its declared order. The new report includes the earlier stop and invalidated incomplete samples. Candidate and baseline revisions, fixture revision, vendor versions, hardware, browser flags and output hashes must continue to match.
