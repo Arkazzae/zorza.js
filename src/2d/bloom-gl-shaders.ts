@@ -1,4 +1,4 @@
-import { DOWN13_GLSL } from '../../shaders/gl/down13.glsl.ts';
+import { DOWN13_GLSL } from '../../shaders/gl/down13-kernel.glsl.ts';
 import { UP9_GLSL } from '../../shaders/gl/up9.glsl.ts';
 
 export const BLOOM_VERTEX_2D_GLSL: string = /* glsl */ `#version 300 es
