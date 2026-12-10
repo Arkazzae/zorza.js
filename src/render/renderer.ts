@@ -30,7 +30,7 @@ import { createFrameUniforms, uploadFrameUniforms } from './frame-uniforms-webgp
 import { writeLight, type LightList } from './lights.ts';
 import { createLightList, uploadLights } from './lights-webgpu.ts';
 import {
-  checkMaterialOverride, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_IMPOSTOR,
+  checkMaterialOverride, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_VOLUME_FADE, FEATURE_IMPOSTOR,
   FEATURE_SPECULAR, type MaterialSet, materialHookIds, type MaterialHook, EDITABLE_MATERIALS,
 } from './materials.ts';
 import { createMaterialDefaults, createMaterialSet, uploadMaterialParams, type MaterialDefaults } from './materials-webgpu.ts';
@@ -85,7 +85,7 @@ export { attachRenderOutput, takeRenderOutput, type FrameTime, type RenderOutput
 export { forwardVariantsFor } from './forward-variants.ts';
 import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, type ShadowSystem } from './shadow-maps.ts';
 import { clustersPossible, createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
-import { FRAME_DIRECT, FRAME_NO_SHADOWS, FRAME_VOLUME_GLASS, sceneFrameSet } from './forward-frame.ts';
+import { FRAME_DIRECT, FRAME_NO_SHADOWS, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, sceneFrameSet } from './forward-frame.ts';
 import {
   directSettingsOk, directVariantsOk, executeDirectPass, initDirectPass, recordDirectBundles, resizeDirectPass, type DirectPass, type DirectScene,
 } from './direct-pass.ts';
@@ -213,6 +213,8 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
 }
 
 export interface SceneOptions {
+  /** Coverage needs to know whether a scene's particle kinds request it. */
+  particles?: readonly { readonly volumeFade?: boolean }[];
   /** Fixed set of oriented density boxes, allocated during scene creation. */
   volumes?: readonly VolumeDesc[];
   /**
@@ -533,8 +535,9 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
   try {
     const scene = await buildRenderScene(r, resolveContent(content), opts, mem, environment);
     if (opts.volumes?.length) {
-      const { createGpuVolumePass } = await import('./volume-pass.ts');
-      scene.volumes = await createGpuVolumePass(r, mem, scene.colorFormat, scene, scene.ambientCube.view, scene.shadows.atlasView, opts.volumes, (scene.frameSet & FRAME_VOLUME_GLASS) !== 0);
+      const { createGpuVolumePass, volumeDrawBinding } = await import('./volume-pass.ts');
+      scene.volumes = await createGpuVolumePass(r, mem, scene.colorFormat, scene, scene.ambientCube.view, scene.shadows.atlasView, opts.volumes, (scene.frameSet & FRAME_VOLUME_GLASS) !== 0, (scene.frameSet & FRAME_VOLUME_FADE) !== 0);
+      if (scene.volumes.caps.fade) scene.dynamicResources.bindCoverage = volumeDrawBinding(r.forward.features);
     }
     // Temporal antialiasing's movers of the scene's kinds (morph targets, stretched instances), as load work.
     await r.post.taa?.forScene(scene);
@@ -564,16 +567,21 @@ async function buildRenderScene(
   const { listed, twins } = stretchMeshes(content, opts.stretch, opts.mergeStatics !== false);
   // Statics with a material that reads group 3 (the engine's glass) are spawned into the dynamic set (static-world.ts);
   // one placed with a per-axis or negative scale lists its mesh there, so its slot has ratios (its twins included).
-  const readers = Uint8Array.from(content.materials, m => ((materialFeatures(m) & FEATURE_GLASS) !== 0 ? 1 : 0));
-  const readsTargets = (m: number): boolean => readers[m] === 1;
+  const glassFallback = r.knobs.opaqueColor === 'previous';
+  const canCover = !glassFallback && fogSpace !== 'srgb' && !!opts.volumes?.length;
+  const readers = Uint8Array.from(content.materials, m => {
+    const word = materialFeatures(m);
+    return word & FEATURE_GLASS ? 1 : canCover && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0;
+  });
+  const volumeFade = canCover && (readers.includes(2) || opts.particles?.some(k => k.volumeFade) === true);
+  const readsTargets = (m: number): boolean => readers[m] !== 0;
   for (const s of content.statics) {
     if (staticAxes(s.scale) !== null && staticReadsTargets(content.meshes, s, readsTargets)) { listed[s.mesh] = 1; twins[s.mesh] = 1; }
   }
   // Forward variants for every feature word the content can draw with (any of its materials on any of
   // its meshes' layouts and geometry features), compiled while the textures decode and upload.
-  const glassFallback = r.knobs.opaqueColor === 'previous';
   const roughMaterials = glassFallback || !readers.includes(1) ? null : Uint8Array.from(content.materials, (m, i) =>
-    readsTargets(i) && m.roughnessFactor > 0 && (m.ior ?? 1.5) > 1 ? 1 : 0);
+    readers[i] === 1 && m.roughnessFactor > 0 && (m.ior ?? 1.5) > 1 ? 1 : 0);
   // Portable hooks (hooks.ts): registered for the engine's life, checked by the portable subset and by WebGPU, then
   // each material's hook id; a hooked material's words get custom variants.
   // A hook is checked by the subset and compiled on the device before it is registered: one either refuses keeps no
@@ -611,7 +619,7 @@ async function buildRenderScene(
   if (content.materials.some(m => impostorFeatures(m) !== 0)) {
     (await import('./impostor-checks.ts')).checkImpostorContent(content.meshes, content.statics, content.materials);
   }
-  checkHookTextureBudget(content, hookOf, r.forward.hooks.list, device.limits.maxSampledTexturesPerShaderStage ?? 16, fogSpace, glassFallback);
+  checkHookTextureBudget(content, hookOf, r.forward.hooks.list, device.limits.maxSampledTexturesPerShaderStage ?? 16, fogSpace, glassFallback, volumeFade);
   const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback, hookOf);
   // Meshes with morph targets add the morph group 2 layout and the morph depth pipelines (made once, by the
   // first such scene); content without them creates nothing more.
@@ -627,9 +635,9 @@ async function buildRenderScene(
     shadows: r.shadowPipelines !== null && r.knobs.shadowMapSize > 0 && content.lights.some(l => l.castShadows === true),
     lightmaps: content.lightmaps !== undefined,
     ggx: environment.ggx,
-  }) | (!glassFallback && fogSpace !== 'srgb' && readers.includes(1) && opts.volumes?.some(v => v.glass) ? FRAME_VOLUME_GLASS : 0);
-  if ((frameSet & FRAME_VOLUME_GLASS) !== 0) {
-    r.forward.volumeGlassText ??= (await import('../../shaders/volume-glass.wgsl.ts')).volumeGlassWgsl;
+  }) | (canCover && readers.includes(1) && opts.volumes?.some(v => v.glass) ? FRAME_VOLUME_GLASS : 0) | (volumeFade ? FRAME_VOLUME_FADE : 0);
+  if ((frameSet & (FRAME_VOLUME_GLASS | FRAME_VOLUME_FADE)) !== 0) {
+    r.forward.volumeText ??= await import('../../shaders/volume-glass.wgsl.ts');
   }
   beginLoad(r.cache);
   if (morphed) ensureMorphLayouts(r.forward);
@@ -859,7 +867,7 @@ async function buildRenderScene(
     vis: { visible: new Int32Array(world.chunkCount), visibleCount: 0, blend: new Int32Array(world.chunkCount), blendCount: 0 },
     blendDistance: new Float32Array(world.chunkCount),
     dynamic, lights, shadows, clusters, split: createSplitRequest(), frameBindGroup,
-    hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && readsTargets(i)),
+    hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && readers[i] === 1),
     roughGlass,
     dynamicResources: {
       pipelines: scenePipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
@@ -1140,7 +1148,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const glassMipPipeline = rough !== null && roughGlassVisible(dyn, rough.materials)
     ? rough.mipPipeline : null;
   if (!direct) {
-    r.fpass.volumes = drawVolumes || (glassInView && volumes?.glassGroup !== undefined) ? volumes! : null;
+    r.fpass.volumes = drawVolumes || volumes?.fadeGroup !== undefined || (glassInView && volumes?.glassGroup !== undefined) ? volumes! : null;
     prepareSplit(device, r.cache, r.mem, r.fpass, targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth, glassInView, glassMipPipeline);
     r.fpass.late = fx;
     r.fpass.lines = scene.lines;
@@ -1416,7 +1424,7 @@ function checkHookedGeometry(content: ResolvedContent, hookOf: Uint8Array, twins
  * KHR_materials_clearcoat, and the hook's.
  */
 function checkHookTextureBudget(
-  content: ResolvedContent, hookOf: Uint8Array, hooks: readonly (HookDef | null)[], limit: number, fog: FogSpace | null, glassFallback: boolean,
+  content: ResolvedContent, hookOf: Uint8Array, hooks: readonly (HookDef | null)[], limit: number, fog: FogSpace | null, glassFallback: boolean, volumeFade = false,
 ): void {
   const base = fragmentTextures(FRAME_GROUP) + fragmentTextures(MATERIAL_GROUP);
   for (const [i, m] of content.materials.entries()) {
@@ -1424,7 +1432,8 @@ function checkHookTextureBudget(
     if (def === null || def.textures.length === 0) continue;
     const word = materialFeatures(m, fog, glassFallback);
     const engine = base + ((word & FEATURE_SPECULAR) !== 0 ? fragmentTextures(SPECULAR_TEXTURES) : 0)
-      + ((word & FEATURE_CLEARCOAT) !== 0 ? fragmentTextures(CLEARCOAT_TEXTURES) : 0);
+      + ((word & FEATURE_CLEARCOAT) !== 0 ? fragmentTextures(CLEARCOAT_TEXTURES) : 0)
+      + (volumeFade && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
     if (engine + def.textures.length > limit) {
       fail(`material ${i} (${m.name}): hook '${def.name}' samples ${def.textures.length} textures where the engine's shaders already sample ${engine} in the fragment stage, of the ${limit} this device allows`);
     }

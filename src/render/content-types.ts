@@ -300,6 +300,8 @@ export interface MaterialDesc {
   readonly occlusionStrength?: number;
   /** Default 'opaque'. */
   readonly alphaMode?: AlphaMode;
+  /** Attenuate this blended material through the volume in front of it. */
+  readonly volumeFade?: boolean;
   /** Used when alphaMode is 'mask' (default 0.5). */
   readonly alphaCutoff?: number;
   /** Default false. */

@@ -1,4 +1,4 @@
-import { UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_LIGHTS, UNIT_NORMAL, UNIT_ORM, UNIT_SHADOW } from '../../../shaders/gl/forward.glsl.ts';
+import { forwardFragmentSamplers, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_LIGHTS, UNIT_NORMAL, UNIT_ORM, UNIT_SHADOW } from '../../../shaders/gl/forward.glsl.ts';
 import { volumeCompositeGlsl, volumeMarchGlsl, VOLUME_VERTEX_GLSL, VOLUME_COVERAGE_GLSL } from '../../../shaders/gl/volume.glsl.ts';
 import { fail } from '../../core/assert.ts';
 import { linkProgram } from '../../gpu/gl.ts';
@@ -10,7 +10,11 @@ import { createVolumeVisibility, prepareVolumes, VolumeField, type VolumeCapabil
 import { HISTORY_FLOATS, VolumeHistoryClock } from '../volume-history.ts';
 import { COMPOSITE_UNIFORM_FLOATS, VOLUME_UNIFORM_FLOATS, writeVolumeComposite, writeVolumeParameters, type VolumeFrame, type VolumeLighting } from '../volume-parameters.ts';
 import { createGlVolumeDensity, type GlVolumeDensity } from './volume-density.ts';
-import { FRAME_BINDING } from './programs.ts';
+import { FEATURE_GLASS, FEATURE_VOLUME_FADE, materialFeatures } from '../materials.ts';
+import type { ResolvedMaterial } from '../content-defaults.ts';
+import type { SceneOptions } from '../renderer.ts';
+import { FRAME_BINDING, optionsOf } from './programs.ts';
+import type { GlSceneHost } from './scene.ts';
 
 export interface GlVolumes {
   readonly fields: readonly VolumeField<GlVolumeDensity>[];
@@ -28,15 +32,32 @@ interface GlVolumeSize {
   height: number;
 }
 
+/** Whether the scene can afford each optional volume reader under the GL stage's sampler limit. */
+export function glVolumeMode(
+  host: GlSceneHost, materials: readonly ResolvedMaterial[], opts: SceneOptions, hookOf: Uint8Array, custom: boolean,
+): number {
+  const { gl } = host.record;
+  const limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number;
+  const words = materials.map(m => materialFeatures(m));
+  let mode = 0;
+  if (opts.volumes!.some(v => v.glass) && words.some(word => (word & FEATURE_GLASS) !== 0)
+    && words.every(word => (word & FEATURE_GLASS) === 0 || forwardFragmentSamplers(optionsOf(word, 0, 0, custom, 1)) <= limit)) mode |= 1;
+  if ((words.some(word => (word & FEATURE_VOLUME_FADE) !== 0) || opts.particles?.some(k => k.volumeFade))
+    && words.every((word, i) => (word & FEATURE_VOLUME_FADE) === 0
+      || forwardFragmentSamplers(optionsOf(word, 0, 0, custom, 2)) + (host.programs.hooks.list[hookOf[i]]?.textures.length ?? 0) <= limit)) mode |= 2;
+  return mode;
+}
+
 const VOLUME_BINDING = 6;
 const COMPOSITE_BINDING = 7;
 const HISTORY_BINDING = 8;
 
 export function createGlVolumePass(
   owner: GlOwner, memory: GpuMemory, knobs: QualityKnobs, hdr: boolean, frameUniform: Float32Array,
-  lighting: VolumeLighting, descriptors: readonly VolumeDesc[], coverageEnabled = false,
+  lighting: VolumeLighting, descriptors: readonly VolumeDesc[], coverageMode = 0,
 ): GlVolumes {
   const { gl } = owner;
+  const coverageEnabled = coverageMode !== 0;
   const fields = descriptors.map((desc) => new VolumeField(desc, createGlVolumeDensity(owner, memory, desc.size),
     desc.detail === undefined ? null : createGlVolumeDensity(owner, memory, desc.detail.size, true)));
   const visibility = createVolumeVisibility(fields.length);
@@ -172,7 +193,7 @@ export function createGlVolumePass(
   }
 
   return {
-    fields, caps: { hdr, receiveShadows: shadowMaps, glass: coverageEnabled, beforeBlended: knobs.opaqueColor === 'exact' },
+    fields, caps: { hdr, receiveShadows: shadowMaps, glass: (coverageMode & 1) !== 0, fade: (coverageMode & 2) !== 0, beforeBlended: knobs.opaqueColor === 'exact' },
     programCount: programs.size + 1 + Number(temporalComposite !== null) + Number(coverageProgram !== null),
     coverage: coverageEnabled ? coverageViews : null,
     uploadBytes: descriptors.reduce((total, desc, i) => total + (desc.density === undefined ? 0 : fields[i].density.write(desc.density))

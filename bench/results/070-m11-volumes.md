@@ -12,4 +12,6 @@ The medium-tier `locals=1` browser fixture passed on both Mac backends. At 4, 16
 
 The medium-tier `glass=1` browser fixture placed clear and rough panes in front of, inside and behind an emissive smoke box with absorptive transmission. The respective red probes were 95, 172 and 200 on Mac WebGPU and 96, 173 and 201 on WebGL 2 for both panes. The combined volume, local-light, shadow and glass runs passed 20 checks per backend with zero GPU errors and late compiles. Reference images for the glasshouse and the matched performance row remain pending.
 
-M11 release qualification is pending the representative cloud and smoke fixtures, coverage of blended surfaces by foreground volume, and the paired browser GPU gate. The M12 shadows row still needs timing against the reference godrays pass and cascade-transition image checks.
+The `fade=1` browser fixture placed alpha-blended and additive mesh sprites and particles at three depths through homogeneous smoke. The blue probes dropped from 190 to 152 to 121 on WebGPU and from 191 to 152–153 to 122 on WebGL 2. A full update of the 32³ smoke texture added 32,768 uploaded bytes. Medium-tier combined runs passed 26 checks per backend. The high-tier run on each backend also exercised a soft additive particle. Both backends reported zero GPU errors.
+
+M11 release qualification is pending tuned slice comparators for the representative cloud and smoke images and the paired browser GPU gate. The M12 shadows row still needs timing against the reference godrays pass and cascade-transition image checks.

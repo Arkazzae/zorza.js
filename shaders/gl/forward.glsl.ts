@@ -95,6 +95,7 @@ export interface ForwardGlslOptions {
    */
   readonly glassFallback: boolean;
   readonly volumeGlass?: boolean;
+  readonly volumeFade?: boolean;
   /**
    * KHR_materials_clearcoat (FEATURE_CLEARCOAT, never with glass): a clear dielectric layer over the surface, as
    * forward.wgsl.ts's coat text draws it; with its strength (R), roughness (G) and normal maps (FEATURE_CLEARCOAT_MAP,
@@ -164,7 +165,7 @@ export const UNIT_THICKNESS = 20;
 export const UNIT_OPAQUE_COLOR = 21;
 // Exact glass cannot name a hook or a clear coat, so these units can share their numbers.
 export const UNIT_VOLUME_COLOR = 22;
-export const UNIT_VOLUME_INTERVAL = 23;
+export const UNIT_VOLUME_INTERVAL = 31;
 /**
  * KHR_materials_clearcoat's strength (R), roughness (G) and normal (XY) maps. A coat is never glass (materials.ts
  * checkClearcoat), so the first two take the glass maps' units, which each material group binds again for itself.
@@ -197,7 +198,7 @@ export function forwardFragmentSamplers(o: ForwardGlslOptions): number {
     + (o.mapClearcoat ? 1 : 0) + (o.mapClearcoatRoughness ? 1 : 0) + (o.mapClearcoatNormal ? 1 : 0)
     // lights, the environment and ambient cubes, the lightmaps and the shadow atlas; a custom environment's BRDF table.
     + (lit ? 5 + (o.customEnvironment ? 1 : 0) : 0)
-    + (o.glass && !o.glassFallback ? 1 : 0) + (o.volumeGlass ? 2 : 0);
+    + (o.glass && !o.glassFallback ? 1 : 0) + (o.volumeGlass || o.volumeFade ? 2 : 0);
 }
 
 /** The uniform name of each unit, as linkForward points the program's samplers at them. */

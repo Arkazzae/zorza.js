@@ -214,7 +214,7 @@ export interface GlRenderScene {
   readonly hasBlendedGlass: boolean;
   /** By material, 1 for rough glass: a frame with one in view builds opaqueColor's mip chain. Null without any. */
   readonly roughGlass: Uint8Array | null;
-  readonly volumeGlass: boolean;
+  readonly volumeMode: number;
   /** What asks its frames to split the main pass (gl/renderer.ts renderFrame; test switches for now). */
   readonly split: SplitRequest;
   /** Its variant table (GlPrograms.variants, or customVariants with a custom environment), what its draws name. */
@@ -230,7 +230,7 @@ export interface GlRenderScene {
 const GL_REFUSES = 'which the WebGL 2 renderer does not draw yet; use the WebGPU backend for it';
 
 /** Content and options the renderer cannot draw yet: fails naming the first one found. */
-function checkContent(content: ResolvedContent, opts: SceneOptions & { particles?: unknown }, rangeCompressed: boolean, glassFallback: boolean): void {
+function checkContent(content: ResolvedContent, opts: SceneOptions, rangeCompressed: boolean, glassFallback: boolean): void {
   // Display-space fog writes display RGB into the scene target, which only the float one holds as such.
   if (opts.fog !== undefined && opts.fog !== null && (opts.fog as { space?: unknown }).space === 'srgb' && rangeCompressed) {
     fail("createScene: SceneOptions.fog.space 'srgb' (display-space fog) needs float colour targets, which WebGL 2 renders only with EXT_color_buffer_float");
@@ -516,7 +516,7 @@ export function bindVao(scene: GlRenderScene, gl: WebGL2RenderingContext, layout
 }
 
 export async function buildGlScene(
-  host: GlSceneHost, mem: GpuMemory, source: SceneContent, opts: SceneOptions & { particles?: unknown }, environment: GlEnvironmentBinding,
+  host: GlSceneHost, mem: GpuMemory, source: SceneContent, opts: SceneOptions, environment: GlEnvironmentBinding,
 ): Promise<GlRenderScene> {
   const t0 = performance.now();
   let content = resolveContent(source);
@@ -583,16 +583,13 @@ export async function buildGlScene(
   checkHookTextureBudget(host.record.gl, content, hookOf, host.programs.hooks.list, fog?.space ?? null, glassFallback, environment.ggx);
   const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, glassFallback, hookOf)];
   const roughGlass = glassFallback ? null : roughGlassOf(content);
-  const glassMaterials = opts.volumes?.some(v => v.glass) && !glassFallback && fog?.space !== 'srgb'
-    ? content.materials.filter(m => (materialFeatures(m) & FEATURE_GLASS) !== 0) : [];
-  const volumeGlass = glassMaterials.length > 0 && glassMaterials.every(m =>
-    forwardFragmentSamplers(optionsOf(materialFeatures(m), 0, 0, environment.ggx, true))
-      <= (host.record.gl.getParameter(host.record.gl.MAX_TEXTURE_IMAGE_UNITS) as number));
-  if (volumeGlass) host.programs.volumeGlass ??= await import('../../../shaders/gl/volume-glass.glsl.ts');
-  const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null, volumeGlass);
+  const volumeMode = opts.volumes?.length && !glassFallback && fog?.space !== 'srgb'
+    ? (await import('./volume-pass.ts')).glVolumeMode(host, content.materials, opts, hookOf, environment.ggx) : 0;
+  if (volumeMode !== 0) host.programs.volumeGlass ??= await import('../../../shaders/gl/volume-glass.glsl.ts');
+  const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null, volumeMode);
   try {
     if (lineDraw !== null) batch.others.push(...lineDraw.startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', lineHooks));
-    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, volumeGlass, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw });
+    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, volumeMode, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw });
   } catch (error) {
     dropVariants(host.programs, batch);
     throw error;
@@ -610,7 +607,7 @@ interface GlScenePlan {
   readonly fog: Fog | null;
   readonly environment: GlEnvironmentBinding;
   readonly roughGlass: Uint8Array | null;
-  readonly volumeGlass: boolean;
+  readonly volumeMode: number;
   readonly glassFallback: boolean;
   /** The scene's hooks by name (SceneOptions.hooks), for the material tables. */
   readonly hookMap: ReadonlyMap<string, HookDef>;
@@ -626,7 +623,7 @@ interface GlScenePlan {
 async function fillGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, plan: GlScenePlan,
 ): Promise<GlRenderScene> {
-  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, volumeGlass, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw } = plan;
+  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, volumeMode, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw } = plan;
   const gl = host.record.gl;
   const { textures, formats } = await uploadGlTextures(host, mem, content);
   const lightmaps = content.lightmaps ? uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
@@ -764,7 +761,7 @@ async function fillGlScene(
   const ambientCube = createGlAmbientCube(host.record, mem);
   // The programs, waited for last, so the work above overlapped their compiling; every variant then finds its own.
   await finishVariants(host.programs, batch);
-  for (const v of variants) ensureVariant(host.programs, host.features, v, 'createScene: the content', environment.ggx, volumeGlass);
+  for (const v of variants) ensureVariant(host.programs, host.features, v, 'createScene: the content', environment.ggx, volumeMode);
   // Last: nothing after it can fail, so a failed load leaves no programs behind (the scope holds only buffers).
   batch.othersDone = true;
   const lines = lineDraw !== null
@@ -780,9 +777,9 @@ async function fillGlScene(
     ambientCube, effects: null, lines, split: createSplitRequest(), morph, environment, boundsPad, fieldLayout, viewStaticBits,
     viewTargets: targetIndices.map((index) => ({ index, texture: textures[index], width: content.textures[index].target!.width, height: content.textures[index].target!.height })),
     hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && (materials.featuresOf[i] & FEATURE_GLASS) !== 0),
-    roughGlass, volumeGlass,
-    variants: glVariantTable(host.programs, environment.ggx, volumeGlass),
-    dynamicResources: { pipelines: glVariantTable(host.programs, environment.ggx, volumeGlass) },
+    roughGlass, volumeMode,
+    variants: glVariantTable(host.programs, environment.ggx, volumeMode),
+    dynamicResources: { pipelines: glVariantTable(host.programs, environment.ggx, volumeMode) },
     meshCount: content.meshes.length, staticInstanceCount: content.statics.length, lightmaps,
     lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
     buildMs: performance.now() - t0,

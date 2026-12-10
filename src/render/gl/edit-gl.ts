@@ -400,10 +400,10 @@ async function compileVariants(scene: GlRenderScene, host: GlSceneHost, variants
   if (missing.some((v) => (variantWord(host.features, v) & FEATURE_IMPOSTOR) !== 0)) {
     host.programs.impostorText ??= (await import('../../../shaders/gl/impostor-draw.glsl.ts')).impostorForwardGlsl;
   }
-  const batch = startVariants(host.programs, host.features, missing, where, ggx, scene.roughGlass !== null, scene.volumeGlass);
+  const batch = startVariants(host.programs, host.features, missing, where, ggx, scene.roughGlass !== null, scene.volumeMode);
   try {
     await finishVariants(host.programs, batch);
-    for (const v of missing) ensureVariant(host.programs, host.features, v, where, ggx, scene.volumeGlass);
+    for (const v of missing) ensureVariant(host.programs, host.features, v, where, ggx, scene.volumeMode);
     batch.othersDone = true;
   } catch (e) {
     dropVariants(host.programs, batch);
