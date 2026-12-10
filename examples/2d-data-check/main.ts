@@ -14,7 +14,7 @@ const paletteWords = new Uint8Array([
 async function main(): Promise<void> {
   const timing = params.get('timings');
   if (timing) {
-    harness.stats.dataTiming = await timeData(canvas, backend, timing, Number(params.get('width') ?? 448));
+    harness.stats.dataTiming = await timeData(canvas, backend, timing, Number(params.get('width') ?? 448), params.get('gpu') === '1');
     finishChecks();
     requestAnimationFrame(tick);
     return;
