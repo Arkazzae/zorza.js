@@ -11,3 +11,13 @@ Chrome 158.0.8127.36 on Apple M5 hardware, on battery. Each timing column shows 
 The slice count met the independent error tolerance for the full frame, dense pixels and the silhouette of the building that clips the volume. The WebGPU volume lanes took longer than slices at both sizes. At 2560 × 1664, slices also produced a lower error around the building silhouette. WebGL 2 overlapped the control range. The full GPU measurement includes forward A, volume integration, compositing, forward B and final output. No first-frame compile or GPU error was observed.
 
 [1080 WebGPU](070-volume-diagnostics/cloud1080-mac-webgpu.json) · [1664 WebGPU](070-volume-diagnostics/cloud1664-mac-webgpu.json) · [1080 WebGL 2](070-volume-diagnostics/cloud1080-mac-webgl2.json)
+
+| Corridor smoke, WebGPU | Clustered A / B / C ms | Flat ms |
+| --- | ---: | ---: |
+| 4 point and spot lights | 7.143 / 4.882 / 4.817 | 4.882 |
+| 16 point and spot lights | 5.210 / 5.702 / 4.981 | 6.685 |
+| 64 point and spot lights | 5.276 / 5.833 / 5.439 | 12.091 |
+
+Both lanes upload 32,768 R8 bytes per frame and verify which light list rendered. The 4-light launches overlap. The 16- and 64-light controls show lower GPU busy time for the clustered path in these diagnostics. [4 lights](070-volume-diagnostics/lights4-mac-webgpu.json) · [16 lights](070-volume-diagnostics/lights16-mac-webgpu.json) · [64 lights](070-volume-diagnostics/lights64-mac-webgpu.json)
+
+The cold 128³ test loaded the compressed, unpredicted density pack in 29.9–32.2 ms across native launches, compared with 39.3 ms for the 289,042-byte grayscale PNG. The 573,576-byte pack failed the payload-size criterion. Both decoded the same SHA-256 and displayed the same sampled RGBA pixel. The initial benchmark used default zlib with the smaller of unfiltered and Up-filtered encodings. Level 9 with the Up filter produces 286,387 bytes, versus 322,881 for adaptive filtering, 495,981 unfiltered, and 329,474 from Pillow 11.3.0 with optimization enabled. [Unpredicted pack diagnostic](070-volume-diagnostics/pack-mac-webgpu.json)
