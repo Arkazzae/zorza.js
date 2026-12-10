@@ -10,12 +10,21 @@ const CLEAR = [0, 0, 0] as const;
 async function main(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const backend = (params.get('backend') ?? 'auto') as BackendPreference;
+  const fallback = params.has('fallback');
+  const opaque = self.origin === 'null', webgpuExposed = navigator.gpu !== undefined;
+  if (fallback && (!opaque || backend !== 'auto')) {
+    throw new Error('fallback check requires an opaque origin and an automatic backend');
+  }
   const engine = await createEngine2D(canvas, {
     backend, timestamps: true, bloom: { strength: 0, forceSdr: params.has('sdr') },
     onError: message => { harness.error = message; },
   });
   harness.backend = { selected: engine.backend };
-  if (params.has('sdr') && engine.bloomMode !== 'sdr') throw new Error('forced SDR mode did not start');
+  if (params.has('sdr') && engine.bloomMode !== 'sdr') throw new Error(`forced SDR mode did not start (got ${engine.bloomMode}, backend ${engine.backend})`);
+  const skipped = engine.skippedBackends[0];
+  if (fallback && (engine.backend !== 'webgl2' || skipped?.backend !== 'webgpu' || skipped.stage !== 'adapter' || engine.stats.fallbackAdapter)) {
+    throw new Error('automatic selection did not fall back to hardware WebGL 2 after missing WebGPU');
+  }
   engine.resize(WIDTH, HEIGHT, 1);
   const camera = engine.createCamera({ x: WIDTH / 2, y: HEIGHT / 2 });
   const scene = engine.createScene({ spriteCapacity: 8, lineCapacity: 0, emission: true, clearColor: CLEAR,
@@ -75,6 +84,8 @@ async function main(): Promise<void> {
   engine.setBloom(0.65, 0.7);
   const stats = { mode: engine.bloomMode, offPasses, onPasses, noUpsamples, offBytes, onBytes, plainHalo, paletteHalo, shapeHalo,
     targetDifference, offRestored, lateCompiles: 0, gpuErrors: 0, gpuPassMs: null as number | null, gpuSamples: 0 };
+  if (fallback) Object.assign(stats, { opaque, webgpuExposed, requestedBackend: backend, skippedWebgpuStage: skipped.stage,
+    skippedWebgpuReason: skipped.message, hardware: !engine.stats.fallbackAdapter });
   harness.stats = stats;
   harness.ready = true;
   function paint(): void {
