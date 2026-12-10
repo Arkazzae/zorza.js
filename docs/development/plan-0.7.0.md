@@ -165,8 +165,11 @@ Development started at `5e0e247` on top of the published `v0.6.0` baseline (`ec9
 | --- | --- | --- |
 | 1. Baselines | Stock 2D and the packaged Demo scene produced matching images across Metal WebGPU and WebGL 2. The physics replay matched on both. [Baseline report](../../bench/results/070-baseline.md) | Validate A/A margins and complete the clean renderer comparisons on the release Mac. |
 | 2. Stepper | The shared Node, Chrome and worker traces passed, including physics replay and overloaded steps. [Stepper report](../../bench/results/070-m2-stepper.md) | Nine clean paired launches, validated A/A, capped p99 and first-frame cost. |
+| 4. Render targets and capture | Split views, resizing, overlapping captures and loss during readback passed on both backends. [Capture report](../../bench/results/070-2d-targets.md) | The first WebGL 2 capture comparison measured 8.30 ms against PixiJS at 7.85 ms. Profile it and run the paired gate, artillery and bloom fixtures. |
 | 8. Cameras and anchors | Both backends passed the cursor, projection and raster probes at fractional DPR. [Camera report](../../bench/results/070-2d-cameras.md) | Independent launches, validated A/A and frame timings in the pilot. |
 | 10. Safe-area framing | Perspective and orthographic frames matched the centred reference crops exactly on both backends. [Safe-area report](../../bench/results/070-m10-safe-area.md) | Nine paired clean launches and frame timings over the animated map. |
+
+At `dadfbad`, the integrated tree passed 1,960 unit tests with four skipped, both TypeScript projects, architecture checks, the build and all 22 installed-package checks.
 
 ## Order of work
 
