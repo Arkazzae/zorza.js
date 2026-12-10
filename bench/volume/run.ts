@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { arch, cpus, platform, release, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build } from '../../tools/build.ts';
-import { cleanTimingLaunchWhenQuiet, readTimingHealth } from '../../tools/bench/browser-gate-health.ts';
+import { cleanTimingLaunchWhenQuiet, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
 import { judgePairedRatios, noiseMargin, pairedRatio } from '../../tools/bench/gate.ts';
 import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
 import type { Extension } from './extensions.ts';
@@ -73,6 +73,7 @@ interface Shot {
   readonly adapter?: { fallback: boolean; description?: string };
   readonly machine?: LaunchMachine;
   readonly gpuErrors: { count: number };
+  readonly health?: TimingHealth;
 }
 
 const stage = await mkdtemp(join(tmpdir(), 'zorza-volume-'));
@@ -182,7 +183,7 @@ try {
         const shot = launch(lane.length === 1 ? (storage ? 'pack' : 'volume') : lane, matched?.slices ?? 1, false, params);
         return { shot, health: readTimingHealth(shot.machine, before) };
       });
-      shots[lane].push(result.shot);
+      shots[lane].push({ ...result.shot, health: result.health });
     }
     console.error(`${values.case}/${values.backend}: group ${rep + 1}/${reps}`);
   }
@@ -208,13 +209,15 @@ try {
   const nonRegression = noise !== null && verdict?.medianRatio != null && Number(verdict.medianRatio) >= 1 / (1 + noise);
   const payloadNoHigher = !storage || shots.a.length === reps && shots.png.length === reps &&
     shots.a.every((shot, i) => (shot.stats.volume.payloadBytes ?? Infinity) <= (shots.png[i].stats.volume.payloadBytes ?? 0));
+  const host = { platform: platform(), architecture: arch(), systemRelease: release(), cpu: cpus()[0]?.model };
+  const releaseMachine = host.platform === 'darwin' && host.cpu === 'Apple M5';
   const output = resolve(values.out);
   await mkdir(dirname(output), { recursive: true });
   await writeFile(output, JSON.stringify({
-    case: values.case, backend: values.backend, tier: values.tier, strict, revision, dirty, reps, width, height,
+    case: values.case, backend: values.backend, tier: values.tier, strict, revision, dirty, reps, width, height, host, releaseMachine,
     nativeError, calibration, matched, qualified, stopped, noise, validation, replay, verdict, metric, assets, payloadNoHigher,
     godrays: compareShadows ? godrays : undefined,
-    releaseGate: qualified && payloadNoHigher && (glass || extension === 'lights4'
+    releaseGate: releaseMachine && qualified && payloadNoHigher && (glass || extension === 'lights4'
       ? nonRegression : verdict?.verdict === 'win'), shots,
   }, null, 2) + '\n');
   await rm(stage, { recursive: true, force: true });
