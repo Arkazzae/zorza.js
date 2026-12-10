@@ -2,14 +2,25 @@ import { createEngine, type Engine, type Scene, type Tier } from '../../src/engi
 import { frames, harness, readCanvas } from '../../examples/lifecycle/harness.ts';
 import { installGpuTimer } from '../harness/gpu-timer.ts';
 import { extend, type Extension } from './extensions.ts';
-import { backdrop, makeField, reference, slices, type Workload } from './field.ts';
+import { backdrop, makeField, OCCLUDER, reference, slices, type Workload } from './field.ts';
 
-function rgbRmse(actual: Uint8ClampedArray, expected: Uint8ClampedArray): number {
-  let total = 0;
-  for (let i = 0; i < actual.length; i += 4) {
-    total += (actual[i] - expected[i]) ** 2 + (actual[i + 1] - expected[i + 1]) ** 2 + (actual[i + 2] - expected[i + 2]) ** 2;
+function rgbErrors(actual: Uint8ClampedArray, expected: Uint8ClampedArray, background: Uint8ClampedArray,
+  width: number, height: number, cameraHeight: number) {
+  let total = 0, visible = 0, visibleCount = 0, edges = 0, edgeCount = 0;
+  const step = cameraHeight / height, band = step * 6;
+  for (let i = 0, p = 0; i < actual.length; i += 4, p++) {
+    const x = (p % width + 0.5 - width / 2) * step;
+    const y = (height / 2 - Math.floor(p / width) - 0.5) * step;
+    const diff = (actual[i] - expected[i]) ** 2 + (actual[i + 1] - expected[i + 1]) ** 2 + (actual[i + 2] - expected[i + 2]) ** 2;
+    total += diff;
+    if (expected[i] - background[i] >= 16) { visible += diff; visibleCount++; }
+    const dx = Math.abs(x - OCCLUDER.x) - OCCLUDER.width * 0.5;
+    const dy = Math.abs(y - OCCLUDER.y) - OCCLUDER.height * 0.5;
+    if (Math.abs(Math.max(dx, dy)) <= band) { edges += diff; edgeCount++; }
   }
-  return Math.sqrt(total / (actual.length * 0.75));
+  return { rmse: Math.sqrt(total / (actual.length * 0.75)),
+    densityRmse: Math.sqrt(visible / (visibleCount * 3)), silhouetteRmse: Math.sqrt(edges / (edgeCount * 3)),
+    densityPixels: visibleCount, silhouettePixels: edgeCount };
 }
 
 async function glElapsed(gl: WebGL2RenderingContext, paint: (frame: number) => void): Promise<number[]> {
@@ -103,13 +114,14 @@ async function main(): Promise<void> {
     if (frameNumber++ === 0) firstLateCompiles = engine.stats.lateCompiles;
   }
 
-  const errors: number[] = [];
+  const errors: ReturnType<typeof rgbErrors>[] = [];
   let timings: readonly number[] = [];
   if (qualityOnly) {
     for (let phase = 0; phase < field.fields.length; phase++) {
       paint(phase);
       const pixels = readCanvas(canvas);
-      errors.push(rgbRmse(pixels, reference(field, background!, canvas.width, canvas.height, camera.height, phase)));
+      const expected = reference(field, background!, canvas.width, canvas.height, camera.height, phase);
+      errors.push(rgbErrors(pixels, expected, background!, canvas.width, canvas.height, camera.height));
     }
   } else {
     let warmup = 0;
@@ -137,7 +149,9 @@ async function main(): Promise<void> {
   const glRenderer = gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null;
   harness.stats.volume = {
     workload, lane, backend: engine.backend, glRenderer, tier, extension, clustered: engine.stats.clustered, count: geometry ? count : null,
-    rmse: errors.length ? Math.max(...errors) : null, errors,
+    rmse: errors.length ? Math.max(...errors.map(error => error.rmse)) : null,
+    densityRmse: errors.length ? Math.max(...errors.map(error => error.densityRmse)) : null,
+    silhouetteRmse: errors.length ? Math.max(...errors.map(error => error.silhouetteRmse)) : null, errors,
     gpuMs: sorted.length ? (sorted[11] + sorted[12]) * 0.5 : null, gpuSamples: timings,
     passes: timer?.passFrame?.passes.map(pass => ({ label: pass.label, startMs: pass.startMs, endMs: pass.endMs })) ?? [],
     densityBytesPerFrame: totalDensityBytes / frameNumber, framesWithWrongBytes, firstLateCompiles,
