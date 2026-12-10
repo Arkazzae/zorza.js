@@ -203,7 +203,9 @@ try {
       gpuMs: (shot.stats.volume.gpuMs ?? NaN) + (shots.panes[i]?.stats.volume.gpuMs ?? NaN),
     } },
   })) : shots[godraysCase ? 'godrays' : comparison];
-  const verdict = qualified ? judgePairedRatios(ratio(alternate, 9), noise, 9) : null;
+  const verdict = qualified && (extension !== 'shadows' || godraysCase)
+    ? judgePairedRatios(ratio(alternate, 9), noise, 9) : null;
+  const nonRegression = noise !== null && verdict?.medianRatio != null && Number(verdict.medianRatio) >= 1 / (1 + noise);
   const payloadNoHigher = !storage || shots.a.length === reps && shots.png.length === reps &&
     shots.a.every((shot, i) => (shot.stats.volume.payloadBytes ?? Infinity) <= (shots.png[i].stats.volume.payloadBytes ?? 0));
   const output = resolve(values.out);
@@ -212,8 +214,8 @@ try {
     case: values.case, backend: values.backend, tier: values.tier, strict, revision, dirty, reps, width, height,
     nativeError, calibration, matched, qualified, stopped, noise, validation, replay, verdict, metric, assets, payloadNoHigher,
     godrays: compareShadows ? godrays : undefined,
-    releaseGate: qualified && payloadNoHigher && (extension !== 'shadows' || godraysCase) && (glass || extension === 'lights4'
-      ? verdict?.verdict === 'win' || verdict?.verdict === 'tie' : verdict?.verdict === 'win'), shots,
+    releaseGate: qualified && payloadNoHigher && (glass || extension === 'lights4'
+      ? nonRegression : verdict?.verdict === 'win'), shots,
   }, null, 2) + '\n');
   await rm(stage, { recursive: true, force: true });
 }
