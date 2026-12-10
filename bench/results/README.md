@@ -11,12 +11,14 @@
 | [Data textures and colour maps](070-2d-data.md) | All four GPU data formats checked against CPU output. |
 | [2D cameras and anchors](070-2d-cameras.md) | Zoom and label accuracy at fractional DPR on both backends. |
 | [Shape batches and blend modes](070-m3-shapes.md) | Capture probes pass on both backends. Paired release timing is pending. |
-| [Installed 2D examples](070-m13-installed-2d.md) | Ten sandbox, artillery and renderer verification launches resolved the installed tarball on both GPU backends. |
+| [Installed examples](070-m13-installed-2d.md) | Twelve M5 launches checked sandbox, artillery, weather and renderer fixtures from the installed tarball across both GPU backends. |
+| [Demo pilot](070-demo-pilot.md) | A WebGL 2 guest edited the shared world in a WebGPU-hosted room. The candidate preserved the simulation hashes. |
+| [2D timing comparisons](070-2d-features.md) · [Diagnostics](070-2d-feature-diagnostics.md) | Paired workloads, A/A controls, capture costs and comparison images. |
 | [HDR and SDR bloom](070-m7-bloom.md) | Capture parity, pass and target counts, and timestamp samples on all three renderer paths. |
 | [Chunked world surfaces](070-m9-surfaces.md) | Dirty upload counts, terrain page culling and fractional-zoom seam checks on both backends. |
 | [Fixed-rate stepping](070-m2-stepper.md) | Node and Chrome trace parity, including workers. Nine AC-powered Chrome pairs tied within a broad A/A margin. Machine-quiet verification is pending. |
 | [Safe-area framing](070-m10-safe-area.md) | Perspective and orthographic crop parity on both backends. Paired release timing is pending. |
-| [Volume pass](070-m11-volumes.md) | Opaque-depth, inside-camera and upload fixtures on both backends. Release qualification is pending. |
+| [Volume pass](070-m11-volumes.md) · [Cloud timings](070-volume-diagnostics.md) | Depth, lighting, glass and transparent coverage checks. Initial M5 WebGPU timings favoured slices at both resolutions. |
 
 ## 0.6.0 on Apple M5, in progress
 
