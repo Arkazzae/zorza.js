@@ -1,0 +1,69 @@
+import { fail } from '../core/assert.ts';
+import { finite32 } from './camera.ts';
+import type { Texture2D } from './scene.ts';
+import type { TextureFormat2D } from './texture-formats.ts';
+
+interface Palette2D {
+  /** An ordinary sRGB RGBA8 colour texture. */
+  readonly palette: Texture2D;
+  /** Optional linear r8 strength texture with the same dimensions as the palette. */
+  readonly emissionPalette?: Texture2D;
+}
+
+export type ColorMap2D = Palette2D & (
+  | { readonly mode: 'index' }
+  | {
+    readonly mode: 'range';
+    readonly min: number;
+    readonly max: number;
+    readonly row?: number;
+    readonly filter?: 'nearest' | 'linear';
+  }
+);
+
+interface ColorMapTexture extends Texture2D {
+  readonly format?: TextureFormat2D;
+  readonly renderTarget?: boolean;
+}
+
+export interface ColorMapRecord<R extends ColorMapTexture> {
+  readonly palette: R;
+  readonly emission: R | null;
+  /** Uniform words: lookup code, row, minimum scalar, reciprocal input span. */
+  readonly words: Float32Array<ArrayBuffer>;
+}
+
+const INDEX = 0, INDEX_RG = 1, RANGE_NEAREST = 2, RANGE_LINEAR = 3;
+
+export function createColorMapRecord<R extends ColorMapTexture>(
+  map: ColorMap2D, format: TextureFormat2D, textures: ReadonlyMap<Texture2D, R>,
+): ColorMapRecord<R> {
+  const palette = textures.get(map.palette);
+  if (!palette || palette.renderTarget || (palette.format ?? 'rgba8') !== 'rgba8') fail('2D colour map: expected an owned RGBA8 palette');
+  const emission = map.emissionPalette === undefined ? null : textures.get(map.emissionPalette);
+  if (emission !== null && (!emission || emission.format !== 'r8' || emission.width !== palette.width || emission.height !== palette.height)) {
+    fail('2D colour map: expected an owned r8 emission palette matching the colour palette dimensions');
+  }
+
+  if (format === 'rgba8') fail('2D colour map: expected a data texture');
+  let mode = INDEX, row = 0, min = 0, inverse = 0;
+  if (map.mode === 'index') {
+    if (format === 'r32float') fail('2D colour map: index mode requires a byte or integer source');
+    if (format === 'rg8') mode = INDEX_RG;
+  } else if (map.mode === 'range') {
+    min = Math.fround(map.min);
+    const max = Math.fround(map.max);
+    inverse = Math.fround(1 / (max - min));
+    row = map.row ?? 0;
+    if (!finite32(min) || !finite32(max) || max <= min || !finite32(inverse) || inverse <= 0 ||
+      !Number.isInteger(row) || row < 0 || row >= palette.height ||
+      (map.filter !== undefined && map.filter !== 'nearest' && map.filter !== 'linear')) {
+      fail('2D colour map: invalid range, row or filter');
+    }
+    mode = map.filter === 'linear' ? RANGE_LINEAR : RANGE_NEAREST;
+  } else {
+    fail('2D colour map: unknown mode');
+  }
+
+  return { palette, emission: emission ?? null, words: new Float32Array([mode, row, min, inverse]) };
+}
