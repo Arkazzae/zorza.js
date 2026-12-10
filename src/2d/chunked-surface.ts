@@ -65,6 +65,8 @@ export function buildChunkedSurface(
     pageLimit = textureLimit,
   } = options;
   const bytes = textureFormatInfo(format).bytesPerTexel, stride = width * bytes;
+  // This is the public engine factory, whose textures are registered in the backend ledger.
+  const allocatePageTexture = engine.createTexture;
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 ||
     !Number.isSafeInteger(stride * height) || stride > 0xffff_ffff ||
     !Number.isInteger(tileSize) || tileSize < 1 || !Number.isInteger(pageLimit) ||
@@ -132,7 +134,7 @@ export function buildChunkedSurface(
         const tilesX = Math.min(tilesPerPage, columns - tx), tilesY = Math.min(tilesPerPage, rows - ty);
         const pageWidth = Math.min(width - tx * tileSize, tilesX * tileSize);
         const pageHeight = Math.min(height - ty * tileSize, tilesY * tileSize);
-        const texture = engine.createTexture({ width: pageWidth, height: pageHeight, format });
+        const texture = allocatePageTexture({ width: pageWidth, height: pageHeight, format });
         let sprite: number;
         try {
           sprite = scene.addSprite({ texture, x: x + tx * tileSize, y: y + ty * tileSize, layer, colorMap });
