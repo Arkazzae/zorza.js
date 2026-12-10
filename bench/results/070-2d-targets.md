@@ -28,3 +28,16 @@ for backend in webgpu webgl2; do
   done
 done
 ```
+
+## WebGL 2 capture profiling on Apple M5
+
+Four raw, 1344 × 756 sRGB RGBA8 reads per path matched exactly. The additional `pixi-pbo` diagnostic renders into an sRGB texture, reuses output storage and uses Pixi's framebuffer with the same asynchronous PBO and fence flow as Zorza. The `pixi` row uses the public extractor and a synchronous GPU read. Canvas2D includes nearest scaling and its synchronous pixel read.
+
+| Path | Median capture | Median time before returning control | Capped-frame p99 |
+|---|---:|---:|---:|
+| Zorza | 9.20 ms | 0.35 ms | 16.8 ms |
+| PixiJS public extraction | 14.30 ms | 14.30 ms | 16.8 ms |
+| PixiJS with sRGB target and PBO | 5.05 ms | 0.10 ms | 16.8 ms |
+| Canvas2D raw RGBA | 6.00 ms | 6.00 ms | 16.8 ms |
+
+Two instrumented Zorza launches measured 4.0–4.3 ms median waiting for the fence and 3.2–4.4 ms median in `getBufferSubData` and its buffer binds. Continuous task-based polling in a temporary build produced 3.05 and 6.15 ms capture medians across two launches, compared with 5.30 and 7.65 ms for the existing timer. It can repeatedly wake the main thread while a large GPU read is pending, so the implementation retains spaced polling. These launches ran on battery and leave the clean Mac performance gate pending. [Capture profiles](070-2d-webgl-capture-profile.json)
