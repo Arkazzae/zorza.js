@@ -44,7 +44,7 @@ Seven complete clean WebGPU groups ran on Ryzen 9 9900X, Radeon RDNA 4, Chrome 1
 
 The complete A/A validation replay and performance verdict remain pending after this attempt. Capped-frame p99 was 16.8 ms on every path. [Partial Linux results](070-2d-data448-h3-partial.json)
 
-## Linux 448 × 252 strict qualification
+## Complementary Linux 448 × 252 strict comparison
 
 The resumed run preserved the seven accepted groups and reran the unfinished group. It completed all nine clean groups on the same host, browser and pinned revisions. All painters produced the same SHA-256 digest. Independent A/A validation and the nine-run A/A replay tied for CPU, capped-frame p99 and first frame.
 
@@ -55,4 +55,4 @@ The resumed run preserved the seven accepted groups and reran the unfinished gro
 | PixiJS 8.22.0 | 0.422 ms | Colour map won | 6.9 ms | 16.8 ms |
 | Canvas2D | 0.247 ms | Colour map won | 2.3 ms | 16.8 ms |
 
-All first-frame and capped-frame p99 comparisons tied under the calibrated rule. The report retains the original interrupted attempt and telemetry summaries. [Linux qualification results](070-2d-data448-h3.json)
+All first-frame and capped-frame p99 comparisons tied under the calibrated rule. The Mac release gate remains pending. The report retains the original interrupted attempt and telemetry summaries. [Linux qualification results](070-2d-data448-h3.json)

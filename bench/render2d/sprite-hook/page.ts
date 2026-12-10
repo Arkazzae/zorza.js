@@ -48,6 +48,17 @@ void main() {
 }
 `;
 
+const glPresent = `#version 300 es
+precision highp float;
+uniform highp sampler2D field;
+out vec4 color;
+void main() {
+  vec3 c = texelFetch(field, ivec2(gl_FragCoord.xy), 0).rgb;
+  vec3 encoded = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+  color = vec4(encoded, 1.0);
+}
+`;
+
 async function glTimings(gl: WebGL2RenderingContext, update: (i: number) => void, paint: () => void): Promise<number[]> {
   const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
   if (!ext) return [];
@@ -92,9 +103,11 @@ async function main(): Promise<void> {
     update = paintOnCpu;
     paint = () => context.putImageData(image, 0, 0);
     dispose = () => {};
-  } else if (mode === 'pixi') {
+  } else if (mode === 'pixi' || mode === 'pixi-srgb') {
+    const presentSrgb = mode === 'pixi-srgb';
+    if (presentSrgb && backend !== 'webgl2') throw new Error('Pixi sRGB presentation diagnostic requires WebGL 2');
     const module = './pixi.min.mjs';
-    const { BufferImageSource, Container, Mesh, MeshGeometry, Shader, WebGLRenderer, WebGPURenderer } = await import(module);
+    const { BufferImageSource, Container, Mesh, MeshGeometry, RenderTexture, Shader, WebGLRenderer, WebGPURenderer } = await import(module);
     const renderer = backend === 'webgpu' ? new WebGPURenderer() : new WebGLRenderer();
     await renderer.init({ canvas, width, height, resolution: 1, antialias: false, backgroundAlpha: 1 });
     const scene = new Container();
@@ -115,8 +128,23 @@ async function main(): Promise<void> {
       shader,
     }));
     update = frame => { source.resource = input[frame]; source.update(); };
-    paint = () => renderer.render(scene);
-    dispose = () => renderer.destroy();
+    if (presentSrgb) {
+      // Match Zorza's linear-blend sRGB target and presentation pass.
+      const target = RenderTexture.create({ width, height, format: 'rgba8unorm-srgb', scaleMode: 'nearest' });
+      const pass = new Mesh({
+        geometry: new MeshGeometry({
+          positions: new Float32Array([-1, -1, 3, -1, -1, 3]),
+          uvs: new Float32Array([0, 0, 2, 0, 0, 2]), indices: new Uint32Array([0, 1, 2]),
+        }),
+        shader: Shader.from({ gl: { vertex: glVertex, fragment: glPresent }, resources: { field: target.source } }),
+      });
+      const offscreen = { container: scene, target, clear: true };
+      paint = () => { renderer.render(offscreen); renderer.render(pass); };
+      dispose = () => { renderer.destroy(); target.destroy(true); };
+    } else {
+      paint = () => renderer.render(scene);
+      dispose = () => renderer.destroy();
+    }
   } else {
     const engine = await createEngine2D(canvas, {
       backend, onError: message => { throw new Error(message); },

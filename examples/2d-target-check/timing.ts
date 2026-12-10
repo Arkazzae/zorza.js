@@ -15,19 +15,21 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
   }
   let observedBackend: string = mode === 'canvas2d' ? 'canvas2d' : backend;
   let draw: () => void, capture: () => Promise<Uint8Array | Uint8ClampedArray>, dispose: () => void;
-  if (mode === 'pixi') {
+  if (mode === 'pixi' || mode === 'pixi-pbo') {
+    const pbo = mode === 'pixi-pbo';
+    if (pbo && backend !== 'webgl2') throw new Error('Pixi PBO capture diagnostic requires WebGL 2');
     // The pinned benchmark dependency is copied beside this file by the runner.
     const pixiPath = './pixi.min.mjs';
     const { BufferImageSource, Container, RenderTexture, Sprite, Texture, WebGLRenderer, WebGPURenderer } = await import(pixiPath);
     const renderer = backend === 'webgpu' ? new WebGPURenderer() : new WebGLRenderer();
     await renderer.init({ canvas, width, height, resolution: 1, antialias: false, backgroundAlpha: 1 });
     const scene = new Container(), output = new Container();
-    const source = new BufferImageSource({ resource: pixels, width, height, format: 'rgba8unorm', scaleMode: 'nearest' });
+    const source = new BufferImageSource({ resource: pixels, width, height, format: pbo ? 'rgba8unorm-srgb' : 'rgba8unorm', scaleMode: 'nearest' });
     const board = new Sprite(new Texture({ source }));
     scene.addChild(board);
     const left = RenderTexture.create({ width: half, height, scaleMode: 'nearest' });
     const right = RenderTexture.create({ width: half, height, scaleMode: 'nearest' });
-    const large = RenderTexture.create({ width, height, resolution: 3, scaleMode: 'nearest', format: 'bgra8unorm' });
+    const large = RenderTexture.create({ width, height, resolution: 3, scaleMode: 'nearest', format: pbo ? 'rgba8unorm-srgb' : 'bgra8unorm' });
     const first = new Sprite(left), second = new Sprite(right);
     second.x = half;
     output.addChild(first, second);
@@ -39,11 +41,47 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
       board.x = -half + 12; renderer.render(view2);
       renderer.render(output);
     };
+    const gl: WebGL2RenderingContext | undefined = pbo ? renderer.gl : undefined;
+    const pack = gl?.createBuffer();
+    const out = pbo ? new Uint8Array(outputWidth * outputHeight * 4) : undefined;
+    if (gl) {
+      if (!pack || !out) throw new Error('Pixi PBO capture requires a pixel pack buffer');
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, out.length, gl.STREAM_READ);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    }
     capture = async () => {
       board.x = 0; renderer.render(captureView);
-      return renderer.extract.pixels(large).pixels;
+      if (!gl || !out) return renderer.extract.pixels(large).pixels;
+      // Use Pixi's own framebuffer selection with the same asynchronous readback as Zorza.
+      const target = renderer.renderTarget.getRenderTarget(large);
+      const gpu = renderer.renderTarget.getGpuRenderTarget(target);
+      renderer.renderTarget.adaptor.bindFramebuffer(gpu.resolveTargetFramebuffer);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack ?? null);
+      gl.readPixels(0, 0, outputWidth, outputHeight, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!fence) throw new Error('Pixi PBO capture could not create fence');
+      gl.flush();
+      try {
+        let status: GLenum;
+        do {
+          await new Promise<void>(resolve => setTimeout(resolve, 1));
+          status = gl.clientWaitSync(fence, 0, 0);
+        } while (status === gl.TIMEOUT_EXPIRED);
+        if (status === gl.WAIT_FAILED) throw new Error('Pixi PBO capture fence failed');
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack ?? null);
+        gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, out);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        return out;
+      } finally {
+        gl.deleteSync(fence);
+      }
     };
-    dispose = () => { left.destroy(true); right.destroy(true); large.destroy(true); renderer.destroy(); };
+    dispose = () => {
+      if (gl && pack) gl.deleteBuffer(pack);
+      left.destroy(true); right.destroy(true); large.destroy(true); renderer.destroy();
+    };
   } else if (mode === 'canvas2d') {
     const source = new OffscreenCanvas(width, height);
     source.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
@@ -94,7 +132,7 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
   let frameCaptures = 0;
   let readbackError: unknown;
   let firstFrameMs = 0;
-  const cpu: number[] = [], intervals: number[] = [], captures: number[] = [];
+  const cpu: number[] = [], intervals: number[] = [], captures: number[] = [], captureSubmitMs: number[] = [];
   await frames(now => {
     const start = performance.now();
     if (tick === 0) firstFrameMs = start - firstStarted;
@@ -108,6 +146,7 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
       const started = performance.now();
       const measured = tick >= 24;
       pending = capture();
+      if (measured) captureSubmitMs.push(performance.now() - started);
       void pending.then(() => {
         if (measured) { captures.push(performance.now() - started); frameCaptures++; }
         pending = undefined;
@@ -130,7 +169,7 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
     return values[Math.ceil(values.length * value) - 1];
   };
   return {
-    mode, backend: observedBackend, glRenderer, width, height, firstDrawMs, firstFrameMs, captures, hash: Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join(''),
+    mode, backend: observedBackend, glRenderer, width, height, firstDrawMs, firstFrameMs, captures, captureSubmitMs, hash: Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join(''),
     frameP99Ms: percentile(intervals, 0.99), cpuMeanMs: cpu.reduce((sum, item) => sum + item, 0) / cpu.length,
     cpuP99Ms: percentile(cpu, 0.99),
   };

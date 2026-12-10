@@ -38,3 +38,15 @@ The colour map submitted 225,792 bytes per update, compared with 451,584 for the
 ## Resuming a strict comparison
 
 If machine health stops the run, use `--resume /path/to/earlier-report.json` in the same pinned checkout on the same host. The runner retains completed clean groups and reruns the incomplete group in its declared order. The new report includes the earlier stop and invalidated incomplete samples. Candidate and baseline revisions, fixture revision, vendor versions, hardware, browser flags and output hashes must continue to match. For an older pinned checkout whose original runner lacks `--resume`, copy the updated runner into `bench/render2d/features-resume.ts` there and invoke that file. Keep the original runner and fixture files at the measured revision.
+
+## WebGL 2 contour presentation cost
+
+On Apple M5, the native contour, Pixi's direct contour and Pixi's contour through an sRGB render texture and full-screen presentation pass produced the same digest. The last lane decodes the sRGB texture and applies the same display transfer as Zorza's linear-blend path. The direct Pixi case can write the binary red and blue contour values straight to the canvas because the fixture has no translucent overlap and each channel is either zero or one.
+
+| 896 × 504 contour, 24 GPU samples | Median GPU time | Mean CPU time |
+|---|---:|---:|
+| Zorza | 0.236 ms | 0.239 ms |
+| PixiJS direct | 0.164 ms | 0.449 ms |
+| PixiJS sRGB render texture and presentation | 0.275 ms | 0.771 ms |
+
+The direct Pixi comparison still applies to the release workload. The matched-path profile measures the cost of the presentation work separately from the contour itself. The Mac launches were on battery. [sRGB profiles](070-2d-webgl-srgb-profile.json)
