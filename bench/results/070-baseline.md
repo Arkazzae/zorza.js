@@ -1,0 +1,33 @@
+# 0.7.0 milestone 1 baseline on Apple M5
+
+The renderer checkout is the release tag `v0.6.0` at `ec9611e1ec3318190520be7695f78928c723dbff`. The development branch started at `5e0e247856ab43a0b24809faabcfa856542188c8`. The machine ran headless Chrome 158.0.8127.36 on Apple M5. WebGPU reported Apple's hardware adapter.
+
+The Mac was running on battery. The strict 3D preflight built all six competitor backend bundles for `static10k` then exited before the first timed cell. During its quiet check other processes used 1.09 CPU cores and the GPU was 14% busy. The 3D manifest, validated A/A margins and nine paired comparisons still require a quiet release machine on AC power. The cold KTX2 fixture also requires KTX-Software 4.4.2. [Strict preflight record](070-baseline/mac-3d-preflight.txt) · [Power record](070-baseline/mac-power.txt) · [Release manifest](../render.md#collecting-the-macos-release-data)
+
+## Stock fixtures and packaged Pyre
+
+The 640 × 360 2D fixture showed seven draw calls, zero GPU errors and zero late compiles in both runs. Its RGB hashes matched byte for byte. It submitted no texture writes in steady state. The WebGL 2 color target used 921,600 bytes. WebGPU drew directly to the canvas. The stock example does not time renderer CPU or enable timestamp queries. [WebGPU report](070-baseline/2d-webgpu.json) · [WebGL 2 report](070-baseline/2d-webgl2.json) · [Frame](070-baseline/2d-webgpu.png)
+
+The 640 × 360 physics2d playground passed its replay and snapshot continuation with digest `2616328434`, 182 events and 143 CCD hits on both backends. Its screenshot shows the live playground. The frames took different numbers of physics steps because the playground advances against the browser clock. The report's `timing` values describe the bundled solver workload, separate from the playground render. [WebGPU report](070-baseline/physics2d-webgpu.json) · [WebGL 2 report](070-baseline/physics2d-webgl2.json) · [WebGPU frame](070-baseline/physics2d-webgpu.png) · [WebGL 2 frame](070-baseline/physics2d-webgl2.png)
+
+Pyre was built from StellarrActivities revision `5a78c3ae770a831eb35e968fb5a93581744ab22e` with its frozen lockfile. Its packaged renderer uses npm `zorzajs@0.6.0`. The fixture ran the same 448 × 252 volcano and painted matter in 24 warm-up frames and 72 measured frames, stepping the simulation once each frame. It captured after frame 96 using Pyre's three-times-upscaled Canvas2D composition and PNG encode. Both on-screen RGB hashes matched. [WebGPU report](070-baseline/pyre-webgpu.json) · [WebGL 2 report](070-baseline/pyre-webgl2.json) · [Frame](070-baseline/pyre-webgpu.png)
+
+| Diagnostic measurement | WebGPU | WebGL 2 |
+| --- | ---: | ---: |
+| Simulation CPU mean (ms) | 11.596 | 11.006 |
+| Raster and paint CPU mean (ms) | 3.889 | 3.497 |
+| Color pass GPU mean (ms) | 0.095 | Unavailable |
+| Texture uploads in 72 frames (bytes) | 32,514,048 | 32,514,048 |
+| Render target memory (bytes) | 0 | 451,584 |
+| Capped frame interval p99 (ms) | 33.4 | 33.5 |
+| PNG capture (ms) | 11.6 | 7.5 |
+
+These figures come from one fresh launch per backend during the Mac battery session. They are diagnostic measurements.
+
+## Reproduction
+
+Build the two stock fixtures from a clean `v0.6.0` checkout with `node tools/build.ts`. Use the current `tools/shot.ts` with the checkout's `dist` as `--root`. Select `examples/2d/index.html` with `fixture=1&hold=8` or `examples/physics2d/index.html` with `replay=1&bench=1`. Both captures use `--mode opaque --size 640x360 --frames 2` and an explicit `backend=webgpu` or `backend=webgl2` URL parameter.
+
+In an isolated copy of the exact Pyre revision, run `pnpm install --frozen-lockfile` and `pnpm run build` inside `pyre`. Copy the three [Pyre fixture files](../render2d/pyre-fixture/) into its `dist` and use that directory as `--root` for `tools/shot.ts --page baseline.html --mode plain --size 448x252 --frames 2` with the chosen backend. The fixture selects and observes the requested renderer using an import mapping and leaves the packaged application sources as built.
+
+For A/A and engine comparisons, use the [2D benchmark commands](../render2d/README.md) with the release checkout as `--engine-root`.
