@@ -4,4 +4,6 @@ The initial browser fixture checked a homogeneous emissive volume viewed from ou
 
 The weather-map example exercised two visible density boxes, scrolling detail, HDR fog, and a perspective safe area on both backends. Tests can run through `node tools/shot.ts --page examples/volume-check/index.html --mode plain --size 400x320 --frames 2` and `node tools/shot.ts --page examples/weather-map/index.html --mode plain --size 960x640 --frames 3`; set `--url-params backend=webgl2` for WebGL 2. Run `node --test test/render/volume-density.test.ts` for the CPU/API upload checks.
 
-M11 release qualification is pending the representative cloud and smoke fixtures, transparent-surface coverage, volume-specific temporal history and the paired browser GPU gate. These smoke results describe the implemented opaque-depth pass only.
+On the Linux hardware runner, `taa=1` exercised the volume's reprojected low-resolution history on both backends. `shadow=1` verified directional cascades in both projections: a shaft probe fell from 244–245 to 0 in the medium tier. The low tier kept the unshadowed result exactly and reported that volume shadow maps were unavailable.
+
+M11 release qualification is pending the representative cloud and smoke fixtures, coverage of blended surfaces by foreground volume, and the paired browser GPU gate. The M12 shadows row still needs timing against the reference godrays pass and cascade-transition image checks.

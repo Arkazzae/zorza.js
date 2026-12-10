@@ -66,7 +66,7 @@ import type { BodyPoseSource } from './scene/body-bindings.ts';
 import type { LineSet, LineSetOptions } from './render/line-pass.ts';
 import type { LinesDesc } from './render/lines.ts';
 import type { VolumeDensityRegion } from './render/volume-density.ts';
-import type { VolumeMedium, VolumePose } from './render/volume-fields.ts';
+import type { VolumeCapabilities, VolumeMedium, VolumePose } from './render/volume-fields.ts';
 
 export type {
   SceneContent, MeshDesc, MorphDesc, SubmeshDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
@@ -80,7 +80,7 @@ export type { TextureImage, TexturePixels } from './render/content-types.ts';
 export type { BlockFormat, CompressedLevels } from './gpu/texture-levels.ts';
 export type { LinesDesc, PrimitiveKind } from './render/lines.ts';
 export type { VolumeDensityRegion, VolumeGridSize } from './render/volume-density.ts';
-export type { VolumeDesc, VolumeDetail, VolumeMedium, VolumePose } from './render/volume-fields.ts';
+export type { VolumeCapabilities, VolumeDesc, VolumeDetail, VolumeMedium, VolumePose } from './render/volume-fields.ts';
 export type { LineSet, LineSetHook, LineSetOptions } from './render/line-pass.ts';
 export { normalMapFromHeight } from './render/normal-map.ts';
 export type { HeightPixels, HeightSource, NormalMapOptions } from './render/normal-map.ts';
@@ -458,6 +458,7 @@ export interface Scene {
    * and its density at any time to update the next frame. The space is fixed at scene build.
    */
   readonly fog: Fog | null;
+  readonly volumeCaps: VolumeCapabilities | null;
   /** Write R8 density bytes to a volume declared in SceneOptions.volumes, in declaration order. */
   writeVolume(volume: number, density: Uint8Array): void;
   writeVolumeRegion(volume: number, density: Uint8Array, region: VolumeDensityRegion): void;

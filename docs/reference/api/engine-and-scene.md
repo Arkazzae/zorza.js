@@ -369,7 +369,7 @@ Declare oriented density boxes in `SceneOptions.volumes`. Each has a fixed `size
 
 `scene.writeVolume(i, bytes)` replaces the full density. `scene.writeVolumeRegion(i, bytes, region)` writes a box of texels from a `Uint8Array`. The region has `x`, `y`, `z`, `width`, `height` and `depth`, and can specify `byteOffset`, `bytesPerRow` and `bytesPerSlice`. Extents and strides are checked before uploading. `setVolumePose(i, pose)` and `setVolumeMedium(i, medium)` update the box between frames.
 
-The pass clips the march at opaque scene depth, lights it with the scene's ambient cube and the first directional light, and applies HDR scene fog as it accumulates scattering. The [weather-map example](../../../examples/weather-map/index.html) combines cloud cover, damp ground mist and a docked control panel.
+The pass clips the march at opaque scene depth, lights it with the scene's ambient cube and the first directional light, and applies HDR scene fog as it accumulates scattering. When temporal antialiasing runs, each visible box blends with a clamped, reprojected sample from the previous frame. Set `receiveShadows: true` to sample cascaded shadows from the directional light. `scene.volumeCaps` reports HDR compositing, shadow-map support and whether volumes composite before blended surfaces. The [weather-map example](../../../examples/weather-map/index.html) combines cloud cover, ground mist and a docked control panel.
 
 ## Camera and Orbit camera
 

@@ -534,7 +534,7 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
     const scene = await buildRenderScene(r, resolveContent(content), opts, mem, environment);
     if (opts.volumes?.length) {
       const { createGpuVolumePass } = await import('./volume-pass.ts');
-      scene.volumes = await createGpuVolumePass(r, mem, scene.colorFormat, scene, scene.ambientCube.view, opts.volumes);
+      scene.volumes = await createGpuVolumePass(r, mem, scene.colorFormat, scene, scene.ambientCube.view, scene.shadows.atlasView, opts.volumes);
     }
     // Temporal antialiasing's movers of the scene's kinds (morph targets, stretched instances), as load work.
     await r.post.taa?.forScene(scene);
