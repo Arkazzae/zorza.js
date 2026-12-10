@@ -28,6 +28,7 @@ export async function pixi(options: Inputs, bloom = false) {
   const { WebGLRenderer, WebGPURenderer } = module;
   const renderer = options.backend === 'webgpu' ? new WebGPURenderer() : new WebGLRenderer();
   await renderer.init({ canvas: options.canvas, width: options.width, height: options.height,
-    resolution: 1, antialias: false, backgroundAlpha: 1 });
+    resolution: 1, antialias: false, backgroundAlpha: 1,
+    format: options.backend === 'webgpu' ? navigator.gpu.getPreferredCanvasFormat() : 'rgba8unorm' });
   return { module, renderer };
 }

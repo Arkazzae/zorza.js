@@ -67,7 +67,7 @@ export async function bloom(inputs: Inputs): Promise<Fixture> {
     TexturePool.createTexture = function (...args: unknown[]) {
       const texture = original.apply(this, args);
       const { pixelWidth, pixelHeight, format, antialias, uid } = texture.source;
-      if (format !== 'rgba8unorm' || antialias) throw new Error(`unaccounted PixiJS bloom texture ${format}`);
+      if (!/^(rgba8|bgra8)unorm(-srgb)?$/.test(format) || antialias) throw new Error(`unaccounted PixiJS bloom texture ${format}`);
       allocations.set(uid, pixelWidth * pixelHeight * 4);
       return texture;
     };
