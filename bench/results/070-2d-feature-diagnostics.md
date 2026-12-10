@@ -23,3 +23,5 @@ PixiJS 8.22.0 used AdvancedBloomFilter from pixi-filters 6.1.5. Gain is the incr
 | 10,000 mixed-blend sprites | 1.749 / 2.70 | Alpha substitutions 1.796 / 2.30 | Exact across native launches |
 
 The alpha-substitution comparator uses three alpha layers in place of blend modes and has its own output signature. These single battery profiles leave the mixed-blend p99 gate unresolved. [Segments](070-2d-feature-diagnostics/shapes-debug-mac-webgl2.json) · [Alpha sprites](070-2d-feature-diagnostics/blend-alpha10000-mac-webgl2.json) · [Mixed blends](070-2d-feature-diagnostics/blend-mixed10000-mac-webgl2.json)
+
+The 111,888-arrow flow board completed all six WebGL 2 lanes on the Apple M5. Native CPU mean was 1.879 ms against 10.933 ms for retained lines, 59.128 ms for PixiJS Graphics, and 131.756 ms for Canvas2D. All lanes passed the occupied-span and empty-margin checks. Canvas2D antialiases the arrow boundaries differently, and the other lanes share the exact RGB hash. This battery diagnostic uses one launch per lane. [Flow arrows](070-2d-feature-diagnostics/shapes-flow-mac-webgl2.json)
