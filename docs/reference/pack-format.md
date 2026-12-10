@@ -29,6 +29,7 @@ For packing and loading workflows, see [Assets and packs](../guides/assets-and-p
 | `meshes` | Vertex/index section indices, `submeshes`, source primitive `parts`, quantization bounds (`aabbMin`/`Max`, `uvMin`/`Max`), tight `boundsMin`/`Max`, optional `vertexColors`, `morph` metadata and `attributes` (below) |
 | `materials` | PBR factors, texture references, samplers, `KHR_texture_transform`, optional `unlit`, `specular`, `ior`, `glass`, `clearcoat` ([below](#clear-coat)), and `animatedUv` |
 | `textures` | Content-deduplicated encoded PNG/JPEG/WebP images tagged by usage (`srgb` vs `linear`), with optional block-compressed `variants` ([below](#texture-variants)); `section` is −1 for a texture packed without its image |
+| `volumes` | Optional named R8 grids with `model`, `section`, `width`, `height` and `depth`. A `volume` section holds exactly `width × height × depth` decoded bytes, x fastest, then y, then z. |
 | `skeletons`, `clips` | Joint hierarchies, inverse bind matrices, `sampled-f32` or `reduced-q16` (48-bit rotations) tracks, plus morph weight channels (path 3) and texture-transform channels (paths 4–6: offset, rotation, scale; `joint` indexes `TocClip.targets`; `skeleton` −1 for a clip that moves only materials) |
 
 Vertex streams use the fixed renderer layouts (`24 B` static, `32 B` skinned). Skeleton and clip binary layouts are defined by `skeletonSectionLayout`, `clipSectionLayout`, and `reducedClipSectionLayout` in `src/asset/pack-format.ts`.
@@ -36,6 +37,10 @@ Vertex streams use the fixed renderer layouts (`24 B` static, `32 B` skinned). S
 For meshes that sample both material UV sets, `mesh.secondaryUv` points to a `vertices` section with two little-endian float32 values per vertex in primary vertex order. The primary stride and the lightmap or color fields keep their layout. A material marked `secondaryUv: true` reads that stream for texture references whose `texCoord` differs from its packed primary basis.
 
 A mesh with application vertex attributes (`--attribute`) lists them in `attributes`, in order, as `{ name, size, section }`. Each `section` is a `vertices` section holding `size` little-endian `float32` values per vertex in vertex order. Names follow the same rules as `MeshInput.attributes` (at most 4 attributes and 16 floats per vertex). The packer writes the field only for a mesh that has attributes, so other packs keep their bytes. Readers from before attributes ignore the field and load the mesh without them.
+
+## Compatibility for density volumes
+
+The reader still accepts earlier packs. Building without density sidecars omits the `volumes` table. A 0.6.0 reader rejects packs with a `volume` section as an unsupported section kind, so keep density in its own pack when sharing a geometry pack with a 0.6.0 consumer. Current readers validate the table against the decoded section size. `await pack.volume(name)` returns `{ size, density }` for a scene's volume declaration.
 
 ## Texture variants
 

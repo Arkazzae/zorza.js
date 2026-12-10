@@ -21,6 +21,8 @@ export interface SectionInput {
   bytes: Uint8Array;
   /** False for payloads that are already compressed (encoded images). */
   compressible: boolean;
+  /** Explicit codec when an opt-in asset declares how it is stored. */
+  codec?: SectionCodec;
 }
 
 export interface WrittenPack {
@@ -42,6 +44,8 @@ function worthIt(raw: number, compressed: number): boolean {
 }
 
 export function encodeSection(input: SectionInput): { stored: Uint8Array; codec: SectionCodec } {
+  if (input.codec === 'deflate-raw') return { stored: deflateRaw(input.bytes), codec: 'deflate-raw' };
+  if (input.codec === 'raw') return { stored: input.bytes, codec: 'raw' };
   if (input.compressible && input.bytes.length > 0) {
     const d = deflateRaw(input.bytes);
     if (worthIt(input.bytes.length, d.length)) return { stored: d, codec: 'deflate-raw' };
@@ -85,6 +89,7 @@ export function writePack(inputs: SectionInput[], body: Omit<PackToc, 'sections'
       textures: body.textures,
       skeletons: body.skeletons,
       clips: body.clips,
+      ...(body.volumes === undefined ? {} : { volumes: body.volumes }),
       nodes: body.nodes,
       lights: body.lights,
       probes: body.probes,
