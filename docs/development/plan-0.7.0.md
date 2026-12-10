@@ -157,6 +157,17 @@ Four positions need a decision in this plan, and each has one:
 - **Dense 2D pile against Rapier.** No milestoned feature changes the contact solver. The loss is [Track P](#track-p-dense-2d-contact-solve).
 - **3D frame times.** The results index holds no clean 3D frame-time comparison with three.js, Babylon.js and PlayCanvas. Milestone 1 produces it.
 
+## Integration status
+
+Development started at `5e0e247` on top of the published `v0.6.0` baseline (`ec9611e`). This table tracks the evidence available for release decisions.
+
+| Milestone | Verified so far | Remaining release evidence |
+| --- | --- | --- |
+| 1. Baselines | Stock 2D and the packaged Pyre scene produced matching images across Metal WebGPU and WebGL 2. The physics replay matched on both. [Baseline report](../../bench/results/070-baseline.md) | Validate A/A margins and complete the clean renderer comparisons on the release Mac. |
+| 2. Stepper | The shared Node, Chrome and worker traces passed, including physics replay and overloaded steps. [Stepper report](../../bench/results/070-m2-stepper.md) | Nine clean paired launches, validated A/A, capped p99 and first-frame cost. |
+| 8. Cameras and anchors | Both backends passed the cursor, projection and raster probes at fractional DPR. [Camera report](../../bench/results/070-2d-cameras.md) | Independent launches, validated A/A and frame timings in the pilot. |
+| 10. Safe-area framing | Perspective and orthographic frames matched the centred reference crops exactly on both backends. [Safe-area report](../../bench/results/070-m10-safe-area.md) | Nine paired clean launches and frame timings over the animated map. |
+
 ## Order of work
 
 | Milestone | Work | Ready to move on when |
