@@ -59,42 +59,55 @@
       "baseline": "6eec6777fb5b738e33eb000a7702457ea70b5b5c050524f5c51288a09f7d5f68",
       "candidate": "6eec6777fb5b738e33eb000a7702457ea70b5b5c050524f5c51288a09f7d5f68",
       "baselineVerdict": "agrees",
-      "candidateVerdict": "agrees"
+      "candidateVerdict": "agrees",
+      "fade": "6eec6777fb5b738e33eb000a7702457ea70b5b5c050524f5c51288a09f7d5f68",
+      "fadeVerdict": "agrees"
     },
     {
       "name": "CompareAlphaCoverage",
       "baseline": "a28039f6b2eb18acb9b6ec44bccaa0365057ab689ae013d5dd1c31764e65f569",
       "candidate": "a28039f6b2eb18acb9b6ec44bccaa0365057ab689ae013d5dd1c31764e65f569",
       "baselineVerdict": "agrees",
-      "candidateVerdict": "agrees"
+      "candidateVerdict": "agrees",
+      "fade": "a28039f6b2eb18acb9b6ec44bccaa0365057ab689ae013d5dd1c31764e65f569",
+      "fadeVerdict": "agrees"
     },
     {
       "name": "TransmissionTest",
       "baseline": "d5dd489573a094a55a5ee8d45ea7c970b6f7a4922de76e2eccb281c991481842",
       "candidate": "d5dd489573a094a55a5ee8d45ea7c970b6f7a4922de76e2eccb281c991481842",
       "baselineVerdict": "agrees",
-      "candidateVerdict": "agrees"
+      "candidateVerdict": "agrees",
+      "fade": "d5dd489573a094a55a5ee8d45ea7c970b6f7a4922de76e2eccb281c991481842",
+      "fadeVerdict": "agrees"
     },
     {
       "name": "CompareTransmission",
       "baseline": "200ecc4fdda51ab88d5ed5a1d2317ffa8949f433063231a44e58b67af93873d5",
       "candidate": "200ecc4fdda51ab88d5ed5a1d2317ffa8949f433063231a44e58b67af93873d5",
       "baselineVerdict": "agrees",
-      "candidateVerdict": "agrees"
+      "candidateVerdict": "agrees",
+      "fade": "200ecc4fdda51ab88d5ed5a1d2317ffa8949f433063231a44e58b67af93873d5",
+      "fadeVerdict": "agrees"
     },
     {
       "name": "CompareVolume",
       "baseline": "9633c5f4ac506c29b684b159f433605b722ecb49e798049e331643f3b7ae2582",
       "candidate": "9633c5f4ac506c29b684b159f433605b722ecb49e798049e331643f3b7ae2582",
       "baselineVerdict": "agrees",
-      "candidateVerdict": "agrees"
+      "candidateVerdict": "agrees",
+      "fade": "9633c5f4ac506c29b684b159f433605b722ecb49e798049e331643f3b7ae2582",
+      "fadeVerdict": "agrees"
     },
     {
       "name": "AttenuationTest",
       "baseline": "b68d29488efac8cfb978c6648dc96df8c33a15246a59d692f93b4948ccee5b56",
       "candidate": "b68d29488efac8cfb978c6648dc96df8c33a15246a59d692f93b4948ccee5b56",
       "baselineVerdict": "agrees",
-      "candidateVerdict": "agrees"
+      "candidateVerdict": "agrees",
+      "fade": "b68d29488efac8cfb978c6648dc96df8c33a15246a59d692f93b4948ccee5b56",
+      "fadeVerdict": "agrees"
     }
-  ]
+  ],
+  "fadeCandidate": "93ee731"
 }
