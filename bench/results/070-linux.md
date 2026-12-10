@@ -24,3 +24,5 @@ Each row ran twice on the same host, with Chrome forced to WebGPU or WebGL 2 and
 | `dadfbad` | 3D safe-area crop and centred reference | [4 passed](070-linux/safe-area-check-webgpu.json) | [4 passed](070-linux/safe-area-check-webgl2.json) |
 | `3bdc8f8` | Data formats and colour maps in the opaque embed | [18 passed](070-linux/2d-data-check-webgpu.json) | [18 passed](070-linux/2d-data-check-webgl2.json) |
 | `3bdc8f8` | Shapes, blend modes and emission in the opaque embed | [21 passed](070-linux/2d-shape-check-webgpu.json) | [21 passed](070-linux/2d-shape-check-webgl2.json) |
+
+Firefox 161.0.1 also ran the forced WebGL 2 pages at `3bdc8f8` under Xvfb. It used the llvmpipe software renderer. All 18 colour-map probes, nine render-target probes and 21 shape probes passed. [Colour maps](070-linux/firefox-m5/1.json) · [Render targets](070-linux/firefox-m5/2.json) · [Shapes](070-linux/firefox-m5/3.json)
