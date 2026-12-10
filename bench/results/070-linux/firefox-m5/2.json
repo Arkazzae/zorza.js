@@ -1,0 +1,16 @@
+{
+ "url": "http://127.0.0.1:24180/examples/2d-target-check/index.html?backend=webgl2",
+ "firefox": "161.0.1",
+ "navigatorGpu": "undefined",
+ "glRenderer": "llvmpipe, or similar",
+ "ready": true,
+ "error": null,
+ "frame": 13,
+ "stats": {
+  "checksDone": true,
+  "captureMs": 5,
+  "passed": 9,
+  "failed": 0
+ },
+ "screenshot": "firefox-m5/2.png"
+}
