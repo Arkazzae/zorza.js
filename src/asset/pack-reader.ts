@@ -590,6 +590,11 @@ function f32View(bytes: Uint8Array, byteOffset: number, count: number): Float32A
   return new Float32Array(bytes.buffer, bytes.byteOffset + byteOffset, count);
 }
 
+export interface PackedVolumeDensity {
+  readonly size: { width: number; height: number; depth: number };
+  readonly density: Uint8Array;
+}
+
 export class Pack {
   readonly header: PackHeader;
   readonly toc: PackToc;
@@ -640,6 +645,13 @@ export class Pack {
     const i = this.toc.meshes.findIndex((m) => m.name === name);
     if (i < 0) throw new PackError(`pack: no mesh '${name}'`);
     return i;
+  }
+
+  /** Load a named grid as the size and R8 bytes accepted by SceneOptions.volumes. */
+  async volume(name: string): Promise<PackedVolumeDensity> {
+    const v = this.toc.volumes?.find((entry) => entry.name === name);
+    if (v === undefined) throw new PackError(`pack: no volume '${name}'`);
+    return { size: { width: v.width, height: v.height, depth: v.depth }, density: await this.section(v.section) };
   }
 
   /**

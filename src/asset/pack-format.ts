@@ -446,7 +446,7 @@ export type Vec3 = [number, number, number];
 export type Vec4 = [number, number, number, number];
 
 export type SectionCodec = 'raw' | 'deflate-raw';
-export type SectionKind = 'vertices' | 'indices' | 'image' | 'skeleton' | 'clip' | 'morph';
+export type SectionKind = 'vertices' | 'indices' | 'image' | 'skeleton' | 'clip' | 'morph' | 'volume';
 
 export interface TocSection {
   /** Debug name, e.g. 'mesh/tankard/vertices'. */
@@ -1225,6 +1225,15 @@ export function decodeReducedClipSection(bytes: Uint8Array, jointCount: number, 
   };
 }
 
+export interface TocVolume {
+  name: string;
+  model: number;
+  section: number;
+  width: number;
+  height: number;
+  depth: number;
+}
+
 export interface PackToc {
   format: 'zorza-pack';
   version: number;
@@ -1236,6 +1245,8 @@ export interface PackToc {
   textures: TocTexture[];
   skeletons: TocSkeleton[];
   clips: TocClip[];
+  /** Named R8 density grids. Absent in packs that do not declare a volume sidecar. */
+  volumes?: TocVolume[];
   /** Reserved for the scene description (placed instances, lights, probes); empty in v1 packs. */
   nodes: unknown[];
   lights: unknown[];
@@ -1336,7 +1347,7 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
   str(toc.generator, 'generator');
 
   const sections = arr(toc.sections, 'sections');
-  const kinds: readonly SectionKind[] = ['vertices', 'indices', 'image', 'skeleton', 'clip', 'morph'];
+  const kinds: readonly SectionKind[] = ['vertices', 'indices', 'image', 'skeleton', 'clip', 'morph', 'volume'];
   let previousEnd = tocEnd;
   for (let i = 0; i < sections.length; i++) {
     const p = `sections[${i}]`;
@@ -1366,6 +1377,21 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
   const textures = arr(toc.textures, 'textures');
   const skeletons = arr(toc.skeletons, 'skeletons');
   const clips = arr(toc.clips, 'clips');
+  if (toc.volumes !== undefined) {
+    const names = new Set<string>();
+    for (const [i, value] of arr(toc.volumes, 'volumes').entries()) {
+      const p = `volumes[${i}]`, v = obj(value, p);
+      const name = str(v.name, `${p}.name`);
+      if (name.length === 0 || names.has(name)) fail(`${p}.name`, 'must be nonempty and unique');
+      names.add(name);
+      int(v.model, `${p}.model`, 0, models.length - 1);
+      const section = sectionKind(v.section, `${p}.section`, 'volume');
+      const width = int(v.width, `${p}.width`, 1, PACK_MAX_SECTION_BYTES);
+      const height = int(v.height, `${p}.height`, 1, Math.floor(PACK_MAX_SECTION_BYTES / width));
+      const depth = int(v.depth, `${p}.depth`, 1, Math.floor(PACK_MAX_SECTION_BYTES / (width * height)));
+      if (section.rawLength !== width * height * depth) fail(`${p}.section`, `holds ${section.rawLength} bytes for a ${width} × ${height} × ${depth} R8 grid`);
+    }
+  }
   arr(toc.nodes, 'nodes');
   arr(toc.lights, 'lights');
   arr(toc.probes, 'probes');

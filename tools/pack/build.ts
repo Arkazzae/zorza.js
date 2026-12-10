@@ -22,6 +22,7 @@ import type {
   TocModel,
   TocSkeleton,
   TocTextureVariant,
+  TocVolume,
   Vec3,
   VertexLayoutName,
 } from '../../src/asset/pack-format.ts';
@@ -53,6 +54,7 @@ import { encodePng } from '../bench/png.ts';
 import { decodePngPixels } from './png-pixels.ts';
 import { writePack } from './writer.ts';
 import type { SectionInput } from './writer.ts';
+import { volumeSidecar, type VolumeSidecarInput } from './volume-sidecar.ts';
 import { extractLines, LINE_MODES, type SourceLines } from './lines.ts';
 
 export const GENERATOR = 'Zorza.js tools/pack.ts v1';
@@ -88,6 +90,8 @@ export interface PackInput {
    * levels (ktx2.ts), each stored as given in place of the variant BuildOptions.compress would make in its format.
    */
   textureVariants?: readonly TextureVariantInput[];
+  /** Named density grids attached to this glTF input. */
+  volumes?: readonly VolumeSidecarInput[];
 }
 
 /** A pre-encoded variant of one image of an input (PackInput.textureVariants). */
@@ -203,7 +207,7 @@ export interface BuildOptions {
 interface PendingSection {
   input: SectionInput;
   model: number;
-  group: 'geometry' | 'image' | 'clip';
+  group: 'geometry' | 'image' | 'clip' | 'volume';
   seq: number;
 }
 
@@ -324,7 +328,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   const pending: PendingSection[] = [];
   let currentModel = 0;
   const addSection = (s: SectionInput): number => {
-    const group = s.kind === 'image' ? 'image' : s.kind === 'clip' ? 'clip' : 'geometry';
+    const group = s.kind === 'image' || s.kind === 'clip' || s.kind === 'volume' ? s.kind : 'geometry';
     return pending.push({ input: s, model: currentModel, group, seq: pending.length }) - 1;
   };
   const imageSection: number[] = [];
@@ -341,6 +345,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   const impostorGrid = new Map<number, number>();
   const skeletons: TocSkeleton[] = [];
   const clips: TocClip[] = [];
+  const densityVolumes: TocVolume[] = [];
   const assets: AssetStats[] = [];
 
   function packInput(input: PackInput): void {
@@ -351,6 +356,12 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       if (models.some((m) => m.name === name)) throw new GlbError(`${input.file}: model name '${name}' is already used by another input`);
       const modelIndex = models.length;
       currentModel = modelIndex;
+      for (const volume of input.volumes ?? []) {
+        const { name: id, width, height, depth, codec } = volume;
+        if (id.length === 0 || densityVolumes.some(v => v.name === id)) throw new GlbError(`${input.file}: volume name '${id}' must be nonempty and unique`);
+        const section = addSection({ name: id, kind: 'volume', bytes: volumeSidecar(volume), compressible: true, codec });
+        densityVolumes.push({ name: id, model: modelIndex, section, width, height, depth });
+      }
       const nodes = readNodes(glb);
       const nodeDefs: any[] = json.nodes ?? [];
       const meshDefs: any[] = json.meshes ?? [];
@@ -1150,7 +1161,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   const order = options.order ?? 'priority';
   const small = options.smallImageBytes ?? 256 * 1024;
   const rank = (p: PendingSection): number =>
-    order === 'input' ? 0 : p.group === 'geometry' ? 0 : p.group === 'clip' || p.input.bytes.length <= small ? 1 : 2;
+    order === 'input' ? 0 : p.group === 'geometry' ? 0 : p.group === 'volume' ? 3 : p.group === 'clip' || p.input.bytes.length <= small ? 1 : 2;
   const sorted = pending.filter((p) => !dropped.has(p.seq)).sort((a, b) => {
     const ra = rank(a);
     const rb = rank(b);
@@ -1169,6 +1180,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   }
   for (const s of skeletons) s.section = finalIndex[s.section];
   for (const c of clips) c.section = finalIndex[c.section];
+  for (const v of densityVolumes) v.section = finalIndex[v.section];
   for (const m of models) {
     for (const l of m.lines ?? []) {
       l.positions = finalIndex[l.positions];
@@ -1191,6 +1203,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
     textures,
     skeletons,
     clips,
+    ...(densityVolumes.length === 0 ? {} : { volumes: densityVolumes }),
     nodes: [],
     lights: [],
     probes: [],
