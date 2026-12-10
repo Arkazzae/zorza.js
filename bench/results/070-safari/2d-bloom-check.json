@@ -1,0 +1,1 @@
+{"value":{"frame":22,"stats":{"gpuSamples":0,"noUpsamples":6,"onBytes":468048,"offBytes":301056,"offRestored":true,"lateCompiles":0,"mode":"hdr","targetDifference":0,"onPasses":9,"offPasses":2,"plainHalo":94,"gpuPassMs":null,"paletteHalo":154,"shapeHalo":87,"gpuErrors":0},"backend":{"selected":"webgl2"},"ready":true,"error":null}}
