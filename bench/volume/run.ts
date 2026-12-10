@@ -43,6 +43,8 @@ if (strict && dirty) throw new Error('Commit engine and volume harness changes b
 
 interface VolumeStats {
   rmse: number | null;
+  densityRmse: number | null;
+  silhouetteRmse: number | null;
   gpuMs: number | null;
   backend: string;
   densityBytesPerFrame: number;
@@ -60,9 +62,16 @@ interface Shot {
 
 const stage = await mkdtemp(join(tmpdir(), 'zorza-volume-'));
 const shots: Record<string, Shot[]> = Object.fromEntries(lanes.map(lane => [lane, []]));
-const calibration: { slices: number; rmse: number }[] = [];
-let matched: { slices: number; rmse: number } | undefined;
-let nativeError: number | undefined, stopped: string | undefined;
+interface ErrorMetrics { rmse: number; densityRmse: number; silhouetteRmse: number }
+const calibration: (ErrorMetrics & { slices: number })[] = [];
+let matched: ErrorMetrics & { slices: number } | undefined;
+let nativeError: ErrorMetrics | undefined, stopped: string | undefined;
+function measureError(stats: VolumeStats): ErrorMetrics {
+  const { rmse, densityRmse, silhouetteRmse } = stats;
+  if (rmse === null || densityRmse === null || silhouetteRmse === null ||
+    ![rmse, densityRmse, silhouetteRmse].every(Number.isFinite)) throw new Error('Invalid volume quality probes');
+  return { rmse, densityRmse, silhouetteRmse };
+}
 
 try {
   const built = join(stage, 'site');
@@ -89,19 +98,19 @@ try {
   }
 
   if (!extension) {
-    nativeError = launch('volume', 1, true).stats.volume.rmse!;
-    // A finer stack is valid, but it may exceed native RGB error by at most the display-code tolerance.
-    const tolerance = Math.max(0.35, nativeError * 0.1);
+    const native = measureError(launch('volume', 1, true).stats.volume);
+    nativeError = native;
+    const metrics = ['rmse', 'densityRmse', 'silhouetteRmse'] as const;
     for (const count of counts) {
-      const rmse = launch('slices', count, true).stats.volume.rmse!;
-      calibration.push({ slices: count, rmse });
-      if (rmse <= nativeError + tolerance) {
-        matched = { slices: count, rmse };
+      const row = { slices: count, ...measureError(launch('slices', count, true).stats.volume) };
+      calibration.push(row);
+      if (metrics.every(metric => row[metric] <= native[metric] + Math.max(0.35, native[metric] * 0.1))) {
+        matched = row;
         break;
       }
     }
-    if (!matched) throw new Error(`No tested stack matched native RGB RMSE ${nativeError}`);
-    console.error(`${values.case}/${values.backend}: native RMSE ${nativeError.toFixed(3)}, ${matched.slices} slices at ${matched.rmse.toFixed(3)}`);
+    if (!matched) throw new Error(`No tested stack matched native RGB RMSE ${JSON.stringify(native)}`);
+    console.error(`${values.case}/${values.backend}: native RMSE ${native.rmse.toFixed(3)}, ${matched.slices} slices at ${matched.rmse.toFixed(3)}`);
   }
   for (let rep = 0; rep < reps; rep++) {
     for (let i = 0; i < lanes.length; i++) {

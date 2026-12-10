@@ -5,6 +5,7 @@ export type Workload = 'cloud' | 'smoke';
 const EXTINCTION = 0.65;
 const COLOR = [0.82, 0.87, 0.98] as const;
 const SCRATCH_PADDING = 2;
+export const OCCLUDER = { x: 1.4, y: -0.5, width: 0.8, height: 2.2, depth: 0.5 };
 
 export function makeField(workload: Workload) {
   const smoke = workload === 'smoke';
@@ -33,13 +34,15 @@ export type Field = ReturnType<typeof makeField>;
 
 export function backdrop(workload: Workload): SceneContent {
   const wall = box(24, 16, 0.1);
+  const occluder = box(OCCLUDER.width, OCCLUDER.height, OCCLUDER.depth);
   const feature = box(workload === 'cloud' ? 0.9 : 0.26, 1, 0.6);
   const statics = [{ mesh: 0, position: [0, 0, -6] as const, materials: [0] }];
   for (let y = 0; y < 5; y++) for (let x = 0; x < 11; x++) {
     statics.push({ mesh: 1, position: [x * 1.15 - 5.75, y * 1.14 - 2.4, -4] as const, materials: [1 + (x * 17 + y * 29) % 3] });
   }
+  statics.push({ mesh: 2, position: [OCCLUDER.x, OCCLUDER.y, -OCCLUDER.depth * 0.5], materials: [1] });
   return {
-    meshes: [wall, feature].map((mesh, i) => buildMesh({ ...mesh, name: String(i) })),
+    meshes: [wall, feature, occluder].map((mesh, i) => buildMesh({ ...mesh, name: String(i) })),
     materials: [
       { name: 'ground', unlit: true, baseColorFactor: [0.035, 0.05, 0.068, 1] },
       { name: 'slate', unlit: true, baseColorFactor: [0.06, 0.087, 0.095, 1] },
@@ -65,22 +68,33 @@ const linearFromByte = Array.from({ length: 256 }, (_, byte) => {
 
 export function reference(field: Field, background: Uint8ClampedArray, width: number, height: number, cameraHeight: number, phase: number): Uint8ClampedArray {
   const { fields, n, halfSize, position } = field, data = fields[phase];
-  const columns = new Float64Array(n * n);
-  // Clamped linear filtering integrates to the arithmetic average down each density column.
-  for (let z = 0; z < n; z++) for (let i = 0; i < columns.length; i++) columns[i] += data[z * columns.length + i] / (255 * n);
+  const columns = new Float64Array(n * n), clipped = new Float64Array(n * n);
+  // Clamped trilinear filtering integrates to an arithmetic average along a full density column.
+  // Cloud and smoke grid depths are even. The occluder face at z = 0 splits the two central texels.
+  for (let z = 0; z < n; z++) for (let i = 0; i < columns.length; i++) {
+    const value = data[z * columns.length + i] / (255 * n);
+    columns[i] += value;
+    if (z >= n / 2) clipped[i] += value;
+    if (z === n / 2 - 1) clipped[i] += value / 8;
+    if (z === n / 2) clipped[i] -= value / 8;
+  }
   const result = background.slice();
   const fit = (value: number): number => Math.min(n - 1, Math.max(0, value * n - 0.5));
   const cameraWidth = cameraHeight * width / height;
   for (let y = 0; y < height; y++) {
-    const v = ((0.5 - (y + 0.5) / height) * cameraHeight - position[1]) / (2 * halfSize[1]) + 0.5;
+    const worldY = (0.5 - (y + 0.5) / height) * cameraHeight;
+    const v = (worldY - position[1]) / (2 * halfSize[1]) + 0.5;
     if (v < 0 || v > 1) continue;
     const ty = fit(v), loY = Math.floor(ty), hiY = Math.ceil(ty), fy = ty - loY;
     for (let x = 0; x < width; x++) {
-      const u = (((x + 0.5) / width - 0.5) * cameraWidth - position[0]) / (2 * halfSize[0]) + 0.5;
+      const worldX = ((x + 0.5) / width - 0.5) * cameraWidth;
+      const u = (worldX - position[0]) / (2 * halfSize[0]) + 0.5;
       if (u < 0 || u > 1) continue;
       const tx = fit(u), loX = Math.floor(tx), hiX = Math.ceil(tx), fx = tx - loX;
-      const a = columns[loY * n + loX] * (1 - fx) + columns[loY * n + hiX] * fx;
-      const b = columns[hiY * n + loX] * (1 - fx) + columns[hiY * n + hiX] * fx;
+      const occluded = Math.abs(worldX - OCCLUDER.x) < OCCLUDER.width * 0.5 && Math.abs(worldY - OCCLUDER.y) < OCCLUDER.height * 0.5;
+      const integral = occluded ? clipped : columns;
+      const a = integral[loY * n + loX] * (1 - fx) + integral[loY * n + hiX] * fx;
+      const b = integral[hiY * n + loX] * (1 - fx) + integral[hiY * n + hiX] * fx;
       const opacity = alpha(a * (1 - fy) + b * fy, halfSize[2]), p = (y * width + x) * 4;
       for (let c = 0; c < 3; c++) result[p + c] = linearToByte(linearFromByte[background[p + c]] * (1 - opacity) + COLOR[c] * opacity);
     }
