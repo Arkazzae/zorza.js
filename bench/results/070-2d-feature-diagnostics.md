@@ -15,3 +15,11 @@ Every pixel matched the CPU reference. In the 2,000-segment WebGPU specimen, pix
 | 896 × 504, WebGL 2 | 7.345 / 7.345 | 3,005,632 / 7,225,344 | 1.032 / 1.126 |
 
 PixiJS 8.22.0 used AdvancedBloomFilter from pixi-filters 6.1.5. Gain is the increase in mean display luma in the band surrounding the glowing board. [448 WebGPU](070-2d-feature-diagnostics/bloom448-mac-webgpu.json) · [896 WebGL 2](070-2d-feature-diagnostics/bloom896-mac-webgl2.json)
+
+| Apple M5, WebGL 2 | Native CPU mean / p99 ms | Comparator CPU mean / p99 ms | Pixels |
+| --- | ---: | ---: | --- |
+| 2,000 debug segments | 0.047 / 0.20 | Retained 0.168 / 0.50, PixiJS 0.453 / 0.70, Canvas2D 0.217 / 0.40 | Exact across all lanes |
+| 10,000 alpha sprites | 0.304 / 0.60 | Zorza 0.6.0 0.343 / 0.70 | Exact across all lanes |
+| 10,000 mixed-blend sprites | 1.749 / 2.70 | Alpha substitutions 1.796 / 2.30 | Exact across native launches |
+
+The alpha-substitution comparator uses three alpha layers in place of blend modes and has its own output signature. These single battery profiles leave the mixed-blend p99 gate unresolved. [Segments](070-2d-feature-diagnostics/shapes-debug-mac-webgl2.json) · [Alpha sprites](070-2d-feature-diagnostics/blend-alpha10000-mac-webgl2.json) · [Mixed blends](070-2d-feature-diagnostics/blend-mixed10000-mac-webgl2.json)
