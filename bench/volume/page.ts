@@ -98,10 +98,12 @@ async function main(): Promise<void> {
   }
   const geometry = lane === 'slices' ? slices(stage, field, count) : null;
   const extra = extension ? extend(stage, field, extension, lane) : null;
-  const scene = extra ? initialize(await engine.createScene(extra.content, {
-    volumes: extra.volume ? [extra.volume] : [], lightCulling: extra.clustered ? 'clustered' : 'flat',
-  })) : geometry ? initialize(await engine.createScene(geometry.content))
-    : lane === 'volume' ? initialize(await engine.createScene(stage, { volumes: [field.volume] })) : baseline;
+  const volume = extra ? extra.volume : lane === 'volume' ? field.volume : undefined;
+  const liveDensity = volume !== undefined && workload === 'smoke';
+  const descriptor = liveDensity ? { ...volume, density: undefined } : volume;
+  const scene = extra || volume ? initialize(await engine.createScene(extra?.content ?? stage, {
+    volumes: descriptor ? [descriptor] : [], lightCulling: extra?.clustered ? 'clustered' : 'flat',
+  })) : geometry ? initialize(await engine.createScene(geometry.content)) : baseline;
   const handles = geometry ? Array.from({ length: count }, (_, i) =>
     scene.spawn(geometry.mesh, { position: geometry.position(i), materials: [geometry.originalCount + i] })) : [];
   if (scene !== baseline) baseline.destroy();
@@ -109,15 +111,14 @@ async function main(): Promise<void> {
   let totalDensityBytes = 0, framesWithWrongBytes = 0, firstLateCompiles = 0, frameNumber = 0, priorPhase = -1;
   function paint(frame: number): void {
     const phase = frame % field.fields.length;
-    const writeDensity = (lane === 'volume' || extra?.volume) && workload === 'smoke';
-    if (writeDensity) scene.writeVolume(0, field.fields[phase]);
+    if (liveDensity) scene.writeVolume(0, field.fields[phase]);
     if (geometry && phase !== priorPhase) {
       const first = geometry.originalCount + phase * count;
       for (let i = 0; i < handles.length; i++) scene.setMaterial(handles[i], first + i);
     }
     priorPhase = phase;
     engine.frame(scene, camera, frameNumber * (1000 / 60));
-    if (writeDensity) {
+    if (liveDensity) {
       const bytes = engine.stats.uploadBytes;
       totalDensityBytes += bytes;
       if (bytes !== field.fields[phase].byteLength) framesWithWrongBytes++;
