@@ -1,5 +1,5 @@
 import { createEngine2D, type ShapeStyle2D } from '../../../src/2d/index.ts';
-import { pixi, type Fixture, type Inputs } from './page.ts';
+import { pixi, type Fixture, type Inputs } from './setup.ts';
 
 interface Path {
   rect(x: number, y: number, width: number, height: number): void;
