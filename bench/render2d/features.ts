@@ -197,7 +197,7 @@ try {
         maxPower ??= sample.health.power;
         samples.get(variant)!.push(sample);
       }
-      process.stderr.write(`${values.case}/${backend}: ${rep + 1}/${reps} clean pairs\n`);
+      process.stderr.write(`${values.case}/${backend}: ${rep + 1}/${reps} ${strict ? 'clean' : 'diagnostic'} groups\n`);
     }
   } catch (error) {
     stopped = error instanceof Error ? error.message : String(error);
