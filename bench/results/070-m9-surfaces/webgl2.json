@@ -1,0 +1,112 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "examples/2d-worlds/index.html",
+  "mode": "opaque",
+  "url": "http://localhost:56744/?page=examples%2F2d-worlds%2Findex.html&backend=webgl2&fixture=1",
+  "size": {
+    "width": 640,
+    "height": 360
+  },
+  "dpr": 1,
+  "frames": 2,
+  "chrome": {
+    "version": "Chrome/158.0.8127.36",
+    "flags": [
+      "--headless=new",
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=640,360",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio"
+    ]
+  },
+  "readyMs": 129,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "apple",
+    "architecture": "metal-3",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 2,
+    "p50": 33.3,
+    "p95": 33.3,
+    "p99": 33.3,
+    "max": 33.3,
+    "mean": 33.3,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "backend": {
+    "selected": "webgl2"
+  },
+  "stats": {
+    "seamlessPixels": 5000,
+    "sandboxBytes": 114688,
+    "craterBytes": 65536,
+    "terrainPages": 16,
+    "visiblePages": 4,
+    "textureUploadBytes": 65536,
+    "gpuErrors": 0,
+    "lateCompiles": 0
+  },
+  "pageFrames": 9,
+  "heap": {
+    "before": {
+      "usedSize": 1085452,
+      "totalSize": 1572864,
+      "embedderHeapUsedSize": 379248,
+      "backingStorageSize": 228916
+    },
+    "after": {
+      "usedSize": 1096660,
+      "totalSize": 1835008,
+      "embedderHeapUsedSize": 380680,
+      "backingStorageSize": 228921
+    },
+    "growthBytes": 11213,
+    "usedGrowthBytes": 11208,
+    "backingStoreGrowthBytes": 5,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "bench/results/070-m9-surfaces/webgl2.png",
+    "width": 640,
+    "height": 360,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 360
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 36,
+      "bytes": 223769,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 35,
+        "204": 1
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": []
+}
