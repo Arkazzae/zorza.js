@@ -1,0 +1,111 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "examples/2d-worlds/index.html",
+  "mode": "plain",
+  "url": "http://localhost:45253/examples/2d-worlds/index.html?world=artillery&backend=webgl2",
+  "size": {
+    "width": 640,
+    "height": 360
+  },
+  "dpr": 1,
+  "frames": 2,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=640,360",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "readyMs": 2076,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 2,
+    "p50": 16.6,
+    "p95": 16.7,
+    "p99": 16.7,
+    "max": 16.7,
+    "mean": 16.65,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "backend": {
+    "selected": "webgl2"
+  },
+  "stats": {},
+  "pageFrames": 12,
+  "heap": {
+    "before": {
+      "usedSize": 1098484,
+      "totalSize": 1835008,
+      "embedderHeapUsedSize": 411296,
+      "backingStorageSize": 17269086
+    },
+    "after": {
+      "usedSize": 1132240,
+      "totalSize": 1835008,
+      "embedderHeapUsedSize": 411200,
+      "backingStorageSize": 17269086
+    },
+    "growthBytes": 33756,
+    "usedGrowthBytes": 33756,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "bench/results/070-m13-installed-2d/artillery-webgl2.png",
+    "width": 640,
+    "height": 320,
+    "clipCss": {
+      "x": 0,
+      "y": 78.25,
+      "width": 640,
+      "height": 320
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 42,
+      "bytes": 254464,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 42
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": [],
+  "packageHash": "ff83cd4fee1df20c4f31472037a8f8710522521da88247339b639ce6806074aa",
+  "installedExports": {
+    "zorzajs/2d": "../../node_modules/zorzajs/dist/src/2d/index.js",
+    "zorzajs/core": "../../node_modules/zorzajs/dist/src/core/index.js",
+    "zorzajs/physics2d": "../../node_modules/zorzajs/dist/src/physics2d/index.js"
+  }
+}
