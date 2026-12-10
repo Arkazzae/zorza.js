@@ -1,0 +1,112 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "examples/weather-map/index.html",
+  "mode": "plain",
+  "url": "http://localhost:59356/examples/weather-map/index.html?backend=webgpu",
+  "size": {
+    "width": 960,
+    "height": 600
+  },
+  "dpr": 1,
+  "frames": 2,
+  "chrome": {
+    "version": "Chrome/158.0.8127.36",
+    "flags": [
+      "--headless=new",
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=960,600",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio"
+    ]
+  },
+  "readyMs": 222,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "apple",
+    "architecture": "metal-3",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 2,
+    "p50": 16.6,
+    "p95": 16.7,
+    "p99": 16.7,
+    "max": 16.7,
+    "mean": 16.65,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "stats": {
+    "checksDone": false,
+    "backend": "webgpu",
+    "gpuErrors": 0,
+    "lateCompiles": 0
+  },
+  "pageFrames": 12,
+  "heap": {
+    "before": {
+      "usedSize": 3052660,
+      "totalSize": 3670016,
+      "embedderHeapUsedSize": 1078696,
+      "backingStorageSize": 3453404
+    },
+    "after": {
+      "usedSize": 3221172,
+      "totalSize": 3407872,
+      "embedderHeapUsedSize": 640768,
+      "backingStorageSize": 3453404
+    },
+    "growthBytes": 168512,
+    "usedGrowthBytes": 168512,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "bench/results/070-m13-installed-2d/mac/weather-webgpu.png",
+    "width": 960,
+    "height": 600,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 960,
+      "height": 600
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 169,
+      "bytes": 1806211,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 169
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": [],
+  "packageHash": "981198d256b6a25283e65e733738b38b4a6b7a4760a1b76ea210bac08d094017",
+  "installedExports": {
+    "zorzajs": "../../node_modules/zorzajs/dist/src/index.js",
+    "zorzajs/geometry": "../../node_modules/zorzajs/dist/src/asset/geometry.js",
+    "zorzajs/2d": "../../node_modules/zorzajs/dist/src/2d/index.js",
+    "zorzajs/core": "../../node_modules/zorzajs/dist/src/core/index.js",
+    "zorzajs/physics2d": "../../node_modules/zorzajs/dist/src/physics2d/index.js"
+  }
+}

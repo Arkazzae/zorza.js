@@ -15,3 +15,11 @@ The same checkout passed 32 focused Node checks covering package entry graphs, t
 ```sh
 node tools/check-package-examples.ts --tarball /path/to/zorzajs.tgz --out /path/to/reports
 ```
+
+## Exercised worlds and weather on Apple M5
+
+Twelve additional Chrome 158.0.8127.36 runs installed the tarball from `70f7256` on Apple M5. Its SHA-256 was `981198d256b6a25283e65e733738b38b4a6b7a4760a1b76ea210bac08d094017`. The weather map resolved the installed `zorzajs` and `zorzajs/geometry` exports. All twelve runs reported zero GPU errors.
+
+- The sandbox switched its palette view, drew 80,381 flow arrows, composited its minimap, and encoded a 50,254-byte PNG on each backend. [WebGPU](070-m13-installed-2d/mac/sandbox-webgpu.json) · [WebGL 2](070-m13-installed-2d/mac/sandbox-webgl2.json) · [Frame](070-m13-installed-2d/mac/sandbox-webgpu.png)
+- Artillery stepped its projectile through 15 physics2d ticks, carved one crater and encoded a round summary PNG on each backend. [WebGPU](070-m13-installed-2d/mac/artillery-webgpu.json) · [WebGL 2](070-m13-installed-2d/mac/artillery-webgl2.json) · [Frame](070-m13-installed-2d/mac/artillery-webgl2.png)
+- The weather map drew volumes and animated its viewport-safe-area control through the installed package on both backends. [WebGPU](070-m13-installed-2d/mac/weather-webgpu.json) · [WebGL 2](070-m13-installed-2d/mac/weather-webgl2.json) · [Frame](070-m13-installed-2d/mac/weather-webgpu.png)
