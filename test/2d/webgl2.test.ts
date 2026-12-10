@@ -248,3 +248,17 @@ test('WebGL 2 data regions count bytes and convert padded offsets to source elem
   engine.destroy();
   assert.equal(fake.live.size, 0);
 });
+
+test('2D chunked surface drops its page textures after its scene is destroyed', async () => {
+  const { fake, engine } = await rig();
+  const originalTextureBytes = engine.stats.textureBytes;
+  const scene = engine.createScene({ spriteCapacity: 4, lineCapacity: 0 });
+  const surface = engine.createChunkedSurface(scene, { width: 21, height: 17, tileSize: 8, pageLimit: 16 });
+  assert.equal(surface.pageCount, 4);
+  assert.equal(engine.stats.textureBytes - originalTextureBytes, 21 * 17 * 4);
+  scene.destroy();
+  surface.destroy();
+  assert.equal(engine.stats.textureBytes, originalTextureBytes);
+  engine.destroy();
+  assert.equal(fake.live.size, 0);
+});
