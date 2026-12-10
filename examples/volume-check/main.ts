@@ -84,6 +84,42 @@ async function localLightFixture(engine: Engine, size: VolumeDesc['size']): Prom
   }
 }
 
+async function pointAndOverlapFixture(engine: Engine, size: VolumeDesc['size']): Promise<void> {
+  const density = new Uint8Array(size.width * size.height * size.depth).fill(255);
+  const camera = engine.createCamera({ position: [0, 0, 6], target: [0, 0, 0], projection: 'orthographic', height: 5, near: 0.1, far: 20 });
+  const point = await engine.createScene({
+    meshes: [], lights: [{ kind: 'point', position: [0, 0, 0], range: 0.8, intensity: 1 }],
+  }, {
+    ambient: { sky: [0, 0, 0], ground: [0, 0, 0] },
+    volumes: [{ size, position: [0, 0, 0], halfSize: [2, 1, 1], density, localLights: true,
+      medium: { scattering: [1, 1, 1], extinction: 0.5 } }],
+  });
+  point.clearColor.fill(0);
+  point.envIntensity = 0;
+  engine.frame(point, camera, 0);
+  const lit = readCanvas(canvas);
+  const inside = sample(lit, canvas.width / 2, canvas.height / 2)[0];
+  const outside = sample(lit, canvas.width / 2 + 55, canvas.height / 2)[0];
+  check('point light attenuates to zero beyond its range inside a cloud', inside > 40 && outside === 0, { inside, outside });
+  point.destroy();
+  const deck = await engine.createScene({ meshes: [] }, {
+    ambient: { sky: [0, 0, 0], ground: [0, 0, 0] },
+    volumes: [[0.16, 0, 0], [0, 0, 0.16]].map((emission, i) => ({
+      size, position: [0, 0, 1 - 2 * i], halfSize: [1, 1, 0.65], density,
+      medium: { scattering: [0, 0, 0], extinction: 0.5, emission },
+    })),
+  });
+  deck.clearColor.fill(0);
+  deck.envIntensity = 0;
+  engine.frame(deck, camera, 16);
+  const [red, , blue] = sample(readCanvas(canvas), canvas.width / 2, canvas.height / 2);
+  const srgb = (x: number): number => Math.round((1.055 * x ** (1 / 2.4) - 0.055) * 255);
+  const transmittance = Math.exp(-0.65), scatter = 0.32 * (1 - transmittance);
+  check('overlapping screen projections compose both density boxes back to front',
+    Math.abs(red - srgb(scatter)) <= 2 && Math.abs(blue - srgb(scatter * transmittance)) <= 2, { red, blue });
+  deck.destroy();
+}
+
 async function glassFixture(engine: Engine, size: VolumeDesc['size']): Promise<void> {
   const shape = box(1, 1, 0.02);
   const paneMaterial = (roughnessFactor: number) => ({
@@ -256,6 +292,7 @@ async function main(): Promise<void> {
     const taa = engine.post.taa;
     engine.post.taa = false;
     await localLightFixture(engine, size);
+    await pointAndOverlapFixture(engine, size);
     engine.post.taa = taa;
   }
   check('zero GPU errors and late compiles', engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0,

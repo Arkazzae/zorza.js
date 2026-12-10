@@ -10,6 +10,10 @@
   body { margin: 0; overflow: hidden; }
   canvas { display: block; width: 100vw; height: 100vh; }
   button, select, input { font: inherit; }
+  #focus { padding: 7px 10px; color: inherit; background: #202b2c; border: 1px solid #62726e; cursor: pointer; }
+  #glasshouse-tag { position: absolute; top: 0; left: 0; pointer-events: none; visibility: hidden; }
+  #glasshouse-tag span { display: block; transform: translate(-50%, -145%); color: #e9eee7;
+    background: #202b2c; border: 1px solid #62726e; padding: 3px 6px; white-space: nowrap; font-size: 12px; }
   button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid #e6d294; outline-offset: 3px; }
   #toggle { position: absolute; z-index: 1; top: 16px; right: 16px; padding: 8px 12px; color: inherit; background: #202b2c; border: 1px solid #62726e; cursor: pointer; }
   #weather { position: absolute; inset: 0 0 0 auto; width: min(320px, 44vw); padding: 64px 18px 22px;
@@ -26,6 +30,7 @@
   }
 </style>
 <canvas aria-label="Interactive relief map showing clouds and ground mist"></canvas>
+<div id="glasshouse-tag"><span>Glasshouse</span></div>
 <button id="toggle" type="button" aria-controls="weather" aria-expanded="true">Hide weather</button>
 <aside id="weather">
   <h1>Weather map</h1>
@@ -38,6 +43,7 @@
     <option value="perspective">Perspective</option>
     <option value="orthographic">Orthographic</option>
   </select>
+  <button id="focus" type="button">Focus glasshouse</button>
 </aside>
 <pre id="error" role="alert"></pre>
 <script type="module" src="./main.js"></script>
