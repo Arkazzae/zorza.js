@@ -56,3 +56,16 @@ The resumed run preserved the seven accepted groups and reran the unfinished gro
 | Canvas2D | 0.247 ms | Colour map won | 2.3 ms | 16.8 ms |
 
 All first-frame and capped-frame p99 comparisons tied under the calibrated rule. The Mac release gate remains pending. The report retains the original interrupted attempt and telemetry summaries. [Linux qualification results](070-2d-data448-h3.json)
+
+## Complementary Linux 896 × 504 strict comparison
+
+The same Linux host and pinned revisions completed nine clean hardware WebGPU groups at the larger board size. Two rejected launches were retried after foreign CPU exceeded 0.5 cores. All accepted outputs matched byte for byte. Independent A/A validation and the nine-run A/A replay tied for CPU, capped-frame p99 and first frame.
+
+| Painter | Mean CPU time, median of runs | CPU verdict vs. colour map | First frame | Capped-frame p99 |
+|---|---:|---|---:|---:|
+| Zorza colour map | 0.369 ms | A/A tied | 7.2 ms | 16.8 ms |
+| Zorza 0.6.0 RGBA | 1.003 ms | Colour map won | 9.1 ms | 16.8 ms |
+| PixiJS 8.22.0 | 1.046 ms | Colour map won | 7.2 ms | 16.8 ms |
+| Canvas2D | 0.594 ms | Colour map won | 3.0 ms | 16.8 ms |
+
+All first-frame and capped-frame p99 comparisons tied under the calibrated rule. The Mac release gate remains pending at both sizes. [Linux qualification results](070-2d-data896-h3.json)
