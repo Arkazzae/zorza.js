@@ -1,10 +1,14 @@
 # Published benchmark results
 
-## 0.7.0 on Apple M5, in progress
+## 0.7.0 in progress
 
 | Workload | Result |
 | --- | --- |
 | [0.6.0 renderer baselines](070-baseline.md) | Stock 2D, physics2d and packaged Pyre captures. The Mac timing gates are pending. |
+| [Linux baseline and browser checks](070-linux.md) | Strict 50-launch 3D baseline on R9700, dual-backend candidate fixtures and Firefox WebGL 2 smoke coverage. |
+| [Render targets and capture](070-2d-targets.md) | Asynchronous readback, concurrent captures, forced loss and diagnostic capture costs. |
+| [Data textures and colour maps](070-2d-data.md) | All four GPU data formats checked against CPU output. |
+| [2D cameras and anchors](070-2d-cameras.md) | Zoom and label accuracy at fractional DPR on both backends. |
 | [Shape batches and blend modes](070-m3-shapes.md) | Capture probes pass on both backends. Paired release timing is pending. |
 | [HDR and SDR bloom](070-m7-bloom.md) | Capture parity, pass and target counts, and timestamp samples on all three renderer paths. |
 | [Chunked world surfaces](070-m9-surfaces.md) | Dirty upload counts, terrain page culling and fractional-zoom seam checks on both backends. |
