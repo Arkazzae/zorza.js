@@ -2,6 +2,9 @@ import { fail } from '../core/assert.ts';
 import { handleSplit, nextGeneration } from '../core/handle.ts';
 import { acquire, createIndexPool, release as freeSlot, type IndexPool } from '../core/pool.ts';
 import { releaseScope, type GpuMemory } from '../gpu/resources.ts';
+import {
+  createSpriteHookRecord, type SpriteHookBackend, type SpriteHookBinding2D, type SpriteHookDef2D, type SpriteHookRecord,
+} from './sprite-hook-record.ts';
 import { createColorMapRecord, type ColorMap2D, type ColorMapBackend, type ColorMapRecord } from './color-map.ts';
 import type { Pixels2D, TextureFormat2D } from './texture-formats.ts';
 import { finite32 } from './camera.ts';
@@ -24,6 +27,7 @@ export interface Region2D { x: number; y: number; width: number; height: number 
 export interface SpriteOptions2D {
   texture: Texture2D;
   colorMap?: ColorMap2D;
+  hook?: SpriteHookBinding2D;
   region?: Region2D;
   x?: number;
   y?: number;
@@ -75,6 +79,7 @@ export interface Scene2D {
   setSpriteTransform(handle: number, x: number, y: number, width: number, height: number, angle?: number): void;
   setSpriteRegion(handle: number, x: number, y: number, width: number, height: number): void;
   setSpriteColorMap(handle: number, colorMap: ColorMap2D): void;
+  setSpriteHook(handle: number, hook: SpriteHookBinding2D): void;
   addLine(options: LineOptions2D): number;
   setLine(handle: number, x0: number, y0: number, x1: number, y1: number, width?: number): void;
   setTint(handle: number, r: number, g: number, b: number, a?: number): void;
@@ -144,9 +149,13 @@ function culled(q: Float32Array, o: number, x0: number, y0: number, x1: number, 
     y + Math.max(0, xy) + Math.max(0, yy) < y0 || y + Math.min(0, xy) + Math.min(0, yy) > y1;
 }
 
-interface RetainedColorMap<R extends TextureRecord> {
-  readonly definition: ColorMap2D;
-  readonly colorMap: ColorMapRecord<R>;
+type EffectDefinition = ColorMap2D | SpriteHookBinding2D;
+type SpriteEffect<R extends TextureRecord> = ColorMapRecord<R> | SpriteHookRecord<R>;
+type EffectBackend<R extends TextureRecord> = ColorMapBackend<R> & SpriteHookBackend<R>;
+
+interface RetainedEffect<R extends TextureRecord> {
+  readonly definition: EffectDefinition;
+  readonly effect: SpriteEffect<R>;
   readonly source: R;
   users: number;
 }
@@ -162,7 +171,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   readonly upload: Float32Array<ArrayBuffer>;
   readonly batchStart: Uint32Array;
   readonly batchTexture: (R | null)[];
-  batchColorMap: (ColorMapRecord<R> | null)[] | null = null;
+  batchEffect: (SpriteEffect<R> | null)[] | null = null;
   /** Null for the stock alpha-only path. */
   readonly batchBlend: Uint8Array | null;
   /** Zero for a retained batch, otherwise the shape batch's declaration index plus one. */
@@ -189,9 +198,10 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   readonly #creation: Float64Array;
   #hidden = 0;
   readonly #blendModes: number;
-  readonly #mapBackend?: ColorMapBackend<R>;
-  #maps: (RetainedColorMap<R> | null)[] | null = null;
-  #mapCache?: WeakMap<ColorMap2D, WeakMap<R, RetainedColorMap<R>>>;
+  readonly #effectBackend?: EffectBackend<R>;
+  readonly #hookDefinitions?: ReadonlyMap<string, SpriteHookDef2D>;
+  #effects: (RetainedEffect<R> | null)[] | null = null;
+  #effectCache?: WeakMap<EffectDefinition, WeakMap<R, RetainedEffect<R>>>;
   readonly #blends: Uint8Array | null;
   readonly #emissions: Float32Array | null;
   readonly #sortedShapes: number[] | null;
@@ -210,7 +220,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     mem: GpuMemory, buffer: B, clear: ClearColor2D, spriteCapacity: number, lineCapacity: number,
     textureLookup: ReadonlyMap<Texture2D, R>, white: R, onDestroy: (scene: DrawScene<R, B>) => void,
     blendModes = 1, emissionBuffer: B | null = null, shapeStream: ShapeStream2D<B> | null = null,
-    mapBackend?: ColorMapBackend<R>,
+    effectBackend?: EffectBackend<R>, hookDefinitions?: ReadonlyMap<string, SpriteHookDef2D>,
   ) {
     const capacity = spriteCapacity + lineCapacity;
     this.mem = mem;
@@ -227,7 +237,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.emissionBuffer = emissionBuffer;
     this.uploadEmission = emissionBuffer === null ? null : new Float32Array(capacity);
     this.#blendModes = blendModes;
-    this.#mapBackend = mapBackend;
+    this.#effectBackend = effectBackend;
+    this.#hookDefinitions = hookDefinitions;
     this.#blends = blendModes === 1 ? null : new Uint8Array(capacity);
     this.#emissions = emissionBuffer === null ? null : new Float32Array(capacity);
     this.#sortedShapes = shapeStream
@@ -356,29 +367,43 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.#writeQuad(slot, x - px * xx - py * yx, y - px * xy - py * yy, xx, xy, yx, yy);
   }
 
-  #retainMap(definition: ColorMap2D, texture: R): RetainedColorMap<R> {
-    this.#mapCache ??= new WeakMap();
-    let bySource = this.#mapCache.get(definition);
-    if (!bySource) this.#mapCache.set(definition, bySource = new WeakMap());
+  #retainEffect(definition: EffectDefinition, texture: R): RetainedEffect<R> {
+    this.#effectCache ??= new WeakMap();
+    let bySource = this.#effectCache.get(definition);
+    if (!bySource) this.#effectCache.set(definition, bySource = new WeakMap());
     let retained = bySource.get(texture);
     if (!retained) {
-      const colorMap = createColorMapRecord(definition, texture.format ?? 'rgba8', this.#textureLookup);
-      this.#mapBackend?.prepareColorMap(this.mem, texture, colorMap, this.#blendModes, this.emissionBuffer !== null);
-      colorMap.palette.users++;
-      if (colorMap.emission) colorMap.emission.users++;
-      retained = { definition, source: texture, colorMap, users: 0 };
+      const emission = this.emissionBuffer !== null;
+      let effect: SpriteEffect<R>;
+      if ('mode' in definition) {
+        effect = createColorMapRecord(definition, texture.format ?? 'rgba8', this.#textureLookup);
+        this.#effectBackend?.prepareColorMap(this.mem, texture, effect, this.#blendModes, emission);
+        effect.palette.users++;
+        if (effect.emission) effect.emission.users++;
+      } else {
+        effect = createSpriteHookRecord(definition, texture, this.#hookDefinitions, this.#textureLookup);
+        this.#effectBackend?.prepareSpriteHook(this.mem, effect, this.#blendModes, emission);
+        for (let i = 1; i < effect.textures.length; i++) effect.textures[i].users++;
+      }
+      retained = { definition, source: texture, effect, users: 0 };
       bySource.set(texture, retained);
     }
     retained.users++;
     return retained;
   }
 
-  #releaseMap(map: RetainedColorMap<R>): void {
-    if (--map.users > 0) return;
-    this.#mapBackend?.releaseColorMap(this.mem, map.colorMap);
-    map.colorMap.palette.users--;
-    if (map.colorMap.emission) map.colorMap.emission.users--;
-    this.#mapCache!.get(map.definition)!.delete(map.source);
+  #releaseEffect(retained: RetainedEffect<R>): void {
+    if (--retained.users > 0) return;
+    const effect = retained.effect;
+    if (effect.kind === 'map') {
+      this.#effectBackend?.releaseColorMap(this.mem, effect);
+      effect.palette.users--;
+      if (effect.emission) effect.emission.users--;
+    } else {
+      this.#effectBackend?.releaseSpriteHook(this.mem, effect);
+      for (let i = 1; i < effect.textures.length; i++) effect.textures[i].users--;
+    }
+    this.#effectCache!.get(retained.definition)!.delete(retained.source);
   }
 
   addSprite(options: SpriteOptions2D): number {
@@ -397,16 +422,18 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     if (!validColor(tint[0], tint[1], tint[2], tint[3])) fail('2D tint: expected RGBA components in [0, 1]');
     const blend = this.#checkBlend(options.blend ?? 'alpha'), emission = options.emission ?? 0;
     this.#checkEmission(emission);
-    let map: RetainedColorMap<R> | null = null;
-    if (options.colorMap) {
-      this.#maps ??= Array<RetainedColorMap<R> | null>(this.#textures.length).fill(null);
-      this.batchColorMap ??= Array<ColorMapRecord<R> | null>(this.batchTexture.length).fill(null);
-      map = this.#retainMap(options.colorMap, texture);
+    if (options.colorMap && options.hook) fail('2D sprite: a colour map and a hook cannot be combined');
+    const definition = options.colorMap ?? options.hook;
+    let effect: RetainedEffect<R> | null = null;
+    if (definition) {
+      effect = this.#retainEffect(definition, texture);
+      this.#effects ??= Array<RetainedEffect<R> | null>(this.#textures.length).fill(null);
+      this.batchEffect ??= Array<SpriteEffect<R> | null>(this.batchTexture.length).fill(null);
     } else if ((texture.format ?? 'rgba8') !== 'rgba8') {
-      fail('2D sprite: a data texture requires a colour map');
+      fail('2D sprite: a data texture requires a colour map or hook');
     }
     const slot = this.#allocate(texture, layer, blend, emission);
-    if (map) this.#maps![slot] = map;
+    if (effect) this.#effects![slot] = effect;
     this.#spriteCount++;
     this.#spriteLayout[slot * 4] = px; this.#spriteLayout[slot * 4 + 1] = py;
     this.#writeSprite(slot, x, y, width, height, angle);
@@ -416,12 +443,20 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   }
 
   setSpriteColorMap(handle: number, colorMap: ColorMap2D): void {
+    this.#replaceEffect(handle, colorMap, 'map');
+  }
+
+  setSpriteHook(handle: number, hook: SpriteHookBinding2D): void {
+    this.#replaceEffect(handle, hook, 'hook');
+  }
+
+  #replaceEffect(handle: number, definition: EffectDefinition, kind: SpriteEffect<R>['kind']): void {
     const slot = this.#slot(handle);
-    const previous = this.#maps?.[slot];
-    if (!previous) fail('2D sprite: expected a colour-mapped sprite');
-    if (previous.definition === colorMap) return;
-    this.#maps![slot] = this.#retainMap(colorMap, this.#textures[slot]!);
-    this.#releaseMap(previous);
+    const previous = this.#effects?.[slot];
+    if (!previous || previous.effect.kind !== kind) fail('2D sprite: replacement requires an item with the same effect kind');
+    if (previous.definition === definition) return;
+    this.#effects![slot] = this.#retainEffect(definition, this.#textures[slot]!);
+    this.#releaseEffect(previous);
     this.#dirty = true;
   }
 
@@ -528,10 +563,10 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.#handles[slot] = 0;
     this.#textures[slot] = null;
     texture.users--;
-    const map = this.#maps?.[slot];
-    if (map) {
-      this.#releaseMap(map);
-      this.#maps![slot] = null;
+    const effect = this.#effects?.[slot];
+    if (effect) {
+      this.#releaseEffect(effect);
+      this.#effects![slot] = null;
     }
     if (texture !== this.#white) this.#spriteCount--;
     freeSlot(this.#slots, slot);
@@ -547,7 +582,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     if (!this.#dirty && bounds[0] === x0 && bounds[1] === y0 && bounds[2] === x1 && bounds[3] === y1) return false;
     bounds[0] = x0; bounds[1] = y0; bounds[2] = x1; bounds[3] = y1;
     this.#dirty = false;
-    if (this.#hidden || this.#blends || this.uploadEmission || this.#sortedShapes || this.#maps) {
+    if (this.#hidden || this.#blends || this.uploadEmission || this.#sortedShapes || this.#effects) {
       this.#gatherStyled(x0, y0, x1, y1);
     } else {
       this.#gatherQuads(x0, y0, x1, y1);
@@ -579,8 +614,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     const q = this.#quads, sortedShapes = this.#sortedShapes;
     const visibility = this.#hidden ? this.#creation : null;
     const shapeBatches = this.shapeStream?.batches;
-    const blendModes = this.#blends, maps = this.#maps, batchMaps = this.batchColorMap;
-    let previousMap: ColorMapRecord<R> | null = null;
+    const blendModes = this.#blends, effects = this.#effects, batchEffects = this.batchEffect;
+    let previousEffect: SpriteEffect<R> | null = null;
     let visible = 0, batches = 0, quads = 0, shapes = 0, previous: R | null = null, previousBlend = 0;
     for (let i = 0; i < this.#slots.count; i++) {
       const slot = this.#order[i], o = slot * QUAD_FLOATS;
@@ -589,7 +624,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
         while (shapes < sortedShapes.length && shapeBatches[sortedShapes[shapes]].layer <= this.#layers[slot]) {
           this.batchStart[batches] = visible;
           this.batchTexture[batches] = null;
-          if (batchMaps) batchMaps[batches] = null;
+          if (batchEffects) batchEffects[batches] = null;
           this.batchShape![batches++] = sortedShapes[shapes++] + 1;
           previous = null;
         }
@@ -597,17 +632,17 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
       if (culled(q, o, x0, y0, x1, y1)) continue;
       const texture = this.#textures[slot]!;
       const blend = blendModes?.[slot] ?? 0;
-      const map = maps?.[slot]?.colorMap ?? null;
-      if (texture !== previous || blend !== previousBlend || map !== previousMap) {
+      const effect = effects?.[slot]?.effect ?? null;
+      if (texture !== previous || blend !== previousBlend || effect !== previousEffect) {
         this.batchStart[batches] = visible;
         this.batchTexture[batches] = texture;
-        if (batchMaps) batchMaps[batches] = map;
+        if (batchEffects) batchEffects[batches] = effect;
         if (this.batchBlend) this.batchBlend[batches] = blend;
         if (this.batchShape) this.batchShape[batches] = 0;
         batches++;
         quads++;
         previous = texture;
-        previousMap = map;
+        previousEffect = effect;
         previousBlend = blend;
       }
       if (this.uploadEmission) this.uploadEmission[visible] = this.#emissions![slot];
@@ -618,12 +653,12 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
       while (shapes < sortedShapes.length) {
         this.batchStart[batches] = visible;
         this.batchTexture[batches] = null;
-        if (batchMaps) batchMaps[batches] = null;
+        if (batchEffects) batchEffects[batches] = null;
         this.batchShape![batches++] = sortedShapes[shapes++] + 1;
       }
     }
     this.batchTexture.fill(null, batches, this.batchCount);
-    batchMaps?.fill(null, batches, this.batchCount);
+    batchEffects?.fill(null, batches, this.batchCount);
     this.quadBatches = quads;
     this.batchCount = batches;
     this.visible = visible;
@@ -633,11 +668,11 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     if (this.#destroyed) return;
     this.#destroyed = true;
     for (let i = 0; i < this.#slots.count; i++) {
-      const slot = this.#order[i], map = this.#maps?.[slot];
+      const slot = this.#order[i], effect = this.#effects?.[slot];
       this.#textures[slot]!.users--;
-      if (map) this.#releaseMap(map);
+      if (effect) this.#releaseEffect(effect);
     }
-    this.#maps = this.batchColorMap = null;
+    this.#effects = this.batchEffect = null;
     this.#textures.fill(null);
     this.batchTexture.fill(null);
     if (this.shapeStream) for (const batch of this.shapeStream.batches) batch.close();

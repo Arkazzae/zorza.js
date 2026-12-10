@@ -28,6 +28,7 @@ interface ColorMapTexture extends Texture2D {
 }
 
 export interface ColorMapRecord<R extends ColorMapTexture> {
+  readonly kind: 'map';
   readonly palette: R;
   readonly emission: R | null;
   /** Uniform words: lookup code, row, minimum scalar, reciprocal input span. */
@@ -71,5 +72,5 @@ export function createColorMapRecord<R extends ColorMapTexture>(
     fail('2D colour map: unknown mode');
   }
 
-  return { palette, emission: emission ?? null, words: new Float32Array([mode, row, min, inverse]) };
+  return { kind: 'map', palette, emission: emission ?? null, words: new Float32Array([mode, row, min, inverse]) };
 }

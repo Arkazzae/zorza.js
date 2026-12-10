@@ -29,6 +29,8 @@ export interface HookGlslOptions {
    * among them gets a suffix, as a reserved word does. hookGlslNames says what each hook name became.
    */
   readonly reserved?: Iterable<string>;
+  /** GLSL expression converting dFdy to the destination's logical Y direction. */
+  readonly yDerivative?: string;
 }
 
 
@@ -43,8 +45,11 @@ class Emitter {
   readonly helpers = new Map<string, string>();
   private indent = '';
 
-  constructor(mod: HookModule, reserved: Iterable<string> = []) {
-    this.reserved = new Set(reserved);
+  readonly yDerivative: string;
+
+  constructor(mod: HookModule, options: HookGlslOptions = {}) {
+    this.reserved = new Set(options.reserved);
+    this.yDerivative = options.yDerivative ?? '-1.0';
     for (const n of this.reserved) this.used.add(n);
     for (const d of mod.decls) {
       if (d.env) { this.used.add(d.name); if (d.kind === 'struct') for (const f of d.type.fields) this.used.add(f.name); }
@@ -229,7 +234,7 @@ class Emitter {
       case 'round': return `roundEven(${args[0]})`;
       case 'fma': return `(${args[0]} * ${args[1]} + ${args[2]})`;
       case 'dpdx': case 'dpdxCoarse': case 'dpdxFine': return `dFdx(${args[0]})`;
-      case 'dpdy': case 'dpdyCoarse': case 'dpdyFine': return `(-dFdy(${args[0]}))`;
+      case 'dpdy': case 'dpdyCoarse': case 'dpdyFine': return this.yDerivative === '-1.0' ? `(-dFdy(${args[0]}))` : `(${this.yDerivative} * dFdy(${args[0]}))`;
       case 'fwidth': case 'fwidthCoarse': case 'fwidthFine': return `fwidth(${args[0]})`;
       case 'countOneBits': case 'reverseBits': case 'firstLeadingBit': case 'firstTrailingBit': return `${this.bits(e.name, a0)}(${args[0]})`;
       case 'select': {
@@ -376,7 +381,7 @@ export function hookGlsl(mod: HookModule, options: HookGlslOptions = {}): string
 
 /** hookGlsl's text, and the GLSL name each of the hook's names took there (its functions', for the engine's glue). */
 export function hookGlslNames(mod: HookModule, options: HookGlslOptions = {}): { readonly text: string; name(n: string): string } {
-  const em = new Emitter(mod, options.reserved);
+  const em = new Emitter(mod, options);
   const decls = mod.decls.filter((d) => options.environment === true || !d.env);
   const fns = decls.filter((d): d is FnDecl => d.kind === 'fn');
   for (const f of fns) {
