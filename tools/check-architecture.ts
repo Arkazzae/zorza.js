@@ -137,6 +137,9 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/engine-edits.ts': [
     { to: 'src/*', why: '§3: engine.ts\'s scene edits (RFC 22), which it loads by dynamic import once a scene is editable' },
   ],
+  'src/engine-views.ts': [
+    { to: 'src/*', why: '§3: the engine loads the view-list lifecycle on first prepareViews' },
+  ],
   'src/index.ts': [
     { to: 'src/*', why: '§3, §10: the package entry (package.json "exports" ".") re-exports engine.ts and the public parts of the modules' },
   ],
@@ -204,6 +207,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/line-hooks.ts', why: 'vertex hooks on points and lines (RFC 20)' },
   { path: 'src/render/material-shaders.ts', why: 'custom material definitions (RFC 20 rung 2)' },
   { path: 'src/engine-edits.ts', why: 'scene edits (RFC 22): the editor and its queue' },
+  { path: 'src/engine-views.ts', why: 'camera view lists and their lifecycle' },
   { path: 'src/scene/edits.ts', why: 'scene edits (RFC 22)' },
   { path: 'src/scene/edit-ledger.ts', why: 'scene edits (RFC 22): what an editable scene owns' },
   { path: 'src/render/edit-webgpu.ts', why: 'scene edits (RFC 22) on WebGPU' },

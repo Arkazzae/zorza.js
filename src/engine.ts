@@ -38,8 +38,8 @@ import { readTransformRotation, type InstanceTransform } from './scene/instance-
 import { createCamera, type Camera, type CameraOptions } from './scene/camera.ts';
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
 import { arenaMesh, materialSlot, takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
-import { ALL_VISIBILITY, CANVAS, type ViewRect } from './scene/views.ts';
-import type { ViewListCore } from './render/backend.ts';
+import { ALL_VISIBILITY, type ViewRect } from './scene/views.ts';
+import type { EngineViews } from './engine-views.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import { freeJoints, markJoints } from './render/joints.ts';
 import type { ParticleKindDesc, Particles } from './fx/particles.ts';
@@ -1004,11 +1004,12 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
 
   syncMemory(backend);
 
+  let cameraViews: EngineViews | null = null;
   const releaseScene = (scene: Scene, internal: SceneCore): void => {
     scenes.delete(scene);
     if (st === null) return;
     // Its view lists go with it.
-    for (const [core, owner] of viewLists) if (owner === scene) { viewLists.delete(core); st.backend.views?.release(core); }
+    cameraViews?.releaseScene(scene, st.backend);
     st.backend.releaseScene(internal);
     syncMemory(st.backend);
   };
@@ -1061,72 +1062,22 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     r.finishFrameStats(clock);
   };
 
-  // Prepared view lists, so a released scene or engine releases what its lists made.
-  const viewLists = new Map<ViewListCore, Scene>();
-
   const prepareViews = async (scene: Scene, views: readonly CameraView[]): Promise<ViewList> => {
-    const e = st ?? destroyedEngine('prepareViews');
+    if (st === null) destroyedEngine('prepareViews');
     if (scene.destroyed) destroyedScene('prepareViews');
-    const vb = e.backend.views;
-    if (vb === undefined) fail('prepareViews: this backend draws no camera views');
-    if (!Array.isArray(views)) fail('prepareViews: expected an array of views');
-    const specs = views.map((v) => ({ camera: v?.camera, destination: v?.destination ?? CANVAS, rect: v?.rect ?? null, mask: v?.mask ?? ALL_VISIBILITY }));
-    const core = await vb.prepare(scene.internal, specs as Parameters<typeof vb.prepare>[1]);
-    if (st === null || scene.destroyed) { vb.release(core); fail('prepareViews: the engine or the scene was destroyed while the views were prepared'); }
-    viewLists.set(core, scene);
-    const history = (core as unknown as { slots: readonly { history: { frames: number } }[] }).slots;
-    const list: ViewList = {
-      views: Object.freeze(views.slice()),
-      get rects() { return core.plan.rects; },
-      framesSince: (i) => history[i]?.history.frames ?? fail(`framesSince: view ${i} out of range`),
-      cut: (i) => {
-        if (!(Number.isInteger(i) && i >= 0 && i < history.length)) fail(`cut: view ${i} out of range (the list has ${history.length})`);
-        history[i].history.frames = 0;
-      },
-      release: () => {
-        if (core.released) return;
-        viewLists.delete(core);
-        if (st !== null) { vb.release(core); syncMemory(st.backend); }
-      },
-      get released() { return core.released || st === null; },
-    };
-    viewListCores.set(list, core);
-    syncMemory(e.backend);
-    return list;
+    const { createEngineViews } = await import('./engine-views.ts');
+    if (st === null || scene.destroyed) fail('prepareViews: the engine or the scene was destroyed while the views were prepared');
+    cameraViews ??= createEngineViews(() => st?.backend ?? null, clock, time, syncMemory, () => {
+      if (editing !== null && editing.queue.head !== null) editing.edits.publishEdits(editing.queue);
+    });
+    return cameraViews.prepareViews(scene, views);
   };
-  const viewListCores = new WeakMap<ViewList, ViewListCore>();
 
   const frameViews = (scene: Scene, list: ViewList, now: number, update?: (dt: number, time: number) => void): void => {
     if (st === null) destroyedEngine('frameViews');
     if (scene.destroyed) destroyedScene('frameViews');
-    const core = viewListCores.get(list);
-    if (core === undefined || core.released) fail('frameViews: the view list was released, or is not this engine\'s');
-    if (viewLists.get(core) !== scene) fail('frameViews: the view list was prepared for another scene');
-    const r = st.backend;
-    tick(clock, now);
-    const t0 = performance.now();
-    if (update) {
-      update(clock.dt, clock.time);
-      if (st === null || scene.destroyed) return;
-    }
-    const t1 = performance.now();
-    // One edit publication and one lifecycle pass for every view.
-    if (editing !== null && editing.queue.head !== null) editing.edits.publishEdits(editing.queue);
-    const rs = scene.internal, dyn = rs.dynamic, att = scene.attachments;
-    if (dyn.pendingCount > 0 || att.count > 0 || att.visited !== 0 || dyn.parentMoves !== 0) {
-      flushRemovals(dyn, rs.arena, att);
-      resolveAttachments(att, dyn);
-    }
-    rs.exposure = scene.exposure;
-    rs.envIntensity = scene.envIntensity;
-    time.time = clock.time; time.dt = clock.dt; time.frame = clock.frame;
-    r.views!.render(core, time);
-    const t2 = performance.now();
-    // Anchors project through one camera: a view list leaves them unprojected (Scene.anchors.visible 0).
-    scene.anchors.visible = 0;
-    stats.cpuMs.update = t1 - t0;
-    stats.cpuMs.total = t2 - t0;
-    r.finishFrameStats(clock);
+    if (cameraViews === null) fail('frameViews: the view list was released, or is not this engine\'s');
+    cameraViews.frameViews(scene, list, now, update);
   };
 
   const stopLoop = (): void => {
@@ -1268,6 +1219,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       // Scenes first: their release needs the renderer.
       for (const scene of [...scenes]) scene.destroy();
       st = null;
+      cameraViews = null;
       e.backend.release();
       syncMemory(e.backend);
     },
