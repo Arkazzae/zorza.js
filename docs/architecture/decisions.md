@@ -1,6 +1,6 @@
 # Architecture decision ledger
 
-Recorded design decisions (2026-11-30 to 2026-12-01) referenced across `docs/architecture/` and `docs/design/`.
+Recorded design decisions referenced across `docs/architecture/` and `docs/design/`.
 
 | # | Topic | Decision | Status |
 | ---: | --- | --- | --- |
@@ -30,3 +30,4 @@ Recorded design decisions (2026-11-30 to 2026-12-01) referenced across `docs/arc
 | 24 | Particle liquid simulation (§21 Layer 4) | Deterministic CPU PBF (Macklin & Müller 2013) in `src/physics/`, 2×2 substeps/iters, two-way rigid coupling. Target `1.5 µs/particle`. | Planned |
 | 25 | Custom solids in Part B (§20/§21) | Opaque/mask custom definitions reading `opaqueColor` share class 3 + code 15 with glass (first user: §21 Layer 1 water). | Planned |
 | 26 | Runtime scene editing (§22) | Opt-in `SceneOptions.editable`; staged/validated edits with serial async `commit({ budgetMs })` sliced between frames. | Planned |
+| 27 | Density grids in packs | glTF 2.0 remains the scene and geometry input. A game can associate an explicitly named density sidecar with one input, following the [texture-variant CLI precedent](../reference/tools.md#packts). The sidecar supplies only R8 texels and dimensions, from raw bytes or a grayscale PNG sheet in top-to-bottom, left-to-right slice order. Entries are optional and use raw or `deflate-raw` storage. | Delegated, release qualification open |
