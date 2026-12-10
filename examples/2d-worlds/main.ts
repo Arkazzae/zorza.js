@@ -297,19 +297,23 @@ async function main(): Promise<void> {
     return Math.max(teamY[currentTeam] - 100, Math.min(field.height - 1, pointer.y));
   }
 
+  function fire(): void {
+    if (liveShot) return;
+    const px = teamX[currentTeam], py = teamY[currentTeam], dy = targetY() - py;
+    const vx = (Math.max(0, Math.min(field.width - 1, pointer.x)) - px) / shotTime;
+    const vy = (dy - 0.5 * gravity * shotTime * shotTime) / shotTime;
+    world.setPose(ball, px, py, 0);
+    world.setVelocity(ball, vx, vy);
+    world.writePose(ball, shot);
+    age = 0;
+    liveShot = true;
+  }
+
   function interact(event: PointerEvent): void {
     position(event);
+    if (artillery) { fire(); return; }
     const x = Math.floor(pointer.x), y = Math.floor(pointer.y);
-    if (artillery && !liveShot) {
-      const px = teamX[currentTeam], py = teamY[currentTeam], dy = targetY() - py;
-      const vx = (Math.max(0, Math.min(field.width - 1, pointer.x)) - px) / shotTime;
-      const vy = (dy - 0.5 * gravity * shotTime * shotTime) / shotTime;
-      world.setPose(ball, px, py, 0);
-      world.setVelocity(ball, vx, vy);
-      world.writePose(ball, shot);
-      age = 0;
-      liveShot = true;
-    } else if (!artillery && x >= 0 && x < BOARD_WIDTH && y >= 0 && y < BOARD_HEIGHT) {
+    if (x >= 0 && x < BOARD_WIDTH && y >= 0 && y < BOARD_HEIGHT) {
       const at = (y * BOARD_WIDTH + x) * 2;
       cells[at] = 2;
       cells[at + 1] = (x + y) & 1;
@@ -354,8 +358,7 @@ async function main(): Promise<void> {
     }
   }
 
-  async function save(): Promise<void> {
-    const round = artillery, impacts = craters;
+  async function captureCard(round: boolean, impacts: number): Promise<Blob> {
     const width = round ? Math.min(4096, Math.round(viewportWidth * 3)) : 3 * BOARD_WIDTH;
     const height = round ? Math.min(4096, Math.round(viewportHeight * 3)) : 3 * BOARD_HEIGHT;
     const pixels = new Uint8ClampedArray(width * height * 4);
@@ -384,7 +387,11 @@ async function main(): Promise<void> {
       context.fillStyle = '#fff6db';
       context.fillText(`Artillery round · ${impacts} craters`, 28, 52);
     }
-    const png = await output.convertToBlob({ type: 'image/png' });
+    return output.convertToBlob({ type: 'image/png' });
+  }
+
+  async function save(): Promise<void> {
+    const round = artillery, impacts = craters, png = await captureCard(round, impacts);
     const href = URL.createObjectURL(png), link = document.createElement('a');
     link.href = href;
     link.download = round ? `artillery-${impacts}-craters.png` : 'sandbox.png';
@@ -423,8 +430,33 @@ async function main(): Promise<void> {
   resize();
   choose(params.get('world') === 'artillery');
 
-  const liveStats = { world: 'sandbox', view, craters: 0, gpuErrors: 0 };
+  const liveStats = { world: 'sandbox', view, craters: 0, gpuErrors: 0, exercise: false, physicsSteps: 0, flowArrows: 0, pngBytes: 0 };
   harness.stats = liveStats;
+  if (params.has('exercise')) {
+    if (artillery) {
+      pointer.x = 4096;
+      pointer.y = 1070;
+      fire();
+      for (let i = 0; i < 27; i++) simulation.advance(step);
+      if (craters !== 1 || world.stepCount < 1) throw new Error('the fixed-step shot did not carve a crater');
+      field.flush();
+      drawAim();
+    } else {
+      heat.flush();
+      const sandboxImage = await engine.capture(sandbox, camera, { width: 112, height: 63 });
+      const temperatureImage = await engine.capture(heatView, camera, { width: 112, height: 63 });
+      if (sandboxImage.every((value, i) => value === temperatureImage[i])) throw new Error('temperature view did not recolour the board');
+      view = 'flow';
+      viewSelect.value = view;
+      setGlow();
+      drawFlow();
+      if (flow.count < 50_000 || flow.dropped) throw new Error('sandbox flow coverage differs');
+    }
+    const png = await captureCard(artillery, craters);
+    if (!png.size || png.type !== 'image/png') throw new Error('the example did not produce a PNG');
+    liveStats.pngBytes = png.size;
+    liveStats.exercise = true;
+  }
   function paint(now: number): void {
     simulation.advance(last ? (now - last) / 1000 : 0);
     last = now;
@@ -447,6 +479,8 @@ async function main(): Promise<void> {
     harness.frame = engine.stats.frame;
     liveStats.world = artillery ? 'artillery' : 'sandbox';
     liveStats.view = view; liveStats.craters = craters; liveStats.gpuErrors = engine.stats.gpuErrors;
+    liveStats.physicsSteps = world.stepCount;
+    liveStats.flowArrows = flow.count;
     harness.ready = true;
     requestAnimationFrame(paint);
   }

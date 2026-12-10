@@ -19,8 +19,8 @@ const backends = values.backends.split(',');
 if (backends.some(backend => backend !== 'webgpu' && backend !== 'webgl2')) throw new Error('--backends takes webgpu or webgl2.');
 
 const demos = [
-  { id: 'sandbox', page: '2d-worlds', params: { world: 'sandbox' }, size: '640x360' },
-  { id: 'artillery', page: '2d-worlds', params: { world: 'artillery' }, size: '640x360' },
+  { id: 'sandbox', page: '2d-worlds', params: { world: 'sandbox', exercise: '1' }, size: '640x360' },
+  { id: 'artillery', page: '2d-worlds', params: { world: 'artillery', exercise: '1' }, size: '640x360' },
   { id: 'surfaces', page: '2d-worlds', params: { fixture: '1' }, size: '640x360' },
   { id: 'shapes', page: '2d-shape-check', params: {}, size: '448x224' },
   { id: 'bloom', page: '2d-bloom-check', params: {}, size: '448x224' },
@@ -88,9 +88,9 @@ try {
       const result = run(process.execPath, [join(root, 'tools/shot.ts'), '--root', consumer, '--mode', 'plain',
         '--page', page, '--size', demo.size, '--frames', '2', '--url-params', params.toString(), '--out', screenshot], root);
       const capture = JSON.parse(result) as {
-        ok: boolean; backend?: { selected: string }; gpuErrors?: { count: number }; stats?: { backend?: string };
+        ok: boolean; backend?: { selected: string }; gpuErrors?: { count: number }; stats?: { backend?: string; exercise?: boolean };
       };
-      if (!capture.ok || (capture.backend?.selected ?? capture.stats?.backend) !== backend || capture.gpuErrors?.count) {
+      if (!capture.ok || (capture.backend?.selected ?? capture.stats?.backend) !== backend || capture.gpuErrors?.count || ('exercise' in demo.params && !capture.stats?.exercise)) {
         throw new Error(`${file} did not complete on ${backend}`);
       }
       await writeFile(join(output, `${file}.json`), JSON.stringify({ ...capture, packageHash, installedExports: imports }, null, 2) + '\n');
