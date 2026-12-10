@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build } from './build.ts';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
+const root = fileURLToPath(new URL('../', import.meta.url));
 const { values } = parseArgs({ options: {
   tarball: { type: 'string' }, out: { type: 'string' },
   backends: { type: 'string', default: 'webgpu,webgl2' },
@@ -42,6 +42,7 @@ try {
   await mkdir(consumer);
   await writeFile(join(consumer, 'package.json'), '{"name":"installed-2d-check","private":true,"type":"module"}\n');
   run('npm', ['install', '--ignore-scripts', '--no-fund', '--no-audit', tarball], consumer);
+  const consumerRoot = await realpath(consumer);
   const npmPackage = await realpath(join(consumer, 'node_modules/zorzajs'));
   const exports = Object.values(publicImports);
   const resolved = JSON.parse(run(process.execPath, ['--input-type=module', '-e',
@@ -51,7 +52,7 @@ try {
   for (const [name, url] of Object.entries(resolved)) {
     const file = await realpath(fileURLToPath(url));
     if (!relative(npmPackage, file).startsWith('dist/')) throw new Error(`${name} resolved outside the installed package's dist`);
-    imports[name] = '../../' + relative(consumer, file).replaceAll('\\', '/');
+    imports[name] = '../../' + relative(consumerRoot, file).replaceAll('\\', '/');
   }
 
   const pages = Array.from(new Set(demos.map(demo => `examples/${demo.page}`)));
