@@ -1,0 +1,3182 @@
+{
+  "case": "data448",
+  "backend": "webgpu",
+  "revision": "444581e0ab9bb89c8e18acde2e62771c8bf67f2f",
+  "baselineRevision": "ec9611e1ec3318190520be7695f78928c723dbff",
+  "harnessRevision": "444581e0ab9bb89c8e18acde2e62771c8bf67f2f",
+  "harnessDirty": false,
+  "runnerSha256": "842ced9e7ef56c09b28e1075bbd25ecda546307ae37b3d5b093160403fdc57e8",
+  "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+  "match": "exact",
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=448,252",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "hardware": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "glRenderer": null,
+  "pixi": "8.22.0",
+  "pixiSha256": "66257bc46776898bf8c54daaed402ed8f9ac109379c47b2dfa8aa048544d2953",
+  "pixiFilters": null,
+  "strict": true,
+  "stopped": null,
+  "earlierAttempts": [
+    {
+      "stopped": "The machine did not become quiet within 300 s: data448/webgpu/rgba060: other processes use 11.83 CPU cores (node /srv/llm/cfkit-far/slots/1/node_modules/astro/bin/astro 1.64, node 0.66, node 0.66)",
+      "completeGroups": 7,
+      "incompleteGroup": {
+        "b": [
+          {
+            "mode": "map",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "width": 448,
+            "height": 252,
+            "firstDrawMs": 0.6000003814697266,
+            "firstFrameMs": 9.200000762939453,
+            "bytesPerUpload": 225792,
+            "maxDiff": 0,
+            "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+            "frameP99Ms": 16.800000000000182,
+            "cpuMeanMs": 0.15277773804134792,
+            "cpuP99Ms": 0.3000001907348633,
+            "health": {
+              "machine": {
+                "idleGpuPercent": 3,
+                "limits": null,
+                "foreignCpu": {
+                  "cores": 0,
+                  "top": []
+                },
+                "linux": {
+                  "gpu": {
+                    "intervalMs": 100,
+                    "error": null,
+                    "sampleCount": 108
+                  },
+                  "cpuPressure": {
+                    "before": {
+                      "atMs": 0,
+                      "totalUs": 19469423083
+                    },
+                    "after": {
+                      "atMs": 5412,
+                      "totalUs": 19469435152
+                    },
+                    "stallPercent": 0.22300443458980043
+                  },
+                  "gamescope": {
+                    "foreignPids": [],
+                    "error": null
+                  }
+                }
+              },
+              "power": null
+            }
+          }
+        ],
+        "c": [
+          {
+            "mode": "map",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "width": 448,
+            "height": 252,
+            "firstDrawMs": 0.6999998092651367,
+            "firstFrameMs": 0.8999996185302734,
+            "bytesPerUpload": 225792,
+            "maxDiff": 0,
+            "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+            "frameP99Ms": 16.800000000000182,
+            "cpuMeanMs": 0.14027765062120226,
+            "cpuP99Ms": 0.3000001907348633,
+            "health": {
+              "machine": {
+                "idleGpuPercent": 3,
+                "limits": null,
+                "foreignCpu": {
+                  "cores": 0,
+                  "top": []
+                },
+                "linux": {
+                  "gpu": {
+                    "intervalMs": 100,
+                    "error": null,
+                    "sampleCount": 90
+                  },
+                  "cpuPressure": {
+                    "before": {
+                      "atMs": 0,
+                      "totalUs": 19469444802
+                    },
+                    "after": {
+                      "atMs": 4513,
+                      "totalUs": 19469450056
+                    },
+                    "stallPercent": 0.11641923332594727
+                  },
+                  "gamescope": {
+                    "foreignPids": [],
+                    "error": null
+                  }
+                }
+              },
+              "power": null
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "platform": "linux",
+  "os": "6.8.0-142-generic",
+  "arch": "x64",
+  "cpu": "AMD Ryzen 9 9900X 12-Core Processor",
+  "reps": 9,
+  "powerLimit": null,
+  "warmedFirstFrame": false,
+  "comparison": [
+    {
+      "metric": "cpuMeanMs",
+      "noise": 0.34146457481567905,
+      "validation": {
+        "verdict": "tie",
+        "pairs": 5,
+        "higher": 4,
+        "lower": 1,
+        "medianRatio": 1.1477274636099948,
+        "winP": 0.1875,
+        "lossP": 0.96875
+      },
+      "replay": {
+        "verdict": "tie",
+        "pairs": 9,
+        "higher": 7,
+        "lower": 2,
+        "medianRatio": 1.071426904932893,
+        "winP": 0.08984375,
+        "lossP": 0.98046875
+      },
+      "margin": 0.34146457481567905,
+      "variants": [
+        {
+          "variant": "a",
+          "median": 0.1527777777777778,
+          "verdict": {
+            "verdict": "tie",
+            "pairs": 9,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": 1,
+            "winP": 1,
+            "lossP": 1
+          }
+        },
+        {
+          "variant": "b",
+          "median": 0.15277781751420763,
+          "verdict": {
+            "verdict": "tie",
+            "pairs": 9,
+            "higher": 4,
+            "lower": 5,
+            "medianRatio": 0.9039996337890626,
+            "winP": 0.74609375,
+            "lossP": 0.5
+          }
+        },
+        {
+          "variant": "c",
+          "median": 0.15972215599483913,
+          "verdict": {
+            "verdict": "tie",
+            "pairs": 9,
+            "higher": 7,
+            "lower": 2,
+            "medianRatio": 1.071426904932893,
+            "winP": 0.08984375,
+            "lossP": 0.98046875
+          }
+        },
+        {
+          "variant": "rgba060",
+          "median": 0.3930555582046509,
+          "verdict": {
+            "verdict": "win",
+            "pairs": 9,
+            "higher": 9,
+            "lower": 0,
+            "medianRatio": 2.6355141936165847,
+            "winP": 0.001953125,
+            "lossP": 1
+          }
+        },
+        {
+          "variant": "pixi",
+          "median": 0.4222222301695082,
+          "verdict": {
+            "verdict": "win",
+            "pairs": 9,
+            "higher": 9,
+            "lower": 0,
+            "medianRatio": 2.7636364156549624,
+            "winP": 0.001953125,
+            "lossP": 1
+          }
+        },
+        {
+          "variant": "canvas2d",
+          "median": 0.24722214539845785,
+          "verdict": {
+            "verdict": "win",
+            "pairs": 9,
+            "higher": 9,
+            "lower": 0,
+            "medianRatio": 1.6548677443413133,
+            "winP": 0.001953125,
+            "lossP": 1
+          }
+        }
+      ]
+    },
+    {
+      "metric": "frameP99Ms",
+      "noise": 0.05,
+      "validation": {
+        "verdict": "tie",
+        "pairs": 5,
+        "higher": 1,
+        "lower": 0,
+        "medianRatio": 1,
+        "winP": 0.96875,
+        "lossP": 1
+      },
+      "replay": {
+        "verdict": "tie",
+        "pairs": 9,
+        "higher": 1,
+        "lower": 2,
+        "medianRatio": 1,
+        "winP": 0.998046875,
+        "lossP": 0.98046875
+      },
+      "margin": 0.05,
+      "variants": [
+        {
+          "variant": "a",
+          "median": 16.800000000000182,
+          "verdict": {
+            "verdict": "tie",
+            "pairs": 9,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": 1,
+            "winP": 1,
+            "lossP": 1
+          }
+        },
+        {
+          "variant": "b",
+          "median": 16.800000000000182,
+          "verdict": {
+            "verdict": "tie",
+            "pairs": 9,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": 1,
+            "winP": 0.998046875,
+            "lossP": 1
+          }
+        },
+        {
+          "variant": "c",
+          "median": 16.800000000000182,
+          "verdict": {
+            "verdict": "tie",
+            "pairs": 9,
+            "higher": 1,
+            "lower": 2,
+            "medianRatio": 1,
+            "winP": 0.998046875,
+            "lossP": 0.98046875
+          }
+        },
+        {
+          "variant": "rgba060",
+          "median": 16.800000000000182,
+          "verdict": {
+            "verdict": "tie",
+            "pairs": 9,
+            "higher": 1,
+            "lower": 1,
+            "medianRatio": 1,
+            "winP": 0.998046875,
+            "lossP": 0.998046875
+          }
+        },
+        {
+          "variant": "pixi",
+          "median": 16.800000000000182,
+          "verdict": {
+            "verdict": "tie",
+            "pairs": 9,
+            "higher": 1,
+            "lower": 1,
+            "medianRatio": 1,
+            "winP": 0.998046875,
+            "lossP": 0.998046875
+          }
+        },
+        {
+          "variant": "canvas2d",
+          "median": 16.800000000000182,
+          "verdict": {
+            "verdict": "tie",
+            "pairs": 9,
+            "higher": 1,
+            "lower": 1,
+            "medianRatio": 1,
+            "winP": 0.998046875,
+            "lossP": 0.998046875
+          }
+        }
+      ]
+    },
+    {
+      "metric": "firstFrameMs",
+      "noise": 12.714288633697683,
+      "validation": {
+        "verdict": "tie",
+        "pairs": 5,
+        "higher": 3,
+        "lower": 2,
+        "medianRatio": 1.686746949190187,
+        "winP": 0.5,
+        "lossP": 0.8125
+      },
+      "replay": {
+        "verdict": "tie",
+        "pairs": 9,
+        "higher": 5,
+        "lower": 4,
+        "medianRatio": 1.686746949190187,
+        "winP": 0.5,
+        "lossP": 0.74609375
+      },
+      "margin": 12.714288633697683,
+      "variants": [
+        {
+          "variant": "a",
+          "median": 4.200000762939453,
+          "verdict": {
+            "verdict": "tie",
+            "pairs": 9,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": 1,
+            "winP": 1,
+            "lossP": 1
+          }
+        },
+        {
+          "variant": "b",
+          "median": 9.59999942779541,
+          "verdict": {
+            "verdict": "tie",
+            "pairs": 9,
+            "higher": 6,
+            "lower": 3,
+            "medianRatio": 2.6666661368476983,
+            "winP": 0.25390625,
+            "lossP": 0.91015625
+          }
+        },
+        {
+          "variant": "c",
+          "median": 3.5,
+          "verdict": {
+            "verdict": "tie",
+            "pairs": 9,
+            "higher": 5,
+            "lower": 4,
+            "medianRatio": 1.686746949190187,
+            "winP": 0.5,
+            "lossP": 0.74609375
+          }
+        },
+        {
+          "variant": "rgba060",
+          "median": 4.09999942779541,
+          "verdict": {
+            "verdict": "tie",
+            "pairs": 9,
+            "higher": 4,
+            "lower": 5,
+            "medianRatio": 0.9761901626241479,
+            "winP": 0.74609375,
+            "lossP": 0.5
+          }
+        },
+        {
+          "variant": "pixi",
+          "median": 6.899999618530273,
+          "verdict": {
+            "verdict": "tie",
+            "pairs": 9,
+            "higher": 7,
+            "lower": 2,
+            "medianRatio": 1.1904759742235502,
+            "winP": 0.08984375,
+            "lossP": 0.98046875
+          }
+        },
+        {
+          "variant": "canvas2d",
+          "median": 2.299999237060547,
+          "verdict": {
+            "verdict": "tie",
+            "pairs": 9,
+            "higher": 5,
+            "lower": 4,
+            "medianRatio": 1.833332954891213,
+            "winP": 0.5,
+            "lossP": 0.74609375
+          }
+        }
+      ]
+    }
+  ],
+  "samples": {
+    "a": [
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.6000003814697266,
+        "firstFrameMs": 9.600000381469727,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.1736111111111111,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.21,
+              "top": [
+                {
+                  "command": "@dbus-daemon",
+                  "cores": 0.21
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 94
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468707037
+                },
+                "after": {
+                  "atMs": 4685,
+                  "totalUs": 19468710810
+                },
+                "stallPercent": 0.08053361792956243
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.5999994277954102,
+        "firstFrameMs": 0.6999998092651367,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.12222217188941108,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468807645
+                },
+                "after": {
+                  "atMs": 4403,
+                  "totalUs": 19468811683
+                },
+                "stallPercent": 0.09171019759255053
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.6000003814697266,
+        "firstFrameMs": 0.6999998092651367,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.700000000000273,
+        "cpuMeanMs": 0.1527777777777778,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468858987
+                },
+                "after": {
+                  "atMs": 4374,
+                  "totalUs": 19468863230
+                },
+                "stallPercent": 0.0970050297210791
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.6999998092651367,
+        "firstFrameMs": 12.699999809265137,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.11388882001241048,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468907923
+                },
+                "after": {
+                  "atMs": 4377,
+                  "totalUs": 19468911492
+                },
+                "stallPercent": 0.08153986748914782
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.6000003814697266,
+        "firstFrameMs": 8.300000190734863,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.15694442060258654,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19469018982
+                },
+                "after": {
+                  "atMs": 4389,
+                  "totalUs": 19469024282
+                },
+                "stallPercent": 0.12075643654591023
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.6999998092651367,
+        "firstFrameMs": 0.7999992370605469,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.14166669050852457,
+        "cpuP99Ms": 0.40000057220458984,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.23,
+              "top": [
+                {
+                  "command": "qemu-system-x86_64-headless -avd l2l -no-window -no-audio -n",
+                  "cores": 0.23
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 86
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19469150453
+                },
+                "after": {
+                  "atMs": 4281,
+                  "totalUs": 19469157815
+                },
+                "stallPercent": 0.17196916608269097
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.5999994277954102,
+        "firstFrameMs": 12.5,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.15694436762068006,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.23,
+              "top": [
+                {
+                  "command": "node",
+                  "cores": 0.23
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19469262128
+                },
+                "after": {
+                  "atMs": 4408,
+                  "totalUs": 19469269152
+                },
+                "stallPercent": 0.15934664246823957
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.5999994277954102,
+        "firstFrameMs": 1.0999994277954102,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.155555698606703,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 90
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19645432361
+                },
+                "after": {
+                  "atMs": 4515,
+                  "totalUs": 19645435918
+                },
+                "stallPercent": 0.07878183831672204
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.6000003814697266,
+        "firstFrameMs": 4.200000762939453,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.14861109521653917,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 90
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19645542830
+                },
+                "after": {
+                  "atMs": 4445,
+                  "totalUs": 19645546580
+                },
+                "stallPercent": 0.0843644544431946
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      }
+    ],
+    "b": [
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.5999994277954102,
+        "firstFrameMs": 5.199999809265137,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.1569443808661567,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 92
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468714477
+                },
+                "after": {
+                  "atMs": 4569,
+                  "totalUs": 19468719649
+                },
+                "stallPercent": 0.11319763624425476
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.5999994277954102,
+        "firstFrameMs": 9.59999942779541,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.15833324856228298,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 94
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468768005
+                },
+                "after": {
+                  "atMs": 4669,
+                  "totalUs": 19468771732
+                },
+                "stallPercent": 0.07982437352752195
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.5999994277954102,
+        "firstFrameMs": 9.199999809265137,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.1319444179534912,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 86
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468867508
+                },
+                "after": {
+                  "atMs": 4304,
+                  "totalUs": 19468871317
+                },
+                "stallPercent": 0.08849907063197027
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.6000003814697266,
+        "firstFrameMs": 10.600000381469727,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.15277781751420763,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 90
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468916693
+                },
+                "after": {
+                  "atMs": 4440,
+                  "totalUs": 19468920707
+                },
+                "stallPercent": 0.09040540540540541
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.6000003814697266,
+        "firstFrameMs": 14.700000762939453,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.14166678322686088,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 90
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19469028241
+                },
+                "after": {
+                  "atMs": 4434,
+                  "totalUs": 19469033499
+                },
+                "stallPercent": 0.11858367162832657
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.6000003814697266,
+        "firstFrameMs": 5.100000381469727,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.1638888782925076,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19469161295
+                },
+                "after": {
+                  "atMs": 4379,
+                  "totalUs": 19469166083
+                },
+                "stallPercent": 0.10934003197076958
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.6000003814697266,
+        "firstFrameMs": 4.600000381469727,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.10416662693023682,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.23,
+              "top": [
+                {
+                  "command": "qemu-system-x86_64-headless -avd l2l -no-window -no-audio -n",
+                  "cores": 0.23
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 90
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19469275079
+                },
+                "after": {
+                  "atMs": 4441,
+                  "totalUs": 19469280007
+                },
+                "stallPercent": 0.11096599864895294
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.8000001907348633,
+        "firstFrameMs": 14,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.1750000317891439,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.46,
+              "top": [
+                {
+                  "command": "workerd serve",
+                  "cores": 0.23
+                },
+                {
+                  "command": "chrome-headless-shell",
+                  "cores": 0.23
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 86
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19645282110
+                },
+                "after": {
+                  "atMs": 4311,
+                  "totalUs": 19645305819
+                },
+                "stallPercent": 0.5499652052887961
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.6000003814697266,
+        "firstFrameMs": 11.199999809265137,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.1319444047080146,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 90
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19645550439
+                },
+                "after": {
+                  "atMs": 4447,
+                  "totalUs": 19645553783
+                },
+                "stallPercent": 0.07519676186192939
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      }
+    ],
+    "c": [
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.6999998092651367,
+        "firstFrameMs": 3.5,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.14722229374779594,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 90
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468726454
+                },
+                "after": {
+                  "atMs": 4435,
+                  "totalUs": 19468731447
+                },
+                "stallPercent": 0.11258173618940248
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.7999992370605469,
+        "firstFrameMs": 1.5999994277954102,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.14027774333953857,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 90
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468775750
+                },
+                "after": {
+                  "atMs": 4487,
+                  "totalUs": 19468780381
+                },
+                "stallPercent": 0.10320927122799198
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.6000003814697266,
+        "firstFrameMs": 8.100000381469727,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.16111102369096544,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.23,
+              "top": [
+                {
+                  "command": "python3 main.py",
+                  "cores": 0.23
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468816315
+                },
+                "after": {
+                  "atMs": 4329,
+                  "totalUs": 19468821223
+                },
+                "stallPercent": 0.11337491337491337
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.7000007629394531,
+        "firstFrameMs": 9.600000381469727,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.15138879087236193,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.23,
+              "top": [
+                {
+                  "command": "qemu-system-x86_64-headless -avd l2l -no-window -no-audio -n",
+                  "cores": 0.23
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468926013
+                },
+                "after": {
+                  "atMs": 4355,
+                  "totalUs": 19468931632
+                },
+                "stallPercent": 0.12902411021814006
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.8000001907348633,
+        "firstFrameMs": 14,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.1874999867545234,
+        "cpuP99Ms": 0.40000057220458984,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.23,
+              "top": [
+                {
+                  "command": "dockerd -H fd://",
+                  "cores": 0.23
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19469045479
+                },
+                "after": {
+                  "atMs": 4411,
+                  "totalUs": 19469058132
+                },
+                "stallPercent": 0.286851054182725
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.6000003814697266,
+        "firstFrameMs": 1.5,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.799999999999727,
+        "cpuMeanMs": 0.12222223811679417,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.46,
+              "top": [
+                {
+                  "command": "containerd-shim-runc-v2 -namespace moby -id 51740674f2ee23fe",
+                  "cores": 0.23
+                },
+                {
+                  "command": "python3 /usr/local/sbin/cpu-fan-cap",
+                  "cores": 0.23
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19469169595
+                },
+                "after": {
+                  "atMs": 4371,
+                  "totalUs": 19469174250
+                },
+                "stallPercent": 0.10649736902310684
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.6999998092651367,
+        "firstFrameMs": 0.8000001907348633,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.15972215599483913,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 90
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19469285248
+                },
+                "after": {
+                  "atMs": 4427,
+                  "totalUs": 19469294012
+                },
+                "stallPercent": 0.19796702055568105
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.5999994277954102,
+        "firstFrameMs": 0.6999998092651367,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.799999999999727,
+        "cpuMeanMs": 0.16666656070285374,
+        "cpuP99Ms": 0.3000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 90
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19645388622
+                },
+                "after": {
+                  "atMs": 4465,
+                  "totalUs": 19645398327
+                },
+                "stallPercent": 0.21735722284434492
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "map",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.6999998092651367,
+        "firstFrameMs": 15.300000190734863,
+        "bytesPerUpload": 225792,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.17916660838656956,
+        "cpuP99Ms": 0.5,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 90
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19645448893
+                },
+                "after": {
+                  "atMs": 4491,
+                  "totalUs": 19645461761
+                },
+                "stallPercent": 0.2865286127811178
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      }
+    ],
+    "rgba060": [
+      {
+        "mode": "rgba060",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 1.3000001907348633,
+        "firstFrameMs": 6.699999809265137,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.799999999999727,
+        "cpuMeanMs": 0.37916670905219185,
+        "cpuP99Ms": 0.6000003814697266,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.22,
+              "top": [
+                {
+                  "command": "python -u /echo.py 127.0.0.1:5000 0.0.0.0:5001",
+                  "cores": 0.22
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 92
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468740249
+                },
+                "after": {
+                  "atMs": 4551,
+                  "totalUs": 19468745700
+                },
+                "stallPercent": 0.11977587343441001
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "rgba060",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 1.3000001907348633,
+        "firstFrameMs": 1.4000005722045898,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.47777779897054035,
+        "cpuP99Ms": 0.6999998092651367,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 86
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468783505
+                },
+                "after": {
+                  "atMs": 4266,
+                  "totalUs": 19468788559
+                },
+                "stallPercent": 0.11847163619315518
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "rgba060",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 1.1999998092651367,
+        "firstFrameMs": 1.2999992370605469,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.3597221374511719,
+        "cpuP99Ms": 0.6999998092651367,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.23,
+              "top": [
+                {
+                  "command": "qemu-system-x86_64-headless -avd l2l -no-window -no-audio -n",
+                  "cores": 0.23
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468826993
+                },
+                "after": {
+                  "atMs": 4396,
+                  "totalUs": 19468833274
+                },
+                "stallPercent": 0.1428798908098271
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "rgba060",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 1.3000001907348633,
+        "firstFrameMs": 1.4000005722045898,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.3986111084620158,
+        "cpuP99Ms": 0.6000003814697266,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 92
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468877098
+                },
+                "after": {
+                  "atMs": 4560,
+                  "totalUs": 19468882185
+                },
+                "stallPercent": 0.11155701754385965
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "rgba060",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 1.1999998092651367,
+        "firstFrameMs": 7.800000190734863,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.5041666428248087,
+        "cpuP99Ms": 0.6999998092651367,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19469071249
+                },
+                "after": {
+                  "atMs": 4378,
+                  "totalUs": 19469075667
+                },
+                "stallPercent": 0.1009136592051165
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "rgba060",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 1.5,
+        "firstFrameMs": 1.7000007629394531,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.3930555582046509,
+        "cpuP99Ms": 0.6999998092651367,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19469182059
+                },
+                "after": {
+                  "atMs": 4372,
+                  "totalUs": 19469199883
+                },
+                "stallPercent": 0.40768526989935955
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "rgba060",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 1.3999996185302734,
+        "firstFrameMs": 10.199999809265137,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.3986111217074924,
+        "cpuP99Ms": 0.6999998092651367,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 92
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19469318264
+                },
+                "after": {
+                  "atMs": 4561,
+                  "totalUs": 19469330665
+                },
+                "stallPercent": 0.2718921289190967
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "rgba060",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 1.1999998092651367,
+        "firstFrameMs": 15.399999618530273,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.3875000211927626,
+        "cpuP99Ms": 0.6000003814697266,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.23,
+              "top": [
+                {
+                  "command": "1:1H-kblockd]",
+                  "cores": 0.23
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 86
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19645403694
+                },
+                "after": {
+                  "atMs": 4317,
+                  "totalUs": 19645408119
+                },
+                "stallPercent": 0.10250173731758165
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "rgba060",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 1.1999998092651367,
+        "firstFrameMs": 4.09999942779541,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.3916666507720947,
+        "cpuP99Ms": 0.6999998092651367,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 90
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19645481058
+                },
+                "after": {
+                  "atMs": 4467,
+                  "totalUs": 19645498236
+                },
+                "stallPercent": 0.38455339153794493
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      }
+    ],
+    "pixi": [
+      {
+        "mode": "pixi",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 5.300000190734863,
+        "firstFrameMs": 6.899999618530273,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.700000000000273,
+        "cpuMeanMs": 0.4347221586439345,
+        "cpuP99Ms": 0.7000007629394531,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.22,
+              "top": [
+                {
+                  "command": "7:1H-kblockd]",
+                  "cores": 0.22
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 92
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468750080
+                },
+                "after": {
+                  "atMs": 4605,
+                  "totalUs": 19468753744
+                },
+                "stallPercent": 0.0795656894679696
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "pixi",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 5.300000190734863,
+        "firstFrameMs": 5.40000057220459,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.4277777804268731,
+        "cpuP99Ms": 0.7000007629394531,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468792148
+                },
+                "after": {
+                  "atMs": 4402,
+                  "totalUs": 19468795066
+                },
+                "stallPercent": 0.06628805088596093
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "pixi",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 5.300000190734863,
+        "firstFrameMs": 7.899999618530273,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.4222222301695082,
+        "cpuP99Ms": 0.6000003814697266,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.22,
+              "top": [
+                {
+                  "command": "rootlessport-child",
+                  "cores": 0.22
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 90
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468838550
+                },
+                "after": {
+                  "atMs": 4499,
+                  "totalUs": 19468843570
+                },
+                "stallPercent": 0.11158035118915315
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "pixi",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 5.40000057220459,
+        "firstFrameMs": 5.5,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.4027777247958713,
+        "cpuP99Ms": 0.8000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468888754
+                },
+                "after": {
+                  "atMs": 4383,
+                  "totalUs": 19468895553
+                },
+                "stallPercent": 0.15512206251425964
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "pixi",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 5.199999809265137,
+        "firstFrameMs": 9.399999618530273,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.39444447888268364,
+        "cpuP99Ms": 0.5999994277954102,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 90
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468954500
+                },
+                "after": {
+                  "atMs": 4512,
+                  "totalUs": 19468963095
+                },
+                "stallPercent": 0.19049202127659576
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "pixi",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 6.300000190734863,
+        "firstFrameMs": 6.40000057220459,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.5500000450346205,
+        "cpuP99Ms": 0.9000005722045898,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.23,
+              "top": [
+                {
+                  "command": "python3 /usr/local/libexec/radiance-gostar-performance.py wa",
+                  "cores": 0.23
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19469217959
+                },
+                "after": {
+                  "atMs": 4332,
+                  "totalUs": 19469248010
+                },
+                "stallPercent": 0.6936980609418283
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "pixi",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 5.100000381469727,
+        "firstFrameMs": 14.100000381469727,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.36666662163204616,
+        "cpuP99Ms": 0.6000003814697266,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 90
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19469335513
+                },
+                "after": {
+                  "atMs": 4466,
+                  "totalUs": 19469339541
+                },
+                "stallPercent": 0.09019256605463502
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "pixi",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 5.200000762939453,
+        "firstFrameMs": 10.90000057220459,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.39027780956692165,
+        "cpuP99Ms": 0.6000003814697266,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.23,
+              "top": [
+                {
+                  "command": "qemu-system-x86_64-headless -avd l2l -no-window -no-audio -n",
+                  "cores": 0.23
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 86
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19645415741
+                },
+                "after": {
+                  "atMs": 4267,
+                  "totalUs": 19645419284
+                },
+                "stallPercent": 0.08303257558003281
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "pixi",
+        "backend": "webgpu",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 5,
+        "firstFrameMs": 5,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.5291666719648573,
+        "cpuP99Ms": 1.8000001907348633,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19645508285
+                },
+                "after": {
+                  "atMs": 4341,
+                  "totalUs": 19645526545
+                },
+                "stallPercent": 0.42064040543653536
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      }
+    ],
+    "canvas2d": [
+      {
+        "mode": "canvas2d",
+        "backend": "canvas2d",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 1.1999998092651367,
+        "firstFrameMs": 1.6000003814697266,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.22638885180155435,
+        "cpuP99Ms": 0.40000057220458984,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468756790
+                },
+                "after": {
+                  "atMs": 4373,
+                  "totalUs": 19468761203
+                },
+                "stallPercent": 0.10091470386462383
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "canvas2d",
+        "backend": "canvas2d",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 1.1000003814697266,
+        "firstFrameMs": 1.6999998092651367,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.700000000000273,
+        "cpuMeanMs": 0.2611110872692532,
+        "cpuP99Ms": 0.5,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.23,
+              "top": [
+                {
+                  "command": "qemu-system-x86_64-headless -avd l2l -no-window -no-audio -n",
+                  "cores": 0.23
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468798102
+                },
+                "after": {
+                  "atMs": 4376,
+                  "totalUs": 19468802151
+                },
+                "stallPercent": 0.0925274223034735
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "canvas2d",
+        "backend": "canvas2d",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 1,
+        "firstFrameMs": 6.199999809265137,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.799999999999727,
+        "cpuMeanMs": 0.26111112700568306,
+        "cpuP99Ms": 0.40000057220458984,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 86
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468849172
+                },
+                "after": {
+                  "atMs": 4312,
+                  "totalUs": 19468855410
+                },
+                "stallPercent": 0.1446660482374768
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "canvas2d",
+        "backend": "canvas2d",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 1.1000003814697266,
+        "firstFrameMs": 1.6000003814697266,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.2597222195731269,
+        "cpuP99Ms": 0.40000057220458984,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.23,
+              "top": [
+                {
+                  "command": "netsimd",
+                  "cores": 0.23
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 88
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468899498
+                },
+                "after": {
+                  "atMs": 4402,
+                  "totalUs": 19468903489
+                },
+                "stallPercent": 0.09066333484779646
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "canvas2d",
+        "backend": "canvas2d",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 1.0999994277954102,
+        "firstFrameMs": 2.299999237060547,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.2597222593095567,
+        "cpuP99Ms": 0.40000057220458984,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 92
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19468974385
+                },
+                "after": {
+                  "atMs": 4556,
+                  "totalUs": 19468988877
+                },
+                "stallPercent": 0.3180860403863038
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "canvas2d",
+        "backend": "canvas2d",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 1.5999994277954102,
+        "firstFrameMs": 4.59999942779541,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.24722214539845785,
+        "cpuP99Ms": 0.5,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0,
+              "top": []
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 86
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19469079339
+                },
+                "after": {
+                  "atMs": 4320,
+                  "totalUs": 19469108343
+                },
+                "stallPercent": 0.6713888888888889
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "canvas2d",
+        "backend": "canvas2d",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 1.1000003814697266,
+        "firstFrameMs": 1.6999998092651367,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.21805548667907715,
+        "cpuP99Ms": 0.39999961853027344,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.24,
+              "top": [
+                {
+                  "command": "node /srv/llm/cfkit-far/slots/1/node_modules/playwright/lib/",
+                  "cores": 0.24
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 84
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19469377299
+                },
+                "after": {
+                  "atMs": 4131,
+                  "totalUs": 19469385738
+                },
+                "stallPercent": 0.20428467683369644
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "canvas2d",
+        "backend": "canvas2d",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 0.8999996185302734,
+        "firstFrameMs": 2.8000001907348633,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.22638886504703098,
+        "cpuP99Ms": 0.40000057220458984,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.23,
+              "top": [
+                {
+                  "command": "php-fpm: pool www",
+                  "cores": 0.23
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 86
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19645423078
+                },
+                "after": {
+                  "atMs": 4274,
+                  "totalUs": 19645428274
+                },
+                "stallPercent": 0.12157229761347683
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      },
+      {
+        "mode": "canvas2d",
+        "backend": "canvas2d",
+        "glRenderer": null,
+        "width": 448,
+        "height": 252,
+        "firstDrawMs": 1.1000003814697266,
+        "firstFrameMs": 7.699999809265137,
+        "bytesPerUpload": 451584,
+        "maxDiff": 0,
+        "hash": "87a9c81ee3295e63f7bcebf3ca2b6ef7b2bd3072a8e82800d59a64adc07d0ea8",
+        "frameP99Ms": 16.800000000000182,
+        "cpuMeanMs": 0.21666668521033394,
+        "cpuP99Ms": 0.40000057220458984,
+        "health": {
+          "machine": {
+            "idleGpuPercent": 3,
+            "limits": null,
+            "foreignCpu": {
+              "cores": 0.23,
+              "top": [
+                {
+                  "command": "qemu-system-x86_64-headless -avd l2l -no-window -no-audio -n",
+                  "cores": 0.23
+                }
+              ]
+            },
+            "linux": {
+              "gpu": {
+                "intervalMs": 100,
+                "error": null,
+                "sampleCount": 90
+              },
+              "cpuPressure": {
+                "before": {
+                  "atMs": 0,
+                  "totalUs": 19645536105
+                },
+                "after": {
+                  "atMs": 4435,
+                  "totalUs": 19645539915
+                },
+                "stallPercent": 0.0859075535512965
+              },
+              "gamescope": {
+                "foreignPids": [],
+                "error": null
+              }
+            }
+          },
+          "power": null
+        }
+      }
+    ]
+  }
+}
