@@ -1,10 +1,10 @@
-import { UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_NORMAL, UNIT_ORM, UNIT_SHADOW } from '../../../shaders/gl/forward.glsl.ts';
+import { UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_LIGHTS, UNIT_NORMAL, UNIT_ORM, UNIT_SHADOW } from '../../../shaders/gl/forward.glsl.ts';
 import { volumeCompositeGlsl, volumeMarchGlsl, VOLUME_VERTEX_GLSL } from '../../../shaders/gl/volume.glsl.ts';
 import { fail } from '../../core/assert.ts';
 import { linkProgram } from '../../gpu/gl.ts';
 import { COUNT_NONE, createGlBuffer, createGlTexture, record, release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import type { Camera } from '../../scene/camera.ts';
-import { F_CAMERA } from '../frame-uniforms.ts';
+import { F_CAMERA, F_TIME } from '../frame-uniforms.ts';
 import type { QualityKnobs } from '../quality.ts';
 import { createVolumeVisibility, prepareVolumes, VolumeField, type VolumeCapabilities, type VolumeDesc } from '../volume-fields.ts';
 import { HISTORY_FLOATS, VolumeHistoryClock } from '../volume-history.ts';
@@ -41,7 +41,7 @@ export function createGlVolumePass(
   const visibility = createVolumeVisibility(fields.length);
   const divisor = knobs.msaa === 1 ? 4 : 2;
   const frame: VolumeFrame = {
-    uniform: frameUniform, fullWidth: 0, fullHeight: 0, marchWidth: 0, marchHeight: 0, ambient: false,
+    uniform: frameUniform, fullWidth: 0, fullHeight: 0, marchWidth: 0, marchHeight: 0, ambient: false, ditherSeed: 0,
     steps: knobs.msaa === 1 ? 20 : knobs.dofSamples === 64 ? 64 : 40,
     lightSteps: knobs.msaa === 1 ? 2 : 4, near: 0,
   };
@@ -53,21 +53,23 @@ export function createGlVolumePass(
     gl.uniformBlockBinding(p, gl.getUniformBlockIndex(p, block), binding);
     return p;
   }
-  function marchProgram(shadows: boolean): WebGLProgram {
-    const march = program(shadows ? 'volume march with cascades' : 'volume march', volumeMarchGlsl(!hdr, shadows), 'Volume', VOLUME_BINDING);
+  function marchProgram(variant: number): WebGLProgram {
+    const shadows = (variant & 1) !== 0, local = (variant & 2) !== 0;
+    const march = program(`volume march ${variant}`, volumeMarchGlsl(!hdr, shadows, local), 'Volume', VOLUME_BINDING);
     gl.uniform1i(gl.getUniformLocation(march, 'density'), UNIT_BASE);
     gl.uniform1i(gl.getUniformLocation(march, 'opaqueDepth'), UNIT_ORM);
     gl.uniform1i(gl.getUniformLocation(march, 'ambientCube'), UNIT_AMBIENT);
     gl.uniform1i(gl.getUniformLocation(march, 'detailDensity'), UNIT_NORMAL);
-    if (shadows) {
-      gl.uniformBlockBinding(march, gl.getUniformBlockIndex(march, 'Frame'), FRAME_BINDING);
-      gl.uniform1i(gl.getUniformLocation(march, 'shadowAtlas'), UNIT_SHADOW);
-    }
+    if (variant !== 0) gl.uniformBlockBinding(march, gl.getUniformBlockIndex(march, 'Frame'), FRAME_BINDING);
+    if (shadows) gl.uniform1i(gl.getUniformLocation(march, 'shadowAtlas'), UNIT_SHADOW);
+    if (local) gl.uniform1i(gl.getUniformLocation(march, 'localLightRecords'), UNIT_LIGHTS);
     return march;
   }
-  const march = marchProgram(false);
   const shadowMaps = knobs.shadowCascades > 0;
-  const shadowedMarch = shadowMaps && fields.some(field => field.receiveShadows) ? marchProgram(true) : null;
+  const fieldVariants = fields.map(field => (shadowMaps && field.receiveShadows ? 1 : 0) | (field.localLights ? 2 : 0));
+  const programs = new Map<number, WebGLProgram>();
+  for (const variant of new Set(fieldVariants)) programs.set(variant, marchProgram(variant));
+  const fieldPrograms = fieldVariants.map(variant => programs.get(variant)!);
   function compositeProgram(temporal: boolean): WebGLProgram {
     const p = program(temporal ? 'volume composite history' : 'volume composite', volumeCompositeGlsl(!hdr, temporal), 'Composite', COMPOSITE_BINDING);
     gl.uniform1i(gl.getUniformLocation(p, 'volumeColor'), UNIT_BASE);
@@ -140,7 +142,7 @@ export function createGlVolumePass(
 
   return {
     fields, caps: { hdr, receiveShadows: shadowMaps, beforeBlended: knobs.opaqueColor === 'exact' },
-    programCount: 2 + Number(temporalComposite !== null) + Number(shadowedMarch !== null),
+    programCount: programs.size + 1 + Number(temporalComposite !== null),
     uploadBytes: descriptors.reduce((total, desc, i) => total + (desc.density === undefined ? 0 : fields[i].density.write(desc.density))
       + (desc.detail === undefined ? 0 : fields[i].detail!.write(desc.detail.density)), 0),
     prepare(camera) { prepareVolumes(visibility, fields, camera); return visibility.count > 0; },
@@ -152,6 +154,7 @@ export function createGlVolumePass(
       frame.ambient = ambient;
       frame.near = frame.uniform[F_CAMERA + 3];
       const temporal = temporalComposite !== null && taaFrames >= 0;
+      frame.ditherSeed = temporal ? (frame.uniform[F_TIME + 2] % 64) / 64 : 0;
       if (temporal) {
         bindHistory();
         history.begin(frame, taaFrames > 0);
@@ -178,7 +181,7 @@ export function createGlVolumePass(
         gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
         gl.viewport(0, 0, frame.marchWidth, frame.marchHeight);
         gl.disable(gl.BLEND);
-        gl.useProgram(field.receiveShadows ? shadowedMarch ?? march : march);
+        gl.useProgram(fieldPrograms[index]);
         bind(UNIT_BASE, gl.TEXTURE_3D, field.density.texture);
         bind(UNIT_NORMAL, gl.TEXTURE_3D, (field.detail ?? field.density).texture);
         gl.drawArrays(gl.TRIANGLES, 0, 3);

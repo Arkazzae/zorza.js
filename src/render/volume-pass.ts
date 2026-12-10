@@ -3,6 +3,7 @@ import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, sh
 import { createBuffer, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import type { Camera } from '../scene/camera.ts';
+import type { ClusterLights } from './cluster-lights.ts';
 import { F_CAMERA, F_TIME } from './frame-uniforms.ts';
 import type { Renderer } from './renderer.ts';
 import type { RenderTargets } from './targets.ts';
@@ -23,7 +24,7 @@ const FORMAT = 'rgba16float';
 const FRAGMENT = 2;
 
 export async function createGpuVolumePass(
-  renderer: Renderer, memory: GpuMemory, outputFormat: GPUTextureFormat, lighting: VolumeLighting,
+  renderer: Renderer, memory: GpuMemory, outputFormat: GPUTextureFormat, lighting: VolumeLighting & { lights: { buffer: GPUBuffer }; clusters: ClusterLights },
   ambientCube: GPUTextureView, shadowAtlas: GPUTextureView, descriptors: readonly VolumeDesc[],
 ): Promise<GpuVolumes> {
   const { device, cache, knobs } = renderer;
@@ -33,7 +34,8 @@ export async function createGpuVolumePass(
   const divisor = knobs.msaa === 1 ? 4 : 2;
   const msaa = knobs.msaa > 1;
   const shadowMaps = knobs.shadowCascades > 0;
-  const usesShadows = shadowMaps && fields.some(field => field.receiveShadows);
+  const fieldVariants = fields.map(field => (shadowMaps && field.receiveShadows ? 1 : 0) | (field.localLights ? 2 : 0));
+  const variants = [...new Set(fieldVariants)];
   const compositeSamples = knobs.opaqueColor === 'exact' ? knobs.msaa : 1;
   const depthBinding: GPUBindGroupLayoutEntry = { binding: 3, visibility: FRAGMENT, texture: { sampleType: 'depth', multisampled: msaa } };
   const marchEntries: GPUBindGroupLayoutEntry[] = [
@@ -45,13 +47,19 @@ export async function createGpuVolumePass(
     { binding: 5, visibility: FRAGMENT, texture: { sampleType: 'float', viewDimension: '3d' } },
     { binding: 6, visibility: FRAGMENT, sampler: { type: 'filtering' } },
   ];
-  const marchLayout = bindGroupLayout(cache, 'volume.march', marchEntries);
-  const shadowLayout = usesShadows ? bindGroupLayout(cache, 'volume.march.shadow', [
-    ...marchEntries,
-    { binding: 7, visibility: FRAGMENT, buffer: { type: 'uniform' } },
-    { binding: 8, visibility: FRAGMENT, texture: { sampleType: 'depth', viewDimension: '2d-array' } },
-    { binding: 9, visibility: FRAGMENT, sampler: { type: 'comparison' } },
-  ]) : null;
+  const layouts = variants.map((variant) => {
+    const entries = marchEntries.slice();
+    if (variant !== 0) entries.push({ binding: 7, visibility: FRAGMENT, buffer: { type: 'uniform' } });
+    if (variant & 1) entries.push(
+      { binding: 8, visibility: FRAGMENT, texture: { sampleType: 'depth', viewDimension: '2d-array' } },
+      { binding: 9, visibility: FRAGMENT, sampler: { type: 'comparison' } },
+    );
+    if (variant & 2) {
+      for (let binding = 10; binding <= 12; binding++) entries.push({ binding, visibility: FRAGMENT, buffer: { type: 'read-only-storage' } });
+    }
+    return bindGroupLayout(cache, `volume.march.${variant}`, entries);
+  });
+  const variantIndices = fieldVariants.map(variant => variants.indexOf(variant));
   const compositeEntries: GPUBindGroupLayoutEntry[] = [
     { binding: 0, visibility: FRAGMENT, buffer: { type: 'uniform' } },
     { binding: 1, visibility: FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
@@ -66,8 +74,7 @@ export async function createGpuVolumePass(
     { binding: 6, visibility: FRAGMENT, sampler: { type: 'filtering' } },
   ]);
   const key = `volume.${knobs.msaa}`;
-  let marchPipeline: GPURenderPipeline, compositePipeline: GPURenderPipeline, temporalPipeline: GPURenderPipeline;
-  let shadowPipeline: GPURenderPipeline | null;
+  let marchPipelines: GPURenderPipeline[], compositePipeline: GPURenderPipeline, temporalPipeline: GPURenderPipeline;
   beginLoad(cache);
   try {
     const composite = shaderModule(cache, `${key}.composite`, volumeCompositeWgsl(msaa));
@@ -83,8 +90,9 @@ export async function createGpuVolumePass(
         multisample: { count: compositeSamples },
         primitive: { topology: 'triangle-list' },
       });
-    const marching = (kind: string, layout: GPUBindGroupLayout, shadows = false): Promise<GPURenderPipeline> => {
-      const march = shaderModule(cache, `${key}.${kind}`, volumeMarchWgsl(msaa, shadows));
+    const marching = (variant: number, layout: GPUBindGroupLayout): Promise<GPURenderPipeline> => {
+      const kind = `march.${variant}`;
+      const march = shaderModule(cache, `${key}.${kind}`, volumeMarchWgsl(msaa, (variant & 1) !== 0, (variant & 2) !== 0));
       return renderPipeline(cache, `${key}.${kind}`, {
         layout: pipelineLayout(cache, `${key}.${kind}`, [layout]),
         vertex: { module: march, entryPoint: 'vertex' },
@@ -92,11 +100,10 @@ export async function createGpuVolumePass(
         primitive: { topology: 'triangle-list' },
       });
     };
-    [marchPipeline, compositePipeline, temporalPipeline, shadowPipeline] = await Promise.all([
-      marching('march', marchLayout),
+    [marchPipelines, compositePipeline, temporalPipeline] = await Promise.all([
+      Promise.all(variants.map((variant, i) => marching(variant, layouts[i]))),
       compositing('composite', composite, compositeLayout),
       compositing('history', temporal, historyLayout),
-      shadowLayout === null ? null : marching('march.shadow', shadowLayout, true),
       shaderChecks(cache),
     ]);
   } finally { endLoad(cache); }
@@ -122,7 +129,7 @@ export async function createGpuVolumePass(
   let compositeGroup: GPUBindGroup | null = null, depthView: GPUTextureView | null = null;
   let width = 0, height = 0;
   const frame: VolumeFrame = {
-    uniform: renderer.frame.f32, fullWidth: 0, fullHeight: 0, marchWidth: 0, marchHeight: 0, ambient: false,
+    uniform: renderer.frame.f32, fullWidth: 0, fullHeight: 0, marchWidth: 0, marchHeight: 0, ambient: false, ditherSeed: 0,
     steps: knobs.msaa === 1 ? 20 : knobs.dofSamples === 64 ? 64 : 40,
     lightSteps: knobs.msaa === 1 ? 2 : 4, near: 0,
   };
@@ -163,18 +170,23 @@ export async function createGpuVolumePass(
     }
     depthView = targets.depthView;
     for (let i = 0; i < fields.length; i++) {
-      const useShadows = shadowLayout !== null && fields[i].receiveShadows;
+      const variant = fieldVariants[i];
       const entries: GPUBindGroupEntry[] = [
         { binding: 0, resource: { buffer: uniform[i] } }, { binding: 1, resource: fields[i].density.view },
         { binding: 2, resource: sampler }, { binding: 3, resource: depthView! },
         { binding: 4, resource: ambientCube },
         { binding: 5, resource: (fields[i].detail ?? fields[i].density).view }, { binding: 6, resource: detailSampler },
       ];
-      if (useShadows) entries.push(
-        { binding: 7, resource: { buffer: renderer.frame.buffer } },
+      if (variant !== 0) entries.push({ binding: 7, resource: { buffer: renderer.frame.buffer } });
+      if (variant & 1) entries.push(
         { binding: 8, resource: shadowAtlas }, { binding: 9, resource: renderer.res.shadowSampler },
       );
-      bindGroups[i] = device.createBindGroup({ layout: useShadows ? shadowLayout! : marchLayout, entries });
+      if (variant & 2) entries.push(
+        { binding: 10, resource: { buffer: lighting.lights.buffer } },
+        { binding: 11, resource: { buffer: lighting.clusters.gridBuffer } },
+        { binding: 12, resource: { buffer: lighting.clusters.listBuffer } },
+      );
+      bindGroups[i] = device.createBindGroup({ layout: layouts[variantIndices[i]], entries });
     }
     compositeGroup = device.createBindGroup({ layout: compositeLayout, entries: [
       { binding: 0, resource: { buffer: compositeUniform } }, { binding: 1, resource: marchAttachments[0].view },
@@ -215,6 +227,7 @@ export async function createGpuVolumePass(
       frame.ambient = frame.uniform[F_TIME + 3] > 0;
       frame.near = frame.uniform[F_CAMERA + 3];
       const temporal = renderer.post.taaOn;
+      frame.ditherSeed = temporal ? (frame.uniform[F_TIME + 2] % 64) / 64 : 0;
       if (temporal) {
         bindHistory();
         history.begin(frame, renderer.stats.taa.historyFrames > 0);
@@ -233,7 +246,7 @@ export async function createGpuVolumePass(
         device.queue.writeBuffer(uniform[index], 0, volumeFloats);
         const march = encoder.beginRenderPass(marchDesc);
         march.setViewport(0, 0, frame.marchWidth, frame.marchHeight, 0, 1);
-        march.setPipeline(fields[index].receiveShadows ? shadowPipeline ?? marchPipeline : marchPipeline);
+        march.setPipeline(marchPipelines[variantIndices[index]]);
         march.setBindGroup(0, bindGroups[index]);
         march.draw(3);
         march.end();
