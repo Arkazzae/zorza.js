@@ -3,6 +3,7 @@ import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, sh
 import { createBuffer, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import type { Camera } from '../scene/camera.ts';
+import { VOLUME_GLASS_GROUP, layoutEntries } from './bindings.ts';
 import type { ClusterLights } from './cluster-lights.ts';
 import { F_CAMERA, F_TIME } from './frame-uniforms.ts';
 import type { Renderer } from './renderer.ts';
@@ -16,16 +17,20 @@ export interface GpuVolumes {
   readonly fields: readonly VolumeField<GpuVolumeDensity>[];
   uploadBytes: number;
   readonly caps: VolumeCapabilities;
+  glassGroup?: (opaque: GPUTextureView, sampler: GPUSampler) => GPUBindGroup;
   prepare(camera: Camera): boolean;
   draw(encoder: GPUCommandEncoder, targets: RenderTargets, inSplit: boolean): void;
 }
 
 const FORMAT = 'rgba16float';
 const FRAGMENT = 2;
+const OVER: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' };
+const MAX: GPUBlendComponent = { operation: 'max', srcFactor: 'one', dstFactor: 'one' };
+const EMPTY_INTERVAL = [-65504, 0, 0, 0];
 
 export async function createGpuVolumePass(
   renderer: Renderer, memory: GpuMemory, outputFormat: GPUTextureFormat, lighting: VolumeLighting & { lights: { buffer: GPUBuffer }; clusters: ClusterLights },
-  ambientCube: GPUTextureView, shadowAtlas: GPUTextureView, descriptors: readonly VolumeDesc[],
+  ambientCube: GPUTextureView, shadowAtlas: GPUTextureView, descriptors: readonly VolumeDesc[], coverageEnabled = false,
 ): Promise<GpuVolumes> {
   const { device, cache, knobs } = renderer;
   const fields = descriptors.map((desc) => new VolumeField(desc, createGpuVolumeDensity(device, memory, desc.size),
@@ -90,13 +95,18 @@ export async function createGpuVolumePass(
         multisample: { count: compositeSamples },
         primitive: { topology: 'triangle-list' },
       });
+    const marchTargets: GPUColorTargetState[] = [{ format: FORMAT }, { format: FORMAT }];
+    if (coverageEnabled) marchTargets.push(
+      { format: FORMAT, blend: { color: OVER, alpha: OVER } },
+      { format: FORMAT, blend: { color: MAX, alpha: MAX } },
+    );
     const marching = (variant: number, layout: GPUBindGroupLayout): Promise<GPURenderPipeline> => {
-      const kind = `march.${variant}`;
-      const march = shaderModule(cache, `${key}.${kind}`, volumeMarchWgsl(msaa, (variant & 1) !== 0, (variant & 2) !== 0));
+      const kind = `march.${variant}${coverageEnabled ? ".coverage" : ""}`;
+      const march = shaderModule(cache, `${key}.${kind}`, volumeMarchWgsl(msaa, (variant & 1) !== 0, (variant & 2) !== 0, coverageEnabled));
       return renderPipeline(cache, `${key}.${kind}`, {
         layout: pipelineLayout(cache, `${key}.${kind}`, [layout]),
         vertex: { module: march, entryPoint: 'vertex' },
-        fragment: { module: march, entryPoint: 'march', targets: [{ format: FORMAT }, { format: FORMAT }] },
+        fragment: { module: march, entryPoint: 'march', targets: marchTargets },
         primitive: { topology: 'triangle-list' },
       });
     };
@@ -121,11 +131,20 @@ export async function createGpuVolumePass(
     { view: null!, loadOp: 'clear', storeOp: 'store' },
     { view: null!, loadOp: 'clear', storeOp: 'store' },
   ];
+  const coverageAttachments: GPURenderPassColorAttachment[] = coverageEnabled ? [
+    { view: null!, loadOp: 'clear', storeOp: 'store' },
+    { view: null!, loadOp: 'clear', storeOp: 'store', clearValue: EMPTY_INTERVAL },
+  ] : [];
+  marchAttachments.push(...coverageAttachments);
+  const clearCoverage: GPURenderPassDescriptor = { label: 'volume coverage clear', colorAttachments: coverageAttachments };
   const marchDesc: GPURenderPassDescriptor = { label: 'volume march', colorAttachments: marchAttachments };
   const output: GPURenderPassColorAttachment = { view: null!, loadOp: 'load', storeOp: 'store' };
   const compositeDesc: GPURenderPassDescriptor = { label: 'volume composite', colorAttachments: [output] };
   const bindGroups: GPUBindGroup[] = new Array(fields.length);
   let rg: GPUTexture | null = null, metadata: GPUTexture | null = null;
+  let coverageColor: GPUTexture | null = null, coverageDepth: GPUTexture | null = null;
+  const coverageViews: [GPUTextureView, GPUTextureView] = [null!, null!];
+  let glassGroup: GPUBindGroup | null = null, glassOpaque: GPUTextureView | null = null;
   let compositeGroup: GPUBindGroup | null = null, depthView: GPUTextureView | null = null;
   let width = 0, height = 0;
   const frame: VolumeFrame = {
@@ -158,6 +177,8 @@ export async function createGpuVolumePass(
       releaseHistory();
       releaseTexture(memory, rg);
       releaseTexture(memory, metadata);
+      releaseTexture(memory, coverageColor);
+      releaseTexture(memory, coverageDepth);
       width = widthNeeded;
       height = heightNeeded;
       const desc: GPUTextureDescriptor = {
@@ -167,6 +188,13 @@ export async function createGpuVolumePass(
       metadata = createTexture(device, memory, { ...desc, label: 'volume depth metadata' }, true);
       marchAttachments[0].view = rg.createView();
       marchAttachments[1].view = metadata.createView();
+      if (coverageEnabled) {
+        glassGroup = null;
+        coverageColor = createTexture(device, memory, { ...desc, label: 'volume coverage radiance' }, true);
+        coverageDepth = createTexture(device, memory, { ...desc, label: 'volume coverage interval' }, true);
+        coverageAttachments[0].view = coverageViews[0] = coverageColor.createView();
+        coverageAttachments[1].view = coverageViews[1] = coverageDepth.createView();
+      }
     }
     depthView = targets.depthView;
     for (let i = 0; i < fields.length; i++) {
@@ -214,14 +242,34 @@ export async function createGpuVolumePass(
   }
 
   return {
-    fields, caps: { hdr: outputFormat === 'rgba16float' || outputFormat === 'rg11b10ufloat', receiveShadows: shadowMaps,
+    fields, caps: { hdr: outputFormat === 'rgba16float' || outputFormat === 'rg11b10ufloat', receiveShadows: shadowMaps, glass: coverageEnabled,
       beforeBlended: knobs.opaqueColor === 'exact' },
     uploadBytes: descriptors.reduce((total, desc, i) => total + (desc.density === undefined ? 0 : fields[i].density.write(desc.density))
       + (desc.detail === undefined ? 0 : fields[i].detail!.write(desc.detail.density)), 0),
+    ...(coverageEnabled ? { glassGroup(opaque: GPUTextureView, sampler: GPUSampler): GPUBindGroup {
+      if (glassGroup === null || opaque !== glassOpaque) {
+        glassOpaque = opaque;
+        glassGroup = device.createBindGroup({
+          label: 'volume glass', layout: bindGroupLayout(cache, 'forward.volume-glass', layoutEntries(VOLUME_GLASS_GROUP)),
+          entries: [
+            { binding: 0, resource: opaque }, { binding: 1, resource: sampler },
+            { binding: 2, resource: coverageViews[0] }, { binding: 3, resource: coverageViews[1] },
+          ],
+        });
+      }
+      return glassGroup;
+    } } : {}),
     prepare(camera) { prepareVolumes(visibility, fields, camera); return visibility.count > 0; },
     draw(encoder, targets, inSplit) {
-      if (visibility.count === 0) return;
+      if (visibility.count === 0 && !coverageEnabled) return;
       bindTargets(targets);
+      if (coverageEnabled) {
+        for (const attachment of coverageAttachments) attachment.loadOp = 'clear';
+        if (visibility.count === 0) {
+          encoder.beginRenderPass(clearCoverage).end();
+          return;
+        }
+      }
       frame.fullWidth = targets.renderWidth; frame.fullHeight = targets.renderHeight;
       frame.marchWidth = Math.ceil(frame.fullWidth / divisor); frame.marchHeight = Math.ceil(frame.fullHeight / divisor);
       frame.ambient = frame.uniform[F_TIME + 3] > 0;
@@ -250,6 +298,9 @@ export async function createGpuVolumePass(
         march.setBindGroup(0, bindGroups[index]);
         march.draw(3);
         march.end();
+        if (coverageEnabled && i === 0) {
+          for (const attachment of coverageAttachments) attachment.loadOp = 'load';
+        }
         const composite = encoder.beginRenderPass(compositeDesc);
         composite.setViewport(0, 0, frame.fullWidth, frame.fullHeight, 0, 1);
         if (temporal) {

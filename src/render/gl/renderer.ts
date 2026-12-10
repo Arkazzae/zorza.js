@@ -38,7 +38,7 @@ import { OUTPUT_VERTEX_GLSL, outputFragmentGlsl } from '../../../shaders/gl/outp
 import {
   FORWARD_UNITS, FRAGMENT_SAMPLERS, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_ENVIRONMENT, UNIT_INSTANCES, UNIT_JOINTS, UNIT_LIGHTS, UNIT_MATERIALS,
   UNIT_ENV_BRDF, UNIT_LIGHTMAPS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS, UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_SHADOW, UNIT_SPECULAR, UNIT_SPECULAR_COLOR,
-  UNIT_CLEARCOAT, UNIT_CLEARCOAT_NORMAL, UNIT_CLEARCOAT_ROUGHNESS, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, UNIT_THICKNESS, UNIT_TRANSMISSION,
+  UNIT_CLEARCOAT, UNIT_CLEARCOAT_NORMAL, UNIT_CLEARCOAT_ROUGHNESS, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, UNIT_VOLUME_COLOR, UNIT_VOLUME_INTERVAL, UNIT_THICKNESS, UNIT_TRANSMISSION,
   UNIT_TRANSFORMS,
 } from '../../../shaders/gl/forward.glsl.ts';
 import { PARTICLE_UNITS } from '../../../shaders/gl/particle-units.glsl.ts';
@@ -209,7 +209,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
   // the scene colour is sRGB 8-bit, linear values encoded on write and decoded on read, and the forward programs keep
   // the range above 1 by writing c / (1 + max(c)), which the output pass inverts (forward.glsl.ts RANGE_COMPRESSED).
   const floatColor = caps.floatColor && gl.getExtension('EXT_color_buffer_float') !== null;
-  const programs: GlPrograms = createGlPrograms(gl, !floatColor, knobs.shadowMapSize > 0, caps.parallelCompile);
+  const programs: GlPrograms = createGlPrograms(gl, !floatColor, knobs.shadowMapSize > 0, caps.parallelCompile, knobs.msaa === 1 ? 4 : 2);
   const samplers = new Map<string, WebGLSampler>();
   let drawFbo: WebGLFramebuffer | null = null, resolveFbo: WebGLFramebuffer | null = null, emptyVao: WebGLVertexArrayObject | null = null;
   let opaqueFbo: WebGLFramebuffer | null = null;
@@ -612,6 +612,15 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           if (v.program !== program) {
             program = v.program;
             gl.useProgram(program.program);
+            if (v.volumeGlass) {
+              const coverage = scene.volumes!.coverage!;
+              gl.activeTexture(gl.TEXTURE0 + UNIT_VOLUME_COLOR);
+              gl.bindTexture(gl.TEXTURE_2D, coverage[0]);
+              gl.bindSampler(UNIT_VOLUME_COLOR, null);
+              gl.activeTexture(gl.TEXTURE0 + UNIT_VOLUME_INTERVAL);
+              gl.bindTexture(gl.TEXTURE_2D, coverage[1]);
+              gl.bindSampler(UNIT_VOLUME_INTERVAL, null);
+            }
             first = -1;
             programBase = -1;
             if (program.stretchBase !== null) gl.uniform1ui(program.stretchBase, stretchBase);
@@ -1082,7 +1091,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (!skip && scene.roughGlass !== null && programs.glassMip !== null && roughGlassVisible(dyn, scene.roughGlass)) {
           drawGlassMips(opaque!, rw, rh);
         }
-        if (drawVolumes) volumes!.draw(targets, rw, rh, drawFbo!, emptyVao!, opaqueDepth!.handle, scene.ambientCube.lit, volumeHistoryFrames);
+        if (drawVolumes || (glassInView && scene.volumeGlass)) {
+          volumes!.draw(targets, rw, rh, drawFbo!, emptyVao!, opaqueDepth?.handle ?? null, scene.ambientCube.lit, volumeHistoryFrames);
+        }
         // What the glass refracts (forward.glsl.ts refractedColor), bound before part B.
         if (opaque !== null) {
           gl.activeTexture(gl.TEXTURE0 + UNIT_OPAQUE_COLOR);
@@ -1281,7 +1292,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           const scene = await buildGlScene(host, sceneMem, content, options, environment);
           if (options.volumes?.length) {
             const { createGlVolumePass } = await import('./volume-pass.ts');
-            scene.volumes = createGlVolumePass(record, sceneMem, knobs, floatColor, frame, scene, options.volumes);
+            scene.volumes = createGlVolumePass(record, sceneMem, knobs, floatColor, frame, scene, options.volumes, scene.volumeGlass);
             programs.linked += scene.volumes.programCount;
           }
           // The temporal antialiasing movers' programs the scene's instances need (gl/taa.ts), linked with it.

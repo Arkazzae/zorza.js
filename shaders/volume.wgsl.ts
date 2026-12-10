@@ -4,7 +4,7 @@ import shadowSample from './shadow-sample.wgsl.ts';
 
 // Fixed-step Beer-Lambert transport. Distances along the normalised world ray
 // are in metres even after transforming the ray into the density box.
-export function volumeMarchWgsl(multisampled: boolean, shadows = false, localLights = false): string {
+export function volumeMarchWgsl(multisampled: boolean, shadows = false, localLights = false, coverage = false): string {
   const opaque = multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d';
   const depth = multisampled ? /* wgsl */ `
   var depth = 0.0;
@@ -148,6 +148,7 @@ struct Result {
   @location(0) color: vec4f,
   // Device depth, entry and exit metres along the view ray, populated flag.
   @location(1) depth: vec4f,
+  ${coverage ? '@location(2) total: vec4f, @location(3) interval: vec4f,' : ''}
 }
 
 @fragment fn march(@builtin(position) pixel: vec4f) -> Result {
@@ -165,7 +166,7 @@ struct Result {
     exit = min(exit, dot(unproject(uv, stopDepth) - origin, rayDirection));
   }
   if (exit <= entry) {
-    return Result(vec4f(0.0), vec4f(stopDepth, 0.0, 0.0, 0.0));
+    return Result(vec4f(0.0), vec4f(stopDepth, 0.0, 0.0, 0.0)${coverage ? ", vec4f(0.0), vec4f(-65504.0, 0.0, 0.0, 0.0)" : ""});
   }
   let count = u32(volume.march.x);
   let ds = (exit - entry) / f32(count);
@@ -204,7 +205,11 @@ struct Result {
     transmittance *= stepTransmittance;
     if (transmittance < 0.001) { break; }
   }
-  return Result(vec4f(scatter, 1.0 - transmittance), vec4f(stopDepth, entry, exit, 1.0));
+  let color = vec4f(scatter, 1.0 - transmittance);
+  ${coverage ? `let scale = dot(rayDirection, volume.cameraForward.xyz);
+  let nearest = -(volume.march.w + entry * scale);
+  let farthest = volume.march.w + exit * scale;` : ''}
+  return Result(color, vec4f(stopDepth, entry, exit, 1.0)${coverage ? ', color, vec4f(nearest, farthest, 0.0, 0.0)' : ''});
 }
 `;
 }

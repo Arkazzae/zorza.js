@@ -85,7 +85,7 @@ export { attachRenderOutput, takeRenderOutput, type FrameTime, type RenderOutput
 export { forwardVariantsFor } from './forward-variants.ts';
 import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, type ShadowSystem } from './shadow-maps.ts';
 import { clustersPossible, createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
-import { FRAME_DIRECT, FRAME_NO_SHADOWS, sceneFrameSet } from './forward-frame.ts';
+import { FRAME_DIRECT, FRAME_NO_SHADOWS, FRAME_VOLUME_GLASS, sceneFrameSet } from './forward-frame.ts';
 import {
   directSettingsOk, directVariantsOk, executeDirectPass, initDirectPass, recordDirectBundles, resizeDirectPass, type DirectPass, type DirectScene,
 } from './direct-pass.ts';
@@ -534,7 +534,7 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
     const scene = await buildRenderScene(r, resolveContent(content), opts, mem, environment);
     if (opts.volumes?.length) {
       const { createGpuVolumePass } = await import('./volume-pass.ts');
-      scene.volumes = await createGpuVolumePass(r, mem, scene.colorFormat, scene, scene.ambientCube.view, scene.shadows.atlasView, opts.volumes);
+      scene.volumes = await createGpuVolumePass(r, mem, scene.colorFormat, scene, scene.ambientCube.view, scene.shadows.atlasView, opts.volumes, (scene.frameSet & FRAME_VOLUME_GLASS) !== 0);
     }
     // Temporal antialiasing's movers of the scene's kinds (morph targets, stretched instances), as load work.
     await r.post.taa?.forScene(scene);
@@ -619,8 +619,6 @@ async function buildRenderScene(
   const stretched = twins.some(t => t !== 0), stretchedMorph = content.meshes.some((m, i) => twins[i] !== 0 && m.morph !== undefined);
   // Fields take the place behind the transform slots where the stretch ratios would be (instance-fields.ts).
   if (fieldLayout !== null && stretched) fail('instanceFields: not yet in a scene with per-axis instance scale (SceneOptions.stretch)');
-  beginLoad(r.cache);
-  if (morphed) ensureMorphLayouts(r.forward);
   // What the scene can never take, so its pipelines can leave it out (forward-frame.ts): no cluster grid, no light with
   // a shadow view, no lightmaps, and its environment's one path. Every view of the scene draws with these pipelines.
   const lightCapacity = Math.max(opts.maxLights ?? 64, content.lights.length);
@@ -629,7 +627,12 @@ async function buildRenderScene(
     shadows: r.shadowPipelines !== null && r.knobs.shadowMapSize > 0 && content.lights.some(l => l.castShadows === true),
     lightmaps: content.lightmaps !== undefined,
     ggx: environment.ggx,
-  });
+  }) | (!glassFallback && fogSpace !== 'srgb' && readers.includes(1) && opts.volumes?.some(v => v.glass) ? FRAME_VOLUME_GLASS : 0);
+  if ((frameSet & FRAME_VOLUME_GLASS) !== 0) {
+    r.forward.volumeGlassText ??= (await import('../../shaders/volume-glass.wgsl.ts')).volumeGlassWgsl;
+  }
+  beginLoad(r.cache);
+  if (morphed) ensureMorphLayouts(r.forward);
   const scenePipelines = pipelinesFor(r.forward, frameSet);
   const jobs = [ensureForwardVariants(r.forward, variants, frameSet)];
   // Frames straight into the canvas (direct-pass.ts): a scene on an opaque canvas at a tier that renders at full size,
@@ -1137,7 +1140,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const glassMipPipeline = rough !== null && roughGlassVisible(dyn, rough.materials)
     ? rough.mipPipeline : null;
   if (!direct) {
-    r.fpass.volumes = drawVolumes ? volumes! : null;
+    r.fpass.volumes = drawVolumes || (glassInView && volumes?.glassGroup !== undefined) ? volumes! : null;
     prepareSplit(device, r.cache, r.mem, r.fpass, targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth, glassInView, glassMipPipeline);
     r.fpass.late = fx;
     r.fpass.lines = scene.lines;

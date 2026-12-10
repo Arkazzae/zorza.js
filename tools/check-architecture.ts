@@ -224,6 +224,8 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/engine-scene.ts', why: 'public scene methods, loaded on first createScene' },
   { path: 'src/render/volume-pass.ts', why: 'WebGPU volumetric media, loaded only when a scene declares a volume' },
   { path: 'src/render/gl/volume-pass.ts', why: 'WebGL 2 volumetric media, loaded only when a scene declares a volume' },
+  { path: 'shaders/volume-glass.wgsl.ts', why: 'WebGPU volumetric transport through glass' },
+  { path: 'shaders/gl/volume-glass.glsl.ts', why: 'WebGL 2 volumetric transport through glass' },
   { path: 'src/scene/edits.ts', why: 'scene edits (RFC 22)' },
   { path: 'src/scene/edit-ledger.ts', why: 'scene edits (RFC 22): what an editable scene owns' },
   { path: 'src/render/edit-webgpu.ts', why: 'scene edits (RFC 22) on WebGPU' },

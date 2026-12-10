@@ -50,7 +50,7 @@ import { isCompressed, isPixels, texelBytes } from '../texture-sources.ts';
 import { DEFAULT_MAX_INSTANCES } from '../../core/handle.ts';
 import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts';
 import {
-  dropVariants, ensureVariant, finishVariants, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
+  dropVariants, ensureVariant, finishVariants, glVariantTable, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
 } from './programs.ts';
 import type { GlEnvironmentBinding } from './environments.ts';
 import type { GlVolumes } from './volume-pass.ts';
@@ -214,6 +214,7 @@ export interface GlRenderScene {
   readonly hasBlendedGlass: boolean;
   /** By material, 1 for rough glass: a frame with one in view builds opaqueColor's mip chain. Null without any. */
   readonly roughGlass: Uint8Array | null;
+  readonly volumeGlass: boolean;
   /** What asks its frames to split the main pass (gl/renderer.ts renderFrame; test switches for now). */
   readonly split: SplitRequest;
   /** Its variant table (GlPrograms.variants, or customVariants with a custom environment), what its draws name. */
@@ -582,10 +583,16 @@ export async function buildGlScene(
   checkHookTextureBudget(host.record.gl, content, hookOf, host.programs.hooks.list, fog?.space ?? null, glassFallback, environment.ggx);
   const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, glassFallback, hookOf)];
   const roughGlass = glassFallback ? null : roughGlassOf(content);
-  const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null);
+  const glassMaterials = opts.volumes?.some(v => v.glass) && !glassFallback && fog?.space !== 'srgb'
+    ? content.materials.filter(m => (materialFeatures(m) & FEATURE_GLASS) !== 0) : [];
+  const volumeGlass = glassMaterials.length > 0 && glassMaterials.every(m =>
+    forwardFragmentSamplers(optionsOf(materialFeatures(m), 0, 0, environment.ggx, true))
+      <= (host.record.gl.getParameter(host.record.gl.MAX_TEXTURE_IMAGE_UNITS) as number));
+  if (volumeGlass) host.programs.volumeGlass ??= await import('../../../shaders/gl/volume-glass.glsl.ts');
+  const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null, volumeGlass);
   try {
     if (lineDraw !== null) batch.others.push(...lineDraw.startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', lineHooks));
-    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw });
+    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, volumeGlass, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw });
   } catch (error) {
     dropVariants(host.programs, batch);
     throw error;
@@ -603,6 +610,7 @@ interface GlScenePlan {
   readonly fog: Fog | null;
   readonly environment: GlEnvironmentBinding;
   readonly roughGlass: Uint8Array | null;
+  readonly volumeGlass: boolean;
   readonly glassFallback: boolean;
   /** The scene's hooks by name (SceneOptions.hooks), for the material tables. */
   readonly hookMap: ReadonlyMap<string, HookDef>;
@@ -618,7 +626,7 @@ interface GlScenePlan {
 async function fillGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, plan: GlScenePlan,
 ): Promise<GlRenderScene> {
-  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw } = plan;
+  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, volumeGlass, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw } = plan;
   const gl = host.record.gl;
   const { textures, formats } = await uploadGlTextures(host, mem, content);
   const lightmaps = content.lightmaps ? uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
@@ -756,7 +764,7 @@ async function fillGlScene(
   const ambientCube = createGlAmbientCube(host.record, mem);
   // The programs, waited for last, so the work above overlapped their compiling; every variant then finds its own.
   await finishVariants(host.programs, batch);
-  for (const v of variants) ensureVariant(host.programs, host.features, v, 'createScene: the content', environment.ggx);
+  for (const v of variants) ensureVariant(host.programs, host.features, v, 'createScene: the content', environment.ggx, volumeGlass);
   // Last: nothing after it can fail, so a failed load leaves no programs behind (the scope holds only buffers).
   batch.othersDone = true;
   const lines = lineDraw !== null
@@ -772,9 +780,9 @@ async function fillGlScene(
     ambientCube, effects: null, lines, split: createSplitRequest(), morph, environment, boundsPad, fieldLayout, viewStaticBits,
     viewTargets: targetIndices.map((index) => ({ index, texture: textures[index], width: content.textures[index].target!.width, height: content.textures[index].target!.height })),
     hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && (materials.featuresOf[i] & FEATURE_GLASS) !== 0),
-    roughGlass,
-    variants: environment.ggx ? host.programs.customVariants : host.programs.variants,
-    dynamicResources: { pipelines: environment.ggx ? host.programs.customVariants : host.programs.variants },
+    roughGlass, volumeGlass,
+    variants: glVariantTable(host.programs, environment.ggx, volumeGlass),
+    dynamicResources: { pipelines: glVariantTable(host.programs, environment.ggx, volumeGlass) },
     meshCount: content.meshes.length, staticInstanceCount: content.statics.length, lightmaps,
     lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
     buildMs: performance.now() - t0,

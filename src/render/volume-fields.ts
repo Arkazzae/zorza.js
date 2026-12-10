@@ -31,6 +31,8 @@ export interface VolumeDesc extends VolumePose {
   receiveShadows?: boolean;
   /** Illuminate the medium with the scene's point and spot lights. */
   localLights?: boolean;
+  /** Enable volume transport through refracting glass in this scene. */
+  glass?: boolean;
 }
 
 export interface VolumeDetail {
@@ -57,6 +59,8 @@ export interface VolumeCapabilities {
   readonly hdr: boolean;
   /** This quality tier can sample the first directional light's shadow cascades. */
   readonly receiveShadows: boolean;
+  /** Refracting glass in this scene includes volume transport. */
+  readonly glass: boolean;
   /** The volume pass runs before blended surfaces. */
   readonly beforeBlended: boolean;
 }

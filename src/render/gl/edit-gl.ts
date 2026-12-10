@@ -393,17 +393,17 @@ async function prepareGlMaterials(
 
 /** Compiles `variants` the scene's table lacks, as load work; a failure drops what it started. */
 async function compileVariants(scene: GlRenderScene, host: GlSceneHost, variants: readonly number[], where: string): Promise<void> {
-  const ggx = scene.environment.ggx, table = ggx ? host.programs.customVariants : host.programs.variants;
+  const ggx = scene.environment.ggx, table = scene.variants;
   const missing = variants.filter((v) => table[v] === undefined);
   if (missing.length === 0) return;
   // An impostor's text loads with the first one an edit adds, as at createScene (gl/scene.ts, GlPrograms.impostorText).
   if (missing.some((v) => (variantWord(host.features, v) & FEATURE_IMPOSTOR) !== 0)) {
     host.programs.impostorText ??= (await import('../../../shaders/gl/impostor-draw.glsl.ts')).impostorForwardGlsl;
   }
-  const batch = startVariants(host.programs, host.features, missing, where, ggx, scene.roughGlass !== null);
+  const batch = startVariants(host.programs, host.features, missing, where, ggx, scene.roughGlass !== null, scene.volumeGlass);
   try {
     await finishVariants(host.programs, batch);
-    for (const v of missing) ensureVariant(host.programs, host.features, v, where, ggx);
+    for (const v of missing) ensureVariant(host.programs, host.features, v, where, ggx, scene.volumeGlass);
     batch.othersDone = true;
   } catch (e) {
     dropVariants(host.programs, batch);

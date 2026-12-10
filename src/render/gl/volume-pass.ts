@@ -1,5 +1,5 @@
 import { UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_LIGHTS, UNIT_NORMAL, UNIT_ORM, UNIT_SHADOW } from '../../../shaders/gl/forward.glsl.ts';
-import { volumeCompositeGlsl, volumeMarchGlsl, VOLUME_VERTEX_GLSL } from '../../../shaders/gl/volume.glsl.ts';
+import { volumeCompositeGlsl, volumeMarchGlsl, VOLUME_VERTEX_GLSL, VOLUME_COVERAGE_GLSL } from '../../../shaders/gl/volume.glsl.ts';
 import { fail } from '../../core/assert.ts';
 import { linkProgram } from '../../gpu/gl.ts';
 import { COUNT_NONE, createGlBuffer, createGlTexture, record, release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
@@ -17,9 +17,10 @@ export interface GlVolumes {
   uploadBytes: number;
   readonly caps: VolumeCapabilities;
   readonly programCount: number;
+  readonly coverage: readonly [WebGLTexture, WebGLTexture] | null;
   prepare(camera: Camera): boolean;
   draw(size: GlVolumeSize, rw: number, rh: number, framebuffer: WebGLFramebuffer, vao: WebGLVertexArrayObject,
-    depth: WebGLTexture, ambient: boolean, taaFrames: number): void;
+    depth: WebGLTexture | null, ambient: boolean, taaFrames: number): void;
 }
 
 interface GlVolumeSize {
@@ -33,7 +34,7 @@ const HISTORY_BINDING = 8;
 
 export function createGlVolumePass(
   owner: GlOwner, memory: GpuMemory, knobs: QualityKnobs, hdr: boolean, frameUniform: Float32Array,
-  lighting: VolumeLighting, descriptors: readonly VolumeDesc[],
+  lighting: VolumeLighting, descriptors: readonly VolumeDesc[], coverageEnabled = false,
 ): GlVolumes {
   const { gl } = owner;
   const fields = descriptors.map((desc) => new VolumeField(desc, createGlVolumeDensity(owner, memory, desc.size),
@@ -55,7 +56,7 @@ export function createGlVolumePass(
   }
   function marchProgram(variant: number): WebGLProgram {
     const shadows = (variant & 1) !== 0, local = (variant & 2) !== 0;
-    const march = program(`volume march ${variant}`, volumeMarchGlsl(!hdr, shadows, local), 'Volume', VOLUME_BINDING);
+    const march = program(`volume march ${variant}`, volumeMarchGlsl(!hdr, shadows, local, coverageEnabled), 'Volume', VOLUME_BINDING);
     gl.uniform1i(gl.getUniformLocation(march, 'density'), UNIT_BASE);
     gl.uniform1i(gl.getUniformLocation(march, 'opaqueDepth'), UNIT_ORM);
     gl.uniform1i(gl.getUniformLocation(march, 'ambientCube'), UNIT_AMBIENT);
@@ -83,6 +84,18 @@ export function createGlVolumePass(
   }
   const composite = compositeProgram(false);
   const temporalComposite = hdr ? compositeProgram(true) : null;
+  const coverageFbo = coverageEnabled ? gl.createFramebuffer() ?? fail('volume coverage could not create a framebuffer') : null;
+  if (coverageFbo !== null) {
+    record(memory, { gl, handle: coverageFbo, label: 'volume coverage framebuffer', destroy: () => { if (!owner.lost) gl.deleteFramebuffer(coverageFbo); } }, COUNT_NONE, 0);
+  }
+  const coverageProgram = coverageEnabled ? linkProgram(gl, 'volume coverage', VOLUME_VERTEX_GLSL, VOLUME_COVERAGE_GLSL) : null;
+  const nearLocation = coverageProgram === null ? null : gl.getUniformLocation(coverageProgram, 'nearDepth');
+  if (coverageProgram !== null) {
+    record(memory, { gl, handle: coverageProgram, label: 'volume coverage', destroy: () => { if (!owner.lost) gl.deleteProgram(coverageProgram); } }, COUNT_NONE, 0);
+    gl.useProgram(coverageProgram);
+    gl.uniform1i(gl.getUniformLocation(coverageProgram, 'volumeColor'), UNIT_BASE);
+    gl.uniform1i(gl.getUniformLocation(coverageProgram, 'volumeDepth'), UNIT_NORMAL);
+  }
   gl.useProgram(null);
 
   const volumeFloats = new Float32Array(VOLUME_UNIFORM_FLOATS);
@@ -102,12 +115,19 @@ export function createGlVolumePass(
     history.clear();
   }
 
+  let coverageColor: GlTexture | null = null, coverageDepth: GlTexture | null = null;
+  const coverageViews: [WebGLTexture, WebGLTexture] = [null!, null!];
+  const emptyColor = new Float32Array(4), emptyInterval = new Float32Array([-65504, 0, 0, 0]);
+  const both = [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1], onlyColor = [gl.COLOR_ATTACHMENT0, gl.NONE], onlyDepth = [gl.NONE, gl.COLOR_ATTACHMENT1];
+
   function allocTargets(size: GlVolumeSize): void {
     const w = Math.ceil(size.width / divisor), h = Math.ceil(size.height / divisor);
     if (w === width && h === height) return;
     releaseHistory();
     release(memory, radiance);
     release(memory, metadata);
+    release(memory, coverageColor);
+    release(memory, coverageDepth);
     width = w;
     height = h;
     const desc = { width, height, internalFormat: hdr ? gl.RGBA16F : gl.RGBA8, bytesPerTexel: hdr ? 8 : 4 };
@@ -118,6 +138,17 @@ export function createGlVolumePass(
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, metadata.handle, 0);
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) fail('volume pass could not attach its render targets');
+    if (coverageFbo !== null) {
+      coverageColor = createGlTexture(owner, memory, { ...desc, label: 'volume coverage radiance' }, 'target');
+      coverageDepth = createGlTexture(owner, memory, { ...desc, label: 'volume coverage interval' }, 'target');
+      coverageViews[0] = coverageColor.handle;
+      coverageViews[1] = coverageDepth.handle;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, coverageFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, coverageColor.handle, 0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, coverageDepth.handle, 0);
+      gl.drawBuffers(both);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) fail('volume pass could not attach coverage targets');
+    }
   }
 
   function bindHistory(): void {
@@ -141,14 +172,25 @@ export function createGlVolumePass(
   }
 
   return {
-    fields, caps: { hdr, receiveShadows: shadowMaps, beforeBlended: knobs.opaqueColor === 'exact' },
-    programCount: programs.size + 1 + Number(temporalComposite !== null),
+    fields, caps: { hdr, receiveShadows: shadowMaps, glass: coverageEnabled, beforeBlended: knobs.opaqueColor === 'exact' },
+    programCount: programs.size + 1 + Number(temporalComposite !== null) + Number(coverageProgram !== null),
+    coverage: coverageEnabled ? coverageViews : null,
     uploadBytes: descriptors.reduce((total, desc, i) => total + (desc.density === undefined ? 0 : fields[i].density.write(desc.density))
       + (desc.detail === undefined ? 0 : fields[i].detail!.write(desc.detail.density)), 0),
     prepare(camera) { prepareVolumes(visibility, fields, camera); return visibility.count > 0; },
     draw(size, rw, rh, framebuffer, vao, depth, ambient, taaFrames) {
-      if (visibility.count === 0) return;
+      if (visibility.count === 0 && !coverageEnabled) return;
       allocTargets(size);
+      if (coverageFbo !== null) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, coverageFbo);
+        gl.drawBuffers(both);
+        gl.clearBufferfv(gl.COLOR, 0, emptyColor);
+        gl.clearBufferfv(gl.COLOR, 1, emptyInterval);
+      }
+      if (visibility.count === 0) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        return;
+      }
       frame.fullWidth = rw; frame.fullHeight = rh;
       frame.marchWidth = Math.ceil(frame.fullWidth / divisor); frame.marchHeight = Math.ceil(frame.fullHeight / divisor);
       frame.ambient = ambient;
@@ -172,7 +214,7 @@ export function createGlVolumePass(
       gl.disable(gl.DEPTH_TEST);
       gl.disable(gl.CULL_FACE);
       gl.depthMask(false);
-      bind(UNIT_ORM, gl.TEXTURE_2D, depth);
+      bind(UNIT_ORM, gl.TEXTURE_2D, depth!);
       for (let i = 0; i < visibility.count; i++) {
         const index = visibility.indices[i], field = fields[index];
         if (temporal) gl.bindBuffer(gl.UNIFORM_BUFFER, volumeBuffer.handle);
@@ -186,6 +228,20 @@ export function createGlVolumePass(
         bind(UNIT_NORMAL, gl.TEXTURE_3D, (field.detail ?? field.density).texture);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
 
+        if (coverageFbo !== null) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, coverageFbo);
+          gl.useProgram(coverageProgram);
+          gl.uniform1f(nearLocation, frame.near);
+          bind(UNIT_BASE, gl.TEXTURE_2D, radiance!.handle);
+          bind(UNIT_NORMAL, gl.TEXTURE_2D, metadata!.handle);
+          gl.enable(gl.BLEND);
+          gl.drawBuffers(onlyColor);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          gl.blendEquation(gl.MAX);
+          gl.drawBuffers(onlyDepth);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          gl.blendEquation(gl.FUNC_ADD);
+        }
         gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
         gl.viewport(0, 0, frame.fullWidth, frame.fullHeight);
         gl.enable(gl.BLEND);

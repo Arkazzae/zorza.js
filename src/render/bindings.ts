@@ -149,6 +149,13 @@ export const TARGETS_GROUP: readonly BindingDef[] = [
   { binding: 1, wgsl: 'var opaqueSampler: sampler', visibility: FRAGMENT, entry: { sampler: { type: 'filtering' } } },
 ];
 
+/** The opaque capture layout of glass that also samples the volume pass. */
+export const VOLUME_GLASS_GROUP: readonly BindingDef[] = [
+  ...TARGETS_GROUP,
+  { binding: 2, wgsl: 'var volumeCoverage: texture_2d<f32>', visibility: FRAGMENT, entry: { texture: { sampleType: 'unfilterable-float' } } },
+  { binding: 3, wgsl: 'var volumeInterval: texture_2d<f32>', visibility: FRAGMENT, entry: { texture: { sampleType: 'unfilterable-float' } } },
+];
+
 export function layoutEntries(defs: readonly BindingDef[]): GPUBindGroupLayoutEntry[] {
   return defs.map(d => ({ binding: d.binding, visibility: d.visibility, ...d.entry }) as GPUBindGroupLayoutEntry);
 }
