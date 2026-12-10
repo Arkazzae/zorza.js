@@ -46,3 +46,6 @@ export {
 } from './scene/streaming.ts';
 export { createSceneStreamTarget } from './scene/stream-scene.ts';
 export type { EditStreamTarget, EditStreamTargetOptions, StreamLevelContent, StreamPlacement } from './scene/stream-edits.ts';
+export {
+  addWorldAnchor, createAnchors, projectAnchors2D, removeAnchor, setAnchorPosition, type AnchorCamera2D,
+} from './ui/anchors.ts';
