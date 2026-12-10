@@ -1,15 +1,21 @@
 // The WebGPU quad pipeline of the 2D renderer (webgpu.ts). The quad layout is QUAD_BYTES of scene.ts.
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderChecks, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { colorMapWgsl } from './color-map-shaders.ts';
+import { spriteHookArguments, type SpriteHookDef2D } from './sprite-hook-record.ts';
 import { QUAD_BYTES } from './scene.ts';
 
 export type MapSample2D = 'float' | 'uint';
 
-function quadShader(emission: boolean, map?: MapSample2D): string {
+export interface GpuHookPipeline2D { readonly definition: SpriteHookDef2D; readonly layout: GPUBindGroupLayout }
+
+function quadShader(emission: boolean, map?: MapSample2D, hook?: SpriteHookDef2D): string {
+  const color = hook ? `let color = sprite(${spriteHookArguments(hook, 'in.uv', 'in.tint', emission ? 'in.emission' : '0.0')}) * in.tint;`
+    : map ? 'let sample = samplePalette(in.uv);\n  let color = sample.color * in.tint;'
+      : 'let color = textureSample(source, nearest, in.uv) * in.tint;';
   return /* wgsl */ `
 @group(0) @binding(0) var<uniform> camera: vec4f;
-@group(0) @binding(1) var nearest: sampler;
-${map ? colorMapWgsl(map === 'uint') : '@group(1) @binding(0) var source: texture_2d<f32>;'}
+${hook ? '' : '@group(0) @binding(1) var nearest: sampler;'}
+${hook?.wgsl ?? (map ? colorMapWgsl(map === 'uint') : '@group(1) @binding(0) var source: texture_2d<f32>;')}
 
 const corners = array<vec2f, 6>(
   vec2f(0, 0), vec2f(1, 0), vec2f(0, 1),
@@ -37,7 +43,7 @@ fn vertex(
 
 @fragment
 fn fragment(in: Vertex) -> @location(0) vec4f {
-  ${map ? 'let sample = samplePalette(in.uv);\n  let color = sample.color * in.tint;' : 'let color = textureSample(source, nearest, in.uv) * in.tint;'}
+  ${color}
   return vec4f(color.rgb * color.a${emission ? ` * (1.0 + in.emission${map ? ' * sample.emission' : ''})` : ''}, color.a);
 }
 `;
@@ -57,7 +63,7 @@ export async function createQuadPipeline(
   pipeline: GPURenderPipeline;
   frameLayout: GPUBindGroupLayout;
   textureLayout: GPUBindGroupLayout;
-  variant(output: GPUTextureFormat, mode: number, emission: boolean, map?: MapSample2D): GPURenderPipeline;
+  variant(output: GPUTextureFormat, mode: number, emission: boolean, map?: MapSample2D, hook?: GpuHookPipeline2D): GPURenderPipeline;
 }> {
   const frameLayout = bindGroupLayout(cache, '2d frame', [
     { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform', minBindingSize: 16 } },
@@ -66,14 +72,14 @@ export async function createQuadPipeline(
   const textureLayout = bindGroupLayout(cache, '2d texture', [
     { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
   ]);
-  const layouts: Partial<Record<MapSample2D | 'plain', GPUPipelineLayout>> = {
+  const layouts: Partial<Record<string, GPUPipelineLayout>> = {
     plain: pipelineLayout(cache, '2d pipeline', [frameLayout, textureLayout]),
   };
-  function descriptor(output: GPUTextureFormat, mode: number, emission: boolean, map?: MapSample2D): GPURenderPipelineDescriptor {
-    const key = map ?? 'plain';
-    const module = shaderModule(cache, `2d ${key}${emission ? ' emissive' : ''} quads`, quadShader(emission, map));
-    const layout = layouts[key] ??= pipelineLayout(cache, `2d ${key} colour map pipeline`, [
-      frameLayout, map === 'uint' ? colorMaps.uintLayout : colorMaps.floatLayout,
+  function descriptor(output: GPUTextureFormat, mode: number, emission: boolean, map?: MapSample2D, hook?: GpuHookPipeline2D): GPURenderPipelineDescriptor {
+    const key = hook ? `hook ${hook.definition.name}` : map ?? 'plain';
+    const module = shaderModule(cache, `2d ${key}${emission ? ' emissive' : ''} quads`, quadShader(emission, map, hook?.definition));
+    const layout = layouts[key] ??= pipelineLayout(cache, `2d ${key} pipeline`, [
+      frameLayout, hook?.layout ?? (map === 'uint' ? colorMaps.uintLayout : colorMaps.floatLayout),
     ]);
     const buffers: GPUVertexBufferLayout[] = [{
       arrayStride: QUAD_BYTES, stepMode: 'instance',
@@ -91,9 +97,9 @@ export async function createQuadPipeline(
       fragment: { module, entryPoint: 'fragment', targets: [{ format: output, blend: blend2D(mode) }] } };
   }
   const [pipeline] = await Promise.all([renderPipeline(cache, `2d quads ${format}`, descriptor(format, 0, false)), shaderChecks(cache)]);
-  return { pipeline, frameLayout, textureLayout, variant(output, mode, emission, map) {
+  return { pipeline, frameLayout, textureLayout, variant(output, mode, emission, map, hook) {
     cache.pipelineCount++;
-    return cache.device.createRenderPipeline({ ...descriptor(output, mode, emission, map),
-      label: `2d quads ${output} blend ${mode}${emission ? ' emissive' : ''}${map ? ` ${map} colour map` : ''}` });
+    return cache.device.createRenderPipeline({ ...descriptor(output, mode, emission, map, hook),
+      label: `2d quads ${output} blend ${mode}${emission ? ' emissive' : ''}${hook ? ` hook ${hook.definition.name}` : map ? ` ${map} colour map` : ''}` });
   } };
 }

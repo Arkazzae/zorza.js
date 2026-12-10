@@ -9,6 +9,7 @@ import { Camera2D, checkBounds, clampOrigin, constrainOrigin, finite32, screenOf
 import {
   checkTexturePixelLayout, checkTexturePixels, textureFormatInfo, textureFormats2D, type TextureFormat2D,
 } from './texture-formats.ts';
+import type { SpriteHookDef2D, SpriteHookDesc2D } from './sprite-hook-record.ts';
 import type { Renderer2D } from './renderer.ts';
 import { buildChunkedSurface, type ChunkedSurface2D, type ChunkedSurfaceOptions2D } from './chunked-surface.ts';
 import { blendCode, SHAPE_BYTES, ShapeBatch } from './shapes.ts';
@@ -25,6 +26,8 @@ export interface EngineOptions2D {
   onError?: GpuOptions['onError'];
   /** Sample GPU color-pass time if the adapter supports timestamp queries (WebGPU). */
   timestamps?: boolean;
+  /** Portable sprite hook declarations, compiled at engine creation. */
+  spriteHooks?: readonly SpriteHookDesc2D[];
 }
 
 export interface PixelLayout2D {
@@ -109,14 +112,18 @@ function checkPixelRegion(texture: Texture2D, x: number, y: number, width: numbe
 }
 
 export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions2D = {}): Promise<Engine2D> {
+  const declarations = options.spriteHooks;
+  const definitions = declarations === undefined || (Array.isArray(declarations) && declarations.length === 0)
+    ? undefined : (await import('./sprite-hooks.ts')).checkSpriteHooks(declarations);
+  const rendererOptions = definitions?.size ? { ...options, spriteHookDefinitions: definitions } : options;
   const opened = await openBackend(canvas, 'createEngine2D', {
     backend: options.backend, powerPreference: options.powerPreference, onError: options.onError, srgbView: true,
     glAttributes: { alpha: false, depth: false, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false },
   });
   // Only the selected renderer is loaded.
   try {
-    if (opened.gpu) return engineOn(canvas, await (await import('./webgpu.ts')).createWebGPURenderer2D(opened.gpu, options), opened.skipped);
-    return engineOn(canvas, await (await import('./webgl2.ts')).createWebGL2Renderer2D(opened.gl, options), opened.skipped);
+    if (opened.gpu) return engineOn(canvas, await (await import('./webgpu.ts')).createWebGPURenderer2D(opened.gpu, rendererOptions), opened.skipped, definitions);
+    return engineOn(canvas, await (await import('./webgl2.ts')).createWebGL2Renderer2D(opened.gl, rendererOptions), opened.skipped, definitions);
   } catch (error) {
     // gpu.ts is loaded: it started the device.
     if (opened.gpu) (await import('../gpu/gpu.ts')).destroyGpu(opened.gpu);
@@ -127,6 +134,7 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
 
 function engineOn<R extends TextureRecord, B>(
   canvas: HTMLCanvasElement | OffscreenCanvas, renderer: Renderer2D<R, B>, skipped: readonly BackendFailure[],
+  definitions?: ReadonlyMap<string, SpriteHookDef2D>,
 ): Engine2D {
   const mem = renderer.mem, limit = renderer.maxTextureSize, canvasLimit = renderer.maxCanvasSize;
   const scenes = new Set<DrawScene<R, B>>();
@@ -263,7 +271,7 @@ function engineOn<R extends TextureRecord, B>(
         const buffer = renderer.createQuadBuffer(sceneMem, Math.max(4, capacity * QUAD_BYTES));
         const emissionBuffer = emission && capacity ? renderer.createQuadBuffer(sceneMem, capacity * 4) : null;
         const scene = new DrawScene(sceneMem, buffer, { r, g, b, a: 1 }, spriteCapacity, lineCapacity, textures, renderer.white, onDestroy,
-          blendMask, emissionBuffer, shapeStream, renderer);
+          blendMask, emissionBuffer, shapeStream, renderer, definitions);
         scenes.add(scene);
         return scene;
       } catch (error) {

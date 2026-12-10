@@ -4,6 +4,7 @@
 
 import type { Backend } from '../gpu/backend.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
+import type { SpriteHookBackend, SpriteHookDef2D } from './sprite-hook-record.ts';
 import type { ColorMapBackend } from './color-map.ts';
 import type { TextureFormat2D } from './texture-formats.ts';
 import type { DrawScene, Pixels2D, TextureRecord } from './scene.ts';
@@ -11,9 +12,10 @@ import type { DrawScene, Pixels2D, TextureRecord } from './scene.ts';
 export interface RendererOptions2D {
   /** Sample GPU pass time where the backend can. */
   timestamps?: boolean;
+  spriteHookDefinitions?: ReadonlyMap<string, SpriteHookDef2D>;
 }
 
-export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown> extends ColorMapBackend<R> {
+export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown> extends ColorMapBackend<R>, SpriteHookBackend<R> {
   readonly backend: Backend;
   /** The engine's root scope; scene scopes are its children. */
   readonly mem: GpuMemory;

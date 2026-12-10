@@ -7,6 +7,7 @@ import { beginLoad, bindGroupLayout, createPipelineCache, endLoad, freeze, pipel
 import { createBuffer, createMemory, release, releaseScope, releaseTexture } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer } from '../gpu/timestamps.ts';
+import type { SpriteHookDef2D } from './sprite-hook-record.ts';
 import { createGpuColorMaps } from './color-map-webgpu.ts';
 import { textureFormatInfo, type TextureFormat2D } from './texture-formats.ts';
 import { blend2D, createQuadPipeline, type MapSample2D } from './quad.ts';
@@ -66,6 +67,20 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
     const basePipelines = pair(pipeline, () => variant(rgba, 0, false));
     let styles: PipelinePair[] | undefined;
     const mapStyles: Record<MapSample2D, PipelinePair[]> = { float: [], uint: [] };
+    const hookDefs = options.spriteHookDefinitions;
+    const hooks = hookDefs?.size ? (await import('./sprite-hook-webgpu.ts')).createGpuSpriteHooks<GpuTextureRecord>(cache) : undefined;
+    const hookStyles = hooks ? new Map<SpriteHookDef2D, PipelinePair[]>() : undefined;
+    function compileHook(definition: SpriteHookDef2D, blends: number, emission: boolean): void {
+      const descriptor = { definition, layout: hooks!.layout(definition) };
+      let styles = hookStyles!.get(definition);
+      if (!styles) hookStyles!.set(definition, styles = []);
+      for (let mode = 0; mode < 3; mode++) {
+        const index = mode + (emission ? 3 : 0);
+        if ((blends & (1 << mode)) === 0 || styles[index]) continue;
+        const canvas = variant(format, mode, emission, undefined, descriptor);
+        styles[index] = pair(canvas, () => variant(rgba, mode, emission, undefined, descriptor));
+      }
+    }
     let shape: ReturnType<typeof setupShapes> | undefined;
     function setupShapes() {
       const layout = bindGroupLayout(cache, '2d shape frame', [
@@ -126,6 +141,12 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
 
     const white = makeTexture(1, 1);
     writeTexture(white, new Uint8Array([255, 255, 255, 255]), 0, 0, 1, 1, 4, 0);
+    if (hooks && hookDefs) {
+      await withErrorScope(device, '2D sprite hooks', async () => {
+        for (const definition of hookDefs.values()) compileHook(definition, 1, false);
+        await shaderChecks(cache);
+      });
+    }
     freeze(cache);
     const limit = device.limits.maxTextureDimension2D;
 
@@ -166,6 +187,17 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
         }
       },
       releaseColorMap(scope, map) { colorMaps.release(map, scope); },
+      prepareSpriteHook(scope, hook, blends, emission) {
+        beginLoad(cache);
+        try {
+          compileHook(hook.definition, blends, emission);
+          hooks!.prepare(scope, hook);
+          void shaderChecks(cache).catch((error: unknown) => gpu.onError?.(String(error)));
+        } finally {
+          endLoad(cache);
+        }
+      },
+      releaseSpriteHook(scope, hook) { hooks!.release(scope, hook); },
       prepareStyles(blendMask, emission, shapeBlendMask) {
         beginLoad(cache);
         try {
@@ -223,7 +255,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
         attachment.clearValue = scene.clear;
         if (timer) passDesc.timestampWrites = target ? undefined : timer.writes[0];
         const pass = encoder.beginRenderPass(passDesc);
-        if (!shapes && !scene.batchBlend && !scene.emissionBuffer && !scene.batchColorMap) {
+        if (!shapes && !scene.batchBlend && !scene.emissionBuffer && !scene.batchEffect) {
           pass.setPipeline(target ? basePipelines.target! : basePipelines.canvas);
           pass.setBindGroup(0, frameGroup);
           pass.setVertexBuffer(0, scene.buffer);
@@ -252,9 +284,10 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
               pass.draw(6, batch.count);
             } else {
               const mode = scene.batchBlend?.[i] ?? 0;
-              const texture = scene.batchTexture[i]!, map = scene.batchColorMap?.[i];
+              const texture = scene.batchTexture[i]!, effect = scene.batchEffect?.[i];
               const index = mode + (emissive ? 3 : 0);
-              const pair = map ? mapStyles[texture.format === 'r16uint' ? 'uint' : 'float'][index] : styles?.[index];
+              const pair = effect?.kind === 'hook' ? hookStyles!.get(effect.definition)![index]
+                : effect?.kind === 'map' ? mapStyles[texture.format === 'r16uint' ? 'uint' : 'float'][index] : styles?.[index];
               const chosen = pair ? (target ? pair.target! : pair.canvas) : base;
               if (current !== chosen) {
                 pass.setPipeline(chosen);
@@ -265,7 +298,8 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
               }
               const start = scene.batchStart[i];
               const end = i + 1 < scene.batchCount ? scene.batchStart[i + 1] : scene.visible;
-              pass.setBindGroup(1, map ? colorMaps.group(map) : texture.group!);
+              pass.setBindGroup(1, effect?.kind === 'hook' ? hooks!.group(effect)
+                : effect?.kind === 'map' ? colorMaps.group(effect) : texture.group!);
               pass.draw(6, end - start, 0, start);
             }
           }

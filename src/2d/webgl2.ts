@@ -13,6 +13,7 @@ import { EngineError } from '../core/assert.ts';
 import { checkGlError, destroyGl, linkProgram, type Gl } from '../gpu/gl.ts';
 import { createGlBuffer, createGlTexture, createMemory, release, releaseScope, type GlBuffer, type GlTexture } from '../gpu/resources.ts';
 import type { Renderer2D, RendererOptions2D } from './renderer.ts';
+import { spriteHookArguments, type SpriteHookDef2D } from './sprite-hook-record.ts';
 import { colorMapGlsl } from './color-map-shaders.ts';
 import { textureFormatInfo, type TextureFormat2D, type TextureFormatInfo2D } from './texture-formats.ts';
 import { QUAD_BYTES, type DrawScene, type Pixels2D, type TextureRecord } from './scene.ts';
@@ -51,16 +52,22 @@ void main() {
 `;
 }
 
-function quadFragment(emission: boolean, map?: 'float' | 'uint'): string {
+interface GlHookSource2D { readonly definition: SpriteHookDef2D; readonly code: string; readonly entry: string }
+
+function quadFragment(emission: boolean, map?: 'float' | 'uint', hook?: GlHookSource2D): string {
+  const sample = hook ? `vec4 c = ${hook.entry}(${spriteHookArguments(hook.definition, 'uv', 'color', emission ? 'glow' : '0.0')}) * color;`
+    : map ? 'PaletteSample value = samplePalette(uv);\n  vec4 c = value.color * color;'
+      : 'vec4 c = texture(source, uv) * color;';
   return /* glsl */ `#version 300 es
 precision highp float;
-${map ? 'precision highp int;\n' + colorMapGlsl(map === 'uint') : 'uniform highp sampler2D source;'}
+${hook ? 'precision highp int;\n' + hook.code
+    : map ? 'precision highp int;\n' + colorMapGlsl(map === 'uint') : 'uniform highp sampler2D source;'}
 in vec2 uv;
 flat in vec4 color;${emission ? '\nflat in float glow;' : ''}
 out vec4 fragColor;
 
 void main() {
-  ${map ? 'PaletteSample value = samplePalette(uv);\n  vec4 c = value.color * color;' : 'vec4 c = texture(source, uv) * color;'}
+  ${sample}
   fragColor = vec4(c.rgb * c.a${emission ? ` * (1.0 + glow${map ? ' * value.emission' : ''})` : ''}, c.a);
 }
 `;
@@ -92,7 +99,7 @@ export const GL_ATTRIBUTES_2D: WebGLContextAttributes = {
 };
 
 /** Takes over `record`: a failed start releases what it made, and the caller lets go of the context. */
-export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptions2D = {}): Promise<Renderer2D<GlTextureRecord, GlBuffer>> {
+export async function createWebGL2Renderer2D(record: Gl, options: RendererOptions2D = {}): Promise<Renderer2D<GlTextureRecord, GlBuffer>> {
   const gl = record.gl, mem = createMemory();
   const programs: WebGLProgram[] = [];
   const arrays: WebGLVertexArrayObject[] = [];
@@ -259,6 +266,29 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
       return { program, lookup: gl.getUniformLocation(program, 'lookup'), camera: gl.getUniformLocation(program, 'camera') };
     }
 
+    function hookProgram(source: GlHookSource2D, emission: boolean) {
+      const program = linkProgram(gl, `2D sprite hook ${source.definition.name}`, quadVertex(emission), quadFragment(emission, undefined, source));
+      programs.push(program);
+      gl.useProgram(program);
+      for (let i = 0; i < source.definition.textures.length; i++) {
+        gl.uniform1i(gl.getUniformLocation(program, source.definition.textures[i].name), i);
+        gl.bindSampler(i, sampler);
+      }
+      gl.useProgram(null);
+      return { program, words: gl.getUniformLocation(program, 'spriteWords[0]'), camera: gl.getUniformLocation(program, 'camera'),
+        derivativeY: gl.getUniformLocation(program, 'spriteDerivativeY') };
+    }
+
+    const hookDefs = options.spriteHookDefinitions;
+    const hooks = hookDefs?.size ? new Map<SpriteHookDef2D, { source: GlHookSource2D; programs: ReturnType<typeof hookProgram>[] }>() : undefined;
+    if (hooks && hookDefs) {
+      const { spriteHookGlsl } = await import('./sprite-hook-glsl.ts');
+      for (const definition of hookDefs.values()) {
+        const source = { definition, ...spriteHookGlsl(definition) };
+        hooks.set(definition, { source, programs: [hookProgram(source, false)] });
+      }
+    }
+
     function shapeProgram() {
       const program = styleProgram('2D shapes', SHAPE_GL_VERTEX, SHAPE_GL_FRAGMENT, 3);
       return { ...program, camera: gl.getUniformLocation(program.program, 'uCamera'),
@@ -302,6 +332,11 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
         mapPrograms[kind][Number(emission)] ??= mapProgram(kind, emission);
       },
       releaseColorMap() {},
+      prepareSpriteHook(_scope, hook, _blends, emission) {
+        const state = hooks!.get(hook.definition)!;
+        if (emission) state.programs[1] ??= hookProgram(state.source, true);
+      },
+      releaseSpriteHook() {},
       prepareStyles(_blendMask, emission, shapeBlendMask) {
         if (emission) emissive ??= emissiveProgram();
         if (shapeBlendMask) shape ??= shapeProgram();
@@ -325,7 +360,7 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
           gl.bufferSubData(gl.ARRAY_BUFFER, 0, scene.uploadEmission!, 0, scene.visible);
           extraUpload += scene.visible * 4;
         }
-        if (scene.batchCount > 0 && !shapes && !emission && !scene.batchBlend && !scene.batchColorMap) {
+        if (scene.batchCount > 0 && !shapes && !emission && !scene.batchBlend && !scene.batchEffect) {
           gl.useProgram(quad);
           // Offscreen textures keep the top world row at v=0, just like uploaded textures.
           const y = destination ? -1 : 1;
@@ -376,14 +411,18 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
               }
               gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, batch.count);
             } else {
-              const texture = scene.batchTexture[i]!, map = scene.batchColorMap?.[i];
-              const mapping = map ? mapPrograms[texture.format === 'r16uint' ? 'uint' : 'float'][emission ? 1 : 0] : undefined;
-              const selected = mapping?.program ?? styledQuad;
+              const texture = scene.batchTexture[i]!, effect = scene.batchEffect?.[i];
+              const map = effect?.kind === 'map' ? effect : undefined, hook = effect?.kind === 'hook' ? effect : undefined;
+              const index = emission ? 1 : 0;
+              const mapping = map ? mapPrograms[texture.format === 'r16uint' ? 'uint' : 'float'][index] : undefined;
+              const hooked = hook ? hooks!.get(hook.definition)!.programs[index] : undefined;
+              const selected = mapping?.program ?? hooked?.program ?? styledQuad;
               if (currentProgram !== selected) {
                 currentProgram = selected;
                 gl.useProgram(selected);
-                const uniform = mapping?.camera ?? (emission ? emissive!.camera : camera);
+                const uniform = mapping?.camera ?? hooked?.camera ?? (emission ? emissive!.camera : camera);
                 gl.uniform4f(uniform, projection[0], y * projection[1], projection[2], y * projection[3]);
+                if (hooked) gl.uniform1f(hooked.derivativeY, -y);
                 gl.bindVertexArray(emission ? emissive!.array : quadArray);
               }
               const start = scene.batchStart[i];
@@ -399,6 +438,13 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
                 gl.bindTexture(gl.TEXTURE_2D, map.palette.texture.handle);
                 gl.activeTexture(gl.TEXTURE2);
                 gl.bindTexture(gl.TEXTURE_2D, (map.emission ?? white).texture.handle);
+                gl.activeTexture(gl.TEXTURE0);
+              } else if (hook) {
+                if (hook.words.length) gl.uniform4fv(hooked!.words, hook.words);
+                for (let unit = 1; unit < hook.textures.length; unit++) {
+                  gl.activeTexture(gl.TEXTURE0 + unit);
+                  gl.bindTexture(gl.TEXTURE_2D, hook.textures[unit].texture.handle);
+                }
                 gl.activeTexture(gl.TEXTURE0);
               }
               gl.bindTexture(gl.TEXTURE_2D, texture.texture.handle);
