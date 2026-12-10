@@ -41,15 +41,26 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
     const colorMaps = createGpuColorMaps<GpuTextureRecord>(cache);
     const { pipeline, frameLayout, textureLayout, variant } =
       await withErrorScope(device, '2D pipeline', () => createQuadPipeline(cache, format, colorMaps));
+    const bloomModule = options.bloom ? await import('./bloom-webgpu.ts') : null;
+    const bloom = bloomModule ? await withErrorScope(device, '2D bloom pipelines', () =>
+      bloomModule.makeBloomGpu2D(cache, mem, format, options.bloom!)) : null;
+    const bloomFormat = bloomModule?.BLOOM_FORMAT_2D;
+    let passCount = 0;
     const timer = options.timestamps && gpu.caps.timestampQuery ? createGpuTimer(device, mem, true, 1) : null;
     if (timer) passDesc.timestampWrites = timer.writes[0];
+    const beginBloomTiming = bloom && timer ? {
+      querySet: timer.writes[0].querySet, beginningOfPassWriteIndex: timer.writes[0].beginningOfPassWriteIndex,
+    } : undefined;
+    const endBloomTiming = bloom && timer ? {
+      querySet: timer.writes[0].querySet, endOfPassWriteIndex: timer.writes[0].endOfPassWriteIndex,
+    } : undefined;
     const uniform = createBuffer(device, mem, '2d camera', 16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     const sampler = device.createSampler({ label: '2d nearest' });
     const frameGroup = device.createBindGroup({
       layout: frameLayout, entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: sampler }],
     });
 
-    type PipelinePair = { canvas: GPURenderPipeline; target: GPURenderPipeline | null };
+    type PipelinePair = { canvas: GPURenderPipeline; target: GPURenderPipeline | null; bloom: GPURenderPipeline | null };
     const rgba: GPUTextureFormat = 'rgba8unorm-srgb';
     const targetInitializers: (() => void)[] = [];
     let hasTargets = false;
@@ -59,12 +70,13 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
       targetInitializers.length = 0;
       hasTargets = true;
     }
-    function pair(canvas: GPURenderPipeline, target: () => GPURenderPipeline): PipelinePair {
-      const result = { canvas, target: format === rgba ? canvas : hasTargets ? target() : null };
-      if (result.target === null) targetInitializers.push(() => { result.target ??= target(); });
+    function pair(canvas: GPURenderPipeline, make: (output: GPUTextureFormat) => GPURenderPipeline): PipelinePair {
+      const result = { canvas, target: format === rgba ? canvas : hasTargets ? make(rgba) : null,
+        bloom: bloomFormat ? make(bloomFormat) : null };
+      if (result.target === null) targetInitializers.push(() => { result.target ??= make(rgba); });
       return result;
     }
-    const basePipelines = pair(pipeline, () => variant(rgba, 0, false));
+    const basePipelines = pair(pipeline, output => variant(output, 0, false));
     let styles: PipelinePair[] | undefined;
     const mapStyles: Record<MapSample2D, PipelinePair[]> = { float: [], uint: [] };
     const hookDefs = options.spriteHookDefinitions;
@@ -78,7 +90,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
         const index = mode + (emission ? 3 : 0);
         if ((blends & (1 << mode)) === 0 || styles[index]) continue;
         const canvas = variant(format, mode, emission, undefined, descriptor);
-        styles[index] = pair(canvas, () => variant(rgba, mode, emission, undefined, descriptor));
+        styles[index] = pair(canvas, output => variant(output, mode, emission, undefined, descriptor));
       }
     }
     let shape: ReturnType<typeof setupShapes> | undefined;
@@ -153,6 +165,10 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
     return {
       backend: 'webgpu', mem, white, maxTextureSize: limit, maxCanvasSize: limit, maxBufferBytes: device.limits.maxBufferSize,
       lostWhat: 'GPU device',
+      bloomMode: bloom ? 'hdr' : 'off',
+      get bloomRadius() { return bloom?.radius ?? 0; },
+      get passCount() { return passCount; },
+      configureBloom(strength, radius) { bloom?.configure(strength, radius); },
       get lost() { return gpu.lost; },
       get gpuErrors() { return gpu.errorCount; },
       get lateCompiles() { return cache.lateCreations; },
@@ -163,6 +179,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
       makeTexture,
       writeTexture,
       releaseTexture(record) {
+        bloom?.remove(record);
         releaseTexture(mem, record.texture);
         if (record.readback) release(mem, record.readback);
       },
@@ -177,7 +194,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
             const index = mode + (emission ? 3 : 0);
             if ((blends & (1 << mode)) !== 0 && !mapStyles[sample][index]) {
               const canvas = variant(format, mode, emission, sample);
-              mapStyles[sample][index] = pair(canvas, () => variant(rgba, mode, emission, sample));
+              mapStyles[sample][index] = pair(canvas, output => variant(output, mode, emission, sample));
             }
           }
           void shaderChecks(cache).catch((error: unknown) => gpu.onError?.(String(error)));
@@ -208,7 +225,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
               const key = mode + (emission ? 3 : 0);
               if (!styles[key]) {
                 const canvas = variant(format, mode, emission);
-                styles[key] = pair(canvas, () => variant(rgba, mode, emission));
+                styles[key] = pair(canvas, output => variant(output, mode, emission));
               }
             }
           }
@@ -217,7 +234,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
             for (let mode = 0; mode < 3; mode++) {
               if ((shapeBlendMask & (1 << mode)) !== 0 && !state.pipelines[mode]) {
                 const canvas = state.compile(format, mode);
-                state.pipelines[mode] = pair(canvas, () => state.compile(rgba, mode));
+                state.pipelines[mode] = pair(canvas, output => state.compile(output, mode));
               }
             }
           }
@@ -250,13 +267,16 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
             }
           }
         }
+        const glowFrame = bloom?.enabled ? bloom.frame(target?.width ?? gpu.canvas.width, target?.height ?? gpu.canvas.height, target) : null;
+        const outputView = target?.view ?? context.getCurrentTexture().createView(viewDesc);
         const encoder = device.createCommandEncoder();
-        attachment.view = target?.view ?? context.getCurrentTexture().createView(viewDesc);
+        attachment.view = glowFrame?.scene ?? outputView;
         attachment.clearValue = scene.clear;
-        if (timer) passDesc.timestampWrites = target ? undefined : timer.writes[0];
+        if (timer) passDesc.timestampWrites = target ? undefined : glowFrame ? beginBloomTiming : timer.writes[0];
         const pass = encoder.beginRenderPass(passDesc);
+        const base = glowFrame ? basePipelines.bloom! : target ? basePipelines.target! : basePipelines.canvas;
         if (!shapes && !scene.batchBlend && !scene.emissionBuffer && !scene.batchEffect) {
-          pass.setPipeline(target ? basePipelines.target! : basePipelines.canvas);
+          pass.setPipeline(base);
           pass.setBindGroup(0, frameGroup);
           pass.setVertexBuffer(0, scene.buffer);
           for (let i = 0; i < scene.batchCount; i++) {
@@ -266,7 +286,6 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
             pass.draw(6, end - start, 0, start);
           }
         } else {
-          const base = target ? basePipelines.target! : basePipelines.canvas;
           const emissive = scene.emissionBuffer;
           let current: GPURenderPipeline | undefined;
           for (let i = 0; i < scene.batchCount; i++) {
@@ -274,7 +293,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
             if (shapeIndex >= 0) {
               const batch = shapes!.batches[shapeIndex];
               if (!batch.count) continue;
-              const pair = shape!.pipelines[batch.code], chosen = target ? pair.target! : pair.canvas;
+              const pair = shape!.pipelines[batch.code], chosen = glowFrame ? pair.bloom! : target ? pair.target! : pair.canvas;
               if (current !== chosen) {
                 pass.setPipeline(chosen);
                 pass.setBindGroup(0, shape!.group);
@@ -288,7 +307,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
               const index = mode + (emissive ? 3 : 0);
               const pair = effect?.kind === 'hook' ? hookStyles!.get(effect.definition)![index]
                 : effect?.kind === 'map' ? mapStyles[texture.format === 'r16uint' ? 'uint' : 'float'][index] : styles?.[index];
-              const chosen = pair ? (target ? pair.target! : pair.canvas) : base;
+              const chosen = pair ? (glowFrame ? pair.bloom! : target ? pair.target! : pair.canvas) : base;
               if (current !== chosen) {
                 pass.setPipeline(chosen);
                 pass.setBindGroup(0, frameGroup);
@@ -305,6 +324,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
           }
         }
         pass.end();
+        passCount = 1 + (glowFrame ? bloom!.encode(glowFrame, encoder, outputView, !!target, target ? undefined : endBloomTiming) : 0);
         if (timer && !target) {
           timer.frameTag = frame;
           resolveTimer(timer, encoder);

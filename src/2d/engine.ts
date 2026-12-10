@@ -10,7 +10,8 @@ import {
   checkTexturePixelLayout, checkTexturePixels, textureFormatInfo, textureFormats2D, type TextureFormat2D,
 } from './texture-formats.ts';
 import type { SpriteHookDef2D, SpriteHookDesc2D } from './sprite-hook-record.ts';
-import type { Renderer2D } from './renderer.ts';
+import type { Renderer2D, RendererOptions2D } from './renderer.ts';
+import { bloomConfig, checkBloomControls, type BloomMode2D, type BloomOptions2D } from './bloom-options.ts';
 import { buildChunkedSurface, type ChunkedSurface2D, type ChunkedSurfaceOptions2D } from './chunked-surface.ts';
 import { blendCode, SHAPE_BYTES, ShapeBatch } from './shapes.ts';
 import { DrawScene, QUAD_BYTES, validColor, type Pixels2D, type Scene2D, type SceneOptions2D, type Texture2D,
@@ -24,8 +25,10 @@ export interface EngineOptions2D {
   backend?: BackendPreference;
   powerPreference?: GpuOptions['powerPreference'];
   onError?: GpuOptions['onError'];
-  /** Sample GPU color-pass time if the adapter supports timestamp queries (WebGPU). */
+  /** Sample GPU render-pass time where timestamp queries are available. */
   timestamps?: boolean;
+  /** Opt into a compiled bloom chain. The default engine has no bloom. */
+  bloom?: BloomOptions2D;
   /** Portable sprite hook declarations, compiled at engine creation. */
   spriteHooks?: readonly SpriteHookDesc2D[];
 }
@@ -47,6 +50,7 @@ export interface CaptureOptions2D {
 export interface Stats2D {
   readonly frame: number;
   readonly drawCalls: number;
+  readonly passCount: number;
   readonly visibleItems: number;
   readonly droppedShapes: number;
   readonly textureUploadBytes: number;
@@ -68,6 +72,9 @@ export interface Stats2D {
 export interface Engine2D {
   /** The backend this engine started. */
   readonly backend: Backend;
+  /** Bloom path prepared at creation. */
+  readonly bloomMode: BloomMode2D;
+  setBloom(strength: number, radius?: number): void;
   /** The backends 'auto' passed over, with the stage that failed; empty when the first choice started. */
   readonly skippedBackends: readonly BackendFailure[];
   readonly stats: Stats2D;
@@ -115,7 +122,10 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
   const declarations = options.spriteHooks;
   const definitions = declarations === undefined || (Array.isArray(declarations) && declarations.length === 0)
     ? undefined : (await import('./sprite-hooks.ts')).checkSpriteHooks(declarations);
-  const rendererOptions = definitions?.size ? { ...options, spriteHookDefinitions: definitions } : options;
+  const rendererOptions: RendererOptions2D = {
+    timestamps: options.timestamps, spriteHookDefinitions: definitions,
+    bloom: options.bloom === undefined ? undefined : bloomConfig(options.bloom),
+  };
   const opened = await openBackend(canvas, 'createEngine2D', {
     backend: options.backend, powerPreference: options.powerPreference, onError: options.onError, srgbView: true,
     glAttributes: { alpha: false, depth: false, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false },
@@ -140,7 +150,7 @@ function engineOn<R extends TextureRecord, B>(
   const scenes = new Set<DrawScene<R, B>>();
   const textures = new Map<Texture2D, R>();
   const projection = new Float32Array(4);
-  const last = { frame: 0, drawCalls: 0, visibleItems: 0, droppedShapes: 0, textureUploadBytes: 0, instanceUploadBytes: 0, cpuMs: 0 };
+  const last = { frame: 0, drawCalls: 0, passCount: 0, visibleItems: 0, droppedShapes: 0, textureUploadBytes: 0, instanceUploadBytes: 0, cpuMs: 0 };
   let textureUploadBytes = 0, destroyed = false;
   let cssWidth = canvas.width, cssHeight = canvas.height;
   let idleCapture: R | undefined;
@@ -207,11 +217,19 @@ function engineOn<R extends TextureRecord, B>(
 
   const engine: Engine2D = {
     backend: renderer.backend,
+    bloomMode: renderer.bloomMode,
+    setBloom(strength, radius = renderer.bloomRadius) {
+      checkOpen();
+      if (renderer.bloomMode === 'off') fail('2D bloom was not declared at engine creation');
+      checkBloomControls(strength, radius);
+      renderer.configureBloom(strength, radius);
+    },
     textureFormats: textureFormats2D,
     skippedBackends: Object.freeze(skipped.slice()),
     stats: {
       get frame() { return last.frame; },
       get drawCalls() { return last.drawCalls; },
+      get passCount() { return last.passCount; },
       get visibleItems() { return last.visibleItems; },
       get droppedShapes() { return last.droppedShapes; },
       get textureUploadBytes() { return last.textureUploadBytes; },
@@ -417,6 +435,7 @@ function engineOn<R extends TextureRecord, B>(
       last.frame++;
       last.cpuMs = performance.now() - started;
       last.drawCalls = drawScene.drawCalls;
+      last.passCount = renderer.passCount;
       last.visibleItems = drawScene.visible + drawScene.visibleShapes;
       last.droppedShapes = drawScene.droppedShapes;
       last.textureUploadBytes = textureUploadBytes;

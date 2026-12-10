@@ -60,7 +60,7 @@ The core dependency spine runs one way: `core` ← `gpu` ← `render` ← `engin
 
 Both factories choose a backend once, at creation (`backend: 'auto' | 'webgpu' | 'webgl2'`), and load that backend's renderer by dynamic import. Package entries and the WebGL 2 renderers (`src/render/gl/`, `shaders/gl/`, `src/2d/webgl2.ts`) load no WGSL module through static imports (checked), so what both 3D renderers share (feature words and variant numbers, the dynamic set, scene records) lives in modules without WGSL.
 
-The 2D entry uses `core` and `gpu` directly. It owns a canvas and submits one color pass, ordering visible quads by layer and creation order. Consecutive quads on the same texture share a draw. Its camera maps XY with +Y down into CSS pixels. [2D API](docs/reference/api/2d.md)
+The 2D entry uses `core` and `gpu` directly. Its optional bloom modules load the shared downsample and tent filters from `shaders` in the selected backend's shading language. The renderer owns a canvas and orders visible quads by layer and creation order. Consecutive quads on the same texture and blend mode share a draw. Bloom adds a separate filter and presentation chain. Its camera maps XY with +Y down into CSS pixels. [2D API](docs/reference/api/2d.md)
 
 `src/` never imports `node:` builtins, and `tools/` never touches browser-only globals. `src/asset/pack-format.ts` and `src/asset/vertex-streams.ts` are pure modules shared between runtime and Node packer so encoding matches bit for bit. `src/asset/` imports `src/render/content-types.ts` via `import type` only. `src/fx/` depends on `core`, `gpu`, `render`, and `shaders`, while `render` talks to `fx` only through structural hooks (`SceneEffects`, `LateDraws`) wired in `engine.ts`. `src/ui/anchors.ts` depends on `core` only.
 
