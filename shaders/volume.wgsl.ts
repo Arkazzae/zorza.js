@@ -4,7 +4,7 @@ import shadowSample from './shadow-sample.wgsl.ts';
 
 // Fixed-step Beer-Lambert transport. Distances along the normalised world ray
 // are in metres even after transforming the ray into the density box.
-export function volumeMarchWgsl(multisampled: boolean, shadows = false): string {
+export function volumeMarchWgsl(multisampled: boolean, shadows = false, localLights = false): string {
   const opaque = multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d';
   const depth = multisampled ? /* wgsl */ `
   var depth = 0.0;
@@ -13,8 +13,8 @@ export function volumeMarchWgsl(multisampled: boolean, shadows = false): string 
     depth = max(depth, textureLoad(opaqueDepth, pixel, i32(i)));
   }
   return depth;` : 'return textureLoad(opaqueDepth, pixel, 0);';
-  const cascadeCode = shadows ? FRAME_WGSL + LIGHTS_WGSL + /* wgsl */ `
-@group(0) @binding(7) var<uniform> frame: Frame;
+  const lighting = shadows || localLights ? FRAME_WGSL + LIGHTS_WGSL + '@group(0) @binding(7) var<uniform> frame: Frame;\n' : '';
+  const cascadeCode = shadows ? /* wgsl */ `
 @group(0) @binding(8) var shadowAtlas: texture_depth_2d_array;
 @group(0) @binding(9) var shadowSampler: sampler_comparison;
 ` + shadowSample : '';
@@ -25,8 +25,49 @@ export function volumeMarchWgsl(multisampled: boolean, shadows = false): string 
       sceneShadow = cascadeShadow(view, worldPoint, volume.sunDirection.xyz, volume.sunDirection.xyz, depth);
     }
 ` : '';
+  const localCode = localLights ? /* wgsl */ `
+@group(0) @binding(10) var<storage, read> localLightRecords: array<Light>;
+@group(0) @binding(11) var<storage, read> clusterGrid: array<vec2u>;
+@group(0) @binding(12) var<storage, read> clusterLights: array<u32>;
+
+fn localRange(pixel: vec2f, depth: f32) -> vec2u {
+  if (frame.clusterDims.w == 0u) { return vec2u(0u, frame.counts.x); }
+  let dims = frame.clusterDims.xyz;
+  let tile = min(vec2u(pixel * vec2f(dims.xy) * frame.viewport.zw), dims.xy - 1u);
+  let slice = u32(clamp(floor(log2(depth) * frame.clusterDepth.y + frame.clusterDepth.z), 0.0, f32(dims.z - 1u)));
+  return clusterGrid[(slice * dims.y + tile.y) * dims.x + tile.x];
+}
+
+fn volumeLocalLights(world: vec3f, viewRay: vec3f, pixel: vec2f, depth: f32, g: f32) -> vec3f {
+  let range = localRange(pixel, depth);
+  var sum = vec3f(0.0);
+  for (var i = 0u; i < range.y; i++) {
+    var index = range.x + i;
+    if (frame.clusterDims.w != 0u) { index = clusterLights[index]; }
+    let light = localLightRecords[index];
+    let delta = light.posRange.xyz - world;
+    let d2 = max(dot(delta, delta), 1e-4);
+    let r2 = light.posRange.w * light.posRange.w;
+    if (d2 >= r2) { continue; }
+    let L = delta * inverseSqrt(d2);
+    let spot = clamp(dot(-L, light.dir.xyz) * light.dir.w + light.color.w, 0.0, 1.0);
+    if (spot <= 0.0) { continue; }
+    let attenuation = 1.0 - (d2 / r2) * (d2 / r2);
+    let phase = (1.0 - g * g) * 0.0795774715 / pow(max(1e-6, 1.0 + g * g - 2.0 * g * dot(viewRay, L)), 1.5);
+    let layer = frame.layers[light.info.y >> 2u][light.info.y & 3u];
+    sum += light.color.rgb * (phase * attenuation * attenuation * spot * spot * layer / d2);
+  }
+  return sum;
+}
+` : '';
+  const updateLocal = localLights ? /* wgsl */ `
+    if (i % lightInterval == 0u) {
+      let depth = volume.march.w + t * dot(rayDirection, volume.cameraForward.xyz);
+      local = volumeLocalLights(worldPoint, rayDirection, vec2f(fullPixel) + 0.5, depth, g);
+    }
+` : '';
   return /* wgsl */ `
-${cascadeCode}
+${lighting}${cascadeCode}${localCode}
 struct Volume {
   inverseViewProjection: mat4x4f,
   worldToBox: mat4x4f,
@@ -139,16 +180,17 @@ struct Result {
   var scatter = vec3f(0.0);
   var transmittance = 1.0;
   ${shadows ? 'var sceneShadow = 1.0; let shadowInterval = max(1u, count / 8u);' : ''}
+  ${localLights ? 'var local = vec3f(0.0); let lightInterval = max(1u, count / max(1u, u32(volume.march.y)));' : ''}
   for (var i = 0u; i < count; i++) {
     let t = entry + ds * (f32(i) + dither);
     let boxPoint = boxOrigin + boxDirection * t;
     let worldPoint = origin + rayDirection * t;
-    ${updateShadow}
+    ${updateShadow}${updateLocal}
     let densitySample = sampleDensity(boxPoint, worldPoint);
     if (densitySample <= 0.0) { continue; }
     let sigma = densitySample * volume.scattering.w;
     let stepTransmittance = exp(-sigma * ds);
-    var illumination = ambient;
+    var illumination = ambient${localLights ? ' + local' : ''};
     if (volume.sunDirection.w > 0.0) {
       illumination += sun * sunTransmission(boxPoint, sunBox, worldPoint)${shadows ? " * sceneShadow" : ""};
     }

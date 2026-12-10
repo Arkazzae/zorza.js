@@ -29,6 +29,8 @@ export interface VolumeDesc extends VolumePose {
   detail?: VolumeDetail;
   /** Apply the first directional light's shadow cascades where the quality tier provides them. */
   receiveShadows?: boolean;
+  /** Illuminate the medium with the scene's point and spot lights. */
+  localLights?: boolean;
 }
 
 export interface VolumeDetail {
@@ -76,6 +78,7 @@ export class VolumeField<Texture extends DensityWriter> {
   /** The caller-owned detail controls, live between frames. */
   readonly detailSettings: VolumeDetail | null;
   readonly receiveShadows: boolean;
+  readonly localLights: boolean;
   /** Box-to-world includes half extents. Its columns give the three world half axes. */
   readonly box = mat4.create();
   /** World-to-grid, where the box runs from -1 to 1 on each axis. */
@@ -89,6 +92,7 @@ export class VolumeField<Texture extends DensityWriter> {
     this.detail = detail;
     this.detailSettings = desc.detail ?? null;
     this.receiveShadows = desc.receiveShadows === true;
+    this.localLights = desc.localLights === true;
     this.setPose(desc);
     this.setMedium(desc.medium);
   }

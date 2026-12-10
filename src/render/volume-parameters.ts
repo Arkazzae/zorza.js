@@ -1,4 +1,4 @@
-import { F_INV_VIEW_PROJ, F_PROJ, F_TIME, F_VIEW } from './frame-uniforms.ts';
+import { F_INV_VIEW_PROJ, F_PROJ, F_VIEW } from './frame-uniforms.ts';
 import { L_COLOR, L_DIR, L_INFO, LIGHT_FLOATS, type LightList } from './lights.ts';
 import type { Fog } from './fog.ts';
 import type { DensityWriter, VolumeField } from './volume-fields.ts';
@@ -19,6 +19,7 @@ export interface VolumeFrame {
   marchWidth: number;
   marchHeight: number;
   ambient: boolean;
+  ditherSeed: number;
   steps: number;
   lightSteps: number;
   near: number;
@@ -50,7 +51,7 @@ export function writeVolumeParameters(
   }
   out[56] = -frame.uniform[F_VIEW + 2]; out[57] = -frame.uniform[F_VIEW + 6]; out[58] = -frame.uniform[F_VIEW + 10];
   out[60] = frame.fullWidth; out[61] = frame.fullHeight; out[62] = frame.marchWidth; out[63] = frame.marchHeight;
-  out[64] = frame.steps; out[65] = frame.lightSteps; out[66] = (frame.uniform[F_TIME + 2] % 64) / 64; out[67] = frame.near;
+  out[64] = frame.steps; out[65] = frame.lightSteps; out[66] = frame.ditherSeed; out[67] = frame.near;
   const detail = field.detailSettings, scroll = detail?.scroll;
   const scale = detail?.scale ?? 0;
   out[68] = scroll ? scroll[0] % 1 || 0 : 0;

@@ -1,6 +1,6 @@
 import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { createEngine, lookAt, type Engine, type VolumeDesc } from '../../src/engine.ts';
+import { createEngine, lookAt, type Engine, type LightDesc, type VolumeDesc } from '../../src/engine.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
 const params = new URLSearchParams(location.search);
@@ -44,6 +44,42 @@ async function shadowFixture(engine: Engine, size: VolumeDesc['size']): Promise<
     check(`${i === 0 ? 'perspective' : 'orthographic'} volume cascade shaft`,
       pixels[i] > 170 && (tier === 'low' ? pixels[i] === pixels[i + 2] : pixels[i + 2] < pixels[i] * 0.65),
       { unshadowed: pixels[i], shadowed: pixels[i + 2] });
+  }
+}
+
+async function localLightFixture(engine: Engine, size: VolumeDesc['size']): Promise<void> {
+  const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 20, height: 5 });
+  for (const count of [4, 16, 64]) {
+    const lights: LightDesc[] = [
+      { kind: 'spot', position: [0, 0, 1.65], direction: [0, 0, -1], innerAngle: 0.11, outerAngle: 0.2, range: 3,
+        color: [1, 0.8, 0.5], intensity: 4, layer: 3 },
+    ];
+    for (let i = 1; i < count; i++) lights.push({ kind: 'point', position: [5 + i * 0.3, 0, -8], range: 0.6, intensity: 3 });
+    const scene = await engine.createScene({ meshes: [], lights }, {
+      lightCulling: 'clustered',
+      volumes: [{ size, position: [0, 0, 0], halfSize: [1, 1, 1], medium: { scattering: [1, 1, 1], extinction: 0.5 },
+        density: new Uint8Array(size.width * size.height * size.depth).fill(255), localLights: true }],
+    });
+    scene.clearColor.fill(0);
+    scene.envIntensity = 0;
+    const capture = (): Uint8ClampedArray => {
+      engine.frame(scene, camera, 0);
+      return readCanvas(canvas);
+    };
+    const center = (p: Uint8ClampedArray) => sample(p, canvas.width / 2, canvas.height / 2)[0];
+    scene.lightCulling = 'flat';
+    const flat = capture();
+    scene.lightCulling = 'clustered';
+    const clustered = capture();
+    const enabled = engine.stats.clustered;
+    scene.setLayerIntensity(3, 0);
+    const unlit = capture();
+    const cone = center(flat), clusteredCone = center(clustered), offCone = sample(flat, canvas.width / 2 + 38, canvas.height / 2)[0];
+    check(`${count} local lights: spot contributes only inside its cone and follows layer intensity`,
+      cone > 35 && cone < 230 && offCone < 10 && center(unlit) < 3, { cone, offCone, unlit: center(unlit) });
+    check(`${count} local lights: clustered and flat volume samples agree`,
+      Math.abs(cone - clusteredCone) <= 1 && (backend === 'webgl2' || enabled === 1), { flat: cone, clustered: clusteredCone, enabled });
+    scene.destroy();
   }
 }
 
@@ -98,6 +134,12 @@ async function main(): Promise<void> {
   if (engine.post.taa) check('volume frames used temporal antialiasing', engine.stats.taa.historyFrames > 0,
     { history: engine.stats.taa.historyFrames });
   if (params.has('shadow')) await shadowFixture(engine, size);
+  if (params.has('locals')) {
+    const taa = engine.post.taa;
+    engine.post.taa = false;
+    await localLightFixture(engine, size);
+    engine.post.taa = taa;
+  }
   lookAt(camera, 0, 0, 6, 0, 0, 0);
   harness.stats.checks = checks;
   harness.stats.backend = engine.backend;

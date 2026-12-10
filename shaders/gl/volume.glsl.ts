@@ -1,4 +1,6 @@
-import { FRAME_GLSL } from './common.glsl.ts';
+import { FRAME_GLSL, TABLE_GLSL } from './common.glsl.ts';
+import { LightStruct } from '../../src/render/lights.ts';
+import { glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
 import { SHADOW_SAMPLE_GLSL } from './shadow-sample.glsl.ts';
 
 export const VOLUME_VERTEX_GLSL: string = /* glsl */ `#version 300 es
@@ -8,7 +10,7 @@ void main() {
 }
 `;
 
-export function volumeMarchGlsl(sdr: boolean, shadows = false): string {
+export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = false): string {
   const updateShadow = shadows ? /* glsl */ `
     if (sunColor.w > 0.0 && i % shadowInterval == 0) {
       float depth = march.w + t * dot(rayDirection, cameraForward.xyz);
@@ -16,11 +18,33 @@ export function volumeMarchGlsl(sdr: boolean, shadows = false): string {
       sceneShadow = cascadeShadow(view, worldPoint, sunDirection.xyz, sunDirection.xyz, depth);
     }
 ` : '';
+  const localCode = localLights ? TABLE_GLSL + glslStruct(LightStruct) + /* glsl */ `
+uniform highp usampler2D localLightRecords;
+${glslTableReader(LightStruct, 'readVolumeLight', 'localLightRecords', 'uint')}
+vec3 volumeLocalLights(vec3 world, vec3 viewRay, float g) {
+  vec3 sum = vec3(0.0);
+  for (uint i = 0u; i < frame.counts.x; i++) {
+    Light light = readVolumeLight(i);
+    vec3 delta = light.posRange.xyz - world;
+    float d2 = max(dot(delta, delta), 1e-4);
+    float r2 = light.posRange.w * light.posRange.w;
+    if (d2 >= r2) continue;
+    vec3 L = delta * inversesqrt(d2);
+    float spot = clamp(dot(-L, light.dir.xyz) * light.dir.w + light.color.w, 0.0, 1.0);
+    if (spot <= 0.0) continue;
+    float attenuation = 1.0 - (d2 / r2) * (d2 / r2);
+    float phase = (1.0 - g * g) * 0.0795774715 / pow(max(1e-6, 1.0 + g * g - 2.0 * g * dot(viewRay, L)), 1.5);
+    float layer = frame.layers[light.info.y >> 2u][light.info.y & 3u];
+    sum += light.color.rgb * (phase * attenuation * attenuation * spot * spot * layer / d2);
+  }
+  return sum;
+}
+` : '';
   return /* glsl */ `#version 300 es
 precision highp float;
 precision highp int;
 
-${shadows ? FRAME_GLSL + SHADOW_SAMPLE_GLSL : ''}
+${shadows || localLights ? FRAME_GLSL : ''}${shadows ? SHADOW_SAMPLE_GLSL : ''}${localCode}
 layout(std140) uniform Volume {
   mat4 inverseViewProjection;
   mat4 worldToBox;
@@ -101,16 +125,18 @@ void main() {
   vec3 scatter = vec3(0.0);
   float transmittance = 1.0;
   ${shadows ? 'float sceneShadow = 1.0; int shadowInterval = max(1, count / 8);' : ''}
+  ${localLights ? 'vec3 local = vec3(0.0); int lightInterval = max(1, count / max(1, int(march.y)));' : ''}
   for (int i = 0; i < count; i++) {
     float t = entry + ds * (float(i) + dither);
     vec3 boxPoint = boxOrigin + boxDirection * t;
     vec3 worldPoint = origin + rayDirection * t;
     ${updateShadow}
+    ${localLights ? 'if (i % lightInterval == 0) local = volumeLocalLights(worldPoint, rayDirection, g);' : ''}
     float densitySample = sampleDensity(boxPoint, worldPoint);
     if (densitySample <= 0.0) continue;
     float sigma = densitySample * scattering.w;
     float stepTransmittance = exp(-sigma * ds);
-    vec3 illumination = ambientLight;
+    vec3 illumination = ambientLight${localLights ? ' + local' : ''};
     if (sunDirection.w > 0.0) illumination += sun * sunTransmission(boxPoint, sunBox, worldPoint)${shadows ? " * sceneShadow" : ""};
     vec3 source = scattering.xyz * illumination * sigma + emission.xyz * densitySample;
     float integral = sigma > 1e-5 ? (1.0 - stepTransmittance) / sigma : ds;
