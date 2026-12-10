@@ -27,6 +27,13 @@ function blend(layers: [number, number, number, number][]): number[] {
 
 async function main(): Promise<void> {
   const engine = await createEngine2D(canvas, { backend, onError: (m) => { throw new Error(m); } });
+  const timing = new URLSearchParams(location.search).get('timings');
+  if (timing === 'engine' || timing === 'canvas2d') {
+    harness.stats.cameraTiming = await timeCameras(engine, canvas, timing);
+    finishChecks();
+    requestAnimationFrame(tick);
+    return;
+  }
   check('backend', engine.backend === backend, { asked: backend, started: engine.backend });
   const probes: Record<string, number[]> = {};
   const scene = engine.createScene({ spriteCapacity: 16, lineCapacity: 2, clearColor: [0, 0, 0] });
@@ -138,10 +145,14 @@ async function main(): Promise<void> {
   check('nothing compiled late, no GPU error', engine.stats.lateCompiles === 0 && engine.stats.gpuErrors === 0, { late: engine.stats.lateCompiles, gpu: engine.stats.gpuErrors });
   harness.stats.probes = JSON.stringify(probes);
   harness.stats.backend = engine.backend;
-  if (new URLSearchParams(location.search).get('timings') === '1') harness.stats.cameraTiming = JSON.stringify(timeCameras(engine, canvas));
+  if (timing === '1') harness.stats.cameraTiming = JSON.stringify(await timeCameras(engine, canvas));
   finishChecks();
-  const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;
-  const tick = (): void => { h.frame++; requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
 }
+
+function tick(): void {
+  harness.frame++;
+  requestAnimationFrame(tick);
+}
+
 main().catch((e: unknown) => { (globalThis as unknown as { __zorza: { error: string | null } }).__zorza.error = e instanceof Error ? `${e.message}\n${e.stack}` : String(e); });

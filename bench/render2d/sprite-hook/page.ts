@@ -1,0 +1,194 @@
+import { createEngine2D, type BackendPreference } from '../../../src/2d/index.ts';
+import { fail, finishChecks, frames, harness, readCanvas } from '../../../examples/lifecycle/harness.ts';
+import { installGpuTimer } from '../../harness/gpu-timer.ts';
+
+const args = new URLSearchParams(location.search);
+const backend = (args.get('backend') ?? 'webgpu') as BackendPreference;
+const mode = args.get('timings') ?? 'engine';
+const width = 896, height = 504, count = width * height, sourceFrames = 12;
+const canvas = document.querySelector('canvas')!;
+const input = Array.from({ length: sourceFrames }, (_, frame) => {
+  const values = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    const x = i % width, y = Math.floor(i / width);
+    values[i] = ((x * 3 + y * 5 + frame) & 31) / 32;
+  }
+  return values;
+});
+const sample = `let p = vec2i(uv * vec2f(textureDimensions(field)));
+let value = textureLoad(field, p, 0).r;
+let contour = step(0.5, fract(value * 8.0));
+return vec4f(contour, 0.0, 1.0 - contour, 1.0);`;
+const wgsl = `
+@group(0) @binding(0) var field: texture_2d<f32>;
+struct Vertex { @builtin(position) position: vec4f, @location(0) uv: vec2f }
+@vertex fn vertex(@location(0) aPosition: vec2f, @location(1) aUV: vec2f) -> Vertex {
+  return Vertex(vec4f(aPosition, 0.0, 1.0), aUV);
+}
+@fragment fn fragment(in: Vertex) -> @location(0) vec4f {
+  let uv = in.uv;
+  ${sample}
+}`;
+const glVertex = `#version 300 es
+in vec2 aPosition;
+in vec2 aUV;
+out vec2 uv;
+void main() { gl_Position = vec4(aPosition, 0.0, 1.0); uv = aUV; }
+`;
+const glFragment = `#version 300 es
+precision highp float;
+uniform highp sampler2D field;
+in vec2 uv;
+out vec4 color;
+void main() {
+  ivec2 p = ivec2(uv * vec2(textureSize(field, 0)));
+  float value = texelFetch(field, p, 0).r;
+  float contour = step(0.5, fract(value * 8.0));
+  color = vec4(contour, 0.0, 1.0 - contour, 1.0);
+}
+`;
+
+async function glTimings(gl: WebGL2RenderingContext, update: (i: number) => void, paint: () => void): Promise<number[]> {
+  const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  if (!ext) return [];
+  const queries: WebGLQuery[] = [];
+  let tick = 0;
+  try {
+    await frames(() => {
+      const query = gl.createQuery();
+      if (!query) return false;
+      queries.push(query);
+      update(tick % sourceFrames);
+      gl.beginQuery(ext.TIME_ELAPSED_EXT, query);
+      paint();
+      gl.endQuery(ext.TIME_ELAPSED_EXT);
+      return ++tick < 24;
+    });
+    let poll = 0;
+    await frames(() => ++poll < 60 && queries.some(query => !gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)));
+    if (gl.getParameter(ext.GPU_DISJOINT_EXT)) return [];
+    return queries.flatMap(query => gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)
+      ? Number(gl.getQueryParameter(query, gl.QUERY_RESULT)) / 1e6 : []);
+  } finally {
+    for (const query of queries) gl.deleteQuery(query);
+  }
+}
+
+async function main(): Promise<void> {
+  const timer = backend === 'webgpu' && mode !== 'canvas2d' ? installGpuTimer() : null;
+  if (timer) timer.captureViews = false;
+  const image = new ImageData(width, height), packedPixels = new Uint32Array(image.data.buffer);
+  const bytes = new Uint8Array(image.data.buffer);
+  function paintOnCpu(frame: number): void {
+    const data = input[frame];
+    for (let i = 0; i < count; i++) packedPixels[i] = (data[i] * 16 & 1) === 0 ? 0xffff0000 : 0xff0000ff;
+  }
+
+  let update: (frame: number) => void, paint: () => void, dispose: () => void;
+  let observed = mode === 'canvas2d' ? 'canvas2d' : backend;
+  if (mode === 'canvas2d') {
+    canvas.width = width; canvas.height = height;
+    const context = canvas.getContext('2d', { alpha: false })!;
+    update = paintOnCpu;
+    paint = () => context.putImageData(image, 0, 0);
+    dispose = () => {};
+  } else if (mode === 'pixi') {
+    const module = './pixi.min.mjs';
+    const { BufferImageSource, Container, Mesh, MeshGeometry, Shader, WebGLRenderer, WebGPURenderer } = await import(module);
+    const renderer = backend === 'webgpu' ? new WebGPURenderer() : new WebGLRenderer();
+    await renderer.init({ canvas, width, height, resolution: 1, antialias: false, backgroundAlpha: 1 });
+    const scene = new Container();
+    const source = new BufferImageSource({ resource: input[0], width, height, format: 'r32float', scaleMode: 'nearest' });
+    const shader = Shader.from({
+      gpu: {
+        vertex: { source: wgsl, entryPoint: 'vertex' }, fragment: { source: wgsl, entryPoint: 'fragment' },
+        gpuLayout: [[{ binding: 0, visibility: 2, texture: { sampleType: 'unfilterable-float' } }]],
+      },
+      gl: { vertex: glVertex, fragment: glFragment },
+      resources: { field: source },
+    });
+    scene.addChild(new Mesh({
+      geometry: new MeshGeometry({
+        positions: new Float32Array([-1, 1, 1, 1, 1, -1, -1, -1]),
+        uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+      }),
+      shader,
+    }));
+    update = frame => { source.resource = input[frame]; source.update(); };
+    paint = () => renderer.render(scene);
+    dispose = () => renderer.destroy();
+  } else {
+    const engine = await createEngine2D(canvas, {
+      backend, onError: message => { throw new Error(message); },
+      spriteHooks: [{ name: 'contour', sourceFormat: 'r32float',
+        wgsl: `fn sprite(i: SpriteHookIn) -> vec4f { let uv = i.uv; ${sample.replaceAll('field', 'source')} }` }],
+    });
+    observed = engine.backend;
+    engine.resize(width, height);
+    const camera = engine.createCamera({ x: width / 2, y: height / 2 });
+    const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 1 });
+    const texture = engine.createTexture({ width, height, format: 'r32float' });
+    scene.addSprite({ texture, hook: { name: 'contour' } });
+    update = frame => engine.writeTexture(texture, input[frame]);
+    paint = () => engine.render(scene, camera);
+    dispose = () => {
+      if (engine.stats.gpuErrors || engine.stats.lateCompiles) throw new Error('Zorza reported GPU errors or late compiles');
+      engine.destroy();
+    };
+  }
+
+  const start = performance.now();
+  update(0); paint();
+  const firstDrawMs = performance.now() - start;
+  const cpu: number[] = [], intervals: number[] = [];
+  let previous = 0, tick = 0, firstFrameMs = 0;
+  let result: Uint8ClampedArray | undefined;
+  await frames(now => {
+    const startDraw = performance.now();
+    if (tick === 0) firstFrameMs = startDraw - start;
+    update(tick % sourceFrames); paint();
+    if (tick >= 24) {
+      cpu.push(performance.now() - startDraw);
+      intervals.push(now - previous);
+    }
+    previous = now;
+    if (tick === 95) result = readCanvas(canvas);
+    return tick++ < 95;
+  });
+  paintOnCpu(95 % sourceFrames);
+  let maxDiff = 0;
+  for (let i = 0; i < bytes.length; i++) maxDiff = Math.max(maxDiff, Math.abs(bytes[i] - result![i]));
+  if (maxDiff) throw new Error(`contour raster differs by ${maxDiff}`);
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(result!)));
+  let timings: readonly number[] = [];
+  const gl = backend === 'webgl2' && mode !== 'canvas2d' ? canvas.getContext('webgl2') : null;
+  const info = gl?.getExtension('WEBGL_debug_renderer_info');
+  const glRenderer = gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null;
+  if (timer?.available) {
+    timer.beginWindow();
+    let frame = 0;
+    await frames(() => {
+      update(frame % sourceFrames);
+      timer.beginFrame(frame);
+      paint();
+      timer.endFrame();
+      return ++frame < 24;
+    });
+    await timer.drain();
+    timings = timer.busy;
+  } else if (gl) timings = await glTimings(gl, update, paint);
+  const percentile = (values: readonly number[], p: number): number | undefined =>
+    values.slice().sort((a, b) => a - b)[Math.ceil(values.length * p) - 1];
+
+  dispose();
+  harness.stats.hookTiming = {
+    mode, backend: observed, glRenderer, firstDrawMs, firstFrameMs, maxDiff,
+    hash: Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join(''),
+    frameP99Ms: percentile(intervals, 0.99), cpuMeanMs: cpu.reduce((sum, item) => sum + item, 0) / cpu.length,
+    cpuP99Ms: percentile(cpu, 0.99), gpuMs: percentile(timings, 0.5), gpuSamples: timings.length,
+  };
+  finishChecks();
+  const animate = (): void => { harness.frame++; requestAnimationFrame(animate); };
+  requestAnimationFrame(animate);
+}
+main().catch(error => fail(String(error)));

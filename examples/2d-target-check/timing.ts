@@ -13,6 +13,7 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
       pixels[o + 2] = 60; pixels[o + 3] = 255;
     }
   }
+  let observedBackend: string = mode === 'canvas2d' ? 'canvas2d' : backend;
   let draw: () => void, capture: () => Promise<Uint8Array | Uint8ClampedArray>, dispose: () => void;
   if (mode === 'pixi') {
     // The pinned benchmark dependency is copied beside this file by the runner.
@@ -63,6 +64,7 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
     dispose = () => {};
   } else {
     const engine = await createEngine2D(canvas, { backend, onError: message => { throw new Error(message); } });
+    observedBackend = engine.backend;
     const scene = engine.createScene(), output = engine.createScene();
     const board = engine.createTexture({ width, height, data: pixels });
     const first = engine.createRenderTarget(half, height), second = engine.createRenderTarget(half, height);
@@ -91,9 +93,11 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
   let pending: Promise<Uint8Array | Uint8ClampedArray> | undefined;
   let frameCaptures = 0;
   let readbackError: unknown;
+  let firstFrameMs = 0;
   const cpu: number[] = [], intervals: number[] = [], captures: number[] = [];
   await frames(now => {
     const start = performance.now();
+    if (tick === 0) firstFrameMs = start - firstStarted;
     draw();
     if (tick >= 24) {
       cpu.push(performance.now() - start);
@@ -117,13 +121,16 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
   if (frameCaptures !== 4) throw new Error(`expected 4 completed timed captures, got ${frameCaptures}`);
   const result = await capture();
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(result)));
+  const gl = backend === 'webgl2' && mode !== 'canvas2d' ? canvas.getContext('webgl2') : null;
+  const info = gl?.getExtension('WEBGL_debug_renderer_info');
+  const glRenderer = gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null;
   dispose();
   const percentile = (values: number[], value: number): number => {
     values.sort((a, b) => a - b);
     return values[Math.ceil(values.length * value) - 1];
   };
   return {
-    mode, backend, width, height, firstDrawMs, captures, hash: Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join(''),
+    mode, backend: observedBackend, glRenderer, width, height, firstDrawMs, firstFrameMs, captures, hash: Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join(''),
     frameP99Ms: percentile(intervals, 0.99), cpuMeanMs: cpu.reduce((sum, item) => sum + item, 0) / cpu.length,
     cpuP99Ms: percentile(cpu, 0.99),
   };
