@@ -526,7 +526,7 @@ export const FORWARD_SPECULAR_EDITS: readonly (readonly [string, string, number]
 ];
 
 /** `text` with each [anchor, replacement, occurrences] of `edits` made; fails unless every anchor occurs as listed. */
-function editText(text: string, edits: readonly (readonly [string, string, number])[], what: string): string {
+export function editText(text: string, edits: readonly (readonly [string, string, number])[], what: string): string {
   for (const [anchor, replacement, count] of edits) {
     const parts = text.split(anchor);
     if (parts.length !== count + 1) {

@@ -338,7 +338,8 @@ function executeSplit(
   pass.volumes?.draw(encoder, t, true);
   const b = encoder.beginRenderPass(pass.descB);
   setSceneViewport(b, t);
-  const group = pass.captureOpaque ? pass.targetsGroup : null;
+  const group = !pass.captureOpaque ? null
+    : pass.volumes?.glassGroup?.(pass.targetsView!, pass.targetsSampler!) ?? pass.targetsGroup;
   if (group !== null) b.setBindGroup(3, group);
   if (!pass.skipBlended) {
     // The glass first: solids that read opaqueColor and write depth, so a blended item behind a pane is hidden.

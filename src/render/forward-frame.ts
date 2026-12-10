@@ -26,6 +26,8 @@ export const FRAME_ENV_LEGACY = 16;
  * a scene that can draw this way has no blended item (direct-pass.ts directScene).
  */
 export const FRAME_DIRECT = 32;
+/** Glass in this scene samples the volume transport targets between the two main passes. */
+export const FRAME_VOLUME_GLASS = 64;
 
 /**
  * The frame set of a typical scene: up to 64 lights (a cluster grid), a light that casts, no lightmaps and the default

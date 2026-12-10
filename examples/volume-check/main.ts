@@ -83,6 +83,42 @@ async function localLightFixture(engine: Engine, size: VolumeDesc['size']): Prom
   }
 }
 
+async function glassFixture(engine: Engine, size: VolumeDesc['size']): Promise<void> {
+  const shape = box(1, 1, 0.02);
+  const paneMaterial = (roughnessFactor: number) => ({
+    name: roughnessFactor < 0.1 ? 'clear pane' : 'rough pane', roughnessFactor, ior: 1.01, glass: {
+      transmissionFactor: 1, thicknessFactor: 0.2, attenuationColor: [0.2, 0.2, 0.2], attenuationDistance: 0.2,
+    },
+  });
+  const scene = await engine.createScene({
+    meshes: [buildMesh({ name: 'pane', positions: shape.positions, indices: shape.indices, normals: shape.normals })],
+    materials: [paneMaterial(0.01), paneMaterial(0.5)],
+  }, {
+    ambient: { sky: [0, 0, 0], ground: [0, 0, 0] },
+    volumes: [{ size, position: [0, 0, 0], halfSize: [1, 1, 1], glass: true,
+      density: new Uint8Array(size.width * size.height * size.depth).fill(255),
+      medium: { scattering: [0, 0, 0], extinction: 0.6, emission: [0.5, 0, 0] } }],
+  });
+  scene.clearColor.fill(0);
+  scene.envIntensity = 0;
+  const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 20 });
+  check('volume reports glass support', scene.volumeCaps?.glass === true, { glass: scene.volumeCaps?.glass ?? false });
+  let frame = 0;
+  for (const [material, label] of ['clear', 'rough'].entries()) {
+    const pane = scene.spawn(0, { materials: [material] });
+    const samples = [];
+    for (const z of [1.3, 0, -1.3]) {
+      scene.setPosition(pane, 0, 0, z);
+      engine.frame(scene, camera, frame++ * 16);
+      samples.push(sample(readCanvas(canvas), canvas.width / 2, canvas.height / 2)[0]);
+    }
+    check(`volume transport through ${label} glass follows front, middle and back of the ray`,
+      samples[0] > 45 && samples[1] > samples[0] + 25 && samples[2] > samples[1] + 10, { samples: JSON.stringify(samples) });
+    scene.despawn(pane);
+  }
+  scene.destroy();
+}
+
 async function main(): Promise<void> {
   const engine = await createEngine(canvas, { tier, backend, fixedDt: 1 / 60 });
   engine.post.directOutput = false;
@@ -129,17 +165,18 @@ async function main(): Promise<void> {
   if (engine.post.taa) engine.frame(scene, camera, frame++ * 16);
   const inside = sample(readCanvas(canvas), canvas.width / 2, canvas.height / 2);
   check('camera inside the volume', inside[0] > 130 && inside[0] < 180, { r: inside[0] });
-  check('zero GPU errors and late compiles', engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0,
-    { errors: engine.stats.gpuErrors, late: engine.stats.lateCompiles });
   if (engine.post.taa) check('volume frames used temporal antialiasing', engine.stats.taa.historyFrames > 0,
     { history: engine.stats.taa.historyFrames });
   if (params.has('shadow')) await shadowFixture(engine, size);
+  if (params.has('glass')) await glassFixture(engine, size);
   if (params.has('locals')) {
     const taa = engine.post.taa;
     engine.post.taa = false;
     await localLightFixture(engine, size);
     engine.post.taa = taa;
   }
+  check('zero GPU errors and late compiles', engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0,
+    { errors: engine.stats.gpuErrors, late: engine.stats.lateCompiles });
   lookAt(camera, 0, 0, 6, 0, 0, 0);
   harness.stats.checks = checks;
   harness.stats.backend = engine.backend;

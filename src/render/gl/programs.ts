@@ -94,6 +94,7 @@ export interface GlVariant {
   readonly mirror: boolean;
   /** Premultiplied blending, no depth writes. */
   readonly blend: boolean;
+  readonly volumeGlass?: boolean;
   /** Its casters' shadow depth program: null for blended variants (they cast none) and on a tier without shadow maps. */
   readonly depth: GlDepthProgram | null;
   /** The hook a custom variant names (its draws bind the hook's attribute stream, gl/scene.ts bindVao), else null. */
@@ -106,6 +107,7 @@ export interface GlPrograms {
   readonly parallel: boolean;
   /** The scene target is 8-bit: the forward programs write the compressed range (forward.glsl.ts RANGE_COMPRESSED). */
   readonly rangeCompressed: boolean;
+  readonly volumeDivisor: number;
   readonly layouts: readonly GlVertexLayout[];
   /** The tier has shadow maps: variants that can cast link their depth programs. */
   readonly shadows: boolean;
@@ -133,17 +135,26 @@ export interface GlPrograms {
   impostorText: ((vertex: string, fragment: string) => { vertex: string; fragment: string }) | null;
   /** Programs linked so far (stats.pipelines). */
   linked: number;
+  volumeGlass?: typeof import('../../../shaders/gl/volume-glass.glsl.ts');
+  volumeVariants?: GlVariant[];
+  volumeCustomVariants?: GlVariant[];
 }
 
-export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: boolean, shadows: boolean, parallel = false): GlPrograms {
+export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: boolean, shadows: boolean, parallel = false, volumeDivisor = 2): GlPrograms {
   return {
-    gl, parallel, rangeCompressed, shadows, layouts: [glVertexLayout('static'), glVertexLayout('skinned')], forward: new Map(), depth: new Map(), variants: [], customVariants: [],
+    gl, parallel, rangeCompressed, shadows, volumeDivisor, layouts: [glVertexLayout('static'), glVertexLayout('skinned')], forward: new Map(), depth: new Map(), variants: [], customVariants: [],
     glassMip: null, hooks: createHookRegistry(), particles: new Map(), impostorText: null, linked: 0,
   };
 }
 
+export function glVariantTable(p: GlPrograms, custom: boolean, volumeGlass = false): GlVariant[] {
+  return volumeGlass
+    ? custom ? p.volumeCustomVariants ??= [] : p.volumeVariants ??= []
+    : custom ? p.customVariants : p.variants;
+}
+
 /** The program a word draws with. An unlit one samples its base colour only: its other textures change nothing. */
-export function optionsOf(word: number, layout: number, alpha: number, customEnvironment = false): ForwardGlslOptions {
+export function optionsOf(word: number, layout: number, alpha: number, customEnvironment = false, volumeGlass = false): ForwardGlslOptions {
   const unlit = (word & UNLIT) !== 0, lit = !unlit, specular = (word & FEATURE_SPECULAR) >> FEATURE_SPECULAR_SHIFT;
   // An unlit material is never glass (materials.ts hasGlass). An impostor reads its normal-depth atlas in the ORM slot,
   // lit or not (shaders/gl/impostor-draw.glsl.ts).
@@ -162,7 +173,7 @@ export function optionsOf(word: number, layout: number, alpha: number, customEnv
     specular: lit && (specular !== 0 || glass),
     mapSpecular: lit && (specular === SPECULAR_WEIGHT_MAP || specular === SPECULAR_BOTH_MAPS),
     mapSpecularColor: lit && (specular === SPECULAR_COLOR_MAP || specular === SPECULAR_BOTH_MAPS),
-    glass, mapTransmission: glass && (word & FEATURE_TRANSMISSION_MAP) !== 0, mapThickness: glass && (word & FEATURE_THICKNESS_MAP) !== 0,
+    glass, volumeGlass: glass && volumeGlass && (word & FEATURE_GLASS_FALLBACK) === 0, mapTransmission: glass && (word & FEATURE_TRANSMISSION_MAP) !== 0, mapThickness: glass && (word & FEATURE_THICKNESS_MAP) !== 0,
     dispersion: glass && (word & FEATURE_DISPERSION) !== 0, glassFallback: glass && (word & FEATURE_GLASS_FALLBACK) !== 0,
     // KHR_materials_clearcoat (materials.ts clearcoatFeatures: lit materials only, never glass).
     clearcoat: lit && (word & FEATURE_CLEARCOAT) !== 0, mapClearcoat: lit && (word & FEATURE_CLEARCOAT_MAP) !== 0,
@@ -218,11 +229,13 @@ const IMPOSTOR_TEXT = MAX_HOOKS + 1;
 
 /** A program's key: forwardKey's bits, and above them the hook's id or IMPOSTOR_TEXT (0 for neither). */
 export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number {
-  return forwardKey(o) + (hook !== null ? hook.id : o.impostor === true ? IMPOSTOR_TEXT : 0) * 2 ** 32;
+  return forwardKey(o) + (hook !== null ? hook.id : o.impostor === true ? IMPOSTOR_TEXT : 0) * 2 ** 32 + (o.volumeGlass ? 2 ** 44 : 0);
 }
 
 function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null): StartedProgram {
-  const vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), fragment = forwardFragmentGlsl(o, p.rangeCompressed);
+  const vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl);
+  const base = forwardFragmentGlsl(o, p.rangeCompressed);
+  const fragment = o.volumeGlass ? p.volumeGlass!.volumeGlassGlsl(base) : base;
   // A hooked text, or an impostor's (impostorText, set by the scene that draws one before its variants start); never both.
   const texts = hook !== null ? glHookTools().gl.hookForwardGlsl(vertex, fragment, hook)
     : o.impostor === true ? p.impostorText!(vertex, fragment) : { vertex, fragment };
@@ -263,6 +276,7 @@ function finishForward(p: GlPrograms, s: StartedProgram, hook: HookDef | null = 
   const block = gl.getUniformBlockIndex(program, FrameStruct.name);
   if (block !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, block, FRAME_BINDING);
   bindSamplers(gl, program);
+  p.volumeGlass?.bindGlVolumeGlass(gl, program, p.volumeDivisor);
   bindHookTextures(gl, program, hook);
   const firstInstance = gl.getUniformLocation(program, 'firstInstance') ?? fail(`${label}: the program has no firstInstance uniform`);
   return { program, firstInstance, stretchBase: gl.getUniformLocation(program, 'stretchBase'), baseVertex: gl.getUniformLocation(program, 'baseVertex') };
@@ -292,7 +306,7 @@ interface VariantPlan {
   readonly depthHook: HookDef | null;
 }
 
-function planVariant(p: GlPrograms, features: FeatureTable, variant: number, where: string, custom: boolean): VariantPlan {
+function planVariant(p: GlPrograms, features: FeatureTable, variant: number, where: string, custom: boolean, volumeGlass: boolean): VariantPlan {
   const word = variantWord(features, variant), base = variant % BASE_VARIANTS;
   const problem = unsupportedFeatures(word);
   if (problem !== null) fail(`${where} needs ${problem}, which the WebGL 2 renderer does not draw yet; use the WebGPU backend for it`);
@@ -308,7 +322,7 @@ function planVariant(p: GlPrograms, features: FeatureTable, variant: number, whe
   // depth program otherwise. One that casts runs its vertex function there too; a surface function does not reach it.
   const casts = depth !== null && (hook === null || hook.castShadows);
   const depthHook = casts && hook !== null && hook.vertex ? hook : null;
-  return { layout, alpha, doubleSided, word, forward: optionsOf(word, layout, alpha, custom), depth: casts ? depth : null, hook, depthHook };
+  return { layout, alpha, doubleSided, word, forward: optionsOf(word, layout, alpha, custom, volumeGlass), depth: casts ? depth : null, hook, depthHook };
 }
 
 /**
@@ -316,11 +330,11 @@ function planVariant(p: GlPrograms, features: FeatureTable, variant: number, whe
  * same keys needed them before. Load time: fails, naming `where`, for a word the renderer cannot draw. A scene's
  * load links its variants as a batch first (startVariants), so this finds their programs made.
  */
-export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: number, where: string, custom = false): GlVariant {
-  const table = custom ? p.customVariants : p.variants;
+export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: number, where: string, custom = false, volumeGlass = false): GlVariant {
+  const table = glVariantTable(p, custom, volumeGlass);
   const known = table[variant];
   if (known !== undefined) return known;
-  const plan = planVariant(p, features, variant, where, custom);
+  const plan = planVariant(p, features, variant, where, custom, volumeGlass);
   const key = programKey(plan.forward, plan.hook);
   let program = p.forward.get(key);
   if (program === undefined) {
@@ -338,7 +352,7 @@ export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: nu
   }
   const v: GlVariant = {
     program, layout: plan.layout, cull: plan.doubleSided === 0, mirror: (plan.word & FEATURE_MIRROR) !== 0, blend: plan.alpha === ALPHA_BLEND, depth,
-    hook: plan.hook,
+    hook: plan.hook, volumeGlass: plan.forward.volumeGlass,
   };
   table[variant] = v;
   return v;
@@ -366,10 +380,10 @@ export interface GlProgramBatch {
  * the load fails first.
  */
 export function startVariants(
-  p: GlPrograms, features: FeatureTable, variants: readonly number[], where: string, custom = false, glassMip = false,
+  p: GlPrograms, features: FeatureTable, variants: readonly number[], where: string, custom = false, glassMip = false, volumeGlass = false,
 ): GlProgramBatch {
-  const table = custom ? p.customVariants : p.variants;
-  const plans = variants.filter(v => table[v] === undefined).map(v => planVariant(p, features, v, where, custom));
+  const table = glVariantTable(p, custom, volumeGlass);
+  const plans = variants.filter(v => table[v] === undefined).map(v => planVariant(p, features, v, where, custom, volumeGlass));
   const batch: GlProgramBatch = { forward: [], depth: [], others: [], glassMip: null, variantsDone: false, othersDone: false };
   const forwardKeys = new Set<number>(), depthKeys = new Set<number>();
   try {

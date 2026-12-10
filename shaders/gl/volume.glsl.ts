@@ -10,7 +10,7 @@ void main() {
 }
 `;
 
-export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = false): string {
+export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = false, coverage = false): string {
   const updateShadow = shadows ? /* glsl */ `
     if (sunColor.w > 0.0 && i % shadowInterval == 0) {
       float depth = march.w + t * dot(rayDirection, cameraForward.xyz);
@@ -150,7 +150,7 @@ void main() {
   scattered = vec4(scatter, 1.0 - transmittance);
   // Keep opaque depth in 16 bits even on the guaranteed RGBA8 path.
   float packedDepth = floor(stopDepth * 65535.0 + 0.5);
-  depths = ${sdr ? 'vec4(floor(packedDepth / 256.0) / 255.0, mod(packedDepth, 256.0) / 255.0, 0.0, 1.0)' : 'vec4(stopDepth, entry, exit, 1.0)'};
+  depths = ${sdr ? 'vec4(floor(packedDepth / 256.0) / 255.0, mod(packedDepth, 256.0) / 255.0, 0.0, 1.0)' : coverage ? 'vec4(stopDepth, entry, exit, dot(rayDirection, cameraForward.xyz))' : 'vec4(stopDepth, entry, exit, 1.0)'};
 }
 `;
 }
@@ -231,3 +231,21 @@ void main() {
 }
 `;
 }
+
+
+/** Accumulates one marched field into the low-resolution transport buffers. */
+export const VOLUME_COVERAGE_GLSL: string = /* glsl */ `#version 300 es
+precision highp float;
+uniform highp sampler2D volumeColor;
+uniform highp sampler2D volumeDepth;
+uniform float nearDepth;
+layout(location = 0) out vec4 radiance;
+layout(location = 1) out vec4 interval;
+void main() {
+  ivec2 pixel = ivec2(gl_FragCoord.xy);
+  vec4 meta = texelFetch(volumeDepth, pixel, 0);
+  radiance = texelFetch(volumeColor, pixel, 0);
+  interval = meta.w == 0.0 ? vec4(-65504.0, 0.0, 0.0, 0.0)
+    : vec4(-(nearDepth + meta.y * meta.w), nearDepth + meta.z * meta.w, 0.0, 0.0);
+}
+`;
