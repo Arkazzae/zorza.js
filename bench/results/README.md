@@ -1,5 +1,11 @@
 # Published benchmark results
 
+## 0.7.0 on Apple M5, in progress
+
+| Workload | Result |
+| --- | --- |
+| [Fixed-rate stepping](070-m2-stepper.md) | Node and Chrome trace parity, including workers. The Node timing and heap probe are recorded. The release timing gate is pending. |
+
 ## 0.6.0 on Apple M5, in progress
 
 | Workload | Result |
