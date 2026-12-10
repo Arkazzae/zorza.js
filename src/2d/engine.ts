@@ -7,6 +7,7 @@ import { createMemory, releaseScope } from '../gpu/resources.ts';
 import { Camera2D, checkBounds, clampOrigin, constrainOrigin, finite32, screenOffset,
   type CameraBounds2D, type CameraFitOptions2D, type CameraOptions2D, type Point2D } from './camera.ts';
 import type { Renderer2D } from './renderer.ts';
+import { blendCode, SHAPE_BYTES, ShapeBatch } from './shapes.ts';
 import { DrawScene, QUAD_BYTES, validColor, type Pixels2D, type Scene2D, type SceneOptions2D, type Texture2D,
   type Region2D, type TextureOptions2D, type TextureRecord } from './scene.ts';
 
@@ -40,6 +41,7 @@ export interface Stats2D {
   readonly frame: number;
   readonly drawCalls: number;
   readonly visibleItems: number;
+  readonly droppedShapes: number;
   readonly textureUploadBytes: number;
   readonly instanceUploadBytes: number;
   readonly cpuMs: number;
@@ -137,7 +139,7 @@ function engineOn<R extends TextureRecord, B>(
   const scenes = new Set<DrawScene<R, B>>();
   const textures = new Map<Texture2D, R>();
   const projection = new Float32Array(4);
-  const last = { frame: 0, drawCalls: 0, visibleItems: 0, textureUploadBytes: 0, instanceUploadBytes: 0, cpuMs: 0 };
+  const last = { frame: 0, drawCalls: 0, visibleItems: 0, droppedShapes: 0, textureUploadBytes: 0, instanceUploadBytes: 0, cpuMs: 0 };
   let textureUploadBytes = 0, destroyed = false;
   let cssWidth = canvas.width, cssHeight = canvas.height;
   let idleCapture: R | undefined;
@@ -197,8 +199,8 @@ function engineOn<R extends TextureRecord, B>(
     projection[2] = 2 * x / width - 1; projection[3] = 1 - 2 * y / height;
     const changed = scene.prepare(-x / zoom, -y / zoom, (width - x) / zoom, (height - y) / zoom);
     const upload = changed ? scene.visible * QUAD_BYTES : 0;
-    renderer.draw(scene, projection, upload, last.frame + 1, target);
-    return upload;
+    const pixelWorld = scene.shapeStream ? width / (pixelsX * zoom) : undefined;
+    return upload + renderer.draw(scene, projection, upload, last.frame + 1, target, pixelWorld);
   }
 
   return {
@@ -208,6 +210,7 @@ function engineOn<R extends TextureRecord, B>(
       get frame() { return last.frame; },
       get drawCalls() { return last.drawCalls; },
       get visibleItems() { return last.visibleItems; },
+      get droppedShapes() { return last.droppedShapes; },
       get textureUploadBytes() { return last.textureUploadBytes; },
       get instanceUploadBytes() { return last.instanceUploadBytes; },
       get cpuMs() { return last.cpuMs; },
@@ -226,19 +229,46 @@ function engineOn<R extends TextureRecord, B>(
       checkOpen();
       return new Camera2D(cameraOptions);
     },
-    createScene({ spriteCapacity = 1024, lineCapacity = 128, clearColor = [0, 0, 0] } = {}) {
+    createScene({
+      spriteCapacity = 1024, lineCapacity = 128, clearColor = [0, 0, 0], blendModes, emission = false, shapeBatches,
+    } = {}) {
       checkOpen();
       const capacity = spriteCapacity + lineCapacity;
       if (!Number.isInteger(spriteCapacity) || !Number.isInteger(lineCapacity) || spriteCapacity < 0 ||
-        lineCapacity < 0 || capacity < 1 || capacity > MAX_HANDLE_SLOTS || capacity * QUAD_BYTES > renderer.maxBufferBytes) {
+        lineCapacity < 0 || (capacity < 1 && !shapeBatches?.length) ||
+        capacity + (shapeBatches?.length ?? 0) > MAX_HANDLE_SLOTS || capacity * QUAD_BYTES > renderer.maxBufferBytes) {
         fail('2D scene: invalid sprite or line capacity');
       }
       const [r, g, b] = clearColor;
       if (!validColor(r, g, b, 1)) fail('2D clear color: expected RGB components in [0, 1]');
+      let blendMask = 1, shapeBlendMask = 0, shapeBytes = 0;
+      if (blendModes) for (const mode of blendModes) blendMask |= 1 << blendCode(mode);
+      if (shapeBatches) {
+        const maximum = Math.min(renderer.maxBufferBytes, 0x7fff_ffff);
+        for (const { capacity } of shapeBatches) {
+          shapeBytes += capacity * SHAPE_BYTES;
+          if (!Number.isSafeInteger(capacity) || capacity < 0 || shapeBytes > maximum) fail('2D shape batches exceed the buffer limit');
+        }
+      }
       const sceneMem = createMemory(mem);
       try {
-        const buffer = renderer.createQuadBuffer(sceneMem, capacity * QUAD_BYTES);
-        const scene = new DrawScene(sceneMem, buffer, { r, g, b, a: 1 }, spriteCapacity, lineCapacity, textures, renderer.white, onDestroy);
+        const batches = shapeBatches?.length ? Object.freeze(shapeBatches.map(options => new ShapeBatch(options, emission))) : null;
+        const offsets = batches && new Uint32Array(batches.length);
+        if (batches && offsets) {
+          let offset = 0;
+          for (let i = 0; i < batches.length; i++) {
+            offsets[i] = offset;
+            offset += batches[i].capacity * SHAPE_BYTES;
+            shapeBlendMask |= 1 << batches[i].code;
+          }
+        }
+        if (blendMask !== 1 || emission || shapeBlendMask) renderer.prepareStyles(blendMask, emission, shapeBlendMask);
+        const shapeStream = batches && offsets
+          ? { batches, offsets, buffer: renderer.createQuadBuffer(sceneMem, Math.max(4, shapeBytes)) } : null;
+        const buffer = renderer.createQuadBuffer(sceneMem, Math.max(4, capacity * QUAD_BYTES));
+        const emissionBuffer = emission && capacity ? renderer.createQuadBuffer(sceneMem, capacity * 4) : null;
+        const scene = new DrawScene(sceneMem, buffer, { r, g, b, a: 1 }, spriteCapacity, lineCapacity, textures, renderer.white, onDestroy,
+          blendMask, emissionBuffer, shapeStream);
         scenes.add(scene);
         return scene;
       } catch (error) {
@@ -375,8 +405,9 @@ function engineOn<R extends TextureRecord, B>(
       last.instanceUploadBytes = drawTo(drawScene, camera, destination?.width ?? cssWidth, destination?.height ?? cssHeight, pixelsX, pixelsY, destination);
       last.frame++;
       last.cpuMs = performance.now() - started;
-      last.drawCalls = drawScene.batchCount;
-      last.visibleItems = drawScene.visible;
+      last.drawCalls = drawScene.drawCalls;
+      last.visibleItems = drawScene.visible + drawScene.visibleShapes;
+      last.droppedShapes = drawScene.droppedShapes;
       last.textureUploadBytes = textureUploadBytes;
       textureUploadBytes = 0;
     },

@@ -3,6 +3,7 @@ import { handleSplit, nextGeneration } from '../core/handle.ts';
 import { acquire, createIndexPool, release as freeSlot, type IndexPool } from '../core/pool.ts';
 import { releaseScope, type GpuMemory } from '../gpu/resources.ts';
 import { finite32 } from './camera.ts';
+import { blendCode, type BlendMode2D, type ShapeBatch, type ShapeBatch2D, type ShapeBatchOptions2D } from './shapes.ts';
 
 // One quad per sprite or line: two position axes plus origin, a UV rectangle and a linear straight-alpha tint.
 export const QUAD_FLOATS = 14;
@@ -32,6 +33,8 @@ export interface SpriteOptions2D {
   pivotY?: number;
   tint?: Color2D;
   layer?: number;
+  blend?: BlendMode2D;
+  emission?: number;
 }
 export interface LineOptions2D {
   x0: number;
@@ -42,11 +45,19 @@ export interface LineOptions2D {
   width?: number;
   color?: Color2D;
   layer?: number;
+  blend?: BlendMode2D;
+  emission?: number;
 }
 
 export interface SceneOptions2D {
   spriteCapacity?: number;
   lineCapacity?: number;
+  /** Additional retained-item blend modes. Alpha is always available. */
+  blendModes?: readonly BlendMode2D[];
+  /** Allocate the retained-item emission stream. */
+  emission?: boolean;
+  /** Fixed-capacity immediate batches, available in the same order on the scene. */
+  shapeBatches?: readonly ShapeBatchOptions2D[];
   /** Clear color in linear RGB. Presentation is opaque. */
   clearColor?: readonly [r: number, g: number, b: number];
 }
@@ -54,6 +65,7 @@ export interface SceneOptions2D {
 /** Item handles are scoped to this scene. Higher layers draw later, then insertion order breaks ties. */
 export interface Scene2D {
   readonly destroyed: boolean;
+  readonly shapeBatches: readonly ShapeBatch2D[];
   addSprite(options: SpriteOptions2D): number;
   /** Places the pivot and sets its clockwise angle in radians, preserving the sprite's current size. */
   setSpritePose(handle: number, x: number, y: number, angle?: number): void;
@@ -63,6 +75,9 @@ export interface Scene2D {
   setLine(handle: number, x0: number, y0: number, x1: number, y1: number, width?: number): void;
   setTint(handle: number, r: number, g: number, b: number, a?: number): void;
   setLayer(handle: number, layer: number): void;
+  setVisible(handle: number, visible: boolean): void;
+  setBlend(handle: number, blend: BlendMode2D): void;
+  setEmission(handle: number, strength: number): void;
   remove(handle: number): void;
   destroy(): void;
 }
@@ -76,6 +91,14 @@ export interface TextureRecord extends Texture2D {
 
 /** A linear RGBA clear colour. */
 export interface ClearColor2D { readonly r: number; readonly g: number; readonly b: number; readonly a: number }
+
+export interface ShapeStream2D<B> {
+  readonly batches: readonly ShapeBatch[];
+  readonly buffer: B;
+  readonly offsets: Uint32Array;
+}
+
+const NO_SHAPES: readonly ShapeBatch2D[] = Object.freeze([]);
 
 const WHITE: Color2D = [1, 1, 1, 1];
 const REGION = 6;
@@ -111,6 +134,12 @@ function checkLine(x0: number, y0: number, x1: number, y1: number, width: number
   }
 }
 
+function culled(q: Float32Array, o: number, x0: number, y0: number, x1: number, y1: number): boolean {
+  const x = q[o], y = q[o + 1], xx = q[o + 2], xy = q[o + 3], yx = q[o + 4], yy = q[o + 5];
+  return x + Math.max(0, xx) + Math.max(0, yx) < x0 || x + Math.min(0, xx) + Math.min(0, yx) > x1 ||
+    y + Math.max(0, xy) + Math.max(0, yy) < y0 || y + Math.min(0, xy) + Math.min(0, yy) > y1;
+}
+
 /**
  * A scene's items and their painter order. `R` is the backend's texture record and `B` its quad buffer; prepare()
  * gathers the visible quads into `upload` and splits them into batches of one texture each.
@@ -122,7 +151,16 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   readonly upload: Float32Array<ArrayBuffer>;
   readonly batchStart: Uint32Array;
   readonly batchTexture: (R | null)[];
+  /** Null for the stock alpha-only path. */
+  readonly batchBlend: Uint8Array | null;
+  /** Zero for a retained batch, otherwise the shape batch's declaration index plus one. */
+  readonly batchShape: Uint32Array | null;
+  readonly uploadEmission: Float32Array<ArrayBuffer> | null;
+  readonly shapeStream: ShapeStream2D<B> | null;
+  readonly emissionBuffer: B | null;
+  readonly shapeBatches: readonly ShapeBatch2D[];
   batchCount = 0;
+  quadBatches = 0;
   visible = 0;
   #destroyed = false;
   #dirty = true;
@@ -135,7 +173,13 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   readonly #genLimit: number;
   readonly #order: Uint32Array;
   readonly #layers: Int32Array;
+  // A negative ordinal marks a hidden item; its magnitude preserves creation order.
   readonly #creation: Float64Array;
+  #hidden = 0;
+  readonly #blendModes: number;
+  readonly #blends: Uint8Array | null;
+  readonly #emissions: Float32Array | null;
+  readonly #sortedShapes: number[] | null;
   readonly #quads: Float32Array;
   readonly #spriteLayout: Float64Array; // pivotX, pivotY, width, height per slot
   readonly #textures: (R | null)[];
@@ -150,18 +194,32 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   constructor(
     mem: GpuMemory, buffer: B, clear: ClearColor2D, spriteCapacity: number, lineCapacity: number,
     textureLookup: ReadonlyMap<Texture2D, R>, white: R, onDestroy: (scene: DrawScene<R, B>) => void,
+    blendModes = 1, emissionBuffer: B | null = null, shapeStream: ShapeStream2D<B> | null = null,
   ) {
     const capacity = spriteCapacity + lineCapacity;
     this.mem = mem;
     this.buffer = buffer;
     this.clear = clear;
     this.upload = new Float32Array(capacity * QUAD_FLOATS);
-    this.batchStart = new Uint32Array(capacity);
-    this.batchTexture = Array<R | null>(capacity).fill(null);
+    const shapeCount = shapeStream?.batches.length ?? 0;
+    this.batchStart = new Uint32Array(capacity + shapeCount);
+    this.batchTexture = Array<R | null>(capacity + shapeCount).fill(null);
+    this.batchBlend = blendModes === 1 ? null : new Uint8Array(capacity + shapeCount);
+    this.batchShape = shapeCount ? new Uint32Array(capacity + shapeCount) : null;
+    this.shapeStream = shapeStream;
+    this.shapeBatches = shapeStream?.batches ?? NO_SHAPES;
+    this.emissionBuffer = emissionBuffer;
+    this.uploadEmission = emissionBuffer === null ? null : new Float32Array(capacity);
+    this.#blendModes = blendModes;
+    this.#blends = blendModes === 1 ? null : new Uint8Array(capacity);
+    this.#emissions = emissionBuffer === null ? null : new Float32Array(capacity);
+    this.#sortedShapes = shapeStream
+      ? Array.from(shapeStream.batches.keys()).sort((a, b) => shapeStream.batches[a].layer - shapeStream.batches[b].layer || a - b)
+      : null;
     this.#slots = createIndexPool(capacity);
     this.#handles = new Uint32Array(capacity);
     this.#generations = new Uint32Array(capacity);
-    const split = handleSplit(capacity);
+    const split = handleSplit(Math.max(1, capacity));
     this.#slotBits = split.slotBits;
     this.#slotMask = (1 << split.slotBits) - 1;
     this.#genLimit = split.genLimit;
@@ -180,6 +238,38 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
 
   get destroyed(): boolean { return this.#destroyed; }
 
+  get drawCalls(): number {
+    let count = this.quadBatches;
+    const batches = this.shapeStream?.batches;
+    if (batches) for (let i = 0; i < batches.length; i++) if (batches[i].count) count++;
+    return count;
+  }
+
+  get visibleShapes(): number {
+    let count = 0;
+    const batches = this.shapeStream?.batches;
+    if (batches) for (let i = 0; i < batches.length; i++) count += batches[i].count;
+    return count;
+  }
+
+  get droppedShapes(): number {
+    let count = 0;
+    const batches = this.shapeStream?.batches;
+    if (batches) for (let i = 0; i < batches.length; i++) count += batches[i].dropped;
+    return count;
+  }
+
+  #checkBlend(blend: BlendMode2D): number {
+    const code = blendCode(blend);
+    if ((this.#blendModes & (1 << code)) === 0) fail('2D scene: blend mode was not declared');
+    return code;
+  }
+
+  #checkEmission(strength: number): void {
+    if (!finite32(strength) || strength < 0) fail('2D emission: expected a finite non-negative strength');
+    if (strength > 0 && !this.#emissions) fail('2D scene: emission was not declared');
+  }
+
   #checkOpen(): void {
     if (this.#destroyed) fail('2D scene was destroyed');
   }
@@ -193,12 +283,12 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
 
   #insert(slot: number, count: number): void {
     // Keep insertion order even when a layer changes or a removed slot is reused.
-    const layer = this.#layers[slot], serial = this.#creation[slot];
+    const layer = this.#layers[slot], serial = Math.abs(this.#creation[slot]);
     let low = 0, high = count;
     while (low < high) {
       const middle = (low + high) >>> 1, other = this.#order[middle];
       const otherLayer = this.#layers[other];
-      if (otherLayer < layer || (otherLayer === layer && this.#creation[other] < serial)) low = middle + 1;
+      if (otherLayer < layer || (otherLayer === layer && Math.abs(this.#creation[other]) < serial)) low = middle + 1;
       else high = middle;
     }
     this.#order.copyWithin(low + 1, low, count);
@@ -206,14 +296,16 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.#dirty = true;
   }
 
-  #allocate(texture: R, layer: number): number {
+  #allocate(texture: R, layer: number, blend: number, emission: number): number {
     const slot = acquire(this.#slots);
     if (slot < 0) fail('2D scene capacity exceeded');
     const generation = nextGeneration(this.#generations[slot], this.#genLimit);
     this.#generations[slot] = generation;
     this.#handles[slot] = (generation << this.#slotBits) | slot;
     this.#layers[slot] = layer;
-    this.#creation[slot] = this.#serial++;
+    this.#creation[slot] = ++this.#serial;
+    if (this.#blends) this.#blends[slot] = blend;
+    if (this.#emissions) this.#emissions[slot] = emission;
     this.#textures[slot] = texture;
     texture.users++;
     this.#insert(slot, this.#slots.count - 1);
@@ -261,7 +353,9 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     checkLayer(layer);
     checkSprite(x, y, width, height, angle, px, py);
     if (!validColor(tint[0], tint[1], tint[2], tint[3])) fail('2D tint: expected RGBA components in [0, 1]');
-    const slot = this.#allocate(texture, layer);
+    const blend = this.#checkBlend(options.blend ?? 'alpha'), emission = options.emission ?? 0;
+    this.#checkEmission(emission);
+    const slot = this.#allocate(texture, layer, blend, emission);
     this.#spriteCount++;
     this.#spriteLayout[slot * 4] = px; this.#spriteLayout[slot * 4 + 1] = py;
     this.#writeSprite(slot, x, y, width, height, angle);
@@ -309,7 +403,9 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     checkLayer(layer);
     checkLine(x0, y0, x1, y1, width);
     if (!validColor(color[0], color[1], color[2], color[3])) fail('2D tint: expected RGBA components in [0, 1]');
-    const slot = this.#allocate(this.#white, layer);
+    const blend = this.#checkBlend(options.blend ?? 'alpha'), emission = options.emission ?? 0;
+    this.#checkEmission(emission);
+    const slot = this.#allocate(this.#white, layer, blend, emission);
     this.#writeLine(slot, x0, y0, x1, y1, width);
     this.#writeRegion(slot, this.#white, 0, 0, 1, 1);
     this.#writeTint(slot, color[0], color[1], color[2], color[3]);
@@ -339,10 +435,35 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.#insert(slot, this.#slots.count - 1);
   }
 
+  setVisible(handle: number, visible: boolean): void {
+    const slot = this.#slot(handle), ordinal = this.#creation[slot];
+    if (typeof visible !== 'boolean') fail('2D visibility: expected a boolean');
+    if (visible === (ordinal > 0)) return;
+    this.#creation[slot] = -ordinal;
+    this.#hidden += visible ? -1 : 1;
+    this.#dirty = true;
+  }
+
+  setBlend(handle: number, blend: BlendMode2D): void {
+    const slot = this.#slot(handle), code = this.#checkBlend(blend);
+    if (!this.#blends || this.#blends[slot] === code) return;
+    this.#blends[slot] = code;
+    this.#dirty = true;
+  }
+
+  setEmission(handle: number, strength: number): void {
+    const slot = this.#slot(handle);
+    this.#checkEmission(strength);
+    if (!this.#emissions || this.#emissions[slot] === strength) return;
+    this.#emissions[slot] = strength;
+    this.#dirty = true;
+  }
+
   remove(handle: number): void {
     const slot = this.#slot(handle), texture = this.#textures[slot]!;
     const index = this.#order.indexOf(slot);
     this.#order.copyWithin(index, index + 1, this.#slots.count);
+    if (this.#creation[slot] < 0) this.#hidden--;
     this.#handles[slot] = 0;
     this.#textures[slot] = null;
     texture.users--;
@@ -360,13 +481,20 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     if (!this.#dirty && bounds[0] === x0 && bounds[1] === y0 && bounds[2] === x1 && bounds[3] === y1) return false;
     bounds[0] = x0; bounds[1] = y0; bounds[2] = x1; bounds[3] = y1;
     this.#dirty = false;
+    if (this.#hidden || this.#blends || this.uploadEmission || this.#sortedShapes) {
+      this.#gatherStyled(x0, y0, x1, y1);
+    } else {
+      this.#gatherQuads(x0, y0, x1, y1);
+    }
+    return true;
+  }
+
+  #gatherQuads(x0: number, y0: number, x1: number, y1: number): void {
     const q = this.#quads;
     let visible = 0, batches = 0, previous: R | null = null;
     for (let i = 0; i < this.#slots.count; i++) {
       const slot = this.#order[i], o = slot * QUAD_FLOATS;
-      const x = q[o], y = q[o + 1], xx = q[o + 2], xy = q[o + 3], yx = q[o + 4], yy = q[o + 5];
-      if (x + Math.max(0, xx) + Math.max(0, yx) < x0 || x + Math.min(0, xx) + Math.min(0, yx) > x1 ||
-        y + Math.max(0, xy) + Math.max(0, yy) < y0 || y + Math.min(0, xy) + Math.min(0, yy) > y1) continue;
+      if (culled(q, o, x0, y0, x1, y1)) continue;
       const texture = this.#textures[slot]!;
       if (texture !== previous) {
         this.batchStart[batches] = visible;
@@ -377,9 +505,55 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
       for (let j = 0; j < QUAD_FLOATS; j++) this.upload[start + j] = q[o + j];
     }
     this.batchTexture.fill(null, batches, this.batchCount);
+    this.batchCount = this.quadBatches = batches;
+    this.visible = visible;
+  }
+
+  #gatherStyled(x0: number, y0: number, x1: number, y1: number): void {
+    const q = this.#quads, sortedShapes = this.#sortedShapes;
+    const visibility = this.#hidden ? this.#creation : null;
+    const shapeBatches = this.shapeStream?.batches;
+    const blendModes = this.#blends;
+    let visible = 0, batches = 0, quads = 0, shapes = 0, previous: R | null = null, previousBlend = 0;
+    for (let i = 0; i < this.#slots.count; i++) {
+      const slot = this.#order[i], o = slot * QUAD_FLOATS;
+      if (visibility && visibility[slot] < 0) continue;
+      if (sortedShapes && shapeBatches) {
+        while (shapes < sortedShapes.length && shapeBatches[sortedShapes[shapes]].layer <= this.#layers[slot]) {
+          this.batchStart[batches] = visible;
+          this.batchTexture[batches] = null;
+          this.batchShape![batches++] = sortedShapes[shapes++] + 1;
+          previous = null;
+        }
+      }
+      if (culled(q, o, x0, y0, x1, y1)) continue;
+      const texture = this.#textures[slot]!;
+      const blend = blendModes?.[slot] ?? 0;
+      if (texture !== previous || blend !== previousBlend) {
+        this.batchStart[batches] = visible;
+        this.batchTexture[batches] = texture;
+        if (this.batchBlend) this.batchBlend[batches] = blend;
+        if (this.batchShape) this.batchShape[batches] = 0;
+        batches++;
+        quads++;
+        previous = texture;
+        previousBlend = blend;
+      }
+      if (this.uploadEmission) this.uploadEmission[visible] = this.#emissions![slot];
+      const start = visible++ * QUAD_FLOATS;
+      for (let j = 0; j < QUAD_FLOATS; j++) this.upload[start + j] = q[o + j];
+    }
+    if (sortedShapes) {
+      while (shapes < sortedShapes.length) {
+        this.batchStart[batches] = visible;
+        this.batchTexture[batches] = null;
+        this.batchShape![batches++] = sortedShapes[shapes++] + 1;
+      }
+    }
+    this.batchTexture.fill(null, batches, this.batchCount);
+    this.quadBatches = quads;
     this.batchCount = batches;
     this.visible = visible;
-    return true;
   }
 
   destroy(): void {
@@ -388,6 +562,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     for (let i = 0; i < this.#slots.count; i++) this.#textures[this.#order[i]]!.users--;
     this.#textures.fill(null);
     this.batchTexture.fill(null);
+    if (this.shapeStream) for (const batch of this.shapeStream.batches) batch.close();
     releaseScope(this.mem);
     this.#onDestroy(this);
   }
