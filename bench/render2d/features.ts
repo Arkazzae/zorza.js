@@ -32,6 +32,7 @@ type Run = Timing & { captureMs?: number; health: TimingHealth };
 interface Fixture {
   page: string; stats: string; native: string; alternatives: string[]; width: number; height: number; metrics: Metric[];
   match?: 'probes' | 'luma';
+  noRegression?: boolean;
 }
 const workload = 'bench/render2d/workloads';
 const cpuMetrics: Metric[] = ['cpuMeanMs', 'frameP99Ms', 'firstFrameMs'];
@@ -43,6 +44,14 @@ const fixtures: Record<string, Fixture> = {
     width: 896, height: 504, metrics: cpuMetrics },
   'shapes-flow': { page: workload, stats: 'workload', native: 'engine', alternatives: ['retained060', 'pixi', 'canvas2d'],
     width: 448, height: 252, metrics: cpuMetrics, match: 'probes' },
+  'blend-alpha1000': { page: workload, stats: 'workload', native: 'alpha', alternatives: ['alpha060'],
+    width: 896, height: 504, metrics: cpuMetrics, noRegression: true },
+  'blend-alpha10000': { page: workload, stats: 'workload', native: 'alpha', alternatives: ['alpha060'],
+    width: 896, height: 504, metrics: cpuMetrics, noRegression: true },
+  'blend-mixed1000': { page: workload, stats: 'workload', native: 'mixed', alternatives: ['alphalayers'],
+    width: 896, height: 504, metrics: cpuMetrics, match: 'probes', noRegression: true },
+  'blend-mixed10000': { page: workload, stats: 'workload', native: 'mixed', alternatives: ['alphalayers'],
+    width: 896, height: 504, metrics: cpuMetrics, match: 'probes', noRegression: true },
   bloom448: { page: workload, stats: 'workload', native: 'engine', alternatives: ['pixi'],
     width: 448, height: 252, metrics: gpuMetrics, match: 'luma' },
   bloom896: { page: workload, stats: 'workload', native: 'engine', alternatives: ['pixi'],
@@ -124,7 +133,7 @@ try {
     } else await copyFile(join(pixiDir, 'dist/pixi.min.mjs'), join(targetFixture, 'pixi.min.mjs'));
   }
   let baselineRevision: string | undefined;
-  if (fixture.alternatives.includes('rgba060') || fixture.alternatives.includes('retained060')) {
+  if (fixture.alternatives.includes('rgba060') || fixture.alternatives.includes('retained060') || fixture.alternatives.includes('alpha060')) {
     const baseline = join(stage, 'baseline');
     baselineRevision = await stageRef('v0.6.0', baseline);
     await build({ root: baseline, outDir: join(targetFixture, 'v060'), dirs: ['src', 'shaders'] });
@@ -206,8 +215,10 @@ try {
       variants: variants.map(variant => {
         const runs = samples.get(variant)!;
         const values = runs.flatMap(run => run[metric] ?? []);
-        return { variant, median: runs.length && values.length === runs.length ? median(values) : null,
-          verdict: judgePairedRatios(ratios(a, runs, metric, 9), margin, 9) };
+        const verdict = judgePairedRatios(ratios(a, runs, metric, 9), margin, 9);
+        const nonRegression = fixture.noRegression && margin !== null && verdict.medianRatio !== null
+          ? Number(verdict.medianRatio) >= 1 / (1 + margin) : undefined;
+        return { variant, median: runs.length && values.length === runs.length ? median(values) : null, verdict, nonRegression };
       }),
     };
   });

@@ -3,6 +3,7 @@ import { installGpuTimer } from '../../harness/gpu-timer.ts';
 import { plane } from './surface.ts';
 import { overlay } from './shapes.ts';
 import { bloom } from './bloom.ts';
+import { blend } from './blend.ts';
 
 import type { Inputs } from './setup.ts';
 
@@ -51,7 +52,9 @@ async function main(): Promise<void> {
   if (timer) timer.captureViews = false;
 
   const start = performance.now();
-  const fixture = await (measureGpu ? bloom(data) : scene.startsWith('shape') ? overlay(data) : plane(data));
+  const fixture = await (measureGpu ? bloom(data)
+    : scene.startsWith('shape') ? overlay(data)
+      : scene.startsWith('blend') ? blend(data) : plane(data));
   await fixture.prepare?.();
   const first = performance.now();
   fixture.draw(0);
