@@ -4,7 +4,8 @@ import { openBackend, type Backend, type BackendFailure, type BackendPreference 
 import { destroyGl } from '../gpu/gl.ts';
 import type { GpuOptions } from '../gpu/gpu.ts';
 import { createMemory, releaseScope } from '../gpu/resources.ts';
-import { Camera2D, finite32, screenOffset, type CameraOptions2D, type Point2D } from './camera.ts';
+import { Camera2D, checkBounds, clampOrigin, constrainOrigin, finite32, screenOffset,
+  type CameraBounds2D, type CameraFitOptions2D, type CameraOptions2D, type Point2D } from './camera.ts';
 import type { Renderer2D } from './renderer.ts';
 import { DrawScene, QUAD_BYTES, validColor, type Pixels2D, type Scene2D, type SceneOptions2D, type Texture2D,
   type Region2D, type TextureOptions2D, type TextureRecord } from './scene.ts';
@@ -65,6 +66,12 @@ export interface Engine2D {
   destroyTexture(texture: Texture2D): void;
   /** Sets the logical viewport and the physical canvas size. CSS layout is set by the caller. */
   resize(cssWidth: number, cssHeight: number, dpr?: number): void;
+  /** Centers a world rectangle and scales it to fit the current viewport. */
+  fitCamera(camera: Camera2D, bounds: CameraBounds2D, options?: CameraFitOptions2D): void;
+  /** Keeps the viewport inside the world, centering axes smaller than the view. */
+  clampCamera(camera: Camera2D, bounds: CameraBounds2D): void;
+  /** Sets an absolute zoom (CSS pixels per world unit), holding the world point at a CSS pixel. */
+  zoomCameraAt(camera: Camera2D, x: number, y: number, zoom: number): void;
   screenToWorld(camera: Camera2D, x: number, y: number, out: Point2D): Point2D;
   worldToScreen(camera: Camera2D, x: number, y: number, out: Point2D): Point2D;
   render(scene: Scene2D, camera: Camera2D): void;
@@ -123,6 +130,14 @@ function engineOn<R extends TextureRecord, B>(
   function checkOpen(): void {
     if (destroyed) fail('2D engine was destroyed');
     if (renderer.lost) fail(`2D engine lost its ${renderer.lostWhat}`);
+  }
+
+  function offsetX(camera: Camera2D): number {
+    return screenOffset(camera.x, camera.zoom, cssWidth, canvas.width, camera.pixelSnap, camera.snapPhaseX);
+  }
+
+  function offsetY(camera: Camera2D): number {
+    return screenOffset(camera.y, camera.zoom, cssHeight, canvas.height, camera.pixelSnap, camera.snapPhaseY);
   }
 
   function onDestroy(scene: DrawScene<R, B>): void { scenes.delete(scene); }
@@ -232,18 +247,60 @@ function engineOn<R extends TextureRecord, B>(
       if (canvas.width !== w) canvas.width = w;
       if (canvas.height !== h) canvas.height = h;
     },
+    fitCamera(camera, bounds, options) {
+      checkOpen();
+      checkBounds(bounds);
+      const padding = options?.padding ?? 0;
+      const mode = options?.mode ?? 'contain';
+      if (!(padding >= 0) || 2 * padding >= cssWidth || 2 * padding >= cssHeight ||
+        (mode !== 'contain' && mode !== 'cover')) {
+        fail('2D camera: fit needs a positive viewport after padding and a valid fit mode');
+      }
+      const scaleX = (cssWidth - 2 * padding) / bounds.width;
+      const scaleY = (cssHeight - 2 * padding) / bounds.height;
+      let zoom = mode === 'cover' ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY);
+      if (options?.integerZoom && canvas.width > 0 && canvas.height > 0) {
+        const ratio = Math.min(canvas.width / cssWidth, canvas.height / cssHeight);
+        const integer = Math.floor(zoom * ratio);
+        if (integer >= 1) zoom = integer / ratio;
+      }
+      const left = padding - bounds.x * zoom;
+      const top = padding - bounds.y * zoom;
+      const right = cssWidth - padding - (bounds.x + bounds.width) * zoom;
+      const bottom = cssHeight - padding - (bounds.y + bounds.height) * zoom;
+      const x = constrainOrigin((left + right) * 0.5, Math.min(left, right), Math.max(left, right), cssWidth, canvas.width, camera.pixelSnap);
+      const y = constrainOrigin((top + bottom) * 0.5, Math.min(top, bottom), Math.max(top, bottom), cssHeight, canvas.height, camera.pixelSnap);
+      camera.setScreenOrigin(x, y, zoom, cssWidth, cssHeight, canvas.width, canvas.height);
+    },
+    clampCamera(camera, bounds) {
+      checkOpen();
+      checkBounds(bounds);
+      const zoom = camera.zoom;
+      const left = -bounds.x * zoom, right = cssWidth - (bounds.x + bounds.width) * zoom;
+      const top = -bounds.y * zoom, bottom = cssHeight - (bounds.y + bounds.height) * zoom;
+      const x = clampOrigin(offsetX(camera), left, right, cssWidth, canvas.width, camera.pixelSnap);
+      const y = clampOrigin(offsetY(camera), top, bottom, cssHeight, canvas.height, camera.pixelSnap);
+      camera.setScreenOrigin(x, y, zoom, cssWidth, cssHeight, canvas.width, canvas.height);
+    },
+    zoomCameraAt(camera, x, y, zoom) {
+      checkOpen();
+      if (zoom === camera.zoom) return;
+      const scale = zoom / camera.zoom;
+      camera.setScreenOrigin(x - (x - offsetX(camera)) * scale, y - (y - offsetY(camera)) * scale,
+        zoom, cssWidth, cssHeight, canvas.width, canvas.height);
+    },
     screenToWorld(camera, x, y, out) {
       checkOpen();
       const zoom = camera.zoom;
-      out.x = (x - screenOffset(camera.x, zoom, cssWidth, canvas.width, camera.pixelSnap)) / zoom;
-      out.y = (y - screenOffset(camera.y, zoom, cssHeight, canvas.height, camera.pixelSnap)) / zoom;
+      out.x = (x - offsetX(camera)) / zoom;
+      out.y = (y - offsetY(camera)) / zoom;
       return out;
     },
     worldToScreen(camera, x, y, out) {
       checkOpen();
       const zoom = camera.zoom;
-      out.x = x * zoom + screenOffset(camera.x, zoom, cssWidth, canvas.width, camera.pixelSnap);
-      out.y = y * zoom + screenOffset(camera.y, zoom, cssHeight, canvas.height, camera.pixelSnap);
+      out.x = x * zoom + offsetX(camera);
+      out.y = y * zoom + offsetY(camera);
       return out;
     },
     render(scene, camera) {
@@ -251,8 +308,8 @@ function engineOn<R extends TextureRecord, B>(
       if (!(scene instanceof DrawScene) || !scenes.has(scene as DrawScene<R, B>)) fail('2D scene is destroyed or belongs to another engine');
       if (canvas.width === 0 || canvas.height === 0) return;
       const started = performance.now(), zoom = camera.zoom;
-      const x = screenOffset(camera.x, zoom, cssWidth, canvas.width, camera.pixelSnap);
-      const y = screenOffset(camera.y, zoom, cssHeight, canvas.height, camera.pixelSnap);
+      const x = offsetX(camera);
+      const y = offsetY(camera);
       projection[0] = 2 * zoom / cssWidth; projection[1] = -2 * zoom / cssHeight;
       projection[2] = 2 * x / cssWidth - 1; projection[3] = 1 - 2 * y / cssHeight;
       const changed = scene.prepare(-x / zoom, -y / zoom, (cssWidth - x) / zoom, (cssHeight - y) / zoom);

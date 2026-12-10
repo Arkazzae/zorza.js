@@ -49,7 +49,7 @@ src/
   audio/    Web Audio buses, voices, spatializer, music, dialogue, reverb
   input/    frame-snapshotted devices, action maps, look, touch, gestures, picking, replay
   fx/       GPU billboard particles
-  ui/       3D-to-CSS HTML anchors
+  ui/       World-to-CSS HTML anchors
   engine.ts renderer orchestration and public engine entry
   index.ts  npm package entry (`zorzajs`)
 shaders/    WGSL modules (explicitly typed as `string`); gl/ GLSL ES 3.00 for the WebGL 2 renderer

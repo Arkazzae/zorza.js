@@ -1,0 +1,86 @@
+import type { CameraFitOptions2D, Engine2D } from '../../src/2d/index.ts';
+import { A_DEPTH, A_VISIBLE, A_X, A_Y, ANCHOR_FIELDS, addWorldAnchor, createAnchors, projectAnchors2D } from '../../src/ui/anchors.ts';
+
+const width = 391, height = 739, dpr = 1.35;
+const bounds = { x: 0, y: 0, width: 448, height: 252 };
+const fit: CameraFitOptions2D = { mode: 'cover' };
+const steps = 60, laps = 120, samples = 15;
+
+/** Compare 500 equivalent projections over a portrait zoom sweep at fractional DPR. */
+export function timeCameras(engine: Engine2D, canvas: HTMLCanvasElement): object {
+  engine.resize(width, height, dpr);
+  const a = createAnchors(500), camera = engine.createCamera(), reference = createAnchors(500);
+  for (let i = 0; i < 500; i++) {
+    addWorldAnchor(a, i * 19 % bounds.width, i * 17 % bounds.height, 0);
+    addWorldAnchor(reference, i * 19 % bounds.width, i * 17 % bounds.height, 0);
+  }
+  const pointerX = width * 0.63, pointerY = height * 0.71;
+  const zooms = Float64Array.from({ length: steps }, (_, i) => 2.95 + i * 0.075);
+  const viewport = document.createElement('div');
+  viewport.style.cssText = 'position:absolute; transform-origin:0 0';
+  document.body.append(viewport);
+
+  function zorza(sweeps: number): void {
+    for (let n = 0; n < sweeps; n++) {
+      engine.fitCamera(camera, bounds, fit);
+      for (let j = 0; j < steps; j++) {
+        engine.zoomCameraAt(camera, pointerX, pointerY, zooms[j]);
+        engine.clampCamera(camera, bounds);
+        projectAnchors2D(a, camera, width, height, canvas.width, canvas.height);
+      }
+    }
+  }
+
+  function css(sweeps: number): void {
+    for (let n = 0; n < sweeps; n++) {
+      // Demo's portrait home, cursor zoom and clamp equations, expressed as scalar
+      // locals so the reference has no per-update viewport allocation.
+      let scale = Math.max(width / bounds.width, height / bounds.height);
+      let x = (width - bounds.width * scale) / 2, y = (height - bounds.height * scale) / 2;
+      for (let j = 0; j < steps; j++) {
+        const k = zooms[j] / scale;
+        scale = zooms[j];
+        const w = bounds.width * scale, h = bounds.height * scale;
+        x = w <= width ? (width - w) / 2 : Math.max(width - w, Math.min(0, pointerX - (pointerX - x) * k));
+        y = h <= height ? (height - h) / 2 : Math.max(height - h, Math.min(0, pointerY - (pointerY - y) * k));
+        viewport.style.width = w + 'px';
+        viewport.style.height = h + 'px';
+        viewport.style.transform = `translate(${x}px, ${y}px)`;
+        viewport.style.setProperty('--cell', scale + 'px');
+        const { position, out, count } = reference;
+        let visible = 0;
+        for (let s = 1; s < count; s++) {
+          const px = x + position[s * 3] * scale, py = y + position[s * 3 + 1] * scale;
+          const o = s * ANCHOR_FIELDS;
+          out[o + A_X] = px;
+          out[o + A_Y] = py;
+          out[o + A_DEPTH] = 0;
+          const inside = px >= 0 && py >= 0 && px <= width && py <= height ? 1 : 0;
+          out[o + A_VISIBLE] = inside;
+          visible += inside;
+        }
+        reference.visible = visible;
+      }
+    }
+  }
+
+  zorza(laps);
+  css(laps);
+  let maxError = 0;
+  for (let i = 0; i < a.out.length; i++) maxError = Math.max(maxError, Math.abs(a.out[i] - reference.out[i]));
+  if (a.visible !== reference.visible || maxError > 0.25) throw new Error(`CSS reference mismatch: ${maxError} CSS px`);
+  type Variant = 'zorza' | 'repeat' | 'css';
+  const actions = { zorza, repeat: zorza, css };
+  const chain: Variant[] = ['zorza', 'repeat', 'css'];
+  const times = { zorza: [] as number[], repeat: [] as number[], css: [] as number[] };
+  for (let i = 0; i < samples; i++) {
+    for (let j = 0; j < chain.length; j++) {
+      const key = chain[(i + j) % chain.length];
+      const start = performance.now();
+      actions[key](laps);
+      times[key].push(1000 * (performance.now() - start) / (steps * laps));
+    }
+  }
+  viewport.remove();
+  return { width, height, dpr, pixelWidth: canvas.width, pixelHeight: canvas.height, labels: 500, steps, laps, samples, maxError, timesUs: times };
+}

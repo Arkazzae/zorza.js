@@ -18,6 +18,7 @@
 // applyAnchorElements is the optional DOM helper.
 
 import { nextGeneration, SMALL_SLOT_MASK, SMALL_SPLIT } from '../core/handle.ts';
+import { screenOffset } from '../core/screen-offset.ts';
 import { fail } from '../core/assert.ts';
 
 export const ANCHOR_FIELDS = 4;
@@ -42,6 +43,16 @@ export interface AnchorCamera {
   readonly viewProj: Float32Array;
   readonly view: Float32Array;
   readonly near: number;
+}
+
+/** Structural camera for 2D world anchors. Snap phases default to the physical pixel grid. */
+export interface AnchorCamera2D {
+  readonly x: number;
+  readonly y: number;
+  readonly zoom: number;
+  readonly pixelSnap: boolean;
+  readonly snapPhaseX?: number;
+  readonly snapPhaseY?: number;
 }
 
 export interface Anchors {
@@ -204,6 +215,35 @@ export function projectAnchors(a: Anchors, camera: AnchorCamera, inst: AnchorIns
     const px = (nx + 1) * hw, py = (1 - ny) * hh;
     out[o] = px; out[o + 1] = py;
     if (px >= 0 && px <= cssWidth && py >= 0 && py <= cssHeight) { out[o + 3] = 1; visible++; } else out[o + 3] = 0;
+  }
+  a.visible = visible;
+  return visible;
+}
+
+/**
+ * Projects 2D world anchors into canvas CSS pixels without allocating or reading the DOM.
+ * Depth is zero. Instance anchors are hidden. The visibility margin is in CSS pixels.
+ */
+export function projectAnchors2D(
+  a: Anchors, camera: AnchorCamera2D, cssWidth: number, cssHeight: number, pixelWidth: number, pixelHeight: number, margin = 0,
+): number {
+  const zoom = camera.zoom;
+  const x = screenOffset(camera.x, zoom, cssWidth, pixelWidth, camera.pixelSnap, camera.snapPhaseX);
+  const y = screenOffset(camera.y, zoom, cssHeight, pixelHeight, camera.pixelSnap, camera.snapPhaseY);
+  const right = cssWidth + margin, bottom = cssHeight + margin;
+  const handles = a.handles, instance = a.instance, pos = a.position, out = a.out, count = a.count;
+  let visible = 0;
+  for (let s = 1; s < count; s++) {
+    const o = s * ANCHOR_FIELDS;
+    if (handles[s] === 0 || instance[s] !== 0) { out[o + A_VISIBLE] = 0; continue; }
+    const px = pos[s * 3] * zoom + x;
+    const py = pos[s * 3 + 1] * zoom + y;
+    out[o + A_X] = px;
+    out[o + A_Y] = py;
+    out[o + A_DEPTH] = 0;
+    const inside = px >= -margin && px <= right && py >= -margin && py <= bottom ? 1 : 0;
+    out[o + A_VISIBLE] = inside;
+    visible += inside;
   }
   a.visible = visible;
   return visible;
