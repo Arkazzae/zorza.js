@@ -10,7 +10,7 @@ Run the shared fixtures with `node --test test/core/stepper.test.ts` and `node t
 
 ## CPU and allocation
 
-The measurements below are a Node microbenchmark. The release gate is pending nine paired clean browser launches, a validated A/A margin, capped p99 frame intervals and first-frame timing.
+The measurements below are a Node microbenchmark from implementation commit `4e04862`. Run the release gate with `node test/tools/gate-stepper.ts --out <report.json>`. It launches nine groups of four Chrome profiles and records A/A calibration, validation and replay, capped p99 frame intervals, warmed CPU p99 and first-frame timing. Each animation frame replays 2,048 elapsed intervals, giving the browser enough work to measure the scheduling cost. The one-group `--smoke` check completed all four profiles on battery power and matched their simulation digests. The release gate requires the Mac on AC power.
 
 Run `node test/tools/bench-stepper.ts`. The unbudgeted comparison replays a 250 ms stall every eight frames, with matching 40 Hz, 16-step catch-up settings and a 256-cell update per tick. The hand-written scheduler uses the accumulator loop from the Demo pilot worker at `5a78c3a`. Both variants receive identical elapsed times and do the same simulation work. The probe isolates scheduling and the shared simulation callback, omitting the worker host's elapsed-time clamp, wall-clock instrumentation, messaging and rendering.
 
