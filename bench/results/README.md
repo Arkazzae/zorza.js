@@ -4,6 +4,7 @@
 
 | Workload | Result |
 | --- | --- |
+| [0.6.0 renderer baselines](070-baseline.md) | Stock 2D, physics2d and packaged Demo captures. The Mac timing gates are pending. |
 | [Fixed-rate stepping](070-m2-stepper.md) | Node and Chrome trace parity, including workers. The Node timing and heap probe are recorded. The release timing gate is pending. |
 
 ## 0.6.0 on Apple M5, in progress
