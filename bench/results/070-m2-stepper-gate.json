@@ -1,0 +1,446 @@
+{
+  "revision": "bbc0ed8309f398843295b2a3bfb0dce40b804fc8",
+  "host": {
+    "platform": "darwin",
+    "release": "27.0.0",
+    "arch": "arm64",
+    "cpu": "Apple M5"
+  },
+  "chrome": {
+    "version": "Chrome/158.0.8127.36",
+    "flags": [
+      "--headless=new",
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=320,240",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio"
+    ]
+  },
+  "smoke": false,
+  "calibrated": 0.4441340816514494,
+  "validation": {
+    "verdict": "tie",
+    "pairs": 5,
+    "higher": 3,
+    "lower": 2,
+    "medianRatio": 1.002531647688557,
+    "winP": 0.5,
+    "lossP": 0.8125
+  },
+  "replay": {
+    "verdict": "tie",
+    "pairs": 9,
+    "higher": 5,
+    "lower": 4,
+    "medianRatio": 1.002531647688557,
+    "winP": 0.5,
+    "lossP": 0.74609375
+  },
+  "margin": 0.4441340816514494,
+  "gate": {
+    "verdict": "tie",
+    "pairs": 9,
+    "higher": 6,
+    "lower": 3,
+    "medianRatio": 1.0107526890303489,
+    "winP": 0.25390625,
+    "lossP": 0.91015625
+  },
+  "summary": {
+    "a": {
+      "meanCpuMs": 2.4655555499924553,
+      "firstFrameMs": 1.7999999523162842,
+      "warmedCpuP99Ms": 3.8000000715255737,
+      "cappedP99FrameIntervalMs": 16.800000000000068
+    },
+    "b": {
+      "meanCpuMs": 2.322222219573127,
+      "firstFrameMs": 1.600000023841858,
+      "warmedCpuP99Ms": 3.8000000715255737,
+      "cappedP99FrameIntervalMs": 16.800000000000068
+    },
+    "c": {
+      "meanCpuMs": 2.5477777759234113,
+      "firstFrameMs": 1.7000000476837158,
+      "warmedCpuP99Ms": 3.8000000715255737,
+      "cappedP99FrameIntervalMs": 16.800000000000068
+    },
+    "stepper": {
+      "meanCpuMs": 2.591111108991835,
+      "firstFrameMs": 2.100000023841858,
+      "warmedCpuP99Ms": 3.8000000715255737,
+      "cappedP99FrameIntervalMs": 16.800000000000182
+    }
+  },
+  "rows": {
+    "a": [
+      {
+        "variant": "a",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 2.299999952316284,
+        "warmedCpuP99Ms": 3.899999976158142,
+        "meanCpuMs": 2.639999998940362,
+        "cappedP99FrameIntervalMs": 16.800000000000182,
+        "digest": 491521
+      },
+      {
+        "variant": "a",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 2,
+        "warmedCpuP99Ms": 3.899999976158142,
+        "meanCpuMs": 2.5399999962912667,
+        "cappedP99FrameIntervalMs": 16.800000000000068,
+        "digest": 491521
+      },
+      {
+        "variant": "a",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.600000023841858,
+        "warmedCpuP99Ms": 3.8000000715255737,
+        "meanCpuMs": 2.7444444470935396,
+        "cappedP99FrameIntervalMs": 16.800000000000182,
+        "digest": 491521
+      },
+      {
+        "variant": "a",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.600000023841858,
+        "warmedCpuP99Ms": 3.8000000715255737,
+        "meanCpuMs": 2.13222222328186,
+        "cappedP99FrameIntervalMs": 16.799999999999955,
+        "digest": 491521
+      },
+      {
+        "variant": "a",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.600000023841858,
+        "warmedCpuP99Ms": 3.899999976158142,
+        "meanCpuMs": 2.2977777706252205,
+        "cappedP99FrameIntervalMs": 16.799999999999955,
+        "digest": 491521
+      },
+      {
+        "variant": "a",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.6999999284744263,
+        "warmedCpuP99Ms": 3.899999976158142,
+        "meanCpuMs": 2.4655555499924553,
+        "cappedP99FrameIntervalMs": 16.800000000000182,
+        "digest": 491521
+      },
+      {
+        "variant": "a",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.7999999523162842,
+        "warmedCpuP99Ms": 3.799999952316284,
+        "meanCpuMs": 2.345555562443203,
+        "cappedP99FrameIntervalMs": 16.800000000000182,
+        "digest": 491521
+      },
+      {
+        "variant": "a",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.899999976158142,
+        "warmedCpuP99Ms": 3.8000000715255737,
+        "meanCpuMs": 2.683333334657881,
+        "cappedP99FrameIntervalMs": 16.799999999999955,
+        "digest": 491521
+      },
+      {
+        "variant": "a",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 2,
+        "warmedCpuP99Ms": 3.8000000715255737,
+        "meanCpuMs": 2.3477777693006727,
+        "cappedP99FrameIntervalMs": 16.800000000000068,
+        "digest": 491521
+      }
+    ],
+    "b": [
+      {
+        "variant": "b",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.5999999046325684,
+        "warmedCpuP99Ms": 3.9000000953674316,
+        "meanCpuMs": 2.44222221771876,
+        "cappedP99FrameIntervalMs": 16.800000000000182,
+        "digest": 491521
+      },
+      {
+        "variant": "b",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.600000023841858,
+        "warmedCpuP99Ms": 3.700000047683716,
+        "meanCpuMs": 2.3477777706252203,
+        "cappedP99FrameIntervalMs": 16.800000000000182,
+        "digest": 491521
+      },
+      {
+        "variant": "b",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.5,
+        "warmedCpuP99Ms": 4.299999952316284,
+        "meanCpuMs": 2.3611111124356587,
+        "cappedP99FrameIntervalMs": 16.800000000000068,
+        "digest": 491521
+      },
+      {
+        "variant": "b",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.5,
+        "warmedCpuP99Ms": 5.299999952316284,
+        "meanCpuMs": 2.127777769830492,
+        "cappedP99FrameIntervalMs": 16.799999999999955,
+        "digest": 491521
+      },
+      {
+        "variant": "b",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.8000000715255737,
+        "warmedCpuP99Ms": 3.799999952316284,
+        "meanCpuMs": 1.5911111023690965,
+        "cappedP99FrameIntervalMs": 16.800000000000182,
+        "digest": 491521
+      },
+      {
+        "variant": "b",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 2.100000023841858,
+        "warmedCpuP99Ms": 3.8000000715255737,
+        "meanCpuMs": 2.322222219573127,
+        "cappedP99FrameIntervalMs": 16.800000000000068,
+        "digest": 491521
+      },
+      {
+        "variant": "b",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.399999976158142,
+        "warmedCpuP99Ms": 3.700000047683716,
+        "meanCpuMs": 2.156666666931576,
+        "cappedP99FrameIntervalMs": 16.800000000000068,
+        "digest": 491521
+      },
+      {
+        "variant": "b",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 2.100000023841858,
+        "warmedCpuP99Ms": 3.8000000715255737,
+        "meanCpuMs": 2.194444449742635,
+        "cappedP99FrameIntervalMs": 16.799999999999955,
+        "digest": 491521
+      },
+      {
+        "variant": "b",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 3.299999952316284,
+        "warmedCpuP99Ms": 3.8000000715255737,
+        "meanCpuMs": 2.3833333373069765,
+        "cappedP99FrameIntervalMs": 16.800000000000068,
+        "digest": 491521
+      }
+    ],
+    "c": [
+      {
+        "variant": "c",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.6999999284744263,
+        "warmedCpuP99Ms": 3.8000000715255737,
+        "meanCpuMs": 2.633333326710595,
+        "cappedP99FrameIntervalMs": 16.800000000000182,
+        "digest": 491521
+      },
+      {
+        "variant": "c",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.7000000476837158,
+        "warmedCpuP99Ms": 3.799999952316284,
+        "meanCpuMs": 2.602222216129303,
+        "cappedP99FrameIntervalMs": 16.799999999999955,
+        "digest": 491521
+      },
+      {
+        "variant": "c",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.600000023841858,
+        "warmedCpuP99Ms": 3.8000000715255737,
+        "meanCpuMs": 2.6633333232667713,
+        "cappedP99FrameIntervalMs": 16.800000000000068,
+        "digest": 491521
+      },
+      {
+        "variant": "c",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.4000000953674316,
+        "warmedCpuP99Ms": 3.8000000715255737,
+        "meanCpuMs": 2.520000006092919,
+        "cappedP99FrameIntervalMs": 16.799999999999955,
+        "digest": 491521
+      },
+      {
+        "variant": "c",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.5,
+        "warmedCpuP99Ms": 3.799999952316284,
+        "meanCpuMs": 2.283333326710595,
+        "cappedP99FrameIntervalMs": 16.800000000000068,
+        "digest": 491521
+      },
+      {
+        "variant": "c",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.7999999523162842,
+        "warmedCpuP99Ms": 3.700000047683716,
+        "meanCpuMs": 2.5477777759234113,
+        "cappedP99FrameIntervalMs": 16.799999999999955,
+        "digest": 491521
+      },
+      {
+        "variant": "c",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.899999976158142,
+        "warmedCpuP99Ms": 3.8000000715255737,
+        "meanCpuMs": 2.087777781486511,
+        "cappedP99FrameIntervalMs": 16.800000000000068,
+        "digest": 491521
+      },
+      {
+        "variant": "c",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.899999976158142,
+        "warmedCpuP99Ms": 3.799999952316284,
+        "meanCpuMs": 2.7488888872994317,
+        "cappedP99FrameIntervalMs": 16.800000000000182,
+        "digest": 491521
+      },
+      {
+        "variant": "c",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.899999976158142,
+        "warmedCpuP99Ms": 3.8000000715255737,
+        "meanCpuMs": 2.1522222148047554,
+        "cappedP99FrameIntervalMs": 16.799999999999955,
+        "digest": 491521
+      }
+    ],
+    "stepper": [
+      {
+        "variant": "stepper",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.899999976158142,
+        "warmedCpuP99Ms": 3.8000000715255737,
+        "meanCpuMs": 2.4077777822812396,
+        "cappedP99FrameIntervalMs": 16.799999999999955,
+        "digest": 491521
+      },
+      {
+        "variant": "stepper",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 2,
+        "warmedCpuP99Ms": 3.799999952316284,
+        "meanCpuMs": 2.2577777743339538,
+        "cappedP99FrameIntervalMs": 16.800000000000182,
+        "digest": 491521
+      },
+      {
+        "variant": "stepper",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 2.100000023841858,
+        "warmedCpuP99Ms": 3.8000000715255737,
+        "meanCpuMs": 2.7366666634877523,
+        "cappedP99FrameIntervalMs": 16.800000000000182,
+        "digest": 491521
+      },
+      {
+        "variant": "stepper",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.899999976158142,
+        "warmedCpuP99Ms": 3.799999952316284,
+        "meanCpuMs": 2.8633333298895094,
+        "cappedP99FrameIntervalMs": 16.800000000000182,
+        "digest": 491521
+      },
+      {
+        "variant": "stepper",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 2.100000023841858,
+        "warmedCpuP99Ms": 3.899999976158142,
+        "meanCpuMs": 2.2733333243264093,
+        "cappedP99FrameIntervalMs": 16.800000000000182,
+        "digest": 491521
+      },
+      {
+        "variant": "stepper",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 2.200000047683716,
+        "warmedCpuP99Ms": 3.8000000715255737,
+        "meanCpuMs": 2.892222225666046,
+        "cappedP99FrameIntervalMs": 16.800000000000182,
+        "digest": 491521
+      },
+      {
+        "variant": "stepper",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 2.1999999284744263,
+        "warmedCpuP99Ms": 3.8000000715255737,
+        "meanCpuMs": 2.765555551317003,
+        "cappedP99FrameIntervalMs": 16.799999999999955,
+        "digest": 491521
+      },
+      {
+        "variant": "stepper",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 2.899999976158142,
+        "warmedCpuP99Ms": 5,
+        "meanCpuMs": 2.591111108991835,
+        "cappedP99FrameIntervalMs": 16.799999999999955,
+        "digest": 491521
+      },
+      {
+        "variant": "stepper",
+        "batch": 2048,
+        "samples": 90,
+        "firstFrameMs": 1.8000000715255737,
+        "warmedCpuP99Ms": 3.700000047683716,
+        "meanCpuMs": 2.2711111108462014,
+        "cappedP99FrameIntervalMs": 16.799999999999955,
+        "digest": 491521
+      }
+    ]
+  }
+}
