@@ -165,9 +165,14 @@ Development started at `5e0e247` on top of the published `v0.6.0` baseline (`ec9
 | --- | --- | --- |
 | 1. Baselines | Stock 2D and the packaged Pyre scene produced matching images across Metal WebGPU and WebGL 2. The physics replay matched on both. [Baseline report](../../bench/results/070-baseline.md) | Validate A/A margins and complete the clean renderer comparisons on the release Mac. |
 | 2. Stepper | The shared Node, Chrome and worker traces passed, including physics replay and overloaded steps. [Stepper report](../../bench/results/070-m2-stepper.md) | Nine clean paired launches, validated A/A, capped p99 and first-frame cost. |
+| 3. Item state and shapes | Both backends passed 21 capture probes and the disabled path matched the 0.6.0 stock image. [Shape report](../../bench/results/070-m3-shapes.md) | Paired blend and shape costs, including the full flow overlay and 2,000 debug segments. |
 | 4. Render targets and capture | Split views, resizing, overlapping captures and loss during readback passed on both backends. [Capture report](../../bench/results/070-2d-targets.md) | The first WebGL 2 capture comparison measured 8.30 ms against PixiJS at 7.85 ms. Profile it and run the paired gate, artillery and bloom fixtures. |
+| 5. Data textures and colour maps | The four data formats matched the CPU reference on both backends. [Data report](../../bench/results/070-2d-data.md) | Paired full-board recolour and upload comparisons at both sizes. |
+| 6. Sprite hooks | Eight checks per backend passed in the opaque embed on Linux. [Linux report](../../bench/results/070-linux.md) | GPU time against the comparator, CPU time against Canvas2D and first-use timing. |
 | 8. Cameras and anchors | Both backends passed the cursor, projection and raster probes at fractional DPR. [Camera report](../../bench/results/070-2d-cameras.md) | Independent launches, validated A/A and frame timings in the pilot. |
+| 9. Chunked surfaces | Sandbox and artillery fixtures matched every seam pixel at fractional zoom. A crater uploaded 65,536 bytes across a 16-page map. [Surface report](../../bench/results/070-m9-surfaces.md) | Paired half-settled-board comparisons against full uploads and dirty Canvas2D writes. |
 | 10. Safe-area framing | Perspective and orthographic frames matched the centred reference crops exactly on both backends. [Safe-area report](../../bench/results/070-m10-safe-area.md) | Nine paired clean launches and frame timings over the animated map. |
+| 11. Volume pass | The low and medium tiers sample density in perspective and orthographic views and clip the march to opaque depth. [Volume report](../../bench/results/070-m11-volumes.md) | Cloud and smoke references, transparent coverage, temporal history and the paired GPU comparison. |
 
 At `dadfbad`, the integrated tree passed 1,960 unit tests with four skipped, both TypeScript projects, architecture checks, the build and all 22 installed-package checks.
 
