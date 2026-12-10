@@ -5,6 +5,7 @@
 | Workload | Result |
 | --- | --- |
 | [0.6.0 renderer baselines](070-baseline.md) | Stock 2D, physics2d and packaged Pyre captures. The Mac timing gates are pending. |
+| [Shape batches and blend modes](070-m3-shapes.md) | Capture probes pass on both backends. Paired release timing is pending. |
 | [Fixed-rate stepping](070-m2-stepper.md) | Node and Chrome trace parity, including workers. The Node timing and heap probe are recorded. The release timing gate is pending. |
 
 ## 0.6.0 on Apple M5, in progress
