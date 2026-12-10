@@ -2,7 +2,7 @@
 
 The renderer checkout is the release tag `v0.6.0` at `ec9611e1ec3318190520be7695f78928c723dbff`. The development branch started at `5e0e247856ab43a0b24809faabcfa856542188c8`. The machine ran headless Chrome 158.0.8127.36 on Apple M5. WebGPU reported Apple's hardware adapter.
 
-The Mac was running on battery. The strict 3D preflight built all six competitor backend bundles for `static10k` then exited before the first timed cell. During its quiet check other processes used 1.09 CPU cores and the GPU was 14% busy. The 3D manifest, validated A/A margins and nine paired comparisons still require a quiet release machine on AC power. The cold KTX2 fixture also requires KTX-Software 4.4.2. [Strict preflight record](070-baseline/mac-3d-preflight.txt) · [Power record](070-baseline/mac-power.txt) · [Release manifest](../render.md#collecting-the-macos-release-data)
+The Mac was running on battery. The strict 3D preflight built all six competitor backend bundles for `static10k` then exited before the first timed cell. During its quiet check other processes used 1.09 CPU cores and the GPU was 14% busy. The 3D manifest, validated A/A margins and nine paired comparisons still require a quiet release machine on AC power. The KTX-Software 4.4.2 encoder for the cold fixture was verified separately. [Strict preflight record](070-baseline/mac-3d-preflight.txt) · [Power record](070-baseline/mac-power.txt) · [Release manifest](../render.md#collecting-the-macos-release-data)
 
 ## Stock fixtures and packaged Pyre
 
@@ -23,6 +23,28 @@ Pyre was built from StellarrActivities revision `5a78c3ae770a831eb35e968fb5a9358
 | PNG capture (ms) | 11.6 | 7.5 |
 
 These figures come from one fresh launch per backend during the Mac battery session. They are diagnostic measurements.
+
+## 2D cross-engine diagnostics
+
+All five prepared workloads matched decoded RGB across Canvas2D, Zorza and PixiJS 8.22.0. The comparison ran with a fresh profile per launch, on WebGPU and WebGL 2, using the same fixed screenshot frame. Each group ran one repetition on battery, so every paired verdict is incomplete. [Raw launch data](070-baseline/render2d-diagnostic.json)
+
+| Animated atlas CPU mean (ms) | Zorza | PixiJS |
+| --- | ---: | ---: |
+| 1,000 sprites, WebGPU | 0.386 | 0.810 |
+| 1,000 sprites, WebGL 2 | 0.137 | 0.213 |
+| 10,000 sprites, WebGPU | 1.137 | 2.979 |
+| 10,000 sprites, WebGL 2 | 3.022 | 1.242 |
+
+Separate launches profiled the prepared full-surface gap. Canvas2D's `putImageData` includes its draw. The Zorza columns separate synchronous upload and subsequent render submission. The profile does not include colouring, GPU execution or presentation.
+
+| Prepared surface and Zorza backend | Canvas2D paint (ms) | Zorza upload (ms) | Zorza submit (ms) |
+| --- | ---: | ---: | ---: |
+| 448 × 252, WebGPU | 0.038 | 0.396 | 0.127 |
+| 896 × 504, WebGPU | 0.194 | 0.940 | 0.100 |
+| 448 × 252, WebGL 2 | 0.075 | 0.081 | 0.063 |
+| 896 × 504, WebGL 2 | 0.052 | 0.063 | 0.023 |
+
+The extra synchronous CPU cost in these WebGPU launches occurred mainly inside texture writes. The measured WebGL 2 split leaves less difference to attribute. A quiet repeat is needed to establish an A/A margin for each workload. [Raw upload profiles and GPU pass times](070-baseline/render2d-diagnostic.json)
 
 ## Reproduction
 
