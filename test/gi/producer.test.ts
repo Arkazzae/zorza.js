@@ -131,6 +131,36 @@ test('emissive diffuse hits can contribute without directly lit surfaces', () =>
   for (let c = 0; c < 3; c++) assert.ok(Math.abs(channel(producer.grid.irradiance, 0, 3, c) - pureEmission[c]) < 0.001);
 });
 
+test('a probe lying on a zero-thickness face sees its front side and not through it', () => {
+  // Bottom probes lie on a floor quad, with an emitter below the floor and a dimmer one above facing down.
+  const quad = { positions: [-10, 0, -10, -10, 0, 10, 10, 0, -10, 10, 0, 10], indices: [0, 1, 2, 2, 1, 3] };
+  const ceiling = { positions: [-10, 0, -10, 10, 0, -10, -10, 0, 10, 10, 0, 10], indices: [0, 1, 2, 2, 1, 3] };
+  // 0.7 rounds down in float32, so those bounds put the bottom probes about 1.2e-8 below a float64 floor at 0.7.
+  for (const floorY of [0, 0.7]) {
+    const scene = (floor: boolean) => createDiffuseGi({
+      bounds: { min: [-1, floorY, -1], max: [1, floorY + 1, 1] }, size: [2, 2, 2], raysPerProbe: 256, maxRayDistance: 20,
+      meshes: [
+        { ...quad, position: [0, floor ? floorY : floorY - 1, 0], albedo: [0.5, 0.5, 0.5] },
+        { ...quad, position: [0, floorY - 2, 0], albedo: [0, 0, 0], emission: [3, 3, 3] },
+        { ...ceiling, position: [0, floorY + 3, 0], albedo: [0, 0, 0], emission: [1, 1, 1] },
+      ],
+      lights: [],
+    }).bake();
+    const grid = scene(true), lowered = scene(false);
+    // X changes fastest, so the bottom layer is probes 0, 1, 4 and 5.
+    for (const probe of [0, 1, 4, 5]) {
+      for (let c = 0; c < 3; c++) {
+        // Before the skin, rays leaving downward skipped the floor and this lobe read about 2.9.
+        assert.equal(channel(grid.irradiance, probe, 3, c), 0, `floor ${floorY}, probe ${probe}: -Y lobe`);
+        // Rays leaving upward pass the floor's back face as if it lay below the probe.
+        assert.equal(channel(grid.irradiance, probe, 2, c), channel(lowered.irradiance, probe, 2, c), `floor ${floorY}, probe ${probe}: +Y lobe`);
+        assert.ok(channel(grid.irradiance, probe, 2, c) > 0.9);
+      }
+      assert.deepEqual([grid.visibility[probe * 12 + 6], grid.visibility[probe * 12 + 7]], [0, 0]);
+    }
+  }
+});
+
 test('geometry, budgets and grids are bounded and validated', () => {
   assert.throws(() => createDiffuseGi({ ...options, size: [16, 16, 16] }), /2048 probes/);
   assert.throws(() => createDiffuseGi({ ...options, maxRayDistance: Infinity }), /ray distance/);

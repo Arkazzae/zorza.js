@@ -107,8 +107,14 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
   // Keep the RGB and normalized hit distance unboxed across the ray solve.
   const sample = new Float64Array(4);
   const bias = Math.min(maxRayDistance, 1) * 1e-6;
-  const ray = new Float64Array(8), lightRay = new Float64Array(8);
-  ray[6] = maxRayDistance; ray[7] = lightRay[7] = bias;
+  // A probe layer often lies exactly on a face, such as a floor at the lower bound, and float32 bounds or poses can put
+  // it a rounding error to either side. Within a skin of 1e-4 of the shortest probe spacing, a probe counts as lying on
+  // the face's front side: that front stops the rays entering the face's back half-space, and rays leaving through its
+  // back pass, instead of the face being skipped both ways and the probe seeing light from beyond it.
+  const skin = Math.max(bias, 1e-4 * Math.min(extentX / (nx - 1), extentY / (ny - 1), extentZ / (nz - 1)));
+  const ray = new Float64Array(9), lightRay = new Float64Array(9);
+  ray[6] = maxRayDistance; ray[7] = -skin; ray[8] = skin;
+  lightRay[7] = bias; lightRay[8] = -Infinity;
   let cursor = 0, remaining = probes, rayCount = 0;
 
   function bounce(): void {
@@ -118,7 +124,8 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
       sample[3] = 1;
       return;
     }
-    const distance = primary.distance, mesh = meshes[primary.mesh];
+    // A front face hit just behind the origin lies within the skin; it is at the probe.
+    const distance = Math.max(primary.distance, 0), mesh = meshes[primary.mesh];
     sample[3] = distance / maxRayDistance;
     if (!primary.front && !mesh.doubleSided) return;
     const k = primary.triangle * 3, n = mesh.normals, r = mesh.rotation, side = primary.front ? 1 : -1;

@@ -101,15 +101,21 @@ function hitsBox(boxes: Float64Array, box: number, x: number, y: number, z: numb
 /** Reusable closest-hit traversal. Rigid transforms preserve the distance along the ray. */
 export class DiffuseRayQuery {
   readonly #stack = new Int32Array(64);
-  readonly #localRay = new Float64Array(7);
+  readonly #localRay = new Float64Array(8);
   distance = Infinity;
   triangle = -1;
   mesh = -1;
   front = false;
 
-  /** Trace from reusable storage in the order origin, direction, maximum and minimum distance. */
+  /**
+   * Trace from reusable storage in the order origin, direction, maximum and minimum distance, then the back-face skin.
+   * A back face at a distance up to the skin is passed through, so an origin within the skin of a face counts as lying
+   * on its front side: with a negative minimum, that face's front then stops the rays entering its back half-space.
+   * A missing skin (an eight-element ray) or minus infinity accepts every face beyond the minimum.
+   */
   trace(meshes: readonly DiffuseMesh[], ray: Float64Array, any: boolean): boolean {
     const ox = ray[0], oy = ray[1], oz = ray[2], dx = ray[3], dy = ray[4], dz = ray[5], minimum = ray[7];
+    const skin = ray.length > 8 ? ray[8] : -Infinity;
     this.distance = ray[6];
     this.mesh = -1;
     for (let index = 0; index < meshes.length; index++) {
@@ -127,7 +133,7 @@ export class DiffuseRayQuery {
       if (!hitsBox(item.tree.nodeBox, 0, localX, localY, localZ, localDx, localDy, localDz, minimum, this.distance)) continue;
       const local = this.#localRay;
       local[0] = localX; local[1] = localY; local[2] = localZ;
-      local[3] = localDx; local[4] = localDy; local[5] = localDz; local[6] = minimum;
+      local[3] = localDx; local[4] = localDy; local[5] = localDz; local[6] = minimum; local[7] = skin;
       const hit = this.#visit(item, local, any);
       if (hit) {
         this.mesh = index;
@@ -138,7 +144,7 @@ export class DiffuseRayQuery {
   }
 
   #visit(mesh: DiffuseMesh, local: Float64Array, any: boolean): boolean {
-    const x = local[0], y = local[1], z = local[2], dx = local[3], dy = local[4], dz = local[5], minimum = local[6];
+    const x = local[0], y = local[1], z = local[2], dx = local[3], dy = local[4], dz = local[5], minimum = local[6], skin = local[7];
     const { nodeBox, nodeA, nodeB, triOrder } = mesh.tree, { triangles } = mesh, stack = this.#stack;
     let size = 1, found = false;
     stack[0] = 0;
@@ -168,7 +174,7 @@ export class DiffuseRayQuery {
         const v = (dx * qx + dy * qy + dz * qz) / det;
         if (v < 0 || u + v > 1) continue;
         const t = (bx * qx + by * qy + bz * qz) / det;
-        if (!(t > minimum && t < this.distance)) continue;
+        if (!(t > minimum && t < this.distance) || (det < 0 && t <= skin)) continue;
         this.distance = t; this.triangle = triangle; this.front = det > 0;
         found = true;
         if (any) return true;
