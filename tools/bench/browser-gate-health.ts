@@ -11,7 +11,7 @@ export function readTimingHealth(machine: LaunchMachine | undefined, before: str
   return { machine, power: before ?? machine?.limits ?? powerLimits() };
 }
 
-function reasons(health: TimingHealth): string[] {
+export function timingHealthReasons(health: TimingHealth): string[] {
   const { machine, power } = health;
   const out: string[] = [];
   if (power) out.push(power);
@@ -25,14 +25,14 @@ function reasons(health: TimingHealth): string[] {
 
 /** Validate saved launch telemetry with the same rules as a new strict launch. */
 export function acceptedTimingHealth(health: TimingHealth): boolean {
-  return reasons(health).length === 0;
+  return timingHealthReasons(health).length === 0;
 }
 
 export function cleanTimingLaunch<T extends { health: TimingHealth }>(name: string, strict: boolean, launch: () => T): T {
   for (let retry = 0; ; retry++) {
     const sample = launch();
     if (!strict) return sample;
-    const dirty = reasons(sample.health);
+    const dirty = timingHealthReasons(sample.health);
     if (dirty.length === 0) return sample;
     const reason = `${name}: ${dirty.join('; ')}`;
     if (retry >= 2) throw new Error(`Timing launch stayed dirty: ${reason}`);
@@ -61,7 +61,7 @@ export async function cleanTimingLaunchWhenQuiet<T extends { health: TimingHealt
   for (let retry = 0; ; retry++) {
     await waitForQuietTiming(name, waitSeconds);
     const sample = launch();
-    const dirty = reasons(sample.health);
+    const dirty = timingHealthReasons(sample.health);
     if (!dirty.length) return sample;
     const message = `${name}: ${dirty.join('; ')}`;
     if (retry >= 2) throw new Error(`Timing launch stayed dirty: ${message}`);
