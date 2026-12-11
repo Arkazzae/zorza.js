@@ -22,6 +22,8 @@ done
 
 Set `mode=direct` for direct-only controls. Append `&limited=1` on WebGL 2 to remove float colour attachment support. To compare the direct-only state to the tag, copy `index.html`, `page.ts`, `rig.ts` and `reference.ts` into `bench/gi` in a scratch archive of `v0.6.0`, build `src`, `shaders`, `bench/gi` and `examples/lifecycle` with that revision's `tools/build.ts`, and capture both backends in direct mode.
 
+The installed initialization fixture covers shader loading, both material creation orders and recovery after graphics loss. It reproduces both WebGPU cache failures on the predecessor. [Fixture and reproduction steps](initialization/README.md)
+
 ## Pinned DDGI comparison
 
 Run from the candidate checkout with Three.js `0.187.0` and [pmndrs/gi at fd25b5a](https://github.com/pmndrs/gi/tree/fd25b5a5f33990a3d883a68f2299e880760134a0). Pin the source before building. All of these dependencies stay in the temporary benchmark workspace.
