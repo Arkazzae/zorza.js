@@ -40,27 +40,42 @@ async function main(): Promise<void> {
     let rejected = false;
     try { scene.addSprite({ texture }); } catch { rejected = true; }
     check(`${format}: data texture needs a colour map`, rejected, {});
-    engine.writeTexture(texture, input);
-    const offset = 2, stride = elements + 3;
+    const marker = scene.addSprite({ texture, colorMap: map });
+    const checkPixels = async (label: string, expected: Pixels2D): Promise<Uint8Array> => {
+      const got = await engine.capture(scene, camera, sameSize);
+      let max = 0;
+      for (let i = 0; i < width * height; i++) {
+        const entry = reference(expected[i * elements], expected[i * elements + 1]);
+        for (let c = 0; c < 4; c++) max = Math.max(max, Math.abs(got[i * 4 + c] - paletteWords[4 * entry + c]));
+      }
+      maxDiffs[format] = Math.max(maxDiffs[format] ?? 0, max);
+      check(`${format}: ${label}`, max === 0, { max });
+      return got;
+    };
+    await checkPixels('initial upload maps every texel', input);
+    // Distinct bytes ensure that a no-op write cannot pass using the creation upload.
+    const expected = input.slice().reverse();
+    engine.writeTexture(texture, expected);
+    await checkPixels('whole rewrite maps every texel', expected);
+    const offset = 2, stride = 2 * elements + 1;
     const typed = input.constructor as new (n: number) => Pixels2D;
-    const padded = new typed(offset + stride * 2);
+    const padded = new typed(1 + offset + stride * 2).subarray(1);
     padded.set(patch.slice(0, elements), offset);
     padded.set(patch.slice(elements), offset + stride);
     const bpe = padded.BYTES_PER_ELEMENT;
-    engine.writeTextureRegion(texture, { x: width - 1, y: 0, width: 1, height: 2 }, padded,
-      { offset: offset * bpe, bytesPerRow: stride * bpe });
-    input.set(patch.slice(0, elements), (width - 1) * elements);
-    input.set(patch.slice(elements), (width * height - 1) * elements);
-
-    const marker = scene.addSprite({ texture, colorMap: map });
-    const got = await engine.capture(scene, camera, sameSize);
-    let max = 0;
-    for (let i = 0; i < width * height; i++) {
-      const expected = reference(input[i * elements], input[i * elements + 1]);
-      for (let c = 0; c < 4; c++) max = Math.max(max, Math.abs(got[i * 4 + c] - paletteWords[4 * expected + c]));
+    const region = { x: width - 1, y: 0, width: 1, height: 2 };
+    const layout = { offset: offset * bpe, bytesPerRow: stride * bpe };
+    if (bpe > 1) {
+      let rejects = 0;
+      for (const invalid of [{ ...layout, offset: layout.offset + 1 }, { ...layout, bytesPerRow: layout.bytesPerRow + 1 }]) {
+        try { engine.writeTextureRegion(texture, region, padded, invalid); } catch { rejects++; }
+      }
+      check(`${format}: rejects misaligned byte offset and row stride`, rejects === 2, { rejects });
     }
-    maxDiffs[format] = max;
-    check(`${format}: full and strided bottom-right upload maps every texel`, max === 0, { max });
+    engine.writeTextureRegion(texture, region, padded, layout);
+    expected.set(patch.slice(0, elements), (width - 1) * elements);
+    expected.set(patch.slice(elements), (width * height - 1) * elements);
+    const got = await checkPixels('strided bottom-right upload maps every texel', expected);
     if (format === 'rg8') {
       const swapped = engine.createTexture({ width: 4, height: 2, data: new Uint8Array(32).fill(255) });
       scene.setSpriteColorMap(marker, { mode: 'index', palette: swapped });
@@ -99,6 +114,9 @@ async function main(): Promise<void> {
     { r: linear[0], g: linear[1], b: linear[2] });
   check('no GPU errors or late compiles', engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0, { errors: engine.stats.gpuErrors });
   harness.stats.maxDiffs = JSON.stringify(maxDiffs);
+  const gl = backend === 'webgl2' ? canvas.getContext('webgl2') : null;
+  const rendererInfo = gl?.getExtension('WEBGL_debug_renderer_info');
+  if (gl && rendererInfo) harness.stats.glRenderer = String(gl.getParameter(rendererInfo.UNMASKED_RENDERER_WEBGL));
   engine.destroy();
   finishChecks();
   requestAnimationFrame(tick);
