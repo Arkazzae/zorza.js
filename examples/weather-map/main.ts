@@ -131,7 +131,8 @@ async function main(): Promise<void> {
     { size: smokeSize, position: [houseX + 1.5, houseGround + 1.6, houseZ], halfSize: [1, 1.6, 1],
       density: smoke[0], medium: { scattering: [0.55, 0.45, 0.38], extinction: 0.82 } },
   ];
-  const engine = await createEngine(canvas, { backend, tier: 'medium' });
+  const engine = await createEngine(canvas, { backend, tier: 'medium',
+    ...(params.has('allocations') ? { fixedDt: 1 / 60, timestamps: false } : {}) });
   engine.post.dither = 0;
   const scene = await engine.createScene(mapContent(), {
     volumes, pick: { meshes: [6, 7, 8] }, fog: { color: [0.32, 0.41, 0.44], density: 0.009 },
@@ -169,6 +170,19 @@ async function main(): Promise<void> {
     scene.setVolumeMedium(1, mistMedium);
   });
   const exercise = params.has('exercise');
+  const profileMode = params.get('allocations');
+  const profiling = profileMode === 'motion' || profileMode === 'steady';
+  const motion = profileMode === 'motion';
+  const workload = profiling ? { mode: profileMode, panelChanges: 0, selections: 0, smokeWrites: 0,
+    smokeSourceBytes: smoke[0].byteLength, labelWrites: 0, frameUploadMin: Infinity, frameUploadMax: 0 } : null;
+  if (workload) {
+    harness.stats.allocationWorkload = workload;
+    if (engine.backend === 'webgl2') {
+      const gl = canvas.getContext('webgl2');
+      const info = gl?.getExtension('WEBGL_debug_renderer_info');
+      harness.stats.glRenderer = gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null;
+    }
+  }
   let shown = !exercise && params.get('panel') !== 'hidden', open = shown ? 1 : 0;
   const narrow = matchMedia('(max-width: 600px)');
   let dockWidth = 0, dockHeight = 0, cssWidth = 0, cssHeight = 0;
@@ -186,7 +200,7 @@ async function main(): Promise<void> {
   safeArea.height = Math.max(1, canvas.height * (1 - dockHeight));
   const mapBounds = { min: [-16.5, -0.5, -13], max: [16.5, 6, 13] };
   const houseBounds = { min: [houseX - 1.3, houseGround, houseZ - 0.9], max: [houseX + 1.3, houseGround + 1.7, houseZ + 0.9] };
-  let bounds = params.get('focus') === 'glasshouse' ? houseBounds : mapBounds;
+  let bounds = profiling || params.get('focus') === 'glasshouse' ? houseBounds : mapBounds;
   const fit = (): void => {
     orbit.distance = frameBounds(camera, bounds, { width: canvas.width, height: canvas.height, padding: 12 });
     orbit.target.set(camera.target);
@@ -200,37 +214,62 @@ async function main(): Promise<void> {
   };
   focus.onclick = () => { bounds = bounds === mapBounds ? houseBounds : mapBounds; fit(); engine.cut(); };
   const ray = new Float32Array(6), hit = createMeshHit();
-  const pickOffset = exercise ? anchorOffset(scene.anchors, scene.addAnchor(houseX, houseGround + 0.9, houseZ)) : -1;
+  const pickOffset = exercise || profiling ? anchorOffset(scene.anchors, scene.addAnchor(houseX, houseGround + 0.9, houseZ)) : -1;
   let startX = 0, startY = 0, maximumError = 0, pickedHouse = false;
   canvas.addEventListener('pointerdown', e => { startX = e.clientX; startY = e.clientY; });
+  function selectAt(x: number, y: number): boolean {
+    rayFromCss(ray, x, y, cssWidth, cssHeight, camera.invViewProj);
+    if (!scene.pick(ray, hit)) return false;
+    bounds = houseBounds;
+    fit();
+    engine.cut();
+    return true;
+  }
   canvas.addEventListener('click', e => {
-    if (Math.hypot(e.clientX - startX, e.clientY - startY) > 4) return;
-    rayFromCss(ray, e.offsetX, e.offsetY, cssWidth, cssHeight, camera.invViewProj);
-    if (scene.pick(ray, hit)) { bounds = houseBounds; fit(); engine.cut(); }
+    if (Math.hypot(e.clientX - startX, e.clientY - startY) <= 4) selectAt(e.offsetX, e.offsetY);
   });
   function showPanel(): void {
     toggle.textContent = shown ? 'Hide weather' : 'Show weather';
     toggle.setAttribute('aria-expanded', String(shown));
     panel.inert = !shown;
   }
-  toggle.onclick = () => { shown = !shown; showPanel(); };
+  function togglePanel(): void { shown = !shown; showPanel(); }
+  toggle.onclick = togglePanel;
   showPanel();
+  function applyPanelTransform(): void {
+    const offset = (1 - open) * 100;
+    panel.style.transform = narrow.matches ? `translateY(${offset}%)` : `translateX(${offset}%)`;
+  }
 
-  engine.start(scene, camera, (dt, time) => {
+  engine.start(scene, camera, function updateWeather(dt, time) {
+    if (motion && workload && engine.stats.frame % 60 === 0) {
+      togglePanel();
+      workload.panelChanges++;
+    }
     updateOrbit(orbit, dt);
     applyOrbit(orbit, camera);
     scene.setAnchorPosition(orbitAnchor, orbit.target[0], orbit.target[1], orbit.target[2]);
     scene.writeVolume(2, smoke[Math.floor(time * 16) % smoke.length]);
+    if (workload) workload.smokeWrites++;
     scroll[0] = time * 0.027;
     scroll[2] = time * 0.009;
     const target = shown ? 1 : 0;
     open += (target - open) * (1 - Math.exp(-dt * 13));
     safeArea.width = Math.max(1, canvas.width * (1 - dockWidth * open));
     safeArea.height = Math.max(1, canvas.height * (1 - dockHeight * open));
-    panel.style.transform = narrow.matches ? `translateY(${(1 - open) * 100}%)` : `translateX(${(1 - open) * 100}%)`;
-  }, () => {
-    applyAnchorElements(labels);
+    applyPanelTransform();
+  }, function afterWeather() {
+    const labelWrites = applyAnchorElements(labels);
     const out = scene.anchors.out;
+    if (workload) {
+      workload.labelWrites += labelWrites;
+      workload.frameUploadMin = Math.min(workload.frameUploadMin, engine.stats.uploadBytes);
+      workload.frameUploadMax = Math.max(workload.frameUploadMax, engine.stats.uploadBytes);
+      if (motion && engine.stats.frame % 60 === 12) {
+        if (!selectAt(out[pickOffset], out[pickOffset + 1])) fail('weather allocation profile missed the glasshouse');
+        else workload.selections++;
+      }
+    }
     const projectedError = Math.hypot(out[targetOffset] - safeArea.width * 0.5 * cssWidth / canvas.width,
       out[targetOffset + 1] - safeArea.height * 0.5 * cssHeight / canvas.height);
     maximumError = Math.max(maximumError, projectedError);
