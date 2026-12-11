@@ -444,6 +444,13 @@ export function judgePairedRatios(ratios: readonly number[], margin: number | nu
   };
 }
 
+/** A validation control must tie and its median must lie within the calibrated band. */
+export function validatedControlMargin(calibrated: number | null, replay: PairedVerdict): number | null {
+  const centre = Number(replay.medianRatio);
+  return calibrated !== null && replay.verdict === 'tie'
+    && centre >= 1 / (1 + calibrated) && centre <= 1 + calibrated ? calibrated : null;
+}
+
 /** A build artifact has one exact size per compressor and no sampling noise. */
 function judgeBundle(ratios: readonly number[], margin: number | null): PairedVerdict {
   const [ratio] = ratios;
