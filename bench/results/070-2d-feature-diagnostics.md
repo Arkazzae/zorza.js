@@ -27,3 +27,22 @@ The alpha-substitution comparator uses three alpha layers in place of blend mode
 The 111,888-arrow flow board completed all six WebGL 2 lanes on the Apple M5. Native CPU mean was 1.879 ms against 10.933 ms for retained lines, 59.128 ms for PixiJS Graphics, and 131.756 ms for Canvas2D. All lanes passed the occupied-span and empty-margin checks. Canvas2D antialiases the arrow boundaries differently, and the other lanes share the exact RGB hash. This battery diagnostic uses one launch per lane. [Flow arrows](070-2d-feature-diagnostics/shapes-flow-mac-webgl2.json)
 
 The h3 1,000-sprite diagnostics also completed. Native and the comparator had the same observed p99 in each A pair, 0.30 ms for alpha on WebGPU and 0.20 ms for mixed blends on WebGL 2. Debug segment output matched exactly on WebGL 2 as well. [Alpha 1,000](070-2d-feature-diagnostics/blend-alpha1000-webgpu.json) · [Mixed 1,000](070-2d-feature-diagnostics/blend-mixed1000-webgl2.json) · [Debug segments WebGL 2](070-2d-feature-diagnostics/shapes-debug-webgl2.json)
+
+## Release fixture audit
+
+One hardware diagnostic group per lane on h3 verified animated atlas regions, full-flow coverage, per-frame tile upload bytes and bloom timestamp coverage. The 1,000-sprite alpha output matched 0.6.0 exactly with one draw in each launch. The 10,000-sprite mixed and alpha substitution paths passed independent linear-colour probes. Full-flow controls checked all interior pixels and both margins on every row.
+
+| Surface and backend | Chunked / full upload bytes | Chunked / full / Canvas2D CPU mean ms |
+| --- | ---: | ---: |
+| Half-settled WebGPU | 458,752 / 903,168 | 0.546 / 0.599 / 0.393 |
+| Moving patch WebGPU | 4,096 / 903,168 | 0.103 / 0.347 / 0.014 |
+| Moving patch WebGL 2 | 4,096 / 903,168 | 0.067 / 0.076 / 0.018 |
+
+All surface lanes matched the CPU image. Upload byte checks start after initialization. The moving patch rows are diagnostic by design.
+
+| Bloom fixture | Zorza / PixiJS display luma gain | Draw GPU ms | Enabled minus disabled GPU ms | Added target bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 448 × 252 WebGPU | 11.502 / 11.509 | 0.0422 / 0.0417 | 0.0355 / 0.0314 | 1,202,656 / 1,806,336 |
+| 896 × 504 WebGL 2 | 7.333 / 7.341 | 0.0573 / 0.0847 | 0.0374 / 0.0704 | 3,005,632 / 7,225,344 |
+
+Both on/off timer windows returned 24 hardware samples for each launch. The 448 WebGPU case drew at similar cost, and the 896 WebGL 2 case observed a lower native cost. Neither supplies a release verdict. [Controls, output hashes and timestamp samples](070-2d-feature-diagnostics/audit-h3.json)
