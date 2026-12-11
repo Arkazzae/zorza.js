@@ -175,7 +175,7 @@ try {
       const calibrationRatios = ratios(a, b, 5);
       const measuredMargin = noiseMargin(calibrationRatios);
       const validation = judgePairedRatios(ratios(c, d, 5), measuredMargin, 5);
-      const replay = judgePairedRatios(ratios(c, d), validation.verdict === 'tie' ? measuredMargin : null, 9);
+      const replay = judgePairedRatios(ratios(c, d), validatedControlMargin(measuredMargin, validation), 9);
       const powerLimitsSeen = [...new Set([...samples.values()].flat()
         .map(sample => sample.powerLimit).filter(limit => limit !== null))];
       const margin = strict && powerLimitsSeen.length === 0 ? validatedControlMargin(measuredMargin, replay) : null;

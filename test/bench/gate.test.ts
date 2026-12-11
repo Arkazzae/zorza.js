@@ -182,10 +182,11 @@ test('release coverage requires comparisons and detects missing platform runs an
 test('the Mac release report requires every manifest scene, backend and resolution', () => {
   const extraScene = 'skinned200:fk=1';
   const rows = (scene: string, width: number, height: number, comparisons: readonly string[], mode?: GateRun['mode']): GateRun[] =>
-    ['zorza', ...comparisons].flatMap(engine => {
-      const cost = engine === 'zorza' ? 1 : 2;
+    ['zorza', 'zorza-aa2', ...comparisons].flatMap(engine => {
+      const cost = engine.startsWith('zorza') ? 1 : 2;
       return Array.from({ length: scene === 'bundle' ? 1 : 9 }, (_, rep) => ({
         engine, scene, width, height, mode, rep, ok: true,
+        engineHash: 'tree-1', chrome: { version: 'Chrome/158', flags: ['--test'] },
         cpu: { engine: { mean: cost, p99: cost } }, intervals: { msPerFrame: cost }, gpu: { busy: { p50: cost * 0.9 } },
         heap: { allocatedBytesPerFrame: cost, retainedGrowthBytes: cost, before: { used: cost }, gc: { minor: cost, major: 0, gcMs: cost } },
         census: { gpuBytes: cost }, firstFrameMs: cost,
@@ -213,6 +214,22 @@ test('the Mac release report requires every manifest scene, backend and resoluti
   assert.equal(fullReport.status, 'pass');
   assert.deepEqual(fullReport.missing, []);
   assert.ok(fullReport.cells.some(cell => cell.scene === extraScene && cell.engine === 'three-webgpu'));
+
+  const aa = (run: GateRun) => run.scene === 'static10k' && run.width === 1920 && run.mode === 'capped' && run.engine === 'zorza-aa2';
+  for (const broken of [
+    complete.filter(run => !aa(run) || run.rep !== 0),
+    complete.map(run => aa(run) ? { ...run, cpu: { engine: { mean: 1.4, p99: 1.4 } } } : run),
+    complete.map(run => aa(run) ? { ...run, engineHash: 'different' } : run),
+    complete.map(run => aa(run) ? { ...run, chrome: { version: 'Chrome/159', flags: ['--test'] } } : run),
+  ]) {
+    const report = judge(broken);
+    assert.equal(report.status, 'incomplete');
+    assert.ok(report.cells.some(cell => cell.metric === 'engine-cpu' && cell.aaReplay?.original === 'win' && !cell.aaReplay.valid));
+  }
+  const badBundle = judge(complete.map(run => run.scene === 'bundle' && run.engine === 'zorza-aa2'
+    ? { ...run, bundle: { minified: 1, gzip: 1.01, brotli: 1 } } : run));
+  assert.equal(badBundle.status, 'incomplete');
+  assert.ok(badBundle.cells.some(cell => cell.metric === 'bundle-gzip' && !cell.aaReplay?.valid));
 
   const missingParticles = judge(complete.filter(run => run.scene !== 'particles'));
   assert.equal(missingParticles.status, 'incomplete');
@@ -259,6 +276,21 @@ test('the Mac release capture schedules BatchedMesh only on the two qualified sc
   const r2Part = plan('--macos-release', '--reps', '5', ...filter);
   assert.equal(r2Part.trimEnd().split('\n').at(-1), variantLine);
   assert.doesNotMatch(plan(...filter), /three-webgpu:batch=1/);
+});
+
+test('browser validation cannot hide an out-of-margin median inside a sign-test tie', async () => {
+  const { pairedBrowserGate } = await import('../tools/browser-pair-gate.ts');
+  const row = (values: number[]) => values.map(meanCpuMs => ({ meanCpuMs, firstFrameMs: 1,
+    warmedCpuP99Ms: 1, cappedP99FrameIntervalMs: 16.7 }));
+  const ones = Array<number>(9).fill(1);
+  const candidate = row(ones);
+  const result = pairedBrowserGate({
+    a: row(ones), b: row(ones), c: row(ones), d: row([1.2, 1.2, 1.2, 1.2, 0.9, 1, 1, 1, 1]), candidate,
+  }, 'candidate');
+  assert.equal(result.validation.verdict, 'tie');
+  assert.equal(result.validation.medianRatio, 1 / 1.2);
+  assert.equal(result.margin, null);
+  assert.equal(result.passed, false);
 });
 
 test('3D calibration validates C/D independently of the A/B denominator', () => {

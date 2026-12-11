@@ -15,7 +15,7 @@ export function pairedBrowserGate(rows: Record<string, FrameTimings[]>, mode: st
   }
   const calibrated = noiseMargin(ratios('a', 'b').slice(0, 5));
   const validation = judgePairedRatios(ratios('c', 'd').slice(0, 5), calibrated, 5);
-  const replay = judgePairedRatios(ratios('c', 'd'), validation.verdict === 'tie' ? calibrated : null, 9);
+  const replay = judgePairedRatios(ratios('c', 'd'), validatedControlMargin(calibrated, validation), 9);
   const margin = validatedControlMargin(calibrated, replay);
   const gate = judgePairedRatios(ratios('a', mode), margin, 9);
   const passed = margin !== null && gate.pairs === 9 && gate.medianRatio !== null
