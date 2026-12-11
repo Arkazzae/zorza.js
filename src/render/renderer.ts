@@ -568,12 +568,10 @@ async function buildRenderScene(
   // Statics with a material that reads group 3 (the engine's glass) are spawned into the dynamic set (static-world.ts);
   // one placed with a per-axis or negative scale lists its mesh there, so its slot has ratios (its twins included).
   const glassFallback = r.knobs.opaqueColor === 'previous';
-  const canCover = !glassFallback && fogSpace !== 'srgb' && !!opts.volumes?.length;
-  const readers = Uint8Array.from(content.materials, m => {
-    const word = materialFeatures(m);
-    return word & FEATURE_GLASS ? 1 : canCover && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0;
-  });
-  const volumeFade = canCover && (readers.includes(2) || opts.particles?.some(k => k.volumeFade) === true);
+  const readers = Uint8Array.from(content.materials, m => materialFeatures(m) & FEATURE_GLASS ? 1 : 0);
+  const volumeMode = !glassFallback && fogSpace !== 'srgb' && opts.volumes?.length
+    ? (await import('./volume-pass.ts')).gpuVolumeMode(readers, content.materials, opts) : 0;
+  const volumeFade = (volumeMode & FRAME_VOLUME_FADE) !== 0;
   const readsTargets = (m: number): boolean => readers[m] !== 0;
   for (const s of content.statics) {
     if (staticAxes(s.scale) !== null && staticReadsTargets(content.meshes, s, readsTargets)) { listed[s.mesh] = 1; twins[s.mesh] = 1; }
@@ -635,7 +633,7 @@ async function buildRenderScene(
     shadows: r.shadowPipelines !== null && r.knobs.shadowMapSize > 0 && content.lights.some(l => l.castShadows === true),
     lightmaps: content.lightmaps !== undefined,
     ggx: environment.ggx,
-  }) | (canCover && readers.includes(1) && opts.volumes?.some(v => v.glass) ? FRAME_VOLUME_GLASS : 0) | (volumeFade ? FRAME_VOLUME_FADE : 0);
+  }) | volumeMode;
   if ((frameSet & (FRAME_VOLUME_GLASS | FRAME_VOLUME_FADE)) !== 0) {
     r.forward.volumeText ??= await import('../../shaders/volume-glass.wgsl.ts');
   }

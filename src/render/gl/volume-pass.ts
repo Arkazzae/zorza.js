@@ -8,7 +8,7 @@ import { F_CAMERA, F_TIME } from '../frame-uniforms.ts';
 import type { QualityKnobs } from '../quality.ts';
 import { createVolumeVisibility, prepareVolumes, VolumeField, type VolumeCapabilities, type VolumeDesc } from '../volume-fields.ts';
 import { HISTORY_FLOATS, VolumeHistoryClock } from '../volume-history.ts';
-import { COMPOSITE_UNIFORM_FLOATS, VOLUME_UNIFORM_FLOATS, writeVolumeComposite, writeVolumeParameters, type VolumeFrame, type VolumeLighting } from '../volume-parameters.ts';
+import { COMPOSITE_UNIFORM_FLOATS, VOLUME_UNIFORM_FLOATS, volumeCompositeRect, writeVolumeComposite, writeVolumeParameters, type VolumeFrame, type VolumeLighting } from '../volume-parameters.ts';
 import { createGlVolumeDensity, type GlVolumeDensity } from './volume-density.ts';
 import { FEATURE_GLASS, FEATURE_VOLUME_FADE, materialFeatures } from '../materials.ts';
 import type { ResolvedMaterial } from '../content-defaults.ts';
@@ -119,6 +119,7 @@ export function createGlVolumePass(
   }
   gl.useProgram(null);
 
+  const compositeRect = new Int32Array(4);
   const volumeFloats = new Float32Array(VOLUME_UNIFORM_FLOATS);
   const compositeFloats = new Float32Array(COMPOSITE_UNIFORM_FLOATS);
   const volumeBuffer = createGlBuffer(owner, memory, 'volume box', volumeFloats.byteLength, gl.UNIFORM_BUFFER);
@@ -265,6 +266,11 @@ export function createGlVolumePass(
         }
         gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
         gl.viewport(0, 0, frame.fullWidth, frame.fullHeight);
+        const scissor = volumeCompositeRect(compositeRect, field.box, frame);
+        if (scissor) {
+          gl.enable(gl.SCISSOR_TEST);
+          gl.scissor(compositeRect[0], frame.fullHeight - compositeRect[1] - compositeRect[3], compositeRect[2], compositeRect[3]);
+        }
         gl.enable(gl.BLEND);
         gl.useProgram(temporal ? temporalComposite : composite);
         bind(UNIT_BASE, gl.TEXTURE_2D, radiance!.handle);
@@ -276,6 +282,7 @@ export function createGlVolumePass(
           bind(UNIT_EMISSIVE, gl.TEXTURE_2D, historyTextures[index].handle);
         }
         gl.drawArrays(gl.TRIANGLES, 0, 3);
+        if (scissor) gl.disable(gl.SCISSOR_TEST);
         if (temporal) {
           gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fbo);
           gl.readBuffer(gl.COLOR_ATTACHMENT0);

@@ -4,17 +4,19 @@ import { createBuffer, releaseTexture, type GpuMemory } from '../gpu/resources.t
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import type { Camera } from '../scene/camera.ts';
 import { VOLUME_GLASS_GROUP, VOLUME_FADE_GROUP, layoutEntries } from './bindings.ts';
+import type { ResolvedMaterial } from './content-defaults.ts';
+import { FRAME_VOLUME_FADE, FRAME_VOLUME_GLASS } from './forward-frame.ts';
 import type { DrawResources } from './draw-list.ts';
 import { variantWord, type FeatureTable } from './forward-variants.ts';
-import { FEATURE_GLASS, FEATURE_VOLUME_FADE } from './materials.ts';
+import { FEATURE_GLASS, FEATURE_VOLUME_FADE, materialFeatures } from './materials.ts';
 import type { ClusterLights } from './cluster-lights.ts';
 import { F_CAMERA, F_TIME } from './frame-uniforms.ts';
-import type { Renderer } from './renderer.ts';
+import type { Renderer, SceneOptions } from './renderer.ts';
 import type { RenderTargets } from './targets.ts';
 import { createGpuVolumeDensity, type GpuVolumeDensity } from './volume-density-webgpu.ts';
 import { createVolumeVisibility, prepareVolumes, VolumeField, type VolumeCapabilities, type VolumeDesc } from './volume-fields.ts';
 import { HISTORY_FLOATS, VolumeHistoryClock } from './volume-history.ts';
-import { COMPOSITE_UNIFORM_FLOATS, VOLUME_UNIFORM_FLOATS, writeVolumeComposite, writeVolumeParameters, type VolumeFrame, type VolumeLighting } from './volume-parameters.ts';
+import { COMPOSITE_UNIFORM_FLOATS, VOLUME_UNIFORM_FLOATS, volumeCompositeRect, writeVolumeComposite, writeVolumeParameters, type VolumeFrame, type VolumeLighting } from './volume-parameters.ts';
 
 export interface GpuVolumes {
   readonly fields: readonly VolumeField<GpuVolumeDensity>[];
@@ -130,6 +132,7 @@ export async function createGpuVolumePass(
   });
   const uniform = fields.map(() => createBuffer(device, memory, 'volume box', VOLUME_UNIFORM_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST));
   const compositeUniform = createBuffer(device, memory, 'volume composite', COMPOSITE_UNIFORM_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+  const compositeRect = new Int32Array(4);
   const volumeFloats = new Float32Array(VOLUME_UNIFORM_FLOATS);
   const compositeFloats = new Float32Array(COMPOSITE_UNIFORM_FLOATS);
   const marchAttachments: GPURenderPassColorAttachment[] = [
@@ -316,6 +319,9 @@ export async function createGpuVolumePass(
         }
         const composite = encoder.beginRenderPass(compositeDesc);
         composite.setViewport(0, 0, frame.fullWidth, frame.fullHeight, 0, 1);
+        if (volumeCompositeRect(compositeRect, fields[index].box, frame)) {
+          composite.setScissorRect(compositeRect[0], compositeRect[1], compositeRect[2], compositeRect[3]);
+        }
         if (temporal) {
           history.mark(index);
           device.queue.writeBuffer(historyUniforms[index], 0, history.data as Float32Array<ArrayBuffer>);
@@ -334,6 +340,19 @@ export async function createGpuVolumePass(
       }
     },
   };
+}
+
+/** Marks static volume readers for the split and chooses the scene's specialized pipelines. */
+export function gpuVolumeMode(readers: Uint8Array, materials: readonly ResolvedMaterial[], opts: SceneOptions): number {
+  const glass = readers.includes(1) && opts.volumes!.some(v => v.glass);
+  let fade = opts.particles?.some(kind => kind.volumeFade) === true;
+  for (let i = 0; i < materials.length; i++) {
+    if (readers[i] === 0 && (materialFeatures(materials[i]) & FEATURE_VOLUME_FADE) !== 0) {
+      readers[i] = 2;
+      fade = true;
+    }
+  }
+  return (glass ? FRAME_VOLUME_GLASS : 0) | (fade ? FRAME_VOLUME_FADE : 0);
 }
 
 export function volumeDrawBinding(features: FeatureTable): NonNullable<DrawResources['bindCoverage']> {
