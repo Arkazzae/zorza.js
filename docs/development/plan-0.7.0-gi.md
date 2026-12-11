@@ -24,3 +24,5 @@ The candidate adds an opt-in world-space irradiance grid for indirect diffuse li
 | Cost at matched quality | Record grid dimensions, rays, updated probes, error against reference, cold build time, CPU update and submission, GPU frame time, uploaded and resident bytes and p99. Keep camera, resolution, materials and exposure fixed. Compare off state to the stock path. For dynamic GI compare against a supported reference implementation at matched quality, with direct renderer costs reported separately. |
 
 Correctness, the supported dynamic response and qualified performance on the M5 determine release eligibility. Record any unsupported scene or unavailable matched-quality comparison explicitly. Specular GI, environment reflections, screen radiance caches and multiple bounces are separate future decisions.
+
+The installed hardware acceptance fixture and separate pinned DDGI quality and telemetry check are described in the [GI benchmark guide](../../bench/gi/README.md). These are separate from the stock M5 queue.

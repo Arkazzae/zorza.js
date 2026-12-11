@@ -231,7 +231,7 @@ The two new design tracks can be reviewed independently of the GI implementation
 
 ## Dynamic diffuse global illumination
 
-The 0.7.0 candidate includes an opt-in bounded irradiance grid, a producer of indirect diffuse lighting and receivers on WebGPU and WebGL 2. The GI row covers colour transfer, off-screen sources, occlusion, moving lights or geometry, resource ownership and matched-quality performance on M5. [Implementation plan and release checks](plan-0.7.0-gi.md)
+The 0.7.0 candidate includes an opt-in bounded irradiance grid, a producer of indirect diffuse lighting and receivers on WebGPU and WebGL 2. The GI row covers colour transfer, off-screen sources, occlusion, moving lights or geometry, resource ownership and matched-quality performance on M5. [Implementation plan and release checks](plan-0.7.0-gi.md) · [Installed acceptance and pinned comparison commands](../../bench/gi/README.md)
 
 ## Cheetah Strike and Zorza Prism
 
