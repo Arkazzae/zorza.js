@@ -1,13 +1,14 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { cpus, platform, release, hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
-import { qualificationRows, type QualificationRow } from './bench/release-070-plan.ts';
+import { DEFAULT_QUIET_WAIT, parseQuietWait } from './bench/browser-gate-health.ts';
+import { qualificationLaunchArgs, qualificationRows, type QualificationRow } from './bench/release-070-plan.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -64,16 +65,17 @@ function disposition(row: QualificationRow, code: number, report: any): Evidence
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: {
     name: { type: 'string', default: 'm5-070' }, 'baseline-root': { type: 'string' },
-    plan: { type: 'boolean' }, limit: { type: 'string', default: 'Infinity' },
+    plan: { type: 'boolean' }, 'quiet-wait': { type: 'string' }, limit: { type: 'string', default: 'Infinity' },
   } });
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(values.name)) throw new Error('Use an alphanumeric run name with hyphens or underscores.');
   const baseline = resolve(values['baseline-root'] ?? 'zorza-0.6.0');
   const directory = join(root, 'bench/.runs', values.name, 'qualification');
   const rows = qualificationRows(root, values.name, baseline);
+  const quietWait = parseQuietWait(values['quiet-wait']);
   const limit = Number(values.limit);
   if (limit !== Infinity && (!Number.isSafeInteger(limit) || limit < 1)) throw new Error('--limit must be a positive number of rows.');
   if (values.plan) {
-    console.log(JSON.stringify(rows, null, 2));
+    console.log(JSON.stringify(rows.map(row => ({ ...row, args: qualificationLaunchArgs(row, quietWait) })), null, 2));
     return;
   }
   if (!values['baseline-root']) throw new Error('Provide --baseline-root pointing to a clean v0.6.0 checkout.');
@@ -100,19 +102,20 @@ async function main(): Promise<void> {
   }, async (argv, log) => {
     const fd = openSync(log, 'w');
     try {
+      writeSync(fd, JSON.stringify({ executable: process.execPath, args: argv }) + '\n');
       return await new Promise<number>((resolveCode, reject) => {
         const child = spawn(process.execPath, argv, { cwd: root, stdio: ['ignore', fd, fd] });
         child.once('error', reject);
         child.once('close', (status) => resolveCode(status ?? 1));
       });
     } finally { closeSync(fd); }
-  }, join(root, 'bench/.runs/qualification.active.lock'));
+  }, join(root, 'bench/.runs/qualification.active.lock'), quietWait);
 }
 
 export async function runQualification(
   rows: QualificationRow[], directory: string, pins: Record<string, unknown>, limit: number,
   verify: () => void, launch: (args: string[], log: string) => Promise<number>,
-  lock = join(directory, 'active.lock'),
+  lock = join(directory, 'active.lock'), quietWait = DEFAULT_QUIET_WAIT,
 ): Promise<void> {
   await mkdir(directory, { recursive: true });
   try {
@@ -160,7 +163,7 @@ export async function runQualification(
         await rename(previous, archive);
       }
       console.log(`Starting ${row.id} · ${log}`);
-      const code = await launch([...row.args, ...resume], log);
+      const code = await launch([...qualificationLaunchArgs(row, quietWait), ...resume], log);
       const report = existsSync(row.report) ? JSON.parse(await readFile(row.report, 'utf8')) : undefined;
       const evidence = disposition(row, code, report);
       if (!evidence) {

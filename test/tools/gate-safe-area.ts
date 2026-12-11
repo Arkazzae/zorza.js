@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { build } from '../../tools/build.ts';
 import { controls, pairedBrowserGate } from './browser-pair-gate.ts';
 import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
-import { cleanTimingLaunchWhenQuiet, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
+import { cleanTimingLaunchWhenQuiet, parseQuietWait, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
 
 
 type Mode = typeof controls[number] | 'safe-area';
@@ -45,11 +45,12 @@ interface Shot {
   machine?: LaunchMachine;
 }
 
-const { values } = parseArgs({ options: { out: { type: 'string' }, smoke: { type: 'boolean' }, backend: { type: 'string' } } });
+const { values } = parseArgs({ options: { out: { type: 'string' }, smoke: { type: 'boolean' }, 'quiet-wait': { type: 'string' }, backend: { type: 'string' } } });
 assert.ok(values.backend === undefined || values.backend === 'webgpu' || values.backend === 'webgl2');
 const backends: Backend[] = values.backend === undefined ? ['webgpu', 'webgl2'] : [values.backend];
 const groups = values.smoke ? 1 : 9;
 const strict = !values.smoke;
+const quietWait = parseQuietWait(values['quiet-wait']);
 if (strict) assert.ok(platform() === 'darwin' && /Apple M5/.test(cpus()[0]?.model ?? ''),
   'Release timing requires the Apple M5 Mac. Use --smoke for a harness check on another machine.');
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -86,7 +87,7 @@ try {
     for (let rep = 0; rep < groups; rep++) {
       for (let i = 0; i < modes.length; i++) {
         const mode = modes[(i + rep) % modes.length];
-        const stats = await cleanTimingLaunchWhenQuiet(`${backend}/${mode}`, strict, () => launch(backend, mode));
+        const stats = await cleanTimingLaunchWhenQuiet(`${backend}/${mode}`, strict, () => launch(backend, mode), quietWait);
         reference ??= stats;
         assert.equal(stats.adapter, reference.adapter);
         assert.equal(stats.drawCalls, reference.drawCalls);

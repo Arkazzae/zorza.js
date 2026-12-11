@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build } from '../../tools/build.ts';
-import { cleanTimingLaunchWhenQuiet, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
+import { cleanTimingLaunchWhenQuiet, parseQuietWait, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
 import { judgePairedRatios, noiseMargin, pairedRatio, validatedControlMargin } from '../../tools/bench/gate.ts';
 import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
 import type { Extension } from './extensions.ts';
@@ -22,6 +22,7 @@ const { values } = parseArgs({ options: {
   out: { type: 'string', default: 'bench/results/volume-gate.json' },
   'pack-stream': { type: 'boolean' },
   diagnostic: { type: 'boolean' },
+  'quiet-wait': { type: 'string' },
 } });
 const cases = { cloud1080: [1920, 1080], cloud1664: [2560, 1664], smoke: [1920, 1080],
   pack: [640, 360], lights4: [1920, 1080], lights16: [1920, 1080], lights64: [1920, 1080], shadows: [1920, 1080], glass: [1920, 1080], glasshouse: [1920, 1080] } as const;
@@ -32,6 +33,7 @@ const glass = Boolean(extension?.startsWith('glass'));
 const lights = Boolean(extension?.startsWith('lights'));
 const dimensions = cases[values.case as keyof typeof cases];
 const reps = Number(values.reps), strict = !values.diagnostic;
+const quietWait = parseQuietWait(values['quiet-wait']);
 const counts = values.slices.split(',').map(Number).sort((a, b) => a - b);
 if (!dimensions || !['webgpu', 'webgl2'].includes(values.backend) || !['low', 'medium', 'high', 'ultra'].includes(values.tier) ||
   !Number.isSafeInteger(reps) || (strict ? reps !== 9 : reps < 1) || !counts.every(n => Number.isSafeInteger(n) && n > 0 && n <= 192)) {
@@ -185,7 +187,7 @@ try {
         const params = settings ? new URLSearchParams(Object.entries(settings).map(([key, n]) => [key, String(n)])) : undefined;
         const shot = launch(lane.length === 1 ? (storage ? 'pack' : 'volume') : lane, matched?.slices ?? 1, false, params);
         return { shot, health: readTimingHealth(shot.machine, before) };
-      });
+      }, quietWait);
       shots[lane].push({ ...result.shot, health: result.health });
     }
     console.error(`${values.case}/${values.backend}: group ${rep + 1}/${reps}`);
