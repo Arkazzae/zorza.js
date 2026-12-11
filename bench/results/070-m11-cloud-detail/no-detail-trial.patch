@@ -1,0 +1,27 @@
+--- a/shaders/volume.wgsl.ts
++++ b/shaders/volume.wgsl.ts
+@@ -179,10 +179,20 @@
+   if (all(volume.scattering.xyz == vec3f(0.0)) && volume.fog.w == 0.0
+       && (volume.scattering.w == 0.0 || volume.scattering.w >= 0.01)) {
+     var densityDistance = 0.0;
+-    for (var i = 0u; i < count; i++) {
+-      let t = entry + ds * (f32(i) + dither);
+-      densityDistance += sampleDensity(boxOrigin + boxDirection * t, origin + rayDirection * t) * ds;
+-      if (densityDistance * volume.scattering.w > 6.907755) { break; }
++    // Without a detail grid, march in box coordinates only.
++    if (volume.detail.w > 0.0) {
++      for (var i = 0u; i < count; i++) {
++        let t = entry + ds * (f32(i) + dither);
++        densityDistance += sampleDensity(boxOrigin + boxDirection * t, origin + rayDirection * t) * ds;
++        if (densityDistance * volume.scattering.w > 6.907755) { break; }
++      }
++    } else {
++      for (var i = 0u; i < count; i++) {
++        let t = entry + ds * (f32(i) + dither);
++        let boxPoint = boxOrigin + boxDirection * t;
++        densityDistance += textureSampleLevel(density, linearClamp, boxPoint * 0.5 + 0.5, 0.0).r * ds;
++        if (densityDistance * volume.scattering.w > 6.907755) { break; }
++      }
+     }
+     transmittance = exp(-densityDistance * volume.scattering.w);
+     if (volume.scattering.w > 0.0) {
