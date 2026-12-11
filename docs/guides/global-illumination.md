@@ -1,6 +1,6 @@
 # Diffuse global illumination
 
-Use a world-space probe grid to carry light reflected by opaque surfaces. A coloured wall can tint a nearby diffuse surface while the camera faces away from the wall. The producer traces one Lambertian bounce on the CPU. The renderer samples the result on WebGPU or WebGL 2.
+Use a world-space probe grid to carry light reflected by opaque surfaces. A coloured wall can tint a nearby diffuse surface while the camera faces away from the wall. The producer traces one diffuse bounce on the CPU, weighted like the engine's own dielectric diffuse. The renderer samples the result on WebGPU or WebGL 2.
 
 ## Make a scene and bake its first grid
 

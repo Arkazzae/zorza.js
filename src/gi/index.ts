@@ -1,10 +1,11 @@
 import { fail } from '../core/assert.ts';
+import { DIELECTRIC_F0, IRRADIANCE_GRID_MAX_PROBES as MAX_PROBES } from '../core/shading-constants.ts';
 import { DiffuseMesh, DiffuseRayQuery, vector } from './geometry.ts';
 import type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiOptions, DiffuseGiUpdate, DiffuseGiUpdateTarget, DiffuseGiVec3 } from './types.ts';
 export type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiMesh, DiffuseGiOptions, DiffuseGiUpdate, DiffuseGiUpdateTarget, DiffuseGiVec3 } from './types.ts';
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
-const MAX_TRIANGLES = 32_768, MAX_VERTICES = MAX_TRIANGLES * 3, MAX_PROBES = 2_048;
+const MAX_TRIANGLES = 32_768, MAX_VERTICES = MAX_TRIANGLES * 3;
 const MAX_MESHES = 64, MAX_LIGHTS = 32, MAX_RADIANCE = 3.402823466e38;
 const WHITE: DiffuseGiVec3 = [1, 1, 1];
 
@@ -85,7 +86,7 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
     return !(inverse > 0) || !Number.isFinite(inverse);
   })) fail('GI requires increasing float32 grid bounds and integral sizes of at least two');
   const [nx, ny, nz] = size, probes = nx * ny * nz, raysPerProbe = options.raysPerProbe ?? 64;
-  if (probes > MAX_PROBES) fail('GI supports up to 2048 probes');
+  if (probes > MAX_PROBES) fail(`GI supports up to ${MAX_PROBES} probes`);
   if (!Number.isInteger(raysPerProbe) || raysPerProbe < 16 || raysPerProbe > 1024) fail('GI rays per probe must be an integer from 16 to 1024');
   const maxRayDistance = Math.fround(options.maxRayDistance), inverseDistance = Math.fround(1 / maxRayDistance);
   if (!(inverseDistance > 0) || !Number.isFinite(inverseDistance)) fail('GI maximum ray distance must be finite and positive');
@@ -156,7 +157,11 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
       lightRay[0] = x + offset * normalX; lightRay[1] = y + offset * normalY; lightRay[2] = z + offset * normalZ;
       lightRay[3] = lx; lightRay[4] = ly; lightRay[5] = lz; lightRay[6] = d - offset;
       if (shadow.trace(meshes, lightRay, true)) continue;
-      const outgoing = light.intensity * cosine * attenuation / Math.PI;
+      // The engine's dielectric diffuse lobe as the probe sees it (brdfTerms in shaders/pbr.wgsl.ts):
+      // (1 − F0)(1 − (1 − V·H)⁵) albedo / π with V = −ray direction, where V·H = √((1 + V·L) / 2).
+      const m = 1 - Math.sqrt(Math.min(1, Math.max(0, 0.5 - 0.5 * (ray[3] * lx + ray[4] * ly + ray[5] * lz))));
+      const m2 = m * m;
+      const outgoing = light.intensity * cosine * attenuation * (1 - DIELECTRIC_F0) * (1 - m2 * m2 * m) / Math.PI;
       sample[0] += outgoing * light.color[0] * mesh.albedo[0];
       sample[1] += outgoing * light.color[1] * mesh.albedo[1];
       sample[2] += outgoing * light.color[2] * mesh.albedo[2];

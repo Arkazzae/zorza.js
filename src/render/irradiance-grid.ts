@@ -1,4 +1,5 @@
 import { fail } from '../core/assert.ts';
+import { IRRADIANCE_GRID_MAX_PROBES as MAX_PROBES } from '../core/shading-constants.ts';
 
 type Triple = readonly [number, number, number];
 
@@ -36,7 +37,6 @@ export interface IrradianceGridResource {
 }
 
 const MAX_AXIS = 32;
-const MAX_PROBES = 4096;
 const HEADER_FLOATS = 16;
 const LOBES = 6;
 const PROBE_FLOATS = 32;

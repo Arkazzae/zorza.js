@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { createDiffuseGi, type DiffuseGiMesh, type DiffuseGiOptions, type DiffuseGiVec3 } from '../../src/gi/index.ts';
 import { DiffuseMesh, DiffuseRayQuery } from '../../src/gi/geometry.ts';
+import { DIELECTRIC_F0, IRRADIANCE_GRID_MAX_PROBES } from '../../src/core/shading-constants.ts';
 
 const floor: DiffuseGiMesh = {
   positions: [-80, 0, -80, -80, 0, 80, 80, 0, -80, 80, 0, 80],
@@ -44,8 +45,10 @@ test('standalone diffuse GI integrates the illuminated floor in linear normalize
   assert.equal(producer.pendingProbes, 0);
   for (let probe = 0; probe < 8; probe++) {
     for (let c = 0; c < 3; c++) {
-      // Directional irradiance π and a large plane produce outgoing radiance equal to albedo.
-      assert.ok(Math.abs(channel(producer.grid.irradiance, probe, 3, c) - floor.albedo[c]) < 0.001);
+      // Directional irradiance π and a large plane give the engine's dielectric diffuse, (1 − F0) × albedo, less a
+      // Schlick share of at most 0.22% for light from overhead.
+      const lobe = channel(producer.grid.irradiance, probe, 3, c), expected = (1 - DIELECTRIC_F0) * floor.albedo[c];
+      assert.ok(lobe < expected && lobe > expected * 0.997, `${lobe} against ${expected}`);
       assert.equal(channel(producer.grid.irradiance, probe, 2, c), 0);
     }
     const first = producer.grid.visibility[probe * 12 + 6];
@@ -56,13 +59,27 @@ test('standalone diffuse GI integrates the illuminated floor in linear normalize
   assert.ok(producer.grid.irradiance.every(Number.isFinite));
 });
 
+test('grazing light loses the Schlick share of the dielectric diffuse that the engine applies', () => {
+  // Elevation 0.2 rad with the same irradiance π: V·H falls for rays seen against the light, so the bounce drops
+  // below the overhead case (0.9597-0.9599 of albedo) to about 0.945.
+  const elevation = 0.2;
+  const producer = createDiffuseGi({
+    ...options, lights: [{ kind: 'directional', direction: [-Math.cos(elevation), -Math.sin(elevation), 0], intensity: Math.PI / Math.sin(elevation) }],
+  });
+  producer.bake();
+  for (let probe = 0; probe < 8; probe++) {
+    const ratio = channel(producer.grid.irradiance, probe, 3, 0) / floor.albedo[0];
+    assert.ok(ratio > 0.94 && ratio < 0.95, `${ratio}`);
+  }
+});
+
 test('direct visibility blocks bounce lighting without obscuring the probe-facing relay', () => {
   const aboveProbe: DiffuseGiMesh = { ...floor, position: [0, 2, 0], albedo: [0, 0, 0] };
   const without = createDiffuseGi({ ...options, raysPerProbe: 1024 });
   without.bake();
   const withBlocker = createDiffuseGi({ ...options, meshes: [floor, aboveProbe], raysPerProbe: 1024 });
   withBlocker.bake();
-  assert.ok(channel(without.grid.irradiance, 0, 3, 0) > 0.79);
+  assert.ok(channel(without.grid.irradiance, 0, 3, 0) > 0.76);
   assert.equal(channel(withBlocker.grid.irradiance, 0, 3, 0), 0);
   const moment = 6;
   assert.equal(withBlocker.grid.visibility[moment], without.grid.visibility[moment]);
@@ -72,7 +89,7 @@ test('direct visibility blocks bounce lighting without obscuring the probe-facin
   const update = withBlocker.update(3);
   assert.deepEqual({ start: update.start, count: update.count, complete: update.complete }, { start: 0, count: 3, complete: false });
   assert.ok(update.rays >= 3 * 1024 && update.rays <= 6 * 1024);
-  assert.ok(channel(withBlocker.grid.irradiance, 0, 3, 0) > 0.79);
+  assert.ok(channel(withBlocker.grid.irradiance, 0, 3, 0) > 0.76);
   assert.equal(channel(withBlocker.grid.irradiance, 3, 3, 0), 0);
   withBlocker.update(4);
   assert.equal(withBlocker.update(4).complete, true);
@@ -162,7 +179,8 @@ test('a probe lying on a zero-thickness face sees its front side and not through
 });
 
 test('geometry, budgets and grids are bounded and validated', () => {
-  assert.throws(() => createDiffuseGi({ ...options, size: [16, 16, 16] }), /2048 probes/);
+  assert.throws(() => createDiffuseGi({ ...options, size: [16, 16, 17] }), /up to 4096 probes/);
+  assert.equal(createDiffuseGi({ ...options, size: [16, 16, 16] }).grid.irradiance.length, IRRADIANCE_GRID_MAX_PROBES * 18);
   assert.throws(() => createDiffuseGi({ ...options, maxRayDistance: Infinity }), /ray distance/);
   assert.throws(() => createDiffuseGi({ ...options, raysPerProbe: 4 }), /rays per probe/);
   assert.throws(() => createDiffuseGi({ ...options, meshes: [{ ...floor, indices: [0, 0, 0] }] }), /degenerate/);
