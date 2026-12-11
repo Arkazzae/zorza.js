@@ -16,10 +16,20 @@ node --input-type=module -e '
 mkdir -p "$consumer/bench/volume" "$consumer/examples"
 cp -R "$built/bench/volume/cheetah-smoke" "$consumer/bench/volume/"
 cp -R "$built/examples/lifecycle" "$consumer/examples/"
-for params in backend=webgpu backend=webgl2 'backend=webgl2&sdr=1'; do
+for tier in webgpu webgl2 webgl2-sdr; do
+  params="backend=${tier%-sdr}"
+  if [ "$tier" = webgl2-sdr ]; then params="$params&sdr=1"; fi
   node tools/shot.ts --root "$consumer" --mode plain --size 768x192 \
-    --page bench/volume/cheetah-smoke/index.html --url-params "$params" --frames 1
+    --page bench/volume/cheetah-smoke/index.html --url-params "$params" --frames 1 \
+    --out "$consumer/$tier.png" > "$consumer/$tier.json"
 done
 ```
 
 The screenshot shows three 256 × 192 views in order from left to right. The wall clips the smoke in the first, the camera is inside in the second, and a transparent marker overlaps the smoke in the third. The report lists each numeric probe and resource counter.
+
+Append `&composition=1` to each `--url-params` value to also check an independent
+weapon camera and a UI marker. The three panels then show the tone-mapped
+world (including smoke and FX), the transparent weapon layer, and the final
+image with the UI marker. The composition uses two engine canvases and
+Canvas2D after display conversion. The original game's weapon passes
+through its common HDR colour target before display conversion.

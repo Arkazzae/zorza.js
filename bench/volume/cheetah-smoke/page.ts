@@ -2,6 +2,7 @@ import { createEngine } from 'zorzajs';
 import { box, buildMesh } from 'zorzajs/geometry';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../../../examples/lifecycle/harness.ts';
 import { bytes, fixtureOccupancy, gridCenter, halfSize, size, smokeDensity } from './grid.ts';
+import { composition, configureOutput } from './composition.ts';
 
 const args = new URLSearchParams(location.search);
 const backend = args.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -27,11 +28,7 @@ async function main() {
   const gl = backend === 'webgl2' ? canvas.getContext('webgl2') : null;
   const rendererInfo = gl?.getExtension('WEBGL_debug_renderer_info');
   const glRenderer = gl && rendererInfo ? String(gl.getParameter(rendererInfo.UNMASKED_RENDERER_WEBGL)) : null;
-  engine.post.directOutput = false;
-  engine.post.toneMapper = 'none';
-  engine.post.dither = 0;
-  engine.post.renderScale = 1;
-  engine.post.taa = false;
+  configureOutput(engine);
   const scene = await engine.createScene({
     meshes: [mesh('opaque section of corridor', 4, 4, 0.2), mesh('decorative FX marker', 0.9, 0.9, 0.03)],
     materials: [
@@ -95,6 +92,17 @@ async function main() {
     check(`${name} FX still depth-test against opaque geometry`, hidden === wallBlue, { hidden, wallBlue });
     scene.despawn(fx);
   }
+  let panels = [visible, insideFrame, overlap];
+  if (args.has('composition')) {
+    const fx = scene.spawn(1, { position: [0, 0, 0], materials: [1] });
+    panels = await composition(canvas, backend, sdr, (toneMapper, showFx) => {
+      scene.setVisible(fx, showFx);
+      engine.post.toneMapper = toneMapper;
+      engine.frame(scene, outside, clock += 16);
+    });
+    scene.despawn(fx);
+    engine.post.toneMapper = 'none';
+  }
   frame(outside);
   const counters = () => ({ buffers: engine.stats.bufferBytes, textures: engine.stats.textureBytes, targets: engine.stats.targetBytes });
   const held = counters(), lateCompiles = engine.stats.lateCompiles, gpuErrors = engine.stats.gpuErrors;
@@ -112,7 +120,7 @@ async function main() {
   snapshots.width = 3 * canvas.width;
   snapshots.height = canvas.height;
   const context = snapshots.getContext('2d')!;
-  [visible, insideFrame, overlap].forEach((pixels, i) =>
+  panels.forEach((pixels, i) =>
     context.putImageData(new ImageData(new Uint8ClampedArray(pixels), canvas.width, canvas.height), i * canvas.width, 0));
   canvas.replaceWith(snapshots);
   engine.destroy();
