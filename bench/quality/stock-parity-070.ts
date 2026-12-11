@@ -2,10 +2,10 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { LOOK_PARITY_TOLERANCE } from '../../bench/quality/look-parity.ts';
-import { comparePictures } from '../../bench/quality/metrics.ts';
-import { MAC_RELEASE_MANIFEST } from './gate.ts';
-import { decodePng } from './png.ts';
+import { LOOK_PARITY_TOLERANCE } from './look-parity.ts';
+import { comparePictures } from './metrics.ts';
+import { MAC_RELEASE_MANIFEST } from '../../tools/bench/gate.ts';
+import { decodePng } from '../../tools/bench/png.ts';
 
 interface LaunchInfo {
   backend?: string;
