@@ -174,7 +174,7 @@ async function main(): Promise<void> {
   const profiling = profileMode === 'motion' || profileMode === 'steady';
   const motion = profileMode === 'motion';
   const workload = profiling ? { mode: profileMode, panelChanges: 0, selections: 0, smokeWrites: 0,
-    smokeSourceBytes: smoke[0].byteLength, labelWrites: 0, frameUploadMin: Infinity, frameUploadMax: 0 } : null;
+    smokeSourceBytes: smoke[0].byteLength, panelStyleWrites: 0, labelWrites: 0, frameUploadMin: Infinity, frameUploadMax: 0 } : null;
   if (workload) {
     harness.stats.allocationWorkload = workload;
     if (engine.backend === 'webgl2') {
@@ -239,6 +239,7 @@ async function main(): Promise<void> {
   function applyPanelTransform(): void {
     const offset = (1 - open) * 100;
     panel.style.transform = narrow.matches ? `translateY(${offset}%)` : `translateX(${offset}%)`;
+    if (workload) workload.panelStyleWrites++;
   }
 
   engine.start(scene, camera, function updateWeather(dt, time) {
