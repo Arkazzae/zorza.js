@@ -161,18 +161,39 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
     };
     dispose = () => {};
   } else {
-    const engine = await createEngine2D(canvas, { backend, onError: message => { throw new Error(message); } });
+    const raster = mode === 'raster';
+    const engine = await createEngine2D(canvas, { backend, timestamps: raster, onError: message => { throw new Error(message); } });
     observedBackend = engine.backend;
-    const scene = engine.createScene(), output = engine.createScene();
+    const scene = engine.createScene();
     const board = engine.createTexture({ width, height, data: pixels });
-    const first = engine.createRenderTarget(half, height), second = engine.createRenderTarget(half, height);
     scene.addSprite({ texture: board });
+    const captureView = engine.createCamera({ x: half, y: height / 2 });
+    if (raster) {
+      // Keep the logical board and camera fixed while varying raster size. This
+      // uses the public GPU timer and the onscreen path without a capture read.
+      engine.resize(width, height, scale);
+      let frame = 0, lastSample = 0;
+      const gpuPassMs: number[] = [];
+      await frames(() => {
+        engine.render(scene, captureView);
+        const stats = engine.stats;
+        if (stats.gpuSampleFrame > lastSample && stats.gpuSampleFrame > 24 && stats.gpuPassMs !== null) {
+          lastSample = stats.gpuSampleFrame;
+          gpuPassMs.push(stats.gpuPassMs);
+        }
+        return ++frame < 64;
+      });
+      const { passCount, gpuErrors, lateCompiles } = engine.stats;
+      engine.destroy();
+      return { mode, backend: observedBackend, width, height, outputWidth, outputHeight, gpuPassMs, passCount, gpuErrors, lateCompiles };
+    }
+    const output = engine.createScene();
+    const first = engine.createRenderTarget(half, height), second = engine.createRenderTarget(half, height);
     output.addSprite({ texture: first });
     output.addSprite({ texture: second, x: half });
     const view1 = engine.createCamera({ x: half / 2, y: height / 2 });
     const view2 = engine.createCamera({ x: half + half / 2 - 12, y: height / 2 });
     const viewOutput = engine.createCamera({ x: half, y: height / 2 });
-    const captureView = engine.createCamera({ x: half, y: height / 2 });
     engine.resize(width, height);
     const options = { width: outputWidth, height: outputHeight, out: new Uint8Array(outputWidth * outputHeight * 4) };
     draw = () => {
