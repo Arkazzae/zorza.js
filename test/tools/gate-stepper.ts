@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 import { build } from '../../tools/build.ts';
 import { controls, pairedBrowserGate } from './browser-pair-gate.ts';
 import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
-import { cleanTimingLaunchWhenQuiet, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
+import { cleanTimingLaunchWhenQuiet, parseQuietWait, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
 
 
 type Mode = typeof controls[number] | 'stepper';
@@ -33,9 +33,10 @@ interface Shot {
   machine?: LaunchMachine;
 }
 
-const { values } = parseArgs({ options: { out: { type: 'string' }, smoke: { type: 'boolean' } } });
+const { values } = parseArgs({ options: { out: { type: 'string' }, smoke: { type: 'boolean' }, 'quiet-wait': { type: 'string' } } });
 const groups = values.smoke ? 1 : 9;
 const strict = !values.smoke;
+const quietWait = parseQuietWait(values['quiet-wait']);
 if (strict) assert.ok(platform() === 'darwin' && /Apple M5/.test(cpus()[0]?.model ?? ''),
   'Release timing requires the Apple M5 Mac. Use --smoke for a harness check on another machine.');
 const dir = await mkdtemp(join(tmpdir(), 'zorza-stepper-gate-'));
@@ -68,7 +69,7 @@ try {
         assert.equal(shot.stats.digest, digest);
         assert.equal(shot.stats.imageDigest, imageDigest);
         return { ...shot.stats, health: readTimingHealth(shot.machine, before) };
-      });
+      }, quietWait);
       rows[mode].push(sample);
     }
     console.error(`Stepper browser gate completed ${rep + 1}/${groups} groups`);

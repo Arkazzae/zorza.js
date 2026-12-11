@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { DEFAULT_QUIET_WAIT } from './browser-gate-health.ts';
 import { MAC_RELEASE_MANIFEST } from './gate.ts';
 
 export interface QualificationRow {
@@ -61,4 +62,14 @@ export function qualificationRows(root: string, name: string, baseline: string):
   add('stepper', 'stepper', 'test/tools/gate-stepper.ts');
   for (const key of ['lights4', 'lights16', 'lights64']) add(`volume-webgpu-${key}`, 'volume', 'bench/volume/run.ts', '--backend', 'webgpu', '--case', key);
   return rows;
+}
+
+/** A waiting budget controls launch scheduling, not the measured inputs pinned for resume. */
+export function qualificationLaunchArgs(row: QualificationRow, quietWait = DEFAULT_QUIET_WAIT): string[] {
+  const script = row.args[0];
+  const sceneArgument = row.args.indexOf('--scenes');
+  const timesRender = script === 'tools/bench.ts' && sceneArgument !== -1 && row.args[sceneArgument + 1] !== 'bundle';
+  const timesBrowser = ['bench/render2d/run.ts', 'bench/render2d/features.ts', 'bench/volume/run.ts',
+    'test/tools/gate-safe-area.ts', 'test/tools/gate-stepper.ts'].includes(script);
+  return timesRender || timesBrowser ? [...row.args, '--quiet-wait', String(quietWait)] : [...row.args];
 }
