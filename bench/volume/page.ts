@@ -167,21 +167,24 @@ async function main(): Promise<void> {
     scene.spawn(geometry.mesh, { position: geometry.position(i), materials: [geometry.originalCount + i] })) : [];
   if (scene !== baseline) baseline.destroy();
 
+  const densityUploads = scene.internal.volumes;
   let totalDensityBytes = 0, framesWithWrongBytes = 0, firstLateCompiles = 0, frameNumber = 0, priorPhase = -1;
   function paint(frame: number): void {
     const phase = frame % field.fields.length;
-    if (liveDensity) scene.writeVolume(0, field.fields[phase]);
+    if (liveDensity) {
+      // The frame counter also includes instance, material and other texture uploads.
+      const before = densityUploads!.uploadBytes;
+      scene.writeVolume(0, field.fields[phase]);
+      const bytes = densityUploads!.uploadBytes - before;
+      totalDensityBytes += bytes;
+      if (bytes !== field.fields[phase].byteLength) framesWithWrongBytes++;
+    }
     if (geometry && phase !== priorPhase) {
       const first = geometry.originalCount + phase * count;
       for (let i = 0; i < handles.length; i++) scene.setMaterial(handles[i], first + i);
     }
     priorPhase = phase;
     engine.frame(scene, camera, frameNumber * (1000 / 60));
-    if (liveDensity) {
-      const bytes = engine.stats.uploadBytes;
-      totalDensityBytes += bytes;
-      if (bytes !== field.fields[phase].byteLength) framesWithWrongBytes++;
-    }
     if (frameNumber++ === 0) firstLateCompiles = engine.stats.lateCompiles;
   }
 
