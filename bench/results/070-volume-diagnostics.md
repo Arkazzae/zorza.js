@@ -53,3 +53,15 @@ Combined frame costs stayed within the sum of the two separate frames in each di
 ## Predicted density pack
 
 At clean revision `7179410`, the cold 128³ asset benchmark used the production CLI's adjacent-slice predictor. The complete pack was 215,117 bytes against 286,387 bytes for the smallest tested PNG. All four launches reproduced the density hash and RGBA sample, with zero late compiles. Pack time was 45.7 / 54.6 / 52.6 ms and the PNG took 45.5 ms. The payload constraint passed for this fixture. The time-to-visible win remains open after this single battery group. [Predicted pack](070-volume-diagnostics/pack-predicted-mac-webgpu.json)
+
+## Native ray optimization
+
+On h3, three independent interleaved Chrome launches measured the emissive-only integral in `d5034b9` against `142b7bd`. Each launch reports its median of 24 GPU frames. The shader accumulates the same jittered density samples and applies Beer–Lambert attenuation once for the emissive ray. Lit media, engine fog and the small nonzero extinction approximation use the general loop.
+
+| h3 scene | Before GPU ms | After GPU ms | RGB output RMSE | Maximum code difference |
+| --- | ---: | ---: | ---: | ---: |
+| 2560 × 1664 WebGPU cloud | 0.571 | 0.537 | 0.0030 | 1 |
+| 1920 × 1080 WebGPU dynamic smoke | 0.266 | 0.251 | 0.0034 | 1 |
+| 1920 × 1080 WebGL 2 cloud | 0.289 | 0.268 | 0.0032 | 1 |
+
+The dynamic smoke path still transfers 32,768 R8 bytes per frame. The timing comparisons isolate the shader change and leave the matched-slice release verdict open. [Samples and RGB checksums](070-volume-diagnostics/native-ray-optimization-h3.json)
