@@ -162,7 +162,7 @@ async function main(): Promise<void> {
   });
   const field = terrainSurface(engine, terrain);
   const [aim, blasts] = terrain.shapeBatches;
-  const flow = sandbox.shapeBatches[0];
+  const flow = sandbox.shapeBatches[0], flowCoordinates = new Float32Array(BOARD_WIDTH * BOARD_HEIGHT * 4);
   const camera = engine.createCamera(), mainView = engine.createCamera(), outputCamera = engine.createCamera();
   const shareCamera = engine.createCamera({ x: BOARD_WIDTH / 2, y: BOARD_HEIGHT / 2 });
   const minimapCamera = engine.createCamera({ x: BOARD_WIDTH / 2, y: BOARD_HEIGHT / 2, zoom: 0.25 });
@@ -348,14 +348,19 @@ async function main(): Promise<void> {
   function drawFlow(): void {
     flow.clear();
     if (view !== 'flow') return;
+    let next = 0;
     for (let y = 0; y < BOARD_HEIGHT; y++) {
       const row = y * BOARD_WIDTH;
       for (let x = 0; x < BOARD_WIDTH; x++) {
         if (cells[(row + x) * 2] !== 0) continue;
         const direction = x < BOARD_WIDTH / 2 ? 1 : -1;
-        flow.pushArrow(x + 0.5, y + 0.5, x + 0.5 + direction * 0.9, y + 0.1, flowStyle, 0.4);
+        flowCoordinates[next++] = x + 0.5;
+        flowCoordinates[next++] = y + 0.5;
+        flowCoordinates[next++] = x + 0.5 + direction * 0.9;
+        flowCoordinates[next++] = y + 0.1;
       }
     }
+    flow.pushArrows(flowCoordinates, next / 4, flowStyle, 0.4);
   }
 
   async function captureCard(round: boolean, impacts: number): Promise<Blob> {
