@@ -101,22 +101,34 @@ function hitsBox(boxes: Float64Array, box: number, x: number, y: number, z: numb
 /** Reusable closest-hit traversal. Rigid transforms preserve the distance along the ray. */
 export class DiffuseRayQuery {
   readonly #stack = new Int32Array(64);
+  readonly #localRay = new Float64Array(7);
   distance = Infinity;
   triangle = -1;
   mesh = -1;
   front = false;
 
-  trace(meshes: readonly DiffuseMesh[], ox: number, oy: number, oz: number, dx: number, dy: number, dz: number,
-    maximum: number, minimum: number, any: boolean): boolean {
-    this.distance = maximum;
+  /** Trace from reusable storage in the order origin, direction, maximum and minimum distance. */
+  trace(meshes: readonly DiffuseMesh[], ray: Float64Array, any: boolean): boolean {
+    const ox = ray[0], oy = ray[1], oz = ray[2], dx = ray[3], dy = ray[4], dz = ray[5], minimum = ray[7];
+    this.distance = ray[6];
     this.mesh = -1;
     for (let index = 0; index < meshes.length; index++) {
       const item = meshes[index], p = item.position, r = item.rotation;
       const x = ox - p[0], y = oy - p[1], z = oz - p[2];
-      const hit = item.rotated ? this.#visit(item,
-        r[0] * x + r[3] * y + r[6] * z, r[1] * x + r[4] * y + r[7] * z, r[2] * x + r[5] * y + r[8] * z,
-        r[0] * dx + r[3] * dy + r[6] * dz, r[1] * dx + r[4] * dy + r[7] * dz, r[2] * dx + r[5] * dy + r[8] * dz,
-        minimum, any) : this.#visit(item, x, y, z, dx, dy, dz, minimum, any);
+      const local = this.#localRay;
+      if (item.rotated) {
+        local[0] = r[0] * x + r[3] * y + r[6] * z;
+        local[1] = r[1] * x + r[4] * y + r[7] * z;
+        local[2] = r[2] * x + r[5] * y + r[8] * z;
+        local[3] = r[0] * dx + r[3] * dy + r[6] * dz;
+        local[4] = r[1] * dx + r[4] * dy + r[7] * dz;
+        local[5] = r[2] * dx + r[5] * dy + r[8] * dz;
+      } else {
+        local[0] = x; local[1] = y; local[2] = z;
+        local[3] = dx; local[4] = dy; local[5] = dz;
+      }
+      local[6] = minimum;
+      const hit = this.#visit(item, local, any);
       if (hit) {
         this.mesh = index;
         if (any) return true;
@@ -125,8 +137,8 @@ export class DiffuseRayQuery {
     return this.mesh !== -1;
   }
 
-  #visit(mesh: DiffuseMesh, x: number, y: number, z: number, dx: number, dy: number, dz: number,
-    minimum: number, any: boolean): boolean {
+  #visit(mesh: DiffuseMesh, ray: Float64Array, any: boolean): boolean {
+    const x = ray[0], y = ray[1], z = ray[2], dx = ray[3], dy = ray[4], dz = ray[5], minimum = ray[6];
     const { nodeBox, nodeA, nodeB, triOrder } = mesh.tree, { triangles } = mesh, stack = this.#stack;
     let size = 1, found = false;
     stack[0] = 0;
