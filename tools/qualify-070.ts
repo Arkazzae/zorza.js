@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, existsSync, openSync, readFileSync, writeSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { cpus, platform, release, hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,7 +71,7 @@ export function qualificationDisposition(row: QualificationRow, code: number, re
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: {
     name: { type: 'string', default: 'm5-070' }, 'baseline-root': { type: 'string' },
-    plan: { type: 'boolean' }, 'quiet-wait': { type: 'string' }, limit: { type: 'string', default: 'Infinity' },
+    plan: { type: 'boolean' }, 'stop-file': { type: 'string' }, 'quiet-wait': { type: 'string' }, limit: { type: 'string', default: 'Infinity' },
   } });
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(values.name)) throw new Error('Use an alphanumeric run name with hyphens or underscores.');
   const baseline = resolve(values['baseline-root'] ?? 'zorza-0.6.0');
@@ -119,13 +119,13 @@ async function main(): Promise<void> {
         child.once('close', (status) => resolveCode(status ?? 1));
       });
     } finally { closeSync(fd); }
-  }, join(root, 'bench/.runs/qualification.active.lock'), quietWait);
+  }, join(root, 'bench/.runs/qualification.active.lock'), quietWait, values['stop-file'] ? resolve(values['stop-file']) : undefined);
 }
 
 export async function runQualification(
   rows: QualificationRow[], directory: string, pins: Record<string, unknown>, limit: number,
   verify: () => void, launch: (args: string[], log: string) => Promise<number>,
-  lock = join(directory, 'active.lock'), quietWait = DEFAULT_QUIET_WAIT,
+  lock = join(directory, 'active.lock'), quietWait = DEFAULT_QUIET_WAIT, stopFile?: string,
 ): Promise<void> {
   await mkdir(directory, { recursive: true });
   try {
@@ -149,17 +149,22 @@ export async function runQualification(
       await rename(next, stateFile);
     }
     await save();
+    const queuePin = createHash('sha256').update(JSON.stringify(pins)).digest('hex');
     let remaining = limit;
     for (const row of rows) {
       if (progress.completed[row.id]) continue;
       if (remaining-- === 0) break;
+      if (stopFile && existsSync(stopFile)) throw new Error(`Queue paused by ${stopFile}. Remove it to resume.`);
       verify();
       if (row.id === 'r1' && rows.slice(0, rows.indexOf(row)).some(part => progress.completed[part.id]?.collection !== 'complete')) {
         throw new Error('The 3D calibration requires every R1 part.');
       }
-      const attempt = new Date().toISOString().replaceAll(/[:.]/g, '-');
+      const attempt = `${new Date().toISOString().replaceAll(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`;
       const log = join(directory, `${row.id}-${attempt}.log`);
       const nested = row.args[0] === 'tools/bench.ts';
+      const checkpoint = nested && row.args.includes('--strict') && row.args.includes('--macos-release') &&
+        row.args.includes('--scenes') && !row.args.includes('bundle') && !row.args.includes('--merge')
+        ? join(directory, `${row.id}.checkpoint.json`) : null;
       const previous = nested ? dirname(row.report) : row.report;
       let resume: string[] = [];
       if (existsSync(previous)) {
@@ -171,9 +176,15 @@ export async function runQualification(
           }
         }
         await rename(previous, archive);
+        if (checkpoint && existsSync(checkpoint) && existsSync(join(archive, 'shots'))) {
+          // Reused raw cells refer to the current row's shot paths. Keep the archived originals too.
+          await cp(join(archive, 'shots'), join(previous, 'shots'), { recursive: true });
+        }
       }
+      const checkpointArgs = checkpoint ? ['--checkpoint', checkpoint, '--checkpoint-queue-pin', queuePin,
+        ...(stopFile ? ['--stop-file', stopFile] : [])] : [];
       console.log(`Starting ${row.id} · ${log}`);
-      const code = await launch([...qualificationLaunchArgs(row, quietWait), ...resume], log);
+      const code = await launch([...qualificationLaunchArgs(row, quietWait), ...checkpointArgs, ...resume], log);
       const report = existsSync(row.report) ? JSON.parse(await readFile(row.report, 'utf8')) : undefined;
       const evidence = qualificationDisposition(row, code, report);
       if (!evidence) {
@@ -181,6 +192,7 @@ export async function runQualification(
       }
       const files = [row.report];
       if (nested && !row.args.includes('--merge')) files.push(join(dirname(row.report), 'raw/runs.json'));
+      if (checkpoint) files.push(checkpoint);
       if (row.kind === 'calibration') {
         const path = join(dirname(row.report), 'gate-margins.json');
         const margins = JSON.parse(await readFile(path, 'utf8'));
