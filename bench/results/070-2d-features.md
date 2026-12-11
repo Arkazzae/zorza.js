@@ -1,6 +1,6 @@
 # 0.7.0 2D paired benchmarks
 
-Run a case with a pinned engine commit, fresh Chrome profiles, and the same output on each path. The default strict runner rejects launches that exceed the machine health limits. It uses three separate Zorza sequences to calibrate and independently verify the A/A margin. A diagnostic run records raw measurements without a gate verdict.
+Run a case with a pinned engine commit, fresh Chrome profiles, and the same output on each path. The default strict runner rejects launches that exceed the machine health limits. Since `e28904c`, two Zorza sequences calibrate the A/A margin and a separate pair verifies it. Earlier three-sequence reports shared a control between calibration and verification. Diagnostic runs record the raw measurements.
 
 ```sh
 node bench/render2d/features.ts --case cameras --backend webgpu --ref 854f4f3
