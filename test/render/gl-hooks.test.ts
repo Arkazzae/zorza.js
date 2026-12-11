@@ -15,6 +15,7 @@ import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
+import type { GlRenderScene } from '../../src/render/gl/scene.ts';
 import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
 import { F_SHADOW_ATLAS } from '../../src/render/frame-uniforms.ts';
 import { forwardFragmentGlsl, forwardFragmentSamplers, forwardVertexGlsl, UNIT_HOOK_TEXTURES } from '../../shaders/gl/forward.glsl.ts';
@@ -347,9 +348,13 @@ test('webgl2 temporal antialiasing: a vertex-hooked static draws the invalid vel
   draws(32);
   const on = draws(48);
   assert.equal(engine.stats.pipelines, pipelines, 'no program linked as the frames draw');
-  // The movers' block carries the hook's time and material stride.
+  // The movers' block carries the hook's time and material stride, the stride as the float of the scene's material
+  // count (the shader takes uint(mv.hook.y)), not the bits of the frame uniform's u32 word read as a float.
   const block = fake.named('bufferSubData').map(x => x[3]).filter((x): x is Float32Array => x instanceof Float32Array && x.length === 64).at(-1)!;
-  assert.ok(block[60] > 0 && block[61] > 0, `time ${block[60]}, stride ${block[61]}`);
+  const materials = (scene.internal as unknown as GlRenderScene).materials.count;
+  assert.ok(block[60] > 0, `time ${block[60]}`);
+  assert.ok(materials >= 2 && Number.isInteger(materials));
+  assert.equal(block[61], materials, `stride ${block[61]}`);
   engine.post.taa = false;
   const off = draws(64);
   assert.equal(on, off + 1, `the hooked static drawn again, the plain one not: ${on} against ${off}`);

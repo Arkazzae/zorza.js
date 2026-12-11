@@ -202,6 +202,8 @@ function buildGlTaa(
   };
   /** The frame uniform's data (begin): the time and strides a vertex hook reads, written by the time the movers draw. */
   let frame: Float32Array | null = null;
+  /** The same words as integers: the material count (counts.w) is a u32 the renderer writes through its u32 view. */
+  let frameU32: Uint32Array | null = null;
   /** Frees the table copies (TAA turned off, or destroyed). */
   const dropCopies = (): void => {
     release(mem, prev.transforms); release(mem, prev.joints); release(mem, prev.blocks);
@@ -290,8 +292,9 @@ function buildGlTaa(
     // The stretch region's first texel now (after this frame's upload), and in next frame's copy.
     m[54] = dyn.capacity * 2;
     const stretchBase = m[54];
-    // A vertex hook's time, material stride and instance fields' stride (the forward's frame.time.x, counts.w, shadowAtlas.z).
-    if (frame !== null) { m[60] = frame[F_TIME]; m[61] = frame[F_COUNTS + 3]; m[62] = frame[F_SHADOW_ATLAS + 2]; }
+    // A vertex hook's time, material stride and instance fields' stride (the forward's frame.time.x, counts.w, shadowAtlas.z),
+    // as floats: the shader reads uint(mv.hook.y). counts.w is a u32 word, so it is read as one and stored as its value.
+    if (frame !== null && frameU32 !== null) { m[60] = frame[F_TIME]; m[61] = frameU32[F_COUNTS + 3]; m[62] = frame[F_SHADOW_ATLAS + 2]; }
     if (end <= 0 || prev.transforms === null || prev.joints === null) { prev.stretchBase = stretchBase; return; }
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.moversFbo);
     gl.viewport(0, 0, rw, rh);
@@ -390,7 +393,8 @@ function buildGlTaa(
       // The movers: where the frame drew (jittered), where each instance is and was (unjittered); last frame's tables
       // copied now, before this frame's upload (the renderer calls this before prepareDynamic).
       const glScene = scene as GlRenderScene, m = moversData;
-      frame = f;
+      // The renderer's frame uniform is one array for the renderer's life: its u32 view is made once.
+      if (frame !== f) { frame = f; frameU32 = new Uint32Array(f.buffer, f.byteOffset, f.length); }
       m.set(taa.viewProj, 0); m.set(camera.viewProj, 16); m.set(taa.prevViewProj, 32);
       m[48] = rw; m[49] = rh;
       // A scene first seen here (TAA turned on after it loaded): its kinds link now.

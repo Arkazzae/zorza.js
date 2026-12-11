@@ -164,6 +164,8 @@ export interface TaaMovers {
   readonly hookPending: Set<number>;
   /** The frame uniform's data (beginTaaFrame): a vertex hook's time and strides, written by the time the movers draw. */
   frame: Float32Array | null;
+  /** The same words as integers: the material count (counts.w) is a u32 the renderer writes through its u32 view. */
+  frameU32: Uint32Array | null;
   readonly viewGroup: GPUBindGroup;
   readonly viewParams: GPUBuffer;
   readonly viewData: Float32Array;
@@ -218,7 +220,7 @@ export async function createTaaMovers(tf: TaaFrame, mem: GpuMemory, forward: For
   const viewParams = createBuffer(device, mem, 'taa movers view', MOVER_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
   const viewData = new Float32Array(MOVER_FLOATS);
   const m: TaaMovers = {
-    module, forward, layout, pipelines: new Map(), pending: new Set(), hookPipelines: new Map(), hookPending: new Set(), frame: null,
+    module, forward, layout, pipelines: new Map(), pending: new Set(), hookPipelines: new Map(), hookPending: new Set(), frame: null, frameU32: null,
     viewParams, viewData, viewU32: new Uint32Array(viewData.buffer),
     viewGroup: device.createBindGroup({ label: 'taa movers view', layout: viewLayout, entries: [{ binding: 0, resource: { buffer: viewParams } }] }),
     emptyGroup: device.createBindGroup({ label: 'taa movers empty', layout: emptyLayout, entries: [] }),
@@ -360,9 +362,10 @@ function encodeTaaMovers(tf: TaaFrame, encoder: GPUCommandEncoder, depth: GPUTex
   if (m === null || scene === null || m.prevGroup === null) return;
   const dyn = scene.dynamic, end = dyn.glassStart;
   if (end <= 0) return;
-  // A vertex hook's time, material stride and instance fields' stride (the forward's frame.time.x, counts.w, shadowAtlas.z).
-  const v = m.viewData, fr = m.frame;
-  if (fr !== null) { v[MOVER_HOOK] = fr[F_TIME]; v[MOVER_HOOK + 1] = fr[F_COUNTS + 3]; v[MOVER_HOOK + 2] = fr[F_SHADOW_ATLAS + 2]; }
+  // A vertex hook's time, material stride and instance fields' stride (the forward's frame.time.x, counts.w, shadowAtlas.z),
+  // as floats: the shader reads u32(velView.hook.y). counts.w is a u32 word, so it is read as one and stored as its value.
+  const v = m.viewData, fr = m.frame, fu = m.frameU32;
+  if (fr !== null && fu !== null) { v[MOVER_HOOK] = fr[F_TIME]; v[MOVER_HOOK + 1] = fu[F_COUNTS + 3]; v[MOVER_HOOK + 2] = fr[F_SHADOW_ATLAS + 2]; }
   tf.device.queue.writeBuffer(m.viewParams, 0, v.buffer, v.byteOffset, v.byteLength);
   if (m.desc === null || m.descDepth !== depth || m.descColor !== tf.velocityView) {
     m.desc = {
@@ -540,7 +543,8 @@ export function beginTaaFrame(
   const m = tf.movers;
   if (m !== null) {
     const v = m.viewData;
-    m.frame = f;
+    // The renderer's frame uniform is one array for the renderer's life: its u32 view is made once.
+    if (m.frame !== f) { m.frame = f; m.frameU32 = new Uint32Array(f.buffer, f.byteOffset, f.length); }
     v.set(tf.viewProj, 0); v.set(viewProj, 16); v.set(tf.prevViewProj, 32);
     v[48] = rw; v[49] = rh;
     snapshotTaaPrevious(tf, m, scene);
