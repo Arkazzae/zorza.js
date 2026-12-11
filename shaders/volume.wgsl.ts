@@ -244,13 +244,6 @@ struct Result {
 
 export function volumeCompositeWgsl(multisampled: boolean, temporal = false): string {
   const opaque = multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d';
-  const depth = multisampled ? /* wgsl */ `
-  var depth = 0.0;
-  let samples = textureNumSamples(opaqueDepth);
-  for (var i = 0u; i < samples; i++) {
-    depth = max(depth, textureLoad(opaqueDepth, pixel, i32(i)));
-  }
-  return depth;` : 'return textureLoad(opaqueDepth, pixel, 0);';
   const historyBlock = temporal ? /* wgsl */ `
 struct History {
   previous: mat4x4f,
@@ -310,8 +303,10 @@ ${historyBlock}
   return vec4f(2.0 * x - 1.0, 1.0 - 2.0 * y, 0.0, 1.0);
 }
 
+// The first sample's depth (as the WebGL 2 composite reads the one sample its depth blit keeps): one fragment covers
+// every sample of the pixel, which the samples' nearest depth fits no better, and each further sample is a load.
 fn sceneDepth(pixel: vec2i) -> f32 {
-  ${depth}
+  return textureLoad(opaqueDepth, pixel, 0);
 }
 fn viewDepth(z: f32) -> f32 {
   let p = composite.projectionDepth;
