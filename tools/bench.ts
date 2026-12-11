@@ -50,7 +50,7 @@ import {
   STANDARD_FRAME_SCENES, isLoadScene, type LoadScene, type GateMargins, type GateReport, type GateRun,
 } from './bench/gate.ts';
 import {
-  hasMacLoadTelemetry, linuxDirtyReasons, measureQuietMachine, powerLimits, startLinuxProbe, trackMachine, workingSmClocks,
+  hasMacLoadTelemetry, linuxDirtyReasons, measureQuietMachine, powerLimits, QUIET_LIMITS, startLinuxProbe, trackMachine, workingSmClocks,
   type LaunchMachine, type ProbePhase, type SmClocks,
 } from './bench/machine.ts';
 import { completeFrameMetrics, hashArtifact, hashServedTree, openRenderCheckpoint, type RenderCell } from './bench/render-checkpoint.ts';
@@ -150,11 +150,11 @@ function backgroundLoad(): { loadavg: number[]; top: { cpu: number; command: str
 
 /**
  * A launch is clean when, during it, other processes used at most `foreignCores` CPU cores on
- * average, the GPU was at most `idleGpu` % busy before our browser started, the OS reported no
- * power or thermal limit, and the reference workloads in the page (bench/harness/calibrate.ts)
+ * average, the GPU was at most `idleGpu` % busy before our browser started (both QUIET_LIMITS), the OS
+ * reported no power or thermal limit, and the reference workloads in the page (bench/harness/calibrate.ts)
  * ran within `cpu` / `gpu` of the best this run has seen (or of the quiet reference --strict takes).
  */
-const CLEAN = { foreignCores: 0.5, idleGpu: 10, cpu: 0.10, gpu: 0.15, update: 0.30, updateMinMs: 0.2 };
+const CLEAN = { ...QUIET_LIMITS, cpu: 0.10, gpu: 0.15, update: 0.30, updateMinMs: 0.2 };
 
 /**
  * Best (lowest) reference times seen: the calibration workloads, and per engine, scene and resolution the

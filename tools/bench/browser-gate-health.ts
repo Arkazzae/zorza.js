@@ -1,6 +1,5 @@
-import { hasIdleGpuTelemetry, linuxDirtyReasons, measureQuietMachine, powerLimits, type LaunchMachine } from './machine.ts';
+import { hasIdleGpuTelemetry, linuxDirtyReasons, measureQuietMachine, powerLimits, QUIET_LIMITS, type LaunchMachine } from './machine.ts';
 
-const QUIET = { foreignCores: 0.5, idleGpu: 10 };
 export const DEFAULT_QUIET_WAIT = 300;
 
 export function parseQuietWait(value?: string): number {
@@ -27,9 +26,9 @@ export function timingHealthReasons(health: TimingHealth, platform = process.pla
   if (power) out.push(power);
   const foreignCores = machine?.foreignCpu?.cores ?? NaN;
   if (!Number.isFinite(foreignCores) || foreignCores < 0) out.push('missing machine telemetry');
-  else if (foreignCores > QUIET.foreignCores) out.push(`foreign CPU ${foreignCores} cores`);
+  else if (foreignCores > QUIET_LIMITS.foreignCores) out.push(`foreign CPU ${foreignCores} cores`);
   if (platform === 'darwin' && !hasIdleGpuTelemetry(machine?.idleGpuPercent)) out.push('missing idle GPU telemetry');
-  else if (machine?.idleGpuPercent != null && machine.idleGpuPercent > QUIET.idleGpu) out.push(`idle GPU ${machine.idleGpuPercent}% busy`);
+  else if (machine?.idleGpuPercent != null && machine.idleGpuPercent > QUIET_LIMITS.idleGpu) out.push(`idle GPU ${machine.idleGpuPercent}% busy`);
   if (machine?.linux) out.push(...linuxDirtyReasons(machine.linux));
   return out;
 }
@@ -56,7 +55,7 @@ export function cleanTimingLaunch<T extends { health: TimingHealth }>(name: stri
 export async function waitForQuietTiming(name: string, waitSeconds = DEFAULT_QUIET_WAIT): Promise<void> {
   const deadline = performance.now() + waitSeconds * 1000;
   for (;;) {
-    const idle = await measureQuietMachine(3, QUIET);
+    const idle = await measureQuietMachine(3, QUIET_LIMITS);
     if (idle.quiet) return;
     const message = `${name}: ${idle.reasons.join('; ')}`;
     if (performance.now() >= deadline) throw new Error(`The machine did not become quiet within ${waitSeconds} s: ${message}`);

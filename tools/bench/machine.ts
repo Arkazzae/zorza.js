@@ -335,6 +335,12 @@ export function hasMacLoadTelemetry(idleGpu: number | null | undefined, foreignC
   return hasIdleGpuTelemetry(idleGpu) && Number.isFinite(foreignCores) && (foreignCores ?? -1) >= 0;
 }
 
+/**
+ * The quiet machine every strict timing launch requires: other processes use at most `foreignCores` CPU cores
+ * on average, and the GPU is at most `idleGpu` % busy while none of our browsers runs.
+ */
+export const QUIET_LIMITS: Readonly<{ foreignCores: number; idleGpu: number }> = Object.freeze({ foreignCores: 0.5, idleGpu: 10 });
+
 /** Sample a closed-browser interval so the strict runners can wait out foreign load. */
 export async function measureQuietMachine(seconds: number, threshold: { foreignCores: number; idleGpu: number }) {
   const started = procTimes();

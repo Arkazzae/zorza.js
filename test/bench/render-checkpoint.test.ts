@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { QUIET_LIMITS } from '../../tools/bench/machine.ts';
 import { completeFrameMetrics, hashServedTree, openRenderCheckpoint, type CheckpointGroup, type RenderCell, type RenderReference } from '../../tools/bench/render-checkpoint.ts';
 
 const clean: RenderReference = {
@@ -10,7 +11,7 @@ const clean: RenderReference = {
   machine: { platform: 'darwin', foreignCpu: { cores: 0.1, top: [] }, idleGpuPercent: 0, limits: null },
   adapter: { vendor: 'apple', architecture: 'metal-3', description: '', fallback: false },
 };
-const limits = { cpu: 0.10, gpu: 0.15, foreignCores: 0.5, idleGpu: 10 };
+const limits = { cpu: 0.10, gpu: 0.15, ...QUIET_LIMITS };
 const engines = ['a', 'b', 'c', 'd'];
 const schedule: CheckpointGroup[] = [
   ...[0, 1, 2].map(rep => ({ phase: 'frame' as const, rep, cells: [1080, 1664].flatMap(height =>

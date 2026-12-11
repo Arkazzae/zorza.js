@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  drmCards, foreignGamescope, linuxDirtyReasons, linuxIdleGpu, parseCpuPressure, parseDrmBusy, parseNvidiaReading, pressureBetween, workingSmClocks,
-  type GpuSample, type LinuxTelemetry,
+  drmCards, foreignGamescope, linuxDirtyReasons, linuxIdleGpu, parseCpuPressure, parseDrmBusy, parseNvidiaReading, pressureBetween, QUIET_LIMITS,
+  workingSmClocks, type GpuSample, type LinuxTelemetry,
 } from '../../tools/bench/machine.ts';
+import { timingHealthReasons } from '../../tools/bench/browser-gate-health.ts';
 
 test('NVIDIA clock readings preserve per-device zero utilization and unavailable data', () => {
   assert.deepEqual(parseNvidiaReading('0, 2490, 0'), { index: 0, smMHz: 2490, busyPercent: 0 });
@@ -92,4 +93,14 @@ test('load without clocks (amdgpu) gives the idle GPU, the busiest card, and no 
   assert.equal(linuxIdleGpu(samples), 18);
   assert.deepEqual(workingSmClocks(samples), {});
   assert.deepEqual(linuxDirtyReasons(telemetry), []);
+});
+
+test('strict launches and quiet waits share one definition of a quiet machine', () => {
+  assert.deepEqual({ ...QUIET_LIMITS }, { foreignCores: 0.5, idleGpu: 10 });
+  assert.ok(Object.isFrozen(QUIET_LIMITS));
+  const health = (cores: number, idleGpuPercent: number) => ({
+    machine: { platform: 'darwin' as const, idleGpuPercent, limits: null, foreignCpu: { cores, top: [] } }, power: null,
+  });
+  assert.deepEqual(timingHealthReasons(health(0.5, 10), 'darwin'), []);
+  assert.deepEqual(timingHealthReasons(health(0.51, 11), 'darwin'), ['foreign CPU 0.51 cores', 'idle GPU 11% busy']);
 });
