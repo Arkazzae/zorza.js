@@ -23,3 +23,26 @@ node tools/shot.ts --root dist --mode plain --size 448x336 \
   --page examples/2d-bloom-check/index.html --url-params 'backend=webgl2&allocations=1' \
   --frames 600 --allocation-warmup 120 --heap-sampling 512
 ```
+
+## Stock controls and timer-disabled follow-up
+
+Chrome repeated the profiles with GPU timestamps disabled on h3. Each launch warmed for at least 300 frames and requested 300 sampled intervals at the same 512-byte mean interval. The stock page was built from the same fixture source against `v0.6.0` (`ec9611e`) and the candidate `6f6cdac`. It draws the eight sprites from the 2D fixture without bloom, shapes or a colour map and draws the same 3D pillar without the shifted projection or volume. The enabled fixtures retain the additional work described above. All four tag/candidate stock screenshot pairs match byte for byte on the same backend. [Profiles](070-browser-allocation-controls.json.gz)
+
+| Workload | WebGPU sampled bytes | WebGL 2 sampled bytes |
+| --- | ---: | ---: |
+| 2D stock at v0.6.0 | 84,036 | 60,096 |
+| 2D stock at 6f6cdac | 77,848 | 56,472 |
+| 2D bloom, rebuilt circle and palette upload, timers disabled | 186,224 | 70,980 |
+| 3D stock at v0.6.0 | 830,104 | 707,100 |
+| 3D stock at 6f6cdac | 829,020 | 711,276 |
+| 3D volume, shifted projection and density upload, timers disabled | 846,140 | 699,404 |
+
+All 12 follow-up runs detected the positive control and reported zero GPU errors. None sampled a timer stack. In the timer-enabled run, the WebGPU timestamp callback constructs a `Uint32Array` around mapped query results. The mapping and promise work sit outside the renderer's default timer-disabled lane. [Timestamp readback](../../src/gpu/timestamps.ts)
+
+The 3D stock controls already contain the leading camera, culling, lighting and stats stacks. For example, WebGPU attributed 194,256 and 198,408 bytes to `lookAt` on the tag and candidate respectively. That function does scalar arithmetic and writes into its caller's existing matrix. The volume-specific scissor and uniform writers likewise write to reused arrays. The samples are consistent with V8 numeric boxing at those sites. CDP supplies sizes and stacks, so the object classification comes from source inspection. [Camera matrix](../../src/core/math/mat4.ts) · [Volume uniforms](../../src/render/volume-parameters.ts)
+
+In the timer-disabled WebGPU bloom lane, `encode` attributed 87,196 bytes. The bloom pass descriptors and binding groups are prepared on target creation. The frame acquires WebGPU render-pass wrappers while recording commands. In WebGL 2, the repeat still showed no samples on the repaired bloom cache lookup. The remaining large stacks did not identify another candidate per-frame array, descriptor or closure in the inspected paths. [WebGPU bloom encoding](../../src/2d/bloom-webgpu.ts) · [WebGL 2 bloom lookup](../../src/2d/bloom-gl.ts)
+
+The follow-up covers the two fixture paths and their stock controls. It leaves allocation behavior during explicit captures, resizing, GI updates and other feature combinations open. The profiles are diagnostic estimates from individual launches, and the totals do not establish an allocation regression threshold.
+
+Build `bench/allocations` with each renderer revision, then use `bench/allocations/index.html` in the recorder. Add `3d=1` for the pillar or use `no-timers=1` with `allocations=1` on the enabled fixtures.
