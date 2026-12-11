@@ -204,8 +204,9 @@ export function prepareSplit(
   req: SplitRequest, knobs: QualityKnobs, readerDepth = false, glassInView = false, glassMipPipeline: GlassMipPipeline | null = null,
 ): void {
   const wantsDepth = req.depth || readerDepth;
-  const capture = req.force || wantsDepth || req.show || (glassInView && !req.skipBlended);
-  const split = knobs.opaqueColor === 'exact' && (capture || pass.volumes !== null);
+  // Soft particles sample part A's depth. Only a colour reader or an explicit split request needs its colour resolve.
+  const capture = req.force || req.depth || req.show || (glassInView && !req.skipBlended);
+  const split = knobs.opaqueColor === 'exact' && (capture || readerDepth || pass.volumes !== null);
   pass.split = split;
   pass.captureOpaque = split && capture;
   pass.skipBlended = req.skipBlended;
