@@ -178,32 +178,43 @@ export async function createGpuVolumePass(
     history.clear();
   }
 
-  function bindTargets(targets: RenderTargets): void {
+  /**
+   * The low-resolution march and coverage targets. A frame routed for the coverage readers alone needs them before
+   * any volume is in view, when the scene depth may not be readable yet (renderer.ts renderFrame makes it
+   * TEXTURE_BINDING from the first frame that marches), so nothing here binds that depth.
+   */
+  function sizeTargets(targets: RenderTargets): void {
     const widthNeeded = Math.ceil(targets.width / divisor), heightNeeded = Math.ceil(targets.height / divisor);
-    if (targets.depthView === depthView && width === widthNeeded && height === heightNeeded) return;
-    if (width !== widthNeeded || height !== heightNeeded) {
-      releaseHistory();
-      releaseTexture(memory, rg);
-      releaseTexture(memory, metadata);
-      releaseTexture(memory, coverageColor);
-      releaseTexture(memory, coverageDepth);
-      width = widthNeeded;
-      height = heightNeeded;
-      const desc: GPUTextureDescriptor = {
-        size: [width, height], format: FORMAT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
-      };
-      rg = createTexture(device, memory, { ...desc, label: 'volume scattered radiance', usage: desc.usage | GPUTextureUsage.COPY_SRC }, true);
-      metadata = createTexture(device, memory, { ...desc, label: 'volume depth metadata' }, true);
-      marchAttachments[0].view = rg.createView();
-      marchAttachments[1].view = metadata.createView();
-      if (coverageEnabled) {
-        glassGroup = fadeGroup = null;
-        coverageColor = createTexture(device, memory, { ...desc, label: 'volume coverage radiance' }, true);
-        coverageDepth = createTexture(device, memory, { ...desc, label: 'volume coverage interval' }, true);
-        coverageAttachments[0].view = coverageViews[0] = coverageColor.createView();
-        coverageAttachments[1].view = coverageViews[1] = coverageDepth.createView();
-      }
+    if (width === widthNeeded && height === heightNeeded) return;
+    releaseHistory();
+    releaseTexture(memory, rg);
+    releaseTexture(memory, metadata);
+    releaseTexture(memory, coverageColor);
+    releaseTexture(memory, coverageDepth);
+    width = widthNeeded;
+    height = heightNeeded;
+    const desc: GPUTextureDescriptor = {
+      size: [width, height], format: FORMAT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    };
+    rg = createTexture(device, memory, { ...desc, label: 'volume scattered radiance', usage: desc.usage | GPUTextureUsage.COPY_SRC }, true);
+    metadata = createTexture(device, memory, { ...desc, label: 'volume depth metadata' }, true);
+    marchAttachments[0].view = rg.createView();
+    marchAttachments[1].view = metadata.createView();
+    if (coverageEnabled) {
+      glassGroup = fadeGroup = null;
+      coverageColor = createTexture(device, memory, { ...desc, label: 'volume coverage radiance' }, true);
+      coverageDepth = createTexture(device, memory, { ...desc, label: 'volume coverage interval' }, true);
+      coverageAttachments[0].view = coverageViews[0] = coverageColor.createView();
+      coverageAttachments[1].view = coverageViews[1] = coverageDepth.createView();
     }
+    // The march and composite groups name the released targets: made again with the next scene depth they bind.
+    depthView = null;
+  }
+
+  /** The march and composite groups, which read the scene depth: only on frames with a volume in view. */
+  function bindTargets(targets: RenderTargets): void {
+    sizeTargets(targets);
+    if (targets.depthView === depthView) return;
     depthView = targets.depthView;
     for (let i = 0; i < fields.length; i++) {
       const variant = fieldVariants[i];
@@ -278,13 +289,16 @@ export async function createGpuVolumePass(
     prepare(camera) { prepareVolumes(visibility, fields, camera); return visibility.count > 0; },
     draw(encoder, targets, inSplit) {
       if (visibility.count === 0 && !coverageEnabled) return;
+      if (visibility.count === 0) {
+        // Routed for the coverage readers alone (fade or glass): their transport reads cleared coverage.
+        sizeTargets(targets);
+        for (const attachment of coverageAttachments) attachment.loadOp = 'clear';
+        encoder.beginRenderPass(clearCoverage).end();
+        return;
+      }
       bindTargets(targets);
       if (coverageEnabled) {
         for (const attachment of coverageAttachments) attachment.loadOp = 'clear';
-        if (visibility.count === 0) {
-          encoder.beginRenderPass(clearCoverage).end();
-          return;
-        }
       }
       frame.fullWidth = targets.renderWidth; frame.fullHeight = targets.renderHeight;
       frame.marchWidth = Math.ceil(frame.fullWidth / divisor); frame.marchHeight = Math.ceil(frame.fullHeight / divisor);

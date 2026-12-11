@@ -1,0 +1,129 @@
+// The WebGPU volume pass (src/render/volume-pass.ts) through createEngine on the fake WebGPU of fakes.ts. A scene whose
+// blended items fade through its volume routes the pass on every frame, also before any volume is in view, and the
+// scene depth is made readable only on frames that march: such a frame clears the coverage and binds no view of a
+// texture made without TEXTURE_BINDING (the fake does not check usage; this file's device wrapper does, as WebGPU
+// validation would).
+
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { createEngine, lookAt, type Engine, type SceneContent, type Tier, type VolumeDesc } from '../../src/engine.ts';
+import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
+
+const sprite = buildMesh({ name: 'sprite', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
+
+function content(): SceneContent {
+  return {
+    meshes: [sprite],
+    materials: [{ name: 'mist', unlit: true, alphaMode: 'blend', baseColorFactor: [0, 0, 0.8, 0.6], volumeFade: true }],
+  };
+}
+
+function volume(z: number): VolumeDesc {
+  return {
+    size: { width: 2, height: 2, depth: 2 }, position: [0, 0, z], halfSize: [1, 1, 1],
+    medium: { scattering: [0, 0, 0], extinction: 0.5, emission: [0.5, 0, 0] }, density: new Uint8Array(8).fill(200),
+  };
+}
+
+/** One render pass or copy of a frame: its label, the pipelines it set, or the textures a copy reads and writes. */
+interface Logged { label: string; pipelines: string[]; copy?: { from: string; to: string } }
+
+interface Rig {
+  fake: FakeWebGpu;
+  engine: Engine;
+  log: Logged[];
+  /** Bind groups that reference a view of a texture created without TEXTURE_BINDING. */
+  unreadable: string[];
+}
+
+async function rig(tier: Tier, taa: boolean): Promise<Rig> {
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { tier, fixedDt: 1 / 60 });
+  engine.post.taa = taa;
+  engine.post.directOutput = false;
+  const device = fake.device() as unknown as Record<string, (d: never) => unknown>;
+  // The density grid is a 3D texture; the fake's limits have no 3D entry (WebGPU's default is 2048).
+  (fake.device()!.limits as unknown as Record<string, number>).maxTextureDimension3D = 2048;
+  const usage = new WeakMap<object, number>();
+  const label = (o: unknown): string => (o as { label?: string } | null)?.label ?? '';
+  const createTexture = device.createTexture.bind(device);
+  device.createTexture = ((d: { usage: number }) => {
+    const texture = createTexture(d as never) as object;
+    usage.set(texture, d.usage);
+    return texture;
+  }) as never;
+  const unreadable: string[] = [];
+  const createBindGroup = device.createBindGroup.bind(device);
+  device.createBindGroup = ((d: { label?: string; entries: { binding: number; resource: { texture?: object } }[] }) => {
+    for (const e of d.entries) {
+      const texture = e.resource.texture;
+      const used = texture === undefined ? undefined : usage.get(texture);
+      if (used !== undefined && (used & GPUTextureUsage.TEXTURE_BINDING) === 0) {
+        unreadable.push(`${d.label ?? 'bind group'} binding ${e.binding}: ${label(texture)}`);
+      }
+    }
+    return createBindGroup(d as never);
+  }) as never;
+  const log: Logged[] = [];
+  const createCommandEncoder = device.createCommandEncoder.bind(device);
+  device.createCommandEncoder = (() => {
+    const encoder = createCommandEncoder(undefined as never) as GPUCommandEncoder;
+    const begin = encoder.beginRenderPass.bind(encoder);
+    encoder.beginRenderPass = (desc: GPURenderPassDescriptor) => {
+      const pass = begin(desc);
+      const logged: Logged = { label: desc.label ?? '', pipelines: [] };
+      log.push(logged);
+      const setPipeline = pass.setPipeline.bind(pass);
+      pass.setPipeline = (p: GPURenderPipeline) => { logged.pipelines.push(p.label); setPipeline(p); };
+      return pass;
+    };
+    const copy = encoder.copyTextureToTexture.bind(encoder);
+    encoder.copyTextureToTexture = ((from: GPUTexelCopyTextureInfo, to: GPUTexelCopyTextureInfo, size: GPUExtent3D) => {
+      log.push({ label: 'copy', pipelines: [], copy: { from: label(from.texture), to: label(to.texture) } });
+      copy(from, to, size);
+    }) as GPUCommandEncoder['copyTextureToTexture'];
+    return encoder;
+  }) as never;
+  return { fake, engine, log, unreadable };
+}
+
+const passes = (log: readonly Logged[], name: string): Logged[] => log.filter(p => p.label === name);
+
+for (const tier of ['low', 'medium'] as const) {
+  test(`${tier}: a fade scene's frames before its volume is in view clear the coverage and bind no unreadable depth`, async () => {
+    const { fake, engine, log, unreadable } = await rig(tier, false);
+    try {
+      const scene = await engine.createScene(content(), { volumes: [volume(40)] });
+      assert.equal(scene.volumeCaps?.fade, true);
+      scene.spawn(0, { position: [0, 0, 0] });
+      const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 100 });
+      for (let frame = 0; frame < 2; frame++) {
+        log.length = 0;
+        engine.frame(scene, camera, frame * 16);
+        assert.equal(passes(log, 'volume coverage clear').length, 1, `frame ${frame}: ${log.map(p => p.label).join()}`);
+        assert.equal(passes(log, 'volume march').length, 0);
+        assert.deepEqual(unreadable, [], `frame ${frame}`);
+      }
+      // The volume in view: the scene depth is made again readable, and the march and composite bind it.
+      lookAt(camera, 0, 0, 45, 0, 0, 40);
+      log.length = 0;
+      engine.frame(scene, camera, 32);
+      assert.equal(passes(log, 'volume coverage clear').length, 0);
+      assert.equal(passes(log, 'volume march').length, 1, log.map(p => p.label).join());
+      assert.equal(passes(log, 'volume composite').length, 1);
+      // Out of view again: the coverage is cleared with the march targets kept.
+      lookAt(camera, 0, 0, 5, 0, 0, 0);
+      log.length = 0;
+      engine.frame(scene, camera, 48);
+      assert.equal(passes(log, 'volume coverage clear').length, 1);
+      assert.deepEqual(unreadable, []);
+      assert.deepEqual(fake.misuse, []);
+      assert.equal(engine.stats.gpuErrors, 0);
+      scene.destroy();
+    } finally {
+      engine.destroy();
+      fake.restore();
+    }
+  });
+}
