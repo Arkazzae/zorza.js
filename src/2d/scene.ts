@@ -3,9 +3,12 @@ import { handleSplit, nextGeneration } from '../core/handle.ts';
 import { acquire, createIndexPool, release as freeSlot, type IndexPool } from '../core/pool.ts';
 import { releaseScope, type GpuMemory } from '../gpu/resources.ts';
 import {
-  createSpriteHookRecord, type SpriteHookBackend, type SpriteHookBinding2D, type SpriteHookDef2D, type SpriteHookRecord,
+  createSpriteHookRecord, setSpriteHookParam, type SpriteHookBackend, type SpriteHookBinding2D, type SpriteHookDef2D,
+  type SpriteHookRecord,
 } from './sprite-hook-record.ts';
-import { createColorMapRecord, type ColorMap2D, type ColorMapBackend, type ColorMapRecord } from './color-map.ts';
+import {
+  createColorMapRecord, setColorMapRange, type ColorMap2D, type ColorMapBackend, type ColorMapRecord,
+} from './color-map.ts';
 import type { Pixels2D, TextureFormat2D } from './texture-formats.ts';
 import { finite32 } from './camera.ts';
 import { blendCode, type BlendMode2D, type ShapeBatch, type ShapeBatch2D, type ShapeBatchOptions2D } from './shapes.ts';
@@ -87,6 +90,16 @@ export interface Scene2D {
   setSpriteRegion(handle: number, x: number, y: number, width: number, height: number): void;
   setSpriteColorMap(handle: number, colorMap: ColorMap2D): void;
   setSpriteHook(handle: number, hook: SpriteHookBinding2D): void;
+  /**
+   * Rewrites the bounds of a sprite's range colour map in place, without allocating. Sprites that draw the same
+   * `ColorMap2D` object over the same source texture share these bounds and change together.
+   */
+  setSpriteColorMapRange(handle: number, min: number, max: number): void;
+  /**
+   * Rewrites one parameter of a sprite's hook in place, without allocating: pass as many components as its type has.
+   * Sprites that draw the same binding object over the same source texture share these values and change together.
+   */
+  setSpriteHookParam(handle: number, name: string, x: number, y?: number, z?: number, w?: number): void;
   addLine(options: LineOptions2D): number;
   setLine(handle: number, x0: number, y0: number, x1: number, y1: number, width?: number): void;
   setTint(handle: number, r: number, g: number, b: number, a?: number): void;
@@ -492,6 +505,25 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
 
   setSpriteHook(handle: number, hook: SpriteHookBinding2D): void {
     this.#replaceEffect(handle, hook, 'hook');
+  }
+
+  setSpriteColorMapRange(handle: number, min: number, max: number): void {
+    const effect = this.#effectOf(handle);
+    if (effect?.kind !== 'map') fail('2D sprite: expected a sprite drawn through a colour map');
+    setColorMapRange(effect, min, max);
+    this.#effectBackend?.writeColorMap(effect);
+  }
+
+  setSpriteHookParam(handle: number, name: string, x: number, y?: number, z?: number, w?: number): void {
+    const effect = this.#effectOf(handle);
+    if (effect?.kind !== 'hook') fail('2D sprite: expected a sprite drawn through a hook');
+    setSpriteHookParam(effect, name, x, y, z, w);
+    this.#effectBackend?.writeSpriteHook(effect);
+  }
+
+  #effectOf(handle: number): SpriteEffect<R> | undefined {
+    const slot = this.#slot(handle);
+    return this.#effects?.[slot]?.effect;
   }
 
   #replaceEffect(handle: number, definition: EffectDefinition, kind: SpriteEffect<R>['kind']): void {

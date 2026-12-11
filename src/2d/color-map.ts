@@ -38,6 +38,8 @@ export interface ColorMapRecord<R extends ColorMapTexture> {
 export interface ColorMapBackend<R extends ColorMapTexture> {
   /** Binds a map's textures and words; its pipeline variants compiled with the scene that declared them. */
   prepareColorMap(scope: GpuMemory, source: R, map: ColorMapRecord<R>): void;
+  /** Uploads a prepared map's words after they changed in place, into the storage it is bound with. */
+  writeColorMap(map: ColorMapRecord<R>): void;
   releaseColorMap(scope: GpuMemory, map: ColorMapRecord<R>): void;
 }
 
@@ -73,24 +75,44 @@ export function createColorMapRecord<R extends ColorMapTexture>(
   }
 
   if (format === 'rgba8') fail('2D colour map: expected a data texture');
-  let mode = INDEX, row = 0, min = 0, inverse = 0;
+  const words = new Float32Array(4);
   if (map.mode === 'index') {
     if (format === 'r32float') fail('2D colour map: index mode requires a byte or integer source');
-    if (format === 'rg8') mode = INDEX_RG;
+    words[0] = format === 'rg8' ? INDEX_RG : INDEX;
   } else if (map.mode === 'range') {
-    min = Math.fround(map.min);
-    const max = Math.fround(map.max);
-    inverse = Math.fround(1 / (max - min));
-    row = map.row ?? 0;
-    if (!finite32(min) || !finite32(max) || max <= min || !finite32(inverse) || inverse <= 0 ||
-      !Number.isInteger(row) || row < 0 || row >= palette.height ||
+    const row = map.row ?? 0;
+    if (!Number.isInteger(row) || row < 0 || row >= palette.height ||
       (map.filter !== undefined && map.filter !== 'nearest' && map.filter !== 'linear')) {
-      fail('2D colour map: invalid range, row or filter');
+      fail('2D colour map: invalid row or filter');
     }
-    mode = map.filter === 'linear' ? RANGE_LINEAR : RANGE_NEAREST;
+    writeRange(words, map.min, map.max);
+    words[0] = map.filter === 'linear' ? RANGE_LINEAR : RANGE_NEAREST;
+    words[1] = row;
   } else {
     fail('2D colour map: unknown mode');
   }
 
-  return { kind: 'map', palette, emission: emission ?? null, words: new Float32Array([mode, row, min, inverse]) };
+  return { kind: 'map', palette, emission: emission ?? null, words };
+}
+
+/** Rewrites a range map's bounds in its existing words, validating before it writes and allocating nothing. */
+export function setColorMapRange(map: ColorMapRecord<ColorMapTexture>, min: number, max: number): void {
+  if (map.words[0] < RANGE_NEAREST) fail('2D colour map: bounds apply to range mode only');
+  writeRange(map.words, min, max);
+}
+
+// The shader takes the minimum and the reciprocal span, both as the 32-bit floats it reads. Math.fround sees only
+// numbers: one call with another type would leave optimised code calling the generic builtin, which allocates.
+function writeRange(words: Float32Array, min: number, max: number): void {
+  if (typeof min !== 'number' || typeof max !== 'number' || !validRange(Math.fround(min), Math.fround(max))) {
+    fail('2D colour map: invalid range');
+  }
+  const low = Math.fround(min);
+  words[2] = low;
+  words[3] = 1 / (Math.fround(max) - low);
+}
+
+function validRange(low: number, high: number): boolean {
+  const inverse = Math.fround(1 / (high - low));
+  return finite32(low) && finite32(high) && high > low && finite32(inverse) && inverse > 0;
 }

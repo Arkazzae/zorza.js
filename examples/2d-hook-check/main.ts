@@ -133,7 +133,7 @@ async function main(): Promise<void> {
     name: 'water', params: { phase: 0, dark: [0, 0, 1], light: [0, 1, 1] },
   } });
   const one = await engine.capture(scene, camera, out);
-  scene.setSpriteHook(water, { name: 'water', params: { phase: 0.5, dark: [0, 0, 1], light: [0, 1, 1] } });
+  scene.setSpriteHookParam(water, 'phase', 0.5);
   const two = await engine.capture(scene, camera, out);
   check('strategy water animates with packed parameters and optional blend state', one[1] === 0 && two[1] === 255 && two[2] === 255,
     { start: one[1], end: two[1] });

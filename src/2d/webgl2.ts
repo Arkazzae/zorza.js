@@ -420,10 +420,13 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
         return buffer;
       },
-      // Maps and hooks bind at draw time; their programs compiled with the engine and the scene (prepareStyles).
+      // Maps and hooks bind at draw time; their programs compiled with the engine and the scene (prepareStyles). Each
+      // batch uploads its record's words as uniforms, so words changed in place reach the next draw without a write.
       prepareColorMap() {},
+      writeColorMap() {},
       releaseColorMap() {},
       prepareSpriteHook() {},
+      writeSpriteHook() {},
       releaseSpriteHook() {},
       prepareStyles({ emission, shapeBlends, maps }) {
         const waits: Promise<void>[] = [];

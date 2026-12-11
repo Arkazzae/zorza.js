@@ -38,6 +38,6 @@ test('colour-map validation covers normalized and integer lookups, typed palette
   assert.throws(() => createColorMapRecord({ mode: 'index', palette }, 'r32float', textures), /index mode/);
   assert.throws(() => createColorMapRecord({ mode: 'index', palette, emissionPalette: palette }, 'r8', textures), /emission palette/);
   assert.throws(() => createColorMapRecord({ mode: 'index', palette: target }, 'r8', textures), /RGBA8 palette/);
-  assert.throws(() => createColorMapRecord({ mode: 'range', palette, min: 0, max: 1, row: 2 }, 'r32float', textures), /range, row/);
-  assert.throws(() => createColorMapRecord({ mode: 'range', palette, min: 1, max: 1 + Number.EPSILON }, 'r32float', textures), /range, row/);
+  assert.throws(() => createColorMapRecord({ mode: 'range', palette, min: 0, max: 1, row: 2 }, 'r32float', textures), /invalid row or filter/);
+  assert.throws(() => createColorMapRecord({ mode: 'range', palette, min: 1, max: 1 + Number.EPSILON }, 'r32float', textures), /invalid range/);
 });

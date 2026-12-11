@@ -216,8 +216,11 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
       },
       // Bind groups only: the variants these draw with compiled when their scene was created (prepareStyles).
       prepareColorMap(scope, source, map) { colorMaps.prepare(map, source, white.view, scope); },
+      // A changed range or parameter goes into the uniform buffer the record is already bound with, in queue order.
+      writeColorMap(map) { colorMaps.write(map); },
       releaseColorMap(scope, map) { colorMaps.release(map, scope); },
       prepareSpriteHook(scope, hook) { hooks!.prepare(scope, hook); },
+      writeSpriteHook(hook) { hooks!.write(hook); },
       releaseSpriteHook(scope, hook) { hooks!.release(scope, hook); },
       prepareStyles({ blends, emission, shapeBlends, maps }) {
         const waits: Promise<void>[] = [];

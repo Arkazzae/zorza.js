@@ -54,6 +54,8 @@ export interface SpriteHookRecord<R extends TextureRecord> {
 export interface SpriteHookBackend<R extends TextureRecord> {
   /** Binds a hook's textures and parameters; its pipeline variants compiled with the engine and the scene. */
   prepareSpriteHook(scope: GpuMemory, hook: SpriteHookRecord<R>): void;
+  /** Uploads a prepared hook's parameter words after they changed in place, into the storage it is bound with. */
+  writeSpriteHook(hook: SpriteHookRecord<R>): void;
   releaseSpriteHook(scope: GpuMemory, hook: SpriteHookRecord<R>): void;
 }
 
@@ -96,16 +98,45 @@ export function createSpriteHookRecord<R extends TextureRecord>(
   const words = new Float32Array(definition.blocks * 4);
   if (binding.params !== undefined) {
     for (const [name, value] of Object.entries(binding.params)) {
-      const field = definition.params.find(param => param.name === name);
-      if (!field) fail(`2D sprite hook: unknown parameter '${name}'`);
-      if (typeof value === 'number' && field.width === 1 && finite32(value)) {
-        words[field.offset] = value;
-      } else if (Array.isArray(value) && value.length === field.width && value.every(n => typeof n === 'number' && finite32(n))) {
-        words.set(value, field.offset);
-      } else {
-        fail(`2D sprite hook: invalid parameter '${name}'`);
-      }
+      const field = hookParam(definition, name);
+      if (typeof value === 'number') writeParam(words, field, 1, value);
+      else if (Array.isArray(value)) writeParam(words, field, value.length, value[0], value[1], value[2], value[3]);
+      else writeParam(words, field, 0);
     }
   }
   return { kind: 'hook', definition, textures: sources, words };
+}
+
+/**
+ * Rewrites one declared parameter in a hook's existing words, validating before it writes and allocating nothing. The
+ * defined components, from `x` on, must match the parameter's width.
+ */
+export function setSpriteHookParam(
+  hook: SpriteHookRecord<TextureRecord>, name: string, x: number, y?: number, z?: number, w?: number,
+): void {
+  const count = w !== undefined ? 4 : z !== undefined ? 3 : y !== undefined ? 2 : 1;
+  writeParam(hook.words, hookParam(hook.definition, name), count, x, y, z, w);
+}
+
+function hookParam(definition: SpriteHookDef2D, name: string): HookParam2D {
+  const params = definition.params;
+  for (let i = 0; i < params.length; i++) if (params[i].name === name) return params[i];
+  return fail(`2D sprite hook: unknown parameter '${name}'`);
+}
+
+function writeParam(words: Float32Array, field: HookParam2D, count: number, x?: unknown, y?: unknown, z?: unknown, w?: unknown): void {
+  const width = field.width;
+  if (count !== width || !component(x) || (width > 1 && !component(y)) || (width > 2 && !component(z)) ||
+    (width > 3 && !component(w))) {
+    fail(`2D sprite hook: invalid parameter '${field.name}'`);
+  }
+  const o = field.offset;
+  words[o] = x as number;
+  if (width > 1) words[o + 1] = y as number;
+  if (width > 2) words[o + 2] = z as number;
+  if (width > 3) words[o + 3] = w as number;
+}
+
+function component(value: unknown): boolean {
+  return typeof value === 'number' && finite32(value);
 }
