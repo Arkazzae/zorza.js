@@ -1,0 +1,637 @@
+{
+  "candidate": {
+    "revision": "29b6570",
+    "package": "zorzajs@0.7.0-dev",
+    "sha1": "3ae6eaf7ee5ea544155df58616f9ee131d0ae141"
+  },
+  "host": "h3 AMD Ryzen 9 9900X, Radeon AI Pro R9700",
+  "gameSources": {
+    "gameRevision": "7202f094",
+    "sources": {
+      "src/render/volsmoke.js": "30a9642216d0264b70ff4386ea0e2807c01546f959568a449d5ddc19d8a0429a",
+      "src/render/renderer.js": "56bbb721c4916b5ae2ab3dcb1187f7f20d32716db8a475e24dfe863064ab79ec",
+      "src/render/cs2post.js": "4213983d9751128a4fdc79937d4c29c5959f7f3f81bc3d6a4213caebf3731391",
+      "src/smoke-volume.js": "08e631c5d83dae9861fc1c55b0a89d292507ea7b9b05e1f72d6b5ad171cca636",
+      "src/util.js": "7b01285f7e9a4408262bc676eb8ccc7b8dee9e5009440d0b40373f9ad24d0439"
+    },
+    "size": [
+      53,
+      21,
+      53
+    ],
+    "bytes": 58989,
+    "densitySha256": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8",
+    "sameAsGameKernel": true
+  },
+  "lanes": {
+    "webgpu": {
+      "ok": true,
+      "error": null,
+      "page": "bench/volume/cheetah-smoke/index.html",
+      "mode": "plain",
+      "url": "http://localhost:36519/bench/volume/cheetah-smoke/index.html?backend=webgpu",
+      "size": {
+        "width": 768,
+        "height": 192
+      },
+      "dpr": 1,
+      "frames": 1,
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--autoplay-policy=document-user-activation-required",
+          "--window-size=768,192",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "readyMs": 2206,
+      "devicePixelRatio": 1,
+      "adapter": {
+        "vendor": "amd",
+        "architecture": "rdna-4",
+        "description": "",
+        "fallback": false
+      },
+      "frameIntervalMs": {
+        "count": 1,
+        "p50": 16.8,
+        "p95": 16.8,
+        "p99": 16.8,
+        "max": 16.8,
+        "mean": 16.8,
+        "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+      },
+      "stats": {
+        "checksDone": true,
+        "smoke": {
+          "backend": "webgpu",
+          "glRenderer": null,
+          "densityHash": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8",
+          "uploadBytes": 58989,
+          "lateCompiles": 0,
+          "gpuErrors": 0,
+          "caps": {
+            "hdr": true,
+            "receiveShadows": true,
+            "glass": false,
+            "fade": true,
+            "beforeBlended": true
+          },
+          "probes": [
+            [
+              "voxel slab uploads once in tightly packed R8 game order",
+              {
+                "uploadBytes": 58989,
+                "densityHash": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8"
+              }
+            ],
+            [
+              "opaque scene depth stops smoke at the wall",
+              {
+                "left": 89,
+                "wall": 89,
+                "right": 177,
+                "empty": 0
+              }
+            ],
+            [
+              "a perspective viewer inside the authored density sees smoke",
+              {
+                "insideSmoke": 163
+              }
+            ],
+            [
+              "asymmetric horizontal lobe keeps the authored axis mapping",
+              {
+                "asymmetric": 155,
+                "right": 177
+              }
+            ],
+            [
+              "transparent FX use depth-aware volume ordering",
+              {
+                "beforeBlended": true,
+                "fade": true
+              }
+            ],
+            [
+              "alpha foreground, interior and background markers follow smoke transport",
+              {
+                "front": 155,
+                "inside": 119,
+                "behind": 99
+              }
+            ],
+            [
+              "alpha FX still depth-test against opaque geometry",
+              {
+                "hidden": 97,
+                "wallBlue": 97
+              }
+            ],
+            [
+              "additive foreground, interior and background markers follow smoke transport",
+              {
+                "front": 160,
+                "inside": 121,
+                "behind": 99
+              }
+            ],
+            [
+              "additive FX still depth-test against opaque geometry",
+              {
+                "hidden": 97,
+                "wallBlue": 97
+              }
+            ],
+            [
+              "volume-scene teardown frees the density, mesh and volume targets",
+              {
+                "held": "{\"buffers\":484688,\"textures\":280187,\"targets\":2162689}",
+                "after": "{\"buffers\":4480,\"textures\":208910,\"targets\":1769473}"
+              }
+            ],
+            [
+              "no GPU errors or first-frame volume compile",
+              {
+                "lateCompiles": 0,
+                "gpuErrors": 0
+              }
+            ]
+          ]
+        },
+        "passed": 11,
+        "failed": 0
+      },
+      "pageFrames": 12,
+      "heap": {
+        "before": {
+          "usedSize": 2853336,
+          "totalSize": 3407872,
+          "embedderHeapUsedSize": 543592,
+          "backingStorageSize": 1853559
+        },
+        "after": {
+          "usedSize": 2852868,
+          "totalSize": 3407872,
+          "embedderHeapUsedSize": 543496,
+          "backingStorageSize": 1853559
+        },
+        "growthBytes": -468,
+        "usedGrowthBytes": -468,
+        "backingStoreGrowthBytes": 0,
+        "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+      },
+      "screenshot": {
+        "path": "../verify/smoke-webgpu.png",
+        "width": 768,
+        "height": 192,
+        "clipCss": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "height": 192
+        }
+      },
+      "requests": {
+        "untilReady": {
+          "total": 171,
+          "bytes": 1823366,
+          "ignoredRanges": 0,
+          "byStatus": {
+            "200": 171
+          },
+          "repeated": {}
+        },
+        "duringRun": {
+          "total": 0,
+          "bytes": 0,
+          "ignoredRanges": 0,
+          "byStatus": {},
+          "repeated": {}
+        }
+      },
+      "gpuErrors": {
+        "count": 0,
+        "messages": []
+      },
+      "console": {
+        "errors": [],
+        "warnings": []
+      },
+      "exceptions": []
+    },
+    "webgl2": {
+      "ok": true,
+      "error": null,
+      "page": "bench/volume/cheetah-smoke/index.html",
+      "mode": "plain",
+      "url": "http://localhost:40975/bench/volume/cheetah-smoke/index.html?backend=webgl2",
+      "size": {
+        "width": 768,
+        "height": 192
+      },
+      "dpr": 1,
+      "frames": 1,
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--autoplay-policy=document-user-activation-required",
+          "--window-size=768,192",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "readyMs": 1926,
+      "devicePixelRatio": 1,
+      "adapter": {
+        "vendor": "amd",
+        "architecture": "rdna-4",
+        "description": "",
+        "fallback": false
+      },
+      "frameIntervalMs": {
+        "count": 1,
+        "p50": 16.6,
+        "p95": 16.6,
+        "p99": 16.6,
+        "max": 16.6,
+        "mean": 16.6,
+        "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+      },
+      "stats": {
+        "checksDone": true,
+        "smoke": {
+          "backend": "webgl2",
+          "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+          "densityHash": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8",
+          "uploadBytes": 58989,
+          "lateCompiles": 0,
+          "gpuErrors": 0,
+          "caps": {
+            "hdr": true,
+            "receiveShadows": true,
+            "glass": false,
+            "fade": true,
+            "beforeBlended": true
+          },
+          "probes": [
+            [
+              "voxel slab uploads once in tightly packed R8 game order",
+              {
+                "uploadBytes": 58989,
+                "densityHash": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8"
+              }
+            ],
+            [
+              "opaque scene depth stops smoke at the wall",
+              {
+                "left": 89,
+                "wall": 89,
+                "right": 177,
+                "empty": 0
+              }
+            ],
+            [
+              "a perspective viewer inside the authored density sees smoke",
+              {
+                "insideSmoke": 163
+              }
+            ],
+            [
+              "asymmetric horizontal lobe keeps the authored axis mapping",
+              {
+                "asymmetric": 155,
+                "right": 177
+              }
+            ],
+            [
+              "transparent FX use depth-aware volume ordering",
+              {
+                "beforeBlended": true,
+                "fade": true
+              }
+            ],
+            [
+              "alpha foreground, interior and background markers follow smoke transport",
+              {
+                "front": 156,
+                "inside": 119,
+                "behind": 99
+              }
+            ],
+            [
+              "alpha FX still depth-test against opaque geometry",
+              {
+                "hidden": 97,
+                "wallBlue": 97
+              }
+            ],
+            [
+              "additive foreground, interior and background markers follow smoke transport",
+              {
+                "front": 161,
+                "inside": 122,
+                "behind": 100
+              }
+            ],
+            [
+              "additive FX still depth-test against opaque geometry",
+              {
+                "hidden": 97,
+                "wallBlue": 97
+              }
+            ],
+            [
+              "volume-scene teardown frees the density, mesh and volume targets",
+              {
+                "held": "{\"buffers\":292096,\"textures\":267885,\"targets\":3342336}",
+                "after": "{\"buffers\":3760,\"textures\":196608,\"targets\":2949120}"
+              }
+            ],
+            [
+              "no GPU errors or first-frame volume compile",
+              {
+                "lateCompiles": 0,
+                "gpuErrors": 0
+              }
+            ]
+          ]
+        },
+        "passed": 11,
+        "failed": 0
+      },
+      "pageFrames": 12,
+      "heap": {
+        "before": {
+          "usedSize": 2601648,
+          "totalSize": 3145728,
+          "embedderHeapUsedSize": 628968,
+          "backingStorageSize": 1663893
+        },
+        "after": {
+          "usedSize": 2600852,
+          "totalSize": 2883584,
+          "embedderHeapUsedSize": 516104,
+          "backingStorageSize": 1663893
+        },
+        "growthBytes": -796,
+        "usedGrowthBytes": -796,
+        "backingStoreGrowthBytes": 0,
+        "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+      },
+      "screenshot": {
+        "path": "../verify/smoke-webgl2.png",
+        "width": 768,
+        "height": 192,
+        "clipCss": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "height": 192
+        }
+      },
+      "requests": {
+        "untilReady": {
+          "total": 134,
+          "bytes": 1600304,
+          "ignoredRanges": 0,
+          "byStatus": {
+            "200": 134
+          },
+          "repeated": {}
+        },
+        "duringRun": {
+          "total": 0,
+          "bytes": 0,
+          "ignoredRanges": 0,
+          "byStatus": {},
+          "repeated": {}
+        }
+      },
+      "gpuErrors": {
+        "count": 0,
+        "messages": []
+      },
+      "console": {
+        "errors": [],
+        "warnings": []
+      },
+      "exceptions": []
+    },
+    "webgl2-sdr": {
+      "ok": true,
+      "error": null,
+      "page": "bench/volume/cheetah-smoke/index.html",
+      "mode": "plain",
+      "url": "http://localhost:39997/bench/volume/cheetah-smoke/index.html?backend=webgl2&sdr=1",
+      "size": {
+        "width": 768,
+        "height": 192
+      },
+      "dpr": 1,
+      "frames": 1,
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--autoplay-policy=document-user-activation-required",
+          "--window-size=768,192",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "readyMs": 1972,
+      "devicePixelRatio": 1,
+      "adapter": {
+        "vendor": "amd",
+        "architecture": "rdna-4",
+        "description": "",
+        "fallback": false
+      },
+      "frameIntervalMs": {
+        "count": 1,
+        "p50": 16.8,
+        "p95": 16.8,
+        "p99": 16.8,
+        "max": 16.8,
+        "mean": 16.8,
+        "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+      },
+      "stats": {
+        "checksDone": true,
+        "smoke": {
+          "backend": "webgl2",
+          "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+          "densityHash": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8",
+          "uploadBytes": 58989,
+          "lateCompiles": 0,
+          "gpuErrors": 0,
+          "caps": {
+            "hdr": false,
+            "receiveShadows": true,
+            "glass": false,
+            "fade": false,
+            "beforeBlended": true
+          },
+          "probes": [
+            [
+              "voxel slab uploads once in tightly packed R8 game order",
+              {
+                "uploadBytes": 58989,
+                "densityHash": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8"
+              }
+            ],
+            [
+              "opaque scene depth stops smoke at the wall",
+              {
+                "left": 89,
+                "wall": 89,
+                "right": 177,
+                "empty": 0
+              }
+            ],
+            [
+              "a perspective viewer inside the authored density sees smoke",
+              {
+                "insideSmoke": 163
+              }
+            ],
+            [
+              "asymmetric horizontal lobe keeps the authored axis mapping",
+              {
+                "asymmetric": 156,
+                "right": 177
+              }
+            ],
+            [
+              "transparent FX use depth-aware volume ordering",
+              {
+                "beforeBlended": true,
+                "fade": false
+              }
+            ],
+            [
+              "alpha foreground, interior and background markers follow smoke transport",
+              {
+                "front": 183,
+                "inside": 183,
+                "behind": 183
+              }
+            ],
+            [
+              "alpha FX still depth-test against opaque geometry",
+              {
+                "hidden": 97,
+                "wallBlue": 97
+              }
+            ],
+            [
+              "additive foreground, interior and background markers follow smoke transport",
+              {
+                "front": 216,
+                "inside": 216,
+                "behind": 216
+              }
+            ],
+            [
+              "additive FX still depth-test against opaque geometry",
+              {
+                "hidden": 97,
+                "wallBlue": 97
+              }
+            ],
+            [
+              "volume-scene teardown frees the density, mesh and volume targets",
+              {
+                "held": "{\"buffers\":292096,\"textures\":267885,\"targets\":2064384}",
+                "after": "{\"buffers\":3760,\"textures\":196608,\"targets\":1966080}"
+              }
+            ],
+            [
+              "no GPU errors or first-frame volume compile",
+              {
+                "lateCompiles": 0,
+                "gpuErrors": 0
+              }
+            ]
+          ]
+        },
+        "passed": 11,
+        "failed": 0
+      },
+      "pageFrames": 12,
+      "heap": {
+        "before": {
+          "usedSize": 2588300,
+          "totalSize": 3145728,
+          "embedderHeapUsedSize": 516248,
+          "backingStorageSize": 1660192
+        },
+        "after": {
+          "usedSize": 2588108,
+          "totalSize": 3145728,
+          "embedderHeapUsedSize": 627176,
+          "backingStorageSize": 1660192
+        },
+        "growthBytes": -192,
+        "usedGrowthBytes": -192,
+        "backingStoreGrowthBytes": 0,
+        "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+      },
+      "screenshot": {
+        "path": "../verify/smoke-webgl2-sdr.png",
+        "width": 768,
+        "height": 192,
+        "clipCss": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "height": 192
+        }
+      },
+      "requests": {
+        "untilReady": {
+          "total": 133,
+          "bytes": 1597318,
+          "ignoredRanges": 0,
+          "byStatus": {
+            "200": 133
+          },
+          "repeated": {}
+        },
+        "duringRun": {
+          "total": 0,
+          "bytes": 0,
+          "ignoredRanges": 0,
+          "byStatus": {},
+          "repeated": {}
+        }
+      },
+      "gpuErrors": {
+        "count": 0,
+        "messages": []
+      },
+      "console": {
+        "errors": [],
+        "warnings": []
+      },
+      "exceptions": []
+    }
+  }
+}

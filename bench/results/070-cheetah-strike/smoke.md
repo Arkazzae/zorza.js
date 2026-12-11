@@ -1,0 +1,29 @@
+# Cheetah Strike smoke and frame composition
+
+The isolated render fixture targets the public package. It uses synthetic occupancy and original test geometry, so it needs no game assets or gameplay modules. The audited renderer is Cheetah Strike `7202f094`. The real renderer supplies an X-fast R8 grid, 53 × 21 × 53, with 0.4 m voxels. Its texture origin starts half a voxel before the first cell centre. The fixture applies the same separable `[1 2 1] / 4` smoothing and maps the first cell centre to the installed engine's volume centre and half extents. A direct run of the game's smoothing function produced the same bytes from the fixture's synthetic occupancy. [Voxel layout](https://github.com/Arkazzae/stellar-activities-registry/blob/7202f094/cheetah-strike/src/smoke-volume.js) · [Texture upload and smoothing](https://github.com/Arkazzae/stellar-activities-registry/blob/7202f094/cheetah-strike/src/render/volsmoke.js)
+
+## Original frame order and adaptation
+
+| Original game path | Installed-package check and limit |
+| --- | --- |
+| The map has a separate 3D skybox scene and a perspective main scene. With AO enabled, the AO beauty target supplies world depth. Otherwise the composer's read buffer supplies it. | The fixture uses one scene with an opaque wall and a depth-clipped volume. The original map, skybox and AO depth transfer remain outside the pilot. |
+| Smoke marches through smoothed occupancy in a half-resolution HDR target. It clips the ray at opaque scene depth, composites premultiplied output, and handles a camera inside the smoke bounds. | Zorza uploads the packed R8 grid and uses its volume and depth composite. The fixture covers the occluding wall and an inside perspective camera. The Three.js shader's animated edge distortion, bespoke self-lighting and density masking remain game-specific. |
+| `SmokePass` draws transparent FX after smoke. In the AO path it copies the beauty depth into the composite target first. The game accounts for smoke attenuation separately when preparing its effects. | The fixture verifies alpha and additive markers in front, inside and behind the volume and behind the opaque wall. Marks opt into `volumeFade` when the selected tier supports it. The forced SDR run checks its declared capability and same-depth ordering. |
+| `ViewmodelPass` clears depth in the same HDR target and draws with its separate foreground camera before tone mapping. Game-specific colour processing or the fallback output pass follows, then optional overlay/post passes and SMAA. | The foreground camera, HDR hand-off, post-processing look and overlays remain integration gaps. The engine fixture uses its ordinary output pass. |
+
+[Original composer and cameras](https://github.com/Arkazzae/stellar-activities-registry/blob/7202f094/cheetah-strike/src/render/renderer.js) · [Smoke and transparent FX depth](https://github.com/Arkazzae/stellar-activities-registry/blob/7202f094/cheetah-strike/src/render/volsmoke.js) · [Foreground depth reset](https://github.com/Arkazzae/stellar-activities-registry/blob/7202f094/cheetah-strike/src/render/cs2post.js)
+
+The existing engine fixture has separate coverage for directional and clustered lights, glass and particle fading. This pilot instead checks the game's grid dimensions and texture address convention in an installed consumer. [Shared volume fixture](../../../examples/volume-check/main.ts) · [Build and launch steps](../../volume/cheetah-smoke/README.md)
+
+## Hardware probes
+
+Chrome 158.0.8127.107 on h3 used the installed `zorzajs@0.7.0-dev` package built from `29b6570`. Forced hardware WebGPU, WebGL 2 HDR and WebGL 2 with float colour disabled each passed eleven checks, with zero GPU errors and late compiles. The renderer uploaded 58,989 R8 bytes once after the density write and no further density bytes on the next frame.
+
+| Probe | WebGPU | WebGL 2 HDR | WebGL 2 SDR |
+| --- | ---: | ---: | ---: |
+| Wall red with smoke behind it / empty reference | 89 / 89 | 89 / 89 | 89 / 89 |
+| Visible smoke red outside / inside | 177 / 163 | 177 / 163 | 177 / 163 |
+| Alpha marker blue in front / inside / behind | 155 / 119 / 99 | 156 / 119 / 99 | 183 / 183 / 183 |
+| Additive marker blue in front / inside / behind | 160 / 121 / 99 | 161 / 122 / 100 | 216 / 216 / 216 |
+
+The SDR tier composites smoke before the markers and reports no depth-aware FX fade. All three paths still depth-tested markers against the opaque wall. Destroying the scene released the density, mesh buffers and scene-owned volume targets. Engine-level targets and common textures remained until engine teardown. The captured panels show the occluding wall, camera inside, and alpha marker overlap from left to right. These are correctness diagnostics. [Raw probes and source digests](smoke.json) · [WebGPU](smoke-webgpu.png) · [WebGL 2 HDR](smoke-webgl2.png) · [WebGL 2 SDR](smoke-webgl2-sdr.png)
