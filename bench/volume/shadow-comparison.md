@@ -24,3 +24,15 @@ done
 ```
 
 The report includes the browser, hardware adapter and each setting tried. `opaqueRmse` measures Three.js at zero density against Zorza's empty image. `outsideFogRmse` compares a trial with Three.js's own opaque image in the Zorza clear-terrain mask. The qualification errors continue to use the full shadowed images.
+
+## Corrected h3 sweep
+
+The medium-tier run used revision `a70ad2db56d6b4a8eb14b12e54e9eb3fddc6e60d` on h3 with Chrome 158.0.8127.107, Vulkan and the AMD RDNA 4 hardware adapter. Each of the four scale, step and falloff settings produced 13 different error triples across 14 densities, with duplicate samples only at saturation. This confirms that the updated probe measures changes in density.
+
+| Medium-tier RMSE in display codes | Whole frame | Shafts | Clear terrain |
+| --- | ---: | ---: | ---: |
+| Native | 1.131 | 2.000 | 0.447 |
+| Match limit | 1.481 | 2.350 | 0.797 |
+| Lowest positive-density trial for each metric | 11.267 | 10.433 | 7.439 |
+
+The whole-frame minimum used density 0.125, half resolution, 40 steps and falloff 2. It had 17.393 shaft RMSE and 7.507 clear-terrain RMSE. The opaque images differed by 0.444 RMSE across the frame. The same trial's fog alone changed the clear terrain by 7.566 RMSE against Three.js's own opaque image. Density zero produced zero fog change and 24.445 shaft RMSE. The medium row remains `quality-blocked`. [Full medium-tier diagnostic](../results/070-volume-diagnostics/shadows-godrays-h3-medium.json)
