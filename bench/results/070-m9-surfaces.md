@@ -59,3 +59,7 @@ CHROME_FLAGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan
 node tools/shot.ts --page bench/render2d/workloads/index.html --mode plain --size 896x504 --frames 1 \
   --url-params 'fixture=chunks&backend=webgpu&timings=chunks&width=896&height=504'
 ```
+
+## Staged transport diagnostic
+
+The alternate COPY_SRC transport kept the same cell writes and image. It beat full RG8 on WebGPU and took longer than dirty Canvas2D in both groups. The standalone report records the phase split and the unchanged WebGL 2 controls. [Transport trial](070-m9-surfaces/transport-trial.md)

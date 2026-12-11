@@ -1,0 +1,111 @@
+--- a/bench/render2d/workloads/surface.ts
++++ b/bench/render2d/workloads/surface.ts
+@@ -2,0 +3 @@
++import { surfaceTransportTrial } from './surface-transport-trial.ts';
+@@ -45 +46,2 @@
+-  const phases = { samples: 0, writeCells: 0, markDirty: 0, upload: 0, draw: 0 };
++  const phases = { samples: 0, writeCells: 0, markDirty: 0, coalesce: 0, flush: 0, upload: 0, draw: 0 };
++  let phaseWrites = false, regionMs = 0, cells = 0, regionCalls = 0;
+@@ -52 +54,3 @@
+-    phases.upload += uploaded - marked;
++    phases.flush += uploaded - marked;
++    phases.coalesce += phaseWrites ? Math.max(0, uploaded - marked - regionMs) : 0;
++    phases.upload += phaseWrites ? regionMs : uploaded - marked;
+@@ -68,0 +73 @@
++      cells = (right - left) * (bottom - top);
+@@ -71 +76 @@
+-      metrics: () => ({ phaseTotalsMs: phases }) };
++      metrics: () => ({ phaseTotalsMs: phases, writtenCells: cells }) };
+@@ -72,0 +78,3 @@
++  const requested = new URLSearchParams(location.search).get('surface-transport');
++  const trial = backend === 'webgpu' && mode === 'chunks' && !patch && (requested === 'combined' || requested === 'staged')
++    ? surfaceTransportTrial(width, height, requested) : undefined;
+@@ -73,0 +82,7 @@
++  const writeRegion = engine.writeTextureRegion;
++  const measuredWrite: typeof writeRegion = (...args) => {
++    regionCalls++;
++    const start = performance.now();
++    writeRegion(...args);
++    regionMs += performance.now() - start;
++  };
+@@ -92,0 +108,3 @@
++    regionMs = regionCalls = 0;
++    phaseWrites = !!surface && profile;
++    trial?.begin();
+@@ -94,0 +113,5 @@
++    if (trial) {
++      const transfer = profileClock(profile);
++      trial.finish();
++      regionMs += profileClock(profile) - transfer;
++    }
+@@ -97,0 +121,2 @@
++    phaseWrites = false;
++    cells = (right - left) * (bottom - top);
+@@ -106,2 +131,5 @@
+-    draw: paint, profile: frame => paint(frame, true), metrics() {
+-      return { uploadBytes, maxUploadBytes, phaseTotalsMs: phases, lateCompiles: engine.stats.lateCompiles, gpuErrors: engine.stats.gpuErrors };
++    draw: paint, profile(frame) {
++      engine.writeTextureRegion = measuredWrite;
++      try { paint(frame, true); } finally { engine.writeTextureRegion = writeRegion; }
++    }, metrics() {
++      return { uploadBytes, maxUploadBytes, phaseTotalsMs: phases, writtenCells: cells, regionCalls, transport: trial ? requested : "native", lateCompiles: engine.stats.lateCompiles, gpuErrors: engine.stats.gpuErrors };
+--- /dev/null
++++ b/bench/render2d/workloads/surface-transport-trial.ts
+@@ -0,0 +1,57 @@
++// Isolated half-settled workload probe. The public chunked-surface code is unchanged.
++export function surfaceTransportTrial(width: number, height: number, transport: 'combined' | 'staged') {
++  const pitch = width * 2;
++  let target: GPUTexture | undefined, owner: GPUDevice | undefined, staging: GPUBuffer | undefined;
++  let active = false, firstRow = 0, rows = 0, nextOffset = 0, sourceOffset = 0, calls = 0, lastCalls = 0;
++  let source: Uint8Array<ArrayBuffer> | undefined;
++  const createTexture = GPUDevice.prototype.createTexture;
++  GPUDevice.prototype.createTexture = function (desc) {
++    const texture = createTexture.call(this, desc);
++    if (!target && texture.format === 'rg8unorm' && texture.width === width && texture.height === height) {
++      target = texture;
++      owner = this;
++      if (transport === 'staged') staging = this.createBuffer({ size: pitch * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
++    }
++    return texture;
++  };
++  const writeTexture = GPUQueue.prototype.writeTexture;
++  GPUQueue.prototype.writeTexture = function (destination, data, layout, extent) {
++    if (!active || destination.texture !== target) {
++      writeTexture.call(this, destination, data, layout, extent as Iterable<number>);
++      return;
++    }
++    const origin = destination.origin as GPUOrigin3DDict, size = extent as GPUExtent3DDict;
++    const offset = layout.offset ?? 0, y = origin?.y ?? 0, span = size.height ?? 0;
++    if (this !== owner?.queue || !(data instanceof Uint8Array) || (origin?.x ?? 0) !== 0 ||
++      size.width !== width || layout.bytesPerRow !== pitch || pitch % 256 !== 0 || !span ||
++      offset + span * pitch > data.byteLength) throw new Error('Invalid full-width upload in the M9 transport trial');
++    if (!source) {
++      source = data;
++      firstRow = y;
++      sourceOffset = offset;
++      nextOffset = offset;
++    }
++    if (source !== data || y !== firstRow + rows || offset !== nextOffset) throw new Error('Noncontiguous M9 transport writes');
++    rows += span;
++    nextOffset += span * pitch;
++    calls++;
++  };
++  return {
++    begin() { active = true; source = undefined; calls = rows = 0; },
++    finish() {
++      active = false;
++      lastCalls = calls;
++      if (!owner || !target || !source || !rows) throw new Error('No uploads observed in M9 transport trial');
++      if (staging) {
++        owner.queue.writeBuffer(staging, 0, source.buffer, source.byteOffset + sourceOffset, rows * pitch);
++        const encoder = owner.createCommandEncoder();
++        encoder.copyBufferToTexture({ buffer: staging, bytesPerRow: pitch }, { texture: target, origin: { y: firstRow } }, [width, rows]);
++        owner.queue.submit([encoder.finish()]);
++      } else {
++        writeTexture.call(owner.queue, { texture: target, origin: { y: firstRow } }, source,
++          { offset: sourceOffset, bytesPerRow: pitch }, [width, rows]);
++      }
++    },
++    calls: () => lastCalls,
++  };
++}
