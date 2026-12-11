@@ -7,3 +7,5 @@ The example uses `createEngine`, camera and orbit helpers, and anchor methods fr
 The frame update writes one 16³ R8 smoke grid, scrolls the cloud's detail texture, and changes the camera's safe area before rendering. After the frame it positions the glasshouse label using the projected anchor. Regenerate the named cloud grid with `node tools/pack/weather-example.ts`.
 
 The browser fixture at `?exercise=1` opens the panel, projects the glasshouse and picks it through the shifted camera. Use `projection=orthographic` to exercise the other projection, and `backend=webgl2` to request WebGL 2.
+
+The allocation recorder can use `?allocations=steady` for the focused glasshouse with a stationary panel, or `?allocations=motion` to alternate the panel and select the glasshouse while it moves. Both use the normal density writer on every render and keep GPU timestamps off. The test parameters leave ordinary interactive use unchanged.
