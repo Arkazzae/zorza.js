@@ -91,11 +91,15 @@ export class VolumeField<Texture extends DensityWriter> {
   readonly worldToBox = mat4.create();
   /** Two vec4s: scattering | extinction, emission | anisotropy. */
   readonly medium = new Float32Array(8);
+  /** Grid texels per box unit on each axis over the texels along the grid's diagonal (writeVolumeParameters). */
+  readonly chord = new Float32Array(3);
   readonly #rotation = new Float64Array(4);
 
   constructor(desc: VolumeDesc, density: Texture, detail: Texture | null = null) {
     this.density = density;
     this.detail = detail;
+    const { width, height, depth } = desc.size, diagonal = Math.hypot(width, height, depth);
+    this.chord[0] = width * 0.5 / diagonal; this.chord[1] = height * 0.5 / diagonal; this.chord[2] = depth * 0.5 / diagonal;
     this.detailSettings = desc.detail ?? null;
     this.receiveShadows = desc.receiveShadows === true;
     this.localLights = desc.localLights === true;

@@ -58,6 +58,7 @@ layout(std140) uniform Volume {
   vec4 size;
   vec4 march;
   vec4 detail;
+  vec4 chord;
 };
 uniform mediump sampler3D density;
 uniform highp sampler2D opaqueDepth;
@@ -113,7 +114,9 @@ void main() {
     depths = vec4(stopDepth, 0.0, 0.0, 0.0);
     return;
   }
+  // As the WGSL march: the tier's count on the grid's diagonal, fewer steps on a box chord crossing fewer texels.
   int count = int(march.x);
+  if (chord.w > 0.0) count = int(clamp(ceil(length(boxDirection * chord.xyz) * (hit.y - entry)), 1.0, march.x));
   float ds = (exit - entry) / float(count);
   vec2 noisePixel = vec2(gl_FragCoord.x, size.w - gl_FragCoord.y);
   float dither = fract(52.9829189 * fract(dot(noisePixel, vec2(0.06711056, 0.00583715)) + march.z));

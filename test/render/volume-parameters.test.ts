@@ -1,6 +1,34 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { volumeMarchRect, type VolumeFrame } from '../../src/render/volume-parameters.ts';
+import { VolumeField, type VolumeDesc } from '../../src/render/volume-fields.ts';
+import type { LightList } from '../../src/render/lights.ts';
+import { volumeMarchRect, writeVolumeParameters, VOLUME_UNIFORM_FLOATS, type VolumeFrame } from '../../src/render/volume-parameters.ts';
+
+test('the transport steps follow the grid texels a ray crosses, the tier count on the diagonal', () => {
+  const writer = { write: () => 0 };
+  const desc: VolumeDesc = {
+    size: { width: 52, height: 26, depth: 13 }, position: [0, 0, 0], halfSize: [5, 2, 3],
+    medium: { scattering: [0, 0, 0], extinction: 0.5, emission: [1, 1, 1] },
+  };
+  const frame: VolumeFrame = {
+    uniform: new Float32Array(1024), fullWidth: 64, fullHeight: 64, marchWidth: 32, marchHeight: 32,
+    ambient: false, ditherSeed: 0, steps: 40, lightSteps: 4, near: 0.1,
+  };
+  const lighting = { lights: { directionalCount: 0 } as LightList, layers: new Float32Array(4), fog: null };
+  const out = new Float32Array(VOLUME_UNIFORM_FLOATS);
+  writeVolumeParameters(out, new VolumeField(desc, writer), frame, lighting);
+  // What the march computes: length(box-space segment * chord.xyz) steps, the box spanning 2 units per axis.
+  const steps = (x: number, y: number, z: number): number => Math.hypot(x * out[72], y * out[73], z * out[74]);
+  assert.ok(Math.abs(steps(2, 2, 2) - 40) < 1e-4);
+  const diagonal = Math.hypot(52, 26, 13);
+  assert.ok(Math.abs(steps(2, 0, 0) - 40 * 52 / diagonal) < 1e-4);
+  assert.ok(Math.abs(steps(0, 0, 2) - 40 * 13 / diagonal) < 1e-4);
+  assert.equal(out[75], 1);
+  // Detail noise is finer than the grid: such a field keeps the tier's count.
+  const detailed = new VolumeField({ ...desc, detail: { size: { width: 4, height: 4, depth: 4 }, density: new Uint8Array(64), scale: 2 } }, writer, writer);
+  writeVolumeParameters(out, detailed, frame, lighting);
+  assert.equal(out[75], 0);
+});
 
 test('volume march scissor covers composite and history taps at odd render sizes', () => {
   for (const divisor of [2, 4]) {

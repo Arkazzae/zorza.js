@@ -83,6 +83,8 @@ struct Volume {
   // transport steps, sun-shadow steps, dither seed, near distance
   march: vec4f,
   detail: vec4f,
+  // grid texels per box unit over the diagonal's, times the transport steps; w 1 where the steps follow them
+  chord: vec4f,
 }
 
 @group(0) @binding(0) var<uniform> volume: Volume;
@@ -168,7 +170,12 @@ struct Result {
   if (exit <= entry) {
     return Result(vec4f(0.0), vec4f(stopDepth, 0.0, 0.0, 0.0)${coverage ? ", vec4f(0.0), vec4f(-65504.0, 0.0, 0.0, 0.0)" : ""});
   }
-  let count = u32(volume.march.x);
+  // The tier's count marches the grid's diagonal: a ray crossing fewer texels takes proportionally fewer steps. Its
+  // chord through the box, not the part an opaque surface leaves, so the count does not change across a silhouette.
+  var count = u32(volume.march.x);
+  if (volume.chord.w > 0.0) {
+    count = u32(clamp(ceil(length(boxDirection * volume.chord.xyz) * (hit.y - entry)), 1.0, volume.march.x));
+  }
   let ds = (exit - entry) / f32(count);
   let dither = fract(52.9829189 * fract(dot(pixel.xy, vec2f(0.06711056, 0.00583715)) + volume.march.z));
   var scatter = vec3f(0.0);

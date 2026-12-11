@@ -3,7 +3,7 @@ import { L_COLOR, L_DIR, L_INFO, LIGHT_FLOATS, type LightList } from './lights.t
 import type { Fog } from './fog.ts';
 import type { DensityWriter, VolumeField } from './volume-fields.ts';
 
-export const VOLUME_UNIFORM_FLOATS = 72;
+export const VOLUME_UNIFORM_FLOATS = 76;
 export const COMPOSITE_UNIFORM_FLOATS = 8;
 
 export interface VolumeLighting {
@@ -102,6 +102,10 @@ export function writeVolumeParameters(
   out[69] = scroll ? scroll[1] % 1 || 0 : 0;
   out[70] = scroll ? scroll[2] % 1 || 0 : 0;
   out[71] = Number.isFinite(Math.fround(scale)) && scale > 0 ? scale : 0;
+  // The steps follow the grid texels a ray crosses, the tier's count on the diagonal; detail noise, finer than the
+  // grid, keeps the count.
+  out[72] = field.chord[0] * frame.steps; out[73] = field.chord[1] * frame.steps; out[74] = field.chord[2] * frame.steps;
+  out[75] = out[71] > 0 ? 0 : 1;
 }
 
 export function writeVolumeComposite(out: Float32Array, frame: VolumeFrame): void {
