@@ -31,6 +31,7 @@
     "./asset": "./src/asset/pack-reader.ts",
     "./geometry": "./src/asset/geometry.ts",
     "./core": "./src/core/index.ts",
+    "./gi": "./src/gi/index.ts",
     "./package.json": "./package.json"
   },
   "files": [

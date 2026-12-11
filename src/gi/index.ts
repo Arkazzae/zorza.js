@@ -1,0 +1,182 @@
+import { fail } from '../core/assert.ts';
+import { DiffuseMesh, DiffuseRayQuery, vector } from './geometry.ts';
+import type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiOptions, DiffuseGiUpdate, DiffuseGiVec3 } from './types.ts';
+export type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiMesh, DiffuseGiOptions, DiffuseGiUpdate, DiffuseGiVec3 } from './types.ts';
+
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+const MAX_TRIANGLES = 32_768, MAX_VERTICES = MAX_TRIANGLES * 3, MAX_PROBES = 2_048;
+const MAX_MESHES = 64, MAX_LIGHTS = 32, MAX_RADIANCE = 3.402823466e38;
+const WHITE: DiffuseGiVec3 = [1, 1, 1];
+
+interface Light {
+  readonly point: boolean;
+  readonly vector: DiffuseGiVec3;
+  readonly color: DiffuseGiVec3;
+  readonly intensity: number;
+  readonly range: number;
+}
+
+function readLight(input: DiffuseGiLight): Light {
+  if (!Number.isFinite(Math.fround(input.intensity)) || input.intensity < 0) fail('GI light intensity must be finite and nonnegative');
+  const color = vector(input.color ?? WHITE, 'light color', 0);
+  if (input.kind === 'point') {
+    const range = input.range ?? Infinity;
+    if (input.range !== undefined && (!(range > 0) || !Number.isFinite(Math.fround(range)))) fail('GI point-light range must be finite and positive');
+    return { point: true, vector: vector(input.position, 'light position'), color, intensity: input.intensity, range };
+  }
+  if (input.kind !== 'directional') fail('GI light must be point or directional');
+  const [x, y, z] = vector(input.direction, 'light direction');
+  const length = Math.hypot(x, y, z);
+  if (length === 0) fail('GI light direction must be nonzero');
+  return { point: false, vector: [-x / length, -y / length, -z / length], color, intensity: input.intensity, range: Infinity };
+}
+
+function checkMeshes(inputs: DiffuseGiOptions['meshes']): void {
+  if (inputs.length > MAX_MESHES) fail('GI supports up to 64 bounce meshes');
+  let triangles = 0, vertices = 0;
+  for (const mesh of inputs) {
+    const v = mesh.positions.length, i = mesh.indices.length;
+    if (!Number.isSafeInteger(v) || !Number.isSafeInteger(i) || v < 9 || i < 3 || v % 3 || i % 3) {
+      fail('GI mesh requires complete xyz vertices and indexed triangles');
+    }
+    triangles += i / 3; vertices += v / 3;
+    if (triangles > MAX_TRIANGLES || vertices > MAX_VERTICES) fail('GI scene exceeds the bounded triangle or vertex count');
+  }
+}
+
+function directions(rays: number): Float64Array {
+  const values = new Float64Array(rays * 3);
+  for (let i = 0; i < rays; i++) {
+    const y = 1 - 2 * (i + 0.5) / rays, radial = Math.sqrt(1 - y * y), angle = i * GOLDEN_ANGLE;
+    values[i * 3] = radial * Math.cos(angle); values[i * 3 + 1] = y; values[i * 3 + 2] = radial * Math.sin(angle);
+  }
+  return values;
+}
+
+/** One bounce of engine-free diffuse transport over a bounded rigid scene. */
+export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
+  const lower = vector(options.bounds.min, 'grid minimum'), upper = vector(options.bounds.max, 'grid maximum');
+  const min = [Math.fround(lower[0]), Math.fround(lower[1]), Math.fround(lower[2])] as const;
+  const max = [Math.fround(upper[0]), Math.fround(upper[1]), Math.fround(upper[2])] as const;
+  const size = vector(options.size, 'grid size', 2, 32);
+  if (!size.every(Number.isInteger) || min.some((lo, i) => {
+    const inverse = Math.fround((size[i] - 1) / (max[i] - lo));
+    return !(inverse > 0) || !Number.isFinite(inverse);
+  })) fail('GI requires increasing float32 grid bounds and integral sizes of at least two');
+  const [nx, ny, nz] = size, probes = nx * ny * nz, raysPerProbe = options.raysPerProbe ?? 64;
+  if (probes > MAX_PROBES) fail('GI supports up to 2048 probes');
+  if (!Number.isInteger(raysPerProbe) || raysPerProbe < 16 || raysPerProbe > 1024) fail('GI rays per probe must be an integer from 16 to 1024');
+  const maxRayDistance = Math.fround(options.maxRayDistance), inverseDistance = Math.fround(1 / maxRayDistance);
+  if (!(inverseDistance > 0) || !Number.isFinite(inverseDistance)) fail('GI maximum ray distance must be finite and positive');
+  checkMeshes(options.meshes);
+  if (options.lights.length > MAX_LIGHTS) fail('GI supports up to 32 lights');
+  const meshes = options.meshes.map(mesh => new DiffuseMesh(mesh)), lights = options.lights.map(readLight);
+  const grid: DiffuseGiGrid = {
+    bounds: { min, max }, size, irradiance: new Float32Array(probes * 18), visibility: new Float32Array(probes * 12).fill(1), maxRayDistance,
+  };
+  const extentX = max[0] - min[0], extentY = max[1] - min[1], extentZ = max[2] - min[2];
+  const rays = directions(raysPerProbe);
+  const primary = new DiffuseRayQuery(), shadow = new DiffuseRayQuery();
+  const totals = new Float64Array(36), incident = new Float64Array(3);
+  const bias = Math.min(maxRayDistance, 1) * 1e-6;
+  let cursor = 0, remaining = probes, rayCount = 0;
+
+  function bounce(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): number {
+    incident.fill(0);
+    rayCount++;
+    if (!primary.trace(meshes, ox, oy, oz, dx, dy, dz, maxRayDistance, bias, false)) return 1;
+    const distance = primary.distance, mesh = meshes[primary.mesh];
+    if (!primary.front && !mesh.doubleSided) return distance / maxRayDistance;
+    const k = primary.triangle * 3, n = mesh.normals, r = mesh.rotation, side = primary.front ? 1 : -1;
+    const normalX = side * (r[0] * n[k] + r[1] * n[k + 1] + r[2] * n[k + 2]);
+    const normalY = side * (r[3] * n[k] + r[4] * n[k + 1] + r[5] * n[k + 2]);
+    const normalZ = side * (r[6] * n[k] + r[7] * n[k + 1] + r[8] * n[k + 2]);
+    const x = ox + dx * distance, y = oy + dy * distance, z = oz + dz * distance;
+    incident.set(mesh.emission);
+    if (mesh.albedo[0] === 0 && mesh.albedo[1] === 0 && mesh.albedo[2] === 0) return distance / maxRayDistance;
+    const offset = Math.max(bias, 1e-12 * Math.max(Math.abs(x), Math.abs(y), Math.abs(z)));
+    for (const light of lights) {
+      if (light.intensity === 0) continue;
+      let lx = light.vector[0], ly = light.vector[1], lz = light.vector[2], d = Infinity, attenuation = 1;
+      if (light.point) {
+        lx -= x; ly -= y; lz -= z;
+        const d2 = lx * lx + ly * ly + lz * lz;
+        d = Math.sqrt(d2);
+        if (d <= bias || d >= light.range) continue;
+        lx /= d; ly /= d; lz /= d;
+        const stabilized = Math.max(d2, 1e-4);
+        const ratio = stabilized / (light.range * light.range);
+        const cutoff = Math.max(0, 1 - ratio * ratio);
+        attenuation = cutoff * cutoff / stabilized;
+      }
+      const cosine = normalX * lx + normalY * ly + normalZ * lz;
+      if (cosine <= 0) continue;
+      rayCount++;
+      if (shadow.trace(meshes, x + offset * normalX, y + offset * normalY, z + offset * normalZ, lx, ly, lz,
+        d - offset, bias, true)) continue;
+      const outgoing = light.intensity * cosine * attenuation / Math.PI;
+      for (let channel = 0; channel < 3; channel++) incident[channel] += outgoing * light.color[channel] * mesh.albedo[channel];
+    }
+    return distance / maxRayDistance;
+  }
+
+  function accumulate(lobe: number, weight: number, distance: number): void {
+    const start = lobe * 6;
+    totals[start] += incident[0] * weight; totals[start + 1] += incident[1] * weight; totals[start + 2] += incident[2] * weight;
+    totals[start + 3] += distance * weight; totals[start + 4] += distance * distance * weight; totals[start + 5] += weight;
+  }
+
+  function solve(probe: number): void {
+    const x = min[0] + (probe % nx) / (nx - 1) * extentX;
+    const y = min[1] + (Math.floor(probe / nx) % ny) / (ny - 1) * extentY;
+    const z = min[2] + Math.floor(probe / (nx * ny)) / (nz - 1) * extentZ;
+    const phase = probe * GOLDEN_ANGLE, cos = Math.cos(phase), sin = Math.sin(phase);
+    totals.fill(0);
+    for (let i = 0; i < rays.length; i += 3) {
+      const dx = cos * rays[i] - sin * rays[i + 2], dy = rays[i + 1], dz = sin * rays[i] + cos * rays[i + 2];
+      const distance = bounce(x, y, z, dx, dy, dz);
+      accumulate(dx >= 0 ? 0 : 1, Math.abs(dx), distance);
+      accumulate(dy >= 0 ? 2 : 3, Math.abs(dy), distance);
+      accumulate(dz >= 0 ? 4 : 5, Math.abs(dz), distance);
+    }
+    // Normalizing by the finite quadrature's weight preserves constant incident radiance exactly.
+    for (let i = 0; i < 6; i++) {
+      const o = i * 6, norm = 1 / totals[o + 5], color = probe * 18 + i * 3, distance = probe * 12 + i * 2;
+      for (let c = 0; c < 3; c++) grid.irradiance[color + c] = Math.min(MAX_RADIANCE, totals[o + c] * norm);
+      grid.visibility[distance] = totals[o + 3] * norm;
+      grid.visibility[distance + 1] = totals[o + 4] * norm;
+    }
+  }
+
+  function update(maxProbes = 8): DiffuseGiUpdate {
+    if (!Number.isInteger(maxProbes) || maxProbes < 0) fail('GI update budget must be a nonnegative integer');
+    const start = cursor, count = Math.min(maxProbes, remaining, probes - cursor);
+    rayCount = 0;
+    for (let i = start; i < start + count; i++) solve(i);
+    cursor = (start + count) % probes;
+    remaining -= count;
+    return { start, count, complete: remaining === 0, rays: rayCount };
+  }
+
+  return {
+    grid, raysPerProbe, get pendingProbes() { return remaining; },
+    setMeshTransform(index, position, rotation) {
+      if (!Number.isInteger(index) || index < 0 || index >= meshes.length) fail('GI mesh index is outside the scene');
+      meshes[index].setTransform(position, rotation);
+      // Keep the cursor moving so frequent invalidation does not starve probes later in the grid.
+      remaining = probes;
+    },
+    setLight(index, light) {
+      if (!Number.isInteger(index) || index < 0 || index >= lights.length) fail('GI light index is outside the scene');
+      lights[index] = readLight(light);
+      remaining = probes;
+    },
+    update,
+    bake() {
+      cursor = 0;
+      remaining = probes;
+      update(probes);
+      return grid;
+    },
+  };
+}

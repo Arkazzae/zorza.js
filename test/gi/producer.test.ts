@@ -1,0 +1,96 @@
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { createDiffuseGi, type DiffuseGiMesh, type DiffuseGiOptions, type DiffuseGiVec3 } from '../../src/gi/index.ts';
+
+const floor: DiffuseGiMesh = {
+  positions: [-80, 0, -80, -80, 0, 80, 80, 0, -80, 80, 0, 80],
+  indices: [0, 1, 2, 2, 1, 3], albedo: [0.8, 0.2, 0.1],
+};
+const options: DiffuseGiOptions = {
+  bounds: { min: [-0.08, 0.9, -0.08], max: [0.08, 1.1, 0.08] },
+  size: [2, 2, 2], raysPerProbe: 256, maxRayDistance: 100,
+  meshes: [floor], lights: [{ kind: 'directional', direction: [0, -1, 0], intensity: Math.PI }],
+};
+
+function channel(data: Float32Array, probe: number, lobe: number, color: number): number {
+  return data[probe * 18 + lobe * 3 + color];
+}
+
+test('standalone diffuse GI integrates the illuminated floor in linear normalized units', () => {
+  const producer = createDiffuseGi(options);
+  assert.equal(producer.pendingProbes, 8);
+  assert.ok(producer.grid.visibility.every(value => value === 1));
+  assert.equal(producer.bake(), producer.grid);
+  assert.equal(producer.pendingProbes, 0);
+  for (let probe = 0; probe < 8; probe++) {
+    for (let c = 0; c < 3; c++) {
+      // Directional irradiance π and a large plane produce outgoing radiance equal to albedo.
+      assert.ok(Math.abs(channel(producer.grid.irradiance, probe, 3, c) - floor.albedo[c]) < 0.001);
+      assert.equal(channel(producer.grid.irradiance, probe, 2, c), 0);
+    }
+    const first = producer.grid.visibility[probe * 12 + 6];
+    const second = producer.grid.visibility[probe * 12 + 7];
+    assert.ok(first > 0 && first < 0.1);
+    assert.ok(second >= first * first && second <= first);
+  }
+  assert.ok(producer.grid.irradiance.every(Number.isFinite));
+});
+
+test('direct visibility blocks bounce lighting without obscuring the probe-facing relay', () => {
+  const aboveProbe: DiffuseGiMesh = { ...floor, position: [0, 2, 0], albedo: [0, 0, 0] };
+  const without = createDiffuseGi({ ...options, raysPerProbe: 1024 });
+  without.bake();
+  const withBlocker = createDiffuseGi({ ...options, meshes: [floor, aboveProbe], raysPerProbe: 1024 });
+  withBlocker.bake();
+  assert.ok(channel(without.grid.irradiance, 0, 3, 0) > 0.79);
+  assert.equal(channel(withBlocker.grid.irradiance, 0, 3, 0), 0);
+  const moment = 6;
+  assert.equal(withBlocker.grid.visibility[moment], without.grid.visibility[moment]);
+  withBlocker.setMeshTransform(1, [180, 0, 0]);
+  assert.equal(withBlocker.pendingProbes, 8);
+  assert.equal(channel(withBlocker.grid.irradiance, 0, 3, 0), 0);
+  const update = withBlocker.update(3);
+  assert.deepEqual({ start: update.start, count: update.count, complete: update.complete }, { start: 0, count: 3, complete: false });
+  assert.ok(update.rays >= 3 * 1024 && update.rays <= 6 * 1024);
+  assert.ok(channel(withBlocker.grid.irradiance, 0, 3, 0) > 0.79);
+  assert.equal(channel(withBlocker.grid.irradiance, 3, 3, 0), 0);
+  withBlocker.update(4);
+  assert.equal(withBlocker.update(4).complete, true);
+  assert.deepEqual(withBlocker.grid.irradiance, without.grid.irradiance);
+});
+
+test('rigid rotations, mutable lights and repeated invalidation keep budget progress', () => {
+  const producer = createDiffuseGi(options);
+  producer.update(2);
+  producer.setMeshTransform(0, [0, 0, 0], [1, 0, 0, 0]);
+  assert.equal(producer.update(1).start, 2);
+  producer.setLight(0, { kind: 'point', position: [0, 2, 0], intensity: 30, range: 8 });
+  assert.equal(producer.update(1).start, 3);
+  assert.ok(producer.bake().irradiance.every(value => value === 0));
+  producer.setMeshTransform(0, [0, -0.15, 0], [0, 0, 0, 1]);
+  producer.bake();
+  assert.ok(channel(producer.grid.irradiance, 0, 3, 0) > 0);
+  const before = producer.grid.irradiance.slice();
+  assert.throws(() => producer.setMeshTransform(0, [4, 0, 0], [0, 0, 0, 0]), /quaternion/);
+  assert.deepEqual(producer.bake().irradiance, before);
+});
+
+test('emissive diffuse hits can contribute without directly lit surfaces', () => {
+  const pureEmission: DiffuseGiVec3 = [0.2, 0.4, 0.7];
+  const producer = createDiffuseGi({ ...options, meshes: [{ ...floor, albedo: [0, 0, 0], emission: pureEmission }], lights: [] });
+  producer.bake();
+  for (let c = 0; c < 3; c++) assert.ok(Math.abs(channel(producer.grid.irradiance, 0, 3, c) - pureEmission[c]) < 0.001);
+});
+
+test('geometry, budgets and grids are bounded and validated', () => {
+  assert.throws(() => createDiffuseGi({ ...options, size: [16, 16, 16] }), /2048 probes/);
+  assert.throws(() => createDiffuseGi({ ...options, maxRayDistance: Infinity }), /ray distance/);
+  assert.throws(() => createDiffuseGi({ ...options, raysPerProbe: 4 }), /rays per probe/);
+  assert.throws(() => createDiffuseGi({ ...options, meshes: [{ ...floor, indices: [0, 0, 0] }] }), /degenerate/);
+  assert.throws(() => createDiffuseGi({ ...options, meshes: [{ ...floor, indices: [0, 1.5, 2] }] }), /mesh index/);
+  const producer = createDiffuseGi(options);
+  assert.throws(() => producer.setLight(5, options.lights[0]), /light index/);
+  assert.throws(() => producer.update(-1), /nonnegative/);
+  const result = producer.update(0);
+  assert.deepEqual(result, { start: 0, count: 0, complete: false, rays: 0 });
+});
