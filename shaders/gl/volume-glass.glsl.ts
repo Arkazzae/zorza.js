@@ -1,3 +1,4 @@
+import { editText } from '../edit-text.ts';
 import { UNIT_OPAQUE_COLOR, UNIT_VOLUME_COLOR, UNIT_VOLUME_INTERVAL } from './forward.glsl.ts';
 
 export const VOLUME_TRANSPORT_GLSL: string = /* glsl */ `
@@ -23,25 +24,38 @@ vec3 volumeSegment(vec3 color, vec2 pixel, float depth, bool behind) {
 }
 `;
 
+// The surface's transport goes after its fog and before the additive alpha and the 8-bit range compression. The
+// condition that opens the additive alpha opens the output block after the compression too, so the anchor takes in
+// the two #endif that close the fog.
+const FOG_END = '#endif\n#endif\n';
+const ADDITIVE_ALPHA = '#if ALPHA == 2 && defined(ADDITIVE) && defined(RANGE_COMPRESSED)';
+const BACKGROUND = 'vec3 background = textureLod(opaqueColor, uv, lod).rgb;';
+
 export function volumeForwardGlsl(fragment: string, glass: boolean, additive: boolean): string {
-  const marker = '#if ALPHA == 2 && defined(ADDITIVE) && defined(RANGE_COMPRESSED)';
   const foreground = additive ? 'color *= volumeFront(gl_FragCoord.xy, eyeDepth(gl_FragCoord.z), false).a;'
     : 'color = volumeSegment(color, gl_FragCoord.xy, eyeDepth(gl_FragCoord.z), false);';
-  const base = fragment.replace(marker, `  ${foreground}\n${marker}`);
-  return glass ? base
-    .replace('vec3 transmissionTap(', `${VOLUME_TRANSPORT_GLSL}\nvec3 transmissionTap(`)
-    .replace('vec3 background = textureLod(opaqueColor, uv, lod).rgb;', `vec3 background = textureLod(opaqueColor, uv, lod).rgb;
-  background = volumeSegment(background, pixel, eyeDepth(gl_FragCoord.z), true);`)
-    : base.replace('#if !defined(UNLIT) || defined(FOG)', '#if 1')
-      .replace('void main() {', `${VOLUME_TRANSPORT_GLSL}\nvoid main() {`);
+  const edits: (readonly [string, string, number])[] = [[FOG_END + ADDITIVE_ALPHA, `${FOG_END}  ${foreground}\n${ADDITIVE_ALPHA}`, 1]];
+  if (glass) {
+    edits.push(
+      ['vec3 transmissionTap(', `${VOLUME_TRANSPORT_GLSL}\nvec3 transmissionTap(`, 1],
+      [BACKGROUND, `${BACKGROUND}\n  background = volumeSegment(background, pixel, eyeDepth(gl_FragCoord.z), true);`, 1],
+    );
+  } else {
+    edits.push(
+      ['#if !defined(UNLIT) || defined(FOG)', '#if 1', 1],
+      ['void main() {', `${VOLUME_TRANSPORT_GLSL}\nvoid main() {`, 1],
+    );
+  }
+  return editText(fragment, edits, `volume-glass.glsl.ts ${glass ? 'glass' : 'fade'}`);
 }
 
 export function volumeParticleGlsl(fragment: string): string {
-  return fragment
-    .replace('#if defined(FOG) || defined(SOFT)', '#if 1')
-    .replace('void main() {', `${VOLUME_TRANSPORT_GLSL}\nvoid main() {`)
-    .replace('  fragColor = c;', `  vec4 transport = volumeFront(gl_FragCoord.xy, eyeDepth(gl_FragCoord.z), false);
-  fragColor = vec4(c.rgb * transport.a + transport.rgb * c.a, c.a);`);
+  return editText(fragment, [
+    ['#if defined(FOG) || defined(SOFT)', '#if 1', 1],
+    ['void main() {', `${VOLUME_TRANSPORT_GLSL}\nvoid main() {`, 1],
+    ['  fragColor = c;', `  vec4 transport = volumeFront(gl_FragCoord.xy, eyeDepth(gl_FragCoord.z), false);
+  fragColor = vec4(c.rgb * transport.a + transport.rgb * c.a, c.a);`, 1],
+  ], 'volume-glass.glsl.ts particle');
 }
 
 export function bindGlVolumeGlass(gl: WebGL2RenderingContext, program: WebGLProgram, divisor: number): void {

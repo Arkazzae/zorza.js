@@ -1,0 +1,60 @@
+// The WebGL 2 volume transport edits (shaders/gl/volume-glass.glsl.ts) on the stock forward and particle fragments:
+// each lands once and where it must, the surface's transport after its fog and before the additive alpha and the
+// 8-bit range compression, and a fragment whose anchors no longer occur as counted fails instead of losing an edit.
+
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { forwardFragmentGlsl, type ForwardGlslOptions } from '../../shaders/gl/forward.glsl.ts';
+import { particleFragmentGlsl, type ParticleGlslOptions } from '../../shaders/gl/particles.glsl.ts';
+import { volumeForwardGlsl, volumeParticleGlsl } from '../../shaders/gl/volume-glass.glsl.ts';
+
+const BLENDED = {
+  skinned: false, stretch: false, alpha: 2, unlit: false, mapBase: false, mapNormal: false, mapOrm: false, mapEmissive: false,
+  uvxNormal: false, uvxOrm: false, uvxEmissive: false, vertexColor: false, morph: false, additive: false, secondaryUv: false,
+  baseUv: false, customEnvironment: false, displayColor: false, fog: false,
+} as ForwardGlslOptions;
+
+const SPRITE: ParticleGlslOptions = {
+  sorted: true, velocity: false, sheet: false, ground: 0, drag: false, turbulence: false, lit: false, textured: false,
+  fog: false, displayColor: false, soft: false, rangeCompressed: false, volumeFade: true,
+};
+
+const count = (text: string, part: string): number => text.split(part).length - 1;
+
+test('the forward transport edits land once each, the surface transport before the alpha and range compression', () => {
+  for (const fog of [false, true]) for (const rangeCompressed of [false, true]) for (const additive of [false, true]) {
+    const fragment = forwardFragmentGlsl({ ...BLENDED, fog, additive }, rangeCompressed);
+    for (const glass of [false, true]) {
+      const text = volumeForwardGlsl(fragment, glass, additive);
+      const at = `fog ${fog}, range ${rangeCompressed}, additive ${additive}, glass ${glass}`;
+      const foreground = additive ? 'color *= volumeFront(gl_FragCoord.xy' : 'color = volumeSegment(color, gl_FragCoord.xy';
+      assert.equal(count(text, foreground), 1, at);
+      const surface = text.indexOf(foreground);
+      assert.ok(surface > text.lastIndexOf('float fogF = fogFactor();'), at);
+      assert.ok(surface < text.indexOf('  color *= s.alpha;') && surface < text.indexOf('  color /= 1.0 + max('), at);
+      assert.equal(count(text, 'vec4 volumeFront('), 1, at);
+      assert.equal(count(text, 'background = volumeSegment(background'), glass ? 1 : 0, at);
+      assert.equal(count(text, '#if !defined(UNLIT) || defined(FOG)'), glass ? 1 : 0, at);
+    }
+  }
+});
+
+test('the particle transport edits land once each', () => {
+  for (const fog of [false, true]) for (const soft of [false, true]) for (const rangeCompressed of [false, true]) {
+    const text = volumeParticleGlsl(particleFragmentGlsl({ ...SPRITE, fog, soft, rangeCompressed }));
+    assert.equal(count(text, 'vec4 volumeFront('), 1);
+    assert.equal(count(text, 'vec4 transport = volumeFront('), 1);
+    assert.equal(count(text, '#if defined(FOG) || defined(SOFT)'), 0);
+  }
+});
+
+test('a fragment whose anchors no longer occur as counted fails instead of losing an edit', () => {
+  const fragment = forwardFragmentGlsl(BLENDED, true);
+  const fogEnd = '#endif\n#endif\n#if ALPHA == 2 && defined(ADDITIVE) && defined(RANGE_COMPRESSED)';
+  assert.throws(() => volumeForwardGlsl(fragment.replace(fogEnd, '#endif\n#endif\n'), false, false), /volume-glass\.glsl\.ts fade/);
+  assert.throws(() => volumeForwardGlsl(`${fragment}\n${fogEnd}`, true, true), /volume-glass\.glsl\.ts glass/);
+  assert.throws(() => volumeForwardGlsl(fragment.replace('vec3 transmissionTap(', 'vec3 tap('), true, false), /transmissionTap/);
+  assert.throws(() => volumeForwardGlsl(`${fragment}\nvoid main() {`, false, false), /void main/);
+  const particle = particleFragmentGlsl(SPRITE);
+  assert.throws(() => volumeParticleGlsl(particle.replace('  fragColor = c;', '  fragColor = c * 1.0;')), /particle/);
+});
