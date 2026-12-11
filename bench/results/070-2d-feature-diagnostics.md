@@ -46,3 +46,9 @@ All surface lanes matched the CPU image. Upload byte checks start after initiali
 | 896 × 504 WebGL 2 | 7.333 / 7.341 | 0.0573 / 0.0847 | 0.0374 / 0.0704 | 3,005,632 / 7,225,344 |
 
 Both on/off timer windows returned 24 hardware samples for each launch. The 448 WebGPU case drew at similar cost, and the 896 WebGL 2 case observed a lower native cost. Neither supplies a release verdict. [Controls, output hashes and timestamp samples](070-2d-feature-diagnostics/audit-h3.json)
+
+### Packed flow allocation
+
+V8 sampling attributed roughly 3.231 GB to 600 scalar-API rebuilds of the 111,888-arrow field, about 48 bytes per arrow. Most of it was collected before a final heap snapshot. The packed-arrow path reported zero sampled bytes over the same rebuild count after 1,000 warm-up frames. The test included objects collected mid-run and detected 1,151,216 sampled bytes at its deliberate allocation control. The original packed debug test stayed within its pre-collection heap threshold at 5.840 bytes per frame.
+
+The h3 WebGL 2 packed flow kept the exact scalar RGB hash and uploaded the same 5,370,624 instance bytes. Native CPU mean was 1.976 ms versus 2.031 ms for the earlier scalar diagnostic. The public sandbox drew 80,381 arrows through the packed API and produced its PNG with zero WebGPU errors. [Packed benchmark](070-2d-feature-diagnostics/packed-flow-h3-webgl2.json) · [Sandbox browser check](070-2d-feature-diagnostics/packed-flow-sandbox-h3-webgpu.json)
