@@ -11,6 +11,7 @@ For a single-screen cheat sheet, see [API digest](api-digest.md). For task-orien
 | [Engine, Scene, Camera, Post, Anchors](api/engine-and-scene.md) | `zorzajs` | `createEngine`, `checkSupport`, `Engine`, `SceneOptions`, `Scene`, `SpawnOptions`, `AttachOptions`, `Camera`, `Orbit`, `Post`, `Anchors` |
 | [2D renderer](api/2d.md) | `zorzajs/2d` | `createEngine2D`, camera, atlas sprites, runtime RGBA8 textures, and line overlays |
 | [Content, Geometry, Models, Normal Maps](api/content-and-geometry.md) | `zorzajs`, `zorzajs/geometry` | `SceneContent`, `MaterialDesc`, `TextureDesc`, `LightDesc`, `buildMesh`, `buildMeshes`, `geometry.*`, `createModel`, `normalMapFromHeight` |
+| [Diffuse GI](api/gi.md) | `zorzajs/gi`, `zorzajs` | Standalone diffuse-light solver and scene irradiance grids |
 | [Particles](api/particles.md) | `zorzajs` | `Particles`, `EmitterOptions`, `ParticleKindDesc` |
 | [World streaming](api/streaming.md) | `zorzajs` | `createWorldStreamer`, `distancePolicy`, `heightPolicy`, `createSceneStreamTarget`, `WorldStreamer`, `EditStreamTarget` |
 | [Pack Reader](api/packs.md) | `zorzajs`, `zorzajs/asset` | `fetchPackStream`, `openPack`, `openPackStream`, `placeModel`, `packLevel`, `Pack`, `PackContent`, `PackLevel`, `PackError` |
