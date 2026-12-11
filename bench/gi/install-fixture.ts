@@ -9,10 +9,10 @@ const scratch = join(site, '.fixture-build');
 await mkdir(scratch);
 await build({ root: process.cwd(), outDir: scratch, dirs: ['bench/gi', 'examples/lifecycle'] });
 for (const subdir of ['bench', 'examples']) await rename(join(scratch, subdir), join(site, subdir));
-const entry = join(site, 'bench/gi/page.js');
-const page = await readFile(entry, 'utf8');
-await writeFile(entry, page
-  .replace("../../src/index.js", "../../node_modules/zorzajs/dist/src/index.js")
-  .replace("../../src/asset/geometry.js", "../../node_modules/zorzajs/dist/src/asset/geometry.js")
-  .replace("../../src/gi/index.js", "../../node_modules/zorzajs/dist/src/gi/index.js"));
+for (const fixture of ['page.js', 'allocations/page.js']) {
+  const entry = join(site, 'bench/gi', fixture);
+  const dependency = fixture.includes('/') ? '../../../' : '../../';
+  const page = await readFile(entry, 'utf8');
+  await writeFile(entry, page.replaceAll(`'${dependency}src/`, `'${dependency}node_modules/zorzajs/dist/src/`));
+}
 console.log(`Installed GI fixture for ${manifest.name}@${manifest.version}`);
