@@ -83,3 +83,39 @@ The same Linux host and pinned revisions completed nine clean hardware WebGPU gr
 | Canvas2D | 0.594 ms | Colour map won | 3.0 ms | 16.8 ms |
 
 All first-frame and capped-frame p99 comparisons tied under the calibrated rule. The Mac release gate remains pending at both sizes. [Linux qualification results](070-2d-data896-h3.json)
+
+## Installed WebGL 2 diagnostics on h3
+
+The expanded upload fixture tests each initial texture, then rewrites it with different bytes and reads it back before the region upload. The region touches the bottom-right texel and reads two rows from a typed-array view with its own offset, an additional byte offset and padding. The odd `rg8` stride exercises WebGL 2's row-by-row path. The other formats exercise its whole-pixel row stride. The 16-bit and float paths explicitly reject misaligned offsets and strides. The index cases retain out-of-range bytes and the 16-bit maximum. The scalar range case includes NaN, both infinities and out-of-range finite values, plus a separate linear-light interpolation check.
+
+The first forced WebGL 2 launch had already passed all 28 checks when the final CDP screenshot stalled. It reported the hardware RADV renderer, no GPU errors and zero channel difference for each format. The screenshot failed when the browser was stopped. [Original page state and interrupted runner output](070-2d-data-gl-post-readiness.json)
+
+The diagnostic used a scratch copy of `tools/shot.ts` with its final screenshot block removed. The copy keeps readiness checks, GPU error collection, the adapter probe, machine telemetry and frame collection. The fixture still reads every rendered byte in each run, and the timing code is unchanged. The production M5 runner stays unchanged. To reproduce the collector change from the tested revision, run the following in a scratch checkout.
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+src = Path('tools/shot.ts')
+text = src.read_text()
+start = text.index('    // ---- screenshot of the canvas area ----')
+end = text.index('    // Files are served', start)
+src.with_name('shot-data-gl-scratch.ts').write_text(text[:start] + text[end:])
+PY
+```
+
+A clean npm consumer installed the tarball built from `253ed9d5` and resolved the example's `zorzajs/2d` import through that package's export. The only test overlay was the expanded fixture at `e21d1bf`. The two hardware backends each passed 28/28 checks, with zero GPU errors and late compiles. The CPU reference matched all four formats exactly, including the nearest range lookup. The separate linear-light range interpolation fits the one-code-value tolerance.
+
+For cost, the same Chromium 158.0.8127.107 process configuration forced WebGL 2 with ANGLE Vulkan on the Radeon AI Pro R9700 (RDNA 4). Each row summarizes three independent launches with 24 warm-up frames and 72 measured frames per launch. The groups rotate renderer order. Zorza's CPU-coloured RGBA path uses the tagged 0.6.0 renderer (`ec9611e1`). PixiJS uses the pinned 8.22.0 minified artifact. Canvas2D includes colouring plus `putImageData`. The SHA-256 of every final image agreed across all four renderers within each size. The native map transferred 225,792 and 903,168 data bytes per frame at the two sizes. The RGBA paths transferred 451,584 and 1,806,336 bytes.
+
+| Board | Painter | Mean CPU time, median of runs (ms) | First frame (ms) | Capped p99 (ms) |
+| --- | --- | ---: | ---: | ---: |
+| 448 × 252 | Colour map | 0.046 | 0.9 | 16.8 |
+| 448 × 252 | Zorza 0.6.0 RGBA | 0.215 | 10.1 | 16.8 |
+| 448 × 252 | PixiJS | 0.501 | 7.3 | 16.8 |
+| 448 × 252 | Canvas2D | 0.239 | 1.6 | 16.8 |
+| 896 × 504 | Colour map | 0.078 | 3.2 | 16.8 |
+| 896 × 504 | Zorza 0.6.0 RGBA | 0.558 | 8.3 | 16.8 |
+| 896 × 504 | PixiJS | 1.765 | 9.3 | 16.8 |
+| 896 × 504 | Canvas2D | 0.617 | 3.0 | 16.8 |
+
+The installed map had the lowest mean CPU time in every diagnostic group. At 896 × 504, Canvas2D's median first frame was 0.2 ms earlier. Observed foreign CPU use was at most 0.44 cores and idle GPU use was 3%. These diagnostics establish ordinary h3 costs and leave the M5 independent-control and nine-pair qualification open. [Per-launch timings, hashes and hardware checks](070-2d-data-gl-h3.json)
