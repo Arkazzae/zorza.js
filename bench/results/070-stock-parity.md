@@ -31,7 +31,7 @@ The 3D images and counts at the two final resolutions are still due in R2. The h
 
 ## 2D pipeline and pass calls
 
-The Node probe creates one ordinary textured sprite through each tree’s public 2D API with the repository’s fake graphics devices. Both revisions recorded the same calls and engine byte counters on a warmed frame. WebGPU created two pipelines at startup, one for the device probe and one for the sprite canvas. WebGL 2 linked two programs, for the sprite and presentation. Neither path compiled another variant while drawing. The fake devices record API calls and validate object use. The browser comparison below covers pixels. [Probe source](../../tools/bench/stock-2d-pipelines-070.ts)
+The Node probe creates one ordinary textured sprite through each tree’s public 2D API with the repository’s fake graphics devices. Both revisions recorded the same calls and engine byte counters on a warmed frame. WebGPU created two pipelines at startup, one for the device probe and one for the sprite canvas. WebGL 2 linked two programs, for the sprite and presentation. Neither path compiled another variant while drawing. The fake devices record API calls and validate object use. The browser comparison below covers pixels. [Probe source](../../test/tools/stock-2d-pipelines-070.ts)
 
 | Backend | Sprite draws | Warmed render passes | Buffer bytes | Texture bytes | Target bytes |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -46,7 +46,7 @@ Use a separate candidate checkout, a clean tag checkout and the standard browser
 
 ```sh
 baseline=/absolute/path/to/clean-v0.6.0
-node tools/bench/stock-2d-pipelines-070.ts "$baseline"
+node test/tools/stock-2d-pipelines-070.ts "$baseline"
 node tools/bench.ts --suite render --zorza-tree "zorza-060=$baseline" \
   --scenes static10k,instances100k,lights500,materials,blend,ambient \
   --engines zorza,zorza-060 --capped-only --quick --reps 1 --no-heap \
@@ -69,12 +69,12 @@ for backend in webgpu webgl2; do
   done
 done
 
-node tools/bench/stock-parity-070.ts \
+node bench/quality/stock-parity-070.ts \
   --render bench/.runs/m1-r2/render/raw/runs.json \
   "${tag_2d[@]}" "${candidate_2d[@]}" \
   > /tmp/m1-r2-stock-parity.json
 ```
 
-The [comparison reader](../../tools/bench/stock-parity-070.ts) accepts repeated `--render` inputs from the R2 queue and resolves each saved PNG relative to the checkout or `--root`. It pairs launches within a source at the same backend, frame, dimensions, repetition and mode. It hashes decoded RGB and reports nonzero differences with the existing 6.17 covered RGB mean and 18.46 local limits. Late compiles and GPU errors are recorded with the workload. At the second size the capped and uncapped captures share a filename. The reader credits the final writer and reports separate coverage for images and resource counts. For 2D, it verifies repeated stock Zorza hashes and compares draw counts, upload bytes and target bytes.
+The [comparison reader](../quality/stock-parity-070.ts) accepts repeated `--render` inputs from the R2 queue and resolves each saved PNG relative to the checkout or `--root`. It pairs launches within a source at the same backend, frame, dimensions, repetition and mode. It hashes decoded RGB and reports nonzero differences with the existing 6.17 covered RGB mean and 18.46 local limits. Late compiles and GPU errors are recorded with the workload. At the second size the capped and uncapped captures share a filename. The reader credits the final writer and reports separate coverage for images and resource counts. For 2D, it verifies repeated stock Zorza hashes and compares draw counts, upload bytes and target bytes.
 
 For timing, use the [M5 qualification queue](../qualification-070.md) and its calibrated controls. The 960 × 540 launch diagnostic uses one repetition and does not add coverage at the two final sizes.

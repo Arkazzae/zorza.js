@@ -1,8 +1,8 @@
 import { deepEqual, equal } from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import type { createEngine2D as CreateEngine2D } from '../../src/2d/index.ts';
-import { FakeCanvas, createFakeGl } from '../../test/gpu/fake-gl.ts';
-import { installFakeWebGpu } from '../../test/render/fakes.ts';
+import { FakeCanvas, createFakeGl } from '../gpu/fake-gl.ts';
+import { installFakeWebGpu } from '../render/fakes.ts';
 
 const baseline = process.argv[2];
 if (!baseline) throw new Error('Provide the path to a clean v0.6.0 checkout.');
