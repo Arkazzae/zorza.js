@@ -5,6 +5,7 @@ import { installGpuTimer } from '../../harness/gpu-timer.ts';
 const args = new URLSearchParams(location.search);
 const backend = (args.get('backend') ?? 'webgpu') as BackendPreference;
 const mode = args.get('timings') ?? 'engine';
+const audit = args.has('audit');
 const width = 896, height = 504, count = width * height, sourceFrames = 12;
 const canvas = document.querySelector('canvas')!;
 const input = Array.from({ length: sourceFrames }, (_, frame) => {
@@ -168,6 +169,7 @@ async function main(): Promise<void> {
   }
 
   let update: (frame: number) => void, paint: () => void, dispose: () => void;
+  let nativeValidation: { gpuErrors: number; lateCompiles: number } | undefined;
   let observed = mode === 'canvas2d' ? 'canvas2d' : backend;
   if (mode === 'canvas2d') {
     canvas.width = width; canvas.height = height;
@@ -232,7 +234,8 @@ async function main(): Promise<void> {
     update = frame => engine.writeTexture(texture, input[frame]);
     paint = () => engine.render(scene, camera);
     dispose = () => {
-      if (engine.stats.gpuErrors || engine.stats.lateCompiles) throw new Error('Zorza reported GPU errors or late compiles');
+      nativeValidation = { gpuErrors: engine.stats.gpuErrors, lateCompiles: engine.stats.lateCompiles };
+      if (nativeValidation.gpuErrors || nativeValidation.lateCompiles) throw new Error('Zorza reported GPU errors or late compiles');
       engine.destroy();
     };
   }
@@ -280,6 +283,20 @@ async function main(): Promise<void> {
   // The split queries use a pre-uploaded field on all lanes, so the profile
   // measures the two draws under the same texture-update scope.
   const phases = args.has('gl-phases') && gl ? await glPhases(gl, paint) : undefined;
+  if (audit && mode !== 'canvas2d' && (timings.length !== 24 || timings.some(ms => !Number.isFinite(ms) || ms <= 0))) {
+    throw new Error('Expected 24 finite positive hardware GPU samples');
+  }
+  if (audit) {
+    for (let frame = 0; frame < sourceFrames; frame++) {
+      update(frame);
+      paint();
+      const observed = readCanvas(canvas);
+      paintOnCpu(frame);
+      if (observed.some((channel, i) => channel !== bytes[i])) {
+        throw new Error(`contour texture update differs at input frame ${frame}`);
+      }
+    }
+  }
   const percentile = (values: readonly number[], p: number): number | undefined =>
     values.slice().sort((a, b) => a - b)[Math.ceil(values.length * p) - 1];
 
@@ -289,6 +306,12 @@ async function main(): Promise<void> {
     hash: Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join(''),
     frameP99Ms: percentile(intervals, 0.99), cpuMeanMs: cpu.reduce((sum, item) => sum + item, 0) / cpu.length,
     cpuP99Ms: percentile(cpu, 0.99), gpuMs: percentile(timings, 0.5), gpuSamples: timings.length, phases,
+    ...(audit && {
+      referenceFrames: sourceFrames,
+      cpuSampleMs: cpu, frameSampleMs: intervals, gpuSampleMs: timings,
+      gpuPasses: timer?.passFrame?.passes.map(({ label, startMs, endMs }) => ({ label, startMs, endMs })),
+      nativeValidation,
+    }),
   };
   finishChecks();
   const animate = (): void => { harness.frame++; requestAnimationFrame(animate); };
