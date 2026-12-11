@@ -275,7 +275,7 @@ async function churnFixture(engine: Engine, size: VolumeDesc['size']): Promise<v
 async function main(): Promise<void> {
   if (sdr && backend !== 'webgl2') throw new Error('SDR volume checks require --url-params backend=webgl2&sdr=1');
   const engine = await createEngine(canvas, {
-    tier, backend, fixedDt: 1 / 60, gpu: { disableFeatures: sdr ? ['EXT_color_buffer_float'] : [] },
+    tier, backend, fixedDt: 1 / 60, timestamps: params.has('no-timers') ? false : undefined, gpu: { disableFeatures: sdr ? ['EXT_color_buffer_float'] : [] },
   });
   engine.post.directOutput = false;
   engine.post.dither = 0;
