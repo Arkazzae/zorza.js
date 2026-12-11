@@ -101,6 +101,7 @@ export async function bloom(inputs: Inputs): Promise<Fixture> {
   const engine = await createEngine2D(canvas, { backend, bloom: { strength: 0 }, onError: message => { throw new Error(message); } });
   engine.resize(width, height);
   const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 1, emission: true });
+  await scene.ready;
   const camera = engine.createCamera({ x: width / 2, y: height / 2 });
   const texture = engine.createTexture({ width, height, data: pixels });
   scene.addSprite({ texture, emission: EMISSION });

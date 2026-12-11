@@ -3,11 +3,14 @@
 
 import { EngineError } from '../core/assert.ts';
 import { destroyGpu, srgbCanvasView, withErrorScope, type Gpu } from '../gpu/gpu.ts';
-import { beginLoad, bindGroupLayout, createPipelineCache, endLoad, freeze, pipelineLayout, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
+import {
+  beginLoad, bindGroupLayout, createPipelineCache, endLoad, freeze, pipelineLayout, renderPipeline, shaderChecks, shaderModule,
+} from '../gpu/pipeline-cache.ts';
 import { createBuffer, createMemory, release, releaseScope, releaseTexture } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer } from '../gpu/timestamps.ts';
 import type { SpriteHookDef2D } from './sprite-hook-record.ts';
+import { MAP_FLOAT, MAP_UINT } from './color-map.ts';
 import { createGpuColorMaps } from './color-map-webgpu.ts';
 import { textureFormatInfo, type TextureFormat2D } from './texture-formats.ts';
 import { blend2D, createQuadPipeline, type MapSample2D } from './quad.ts';
@@ -63,35 +66,57 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
 
     type PipelinePair = { canvas: GPURenderPipeline; target: GPURenderPipeline | null; bloom: GPURenderPipeline | null };
     const rgba: GPUTextureFormat = 'rgba8unorm-srgb';
-    const targetInitializers: (() => void)[] = [];
-    let hasTargets = false;
-    function prepareTargetPipelines(): void {
-      if (hasTargets) return;
-      for (const initialize of targetInitializers) initialize();
-      targetInitializers.length = 0;
-      hasTargets = true;
+    const targets = options.renderTargets === true;
+    // Variants still compiling, by the slot they fill: a scene that needs one an earlier scene started waits on it.
+    const compiling = new Map<string, Promise<void>>();
+    /**
+     * Compiles one variant for each output the engine declared, off the main thread: the canvas, rgba8 targets (the
+     * canvas pipeline itself on an rgba8 canvas) and the bloom scene. `store` receives them together. Engine and scene
+     * creation call it; nothing compiles while drawing, so a slot is filled before any scene that needs it draws.
+     */
+    function compile(
+      key: string, make: (output: GPUTextureFormat) => Promise<GPURenderPipeline>, store: (pair: PipelinePair) => void,
+      waits: Promise<void>[],
+    ): void {
+      let started = compiling.get(key);
+      if (!started) {
+        const canvas = make(format);
+        const target = !targets ? null : format === rgba ? canvas : make(rgba);
+        const glow = bloomFormat ? make(bloomFormat) : null;
+        started = Promise.all([canvas, target, glow])
+          .then(([c, t, b]) => store({ canvas: c, target: t, bloom: b }))
+          .finally(() => compiling.delete(key));
+        // Its waiters see a failure; this keeps one that a throwing scene start never awaited from going unhandled.
+        started.catch(() => {});
+        compiling.set(key, started);
+      }
+      waits.push(started);
     }
-    function pair(canvas: GPURenderPipeline, make: (output: GPUTextureFormat) => GPURenderPipeline): PipelinePair {
-      const result = { canvas, target: format === rgba ? canvas : hasTargets ? make(rgba) : null,
-        bloom: bloomFormat ? make(bloomFormat) : null };
-      if (result.target === null) targetInitializers.push(() => { result.target ??= make(rgba); });
-      return result;
-    }
-    const basePipelines = pair(pipeline, output => variant(output, 0, false));
-    let styles: PipelinePair[] | undefined;
+    let basePipelines: PipelinePair = { canvas: pipeline, target: format === rgba ? pipeline : null, bloom: null };
+    // Plain quads by blend code, plus 3 with emission; slot 0 is basePipelines.
+    const styles: PipelinePair[] = [];
     const mapStyles: Record<MapSample2D, PipelinePair[]> = { float: [], uint: [] };
     const hookDefs = options.spriteHookDefinitions;
     const hooks = hookDefs?.size ? (await import('./sprite-hook-webgpu.ts')).createGpuSpriteHooks<GpuTextureRecord>(cache) : undefined;
-    const hookStyles = hooks ? new Map<SpriteHookDef2D, PipelinePair[]>() : undefined;
-    function compileHook(definition: SpriteHookDef2D, blends: number, emission: boolean): void {
-      const descriptor = { definition, layout: hooks!.layout(definition) };
-      let styles = hookStyles!.get(definition);
-      if (!styles) hookStyles!.set(definition, styles = []);
+    const hookStyles = new Map<SpriteHookDef2D, PipelinePair[]>();
+    function compileQuads(blends: number, emission: boolean, kind: 'plain' | MapSample2D, waits: Promise<void>[]): void {
+      const slots = kind === 'plain' ? styles : mapStyles[kind];
       for (let mode = 0; mode < 3; mode++) {
         const index = mode + (emission ? 3 : 0);
-        if ((blends & (1 << mode)) === 0 || styles[index]) continue;
-        const canvas = variant(format, mode, emission, undefined, descriptor);
-        styles[index] = pair(canvas, output => variant(output, mode, emission, undefined, descriptor));
+        if ((blends & (1 << mode)) === 0 || slots[index] || (kind === 'plain' && index === 0)) continue;
+        const map = kind === 'plain' ? undefined : kind;
+        compile(`${kind} ${index}`, output => variant(output, mode, emission, map), pair => { slots[index] = pair; }, waits);
+      }
+    }
+    function compileHook(definition: SpriteHookDef2D, blends: number, emission: boolean, waits: Promise<void>[]): void {
+      const descriptor = { definition, layout: hooks!.layout(definition) };
+      let slots = hookStyles.get(definition);
+      if (!slots) hookStyles.set(definition, slots = []);
+      for (let mode = 0; mode < 3; mode++) {
+        const index = mode + (emission ? 3 : 0);
+        if ((blends & (1 << mode)) === 0 || slots[index]) continue;
+        compile(`hook ${definition.name} ${index}`, output => variant(output, mode, emission, undefined, descriptor),
+          pair => { slots[index] = pair; }, waits);
       }
     }
     let shape: ReturnType<typeof setupShapes> | undefined;
@@ -105,10 +130,9 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
       const group = device.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: camera } }] });
       const values = new Float32Array(8);
       const pipelines: PipelinePair[] = [];
-      function compile(output: GPUTextureFormat, mode: number): GPURenderPipeline {
-        cache.pipelineCount++;
-        return device.createRenderPipeline({
-          label: `2d shapes ${output} blend ${mode}`, layout: pipeLayout,
+      function make(output: GPUTextureFormat, mode: number): Promise<GPURenderPipeline> {
+        return renderPipeline(cache, `2d shapes ${output} blend ${mode}`, {
+          layout: pipeLayout,
           vertex: { module, entryPoint: 'vertex', buffers: [{
             arrayStride: SHAPE_BYTES, stepMode: 'instance',
             attributes: [
@@ -120,17 +144,15 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
           fragment: { module, entryPoint: 'fragment', targets: [{ format: output, blend: blend2D(mode) }] },
         });
       }
-      return { values, camera, group, pipelines, compile };
+      return { values, camera, group, pipelines, make };
     }
 
     function makeTexture(width: number, height: number, renderTarget = false, format: TextureFormat2D = 'rgba8'): GpuTextureRecord {
       const info = textureFormatInfo(format);
       const extent = { width, height }, origin = { x: 0, y: 0 };
       let usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST;
-      if (renderTarget) {
-        prepareTargetPipelines();
-        usage |= GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC;
-      }
+      // engine.ts makes targets only when the engine declared them, so their pipelines compiled at its creation.
+      if (renderTarget) usage |= GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC;
       const texture = createTexture(device, mem, { size: extent, format: info.gpu, usage }, renderTarget);
       try {
         const view = texture.createView();
@@ -154,10 +176,15 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
 
     const white = makeTexture(1, 1);
     writeTexture(white, new Uint8Array([255, 255, 255, 255]), 0, 0, 1, 1, 4, 0);
-    if (hooks && hookDefs) {
-      await withErrorScope(device, '2D sprite hooks', async () => {
-        for (const definition of hookDefs.values()) compileHook(definition, 1, false);
-        await shaderChecks(cache);
+    // The stock quads' twins for targets and bloom, and each hook's stock variant. An engine that declares none of
+    // them compiles nothing more than 0.6.0 did.
+    if ((targets && format !== rgba) || bloom || hookDefs?.size) {
+      await withErrorScope(device, '2D variants', async () => {
+        const waits: Promise<void>[] = [];
+        compile('plain 0', output => output === format ? Promise.resolve(pipeline) : variant(output, 0, false),
+          pair => { basePipelines = pair; }, waits);
+        if (hooks && hookDefs) for (const definition of hookDefs.values()) compileHook(definition, 1, false, waits);
+        await Promise.all([...waits, shaderChecks(cache)]);
       });
     }
     freeze(cache);
@@ -187,62 +214,31 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
       createQuadBuffer(sceneMem, bytes) {
         return createBuffer(device, sceneMem, '2d instances', bytes, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST);
       },
-      prepareColorMap(scope, source, map, blends, emission) {
-        beginLoad(cache);
-        try {
-          const sample = source.format === 'r16uint' ? 'uint' : 'float';
-          for (let mode = 0; mode < 3; mode++) {
-            const index = mode + (emission ? 3 : 0);
-            if ((blends & (1 << mode)) !== 0 && !mapStyles[sample][index]) {
-              const canvas = variant(format, mode, emission, sample);
-              mapStyles[sample][index] = pair(canvas, output => variant(output, mode, emission, sample));
-            }
-          }
-          void shaderChecks(cache).catch((error: unknown) => gpu.onError?.(String(error)));
-          colorMaps.prepare(map, source, white.view, scope);
-        } finally {
-          endLoad(cache);
-        }
-      },
+      // Bind groups only: the variants these draw with compiled when their scene was created (prepareStyles).
+      prepareColorMap(scope, source, map) { colorMaps.prepare(map, source, white.view, scope); },
       releaseColorMap(scope, map) { colorMaps.release(map, scope); },
-      prepareSpriteHook(scope, hook, blends, emission) {
-        beginLoad(cache);
-        try {
-          compileHook(hook.definition, blends, emission);
-          hooks!.prepare(scope, hook);
-          void shaderChecks(cache).catch((error: unknown) => gpu.onError?.(String(error)));
-        } finally {
-          endLoad(cache);
-        }
-      },
+      prepareSpriteHook(scope, hook) { hooks!.prepare(scope, hook); },
       releaseSpriteHook(scope, hook) { hooks!.release(scope, hook); },
-      prepareStyles(blendMask, emission, shapeBlendMask) {
+      prepareStyles({ blends, emission, shapeBlends, maps }) {
+        const waits: Promise<void>[] = [];
         beginLoad(cache);
         try {
-          if (emission || blendMask !== 1) {
-            styles ??= [];
-            for (let mode = 0; mode < 3; mode++) {
-              if ((blendMask & (1 << mode)) === 0 || (mode === 0 && !emission)) continue;
-              const key = mode + (emission ? 3 : 0);
-              if (!styles[key]) {
-                const canvas = variant(format, mode, emission);
-                styles[key] = pair(canvas, output => variant(output, mode, emission));
-              }
-            }
-          }
-          if (shapeBlendMask) {
+          compileQuads(blends, emission, 'plain', waits);
+          if (maps & MAP_FLOAT) compileQuads(blends, emission, 'float', waits);
+          if (maps & MAP_UINT) compileQuads(blends, emission, 'uint', waits);
+          if (hooks && hookDefs) for (const definition of hookDefs.values()) compileHook(definition, blends, emission, waits);
+          if (shapeBlends) {
             const state = shape ??= setupShapes();
             for (let mode = 0; mode < 3; mode++) {
-              if ((shapeBlendMask & (1 << mode)) !== 0 && !state.pipelines[mode]) {
-                const canvas = state.compile(format, mode);
-                state.pipelines[mode] = pair(canvas, output => state.compile(output, mode));
+              if ((shapeBlends & (1 << mode)) !== 0 && !state.pipelines[mode]) {
+                compile(`shape ${mode}`, output => state.make(output, mode), pair => { state.pipelines[mode] = pair; }, waits);
               }
             }
           }
-          void shaderChecks(cache).catch((error: unknown) => gpu.onError?.(String(error)));
         } finally {
           endLoad(cache);
         }
+        return waits.length ? Promise.all([...waits, shaderChecks(cache)]).then(() => undefined) : null;
       },
       draw(scene: DrawScene<GpuTextureRecord, GPUBuffer>, projection, upload, frame, target, pixelWorld = 1) {
         queue.writeBuffer(uniform, 0, projection as Float32Array<ArrayBuffer>);
@@ -306,8 +302,8 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
               const mode = scene.batchBlend?.[i] ?? 0;
               const texture = scene.batchTexture[i]!, effect = scene.batchEffect?.[i];
               const index = mode + (emissive ? 3 : 0);
-              const pair = effect?.kind === 'hook' ? hookStyles!.get(effect.definition)![index]
-                : effect?.kind === 'map' ? mapStyles[texture.format === 'r16uint' ? 'uint' : 'float'][index] : styles?.[index];
+              const pair = effect?.kind === 'hook' ? hookStyles.get(effect.definition)![index]
+                : effect?.kind === 'map' ? mapStyles[texture.format === 'r16uint' ? 'uint' : 'float'][index] : styles[index];
               const chosen = pair ? (glowFrame ? pair.bloom! : target ? pair.target! : pair.canvas) : base;
               if (current !== chosen) {
                 pass.setPipeline(chosen);

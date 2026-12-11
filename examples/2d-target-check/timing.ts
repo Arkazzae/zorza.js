@@ -164,7 +164,7 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
     dispose = () => {};
   } else {
     const raster = mode === 'raster';
-    const engine = await createEngine2D(canvas, { backend, timestamps: raster, onError: message => { throw new Error(message); } });
+    const engine = await createEngine2D(canvas, { backend, timestamps: raster, renderTargets: true, onError: message => { throw new Error(message); } });
     observedBackend = engine.backend;
     const scene = engine.createScene();
     const board = engine.createTexture({ width, height, data: pixels });

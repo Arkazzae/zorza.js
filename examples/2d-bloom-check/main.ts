@@ -17,7 +17,7 @@ async function main(): Promise<void> {
     throw new Error('fallback check requires an opaque origin and an automatic backend');
   }
   const engine = await createEngine2D(canvas, {
-    backend, timestamps: !params.has('no-timers'), bloom: { strength: 0, forceSdr: params.has('sdr') },
+    backend, timestamps: !params.has('no-timers'), bloom: { strength: 0, forceSdr: params.has('sdr') }, renderTargets: true,
     onError: message => { harness.error = message; },
   });
   harness.backend = { selected: engine.backend };
@@ -29,7 +29,8 @@ async function main(): Promise<void> {
   engine.resize(WIDTH, HEIGHT, 1);
   const camera = engine.createCamera({ x: WIDTH / 2, y: HEIGHT / 2 });
   const scene = engine.createScene({ spriteCapacity: 8, lineCapacity: 0, emission: true, clearColor: CLEAR,
-    shapeBatches: [{ capacity: 1, layer: 1 }] });
+    shapeBatches: [{ capacity: 1, layer: 1 }], colorMaps: ['r8'] });
+  await scene.ready;
   const white = engine.createTexture({ width: 1, height: 1, data: Uint8Array.of(255, 255, 255, 255) });
   const densityBytes = Uint8Array.of(0);
   const density = engine.createTexture({ width: 1, height: 1, format: 'r8', data: densityBytes });

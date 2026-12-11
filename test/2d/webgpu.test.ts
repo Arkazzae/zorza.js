@@ -1,17 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createEngine2D } from '../../src/2d/engine.ts';
 import { createWebGPURenderer2D } from '../../src/2d/webgpu.ts';
+import type { RendererOptions2D } from '../../src/2d/renderer.ts';
 import type { Gpu } from '../../src/gpu/gpu.ts';
-import '../render/fakes.ts';
+import { installFakeWebGpu } from '../render/fakes.ts';
 
-test('WebGPU 2D preserves the stock canvas pipeline and allocates target pipelines only for explicit target use', async () => {
-  const built: (GPUTextureFormat | undefined)[] = [];
-  const pipeline = (desc: GPURenderPipelineDescriptor) => {
-    built.push(desc.fragment?.targets[0]?.format);
-    return {};
-  };
+function bgraGpu(built: (GPUTextureFormat | undefined)[]): Gpu {
   const shader = { getCompilationInfo: async () => ({ messages: [] }) };
-  const gpu = {
+  return {
     format: 'bgra8unorm',
     caps: { timestampQuery: false },
     context: { unconfigure() {} },
@@ -19,8 +16,11 @@ test('WebGPU 2D preserves the stock canvas pipeline and allocates target pipelin
       limits: { maxTextureDimension2D: 4096 },
       pushErrorScope() {}, popErrorScope: async () => null,
       createShaderModule: () => shader,
-      createRenderPipelineAsync: async (desc: GPURenderPipelineDescriptor) => pipeline(desc),
-      createRenderPipeline: pipeline,
+      createRenderPipelineAsync: async (desc: GPURenderPipelineDescriptor) => {
+        built.push(desc.fragment?.targets[0]?.format);
+        return {};
+      },
+      createRenderPipeline: () => { throw new Error('a 2D pipeline compiled synchronously'); },
       createBindGroupLayout: () => ({}), createPipelineLayout: () => ({}),
       createSampler: () => ({}), createBindGroup: () => ({}),
       createBuffer: () => ({ destroy() {} }),
@@ -29,24 +29,82 @@ test('WebGPU 2D preserves the stock canvas pipeline and allocates target pipelin
       removeEventListener() {}, destroy() {},
     },
   } as unknown as Gpu;
-  const renderer = await createWebGPURenderer2D(gpu);
+}
+
+async function renderer(options: RendererOptions2D = {}) {
+  const built: (GPUTextureFormat | undefined)[] = [];
+  return { built, renderer: await createWebGPURenderer2D(bgraGpu(built), options) };
+}
+
+const styles = { blends: 3, emission: false, shapeBlends: 1, maps: 0 };
+
+test('WebGPU 2D keeps the stock canvas pipeline and compiles a scene\'s variants asynchronously as it is created', async () => {
+  const { built, renderer: r } = await renderer();
   try {
     assert.deepEqual(built, ['bgra8unorm-srgb']);
-    assert.equal(renderer.mem.targetBytes, 0);
-    renderer.prepareStyles(3, false, 1);
-    assert.deepEqual(built, ['bgra8unorm-srgb', 'bgra8unorm-srgb', 'bgra8unorm-srgb']);
-    const target = renderer.makeTexture(17, 15, true);
-    assert.deepEqual(built, [
-      'bgra8unorm-srgb', 'bgra8unorm-srgb', 'bgra8unorm-srgb',
-      'rgba8unorm-srgb', 'rgba8unorm-srgb', 'rgba8unorm-srgb',
-    ]);
-    assert.equal(renderer.mem.targetBytes, 17 * 15 * 4);
-    renderer.releaseTexture(target);
-    renderer.releaseTexture(renderer.makeTexture(20, 2, true));
-    assert.equal(built.length, 6);
-    assert.equal(renderer.lateCompiles, 0);
-    assert.equal(renderer.mem.targetBytes, 0);
+    assert.equal(r.mem.targetBytes, 0);
+    const pending = r.prepareStyles(styles);
+    assert.ok(pending instanceof Promise);
+    assert.deepEqual(built, ['bgra8unorm-srgb', 'bgra8unorm-srgb', 'bgra8unorm-srgb'], 'the add quads and the alpha shapes');
+    await pending;
+    assert.equal(r.prepareStyles(styles), null, 'a second scene with the same declarations is ready at once');
+    assert.equal(built.length, 3);
+    assert.equal(r.lateCompiles, 0);
   } finally {
-    renderer.destroy();
+    r.destroy();
+  }
+});
+
+test('WebGPU 2D compiles target twins at engine creation when render targets are declared, and none at target creation', async () => {
+  const { built, renderer: r } = await renderer({ renderTargets: true });
+  try {
+    assert.deepEqual(built, ['bgra8unorm-srgb', 'rgba8unorm-srgb']);
+    await r.prepareStyles(styles);
+    assert.deepEqual(built.slice(2).sort(), ['bgra8unorm-srgb', 'bgra8unorm-srgb', 'rgba8unorm-srgb', 'rgba8unorm-srgb']);
+    const target = r.makeTexture(17, 15, true);
+    assert.equal(r.mem.targetBytes, 17 * 15 * 4);
+    r.releaseTexture(target);
+    r.releaseTexture(r.makeTexture(20, 2, true));
+    assert.equal(built.length, 6);
+    assert.equal(r.lateCompiles, 0);
+    assert.equal(r.mem.targetBytes, 0);
+  } finally {
+    r.destroy();
+  }
+});
+
+test('WebGPU 2D scenes draw once their pipelines compile, and colour maps, hooks and targets never compile later', async () => {
+  const fake = installFakeWebGpu({ timestamps: false, slowPipelines: true });
+  try {
+    const engine = await createEngine2D(fake.canvas, {
+      backend: 'webgpu', renderTargets: true,
+      spriteHooks: [{ name: 'tinted', wgsl: 'fn sprite(i: SpriteHookIn) -> vec4f { return i.tint; }' }],
+    });
+    const camera = engine.createCamera();
+    const startup = fake.created.pipeline;
+    const plain = engine.createScene();
+    engine.render(plain, camera);
+    const scene = engine.createScene({ blendModes: ['add'], emission: true, shapeBatches: [{ capacity: 1 }], colorMaps: ['r32float'] });
+    const compiled = fake.created.pipeline;
+    assert.ok(compiled > startup);
+    const data = engine.createTexture({ width: 2, height: 2, format: 'r32float' });
+    const palette = engine.createTexture({ width: 4, height: 1 });
+    scene.addSprite({ texture: data, colorMap: { mode: 'range', palette, min: 0, max: 1 }, blend: 'add' });
+    scene.addSprite({ texture: palette, hook: { name: 'tinted' }, emission: 2 });
+    assert.throws(() => scene.addSprite({ texture: engine.createTexture({ width: 1, height: 1, format: 'r16uint' }),
+      colorMap: { mode: 'index', palette } }), /colour maps over r16uint textures were not declared/);
+    assert.throws(() => engine.render(scene, camera), /still compiling/);
+    await assert.rejects(engine.capture(scene, camera, { width: 4, height: 4 }), /still compiling/);
+    await scene.ready;
+    const target = engine.createRenderTarget(8, 8);
+    engine.render(scene, camera);
+    engine.render(scene, camera, target);
+    await engine.capture(scene, camera, { width: 4, height: 4 });
+    assert.equal(fake.created.pipeline, compiled, 'drawing, targets and capture compiled nothing');
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.deepEqual(fake.misuse, []);
+    engine.destroy();
+  } finally {
+    fake.restore();
   }
 });

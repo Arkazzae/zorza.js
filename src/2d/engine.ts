@@ -14,6 +14,7 @@ import type { Renderer2D, RendererOptions2D } from './renderer.ts';
 import { bloomConfig, checkBloomControls, type BloomMode2D, type BloomOptions2D } from './bloom-options.ts';
 import { buildChunkedSurface, type ChunkedSurface2D, type ChunkedSurfaceOptions2D } from './chunked-surface.ts';
 import { blendCode, SHAPE_BYTES, ShapeBatch } from './shapes.ts';
+import { colorMapSamples } from './color-map.ts';
 import { DrawScene, QUAD_BYTES, validColor, type Pixels2D, type Scene2D, type SceneOptions2D, type Texture2D,
   type Region2D, type TextureOptions2D, type TextureRecord } from './scene.ts';
 
@@ -31,6 +32,8 @@ export interface EngineOptions2D {
   bloom?: BloomOptions2D;
   /** Portable sprite hook declarations, compiled at engine creation. */
   spriteHooks?: readonly SpriteHookDesc2D[];
+  /** Opt into render targets and capture, whose pipelines then compile at engine creation. */
+  renderTargets?: boolean;
 }
 
 export interface PixelLayout2D {
@@ -122,8 +125,10 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
   const declarations = options.spriteHooks;
   const definitions = declarations === undefined || (Array.isArray(declarations) && declarations.length === 0)
     ? undefined : (await import('./sprite-hooks.ts')).checkSpriteHooks(declarations);
+  const renderTargets = options.renderTargets ?? false;
+  if (typeof renderTargets !== 'boolean') fail('2D engine: renderTargets must be a boolean');
   const rendererOptions: RendererOptions2D = {
-    timestamps: options.timestamps, spriteHookDefinitions: definitions,
+    timestamps: options.timestamps, spriteHookDefinitions: definitions, renderTargets,
     bloom: options.bloom === undefined ? undefined : bloomConfig(options.bloom),
   };
   const opened = await openBackend(canvas, 'createEngine2D', {
@@ -132,8 +137,12 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
   });
   // Only the selected renderer is loaded.
   try {
-    if (opened.gpu) return engineOn(canvas, await (await import('./webgpu.ts')).createWebGPURenderer2D(opened.gpu, rendererOptions), opened.skipped, definitions);
-    return engineOn(canvas, await (await import('./webgl2.ts')).createWebGL2Renderer2D(opened.gl, rendererOptions), opened.skipped, definitions);
+    if (opened.gpu) {
+      return engineOn(canvas, await (await import('./webgpu.ts')).createWebGPURenderer2D(opened.gpu, rendererOptions), opened.skipped,
+        renderTargets, definitions);
+    }
+    return engineOn(canvas, await (await import('./webgl2.ts')).createWebGL2Renderer2D(opened.gl, rendererOptions), opened.skipped,
+      renderTargets, definitions);
   } catch (error) {
     // gpu.ts is loaded: it started the device.
     if (opened.gpu) (await import('../gpu/gpu.ts')).destroyGpu(opened.gpu);
@@ -144,7 +153,7 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
 
 function engineOn<R extends TextureRecord, B>(
   canvas: HTMLCanvasElement | OffscreenCanvas, renderer: Renderer2D<R, B>, skipped: readonly BackendFailure[],
-  definitions?: ReadonlyMap<string, SpriteHookDef2D>,
+  renderTargets: boolean, definitions?: ReadonlyMap<string, SpriteHookDef2D>,
 ): Engine2D {
   const mem = renderer.mem, limit = renderer.maxTextureSize, canvasLimit = renderer.maxCanvasSize;
   const scenes = new Set<DrawScene<R, B>>();
@@ -166,6 +175,11 @@ function engineOn<R extends TextureRecord, B>(
 
   function offsetY(camera: Camera2D): number {
     return screenOffset(camera.y, camera.zoom, cssHeight, canvas.height, camera.pixelSnap, camera.snapPhaseY);
+  }
+
+  function checkTargets(): void {
+    // On both backends, so a game that runs on one runs on the other: only WebGPU compiles target pipelines.
+    if (!renderTargets) fail('2D render targets and capture were not declared at engine creation');
   }
 
   function onDestroy(scene: DrawScene<R, B>): void { scenes.delete(scene); }
@@ -251,9 +265,10 @@ function engineOn<R extends TextureRecord, B>(
       return new Camera2D(cameraOptions);
     },
     createScene({
-      spriteCapacity = 1024, lineCapacity = 128, clearColor = [0, 0, 0], blendModes, emission = false, shapeBatches,
+      spriteCapacity = 1024, lineCapacity = 128, clearColor = [0, 0, 0], blendModes, emission = false, shapeBatches, colorMaps,
     } = {}) {
       checkOpen();
+      const maps = colorMapSamples(colorMaps);
       const capacity = spriteCapacity + lineCapacity;
       if (!Number.isInteger(spriteCapacity) || !Number.isInteger(lineCapacity) || spriteCapacity < 0 ||
         lineCapacity < 0 || (capacity < 1 && !shapeBatches?.length) ||
@@ -283,13 +298,16 @@ function engineOn<R extends TextureRecord, B>(
             shapeBlendMask |= 1 << batches[i].code;
           }
         }
-        if (blendMask !== 1 || emission || shapeBlendMask) renderer.prepareStyles(blendMask, emission, shapeBlendMask);
         const shapeStream = batches && offsets
           ? { batches, offsets, buffer: renderer.createQuadBuffer(sceneMem, Math.max(4, shapeBytes)) } : null;
         const buffer = renderer.createQuadBuffer(sceneMem, Math.max(4, capacity * QUAD_BYTES));
         const emissionBuffer = emission && capacity ? renderer.createQuadBuffer(sceneMem, capacity * 4) : null;
         const scene = new DrawScene(sceneMem, buffer, { r, g, b, a: 1 }, spriteCapacity, lineCapacity, textures, renderer.white, onDestroy,
-          blendMask, emissionBuffer, shapeStream, renderer, definitions);
+          blendMask, emissionBuffer, shapeStream, renderer, definitions, maps ? Object.freeze(colorMaps!.slice()) : undefined);
+        // Last, so a failed check above leaves no compilation behind. A scene that declares nothing new is ready now.
+        if (blendMask !== 1 || emission || shapeBlendMask || maps) {
+          scene.compileWith(renderer.prepareStyles({ blends: blendMask, emission, shapeBlends: shapeBlendMask, maps }));
+        }
         scenes.add(scene);
         return scene;
       } catch (error) {
@@ -299,7 +317,10 @@ function engineOn<R extends TextureRecord, B>(
     },
     createChunkedSurface(scene, options) {
       checkOpen();
-      return buildChunkedSurface(engine, ownedScene(scene), options, limit, () => destroyed || renderer.lost);
+      const drawScene = ownedScene(scene);
+      // Before any page texture exists; addSprite would fail too, after the surface had made its pages.
+      if (options?.colorMap !== undefined) drawScene.checkColorMap(options.format ?? 'rgba8');
+      return buildChunkedSurface(engine, drawScene, options, limit, () => destroyed || renderer.lost);
     },
     createTexture({ width, height, data, format = 'rgba8' }) {
       checkOpen();
@@ -319,6 +340,7 @@ function engineOn<R extends TextureRecord, B>(
     },
     createRenderTarget(width, height) {
       checkOpen();
+      checkTargets();
       checkSize(width, height, canvasLimit);
       const record = renderer.makeTexture(width, height, true);
       const handle = Object.freeze({ get width() { return record.width; }, get height() { return record.height; }, format: 'rgba8' as const });
@@ -427,6 +449,7 @@ function engineOn<R extends TextureRecord, B>(
     render(scene, camera, target) {
       checkOpen();
       const drawScene = ownedScene(scene), destination = target ? ownedTarget(target) : undefined;
+      drawScene.checkCompiled();
       if (destination && drawScene.referencesTexture(destination)) fail('2D render: the scene samples its destination');
       const pixelsX = destination?.width ?? canvas.width, pixelsY = destination?.height ?? canvas.height;
       if (pixelsX === 0 || pixelsY === 0) return;
@@ -443,7 +466,9 @@ function engineOn<R extends TextureRecord, B>(
     },
     async capture(scene, camera, { width, height, out }) {
       checkOpen();
+      checkTargets();
       const drawScene = ownedScene(scene);
+      drawScene.checkCompiled();
       checkSize(width, height, canvasLimit);
       if (Math.ceil(width / 64) * 256 * height > renderer.maxBufferBytes) fail('2D capture: readback exceeds the GPU buffer limit');
       const bytes = width * height * 4;

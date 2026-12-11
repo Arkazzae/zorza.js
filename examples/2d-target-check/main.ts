@@ -19,7 +19,7 @@ async function checkDeviceLoss(): Promise<void> {
   }
   let engine;
   try {
-    engine = await createEngine2D(hidden, { backend, onError: () => {} });
+    engine = await createEngine2D(hidden, { backend, renderTargets: true, onError: () => {} });
   } finally {
     if (request) GPUAdapter.prototype.requestDevice = request;
   }
@@ -44,7 +44,7 @@ async function main(): Promise<void> {
     requestAnimationFrame(tick);
     return;
   }
-  const engine = await createEngine2D(canvas, { backend, onError: message => { throw new Error(message); } });
+  const engine = await createEngine2D(canvas, { backend, renderTargets: true, onError: message => { throw new Error(message); } });
   engine.resize(width, height);
   check('requested backend', engine.backend === backend, { backend: engine.backend });
   const scene = engine.createScene({ clearColor: [0.1, 0.1, 0.1], spriteCapacity: 2, lineCapacity: 1 });

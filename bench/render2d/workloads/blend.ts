@@ -39,6 +39,8 @@ export async function blend({ canvas, backend, mode, width, height, scene: id }:
   const engine = await create(canvas, { backend, onError: message => { throw new Error(message); } });
   engine.resize(width, height);
   const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: count, blendModes: mixed ? ['add', 'multiply'] : undefined });
+  // The 0.6.0 engine has no scene.ready; awaiting undefined is a no-op there.
+  await scene.ready;
   const camera = engine.createCamera({ x: width / 2, y: height / 2 });
   const atlasWidth = TILE * ATLAS_COLORS.length, data = new Uint8Array(atlasWidth * TILE * 4);
   for (let i = 0; i < atlasWidth * TILE; i++) {

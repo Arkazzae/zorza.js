@@ -10,12 +10,15 @@
 // canvas share GL's bottom-left origin, so the present pass copies pixel for pixel.
 
 import { EngineError } from '../core/assert.ts';
-import { checkGlError, destroyGl, linkProgram, type Gl } from '../gpu/gl.ts';
+import {
+  checkGlError, destroyGl, dropProgram, finishProgram, programsSettled, startProgram, type Gl, type StartedProgram,
+} from '../gpu/gl.ts';
 import { createGlTimer } from '../gpu/gl-timer.ts';
 import { createGlBuffer, createGlTexture, createMemory, release, releaseScope, type GlBuffer, type GlTexture } from '../gpu/resources.ts';
 import type { Renderer2D, RendererOptions2D } from './renderer.ts';
 import { spriteHookArguments, type SpriteHookDef2D } from './sprite-hook-record.ts';
 import { colorMapGlsl } from './color-map-shaders.ts';
+import { MAP_FLOAT, MAP_UINT } from './color-map.ts';
 import { textureFormatInfo, type TextureFormat2D, type TextureFormatInfo2D } from './texture-formats.ts';
 import { QUAD_BYTES, type DrawScene, type Pixels2D, type TextureRecord } from './scene.ts';
 import { SHAPE_GL_FRAGMENT, SHAPE_GL_VERTEX } from './shape-shaders.ts';
@@ -110,14 +113,20 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
   let framebuffer: WebGLFramebuffer | null = null, sampler: WebGLSampler | null = null, target: GlTexture | null = null;
   const clear = new Float32Array(4);
   let passCount = 0;
-  let bloom: ReturnType<typeof import('./bloom-gl.ts')['makeBloomGl2D']> | undefined;
+  let bloom: Awaited<ReturnType<typeof import('./bloom-gl.ts')['makeBloomGl2D']>> | undefined;
   let timer: ReturnType<typeof createGlTimer> = null;
+  // Programs handed to the driver and not yet checked, which a destroy drops; and the late-compile ledger: every
+  // program starts at engine creation or in a scene's creation (loading), and one started otherwise counts as late.
+  const pending = new Set<StartedProgram>();
+  const compiling = new Map<string, Promise<void>>();
+  let loading = 1, lateCompiles = 0;
 
   function deleteObjects(): void {
     bloom?.destroy();
     timer?.destroy();
     // After a loss these objects died with the context; a restored context may serve another engine by now.
     if (!record.lost) {
+      for (const started of pending) dropProgram(gl, started);
       for (const program of programs) gl.deleteProgram(program);
       for (const array of arrays) gl.deleteVertexArray(array);
       gl.deleteFramebuffer(framebuffer);
@@ -125,31 +134,63 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
       for (const fence of captureFences) gl.deleteSync(fence);
       gl.deleteSampler(sampler);
     }
-    programs.length = 0; arrays.length = 0; targetFrames.clear(); captureFences.clear();
+    pending.clear(); programs.length = 0; arrays.length = 0; targetFrames.clear(); captureFences.clear();
     framebuffer = null; sampler = null; target = null;
   }
 
+  /**
+   * Hands a program to the driver now and checks it once the driver is done (with KHR_parallel_shader_compile without
+   * blocking), then `setup` reads its uniforms. Programs started together compile together. A key already compiling
+   * is not started twice: its waiters share one promise.
+   */
+  function compile(key: string, vertex: string, fragment: string, setup: (program: WebGLProgram) => void, waits: Promise<void>[]): void {
+    let done = compiling.get(key);
+    if (!done) {
+      if (loading === 0) lateCompiles++;
+      const started = startProgram(gl, key, vertex, fragment);
+      pending.add(started);
+      const stopped = (): boolean => !pending.has(started);
+      done = programsSettled(gl, record.caps.parallelCompile, [started], stopped).then(() => {
+        if (stopped()) throw new EngineError('2D engine was destroyed');
+        if (record.lost) throw new EngineError('2D engine lost its WebGL 2 context');
+        pending.delete(started);
+        const program = finishProgram(gl, started);
+        programs.push(program);
+        setup(program);
+      }).finally(() => compiling.delete(key));
+      // Its waiters see a failure; this keeps one that a throwing scene start never awaited from going unhandled.
+      done.catch(() => {});
+      compiling.set(key, done);
+    }
+    waits.push(done);
+  }
+
   try {
-    if (options.bloom) bloom = (await import('./bloom-gl.ts')).makeBloomGl2D(record, mem, options.bloom);
+    if (options.bloom) bloom = await (await import('./bloom-gl.ts')).makeBloomGl2D(record, mem, options.bloom);
     const sdr = bloom?.hdr === false;
     timer = options.timestamps ? createGlTimer(record) : null;
-    const quad = linkProgram(gl, '2D quads', quadVertex(false), quadFragment(false));
-    programs.push(quad);
-    const present = linkProgram(gl, '2D present', PRESENT_VERTEX, PRESENT_FRAGMENT);
-    programs.push(present);
-    const camera = gl.getUniformLocation(quad, 'camera');
-    const quadSdr = sdr ? linkProgram(gl, '2D quads with SDR emission', quadVertex(false), quadFragment(false, undefined, undefined, true)) : null;
-    const cameraSdr = quadSdr ? gl.getUniformLocation(quadSdr, 'camera') : null;
-    if (quadSdr) {
-      programs.push(quadSdr);
-      gl.useProgram(quadSdr);
-      gl.uniform1i(gl.getUniformLocation(quadSdr, 'source'), 0);
+    const startup: Promise<void>[] = [];
+    let quad: WebGLProgram = null!, present: WebGLProgram = null!, quadSdr: WebGLProgram | null = null;
+    let camera: WebGLUniformLocation | null = null, cameraSdr: WebGLUniformLocation | null = null;
+    compile('2D quads', quadVertex(false), quadFragment(false), program => {
+      quad = program;
+      camera = gl.getUniformLocation(program, 'camera');
+      gl.useProgram(program);
+      gl.uniform1i(gl.getUniformLocation(program, 'source'), 0);
+    }, startup);
+    compile('2D present', PRESENT_VERTEX, PRESENT_FRAGMENT, program => {
+      present = program;
+      gl.useProgram(program);
+      gl.uniform1i(gl.getUniformLocation(program, 'scene'), 0);
+    }, startup);
+    if (sdr) {
+      compile('2D quads with SDR emission', quadVertex(false), quadFragment(false, undefined, undefined, true), program => {
+        quadSdr = program;
+        cameraSdr = gl.getUniformLocation(program, 'camera');
+        gl.useProgram(program);
+        gl.uniform1i(gl.getUniformLocation(program, 'source'), 0);
+      }, startup);
     }
-    gl.useProgram(quad);
-    gl.uniform1i(gl.getUniformLocation(quad, 'source'), 0);
-    gl.useProgram(present);
-    gl.uniform1i(gl.getUniformLocation(present, 'scene'), 0);
-    gl.useProgram(null);
 
     // The quad attributes step per instance; each batch points them at its first quad (draw).
     const quadArray = gl.createVertexArray();
@@ -244,14 +285,10 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     checkGlError(gl, '2D WebGL 2 setup');
 
-    function styleProgram(label: string, vertex: string, fragment: string, attributeCount: number) {
-      const program = linkProgram(gl, label, vertex, fragment);
+    /** A vertex array whose first `attributeCount` attributes step per instance, deleted with the engine. */
+    function instanceArray(label: string, attributeCount: number): WebGLVertexArrayObject {
       const array = gl.createVertexArray();
-      if (!array) {
-        gl.deleteProgram(program);
-        throw new EngineError(`WebGL could not create ${label} attributes`);
-      }
-      programs.push(program);
+      if (!array) throw new EngineError(`WebGL could not create ${label} attributes`);
       arrays.push(array);
       gl.bindVertexArray(array);
       for (let i = 0; i < attributeCount; i++) {
@@ -259,67 +296,89 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
         gl.vertexAttribDivisor(i, 1);
       }
       gl.bindVertexArray(null);
-      return { program, array };
+      return array;
     }
 
-    function emissiveProgram() {
-      const program = styleProgram('2D emissive quads', quadVertex(true), quadFragment(true, undefined, undefined, sdr), 5);
-      gl.useProgram(program.program);
-      gl.uniform1i(gl.getUniformLocation(program.program, 'source'), 0);
-      gl.useProgram(null);
-      return { ...program, camera: gl.getUniformLocation(program.program, 'camera') };
+    interface QuadProgram { readonly program: WebGLProgram; readonly camera: WebGLUniformLocation | null }
+    interface MapProgram extends QuadProgram { readonly lookup: WebGLUniformLocation | null }
+    interface HookProgram extends QuadProgram {
+      readonly words: WebGLUniformLocation | null;
+      readonly derivativeY: WebGLUniformLocation | null;
+    }
+    // Blend modes are GL state, so programs vary by kind and emission only: slot 1 of each list has emission.
+    let emissive: (QuadProgram & { readonly array: WebGLVertexArrayObject }) | undefined;
+    let shape: { readonly program: WebGLProgram; readonly array: WebGLVertexArrayObject;
+      readonly camera: WebGLUniformLocation | null; readonly pixel: WebGLUniformLocation | null } | undefined;
+    const mapPrograms: Record<'float' | 'uint', MapProgram[]> = { float: [], uint: [] };
+
+    function compileEmissive(waits: Promise<void>[]): void {
+      if (emissive) return;
+      compile('2D emissive quads', quadVertex(true), quadFragment(true, undefined, undefined, sdr), program => {
+        const array = instanceArray('2D emissive quads', 5);
+        gl.useProgram(program);
+        gl.uniform1i(gl.getUniformLocation(program, 'source'), 0);
+        gl.useProgram(null);
+        emissive = { program, array, camera: gl.getUniformLocation(program, 'camera') };
+      }, waits);
     }
 
-    function mapProgram(kind: 'float' | 'uint', emission: boolean) {
-      const program = linkProgram(gl, `2D ${kind} colour map`, quadVertex(emission), quadFragment(emission, kind, undefined, sdr));
-      programs.push(program);
-      gl.useProgram(program);
-      gl.uniform1i(gl.getUniformLocation(program, 'source'), 0);
-      gl.uniform1i(gl.getUniformLocation(program, 'palette'), 1);
-      gl.uniform1i(gl.getUniformLocation(program, 'emissionPalette'), 2);
-      gl.bindSampler(1, sampler);
-      gl.bindSampler(2, sampler);
-      gl.useProgram(null);
-      return { program, lookup: gl.getUniformLocation(program, 'lookup'), camera: gl.getUniformLocation(program, 'camera') };
-    }
-
-    function hookProgram(source: GlHookSource2D, emission: boolean) {
-      const program = linkProgram(gl, `2D sprite hook ${source.definition.name}`, quadVertex(emission), quadFragment(emission, undefined, source, sdr));
-      programs.push(program);
-      gl.useProgram(program);
-      for (let i = 0; i < source.definition.textures.length; i++) {
-        gl.uniform1i(gl.getUniformLocation(program, source.definition.textures[i].name), i);
-        gl.bindSampler(i, sampler);
-      }
-      gl.useProgram(null);
-      return { program, words: gl.getUniformLocation(program, 'spriteWords[0]'), camera: gl.getUniformLocation(program, 'camera'),
-        derivativeY: gl.getUniformLocation(program, 'spriteDerivativeY') };
+    function compileMap(kind: 'float' | 'uint', emission: boolean, waits: Promise<void>[]): void {
+      const slot = Number(emission);
+      if (mapPrograms[kind][slot]) return;
+      compile(`2D ${kind} colour map${emission ? ' with emission' : ''}`, quadVertex(emission), quadFragment(emission, kind, undefined, sdr), program => {
+        gl.useProgram(program);
+        gl.uniform1i(gl.getUniformLocation(program, 'source'), 0);
+        gl.uniform1i(gl.getUniformLocation(program, 'palette'), 1);
+        gl.uniform1i(gl.getUniformLocation(program, 'emissionPalette'), 2);
+        gl.bindSampler(1, sampler);
+        gl.bindSampler(2, sampler);
+        gl.useProgram(null);
+        mapPrograms[kind][slot] = { program, lookup: gl.getUniformLocation(program, 'lookup'), camera: gl.getUniformLocation(program, 'camera') };
+      }, waits);
     }
 
     const hookDefs = options.spriteHookDefinitions;
-    const hooks = hookDefs?.size ? new Map<SpriteHookDef2D, { source: GlHookSource2D; programs: ReturnType<typeof hookProgram>[] }>() : undefined;
+    const hooks = hookDefs?.size ? new Map<SpriteHookDef2D, { source: GlHookSource2D; programs: HookProgram[] }>() : undefined;
+    function compileHook(source: GlHookSource2D, emission: boolean, waits: Promise<void>[]): void {
+      const slots = hooks!.get(source.definition)!.programs, slot = Number(emission);
+      if (slots[slot]) return;
+      const label = `2D sprite hook ${source.definition.name}${emission ? ' with emission' : ''}`;
+      compile(label, quadVertex(emission), quadFragment(emission, undefined, source, sdr), program => {
+        gl.useProgram(program);
+        for (let i = 0; i < source.definition.textures.length; i++) {
+          gl.uniform1i(gl.getUniformLocation(program, source.definition.textures[i].name), i);
+          gl.bindSampler(i, sampler);
+        }
+        gl.useProgram(null);
+        slots[slot] = { program, words: gl.getUniformLocation(program, 'spriteWords[0]'), camera: gl.getUniformLocation(program, 'camera'),
+          derivativeY: gl.getUniformLocation(program, 'spriteDerivativeY') };
+      }, waits);
+    }
     if (hooks && hookDefs) {
       const { spriteHookGlsl } = await import('./sprite-hook-glsl.ts');
       for (const definition of hookDefs.values()) {
         const source = { definition, ...spriteHookGlsl(definition) };
-        hooks.set(definition, { source, programs: [hookProgram(source, false)] });
+        hooks.set(definition, { source, programs: [] });
+        compileHook(source, false, startup);
       }
     }
 
-    function shapeProgram() {
+    function compileShapes(waits: Promise<void>[]): void {
+      if (shape) return;
       const fragment = sdr ? SHAPE_GL_FRAGMENT
         .replace('out vec4 outColor;', 'layout(location = 0) out vec4 outColor;\nlayout(location = 1) out vec4 bloomEmission;')
         .replace('outColor = vec4(vTint.rgb * (1.0 + vStyle.w) * alpha, alpha);',
           'outColor = vec4(vTint.rgb * (1.0 + vStyle.w) * alpha, alpha);\n  bloomEmission = vec4(vTint.rgb * vStyle.w * alpha, alpha);')
         : SHAPE_GL_FRAGMENT;
-      const program = styleProgram('2D shapes', SHAPE_GL_VERTEX, fragment, 3);
-      return { ...program, camera: gl.getUniformLocation(program.program, 'uCamera'),
-        pixel: gl.getUniformLocation(program.program, 'uPixelWorld') };
+      compile('2D shapes', SHAPE_GL_VERTEX, fragment, program => {
+        shape = { program, array: instanceArray('2D shapes', 3), camera: gl.getUniformLocation(program, 'uCamera'),
+          pixel: gl.getUniformLocation(program, 'uPixelWorld') };
+      }, waits);
     }
 
-    const mapPrograms: Record<'float' | 'uint', ReturnType<typeof mapProgram>[]> = { float: [], uint: [] };
-    let emissive: ReturnType<typeof emissiveProgram> | undefined;
-    let shape: ReturnType<typeof shapeProgram> | undefined;
+    await Promise.all(startup);
+    gl.useProgram(null);
+    loading = 0;
 
     function pointQuadAttributes(base: number): void {
       gl.vertexAttribPointer(ORIGIN_AND_X, 4, gl.FLOAT, false, QUAD_BYTES, base);
@@ -343,8 +402,7 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
       },
       get lost() { return record.lost; },
       get gpuErrors() { return record.errorCount; },
-      // Every program is linked above; none is ever made during a frame.
-      lateCompiles: 0,
+      get lateCompiles() { return lateCompiles; },
       software: caps.isSoftware,
       get gpuPassMs() { return timer?.samples ? timer.ms : null; },
       get gpuSamples() { return timer?.samples ?? 0; },
@@ -362,19 +420,24 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
         return buffer;
       },
-      prepareColorMap(_scope, source, _map, _blends, emission) {
-        const kind = source.format === 'r16uint' ? 'uint' : 'float';
-        mapPrograms[kind][Number(emission)] ??= mapProgram(kind, emission);
-      },
+      // Maps and hooks bind at draw time; their programs compiled with the engine and the scene (prepareStyles).
+      prepareColorMap() {},
       releaseColorMap() {},
-      prepareSpriteHook(_scope, hook, _blends, emission) {
-        const state = hooks!.get(hook.definition)!;
-        if (emission) state.programs[1] ??= hookProgram(state.source, true);
-      },
+      prepareSpriteHook() {},
       releaseSpriteHook() {},
-      prepareStyles(_blendMask, emission, shapeBlendMask) {
-        if (emission) emissive ??= emissiveProgram();
-        if (shapeBlendMask) shape ??= shapeProgram();
+      prepareStyles({ emission, shapeBlends, maps }) {
+        const waits: Promise<void>[] = [];
+        loading++;
+        try {
+          if (emission) compileEmissive(waits);
+          if (maps & MAP_FLOAT) compileMap('float', emission, waits);
+          if (maps & MAP_UINT) compileMap('uint', emission, waits);
+          if (hooks && emission) for (const state of hooks.values()) compileHook(state.source, true, waits);
+          if (shapeBlends) compileShapes(waits);
+        } finally {
+          loading--;
+        }
+        return waits.length ? Promise.all(waits).then(() => undefined) : null;
       },
       draw(scene: DrawScene<GlTextureRecord, GlBuffer>, projection, upload, frame, destination, pixelWorld = 1) {
         // The drawing buffer can be smaller than the canvas attributes request.

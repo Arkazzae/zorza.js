@@ -15,13 +15,14 @@ function srgb(linear: number): number {
 
 async function main(): Promise<void> {
   const backend = (new URLSearchParams(location.search).get('backend') ?? 'auto') as BackendPreference;
-  const engine = await createEngine2D(canvas, { backend, onError: message => { harness.error = message; } });
+  const engine = await createEngine2D(canvas, { backend, renderTargets: true, onError: message => { harness.error = message; } });
   harness.backend = { selected: engine.backend };
   engine.resize(WIDTH, HEIGHT, 1);
   const scene = engine.createScene({
     spriteCapacity: 8, lineCapacity: 1, blendModes: ['add', 'multiply'], emission: true,
     shapeBatches: [{ capacity: 16, crisp: true }, { capacity: 1, layer: 1, crisp: true }],
   });
+  await scene.ready;
   const camera = engine.createCamera({ x: WIDTH / 2, y: HEIGHT / 2 });
   const texture = engine.createTexture({ width: 1, height: 1, data: Uint8Array.of(255, 255, 255, 255) });
   const add = (x: number, tint: Color2D, blend: 'alpha' | 'add' | 'multiply' = 'alpha', emission = 0) =>

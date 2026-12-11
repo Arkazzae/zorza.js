@@ -3,14 +3,14 @@
 // size, and teardown, context loss and a second engine on the same canvas leave nothing behind.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEngine2D } from '../../src/2d/engine.ts';
+import { createEngine2D, type EngineOptions2D } from '../../src/2d/engine.ts';
 import { QUAD_BYTES } from '../../src/2d/scene.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 
-async function rig(width = 64, height = 48, onError?: (message: string) => void) {
+async function rig(width = 64, height = 48, onError?: (message: string) => void, options: EngineOptions2D = {}) {
   const fake = createFakeGl();
   const canvas = new FakeCanvas(fake.gl, width, height);
-  const engine = await createEngine2D(canvas.canvas, { backend: 'webgl2', onError });
+  const engine = await createEngine2D(canvas.canvas, { backend: 'webgl2', onError, ...options });
   return { fake, canvas, engine };
 }
 
@@ -156,7 +156,7 @@ test('WebGL 2 2D: context loss is reported once, keeps the context restorable an
 });
 
 test('2D targets reject a feedback loop, retain their handle when resized and release every resource', async () => {
-  const { fake, engine } = await rig();
+  const { fake, engine } = await rig(64, 48, undefined, { renderTargets: true });
   const camera = engine.createCamera(), source = engine.createScene(), sink = engine.createScene();
   const start = engine.stats.targetBytes;
   const target = engine.createRenderTarget(17, 15);
@@ -183,7 +183,7 @@ test('2D targets reject a feedback loop, retain their handle when resized and re
 });
 
 test('capture waits asynchronously, supports concurrent captures, and reuses a completed target', async () => {
-  const { fake, engine } = await rig();
+  const { fake, engine } = await rig(64, 48, undefined, { renderTargets: true });
   const camera = engine.createCamera(), scene = engine.createScene();
   const options = { width: 15, height: 7 };
   const out = new Uint8Array(15 * 7 * 4);
@@ -210,7 +210,7 @@ test('capture waits asynchronously, supports concurrent captures, and reuses a c
 });
 
 test('capture awaiting a WebGL fence rejects on context loss', async () => {
-  const { fake, canvas, engine } = await rig();
+  const { fake, canvas, engine } = await rig(64, 48, undefined, { renderTargets: true });
   const scene = engine.createScene(), camera = engine.createCamera();
   const pending = engine.capture(scene, camera, { width: 10, height: 10 });
   fake.lost = true;
@@ -230,10 +230,13 @@ test('WebGL 2 data regions count bytes and convert padded offsets to source elem
   engine.writeTextureRegion(data, { x: 2, y: 1, width: 2, height: 2 }, new Uint16Array(12), { offset: 4, bytesPerRow: 8 });
   assert.deepEqual(fake.named('texSubImage2D').map(c => [c[3], c[4], c[7], c[8], c[10]]),
     [[2, 1, gl.RED_INTEGER, gl.UNSIGNED_SHORT, 2]]);
-  const scene = engine.createScene(), camera = engine.createCamera();
+  const scene = engine.createScene({ colorMaps: ['r16uint'] }), camera = engine.createCamera();
   assert.throws(() => scene.addSprite({ texture: data }), /data texture requires/);
   const palette = engine.createTexture({ width: 4, height: 1 });
   const map = { mode: 'index', palette } as const;
+  assert.throws(() => engine.createScene().addSprite({ texture: data, colorMap: map }), /colour maps over r16uint textures were not declared/);
+  assert.throws(() => engine.render(scene, camera), /still compiling/);
+  await scene.ready;
   const item1 = scene.addSprite({ texture: data, colorMap: map });
   const item2 = scene.addSprite({ texture: data, colorMap: map });
   engine.render(scene, camera);
@@ -261,4 +264,49 @@ test('2D chunked surface drops its page textures after its scene is destroyed', 
   assert.equal(engine.stats.textureBytes, originalTextureBytes);
   engine.destroy();
   assert.equal(fake.live.size, 0);
+});
+
+test('WebGL 2 2D compiles declared programs with the scene, never while drawing, and refuses undeclared features', async () => {
+  const { fake, engine } = await rig(64, 48, undefined, {
+    spriteHooks: [{ name: 'tinted', wgsl: 'fn sprite(i: SpriteHookIn) -> vec4f { return i.tint; }' }],
+  });
+  const camera = engine.createCamera();
+  assert.throws(() => engine.createRenderTarget(4, 4), /render targets and capture were not declared/);
+  await assert.rejects(engine.capture(engine.createScene(), camera, { width: 4, height: 4 }), /render targets and capture were not declared/);
+  assert.throws(() => engine.createScene({ colorMaps: ['rgba8'] }), /data texture formats/);
+  const linked = fake.named('linkProgram').length;
+  const plain = engine.createScene();
+  assert.equal(fake.named('linkProgram').length, linked, 'a scene that declares nothing compiles nothing');
+  engine.render(plain, camera);
+  const scene = engine.createScene({ emission: true, shapeBatches: [{ capacity: 2 }], colorMaps: ['r8', 'r16uint'] });
+  // Emissive quads, shapes, two colour maps and the emissive hook, handed to the driver as the scene is created.
+  assert.equal(fake.named('linkProgram').length, linked + 5);
+  const data = engine.createTexture({ width: 2, height: 2, format: 'r8' });
+  const palette = engine.createTexture({ width: 4, height: 1 });
+  assert.throws(() => engine.createChunkedSurface(plain, { width: 4, height: 4, tileSize: 4, format: 'rg8', colorMap: { mode: 'index', palette } }),
+    /colour maps over rg8 textures were not declared/);
+  scene.addSprite({ texture: data, colorMap: { mode: 'index', palette }, emission: 1 });
+  scene.addSprite({ texture: palette, hook: { name: 'tinted' } });
+  assert.throws(() => engine.render(scene, camera), /still compiling; await scene.ready/);
+  await scene.ready;
+  const again = engine.createScene({ emission: true, colorMaps: ['r16uint'] });
+  assert.equal(fake.named('linkProgram').length, linked + 5, 'a later scene reuses what earlier scenes compiled');
+  engine.render(again, camera);
+  fake.calls.length = 0;
+  engine.render(scene, camera);
+  engine.render(scene, camera);
+  assert.deepEqual(fake.named('linkProgram'), []);
+  assert.equal(engine.stats.lateCompiles, 0);
+  engine.destroy();
+  assert.equal(fake.live.size, 0);
+  assert.deepEqual(fake.misuse, []);
+});
+
+test('WebGL 2 2D drops programs still compiling when the engine is destroyed', async () => {
+  const { fake, engine } = await rig();
+  const scene = engine.createScene({ emission: true });
+  engine.destroy();
+  await assert.rejects(scene.ready, /destroyed/);
+  assert.equal(fake.live.size, 0);
+  assert.deepEqual(fake.misuse, []);
 });

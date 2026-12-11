@@ -52,7 +52,8 @@ export interface SpriteHookRecord<R extends TextureRecord> {
 }
 
 export interface SpriteHookBackend<R extends TextureRecord> {
-  prepareSpriteHook(scope: GpuMemory, hook: SpriteHookRecord<R>, blends: number, emission: boolean): void;
+  /** Binds a hook's textures and parameters; its pipeline variants compiled with the engine and the scene. */
+  prepareSpriteHook(scope: GpuMemory, hook: SpriteHookRecord<R>): void;
   releaseSpriteHook(scope: GpuMemory, hook: SpriteHookRecord<R>): void;
 }
 

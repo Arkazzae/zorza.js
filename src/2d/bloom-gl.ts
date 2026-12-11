@@ -1,6 +1,6 @@
 import { EngineError } from '../core/assert.ts';
 import { bloomMipSizes } from '../gpu/bloom-size.ts';
-import { linkProgram, type Gl } from '../gpu/gl.ts';
+import { dropProgram, finishPrograms, programsSettled, startProgram, type Gl, type StartedProgram } from '../gpu/gl.ts';
 import { createGlTexture, createMemory, releaseScope, type GlTexture, type GpuMemory } from '../gpu/resources.ts';
 import type { BloomConfig2D } from './bloom-options.ts';
 import {
@@ -25,7 +25,7 @@ interface BloomFrame {
   readonly attachments: WebGLFramebuffer[];
 }
 
-export function makeBloomGl2D(owner: Gl, mem: GpuMemory, config: BloomConfig2D) {
+export async function makeBloomGl2D(owner: Gl, mem: GpuMemory, config: BloomConfig2D) {
   const { gl } = owner;
   // The advertised extension must be enabled before attaching half-float colour.
   const hdr = owner.caps.floatColor && !config.forceSdr && gl.getExtension('EXT_color_buffer_float') !== null;
@@ -38,13 +38,8 @@ export function makeBloomGl2D(owner: Gl, mem: GpuMemory, config: BloomConfig2D) 
   let sampler: WebGLSampler | null = null;
   let strength = config.strength, radius = config.radius;
 
-  function link(label: string, source: string): WebGLProgram {
-    const program = linkProgram(gl, label, BLOOM_VERTEX_2D_GLSL, source);
-    programs.push(program);
-    gl.useProgram(program);
-    gl.uniform1i(gl.getUniformLocation(program, 'src'), 0);
-    return program;
-  }
+  // The four programs go to the driver together and are checked once it is done with them, at engine creation.
+  let started: StartedProgram[] = [];
 
   function deleteFrame(frame: BloomFrame): void {
     if (!owner.lost) for (const fbo of frame.attachments) gl.deleteFramebuffer(fbo);
@@ -100,18 +95,31 @@ export function makeBloomGl2D(owner: Gl, mem: GpuMemory, config: BloomConfig2D) 
   function deleteObjects(): void {
     for (const key of frames.keys()) remove(key);
     if (!owner.lost) {
+      for (const s of started) dropProgram(gl, s);
       for (const program of programs) gl.deleteProgram(program);
       if (sampler) gl.deleteSampler(sampler);
     }
+    started = [];
     programs.length = 0;
     sampler = null;
   }
 
   try {
-    const first = link('2D bloom first', BLOOM_FIRST_2D_GLSL);
-    const down = link('2D bloom down', BLOOM_DOWN_2D_GLSL);
-    const up = link('2D bloom up', BLOOM_UP_2D_GLSL);
-    const output = link('2D bloom present', BLOOM_PRESENT_2D_GLSL);
+    started = [
+      startProgram(gl, '2D bloom first', BLOOM_VERTEX_2D_GLSL, BLOOM_FIRST_2D_GLSL),
+      startProgram(gl, '2D bloom down', BLOOM_VERTEX_2D_GLSL, BLOOM_DOWN_2D_GLSL),
+      startProgram(gl, '2D bloom up', BLOOM_VERTEX_2D_GLSL, BLOOM_UP_2D_GLSL),
+      startProgram(gl, '2D bloom present', BLOOM_VERTEX_2D_GLSL, BLOOM_PRESENT_2D_GLSL),
+    ];
+    await programsSettled(gl, owner.caps.parallelCompile, started);
+    const batch = started;
+    started = [];
+    programs.push(...finishPrograms(gl, batch));
+    for (const program of programs) {
+      gl.useProgram(program);
+      gl.uniform1i(gl.getUniformLocation(program, 'src'), 0);
+    }
+    const [first, down, up, output] = programs;
     const glowStrength = gl.getUniformLocation(output, 'strength');
     const encodeSrgb = gl.getUniformLocation(output, 'encodeSrgb');
     gl.uniform1i(gl.getUniformLocation(output, 'bloom'), 1);

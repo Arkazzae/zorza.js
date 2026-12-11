@@ -2,7 +2,7 @@ import { fail } from '../core/assert.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
 import { finite32 } from './camera.ts';
 import type { Texture2D } from './scene.ts';
-import type { TextureFormat2D } from './texture-formats.ts';
+import { textureFormats2D, type TextureFormat2D } from './texture-formats.ts';
 
 interface Palette2D {
   /** An ordinary sRGB RGBA8 colour texture. */
@@ -36,11 +36,31 @@ export interface ColorMapRecord<R extends ColorMapTexture> {
 }
 
 export interface ColorMapBackend<R extends ColorMapTexture> {
-  prepareColorMap(scope: GpuMemory, source: R, map: ColorMapRecord<R>, blends: number, emission: boolean): void;
+  /** Binds a map's textures and words; its pipeline variants compiled with the scene that declared them. */
+  prepareColorMap(scope: GpuMemory, source: R, map: ColorMapRecord<R>): void;
   releaseColorMap(scope: GpuMemory, map: ColorMapRecord<R>): void;
 }
 
 const INDEX = 0, INDEX_RG = 1, RANGE_NEAREST = 2, RANGE_LINEAR = 3;
+
+/** Colour-map shader variants by how they read the source: bit 0 filters floats, bit 1 loads r16uint integers. */
+export const MAP_FLOAT = 1, MAP_UINT = 2;
+
+/** The variant bit a colour-mapped source of this format draws with. */
+export function colorMapSample(format: TextureFormat2D): number {
+  return format === 'r16uint' ? MAP_UINT : MAP_FLOAT;
+}
+
+/** Variant bits for a scene's declared colour-map source formats; each must be a data format. */
+export function colorMapSamples(formats: readonly TextureFormat2D[] | undefined): number {
+  if (formats === undefined) return 0;
+  if (!Array.isArray(formats) || (formats as readonly string[]).some(f => f === 'rgba8' || !Object.hasOwn(textureFormats2D, f))) {
+    fail('2D scene: colour maps take an array of data texture formats');
+  }
+  let bits = 0;
+  for (const format of formats) bits |= colorMapSample(format);
+  return bits;
+}
 
 export function createColorMapRecord<R extends ColorMapTexture>(
   map: ColorMap2D, format: TextureFormat2D, textures: ReadonlyMap<Texture2D, R>,

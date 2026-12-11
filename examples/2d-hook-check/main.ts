@@ -50,7 +50,7 @@ async function disabled(): Promise<void> {
     async function stock(surface: HTMLCanvasElement, hooks?: SpriteHookDesc2D[]) {
       pipelines = 0;
       const engine = await createEngine2D(surface, {
-        backend, ...(hooks && { spriteHooks: hooks }), onError: message => { throw new Error(message); },
+        backend, renderTargets: true, ...(hooks && { spriteHooks: hooks }), onError: message => { throw new Error(message); },
       });
       try {
         const startupPipelines = pipelines;
@@ -98,9 +98,10 @@ async function main(): Promise<void> {
     finish();
     return;
   }
-  const engine = await createEngine2D(canvas, { backend, spriteHooks, onError: message => { throw new Error(message); } });
+  const engine = await createEngine2D(canvas, { backend, spriteHooks, renderTargets: true, onError: message => { throw new Error(message); } });
   engine.resize(16, 8);
   const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 2, blendModes: ['add'], emission: true });
+  await scene.ready;
   const camera = engine.createCamera({ x: 8, y: 4 });
   const texture = engine.createTexture({ width: 2, height: 2, data: new Uint8Array([
     221, 12, 72, 220, 4, 140, 161, 255, 24, 200, 190, 160, 177, 80, 12, 112,

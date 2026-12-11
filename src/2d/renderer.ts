@@ -15,6 +15,19 @@ export interface RendererOptions2D {
   timestamps?: boolean;
   bloom?: BloomConfig2D;
   spriteHookDefinitions?: ReadonlyMap<string, SpriteHookDef2D>;
+  /** Render targets and capture were declared: their pipelines compile at creation. */
+  renderTargets?: boolean;
+}
+
+/** What a scene declared that selects pipeline variants. */
+export interface SceneStyles2D {
+  /** Bit per blend code (shapes.ts blendCode) of retained items; bit 0 (alpha) is always set. */
+  readonly blends: number;
+  readonly emission: boolean;
+  /** Bit per blend code of the scene's shape batches; zero without batches. */
+  readonly shapeBlends: number;
+  /** colorMapSamples bits (color-map.ts) of the colour-mapped source formats. */
+  readonly maps: number;
 }
 
 export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown> extends ColorMapBackend<R>, SpriteHookBackend<R> {
@@ -50,8 +63,12 @@ export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown
   releaseTexture(record: R): void;
   /** A quad buffer of `bytes` in the scene's scope (released with it). */
   createQuadBuffer(mem: GpuMemory, bytes: number): B;
-  /** Prepare only the extra pipelines a scene declares, before its first draw. */
-  prepareStyles(blendMask: number, emission: boolean, shapeBlendMask: number): void;
+  /**
+   * Starts compiling the variants a scene declared that no earlier engine or scene start compiled: its blend modes,
+   * emission, shape batches and colour maps, each for every declared hook, render targets and bloom. Called while a
+   * scene is created; the scene draws once the promise settles. Null when every variant it needs is compiled already.
+   */
+  prepareStyles(styles: SceneStyles2D): Promise<void> | null;
   /**
    * Clears the canvas to the scene's colour and draws its prepared batches; the first `upload` bytes of
    * scene.upload changed since the last draw of this scene. `frame` is the number this frame will have.

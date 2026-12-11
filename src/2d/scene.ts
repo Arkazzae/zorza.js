@@ -65,6 +65,8 @@ export interface SceneOptions2D {
   emission?: boolean;
   /** Fixed-capacity immediate batches, available in the same order on the scene. */
   shapeBatches?: readonly ShapeBatchOptions2D[];
+  /** Data formats of the textures the scene draws through colour maps. */
+  colorMaps?: readonly TextureFormat2D[];
   /** Clear color in linear RGB. Presentation is opaque. */
   clearColor?: readonly [r: number, g: number, b: number];
 }
@@ -72,6 +74,11 @@ export interface SceneOptions2D {
 /** Item handles are scoped to this scene. Higher layers draw later, then insertion order breaks ties. */
 export interface Scene2D {
   readonly destroyed: boolean;
+  /**
+   * Settles once the pipelines for the scene's declared features have compiled, and rejects if one failed. A scene
+   * can be filled meanwhile, and renders once it settles. It is settled at creation when nothing new had to compile.
+   */
+  readonly ready: Promise<void>;
   readonly shapeBatches: readonly ShapeBatch2D[];
   addSprite(options: SpriteOptions2D): number;
   /** Places the pivot and sets its clockwise angle in radians, preserving the sprite's current size. */
@@ -108,6 +115,8 @@ export interface ShapeStream2D<B> {
 }
 
 const NO_SHAPES: readonly ShapeBatch2D[] = Object.freeze([]);
+const NO_FORMATS: readonly TextureFormat2D[] = Object.freeze([]);
+const READY: Promise<void> = Promise.resolve();
 
 const WHITE: Color2D = [1, 1, 1, 1];
 const REGION = 6;
@@ -184,6 +193,10 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   quadBatches = 0;
   visible = 0;
   #destroyed = false;
+  #ready = READY;
+  #compiled = true;
+  #compileFailed = false;
+  #compileError: unknown;
   #dirty = true;
   readonly #bounds = new Float64Array(4);
   readonly #slots: IndexPool;
@@ -198,6 +211,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   readonly #creation: Float64Array;
   #hidden = 0;
   readonly #blendModes: number;
+  readonly #mapFormats: readonly TextureFormat2D[];
   readonly #effectBackend?: EffectBackend<R>;
   readonly #hookDefinitions?: ReadonlyMap<string, SpriteHookDef2D>;
   #effects: (RetainedEffect<R> | null)[] | null = null;
@@ -221,8 +235,10 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     textureLookup: ReadonlyMap<Texture2D, R>, white: R, onDestroy: (scene: DrawScene<R, B>) => void,
     blendModes = 1, emissionBuffer: B | null = null, shapeStream: ShapeStream2D<B> | null = null,
     effectBackend?: EffectBackend<R>, hookDefinitions?: ReadonlyMap<string, SpriteHookDef2D>,
+    mapFormats: readonly TextureFormat2D[] = NO_FORMATS,
   ) {
     const capacity = spriteCapacity + lineCapacity;
+    this.#mapFormats = mapFormats;
     this.mem = mem;
     this.buffer = buffer;
     this.clear = clear;
@@ -265,6 +281,33 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   }
 
   get destroyed(): boolean { return this.#destroyed; }
+
+  get ready(): Promise<void> { return this.#ready; }
+
+  /** Scene creation: the scene draws once `pending`, its pipeline compilation, settles. */
+  compileWith(pending: Promise<void> | null): void {
+    if (pending === null) return;
+    this.#compiled = false;
+    this.#ready = pending.then(() => { this.#compiled = true; }, (error: unknown) => {
+      this.#compileFailed = true;
+      this.#compileError = error;
+      throw error;
+    });
+    // A caller that never awaits ready learns of a failure from render instead (checkCompiled).
+    this.#ready.catch(() => {});
+  }
+
+  /** Colour-map variants compile with the scene, for the data formats it declared; other formats have none. */
+  checkColorMap(format: TextureFormat2D): void {
+    if (format !== 'rgba8' && !this.#mapFormats.includes(format)) fail(`2D scene: colour maps over ${format} textures were not declared`);
+  }
+
+  /** Before drawing: fails while the scene's pipelines compile, and rethrows their compile error. */
+  checkCompiled(): void {
+    if (this.#compiled) return;
+    if (this.#compileFailed) throw this.#compileError;
+    fail('2D scene: its pipelines are still compiling; await scene.ready before rendering it');
+  }
 
   get drawCalls(): number {
     let count = this.quadBatches;
@@ -373,16 +416,17 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     if (!bySource) this.#effectCache.set(definition, bySource = new WeakMap());
     let retained = bySource.get(texture);
     if (!retained) {
-      const emission = this.emissionBuffer !== null;
       let effect: SpriteEffect<R>;
       if ('mode' in definition) {
-        effect = createColorMapRecord(definition, texture.format ?? 'rgba8', this.#textureLookup);
-        this.#effectBackend?.prepareColorMap(this.mem, texture, effect, this.#blendModes, emission);
+        const format = texture.format ?? 'rgba8';
+        effect = createColorMapRecord(definition, format, this.#textureLookup);
+        this.checkColorMap(format);
+        this.#effectBackend?.prepareColorMap(this.mem, texture, effect);
         effect.palette.users++;
         if (effect.emission) effect.emission.users++;
       } else {
         effect = createSpriteHookRecord(definition, texture, this.#hookDefinitions, this.#textureLookup);
-        this.#effectBackend?.prepareSpriteHook(this.mem, effect, this.#blendModes, emission);
+        this.#effectBackend?.prepareSpriteHook(this.mem, effect);
         for (let i = 1; i < effect.textures.length; i++) effect.textures[i].users++;
       }
       retained = { definition, source: texture, effect, users: 0 };

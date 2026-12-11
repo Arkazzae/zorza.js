@@ -72,7 +72,8 @@ export async function plane({ canvas, backend, mode, width, height, scene: workl
   }
   const engine = await createEngine2D(canvas, { backend, onError: message => { throw new Error(message); } });
   engine.resize(width, height);
-  const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 1 });
+  const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 1, colorMaps: ['rg8'] });
+  await scene.ready;
   const camera = engine.createCamera({ x: width / 2, y: height / 2 });
   const palette = engine.createTexture({ width: 4, height: 1, data: PALETTE });
   const colorMap = { palette, mode: 'index' } as const;

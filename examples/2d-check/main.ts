@@ -26,7 +26,7 @@ function blend(layers: [number, number, number, number][]): number[] {
 }
 
 async function main(): Promise<void> {
-  const engine = await createEngine2D(canvas, { backend, onError: (m) => { throw new Error(m); } });
+  const engine = await createEngine2D(canvas, { backend, renderTargets: true, onError: (m) => { throw new Error(m); } });
   const timing = new URLSearchParams(location.search).get('timings');
   if (timing === 'engine' || timing === 'canvas2d') {
     harness.stats.cameraTiming = await timeCameras(engine, canvas, timing);

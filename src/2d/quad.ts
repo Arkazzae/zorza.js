@@ -63,7 +63,8 @@ export async function createQuadPipeline(
   pipeline: GPURenderPipeline;
   frameLayout: GPUBindGroupLayout;
   textureLayout: GPUBindGroupLayout;
-  variant(output: GPUTextureFormat, mode: number, emission: boolean, map?: MapSample2D, hook?: GpuHookPipeline2D): GPURenderPipeline;
+  /** Starts compiling a variant off the main thread; only engine and scene creation may call it (lateCompiles). */
+  variant(output: GPUTextureFormat, mode: number, emission: boolean, map?: MapSample2D, hook?: GpuHookPipeline2D): Promise<GPURenderPipeline>;
 }> {
   const frameLayout = bindGroupLayout(cache, '2d frame', [
     { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform', minBindingSize: 16 } },
@@ -98,8 +99,7 @@ export async function createQuadPipeline(
   }
   const [pipeline] = await Promise.all([renderPipeline(cache, `2d quads ${format}`, descriptor(format, 0, false)), shaderChecks(cache)]);
   return { pipeline, frameLayout, textureLayout, variant(output, mode, emission, map, hook) {
-    cache.pipelineCount++;
-    return cache.device.createRenderPipeline({ ...descriptor(output, mode, emission, map, hook),
-      label: `2d quads ${output} blend ${mode}${emission ? ' emissive' : ''}${hook ? ` hook ${hook.definition.name}` : map ? ` ${map} colour map` : ''}` });
+    const label = `2d quads ${output} blend ${mode}${emission ? ' emissive' : ''}${hook ? ` hook ${hook.definition.name}` : map ? ` ${map} colour map` : ''}`;
+    return renderPipeline(cache, label, descriptor(output, mode, emission, map, hook));
   } };
 }

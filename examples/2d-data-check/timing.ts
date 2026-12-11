@@ -55,7 +55,9 @@ export async function timeData(canvas: HTMLCanvasElement, backend: BackendPrefer
     const camera = engine.createCamera({ x: width / 2, y: height / 2 });
     observedBackend = engine.backend;
     if (sampleGpu) stats = engine.stats;
-    const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 1 });
+    const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 1, ...(mode === 'map' && { colorMaps: ['rg8'] as const }) });
+    // The 0.6.0 engine has no scene.ready; awaiting undefined is a no-op there.
+    await scene.ready;
     if (mode === 'map') {
       const texture = engine.createTexture({ width, height, format: 'rg8' });
       const colors = engine.createTexture({ width: 256, height: 32, data: palette });

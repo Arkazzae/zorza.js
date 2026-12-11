@@ -19,14 +19,16 @@ async function main(): Promise<void> {
     requestAnimationFrame(tick);
     return;
   }
-  const engine = await createEngine2D(canvas, { backend, onError: message => { throw new Error(message); } });
+  const engine = await createEngine2D(canvas, { backend, renderTargets: true, onError: message => { throw new Error(message); } });
   engine.resize(width, height);
   check('requested backend and all format capabilities', engine.backend === backend && Object.values(engine.textureFormats).every(Boolean), { backend });
-  const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 1 });
+  const colorMaps: TextureFormat2D[] = ['r8', 'rg8', 'r16uint', 'r32float'];
+  const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 1, colorMaps });
   const camera = engine.createCamera({ x: width / 2, y: height / 2 });
   const palette = engine.createTexture({ width: 4, height: 2, data: paletteWords });
   const emissionPalette = engine.createTexture({ width: 4, height: 2, format: 'r8', data: new Uint8Array([0, 0, 0, 0, 0, 0, 128, 0]) });
-  const brighter = engine.createScene({ lineCapacity: 0, spriteCapacity: 1, emission: true });
+  const brighter = engine.createScene({ lineCapacity: 0, spriteCapacity: 1, emission: true, colorMaps: ['rg8'] });
+  await Promise.all([scene.ready, brighter.ready]);
   const sameSize = { width, height };
   const maxDiffs: Record<string, number> = {};
   async function fixture(
