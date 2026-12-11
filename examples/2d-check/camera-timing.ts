@@ -5,28 +5,33 @@ import { A_DEPTH, A_VISIBLE, A_X, A_Y, ANCHOR_FIELDS, addWorldAnchor, createAnch
 const width = 391, height = 739, dpr = 1.35;
 const bounds = { x: 0, y: 0, width: 448, height: 252 };
 const fit: CameraFitOptions2D = { mode: 'cover' };
-const steps = 60, laps = 120, samples = 15;
+export const cameraSweepSteps = 60;
+const steps = cameraSweepSteps, laps = 120, samples = 15;
 
-/** Compare 500 equivalent projections over a portrait zoom sweep at fractional DPR. */
-export async function timeCameras(engine: Engine2D, canvas: HTMLCanvasElement, timed?: 'engine' | 'canvas2d'): Promise<object> {
+/** Reuse the native timing workload when profiling the camera and projection. */
+export function createCameraSweep(engine: Engine2D, canvas: HTMLCanvasElement) {
   engine.resize(width, height, dpr);
-  const a = createAnchors(500), camera = engine.createCamera(), reference = createAnchors(500);
-  for (let i = 0; i < 500; i++) {
-    addWorldAnchor(a, i * 19 % bounds.width, i * 17 % bounds.height, 0);
-    addWorldAnchor(reference, i * 19 % bounds.width, i * 17 % bounds.height, 0);
-  }
+  const anchors = createAnchors(500), camera = engine.createCamera();
+  for (let i = 0; i < 500; i++) addWorldAnchor(anchors, i * 19 % bounds.width, i * 17 % bounds.height, 0);
   const pointerX = width * 0.63, pointerY = height * 0.71;
   const zooms = Float64Array.from({ length: steps }, (_, i) => 2.95 + i * 0.075);
-  const viewport = document.createElement('div');
-  viewport.style.cssText = 'position:absolute; transform-origin:0 0';
-  document.body.append(viewport);
-
   function engineStep(step: number): void {
     if (step === 0) engine.fitCamera(camera, bounds, fit);
     engine.zoomCameraAt(camera, pointerX, pointerY, zooms[step]);
     engine.clampCamera(camera, bounds);
-    projectAnchors2D(a, camera, width, height, canvas.width, canvas.height);
+    projectAnchors2D(anchors, camera, width, height, canvas.width, canvas.height);
   }
+  return { anchors, engineStep, pointerX, pointerY, zooms };
+}
+
+/** Compare 500 equivalent projections over a portrait zoom sweep at fractional DPR. */
+export async function timeCameras(engine: Engine2D, canvas: HTMLCanvasElement, timed?: 'engine' | 'canvas2d'): Promise<object> {
+  const { anchors: a, engineStep, pointerX, pointerY, zooms } = createCameraSweep(engine, canvas);
+  const reference = createAnchors(500);
+  for (let i = 0; i < 500; i++) addWorldAnchor(reference, i * 19 % bounds.width, i * 17 % bounds.height, 0);
+  const viewport = document.createElement('div');
+  viewport.style.cssText = 'position:absolute; transform-origin:0 0';
+  document.body.append(viewport);
 
   let scale = 1, x = 0, y = 0;
   function cssStep(step: number): void {
