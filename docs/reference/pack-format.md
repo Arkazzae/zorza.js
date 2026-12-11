@@ -40,6 +40,8 @@ A mesh with application vertex attributes (`--attribute`) lists them in `attribu
 
 ## Compatibility for density volumes
 
+Density volumes are not qualified in 0.7.0 ([Volumetric media](api/engine-and-scene.md#volumetric-media)), and their section may change in a later minor release.
+
 The reader still accepts earlier packs. Building without density sidecars omits the `volumes` table. A 0.6.0 reader rejects packs with a `volume` section as an unsupported section kind, so keep density in its own pack when sharing a geometry pack with a 0.6.0 consumer. Current readers validate the table against the decoded section size. The packer applies the slice predictor when it saves space after compression. Raw sections and earlier DEFLATE sections keep their original byte layout. `await pack.volume(name)` reverses the predictor and returns `{ size, density }` for a scene's volume declaration.
 
 ## Texture variants
