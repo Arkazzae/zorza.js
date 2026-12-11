@@ -17,7 +17,9 @@ The 135-row queue collects release-machine evidence. Completing the queue can st
 - The queue checks the installed comparator versions against the pinned lock and version manifest. It verifies those identities again before each row. Volume comparisons reject changes in the browser or hardware between lanes.
 - The volume report distinguishes unmatched Godrays quality and WebGL 2 cost coverage. Volume lanes report first draw and a separate 72-interval capped window, with the original GPU timing and cold-transfer scopes preserved.
 
-Existing complete raw R1 groups can be remerged when the measured engine, browser and harness inputs match. The existing queue progress pins the checkout revision and cannot be resumed in place under a different revision. Rejudge F2 and the affected browser A/A results from their original complete raw lanes where available. Do not copy previous summary verdicts. The live `cb7df3c` run had no completed group at the audit snapshot.
+Existing complete raw R1 groups can be remerged when the measured engine, browser and harness inputs match. Queue progress pins the checkout revision. Rejudge F2 and the affected browser A/A results from their original complete raw lanes where available.
+
+On 11 December the Mac run `m5-070-cb7df3c` ended while waiting between launches. Its first scene retained 13 raw attempts, including 11 clean launches and two rejected for foreground CPU use. These cover part of the first 16-launch repetition. The local `render/raw/runs.json` has SHA-256 `8cb2ddc18275bd2bf030b6fe159a60bfbeed5e68dfa097f3dfeb8fd90734c90c`. The new run `m5-070-e8dee01` started a fresh calibration against the same `v0.6.0` tag with Chrome 158.0.8127.36. Its candidate includes the GI shader correction and its runner can retain complete repetitions across quiet windows. [Resume and calibration rules](qualification-070.md)
 
 ## Remaining release decisions
 
