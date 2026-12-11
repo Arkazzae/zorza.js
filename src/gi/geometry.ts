@@ -137,6 +137,27 @@ function hitsBox(boxes: Float64Array, box: number, x: number, y: number, z: numb
   return Math.max(near, dz > 0 ? a : b) <= Math.min(far, dz > 0 ? b : a);
 }
 
+/**
+ * Whether the ray's interval from its minimum distance to `bound[0]` meets the root box of `mesh` placed at the pose
+ * stored in `poses` (position at `offset`, rotation at `offset + 3`). The arithmetic is trace's own root test at that
+ * pose, bit for bit, so a false result proves that trace would skip the mesh for any closest distance up to the bound.
+ * The bound comes in an array because a double argument is boxed when V8 does not inline the call.
+ */
+export function crossesMeshBox(mesh: DiffuseMesh, poses: Float64Array, offset: number, rotated: boolean,
+  ray: Float64Array, bound: Float64Array): boolean {
+  const dx = ray[3], dy = ray[4], dz = ray[5], far = bound[0];
+  const x = ray[0] - poses[offset], y = ray[1] - poses[offset + 1], z = ray[2] - poses[offset + 2];
+  if (!rotated) return hitsBox(mesh.tree.nodeBox, 0, x, y, z, dx, dy, dz, ray[7], far);
+  const r = offset + 3;
+  return hitsBox(mesh.tree.nodeBox, 0,
+    poses[r] * x + poses[r + 3] * y + poses[r + 6] * z,
+    poses[r + 1] * x + poses[r + 4] * y + poses[r + 7] * z,
+    poses[r + 2] * x + poses[r + 5] * y + poses[r + 8] * z,
+    poses[r] * dx + poses[r + 3] * dy + poses[r + 6] * dz,
+    poses[r + 1] * dx + poses[r + 4] * dy + poses[r + 7] * dz,
+    poses[r + 2] * dx + poses[r + 5] * dy + poses[r + 8] * dz, ray[7], far);
+}
+
 /** Reusable closest-hit traversal. Rigid transforms preserve the distance along the ray. */
 export class DiffuseRayQuery {
   readonly #stack = new Int32Array(64);
@@ -180,6 +201,36 @@ export class DiffuseRayQuery {
       }
     }
     return this.mesh !== -1;
+  }
+
+  /**
+   * Sets the result to a closest hit found earlier by trace on the same ray, with the mesh at the same pose. The local
+   * ray and the triangle's distance use trace's arithmetic in the same order, so the distance has the same bits.
+   */
+  replay(meshes: readonly DiffuseMesh[], ray: Float64Array, mesh: number, triangle: number, front: boolean): void {
+    const item = meshes[mesh], p = item.position, r = item.rotation;
+    const x0 = ray[0] - p[0], y0 = ray[1] - p[1], z0 = ray[2] - p[2];
+    let x = x0, y = y0, z = z0, dx = ray[3], dy = ray[4], dz = ray[5];
+    if (item.rotated) {
+      x = r[0] * x0 + r[3] * y0 + r[6] * z0;
+      y = r[1] * x0 + r[4] * y0 + r[7] * z0;
+      z = r[2] * x0 + r[5] * y0 + r[8] * z0;
+      const wx = ray[3], wy = ray[4], wz = ray[5];
+      dx = r[0] * wx + r[3] * wy + r[6] * wz;
+      dy = r[1] * wx + r[4] * wy + r[7] * wz;
+      dz = r[2] * wx + r[5] * wy + r[8] * wz;
+    }
+    const triangles = item.triangles, offset = triangle * 9;
+    const ax = triangles[offset + 3], ay = triangles[offset + 4], az = triangles[offset + 5];
+    const bx = triangles[offset + 6], by = triangles[offset + 7], bz = triangles[offset + 8];
+    const px = dy * bz - dz * by;
+    const py = dz * bx - dx * bz;
+    const pz = dx * by - dy * bx;
+    const det = ax * px + ay * py + az * pz;
+    const sx = x - triangles[offset], sy = y - triangles[offset + 1], sz = z - triangles[offset + 2];
+    const qx = sy * az - sz * ay, qy = sz * ax - sx * az, qz = sx * ay - sy * ax;
+    this.distance = (bx * qx + by * qy + bz * qz) / det;
+    this.mesh = mesh; this.triangle = triangle; this.front = front;
   }
 
   #visit(mesh: DiffuseMesh, local: Float64Array, any: boolean): boolean {

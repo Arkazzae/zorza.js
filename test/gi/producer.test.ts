@@ -115,7 +115,9 @@ test('direct visibility blocks bounce lighting without obscuring the probe-facin
   assert.equal(channel(withBlocker.grid.irradiance, 0, 3, 0), 0);
   const update = withBlocker.update(3);
   assert.deepEqual({ start: update.start, count: update.count, complete: update.complete }, { start: 0, count: 3, complete: false });
-  assert.ok(update.rays >= 3 * 1024 && update.rays <= 6 * 1024);
+  // The cache retraces only the rays the moved blocker had stopped (about half) and lights every floor hit with one
+  // shadow ray: about 3 × 1024 queries, where an uncached solve of the same probes makes about 4.6k.
+  assert.ok(update.rays >= 3 * 1024 * 0.9 && update.rays <= 3 * 1024 * 1.1, `${update.rays}`);
   assert.ok(channel(withBlocker.grid.irradiance, 0, 3, 0) > 0.76);
   assert.equal(channel(withBlocker.grid.irradiance, 3, 3, 0), 0);
   withBlocker.update(4);

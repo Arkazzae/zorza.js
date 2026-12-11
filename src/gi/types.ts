@@ -51,6 +51,7 @@ export interface DiffuseGiUpdate {
   readonly start: number;
   readonly count: number;
   readonly complete: boolean;
+  /** Ray queries traced: primary rays whose cached hit could not be reused, plus shadow rays. */
   readonly rays: number;
 }
 
