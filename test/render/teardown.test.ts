@@ -378,6 +378,8 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
       clearColor: [[], { check: (v) => (v as Float64Array).length === 3 }], fog: [[], { returns: null }], particles: [[], { returns: null }], maxInstances: [[], { check: (v) => typeof v === 'number' }],
       writeVolume: [[0, new Uint8Array(1)], { throws: true }],
       volumeCaps: [[], { returns: null }],
+      irradianceGridCaps: [[], { returns: null }],
+      updateIrradianceGrid: [[{ irradiance: new Float32Array(18) }], { throws: true }],
       writeVolumeRegion: [[0, new Uint8Array(1), { x: 0, y: 0, z: 0, width: 1, height: 1, depth: 1 }], { throws: true }],
       setVolumePose: [[0, { position: [1, 0, 0], halfSize: [1, 1, 1] }], { throws: true }],
       setVolumeMedium: [[0, { scattering: [1, 1, 1], extinction: 1 }], { throws: true }],
