@@ -157,6 +157,24 @@ async function thinFeatureFixture(engine: Engine, size: VolumeDesc['size']): Pro
   scene.destroy();
 }
 
+// A fade scene's first frames on an engine with its volume out of view: the pass clears the coverage while no volume
+// has marched, so the scene depth is not readable yet below the high tier with TAA off. A bind group over it would
+// fail validation (the final GPU error check).
+async function fadeOutOfViewFixture(engine: Engine, size: VolumeDesc['size']): Promise<void> {
+  const shape = box(0.65, 0.65, 0.02);
+  const scene = await engine.createScene({
+    meshes: [buildMesh({ name: 'sprite', positions: shape.positions, indices: shape.indices, normals: shape.normals })],
+    materials: [{ name: 'blue blend', unlit: true, baseColorFactor: [0, 0, 0.8, 0.65], alphaMode: 'blend', volumeFade: true }],
+  }, {
+    volumes: [{ size, position: [0, 0, 40], halfSize: [1, 1, 1], density: new Uint8Array(size.width * size.height * size.depth).fill(210),
+      medium: { scattering: [0, 0, 0], extinction: 0.6, emission: [0.5, 0, 0] } }],
+  });
+  scene.spawn(0, { position: [0, 0, 0] });
+  const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 20 });
+  for (let frame = 0; frame < 2; frame++) engine.frame(scene, camera, frame * 16);
+  scene.destroy();
+}
+
 async function glassFixture(engine: Engine, size: VolumeDesc['size']): Promise<void> {
   const shape = box(1, 1, 0.02);
   const paneMaterial = (roughnessFactor: number) => ({
@@ -319,6 +337,8 @@ async function main(): Promise<void> {
   engine.post.renderScale = 1;
   engine.post.taa = params.has('taa');
   const size = { width: 7, height: 5, depth: 3 };
+  // Before any volume marches on this engine.
+  if (params.has('fade')) await fadeOutOfViewFixture(engine, size);
   const fog: VolumeDesc = { size, position: [0, 0, 0], halfSize: [1, 1, 1], medium: {
     scattering: [0, 0, 0], extinction: 1, emission: [0.6, 0.1, 0.03],
   } };
