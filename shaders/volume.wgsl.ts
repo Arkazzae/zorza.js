@@ -171,39 +171,58 @@ struct Result {
   let count = u32(volume.march.x);
   let ds = (exit - entry) / f32(count);
   let dither = fract(52.9829189 * fract(dot(pixel.xy, vec2f(0.06711056, 0.00583715)) + volume.march.z));
-  let g = volume.emission.w;
-  let mu = dot(rayDirection, volume.sunDirection.xyz);
-  let phase = (1.0 - g * g) * 0.0795774715 / pow(max(1e-6, 1.0 + g * g - 2.0 * g * mu), 1.5);
-  let sun = volume.sunColor.xyz * phase;
-  let sunBox = (volume.worldToBox * vec4f(volume.sunDirection.xyz, 0.0)).xyz;
-  var ambient = vec3f(0.0);
-  if (volume.ambient.w > 0.0) { ambient = textureSampleLevel(ambientCube, linearClamp, -rayDirection, 0.0).rgb; }
   var scatter = vec3f(0.0);
   var transmittance = 1.0;
-  ${shadows ? 'var sceneShadow = 1.0; let shadowInterval = max(1u, count / 8u);' : ''}
-  ${localLights ? 'var local = vec3f(0.0); let lightInterval = max(1u, count / max(1u, u32(volume.march.y)));' : ''}
-  for (var i = 0u; i < count; i++) {
-    let t = entry + ds * (f32(i) + dither);
-    let boxPoint = boxOrigin + boxDirection * t;
-    let worldPoint = origin + rayDirection * t;
-    ${updateShadow}${updateLocal}
-    let densitySample = sampleDensity(boxPoint, worldPoint);
-    if (densitySample <= 0.0) { continue; }
-    let sigma = densitySample * volume.scattering.w;
-    let stepTransmittance = exp(-sigma * ds);
-    var illumination = ambient${localLights ? ' + local' : ''};
-    if (volume.sunDirection.w > 0.0) {
-      illumination += sun * sunTransmission(boxPoint, sunBox, worldPoint)${shadows ? " * sceneShadow" : ""};
+  // With constant emission-to-extinction ratio, Beer–Lambert contributions telescope.
+  // Retain the same jittered samples and opacity cutoff as the general transport loop.
+  // Small nonzero extinction keeps the general loop’s near-transparent step approximation.
+  if (all(volume.scattering.xyz == vec3f(0.0)) && volume.fog.w == 0.0
+      && (volume.scattering.w == 0.0 || volume.scattering.w >= 0.01)) {
+    var densityDistance = 0.0;
+    for (var i = 0u; i < count; i++) {
+      let t = entry + ds * (f32(i) + dither);
+      densityDistance += sampleDensity(boxOrigin + boxDirection * t, origin + rayDirection * t) * ds;
+      if (densityDistance * volume.scattering.w > 6.907755) { break; }
     }
-    let source = volume.scattering.xyz * illumination * sigma + volume.emission.xyz * densitySample;
-    var integral = ds;
-    if (sigma > 1e-5) { integral = (1.0 - stepTransmittance) / sigma; }
-    let viewDepth = volume.march.w + t * dot(rayDirection, volume.cameraForward.xyz);
-    let fogDepth = viewDepth * volume.fog.w;
-    let fogWeight = 1.0 - exp(-fogDepth * fogDepth);
-    scatter += transmittance * mix(source * integral, volume.fog.xyz * (1.0 - stepTransmittance), fogWeight);
-    transmittance *= stepTransmittance;
-    if (transmittance < 0.001) { break; }
+    transmittance = exp(-densityDistance * volume.scattering.w);
+    if (volume.scattering.w > 0.0) {
+      scatter = volume.emission.xyz * ((1.0 - transmittance) / volume.scattering.w);
+    } else {
+      scatter = volume.emission.xyz * densityDistance;
+    }
+  } else {
+    let g = volume.emission.w;
+    let mu = dot(rayDirection, volume.sunDirection.xyz);
+    let phase = (1.0 - g * g) * 0.0795774715 / pow(max(1e-6, 1.0 + g * g - 2.0 * g * mu), 1.5);
+    let sun = volume.sunColor.xyz * phase;
+    let sunBox = (volume.worldToBox * vec4f(volume.sunDirection.xyz, 0.0)).xyz;
+    var ambient = vec3f(0.0);
+    if (volume.ambient.w > 0.0) { ambient = textureSampleLevel(ambientCube, linearClamp, -rayDirection, 0.0).rgb; }
+    ${shadows ? 'var sceneShadow = 1.0; let shadowInterval = max(1u, count / 8u);' : ''}
+    ${localLights ? 'var local = vec3f(0.0); let lightInterval = max(1u, count / max(1u, u32(volume.march.y)));' : ''}
+    for (var i = 0u; i < count; i++) {
+      let t = entry + ds * (f32(i) + dither);
+      let boxPoint = boxOrigin + boxDirection * t;
+      let worldPoint = origin + rayDirection * t;
+      ${updateShadow}${updateLocal}
+      let densitySample = sampleDensity(boxPoint, worldPoint);
+      if (densitySample <= 0.0) { continue; }
+      let sigma = densitySample * volume.scattering.w;
+      let stepTransmittance = exp(-sigma * ds);
+      var illumination = ambient${localLights ? ' + local' : ''};
+      if (volume.sunDirection.w > 0.0) {
+        illumination += sun * sunTransmission(boxPoint, sunBox, worldPoint)${shadows ? " * sceneShadow" : ""};
+      }
+      let source = volume.scattering.xyz * illumination * sigma + volume.emission.xyz * densitySample;
+      var integral = ds;
+      if (sigma > 1e-5) { integral = (1.0 - stepTransmittance) / sigma; }
+      let viewDepth = volume.march.w + t * dot(rayDirection, volume.cameraForward.xyz);
+      let fogDepth = viewDepth * volume.fog.w;
+      let fogWeight = 1.0 - exp(-fogDepth * fogDepth);
+      scatter += transmittance * mix(source * integral, volume.fog.xyz * (1.0 - stepTransmittance), fogWeight);
+      transmittance *= stepTransmittance;
+      if (transmittance < 0.001) { break; }
+    }
   }
   let color = vec4f(scatter, 1.0 - transmittance);
   ${coverage ? `let scale = dot(rayDirection, volume.cameraForward.xyz);

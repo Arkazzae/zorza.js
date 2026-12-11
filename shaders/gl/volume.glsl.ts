@@ -117,34 +117,48 @@ void main() {
   float ds = (exit - entry) / float(count);
   vec2 noisePixel = vec2(gl_FragCoord.x, size.w - gl_FragCoord.y);
   float dither = fract(52.9829189 * fract(dot(noisePixel, vec2(0.06711056, 0.00583715)) + march.z));
-  float g = emission.w, mu = dot(rayDirection, sunDirection.xyz);
-  float phase = (1.0 - g * g) * 0.0795774715 / pow(max(1e-6, 1.0 + g * g - 2.0 * g * mu), 1.5);
-  vec3 sun = sunColor.xyz * phase;
-  vec3 sunBox = (worldToBox * vec4(sunDirection.xyz, 0.0)).xyz;
-  vec3 ambientLight = ambient.w > 0.0 ? textureLod(ambientCube, -rayDirection, 0.0).rgb : vec3(0.0);
   vec3 scatter = vec3(0.0);
   float transmittance = 1.0;
-  ${shadows ? 'float sceneShadow = 1.0; int shadowInterval = max(1, count / 8);' : ''}
-  ${localLights ? 'vec3 local = vec3(0.0); int lightInterval = max(1, count / max(1, int(march.y)));' : ''}
-  for (int i = 0; i < count; i++) {
-    float t = entry + ds * (float(i) + dither);
-    vec3 boxPoint = boxOrigin + boxDirection * t;
-    vec3 worldPoint = origin + rayDirection * t;
-    ${updateShadow}
-    ${localLights ? 'if (i % lightInterval == 0) local = volumeLocalLights(worldPoint, rayDirection, g);' : ''}
-    float densitySample = sampleDensity(boxPoint, worldPoint);
-    if (densitySample <= 0.0) continue;
-    float sigma = densitySample * scattering.w;
-    float stepTransmittance = exp(-sigma * ds);
-    vec3 illumination = ambientLight${localLights ? ' + local' : ''};
-    if (sunDirection.w > 0.0) illumination += sun * sunTransmission(boxPoint, sunBox, worldPoint)${shadows ? " * sceneShadow" : ""};
-    vec3 source = scattering.xyz * illumination * sigma + emission.xyz * densitySample;
-    float integral = sigma > 1e-5 ? (1.0 - stepTransmittance) / sigma : ds;
-    float fogDistance = (march.w + t * dot(rayDirection, cameraForward.xyz)) * fog.w;
-    float fogWeight = 1.0 - exp(-fogDistance * fogDistance);
-    scatter += transmittance * mix(source * integral, fog.xyz * (1.0 - stepTransmittance), fogWeight);
-    transmittance *= stepTransmittance;
-    if (transmittance < 0.001) break;
+  // The emissive-only integral telescopes while keeping the general path's sample positions.
+  // Small nonzero extinction keeps the general loop's near-transparent step approximation.
+  if (all(equal(scattering.xyz, vec3(0.0))) && fog.w == 0.0
+      && (scattering.w == 0.0 || scattering.w >= 0.01)) {
+    float densityDistance = 0.0;
+    for (int i = 0; i < count; i++) {
+      float t = entry + ds * (float(i) + dither);
+      densityDistance += sampleDensity(boxOrigin + boxDirection * t, origin + rayDirection * t) * ds;
+      if (densityDistance * scattering.w > 6.907755) break;
+    }
+    transmittance = exp(-densityDistance * scattering.w);
+    scatter = emission.xyz * (scattering.w > 0.0 ? (1.0 - transmittance) / scattering.w : densityDistance);
+  } else {
+    float g = emission.w, mu = dot(rayDirection, sunDirection.xyz);
+    float phase = (1.0 - g * g) * 0.0795774715 / pow(max(1e-6, 1.0 + g * g - 2.0 * g * mu), 1.5);
+    vec3 sun = sunColor.xyz * phase;
+    vec3 sunBox = (worldToBox * vec4(sunDirection.xyz, 0.0)).xyz;
+    vec3 ambientLight = ambient.w > 0.0 ? textureLod(ambientCube, -rayDirection, 0.0).rgb : vec3(0.0);
+    ${shadows ? 'float sceneShadow = 1.0; int shadowInterval = max(1, count / 8);' : ''}
+    ${localLights ? 'vec3 local = vec3(0.0); int lightInterval = max(1, count / max(1, int(march.y)));' : ''}
+    for (int i = 0; i < count; i++) {
+      float t = entry + ds * (float(i) + dither);
+      vec3 boxPoint = boxOrigin + boxDirection * t;
+      vec3 worldPoint = origin + rayDirection * t;
+      ${updateShadow}
+      ${localLights ? 'if (i % lightInterval == 0) local = volumeLocalLights(worldPoint, rayDirection, g);' : ''}
+      float densitySample = sampleDensity(boxPoint, worldPoint);
+      if (densitySample <= 0.0) continue;
+      float sigma = densitySample * scattering.w;
+      float stepTransmittance = exp(-sigma * ds);
+      vec3 illumination = ambientLight${localLights ? ' + local' : ''};
+      if (sunDirection.w > 0.0) illumination += sun * sunTransmission(boxPoint, sunBox, worldPoint)${shadows ? " * sceneShadow" : ""};
+      vec3 source = scattering.xyz * illumination * sigma + emission.xyz * densitySample;
+      float integral = sigma > 1e-5 ? (1.0 - stepTransmittance) / sigma : ds;
+      float fogDistance = (march.w + t * dot(rayDirection, cameraForward.xyz)) * fog.w;
+      float fogWeight = 1.0 - exp(-fogDistance * fogDistance);
+      scatter += transmittance * mix(source * integral, fog.xyz * (1.0 - stepTransmittance), fogWeight);
+      transmittance *= stepTransmittance;
+      if (transmittance < 0.001) break;
+    }
   }
   ${sdr ? 'scatter /= 1.0 + max(scatter.r, max(scatter.g, scatter.b));' : ''}
   scattered = vec4(scatter, 1.0 - transmittance);
