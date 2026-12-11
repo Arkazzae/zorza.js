@@ -78,3 +78,38 @@ region, so the clear and rough references coincide. The full-frame
 glasshouse image in textured, spatially varying mist, pane edge behaviour
 and the rough mip's treatment of nonuniform smoke remain unqualified.
 [Build and launch steps](../../volume/glass-quality/README.md) · [Raw probes and package digest](h3.json) · [WebGPU](webgpu.png) · [WebGL 2 HDR](webgl2.png)
+
+## Spatial density and rough mip reference
+
+On h3, the installed tarball from `41e12714` ran both the original uniform
+fixture (9/9) and the spatial fixture (17/17 checks for its declared scope)
+on hardware WebGPU and WebGL 2 HDR. Both used Chrome 158.0.8127.107 on the
+Radeon AI Pro R9700 with zero GPU errors and late compiles. The tarball
+SHA-256 was
+`abd2748a71369bbc9b896a0543d1a0628646fb53c508e95122bc50dcac353381`.
+[Build, reference and error limits](../../volume/glass-quality/README.md) · [Raw accepted checks and separate physical verdict](spatial-h3.json)
+
+| Region or test | WebGPU RGB RMSE / maximum | WebGL 2 HDR RGB RMSE / maximum |
+| --- | ---: | ---: |
+| Axial plus lateral gradient, fog only | 0.83 / 1.75 | 0.33 / 1.12 |
+| Lateral gradient, clear pane | 0.70 / 1.25 | 0.26 / 0.70 |
+| Lateral gradient, rough pane | 1.16 / 2.06 | 0.32 / 0.68 |
+| Lateral gradient, rough pane, first six pixels inside the edge | 1.49 / 2.17 | 0.15 / 0.30 |
+| Axial plus lateral gradient, physical clear-pane reference | **6.93 / 12.90** | **6.48 / 12.51** |
+| Axial plus lateral gradient, same clear pane against the column-average split | 0.73 / 1.72 | 0.35 / 1.38 |
+
+Pixels immediately outside the pane had maximum error 1.53 display codes
+on WebGPU and 0.68 codes on WebGL 2 across all four panels. The rough lane
+drew all eight mip levels on both backends. Its error rose to RMSE 9.22
+on WebGPU and 9.10 on WebGL 2 when compared with the clear reference.
+The rough comparison therefore exercises real filtering over both sampled
+levels. [WebGPU strip](spatial-webgpu.png) · [WebGL 2 HDR strip](spatial-webgl2.png)
+
+The axial clear-pane reference exceeds both the RMS and maximum error limits.
+The fog-only control passes the whole-column integral, and the same pane
+closely matches the column-average split. The renderer's length-proportional
+split puts the wrong optical depth in front of this pane. This is a held
+physical-quality case. The fixture keeps it visible in its default report
+and exposes a strict physical verdict via `require-physical=1`. The timing
+qualification and a spatially nonuniform whole-glasshouse reference remain
+open.
