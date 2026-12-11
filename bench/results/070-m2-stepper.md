@@ -21,13 +21,13 @@ The AC-powered release-machine run tied on nine pairs from independent browser p
 | Warmed CPU p99 | 3.8 ms | 3.8 ms |
 | Capped frame interval p99 | 16.8 ms | 16.8 ms |
 
-Run `node test/tools/gate-stepper.ts --out <report.json>`. The runner launches nine groups of four Chrome profiles, records machine telemetry and retries a busy launch. Each animation frame replays 2,048 elapsed intervals, giving the browser enough work to measure the scheduling cost. [AC-only launch data](070-m2-stepper-gate.json)
+Run `node test/tools/gate-stepper.ts --out <report.json>`. The current runner launches nine groups of five Chrome profiles on Apple M5, waits for machine-quiet telemetry and retries a dirty launch. A/B calibrates the margin, and an independent C/D pair validates it and supplies the nine-pair replay. Each animation frame replays 2,048 elapsed intervals including a 500 ms over-cap stall, then paints the simulated board to a reusable Canvas2D image. The final simulation digest and a canvas readback digest must match every profile. Readback follows the last timed interval. The historical data below used a simulation-only page and predates these checks. [AC-only launch data](070-m2-stepper-gate.json)
 
 ### Node diagnostics
 
 The measurements below are a Node microbenchmark from implementation commit `4e04862`.
 
-Run `node test/tools/bench-stepper.ts`. The unbudgeted comparison replays a 250 ms stall every eight frames, with matching 40 Hz, 16-step catch-up settings and a 256-cell update per tick. The hand-written scheduler uses the accumulator loop from the Pyre pilot worker at `5a78c3a`. Both variants receive identical elapsed times and do the same simulation work. The probe isolates scheduling and the shared simulation callback, omitting the worker host's elapsed-time clamp, wall-clock instrumentation, messaging and rendering.
+Run `node test/tools/bench-stepper.ts`. The current unbudgeted comparison replays a 500 ms stall every eight frames, with matching 40 Hz, 16-step catch-up settings and a 256-cell update per tick. The hand-written scheduler uses the accumulator loop from the Pyre pilot worker at `5a78c3a`. Both variants receive identical elapsed times and do the same simulation work. The probe isolates scheduling and the shared simulation callback, omitting the worker host's elapsed-time clamp, wall-clock instrumentation, messaging and rendering.
 
 | Node measurement | Hand-written | Stepper |
 | --- | ---: | ---: |

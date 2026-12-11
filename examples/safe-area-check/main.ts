@@ -102,15 +102,19 @@ async function benchmark(variant: string): Promise<void> {
   const cpu = new Float64Array(samples), intervals = new Float64Array(samples);
   let firstFrameMs = 0, previous = 0, observedDrawCalls = 0, observedDirect = false, stable = true;
   const p99 = (values: Float64Array): number => values.sort()[Math.ceil(values.length * 0.99) - 1];
+  let workDigest = 2166136261;
+  function frameAt(frame: number): void {
+    camera.projection = frame % 2 === 0 ? 'perspective' : 'orthographic';
+    motion.yaw = 0.6 + Math.sin(frame * 0.02) * 0.3;
+    applyOrbit(motion, camera);
+    moving.width = canvas.width * (0.88 + 0.12 * Math.cos((frame + 15) * 0.045));
+    moving.height = canvas.height * (0.94 + 0.06 * Math.cos((frame + 15) * 0.06));
+    engine.frame(scene, camera, frame * 1000 / 60);
+  }
   const tick = (now: number): void => {
     if (!harness.ready) {
       const start = performance.now(), frame = harness.frame;
-      camera.projection = frame % 2 === 0 ? 'perspective' : 'orthographic';
-      motion.yaw = 0.6 + Math.sin(frame * 0.02) * 0.3;
-      applyOrbit(motion, camera);
-      moving.width = canvas.width * (0.88 + 0.12 * Math.cos(frame * 0.045));
-      moving.height = canvas.height * (0.94 + 0.06 * Math.cos(frame * 0.06));
-      engine.frame(scene, camera, now);
+      frameAt(frame);
       const elapsed = performance.now() - start;
       const stats = engine.stats;
       if (frame === 0) firstFrameMs = elapsed;
@@ -121,11 +125,24 @@ async function benchmark(variant: string): Promise<void> {
       }
       if (frame >= warmup) {
         stable &&= stats.drawCalls === observedDrawCalls && stats.direct === observedDirect;
+        workDigest = Math.imul(workDigest ^ stats.drawCalls, 16777619);
+        workDigest = Math.imul(workDigest ^ stats.triangles, 16777619);
+        workDigest = Math.imul(workDigest ^ stats.shadowDraws, 16777619);
+        workDigest = Math.imul(workDigest ^ stats.targetBytes, 16777619);
+        workDigest = Math.imul(workDigest ^ stats.shadowPasses, 16777619);
+        workDigest = Math.imul(workDigest ^ (stats.opaqueColor | stats.opaqueDepth << 1 | Number(stats.direct) << 2), 16777619);
         cpu[frame - warmup] = elapsed;
         intervals[frame - warmup] = now - previous;
       }
       if (frame === warmup + samples - 1) {
+        // Replay one frame of each projection after timing. Readback never enters the timed interval.
+        let imageDigest = 2166136261;
+        for (let probe = frame + 1; probe <= frame + 2; probe++) {
+          frameAt(probe);
+          for (const byte of readCanvas(canvas)) imageDigest = Math.imul(imageDigest ^ byte, 16777619);
+        }
         harness.stats = {
+          workDigest: workDigest >>> 0, imageDigest: imageDigest >>> 0,
           variant, backend: engine.backend, width: canvas.width, height: canvas.height, stable, drawCalls: observedDrawCalls,
           adapter: engine.caps.architecture, fallback: engine.caps.isFallbackAdapter,
           direct: observedDirect, targets: stats.targetBytes, lateCompiles: stats.lateCompiles, gpuErrors: stats.gpuErrors,
