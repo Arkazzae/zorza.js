@@ -89,7 +89,7 @@ import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, typ
 import { clustersPossible, createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
 import { FRAME_DIRECT, FRAME_IRRADIANCE_GRID, FRAME_NO_SHADOWS, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, sceneFrameSet } from './forward-frame.ts';
 import {
-  directSettingsOk, directVariantsOk, executeDirectPass, initDirectPass, recordDirectBundles, resizeDirectPass, type DirectPass, type DirectScene,
+  directSettingsOk, executeDirectPass, initDirectPass, recordDirectBundles, resizeDirectPass, type DirectPass, type DirectScene,
 } from './direct-pass.ts';
 import { recordShadowBundles } from './static-world.ts';
 import { createFog, writeFogUniforms, type Fog, type FogDesc, type FogSpace } from './fog.ts';
@@ -644,15 +644,17 @@ async function buildRenderScene(
   if ((frameSet & (FRAME_VOLUME_GLASS | FRAME_VOLUME_FADE)) !== 0) {
     r.forward.volumeText ??= await import('../../shaders/volume-glass.wgsl.ts');
   }
+  // The direct shader is needed only for a scene that can draw straight into its opaque canvas.
+  let directOk = false;
+  if (!r.transparent && r.knobs.maxRenderScale >= 1 && opts.editable !== true && fogSpace !== 'srgb' && opts.lines !== true) {
+    const direct = await import('./forward-direct-text.ts');
+    directOk = direct.directVariantsOk(r.forward, variants);
+    if (directOk) r.forward.directText = direct.directWgsl;
+  }
   beginLoad(r.cache);
   if (morphed) ensureMorphLayouts(r.forward);
   const scenePipelines = pipelinesFor(r.forward, frameSet);
   const jobs = [ensureForwardVariants(r.forward, variants, frameSet)];
-  // Frames straight into the canvas (direct-pass.ts): a scene on an opaque canvas at a tier that renders at full size,
-  // neither editable nor fogged in display space, without lines, whose every variant can, compiles its FRAME_DIRECT
-  // pipelines with the rest.
-  const directOk = !r.transparent && r.knobs.maxRenderScale >= 1 && opts.editable !== true && fogSpace !== 'srgb' && opts.lines !== true
-    && directVariantsOk(r.forward, variants);
   const directFrame = frameSet | FRAME_DIRECT;
   if (directOk) jobs.push(ensureForwardVariants(r.forward, variants, directFrame));
   // morph.ts itself, for the scene's deltas and blocks below.
