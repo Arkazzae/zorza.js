@@ -36,7 +36,8 @@ test('irradiance grid updates copy and replace only a validated contiguous range
   const baseline = packed.data.slice();
   const irradiance = new Float32Array(2 * 18).fill(0.25);
   const visibility = new Float32Array(2 * 12).fill(1);
-  assert.deepEqual(packed.write({ firstProbe: 3, irradiance, visibility }), [112, 176]);
+  packed.write({ firstProbe: 3, irradiance, visibility });
+  assert.deepEqual([packed.first, packed.end], [112, 176]);
   assert.deepEqual(packed.data.slice(0, 112), baseline.slice(0, 112));
   assert.deepEqual(packed.data.slice(176), baseline.slice(176));
   assert.equal(packed.data[112], 0.25);
@@ -49,6 +50,7 @@ test('irradiance grid updates copy and replace only a validated contiguous range
   assert.throws(() => packed.write({ irradiance, visibility }), /invalid normalized first-hit moments/);
   assert.throws(() => packed.write({ irradiance, visibility, firstProbe: 7 }), /in-bounds range/);
   assert.deepEqual(packed.data, latest);
+  assert.deepEqual([packed.first, packed.end], [112, 176]);
 });
 
 test('irradiance grid bounds, capacity and optional visibility are checked', () => {

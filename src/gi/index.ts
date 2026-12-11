@@ -1,7 +1,7 @@
 import { fail } from '../core/assert.ts';
 import { DiffuseMesh, DiffuseRayQuery, vector } from './geometry.ts';
-import type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiOptions, DiffuseGiUpdate, DiffuseGiVec3 } from './types.ts';
-export type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiMesh, DiffuseGiOptions, DiffuseGiUpdate, DiffuseGiVec3 } from './types.ts';
+import type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiOptions, DiffuseGiUpdate, DiffuseGiUpdateTarget, DiffuseGiVec3 } from './types.ts';
+export type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiMesh, DiffuseGiOptions, DiffuseGiUpdate, DiffuseGiUpdateTarget, DiffuseGiVec3 } from './types.ts';
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const MAX_TRIANGLES = 32_768, MAX_VERTICES = MAX_TRIANGLES * 3, MAX_PROBES = 2_048;
@@ -9,26 +9,47 @@ const MAX_MESHES = 64, MAX_LIGHTS = 32, MAX_RADIANCE = 3.402823466e38;
 const WHITE: DiffuseGiVec3 = [1, 1, 1];
 
 interface Light {
-  readonly point: boolean;
-  readonly vector: DiffuseGiVec3;
-  readonly color: DiffuseGiVec3;
-  readonly intensity: number;
-  readonly range: number;
+  point: boolean;
+  readonly vector: [number, number, number];
+  readonly color: [number, number, number];
+  intensity: number;
+  range: number;
 }
 
-function readLight(input: DiffuseGiLight): Light {
-  if (!Number.isFinite(Math.fround(input.intensity)) || input.intensity < 0) fail('GI light intensity must be finite and nonnegative');
-  const color = vector(input.color ?? WHITE, 'light color', 0);
-  if (input.kind === 'point') {
-    const range = input.range ?? Infinity;
-    if (input.range !== undefined && (!(range > 0) || !Number.isFinite(Math.fround(range)))) fail('GI point-light range must be finite and positive');
-    return { point: true, vector: vector(input.position, 'light position'), color, intensity: input.intensity, range };
+function lightComponent(value: number, min: number): boolean {
+  return Number.isFinite(Math.fround(value)) && value >= min;
+}
+
+function writeLight(target: Light, input: DiffuseGiLight): void {
+  const intensity = input.intensity;
+  if (!lightComponent(intensity, 0)) fail('GI light intensity must be finite and nonnegative');
+  const color = input.color ?? WHITE;
+  if (color.length !== 3) fail('GI light color must have three components');
+  const red = color[0], green = color[1], blue = color[2];
+  if (!lightComponent(red, 0) || !lightComponent(green, 0) || !lightComponent(blue, 0)) fail('GI light color contains an invalid component');
+
+  const point = input.kind === 'point';
+  if (!point && input.kind !== 'directional') fail('GI light must be point or directional');
+  const range = input.kind === 'point' ? (input.range ?? Infinity) : Infinity;
+  if (input.kind === 'point' && input.range !== undefined && (!(range > 0) || !Number.isFinite(Math.fround(range)))) {
+    fail('GI point-light range must be finite and positive');
   }
-  if (input.kind !== 'directional') fail('GI light must be point or directional');
-  const [x, y, z] = vector(input.direction, 'light direction');
-  const length = Math.hypot(x, y, z);
-  if (length === 0) fail('GI light direction must be nonzero');
-  return { point: false, vector: [-x / length, -y / length, -z / length], color, intensity: input.intensity, range: Infinity };
+  const direction = input.kind === 'point' ? input.position : input.direction, label = point ? 'light position' : 'light direction';
+  if (direction.length !== 3) fail(`GI ${label} must have three components`);
+  let x = direction[0], y = direction[1], z = direction[2];
+  if (!lightComponent(x, -Infinity) || !lightComponent(y, -Infinity) || !lightComponent(z, -Infinity)) fail(`GI ${label} contains an invalid component`);
+  if (!point) {
+    const length = Math.hypot(x, y, z);
+    if (length === 0) fail('GI light direction must be nonzero');
+    x = -x / length; y = -y / length; z = -z / length;
+  }
+
+  // Commit only after every input has been checked and copied to locals.
+  target.point = point;
+  target.intensity = intensity;
+  target.range = range;
+  target.vector[0] = x; target.vector[1] = y; target.vector[2] = z;
+  target.color[0] = red; target.color[1] = green; target.color[2] = blue;
 }
 
 function checkMeshes(inputs: DiffuseGiOptions['meshes']): void {
@@ -70,7 +91,12 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
   if (!(inverseDistance > 0) || !Number.isFinite(inverseDistance)) fail('GI maximum ray distance must be finite and positive');
   checkMeshes(options.meshes);
   if (options.lights.length > MAX_LIGHTS) fail('GI supports up to 32 lights');
-  const meshes = options.meshes.map(mesh => new DiffuseMesh(mesh)), lights = options.lights.map(readLight);
+  const meshes = options.meshes.map(mesh => new DiffuseMesh(mesh));
+  const lights = options.lights.map(input => {
+    const light: Light = { point: false, vector: [0, 0, 0], color: [0, 0, 0], intensity: 0, range: Infinity };
+    writeLight(light, input);
+    return light;
+  });
   const grid: DiffuseGiGrid = {
     bounds: { min, max }, size, irradiance: new Float32Array(probes * 18), visibility: new Float32Array(probes * 12).fill(1), maxRayDistance,
   };
@@ -79,19 +105,21 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
   const primary = new DiffuseRayQuery(), shadow = new DiffuseRayQuery();
   const totals = new Float64Array(36), incident = new Float64Array(3);
   const bias = Math.min(maxRayDistance, 1) * 1e-6;
+  const ray = new Float64Array(8), lightRay = new Float64Array(8);
+  ray[6] = maxRayDistance; ray[7] = lightRay[7] = bias;
   let cursor = 0, remaining = probes, rayCount = 0;
 
-  function bounce(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): number {
+  function bounce(): number {
     incident.fill(0);
     rayCount++;
-    if (!primary.trace(meshes, ox, oy, oz, dx, dy, dz, maxRayDistance, bias, false)) return 1;
+    if (!primary.trace(meshes, ray, false)) return 1;
     const distance = primary.distance, mesh = meshes[primary.mesh];
     if (!primary.front && !mesh.doubleSided) return distance / maxRayDistance;
     const k = primary.triangle * 3, n = mesh.normals, r = mesh.rotation, side = primary.front ? 1 : -1;
     const normalX = side * (r[0] * n[k] + r[1] * n[k + 1] + r[2] * n[k + 2]);
     const normalY = side * (r[3] * n[k] + r[4] * n[k + 1] + r[5] * n[k + 2]);
     const normalZ = side * (r[6] * n[k] + r[7] * n[k + 1] + r[8] * n[k + 2]);
-    const x = ox + dx * distance, y = oy + dy * distance, z = oz + dz * distance;
+    const x = ray[0] + ray[3] * distance, y = ray[1] + ray[4] * distance, z = ray[2] + ray[5] * distance;
     incident.set(mesh.emission);
     if (mesh.albedo[0] === 0 && mesh.albedo[1] === 0 && mesh.albedo[2] === 0) return distance / maxRayDistance;
     const offset = Math.max(bias, 1e-12 * Math.max(Math.abs(x), Math.abs(y), Math.abs(z)));
@@ -112,32 +140,32 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
       const cosine = normalX * lx + normalY * ly + normalZ * lz;
       if (cosine <= 0) continue;
       rayCount++;
-      if (shadow.trace(meshes, x + offset * normalX, y + offset * normalY, z + offset * normalZ, lx, ly, lz,
-        d - offset, bias, true)) continue;
+      lightRay[0] = x + offset * normalX; lightRay[1] = y + offset * normalY; lightRay[2] = z + offset * normalZ;
+      lightRay[3] = lx; lightRay[4] = ly; lightRay[5] = lz; lightRay[6] = d - offset;
+      if (shadow.trace(meshes, lightRay, true)) continue;
       const outgoing = light.intensity * cosine * attenuation / Math.PI;
       for (let channel = 0; channel < 3; channel++) incident[channel] += outgoing * light.color[channel] * mesh.albedo[channel];
     }
     return distance / maxRayDistance;
   }
 
-  function accumulate(lobe: number, weight: number, distance: number): void {
-    const start = lobe * 6;
-    totals[start] += incident[0] * weight; totals[start + 1] += incident[1] * weight; totals[start + 2] += incident[2] * weight;
-    totals[start + 3] += distance * weight; totals[start + 4] += distance * distance * weight; totals[start + 5] += weight;
-  }
-
   function solve(probe: number): void {
-    const x = min[0] + (probe % nx) / (nx - 1) * extentX;
-    const y = min[1] + (Math.floor(probe / nx) % ny) / (ny - 1) * extentY;
-    const z = min[2] + Math.floor(probe / (nx * ny)) / (nz - 1) * extentZ;
+    ray[0] = min[0] + (probe % nx) / (nx - 1) * extentX;
+    ray[1] = min[1] + (Math.floor(probe / nx) % ny) / (ny - 1) * extentY;
+    ray[2] = min[2] + Math.floor(probe / (nx * ny)) / (nz - 1) * extentZ;
     const phase = probe * GOLDEN_ANGLE, cos = Math.cos(phase), sin = Math.sin(phase);
     totals.fill(0);
     for (let i = 0; i < rays.length; i += 3) {
-      const dx = cos * rays[i] - sin * rays[i + 2], dy = rays[i + 1], dz = sin * rays[i] + cos * rays[i + 2];
-      const distance = bounce(x, y, z, dx, dy, dz);
-      accumulate(dx >= 0 ? 0 : 1, Math.abs(dx), distance);
-      accumulate(dy >= 0 ? 2 : 3, Math.abs(dy), distance);
-      accumulate(dz >= 0 ? 4 : 5, Math.abs(dz), distance);
+      ray[3] = cos * rays[i] - sin * rays[i + 2];
+      ray[4] = rays[i + 1];
+      ray[5] = sin * rays[i] + cos * rays[i + 2];
+      const distance = bounce();
+      for (let axis = 0; axis < 3; axis++) {
+        const direction = ray[3 + axis], weight = Math.abs(direction);
+        const start = (axis * 2 + (direction >= 0 ? 0 : 1)) * 6;
+        totals[start] += incident[0] * weight; totals[start + 1] += incident[1] * weight; totals[start + 2] += incident[2] * weight;
+        totals[start + 3] += distance * weight; totals[start + 4] += distance * distance * weight; totals[start + 5] += weight;
+      }
     }
     // Normalizing by the finite quadrature's weight preserves constant incident radiance exactly.
     for (let i = 0; i < 6; i++) {
@@ -148,14 +176,17 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
     }
   }
 
-  function update(maxProbes = 8): DiffuseGiUpdate {
+  function update(maxProbes = 8, out?: DiffuseGiUpdateTarget): DiffuseGiUpdate {
     if (!Number.isInteger(maxProbes) || maxProbes < 0) fail('GI update budget must be a nonnegative integer');
     const start = cursor, count = Math.min(maxProbes, remaining, probes - cursor);
     rayCount = 0;
     for (let i = start; i < start + count; i++) solve(i);
     cursor = (start + count) % probes;
     remaining -= count;
-    return { start, count, complete: remaining === 0, rays: rayCount };
+    const complete = remaining === 0;
+    if (out === undefined) return { start, count, complete, rays: rayCount };
+    out.start = start; out.count = count; out.complete = complete; out.rays = rayCount;
+    return out;
   }
 
   return {
@@ -168,7 +199,7 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
     },
     setLight(index, light) {
       if (!Number.isInteger(index) || index < 0 || index >= lights.length) fail('GI light index is outside the scene');
-      lights[index] = readLight(light);
+      writeLight(lights[index], light);
       remaining = probes;
     },
     update,

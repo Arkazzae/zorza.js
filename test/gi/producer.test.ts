@@ -20,19 +20,20 @@ function channel(data: Float32Array, probe: number, lobe: number, color: number)
 test('GI ray traversal preserves parallel bounds and strict ray distances across rigid transforms', () => {
   const mesh = new DiffuseMesh({ positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], albedo: [1, 1, 1] });
   const ray = new DiffuseRayQuery(), meshes = [mesh];
-  assert.ok(ray.trace(meshes, 0, 0.5, 1, -0, 0, -1, 2, 0, false));
+  const trace = (values: number[], any: boolean) => ray.trace(meshes, Float64Array.from(values), any);
+  assert.ok(trace([0, 0.5, 1, -0, 0, -1, 2, 0], false));
   assert.equal(ray.distance, 1);
-  assert.ok(!ray.trace(meshes, -Number.EPSILON, 0.5, 1, 0, 0, -1, 2, 0, false));
-  assert.ok(!ray.trace(meshes, 0, 0.5, 1, 0, 0, -1, 1, 0, true));
-  assert.ok(!ray.trace(meshes, 0, 0.5, 1, 0, 0, -1, 2, 1, true));
+  assert.ok(!trace([-Number.EPSILON, 0.5, 1, 0, 0, -1, 2, 0], false));
+  assert.ok(!trace([0, 0.5, 1, 0, 0, -1, 1, 0], true));
+  assert.ok(!trace([0, 0.5, 1, 0, 0, -1, 2, 1], true));
 
   mesh.setTransform([1, 0, 0], [0, 0, 1, 1]);
-  assert.ok(ray.trace(meshes, 0.75, 0.25, 1, 0, 0, -1, 2, 0, true));
+  assert.ok(trace([0.75, 0.25, 1, 0, 0, -1, 2, 0], true));
   mesh.setTransform([2, 0, 0]);
-  assert.ok(ray.trace(meshes, 1.75, 0.25, 1, 0, 0, -1, 2, 0, true));
+  assert.ok(trace([1.75, 0.25, 1, 0, 0, -1, 2, 0], true));
   mesh.setTransform([2, 0, 0], [0, 0, 0, -1]);
-  assert.ok(!ray.trace(meshes, 1.75, 0.25, 1, 0, 0, -1, 2, 0, true));
-  assert.ok(ray.trace(meshes, 2.25, 0.25, 1, 0, 0, -1, 2, 0, true));
+  assert.ok(!trace([1.75, 0.25, 1, 0, 0, -1, 2, 0], true));
+  assert.ok(trace([2.25, 0.25, 1, 0, 0, -1, 2, 0], true));
 });
 
 test('standalone diffuse GI integrates the illuminated floor in linear normalized units', () => {
@@ -76,6 +77,35 @@ test('direct visibility blocks bounce lighting without obscuring the probe-facin
   withBlocker.update(4);
   assert.equal(withBlocker.update(4).complete, true);
   assert.deepEqual(withBlocker.grid.irradiance, without.grid.irradiance);
+});
+
+test('caller-owned update output is reused without mutating retained snapshots', () => {
+  const producer = createDiffuseGi(options);
+  const first = producer.update(3);
+  const saved = { ...first };
+  const out = { start: 0, count: 0, complete: false, rays: 0 };
+  assert.equal(producer.update(3, out), out);
+  assert.equal(out.start, 3);
+  assert.equal(out.count, 3);
+  assert.equal(producer.update(3, out), out);
+  assert.equal(out.start, 6);
+  assert.equal(out.count, 2);
+  assert.equal(out.complete, true);
+  assert.deepEqual(first, saved);
+  assert.notEqual(producer.update(0), producer.update(0));
+});
+
+test('a replaced light copies caller inputs and keeps its state when replacement is rejected', () => {
+  const producer = createDiffuseGi(options);
+  const position = [0, 2, 0], color = [0.8, 0.6, 0.9];
+  producer.setLight(0, { kind: 'point', position, intensity: 30, color });
+  const expected = producer.bake().irradiance.slice();
+  assert.ok(expected.some(value => value > 0));
+  position[1] = -2; color.fill(0);
+  assert.throws(() => producer.setLight(0, { kind: 'directional', direction: [0, 0, 0], intensity: 1 }), /nonzero/);
+  assert.throws(() => producer.setLight(0, { kind: 'point', position, color: [1, -1, 1], intensity: 1 }), /invalid component/);
+  assert.equal(producer.pendingProbes, 0);
+  assert.deepEqual(producer.bake().irradiance, expected);
 });
 
 test('rigid rotations, mutable lights and repeated invalidation keep budget progress', () => {

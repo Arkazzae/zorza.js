@@ -20,7 +20,8 @@ export function createGpuIrradianceGrid(device: GPUDevice, mem: GpuMemory, desc:
   return {
     caps, buffer,
     update(desc) {
-      const [first, end] = packed.write(desc);
+      packed.write(desc);
+      const { first, end } = packed;
       device.queue.writeBuffer(buffer, first * 4, packed.data, first, end - first);
       caps.uploadBytes += (end - first) * 4;
     },
