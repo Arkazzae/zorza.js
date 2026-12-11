@@ -1,0 +1,968 @@
+{
+  "case": "cloud1080",
+  "backend": "webgpu",
+  "tier": "medium",
+  "strict": false,
+  "revision": "f960766504e34bf94d6b2503af3f1d89fd05ea05",
+  "dirty": false,
+  "reps": 1,
+  "width": 1920,
+  "height": 1080,
+  "nativeError": {
+    "rmse": 0.5571177399644779,
+    "densityRmse": 0.3996810132038197,
+    "silhouetteRmse": 0.6735944060547956
+  },
+  "calibration": [
+    {
+      "slices": 1,
+      "rmse": 16.321479207270844,
+      "densityRmse": 21.05375701998364,
+      "silhouetteRmse": 28.07250404825146
+    },
+    {
+      "slices": 2,
+      "rmse": 9.45652153678176,
+      "densityRmse": 12.203174593344226,
+      "silhouetteRmse": 11.045028023184088
+    },
+    {
+      "slices": 3,
+      "rmse": 6.160456838527654,
+      "densityRmse": 7.961458376943337,
+      "silhouetteRmse": 13.52346687719539
+    },
+    {
+      "slices": 4,
+      "rmse": 2.3915270276373115,
+      "densityRmse": 3.080809727719423,
+      "silhouetteRmse": 2.8929414239324873
+    },
+    {
+      "slices": 5,
+      "rmse": 2.3565733901162753,
+      "densityRmse": 3.0454412535427395,
+      "silhouetteRmse": 7.644317936076373
+    },
+    {
+      "slices": 6,
+      "rmse": 0.960471731904727,
+      "densityRmse": 1.229958298082604,
+      "silhouetteRmse": 1.2714517317510876
+    },
+    {
+      "slices": 7,
+      "rmse": 1.5689318238538075,
+      "densityRmse": 2.026288408954272,
+      "silhouetteRmse": 5.470866066209562
+    },
+    {
+      "slices": 8,
+      "rmse": 0.5792525637963194,
+      "densityRmse": 0.7367320427728168,
+      "silhouetteRmse": 0.6823766262719617
+    }
+  ],
+  "matched": {
+    "slices": 8,
+    "rmse": 0.5792525637963194,
+    "densityRmse": 0.7367320427728168,
+    "silhouetteRmse": 0.6823766262719617
+  },
+  "qualified": false,
+  "noise": null,
+  "validation": {
+    "verdict": "incomplete",
+    "pairs": 1,
+    "higher": 0,
+    "lower": 1,
+    "medianRatio": null,
+    "winP": null,
+    "lossP": null
+  },
+  "replay": {
+    "verdict": "incomplete",
+    "pairs": 1,
+    "higher": 0,
+    "lower": 1,
+    "medianRatio": null,
+    "winP": null,
+    "lossP": null
+  },
+  "verdict": null,
+  "metric": "gpuMs",
+  "payloadNoHigher": true,
+  "releaseGate": false,
+  "shots": {
+    "a": [
+      {
+        "ok": true,
+        "error": null,
+        "page": "bench/volume/index.html",
+        "mode": "plain",
+        "url": "http://localhost:42503/bench/volume/index.html?backend=webgpu&tier=medium&workload=cloud&lane=volume&slices=8&width=1920&height=1080",
+        "size": {
+          "width": 1920,
+          "height": 1080
+        },
+        "dpr": 1,
+        "frames": 1,
+        "chrome": {
+          "version": "Chrome/158.0.8127.107",
+          "flags": [
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=1920,1080",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio",
+            "--enable-unsafe-webgpu",
+            "--enable-features=Vulkan",
+            "--use-angle=vulkan",
+            "--ignore-gpu-blocklist"
+          ]
+        },
+        "readyMs": 1139,
+        "devicePixelRatio": 1,
+        "adapter": {
+          "vendor": "amd",
+          "architecture": "rdna-4",
+          "description": "",
+          "fallback": false
+        },
+        "frameIntervalMs": {
+          "count": 1,
+          "p50": 16.6,
+          "p95": 16.6,
+          "p99": 16.6,
+          "max": 16.6,
+          "mean": 16.6,
+          "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+        },
+        "stats": {
+          "checksDone": false,
+          "volume": {
+            "workload": "cloud",
+            "lane": "volume",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "tier": "medium",
+            "extension": null,
+            "clustered": 0,
+            "count": null,
+            "rmse": null,
+            "densityRmse": null,
+            "silhouetteRmse": null,
+            "errors": [],
+            "gpuMs": 0.28834,
+            "gpuSamples": [
+              0.28892,
+              0.28704,
+              0.28976,
+              0.28768,
+              0.2878,
+              0.28828,
+              0.28732,
+              0.29088,
+              0.28712,
+              0.28776,
+              0.28912,
+              0.2894,
+              0.29008,
+              0.287,
+              0.28816,
+              0.29068,
+              0.29236,
+              0.2882,
+              0.28672,
+              0.28872,
+              0.2884,
+              0.289,
+              0.30784,
+              0.287
+            ],
+            "passes": [
+              {
+                "label": "forward A",
+                "startMs": 0,
+                "endMs": 0.05632
+              },
+              {
+                "label": "volume march",
+                "startMs": 0.0592,
+                "endMs": 0.183
+              },
+              {
+                "label": "volume composite",
+                "startMs": 0.18428,
+                "endMs": 0.23036
+              },
+              {
+                "label": "forward B",
+                "startMs": 0.23156,
+                "endMs": 0.25908
+              },
+              {
+                "label": "output",
+                "startMs": 0.26016,
+                "endMs": 0.29536
+              }
+            ],
+            "densityBytesPerFrame": 0,
+            "framesWithWrongBytes": 0,
+            "firstLateCompiles": 0,
+            "gpuErrors": 0,
+            "lateCompiles": 0,
+            "targetBytes": 124416001
+          }
+        },
+        "pageFrames": 12,
+        "heap": {
+          "before": {
+            "usedSize": 3264472,
+            "totalSize": 3932160,
+            "embedderHeapUsedSize": 714872,
+            "backingStorageSize": 2450895
+          },
+          "after": {
+            "usedSize": 3263376,
+            "totalSize": 3670016,
+            "embedderHeapUsedSize": 546992,
+            "backingStorageSize": 2450895
+          },
+          "growthBytes": -1096,
+          "usedGrowthBytes": -1096,
+          "backingStoreGrowthBytes": 0,
+          "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+        },
+        "screenshot": {
+          "path": "../../../../tmp/zorza-volume-lGgnfX/sample.png",
+          "width": 1920,
+          "height": 1080,
+          "clipCss": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          }
+        },
+        "requests": {
+          "untilReady": {
+            "total": 160,
+            "bytes": 1709750,
+            "ignoredRanges": 0,
+            "byStatus": {
+              "200": 160
+            },
+            "repeated": {}
+          },
+          "duringRun": {
+            "total": 0,
+            "bytes": 0,
+            "ignoredRanges": 0,
+            "byStatus": {},
+            "repeated": {}
+          }
+        },
+        "gpuErrors": {
+          "count": 0,
+          "messages": []
+        },
+        "console": {
+          "errors": [],
+          "warnings": []
+        },
+        "exceptions": []
+      }
+    ],
+    "b": [
+      {
+        "ok": true,
+        "error": null,
+        "page": "bench/volume/index.html",
+        "mode": "plain",
+        "url": "http://localhost:34145/bench/volume/index.html?backend=webgpu&tier=medium&workload=cloud&lane=volume&slices=8&width=1920&height=1080",
+        "size": {
+          "width": 1920,
+          "height": 1080
+        },
+        "dpr": 1,
+        "frames": 1,
+        "chrome": {
+          "version": "Chrome/158.0.8127.107",
+          "flags": [
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=1920,1080",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio",
+            "--enable-unsafe-webgpu",
+            "--enable-features=Vulkan",
+            "--use-angle=vulkan",
+            "--ignore-gpu-blocklist"
+          ]
+        },
+        "readyMs": 1049,
+        "devicePixelRatio": 1,
+        "adapter": {
+          "vendor": "amd",
+          "architecture": "rdna-4",
+          "description": "",
+          "fallback": false
+        },
+        "frameIntervalMs": {
+          "count": 1,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.7,
+          "max": 16.7,
+          "mean": 16.7,
+          "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+        },
+        "stats": {
+          "checksDone": false,
+          "volume": {
+            "workload": "cloud",
+            "lane": "volume",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "tier": "medium",
+            "extension": null,
+            "clustered": 0,
+            "count": null,
+            "rmse": null,
+            "densityRmse": null,
+            "silhouetteRmse": null,
+            "errors": [],
+            "gpuMs": 0.28336,
+            "gpuSamples": [
+              0.28524,
+              0.28284,
+              0.28412,
+              0.2942,
+              0.28316,
+              0.2884,
+              0.28268,
+              0.28408,
+              0.28992,
+              0.28364,
+              0.28212,
+              0.28264,
+              0.28336,
+              0.28344,
+              0.28388,
+              0.29852,
+              0.28304,
+              0.28316,
+              0.28328,
+              0.28228,
+              0.28336,
+              0.30764,
+              0.28192,
+              0.28144
+            ],
+            "passes": [
+              {
+                "label": "forward A",
+                "startMs": 0,
+                "endMs": 0.05904
+              },
+              {
+                "label": "volume march",
+                "startMs": 0.06184,
+                "endMs": 0.17964
+              },
+              {
+                "label": "volume composite",
+                "startMs": 0.18088,
+                "endMs": 0.22672
+              },
+              {
+                "label": "forward B",
+                "startMs": 0.22796,
+                "endMs": 0.25536
+              },
+              {
+                "label": "output",
+                "startMs": 0.25644,
+                "endMs": 0.2916
+              }
+            ],
+            "densityBytesPerFrame": 0,
+            "framesWithWrongBytes": 0,
+            "firstLateCompiles": 0,
+            "gpuErrors": 0,
+            "lateCompiles": 0,
+            "targetBytes": 124416001
+          }
+        },
+        "pageFrames": 12,
+        "heap": {
+          "before": {
+            "usedSize": 3264748,
+            "totalSize": 3932160,
+            "embedderHeapUsedSize": 713448,
+            "backingStorageSize": 2450895
+          },
+          "after": {
+            "usedSize": 3263632,
+            "totalSize": 3670016,
+            "embedderHeapUsedSize": 546992,
+            "backingStorageSize": 2450895
+          },
+          "growthBytes": -1116,
+          "usedGrowthBytes": -1116,
+          "backingStoreGrowthBytes": 0,
+          "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+        },
+        "screenshot": {
+          "path": "../../../../tmp/zorza-volume-lGgnfX/sample.png",
+          "width": 1920,
+          "height": 1080,
+          "clipCss": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          }
+        },
+        "requests": {
+          "untilReady": {
+            "total": 160,
+            "bytes": 1709750,
+            "ignoredRanges": 0,
+            "byStatus": {
+              "200": 160
+            },
+            "repeated": {}
+          },
+          "duringRun": {
+            "total": 0,
+            "bytes": 0,
+            "ignoredRanges": 0,
+            "byStatus": {},
+            "repeated": {}
+          }
+        },
+        "gpuErrors": {
+          "count": 0,
+          "messages": []
+        },
+        "console": {
+          "errors": [],
+          "warnings": []
+        },
+        "exceptions": []
+      }
+    ],
+    "c": [
+      {
+        "ok": true,
+        "error": null,
+        "page": "bench/volume/index.html",
+        "mode": "plain",
+        "url": "http://localhost:37031/bench/volume/index.html?backend=webgpu&tier=medium&workload=cloud&lane=volume&slices=8&width=1920&height=1080",
+        "size": {
+          "width": 1920,
+          "height": 1080
+        },
+        "dpr": 1,
+        "frames": 1,
+        "chrome": {
+          "version": "Chrome/158.0.8127.107",
+          "flags": [
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=1920,1080",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio",
+            "--enable-unsafe-webgpu",
+            "--enable-features=Vulkan",
+            "--use-angle=vulkan",
+            "--ignore-gpu-blocklist"
+          ]
+        },
+        "readyMs": 1160,
+        "devicePixelRatio": 1,
+        "adapter": {
+          "vendor": "amd",
+          "architecture": "rdna-4",
+          "description": "",
+          "fallback": false
+        },
+        "frameIntervalMs": {
+          "count": 1,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.7,
+          "max": 16.7,
+          "mean": 16.7,
+          "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+        },
+        "stats": {
+          "checksDone": false,
+          "volume": {
+            "workload": "cloud",
+            "lane": "volume",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "tier": "medium",
+            "extension": null,
+            "clustered": 0,
+            "count": null,
+            "rmse": null,
+            "densityRmse": null,
+            "silhouetteRmse": null,
+            "errors": [],
+            "gpuMs": 0.28825999999999996,
+            "gpuSamples": [
+              0.2874,
+              0.28808,
+              0.28992,
+              0.2876,
+              0.288,
+              0.28888,
+              0.32536,
+              0.28828,
+              0.28844,
+              0.29036,
+              0.28768,
+              0.2898,
+              0.28824,
+              0.28792,
+              0.28768,
+              0.2892,
+              0.3246,
+              0.28812,
+              0.28852,
+              0.28832,
+              0.28904,
+              0.2872,
+              0.2872,
+              0.28712
+            ],
+            "passes": [
+              {
+                "label": "forward A",
+                "startMs": 0,
+                "endMs": 0.05652
+              },
+              {
+                "label": "volume march",
+                "startMs": 0.05936,
+                "endMs": 0.18152
+              },
+              {
+                "label": "volume composite",
+                "startMs": 0.18284,
+                "endMs": 0.22876
+              },
+              {
+                "label": "forward B",
+                "startMs": 0.23,
+                "endMs": 0.25744
+              },
+              {
+                "label": "output",
+                "startMs": 0.25852,
+                "endMs": 0.29388
+              }
+            ],
+            "densityBytesPerFrame": 0,
+            "framesWithWrongBytes": 0,
+            "firstLateCompiles": 0,
+            "gpuErrors": 0,
+            "lateCompiles": 0,
+            "targetBytes": 124416001
+          }
+        },
+        "pageFrames": 12,
+        "heap": {
+          "before": {
+            "usedSize": 3264476,
+            "totalSize": 3670016,
+            "embedderHeapUsedSize": 712024,
+            "backingStorageSize": 2450895
+          },
+          "after": {
+            "usedSize": 3263404,
+            "totalSize": 3670016,
+            "embedderHeapUsedSize": 546992,
+            "backingStorageSize": 2450895
+          },
+          "growthBytes": -1072,
+          "usedGrowthBytes": -1072,
+          "backingStoreGrowthBytes": 0,
+          "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+        },
+        "screenshot": {
+          "path": "../../../../tmp/zorza-volume-lGgnfX/sample.png",
+          "width": 1920,
+          "height": 1080,
+          "clipCss": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          }
+        },
+        "requests": {
+          "untilReady": {
+            "total": 160,
+            "bytes": 1709750,
+            "ignoredRanges": 0,
+            "byStatus": {
+              "200": 160
+            },
+            "repeated": {}
+          },
+          "duringRun": {
+            "total": 0,
+            "bytes": 0,
+            "ignoredRanges": 0,
+            "byStatus": {},
+            "repeated": {}
+          }
+        },
+        "gpuErrors": {
+          "count": 0,
+          "messages": []
+        },
+        "console": {
+          "errors": [],
+          "warnings": []
+        },
+        "exceptions": []
+      }
+    ],
+    "slices": [
+      {
+        "ok": true,
+        "error": null,
+        "page": "bench/volume/index.html",
+        "mode": "plain",
+        "url": "http://localhost:46159/bench/volume/index.html?backend=webgpu&tier=medium&workload=cloud&lane=slices&slices=8&width=1920&height=1080",
+        "size": {
+          "width": 1920,
+          "height": 1080
+        },
+        "dpr": 1,
+        "frames": 1,
+        "chrome": {
+          "version": "Chrome/158.0.8127.107",
+          "flags": [
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=1920,1080",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio",
+            "--enable-unsafe-webgpu",
+            "--enable-features=Vulkan",
+            "--use-angle=vulkan",
+            "--ignore-gpu-blocklist"
+          ]
+        },
+        "readyMs": 1053,
+        "devicePixelRatio": 1,
+        "adapter": {
+          "vendor": "amd",
+          "architecture": "rdna-4",
+          "description": "",
+          "fallback": false
+        },
+        "frameIntervalMs": {
+          "count": 1,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.7,
+          "max": 16.7,
+          "mean": 16.7,
+          "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+        },
+        "stats": {
+          "checksDone": false,
+          "volume": {
+            "workload": "cloud",
+            "lane": "slices",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "tier": "medium",
+            "extension": null,
+            "clustered": 0,
+            "count": 8,
+            "rmse": null,
+            "densityRmse": null,
+            "silhouetteRmse": null,
+            "errors": [],
+            "gpuMs": 0.2382,
+            "gpuSamples": [
+              0.23856,
+              0.23776,
+              0.23876,
+              0.23732,
+              0.23828,
+              0.23792,
+              0.23808,
+              0.23708,
+              0.24244,
+              0.2378,
+              0.23868,
+              0.23808,
+              0.23832,
+              0.23832,
+              0.2378,
+              0.25792,
+              0.2382,
+              0.2378,
+              0.2382,
+              0.23736,
+              0.23844,
+              0.24236,
+              0.23832,
+              0.23692
+            ],
+            "passes": [
+              {
+                "label": "forward",
+                "startMs": 0,
+                "endMs": 0.20328
+              },
+              {
+                "label": "output",
+                "startMs": 0.2044,
+                "endMs": 0.23968
+              }
+            ],
+            "densityBytesPerFrame": 0,
+            "framesWithWrongBytes": 0,
+            "firstLateCompiles": 0,
+            "gpuErrors": 0,
+            "lateCompiles": 0,
+            "targetBytes": 116121601
+          }
+        },
+        "pageFrames": 12,
+        "heap": {
+          "before": {
+            "usedSize": 3277088,
+            "totalSize": 4194304,
+            "embedderHeapUsedSize": 539296,
+            "backingStorageSize": 3462166
+          },
+          "after": {
+            "usedSize": 3276320,
+            "totalSize": 4194304,
+            "embedderHeapUsedSize": 619920,
+            "backingStorageSize": 3462166
+          },
+          "growthBytes": -768,
+          "usedGrowthBytes": -768,
+          "backingStoreGrowthBytes": 0,
+          "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+        },
+        "screenshot": {
+          "path": "../../../../tmp/zorza-volume-lGgnfX/sample.png",
+          "width": 1920,
+          "height": 1080,
+          "clipCss": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          }
+        },
+        "requests": {
+          "untilReady": {
+            "total": 153,
+            "bytes": 1660398,
+            "ignoredRanges": 0,
+            "byStatus": {
+              "200": 153
+            },
+            "repeated": {}
+          },
+          "duringRun": {
+            "total": 0,
+            "bytes": 0,
+            "ignoredRanges": 0,
+            "byStatus": {},
+            "repeated": {}
+          }
+        },
+        "gpuErrors": {
+          "count": 0,
+          "messages": []
+        },
+        "console": {
+          "errors": [],
+          "warnings": []
+        },
+        "exceptions": []
+      }
+    ],
+    "backdrop": [
+      {
+        "ok": true,
+        "error": null,
+        "page": "bench/volume/index.html",
+        "mode": "plain",
+        "url": "http://localhost:33699/bench/volume/index.html?backend=webgpu&tier=medium&workload=cloud&lane=backdrop&slices=8&width=1920&height=1080",
+        "size": {
+          "width": 1920,
+          "height": 1080
+        },
+        "dpr": 1,
+        "frames": 1,
+        "chrome": {
+          "version": "Chrome/158.0.8127.107",
+          "flags": [
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=1920,1080",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio",
+            "--enable-unsafe-webgpu",
+            "--enable-features=Vulkan",
+            "--use-angle=vulkan",
+            "--ignore-gpu-blocklist"
+          ]
+        },
+        "readyMs": 1051,
+        "devicePixelRatio": 1,
+        "adapter": {
+          "vendor": "amd",
+          "architecture": "rdna-4",
+          "description": "",
+          "fallback": false
+        },
+        "frameIntervalMs": {
+          "count": 1,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.7,
+          "max": 16.7,
+          "mean": 16.7,
+          "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+        },
+        "stats": {
+          "checksDone": false,
+          "volume": {
+            "workload": "cloud",
+            "lane": "backdrop",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "tier": "medium",
+            "extension": null,
+            "clustered": 0,
+            "count": null,
+            "rmse": null,
+            "densityRmse": null,
+            "silhouetteRmse": null,
+            "errors": [],
+            "gpuMs": 0.11862,
+            "gpuSamples": [
+              0.11864,
+              0.1184,
+              0.15208,
+              0.11876,
+              0.11852,
+              0.1184,
+              0.119,
+              0.11872,
+              0.11864,
+              0.1502,
+              0.11856,
+              0.1188,
+              0.11884,
+              0.11848,
+              0.1182,
+              0.11876,
+              0.1186,
+              0.11824,
+              0.1238,
+              0.11824,
+              0.1184,
+              0.1188,
+              0.1184,
+              0.11828
+            ],
+            "passes": [
+              {
+                "label": "forward",
+                "startMs": 0,
+                "endMs": 0.08372
+              },
+              {
+                "label": "output",
+                "startMs": 0.08488,
+                "endMs": 0.1198
+              }
+            ],
+            "densityBytesPerFrame": 0,
+            "framesWithWrongBytes": 0,
+            "firstLateCompiles": 0,
+            "gpuErrors": 0,
+            "lateCompiles": 0,
+            "targetBytes": 116121601
+          }
+        },
+        "pageFrames": 12,
+        "heap": {
+          "before": {
+            "usedSize": 3007992,
+            "totalSize": 3670016,
+            "embedderHeapUsedSize": 539024,
+            "backingStorageSize": 3354041
+          },
+          "after": {
+            "usedSize": 3007236,
+            "totalSize": 3932160,
+            "embedderHeapUsedSize": 585520,
+            "backingStorageSize": 3354041
+          },
+          "growthBytes": -756,
+          "usedGrowthBytes": -756,
+          "backingStoreGrowthBytes": 0,
+          "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+        },
+        "screenshot": {
+          "path": "../../../../tmp/zorza-volume-lGgnfX/sample.png",
+          "width": 1920,
+          "height": 1080,
+          "clipCss": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          }
+        },
+        "requests": {
+          "untilReady": {
+            "total": 153,
+            "bytes": 1660398,
+            "ignoredRanges": 0,
+            "byStatus": {
+              "200": 153
+            },
+            "repeated": {}
+          },
+          "duringRun": {
+            "total": 0,
+            "bytes": 0,
+            "ignoredRanges": 0,
+            "byStatus": {},
+            "repeated": {}
+          }
+        },
+        "gpuErrors": {
+          "count": 0,
+          "messages": []
+        },
+        "console": {
+          "errors": [],
+          "warnings": []
+        },
+        "exceptions": []
+      }
+    ]
+  }
+}
