@@ -2,6 +2,8 @@ import { createEngine, type SceneContent, type SceneOptions } from 'zorzajs';
 import { box, buildMesh } from 'zorzajs/geometry';
 import { check, fail, finishChecks, harness, readCanvas } from '../../../examples/lifecycle/harness.ts';
 
+import { monitorMips, observedMipChain, roughLod, spatialError, spatialGlass } from './nonuniform.ts';
+
 const args = new URLSearchParams(location.search);
 const backend = args.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const canvas = document.createElement('canvas');
@@ -31,6 +33,65 @@ function reference(front: number, channel: number): number {
   return display((1 - near) * source[channel] + near * attenuation[channel] * fogBehindPane);
 }
 
+function finish(images: Uint8ClampedArray[]): void {
+  const strip = document.createElement('canvas');
+  strip.width = images.length * canvas.width;
+  strip.height = canvas.height;
+  const context = strip.getContext('2d')!;
+  images.forEach((image, i) => context.putImageData(new ImageData(new Uint8ClampedArray(image), canvas.width, canvas.height), i * canvas.width, 0));
+  canvas.replaceWith(strip);
+  finishChecks();
+  function tick() { harness.frame++; requestAnimationFrame(tick); }
+  requestAnimationFrame(tick);
+}
+
+async function spatial(engine: Awaited<ReturnType<typeof createEngine>>, camera: ReturnType<Awaited<ReturnType<typeof createEngine>>['createCamera']>,
+  gl: WebGL2RenderingContext | null, renderer: string | null): Promise<void> {
+  const cases = [
+    { name: 'fog only', gradient: 0.38, rough: false, noPane: true },
+    { name: 'clear', gradient: 0, rough: false },
+    { name: 'rough', gradient: 0, rough: true },
+    { name: 'axial gradient behind clear pane', gradient: 0.38, rough: false },
+  ];
+  const probes = [], images = [];
+  let now = 0;
+  for (const { name, gradient, rough, noPane } of cases) {
+    const { content, options } = spatialGlass(gradient, rough, noPane);
+    const scene = await engine.createScene(content, options);
+    try {
+      check(`${name}: requested backend and transport capability`, engine.backend === backend && (scene.volumeCaps?.glass ?? false) === !noPane,
+        { backend: engine.backend, volumeGlass: scene.volumeCaps?.glass ?? false });
+      scene.envIntensity = 0;
+      const { levels, image } = monitorMips(backend, gl, () => {
+        engine.frame(scene, camera, now += 16);
+        return readCanvas(canvas);
+      });
+      images.push(image);
+      const fullMipChain = observedMipChain(backend, levels);
+      check(`${name}: roughness selects the full mip chain only for rough glass`, fullMipChain === rough, { fullMipChain, roughLod });
+      const inside = spatialError(image, 105, 183, gradient, rough, !noPane);
+      const outside = spatialError(image, 90, 96, gradient, rough, !noPane);
+      const insideEdge = spatialError(image, 96, 102, gradient, rough, !noPane);
+      const homogeneousSplit = spatialError(image, 105, 183, gradient, rough, !noPane, true);
+      const clearReference = rough ? spatialError(image, 105, 183, gradient, rough, true, false, true) : null;
+      const physicalPass = inside.rmse <= 3 && inside.max <= 5 && insideEdge.rmse <= 3 && insideEdge.max <= 5;
+      check(`${name}: unobstructed pixels adjacent to pane edge`, outside.rmse <= 3 && outside.max <= 5, outside);
+      if (gradient === 0 || noPane || args.has('require-physical')) {
+        check(`${name}: independent segmented transport reference`, physicalPass, { ...inside, insideEdgeMax: insideEdge.max });
+      }
+      if (clearReference) {
+        check('rough pane is closer to its mip reference than to a clear pane',
+          clearReference.rmse >= inside.rmse * 2 + 3, { mipRmse: inside.rmse, clearRmse: clearReference.rmse });
+      }
+      probes.push({ name, gradient, rough, noPane: !!noPane, inside, outside, insideEdge, homogeneousSplit, clearReference, physicalPass, fullMipChain, levels });
+    } finally { scene.destroy(); }
+  }
+  const { gpuErrors, lateCompiles } = engine.stats;
+  check('glass scenes report no GPU errors or late compiles', gpuErrors === 0 && lateCompiles === 0, { gpuErrors, lateCompiles });
+  harness.stats.glass = { backend: engine.backend, renderer, gpuErrors, lateCompiles, roughLod, probes };
+  finish(images);
+}
+
 async function main() {
   const engine = await createEngine(canvas, { backend, tier: 'medium' });
   try {
@@ -44,6 +105,10 @@ async function main() {
     const renderer = gl && glInfo ? String(gl.getParameter(glInfo.UNMASKED_RENDERER_WEBGL)) : null;
     const camera = engine.createCamera({ position: [0, 0, 8], target: [0, 0, 0], projection: 'orthographic',
       height: 4, near: 0.1, far: 20 });
+    if (args.get('case') === 'spatial') {
+      await spatial(engine, camera, gl, renderer);
+      return;
+    }
     const pane = cube('pane', 1.18, 1.1, 0.02);
     const rear = cube('opaque background', 20, 20, 0.02);
     const content: SceneContent = {
@@ -114,15 +179,7 @@ async function main() {
     const { gpuErrors, lateCompiles } = engine.stats;
     check('glass scenes report no GPU errors or late compiles', gpuErrors === 0 && lateCompiles === 0, { gpuErrors, lateCompiles });
     harness.stats.glass = { backend: engine.backend, renderer, gpuErrors, lateCompiles, probes };
-    const strip = document.createElement('canvas');
-    strip.width = images.length * canvas.width;
-    strip.height = canvas.height;
-    const context = strip.getContext('2d')!;
-    images.forEach((image, i) => context.putImageData(new ImageData(new Uint8ClampedArray(image), canvas.width, canvas.height), i * canvas.width, 0));
-    canvas.replaceWith(strip);
-    finishChecks();
-    function tick() { harness.frame++; requestAnimationFrame(tick); }
-    requestAnimationFrame(tick);
+    finish(images);
   } finally {
     engine.destroy();
   }
