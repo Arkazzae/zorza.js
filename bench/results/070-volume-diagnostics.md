@@ -77,3 +77,5 @@ On Ryzen 9 9900X and hardware Radeon WebGPU, reconstructing the predictor in the
 | PNG in candidate session | 58.8 ms | 14.5 ms bitmap, sheet read and slice extraction |
 
 The first cold group control supplies each table median across three launches. The other native controls saw 6.8–6.9 ms density decode before the change and 4.7 ms afterward. Scene creation took roughly 37 ms on all paths. An isolated Node 26 decode replay alternated readers for 72 measured pairs, using the same compressed bytes and checking output equality. Median density decode fell from 4.00 ms to 2.78 ms. These Linux diagnostics leave the matched Mac release gate pending. [Cold browser and decoder data](070-volume-diagnostics/pack-cold-linux.json)
+
+The separate compositor trial shared the depth penalty across equal-depth taps and skipped zero-radiance neighborhoods without temporal history. RGB captures were exact. Median GPU time changed from 0.571 to 0.575 ms for WebGPU cloud, 0.265 to 0.267 ms for WebGPU smoke, and 0.289 to 0.289 ms for WebGL 2 cloud. The renderer keeps the existing upsampling shader.
