@@ -1,0 +1,723 @@
+{
+  "provenance": {
+    "hardware": "AMD Radeon AI Pro R9700 (RDNA4)",
+    "browser": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=80,80",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ],
+    "node": "v26.13.0",
+    "candidate": {
+      "revision": "1cc968eb89c58256e9cc120cbb87384629618b68",
+      "sha256": "73cbff85842c8d0e58163d81c67fe5d52337e91201f96808364a4f46a30ef6a6"
+    },
+    "predecessor": {
+      "revision": "ae90de89fe81a3d3c617fbdb5f5342f5231b75b0",
+      "sha256": "11bf20d535267caefd0c3945f763f417136eb91418d4578b001d6fec9b5fcbdb"
+    }
+  },
+  "results": {
+    "candidateWebgpu": {
+      "passed": 12,
+      "total": 12,
+      "checks": [
+        {
+          "name": "fixture uses the requested hardware backend",
+          "pass": true,
+          "detail": {
+            "backend": "webgpu",
+            "fallback": false,
+            "vendor": "amd",
+            "architecture": "rdna-4"
+          }
+        },
+        {
+          "name": "GI off keeps shader unloaded",
+          "pass": true,
+          "detail": []
+        },
+        {
+          "name": "blended material stays dark when GI is first enabled",
+          "pass": true,
+          "detail": {
+            "firstOn": [
+              8,
+              6,
+              6
+            ],
+            "blendBaseline": [
+              8,
+              6,
+              6
+            ]
+          }
+        },
+        {
+          "name": "opaque GI draws through the direct canvas pass",
+          "pass": true,
+          "detail": {
+            "direct": true,
+            "rgb": [
+              137,
+              137,
+              137
+            ]
+          }
+        },
+        {
+          "name": "opaque receiver gets GI after a blending scene used the same frame set",
+          "pass": true,
+          "detail": [
+            137,
+            137,
+            137
+          ]
+        },
+        {
+          "name": "alternating scenes retains the right light and stock output",
+          "pass": true,
+          "detail": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              137,
+              137,
+              137
+            ],
+            [
+              8,
+              6,
+              6
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "name": "masked receiver gets GI",
+          "pass": true,
+          "detail": [
+            137,
+            137,
+            137
+          ]
+        },
+        {
+          "name": "GI shader is loaded on demand",
+          "pass": true,
+          "detail": [
+            "src/render/irradiance-grid-webgpu.js",
+            "dist/shaders/irradiance-grid.wgsl.js",
+            "src/render/irradiance-grid.js"
+          ]
+        },
+        {
+          "name": "initial frames are free of errors and late compiles",
+          "pass": true,
+          "detail": {
+            "errors": [],
+            "lateCompiles": 0
+          }
+        },
+        {
+          "name": "an intentionally lost GPU device settles with the destroyed reason",
+          "pass": true,
+          "detail": "destroyed"
+        },
+        {
+          "name": "rebuilt engine renders GI and excludes blend with inverted material load order",
+          "pass": true,
+          "detail": [
+            [
+              137,
+              137,
+              137
+            ],
+            [
+              8,
+              6,
+              6
+            ]
+          ]
+        },
+        {
+          "name": "rebuilt engine is free of errors and late compiles",
+          "pass": true,
+          "detail": {
+            "errors": [],
+            "lateCompiles": 0
+          }
+        }
+      ]
+    },
+    "candidateWebgpuLimited": {
+      "passed": 13,
+      "total": 13,
+      "checks": [
+        {
+          "name": "fixture uses the requested hardware backend",
+          "pass": true,
+          "detail": {
+            "backend": "webgpu",
+            "fallback": false,
+            "vendor": "amd",
+            "architecture": "rdna-4"
+          }
+        },
+        {
+          "name": "disabled optional capability was honored",
+          "pass": true,
+          "detail": {
+            "floatFilter": false,
+            "colorFormat": "rg11b10ufloat"
+          }
+        },
+        {
+          "name": "GI off keeps shader unloaded",
+          "pass": true,
+          "detail": []
+        },
+        {
+          "name": "blended material stays dark when GI is first enabled",
+          "pass": true,
+          "detail": {
+            "firstOn": [
+              8,
+              6,
+              6
+            ],
+            "blendBaseline": [
+              8,
+              6,
+              6
+            ]
+          }
+        },
+        {
+          "name": "opaque GI draws through the direct canvas pass",
+          "pass": true,
+          "detail": {
+            "direct": true,
+            "rgb": [
+              137,
+              137,
+              137
+            ]
+          }
+        },
+        {
+          "name": "opaque receiver gets GI after a blending scene used the same frame set",
+          "pass": true,
+          "detail": [
+            137,
+            137,
+            137
+          ]
+        },
+        {
+          "name": "alternating scenes retains the right light and stock output",
+          "pass": true,
+          "detail": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              137,
+              137,
+              137
+            ],
+            [
+              8,
+              6,
+              6
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "name": "masked receiver gets GI",
+          "pass": true,
+          "detail": [
+            137,
+            137,
+            137
+          ]
+        },
+        {
+          "name": "GI shader is loaded on demand",
+          "pass": true,
+          "detail": [
+            "src/render/irradiance-grid-webgpu.js",
+            "dist/shaders/irradiance-grid.wgsl.js",
+            "src/render/irradiance-grid.js"
+          ]
+        },
+        {
+          "name": "initial frames are free of errors and late compiles",
+          "pass": true,
+          "detail": {
+            "errors": [],
+            "lateCompiles": 0
+          }
+        },
+        {
+          "name": "an intentionally lost GPU device settles with the destroyed reason",
+          "pass": true,
+          "detail": "destroyed"
+        },
+        {
+          "name": "rebuilt engine renders GI and excludes blend with inverted material load order",
+          "pass": true,
+          "detail": [
+            [
+              137,
+              137,
+              137
+            ],
+            [
+              8,
+              6,
+              6
+            ]
+          ]
+        },
+        {
+          "name": "rebuilt engine is free of errors and late compiles",
+          "pass": true,
+          "detail": {
+            "errors": [],
+            "lateCompiles": 0
+          }
+        }
+      ],
+      "browserGpuErrors": 0
+    },
+    "candidateWebgl2": {
+      "passed": 11,
+      "total": 11,
+      "checks": [
+        {
+          "name": "fixture uses the requested hardware backend",
+          "pass": true,
+          "detail": {
+            "backend": "webgl2",
+            "fallback": false,
+            "vendor": "Google Inc. (AMD)",
+            "architecture": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)"
+          }
+        },
+        {
+          "name": "GI off keeps shader unloaded",
+          "pass": true,
+          "detail": []
+        },
+        {
+          "name": "blended material stays dark when GI is first enabled",
+          "pass": true,
+          "detail": {
+            "firstOn": [
+              8,
+              7,
+              6
+            ],
+            "blendBaseline": [
+              8,
+              7,
+              6
+            ]
+          }
+        },
+        {
+          "name": "opaque receiver gets GI after a blending scene used the same frame set",
+          "pass": true,
+          "detail": [
+            137,
+            137,
+            137
+          ]
+        },
+        {
+          "name": "alternating scenes retains the right light and stock output",
+          "pass": true,
+          "detail": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              137,
+              137,
+              137
+            ],
+            [
+              8,
+              7,
+              6
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "name": "masked receiver gets GI",
+          "pass": true,
+          "detail": [
+            137,
+            137,
+            137
+          ]
+        },
+        {
+          "name": "GI shader is loaded on demand",
+          "pass": true,
+          "detail": [
+            "render/gl/irradiance-grid.js",
+            "shaders/gl/irradiance-grid.glsl.js",
+            "src/render/irradiance-grid.js"
+          ]
+        },
+        {
+          "name": "initial frames are free of errors and late compiles",
+          "pass": true,
+          "detail": {
+            "errors": [],
+            "lateCompiles": 0
+          }
+        },
+        {
+          "name": "an expected WebGL context loss is reported",
+          "pass": true,
+          "detail": [
+            "WebGL 2 context lost"
+          ]
+        },
+        {
+          "name": "rebuilt engine renders GI and excludes blend with inverted material load order",
+          "pass": true,
+          "detail": [
+            [
+              137,
+              137,
+              137
+            ],
+            [
+              8,
+              7,
+              6
+            ]
+          ]
+        },
+        {
+          "name": "rebuilt engine is free of errors and late compiles",
+          "pass": true,
+          "detail": {
+            "errors": [],
+            "lateCompiles": 0
+          }
+        }
+      ],
+      "browserGpuErrors": 0
+    },
+    "candidateWebgl2Limited": {
+      "passed": 12,
+      "total": 12,
+      "checks": [
+        {
+          "name": "fixture uses the requested hardware backend",
+          "pass": true,
+          "detail": {
+            "backend": "webgl2",
+            "fallback": false,
+            "vendor": "Google Inc. (AMD)",
+            "architecture": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)"
+          }
+        },
+        {
+          "name": "disabled optional capability was honored",
+          "pass": true,
+          "detail": {
+            "floatFilter": true,
+            "colorFormat": "rgba8unorm-srgb"
+          }
+        },
+        {
+          "name": "GI off keeps shader unloaded",
+          "pass": true,
+          "detail": []
+        },
+        {
+          "name": "blended material stays dark when GI is first enabled",
+          "pass": true,
+          "detail": {
+            "firstOn": [
+              8,
+              6,
+              6
+            ],
+            "blendBaseline": [
+              8,
+              6,
+              6
+            ]
+          }
+        },
+        {
+          "name": "opaque receiver gets GI after a blending scene used the same frame set",
+          "pass": true,
+          "detail": [
+            137,
+            137,
+            137
+          ]
+        },
+        {
+          "name": "alternating scenes retains the right light and stock output",
+          "pass": true,
+          "detail": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              137,
+              137,
+              137
+            ],
+            [
+              8,
+              6,
+              6
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "name": "masked receiver gets GI",
+          "pass": true,
+          "detail": [
+            137,
+            137,
+            137
+          ]
+        },
+        {
+          "name": "GI shader is loaded on demand",
+          "pass": true,
+          "detail": [
+            "render/gl/irradiance-grid.js",
+            "shaders/gl/irradiance-grid.glsl.js",
+            "src/render/irradiance-grid.js"
+          ]
+        },
+        {
+          "name": "initial frames are free of errors and late compiles",
+          "pass": true,
+          "detail": {
+            "errors": [],
+            "lateCompiles": 0
+          }
+        },
+        {
+          "name": "an expected WebGL context loss is reported",
+          "pass": true,
+          "detail": [
+            "WebGL 2 context lost"
+          ]
+        },
+        {
+          "name": "rebuilt engine renders GI and excludes blend with inverted material load order",
+          "pass": true,
+          "detail": [
+            [
+              137,
+              137,
+              137
+            ],
+            [
+              8,
+              6,
+              6
+            ]
+          ]
+        },
+        {
+          "name": "rebuilt engine is free of errors and late compiles",
+          "pass": true,
+          "detail": {
+            "errors": [],
+            "lateCompiles": 0
+          }
+        }
+      ],
+      "browserGpuErrors": 0
+    },
+    "predecessorWebgpu": {
+      "passed": 8,
+      "total": 12,
+      "checks": [
+        {
+          "name": "fixture uses the requested hardware backend",
+          "pass": true,
+          "detail": {
+            "backend": "webgpu",
+            "fallback": false,
+            "vendor": "amd",
+            "architecture": "rdna-4"
+          }
+        },
+        {
+          "name": "GI off keeps shader unloaded",
+          "pass": true,
+          "detail": []
+        },
+        {
+          "name": "blended material stays dark when GI is first enabled",
+          "pass": true,
+          "detail": {
+            "firstOn": [
+              8,
+              6,
+              6
+            ],
+            "blendBaseline": [
+              8,
+              6,
+              6
+            ]
+          }
+        },
+        {
+          "name": "opaque GI draws through the direct canvas pass",
+          "pass": true,
+          "detail": {
+            "direct": true,
+            "rgb": [
+              137,
+              137,
+              137
+            ]
+          }
+        },
+        {
+          "name": "opaque receiver gets GI after a blending scene used the same frame set",
+          "pass": false,
+          "detail": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "alternating scenes retains the right light and stock output",
+          "pass": false,
+          "detail": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              8,
+              6,
+              6
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "name": "masked receiver gets GI",
+          "pass": false,
+          "detail": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "GI shader is loaded on demand",
+          "pass": true,
+          "detail": [
+            "src/render/irradiance-grid-webgpu.js",
+            "dist/shaders/irradiance-grid.wgsl.js",
+            "src/render/irradiance-grid.js"
+          ]
+        },
+        {
+          "name": "initial frames are free of errors and late compiles",
+          "pass": true,
+          "detail": {
+            "errors": [],
+            "lateCompiles": 0
+          }
+        },
+        {
+          "name": "an intentionally lost GPU device settles with the destroyed reason",
+          "pass": true,
+          "detail": "destroyed"
+        },
+        {
+          "name": "rebuilt engine renders GI and excludes blend with inverted material load order",
+          "pass": false,
+          "detail": [
+            [
+              137,
+              137,
+              137
+            ],
+            [
+              124,
+              124,
+              123
+            ]
+          ]
+        },
+        {
+          "name": "rebuilt engine is free of errors and late compiles",
+          "pass": true,
+          "detail": {
+            "errors": [],
+            "lateCompiles": 0
+          }
+        }
+      ],
+      "browserGpuErrors": 0
+    }
+  }
+}
