@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { foreignCpu, hasMacLoadTelemetry } from '../../tools/bench/machine.ts';
-import { collectQuietReference } from '../../tools/bench.ts';
+import { collectQuietReference, waitForDirtyRetry } from '../../tools/bench.ts';
 
 test('strict initialization discards noisy reference windows before fixing the baseline', async () => {
   const clean = { best: { cpu: 3, gpu: 5, update: {} } };
@@ -25,6 +25,34 @@ test('strict initialization discards noisy reference windows before fixing the b
   assert.equal(await collectQuietReference(async () => clean, 0, unexpectedWait), clean);
   await assert.rejects(collectQuietReference(async () => { throw new Error('lost browser'); },
     performance.now() + 30_000, unexpectedWait), /lost browser/);
+});
+
+test('a stop marker during a dirty retry wait leaves the rejected record unsuperseded', async t => {
+  const temp = await mkdtemp(join(tmpdir(), 'zorza-dirty-retry-'));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const marker = join(temp, 'stop');
+  const rejected = { ok: true, dirty: ['foreign CPU'], superseded: false };
+  const clean = { quiet: true, reasons: [], foreignCores: 0, top: [], idleGpu: 0, limits: null };
+  let samples = 0;
+  const messages: string[] = [];
+  const note = (message: string): void => { messages.push(message); };
+  await assert.rejects(waitForDirtyRetry(rejected, 10800, note, marker, async seconds => {
+    assert.equal(seconds, 5);
+    samples++;
+    await writeFile(marker, '');
+    return clean;
+  }), /Stopped while waiting to retry a dirty launch/);
+  assert.deepEqual(rejected, { ok: true, dirty: ['foreign CPU'], superseded: false });
+  await assert.rejects(waitForDirtyRetry(rejected, 10800, note, marker, async () => {
+    assert.fail('an existing stop marker must prevent another idle sample');
+  }), /Stopped while waiting to retry a dirty launch/);
+  assert.equal(samples, 1);
+
+  await waitForDirtyRetry(rejected, 10800, note, undefined, async () =>
+    ++samples === 2 ? { ...clean, quiet: false, reasons: ['foreign CPU'] } : clean);
+  assert.deepEqual(messages, ['waiting for quiet: foreign CPU']);
+  assert.equal(samples, 3);
+  assert.equal(rejected.superseded, true);
 });
 
 test('unreadable process snapshots are missing CPU telemetry, while measured zero is valid', () => {
