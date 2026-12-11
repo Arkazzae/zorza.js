@@ -199,6 +199,38 @@ index 0000000..3d439f9
 +  requestAnimationFrame(tick);
 +}
 +run().catch(error => fail(String(error)));
+diff --git a/pyre/src/pilot070.ts b/pyre/src/pilot070.ts
+index 2a4a445..97240eb 100644
+--- a/pyre/src/pilot070.ts
++++ b/pyre/src/pilot070.ts
+@@ -85,7 +85,26 @@ async function main() {
+     if (!visible) throw new Error(`${view} shape overlays are missing from capture`);
+     overlayPixels[view] = visible;
+   }
+-  h.stats = { backend: pilot.backend, initialHash, finalHash, captureErrors, captureMs, baselinePngMs, capturePngMs, overlayPixels, elapsed, minimap };
++  const read = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!;
++  const screen = () => {
++    read.drawImage(canvas, 0, 0);
++    return read.getImageData(0, 0, width, height).data;
++  };
++  pilot.draw(vectors, 'matter');
++  const off = screen();
++  const withoutBand = (await pilot.captureCanvas(1)).getContext('2d')!.getImageData(0, 0, width, height).data;
++  pilot.setRubberBand({ x0: 24.5, y0: 24.5, x1: 100.5, y1: 24.5, radius: 3, erase: false });
++  const on = screen();
++  const after = (await pilot.captureCanvas(1)).getContext('2d')!.getImageData(0, 0, width, height).data;
++  const changed = (x: number, y: number) => {
++    const i = (y * width + x) * 4;
++    return on[i] !== off[i] || on[i + 1] !== off[i + 1] || on[i + 2] !== off[i + 2];
++  };
++  const band = { leftRoundCap: changed(22, 24), rightRoundCap: changed(103, 24),
++    squareCornerClear: !changed(21, 21), excludedFromCapture: withoutBand.every((byte, i) => byte === after[i]) };
++  if (!Object.values(band).every(Boolean)) throw new Error(`rubber band differs: ${JSON.stringify(band)}`);
++  pilot.setRubberBand(null);
++  h.stats = { backend: pilot.backend, initialHash, finalHash, captureErrors, captureMs, baselinePngMs, capturePngMs, overlayPixels, band, elapsed, minimap };
+   h.ready = true;
+   const tick = () => { h.frame++; requestAnimationFrame(tick); };
+   requestAnimationFrame(tick);
 diff --git a/pyre/test/pilot070-camera.mjs b/pyre/test/pilot070-camera.mjs
 new file mode 100644
 index 0000000..49fc28e

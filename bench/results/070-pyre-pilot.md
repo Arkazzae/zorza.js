@@ -41,7 +41,7 @@ Open the built `pilot070.html?backend=webgpu` and `pilot070.html?backend=webgl2`
 | Migration | Isolated verification |
 |---|---|
 | Scalar views | Heat, pressure, speed and lifetime matched the original CPU raster byte for byte. Matter retained the CPU painter for shimmer, optics, decor and spatial glow. |
-| Overlays | The seeded board rendered the flow, velocity and gravity arrows using the declared shape batch. |
+| Overlays | The seeded board rendered the flow, velocity and gravity arrows using the declared shape batch. Hardware WebGPU and WebGL 2 also displayed both rounded ends of the rubber band, left its square corner clear, and omitted the band from capture. [Overlay checks](070-pyre-pilot/round-band-h3.json) |
 | Capture | 3× heat PNG output matched the original Canvas2D composition on hardware WebGPU and WebGL 2. |
 | Camera and anchors | The packaged helpers passed an isolated browser input replay using Pyre's stage-input module and its original viewport transform as the reference. The live activity still uses its CSS sheet and DOM integration. |
 | Stepper | The opt-in solo, shared and worker clocks kept caps of 17, 8 and 16 steps. The worker trace reproduced the original state at every compared tick. The two peers in the shared-room fixture preserved the baseline hashes before and after the edit. |

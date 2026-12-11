@@ -1,0 +1,361 @@
+{
+  "host": "h3",
+  "webgpu": {
+    "ok": true,
+    "error": null,
+    "page": "pilot070.html",
+    "mode": "plain",
+    "url": "http://localhost:35905/pilot070.html?backend=webgpu",
+    "size": {
+      "width": 448,
+      "height": 252
+    },
+    "dpr": 1,
+    "frames": 1,
+    "chrome": {
+      "version": "Chrome/158.0.8127.107",
+      "flags": [
+        "--autoplay-policy=document-user-activation-required",
+        "--window-size=448,252",
+        "--force-device-scale-factor=1",
+        "--hide-scrollbars",
+        "--mute-audio",
+        "--enable-unsafe-webgpu",
+        "--enable-features=Vulkan",
+        "--use-angle=vulkan",
+        "--ignore-gpu-blocklist"
+      ]
+    },
+    "readyMs": 2073,
+    "devicePixelRatio": 1,
+    "adapter": {
+      "vendor": "amd",
+      "architecture": "rdna-4",
+      "description": "",
+      "fallback": false
+    },
+    "frameIntervalMs": {
+      "count": 1,
+      "p50": 16.6,
+      "p95": 16.6,
+      "p99": 16.6,
+      "max": 16.6,
+      "mean": 16.6,
+      "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+    },
+    "stats": {
+      "backend": "webgpu",
+      "initialHash": 1937280654,
+      "finalHash": 1937280654,
+      "captureErrors": {
+        "heat": 0,
+        "pressure": 0,
+        "velocity": 0,
+        "life": 0,
+        "matter": 0
+      },
+      "captureMs": 8.600000381469727,
+      "baselinePngMs": 7.699999809265137,
+      "capturePngMs": 15,
+      "overlayPixels": {
+        "velocity": 11,
+        "flow": 3472,
+        "gravity": 3472
+      },
+      "band": {
+        "leftRoundCap": true,
+        "rightRoundCap": true,
+        "squareCornerClear": true,
+        "excludedFromCapture": true
+      },
+      "elapsed": {
+        "rgba": [
+          1.5,
+          1.1999998092651367,
+          1.3000001907348633,
+          1.2999992370605469,
+          1.2000007629394531,
+          1.1999998092651367,
+          1.2999992370605469,
+          1.1999998092651367,
+          1.2000007629394531,
+          1.3000001907348633
+        ],
+        "scalar": [
+          1.2000007629394531,
+          1,
+          1,
+          1,
+          0.8999996185302734,
+          0.9000005722045898,
+          0.9000005722045898,
+          0.8999996185302734,
+          0.8999996185302734,
+          0.8999996185302734
+        ]
+      },
+      "minimap": {
+        "rgba": [
+          0.20000076293945312,
+          0.10000038146972656,
+          0,
+          0,
+          0,
+          0,
+          0.10000038146972656,
+          0,
+          0.10000038146972656,
+          0
+        ],
+        "scalar": [
+          1.1999998092651367,
+          1.1000003814697266,
+          1.1000003814697266,
+          1.0999994277954102,
+          1.0999994277954102,
+          1.0999994277954102,
+          1.1999998092651367,
+          1.0999994277954102,
+          1.1000003814697266,
+          1.1000003814697266
+        ]
+      }
+    },
+    "pageFrames": 12,
+    "heap": {
+      "before": {
+        "usedSize": 1824716,
+        "totalSize": 2883584,
+        "embedderHeapUsedSize": 494120,
+        "backingStorageSize": 2390568
+      },
+      "after": {
+        "usedSize": 1823620,
+        "totalSize": 2359296,
+        "embedderHeapUsedSize": 382792,
+        "backingStorageSize": 2390568
+      },
+      "growthBytes": -1096,
+      "usedGrowthBytes": -1096,
+      "backingStoreGrowthBytes": 0,
+      "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+    },
+    "screenshot": {
+      "path": ".shots/pilot070-plain.png",
+      "width": 448,
+      "height": 252,
+      "clipCss": {
+        "x": 8,
+        "y": 8,
+        "width": 448,
+        "height": 252
+      }
+    },
+    "requests": {
+      "untilReady": {
+        "total": 49,
+        "bytes": 823546,
+        "ignoredRanges": 0,
+        "byStatus": {
+          "200": 49
+        },
+        "repeated": {}
+      },
+      "duringRun": {
+        "total": 0,
+        "bytes": 0,
+        "ignoredRanges": 0,
+        "byStatus": {},
+        "repeated": {}
+      }
+    },
+    "gpuErrors": {
+      "count": 0,
+      "messages": []
+    },
+    "console": {
+      "errors": [],
+      "warnings": []
+    },
+    "exceptions": []
+  },
+  "webgl2": {
+    "ok": true,
+    "error": null,
+    "page": "pilot070.html",
+    "mode": "plain",
+    "url": "http://localhost:32899/pilot070.html?backend=webgl2",
+    "size": {
+      "width": 448,
+      "height": 252
+    },
+    "dpr": 1,
+    "frames": 1,
+    "chrome": {
+      "version": "Chrome/158.0.8127.107",
+      "flags": [
+        "--autoplay-policy=document-user-activation-required",
+        "--window-size=448,252",
+        "--force-device-scale-factor=1",
+        "--hide-scrollbars",
+        "--mute-audio",
+        "--enable-unsafe-webgpu",
+        "--enable-features=Vulkan",
+        "--use-angle=vulkan",
+        "--ignore-gpu-blocklist"
+      ]
+    },
+    "readyMs": 2088,
+    "devicePixelRatio": 1,
+    "adapter": {
+      "vendor": "amd",
+      "architecture": "rdna-4",
+      "description": "",
+      "fallback": false
+    },
+    "frameIntervalMs": {
+      "count": 1,
+      "p50": 16.6,
+      "p95": 16.6,
+      "p99": 16.6,
+      "max": 16.6,
+      "mean": 16.6,
+      "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+    },
+    "stats": {
+      "backend": "webgl2",
+      "initialHash": 1937280654,
+      "finalHash": 1937280654,
+      "captureErrors": {
+        "heat": 0,
+        "pressure": 0,
+        "velocity": 0,
+        "life": 0,
+        "matter": 0
+      },
+      "captureMs": 16.399999618530273,
+      "baselinePngMs": 10.5,
+      "capturePngMs": 23.300000190734863,
+      "overlayPixels": {
+        "velocity": 11,
+        "flow": 3472,
+        "gravity": 3472
+      },
+      "band": {
+        "leftRoundCap": true,
+        "rightRoundCap": true,
+        "squareCornerClear": true,
+        "excludedFromCapture": true
+      },
+      "elapsed": {
+        "rgba": [
+          1.5,
+          2,
+          1.6999998092651367,
+          1.3000001907348633,
+          1.1999998092651367,
+          1.1999998092651367,
+          1.1999998092651367,
+          1,
+          1,
+          1
+        ],
+        "scalar": [
+          1.6000003814697266,
+          1.5,
+          1,
+          1,
+          1,
+          0.8000001907348633,
+          0.9000005722045898,
+          0.8000001907348633,
+          0.6999998092651367,
+          0.8000001907348633
+        ]
+      },
+      "minimap": {
+        "rgba": [
+          0.10000038146972656,
+          0.09999942779541016,
+          0.10000038146972656,
+          0,
+          0.19999980926513672,
+          0.19999980926513672,
+          0,
+          0,
+          0,
+          0
+        ],
+        "scalar": [
+          1,
+          1.1000003814697266,
+          1.1000003814697266,
+          1.1000003814697266,
+          1,
+          1.1999998092651367,
+          1.0999994277954102,
+          1,
+          1.1000003814697266,
+          1.1000003814697266
+        ]
+      }
+    },
+    "pageFrames": 13,
+    "heap": {
+      "before": {
+        "usedSize": 1904116,
+        "totalSize": 2883584,
+        "embedderHeapUsedSize": 379928,
+        "backingStorageSize": 2364370
+      },
+      "after": {
+        "usedSize": 1903348,
+        "totalSize": 2883584,
+        "embedderHeapUsedSize": 379832,
+        "backingStorageSize": 2364370
+      },
+      "growthBytes": -768,
+      "usedGrowthBytes": -768,
+      "backingStoreGrowthBytes": 0,
+      "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+    },
+    "screenshot": {
+      "path": ".shots/pilot070-plain.png",
+      "width": 448,
+      "height": 252,
+      "clipCss": {
+        "x": 8,
+        "y": 8,
+        "width": 448,
+        "height": 252
+      }
+    },
+    "requests": {
+      "untilReady": {
+        "total": 43,
+        "bytes": 798023,
+        "ignoredRanges": 0,
+        "byStatus": {
+          "200": 43
+        },
+        "repeated": {}
+      },
+      "duringRun": {
+        "total": 0,
+        "bytes": 0,
+        "ignoredRanges": 0,
+        "byStatus": {},
+        "repeated": {}
+      }
+    },
+    "gpuErrors": {
+      "count": 0,
+      "messages": []
+    },
+    "console": {
+      "errors": [],
+      "warnings": []
+    },
+    "exceptions": []
+  }
+}
