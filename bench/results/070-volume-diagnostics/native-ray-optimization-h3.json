@@ -2265,7 +2265,2987 @@
         "baseSha": "b96e43e764564df535f9dc9bc6d78f9f8494734dcdba35ca96997b5db39967fe",
         "candidateSha": "b96e43e764564df535f9dc9bc6d78f9f8494734dcdba35ca96997b5db39967fe"
       }
+    },
+    {
+      "change": "ray-march scissor",
+      "job": "cloud-webgpu",
+      "size": [
+        2560,
+        1664
+      ],
+      "baseline": [
+        {
+          "gpuMs": 0.5732200000000001,
+          "gpuSamples": [
+            0.57768,
+            0.56532,
+            0.5734,
+            0.59476,
+            0.603,
+            0.58828,
+            0.57568,
+            0.56552,
+            0.572,
+            0.56524,
+            0.57304,
+            0.56552,
+            0.57456,
+            0.57076,
+            0.57472,
+            0.56656,
+            0.573,
+            0.5678,
+            0.57636,
+            0.59288,
+            0.57408,
+            0.56964,
+            0.57372,
+            0.56896
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.14212
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.14604,
+              "endMs": 0.3784
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.37972,
+              "endMs": 0.44632
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.44748,
+              "endMs": 0.516
+            },
+            {
+              "label": "output",
+              "startMs": 0.51728,
+              "endMs": 0.58536
+            }
+          ],
+          "targetBytes": 255590401,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.57558,
+          "gpuSamples": [
+            0.57576,
+            0.5772,
+            0.57316,
+            0.5754,
+            0.58116,
+            0.5752,
+            0.5706,
+            0.57592,
+            0.56944,
+            0.57668,
+            0.57264,
+            0.57988,
+            0.576,
+            0.5756,
+            0.57144,
+            0.5736,
+            0.57536,
+            0.5772,
+            0.5788,
+            0.57788,
+            0.57268,
+            0.57556,
+            0.57464,
+            0.5774
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.143
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.147,
+              "endMs": 0.38196
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.38332,
+              "endMs": 0.45136
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.4526,
+              "endMs": 0.51432
+            },
+            {
+              "label": "output",
+              "startMs": 0.51552,
+              "endMs": 0.58356
+            }
+          ],
+          "targetBytes": 255590401,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.57316,
+          "gpuSamples": [
+            0.56832,
+            0.57524,
+            0.57008,
+            0.5758,
+            0.56976,
+            0.57184,
+            0.5752,
+            0.57436,
+            0.57536,
+            0.57352,
+            0.5732,
+            0.57048,
+            0.56896,
+            0.57312,
+            0.56928,
+            0.57464,
+            0.57284,
+            0.5762,
+            0.57332,
+            0.57328,
+            0.57216,
+            0.57312,
+            0.57304,
+            0.57492
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.13452
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.13856,
+              "endMs": 0.3728
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.37416,
+              "endMs": 0.44164
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.44288,
+              "endMs": 0.50704
+            },
+            {
+              "label": "output",
+              "startMs": 0.50824,
+              "endMs": 0.57616
+            }
+          ],
+          "targetBytes": 255590401,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        }
+      ],
+      "candidate": [
+        {
+          "gpuMs": 0.55844,
+          "gpuSamples": [
+            0.55048,
+            0.56048,
+            0.54928,
+            0.5602,
+            0.55128,
+            0.56764,
+            0.55036,
+            0.56608,
+            0.5514,
+            0.5654,
+            0.5534,
+            0.56992,
+            0.55044,
+            0.56764,
+            0.55152,
+            0.56728,
+            0.55668,
+            0.57212,
+            0.5522,
+            0.56584,
+            0.55344,
+            0.56904,
+            0.55232,
+            0.566
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.13744
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.1414,
+              "endMs": 0.366
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.36748,
+              "endMs": 0.43444
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.43568,
+              "endMs": 0.48924
+            },
+            {
+              "label": "output",
+              "startMs": 0.49052,
+              "endMs": 0.55844
+            }
+          ],
+          "targetBytes": 255590401,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.5583199999999999,
+          "gpuSamples": [
+            0.5656,
+            0.55156,
+            0.56784,
+            0.55244,
+            0.56368,
+            0.55316,
+            0.56476,
+            0.54932,
+            0.56672,
+            0.55224,
+            0.56928,
+            0.54888,
+            0.56696,
+            0.55152,
+            0.56556,
+            0.5504,
+            0.56592,
+            0.55004,
+            0.5644,
+            0.54796,
+            0.56348,
+            0.55104,
+            0.56864,
+            0.55116
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.14032
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.14428,
+              "endMs": 0.36692
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.36828,
+              "endMs": 0.4354
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.4366,
+              "endMs": 0.5042
+            },
+            {
+              "label": "output",
+              "startMs": 0.50552,
+              "endMs": 0.57344
+            }
+          ],
+          "targetBytes": 255590401,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.56108,
+          "gpuSamples": [
+            0.56024,
+            0.56164,
+            0.56312,
+            0.56036,
+            0.56536,
+            0.56044,
+            0.56248,
+            0.56252,
+            0.56336,
+            0.5546,
+            0.56076,
+            0.5584,
+            0.56644,
+            0.56076,
+            0.56104,
+            0.55896,
+            0.56116,
+            0.56052,
+            0.56244,
+            0.56316,
+            0.55784,
+            0.56112,
+            0.56272,
+            0.55936
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.14084
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.14496,
+              "endMs": 0.36744
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.3688,
+              "endMs": 0.43756
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.43876,
+              "endMs": 0.49904
+            },
+            {
+              "label": "output",
+              "startMs": 0.50028,
+              "endMs": 0.56816
+            }
+          ],
+          "targetBytes": 255590401,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        }
+      ],
+      "baselineMs": 0.5732200000000001,
+      "candidateMs": 0.55844,
+      "pixels": {
+        "count": 0,
+        "max": 0,
+        "rmse": 0,
+        "baseSha": "e69b46fb1867a35be147de84263cf2af7a17492d644ba7378191a1cd546b92ce",
+        "candidateSha": "e69b46fb1867a35be147de84263cf2af7a17492d644ba7378191a1cd546b92ce"
+      }
+    },
+    {
+      "change": "ray-march scissor",
+      "job": "smoke-webgpu",
+      "size": [
+        1920,
+        1080
+      ],
+      "baseline": [
+        {
+          "gpuMs": 0.26616,
+          "gpuSamples": [
+            0.26588,
+            0.26612,
+            0.26668,
+            0.26672,
+            0.26548,
+            0.26636,
+            0.2662,
+            0.26524,
+            0.26648,
+            0.26536,
+            0.26716,
+            0.2658,
+            0.26708,
+            0.265,
+            0.266,
+            0.26676,
+            0.26524,
+            0.26552,
+            0.26676,
+            0.26788,
+            0.26732,
+            0.26612,
+            0.26744,
+            0.26472
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.05636
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.05916,
+              "endMs": 0.17368
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.17496,
+              "endMs": 0.2074
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.20864,
+              "endMs": 0.23612
+            },
+            {
+              "label": "output",
+              "startMs": 0.2372,
+              "endMs": 0.27228
+            }
+          ],
+          "targetBytes": 124416001,
+          "densityBytesPerFrame": 32768,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.2667,
+          "gpuSamples": [
+            0.26668,
+            0.26708,
+            0.26608,
+            0.28192,
+            0.26684,
+            0.26556,
+            0.26572,
+            0.26576,
+            0.26608,
+            0.26772,
+            0.26692,
+            0.267,
+            0.26784,
+            0.26568,
+            0.26768,
+            0.2658,
+            0.2652,
+            0.26648,
+            0.26572,
+            0.26672,
+            0.2668,
+            0.26688,
+            0.26552,
+            0.26784
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.05704
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.05984,
+              "endMs": 0.17416
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.17548,
+              "endMs": 0.20792
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.2092,
+              "endMs": 0.2368
+            },
+            {
+              "label": "output",
+              "startMs": 0.23788,
+              "endMs": 0.27316
+            }
+          ],
+          "targetBytes": 124416001,
+          "densityBytesPerFrame": 32768,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.26614,
+          "gpuSamples": [
+            0.26564,
+            0.2658,
+            0.26744,
+            0.27052,
+            0.26636,
+            0.26564,
+            0.26528,
+            0.265,
+            0.2666,
+            0.2668,
+            0.26488,
+            0.26596,
+            0.26732,
+            0.26604,
+            0.26488,
+            0.28684,
+            0.2664,
+            0.26716,
+            0.26624,
+            0.26432,
+            0.26636,
+            0.26732,
+            0.26536,
+            0.2656
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.05612
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.05892,
+              "endMs": 0.17332
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.1746,
+              "endMs": 0.20708
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.20832,
+              "endMs": 0.23572
+            },
+            {
+              "label": "output",
+              "startMs": 0.2368,
+              "endMs": 0.27204
+            }
+          ],
+          "targetBytes": 124416001,
+          "densityBytesPerFrame": 32768,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        }
+      ],
+      "candidate": [
+        {
+          "gpuMs": 0.26094,
+          "gpuSamples": [
+            0.2602,
+            0.26196,
+            0.26084,
+            0.27956,
+            0.26092,
+            0.26256,
+            0.2604,
+            0.26048,
+            0.26196,
+            0.26108,
+            0.26096,
+            0.26036,
+            0.2604,
+            0.26416,
+            0.26088,
+            0.26032,
+            0.26068,
+            0.26112,
+            0.26052,
+            0.26212,
+            0.26036,
+            0.26184,
+            0.26096,
+            0.2618
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.05612
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.05892,
+              "endMs": 0.16796
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.16944,
+              "endMs": 0.20184
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.20304,
+              "endMs": 0.23048
+            },
+            {
+              "label": "output",
+              "startMs": 0.23156,
+              "endMs": 0.26676
+            }
+          ],
+          "targetBytes": 124416001,
+          "densityBytesPerFrame": 32768,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.25912,
+          "gpuSamples": [
+            0.25912,
+            0.25924,
+            0.25928,
+            0.25848,
+            0.25896,
+            0.25928,
+            0.25872,
+            0.25912,
+            0.25868,
+            0.25892,
+            0.25896,
+            0.25844,
+            0.28084,
+            0.26048,
+            0.25964,
+            0.2606,
+            0.25964,
+            0.2588,
+            0.25868,
+            0.25976,
+            0.25856,
+            0.25928,
+            0.25888,
+            0.25916
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.05608
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.05888,
+              "endMs": 0.16764
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.16904,
+              "endMs": 0.2006
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.2018,
+              "endMs": 0.22932
+            },
+            {
+              "label": "output",
+              "startMs": 0.2304,
+              "endMs": 0.2656
+            }
+          ],
+          "targetBytes": 124416001,
+          "densityBytesPerFrame": 32768,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.2609,
+          "gpuSamples": [
+            0.26004,
+            0.26212,
+            0.2644,
+            0.26044,
+            0.26068,
+            0.26076,
+            0.26092,
+            0.26044,
+            0.2616,
+            0.2686,
+            0.26056,
+            0.2604,
+            0.2606,
+            0.26452,
+            0.2646,
+            0.26516,
+            0.26152,
+            0.26088,
+            0.26076,
+            0.25988,
+            0.26056,
+            0.26952,
+            0.26128,
+            0.26296
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.0566
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.0594,
+              "endMs": 0.16804
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.16952,
+              "endMs": 0.20184
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.20308,
+              "endMs": 0.23036
+            },
+            {
+              "label": "output",
+              "startMs": 0.23144,
+              "endMs": 0.26664
+            }
+          ],
+          "targetBytes": 124416001,
+          "densityBytesPerFrame": 32768,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        }
+      ],
+      "baselineMs": 0.26616,
+      "candidateMs": 0.2609,
+      "pixels": {
+        "count": 0,
+        "max": 0,
+        "rmse": 0,
+        "baseSha": "dba58e983378945a3fd8a4ed6bcf5c8d6c409a7354a8472f2874c65201469547",
+        "candidateSha": "dba58e983378945a3fd8a4ed6bcf5c8d6c409a7354a8472f2874c65201469547"
+      }
+    },
+    {
+      "change": "ray-march scissor",
+      "job": "cloud-webgl2",
+      "size": [
+        1920,
+        1080
+      ],
+      "baseline": [
+        {
+          "gpuMs": 0.29006,
+          "gpuSamples": [
+            0.2918,
+            0.2942,
+            0.28964,
+            0.29212,
+            0.29296,
+            0.28968,
+            0.2898,
+            0.2906,
+            0.29024,
+            0.28924,
+            0.29324,
+            0.28876,
+            0.29064,
+            0.2892,
+            0.29152,
+            0.28996,
+            0.29064,
+            0.29156,
+            0.28604,
+            0.28964,
+            0.28864,
+            0.28896,
+            0.29016,
+            0.28968
+          ],
+          "passes": [],
+          "targetBytes": 132710400,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.2915,
+          "gpuSamples": [
+            0.29348,
+            0.29396,
+            0.292,
+            0.2922,
+            0.2888,
+            0.29004,
+            0.29004,
+            0.28828,
+            0.292,
+            0.29504,
+            0.29068,
+            0.29232,
+            0.29428,
+            0.28956,
+            0.29072,
+            0.29272,
+            0.29504,
+            0.29456,
+            0.29144,
+            0.29092,
+            0.29012,
+            0.29024,
+            0.29156,
+            0.29024
+          ],
+          "passes": [],
+          "targetBytes": 132710400,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.28984,
+          "gpuSamples": [
+            0.28996,
+            0.28968,
+            0.28968,
+            0.28944,
+            0.2908,
+            0.28856,
+            0.29304,
+            0.28968,
+            0.29016,
+            0.28468,
+            0.28764,
+            0.29272,
+            0.29176,
+            0.28916,
+            0.28936,
+            0.28988,
+            0.28996,
+            0.29328,
+            0.2898,
+            0.28824,
+            0.29888,
+            0.28844,
+            0.29056,
+            0.29016
+          ],
+          "passes": [],
+          "targetBytes": 132710400,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        }
+      ],
+      "candidate": [
+        {
+          "gpuMs": 0.28866,
+          "gpuSamples": [
+            0.28936,
+            0.28884,
+            0.28968,
+            0.28688,
+            0.28948,
+            0.28888,
+            0.29252,
+            0.28452,
+            0.28848,
+            0.28728,
+            0.29132,
+            0.28964,
+            0.28736,
+            0.28988,
+            0.2928,
+            0.28808,
+            0.28836,
+            0.28804,
+            0.28832,
+            0.28832,
+            0.28896,
+            0.2876,
+            0.28824,
+            0.28992
+          ],
+          "passes": [],
+          "targetBytes": 132710400,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.28856000000000004,
+          "gpuSamples": [
+            0.28852,
+            0.28884,
+            0.28616,
+            0.2844,
+            0.29204,
+            0.28868,
+            0.29332,
+            0.28744,
+            0.28916,
+            0.2878,
+            0.28824,
+            0.28952,
+            0.28476,
+            0.28712,
+            0.2874,
+            0.28808,
+            0.28804,
+            0.31136,
+            0.28932,
+            0.28956,
+            0.2888,
+            0.28764,
+            0.28916,
+            0.2886
+          ],
+          "passes": [],
+          "targetBytes": 132710400,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.28852,
+          "gpuSamples": [
+            0.29432,
+            0.28408,
+            0.28756,
+            0.287,
+            0.28968,
+            0.2886,
+            0.29176,
+            0.28768,
+            0.29088,
+            0.287,
+            0.28852,
+            0.28848,
+            0.28904,
+            0.28832,
+            0.28716,
+            0.2896,
+            0.29004,
+            0.30772,
+            0.29264,
+            0.2888,
+            0.28852,
+            0.28764,
+            0.28628,
+            0.28848
+          ],
+          "passes": [],
+          "targetBytes": 132710400,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        }
+      ],
+      "baselineMs": 0.29006,
+      "candidateMs": 0.28856000000000004,
+      "pixels": {
+        "count": 0,
+        "max": 0,
+        "rmse": 0,
+        "baseSha": "b96e43e764564df535f9dc9bc6d78f9f8494734dcdba35ca96997b5db39967fe",
+        "candidateSha": "b96e43e764564df535f9dc9bc6d78f9f8494734dcdba35ca96997b5db39967fe"
+      }
     }
   ],
-  "fixtures": []
+  "fixtures": [
+    {
+      "path": "verify-combo-webgl2.json",
+      "ok": true,
+      "results": [
+        {
+          "name": "perspective emission through a homogeneous box",
+          "pass": true,
+          "measured": {
+            "r": 191,
+            "g": 83,
+            "b": 45
+          }
+        },
+        {
+          "name": "perspective opaque pillar blocks volume emission",
+          "pass": true,
+          "measured": {
+            "occluded": "[[0,188,0],[0,188,0],[0,188,0]]"
+          }
+        },
+        {
+          "name": "orthographic emission through a homogeneous box",
+          "pass": true,
+          "measured": {
+            "r": 191,
+            "g": 83,
+            "b": 45
+          }
+        },
+        {
+          "name": "orthographic opaque pillar blocks volume emission",
+          "pass": true,
+          "measured": {
+            "occluded": "[[0,188,0],[0,188,0],[0,188,0]]"
+          }
+        },
+        {
+          "name": "strided region counts only its R8 texels",
+          "pass": true,
+          "measured": {
+            "upload": 12
+          }
+        },
+        {
+          "name": "camera inside the volume",
+          "pass": true,
+          "measured": {
+            "r": 161
+          }
+        },
+        {
+          "name": "volume frames used temporal antialiasing",
+          "pass": true,
+          "measured": {
+            "history": 1
+          }
+        },
+        {
+          "name": "volume reports its tier shadow capability",
+          "pass": true,
+          "measured": {
+            "tier": "medium"
+          }
+        },
+        {
+          "name": "volume reports its tier shadow capability",
+          "pass": true,
+          "measured": {
+            "tier": "medium"
+          }
+        },
+        {
+          "name": "perspective volume cascade shaft",
+          "pass": true,
+          "measured": {
+            "unshadowed": 244,
+            "shadowed": 0
+          }
+        },
+        {
+          "name": "orthographic volume cascade shaft",
+          "pass": true,
+          "measured": {
+            "unshadowed": 244,
+            "shadowed": 0
+          }
+        },
+        {
+          "name": "volume reports glass support",
+          "pass": true,
+          "measured": {
+            "glass": true
+          }
+        },
+        {
+          "name": "volume transport through clear glass follows front, middle and back of the ray",
+          "pass": true,
+          "measured": {
+            "samples": "[96,172,201]"
+          }
+        },
+        {
+          "name": "volume transport through rough glass follows front, middle and back of the ray",
+          "pass": true,
+          "measured": {
+            "samples": "[96,173,201]"
+          }
+        },
+        {
+          "name": "volume reports blended coverage support",
+          "pass": true,
+          "measured": {
+            "fade": true
+          }
+        },
+        {
+          "name": "32³ smoke uploads one byte per cell",
+          "pass": true,
+          "measured": {
+            "bytes": 32768
+          }
+        },
+        {
+          "name": "volume attenuates alpha sprites behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[191,153,122]"
+          }
+        },
+        {
+          "name": "volume attenuates additive sprites behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[191,153,122]"
+          }
+        },
+        {
+          "name": "volume attenuates mist sprite particles behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[191,152,121]"
+          }
+        },
+        {
+          "name": "volume attenuates flare sprite particles behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[190,152,121]"
+          }
+        },
+        {
+          "name": "4 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "4 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 0
+          }
+        },
+        {
+          "name": "16 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "16 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 0
+          }
+        },
+        {
+          "name": "64 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "64 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 0
+          }
+        },
+        {
+          "name": "point light attenuates to zero beyond its range inside a cloud",
+          "pass": true,
+          "measured": {
+            "inside": 255,
+            "outside": 0
+          }
+        },
+        {
+          "name": "overlapping screen projections compose both density boxes back to front",
+          "pass": true,
+          "measured": {
+            "red": 109,
+            "blue": 80
+          }
+        },
+        {
+          "name": "zero GPU errors and late compiles",
+          "pass": true,
+          "measured": {
+            "errors": 0,
+            "late": 0
+          }
+        }
+      ],
+      "gpuErrors": 0
+    },
+    {
+      "path": "verify-combo-webgpu.json",
+      "ok": true,
+      "results": [
+        {
+          "name": "perspective emission through a homogeneous box",
+          "pass": true,
+          "measured": {
+            "r": 190,
+            "g": 83,
+            "b": 45
+          }
+        },
+        {
+          "name": "perspective opaque pillar blocks volume emission",
+          "pass": true,
+          "measured": {
+            "occluded": "[[0,188,0],[0,188,0],[0,188,0]]"
+          }
+        },
+        {
+          "name": "orthographic emission through a homogeneous box",
+          "pass": true,
+          "measured": {
+            "r": 190,
+            "g": 83,
+            "b": 45
+          }
+        },
+        {
+          "name": "orthographic opaque pillar blocks volume emission",
+          "pass": true,
+          "measured": {
+            "occluded": "[[0,188,0],[0,188,0],[0,188,0]]"
+          }
+        },
+        {
+          "name": "strided region counts only its R8 texels",
+          "pass": true,
+          "measured": {
+            "upload": 12
+          }
+        },
+        {
+          "name": "camera inside the volume",
+          "pass": true,
+          "measured": {
+            "r": 161
+          }
+        },
+        {
+          "name": "volume frames used temporal antialiasing",
+          "pass": true,
+          "measured": {
+            "history": 1
+          }
+        },
+        {
+          "name": "volume reports its tier shadow capability",
+          "pass": true,
+          "measured": {
+            "tier": "medium"
+          }
+        },
+        {
+          "name": "volume reports its tier shadow capability",
+          "pass": true,
+          "measured": {
+            "tier": "medium"
+          }
+        },
+        {
+          "name": "perspective volume cascade shaft",
+          "pass": true,
+          "measured": {
+            "unshadowed": 244,
+            "shadowed": 0
+          }
+        },
+        {
+          "name": "orthographic volume cascade shaft",
+          "pass": true,
+          "measured": {
+            "unshadowed": 244,
+            "shadowed": 0
+          }
+        },
+        {
+          "name": "volume reports glass support",
+          "pass": true,
+          "measured": {
+            "glass": true
+          }
+        },
+        {
+          "name": "volume transport through clear glass follows front, middle and back of the ray",
+          "pass": true,
+          "measured": {
+            "samples": "[95,172,200]"
+          }
+        },
+        {
+          "name": "volume transport through rough glass follows front, middle and back of the ray",
+          "pass": true,
+          "measured": {
+            "samples": "[95,172,200]"
+          }
+        },
+        {
+          "name": "volume reports blended coverage support",
+          "pass": true,
+          "measured": {
+            "fade": true
+          }
+        },
+        {
+          "name": "32³ smoke uploads one byte per cell",
+          "pass": true,
+          "measured": {
+            "bytes": 32768
+          }
+        },
+        {
+          "name": "volume attenuates alpha sprites behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[190,152,121]"
+          }
+        },
+        {
+          "name": "volume attenuates additive sprites behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[190,152,121]"
+          }
+        },
+        {
+          "name": "volume attenuates mist sprite particles behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[190,152,121]"
+          }
+        },
+        {
+          "name": "volume attenuates flare sprite particles behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[188,152,121]"
+          }
+        },
+        {
+          "name": "4 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "4 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 1
+          }
+        },
+        {
+          "name": "16 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "16 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 1
+          }
+        },
+        {
+          "name": "64 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "64 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 1
+          }
+        },
+        {
+          "name": "point light attenuates to zero beyond its range inside a cloud",
+          "pass": true,
+          "measured": {
+            "inside": 255,
+            "outside": 0
+          }
+        },
+        {
+          "name": "overlapping screen projections compose both density boxes back to front",
+          "pass": true,
+          "measured": {
+            "red": 109,
+            "blue": 79
+          }
+        },
+        {
+          "name": "zero GPU errors and late compiles",
+          "pass": true,
+          "measured": {
+            "errors": 0,
+            "late": 0
+          }
+        }
+      ],
+      "gpuErrors": 0
+    },
+    {
+      "path": "verify-filter-webgl2.json",
+      "ok": true,
+      "results": [
+        {
+          "name": "perspective emission through a homogeneous box",
+          "pass": true,
+          "measured": {
+            "r": 191,
+            "g": 83,
+            "b": 45
+          }
+        },
+        {
+          "name": "perspective opaque pillar blocks volume emission",
+          "pass": true,
+          "measured": {
+            "occluded": "[[0,188,0],[0,188,0],[0,188,0]]"
+          }
+        },
+        {
+          "name": "orthographic emission through a homogeneous box",
+          "pass": true,
+          "measured": {
+            "r": 191,
+            "g": 83,
+            "b": 45
+          }
+        },
+        {
+          "name": "orthographic opaque pillar blocks volume emission",
+          "pass": true,
+          "measured": {
+            "occluded": "[[0,188,0],[0,188,0],[0,188,0]]"
+          }
+        },
+        {
+          "name": "strided region counts only its R8 texels",
+          "pass": true,
+          "measured": {
+            "upload": 12
+          }
+        },
+        {
+          "name": "camera inside the volume",
+          "pass": true,
+          "measured": {
+            "r": 161
+          }
+        },
+        {
+          "name": "volume frames used temporal antialiasing",
+          "pass": true,
+          "measured": {
+            "history": 1
+          }
+        },
+        {
+          "name": "volume reports its tier shadow capability",
+          "pass": true,
+          "measured": {
+            "tier": "medium"
+          }
+        },
+        {
+          "name": "volume reports its tier shadow capability",
+          "pass": true,
+          "measured": {
+            "tier": "medium"
+          }
+        },
+        {
+          "name": "perspective volume cascade shaft",
+          "pass": true,
+          "measured": {
+            "unshadowed": 244,
+            "shadowed": 0
+          }
+        },
+        {
+          "name": "orthographic volume cascade shaft",
+          "pass": true,
+          "measured": {
+            "unshadowed": 244,
+            "shadowed": 0
+          }
+        },
+        {
+          "name": "volume reports glass support",
+          "pass": true,
+          "measured": {
+            "glass": true
+          }
+        },
+        {
+          "name": "volume transport through clear glass follows front, middle and back of the ray",
+          "pass": true,
+          "measured": {
+            "samples": "[96,172,201]"
+          }
+        },
+        {
+          "name": "volume transport through rough glass follows front, middle and back of the ray",
+          "pass": true,
+          "measured": {
+            "samples": "[96,173,201]"
+          }
+        },
+        {
+          "name": "volume reports blended coverage support",
+          "pass": true,
+          "measured": {
+            "fade": true
+          }
+        },
+        {
+          "name": "32³ smoke uploads one byte per cell",
+          "pass": true,
+          "measured": {
+            "bytes": 32768
+          }
+        },
+        {
+          "name": "volume attenuates alpha sprites behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[191,153,122]"
+          }
+        },
+        {
+          "name": "volume attenuates additive sprites behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[191,153,122]"
+          }
+        },
+        {
+          "name": "volume attenuates mist sprite particles behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[191,152,121]"
+          }
+        },
+        {
+          "name": "volume attenuates flare sprite particles behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[190,152,121]"
+          }
+        },
+        {
+          "name": "4 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "4 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 0
+          }
+        },
+        {
+          "name": "16 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "16 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 0
+          }
+        },
+        {
+          "name": "64 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "64 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 0
+          }
+        },
+        {
+          "name": "point light attenuates to zero beyond its range inside a cloud",
+          "pass": true,
+          "measured": {
+            "inside": 255,
+            "outside": 0
+          }
+        },
+        {
+          "name": "overlapping screen projections compose both density boxes back to front",
+          "pass": true,
+          "measured": {
+            "red": 109,
+            "blue": 80
+          }
+        },
+        {
+          "name": "zero GPU errors and late compiles",
+          "pass": true,
+          "measured": {
+            "errors": 0,
+            "late": 0
+          }
+        }
+      ],
+      "gpuErrors": 0
+    },
+    {
+      "path": "verify-filter-webgpu.json",
+      "ok": true,
+      "results": [
+        {
+          "name": "perspective emission through a homogeneous box",
+          "pass": true,
+          "measured": {
+            "r": 190,
+            "g": 83,
+            "b": 45
+          }
+        },
+        {
+          "name": "perspective opaque pillar blocks volume emission",
+          "pass": true,
+          "measured": {
+            "occluded": "[[0,188,0],[0,188,0],[0,188,0]]"
+          }
+        },
+        {
+          "name": "orthographic emission through a homogeneous box",
+          "pass": true,
+          "measured": {
+            "r": 190,
+            "g": 83,
+            "b": 45
+          }
+        },
+        {
+          "name": "orthographic opaque pillar blocks volume emission",
+          "pass": true,
+          "measured": {
+            "occluded": "[[0,188,0],[0,188,0],[0,188,0]]"
+          }
+        },
+        {
+          "name": "strided region counts only its R8 texels",
+          "pass": true,
+          "measured": {
+            "upload": 12
+          }
+        },
+        {
+          "name": "camera inside the volume",
+          "pass": true,
+          "measured": {
+            "r": 161
+          }
+        },
+        {
+          "name": "volume frames used temporal antialiasing",
+          "pass": true,
+          "measured": {
+            "history": 1
+          }
+        },
+        {
+          "name": "volume reports its tier shadow capability",
+          "pass": true,
+          "measured": {
+            "tier": "medium"
+          }
+        },
+        {
+          "name": "volume reports its tier shadow capability",
+          "pass": true,
+          "measured": {
+            "tier": "medium"
+          }
+        },
+        {
+          "name": "perspective volume cascade shaft",
+          "pass": true,
+          "measured": {
+            "unshadowed": 244,
+            "shadowed": 0
+          }
+        },
+        {
+          "name": "orthographic volume cascade shaft",
+          "pass": true,
+          "measured": {
+            "unshadowed": 244,
+            "shadowed": 0
+          }
+        },
+        {
+          "name": "volume reports glass support",
+          "pass": true,
+          "measured": {
+            "glass": true
+          }
+        },
+        {
+          "name": "volume transport through clear glass follows front, middle and back of the ray",
+          "pass": true,
+          "measured": {
+            "samples": "[95,172,200]"
+          }
+        },
+        {
+          "name": "volume transport through rough glass follows front, middle and back of the ray",
+          "pass": true,
+          "measured": {
+            "samples": "[95,172,200]"
+          }
+        },
+        {
+          "name": "volume reports blended coverage support",
+          "pass": true,
+          "measured": {
+            "fade": true
+          }
+        },
+        {
+          "name": "32³ smoke uploads one byte per cell",
+          "pass": true,
+          "measured": {
+            "bytes": 32768
+          }
+        },
+        {
+          "name": "volume attenuates alpha sprites behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[190,152,121]"
+          }
+        },
+        {
+          "name": "volume attenuates additive sprites behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[190,152,121]"
+          }
+        },
+        {
+          "name": "volume attenuates mist sprite particles behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[190,152,121]"
+          }
+        },
+        {
+          "name": "volume attenuates flare sprite particles behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[188,152,121]"
+          }
+        },
+        {
+          "name": "4 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "4 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 1
+          }
+        },
+        {
+          "name": "16 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "16 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 1
+          }
+        },
+        {
+          "name": "64 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "64 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 1
+          }
+        },
+        {
+          "name": "point light attenuates to zero beyond its range inside a cloud",
+          "pass": true,
+          "measured": {
+            "inside": 255,
+            "outside": 0
+          }
+        },
+        {
+          "name": "overlapping screen projections compose both density boxes back to front",
+          "pass": true,
+          "measured": {
+            "red": 109,
+            "blue": 79
+          }
+        },
+        {
+          "name": "zero GPU errors and late compiles",
+          "pass": true,
+          "measured": {
+            "errors": 0,
+            "late": 0
+          }
+        }
+      ],
+      "gpuErrors": 0
+    },
+    {
+      "path": "verify-opt-webgl2.json",
+      "ok": true,
+      "results": [
+        {
+          "name": "perspective emission through a homogeneous box",
+          "pass": true,
+          "measured": {
+            "r": 191,
+            "g": 83,
+            "b": 45
+          }
+        },
+        {
+          "name": "perspective opaque pillar blocks volume emission",
+          "pass": true,
+          "measured": {
+            "occluded": "[[0,188,0],[0,188,0],[0,188,0]]"
+          }
+        },
+        {
+          "name": "orthographic emission through a homogeneous box",
+          "pass": true,
+          "measured": {
+            "r": 191,
+            "g": 83,
+            "b": 45
+          }
+        },
+        {
+          "name": "orthographic opaque pillar blocks volume emission",
+          "pass": true,
+          "measured": {
+            "occluded": "[[0,188,0],[0,188,0],[0,188,0]]"
+          }
+        },
+        {
+          "name": "strided region counts only its R8 texels",
+          "pass": true,
+          "measured": {
+            "upload": 12
+          }
+        },
+        {
+          "name": "camera inside the volume",
+          "pass": true,
+          "measured": {
+            "r": 161
+          }
+        },
+        {
+          "name": "volume frames used temporal antialiasing",
+          "pass": true,
+          "measured": {
+            "history": 1
+          }
+        },
+        {
+          "name": "volume reports its tier shadow capability",
+          "pass": true,
+          "measured": {
+            "tier": "medium"
+          }
+        },
+        {
+          "name": "volume reports its tier shadow capability",
+          "pass": true,
+          "measured": {
+            "tier": "medium"
+          }
+        },
+        {
+          "name": "perspective volume cascade shaft",
+          "pass": true,
+          "measured": {
+            "unshadowed": 244,
+            "shadowed": 0
+          }
+        },
+        {
+          "name": "orthographic volume cascade shaft",
+          "pass": true,
+          "measured": {
+            "unshadowed": 244,
+            "shadowed": 0
+          }
+        },
+        {
+          "name": "volume reports glass support",
+          "pass": true,
+          "measured": {
+            "glass": true
+          }
+        },
+        {
+          "name": "volume transport through clear glass follows front, middle and back of the ray",
+          "pass": true,
+          "measured": {
+            "samples": "[96,172,201]"
+          }
+        },
+        {
+          "name": "volume transport through rough glass follows front, middle and back of the ray",
+          "pass": true,
+          "measured": {
+            "samples": "[96,173,201]"
+          }
+        },
+        {
+          "name": "volume reports blended coverage support",
+          "pass": true,
+          "measured": {
+            "fade": true
+          }
+        },
+        {
+          "name": "32³ smoke uploads one byte per cell",
+          "pass": true,
+          "measured": {
+            "bytes": 32768
+          }
+        },
+        {
+          "name": "volume attenuates alpha sprites behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[191,153,122]"
+          }
+        },
+        {
+          "name": "volume attenuates additive sprites behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[191,153,122]"
+          }
+        },
+        {
+          "name": "volume attenuates mist sprite particles behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[191,152,121]"
+          }
+        },
+        {
+          "name": "volume attenuates flare sprite particles behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[190,152,121]"
+          }
+        },
+        {
+          "name": "4 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "4 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 0
+          }
+        },
+        {
+          "name": "16 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "16 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 0
+          }
+        },
+        {
+          "name": "64 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "64 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 0
+          }
+        },
+        {
+          "name": "point light attenuates to zero beyond its range inside a cloud",
+          "pass": true,
+          "measured": {
+            "inside": 255,
+            "outside": 0
+          }
+        },
+        {
+          "name": "overlapping screen projections compose both density boxes back to front",
+          "pass": true,
+          "measured": {
+            "red": 109,
+            "blue": 80
+          }
+        },
+        {
+          "name": "zero GPU errors and late compiles",
+          "pass": true,
+          "measured": {
+            "errors": 0,
+            "late": 0
+          }
+        }
+      ],
+      "gpuErrors": 0
+    },
+    {
+      "path": "verify-opt-webgpu.json",
+      "ok": true,
+      "results": [
+        {
+          "name": "perspective emission through a homogeneous box",
+          "pass": true,
+          "measured": {
+            "r": 190,
+            "g": 83,
+            "b": 45
+          }
+        },
+        {
+          "name": "perspective opaque pillar blocks volume emission",
+          "pass": true,
+          "measured": {
+            "occluded": "[[0,188,0],[0,188,0],[0,188,0]]"
+          }
+        },
+        {
+          "name": "orthographic emission through a homogeneous box",
+          "pass": true,
+          "measured": {
+            "r": 190,
+            "g": 83,
+            "b": 45
+          }
+        },
+        {
+          "name": "orthographic opaque pillar blocks volume emission",
+          "pass": true,
+          "measured": {
+            "occluded": "[[0,188,0],[0,188,0],[0,188,0]]"
+          }
+        },
+        {
+          "name": "strided region counts only its R8 texels",
+          "pass": true,
+          "measured": {
+            "upload": 12
+          }
+        },
+        {
+          "name": "camera inside the volume",
+          "pass": true,
+          "measured": {
+            "r": 161
+          }
+        },
+        {
+          "name": "volume frames used temporal antialiasing",
+          "pass": true,
+          "measured": {
+            "history": 1
+          }
+        },
+        {
+          "name": "volume reports its tier shadow capability",
+          "pass": true,
+          "measured": {
+            "tier": "medium"
+          }
+        },
+        {
+          "name": "volume reports its tier shadow capability",
+          "pass": true,
+          "measured": {
+            "tier": "medium"
+          }
+        },
+        {
+          "name": "perspective volume cascade shaft",
+          "pass": true,
+          "measured": {
+            "unshadowed": 244,
+            "shadowed": 0
+          }
+        },
+        {
+          "name": "orthographic volume cascade shaft",
+          "pass": true,
+          "measured": {
+            "unshadowed": 244,
+            "shadowed": 0
+          }
+        },
+        {
+          "name": "volume reports glass support",
+          "pass": true,
+          "measured": {
+            "glass": true
+          }
+        },
+        {
+          "name": "volume transport through clear glass follows front, middle and back of the ray",
+          "pass": true,
+          "measured": {
+            "samples": "[95,172,200]"
+          }
+        },
+        {
+          "name": "volume transport through rough glass follows front, middle and back of the ray",
+          "pass": true,
+          "measured": {
+            "samples": "[95,172,200]"
+          }
+        },
+        {
+          "name": "volume reports blended coverage support",
+          "pass": true,
+          "measured": {
+            "fade": true
+          }
+        },
+        {
+          "name": "32³ smoke uploads one byte per cell",
+          "pass": true,
+          "measured": {
+            "bytes": 32768
+          }
+        },
+        {
+          "name": "volume attenuates alpha sprites behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[190,152,121]"
+          }
+        },
+        {
+          "name": "volume attenuates additive sprites behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[190,152,121]"
+          }
+        },
+        {
+          "name": "volume attenuates mist sprite particles behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[190,152,121]"
+          }
+        },
+        {
+          "name": "volume attenuates flare sprite particles behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[188,152,121]"
+          }
+        },
+        {
+          "name": "4 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "4 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 1
+          }
+        },
+        {
+          "name": "16 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "16 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 1
+          }
+        },
+        {
+          "name": "64 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "64 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 1
+          }
+        },
+        {
+          "name": "point light attenuates to zero beyond its range inside a cloud",
+          "pass": true,
+          "measured": {
+            "inside": 255,
+            "outside": 0
+          }
+        },
+        {
+          "name": "overlapping screen projections compose both density boxes back to front",
+          "pass": true,
+          "measured": {
+            "red": 109,
+            "blue": 79
+          }
+        },
+        {
+          "name": "zero GPU errors and late compiles",
+          "pass": true,
+          "measured": {
+            "errors": 0,
+            "late": 0
+          }
+        }
+      ],
+      "gpuErrors": 0
+    },
+    {
+      "path": "verify-rect-webgl2.json",
+      "ok": true,
+      "results": [
+        {
+          "name": "perspective emission through a homogeneous box",
+          "pass": true,
+          "measured": {
+            "r": 191,
+            "g": 83,
+            "b": 45
+          }
+        },
+        {
+          "name": "perspective opaque pillar blocks volume emission",
+          "pass": true,
+          "measured": {
+            "occluded": "[[0,188,0],[0,188,0],[0,188,0]]"
+          }
+        },
+        {
+          "name": "orthographic emission through a homogeneous box",
+          "pass": true,
+          "measured": {
+            "r": 191,
+            "g": 83,
+            "b": 45
+          }
+        },
+        {
+          "name": "orthographic opaque pillar blocks volume emission",
+          "pass": true,
+          "measured": {
+            "occluded": "[[0,188,0],[0,188,0],[0,188,0]]"
+          }
+        },
+        {
+          "name": "strided region counts only its R8 texels",
+          "pass": true,
+          "measured": {
+            "upload": 12
+          }
+        },
+        {
+          "name": "camera inside the volume",
+          "pass": true,
+          "measured": {
+            "r": 161
+          }
+        },
+        {
+          "name": "volume frames used temporal antialiasing",
+          "pass": true,
+          "measured": {
+            "history": 1
+          }
+        },
+        {
+          "name": "volume reports its tier shadow capability",
+          "pass": true,
+          "measured": {
+            "tier": "medium"
+          }
+        },
+        {
+          "name": "volume reports its tier shadow capability",
+          "pass": true,
+          "measured": {
+            "tier": "medium"
+          }
+        },
+        {
+          "name": "perspective volume cascade shaft",
+          "pass": true,
+          "measured": {
+            "unshadowed": 244,
+            "shadowed": 0
+          }
+        },
+        {
+          "name": "orthographic volume cascade shaft",
+          "pass": true,
+          "measured": {
+            "unshadowed": 244,
+            "shadowed": 0
+          }
+        },
+        {
+          "name": "volume reports glass support",
+          "pass": true,
+          "measured": {
+            "glass": true
+          }
+        },
+        {
+          "name": "volume transport through clear glass follows front, middle and back of the ray",
+          "pass": true,
+          "measured": {
+            "samples": "[96,172,201]"
+          }
+        },
+        {
+          "name": "volume transport through rough glass follows front, middle and back of the ray",
+          "pass": true,
+          "measured": {
+            "samples": "[96,173,201]"
+          }
+        },
+        {
+          "name": "volume reports blended coverage support",
+          "pass": true,
+          "measured": {
+            "fade": true
+          }
+        },
+        {
+          "name": "32³ smoke uploads one byte per cell",
+          "pass": true,
+          "measured": {
+            "bytes": 32768
+          }
+        },
+        {
+          "name": "volume attenuates alpha sprites behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[191,153,122]"
+          }
+        },
+        {
+          "name": "volume attenuates additive sprites behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[191,153,122]"
+          }
+        },
+        {
+          "name": "volume attenuates mist sprite particles behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[191,152,121]"
+          }
+        },
+        {
+          "name": "volume attenuates flare sprite particles behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[190,152,121]"
+          }
+        },
+        {
+          "name": "4 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "4 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 0
+          }
+        },
+        {
+          "name": "16 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "16 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 0
+          }
+        },
+        {
+          "name": "64 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "64 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 0
+          }
+        },
+        {
+          "name": "point light attenuates to zero beyond its range inside a cloud",
+          "pass": true,
+          "measured": {
+            "inside": 255,
+            "outside": 0
+          }
+        },
+        {
+          "name": "overlapping screen projections compose both density boxes back to front",
+          "pass": true,
+          "measured": {
+            "red": 109,
+            "blue": 80
+          }
+        },
+        {
+          "name": "zero GPU errors and late compiles",
+          "pass": true,
+          "measured": {
+            "errors": 0,
+            "late": 0
+          }
+        }
+      ],
+      "gpuErrors": 0
+    },
+    {
+      "path": "verify-rect-webgpu.json",
+      "ok": true,
+      "results": [
+        {
+          "name": "perspective emission through a homogeneous box",
+          "pass": true,
+          "measured": {
+            "r": 190,
+            "g": 83,
+            "b": 45
+          }
+        },
+        {
+          "name": "perspective opaque pillar blocks volume emission",
+          "pass": true,
+          "measured": {
+            "occluded": "[[0,188,0],[0,188,0],[0,188,0]]"
+          }
+        },
+        {
+          "name": "orthographic emission through a homogeneous box",
+          "pass": true,
+          "measured": {
+            "r": 190,
+            "g": 83,
+            "b": 45
+          }
+        },
+        {
+          "name": "orthographic opaque pillar blocks volume emission",
+          "pass": true,
+          "measured": {
+            "occluded": "[[0,188,0],[0,188,0],[0,188,0]]"
+          }
+        },
+        {
+          "name": "strided region counts only its R8 texels",
+          "pass": true,
+          "measured": {
+            "upload": 12
+          }
+        },
+        {
+          "name": "camera inside the volume",
+          "pass": true,
+          "measured": {
+            "r": 161
+          }
+        },
+        {
+          "name": "volume frames used temporal antialiasing",
+          "pass": true,
+          "measured": {
+            "history": 1
+          }
+        },
+        {
+          "name": "volume reports its tier shadow capability",
+          "pass": true,
+          "measured": {
+            "tier": "medium"
+          }
+        },
+        {
+          "name": "volume reports its tier shadow capability",
+          "pass": true,
+          "measured": {
+            "tier": "medium"
+          }
+        },
+        {
+          "name": "perspective volume cascade shaft",
+          "pass": true,
+          "measured": {
+            "unshadowed": 244,
+            "shadowed": 0
+          }
+        },
+        {
+          "name": "orthographic volume cascade shaft",
+          "pass": true,
+          "measured": {
+            "unshadowed": 244,
+            "shadowed": 0
+          }
+        },
+        {
+          "name": "volume reports glass support",
+          "pass": true,
+          "measured": {
+            "glass": true
+          }
+        },
+        {
+          "name": "volume transport through clear glass follows front, middle and back of the ray",
+          "pass": true,
+          "measured": {
+            "samples": "[95,172,200]"
+          }
+        },
+        {
+          "name": "volume transport through rough glass follows front, middle and back of the ray",
+          "pass": true,
+          "measured": {
+            "samples": "[95,172,200]"
+          }
+        },
+        {
+          "name": "volume reports blended coverage support",
+          "pass": true,
+          "measured": {
+            "fade": true
+          }
+        },
+        {
+          "name": "32³ smoke uploads one byte per cell",
+          "pass": true,
+          "measured": {
+            "bytes": 32768
+          }
+        },
+        {
+          "name": "volume attenuates alpha sprites behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[190,152,121]"
+          }
+        },
+        {
+          "name": "volume attenuates additive sprites behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[190,152,121]"
+          }
+        },
+        {
+          "name": "volume attenuates mist sprite particles behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[190,152,121]"
+          }
+        },
+        {
+          "name": "volume attenuates flare sprite particles behind its entry",
+          "pass": true,
+          "measured": {
+            "samples": "[188,152,121]"
+          }
+        },
+        {
+          "name": "4 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "4 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 1
+          }
+        },
+        {
+          "name": "16 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "16 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 1
+          }
+        },
+        {
+          "name": "64 local lights: spot contributes only inside its cone and follows layer intensity",
+          "pass": true,
+          "measured": {
+            "cone": 126,
+            "offCone": 0,
+            "unlit": 0
+          }
+        },
+        {
+          "name": "64 local lights: clustered and flat volume samples agree",
+          "pass": true,
+          "measured": {
+            "flat": 126,
+            "clustered": 126,
+            "enabled": 1
+          }
+        },
+        {
+          "name": "point light attenuates to zero beyond its range inside a cloud",
+          "pass": true,
+          "measured": {
+            "inside": 255,
+            "outside": 0
+          }
+        },
+        {
+          "name": "overlapping screen projections compose both density boxes back to front",
+          "pass": true,
+          "measured": {
+            "red": 109,
+            "blue": 79
+          }
+        },
+        {
+          "name": "zero GPU errors and late compiles",
+          "pass": true,
+          "measured": {
+            "errors": 0,
+            "late": 0
+          }
+        }
+      ],
+      "gpuErrors": 0
+    }
+  ]
 }
