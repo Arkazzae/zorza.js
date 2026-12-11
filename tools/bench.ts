@@ -50,7 +50,7 @@ import {
   STANDARD_FRAME_SCENES, isLoadScene, type LoadScene, type GateMargins, type GateReport, type GateRun,
 } from './bench/gate.ts';
 import {
-  linuxDirtyReasons, measureQuietMachine, powerLimits, startLinuxProbe, trackMachine, workingSmClocks,
+  hasMacLoadTelemetry, linuxDirtyReasons, measureQuietMachine, powerLimits, startLinuxProbe, trackMachine, workingSmClocks,
   type LaunchMachine, type ProbePhase, type SmClocks,
 } from './bench/machine.ts';
 import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench/trees.ts';
@@ -180,15 +180,16 @@ function updateBest(best: Best, r: Run, includeCalibration = true): void {
 }
 
 /** Why a launch is not clean (empty: clean). */
-function dirtyReasons(r: Run, best: Best): string[] {
+function dirtyReasons(r: Run, best: Best, strict = Boolean(r.strictReference), macGate = false): string[] {
   const out: string[] = [];
   const m = r.machine ?? {};
   if (m.foreignCpu && m.foreignCpu.cores > CLEAN.foreignCores) out.push(`other processes used ${m.foreignCpu.cores} CPU cores (${m.foreignCpu.top.slice(0, 3).map((t: { command: string; cores: number }) => `${t.command} ${t.cores}`).join(', ')})`);
   if (m.idleGpuPercent !== null && m.idleGpuPercent !== undefined && m.idleGpuPercent > CLEAN.idleGpu) out.push(`GPU ${m.idleGpuPercent} % busy before the launch`);
-  if (r.strictReference && process.platform === 'darwin'
-    && (!Number.isFinite(m.idleGpuPercent ?? NaN) || !Number.isFinite(m.foreignCpu?.cores ?? NaN))) {
+  const platform = m.platform ?? (m.linux ? 'linux' : process.platform);
+  if (strict && (macGate || platform === 'darwin') && !hasMacLoadTelemetry(m.idleGpuPercent, m.foreignCpu?.cores)) {
     out.push('missing Mac idle GPU or foreign CPU telemetry');
   }
+  if (strict && macGate && (m.linux || (m.platform && m.platform !== 'darwin'))) out.push('launch was captured outside macOS');
   if (m.limits) out.push(`power: ${m.limits}`);
   if (m.linux) out.push(...linuxDirtyReasons(m.linux));
   const streamWindow = r.streaming?.window;
@@ -973,7 +974,7 @@ async function referenceCalibration(port: number): Promise<QuietReference | { re
     await probe.finish(b?.profile);
     if (b) await closeChrome(b);
   }
-  const dirty = dirtyReasons({ machine: probe.data }, best);
+  const dirty = dirtyReasons({ machine: probe.data }, best, true);
   if (dirty.length) return { reason: `--strict: quiet reference was dirty: ${dirty.join('; ')}` };
   const smMHz = probe.data.linux ? workingSmClocks(probe.data.linux.gpu.samples) : undefined;
   return { best, smMHz };
@@ -1626,7 +1627,7 @@ async function main(): Promise<void> {
   if (suite === 'all') await physics();
 }
 
-function assessLaunches(runs: Run[], quietCalibration?: Pick<Best, 'cpu' | 'gpu'>, requireStrict = false): Best {
+function assessLaunches(runs: Run[], quietCalibration?: Pick<Best, 'cpu' | 'gpu'>, requireStrict = false, macGate = false): Best {
   const best: Best = { ...newBest(), ...quietCalibration };
   for (const r of runs) if (r.ok && !isLoadScene(r.scene)) updateBest(best, r, !quietCalibration);
   for (const r of runs) {
@@ -1636,15 +1637,15 @@ function assessLaunches(runs: Run[], quietCalibration?: Pick<Best, 'cpu' | 'gpu'
       && (ref.gpu === null || (Number.isFinite(ref.gpu) && ref.gpu > 0)))) {
       throw new StopRun(`--strict: missing quiet calibration in ${r.source} for ${r.engine} ${r.scene}`);
     }
-    if (r.ok && (r.calibrationStart || r.machine)) {
-      r.dirty = dirtyReasons(r, ref ? { cpu: ref.cpu, gpu: ref.gpu ?? Infinity, update: best.update } : best);
+    if (r.ok && (ref || r.calibrationStart || r.machine)) {
+      r.dirty = dirtyReasons(r, ref ? { cpu: ref.cpu, gpu: ref.gpu ?? Infinity, update: best.update } : best, Boolean(ref), macGate);
     }
   }
   return best;
 }
 
 async function writeReport(name: string, runs: Run[], extra: { quick: boolean; reps: number; sources: string[]; quietCalibration?: Pick<Best, 'cpu' | 'gpu'>; strictMerge?: boolean; gate?: GateOptions }): Promise<void> {
-  const best = assessLaunches(runs, extra.quietCalibration, extra.strictMerge);
+  const best = assessLaunches(runs, extra.quietCalibration, extra.strictMerge, extra.gate?.platform === 'darwin');
   const resultsDir = runDirectory(BENCH, name, 'render');
   await mkdir(resultsDir, { recursive: true });
   const referenceEngine = runs.some(run => run.engine === 'zorza') ? 'zorza' : runs.find(run => run.engineTree)?.engine ?? 'zorza';

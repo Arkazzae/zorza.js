@@ -4,6 +4,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { foreignCpu, hasMacLoadTelemetry } from '../../tools/bench/machine.ts';
 import { collectQuietReference } from '../../tools/bench.ts';
 
 test('strict initialization discards noisy reference windows before fixing the baseline', async () => {
@@ -26,6 +27,13 @@ test('strict initialization discards noisy reference windows before fixing the b
     performance.now() + 30_000, unexpectedWait), /lost browser/);
 });
 
+test('unreadable process snapshots are missing CPU telemetry, while measured zero is valid', () => {
+  const absent = foreignCpu({ at: 0, procs: new Map() }, { at: 1000, procs: new Map() }, 'test');
+  assert.equal(hasMacLoadTelemetry(0, absent.cores), false);
+  assert.equal(hasMacLoadTelemetry(0, 0), true);
+  assert.equal(hasMacLoadTelemetry(-1, 0), false);
+});
+
 test('merging benchmarks preserves the fixed calibration of each strict source', async t => {
   const cwd = await mkdtemp(join(tmpdir(), 'zorza-strict-merge-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
@@ -46,7 +54,7 @@ test('merging benchmarks preserves the fixed calibration of each strict source',
     engine: 'zorza', scene, mode: 'capped', width: 1920, height: 1080, ok: true, rep: 0,
     strictReference: { cpu: reference, gpu: reference },
     calibrationStart: { cpuMs: [measured], gpuMs: [measured] }, calibrationEnd: { cpuMs: [measured], gpuMs: [measured] },
-    cpu: { engine: { mean: 1 } }, machine: {}, background: { loadavg: [1] },
+    cpu: { engine: { mean: 1 } }, machine: { platform: 'darwin', foreignCpu: { cores: 0.1, top: [] }, idleGpuPercent: 0 }, background: { loadavg: [1] },
   });
   const merge = (sources: string, ...args: string[]) =>
     spawnSync(process.execPath, ['tools/bench.ts', '--merge', sources, '--out', 'merged', ...args], { cwd, encoding: 'utf8' });
@@ -75,6 +83,23 @@ test('merging benchmarks preserves the fixed calibration of each strict source',
   const streamReport = JSON.parse(await readFile(join(merged, 'report.json'), 'utf8'));
   assert.deepEqual(streamReport.runs[0].dirty, ['stream displayed 2/16 tiles during the measured windows']);
   assert.equal(merge('stream-tail', '--strict').status, 2);
+
+  const mac = row('static10k', 1, 1);
+  await save('missing-telemetry', [
+    { ...mac, machine: { ...mac.machine, idleGpuPercent: null } },
+    { ...mac, scene: 'lights500', machine: { ...mac.machine, foreignCpu: undefined } },
+    { ...mac, scene: 'stream', machine: undefined, calibrationStart: undefined, calibrationEnd: undefined },
+  ]);
+  const missing = merge('missing-telemetry', '--strict', '--gate', 'calibrate', '--gate-platform', 'darwin');
+  assert.equal(missing.status, 2, missing.stderr);
+  assert.match(missing.stderr, /3 failed or dirty launches/);
+  const missingReport = JSON.parse(await readFile(join(merged, 'report.json'), 'utf8'));
+  for (const launch of missingReport.runs) {
+    assert.ok(launch.dirty.includes('missing Mac idle GPU or foreign CPU telemetry'));
+  }
+
+  await save('foreign-platform', [{ ...mac, machine: { ...mac.machine, platform: 'linux' } }]);
+  assert.equal(merge('foreign-platform', '--strict', '--gate', 'calibrate', '--gate-platform', 'darwin').status, 2);
 
   const { strictReference: _reference, ...oldRow } = row('static10k', 1, 1);
   await save('legacy', [oldRow]);
