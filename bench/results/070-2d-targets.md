@@ -41,3 +41,9 @@ Four raw, 1344 × 756 sRGB RGBA8 reads per path matched exactly. The additional 
 | Canvas2D raw RGBA | 6.00 ms | 6.00 ms | 16.8 ms |
 
 Two instrumented Zorza launches measured 4.0–4.2 ms median waiting for the fence and 3.2–4.4 ms median in `getBufferSubData` and its buffer binds. Continuous task-based polling in a temporary build produced 3.05 and 6.15 ms capture medians across two launches, compared with 5.30 and 7.65 ms for the existing timer. It can repeatedly wake the main thread while a large GPU read is pending, so the implementation retains spaced polling. These launches ran on battery and leave the clean Mac performance gate pending. [Capture profiles](070-2d-webgl-capture-profile.json)
+
+## Capture submission and warmed resource ownership
+
+Standard WebGL 2 capture now keeps its private draw framebuffer bound through the pixel-pack submission. This removes one framebuffer restore and one rebind per capture. The default framebuffer is restored before the fence wait, so another frame or capture can run while the bytes are pending. The first, reused and overlapping read cases assert the framebuffer calls and texture reuse in the fake-context tests.
+
+On h3, hardware WebGL 2 and WebGPU each passed 17 live checks. Three rounds of target resize, overlapping capture, texture-bound sprite hook and dirty surface-page churn returned buffer, texture and target memory to their warmed baseline. Explicit surface destruction was exercised before and after scene destruction. Destroying the engine during a hooked capture freed the warmed cache and rejected the pending read. Separate injected device/context loss checks passed. WebGL 2 HDR and forced SDR bloom both restored the disabled frame and captured the same bytes as the render target. [Linux correctness reports](070-2d-resource-churn-linux.json)
