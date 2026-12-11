@@ -42,7 +42,7 @@ For an overnight ship-set run:
 sh bench/qualify-unattended.sh --name m5-070-ship --baseline-root /path/to/0.6.0 --ship-set --keep-going --quiet-wait 1800
 ```
 
-The ship set is about 2,300 launches. The full queue's 15,300 launches were estimated to need at least 85 quiet hours. At that rate the ship set needs about 13 hours, so it can take a second night. Repeat the same command to continue. It retries any blocked rows.
+The ship set is about 2,300 launches. The full queue's 15,300 launches were estimated to need at least 85 quiet hours. At that rate the ship set needs about 13 hours, so it can take a second night. Repeat the same command to continue. It retries any blocked rows. Leave the checkout alone during the window. The paired stock runner still requires a fully clean checkout and the same HEAD from start to end of each row. A commit or an uncommitted edit during a stock row stops the queue, even with `--keep-going`.
 
 ## Diffuse GI
 

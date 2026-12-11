@@ -78,15 +78,16 @@ export function foreignProcesses(reason: string): ForeignProcess[] {
   return [];
 }
 
-/** Why a row ran out of clean launches or quiet waiting, from its partial report or the end of its log, or null for any other stop. */
+/**
+ * Why a row ran out of clean launches or quiet waiting, or null for any other stop. Only the terminal message counts:
+ * the partial report's `stopped`, or else the log's last line that is not blank, indented (source excerpts and stack
+ * frames) or Node's version footer. Earlier lines can name a dirty launch the runner then recovered from.
+ */
 export function qualificationBlock(log: string, report?: { stopped?: unknown }): { reason: string; top: ForeignProcess[] } | null {
-  const lines = [...(typeof report?.stopped === 'string' ? [report.stopped] : []), ...log.split('\n').reverse()];
-  for (const line of lines) {
-    // Indented lines are source excerpts and stack frames, never the message.
-    const reason = QUIET_FAILURE.exec(line.trimEnd())?.[1];
-    if (reason) return { reason, top: foreignProcesses(reason) };
-  }
-  return null;
+  const message = typeof report?.stopped === 'string' ? report.stopped
+    : log.split('\n').map(line => line.trimEnd()).filter(line => line && !/^\s/.test(line) && !/^Node\.js v\d/.test(line)).at(-1);
+  const reason = message === undefined ? undefined : QUIET_FAILURE.exec(message)?.[1];
+  return reason ? { reason, top: foreignProcesses(reason) } : null;
 }
 
 export function qualificationDisposition(row: QualificationRow, code: number, report: any, queuePins?: Readonly<Record<string, unknown>>): Evidence | null {

@@ -180,6 +180,14 @@ test('a stopped row counts as blocked only when the machine stayed busy', () => 
     '    if (retry >= 2) throw new Error(`Timing launch stayed dirty: ${reason}`);',
   ]) assert.equal(qualificationBlock(log), null, log);
   assert.equal(qualificationBlock('', { stopped: 'Matched-output fixture differs in pixi' }), null);
+  // Only the terminal message counts: the 3D runner retries after a dirty quiet reference.
+  assert.equal(qualificationBlock([
+    'bench: --strict: quiet reference was dirty: GPU 14 % busy before the launch. Discarded before the first measured launch.',
+    'bench: quiet reference: CPU 2.53 ms, GPU 1.009 ms',
+    'bench: Benchmark checkpoint group 2 is incomplete or ineligible; the preceding groups were retained',
+  ].join('\n')), null);
+  assert.equal(qualificationBlock('Retrying dirty launch webgpu/a: foreign CPU 0.7 cores\nError: Benchmark checkpoint inputs or schedule changed\n' +
+    '    at openRenderCheckpoint (file:///checkout/tools/bench/render-checkpoint.ts:126:13)\n\nNode.js v26.13.0\n'), null);
 });
 
 test('--keep-going records a busy-machine row as blocked, moves on and retries it on the next run', async t => {
