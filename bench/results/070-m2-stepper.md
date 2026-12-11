@@ -54,3 +54,5 @@ for backend in webgpu webgl2; do
     --url-params "world=artillery&exercise=1&backend=$backend"
 done
 ```
+
+The warmed h3 profile also covers the public stepper with caller-owned snapshots and reads of all three per-frame results. [Allocation profiles and source attribution](070-m2-m8-allocations.md)
