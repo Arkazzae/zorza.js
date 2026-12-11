@@ -16,7 +16,7 @@ The older h3 diagnostic recorded 214,705 pack bytes and 285,898 PNG bytes at `e2
 
 All 20 launches completed at 640 × 360 on the medium tier in headful Chrome 158.0.8127.107 under Xvfb. Both hardware backends used Radeon AI Pro R9700 with RADV. All lanes read first-pixel RGBA `207/211/222/255` and reproduced R8 SHA-256 `baad72d3ff45e451d4d505ba4c4e0d256ccd41900218b9bb2f13facfd6a0efb9`. Chrome and Zorza recorded zero GPU errors and late compiles. [Raw launch reports](070-volume-cold-pack-h3.json.gz)
 
-| Asset | Content encoding | Encoded body bytes | Decoded HTTP body bytes | Browser transfer bytes |
+| Asset | File encoding | Encoded body bytes | Decoded HTTP body bytes | Browser transfer bytes |
 | --- | --- | ---: | ---: | ---: |
 | Pack | Adjacent-slice predictor and DEFLATE | 214,705 | 214,705 | 215,005 |
 | PNG | Grayscale with Up filter | 285,898 | 285,898 | 286,198 |
@@ -31,6 +31,8 @@ The pack saved 71,193 body bytes (24.9%) on both backends and with both reader p
 | WebGL 2 | Buffer | 72.3 / 71.2 / 71.9 / 72.0 | 84.0 |
 
 Each row contains one diagnostic launch group. The release timing verdict still requires nine valid groups and calibrated controls on the M5.
+
+Two WebGPU stream controls on a disposable copy failed as intended. Clearing Resource Timing immediately before `assetTransfer` rejected a decoded and rendered pack with zero asset resource entries. Constructing the same scene with an empty volume list yielded `93/82/75/255` on its first frame and failed the emission check. The archived reports preserve both failure reasons. [Raw launch reports](070-volume-cold-pack-h3.json.gz)
 
 ## Reproduction
 
