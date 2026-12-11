@@ -22,3 +22,9 @@ node tools/shot.ts --root "$stage/site" --mode plain --size 1920x1080 --frames 1
 ```
 
 The site serves the engine and shaders from the unpacked tarball at the paths consumed by the benchmark fixture. The image is a screenshot of the final clustered phase. GPU timing uses the separate [volume runner](../README.md).
+
+## Flat reference coverage
+
+The renderer writes the scene's live light count into `frame.counts.x`. The flat branch in the volume shader walks that many contiguous light records. The clustered branch takes a list of light indices for the sample's cell. The two branches share the same range, cone, layer, phase function and attenuation calculations. Overflow falls back to the full flat walk. [Renderer](../../../src/render/renderer.ts) · [Volume shader](../../../shaders/volume.wgsl.ts) · [Cluster overflow](../../../src/render/cluster-lights.ts)
+
+The original fixture spaced columns by 1.24 units. The outer spot axes at x = −4.34 fell outside the smoke's x extent of ±4.10. On h3, muting those spots changed no pixel by more than one code. Their indices were 0 for 4 lights, 0 and 8 for 16 lights, and every eighth index starting at 0 for 64 lights. Every other index changed the image. Commit `e9ab4b1b` sets the spacing to 1.1 and brings the outer axes to x = ±3.85. The prior timing captures used the original placement. [Original placement diagnostic](../../results/070-volume-diagnostics/lights-stock-placement-h3-parity.json) · [Historical timing diagnostic](../../results/070-volume-diagnostics/lights64-mac-webgpu.json)
