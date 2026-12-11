@@ -220,6 +220,7 @@ try {
   await mkdir(dirname(output), { recursive: true });
   await writeFile(output, JSON.stringify({
     case: values.case, backend: values.backend, tier: values.tier, strict, revision, dirty, reps, width, height, host, releaseMachine,
+    packTransport: storage ? values['pack-stream'] ? 'stream' : 'buffer' : undefined,
     nativeError, calibration, matched, qualified, stopped, controls: ['a', 'b', 'c', 'd'], noise, validation, replay, margin, verdict, metric, assets, payloadNoHigher,
     godrays: compareShadows ? godrays : undefined,
     releaseGate: releaseMachine && qualified && payloadNoHigher && (glass || extension === 'lights4'

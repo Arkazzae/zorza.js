@@ -1,4 +1,4 @@
-import { openPack, type PackedVolumeDensity } from '../../src/asset/pack-reader.ts';
+import { openPack, openPackStream, type PackedVolumeDensity } from '../../src/asset/pack-reader.ts';
 import type { Camera, Engine } from '../../src/engine.ts';
 import { backdrop, makeField } from './field.ts';
 
@@ -21,7 +21,7 @@ async function readSheet(bytes: ArrayBuffer, mark: (phase: string) => void): Pro
   return { size: { width: n, height: n, depth: n }, density };
 }
 
-export async function coldLoad(engine: Engine, camera: Camera, canvas: HTMLCanvasElement, lane: string) {
+export async function coldLoad(engine: Engine, camera: Camera, canvas: HTMLCanvasElement, lane: string, stream: boolean) {
   const stage = backdrop('cloud'), field = makeField('cloud');
   const pixel = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!;
   const start = performance.now();
@@ -35,15 +35,26 @@ export async function coldLoad(engine: Engine, camera: Camera, canvas: HTMLCanva
   const response = await fetch(lane === 'png' ? './mist.png' : './mist.zpack', { cache: 'no-store' });
   if (!response.ok) throw new Error(`Volume asset fetch failed: ${response.status}`);
   mark('headers');
-  const bytes = await response.arrayBuffer();
-  mark('body');
-  let grid: PackedVolumeDensity;
-  if (lane === 'png') grid = await readSheet(bytes, mark);
-  else {
-    const pack = await openPack(bytes);
-    mark('toc');
+  let grid: PackedVolumeDensity, payloadBytes: number;
+  if (stream && lane !== 'png') {
+    if (!response.body) throw new Error('Volume asset response has no stream');
+    const pack = await openPackStream(response.body);
+    mark('streamToc');
     grid = await pack.volume('mist');
-    mark('density');
+    await pack.done;
+    mark('streamDensity');
+    payloadBytes = pack.byteLength;
+  } else {
+    const bytes = await response.arrayBuffer();
+    mark('body');
+    payloadBytes = bytes.byteLength;
+    if (lane === 'png') grid = await readSheet(bytes, mark);
+    else {
+      const pack = await openPack(bytes);
+      mark('toc');
+      grid = await pack.volume('mist');
+      mark('density');
+    }
   }
   const scene = await engine.createScene(stage, { volumes: [{ ...field.volume, ...grid }] });
   mark('scene');
@@ -56,5 +67,5 @@ export async function coldLoad(engine: Engine, camera: Camera, canvas: HTMLCanva
   const loadMs = phaseStarted - start;
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(grid.density)));
   const densityHash = Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
-  return { loadMs, phasesMs, payloadBytes: bytes.byteLength, densityHash, rgba };
+  return { loadMs, phasesMs, payloadBytes, densityHash, rgba };
 }
