@@ -202,7 +202,7 @@ function engineOn<R extends TextureRecord, B>(
   }
 
   function drawTo(
-    scene: DrawScene<R, B>, camera: Camera2D, width: number, height: number, pixelsX: number, pixelsY: number, target?: R, readback?: boolean,
+    scene: DrawScene<R, B>, camera: Camera2D, width: number, height: number, pixelsX: number, pixelsY: number, target?: R,
   ): number {
     const zoom = camera.zoom;
     const x = screenOffset(camera.x, zoom, width, pixelsX, camera.pixelSnap, camera.snapPhaseX);
@@ -212,7 +212,7 @@ function engineOn<R extends TextureRecord, B>(
     const changed = scene.prepare(-x / zoom, -y / zoom, (width - x) / zoom, (height - y) / zoom);
     const upload = changed ? scene.visible * QUAD_BYTES : 0;
     const pixelWorld = scene.shapeStream ? width / (pixelsX * zoom) : undefined;
-    return upload + renderer.draw(scene, projection, upload, last.frame + 1, target, pixelWorld, readback);
+    return upload + renderer.draw(scene, projection, upload, last.frame + 1, target, pixelWorld);
   }
 
   const engine: Engine2D = {
@@ -458,7 +458,7 @@ function engineOn<R extends TextureRecord, B>(
       target ??= renderer.makeTexture(width, height, true);
       let reusable = false;
       try {
-        drawTo(drawScene, camera, cssWidth || width, cssHeight || height, width, height, target, true);
+        drawTo(drawScene, camera, cssWidth || width, cssHeight || height, width, height, target);
         await renderer.readTexture(target, result);
         reusable = true;
         return result;

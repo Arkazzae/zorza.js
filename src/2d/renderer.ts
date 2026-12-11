@@ -55,10 +55,9 @@ export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown
   /**
    * Clears the canvas to the scene's colour and draws its prepared batches; the first `upload` bytes of
    * scene.upload changed since the last draw of this scene. `frame` is the number this frame will have.
-   * `readback` marks a private target read immediately by the caller before yielding.
    * Returns additional bytes uploaded for shape and emission records.
    */
-  draw(scene: DrawScene<R, B>, projection: Float32Array, upload: number, frame: number, target?: R, pixelWorld?: number, readback?: boolean): number;
+  draw(scene: DrawScene<R, B>, projection: Float32Array, upload: number, frame: number, target?: R, pixelWorld?: number): number;
   /** Reads the target to a tightly packed RGBA8 array without waiting on the CPU. */
   readTexture(target: R, out: Uint8Array): Promise<Uint8Array>;
   /** Releases everything and lets go of the device or context. Scenes are destroyed first. */
