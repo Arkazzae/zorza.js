@@ -5,6 +5,10 @@ import { fail, harness } from '../../../examples/lifecycle/harness.ts';
 
 const args = new URLSearchParams(location.search);
 const mode = args.get('mode') ?? 'update';
+const solve = mode === 'producer' || mode === 'update';
+const upload = mode === 'receiver' || mode === 'update';
+const measure = args.get('measure') === 'exact';
+const shot = globalThis as typeof globalThis & { __zorzaShot?: { started: boolean; stamps: Float64Array } };
 const backend = args.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const canvas = document.querySelector('canvas')!;
 const budget = 8, probeCount = 64;
@@ -29,7 +33,7 @@ async function main() {
     statics: sceneGeometry.map(({ position }, index) => ({ mesh: index, position, materials: [index] })),
     lights: [light],
   };
-  if (mode !== 'direct' && mode !== 'steady' && mode !== 'update') throw new Error('Expected direct, steady or update');
+  if (!['direct', 'steady', 'producer', 'receiver', 'update'].includes(mode)) throw new Error('Unknown allocation workload');
   const producer = mode === 'direct' ? null : createDiffuseGi({
     size: [4, 4, 4], bounds: { min: [-2.2, -0.2, -2.2], max: [2.2, 2, 2.2] }, maxRayDistance: 8,
     raysPerProbe: 64, meshes: sceneGeometry, lights: [light],
@@ -46,23 +50,47 @@ async function main() {
     }
   }
   const updateResult = { start: 0, count: 0, complete: false, rays: 0 };
-  const metrics = { mode, backend: engine.backend, caps, updatedProbes: 0, rays: 0, lateCompiles: 0, gpuErrors: 0 };
+  const metrics = {
+    mode, backend: engine.backend, caps, updatedProbes: 0, rays: 0, lateCompiles: 0, gpuErrors: 0,
+    sampledFrames: 0, sampledProbes: 0, sampledRays: 0, sampledUploads: 0, sampledUploadBytes: 0,
+  };
   harness.stats.giAllocations = metrics;
   function paint() {
-    if (mode === 'update' && producer !== null) {
+    // The recorder is installed after warmup and before heap sampling starts.
+    // Its stamp count includes the frame that seeds the interval series.
+    const recorder = measure ? shot.__zorzaShot : undefined;
+    if (recorder !== undefined && (!recorder.started || metrics.sampledFrames === recorder.stamps.length)) {
+      requestAnimationFrame(paint);
+      return;
+    }
+    let rangeIndex = upload ? harness.frame % ranges.length : 0;
+    if (solve && producer !== null) {
       producer.setLight(0, light);
       const updated = producer.update(budget, updateResult);
-      const range = ranges[updated.start / budget];
+      rangeIndex = updated.start / budget;
+      const range = ranges[rangeIndex];
       if (!range || range.firstProbe !== updated.start || updated.count !== budget) {
         fail('GI producer returned an unexpected upload range');
         return;
       }
-      scene.updateIrradianceGrid(range);
       metrics.updatedProbes += updated.count;
       metrics.rays += updated.rays;
+      if (recorder !== undefined) {
+        metrics.sampledProbes += updated.count;
+        metrics.sampledRays += updated.rays;
+      }
+    }
+    if (upload) {
+      const bytesBefore = caps!.uploadBytes;
+      scene.updateIrradianceGrid(ranges[rangeIndex]!);
+      if (recorder !== undefined) {
+        metrics.sampledUploads++;
+        metrics.sampledUploadBytes += caps!.uploadBytes - bytesBefore;
+      }
     }
     engine.frame(scene, camera, harness.frame * 16);
     harness.frame++;
+    if (recorder !== undefined) metrics.sampledFrames++;
     metrics.lateCompiles = engine.stats.lateCompiles;
     metrics.gpuErrors = engine.stats.gpuErrors;
     requestAnimationFrame(paint);
