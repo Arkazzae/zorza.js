@@ -131,7 +131,7 @@ async function main(): Promise<void> {
   const info = gl?.getExtension('WEBGL_debug_renderer_info');
   const glRenderer = gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null;
   if (params.has('storage')) {
-    const result = await coldLoad(engine, camera, canvas, lane);
+    const result = await coldLoad(engine, camera, canvas, lane, params.has('pack-stream'));
     harness.stats.volume = { ...result, backend: engine.backend, glRenderer, firstLateCompiles: engine.stats.lateCompiles };
     harness.ready = true;
     requestAnimationFrame(tick);
