@@ -27,12 +27,14 @@ The report includes the browser, hardware adapter and each setting tried. `opaqu
 
 ## Corrected h3 sweep
 
-The medium-tier run used revision `a70ad2db56d6b4a8eb14b12e54e9eb3fddc6e60d` on h3 with Chrome 158.0.8127.107, Vulkan and the AMD RDNA 4 hardware adapter. Each of the four scale, step and falloff settings produced 13 different error triples across 14 densities, with duplicate samples only at saturation. This confirms that the updated probe measures changes in density.
+All three runs used revision `a70ad2db56d6b4a8eb14b12e54e9eb3fddc6e60d` on h3 with Chrome 158.0.8127.107, Vulkan and the AMD RDNA 4 hardware adapter. On each tier, each of the four scale, step and falloff settings produced 13 different error triples across 14 densities, with duplicate samples only at saturation.
 
-| Medium-tier RMSE in display codes | Whole frame | Shafts | Clear terrain |
-| --- | ---: | ---: | ---: |
-| Native | 1.131 | 2.000 | 0.447 |
-| Match limit | 1.481 | 2.350 | 0.797 |
-| Lowest positive-density trial for each metric | 11.267 | 10.433 | 7.439 |
+| Tier | Native RMSE | Match limits | Lowest positive-density RMSE per metric |
+| --- | --- | --- | --- |
+| Medium | 1.131 / 2.000 / 0.447 | 1.481 / 2.350 / 0.797 | 11.267 / 10.433 / 7.439 |
+| High | 0.597 / 1.166 / 0.145 | 0.947 / 1.516 / 0.495 | 11.265 / 10.436 / 7.411 |
+| Ultra | 0.000 / 0.000 / 0.000 | 0.350 / 0.350 / 0.350 | 11.265 / 10.436 / 7.424 |
 
-The whole-frame minimum used density 0.125, half resolution, 40 steps and falloff 2. It had 17.393 shaft RMSE and 7.507 clear-terrain RMSE. The opaque images differed by 0.444 RMSE across the frame. The same trial's fog alone changed the clear terrain by 7.566 RMSE against Three.js's own opaque image. Density zero produced zero fog change and 24.445 shaft RMSE. The medium row remains `quality-blocked`. [Full medium-tier diagnostic](../results/070-volume-diagnostics/shadows-godrays-h3-medium.json)
+Values are display codes in the order whole frame, shafts, clear terrain. The Three.js minimum is calculated independently for each metric. Every metric individually missed its limit on every tier. The whole-frame minimum on all three tiers used density 0.125, half resolution, 40 steps and falloff 2. At medium it had 17.393 shaft RMSE and 7.507 clear-terrain RMSE. The opaque images differed by 0.444 RMSE across the frame. The same trial's fog alone changed the clear terrain by 7.566 RMSE against Three.js's own opaque image. Density zero produced zero fog change and 24.445 shaft RMSE. [Medium diagnostic](../results/070-volume-diagnostics/shadows-godrays-h3-medium.json) · [High diagnostic](../results/070-volume-diagnostics/shadows-godrays-h3-high.json) · [Ultra diagnostic](../results/070-volume-diagnostics/shadows-godrays-h3-ultra.json)
+
+The Godrays rows remain `quality-blocked` for medium, high and ultra. The h3 sweeps measured image quality only. Release timing for shadowed versus unshadowed Zorza uses the existing cost lane.
