@@ -10,8 +10,8 @@ Updated 11 December 2026. Release work continues on branch `release/0.7.0`, whic
 
 ## Path to the release
 
-1. **Fix the defects found in the takeover review** (below). Each fix lands as its own commit with targeted tests.
-2. **Make the queue runnable.** Progress is pinned to the checkout's HEAD, so a docs-only commit voids it. The queue can't select rows. A single row that can't get clean launches stops everything. Its quiet-machine limit is 0.5 foreign CPU cores. On the M5, WindowServer and an open IDE alone use about 0.6 cores, which matches the 0.60–0.74-core rejections in every earlier attempt. Release timing therefore needs an unattended window: AC power, GUI apps closed, display asleep.
+1. **Fix the defects found in the takeover review** (below). Each fix lands as its own commit with targeted tests. Done on `release/0.7.0`, except the two open rows.
+2. **Make the queue runnable.** Done. Progress was pinned to the checkout's HEAD, so a docs-only commit voided it; it is now pinned to hashes of the engine tree (`src`, `shaders`, `package.json`, `package-lock.json`) and of the harness files a row measures with. `--rows`, `--kinds` and `--ship-set` select rows, and `--keep-going` passes over a row the machine keeps too busy for. `bench/qualify-unattended.sh` refuses to start on battery and wraps the queue in `caffeinate` with a stop file. The quiet-machine limit stays 0.5 foreign CPU cores, defined once in `tools/bench/machine.ts`. On the M5, WindowServer and an open IDE alone use about 0.6 cores, which matches the 0.60–0.74-core rejections in every earlier attempt. Release timing therefore needs an unattended window: AC power, GUI apps closed, display asleep. Any change under `src` or `shaders` voids collected rows, so the candidate is frozen first.
 3. **Collect the ship set first.** That covers the 2D feature rows, stock 2D, safe area and stepper. Then collect the volume, 3D and GI rows in separate windows.
 4. **Apply each row's rule from the plan.** A row whose gate fails doesn't ship, and neither do the rows built on it. Record each hold with its measurement.
 5. **Release checks and publication.** Install the package, check the selected contents, update the guides and migration notes, then tag and publish. The owner approves the tag and the publish.
@@ -45,16 +45,26 @@ Five independent reviews read the 0.7.0 source against the plan's contract. The 
 
 | Area | Defect | Status |
 | --- | --- | --- |
-| Scene edits | A sliced WebGPU edit frees a chunk's merged ranges and lets frames run before publish. The allocator can then reuse those ranges, so frames draw chunks whose bytes were overwritten (`edit-statics.ts`, regression from slicing). | Fixing |
-| TAA | Hooked movers read the material count through the f32 view of a u32 word, so the material stride is 0 on both backends. | Fixing |
-| TAA | WebGL 2 links mover programs inside a frame, without counting them as late compiles, and builds an array every frame. | Fixing |
-| Camera | The safe area is validated on every update, so a fractional-DPR rounding or a zero-width area throws out of `engine.frame`. Orbit zoom-to-cursor ignores the lens shift. | Fixing |
-| Volumes | On tiers without depth of field, a `volumeFade` scene binds unreadable depth while no volume is in view (WebGPU validation errors). Camera views read the creating renderer's TAA flag. The depth-aware upsample returns zero when every tap is rejected. | Fixing |
+| Scene edits | A sliced WebGPU edit frees a chunk's merged ranges and lets frames run before publish. The allocator can then reuse those ranges, so frames draw chunks whose bytes were overwritten (`edit-statics.ts`, regression from slicing). | Fixed in `62e1e2e5`: freed ranges are held until the edit publishes. Peak memory during an edit rises by the held ranges. `a72ae984` times slices from the end of the prepare's loading. |
+| TAA | Hooked movers read the material count through the f32 view of a u32 word, so the material stride is 0 on both backends. | Fixed in `1af91dc7` |
+| TAA | WebGL 2 links mover programs inside a frame, without counting them as late compiles, and builds an array every frame. | Fixed in `23e47ec2`: programs link between frames, and a link that still happens in a frame counts as a late compile |
+| Camera | The safe area is validated on every update, so a fractional-DPR rounding or a zero-width area throws out of `engine.frame`. Orbit zoom-to-cursor ignores the lens shift. | Fixed in `b19cfef5` (an area is clamped into the view, and a degenerate one becomes one pixel at its near edge) and `1471f7c8` |
+| Volumes | On tiers without depth of field, a `volumeFade` scene binds unreadable depth while no volume is in view (WebGPU validation errors). Camera views read the creating renderer's TAA flag. The depth-aware upsample returns zero when every tap is rejected. | Fixed in `e3975cac`, `445d1f56` and `aee39bd9`, with a GPU check in `7f2f94c6`. `fc12483d` also counts the WebGL 2 transport shader edits. |
 | Volumes | Uniform layouts are hand-written in WGSL and GLSL and filled from literal offsets. With camera views, the per-scene pass state rebuilds bind groups every frame. | Open |
-| 2D | Colour-map, hook and render-target variants compile synchronously on first use without counting as late compiles, and WebGL 2 always reports 0. Animating a hook parameter or colour-map range creates GPU objects on every change. HDR bloom brightens all content, while SDR blooms emission only. | Fixing |
-| 2D | Each backend loads the other backend's shader text. | Fixing |
-| GI | A probe lying on a zero-thickness face sees through it. The bounce is at least 4% too bright compared with the engine's diffuse term. The update path allocates about 42 bytes per ray. | Fixing |
+| 2D | Colour-map, hook and render-target variants compile synchronously on first use without counting as late compiles, and WebGL 2 always reports 0. Animating a hook parameter or colour-map range creates GPU objects on every change. HDR bloom brightens all content, while SDR blooms emission only. | Fixed in `78f8a204`, `d500d975`, `8e7510b9` and `25fd7ef2`. Variants compile at engine or scene creation from declarations, and HDR bloom takes only light above display white. |
+| 2D | Each backend loads the other backend's shader text. | Fixed in `59a10833` |
+| GI | A probe lying on a zero-thickness face sees through it. The bounce is at least 4% too bright compared with the engine's diffuse term. The update path allocates about 42 bytes per ray. | Fixed in `67d4870f`, `25c8f35d`, and `cc1df335` to `5c7a6c25`. The documented update frame allocates nothing, and cached primary hits are reused after light and mesh moves. |
 | Contract | The `performance.now()` allocation exception that ARCHITECTURE §1 tracks for 0.7.0 is unchanged and has no plan row. | Open |
+
+## Changes the release notes must state
+
+These fixes change public API, output or error codes since `1cdbbf09`. [Error table](../reference/errors.md) lists the new codes.
+
+- **2D declarations.** `createEngine2D(canvas, { renderTargets: true })` is required before `createRenderTarget` and `capture`. `createScene({ colorMaps: [...] })` declares the data formats a scene colour-maps. `scene.ready` resolves when the scene's declared variants have compiled; a scene that declares nothing new is ready at once, so 0.6.0 games are unaffected. `scene.setSpriteColorMapRange` and `scene.setSpriteHookParam` animate in place without creating GPU objects. Drawing a scene before it is ready fails with `ZEK65WU`. On WebGL 2, a sprite hook may no longer name a texture or declaration `bloomEmission`.
+- **2D bloom on HDR targets** now takes only light above display white, through a soft knee, as SDR already did for emission. Scenes that bloomed ordinary content get less bloom. The bloom gate's workload moved its emission from 1.2 to 4, so its row is measured again.
+- **Camera safe area.** An area outside the view is clamped into it instead of throwing from `engine.frame`; a degenerate area becomes one pixel at its near edge. Error code `ZE2XF4X` is replaced by `ZEWBRN6`.
+- **Late compiles on WebGL 2.** 2D variants and TAA mover programs that link inside a frame now count in `stats.lateCompiles`. They used to report 0.
+- **Diffuse GI output.** Bounce light uses the engine's dielectric diffuse weight, so it is 0.945–0.960 of its old value; the room reference hash moved from `40ab590b47be` to `74f4b2068845`. `IrradianceGridUpdate` gained `probeCount`. The producer now accepts up to 4,096 probes, the scene grid's limit, instead of 2,048. The DDGI tolerances in `bench/gi` were set against the old Lambert bounce and need a new reading.
 
 ## Scope
 
