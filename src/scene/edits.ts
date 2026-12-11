@@ -61,6 +61,8 @@ export interface EditReport {
   /**
    * The slices of CommitOptions.budgetMs the prepare's CPU work ran in, a frame able to run between two of them, and
    * the longest slice in ms: a unit of work (a chunk planned and recorded) is never cut, so one past the budget shows here.
+   * Timing starts once the prepare has loaded what the edit adds (textures decoded and uploaded, pipelines compiled,
+   * materials and added meshes written): that load awaits the GPU and is neither sliced nor counted.
    */
   readonly slices: number;
   readonly longestSliceMs: number;

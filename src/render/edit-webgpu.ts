@@ -448,8 +448,6 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
     checkViewTargetEdit(plan, new Set(scene.viewTargets.map((t) => t.index)), scene.edits.meshes, scene.edits.materials);
   }
   const mem = createMemory(scene.mem);
-  // The CPU work in slices of plan.budgetMs between frames (edit-slice.ts): statics planned and recorded chunk by chunk.
-  const slicer = createEditSlicer(plan.budgetMs);
   try {
     // The vertex updates' writes, found first: an update this backend cannot apply fails before any GPU work.
     const updates = prepareVertexUpdates(r, scene, plan);
@@ -475,6 +473,11 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
     const slotted = scene.edits === null ? plan : inSlots(plan, scene.edits, materials);
     const contentOf = contentMaterial(scene, plan, materials);
     const meshes = await prepareMeshes(r, scene, slotted, mem, materials, contentOf);
+    // The CPU work from here in slices of plan.budgetMs between frames (edit-slice.ts): statics planned and recorded
+    // chunk by chunk, chunks recorded again. Its first slice starts now, after the loading above (textures decoded and
+    // uploaded, pipelines compiled, added meshes written), which awaits the GPU and the network and is not timed: a
+    // slice is what the prepare ran without yielding, and EditReport.longestSliceMs says so.
+    const slicer = createEditSlicer(plan.budgetMs);
     for (const m of [...meshes.descs, ...meshes.replaced.map((p) => p.desc)]) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
     const written = new Set(mem.owned.keys());
     const view = materialsAfter(scene.materials, materials);

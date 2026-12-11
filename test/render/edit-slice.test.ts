@@ -190,3 +190,38 @@ test('webgpu: an edit of statics over 100 chunks prepares in slices of its budge
   assert.deepEqual(sliced.cells, whole.cells, 'the same chunks, draws and triangles');
   assert.ok(sliced.cells.size >= 100, `chunks drawing: ${sliced.cells.size}`);
 });
+
+test('webgpu: the report times the prepare from the end of its loading, so a slow texture upload is no slice', async () => {
+  const fake = installFakeWebGpu();
+  // The clock the slicer reads: each texture level the prepare writes reads as a second of decode and upload.
+  const real = performance.now.bind(performance);
+  let skew = 0;
+  performance.now = (): number => real() + skew;
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const scene: Scene = await engine.createScene({ meshes: MESHES, materials: MATERIALS, statics: [{ mesh: 0 }] }, { editable: true });
+    const queue = fake.device()!.queue as unknown as { writeTexture(...a: unknown[]): void };
+    const write = queue.writeTexture.bind(queue);
+    queue.writeTexture = (...a: unknown[]): void => { skew += 1000; write(...a); };
+    const edit = scene.edit();
+    const texture = edit.addTextures([{ name: 'slow', usage: 'baseColor', image: { width: 4, height: 4, data: new Uint8Array(64).fill(90) } }]);
+    const material = edit.addMaterials([{ name: 'textured', baseColorTexture: texture }]);
+    edit.addStatics(STATICS.slice(0, 60).map((s) => ({ ...s, materials: [material] })));
+    const done = edit.commit({ budgetMs: 4 });
+    let published = false;
+    void done.then(() => { published = true; });
+    for (let t = 16, frames = 0; !published && frames < 2000; t += 16, frames++) {
+      await new Promise((r) => setImmediate(r));
+      engine.frame(scene, engine.createCamera(), t);
+    }
+    const report = await done;
+    assert.ok(skew >= 1000, 'the edit uploaded its texture');
+    assert.ok(report.longestSliceMs < 1000, `the longest slice ${report.longestSliceMs} ms holds none of the ${skew} ms loading`);
+    assert.equal(engine.stats.lateCompiles, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    delete (performance as { now?: unknown }).now;
+    fake.restore();
+  }
+});
