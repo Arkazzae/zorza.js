@@ -217,6 +217,10 @@ Milestones 2, 8 and 10 depend on nothing else in this plan and can land at any p
 
 All three examples use the public package. Their art, rules and controls live in example code. Document the minimal imports and frame order beside each, so a game can adopt one feature on its own.
 
+## Dynamic diffuse global illumination
+
+The 0.7.0 candidate includes an opt-in bounded irradiance grid, a producer of indirect diffuse lighting and receivers on WebGPU and WebGL 2. The GI row covers colour transfer, off-screen sources, occlusion, moving lights or geometry, resource ownership and matched-quality performance on M5. [Implementation plan and release checks](plan-0.7.0-gi.md)
+
 ## Zorza Prism
 
 The 0.7.0 design review for Zorza Prism records the proposed cluster LOD architecture and comparison criteria. Implementation and performance qualification belong to a later scope decision. [Prism design](plan-0.7.0-cluster-lod.md)
