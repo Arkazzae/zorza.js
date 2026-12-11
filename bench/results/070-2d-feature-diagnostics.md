@@ -52,3 +52,16 @@ Both on/off timer windows returned 24 hardware samples for each launch. The 448 
 V8 sampling attributed roughly 3.231 GB to 600 scalar-API rebuilds of the 111,888-arrow field, about 48 bytes per arrow. Most of it was collected before a final heap snapshot. The packed-arrow path reported zero sampled bytes over the same rebuild count after 1,000 warm-up frames. The test included objects collected mid-run and detected 1,151,216 sampled bytes at its deliberate allocation control. The original packed debug test stayed within its pre-collection heap threshold at 5.840 bytes per frame.
 
 The h3 WebGL 2 packed flow kept the exact scalar RGB hash and uploaded the same 5,370,624 instance bytes. Native CPU mean was 1.976 ms versus 2.031 ms for the earlier scalar diagnostic. The public sandbox drew 80,381 arrows through the packed API and produced its PNG with zero WebGPU errors. [Packed benchmark](070-2d-feature-diagnostics/packed-flow-h3-webgl2.json) · [Sandbox browser check](070-2d-feature-diagnostics/packed-flow-sandbox-h3-webgpu.json)
+
+### Chunked surface phase profile
+
+The separate profiling window locates the CPU cost of the same four-colour half-settled board. Three interleaved h3 launches per engine build measured a trial that joined equal tile-row runs across adjacent rows. One WebGPU page upload replaced 16 horizontal runs per dirty half-frame, transferring the same 458,752 bytes. The separately timed CPU frame includes cell updates, marking, flush and submission, and drawing.
+
+| Half-settled board | Cells ms, stock / trial | Marking ms | Flush and submission ms | Drawing ms | CPU frame ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| WebGPU | 0.358 / 0.372 | 0.011 / 0.014 | 0.211 / 0.212 | 0.044 / 0.042 | 0.636 / 0.642 |
+| WebGL 2 | 0.342 / 0.344 | 0.013 / 0.011 | 0.047 / 0.039 | 0.032 / 0.028 | 0.464 / 0.467 |
+
+Fewer submissions did not improve the median frame cost in these pairs. Cell updates remained the largest CPU phase, and the WebGPU flush cost stayed similar with the same payload. The renderer retains horizontal runs. Both paths preserved the exact CPU-reference RGB output and 4,096-byte sparse uploads. The moving-patch CPU costs changed from 0.096 to 0.088 ms in one WebGPU group and from 0.054 to 0.063 ms in one WebGL 2 group. The ungated Canvas2D lanes remained faster for the small patch.
+
+The public world fixture now edits a rectangle across both page axes before comparing a fractional-view capture with a full texture. Stock and trial passed all 5,000 output pixels on both hardware backends, with 576 bytes for the edited seams, 114,688 for the board and 65,536 for the terrain crater. The sandbox exercise captured its world after drawing 80,381 flow arrows on both backends. [Frames, phase samples and public fixture checks](070-2d-feature-diagnostics/m9-phases-h3.json)

@@ -1,0 +1,1774 @@
+{
+  "host": "h3",
+  "releaseQualified": false,
+  "decisions": {
+    "vertical": "discarded",
+    "baseline": "horizontal tile runs"
+  },
+  "comparisons": [
+    {
+      "backend": "webgpu",
+      "version": "Chrome/158.0.8127.107",
+      "lanes": {
+        "base": [
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.5930555661519369,
+            "cpuP99Ms": 0.9000005722045898,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 1.8999996185302734,
+            "firstFrameMs": 31.699999809265137,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 21.40000057220459,
+              "markDirty": 0.8000001907348633,
+              "upload": 13.799999237060547,
+              "draw": 3.099996566772461
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0
+          },
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.6361111534966363,
+            "cpuP99Ms": 0.9000005722045898,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 1.6000003814697266,
+            "firstFrameMs": 34.19999980926514,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 25.799999237060547,
+              "markDirty": 0.8000011444091797,
+              "upload": 15.199994087219238,
+              "draw": 3.399998664855957
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0
+          },
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.6499999496671889,
+            "cpuP99Ms": 0.8999996185302734,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 1.5,
+            "firstFrameMs": 31.199999809265137,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 26.299996376037598,
+              "markDirty": 0.600001335144043,
+              "upload": 15.600001335144043,
+              "draw": 3.200000762939453
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0
+          }
+        ],
+        "vertical": [
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.5138888888888888,
+            "cpuP99Ms": 0.8000001907348633,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 1.5,
+            "firstFrameMs": 32.80000019073486,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 26.800000190734863,
+              "markDirty": 0.6000003814697266,
+              "upload": 15.30000114440918,
+              "draw": 3.000004768371582
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0
+          },
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.6888889339235094,
+            "cpuP99Ms": 0.9000005722045898,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 1.5,
+            "firstFrameMs": 32.69999980926514,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 28.400002479553223,
+              "markDirty": 0.9999990463256836,
+              "upload": 13.999995231628418,
+              "draw": 2.5
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0
+          },
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.6416666905085245,
+            "cpuP99Ms": 0.9000005722045898,
+            "frameP99Ms": 16.800000000000068,
+            "firstDrawMs": 1.5999994277954102,
+            "firstFrameMs": 32.19999980926514,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 26.000001907348633,
+              "markDirty": 1,
+              "upload": 15.299993515014648,
+              "draw": 3.100001335144043
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0
+          }
+        ]
+      },
+      "seam": {
+        "ok": true,
+        "stats": {
+          "seamlessPixels": 5000,
+          "seamUploadBytes": 576,
+          "sandboxBytes": 114688,
+          "craterBytes": 65536,
+          "terrainPages": 16,
+          "visiblePages": 4,
+          "textureUploadBytes": 65536,
+          "gpuErrors": 0,
+          "lateCompiles": 0
+        }
+      },
+      "candidateSeam": {
+        "ok": true,
+        "stats": {
+          "seamlessPixels": 5000,
+          "seamUploadBytes": 576,
+          "sandboxBytes": 114688,
+          "craterBytes": 65536,
+          "terrainPages": 16,
+          "visiblePages": 4,
+          "textureUploadBytes": 65536,
+          "gpuErrors": 0,
+          "lateCompiles": 0
+        }
+      },
+      "sandbox": {
+        "ok": true,
+        "stats": {
+          "world": "sandbox",
+          "view": "flow",
+          "craters": 0,
+          "gpuErrors": 0,
+          "exercise": true,
+          "physicsSteps": 0,
+          "flowArrows": 80381,
+          "pngBytes": 54951
+        }
+      }
+    },
+    {
+      "backend": "webgl2",
+      "version": "Chrome/158.0.8127.107",
+      "lanes": {
+        "base": [
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.46388891008165145,
+            "cpuP99Ms": 0.6999998092651367,
+            "frameP99Ms": 16.800000000000182,
+            "firstDrawMs": 1.5,
+            "firstFrameMs": 15.899999618530273,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 26.699999809265137,
+              "markDirty": 0.9000005722045898,
+              "upload": 4.899997711181641,
+              "draw": 2.2999982833862305
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0
+          },
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.39861108197106254,
+            "cpuP99Ms": 0.6999998092651367,
+            "frameP99Ms": 16.800000000000182,
+            "firstDrawMs": 1.6999998092651367,
+            "firstFrameMs": 17.799999237060547,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 21.099992752075195,
+              "markDirty": 0.5000009536743164,
+              "upload": 2.700002670288086,
+              "draw": 1.600001335144043
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0
+          },
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.5055555635028415,
+            "cpuP99Ms": 0.7000007629394531,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 1.5,
+            "firstFrameMs": 17,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 24.59999370574951,
+              "markDirty": 1.0999994277954102,
+              "upload": 3.400005340576172,
+              "draw": 2.3000011444091797
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0
+          }
+        ],
+        "vertical": [
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.4666666587193807,
+            "cpuP99Ms": 0.6000003814697266,
+            "frameP99Ms": 16.80000000000001,
+            "firstDrawMs": 1.3000001907348633,
+            "firstFrameMs": 16.5,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 27.000000953674316,
+              "markDirty": 0.6000003814697266,
+              "upload": 2.8000001907348633,
+              "draw": 2.000001907348633
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0
+          },
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.3624999788072374,
+            "cpuP99Ms": 0.6000003814697266,
+            "frameP99Ms": 16.800000000000182,
+            "firstDrawMs": 1.3000001907348633,
+            "firstFrameMs": 16.300000190734863,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 24.799997329711914,
+              "markDirty": 1.0000019073486328,
+              "upload": 3.09999942779541,
+              "draw": 2.6000003814697266
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0
+          },
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.48055553436279297,
+            "cpuP99Ms": 0.6000003814697266,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 1.1999998092651367,
+            "firstFrameMs": 17.899999618530273,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 21.5,
+              "markDirty": 0.8000001907348633,
+              "upload": 2.6999998092651367,
+              "draw": 1.8999967575073242
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0
+          }
+        ]
+      },
+      "seam": {
+        "ok": true,
+        "stats": {
+          "seamlessPixels": 5000,
+          "seamUploadBytes": 576,
+          "sandboxBytes": 114688,
+          "craterBytes": 65536,
+          "terrainPages": 16,
+          "visiblePages": 4,
+          "textureUploadBytes": 65536,
+          "gpuErrors": 0,
+          "lateCompiles": 0
+        }
+      },
+      "candidateSeam": {
+        "ok": true,
+        "stats": {
+          "seamlessPixels": 5000,
+          "seamUploadBytes": 576,
+          "sandboxBytes": 114688,
+          "craterBytes": 65536,
+          "terrainPages": 16,
+          "visiblePages": 4,
+          "textureUploadBytes": 65536,
+          "gpuErrors": 0,
+          "lateCompiles": 0
+        }
+      },
+      "sandbox": {
+        "ok": true,
+        "stats": {
+          "world": "sandbox",
+          "view": "flow",
+          "craters": 0,
+          "gpuErrors": 0,
+          "exercise": true,
+          "physicsSteps": 0,
+          "flowArrows": 80381,
+          "pngBytes": 54951
+        }
+      }
+    }
+  ],
+  "featureProfiles": [
+    {
+      "scene": "chunks",
+      "backend": "webgpu",
+      "lane": "base",
+      "revision": "8490dd91d63343931cb06e83d35e68f18ce77edc",
+      "stopped": null,
+      "stats": {
+        "a": [
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.5736110475328233,
+            "cpuP99Ms": 0.9000005722045898,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 1.6000003814697266,
+            "firstFrameMs": 32.30000019073486,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 20.5,
+              "markDirty": 0.7999992370605469,
+              "upload": 11.699999809265137,
+              "draw": 3.7000036239624023
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "b": [
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.6111111243565878,
+            "cpuP99Ms": 1,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 1.3999996185302734,
+            "firstFrameMs": 31.800000190734863,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 21.299997329711914,
+              "markDirty": 0.6000003814697266,
+              "upload": 13.800005912780762,
+              "draw": 3.1000003814697266
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "c": [
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.6402777565850152,
+            "cpuP99Ms": 0.9000005722045898,
+            "frameP99Ms": 16.800000000000068,
+            "firstDrawMs": 1.8000001907348633,
+            "firstFrameMs": 33,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 25.399996757507324,
+              "markDirty": 0.5000019073486328,
+              "upload": 13.80000114440918,
+              "draw": 3
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "d": [
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.5305555131700304,
+            "cpuP99Ms": 0.9000005722045898,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 1.5999994277954102,
+            "firstFrameMs": 31.59999942779541,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 25.799997329711914,
+              "markDirty": 0.40000057220458984,
+              "upload": 14.499991416931152,
+              "draw": 3.0000009536743164
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "full": [
+          {
+            "mode": "full",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.64583330684238,
+            "cpuP99Ms": 1.1999998092651367,
+            "frameP99Ms": 16.800000000000182,
+            "firstDrawMs": 1.1999998092651367,
+            "firstFrameMs": 31.399999618530273,
+            "gpuSamples": 0,
+            "uploadBytes": 903168,
+            "maxUploadBytes": 903168,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 24.899995803833008,
+              "markDirty": 0,
+              "upload": 18.500004768371582,
+              "draw": 2.699997901916504
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "canvas2d": [
+          {
+            "mode": "canvas2d",
+            "backend": "canvas2d",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.5680555635028415,
+            "cpuP99Ms": 0.8000001907348633,
+            "frameP99Ms": 16.800000000000182,
+            "firstDrawMs": 1.3000001907348633,
+            "firstFrameMs": 6.5,
+            "gpuSamples": 0,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 33.299997329711914,
+              "markDirty": 0,
+              "upload": 0,
+              "draw": 3.499998092651367
+            },
+            "health": {
+              "power": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "scene": "chunks",
+      "backend": "webgpu",
+      "lane": "vertical",
+      "revision": "4d11e2bd4233f53b9d47b9b0d3d9a8fdfce21d47",
+      "stopped": null,
+      "stats": {
+        "a": [
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.513888955116272,
+            "cpuP99Ms": 1,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 1.5,
+            "firstFrameMs": 31,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 21.399993896484375,
+              "markDirty": 1.2000036239624023,
+              "upload": 11.699995994567871,
+              "draw": 2.8000030517578125
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "b": [
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.4791666401757134,
+            "cpuP99Ms": 0.8000001907348633,
+            "frameP99Ms": 16.800000000000182,
+            "firstDrawMs": 1.5,
+            "firstFrameMs": 30.600000381469727,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 22.600000381469727,
+              "markDirty": 0.39999961853027344,
+              "upload": 12.699999809265137,
+              "draw": 3.5000009536743164
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "c": [
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.4902777936723497,
+            "cpuP99Ms": 0.8000001907348633,
+            "frameP99Ms": 16.800000000000182,
+            "firstDrawMs": 1.5,
+            "firstFrameMs": 31.600000381469727,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 22.500001907348633,
+              "markDirty": 0.5999994277954102,
+              "upload": 10.800004005432129,
+              "draw": 3.999995231628418
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "d": [
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.524999909930759,
+            "cpuP99Ms": 0.8999996185302734,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 1.5,
+            "firstFrameMs": 30.90000057220459,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 20.399998664855957,
+              "markDirty": 0.7999973297119141,
+              "upload": 12.199999809265137,
+              "draw": 2.8000001907348633
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "full": [
+          {
+            "mode": "full",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.669444375567966,
+            "cpuP99Ms": 1.1000003814697266,
+            "frameP99Ms": 16.800000000000182,
+            "firstDrawMs": 1.1000003814697266,
+            "firstFrameMs": 33.5,
+            "gpuSamples": 0,
+            "uploadBytes": 903168,
+            "maxUploadBytes": 903168,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 22.400001525878906,
+              "markDirty": 0,
+              "upload": 21.000001907348633,
+              "draw": 3.40000057220459
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "canvas2d": [
+          {
+            "mode": "canvas2d",
+            "backend": "canvas2d",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.4152778387069702,
+            "cpuP99Ms": 0.7000007629394531,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 1.4000005722045898,
+            "firstFrameMs": 6.800000190734863,
+            "gpuSamples": 0,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 25.29999828338623,
+              "markDirty": 0,
+              "upload": 0,
+              "draw": 3.5000009536743164
+            },
+            "health": {
+              "power": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "scene": "chunks",
+      "backend": "webgl2",
+      "lane": "base",
+      "revision": "8490dd91d63343931cb06e83d35e68f18ce77edc",
+      "stopped": null,
+      "stats": {
+        "a": [
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.4486110740237766,
+            "cpuP99Ms": 0.6999998092651367,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 1.3999996185302734,
+            "firstFrameMs": 16.899999618530273,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 20.10000705718994,
+              "markDirty": 0.7000007629394531,
+              "upload": 3.1000022888183594,
+              "draw": 1.7999982833862305
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "b": [
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.47916671964857316,
+            "cpuP99Ms": 0.9000005722045898,
+            "frameP99Ms": 16.800000000000068,
+            "firstDrawMs": 2,
+            "firstFrameMs": 17.59999942779541,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 23.099998474121094,
+              "markDirty": 0.5,
+              "upload": 3.899993896484375,
+              "draw": 1.6999998092651367
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "c": [
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.5166666507720947,
+            "cpuP99Ms": 0.7000007629394531,
+            "frameP99Ms": 16.800000000000068,
+            "firstDrawMs": 1.4000005722045898,
+            "firstFrameMs": 16.699999809265137,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 26.900001525878906,
+              "markDirty": 0.7999992370605469,
+              "upload": 3.5000009536743164,
+              "draw": 1.5999994277954102
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "d": [
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.46666671170128715,
+            "cpuP99Ms": 0.7000007629394531,
+            "frameP99Ms": 16.80000000000001,
+            "firstDrawMs": 1.5,
+            "firstFrameMs": 16.800000190734863,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 22.599997520446777,
+              "markDirty": 0.1999988555908203,
+              "upload": 3.400003433227539,
+              "draw": 2.5000038146972656
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "full": [
+          {
+            "mode": "full",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.4194444550408257,
+            "cpuP99Ms": 0.6000003814697266,
+            "frameP99Ms": 16.800000000000068,
+            "firstDrawMs": 1.3000001907348633,
+            "firstFrameMs": 17.300000190734863,
+            "gpuSamples": 0,
+            "uploadBytes": 903168,
+            "maxUploadBytes": 903168,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 25.300004959106445,
+              "markDirty": 0,
+              "upload": 3.09999942779541,
+              "draw": 1.7999954223632812
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "canvas2d": [
+          {
+            "mode": "canvas2d",
+            "backend": "canvas2d",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.4986111323038737,
+            "cpuP99Ms": 0.7000007629394531,
+            "frameP99Ms": 16.800000000000068,
+            "firstDrawMs": 1.1999998092651367,
+            "firstFrameMs": 6.699999809265137,
+            "gpuSamples": 0,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 27.399995803833008,
+              "markDirty": 0,
+              "upload": 0,
+              "draw": 3
+            },
+            "health": {
+              "power": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "scene": "chunks",
+      "backend": "webgl2",
+      "lane": "vertical",
+      "revision": "4d11e2bd4233f53b9d47b9b0d3d9a8fdfce21d47",
+      "stopped": null,
+      "stats": {
+        "a": [
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.32916667726304794,
+            "cpuP99Ms": 0.6000003814697266,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 1.1999998092651367,
+            "firstFrameMs": 16.899999618530273,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 19.30000114440918,
+              "markDirty": 1.1000003814697266,
+              "upload": 2.600001335144043,
+              "draw": 1.2000017166137695
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "b": [
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.3902777565850152,
+            "cpuP99Ms": 0.6000003814697266,
+            "frameP99Ms": 16.800000000000182,
+            "firstDrawMs": 1.1999998092651367,
+            "firstFrameMs": 16.199999809265137,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 22.600000381469727,
+              "markDirty": 1,
+              "upload": 2.299999237060547,
+              "draw": 1.8000001907348633
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "c": [
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.3472222354676988,
+            "cpuP99Ms": 0.6000003814697266,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 1.1999998092651367,
+            "firstFrameMs": 17.699999809265137,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 19.700000762939453,
+              "markDirty": 0.39999961853027344,
+              "upload": 3.09999942779541,
+              "draw": 1.8999996185302734
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "d": [
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.3472222752041287,
+            "cpuP99Ms": 0.6000003814697266,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 1.2000007629394531,
+            "firstFrameMs": 16.90000057220459,
+            "gpuSamples": 0,
+            "uploadBytes": 458752,
+            "maxUploadBytes": 458752,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 19.80000400543213,
+              "markDirty": 0.40000152587890625,
+              "upload": 2.0999975204467773,
+              "draw": 2.8000011444091797
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "full": [
+          {
+            "mode": "full",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.3513888915379842,
+            "cpuP99Ms": 0.6000003814697266,
+            "frameP99Ms": 16.800000000000182,
+            "firstDrawMs": 0.9000005722045898,
+            "firstFrameMs": 16.300000190734863,
+            "gpuSamples": 0,
+            "uploadBytes": 903168,
+            "maxUploadBytes": 903168,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 19.89999771118164,
+              "markDirty": 0,
+              "upload": 3.600004196166992,
+              "draw": 1.4000015258789062
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "canvas2d": [
+          {
+            "mode": "canvas2d",
+            "backend": "canvas2d",
+            "glRenderer": null,
+            "hash": "64f966aa10093ca6970adade389a45f55c67429fd9b92693d438128c4738ef55",
+            "cpuMeanMs": 0.4916667143503825,
+            "cpuP99Ms": 0.6999998092651367,
+            "frameP99Ms": 16.800000000000182,
+            "firstDrawMs": 1.2999992370605469,
+            "firstFrameMs": 7.09999942779541,
+            "gpuSamples": 0,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 32.40000057220459,
+              "markDirty": 0,
+              "upload": 0,
+              "draw": 3.6000003814697266
+            },
+            "health": {
+              "power": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "scene": "chunks-patch",
+      "backend": "webgpu",
+      "lane": "base",
+      "revision": "8490dd91d63343931cb06e83d35e68f18ce77edc",
+      "stopped": null,
+      "stats": {
+        "a": [
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.09583332803514269,
+            "cpuP99Ms": 0.3000001907348633,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 0.40000057220458984,
+            "firstFrameMs": 29.800000190734863,
+            "gpuSamples": 0,
+            "uploadBytes": 4096,
+            "maxUploadBytes": 4096,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.19999980926513672,
+              "markDirty": 0.10000038146972656,
+              "upload": 2.9999942779541016,
+              "draw": 3.7999963760375977
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "b": [
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.09027783075968425,
+            "cpuP99Ms": 0.20000076293945312,
+            "frameP99Ms": 16.800000000000068,
+            "firstDrawMs": 0.3000001907348633,
+            "firstFrameMs": 31.90000057220459,
+            "gpuSamples": 0,
+            "uploadBytes": 4096,
+            "maxUploadBytes": 4096,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.600001335144043,
+              "markDirty": 0.40000152587890625,
+              "upload": 1.8000011444091797,
+              "draw": 3.3999977111816406
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "c": [
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.09305553966098362,
+            "cpuP99Ms": 0.20000076293945312,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 0.2999992370605469,
+            "firstFrameMs": 30.399999618530273,
+            "gpuSamples": 0,
+            "uploadBytes": 4096,
+            "maxUploadBytes": 4096,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.5,
+              "markDirty": 0.19999980926513672,
+              "upload": 3.5000009536743164,
+              "draw": 4.799995422363281
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "d": [
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.08472216129302979,
+            "cpuP99Ms": 0.20000076293945312,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 0.2999992370605469,
+            "firstFrameMs": 31.699999809265137,
+            "gpuSamples": 0,
+            "uploadBytes": 4096,
+            "maxUploadBytes": 4096,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.09999942779541016,
+              "markDirty": 0.10000038146972656,
+              "upload": 3.2000017166137695,
+              "draw": 3.40000057220459
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "full": [
+          {
+            "mode": "full",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.44583336512247723,
+            "cpuP99Ms": 0.6000003814697266,
+            "frameP99Ms": 16.800000000000182,
+            "firstDrawMs": 0.39999961853027344,
+            "firstFrameMs": 31.299999237060547,
+            "gpuSamples": 0,
+            "uploadBytes": 903168,
+            "maxUploadBytes": 903168,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.6999998092651367,
+              "markDirty": 0,
+              "upload": 22.69999885559082,
+              "draw": 3.09999942779541
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "canvas2d": [
+          {
+            "mode": "canvas2d",
+            "backend": "canvas2d",
+            "glRenderer": null,
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.016666664017571345,
+            "cpuP99Ms": 0.10000038146972656,
+            "frameP99Ms": 16.800000000000068,
+            "firstDrawMs": 0.3000001907348633,
+            "firstFrameMs": 5.600000381469727,
+            "gpuSamples": 0,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.1999988555908203,
+              "markDirty": 0,
+              "upload": 0,
+              "draw": 1
+            },
+            "health": {
+              "power": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "scene": "chunks-patch",
+      "backend": "webgpu",
+      "lane": "vertical",
+      "revision": "4d11e2bd4233f53b9d47b9b0d3d9a8fdfce21d47",
+      "stopped": null,
+      "stats": {
+        "a": [
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.08750002914004856,
+            "cpuP99Ms": 0.3000001907348633,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 0.3000001907348633,
+            "firstFrameMs": 29.300000190734863,
+            "gpuSamples": 0,
+            "uploadBytes": 4096,
+            "maxUploadBytes": 4096,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.5,
+              "markDirty": 0.40000057220458984,
+              "upload": 1.9000005722045898,
+              "draw": 2.700002670288086
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "b": [
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.08472218778398302,
+            "cpuP99Ms": 0.19999980926513672,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 0.3000001907348633,
+            "firstFrameMs": 30.5,
+            "gpuSamples": 0,
+            "uploadBytes": 4096,
+            "maxUploadBytes": 4096,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.9000005722045898,
+              "markDirty": 0.3000011444091797,
+              "upload": 2.7999982833862305,
+              "draw": 3.7000036239624023
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "c": [
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.09583330154418945,
+            "cpuP99Ms": 0.3000001907348633,
+            "frameP99Ms": 16.800000000000068,
+            "firstDrawMs": 0.39999961853027344,
+            "firstFrameMs": 29.5,
+            "gpuSamples": 0,
+            "uploadBytes": 4096,
+            "maxUploadBytes": 4096,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.40000057220458984,
+              "markDirty": 0.3000001907348633,
+              "upload": 2.1999998092651367,
+              "draw": 3.1000003814697266
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "d": [
+          {
+            "mode": "chunks",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.08333334657880995,
+            "cpuP99Ms": 0.20000076293945312,
+            "frameP99Ms": 16.80000000000001,
+            "firstDrawMs": 0.20000076293945312,
+            "firstFrameMs": 29.100000381469727,
+            "gpuSamples": 0,
+            "uploadBytes": 4096,
+            "maxUploadBytes": 4096,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.7000017166137695,
+              "markDirty": 0.20000076293945312,
+              "upload": 3.0999984741210938,
+              "draw": 2.8000011444091797
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "full": [
+          {
+            "mode": "full",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.4041666454739041,
+            "cpuP99Ms": 0.7000007629394531,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 0.39999961853027344,
+            "firstFrameMs": 30.09999942779541,
+            "gpuSamples": 0,
+            "uploadBytes": 903168,
+            "maxUploadBytes": 903168,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.6000003814697266,
+              "markDirty": 0,
+              "upload": 23.499999046325684,
+              "draw": 3.999998092651367
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "canvas2d": [
+          {
+            "mode": "canvas2d",
+            "backend": "canvas2d",
+            "glRenderer": null,
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.01527775658501519,
+            "cpuP99Ms": 0.10000038146972656,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 0.3000001907348633,
+            "firstFrameMs": 5.800000190734863,
+            "gpuSamples": 0,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0,
+              "markDirty": 0,
+              "upload": 0,
+              "draw": 1.199997901916504
+            },
+            "health": {
+              "power": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "scene": "chunks-patch",
+      "backend": "webgl2",
+      "lane": "base",
+      "revision": "8490dd91d63343931cb06e83d35e68f18ce77edc",
+      "stopped": null,
+      "stats": {
+        "a": [
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.0541666481229994,
+            "cpuP99Ms": 0.20000076293945312,
+            "frameP99Ms": 16.800000000000068,
+            "firstDrawMs": 0.39999961853027344,
+            "firstFrameMs": 15.800000190734863,
+            "gpuSamples": 0,
+            "uploadBytes": 4096,
+            "maxUploadBytes": 4096,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.39999961853027344,
+              "markDirty": 0.5,
+              "upload": 0.8999996185302734,
+              "draw": 1.3000011444091797
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "b": [
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.07638886239793566,
+            "cpuP99Ms": 0.20000076293945312,
+            "frameP99Ms": 16.800000000000182,
+            "firstDrawMs": 0.20000076293945312,
+            "firstFrameMs": 17.40000057220459,
+            "gpuSamples": 0,
+            "uploadBytes": 4096,
+            "maxUploadBytes": 4096,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.2999992370605469,
+              "markDirty": 0.10000038146972656,
+              "upload": 1.0000019073486328,
+              "draw": 1.300002098083496
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "c": [
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.056944436497158475,
+            "cpuP99Ms": 0.20000076293945312,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 0.19999980926513672,
+            "firstFrameMs": 16.09999942779541,
+            "gpuSamples": 0,
+            "uploadBytes": 4096,
+            "maxUploadBytes": 4096,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.3000001907348633,
+              "markDirty": 0.09999942779541016,
+              "upload": 1.199997901916504,
+              "draw": 2.5999984741210938
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "d": [
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.04027779897054037,
+            "cpuP99Ms": 0.20000076293945312,
+            "frameP99Ms": 16.800000000000182,
+            "firstDrawMs": 0.3000001907348633,
+            "firstFrameMs": 15.399999618530273,
+            "gpuSamples": 0,
+            "uploadBytes": 4096,
+            "maxUploadBytes": 4096,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.9000015258789062,
+              "markDirty": 0.40000152587890625,
+              "upload": 0.40000152587890625,
+              "draw": 3.100001335144043
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "full": [
+          {
+            "mode": "full",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.08472218778398302,
+            "cpuP99Ms": 0.20000076293945312,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 0.20000076293945312,
+            "firstFrameMs": 15.40000057220459,
+            "gpuSamples": 0,
+            "uploadBytes": 903168,
+            "maxUploadBytes": 903168,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.5000009536743164,
+              "markDirty": 0,
+              "upload": 2.7000017166137695,
+              "draw": 2.2999963760375977
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "canvas2d": [
+          {
+            "mode": "canvas2d",
+            "backend": "canvas2d",
+            "glRenderer": null,
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.00833333863152398,
+            "cpuP99Ms": 0.10000038146972656,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 0.20000076293945312,
+            "firstFrameMs": 5.700000762939453,
+            "gpuSamples": 0,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.10000038146972656,
+              "markDirty": 0,
+              "upload": 0,
+              "draw": 0.899998664855957
+            },
+            "health": {
+              "power": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "scene": "chunks-patch",
+      "backend": "webgl2",
+      "lane": "vertical",
+      "revision": "4d11e2bd4233f53b9d47b9b0d3d9a8fdfce21d47",
+      "stopped": null,
+      "stats": {
+        "a": [
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.06250003973642985,
+            "cpuP99Ms": 0.20000076293945312,
+            "frameP99Ms": 16.800000000000182,
+            "firstDrawMs": 0.39999961853027344,
+            "firstFrameMs": 15.899999618530273,
+            "gpuSamples": 0,
+            "uploadBytes": 4096,
+            "maxUploadBytes": 4096,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.6999998092651367,
+              "markDirty": 0.19999980926513672,
+              "upload": 1.3000001907348633,
+              "draw": 2.1999969482421875
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "b": [
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.051388820012410484,
+            "cpuP99Ms": 0.19999980926513672,
+            "frameP99Ms": 16.800000000000068,
+            "firstDrawMs": 0.39999961853027344,
+            "firstFrameMs": 15.800000190734863,
+            "gpuSamples": 0,
+            "uploadBytes": 4096,
+            "maxUploadBytes": 4096,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.5,
+              "markDirty": 0.09999942779541016,
+              "upload": 2.1000003814697266,
+              "draw": 1.9999980926513672
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "c": [
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.050000005298190646,
+            "cpuP99Ms": 0.19999980926513672,
+            "frameP99Ms": 16.800000000000068,
+            "firstDrawMs": 0.3000001907348633,
+            "firstFrameMs": 15.800000190734863,
+            "gpuSamples": 0,
+            "uploadBytes": 4096,
+            "maxUploadBytes": 4096,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.6000003814697266,
+              "markDirty": 0,
+              "upload": 1.399998664855957,
+              "draw": 1.800004005432129
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "d": [
+          {
+            "mode": "chunks",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.05833334392971463,
+            "cpuP99Ms": 0.20000076293945312,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 0.3000001907348633,
+            "firstFrameMs": 16.5,
+            "gpuSamples": 0,
+            "uploadBytes": 4096,
+            "maxUploadBytes": 4096,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.3000001907348633,
+              "markDirty": 0,
+              "upload": 0.7000007629394531,
+              "draw": 2.3000001907348633
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "full": [
+          {
+            "mode": "full",
+            "backend": "webgl2",
+            "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.08611110846201579,
+            "cpuP99Ms": 0.20000076293945312,
+            "frameP99Ms": 16.800000000000068,
+            "firstDrawMs": 0.20000076293945312,
+            "firstFrameMs": 15.200000762939453,
+            "gpuSamples": 0,
+            "uploadBytes": 903168,
+            "maxUploadBytes": 903168,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.4999990463256836,
+              "markDirty": 0,
+              "upload": 4.400001525878906,
+              "draw": 2.40000057220459
+            },
+            "lateCompiles": 0,
+            "gpuErrors": 0,
+            "health": {
+              "power": null
+            }
+          }
+        ],
+        "canvas2d": [
+          {
+            "mode": "canvas2d",
+            "backend": "canvas2d",
+            "glRenderer": null,
+            "hash": "862c0f10b5e6a0dfd4068f5ac001abf71f3d5d5e72293dc97fe44640358854d0",
+            "cpuMeanMs": 0.008333325386047363,
+            "cpuP99Ms": 0.10000038146972656,
+            "frameP99Ms": 16.799999999999955,
+            "firstDrawMs": 0.19999980926513672,
+            "firstFrameMs": 5.600000381469727,
+            "gpuSamples": 0,
+            "phaseTotalsMs": {
+              "samples": 72,
+              "writeCells": 0.19999980926513672,
+              "markDirty": 0,
+              "upload": 0,
+              "draw": 0.6999998092651367
+            },
+            "health": {
+              "power": null
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
