@@ -1,13 +1,16 @@
 // Camera with a reverse-Z projection: perspective with an infinite far plane (the default) or orthographic
 // between near and far. All matrices are preallocated; updateCamera rewrites them in place.
 
-import { EngineError } from '../core/assert.ts';
+import { EngineError, fail } from '../core/assert.ts';
 import * as mat4 from '../core/math/mat4.ts';
 
 /** How updateCamera projects the view: perspective (fovY, near) or orthographic (height, near, far). */
 export type CameraProjection = 'perspective' | 'orthographic';
 
-/** Output pixels from the top left of this camera's view. */
+/**
+ * Output pixels from the top left of this camera's view. createCamera checks that each field is finite and not
+ * negative; each update clamps the rectangle into the view (clampSafeArea) and never throws for it.
+ */
 export interface CameraSafeArea {
   x: number;
   y: number;
@@ -69,6 +72,7 @@ export function createCamera(optionsOrFov: CameraOptions | number = {}, near = 0
     view: mat4.create(), proj: mat4.create(), viewProj: mat4.create(), invViewProj: mat4.create(),
     planes: new Float32Array(24),
   };
+  if (cam.safeArea !== undefined) checkSafeArea(cam.safeArea);
   checkProjection(cam);
   return cam;
 }
@@ -97,16 +101,24 @@ export function updateCameraSize(cam: Camera, width: number, height: number): vo
   refreshCamera(cam, width, height);
 }
 
-/** View, projection, their product and inverse, and the frustum planes, from the camera's fields (cam.aspect set). */
+/** The safe area as the last update placed it (clampSafeArea): x, y, width, height. */
+const placed = new Float64Array(4);
+
+/**
+ * View, projection, their product and inverse, and the frustum planes, from the camera's fields (cam.aspect set), for a
+ * `width` × `height` output (0 × 0 from updateCamera's aspect form). The safe area moves the projection's centre to its
+ * own, clamped into the output; without an output size it has nowhere to go and the view stays centred.
+ */
 function refreshCamera(cam: Camera, width: number, height: number): void {
   const area = cam.safeArea;
-  if (area !== undefined) checkSafeArea(area, width, height);
   mat4.lookAt(cam.view, cam.position, cam.target, cam.up);
   if (cam.projection !== 'perspective') checkProjection(cam);
   project(cam);
-  if (area !== undefined) {
-    const dx = (2 * area.x + area.width) / width - 1;
-    const dy = 1 - (2 * area.y + area.height) / height;
+  if (area !== undefined && width >= 1 && height >= 1) {
+    const r = placed;
+    clampSafeArea(area, width, height, r);
+    const dx = (2 * r[0] + r[2]) / width - 1;
+    const dy = 1 - (2 * r[1] + r[3]) / height;
     const proj = cam.proj;
     if (cam.projection === 'perspective') {
       proj[8] = dx === 0 ? 0 : -dx;
@@ -121,12 +133,38 @@ function refreshCamera(cam: Camera, width: number, height: number): void {
   mat4.frustumPlanes(cam.planes, cam.viewProj);
 }
 
-export function checkSafeArea(area: CameraSafeArea, width: number, height: number): void {
-  if (!(area.x >= 0 && area.y >= 0 && area.width > 0 && area.height > 0
-    && area.x + area.width <= width && area.y + area.height <= height
-    && Number.isFinite(width) && Number.isFinite(height))) {
-    throw new EngineError('camera.safeArea must be a positive rectangle inside the output view');
+/**
+ * Throws EngineError unless the area's x, y, width and height are finite and not negative: where the caller hands it
+ * over (createCamera, frameBounds). Where it lies against the output is not checked: each update clamps it.
+ */
+export function checkSafeArea(area: CameraSafeArea): void {
+  const { x, y, width, height } = area;
+  if (!(x >= 0 && y >= 0 && width >= 0 && height >= 0 && x < Infinity && y < Infinity && width < Infinity && height < Infinity)) {
+    fail(`camera.safeArea needs finite, non-negative x, y, width and height, not ${x}, ${y}, ${width} × ${height}`);
   }
+}
+
+/**
+ * Writes into `out` (x, y, width, height) where a `width` × `height` output (at least 1 × 1) places `area`. An area
+ * inside the output, at least a pixel wide and high, is written as it is. Otherwise each edge is clamped into the
+ * output, and an area left narrower or lower than a pixel becomes a pixel at its near edge: the optical centre stays
+ * inside the view and moves continuously, as when a safe area computed as CSS pixels × devicePixelRatio ends a
+ * fraction past a rounded canvas size, or a panel that opens narrows it to nothing. A value that is not a number
+ * (assigned after createCamera checked the area) counts as the output's near edge.
+ */
+export function clampSafeArea(area: CameraSafeArea, width: number, height: number, out: Float64Array): void {
+  let x = area.x, w = area.width, y = area.y, h = area.height;
+  if (!(x >= 0 && w >= 1 && x + w <= width)) {
+    const left = x >= 0 ? (x <= width - 1 ? x : width - 1) : 0, right = x + w;
+    w = (right >= left + 1 ? (right <= width ? right : width) : left + 1) - left;
+    x = left;
+  }
+  if (!(y >= 0 && h >= 1 && y + h <= height)) {
+    const top = y >= 0 ? (y <= height - 1 ? y : height - 1) : 0, bottom = y + h;
+    h = (bottom >= top + 1 ? (bottom <= height ? bottom : height) : top + 1) - top;
+    y = top;
+  }
+  out[0] = x; out[1] = y; out[2] = w; out[3] = h;
 }
 
 /**

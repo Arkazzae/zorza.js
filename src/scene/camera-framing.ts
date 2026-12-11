@@ -1,9 +1,12 @@
 import { EngineError } from '../core/assert.ts';
 import * as mat4 from '../core/math/mat4.ts';
-import { checkProjection, checkSafeArea, lookAt, updateCameraSize, type Camera } from './camera.ts';
+import { checkProjection, checkSafeArea, clampSafeArea, lookAt, updateCameraSize, type Camera } from './camera.ts';
 
 export type CameraBounds = { min: ArrayLike<number>; max: ArrayLike<number> }
   | { center: ArrayLike<number>; radius: number };
+
+/** The safe area clamped into the output (clampSafeArea): x, y, width, height. */
+const placed = new Float64Array(4);
 
 export interface CameraFrameOptions {
   /** Size of this camera's view in output pixels. */
@@ -21,9 +24,18 @@ export interface CameraFrameOptions {
 export function frameBounds(cam: Camera, bounds: CameraBounds, options: CameraFrameOptions): number {
   const { width, height, padding = 0 } = options;
   const area = cam.safeArea;
-  if (area !== undefined) checkSafeArea(area, width, height);
-  const usableWidth = (area?.width ?? width) - 2 * padding;
-  const usableHeight = (area?.height ?? height) - 2 * padding;
+  // The area as updateCamera places it in this output: clamped into it, at least a pixel.
+  let areaWidth = width, areaHeight = height;
+  if (area !== undefined) {
+    checkSafeArea(area);
+    if (width >= 1 && height >= 1) {
+      const r = placed;
+      clampSafeArea(area, width, height, r);
+      areaWidth = r[2]; areaHeight = r[3];
+    }
+  }
+  const usableWidth = areaWidth - 2 * padding;
+  const usableHeight = areaHeight - 2 * padding;
   if (!(width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height)
     && padding >= 0 && usableWidth > 0 && usableHeight > 0)) throw new EngineError('camera framing requires a positive padded area');
   const tan = Math.tan(cam.fovY * 0.5);

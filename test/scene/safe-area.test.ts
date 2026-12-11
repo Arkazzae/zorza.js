@@ -8,6 +8,8 @@ import { rayFromCss } from '../../src/input/picking.ts';
 import * as ray from '../../src/core/math/ray.ts';
 import { createCascadeFit, fitCascade } from '../../src/render/shadow-math.ts';
 import { taaBeginFrame, taaEndFrame, type TaaClock } from '../../src/render/taa-math.ts';
+import { createEngine } from '../../src/engine.ts';
+import { installFakeWebGpu } from '../render/fakes.ts';
 
 const projections: CameraProjection[] = ['perspective', 'orthographic'];
 
@@ -166,5 +168,74 @@ test('TAA adds pixel jitter and reprojects across an animated safe-area change',
     assert.ok(Math.hypot(jx - x - clock.jitterX, jy - y - clock.jitterY) < 0.001);
     const reconstructed = ndc(clock.reproject, ndc(camera.viewProj, point));
     assert.ok(Math.hypot(reconstructed[0] - previous[0], reconstructed[1] - previous[1], reconstructed[2] - previous[2]) < 1e-5);
+  }
+});
+
+test('a safe area at a fractional DPR, a fraction past the rounded canvas, is clamped into it and never throws', () => {
+  for (const projection of projections) {
+    for (const dpr of [1.25, 1.5, 1.75, 2.625]) {
+      // A panel 92 CSS pixels wide on the left of a 333 × 250 CSS view: x and width as CSS × DPR, the canvas rounded,
+      // and the area's CSS size a fraction past the view's (a layout's sub-pixel width), so it always ends past the canvas.
+      const width = Math.round(333 * dpr), height = Math.round(250 * dpr);
+      const safeArea = { x: 92 * dpr, y: 0, width: (333.6 - 92) * dpr, height: 250.6 * dpr };
+      const camera = createCamera({ projection, safeArea, position: [1, 2, 8] });
+      assert.doesNotThrow(() => updateCamera(camera, width, height), `${projection} at ${dpr}`);
+      // The target sits at the centre of the area as the output holds it: its right and bottom edges at the canvas's.
+      const [x, y] = pixel(camera.viewProj, camera.target, width, height);
+      assert.ok(Math.abs(x - (safeArea.x + width) / 2) < 1e-3, `${projection} at ${dpr}: x ${x}`);
+      assert.ok(Math.abs(y - height / 2) < 1e-3, `${projection} at ${dpr}: y ${y}`);
+      // frameBounds fits the same area.
+      assert.ok(frameBounds(camera, { center: [0, 0, 0], radius: 1 }, { width, height, padding: 4 }) > 0);
+    }
+  }
+});
+
+test('a zero-width or off-view safe area becomes a pixel at its edge, and the aspect form centres the view', () => {
+  const width = 800, height = 600;
+  for (const projection of projections) {
+    // A panel that opens over the whole view narrows the area to nothing at x 640: a pixel there, the centre at 640.5.
+    const safeArea = { x: 640, y: 100, width: 0, height: 0 };
+    const camera = createCamera({ projection, safeArea, position: [0, 3, 9] });
+    assert.doesNotThrow(() => updateCamera(camera, width, height));
+    const [x, y] = pixel(camera.viewProj, camera.target, width, height);
+    assert.ok(Math.abs(x - 640.5) < 1e-3 && Math.abs(y - 100.5) < 1e-3, `${projection}: ${x}, ${y}`);
+    // Past the right edge: the last column.
+    safeArea.x = 900; safeArea.width = 50;
+    updateCamera(camera, width, height);
+    assert.ok(Math.abs(pixel(camera.viewProj, camera.target, width, height)[0] - 799.5) < 1e-3);
+    // A value assigned after createCamera that is not a number counts as the near edge, and nothing becomes NaN.
+    safeArea.x = Number.NaN;
+    updateCamera(camera, width, height);
+    assert.ok(camera.viewProj.every(Number.isFinite));
+    // No output size: the area has nowhere to go, and the projection is a centred camera's.
+    const centred = createCamera({ projection, position: [0, 3, 9] });
+    updateCamera(centred, width / height);
+    assert.doesNotThrow(() => updateCamera(camera, width / height));
+    assert.deepEqual(camera.proj, centred.proj);
+  }
+});
+
+test('createCamera refuses a safe area whose fields are negative or not finite', () => {
+  for (const bad of [{ x: -1, y: 0, width: 10, height: 10 }, { x: 0, y: 0, width: Number.NaN, height: 10 }, { x: 0, y: Infinity, width: 10, height: 10 }]) {
+    assert.throws(() => createCamera({ safeArea: bad }), /camera\.safeArea needs finite, non-negative x, y, width and height/);
+  }
+  assert.doesNotThrow(() => createCamera({ safeArea: { x: 0, y: 0, width: 0, height: 0 } }));
+});
+
+test('engine.frame draws a camera whose safe area ends past the canvas, or has no width', async () => {
+  const fake = installFakeWebGpu({ width: 416, height: 313 });
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const scene = await engine.createScene({ meshes: [], materials: [{ name: 'm' }] });
+    const safeArea = { x: 0, y: 0, width: 333 * 1.25, height: 250 * 1.25 };
+    const camera = engine.createCamera({ safeArea });
+    assert.doesNotThrow(() => engine.frame(scene, camera, 16));
+    safeArea.x = 200; safeArea.width = 0;
+    assert.doesNotThrow(() => engine.frame(scene, camera, 32));
+    assert.ok(camera.viewProj.every(Number.isFinite));
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
   }
 });
