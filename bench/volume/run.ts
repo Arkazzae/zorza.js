@@ -22,6 +22,7 @@ const { values } = parseArgs({ options: {
   out: { type: 'string', default: 'bench/results/volume-gate.json' },
   'pack-stream': { type: 'boolean' },
   diagnostic: { type: 'boolean' },
+  'shadow-quality-only': { type: 'boolean' },
   'quiet-wait': { type: 'string' },
 } });
 const cases = { cloud1080: [1920, 1080], cloud1664: [2560, 1664], smoke: [1920, 1080],
@@ -32,7 +33,8 @@ if (values['pack-stream'] && !storage) throw new Error('--pack-stream requires -
 const glass = Boolean(extension?.startsWith('glass'));
 const lights = Boolean(extension?.startsWith('lights'));
 const dimensions = cases[values.case as keyof typeof cases];
-const reps = Number(values.reps), strict = !values.diagnostic;
+const shadowQualityOnly = Boolean(values['shadow-quality-only']);
+const reps = Number(values.reps), strict = !values.diagnostic && !shadowQualityOnly;
 const quietWait = parseQuietWait(values['quiet-wait']);
 const counts = values.slices.split(',').map(Number).sort((a, b) => a - b);
 if (!dimensions || !['webgpu', 'webgl2'].includes(values.backend) || !['low', 'medium', 'high', 'ultra'].includes(values.tier) ||
@@ -44,6 +46,7 @@ if (lights && values.backend !== 'webgpu') throw new Error('The WebGL 2 volume b
 const comparison = storage ? 'png' : !extension ? 'slices' : lights ? 'flat' : glass ? 'fog' : 'unshadowed';
 const backdropLane = !extension && !storage ? 'backdrop' : glass ? 'panes' : undefined;
 const compareShadows = extension === 'shadows' && values.backend === 'webgpu';
+if (shadowQualityOnly && !compareShadows) throw new Error('--shadow-quality-only requires WebGPU shadows');
 let lanes = ['a', 'b', 'c', 'd', comparison, ...(backdropLane ? [backdropLane] : [])];
 const [width, height] = dimensions;
 const revision = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
@@ -162,7 +165,7 @@ try {
       for (const row of rows) {
         const result = { ...row, settings };
         godrays.attempts.push(result);
-        if (!godrays.matched && (['rmse', 'shaftRmse', 'outsideRmse'] as const).every(metric =>
+        if (row.density > 0 && !godrays.matched && (['rmse', 'shaftRmse', 'outsideRmse'] as const).every(metric =>
           row[metric] <= native[metric] + Math.max(0.35, native[metric] * 0.1))) godrays.matched = result;
       }
       if (godrays.matched) break;
@@ -188,7 +191,7 @@ try {
     if (!matched) throw new Error(`No tested stack matched native RGB RMSE ${JSON.stringify(native)}`);
     console.error(`${values.case}/${values.backend}: native RMSE ${native.rmse.toFixed(3)}, ${matched.slices} slices at ${matched.rmse.toFixed(3)}`);
   }
-  for (let rep = 0; rep < reps; rep++) {
+  for (let rep = 0; !shadowQualityOnly && rep < reps; rep++) {
     for (let i = 0; i < lanes.length; i++) {
       const lane = lanes[(i + rep) % lanes.length];
       const result = await cleanTimingLaunchWhenQuiet(`${values.case}/${values.backend}/${lane}`, strict, () => {
@@ -234,6 +237,7 @@ try {
   await mkdir(dirname(output), { recursive: true });
   await writeFile(output, JSON.stringify({
     case: values.case, backend: values.backend, tier: values.tier, strict, revision, dirty, reps, width, height, host, releaseMachine,
+    shadowQualityOnly: shadowQualityOnly || undefined,
     packTransport: storage ? values['pack-stream'] ? 'stream' : 'buffer' : undefined,
     nativeError, calibration, matched, qualificationScope, qualified, stopped, controls: ['a', 'b', 'c', 'd'], noise, validation, replay, margin, verdict, metric, assets, payloadNoHigher,
     godrays: compareShadows ? godrays : undefined,
