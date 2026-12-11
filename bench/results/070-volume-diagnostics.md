@@ -34,3 +34,9 @@ Three.js 0.187.0 GodraysNode with upstream depth-aware blending rendered the sam
 | Mean red gain inside visibly lit mist | 28.959 | 25.733 |
 
 The closest setting approached the reference gain of 29.199 in the mist region and lit much of the surrounding terrain. Godrays accumulates light through the shadow-camera frustum with a uniform density and does not sample the bounded 3D density field. The runner declined the matched comparison. Timings for the native shadowed A/B/C launches were 12.091 / 8.880 / 6.586 ms versus 8.389 ms for native unshadowed mist. This battery diagnostic leaves the extension gate open. [All Godrays settings and native timings](070-volume-diagnostics/shadows-godrays-mac-webgpu.json)
+
+## Dynamic smoke and Linux supplement
+
+Apple M5 corridor smoke at 1920 × 1080 matched an eight-slice stack on all four density phases. Worst-phase display RGB RMSE was 0.784 / 0.512 overall, 0.360 / 0.662 in visible density and 0.370 / 0.532 around the building silhouette. Native timings were 4.948 / 4.850 / 6.717 ms against 2.687 ms for slices and 0.983 ms for the backdrop. Every native frame uploaded 32,768 R8 bytes and the first frame reported zero late compiles. The comparator switched among four prebuilt slice atlases. GPU busy samples cover render and compute passes. [Apple M5 smoke](070-volume-diagnostics/smoke-mac-webgpu.json)
+
+In the supplementary h3 cloud diagnostic, eight slices matched all three error probes at 1920 × 1080. The RDNA 4 WebGPU native controls measured 0.288 / 0.283 / 0.288 ms, with 0.238 ms for slices and 0.119 ms for the backdrop. [h3 cloud](070-volume-diagnostics/cloud1080-h3-webgpu.json)
