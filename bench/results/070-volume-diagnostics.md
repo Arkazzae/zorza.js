@@ -49,3 +49,7 @@ In the supplementary h3 cloud diagnostic, eight slices matched all three error p
 | Glasshouse in mist | 5.177 / 5.374 / 5.702 | 6.881 | 4.293 | 154,827,641 |
 
 Combined frame costs stayed within the sum of the two separate frames in each diagnostic group, with zero late compiles. [Panes](070-volume-diagnostics/glass-mac-webgpu.json) · [Glasshouse](070-volume-diagnostics/glasshouse-mac-webgpu.json)
+
+## Predicted density pack
+
+At clean revision `7179410`, the cold 128³ asset benchmark used the production CLI's adjacent-slice predictor. The complete pack was 215,117 bytes against 286,387 bytes for the smallest tested PNG. All four launches reproduced the density hash and RGBA sample, with zero late compiles. Pack time was 45.7 / 54.6 / 52.6 ms and the PNG took 45.5 ms. The payload constraint passed for this fixture. The time-to-visible win remains open after this single battery group. [Predicted pack](070-volume-diagnostics/pack-predicted-mac-webgpu.json)
