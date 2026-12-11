@@ -129,6 +129,50 @@ for (const tier of ['low', 'medium'] as const) {
   });
 }
 
+test('volumes split the main pass only on frames with something to draw over them', async () => {
+  const { fake, engine, log, unreadable } = await rig('medium', false);
+  try {
+    const scene = await engine.createScene({
+      meshes: [sprite],
+      materials: [
+        { name: 'wall', unlit: true, baseColorFactor: [0.2, 0.2, 0.2, 1] },
+        { name: 'pane', unlit: true, alphaMode: 'blend', baseColorFactor: [0, 0, 0.8, 0.6] },
+      ],
+    }, { volumes: [volume(0)] });
+    scene.spawn(0, { position: [0, 0, -3], materials: [0] });
+    const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 100 });
+    const labels = (): string => log.map(p => p.label).join();
+    const composites = (): string[] => passes(log, 'volume composite').flatMap(p => p.pipelines);
+    // Nothing blended in view: the one main pass resolves, then the volume composites onto the resolved colour.
+    engine.frame(scene, camera, 0);
+    assert.deepEqual(log.map(p => p.label).filter(l => l.startsWith('forward') || l.startsWith('volume')),
+      ['forward', 'volume march', 'volume composite'], labels());
+    assert.ok(composites().every(label => label.includes('.composite.1.')), composites().join());
+    assert.equal(engine.stats.opaqueColor, 0);
+    // A blended item in front of it: the volume composites into part A's samples, before part B draws the item.
+    const pane = scene.spawn(0, { position: [0, 0, 2], materials: [1] });
+    log.length = 0;
+    engine.frame(scene, camera, 16);
+    assert.deepEqual(log.map(p => p.label).filter(l => l.startsWith('forward') || l.startsWith('volume')),
+      ['forward A', 'volume march', 'volume composite', 'forward B'], labels());
+    assert.ok(composites().every(label => label.includes('.composite.4.')), composites().join());
+    // Gone again: back to the one pass, with no pipeline made after the scene.
+    scene.despawn(pane);
+    log.length = 0;
+    engine.frame(scene, camera, 32);
+    assert.deepEqual(log.map(p => p.label).filter(l => l.startsWith('forward') || l.startsWith('volume')),
+      ['forward', 'volume march', 'volume composite'], labels());
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.deepEqual(unreadable, []);
+    assert.deepEqual(fake.misuse, []);
+    assert.equal(engine.stats.gpuErrors, 0);
+    scene.destroy();
+  } finally {
+    engine.destroy();
+    fake.restore();
+  }
+});
+
 test('a camera view after a temporal canvas frame composites its volume without history', async () => {
   const { fake, engine, log, unreadable } = await rig('high', true);
   try {

@@ -52,7 +52,9 @@ export async function createGpuVolumePass(
   const shadowMaps = knobs.shadowCascades > 0;
   const fieldVariants = fields.map(field => (shadowMaps && field.receiveShadows ? 1 : 0) | (field.localLights ? 2 : 0));
   const variants = [...new Set(fieldVariants)];
-  const compositeSamples = knobs.opaqueColor === 'exact' ? knobs.msaa : 1;
+  // Into part B's samples on a frame that splits, else onto the resolved colour (forward-pass.ts prepareSplit
+  // overVolume): both made here, as consecutive frames may take either.
+  const compositeSamples = knobs.opaqueColor === 'exact' && knobs.msaa > 1 ? [1, knobs.msaa] : [1];
   const depthBinding: GPUBindGroupLayoutEntry = { binding: 3, visibility: FRAGMENT, texture: { sampleType: 'depth', multisampled: msaa } };
   const marchEntries: GPUBindGroupLayoutEntry[] = [
     { binding: 0, visibility: FRAGMENT, buffer: { type: 'uniform' } },
@@ -90,20 +92,20 @@ export async function createGpuVolumePass(
     { binding: 6, visibility: FRAGMENT, sampler: { type: 'filtering' } },
   ]);
   const key = `volume.${knobs.msaa}`;
-  let marchPipelines: GPURenderPipeline[], compositePipeline: GPURenderPipeline, temporalPipeline: GPURenderPipeline;
+  let marchPipelines: GPURenderPipeline[], compositePipelines: GPURenderPipeline[], temporalPipelines: GPURenderPipeline[];
   beginLoad(cache);
   try {
     const composite = shaderModule(cache, `${key}.composite`, volumeCompositeWgsl(msaa));
     const temporal = shaderModule(cache, `${key}.history`, volumeCompositeWgsl(msaa, true));
-    const compositing = (kind: string, module: GPUShaderModule, layout: GPUBindGroupLayout): Promise<GPURenderPipeline> =>
-      renderPipeline(cache, `${key}.${kind}.${compositeSamples}.${outputFormat}`, {
+    const compositing = (kind: string, module: GPUShaderModule, layout: GPUBindGroupLayout, samples: number): Promise<GPURenderPipeline> =>
+      renderPipeline(cache, `${key}.${kind}.${samples}.${outputFormat}`, {
         layout: pipelineLayout(cache, `${key}.${kind}`, [layout]),
         vertex: { module, entryPoint: 'vertex' },
         fragment: { module, entryPoint: 'blend', targets: [{
           format: outputFormat,
           blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } },
         }] },
-        multisample: { count: compositeSamples },
+        multisample: { count: samples },
         primitive: { topology: 'triangle-list' },
       });
     const marchTargets: GPUColorTargetState[] = [{ format: FORMAT }, { format: FORMAT }];
@@ -121,10 +123,10 @@ export async function createGpuVolumePass(
         primitive: { topology: 'triangle-list' },
       });
     };
-    [marchPipelines, compositePipeline, temporalPipeline] = await Promise.all([
+    [marchPipelines, compositePipelines, temporalPipelines] = await Promise.all([
       Promise.all(variants.map((variant, i) => marching(variant, layouts[i]))),
-      compositing('composite', composite, compositeLayout),
-      compositing('history', temporal, historyLayout),
+      Promise.all(compositeSamples.map(samples => compositing('composite', composite, compositeLayout, samples))),
+      Promise.all(compositeSamples.map(samples => compositing('history', temporal, historyLayout, samples))),
       shaderChecks(cache),
     ]);
   } finally { endLoad(cache); }
@@ -321,7 +323,9 @@ export async function createGpuVolumePass(
       }
       writeVolumeComposite(compositeFloats, frame);
       device.queue.writeBuffer(compositeUniform, 0, compositeFloats);
-      output.view = inSplit && targets.msaaView !== null ? targets.msaaView : targets.sceneView!;
+      const intoSamples = inSplit && targets.msaaView !== null;
+      output.view = intoSamples ? targets.msaaView! : targets.sceneView!;
+      const compositePipeline = compositePipelines[intoSamples ? 1 : 0], temporalPipeline = temporalPipelines[intoSamples ? 1 : 0];
       for (let i = 0; i < visibility.count; i++) {
         const index = visibility.indices[i], field = fields[index];
         const scissor = volumeCompositeRect(compositeRect, field.box, frame);

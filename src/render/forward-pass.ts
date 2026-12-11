@@ -197,15 +197,19 @@ export function resizeForwardPass(pass: ForwardPass, t: RenderTargets): void {
  * a resize remakes allocated targets. A steady frame allocates nothing. A change of
  * what the output pass reads sets post.outputDirty. Never splits under knobs.opaqueColor 'previous'. `readerDepth`: an
  * item in view this frame reads part A's depth (a soft particle, ARCHITECTURE §18), as SplitRequest.depth asks.
+ * `overVolume`: something may draw over the volumes this frame (part B's items or a coverage reader). Without it the
+ * volumes do not split the pass: they composite onto the resolved colour after it (volume-pass.ts draw), as one
+ * fragment blended over every sample and then resolved equals that fragment blended over the resolve.
  */
 export function prepareSplit(
   device: GPUDevice, cache: PipelineCache, mem: GpuMemory, pass: ForwardPass, t: RenderTargets, post: PostChain,
   req: SplitRequest, knobs: QualityKnobs, readerDepth = false, glassInView = false, glassMipPipeline: GlassMipPipeline | null = null,
+  overVolume = true,
 ): void {
   const wantsDepth = req.depth || readerDepth;
   // Soft particles sample part A's depth. Only a colour reader or an explicit split request needs its colour resolve.
   const capture = req.force || req.depth || req.show || (glassInView && !req.skipBlended);
-  const split = knobs.opaqueColor === 'exact' && (capture || readerDepth || pass.volumes !== null);
+  const split = knobs.opaqueColor === 'exact' && (capture || readerDepth || (pass.volumes !== null && overVolume));
   pass.split = split;
   pass.captureOpaque = split && capture;
   pass.skipBlended = req.skipBlended;

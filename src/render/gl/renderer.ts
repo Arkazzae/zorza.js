@@ -1029,7 +1029,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // Part A's depth for a part-B reader (a soft particle in view, or the request), where the tier keeps scene depth.
       const wantsDepth = (req.depth || (fx !== null && fx.wantsDepth)) && softCapable();
       const capture = req.force || req.depth || req.show || wantsDepth || (glassInView && !req.skipBlended);
-      const split = knobs.opaqueColor === 'exact' && (capture || drawVolumes || (scene.forwardMode & 2) !== 0);
+      // Volumes split the pass only for what would draw over them (forward-pass.ts prepareSplit overVolume); else they
+      // composite onto the resolved colour after it.
+      const overVolume = (scene.forwardMode & 3) !== 0 || dyn.glassStart < dyn.list.count || fx !== null || scene.lines !== null;
+      const split = knobs.opaqueColor === 'exact' && (capture || (drawVolumes && overVolume) || (scene.forwardMode & 2) !== 0);
       const opaque = split && capture ? fitOpaque() : null, shown = req.show ? opaque : null;
 
       // The main pass: every dynamic draw, opaque then blended (the list's order), into the render size's sub-rectangle.
@@ -1125,19 +1128,26 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       if (!skip) triangles += drawList(scene, dyn.opaqueEnd, dyn.list.count);
       // The particles after the blended items, as WebGPU's late draws (forward-pass.ts LateDraws).
       if (!skip && fx !== null) fx.draw(emptyVao!, opaqueDepth);
+      // Under MSAA the samples resolve first and the volumes composite onto the resolved colour.
+      const resolvedFirst = !split && drawVolumes && samples > 1;
+      if (resolvedFirst) {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolveFbo);
+        gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      }
       if (!split && drawVolumes) {
         const depth = fitOpaqueDepth();
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, opaqueDepthFbo);
         gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
-        volumes!.draw(targets, rw, rh, drawFbo!, emptyVao!, depth.handle, scene.ambientCube.lit, volumeHistoryFrames);
+        volumes!.draw(targets, rw, rh, resolvedFirst ? resolveFbo! : drawFbo!, emptyVao!, depth.handle, scene.ambientCube.lit, volumeHistoryFrames);
       }
       gl.disable(gl.CULL_FACE);
       gl.disable(gl.BLEND);
       gl.disable(gl.DEPTH_TEST);
       gl.depthMask(true);
       gl.frontFace(gl.CCW);
-      if (samples > 1) {
+      if (samples > 1 && !resolvedFirst) {
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolveFbo);
         gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);

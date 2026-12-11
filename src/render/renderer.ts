@@ -1158,7 +1158,12 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     r.fpass.volumes = drawVolumes || volumes?.fadeGroup !== undefined || (glassInView && volumes?.glassGroup !== undefined) ? volumes! : null;
     // This renderer's resolve, not the canvas's: a camera view's is off (above) while the canvas frames keep theirs.
     r.fpass.volumeHistoryFrames = r.post.taaOn ? stats.taa.historyFrames : -1;
-    prepareSplit(device, r.cache, r.mem, r.fpass, targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth, glassInView, glassMipPipeline);
+    // What would draw over the volumes in part B: glass and blended items in view, the scene's particles and lines (not
+    // culled yet), a coverage reader. Without them the volumes composite after the one main pass.
+    const overVolume = volumes?.fadeGroup !== undefined || volumes?.glassGroup !== undefined || dyn.glassStart < dyn.list.count
+      || scene.vis.blendCount > 0 || fx !== null || scene.lines !== null;
+    prepareSplit(device, r.cache, r.mem, r.fpass, targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth, glassInView, glassMipPipeline,
+      overVolume);
     r.fpass.late = fx;
     r.fpass.lines = scene.lines;
     if (r.post.outputDirty) {
