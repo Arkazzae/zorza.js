@@ -1,0 +1,1484 @@
+{
+  "case": "shadows",
+  "backend": "webgpu",
+  "tier": "medium",
+  "strict": false,
+  "revision": "a98af30a5adf6365511784bde3093063f6b61238",
+  "dirty": false,
+  "reps": 1,
+  "width": 1920,
+  "height": 1080,
+  "host": {
+    "platform": "darwin",
+    "architecture": "arm64",
+    "systemRelease": "27.0.0",
+    "cpu": "Apple M5"
+  },
+  "releaseMachine": true,
+  "calibration": [],
+  "qualified": false,
+  "noise": null,
+  "validation": {
+    "verdict": "incomplete",
+    "pairs": 1,
+    "higher": 0,
+    "lower": 1,
+    "medianRatio": null,
+    "winP": null,
+    "lossP": null
+  },
+  "replay": {
+    "verdict": "incomplete",
+    "pairs": 1,
+    "higher": 0,
+    "lower": 1,
+    "medianRatio": null,
+    "winP": null,
+    "lossP": null
+  },
+  "verdict": null,
+  "metric": "gpuMs",
+  "payloadNoHigher": true,
+  "godrays": {
+    "attempts": [
+      {
+        "rmse": 18.877191009426657,
+        "shaftRmse": 10.448287212633273,
+        "outsideRmse": 22.454875013853606,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.779558061289443,
+        "referenceGain": 29.19870094441341,
+        "density": 0.5,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.877191009426657,
+        "shaftRmse": 10.448287212633273,
+        "outsideRmse": 22.454875013853606,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.779558061289443,
+        "referenceGain": 29.19870094441341,
+        "density": 1,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.877191009426657,
+        "shaftRmse": 10.448287212633273,
+        "outsideRmse": 22.454875013853606,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.779558061289443,
+        "referenceGain": 29.19870094441341,
+        "density": 2,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.877191009426657,
+        "shaftRmse": 10.448287212633273,
+        "outsideRmse": 22.454875013853606,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.779558061289443,
+        "referenceGain": 29.19870094441341,
+        "density": 4,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.877191009426657,
+        "shaftRmse": 10.448287212633273,
+        "outsideRmse": 22.454875013853606,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.779558061289443,
+        "referenceGain": 29.19870094441341,
+        "density": 8,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.877191009426657,
+        "shaftRmse": 10.448287212633273,
+        "outsideRmse": 22.454875013853606,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.779558061289443,
+        "referenceGain": 29.19870094441341,
+        "density": 12,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.877191009426657,
+        "shaftRmse": 10.448287212633273,
+        "outsideRmse": 22.454875013853606,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.779558061289443,
+        "referenceGain": 29.19870094441341,
+        "density": 16,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.877191009426657,
+        "shaftRmse": 10.448287212633273,
+        "outsideRmse": 22.454875013853606,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.779558061289443,
+        "referenceGain": 29.19870094441341,
+        "density": 24,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.877191009426657,
+        "shaftRmse": 10.448287212633273,
+        "outsideRmse": 22.454875013853606,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.779558061289443,
+        "referenceGain": 29.19870094441341,
+        "density": 32,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.877191009426657,
+        "shaftRmse": 10.448287212633273,
+        "outsideRmse": 22.454875013853606,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.779558061289443,
+        "referenceGain": 29.19870094441341,
+        "density": 48,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.877191009426657,
+        "shaftRmse": 10.448287212633273,
+        "outsideRmse": 22.454875013853606,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.779558061289443,
+        "referenceGain": 29.19870094441341,
+        "density": 64,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.972832609243255,
+        "shaftRmse": 10.468792577802281,
+        "outsideRmse": 22.576451369430217,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.881835305732732,
+        "referenceGain": 29.19870094441341,
+        "density": 0.5,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.972832609243255,
+        "shaftRmse": 10.468792577802281,
+        "outsideRmse": 22.576451369430217,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.881835305732732,
+        "referenceGain": 29.19870094441341,
+        "density": 1,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.972832609243255,
+        "shaftRmse": 10.468792577802281,
+        "outsideRmse": 22.576451369430217,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.881835305732732,
+        "referenceGain": 29.19870094441341,
+        "density": 2,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.972832609243255,
+        "shaftRmse": 10.468792577802281,
+        "outsideRmse": 22.576451369430217,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.881835305732732,
+        "referenceGain": 29.19870094441341,
+        "density": 4,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.972832609243255,
+        "shaftRmse": 10.468792577802281,
+        "outsideRmse": 22.576451369430217,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.881835305732732,
+        "referenceGain": 29.19870094441341,
+        "density": 8,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.972832609243255,
+        "shaftRmse": 10.468792577802281,
+        "outsideRmse": 22.576451369430217,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.881835305732732,
+        "referenceGain": 29.19870094441341,
+        "density": 12,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.972832609243255,
+        "shaftRmse": 10.468792577802281,
+        "outsideRmse": 22.576451369430217,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.881835305732732,
+        "referenceGain": 29.19870094441341,
+        "density": 16,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.972832609243255,
+        "shaftRmse": 10.468792577802281,
+        "outsideRmse": 22.576451369430217,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.881835305732732,
+        "referenceGain": 29.19870094441341,
+        "density": 24,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.972832609243255,
+        "shaftRmse": 10.468792577802281,
+        "outsideRmse": 22.576451369430217,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.881835305732732,
+        "referenceGain": 29.19870094441341,
+        "density": 32,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.972832609243255,
+        "shaftRmse": 10.468792577802281,
+        "outsideRmse": 22.576451369430217,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.881835305732732,
+        "referenceGain": 29.19870094441341,
+        "density": 48,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.972832609243255,
+        "shaftRmse": 10.468792577802281,
+        "outsideRmse": 22.576451369430217,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.881835305732732,
+        "referenceGain": 29.19870094441341,
+        "density": 64,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.849607204819346,
+        "shaftRmse": 10.435891432391035,
+        "outsideRmse": 22.424040722036576,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.73302329206667,
+        "referenceGain": 29.19870094441341,
+        "density": 0.5,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.849607204819346,
+        "shaftRmse": 10.435891432391035,
+        "outsideRmse": 22.424040722036576,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.73302329206667,
+        "referenceGain": 29.19870094441341,
+        "density": 1,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.849607204819346,
+        "shaftRmse": 10.435891432391035,
+        "outsideRmse": 22.424040722036576,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.73302329206667,
+        "referenceGain": 29.19870094441341,
+        "density": 2,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.849607204819346,
+        "shaftRmse": 10.435891432391035,
+        "outsideRmse": 22.424040722036576,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.73302329206667,
+        "referenceGain": 29.19870094441341,
+        "density": 4,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.849607204819346,
+        "shaftRmse": 10.435891432391035,
+        "outsideRmse": 22.424040722036576,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.73302329206667,
+        "referenceGain": 29.19870094441341,
+        "density": 8,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.849607204819346,
+        "shaftRmse": 10.435891432391035,
+        "outsideRmse": 22.424040722036576,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.73302329206667,
+        "referenceGain": 29.19870094441341,
+        "density": 12,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.849607204819346,
+        "shaftRmse": 10.435891432391035,
+        "outsideRmse": 22.424040722036576,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.73302329206667,
+        "referenceGain": 29.19870094441341,
+        "density": 16,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.849607204819346,
+        "shaftRmse": 10.435891432391035,
+        "outsideRmse": 22.424040722036576,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.73302329206667,
+        "referenceGain": 29.19870094441341,
+        "density": 24,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.849607204819346,
+        "shaftRmse": 10.435891432391035,
+        "outsideRmse": 22.424040722036576,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.73302329206667,
+        "referenceGain": 29.19870094441341,
+        "density": 32,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.849607204819346,
+        "shaftRmse": 10.435891432391035,
+        "outsideRmse": 22.424040722036576,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.73302329206667,
+        "referenceGain": 29.19870094441341,
+        "density": 48,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.849607204819346,
+        "shaftRmse": 10.435891432391035,
+        "outsideRmse": 22.424040722036576,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.73302329206667,
+        "referenceGain": 29.19870094441341,
+        "density": 64,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.962984607825465,
+        "shaftRmse": 10.462506296726533,
+        "outsideRmse": 22.565822063607442,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.86255991893893,
+        "referenceGain": 29.19870094441341,
+        "density": 0.5,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.962984607825465,
+        "shaftRmse": 10.462506296726533,
+        "outsideRmse": 22.565822063607442,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.86255991893893,
+        "referenceGain": 29.19870094441341,
+        "density": 1,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.962984607825465,
+        "shaftRmse": 10.462506296726533,
+        "outsideRmse": 22.565822063607442,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.86255991893893,
+        "referenceGain": 29.19870094441341,
+        "density": 2,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.962984607825465,
+        "shaftRmse": 10.462506296726533,
+        "outsideRmse": 22.565822063607442,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.86255991893893,
+        "referenceGain": 29.19870094441341,
+        "density": 4,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.962984607825465,
+        "shaftRmse": 10.462506296726533,
+        "outsideRmse": 22.565822063607442,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.86255991893893,
+        "referenceGain": 29.19870094441341,
+        "density": 8,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.962984607825465,
+        "shaftRmse": 10.462506296726533,
+        "outsideRmse": 22.565822063607442,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.86255991893893,
+        "referenceGain": 29.19870094441341,
+        "density": 12,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.962984607825465,
+        "shaftRmse": 10.462506296726533,
+        "outsideRmse": 22.565822063607442,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.86255991893893,
+        "referenceGain": 29.19870094441341,
+        "density": 16,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.962984607825465,
+        "shaftRmse": 10.462506296726533,
+        "outsideRmse": 22.565822063607442,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.86255991893893,
+        "referenceGain": 29.19870094441341,
+        "density": 24,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.962984607825465,
+        "shaftRmse": 10.462506296726533,
+        "outsideRmse": 22.565822063607442,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.86255991893893,
+        "referenceGain": 29.19870094441341,
+        "density": 32,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.962984607825465,
+        "shaftRmse": 10.462506296726533,
+        "outsideRmse": 22.565822063607442,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.86255991893893,
+        "referenceGain": 29.19870094441341,
+        "density": 48,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 18.962984607825465,
+        "shaftRmse": 10.462506296726533,
+        "outsideRmse": 22.565822063607442,
+        "shaftCount": 487042,
+        "outsideCount": 1308239,
+        "visible": 384895,
+        "visibleGain": 25.86255991893893,
+        "referenceGain": 29.19870094441341,
+        "density": 64,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      }
+    ],
+    "threeVersion": "0.187.0",
+    "native": {
+      "rmse": 1.128286808129554,
+      "shaftRmse": 1.9962099455551787,
+      "outsideRmse": 0.4443040405953679,
+      "shaftCount": 487042,
+      "outsideCount": 1308239,
+      "visible": 384895,
+      "visibleGain": 28.958799153015757,
+      "referenceGain": 29.19870094441341
+    }
+  },
+  "releaseGate": false,
+  "shots": {
+    "a": [
+      {
+        "ok": true,
+        "error": null,
+        "page": "bench/volume/index.html",
+        "mode": "plain",
+        "url": "http://localhost:64091/bench/volume/index.html?backend=webgpu&tier=medium&workload=cloud&lane=volume&slices=1&width=1920&height=1080&extension=shadows",
+        "size": {
+          "width": 1920,
+          "height": 1080
+        },
+        "dpr": 1,
+        "frames": 1,
+        "chrome": {
+          "version": "Chrome/158.0.8127.36",
+          "flags": [
+            "--headless=new",
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=1920,1080",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio"
+          ]
+        },
+        "readyMs": 1042,
+        "devicePixelRatio": 1,
+        "adapter": {
+          "vendor": "apple",
+          "architecture": "metal-3",
+          "description": "",
+          "fallback": false
+        },
+        "frameIntervalMs": {
+          "count": 1,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.7,
+          "max": 16.7,
+          "mean": 16.7,
+          "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+        },
+        "stats": {
+          "checksDone": false,
+          "volume": {
+            "workload": "cloud",
+            "lane": "volume",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "tier": "medium",
+            "extension": "shadows",
+            "clustered": 0,
+            "count": null,
+            "rmse": null,
+            "densityRmse": null,
+            "silhouetteRmse": null,
+            "errors": [],
+            "gpuMs": 12.091391999999999,
+            "gpuSamples": [
+              13.238272,
+              11.206656,
+              12.910592,
+              12.12416,
+              13.303808,
+              11.14112,
+              13.369344,
+              10.420224,
+              12.320768,
+              11.403264,
+              12.058624,
+              12.45184,
+              14.876672,
+              12.517376,
+              12.45184,
+              11.337728,
+              12.713984,
+              10.354688,
+              11.206656,
+              10.48576,
+              12.12416,
+              10.747904,
+              10.81344,
+              10.944512
+            ],
+            "passes": [
+              {
+                "label": "forward A",
+                "startMs": 0,
+                "endMs": 0.786432
+              },
+              {
+                "label": "volume march",
+                "startMs": 0.065536,
+                "endMs": 9.371648
+              },
+              {
+                "label": "volume composite",
+                "startMs": 0.065536,
+                "endMs": 12.386304
+              },
+              {
+                "label": "forward B",
+                "startMs": 0.131072,
+                "endMs": 12.713984
+              },
+              {
+                "label": "output",
+                "startMs": 0.32768,
+                "endMs": 13.238272
+              }
+            ],
+            "densityBytesPerFrame": 0,
+            "framesWithWrongBytes": 0,
+            "firstLateCompiles": 0,
+            "gpuErrors": 0,
+            "lateCompiles": 0,
+            "targetBytes": 128610305
+          }
+        },
+        "pageFrames": 13,
+        "heap": {
+          "before": {
+            "usedSize": 3393992,
+            "totalSize": 4194304,
+            "embedderHeapUsedSize": 547760,
+            "backingStorageSize": 2506531
+          },
+          "after": {
+            "usedSize": 3393224,
+            "totalSize": 4194304,
+            "embedderHeapUsedSize": 546888,
+            "backingStorageSize": 2506531
+          },
+          "growthBytes": -768,
+          "usedGrowthBytes": -768,
+          "backingStoreGrowthBytes": 0,
+          "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+        },
+        "screenshot": {
+          "path": "../../../var/folders/zq/qt6mcp_n1tjcxtfr4wfs1q9r0000gn/T/zorza-volume-XOqU73/sample.png",
+          "width": 1920,
+          "height": 1080,
+          "clipCss": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          }
+        },
+        "requests": {
+          "untilReady": {
+            "total": 161,
+            "bytes": 1714845,
+            "ignoredRanges": 0,
+            "byStatus": {
+              "200": 161
+            },
+            "repeated": {}
+          },
+          "duringRun": {
+            "total": 0,
+            "bytes": 0,
+            "ignoredRanges": 0,
+            "byStatus": {},
+            "repeated": {}
+          }
+        },
+        "gpuErrors": {
+          "count": 0,
+          "messages": []
+        },
+        "console": {
+          "errors": [],
+          "warnings": []
+        },
+        "exceptions": [],
+        "health": {
+          "power": "on battery"
+        }
+      }
+    ],
+    "b": [
+      {
+        "ok": true,
+        "error": null,
+        "page": "bench/volume/index.html",
+        "mode": "plain",
+        "url": "http://localhost:64107/bench/volume/index.html?backend=webgpu&tier=medium&workload=cloud&lane=volume&slices=1&width=1920&height=1080&extension=shadows",
+        "size": {
+          "width": 1920,
+          "height": 1080
+        },
+        "dpr": 1,
+        "frames": 1,
+        "chrome": {
+          "version": "Chrome/158.0.8127.36",
+          "flags": [
+            "--headless=new",
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=1920,1080",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio"
+          ]
+        },
+        "readyMs": 1059,
+        "devicePixelRatio": 1,
+        "adapter": {
+          "vendor": "apple",
+          "architecture": "metal-3",
+          "description": "",
+          "fallback": false
+        },
+        "frameIntervalMs": {
+          "count": 1,
+          "p50": 16.8,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "mean": 16.8,
+          "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+        },
+        "stats": {
+          "checksDone": false,
+          "volume": {
+            "workload": "cloud",
+            "lane": "volume",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "tier": "medium",
+            "extension": "shadows",
+            "clustered": 0,
+            "count": null,
+            "rmse": null,
+            "densityRmse": null,
+            "silhouetteRmse": null,
+            "errors": [],
+            "gpuMs": 8.880128,
+            "gpuSamples": [
+              7.798784,
+              7.274496,
+              8.060928,
+              9.043968,
+              10.682368,
+              9.961472,
+              9.568256,
+              10.289152,
+              11.862016,
+              12.582912,
+              11.599872,
+              12.386304,
+              13.303808,
+              11.14112,
+              7.274496,
+              7.340032,
+              7.20896,
+              7.340032,
+              7.602176,
+              7.20896,
+              7.667712,
+              8.716288,
+              8.51968,
+              9.043968
+            ],
+            "passes": [
+              {
+                "label": "forward A",
+                "startMs": 0,
+                "endMs": 0.589824
+              },
+              {
+                "label": "volume march",
+                "startMs": 0.065536,
+                "endMs": 6.22592
+              },
+              {
+                "label": "volume composite",
+                "startMs": 0.065536,
+                "endMs": 7.20896
+              },
+              {
+                "label": "forward B",
+                "startMs": 0.065536,
+                "endMs": 7.405568
+              },
+              {
+                "label": "output",
+                "startMs": 0.065536,
+                "endMs": 7.798784
+              }
+            ],
+            "densityBytesPerFrame": 0,
+            "framesWithWrongBytes": 0,
+            "firstLateCompiles": 0,
+            "gpuErrors": 0,
+            "lateCompiles": 0,
+            "targetBytes": 128610305
+          }
+        },
+        "pageFrames": 12,
+        "heap": {
+          "before": {
+            "usedSize": 3394300,
+            "totalSize": 4456448,
+            "embedderHeapUsedSize": 675440,
+            "backingStorageSize": 2506531
+          },
+          "after": {
+            "usedSize": 3393204,
+            "totalSize": 4194304,
+            "embedderHeapUsedSize": 546888,
+            "backingStorageSize": 2506531
+          },
+          "growthBytes": -1096,
+          "usedGrowthBytes": -1096,
+          "backingStoreGrowthBytes": 0,
+          "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+        },
+        "screenshot": {
+          "path": "../../../var/folders/zq/qt6mcp_n1tjcxtfr4wfs1q9r0000gn/T/zorza-volume-XOqU73/sample.png",
+          "width": 1920,
+          "height": 1080,
+          "clipCss": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          }
+        },
+        "requests": {
+          "untilReady": {
+            "total": 161,
+            "bytes": 1714845,
+            "ignoredRanges": 0,
+            "byStatus": {
+              "200": 161
+            },
+            "repeated": {}
+          },
+          "duringRun": {
+            "total": 0,
+            "bytes": 0,
+            "ignoredRanges": 0,
+            "byStatus": {},
+            "repeated": {}
+          }
+        },
+        "gpuErrors": {
+          "count": 0,
+          "messages": []
+        },
+        "console": {
+          "errors": [],
+          "warnings": []
+        },
+        "exceptions": [],
+        "health": {
+          "power": "on battery"
+        }
+      }
+    ],
+    "c": [
+      {
+        "ok": true,
+        "error": null,
+        "page": "bench/volume/index.html",
+        "mode": "plain",
+        "url": "http://localhost:64127/bench/volume/index.html?backend=webgpu&tier=medium&workload=cloud&lane=volume&slices=1&width=1920&height=1080&extension=shadows",
+        "size": {
+          "width": 1920,
+          "height": 1080
+        },
+        "dpr": 1,
+        "frames": 1,
+        "chrome": {
+          "version": "Chrome/158.0.8127.36",
+          "flags": [
+            "--headless=new",
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=1920,1080",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio"
+          ]
+        },
+        "readyMs": 1067,
+        "devicePixelRatio": 1,
+        "adapter": {
+          "vendor": "apple",
+          "architecture": "metal-3",
+          "description": "",
+          "fallback": false
+        },
+        "frameIntervalMs": {
+          "count": 1,
+          "p50": 16.6,
+          "p95": 16.6,
+          "p99": 16.6,
+          "max": 16.6,
+          "mean": 16.6,
+          "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+        },
+        "stats": {
+          "checksDone": false,
+          "volume": {
+            "workload": "cloud",
+            "lane": "volume",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "tier": "medium",
+            "extension": "shadows",
+            "clustered": 0,
+            "count": null,
+            "rmse": null,
+            "densityRmse": null,
+            "silhouetteRmse": null,
+            "errors": [],
+            "gpuMs": 6.586368,
+            "gpuSamples": [
+              5.89824,
+              5.89824,
+              7.143424,
+              7.798784,
+              8.912896,
+              11.010048,
+              11.272192,
+              13.303808,
+              10.289152,
+              4.718592,
+              4.718592,
+              4.718592,
+              4.653056,
+              4.784128,
+              4.718592,
+              5.308416,
+              5.24288,
+              5.832704,
+              6.029312,
+              7.733248,
+              7.86432,
+              10.747904,
+              9.764864,
+              11.337728
+            ],
+            "passes": [
+              {
+                "label": "forward A",
+                "startMs": 0,
+                "endMs": 0.524288
+              },
+              {
+                "label": "volume march",
+                "startMs": 0.065536,
+                "endMs": 4.58752
+              },
+              {
+                "label": "volume composite",
+                "startMs": 0.065536,
+                "endMs": 5.373952
+              },
+              {
+                "label": "forward B",
+                "startMs": 0.065536,
+                "endMs": 5.57056
+              },
+              {
+                "label": "output",
+                "startMs": 0.131072,
+                "endMs": 5.89824
+              }
+            ],
+            "densityBytesPerFrame": 0,
+            "framesWithWrongBytes": 0,
+            "firstLateCompiles": 0,
+            "gpuErrors": 0,
+            "lateCompiles": 0,
+            "targetBytes": 128610305
+          }
+        },
+        "pageFrames": 12,
+        "heap": {
+          "before": {
+            "usedSize": 3394260,
+            "totalSize": 3932160,
+            "embedderHeapUsedSize": 676016,
+            "backingStorageSize": 2506531
+          },
+          "after": {
+            "usedSize": 3393188,
+            "totalSize": 3932160,
+            "embedderHeapUsedSize": 546888,
+            "backingStorageSize": 2506531
+          },
+          "growthBytes": -1072,
+          "usedGrowthBytes": -1072,
+          "backingStoreGrowthBytes": 0,
+          "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+        },
+        "screenshot": {
+          "path": "../../../var/folders/zq/qt6mcp_n1tjcxtfr4wfs1q9r0000gn/T/zorza-volume-XOqU73/sample.png",
+          "width": 1920,
+          "height": 1080,
+          "clipCss": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          }
+        },
+        "requests": {
+          "untilReady": {
+            "total": 161,
+            "bytes": 1714845,
+            "ignoredRanges": 0,
+            "byStatus": {
+              "200": 161
+            },
+            "repeated": {}
+          },
+          "duringRun": {
+            "total": 0,
+            "bytes": 0,
+            "ignoredRanges": 0,
+            "byStatus": {},
+            "repeated": {}
+          }
+        },
+        "gpuErrors": {
+          "count": 0,
+          "messages": []
+        },
+        "console": {
+          "errors": [],
+          "warnings": []
+        },
+        "exceptions": [],
+        "health": {
+          "power": "on battery"
+        }
+      }
+    ],
+    "unshadowed": [
+      {
+        "ok": true,
+        "error": null,
+        "page": "bench/volume/index.html",
+        "mode": "plain",
+        "url": "http://localhost:64142/bench/volume/index.html?backend=webgpu&tier=medium&workload=cloud&lane=unshadowed&slices=1&width=1920&height=1080&extension=shadows",
+        "size": {
+          "width": 1920,
+          "height": 1080
+        },
+        "dpr": 1,
+        "frames": 1,
+        "chrome": {
+          "version": "Chrome/158.0.8127.36",
+          "flags": [
+            "--headless=new",
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=1920,1080",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio"
+          ]
+        },
+        "readyMs": 1039,
+        "devicePixelRatio": 1,
+        "adapter": {
+          "vendor": "apple",
+          "architecture": "metal-3",
+          "description": "",
+          "fallback": false
+        },
+        "frameIntervalMs": {
+          "count": 1,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.7,
+          "max": 16.7,
+          "mean": 16.7,
+          "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+        },
+        "stats": {
+          "checksDone": false,
+          "volume": {
+            "workload": "cloud",
+            "lane": "unshadowed",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "tier": "medium",
+            "extension": "shadows",
+            "clustered": 0,
+            "count": null,
+            "rmse": null,
+            "densityRmse": null,
+            "silhouetteRmse": null,
+            "errors": [],
+            "gpuMs": 8.388608,
+            "gpuSamples": [
+              5.373952,
+              5.308416,
+              6.619136,
+              6.684672,
+              8.257536,
+              8.84736,
+              8.716288,
+              10.420224,
+              10.682368,
+              9.437184,
+              6.619136,
+              6.5536,
+              6.619136,
+              6.684672,
+              7.077888,
+              7.86432,
+              8.51968,
+              8.585216,
+              8.51968,
+              9.043968,
+              10.223616,
+              13.631488,
+              10.289152,
+              7.929856
+            ],
+            "passes": [
+              {
+                "label": "forward A",
+                "startMs": 0,
+                "endMs": 0.458752
+              },
+              {
+                "label": "volume march",
+                "startMs": 0.065536,
+                "endMs": 3.93216
+              },
+              {
+                "label": "volume composite",
+                "startMs": 0.065536,
+                "endMs": 4.849664
+              },
+              {
+                "label": "forward B",
+                "startMs": 0.131072,
+                "endMs": 5.111808
+              },
+              {
+                "label": "output",
+                "startMs": 0.65536,
+                "endMs": 5.373952
+              }
+            ],
+            "densityBytesPerFrame": 0,
+            "framesWithWrongBytes": 0,
+            "firstLateCompiles": 0,
+            "gpuErrors": 0,
+            "lateCompiles": 0,
+            "targetBytes": 128610305
+          }
+        },
+        "pageFrames": 12,
+        "heap": {
+          "before": {
+            "usedSize": 3394372,
+            "totalSize": 4456448,
+            "embedderHeapUsedSize": 676288,
+            "backingStorageSize": 2506535
+          },
+          "after": {
+            "usedSize": 3393276,
+            "totalSize": 4194304,
+            "embedderHeapUsedSize": 546888,
+            "backingStorageSize": 2506535
+          },
+          "growthBytes": -1096,
+          "usedGrowthBytes": -1096,
+          "backingStoreGrowthBytes": 0,
+          "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+        },
+        "screenshot": {
+          "path": "../../../var/folders/zq/qt6mcp_n1tjcxtfr4wfs1q9r0000gn/T/zorza-volume-XOqU73/sample.png",
+          "width": 1920,
+          "height": 1080,
+          "clipCss": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          }
+        },
+        "requests": {
+          "untilReady": {
+            "total": 161,
+            "bytes": 1714845,
+            "ignoredRanges": 0,
+            "byStatus": {
+              "200": 161
+            },
+            "repeated": {}
+          },
+          "duringRun": {
+            "total": 0,
+            "bytes": 0,
+            "ignoredRanges": 0,
+            "byStatus": {},
+            "repeated": {}
+          }
+        },
+        "gpuErrors": {
+          "count": 0,
+          "messages": []
+        },
+        "console": {
+          "errors": [],
+          "warnings": []
+        },
+        "exceptions": [],
+        "health": {
+          "power": "on battery"
+        }
+      }
+    ]
+  }
+}
