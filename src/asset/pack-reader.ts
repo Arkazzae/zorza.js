@@ -105,20 +105,23 @@ async function decodeSection(s: TocSection, stored: Uint8Array, verify: boolean)
   return inflate(stored, s.rawLength, `section '${s.name}'`);
 }
 
-/** Restores adjacent-slice R8 differences in an owned array. */
-function restoreDensity(bytes: Uint8Array, slice: number): Uint8Array {
-  if (slice % 4 === 0 && bytes.byteOffset % 4 === 0 && bytes.length % 4 === 0) {
-    const words = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4);
+/** Restore adjacent-slice R8 differences, reusing the input only when the caller owns it. */
+function restoreDensity(source: Uint8Array, slice: number, owned: boolean): Uint8Array {
+  const density = owned ? source : new Uint8Array(source.length);
+  if (!owned) density.set(source.subarray(0, slice));
+  if (slice % 4 === 0 && source.byteOffset % 4 === 0 && source.length % 4 === 0) {
+    const words = new Uint32Array(density.buffer, density.byteOffset, density.length / 4);
+    const deltas = owned ? words : new Uint32Array(source.buffer, source.byteOffset, words.length);
     const step = slice / 4, low = 0x7f7f7f7f, high = 0x80808080;
     for (let i = step; i < words.length; i++) {
-      const delta = words[i], previous = words[i - step];
+      const delta = deltas[i], previous = words[i - step];
       // The low seven bits can only carry into their own byte's high bit.
       words[i] = ((delta & low) + (previous & low)) ^ ((delta ^ previous) & high);
     }
   } else {
-    for (let i = slice; i < bytes.length; i++) bytes[i] += bytes[i - slice];
+    for (let i = slice; i < density.length; i++) density[i] = source[i] + density[i - slice];
   }
-  return bytes;
+  return density;
 }
 
 interface Deferred<T> {
@@ -183,7 +186,7 @@ export async function openPack(buffer: ArrayBuffer | Uint8Array, options: OpenPa
     async (index, slice) => {
       const owned = toc.sections[index].codec === 'deflate-raw';
       const data = await load(index);
-      return restoreDensity(owned ? data : Uint8Array.from(data), slice);
+      return restoreDensity(data, slice, owned);
     });
 }
 
@@ -682,7 +685,7 @@ export class Pack {
       const slice = v.width * v.height;
       // Streaming holds a shared decoded copy for section(); preserve its predicted bytes.
       density = this.loadPredictedVolume ? await this.loadPredictedVolume(v.section, slice)
-        : restoreDensity(Uint8Array.from(await this.section(v.section)), slice);
+        : restoreDensity(await this.section(v.section), slice, false);
     } else {
       density = await this.section(v.section);
     }
