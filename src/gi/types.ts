@@ -54,7 +54,7 @@ export interface DiffuseGiUpdate {
   readonly rays: number;
 }
 
-/** Caller-owned storage for an update result. Omit it to receive an independent snapshot. */
+/** Caller-owned storage for an update result. Omit it to receive an independent snapshot, which allocates. */
 export type DiffuseGiUpdateTarget = { -readonly [K in keyof DiffuseGiUpdate]: DiffuseGiUpdate[K] };
 
 export interface DiffuseGi {
@@ -64,7 +64,10 @@ export interface DiffuseGi {
   /** Replace the rigid pose and invalidate the grid. Omitted rotation retains the current orientation. */
   setMeshTransform(index: number, position: ArrayLike<number>, rotation?: ArrayLike<number>): void;
   setLight(index: number, light: DiffuseGiLight): void;
-  /** Solve one contiguous range, up to 8 probes by default. Cursor wraps between calls. */
+  /**
+   * Solve one contiguous range, up to 8 probes by default. Cursor wraps between calls. Without `out` the result is a
+   * new object, a convenience for occasional calls; a frame loop passes a record made once and allocates nothing.
+   */
   update(maxProbes?: number, out?: DiffuseGiUpdateTarget): DiffuseGiUpdate;
   /** Recompute the whole grid for the latest scene and return its stable payload. */
   bake(): DiffuseGiGrid;

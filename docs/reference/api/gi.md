@@ -19,21 +19,23 @@ import { createDiffuseGi } from 'zorzajs/gi';
 const gi = createDiffuseGi({ bounds, size, maxRayDistance: 24, meshes, lights });
 const scene = await engine.createScene(content, { irradianceGrid: gi.bake() });
 
+// Made once: the update record and an upload descriptor over the producer's whole arrays.
+const solved = { start: 0, count: 0, complete: false, rays: 0 };
+const upload = { irradiance: gi.grid.irradiance, visibility: gi.grid.visibility, firstProbe: 0, probeCount: 0 };
+
 // When a rigid occluder moves, update a bounded number of probes each frame.
 gi.setMeshTransform(0, nextPosition, nextRotation);
-const { start, count } = gi.update(4);
-if (count) {
-  scene.updateIrradianceGrid({
-    firstProbe: start,
-    irradiance: gi.grid.irradiance.subarray(start * 18, (start + count) * 18),
-    visibility: gi.grid.visibility.subarray(start * 12, (start + count) * 12),
-  });
+gi.update(4, solved);
+if (solved.count > 0) {
+  upload.firstProbe = solved.start;
+  upload.probeCount = solved.count;
+  scene.updateIrradianceGrid(upload);
 }
 ```
 
 `setLight(index, light)` and `setMeshTransform` invalidate the grid without resetting the scan cursor. New values publish one contiguous range at a time, and untouched probes retain the last solve until their turn. `update()` defaults to eight probes and reports the range, completion, and total ray queries. A moving scene may contain probes from several recent updates. `bake()` computes a coherent full solve at the current pose. Use a higher ray count for an offline comparison and hold poses fixed until the update completes when measuring convergence.
 
-`update(maxProbes)` returns a new result snapshot. A caller that reads the result immediately can reuse a record by passing it as the second argument. Create it before the frame loop with `const out = { start: 0, count: 0, complete: false, rays: 0 }` and call `gi.update(maxProbes, out)`. For recurring fixed ranges, a caller can also precompute and reuse the payload views and upload descriptors.
+`update(maxProbes)` without a second argument returns a new result snapshot, a convenience that allocates. A frame loop passes a record made once, as above, and `gi.update(maxProbes, out)` fills and returns it. `setMeshTransform`, `setLight` with an existing light object and `update` with a record allocate nothing per call, and neither does a ranged grid upload: with `probeCount`, `scene.updateIrradianceGrid` reads `firstProbe … firstProbe + probeCount − 1` directly from whole-grid `irradiance` and `visibility` arrays, so one descriptor serves every frame. Without `probeCount` the arrays hold exactly the replaced probes, for example `subarray` views.
 
 The producer owns its probe arrays and reuses them across updates. Scene grid updates copy complete probe records. Destroy the scene to release receiver resources and let the standalone producer become unreachable when its scene data is no longer needed.
 
@@ -45,4 +47,4 @@ Stock opaque and masked PBR materials sample the grid with their shading normals
 
 The receiver uses the eight surrounding probes. A probe behind the surface's unperturbed normal loses weight over a transition of one tenth of the shortest grid spacing. Recorded distances can further reduce a corner's weight when they indicate an obstruction. The shader divides by the visible weight with a denominator floor of one eighth. Credible visible corners retain constant-field energy in a partially occluded cell, while a cell with no credible view of any corner fades out. Six directional moments approximate visibility and can miss fine occluders. Use enough probes to sample both sides of important partitions.
 
-`scene.irradianceGridCaps` exposes support status, probe count, visibility mode, resident bytes and cumulative uploaded bytes. A missing or destroyed grid reports `null`. If a backend cannot fit the requested grid or its stock programs, the scene keeps its ordinary lighting and the caps report `supported: false` with a reason. Updates to a missing, destroyed or unsupported grid throw. `scene.updateIrradianceGrid` validates the complete range before changing stored values and copies the input synchronously. An update starts at `firstProbe` (0 by default), uses complete probes, and includes visibility whenever the grid was created with it. Bounds, dimensions and visibility mode stay fixed for the lifetime of the scene.
+`scene.irradianceGridCaps` exposes support status, probe count, visibility mode, resident bytes and cumulative uploaded bytes. A missing or destroyed grid reports `null`. If a backend cannot fit the requested grid or its stock programs, the scene keeps its ordinary lighting and the caps report `supported: false` with a reason. Updates to a missing, destroyed or unsupported grid throw. `scene.updateIrradianceGrid` validates the complete range before changing stored values and copies the input synchronously. An update starts at `firstProbe` (0 by default), uses complete probes, and includes visibility whenever the grid was created with it. With `probeCount`, both arrays must hold the whole grid and only the named range is validated and copied. Bounds, dimensions and visibility mode stay fixed for the lifetime of the scene.

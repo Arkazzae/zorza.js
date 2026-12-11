@@ -46,7 +46,7 @@ The initial bake is synchronous. Run it before interactive work or solve the pro
 
 ## Update after a light or object moves
 
-Moving the renderer's light or a rigid instance does not change the producer's geometry. Send the corresponding mutation to the producer once, then solve a few probes before rendering each subsequent frame.
+Moving the renderer's light or a rigid instance does not change the producer's geometry. Send the corresponding mutation to the producer once, then solve a few probes before rendering each subsequent frame. Make the update record and the upload descriptor once: the frame then reuses them and the producer's own arrays, and allocates nothing.
 
 ```ts
 function moveLamp(position: readonly [number, number, number]): void {
@@ -55,14 +55,15 @@ function moveLamp(position: readonly [number, number, number]): void {
   if (scene.irradianceGridCaps?.supported) gi.setLight(0, lamp);
 }
 
+const solved = { start: 0, count: 0, complete: false, rays: 0 };
+const upload = { irradiance: gi.grid.irradiance, visibility: gi.grid.visibility, firstProbe: 0, probeCount: 0 };
+
 function frame(now: number): void {
   if (scene.irradianceGridCaps?.supported && gi.pendingProbes > 0) {
-    const { start, count } = gi.update(16);
-    scene.updateIrradianceGrid({
-      firstProbe: start,
-      irradiance: gi.grid.irradiance.subarray(start * 18, (start + count) * 18),
-      visibility: gi.grid.visibility.subarray(start * 12, (start + count) * 12),
-    });
+    gi.update(16, solved);
+    upload.firstProbe = solved.start;
+    upload.probeCount = solved.count;
+    scene.updateIrradianceGrid(upload);
   }
   engine.frame(scene, camera, now);
 }

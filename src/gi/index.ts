@@ -1,6 +1,6 @@
 import { fail } from '../core/assert.ts';
 import { DIELECTRIC_F0, IRRADIANCE_GRID_MAX_PROBES as MAX_PROBES } from '../core/shading-constants.ts';
-import { DiffuseMesh, DiffuseRayQuery, vector } from './geometry.ts';
+import { DiffuseMesh, DiffuseRayQuery, FLOAT32_LIMIT, hypotInto, vector } from './geometry.ts';
 import type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiOptions, DiffuseGiUpdate, DiffuseGiUpdateTarget, DiffuseGiVec3 } from './types.ts';
 export type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiMesh, DiffuseGiOptions, DiffuseGiUpdate, DiffuseGiUpdateTarget, DiffuseGiVec3 } from './types.ts';
 
@@ -17,30 +17,36 @@ interface Light {
   range: number;
 }
 
-function lightComponent(value: number, min: number): boolean {
-  return Number.isFinite(Math.fround(value)) && value >= min;
-}
+// Scratch for a directional light's length. setLight runs per frame for a moving light, and writeLight checks with
+// inline comparisons against FLOAT32_LIMIT: see geometry.ts for what boxes doubles.
+const unit = new Float64Array(4);
 
 function writeLight(target: Light, input: DiffuseGiLight): void {
   const intensity = input.intensity;
-  if (!lightComponent(intensity, 0)) fail('GI light intensity must be finite and nonnegative');
+  if (!(intensity >= 0 && intensity < FLOAT32_LIMIT)) fail('GI light intensity must be finite and nonnegative');
   const color = input.color ?? WHITE;
   if (color.length !== 3) fail('GI light color must have three components');
   const red = color[0], green = color[1], blue = color[2];
-  if (!lightComponent(red, 0) || !lightComponent(green, 0) || !lightComponent(blue, 0)) fail('GI light color contains an invalid component');
+  if (!(red >= 0 && red < FLOAT32_LIMIT && green >= 0 && green < FLOAT32_LIMIT && blue >= 0 && blue < FLOAT32_LIMIT)) {
+    fail('GI light color contains an invalid component');
+  }
 
   const point = input.kind === 'point';
   if (!point && input.kind !== 'directional') fail('GI light must be point or directional');
   const range = input.kind === 'point' ? (input.range ?? Infinity) : Infinity;
-  if (input.kind === 'point' && input.range !== undefined && (!(range > 0) || !Number.isFinite(Math.fround(range)))) {
+  if (input.kind === 'point' && input.range !== undefined && !(range > 0 && range < FLOAT32_LIMIT)) {
     fail('GI point-light range must be finite and positive');
   }
   const direction = input.kind === 'point' ? input.position : input.direction, label = point ? 'light position' : 'light direction';
   if (direction.length !== 3) fail(`GI ${label} must have three components`);
   let x = direction[0], y = direction[1], z = direction[2];
-  if (!lightComponent(x, -Infinity) || !lightComponent(y, -Infinity) || !lightComponent(z, -Infinity)) fail(`GI ${label} contains an invalid component`);
+  if (!(x > -FLOAT32_LIMIT && x < FLOAT32_LIMIT && y > -FLOAT32_LIMIT && y < FLOAT32_LIMIT && z > -FLOAT32_LIMIT && z < FLOAT32_LIMIT)) {
+    fail(`GI ${label} contains an invalid component`);
+  }
   if (!point) {
-    const length = Math.hypot(x, y, z);
+    unit[0] = x; unit[1] = y; unit[2] = z;
+    hypotInto(unit, 3);
+    const length = unit[3];
     if (length === 0) fail('GI light direction must be nonzero');
     x = -x / length; y = -y / length; z = -z / length;
   }

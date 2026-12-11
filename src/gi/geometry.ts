@@ -4,6 +4,35 @@ import type { DiffuseGiMesh, DiffuseGiVec3 } from './types.ts';
 
 const ZERO: DiffuseGiVec3 = [0, 0, 0];
 
+// The per-frame setters must not allocate in any tier. V8's Maglev passes the argument of Math.fround and
+// Number.isFinite boxed, and Math.hypot boxes every argument and allocates a scratch array even in TurboFan code, so
+// these paths use comparisons and the helper below instead.
+
+/** Math.fround(v) is finite exactly when |v| < 2^128 − 2^103, the midpoint that rounds up to float32 infinity. */
+export const FLOAT32_LIMIT = 3.4028235677973366e38;
+
+/**
+ * Writes Math.hypot of v[0] … v[count − 1] to v[count] with V8's own algorithm (scale by the largest magnitude, then a
+ * Kahan sum of squares in argument order), so the result keeps the bits Math.hypot gave the producer on V8. Zero means
+ * all inputs are zero; a NaN or infinite input yields NaN.
+ */
+export function hypotInto(v: Float64Array, count: number): void {
+  let max = 0;
+  for (let i = 0; i < count; i++) {
+    const magnitude = Math.abs(v[i]);
+    if (magnitude > max) max = magnitude;
+  }
+  let sum = 0, compensation = 0;
+  if (max > 0) {
+    for (let i = 0; i < count; i++) {
+      const n = Math.abs(v[i]) / max, summand = n * n - compensation, preliminary = sum + summand;
+      compensation = (preliminary - sum) - summand;
+      sum = preliminary;
+    }
+  }
+  v[count] = Math.sqrt(sum) * max;
+}
+
 export function vector(value: ArrayLike<number>, name: string, low = -Infinity, high = Infinity): DiffuseGiVec3 {
   if (value.length !== 3) fail(`GI ${name} must have three components`);
   const result = [value[0], value[1], value[2]] as const;
@@ -18,9 +47,10 @@ export class DiffuseMesh {
   readonly albedo: DiffuseGiVec3;
   readonly emission: DiffuseGiVec3;
   readonly doubleSided: boolean;
-  position: DiffuseGiVec3 = ZERO;
+  readonly position = new Float64Array(3);
   readonly rotation = new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
   rotated = false;
+  readonly #quaternion = new Float64Array(5);
 
   constructor(input: DiffuseGiMesh) {
     this.albedo = vector(input.albedo, 'albedo', 0, 1);
@@ -55,21 +85,30 @@ export class DiffuseMesh {
     this.setTransform(input.position ?? ZERO, input.rotation);
   }
 
+  /** Runs per frame for a moving mesh: validate into locals and commit into owned storage without allocating. */
   setTransform(position: ArrayLike<number>, rotation?: ArrayLike<number>): void {
-    const next = vector(position, 'mesh position');
+    if (position.length !== 3) fail('GI mesh position must have three components');
+    const px = position[0], py = position[1], pz = position[2];
+    if (!(px > -FLOAT32_LIMIT && px < FLOAT32_LIMIT && py > -FLOAT32_LIMIT && py < FLOAT32_LIMIT && pz > -FLOAT32_LIMIT && pz < FLOAT32_LIMIT)) {
+      fail('GI mesh position contains an invalid component');
+    }
     if (rotation !== undefined) {
       if (rotation.length !== 4) fail('GI mesh rotation must contain four quaternion components');
-      let x = rotation[0], y = rotation[1], z = rotation[2], w = rotation[3];
-      const length = Math.hypot(x, y, z, w);
-      if (length === 0 || !Number.isFinite(length)) fail('GI mesh rotation must be a nonzero finite quaternion');
-      x /= length; y /= length; z /= length; w /= length;
+      const q = this.#quaternion;
+      q[0] = rotation[0]; q[1] = rotation[1]; q[2] = rotation[2]; q[3] = rotation[3];
+      // A NaN or infinite component leaves a NaN length, and all zeros a zero length.
+      hypotInto(q, 4);
+      const length = q[4];
+      if (!(length > 0 && length < Infinity)) fail('GI mesh rotation must be a nonzero finite quaternion');
+      const x = q[0] / length, y = q[1] / length, z = q[2] / length, w = q[3] / length;
       this.rotated = x !== 0 || y !== 0 || z !== 0;
       const r = this.rotation;
       r[0] = 1 - 2 * (y * y + z * z); r[1] = 2 * (x * y - z * w); r[2] = 2 * (x * z + y * w);
       r[3] = 2 * (x * y + z * w); r[4] = 1 - 2 * (x * x + z * z); r[5] = 2 * (y * z - x * w);
       r[6] = 2 * (x * z - y * w); r[7] = 2 * (y * z + x * w); r[8] = 1 - 2 * (x * x + y * y);
     }
-    this.position = next;
+    const p = this.position;
+    p[0] = px; p[1] = py; p[2] = pz;
   }
 }
 

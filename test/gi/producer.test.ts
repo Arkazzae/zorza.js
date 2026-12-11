@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { createDiffuseGi, type DiffuseGiMesh, type DiffuseGiOptions, type DiffuseGiVec3 } from '../../src/gi/index.ts';
-import { DiffuseMesh, DiffuseRayQuery } from '../../src/gi/geometry.ts';
+import { DiffuseMesh, DiffuseRayQuery, FLOAT32_LIMIT, hypotInto } from '../../src/gi/geometry.ts';
 import { DIELECTRIC_F0, IRRADIANCE_GRID_MAX_PROBES } from '../../src/core/shading-constants.ts';
 
 const floor: DiffuseGiMesh = {
@@ -35,6 +35,33 @@ test('GI ray traversal preserves parallel bounds and strict ray distances across
   mesh.setTransform([2, 0, 0], [0, 0, 0, -1]);
   assert.ok(!trace([1.75, 0.25, 1, 0, 0, -1, 2, 0], true));
   assert.ok(trace([2.25, 0.25, 1, 0, 0, -1, 2, 0], true));
+});
+
+test('the allocation-free length and float32 range checks agree with Math.hypot and Math.fround bit for bit', () => {
+  // A fixed linear congruential sequence over signs, magnitudes from 1e-300 to 1e300, zeros and repeats.
+  let seed = 12345;
+  const next = (): number => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const value = (): number => {
+    const pick = next();
+    if (pick < 0.1) return 0;
+    if (pick < 0.15) return -0;
+    return (next() < 0.5 ? -1 : 1) * next() * 10 ** Math.floor(next() * 600 - 300);
+  };
+  const v = new Float64Array(5);
+  for (let i = 0; i < 20_000; i++) {
+    const count = 3 + (i & 1);
+    for (let k = 0; k < count; k++) v[k] = i % 7 === 0 && k > 0 ? v[0] : value();
+    hypotInto(v, count);
+    const expected = count === 3 ? Math.hypot(v[0], v[1], v[2]) : Math.hypot(v[0], v[1], v[2], v[3]);
+    assert.ok(Object.is(v[count], expected), `${[...v.subarray(0, count)]}: ${v[count]} against ${expected}`);
+  }
+  v[0] = NaN; hypotInto(v, 4); assert.ok(Number.isNaN(v[4]));
+  v[0] = Infinity; hypotInto(v, 4); assert.ok(Number.isNaN(v[4]));
+  for (const x of [FLOAT32_LIMIT, 3.4028234663852886e38, 3.4028235e38, 1e39, Infinity, NaN, 0, 1e-45]) {
+    for (const signed of [x, -x]) {
+      assert.equal(signed > -FLOAT32_LIMIT && signed < FLOAT32_LIMIT, Number.isFinite(Math.fround(signed)), `${signed}`);
+    }
+  }
 });
 
 test('standalone diffuse GI integrates the illuminated floor in linear normalized units', () => {

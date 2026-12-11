@@ -61,6 +61,28 @@ test('irradiance grid updates copy and replace only a validated contiguous range
   assert.deepEqual([packed.first, packed.end], [112, 176]);
 });
 
+test('a ranged update reads one probe range from whole-grid arrays like a payload view of it', () => {
+  const source = samples();
+  const viewed = packIrradianceGrid(source), ranged = packIrradianceGrid(source);
+  const irradiance = Float32Array.from(source.irradiance, (v, i) => v + (i % 5) / 8);
+  const visibility = Float32Array.from(source.visibility!, (v, i) => (i % 2 ? 0.35 : 0.55));
+  viewed.write({ firstProbe: 2, irradiance: irradiance.subarray(2 * 18, 5 * 18), visibility: visibility.subarray(2 * 12, 5 * 12) });
+  const descriptor = { irradiance, visibility, firstProbe: 2, probeCount: 3 };
+  ranged.write(descriptor);
+  assert.deepEqual(ranged.data, viewed.data);
+  assert.deepEqual([ranged.first, ranged.end], [viewed.first, viewed.end]);
+  // Values outside the range are neither validated nor copied.
+  irradiance[0] = NaN; visibility[0] = 2;
+  descriptor.firstProbe = 7; descriptor.probeCount = 1;
+  ranged.write(descriptor);
+  assert.equal(ranged.data[16 + 7 * 32], irradiance[7 * 18]);
+  assert.throws(() => ranged.write({ ...descriptor, probeCount: 0 }), /nonempty in-bounds range/);
+  assert.throws(() => ranged.write({ ...descriptor, probeCount: 2 }), /nonempty in-bounds range/);
+  assert.throws(() => ranged.write({ ...descriptor, irradiance: irradiance.subarray(18) }), /whole grid/);
+  assert.throws(() => ranged.write({ ...descriptor, visibility: visibility.subarray(12) }), /visibility must match/);
+  assert.throws(() => ranged.write({ ...descriptor, firstProbe: 0 }), /finite nonnegative/);
+});
+
 test('irradiance grid bounds, capacity and optional visibility are checked', () => {
   const source = samples();
   assert.throws(() => packIrradianceGrid({ ...source, size: [1, 2, 2] }), /every axis/);
