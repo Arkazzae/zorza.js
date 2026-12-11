@@ -182,6 +182,22 @@ describe('rules on generated trees', () => {
     assert.match(v[0].message, /loads src\/2d\/draw\.ts → src\/render\/w\.ts → shaders\/forward\.wgsl\.ts through static imports/);
   });
 
+  test('backend: 2D WebGPU code that statically loads GLSL, and 2D WebGL 2 code that loads the 2D WGSL', () => {
+    const v = check({
+      'package.json': JSON.stringify({ exports: { './package.json': './package.json' } }),
+      'src/2d/webgpu.ts': `import { quad } from './quad.ts';\nimport type { G } from './hook-glsl.ts';\nexport const r = (g: G) => [quad, g, import('./hook-glsl.ts')];\n`,
+      'src/2d/quad.ts': `import { ok } from './ok.ts';\nimport { SHAPE } from './shape-gl-shaders.ts';\nexport const quad = [ok, SHAPE];\n`,
+      'src/2d/shape-gl-shaders.ts': `export const SHAPE: string = '';\n`,
+      'src/2d/hook-glsl.ts': `export type G = string;\n`,
+      'src/2d/ok.ts': `export const ok = 1;\n`,
+      'src/2d/webgl2.ts': `import { ok } from './ok.ts';\nimport { QUAD } from './quad-webgpu-shaders.ts';\nexport const g = [ok, QUAD];\n`,
+      'src/2d/quad-webgpu-shaders.ts': `export const QUAD: string = '';\n`,
+    }).filter(x => x.rule === 'backend');
+    assert.deepEqual(brief(v).sort(), ['src/2d/quad.ts:2 backend', 'src/2d/webgl2.ts:2 backend', 'src/2d/webgpu.ts:1 backend']);
+    const webgpu = v.find(x => x.file === 'src/2d/webgpu.ts')!;
+    assert.match(webgpu.message, /loads src\/2d\/quad\.ts → src\/2d\/shape-gl-shaders\.ts through static imports \(§3: the 2D WebGPU renderer loads no GLSL/);
+  });
+
   test('lazy: a start that statically loads an opt-in module; dynamic imports and import type do not; a stale pending entry', () => {
     const lazy = [
       { path: 'src/scene/pick.ts', why: 'picking' },
@@ -332,6 +348,10 @@ describe('mutation check: each kind of violation in a copy of this repository is
     // The WebGPU device's start: the engine's entry asks for the adapter only (gpu/backend.ts).
     const device = mutate([['src/gpu/backend.ts', '', `import { destroyGpu } from './gpu.ts';\nexport const destroyFn = destroyGpu;\n`]]).filter(x => x.rule === 'lazy');
     assert.ok(device.some(x => x.file === 'src/engine.ts' && x.message.includes('loads src/gpu/backend.ts → src/gpu/gpu.ts through static imports')), brief(device).join('\n'));
+  });
+  test('backend: a 2D backend that loads the other backend\'s shading language', () => {
+    has(mutate([['src/2d/webgpu.ts', '', `import { SHAPE_GL_VERTEX } from './shape-gl-shaders.ts';\nexport const shapeVertex = SHAPE_GL_VERTEX;\n`]]), 'src/2d/webgpu.ts:1 backend');
+    has(mutate([['src/2d/webgl2.ts', '', `import { SHAPE_WGSL } from './shape-webgpu-shaders.ts';\nexport const shapeWgsl = SHAPE_WGSL;\n`]]), 'src/2d/webgl2.ts:1 backend');
   });
   test('backend: WGSL loaded by WebGL 2 code, and by a package entry', () => {
     has(mutate([['src/render/gl/tables.ts', '', `import { DEPTH_FORMAT } from '../forward-pipelines.ts';\nexport const depthFormat = DEPTH_FORMAT;\n`]]), 'src/render/gl/tables.ts:1 backend');

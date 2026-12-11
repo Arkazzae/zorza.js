@@ -14,7 +14,7 @@ import { MAP_FLOAT, MAP_UINT } from './color-map.ts';
 import { createGpuColorMaps } from './color-map-webgpu.ts';
 import { textureFormatInfo, type TextureFormat2D } from './texture-formats.ts';
 import { blend2D, createQuadPipeline, type MapSample2D } from './quad.ts';
-import { SHAPE_WGSL } from './shape-shaders.ts';
+import { SHAPE_WGSL } from './shape-webgpu-shaders.ts';
 import { SHAPE_BYTES } from './shapes.ts';
 import type { Renderer2D, RendererOptions2D } from './renderer.ts';
 import type { DrawScene, Pixels2D, TextureRecord } from './scene.ts';

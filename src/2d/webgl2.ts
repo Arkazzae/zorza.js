@@ -17,11 +17,11 @@ import { createGlTimer } from '../gpu/gl-timer.ts';
 import { createGlBuffer, createGlTexture, createMemory, release, releaseScope, type GlBuffer, type GlTexture } from '../gpu/resources.ts';
 import type { Renderer2D, RendererOptions2D } from './renderer.ts';
 import { spriteHookArguments, type SpriteHookDef2D } from './sprite-hook-record.ts';
-import { colorMapGlsl } from './color-map-shaders.ts';
+import { colorMapGlsl } from './color-map-gl-shaders.ts';
 import { MAP_FLOAT, MAP_UINT } from './color-map.ts';
 import { textureFormatInfo, type TextureFormat2D, type TextureFormatInfo2D } from './texture-formats.ts';
 import { QUAD_BYTES, type DrawScene, type Pixels2D, type TextureRecord } from './scene.ts';
-import { SHAPE_GL_FRAGMENT, SHAPE_GL_VERTEX } from './shape-shaders.ts';
+import { SHAPE_GL_FRAGMENT, SHAPE_GL_VERTEX } from './shape-gl-shaders.ts';
 import { SHAPE_BYTES, SHAPE_FLOATS } from './shapes.ts';
 
 export interface GlTextureRecord extends TextureRecord {

@@ -190,7 +190,12 @@ export const GL_CODE: readonly string[] = [
   // WebGL 2's particles and the CPU side they share with WebGPU's.
   'src/fx/particles-gl.ts', 'src/fx/particle-system.ts', 'src/fx/particle-kinds.ts', 'src/fx/particle-motion.ts',
 ];
-const WGSL_MODULE = /^shaders\/.*\.wgsl\.ts$/;
+/** WGSL modules: the shared shaders, and the 2D renderer's own WebGPU shader modules. */
+const WGSL_MODULE = /^shaders\/.*\.wgsl\.ts$|^src\/2d\/.*-webgpu-shaders\.ts$/;
+/** The 2D WebGPU renderer (§3): it loads no GLSL module, as its WebGL 2 twin loads no WGSL. */
+export const WEBGPU_2D_CODE: readonly string[] = ['src/2d/webgpu.ts', 'src/2d/quad.ts', 'src/2d/bloom-webgpu.ts'];
+/** GLSL modules: the shared WebGL 2 shaders, the 2D renderer's own GLSL modules and its hook translation. */
+const GLSL_MODULE = /^shaders\/gl\/.*\.glsl\.ts$|^src\/2d\/.*(-gl-shaders|-glsl)\.ts$/;
 
 /** Entry points and the backends each engine may load without optional features. */
 export const START: readonly string[] = [
@@ -596,29 +601,41 @@ export function checkArchitecture(root: string, options: CheckOptions = {}): Che
     }
   }
 
-  // A package entry, or WebGL 2 code, that loads a WGSL module through static imports. Dynamic imports are where a
-  // backend's renderer is loaded once chosen, and import type loads nothing; `import { type A }` still loads A's module.
-  const entries = Object.values(pkg.exports ?? {}).filter((p): p is string => typeof p === 'string' && p.startsWith('./src/')).map(p => p.slice(2));
-  for (const start of new Set([...entries, ...files.filter(f => GL_CODE.some(p => f.path.startsWith(p))).map(f => f.path)])) {
-    if (!byPath.has(start)) continue;
+  // A package entry, or WebGL 2 code, that loads a WGSL module through static imports, and 2D WebGPU code that loads
+  // a GLSL module. Dynamic imports are where a backend's renderer is loaded once chosen, and import type loads nothing;
+  // `import { type A }` still loads A's module.
+  function staticChain(start: string, target: RegExp): { chain: string[]; line: number } | null {
     // Breadth-first, so the chain reported is a shortest one; `line` is the start's import that begins it.
     const seen = new Set<string>([start]);
     const queue: { chain: string[]; line: number }[] = [{ chain: [start], line: 1 }];
-    let found: { chain: string[]; line: number } | null = null;
-    while (queue.length > 0 && found === null) {
+    while (queue.length > 0) {
       const { chain, line } = queue.shift()!;
       const here = chain[chain.length - 1];
-      if (WGSL_MODULE.test(here)) { found = { chain, line }; break; }
+      if (target.test(here)) return { chain, line };
       for (const next of byPath.get(here)?.imports ?? []) {
         if (next.typeOnly || next.target === null || (next.form !== 'import' && next.form !== 'export') || seen.has(next.target)) continue;
         seen.add(next.target);
         queue.push({ chain: [...chain, next.target], line: chain.length === 1 ? next.line : line });
       }
     }
+    return null;
+  }
+  const entries = Object.values(pkg.exports ?? {}).filter((p): p is string => typeof p === 'string' && p.startsWith('./src/')).map(p => p.slice(2));
+  for (const start of new Set([...entries, ...files.filter(f => GL_CODE.some(p => f.path.startsWith(p))).map(f => f.path)])) {
+    const found = byPath.has(start) ? staticChain(start, WGSL_MODULE) : null;
     if (found) {
       violations.push({
         file: start, line: found.line, rule: 'backend',
         message: `loads ${found.chain.slice(1).join(' → ')} through static imports (§3: package entries and WebGL 2 code load no WGSL; the WebGPU renderers arrive by dynamic import)`,
+      });
+    }
+  }
+  for (const start of WEBGPU_2D_CODE) {
+    const found = byPath.has(start) ? staticChain(start, GLSL_MODULE) : null;
+    if (found) {
+      violations.push({
+        file: start, line: found.line, rule: 'backend',
+        message: `loads ${found.chain.slice(1).join(' → ')} through static imports (§3: the 2D WebGPU renderer loads no GLSL; WebGL 2 code arrives by dynamic import)`,
       });
     }
   }
