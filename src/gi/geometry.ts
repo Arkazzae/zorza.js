@@ -20,6 +20,7 @@ export class DiffuseMesh {
   readonly doubleSided: boolean;
   position: DiffuseGiVec3 = ZERO;
   readonly rotation = new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  rotated = false;
 
   constructor(input: DiffuseGiMesh) {
     this.albedo = vector(input.albedo, 'albedo', 0, 1);
@@ -62,6 +63,7 @@ export class DiffuseMesh {
       const length = Math.hypot(x, y, z, w);
       if (length === 0 || !Number.isFinite(length)) fail('GI mesh rotation must be a nonzero finite quaternion');
       x /= length; y /= length; z /= length; w /= length;
+      this.rotated = x !== 0 || y !== 0 || z !== 0;
       const r = this.rotation;
       r[0] = 1 - 2 * (y * y + z * z); r[1] = 2 * (x * y - z * w); r[2] = 2 * (x * z + y * w);
       r[3] = 2 * (x * y + z * w); r[4] = 1 - 2 * (x * x + z * z); r[5] = 2 * (y * z - x * w);
@@ -71,11 +73,34 @@ export class DiffuseMesh {
   }
 }
 
+function hitsBox(boxes: Float64Array, box: number, x: number, y: number, z: number,
+  dx: number, dy: number, dz: number, near: number, far: number): boolean {
+  // Keep the slab divisions and the inclusive interval used by the original traversal.
+  const minX = boxes[box], maxX = boxes[box + 3];
+  if (dx === 0) {
+    if (x < minX || x > maxX) return false;
+  } else {
+    const a = (minX - x) / dx, b = (maxX - x) / dx;
+    near = Math.max(near, dx > 0 ? a : b); far = Math.min(far, dx > 0 ? b : a);
+    if (near > far) return false;
+  }
+  const minY = boxes[box + 1], maxY = boxes[box + 4];
+  if (dy === 0) {
+    if (y < minY || y > maxY) return false;
+  } else {
+    const a = (minY - y) / dy, b = (maxY - y) / dy;
+    near = Math.max(near, dy > 0 ? a : b); far = Math.min(far, dy > 0 ? b : a);
+    if (near > far) return false;
+  }
+  const minZ = boxes[box + 2], maxZ = boxes[box + 5];
+  if (dz === 0) return z >= minZ && z <= maxZ;
+  const a = (minZ - z) / dz, b = (maxZ - z) / dz;
+  return Math.max(near, dz > 0 ? a : b) <= Math.min(far, dz > 0 ? b : a);
+}
+
 /** Reusable closest-hit traversal. Rigid transforms preserve the distance along the ray. */
 export class DiffuseRayQuery {
   readonly #stack = new Int32Array(64);
-  readonly #origin = new Float64Array(3);
-  readonly #direction = new Float64Array(3);
   distance = Infinity;
   triangle = -1;
   mesh = -1;
@@ -85,15 +110,14 @@ export class DiffuseRayQuery {
     maximum: number, minimum: number, any: boolean): boolean {
     this.distance = maximum;
     this.mesh = -1;
-    const origin = this.#origin, direction = this.#direction;
     for (let index = 0; index < meshes.length; index++) {
       const item = meshes[index], p = item.position, r = item.rotation;
       const x = ox - p[0], y = oy - p[1], z = oz - p[2];
-      for (let axis = 0; axis < 3; axis++) {
-        origin[axis] = r[axis] * x + r[axis + 3] * y + r[axis + 6] * z;
-        direction[axis] = r[axis] * dx + r[axis + 3] * dy + r[axis + 6] * dz;
-      }
-      if (this.#visit(item, origin, direction, minimum, any)) {
+      const hit = item.rotated ? this.#visit(item,
+        r[0] * x + r[3] * y + r[6] * z, r[1] * x + r[4] * y + r[7] * z, r[2] * x + r[5] * y + r[8] * z,
+        r[0] * dx + r[3] * dy + r[6] * dz, r[1] * dx + r[4] * dy + r[7] * dz, r[2] * dx + r[5] * dy + r[8] * dz,
+        minimum, any) : this.#visit(item, x, y, z, dx, dy, dz, minimum, any);
+      if (hit) {
         this.mesh = index;
         if (any) return true;
       }
@@ -101,23 +125,14 @@ export class DiffuseRayQuery {
     return this.mesh !== -1;
   }
 
-  #visit(mesh: DiffuseMesh, origin: Float64Array, direction: Float64Array, minimum: number, any: boolean): boolean {
+  #visit(mesh: DiffuseMesh, x: number, y: number, z: number, dx: number, dy: number, dz: number,
+    minimum: number, any: boolean): boolean {
     const { nodeBox, nodeA, nodeB, triOrder } = mesh.tree, { triangles } = mesh, stack = this.#stack;
     let size = 1, found = false;
     stack[0] = 0;
     while (size > 0) {
       const node = stack[--size], box = node * 6;
-      let start = minimum, end = this.distance;
-      for (let axis = 0; axis < 3 && start <= end; axis++) {
-        const d = direction[axis], o = origin[axis], lo = nodeBox[box + axis], hi = nodeBox[box + axis + 3];
-        if (d === 0) {
-          if (o < lo || o > hi) end = -Infinity;
-        } else {
-          const a = (lo - o) / d, b = (hi - o) / d;
-          start = Math.max(start, Math.min(a, b)); end = Math.min(end, Math.max(a, b));
-        }
-      }
-      if (start > end) continue;
+      if (!hitsBox(nodeBox, box, x, y, z, dx, dy, dz, minimum, this.distance)) continue;
       const branch = nodeA[node];
       if (branch >= 0) {
         stack[size++] = nodeB[node];
@@ -129,16 +144,16 @@ export class DiffuseRayQuery {
         const triangle = triOrder[i], offset = triangle * 9;
         const ax = triangles[offset + 3], ay = triangles[offset + 4], az = triangles[offset + 5];
         const bx = triangles[offset + 6], by = triangles[offset + 7], bz = triangles[offset + 8];
-        const px = direction[1] * bz - direction[2] * by;
-        const py = direction[2] * bx - direction[0] * bz;
-        const pz = direction[0] * by - direction[1] * bx;
+        const px = dy * bz - dz * by;
+        const py = dz * bx - dx * bz;
+        const pz = dx * by - dy * bx;
         const det = ax * px + ay * py + az * pz;
         if (det === 0) continue;
-        const sx = origin[0] - triangles[offset], sy = origin[1] - triangles[offset + 1], sz = origin[2] - triangles[offset + 2];
+        const sx = x - triangles[offset], sy = y - triangles[offset + 1], sz = z - triangles[offset + 2];
         const u = (sx * px + sy * py + sz * pz) / det;
         if (u < 0 || u > 1) continue;
         const qx = sy * az - sz * ay, qy = sz * ax - sx * az, qz = sx * ay - sy * ax;
-        const v = (direction[0] * qx + direction[1] * qy + direction[2] * qz) / det;
+        const v = (dx * qx + dy * qy + dz * qz) / det;
         if (v < 0 || u + v > 1) continue;
         const t = (bx * qx + by * qy + bz * qz) / det;
         if (!(t > minimum && t < this.distance)) continue;
