@@ -74,6 +74,14 @@ async function readJson<T>(path: string): Promise<T> {
   return JSON.parse(await readFile(path, 'utf8')) as T;
 }
 
+async function readShot(file: string) {
+  const png = await readFile(resolve(values.root, file)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  return png && decodePng(png);
+}
+
 function readCensus(run: RenderRun) {
   const { census, info } = run;
   const frame = census?.frame;
@@ -134,13 +142,15 @@ for (const path of values.render) {
     const cell = JSON.stringify([scene, width, height, backend]);
     const missingCensus = Object.entries(before).filter(([field, value]) => value === null ||
       after[field as keyof typeof after] === null).map(([field]) => field);
+    const changedCensus = Object.keys(before).filter(field => field !== 'unknownFormats' &&
+      !missingCensus.includes(field) && before[field as keyof typeof before] !== after[field as keyof typeof after]);
     if (!issues.length && !missingCensus.length) counted.add(cell);
     const state = {
       backend, chrome: tag.chrome, adapter: tag.adapter, frame: tag.shot?.frame ?? 'first',
       tagHash: tag.engineHash, candidateHash: candidate.engineHash,
       tagDirty: tag.dirty ?? [], candidateDirty: candidate.dirty ?? [],
       tag: before, candidate: after,
-      missingCensus,
+      missingCensus, changedCensus,
     };
     const tagFile = tag.shot?.file, candidateFile = candidate.shot?.file;
     if (!tagFile || !candidateFile || savedShots.get(tagFile) !== tag || savedShots.get(candidateFile) !== candidate) {
@@ -150,10 +160,14 @@ for (const path of values.render) {
       render.push({ ...label, ...state, issues });
       continue;
     }
-    const [a, b] = await Promise.all([tagFile, candidateFile].map(async file =>
-      decodePng(await readFile(resolve(values.root, file)))));
+    const [a, b] = await Promise.all([readShot(tagFile), readShot(candidateFile)]);
+    if (!a || !b) {
+      render.push({ ...label, ...state, issues: ['saved screenshot unavailable under the selected root'] });
+      continue;
+    }
     if (a.width !== width || a.height !== height || b.width !== width || b.height !== height) {
-      throw new Error(`${scene}: screenshot dimensions differ from the launch`);
+      render.push({ ...label, ...state, issues: ['screenshot dimensions differ from the launch'] });
+      continue;
     }
     const { coveredMad: mean, worstTile: local, max } = comparePictures(a, b);
     const rgb = max === 0 ? 'exact' : mean <= LOOK_PARITY_TOLERANCE.mean && local <= LOOK_PARITY_TOLERANCE.local ? 'within' : 'differs';
@@ -206,9 +220,12 @@ for (const key of new Set([...tag2d.keys(), ...candidate2d.keys()])) {
   if ([...a, ...b].some(run => !/^[a-f\d]{64}$/.test(run.rgb ?? ''))) issues.push('missing or invalid RGB hash');
   if ([...a, ...b].some(run => run.gpuErrors !== 0 || run.lateCompiles !== 0)) issues.push('GPU errors or late compiles');
   if (!issues.length) coveredSprites.add(key);
+  const metrics = ['draws', 'uploadBytes', 'instanceBytes', 'targetBytes'] as const;
+  const missingMetrics = metrics.filter(name => !Number.isFinite(before[name]) || !Number.isFinite(after[name]));
+  const changedMetrics = metrics.filter(name => !missingMetrics.includes(name) && before[name] !== after[name]);
   sprites.push({ key, tagRevision: tag.revision, candidateRevision: candidate.revision,
     tagLaunches: a.length, candidateLaunches: b.length, tag: before, candidate: after,
-    rgb: issues.length ? null : before.rgb === after.rgb ? 'exact' : 'differs', issues });
+    rgb: issues.length ? null : before.rgb === after.rgb ? 'exact' : 'differs', missingMetrics, changedMetrics, issues });
 }
 
 function missingReleaseCells(scenes: readonly string[], evidence: ReadonlySet<string>) {
