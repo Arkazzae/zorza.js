@@ -450,8 +450,25 @@ async function main(): Promise<void> {
       pointer.x = 4096;
       pointer.y = 1070;
       fire();
-      for (let i = 0; i < 27; i++) simulation.advance(step);
+      const stallSeconds = 0.25, beforeStall = world.stepCount;
+      simulation.advance(stallSeconds);
+      const stallTicks = world.stepCount - beforeStall, droppedSeconds = simulation.droppedTime;
+      simulation.paused = true;
+      const beforePause = world.stepCount;
+      simulation.advance(stallSeconds);
+      const pausedTicks = world.stepCount - beforePause;
+      const beforeManual = world.stepCount;
+      simulation.singleStep();
+      const manualTicks = world.stepCount - beforeManual;
+      simulation.paused = false;
+      if (stallTicks !== 3 || Math.abs(droppedSeconds - (stallSeconds - 3 * step)) > 1e-12 ||
+          pausedTicks !== 0 || manualTicks !== 1) {
+        throw new Error('the artillery shot did not follow the capped stall, pause and single-step schedule');
+      }
+      for (let i = stallTicks + manualTicks; i < 27; i++) simulation.advance(step);
       if (craters !== 1 || world.stepCount < 1) throw new Error('the fixed-step shot did not carve a crater');
+      harness.stats.fixedStepExercise = { stallTicks, droppedSeconds, pausedTicks, manualTicks, finalPhysicsTicks: world.stepCount };
+      harness.stats.physicsHash = world.hash();
       field.flush();
       drawAim();
     } else {
@@ -468,6 +485,10 @@ async function main(): Promise<void> {
     const png = await captureCard(artillery, craters);
     if (!png.size || png.type !== 'image/png') throw new Error('the example did not produce a PNG');
     liveStats.pngBytes = png.size;
+    if (artillery) {
+      const digest = await crypto.subtle.digest('SHA-256', await png.arrayBuffer());
+      harness.stats.pngSha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    }
     liveStats.exercise = true;
   }
   function paint(now: number): void {
