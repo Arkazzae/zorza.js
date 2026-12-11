@@ -2,6 +2,14 @@
 
 Prepare a clean checkout of the candidate and a separate clean checkout of `v0.6.0`. Install the pinned [vendors](README.md) and KTX-Software v4.4.2. Set `KTX` to the encoder path when it is outside `PATH`. Run the queue from the candidate checkout on the Apple M5 on AC power. The individual runners apply the quiet-machine limits and retry dirty launches.
 
+The vendor preflight compares the tracked package versions with the installed packages, lockfile and generated version manifest. A manually added filter can be present at the expected version while the lockfile still omits it. Check a prepared checkout before reserving a timing window:
+
+```sh
+node --input-type=module -e "import { verifyReleaseVendors } from './tools/bench/release-070-vendors.ts'; verifyReleaseVendors('bench/.vendor')"
+```
+
+If these records differ, run `sh bench/fetch-vendors.sh` in the candidate checkout with its own vendor directory. Keep an active run's pinned inputs available for replay. [Tracked versions](vendor-package.json)
+
 ```sh
 node tools/qualify-070.ts --plan --name m5-070 --baseline-root /path/to/0.6.0
 node tools/qualify-070.ts --name m5-070 --baseline-root /path/to/0.6.0 --limit 1
