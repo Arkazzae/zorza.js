@@ -463,7 +463,7 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
                 gl.useProgram(selected);
                 const uniform = mapping?.camera ?? hooked?.camera ?? (emission ? emissive!.camera : baseCamera);
                 gl.uniform4f(uniform, projection[0], y * projection[1], projection[2], y * projection[3]);
-                if (hooked) gl.uniform1f(hooked.derivativeY, -y);
+                if (hooked && hooked.derivativeY !== null) gl.uniform1f(hooked.derivativeY, -y);
                 gl.bindVertexArray(emission ? emissive!.array : quadArray);
               }
               const start = scene.batchStart[i];
@@ -472,7 +472,8 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
                 gl.bindBuffer(gl.ARRAY_BUFFER, emission.handle);
                 gl.vertexAttribPointer(EMISSION, 1, gl.FLOAT, false, 4, start * 4);
               }
-              gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
+              // Hook-only quads still have the scene's buffer from the pass setup.
+              if (shapes || emission || !hooked) gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
               if (map) {
                 gl.uniform4fv(mapping!.lookup, map.words);
                 gl.activeTexture(gl.TEXTURE1);
@@ -486,7 +487,7 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
                   gl.activeTexture(gl.TEXTURE0 + unit);
                   gl.bindTexture(gl.TEXTURE_2D, hook.textures[unit].texture.handle);
                 }
-                gl.activeTexture(gl.TEXTURE0);
+                if (hook.textures.length > 1) gl.activeTexture(gl.TEXTURE0);
               }
               gl.bindTexture(gl.TEXTURE_2D, texture.texture.handle);
               pointQuadAttributes(start * QUAD_BYTES);

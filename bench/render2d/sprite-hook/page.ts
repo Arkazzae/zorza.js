@@ -85,6 +85,78 @@ async function glTimings(gl: WebGL2RenderingContext, update: (i: number) => void
   }
 }
 
+async function glPhases(gl: WebGL2RenderingContext, paint: () => void) {
+  const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  if (!ext) throw new Error('Contour phase profiling requires GL timer queries');
+  const methods = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced'] as const;
+  const calls = ['bindFramebuffer', 'bindBuffer', 'activeTexture', 'bindTexture', 'texImage2D',
+    'texSubImage2D', 'clear', 'clearBufferfv', 'uniform1f', 'uniform4f', 'uniform4fv'] as const;
+  const drawsByMethod: Record<string, number> = Object.fromEntries(methods.map(name => [name, 0]));
+  const callsPerPaint: Record<string, number> = Object.fromEntries(calls.map(name => [name, 0]));
+  const wrap = (name: typeof methods[number] | typeof calls[number], observe: () => void) => {
+    const original = gl[name];
+    Object.defineProperty(gl, name, { configurable: true, value: (...args: unknown[]) => {
+      Reflect.apply(original, gl, args);
+      observe();
+    } });
+  };
+  const phases: [WebGLQuery, WebGLQuery][] = [];
+  let active: WebGLQuery | null = null;
+  let draws = 0, expectedDraws: number | undefined;
+  try {
+    for (const name of methods) wrap(name, () => {
+      drawsByMethod[name]++;
+      if (!active || ++draws !== 1) return;
+      gl.endQuery(ext.TIME_ELAPSED_EXT);
+      active = phases[phases.length - 1][1];
+      gl.beginQuery(ext.TIME_ELAPSED_EXT, active);
+    });
+    for (const name of calls) wrap(name, () => { callsPerPaint[name]++; });
+    let problem: unknown;
+    await frames(() => {
+      try {
+        const first = gl.createQuery(), rest = gl.createQuery();
+        if (!first || !rest) {
+          if (first) gl.deleteQuery(first);
+          if (rest) gl.deleteQuery(rest);
+          throw new Error('Could not create contour phase queries');
+        }
+        phases.push([first, rest]);
+        draws = 0;
+        active = first;
+        gl.beginQuery(ext.TIME_ELAPSED_EXT, active);
+        paint();
+        gl.endQuery(ext.TIME_ELAPSED_EXT);
+        active = null;
+        expectedDraws ??= draws;
+        if (draws !== expectedDraws || draws < 1 || draws > 2) throw new Error('Unexpected draws in contour phase profile');
+        return phases.length < 24;
+      } catch (error) {
+        problem = error;
+        return false;
+      }
+    });
+    if (problem) throw problem;
+    let poll = 0;
+    await frames(() => ++poll < 90 && phases.some(pair => pair.some(query => !gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE))));
+    if (gl.getParameter(ext.GPU_DISJOINT_EXT) ||
+      phases.some(pair => pair.some(query => !gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)))) {
+      throw new Error('Contour phase queries did not yield clean GPU timing');
+    }
+    const result = (query: WebGLQuery) => Number(gl.getQueryParameter(query, gl.QUERY_RESULT)) / 1e6;
+    return {
+      draws: expectedDraws, drawsByMethod, callsPerPaint: Object.fromEntries(
+        Object.entries(callsPerPaint).map(([name, count]) => [name, count / phases.length])),
+      contourMs: phases.map(([first]) => result(first)),
+      presentationMs: expectedDraws === 2 ? phases.map(([, rest]) => result(rest)) : [],
+    };
+  } finally {
+    if (active) gl.endQuery(ext.TIME_ELAPSED_EXT);
+    for (const pair of phases) for (const query of pair) gl.deleteQuery(query);
+    for (const name of [...methods, ...calls]) Reflect.deleteProperty(gl, name);
+  }
+}
+
 async function main(): Promise<void> {
   const timer = backend === 'webgpu' && mode !== 'canvas2d' ? installGpuTimer() : null;
   if (timer) timer.captureViews = false;
@@ -205,6 +277,9 @@ async function main(): Promise<void> {
     await timer.drain();
     timings = timer.busy;
   } else if (gl) timings = await glTimings(gl, update, paint);
+  // The split queries use a pre-uploaded field on all lanes, so the profile
+  // measures the two draws under the same texture-update scope.
+  const phases = args.has('gl-phases') && gl ? await glPhases(gl, paint) : undefined;
   const percentile = (values: readonly number[], p: number): number | undefined =>
     values.slice().sort((a, b) => a - b)[Math.ceil(values.length * p) - 1];
 
@@ -213,7 +288,7 @@ async function main(): Promise<void> {
     mode, backend: observed, glRenderer, firstDrawMs, firstFrameMs, maxDiff,
     hash: Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join(''),
     frameP99Ms: percentile(intervals, 0.99), cpuMeanMs: cpu.reduce((sum, item) => sum + item, 0) / cpu.length,
-    cpuP99Ms: percentile(cpu, 0.99), gpuMs: percentile(timings, 0.5), gpuSamples: timings.length,
+    cpuP99Ms: percentile(cpu, 0.99), gpuMs: percentile(timings, 0.5), gpuSamples: timings.length, phases,
   };
   finishChecks();
   const animate = (): void => { harness.frame++; requestAnimationFrame(animate); };

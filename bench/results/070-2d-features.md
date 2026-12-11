@@ -50,3 +50,18 @@ On Apple M5, the native contour, Pixi's direct contour and Pixi's contour throug
 | PixiJS sRGB render texture and presentation | 0.275 ms | 0.771 ms |
 
 The direct Pixi comparison still applies to the release workload. The matched-path profile measures the cost of the presentation work separately from the contour itself. The Mac launches were on battery. [sRGB profiles](070-2d-webgl-srgb-profile.json)
+
+## Split WebGL 2 contour timings on Linux
+
+On h3, Chrome 158.0.8127.107 and Radeon WebGL 2, four counterbalanced launch groups compared the direct Pixi mesh, Pixi through the matching sRGB path, and Zorza before and after a hook-only submission change. All sixteen launches produced the same 896 × 504 RGBA digest with zero GPU errors. The split timer queries use a pre-uploaded field on all lanes. The first interval includes setup through the contour draw; the second includes the transition and presentation draw. These intervals came from a separate series from the whole-paint timer.
+
+| Path | Whole-paint GPU time | Frozen contour phase | Frozen presentation phase |
+|---|---:|---:|---:|
+| Zorza | 0.01788–0.02392 ms | 0.01116–0.01144 ms | 0.00932–0.00936 ms |
+| PixiJS direct | 0.02220–0.03080 ms | 0.01336–0.01368 ms | One draw |
+| PixiJS matched sRGB target | 0.03524–0.03776 ms | 0.02236–0.02244 ms | 0.02278–0.02296 ms |
+| Zorza hook submission change | 0.01780–0.02392 ms | 0.01120–0.01126 ms | 0.00932–0.00936 ms |
+
+The split confirmed one contour draw and one sRGB presentation draw for Zorza. The hook-only change skips rebinding the already bound scene buffer, setting an optimized-out derivative uniform, and reselecting texture unit zero when the hook has no extra samplers. Mean CPU submission and upload time fell from 0.104–0.174 to 0.089–0.114 ms in the four paired diagnostic groups. GPU timings were effectively unchanged. The presentation draw transfers the linear-blended target's exact sRGB bytes to the default framebuffer. Direct Pixi can skip this work for the binary opaque fixture and remains the official comparator. The earlier Mac loss and the Linux diagnostics leave the formal GPU gate open. [Counterbalanced phase reports](070-2d-webgl-contour-phases-h3.json)
+
+The stock WebGL 2 fixture passed 14 checks on both builds and its screenshots had the same SHA-256. The hook fixture passed eight checks on each hardware backend, including texture parameters, derivatives and capture. Fourteen focused renderer and hook tests passed.
