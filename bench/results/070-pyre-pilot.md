@@ -63,3 +63,9 @@ ZORZA_ROOT=/path/to/zorza.js node test/pilot070-camera.mjs
 ```
 
 The Linux browser run used the Xvfb wrapper with `CHROME_HEADLESS=0` and `CHROME_FLAGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan --ignore-gpu-blocklist"`.
+
+## Packed Pyre flow and gravity overlays
+
+The supplemental adapter submits each uniform-style flow or gravity overlay in one `pushSegments` call. It preserves Pyre's two-segment arrow, including the angled barb. The velocity view still uses per-segment alpha. The browser check exercised 3,472 segments per flow or gravity overlay on a seeded board at tick 4. Direct drawing and presentation of the worker-format arrays each matched the scalar shape path byte for byte. The board retained hash `3952016378`, and the independent Section scene retained hash `1937280654`.
+
+Hardware WebGPU and WebGL 2 passed on both the historical `854f4f3` package and the `29b6570` `0.7.0-dev` package. This uses the packed segment API available in both versions. The candidate's independently qualified `pushArrows` allocation result applies to its own arrow geometry. Apply the supplemental patch after the camera audit patch and run the same `pilot070.html` fixture on each backend. [Packed overlay patch](070-pyre-pilot/packed-overlay.patch) · [Hardware reports](070-pyre-pilot/packed-overlays-h3.json)
