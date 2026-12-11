@@ -634,8 +634,7 @@ async function buildRenderScene(
   // a shadow view, no lightmaps, and its environment's one path. Every view of the scene draws with these pipelines.
   const lightCapacity = Math.max(opts.maxLights ?? 64, content.lights.length);
   const irradianceGrid = opts.irradianceGrid === undefined ? undefined
-    : (await import('./irradiance-grid-webgpu.ts')).createGpuIrradianceGrid(device, mem, opts.irradianceGrid);
-  if (irradianceGrid?.buffer) r.forward.irradianceText ??= await import('../../shaders/irradiance-grid.wgsl.ts');
+    : (await import('./irradiance-grid-webgpu.ts')).createGpuIrradianceGrid(device, mem, opts.irradianceGrid, r.forward);
   const frameSet = sceneFrameSet({
     clusters: clustersPossible(opts.lightCulling ?? 'auto', Math.max(1, lightCapacity)),
     shadows: r.shadowPipelines !== null && r.knobs.shadowMapSize > 0 && content.lights.some(l => l.castShadows === true),

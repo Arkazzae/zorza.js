@@ -51,7 +51,7 @@ import { isCompressed, isPixels, texelBytes } from '../texture-sources.ts';
 import { DEFAULT_MAX_INSTANCES } from '../../core/handle.ts';
 import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts';
 import {
-  dropVariants, ensureVariant, finishVariants, GL_IRRADIANCE_GRID, glIrradianceBudgetProblem, glVariantTable, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
+  dropVariants, ensureVariant, finishVariants, GL_IRRADIANCE_GRID, glVariantTable, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
 } from './programs.ts';
 import type { GlEnvironmentBinding } from './environments.ts';
 import type { GlVolumes } from './volume-pass.ts';
@@ -589,9 +589,8 @@ export async function buildGlScene(
     ? (await import('./volume-pass.ts')).glVolumeMode(host, content.materials, opts, hookOf, environment.ggx) : 0;
   if (volumeMode !== 0) host.programs.volumeGlass ??= await import('../../../shaders/gl/volume-glass.glsl.ts');
   const irradianceGrid = opts.irradianceGrid === undefined ? undefined
-    : (await import('./irradiance-grid.ts')).createGlIrradianceGrid(host.record, mem, opts.irradianceGrid,
-      glIrradianceBudgetProblem(host.programs, host.features, variants, environment.ggx, volumeMode));
-  if (irradianceGrid?.caps.supported) host.programs.irradianceText ??= await import('../../../shaders/gl/irradiance-grid.glsl.ts');
+    : (await import('./irradiance-grid.ts')).prepareGlIrradianceGrid(host.record, mem, opts.irradianceGrid,
+      host.programs, host.features, variants, environment.ggx, volumeMode);
   const forwardMode = volumeMode | (irradianceGrid?.caps.supported ? GL_IRRADIANCE_GRID : 0);
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null, forwardMode);
   try {
