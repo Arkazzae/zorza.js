@@ -101,7 +101,6 @@ function hitsBox(boxes: Float64Array, box: number, x: number, y: number, z: numb
 /** Reusable closest-hit traversal. Rigid transforms preserve the distance along the ray. */
 export class DiffuseRayQuery {
   readonly #stack = new Int32Array(64);
-  readonly #localRay = new Float64Array(7);
   distance = Infinity;
   triangle = -1;
   mesh = -1;
@@ -115,20 +114,17 @@ export class DiffuseRayQuery {
     for (let index = 0; index < meshes.length; index++) {
       const item = meshes[index], p = item.position, r = item.rotation;
       const x = ox - p[0], y = oy - p[1], z = oz - p[2];
-      const local = this.#localRay;
+      let localX = x, localY = y, localZ = z, localDx = dx, localDy = dy, localDz = dz;
       if (item.rotated) {
-        local[0] = r[0] * x + r[3] * y + r[6] * z;
-        local[1] = r[1] * x + r[4] * y + r[7] * z;
-        local[2] = r[2] * x + r[5] * y + r[8] * z;
-        local[3] = r[0] * dx + r[3] * dy + r[6] * dz;
-        local[4] = r[1] * dx + r[4] * dy + r[7] * dz;
-        local[5] = r[2] * dx + r[5] * dy + r[8] * dz;
-      } else {
-        local[0] = x; local[1] = y; local[2] = z;
-        local[3] = dx; local[4] = dy; local[5] = dz;
+        localX = r[0] * x + r[3] * y + r[6] * z;
+        localY = r[1] * x + r[4] * y + r[7] * z;
+        localZ = r[2] * x + r[5] * y + r[8] * z;
+        localDx = r[0] * dx + r[3] * dy + r[6] * dz;
+        localDy = r[1] * dx + r[4] * dy + r[7] * dz;
+        localDz = r[2] * dx + r[5] * dy + r[8] * dz;
       }
-      local[6] = minimum;
-      const hit = this.#visit(item, local, any);
+      if (!hitsBox(item.tree.nodeBox, 0, localX, localY, localZ, localDx, localDy, localDz, minimum, this.distance)) continue;
+      const hit = this.#visit(item, localX, localY, localZ, localDx, localDy, localDz, minimum, any);
       if (hit) {
         this.mesh = index;
         if (any) return true;
@@ -137,14 +133,14 @@ export class DiffuseRayQuery {
     return this.mesh !== -1;
   }
 
-  #visit(mesh: DiffuseMesh, ray: Float64Array, any: boolean): boolean {
-    const x = ray[0], y = ray[1], z = ray[2], dx = ray[3], dy = ray[4], dz = ray[5], minimum = ray[6];
+  #visit(mesh: DiffuseMesh, x: number, y: number, z: number, dx: number, dy: number, dz: number,
+    minimum: number, any: boolean): boolean {
     const { nodeBox, nodeA, nodeB, triOrder } = mesh.tree, { triangles } = mesh, stack = this.#stack;
     let size = 1, found = false;
     stack[0] = 0;
     while (size > 0) {
       const node = stack[--size], box = node * 6;
-      if (!hitsBox(nodeBox, box, x, y, z, dx, dy, dz, minimum, this.distance)) continue;
+      if (node !== 0 && !hitsBox(nodeBox, box, x, y, z, dx, dy, dz, minimum, this.distance)) continue;
       const branch = nodeA[node];
       if (branch >= 0) {
         stack[size++] = nodeB[node];
