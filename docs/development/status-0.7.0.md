@@ -1,12 +1,18 @@
 # 0.7.0 release status
 
-Updated 11 December 2026. Release work continues on branch `release/0.7.0`, which starts at `1cdbbf09` (equal to `dev` and `origin/dev` at that point). The package version is `0.7.0-dev`. The Apple M5 on AC power decides every performance gate; h3 results are supplementary. [Release plan](plan-0.7.0.md) · [Performance gates](plan-0.7.0.md#performance-gates)
+Updated 11 December 2026. Release work continues on branch `release/0.7.0`, which starts at `1cdbbf09` (equal to `dev` and `origin/dev` at that point). The package version is `0.7.0`, and the release candidate is frozen at `0d875ff3`: later commits change no file under `src` or `shaders` and not `package.json`. The Apple M5 on AC power decides every performance gate; h3 results are supplementary. [Release plan](plan-0.7.0.md) · [Performance gates](plan-0.7.0.md#performance-gates)
 
-## Verified at `1cdbbf09`
+## Verified at `0d875ff3`
 
-- Both TypeScript projects and the architecture check pass, with 0 violations and 11 recorded exceptions. `npm test` passed 2,052 of 2,053 tests on the M5. The skipped test needs `ZORZA_TEST_PACK`. CI passed on `dev`.
-- No file under `src`, `shaders`, `test`, `tools` or `examples` differs from `c6348fbb`, the revision that passed 2,053 tests and all 22 installed-package checks on h3.
-- No release-machine timing row has passed. Every M5 queue stopped on its first row (0 of 125).
+All on the M5 with Chrome 158.
+
+- Both TypeScript projects and the architecture check pass, with 0 violations and 11 recorded exceptions. `npm test` passed 2,103 of 2,104 tests; the skipped test needs `ZORZA_TEST_PACK`. The error table is current.
+- The installed package passes all 22 checks. A page importing `createEngine` downloads 116,126 B with brotli at start on WebGPU and 97,664 B on WebGL 2 (Vite 8.4.0), against the ceilings of 116,745 and 98,664 B recorded at `v0.6.0`. `tools/start-ceiling.json` holds the new figures.
+- `tools/gpu-pass.ts` passed 77 of 77 runs over every page in the [GPU testing table](gpu-testing.md#example-test-pages-examples), which now lists the 0.7.0 check pages. `2d-opaque-fallback` runs only under [its own procedure](../../bench/results/070-2d-opaque-fallback.md) and was not repeated; its WebGL 2 SDR path passed `2d-bloom-check` with `sdr`.
+- Parameter variants passed on both backends: `volume-check` at each tier, with TAA, `thin`, `shadow`, `locals`, `fade`, `glass`, `churn` and `allocations`, and with `sdr` on WebGL 2; `weather-map` with `exercise=1` in both projections and with `allocations=1`; `2d-worlds` with `fixture=1` and `exercise=1` in both worlds.
+- Twelve viewer frames without volumes (`glass`, `particles`, `compat`, `materials`, `post`, `fog`; both backends) were byte-identical to `b8b46c91`, the tree before the volume performance commits.
+- The installed diffuse GI room passed 13 of 13 checks on WebGPU, WebGL 2 and WebGL 2 without float colour targets.
+- No release-machine timing row has passed yet. The queue needs the unattended window in step 3.
 
 ## Path to the release
 
