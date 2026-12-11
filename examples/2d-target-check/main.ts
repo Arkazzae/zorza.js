@@ -124,6 +124,7 @@ async function main(): Promise<void> {
     engine.stats.targetBytes === 0 && engine.stats.bufferBytes === 0 && engine.stats.textureBytes === 0, { rejected });
   check('no GPU errors or late compiles', errors === 0 && late === 0, { errors, late });
   if (params.get('loss') === '1') await checkDeviceLoss();
+  if (params.get('churn') === '1') await (await import('./churn.ts')).checkResourceChurn(backend);
   finishChecks();
   requestAnimationFrame(tick);
 }
