@@ -6,6 +6,7 @@ const args = new URLSearchParams(location.search);
 const backend = (args.get('backend') ?? 'webgpu') as BackendPreference;
 const mode = args.get('timings') ?? 'engine';
 const audit = args.has('audit');
+const uploadPhases = args.has('upload-phases');
 const width = 896, height = 504, count = width * height, sourceFrames = 12;
 const canvas = document.querySelector('canvas')!;
 const input = Array.from({ length: sourceFrames }, (_, frame) => {
@@ -159,6 +160,9 @@ async function glPhases(gl: WebGL2RenderingContext, paint: () => void) {
 }
 
 async function main(): Promise<void> {
+  if (uploadPhases && (backend !== 'webgpu' || mode !== 'engine')) {
+    throw new Error('Upload phase profiling requires Zorza WebGPU');
+  }
   const timer = backend === 'webgpu' && mode !== 'canvas2d' ? installGpuTimer() : null;
   if (timer) timer.captureViews = false;
   const image = new ImageData(width, height), packedPixels = new Uint32Array(image.data.buffer);
@@ -240,24 +244,60 @@ async function main(): Promise<void> {
     };
   }
 
-  const start = performance.now();
-  update(0); paint();
-  const firstDrawMs = performance.now() - start;
+  const phasesCpu: { updateMs: number; nativeWriteMs: number; drawMs: number; wholeMs: number }[] = [];
+  let writeCalls = 0, nativeWriteMs = 0;
+  const queuePrototype = uploadPhases ? GPUQueue.prototype : undefined;
+  const writeTexture = queuePrototype?.writeTexture;
+  if (queuePrototype && writeTexture) {
+    queuePrototype.writeTexture = function (...args) {
+      const start = performance.now();
+      Reflect.apply(writeTexture, this, args);
+      nativeWriteMs += performance.now() - start;
+      writeCalls++;
+    };
+  }
+  function profile(frame: number, start: number, record: boolean): void {
+    writeCalls = 0;
+    nativeWriteMs = 0;
+    update(frame);
+    const updated = performance.now();
+    paint();
+    const finished = performance.now();
+    if (writeCalls !== 1) throw new Error(`expected one native write per update, got ${writeCalls}`);
+    if (record) phasesCpu.push({ updateMs: updated - start, nativeWriteMs, drawMs: finished - updated, wholeMs: finished - start });
+  }
   const cpu: number[] = [], intervals: number[] = [];
   let previous = 0, tick = 0, firstFrameMs = 0;
   let result: Uint8ClampedArray | undefined;
-  await frames(now => {
-    const startDraw = performance.now();
-    if (tick === 0) firstFrameMs = startDraw - start;
-    update(tick % sourceFrames); paint();
-    if (tick >= 24) {
-      cpu.push(performance.now() - startDraw);
-      intervals.push(now - previous);
-    }
-    previous = now;
-    if (tick === 95) result = readCanvas(canvas);
-    return tick++ < 95;
-  });
+  let firstDrawMs: number;
+  const start = performance.now();
+  try {
+    if (uploadPhases) profile(0, start, true);
+    else { update(0); paint(); }
+    firstDrawMs = performance.now() - start;
+    let problem: unknown;
+    await frames(now => {
+      try {
+        const startDraw = performance.now();
+        if (tick === 0) firstFrameMs = startDraw - start;
+        if (uploadPhases) profile(tick % sourceFrames, startDraw, tick >= 24);
+        else { update(tick % sourceFrames); paint(); }
+        if (tick >= 24) {
+          cpu.push(uploadPhases ? phasesCpu[phasesCpu.length - 1].wholeMs : performance.now() - startDraw);
+          intervals.push(now - previous);
+        }
+        previous = now;
+        if (tick === 95) result = readCanvas(canvas);
+        return tick++ < 95;
+      } catch (error) {
+        problem = error;
+        return false;
+      }
+    });
+    if (problem) throw problem;
+  } finally {
+    if (queuePrototype && writeTexture) queuePrototype.writeTexture = writeTexture;
+  }
   paintOnCpu(95 % sourceFrames);
   let maxDiff = 0;
   for (let i = 0; i < bytes.length; i++) maxDiff = Math.max(maxDiff, Math.abs(bytes[i] - result![i]));
@@ -306,6 +346,7 @@ async function main(): Promise<void> {
     hash: Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join(''),
     frameP99Ms: percentile(intervals, 0.99), cpuMeanMs: cpu.reduce((sum, item) => sum + item, 0) / cpu.length,
     cpuP99Ms: percentile(cpu, 0.99), gpuMs: percentile(timings, 0.5), gpuSamples: timings.length, phases,
+    ...(uploadPhases && { firstUsePhasesMs: phasesCpu[0], warmedPhasesMs: phasesCpu.slice(1) }),
     ...(audit && {
       referenceFrames: sourceFrames,
       cpuSampleMs: cpu, frameSampleMs: intervals, gpuSampleMs: timings,
