@@ -1,0 +1,191 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "examples/2d-opaque-fallback/index.html",
+  "mode": "opaque",
+  "url": "http://opaque.test:40087/?page=examples%2F2d-opaque-fallback%2Findex.html&webgpu=absent",
+  "size": {
+    "width": 224,
+    "height": 112
+  },
+  "dpr": 1,
+  "frames": 2,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=224,112",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist",
+      "--disable-gl-extensions=GL_EXT_color_buffer_float",
+      "--no-proxy-server",
+      "--host-resolver-rules=MAP opaque.test 127.0.0.1"
+    ]
+  },
+  "readyMs": 1799,
+  "devicePixelRatio": 1,
+  "adapter": null,
+  "frameIntervalMs": {
+    "count": 2,
+    "p50": 16.7,
+    "p95": 16.7,
+    "p99": 16.7,
+    "max": 16.7,
+    "mean": 16.7,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "backend": {
+    "selected": "webgl2"
+  },
+  "stats": {
+    "checksDone": true,
+    "embedded": true,
+    "origin": "null",
+    "parentBlocked": true,
+    "crossOriginIsolated": false,
+    "isSecureContext": false,
+    "webgpuExposed": false,
+    "adapterAvailable": false,
+    "requestedBackend": "default",
+    "skippedWebgpuStage": "adapter",
+    "skippedWebgpuReason": "This page is not a secure context, and browsers offer WebGPU only to secure ones. Serve it over https://, or from localhost while developing.",
+    "hardware": true,
+    "renderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+    "floatColor": false,
+    "bloomMode": "sdr",
+    "textureFormats": {
+      "rgba8": true,
+      "r8": true,
+      "rg8": true,
+      "r16uint": true,
+      "r32float": true
+    },
+    "mapPixels": [
+      [
+        255,
+        0,
+        0,
+        255
+      ],
+      [
+        0,
+        255,
+        0,
+        255
+      ],
+      [
+        0,
+        0,
+        255,
+        255
+      ],
+      [
+        255,
+        255,
+        0,
+        255
+      ]
+    ],
+    "shapePixel": [
+      0,
+      255,
+      255,
+      255
+    ],
+    "passes": 9,
+    "plainHalo": [
+      0,
+      0,
+      0,
+      255
+    ],
+    "mapHalo": [
+      52,
+      34,
+      44,
+      255
+    ],
+    "shapeHalo": [
+      0,
+      49,
+      49,
+      255
+    ],
+    "exactTarget": true,
+    "exactRestored": true,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "passed": 10,
+    "failed": 0
+  },
+  "pageFrames": 12,
+  "heap": {
+    "before": {
+      "usedSize": 989848,
+      "totalSize": 2097152,
+      "embedderHeapUsedSize": 528296,
+      "backingStorageSize": 320346
+    },
+    "after": {
+      "usedSize": 994884,
+      "totalSize": 1835008,
+      "embedderHeapUsedSize": 354088,
+      "backingStorageSize": 320346
+    },
+    "growthBytes": 5036,
+    "usedGrowthBytes": 5036,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "../results/insecure-sdr.png",
+    "width": 224,
+    "height": 112,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 224,
+      "height": 112
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 33,
+      "bytes": 213437,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 32,
+        "204": 1
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": [
+      {
+        "target": "iframe",
+        "level": "warning",
+        "source": "rendering",
+        "text": "performance warning: READ-usage buffer was written, then fenced, but written again before being read back. This discarded the shadow copy that was created to accelerate readback.",
+        "url": "http://opaque.test:40087/_frame/fb5f41cb-e14a-4fa6-bf03-6086e5d89971/node_modules/zorzajs/dist/src/2d/webgl2.js"
+      }
+    ]
+  },
+  "exceptions": []
+}

@@ -1,0 +1,54 @@
+{
+  "ok": false,
+  "error": "page reported __zorza.error: Error: Expected the opaque fallback environment",
+  "page": "examples/2d-opaque-fallback/index.html",
+  "mode": "opaque",
+  "url": "http://localhost:37963/?page=examples%2F2d-opaque-fallback%2Findex.html",
+  "size": {
+    "width": 224,
+    "height": 112
+  },
+  "dpr": 1,
+  "frames": 2,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=224,112",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist",
+      "--disable-gl-extensions=GL_EXT_color_buffer_float",
+      "--enable-unsafe-webgpu",
+      "--use-webgpu-adapter=d3d11"
+    ]
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [
+      {
+        "target": "iframe",
+        "level": "error",
+        "source": "console",
+        "text": "Error: Expected the opaque fallback environment",
+        "url": "http://localhost:37963/_frame/ebd6e73c-e021-434f-b5e7-514872f09f1d/examples/lifecycle/harness.js"
+      }
+    ],
+    "warnings": [
+      {
+        "target": "iframe",
+        "level": "warning",
+        "source": "console",
+        "text": "check failed: WebGPU has no usable adapter {\"webgpuExposed\":true,\"adapterAvailable\":true,\"requireAbsent\":false}",
+        "url": "http://localhost:37963/_frame/ebd6e73c-e021-434f-b5e7-514872f09f1d/examples/lifecycle/harness.js"
+      }
+    ]
+  },
+  "exceptions": []
+}
