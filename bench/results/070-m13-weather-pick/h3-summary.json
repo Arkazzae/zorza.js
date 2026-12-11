@@ -1,0 +1,190 @@
+[
+  {
+    "name": "webgl2-control---ignore-gpu-blocklist.json",
+    "backend": "webgl2",
+    "frames": 605,
+    "work": {
+      "mode": "control",
+      "rays": 16,
+      "queries": 0,
+      "preheat": 0,
+      "checksum": 0
+    },
+    "jsFlags": [],
+    "controlBytes": 1534948,
+    "bytes": {
+      "branch": 13464,
+      "ray": 13464,
+      "pick": 0,
+      "traversal": 0,
+      "instance": 0,
+      "boxes": 0,
+      "deeper": 0
+    }
+  },
+  {
+    "name": "webgl2-preheated---ignore-gpu-blocklist.json",
+    "backend": "webgl2",
+    "frames": 604,
+    "work": {
+      "mode": "preheated",
+      "rays": 16,
+      "queries": 16,
+      "preheat": 3808,
+      "checksum": 41.57548204571965
+    },
+    "jsFlags": [],
+    "controlBytes": 1509632,
+    "bytes": {
+      "branch": 1032,
+      "ray": 0,
+      "pick": 0,
+      "traversal": 0,
+      "instance": 0,
+      "boxes": 0,
+      "deeper": 0
+    }
+  },
+  {
+    "name": "webgl2-sparse---ignore-gpu-blocklist.json",
+    "backend": "webgl2",
+    "frames": 605,
+    "work": {
+      "mode": "sparse",
+      "rays": 16,
+      "queries": 16,
+      "preheat": 0,
+      "checksum": 41.57548204571965
+    },
+    "jsFlags": [],
+    "controlBytes": 1499648,
+    "bytes": {
+      "branch": 547228,
+      "ray": 13144,
+      "pick": 532524,
+      "traversal": 532524,
+      "instance": 532524,
+      "boxes": 0,
+      "deeper": 0
+    }
+  },
+  {
+    "name": "webgpu-control---ignore-gpu-blocklist.json",
+    "backend": "webgpu",
+    "frames": 605,
+    "work": {
+      "mode": "control",
+      "rays": 15,
+      "queries": 0,
+      "preheat": 0,
+      "checksum": 0
+    },
+    "jsFlags": [],
+    "controlBytes": 1532268,
+    "bytes": {
+      "branch": 11012,
+      "ray": 10356,
+      "pick": 0,
+      "traversal": 0,
+      "instance": 0,
+      "boxes": 0,
+      "deeper": 0
+    }
+  },
+  {
+    "name": "webgpu-preheated---ignore-gpu-blocklist.json",
+    "backend": "webgpu",
+    "frames": 606,
+    "work": {
+      "mode": "preheated",
+      "rays": 16,
+      "queries": 16,
+      "preheat": 3808,
+      "checksum": 41.57548204571965
+    },
+    "jsFlags": [],
+    "controlBytes": 1541752,
+    "bytes": {
+      "branch": 516,
+      "ray": 0,
+      "pick": 0,
+      "traversal": 0,
+      "instance": 0,
+      "boxes": 0,
+      "deeper": 0
+    }
+  },
+  {
+    "name": "webgpu-preheated---js-flags=--trace-opt.json",
+    "backend": "webgpu",
+    "frames": 605,
+    "work": {
+      "mode": "preheated",
+      "rays": 16,
+      "queries": 16,
+      "preheat": 3808,
+      "checksum": 41.57548204571965
+    },
+    "jsFlags": [
+      "--js-flags=--trace-opt"
+    ],
+    "controlBytes": 1489168,
+    "bytes": {
+      "branch": 0,
+      "ray": 0,
+      "pick": 0,
+      "traversal": 0,
+      "instance": 0,
+      "boxes": 0,
+      "deeper": 0
+    }
+  },
+  {
+    "name": "webgpu-sparse---ignore-gpu-blocklist.json",
+    "backend": "webgpu",
+    "frames": 605,
+    "work": {
+      "mode": "sparse",
+      "rays": 15,
+      "queries": 15,
+      "preheat": 0,
+      "checksum": 38.97701441786217
+    },
+    "jsFlags": [],
+    "controlBytes": 1501608,
+    "bytes": {
+      "branch": 462600,
+      "ray": 15552,
+      "pick": 447048,
+      "traversal": 447048,
+      "instance": 421152,
+      "boxes": 9324,
+      "deeper": 9324
+    }
+  },
+  {
+    "name": "webgpu-sparse---js-flags=--trace-opt.json",
+    "backend": "webgpu",
+    "frames": 606,
+    "work": {
+      "mode": "sparse",
+      "rays": 16,
+      "queries": 16,
+      "preheat": 0,
+      "checksum": 41.57548204571965
+    },
+    "jsFlags": [
+      "--js-flags=--trace-opt"
+    ],
+    "controlBytes": 1502360,
+    "bytes": {
+      "branch": 451188,
+      "ray": 12432,
+      "pick": 438240,
+      "traversal": 438240,
+      "instance": 413892,
+      "boxes": 10356,
+      "deeper": 10356
+    }
+  }
+]
