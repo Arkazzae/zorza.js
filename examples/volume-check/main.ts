@@ -121,6 +121,42 @@ async function pointAndOverlapFixture(engine: Engine, size: VolumeDesc['size']):
   deck.destroy();
 }
 
+// Poles thinner than the march spacing inside the smoke: all four low-resolution taps around one of their pixels can
+// lie on the smoke's far side, and the composite then takes the tap nearest in depth instead of dropping the smoke.
+async function thinFeatureFixture(engine: Engine, size: VolumeDesc['size']): Promise<void> {
+  const shape = box(0.028, 2.6, 0.028);
+  const scene = await engine.createScene({
+    meshes: [buildMesh({ name: 'pole', positions: shape.positions, indices: shape.indices, normals: shape.normals })],
+    materials: [{ name: 'blue', unlit: true, baseColorFactor: [0, 0, 1, 1] }],
+  }, {
+    ambient: { sky: [0, 0, 0], ground: [0, 0, 0] },
+    volumes: [{ size, position: [0, 0, 0], halfSize: [1, 1, 1], density: new Uint8Array(size.width * size.height * size.depth).fill(255),
+      medium: { scattering: [0, 0, 0], extinction: 1, emission: [0.6, 0.1, 0.03] } }],
+  });
+  scene.clearColor.fill(0);
+  scene.envIntensity = 0;
+  const camera = engine.createCamera({ position: [0, 0, 6], target: [0, 0, 0], near: 0.1, far: 20 });
+  engine.frame(scene, camera, 0);
+  const smoke = readCanvas(canvas);
+  // About 0.96 px wide at the default 50° field of view, and 4.125 px apart: across the sixteen, a pole's place in its
+  // pixel steps by 1/8 px over two pixels, so some fall between the half- and quarter-resolution taps.
+  for (let i = 0; i < 16; i++) scene.spawn(0, { position: [(i - 7.5) * 0.12023, 0, 0] });
+  engine.frame(scene, camera, 16);
+  const poles = readCanvas(canvas);
+  const y = canvas.height / 2, unfogged: string[] = [];
+  let polePixels = 0;
+  for (let x = 0; x < canvas.width; x++) {
+    const blue = sample(poles, x, y)[2];
+    if (blue < sample(smoke, x, y)[2] + 30) continue;
+    polePixels++;
+    const red = sample(poles, x, y)[0];
+    if (red < 60) unfogged.push(`${x}: ${red}/${blue}`);
+  }
+  check('poles thinner than the march spacing keep the smoke in front of them', polePixels >= 12 && unfogged.length === 0,
+    { polePixels, unfogged: unfogged.join(', ') });
+  scene.destroy();
+}
+
 async function glassFixture(engine: Engine, size: VolumeDesc['size']): Promise<void> {
   const shape = box(1, 1, 0.02);
   const paneMaterial = (roughnessFactor: number) => ({
@@ -335,6 +371,12 @@ async function main(): Promise<void> {
     engine.post.taa = false;
     await localLightFixture(engine, size);
     await pointAndOverlapFixture(engine, size);
+    engine.post.taa = taa;
+  }
+  if (params.has('thin')) {
+    const taa = engine.post.taa;
+    engine.post.taa = false;
+    await thinFeatureFixture(engine, size);
     engine.post.taa = taa;
   }
   check('zero GPU errors and late compiles', engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0,

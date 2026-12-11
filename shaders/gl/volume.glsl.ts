@@ -229,18 +229,27 @@ void main() {
   float depth = viewDepth(texelFetch(opaqueDepth, ivec2(gl_FragCoord.xy), 0).r);
   vec4 sum = vec4(0.0);
   float normalizer = 0.0;
+  // As the WGSL composite: a pixel no tap shares a surface with takes the tap nearest it in depth.
+  vec4 nearest = vec4(0.0);
+  float nearestGap = 1e30;
   for (int y = 0; y < 2; y++) {
     for (int x = 0; x < 2; x++) {
       ivec2 coord = clamp(origin + ivec2(x, y), ivec2(0), high);
       vec2 stored = texelFetch(volumeDepth, coord, 0).rg;
       float coarse = viewDepth(${sdr ? 'dot(stored, vec2(65280.0, 255.0)) / 65535.0' : 'stored.r'});
+      float gap = abs(coarse - depth);
       float limit = max(0.005 * min(depth, coarse), 0.02);
-      float weight = (1.0 - abs(float(x) - fraction.x)) * (1.0 - abs(float(y) - fraction.y)) * exp(-abs(coarse - depth) / limit);
-      sum += texelFetch(volumeColor, coord, 0) * weight;
+      float weight = (1.0 - abs(float(x) - fraction.x)) * (1.0 - abs(float(y) - fraction.y)) * exp(-gap / limit);
+      vec4 tap = texelFetch(volumeColor, coord, 0);
+      sum += tap * weight;
       normalizer += weight;
+      if (gap < nearestGap) {
+        nearest = tap;
+        nearestGap = gap;
+      }
     }
   }
-  vec4 current = sum / max(normalizer, 1e-5);
+  vec4 current = normalizer >= 1e-5 ? sum / max(normalizer, 1e-5) : nearest;
   outColor = ${temporal ? 'stabilize(current, gl_FragCoord.xy, clamp(ivec2(p + 0.5), ivec2(0), high), high)' : 'current'};
 }
 `;

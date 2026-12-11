@@ -317,6 +317,10 @@ fn viewDepth(z: f32) -> f32 {
   let high = vec2i(composite.size.zw) - 1;
   var sum = vec4f(0.0);
   var normalization = 0.0;
+  // A pixel no tap shares a surface with (an opaque feature thinner than the march spacing) takes the tap nearest it
+  // in depth: the depth weights alone would drop the medium in front of it.
+  var nearest = vec4f(0.0);
+  var nearestDistance = 1.0e30;
   for (var y = 0; y < 2; y++) {
     for (var x = 0; x < 2; x++) {
       let coord = clamp(origin + vec2i(x, y), vec2i(0), high);
@@ -324,11 +328,16 @@ fn viewDepth(z: f32) -> f32 {
       let distance = abs(coarseDepth - depth);
       let rel = max(0.005 * min(depth, coarseDepth), 0.02);
       let weight = (1.0 - abs(f32(x) - fraction.x)) * (1.0 - abs(f32(y) - fraction.y)) * exp(-distance / rel);
-      sum += textureLoad(scattered, coord, 0) * weight;
+      let tap = textureLoad(scattered, coord, 0);
+      sum += tap * weight;
       normalization += weight;
+      if (distance < nearestDistance) {
+        nearest = tap;
+        nearestDistance = distance;
+      }
     }
   }
-  let current = sum / max(normalization, 1e-5);
+  let current = select(nearest, sum / max(normalization, 1e-5), normalization >= 1e-5);
   return ${temporal ? 'stabilize(current, pixel.xy, clamp(vec2i(p + 0.5), vec2i(0), high), high)' : 'current'};
 }
 `;
