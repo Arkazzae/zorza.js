@@ -27,3 +27,5 @@ Chrome 158.0.8127.107 on h3 used the installed `zorzajs@0.7.0-dev` package built
 | Additive marker blue in front / inside / behind | 160 / 121 / 99 | 161 / 122 / 100 | 216 / 216 / 216 |
 
 The SDR tier composites smoke before the markers and reports no depth-aware FX fade. All three paths still depth-tested markers against the opaque wall. Destroying the scene released the density, mesh buffers and scene-owned volume targets. Engine-level targets and common textures remained until engine teardown. The captured panels show the occluding wall, camera inside, and alpha marker overlap from left to right. These are correctness diagnostics. [Raw probes and source digests](smoke.json) · [WebGPU](smoke-webgpu.png) · [WebGL 2 HDR](smoke-webgl2.png) · [WebGL 2 SDR](smoke-webgl2-sdr.png)
+
+On Apple M5, the installed tarball from `34bb523` passed all 11 checks on each of WebGPU, WebGL 2 HDR and forced WebGL 2 SDR. All three launches reported zero GPU errors and late compiles. [Mac captures and package digest](smoke-m5.json)

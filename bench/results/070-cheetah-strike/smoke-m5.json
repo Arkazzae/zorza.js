@@ -1,0 +1,340 @@
+{
+  "revision": "34bb523",
+  "tarballSha256": "6f1f1792933f8fc6e38815b46ea367cfefb35aea5fd5c1143ecd3cecad6e2792",
+  "host": "Apple M5",
+  "runs": [
+    {
+      "chrome": "Chrome/158.0.8127.36",
+      "url": "http://localhost:50608/bench/volume/cheetah-smoke/index.html?backend=webgl2&sdr=1",
+      "ok": true,
+      "gpuErrors": {
+        "count": 0,
+        "messages": []
+      },
+      "stats": {
+        "checksDone": true,
+        "smoke": {
+          "backend": "webgl2",
+          "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+          "densityHash": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8",
+          "uploadBytes": 58989,
+          "lateCompiles": 0,
+          "gpuErrors": 0,
+          "caps": {
+            "hdr": false,
+            "receiveShadows": true,
+            "glass": false,
+            "fade": false,
+            "beforeBlended": true
+          },
+          "probes": [
+            [
+              "voxel slab uploads once in tightly packed R8 game order",
+              {
+                "uploadBytes": 58989,
+                "densityHash": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8"
+              }
+            ],
+            [
+              "opaque scene depth stops smoke at the wall",
+              {
+                "left": 89,
+                "wall": 89,
+                "right": 177,
+                "empty": 0
+              }
+            ],
+            [
+              "a perspective viewer inside the authored density sees smoke",
+              {
+                "insideSmoke": 164
+              }
+            ],
+            [
+              "asymmetric horizontal lobe keeps the authored axis mapping",
+              {
+                "asymmetric": 156,
+                "right": 177
+              }
+            ],
+            [
+              "transparent FX use depth-aware volume ordering",
+              {
+                "beforeBlended": true,
+                "fade": false
+              }
+            ],
+            [
+              "alpha foreground, interior and background markers follow smoke transport",
+              {
+                "front": 184,
+                "inside": 184,
+                "behind": 184
+              }
+            ],
+            [
+              "alpha FX still depth-test against opaque geometry",
+              {
+                "hidden": 97,
+                "wallBlue": 97
+              }
+            ],
+            [
+              "additive foreground, interior and background markers follow smoke transport",
+              {
+                "front": 216,
+                "inside": 216,
+                "behind": 216
+              }
+            ],
+            [
+              "additive FX still depth-test against opaque geometry",
+              {
+                "hidden": 97,
+                "wallBlue": 97
+              }
+            ],
+            [
+              "volume-scene teardown frees the density, mesh and volume targets",
+              {
+                "held": "{\"buffers\":292096,\"textures\":267885,\"targets\":2064384}",
+                "after": "{\"buffers\":3760,\"textures\":196608,\"targets\":1966080}"
+              }
+            ],
+            [
+              "no GPU errors or first-frame volume compile",
+              {
+                "lateCompiles": 0,
+                "gpuErrors": 0
+              }
+            ]
+          ]
+        },
+        "passed": 11,
+        "failed": 0
+      }
+    },
+    {
+      "chrome": "Chrome/158.0.8127.36",
+      "url": "http://localhost:50591/bench/volume/cheetah-smoke/index.html?backend=webgl2",
+      "ok": true,
+      "gpuErrors": {
+        "count": 0,
+        "messages": []
+      },
+      "stats": {
+        "checksDone": true,
+        "smoke": {
+          "backend": "webgl2",
+          "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+          "densityHash": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8",
+          "uploadBytes": 58989,
+          "lateCompiles": 0,
+          "gpuErrors": 0,
+          "caps": {
+            "hdr": true,
+            "receiveShadows": true,
+            "glass": false,
+            "fade": true,
+            "beforeBlended": true
+          },
+          "probes": [
+            [
+              "voxel slab uploads once in tightly packed R8 game order",
+              {
+                "uploadBytes": 58989,
+                "densityHash": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8"
+              }
+            ],
+            [
+              "opaque scene depth stops smoke at the wall",
+              {
+                "left": 89,
+                "wall": 89,
+                "right": 177,
+                "empty": 0
+              }
+            ],
+            [
+              "a perspective viewer inside the authored density sees smoke",
+              {
+                "insideSmoke": 163
+              }
+            ],
+            [
+              "asymmetric horizontal lobe keeps the authored axis mapping",
+              {
+                "asymmetric": 155,
+                "right": 177
+              }
+            ],
+            [
+              "transparent FX use depth-aware volume ordering",
+              {
+                "beforeBlended": true,
+                "fade": true
+              }
+            ],
+            [
+              "alpha foreground, interior and background markers follow smoke transport",
+              {
+                "front": 156,
+                "inside": 120,
+                "behind": 99
+              }
+            ],
+            [
+              "alpha FX still depth-test against opaque geometry",
+              {
+                "hidden": 97,
+                "wallBlue": 97
+              }
+            ],
+            [
+              "additive foreground, interior and background markers follow smoke transport",
+              {
+                "front": 162,
+                "inside": 122,
+                "behind": 100
+              }
+            ],
+            [
+              "additive FX still depth-test against opaque geometry",
+              {
+                "hidden": 97,
+                "wallBlue": 97
+              }
+            ],
+            [
+              "volume-scene teardown frees the density, mesh and volume targets",
+              {
+                "held": "{\"buffers\":292096,\"textures\":267885,\"targets\":3342336}",
+                "after": "{\"buffers\":3760,\"textures\":196608,\"targets\":2949120}"
+              }
+            ],
+            [
+              "no GPU errors or first-frame volume compile",
+              {
+                "lateCompiles": 0,
+                "gpuErrors": 0
+              }
+            ]
+          ]
+        },
+        "passed": 11,
+        "failed": 0
+      }
+    },
+    {
+      "chrome": "Chrome/158.0.8127.36",
+      "url": "http://localhost:50575/bench/volume/cheetah-smoke/index.html?backend=webgpu",
+      "ok": true,
+      "gpuErrors": {
+        "count": 0,
+        "messages": []
+      },
+      "stats": {
+        "checksDone": true,
+        "smoke": {
+          "backend": "webgpu",
+          "glRenderer": null,
+          "densityHash": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8",
+          "uploadBytes": 58989,
+          "lateCompiles": 0,
+          "gpuErrors": 0,
+          "caps": {
+            "hdr": true,
+            "receiveShadows": true,
+            "glass": false,
+            "fade": true,
+            "beforeBlended": true
+          },
+          "probes": [
+            [
+              "voxel slab uploads once in tightly packed R8 game order",
+              {
+                "uploadBytes": 58989,
+                "densityHash": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8"
+              }
+            ],
+            [
+              "opaque scene depth stops smoke at the wall",
+              {
+                "left": 89,
+                "wall": 89,
+                "right": 177,
+                "empty": 0
+              }
+            ],
+            [
+              "a perspective viewer inside the authored density sees smoke",
+              {
+                "insideSmoke": 163
+              }
+            ],
+            [
+              "asymmetric horizontal lobe keeps the authored axis mapping",
+              {
+                "asymmetric": 155,
+                "right": 177
+              }
+            ],
+            [
+              "transparent FX use depth-aware volume ordering",
+              {
+                "beforeBlended": true,
+                "fade": true
+              }
+            ],
+            [
+              "alpha foreground, interior and background markers follow smoke transport",
+              {
+                "front": 155,
+                "inside": 119,
+                "behind": 99
+              }
+            ],
+            [
+              "alpha FX still depth-test against opaque geometry",
+              {
+                "hidden": 97,
+                "wallBlue": 97
+              }
+            ],
+            [
+              "additive foreground, interior and background markers follow smoke transport",
+              {
+                "front": 160,
+                "inside": 121,
+                "behind": 99
+              }
+            ],
+            [
+              "additive FX still depth-test against opaque geometry",
+              {
+                "hidden": 97,
+                "wallBlue": 97
+              }
+            ],
+            [
+              "volume-scene teardown frees the density, mesh and volume targets",
+              {
+                "held": "{\"buffers\":484688,\"textures\":280187,\"targets\":2162689}",
+                "after": "{\"buffers\":4480,\"textures\":208910,\"targets\":1769473}"
+              }
+            ],
+            [
+              "no GPU errors or first-frame volume compile",
+              {
+                "lateCompiles": 0,
+                "gpuErrors": 0
+              }
+            ]
+          ]
+        },
+        "passed": 11,
+        "failed": 0
+      }
+    }
+  ]
+}
