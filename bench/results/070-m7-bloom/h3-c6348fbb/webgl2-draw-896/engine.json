@@ -1,0 +1,1076 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "bench/render2d/workloads/index.html",
+  "mode": "plain",
+  "url": "http://localhost:38623/bench/render2d/workloads/index.html?backend=webgl2&timings=engine&fixture=bloom896&width=896&height=504",
+  "size": {
+    "width": 896,
+    "height": 504
+  },
+  "dpr": 1,
+  "frames": 1,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=896,504",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "readyMs": 4909,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 1,
+    "p50": 16.7,
+    "p95": 16.7,
+    "p99": 16.7,
+    "max": 16.7,
+    "mean": 16.7,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "stats": {
+    "checksDone": false,
+    "workload": {
+      "mode": "engine",
+      "backend": "webgl2",
+      "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+      "hash": "937519f6fa7a73ef6d8d512a545f900244dbf859bf379ce2ea87d8d58cb9f594",
+      "lumaGain": 7.333012074607864,
+      "targetBytes": 3005632,
+      "cpuMeanMs": 0.044444415304395885,
+      "cpuP99Ms": 0.10000038146972656,
+      "frameP99Ms": 16.800000000000182,
+      "firstDrawMs": 1.6999998092651367,
+      "firstFrameMs": 27.300000190734863,
+      "gpuMs": 0.05684,
+      "gpuSamples": 24,
+      "gpuSampleMs": [
+        0.05816,
+        0.05716,
+        0.05756,
+        0.05584,
+        0.05736,
+        0.05748,
+        0.05684,
+        0.0564,
+        0.0578,
+        0.05288,
+        0.05728,
+        0.05672,
+        0.05656,
+        0.05568,
+        0.05704,
+        0.05664,
+        0.05576,
+        0.0568,
+        0.05736,
+        0.05676,
+        0.05676,
+        0.05876,
+        0.05776,
+        0.05732
+      ],
+      "glDrawTraceEnabled": [
+        {
+          "frame": 0,
+          "method": "drawArraysInstanced",
+          "args": [
+            4,
+            0,
+            6,
+            1
+          ],
+          "gpuMs": 0.01632
+        },
+        {
+          "frame": 0,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00924
+        },
+        {
+          "frame": 0,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00572
+        },
+        {
+          "frame": 0,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00568
+        },
+        {
+          "frame": 0,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.0038
+        },
+        {
+          "frame": 0,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00416
+        },
+        {
+          "frame": 0,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00408
+        },
+        {
+          "frame": 0,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.006
+        },
+        {
+          "frame": 0,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.01344
+        },
+        {
+          "frame": 1,
+          "method": "drawArraysInstanced",
+          "args": [
+            4,
+            0,
+            6,
+            1
+          ],
+          "gpuMs": 0.01324
+        },
+        {
+          "frame": 1,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.01012
+        },
+        {
+          "frame": 1,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00572
+        },
+        {
+          "frame": 1,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00408
+        },
+        {
+          "frame": 1,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00376
+        },
+        {
+          "frame": 1,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.0042
+        },
+        {
+          "frame": 1,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00404
+        },
+        {
+          "frame": 1,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00596
+        },
+        {
+          "frame": 1,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.01104
+        },
+        {
+          "frame": 2,
+          "method": "drawArraysInstanced",
+          "args": [
+            4,
+            0,
+            6,
+            1
+          ],
+          "gpuMs": 0.01296
+        },
+        {
+          "frame": 2,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00876
+        },
+        {
+          "frame": 2,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00572
+        },
+        {
+          "frame": 2,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00404
+        },
+        {
+          "frame": 2,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00368
+        },
+        {
+          "frame": 2,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00416
+        },
+        {
+          "frame": 2,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00412
+        },
+        {
+          "frame": 2,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00584
+        },
+        {
+          "frame": 2,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.01112
+        },
+        {
+          "frame": 3,
+          "method": "drawArraysInstanced",
+          "args": [
+            4,
+            0,
+            6,
+            1
+          ],
+          "gpuMs": 0.01184
+        },
+        {
+          "frame": 3,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00884
+        },
+        {
+          "frame": 3,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.0058
+        },
+        {
+          "frame": 3,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00412
+        },
+        {
+          "frame": 3,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00372
+        },
+        {
+          "frame": 3,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.0056
+        },
+        {
+          "frame": 3,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00424
+        },
+        {
+          "frame": 3,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00604
+        },
+        {
+          "frame": 3,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.01136
+        },
+        {
+          "frame": 4,
+          "method": "drawArraysInstanced",
+          "args": [
+            4,
+            0,
+            6,
+            1
+          ],
+          "gpuMs": 0.01752
+        },
+        {
+          "frame": 4,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00888
+        },
+        {
+          "frame": 4,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00684
+        },
+        {
+          "frame": 4,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.0042
+        },
+        {
+          "frame": 4,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00412
+        },
+        {
+          "frame": 4,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00416
+        },
+        {
+          "frame": 4,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00404
+        },
+        {
+          "frame": 4,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00596
+        },
+        {
+          "frame": 4,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.01124
+        },
+        {
+          "frame": 5,
+          "method": "drawArraysInstanced",
+          "args": [
+            4,
+            0,
+            6,
+            1
+          ],
+          "gpuMs": 0.0128
+        },
+        {
+          "frame": 5,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.0088
+        },
+        {
+          "frame": 5,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00572
+        },
+        {
+          "frame": 5,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00404
+        },
+        {
+          "frame": 5,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00368
+        },
+        {
+          "frame": 5,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.0042
+        },
+        {
+          "frame": 5,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.004
+        },
+        {
+          "frame": 5,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00592
+        },
+        {
+          "frame": 5,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.01036
+        },
+        {
+          "frame": 6,
+          "method": "drawArraysInstanced",
+          "args": [
+            4,
+            0,
+            6,
+            1
+          ],
+          "gpuMs": 0.013
+        },
+        {
+          "frame": 6,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.0088
+        },
+        {
+          "frame": 6,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00584
+        },
+        {
+          "frame": 6,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00408
+        },
+        {
+          "frame": 6,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00372
+        },
+        {
+          "frame": 6,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.0042
+        },
+        {
+          "frame": 6,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00408
+        },
+        {
+          "frame": 6,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.02556
+        },
+        {
+          "frame": 6,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.01952
+        },
+        {
+          "frame": 7,
+          "method": "drawArraysInstanced",
+          "args": [
+            4,
+            0,
+            6,
+            1
+          ],
+          "gpuMs": 0.01296
+        },
+        {
+          "frame": 7,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.0088
+        },
+        {
+          "frame": 7,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00576
+        },
+        {
+          "frame": 7,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00408
+        },
+        {
+          "frame": 7,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00372
+        },
+        {
+          "frame": 7,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.0056
+        },
+        {
+          "frame": 7,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00424
+        },
+        {
+          "frame": 7,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00604
+        },
+        {
+          "frame": 7,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.01132
+        }
+      ],
+      "glDrawTraceDisabled": [
+        {
+          "frame": 0,
+          "method": "drawArraysInstanced",
+          "args": [
+            4,
+            0,
+            6,
+            1
+          ],
+          "gpuMs": 0.0126
+        },
+        {
+          "frame": 0,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.01104
+        },
+        {
+          "frame": 1,
+          "method": "drawArraysInstanced",
+          "args": [
+            4,
+            0,
+            6,
+            1
+          ],
+          "gpuMs": 0.01088
+        },
+        {
+          "frame": 1,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00928
+        },
+        {
+          "frame": 2,
+          "method": "drawArraysInstanced",
+          "args": [
+            4,
+            0,
+            6,
+            1
+          ],
+          "gpuMs": 0.0114
+        },
+        {
+          "frame": 2,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.01064
+        },
+        {
+          "frame": 3,
+          "method": "drawArraysInstanced",
+          "args": [
+            4,
+            0,
+            6,
+            1
+          ],
+          "gpuMs": 0.0102
+        },
+        {
+          "frame": 3,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00932
+        },
+        {
+          "frame": 4,
+          "method": "drawArraysInstanced",
+          "args": [
+            4,
+            0,
+            6,
+            1
+          ],
+          "gpuMs": 0.01108
+        },
+        {
+          "frame": 4,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00928
+        },
+        {
+          "frame": 5,
+          "method": "drawArraysInstanced",
+          "args": [
+            4,
+            0,
+            6,
+            1
+          ],
+          "gpuMs": 0.01092
+        },
+        {
+          "frame": 5,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00932
+        },
+        {
+          "frame": 6,
+          "method": "drawArraysInstanced",
+          "args": [
+            4,
+            0,
+            6,
+            1
+          ],
+          "gpuMs": 0.01096
+        },
+        {
+          "frame": 6,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00928
+        },
+        {
+          "frame": 7,
+          "method": "drawArraysInstanced",
+          "args": [
+            4,
+            0,
+            6,
+            1
+          ],
+          "gpuMs": 0.011
+        },
+        {
+          "frame": 7,
+          "method": "drawArrays",
+          "args": [
+            4,
+            0,
+            3
+          ],
+          "gpuMs": 0.00932
+        }
+      ],
+      "gpuWithoutBloomMs": 0.01988,
+      "gpuWithoutBloomSamplesMs": [
+        0.02,
+        0.02668,
+        0.01984,
+        0.0198,
+        0.02032,
+        0.0198,
+        0.01984,
+        0.02008,
+        0.0198,
+        0.01984,
+        0.02028,
+        0.02068,
+        0.0198,
+        0.01996,
+        0.01888,
+        0.01988,
+        0.01992,
+        0.01984,
+        0.01988,
+        0.01992,
+        0.0202,
+        0.01992,
+        0.01984,
+        0.01984
+      ],
+      "gpuBloomDeltaMs": 0.03696000000000001,
+      "storageMode": "hdr",
+      "lateCompiles": 0,
+      "gpuErrors": 0
+    }
+  },
+  "pageFrames": 12,
+  "heap": {
+    "before": {
+      "usedSize": 1087512,
+      "totalSize": 1835008,
+      "embedderHeapUsedSize": 373296,
+      "backingStorageSize": 2059642
+    },
+    "after": {
+      "usedSize": 1086744,
+      "totalSize": 1835008,
+      "embedderHeapUsedSize": 373200,
+      "backingStorageSize": 2059642
+    },
+    "growthBytes": -768,
+    "usedGrowthBytes": -768,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "../trace-896/engine.png",
+    "width": 896,
+    "height": 504,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 896,
+      "height": 504
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 38,
+      "bytes": 248543,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 38
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": []
+}

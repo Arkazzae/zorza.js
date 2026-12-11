@@ -1,0 +1,44 @@
+{
+  "ok": false,
+  "error": "page reported __zorza.error: EngineError: ZENRKZV (https://github.com/Arkazzae/zorza.js/blob/main/docs/reference/errors.md#zenrkzv)",
+  "page": "bench/volume/glass-quality/index.html",
+  "mode": "plain",
+  "url": "http://localhost:45315/bench/volume/glass-quality/index.html?backend=webgl2&case=churn",
+  "size": {
+    "width": 301,
+    "height": 195
+  },
+  "dpr": 1,
+  "frames": 1,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=301,195",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [
+      {
+        "target": "page",
+        "level": "error",
+        "source": "console",
+        "text": "EngineError: ZENRKZV (https://github.com/Arkazzae/zorza.js/blob/main/docs/reference/errors.md#zenrkzv)",
+        "url": "http://localhost:45315/examples/lifecycle/harness.js"
+      }
+    ],
+    "warnings": []
+  },
+  "exceptions": []
+}

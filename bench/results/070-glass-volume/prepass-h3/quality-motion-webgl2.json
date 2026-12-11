@@ -1,0 +1,499 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "bench/volume/glass-quality/index.html",
+  "mode": "plain",
+  "url": "http://localhost:34771/bench/volume/glass-quality/index.html?backend=webgl2&case=motion&hardware-resolve=1&require-physical=1",
+  "size": {
+    "width": 1440,
+    "height": 192
+  },
+  "dpr": 1,
+  "frames": 1,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=1440,192",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "readyMs": 1956,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 1,
+    "p50": 16.7,
+    "p95": 16.7,
+    "p99": 16.7,
+    "max": 16.7,
+    "mean": 16.7,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "stats": {
+    "checksDone": true,
+    "glass": {
+      "backend": "webgl2",
+      "renderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+      "gpuErrors": 0,
+      "lateCompiles": 0,
+      "probes": [
+        {
+          "paneX": 0,
+          "paneZ": -0.66,
+          "inside": {
+            "rmse": 0.40716484992375007,
+            "max": 1.2487220963392929,
+            "samples": 4680
+          },
+          "outside": {
+            "rmse": 0.40191103588800325,
+            "max": 0.6773984383480354,
+            "samples": 360
+          },
+          "insideEdge": {
+            "rmse": 0.5249996869633313,
+            "max": 1.1898636848100068,
+            "samples": 360
+          },
+          "insideRight": {
+            "rmse": 0.30575207354747774,
+            "max": 0.7396026179985711,
+            "samples": 360
+          },
+          "outsideRight": {
+            "rmse": 0.3988591942634039,
+            "max": 0.7414241281288128,
+            "samples": 360
+          },
+          "partial": {
+            "rmse": 0,
+            "max": 0,
+            "samples": 0
+          },
+          "coverage": [
+            0,
+            1,
+            1,
+            0
+          ],
+          "coverageSamples": [
+            {
+              "label": "indexed draw",
+              "samples": 4
+            },
+            {
+              "label": "colour resolve",
+              "samples": 4,
+              "resolved": true
+            }
+          ],
+          "passes": [
+            {
+              "label": "indexed draw",
+              "samples": 4
+            },
+            {
+              "label": "colour resolve",
+              "samples": 4,
+              "resolved": true
+            },
+            {
+              "label": "indexed draw",
+              "samples": 0
+            },
+            {
+              "label": "indexed draw",
+              "samples": 4
+            },
+            {
+              "label": "colour resolve",
+              "samples": 4,
+              "resolved": true
+            }
+          ],
+          "physicalPass": true,
+          "prepass": true
+        },
+        {
+          "paneX": 0.015625,
+          "paneZ": -0.24,
+          "inside": {
+            "rmse": 0.4205324900398279,
+            "max": 1.126987004961677,
+            "samples": 4680
+          },
+          "outside": {
+            "rmse": 0.39845595360005953,
+            "max": 0.8027592820705536,
+            "samples": 360
+          },
+          "insideEdge": {
+            "rmse": 0.4820926041855782,
+            "max": 0.8950563415398989,
+            "samples": 360
+          },
+          "insideRight": {
+            "rmse": 0.4398672413024081,
+            "max": 0.9712090137715848,
+            "samples": 360
+          },
+          "outsideRight": {
+            "rmse": 0.391619550051312,
+            "max": 0.7414241281288128,
+            "samples": 360
+          },
+          "partial": {
+            "rmse": 0.2993179115851206,
+            "max": 0.8027592820705536,
+            "samples": 120
+          },
+          "coverage": [
+            0.25015828472995344,
+            1,
+            0.7454042095403874,
+            0
+          ],
+          "coverageSamples": [
+            {
+              "label": "indexed draw",
+              "samples": 4
+            },
+            {
+              "label": "colour resolve",
+              "samples": 4,
+              "resolved": true
+            }
+          ],
+          "passes": [
+            {
+              "label": "indexed draw",
+              "samples": 4
+            },
+            {
+              "label": "colour resolve",
+              "samples": 4,
+              "resolved": true
+            },
+            {
+              "label": "indexed draw",
+              "samples": 0
+            },
+            {
+              "label": "indexed draw",
+              "samples": 4
+            },
+            {
+              "label": "colour resolve",
+              "samples": 4,
+              "resolved": true
+            }
+          ],
+          "physicalPass": true,
+          "prepass": true
+        },
+        {
+          "paneX": 0.026041666666666668,
+          "paneZ": 0.21,
+          "inside": {
+            "rmse": 0.33500173344924616,
+            "max": 0.8877468790900878,
+            "samples": 4680
+          },
+          "outside": {
+            "rmse": 0.4156222273499981,
+            "max": 0.9001695942505421,
+            "samples": 360
+          },
+          "insideEdge": {
+            "rmse": 0.4164224819724334,
+            "max": 1.178830509539182,
+            "samples": 360
+          },
+          "insideRight": {
+            "rmse": 0.40548623499009995,
+            "max": 1.0382888294123802,
+            "samples": 360
+          },
+          "outsideRight": {
+            "rmse": 0.3884375906880008,
+            "max": 0.6719753781696625,
+            "samples": 360
+          },
+          "partial": {
+            "rmse": 0.3892666255478148,
+            "max": 1.178830509539182,
+            "samples": 120
+          },
+          "coverage": [
+            0,
+            0.7454042095403874,
+            1,
+            0.25015828472995344
+          ],
+          "coverageSamples": [
+            {
+              "label": "indexed draw",
+              "samples": 4
+            },
+            {
+              "label": "colour resolve",
+              "samples": 4,
+              "resolved": true
+            }
+          ],
+          "passes": [
+            {
+              "label": "indexed draw",
+              "samples": 4
+            },
+            {
+              "label": "colour resolve",
+              "samples": 4,
+              "resolved": true
+            },
+            {
+              "label": "indexed draw",
+              "samples": 0
+            },
+            {
+              "label": "indexed draw",
+              "samples": 4
+            },
+            {
+              "label": "colour resolve",
+              "samples": 4,
+              "resolved": true
+            }
+          ],
+          "physicalPass": true,
+          "prepass": true
+        },
+        {
+          "paneX": 0,
+          "paneZ": 0.68,
+          "inside": {
+            "rmse": 0.35227939047047035,
+            "max": 1.1194781613190656,
+            "samples": 4680
+          },
+          "outside": {
+            "rmse": 0.40191103588800325,
+            "max": 0.6773984383480354,
+            "samples": 360
+          },
+          "insideEdge": {
+            "rmse": 0.407135308476045,
+            "max": 0.6583833350544523,
+            "samples": 360
+          },
+          "insideRight": {
+            "rmse": 0.21335710959445006,
+            "max": 0.37921727819420425,
+            "samples": 360
+          },
+          "outsideRight": {
+            "rmse": 0.3988591942634039,
+            "max": 0.7414241281288128,
+            "samples": 360
+          },
+          "partial": {
+            "rmse": 0,
+            "max": 0,
+            "samples": 0
+          },
+          "coverage": [
+            0,
+            1,
+            1,
+            0
+          ],
+          "coverageSamples": [
+            {
+              "label": "indexed draw",
+              "samples": 4
+            },
+            {
+              "label": "colour resolve",
+              "samples": 4,
+              "resolved": true
+            }
+          ],
+          "passes": [
+            {
+              "label": "indexed draw",
+              "samples": 4
+            },
+            {
+              "label": "colour resolve",
+              "samples": 4,
+              "resolved": true
+            },
+            {
+              "label": "indexed draw",
+              "samples": 0
+            },
+            {
+              "label": "indexed draw",
+              "samples": 4
+            },
+            {
+              "label": "colour resolve",
+              "samples": 4,
+              "resolved": true
+            }
+          ],
+          "physicalPass": true,
+          "prepass": true
+        },
+        {
+          "paneX": 0.020833333333333332,
+          "paneZ": 0.21,
+          "inside": {
+            "rmse": 0.33500173344924616,
+            "max": 0.8877468790900878,
+            "samples": 4680
+          },
+          "outside": {
+            "rmse": 0.4156222273499981,
+            "max": 0.9001695942505421,
+            "samples": 360
+          },
+          "insideEdge": {
+            "rmse": 0.41843691257125837,
+            "max": 0.7288887776031743,
+            "samples": 360
+          },
+          "insideRight": {
+            "rmse": 0.40548623499009995,
+            "max": 1.0382888294123802,
+            "samples": 360
+          },
+          "outsideRight": {
+            "rmse": 0.391619550051312,
+            "max": 0.7414241281288128,
+            "samples": 360
+          },
+          "partial": {
+            "rmse": 0,
+            "max": 0,
+            "samples": 0
+          },
+          "coverage": [
+            0,
+            1,
+            1,
+            0
+          ],
+          "coverageSamples": [
+            {
+              "label": "indexed draw",
+              "samples": 4
+            },
+            {
+              "label": "colour resolve",
+              "samples": 4,
+              "resolved": true
+            }
+          ],
+          "passes": [
+            {
+              "label": "indexed draw",
+              "samples": 4
+            },
+            {
+              "label": "colour resolve",
+              "samples": 4,
+              "resolved": true
+            },
+            {
+              "label": "indexed draw",
+              "samples": 0
+            },
+            {
+              "label": "indexed draw",
+              "samples": 4
+            },
+            {
+              "label": "colour resolve",
+              "samples": 4,
+              "resolved": true
+            }
+          ],
+          "physicalPass": true,
+          "prepass": true
+        }
+      ]
+    },
+    "passed": 11,
+    "failed": 0
+  },
+  "pageFrames": 12,
+  "heap": {
+    "before": {
+      "usedSize": 2769476,
+      "totalSize": 3670016,
+      "embedderHeapUsedSize": 628864,
+      "backingStorageSize": 1741053
+    },
+    "after": {
+      "usedSize": 2768380,
+      "totalSize": 3407872,
+      "embedderHeapUsedSize": 516792,
+      "backingStorageSize": 1741053
+    },
+    "growthBytes": -1096,
+    "usedGrowthBytes": -1096,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "../run-new/results/quality-motion-webgl2.png",
+    "width": 1440,
+    "height": 192,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 1440,
+      "height": 192
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 134,
+      "bytes": 1630993,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 134
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": []
+}

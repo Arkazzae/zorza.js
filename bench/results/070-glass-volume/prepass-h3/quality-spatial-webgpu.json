@@ -1,0 +1,257 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "bench/volume/glass-quality/index.html",
+  "mode": "plain",
+  "url": "http://localhost:34229/bench/volume/glass-quality/index.html?backend=webgpu&case=spatial&require-physical=1",
+  "size": {
+    "width": 1152,
+    "height": 192
+  },
+  "dpr": 1,
+  "frames": 1,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=1152,192",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "readyMs": 2333,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 1,
+    "p50": 16.6,
+    "p95": 16.6,
+    "p99": 16.6,
+    "max": 16.6,
+    "mean": 16.6,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "stats": {
+    "checksDone": true,
+    "glass": {
+      "backend": "webgpu",
+      "renderer": null,
+      "gpuErrors": 0,
+      "lateCompiles": 0,
+      "roughLod": 3.267970000576925,
+      "probes": [
+        {
+          "name": "fog only",
+          "hash": "67353b1bae93988af121a8ac9a450b2dd168e199dc0455ec649d35f09473b5c1",
+          "gradient": 0.38,
+          "rough": false,
+          "noPane": true,
+          "inside": {
+            "rmse": 0.8290366041469854,
+            "max": 1.7507958379354136,
+            "samples": 4680
+          },
+          "outside": {
+            "rmse": 1.078838011312696,
+            "max": 1.5270487067314775,
+            "samples": 360
+          },
+          "insideEdge": {
+            "rmse": 0.8052642275730233,
+            "max": 1.2640371955063756,
+            "samples": 360
+          },
+          "homogeneousSplit": {
+            "rmse": 0.8290366041469854,
+            "max": 1.7507958379354136,
+            "samples": 4680
+          },
+          "clearReference": null,
+          "physicalPass": true,
+          "fullMipChain": false,
+          "levels": []
+        },
+        {
+          "name": "clear",
+          "hash": "af391b3e37110cc221c27f4692eea3e8340a359555776df86a4b998fe42ba7b1",
+          "gradient": 0,
+          "rough": false,
+          "noPane": false,
+          "inside": {
+            "rmse": 0.7279909230311297,
+            "max": 1.4111446992662309,
+            "samples": 4680
+          },
+          "outside": {
+            "rmse": 1.076190330984545,
+            "max": 1.4940213263847113,
+            "samples": 360
+          },
+          "insideEdge": {
+            "rmse": 0.8823078186242815,
+            "max": 1.5027411133788178,
+            "samples": 360
+          },
+          "homogeneousSplit": {
+            "rmse": 0.7279909230311297,
+            "max": 1.4111446992662309,
+            "samples": 4680
+          },
+          "clearReference": null,
+          "physicalPass": true,
+          "fullMipChain": false,
+          "levels": [
+            "volume pane depth"
+          ]
+        },
+        {
+          "name": "rough",
+          "hash": "0bcbbbbffd2d1709cdf94abb54cb9299a2b146d4eadec8b3f8e7cd2e0278c9dd",
+          "gradient": 0,
+          "rough": true,
+          "noPane": false,
+          "inside": {
+            "rmse": 1.1767461208657675,
+            "max": 2.0635810255563456,
+            "samples": 4680
+          },
+          "outside": {
+            "rmse": 1.076190330984545,
+            "max": 1.4940213263847113,
+            "samples": 360
+          },
+          "insideEdge": {
+            "rmse": 1.48775321548324,
+            "max": 2.173076130688756,
+            "samples": 360
+          },
+          "homogeneousSplit": {
+            "rmse": 1.1767461208657675,
+            "max": 2.0635810255563456,
+            "samples": 4680
+          },
+          "clearReference": {
+            "rmse": 9.214648206862373,
+            "max": 12.023013656291226,
+            "samples": 4680
+          },
+          "physicalPass": true,
+          "fullMipChain": true,
+          "levels": [
+            "glass mip 1",
+            "glass mip 2",
+            "glass mip 3",
+            "glass mip 4",
+            "glass mip 5",
+            "glass mip 6",
+            "glass mip 7",
+            "glass mip 8",
+            "volume pane depth"
+          ]
+        },
+        {
+          "name": "axial gradient behind clear pane",
+          "hash": "5ec206cac40b426032b32ae499ed653af3355de68c7e6c25ee145ed8cc93923a",
+          "gradient": 0.38,
+          "rough": false,
+          "noPane": false,
+          "inside": {
+            "rmse": 0.8647844953806308,
+            "max": 1.9143459031835164,
+            "samples": 4680
+          },
+          "outside": {
+            "rmse": 1.078838011312696,
+            "max": 1.5270487067314775,
+            "samples": 360
+          },
+          "insideEdge": {
+            "rmse": 0.6170973143492702,
+            "max": 1.9843136234649421,
+            "samples": 360
+          },
+          "homogeneousSplit": {
+            "rmse": 5.908358976190884,
+            "max": 11.378214608858599,
+            "samples": 4680
+          },
+          "clearReference": null,
+          "physicalPass": true,
+          "fullMipChain": false,
+          "levels": [
+            "volume pane depth"
+          ]
+        }
+      ]
+    },
+    "passed": 18,
+    "failed": 0
+  },
+  "pageFrames": 12,
+  "heap": {
+    "before": {
+      "usedSize": 3080800,
+      "totalSize": 3932160,
+      "embedderHeapUsedSize": 544288,
+      "backingStorageSize": 1931618
+    },
+    "after": {
+      "usedSize": 3080044,
+      "totalSize": 3670016,
+      "embedderHeapUsedSize": 695480,
+      "backingStorageSize": 1931618
+    },
+    "growthBytes": -756,
+    "usedGrowthBytes": -756,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "../run-new/results/quality-spatial-webgpu.png",
+    "width": 1152,
+    "height": 192,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 1152,
+      "height": 192
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 172,
+      "bytes": 1852119,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 172
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": []
+}

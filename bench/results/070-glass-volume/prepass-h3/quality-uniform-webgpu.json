@@ -1,0 +1,240 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "bench/volume/glass-quality/index.html",
+  "mode": "plain",
+  "url": "http://localhost:38341/bench/volume/glass-quality/index.html?backend=webgpu&case=uniform",
+  "size": {
+    "width": 864,
+    "height": 192
+  },
+  "dpr": 1,
+  "frames": 1,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=864,192",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "readyMs": 2249,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 1,
+    "p50": 16.7,
+    "p95": 16.7,
+    "p99": 16.7,
+    "max": 16.7,
+    "mean": 16.7,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "stats": {
+    "checksDone": true,
+    "glass": {
+      "backend": "webgpu",
+      "renderer": null,
+      "gpuErrors": 0,
+      "lateCompiles": 0,
+      "probes": [
+        {
+          "name": "clear in front of smoke",
+          "x": -1.5,
+          "y": 0,
+          "front": 0,
+          "measured": [
+            86.99999999999946,
+            90.9999999999998,
+            97.00000000000095
+          ],
+          "expected": [
+            87.42222212758234,
+            91.42405495225151,
+            97.58884726025511
+          ],
+          "rmse": 0.48471133108931946,
+          "max": 0.5888472602551076
+        },
+        {
+          "name": "clear inside smoke",
+          "x": 0,
+          "y": 0,
+          "front": 0.99,
+          "measured": [
+            155.00000000000114,
+            126.00000000000117,
+            110.00000000000004
+          ],
+          "expected": [
+            155.2980025015629,
+            125.68917740716896,
+            111.13068371150757
+          ],
+          "rmse": 0.6985370022698647,
+          "max": 1.1306837115075723
+        },
+        {
+          "name": "clear behind smoke",
+          "x": 1.5,
+          "y": 0,
+          "front": 2,
+          "measured": [
+            180.00000000000003,
+            140.0000000000001,
+            117.99999999999952
+          ],
+          "expected": [
+            180.57169802988903,
+            140.57621313570314,
+            117.89345977840077
+          ],
+          "rmse": 0.4726559827028073,
+          "max": 0.5762131357031421
+        },
+        {
+          "name": "rough in front of smoke",
+          "x": -1.5,
+          "y": 0,
+          "front": 0,
+          "measured": [
+            86.99999999999946,
+            90.9999999999998,
+            97.00000000000095
+          ],
+          "expected": [
+            87.42222212758234,
+            91.42405495225151,
+            97.58884726025511
+          ],
+          "rmse": 0.48471133108931946,
+          "max": 0.5888472602551076
+        },
+        {
+          "name": "rough inside smoke",
+          "x": 0,
+          "y": 0,
+          "front": 0.99,
+          "measured": [
+            155.00000000000114,
+            126.00000000000117,
+            110.00000000000004
+          ],
+          "expected": [
+            155.2980025015629,
+            125.68917740716896,
+            111.13068371150757
+          ],
+          "rmse": 0.6985370022698647,
+          "max": 1.1306837115075723
+        },
+        {
+          "name": "rough behind smoke",
+          "x": 1.5,
+          "y": 0,
+          "front": 2,
+          "measured": [
+            180.00000000000003,
+            140.0000000000001,
+            117.99999999999952
+          ],
+          "expected": [
+            180.57169802988903,
+            140.57621313570314,
+            117.89345977840077
+          ],
+          "rmse": 0.4726559827028073,
+          "max": 0.5762131357031421
+        },
+        {
+          "name": "glasshouse front in mist",
+          "x": 0,
+          "y": 0,
+          "front": 0.29,
+          "measured": [
+            117.99999999999952,
+            105.00000000000074,
+            102.00000000000037
+          ],
+          "expected": [
+            117.43583850060233,
+            105.24619816592188,
+            102.67111639000439
+          ],
+          "rmse": 0.5257657727031595,
+          "max": 0.6711163900043857
+        }
+      ]
+    },
+    "passed": 9,
+    "failed": 0
+  },
+  "pageFrames": 12,
+  "heap": {
+    "before": {
+      "usedSize": 2949508,
+      "totalSize": 3407872,
+      "embedderHeapUsedSize": 544048,
+      "backingStorageSize": 1931578
+    },
+    "after": {
+      "usedSize": 2948776,
+      "totalSize": 3670016,
+      "embedderHeapUsedSize": 705064,
+      "backingStorageSize": 1931578
+    },
+    "growthBytes": -732,
+    "usedGrowthBytes": -732,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "../run-new/results/quality-uniform-webgpu.png",
+    "width": 864,
+    "height": 192,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 864,
+      "height": 192
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 172,
+      "bytes": 1852119,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 172
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": []
+}

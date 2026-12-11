@@ -42,3 +42,15 @@ The Zorza byte counts follow from the full-size HDR scene and four half-resoluti
 The same h3 source revision passed the 224 × 112 capture fixture on WebGPU HDR, WebGL 2 HDR and forced WebGL 2 SDR. All three restored the exact disabled pixels and target bytes and returned an exact match between direct capture and the rendered target. With bloom enabled, HDR screenshots differed by at most one unit per display channel across backends. Both HDR paths had plain, palette and shape halo peaks of 94, 154 and 87. Forced SDR produced 0, 76 and 49 in those probes. All three had nine enabled passes, six at radius zero, zero late compiles and zero GPU errors. [WebGPU report](070-m7-bloom/h3-8f914a51/parity-webgpu.json) · [WebGL 2 HDR report](070-m7-bloom/h3-8f914a51/parity-webgl2.json) · [WebGL 2 SDR report](070-m7-bloom/h3-8f914a51/parity-sdr.json)
 
 [WebGPU HDR frame](070-m7-bloom/h3-8f914a51/parity-webgpu.png) · [WebGL 2 HDR frame](070-m7-bloom/h3-8f914a51/parity-webgl2.png) · [WebGL 2 SDR frame](070-m7-bloom/h3-8f914a51/parity-sdr.png)
+
+## Follow-up at `c6348fbb`
+
+Three h3 groups completed with PixiJS 8.22.0 and RDNA 4 hardware. Each group contains one launch per native control (A–D) and one PixiJS launch. The table gives the enabled draw in milliseconds at matched luminance.
+
+| Backend and size | Zorza A | Native controls, min–max | PixiJS |
+| --- | ---: | ---: | ---: |
+| [WebGPU 448 × 252](070-m7-bloom/h3-c6348fbb/bloom448-webgpu-r1.json) | 0.04200 | 0.04164–0.04832 | 0.04136 |
+| [WebGPU 896 × 504](070-m7-bloom/h3-c6348fbb/bloom896-webgpu-r1.json) | 0.05780 | 0.05780–0.06092 | 0.07236 |
+| [WebGL 2 448 × 252](070-m7-bloom/h3-c6348fbb/bloom448-webgl2-r1.json) | 0.04112 | 0.04072–0.04112 | 0.05152 |
+
+At 448 × 252 on WebGPU the 0.64 µs difference is smaller than the 6.68 µs range of the native controls. All three comparisons require more repetitions for a verdict. Separate WebGL 2 draw traces completed for both renderers at both sizes. [448 × 252 traces](070-m7-bloom/h3-c6348fbb/webgl2-draw-448/) · [896 × 504 traces](070-m7-bloom/h3-c6348fbb/webgl2-draw-896/)

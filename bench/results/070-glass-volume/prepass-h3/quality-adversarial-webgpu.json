@@ -1,0 +1,245 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "bench/volume/glass-quality/index.html",
+  "mode": "plain",
+  "url": "http://localhost:38429/bench/volume/glass-quality/index.html?backend=webgpu&case=adversarial",
+  "size": {
+    "width": 1152,
+    "height": 192
+  },
+  "dpr": 1,
+  "frames": 1,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=1152,192",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "readyMs": 2237,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 1,
+    "p50": 16.7,
+    "p95": 16.7,
+    "p99": 16.7,
+    "max": 16.7,
+    "mean": 16.7,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "stats": {
+    "checksDone": true,
+    "glass": {
+      "backend": "webgpu",
+      "renderer": null,
+      "gpuErrors": 0,
+      "lateCompiles": 0,
+      "roughLod": 3.267970000576925,
+      "probes": [
+        {
+          "name": "reversed axial gradient",
+          "hash": "1c955731c9ae50491f273a40a82ec599fa25cdb4fdcad92d64ad5a9da161ba76",
+          "gradient": -0.38,
+          "rough": false,
+          "noPane": false,
+          "inside": {
+            "rmse": 0.8222961631621819,
+            "max": 2.166094097483267,
+            "samples": 4680
+          },
+          "outside": {
+            "rmse": 1.076190330984545,
+            "max": 1.4940213263847113,
+            "samples": 360
+          },
+          "insideEdge": {
+            "rmse": 0.8001679706178371,
+            "max": 1.6393450790173745,
+            "samples": 360
+          },
+          "homogeneousSplit": {
+            "rmse": 8.75329722386399,
+            "max": 16.542354955466266,
+            "samples": 4680
+          },
+          "clearReference": null,
+          "physicalPass": true,
+          "fullMipChain": false,
+          "levels": [
+            "volume pane depth"
+          ]
+        },
+        {
+          "name": "nonlinear conflicting centroid",
+          "hash": "41b5f1d981f06538ddf5d20fce533662416f6731ab4cc596a617d197199633e8",
+          "gradient": 0,
+          "rough": false,
+          "noPane": false,
+          "inside": {
+            "rmse": 0.9916645510491359,
+            "max": 3.8042061925096533,
+            "samples": 4680
+          },
+          "outside": {
+            "rmse": 1.0371967238124964,
+            "max": 1.5839421904961455,
+            "samples": 360
+          },
+          "insideEdge": {
+            "rmse": 0.9774470894807907,
+            "max": 2.674616779408268,
+            "samples": 360
+          },
+          "homogeneousSplit": {
+            "rmse": 1.6296156480221615,
+            "max": 3.9664840665747505,
+            "samples": 4680
+          },
+          "clearReference": null,
+          "physicalPass": true,
+          "fullMipChain": false,
+          "levels": [
+            "volume pane depth"
+          ]
+        },
+        {
+          "name": "nonlinear reversed ordering",
+          "hash": "424870232fd368fa85284747324df06de6224a19845d056d455b4cb0cd071792",
+          "gradient": 0,
+          "rough": false,
+          "noPane": false,
+          "inside": {
+            "rmse": 0.8354486793463621,
+            "max": 2.146802924622804,
+            "samples": 4680
+          },
+          "outside": {
+            "rmse": 1.017216763665833,
+            "max": 1.5448369433360938,
+            "samples": 360
+          },
+          "insideEdge": {
+            "rmse": 1.070706397127335,
+            "max": 1.962695185350995,
+            "samples": 360
+          },
+          "homogeneousSplit": {
+            "rmse": 1.0782012337375957,
+            "max": 3.158997618481152,
+            "samples": 4680
+          },
+          "clearReference": null,
+          "physicalPass": true,
+          "fullMipChain": false,
+          "levels": [
+            "volume pane depth"
+          ]
+        },
+        {
+          "name": "two overlapping axial fields",
+          "hash": "19bde7056d0865e76dd83d728eb39167e35c8cdb81704dad3a1cfd87b1b1311a",
+          "gradient": 0.38,
+          "rough": false,
+          "noPane": false,
+          "inside": {
+            "rmse": 6.967543984160275,
+            "max": 12.407913696390864,
+            "samples": 4680
+          },
+          "outside": {
+            "rmse": 0.880915006987326,
+            "max": 0.9743930108703012,
+            "samples": 360
+          },
+          "insideEdge": {
+            "rmse": 7.912845908855608,
+            "max": 12.602143180130014,
+            "samples": 360
+          },
+          "homogeneousSplit": {
+            "rmse": 0.7456060835075206,
+            "max": 1.697301892877789,
+            "samples": 4680
+          },
+          "clearReference": null,
+          "physicalPass": false,
+          "fullMipChain": false,
+          "levels": []
+        }
+      ]
+    },
+    "passed": 13,
+    "failed": 0
+  },
+  "pageFrames": 12,
+  "heap": {
+    "before": {
+      "usedSize": 3066640,
+      "totalSize": 3932160,
+      "embedderHeapUsedSize": 752184,
+      "backingStorageSize": 1928946
+    },
+    "after": {
+      "usedSize": 3065544,
+      "totalSize": 3670016,
+      "embedderHeapUsedSize": 544192,
+      "backingStorageSize": 1928946
+    },
+    "growthBytes": -1096,
+    "usedGrowthBytes": -1096,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "../run-new/results/quality-adversarial-webgpu.png",
+    "width": 1152,
+    "height": 192,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 1152,
+      "height": 192
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 172,
+      "bytes": 1852119,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 172
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": []
+}
