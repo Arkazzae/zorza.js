@@ -101,6 +101,7 @@ function hitsBox(boxes: Float64Array, box: number, x: number, y: number, z: numb
 /** Reusable closest-hit traversal. Rigid transforms preserve the distance along the ray. */
 export class DiffuseRayQuery {
   readonly #stack = new Int32Array(64);
+  readonly #localRay = new Float64Array(7);
   distance = Infinity;
   triangle = -1;
   mesh = -1;
@@ -124,7 +125,10 @@ export class DiffuseRayQuery {
         localDz = r[2] * dx + r[5] * dy + r[8] * dz;
       }
       if (!hitsBox(item.tree.nodeBox, 0, localX, localY, localZ, localDx, localDy, localDz, minimum, this.distance)) continue;
-      const hit = this.#visit(item, localX, localY, localZ, localDx, localDy, localDz, minimum, any);
+      const local = this.#localRay;
+      local[0] = localX; local[1] = localY; local[2] = localZ;
+      local[3] = localDx; local[4] = localDy; local[5] = localDz; local[6] = minimum;
+      const hit = this.#visit(item, local, any);
       if (hit) {
         this.mesh = index;
         if (any) return true;
@@ -133,8 +137,8 @@ export class DiffuseRayQuery {
     return this.mesh !== -1;
   }
 
-  #visit(mesh: DiffuseMesh, x: number, y: number, z: number, dx: number, dy: number, dz: number,
-    minimum: number, any: boolean): boolean {
+  #visit(mesh: DiffuseMesh, local: Float64Array, any: boolean): boolean {
+    const x = local[0], y = local[1], z = local[2], dx = local[3], dy = local[4], dz = local[5], minimum = local[6];
     const { nodeBox, nodeA, nodeB, triOrder } = mesh.tree, { triangles } = mesh, stack = this.#stack;
     let size = 1, found = false;
     stack[0] = 0;
