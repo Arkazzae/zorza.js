@@ -1,0 +1,422 @@
+{
+  "host": {
+    "platform": "linux",
+    "architecture": "x64",
+    "systemRelease": "6.8.0-142-generic",
+    "cpu": "AMD Ryzen 9 9900X 12-Core Processor",
+    "node": "v26.13.0"
+  },
+  "releaseQualified": false,
+  "gridSize": [
+    13,
+    6,
+    9
+  ],
+  "runtimeRays": 128,
+  "referenceRays": 1024,
+  "budget": 72,
+  "initialBuildMs": 0.8702239999999932,
+  "initialBakeMs": 35.09211500000001,
+  "updateMedianMs": 3.082793000000038,
+  "updateMaxMs": 3.7917700000000423,
+  "probePayloadBytes": 84240,
+  "scenes": [
+    {
+      "name": "red open",
+      "referenceBuildAndSolveMs": 213.38410800000003,
+      "irrRmse": 0.011711012558422192,
+      "momentRmse": 0.0172590710107032,
+      "samples": []
+    },
+    {
+      "name": "red partition",
+      "referenceBuildAndSolveMs": 238.41195399999998,
+      "irrRmse": 0.009509415556814456,
+      "momentRmse": 0.01584000954978648,
+      "samples": [
+        {
+          "start": 0,
+          "count": 72,
+          "complete": false,
+          "rays": 9216,
+          "ms": 2.643583999999919
+        },
+        {
+          "start": 72,
+          "count": 72,
+          "complete": false,
+          "rays": 12022,
+          "ms": 3.7487489999999752
+        },
+        {
+          "start": 144,
+          "count": 72,
+          "complete": false,
+          "rays": 11379,
+          "ms": 3.5380640000000767
+        },
+        {
+          "start": 216,
+          "count": 72,
+          "complete": false,
+          "rays": 10894,
+          "ms": 3.443495999999982
+        },
+        {
+          "start": 288,
+          "count": 72,
+          "complete": false,
+          "rays": 10623,
+          "ms": 3.397750999999971
+        },
+        {
+          "start": 360,
+          "count": 72,
+          "complete": false,
+          "rays": 10363,
+          "ms": 3.31910199999993
+        },
+        {
+          "start": 432,
+          "count": 72,
+          "complete": false,
+          "rays": 10109,
+          "ms": 3.237790000000018
+        },
+        {
+          "start": 504,
+          "count": 72,
+          "complete": false,
+          "rays": 10003,
+          "ms": 3.0456590000000006
+        },
+        {
+          "start": 576,
+          "count": 72,
+          "complete": false,
+          "rays": 9762,
+          "ms": 2.886710999999991
+        },
+        {
+          "start": 648,
+          "count": 54,
+          "complete": true,
+          "rays": 7251,
+          "ms": 2.0781130000000303
+        }
+      ]
+    },
+    {
+      "name": "red shutter",
+      "referenceBuildAndSolveMs": 243.10247300000003,
+      "irrRmse": 0.007293158613534181,
+      "momentRmse": 0.015317276861662555,
+      "samples": [
+        {
+          "start": 0,
+          "count": 72,
+          "complete": false,
+          "rays": 9216,
+          "ms": 2.604159999999979
+        },
+        {
+          "start": 72,
+          "count": 72,
+          "complete": false,
+          "rays": 11813,
+          "ms": 3.7917700000000423
+        },
+        {
+          "start": 144,
+          "count": 72,
+          "complete": false,
+          "rays": 11028,
+          "ms": 3.6820539999999937
+        },
+        {
+          "start": 216,
+          "count": 72,
+          "complete": false,
+          "rays": 10583,
+          "ms": 3.6252379999999675
+        },
+        {
+          "start": 288,
+          "count": 72,
+          "complete": false,
+          "rays": 10297,
+          "ms": 3.5955209999999624
+        },
+        {
+          "start": 360,
+          "count": 72,
+          "complete": false,
+          "rays": 10108,
+          "ms": 3.509068999999954
+        },
+        {
+          "start": 432,
+          "count": 72,
+          "complete": false,
+          "rays": 9874,
+          "ms": 3.454086000000075
+        },
+        {
+          "start": 504,
+          "count": 72,
+          "complete": false,
+          "rays": 9801,
+          "ms": 3.2272100000000137
+        },
+        {
+          "start": 576,
+          "count": 72,
+          "complete": false,
+          "rays": 9599,
+          "ms": 3.034778000000074
+        },
+        {
+          "start": 648,
+          "count": 54,
+          "complete": true,
+          "rays": 7141,
+          "ms": 2.166468000000009
+        }
+      ]
+    },
+    {
+      "name": "blue partition",
+      "referenceBuildAndSolveMs": 233.16141700000003,
+      "irrRmse": 0.008974764756812394,
+      "momentRmse": 0.01584000954978648,
+      "samples": [
+        {
+          "start": 0,
+          "count": 72,
+          "complete": false,
+          "rays": 9216,
+          "ms": 2.552539999999908
+        },
+        {
+          "start": 72,
+          "count": 72,
+          "complete": false,
+          "rays": 11975,
+          "ms": 3.7687579999999343
+        },
+        {
+          "start": 144,
+          "count": 72,
+          "complete": false,
+          "rays": 11297,
+          "ms": 3.536923999999999
+        },
+        {
+          "start": 216,
+          "count": 72,
+          "complete": false,
+          "rays": 10946,
+          "ms": 3.447987000000012
+        },
+        {
+          "start": 288,
+          "count": 72,
+          "complete": false,
+          "rays": 10555,
+          "ms": 3.395658999999796
+        },
+        {
+          "start": 360,
+          "count": 72,
+          "complete": false,
+          "rays": 10398,
+          "ms": 3.3309179999998832
+        },
+        {
+          "start": 432,
+          "count": 72,
+          "complete": false,
+          "rays": 10117,
+          "ms": 3.244086000000152
+        },
+        {
+          "start": 504,
+          "count": 72,
+          "complete": false,
+          "rays": 10028,
+          "ms": 3.061121999999841
+        },
+        {
+          "start": 576,
+          "count": 72,
+          "complete": false,
+          "rays": 9821,
+          "ms": 2.8880779999999504
+        },
+        {
+          "start": 648,
+          "count": 54,
+          "complete": true,
+          "rays": 7273,
+          "ms": 2.071239000000105
+        }
+      ]
+    },
+    {
+      "name": "blue open",
+      "referenceBuildAndSolveMs": 211.5756940000001,
+      "irrRmse": 0.01164466675296737,
+      "momentRmse": 0.0172590710107032,
+      "samples": [
+        {
+          "start": 0,
+          "count": 72,
+          "complete": false,
+          "rays": 9216,
+          "ms": 2.594949999999926
+        },
+        {
+          "start": 72,
+          "count": 72,
+          "complete": false,
+          "rays": 12323,
+          "ms": 3.4403830000001108
+        },
+        {
+          "start": 144,
+          "count": 72,
+          "complete": false,
+          "rays": 11806,
+          "ms": 3.2413299999998344
+        },
+        {
+          "start": 216,
+          "count": 72,
+          "complete": false,
+          "rays": 11398,
+          "ms": 3.1024099999999635
+        },
+        {
+          "start": 288,
+          "count": 72,
+          "complete": false,
+          "rays": 11028,
+          "ms": 3.013774000000012
+        },
+        {
+          "start": 360,
+          "count": 72,
+          "complete": false,
+          "rays": 10758,
+          "ms": 2.980871999999863
+        },
+        {
+          "start": 432,
+          "count": 72,
+          "complete": false,
+          "rays": 10506,
+          "ms": 2.8462509999999384
+        },
+        {
+          "start": 504,
+          "count": 72,
+          "complete": false,
+          "rays": 10332,
+          "ms": 2.651947000000064
+        },
+        {
+          "start": 576,
+          "count": 72,
+          "complete": false,
+          "rays": 10138,
+          "ms": 2.458033999999998
+        },
+        {
+          "start": 648,
+          "count": 54,
+          "complete": true,
+          "rays": 7481,
+          "ms": 1.80996899999991
+        }
+      ]
+    },
+    {
+      "name": "red restored",
+      "referenceBuildAndSolveMs": 209.49821199999997,
+      "irrRmse": 0.011711012558422192,
+      "momentRmse": 0.0172590710107032,
+      "samples": [
+        {
+          "start": 0,
+          "count": 72,
+          "complete": false,
+          "rays": 9216,
+          "ms": 2.5923649999999725
+        },
+        {
+          "start": 72,
+          "count": 72,
+          "complete": false,
+          "rays": 12376,
+          "ms": 3.4270980000001146
+        },
+        {
+          "start": 144,
+          "count": 72,
+          "complete": false,
+          "rays": 11877,
+          "ms": 3.2217030000001614
+        },
+        {
+          "start": 216,
+          "count": 72,
+          "complete": false,
+          "rays": 11355,
+          "ms": 3.082793000000038
+        },
+        {
+          "start": 288,
+          "count": 72,
+          "complete": false,
+          "rays": 11088,
+          "ms": 3.001731999999947
+        },
+        {
+          "start": 360,
+          "count": 72,
+          "complete": false,
+          "rays": 10708,
+          "ms": 2.9550440000000435
+        },
+        {
+          "start": 432,
+          "count": 72,
+          "complete": false,
+          "rays": 10483,
+          "ms": 2.8151920000000246
+        },
+        {
+          "start": 504,
+          "count": 72,
+          "complete": false,
+          "rays": 10313,
+          "ms": 2.620677999999998
+        },
+        {
+          "start": 576,
+          "count": 72,
+          "complete": false,
+          "rays": 10092,
+          "ms": 2.4939600000000155
+        },
+        {
+          "start": 648,
+          "count": 54,
+          "complete": true,
+          "rays": 7465,
+          "ms": 1.8001910000000407
+        }
+      ]
+    }
+  ]
+}

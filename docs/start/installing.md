@@ -36,6 +36,7 @@ The package has no dependencies and no install scripts. It ships compiled ES mod
 | `zorzajs/physics2d` | `World2D`, circles and convex polygons, contacts, sensors, queries and snapshots. [2D physics](../reference/api/physics2d.md) | No |
 | `zorzajs/asset` | Streaming and buffer `.bin` pack reader alone | No |
 | `zorzajs/geometry` | Primitives (`box`, `sphere`, ...), curves, `createModel`, `buildMesh`, `buildMeshes` | No |
+| `zorzajs/gi` | CPU diffuse-light producer for world-space irradiance grids. [Diffuse GI](../guides/global-illumination.md) | No |
 | `zorzajs/core` | Allocation-free math (`vec2`, `vec3`, `vec4`, `quat`, `mat4`, `mat34`, `aabb`, `ray`, `color`, `scalar`) and `EngineError` | No |
 
 ```ts
