@@ -3,10 +3,12 @@ import * as THREE from 'three/webgpu';
 import { createGIRenderer, DDGIVolume } from '@pmndrs/gi/three';
 import { fail, harness, readCanvas } from '../../examples/lifecycle/harness.ts';
 import { reference } from './reference.ts';
+import { measureMotion } from './motion.ts';
 import { boxesFor, cameraHeight, cameraY, gridBounds, gridSize, probes, room, states } from './rig.ts';
 
 const args = new URLSearchParams(location.search);
-const width = 384, height = 288, raysPerProbe = 128, updateBudget = 72;
+const width = 384, height = 288, raysPerProbe = Number(args.get('rays') ?? 128), updateBudget = 72;
+if (![128, 256, 512].includes(raysPerProbe)) throw new Error('Expected 128, 256 or 512 rays per probe');
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
 const percentile = (values, p) => values.slice().sort((a, b) => a - b)[Math.ceil(p * values.length) - 1] ?? null;
 const linear = code => code <= 10.31475 ? code / 3294.6 : ((code / 255 + 0.055) / 1.055) ** 2.4;
@@ -138,6 +140,9 @@ async function main() {
     outcomes.push({ name: state.name, rgb, expected, observedIndirect, error, wallMs, settledFrame, frames });
   }
   const giTiming = await timing(volume.threeGI, volume.platform);
+  const motion = args.has('formal') ? await measureMotion(state => apply(state, volume.threeGI),
+    () => renderer.render(scene, camera), () => device.queue.onSubmittedWorkDone(),
+    () => sample(readCanvas(renderer.domElement))) : undefined;
   const stats = volume.platform?.stats;
   const snapshot = document.createElement('canvas');
   snapshot.width = width;
@@ -145,7 +150,7 @@ async function main() {
   snapshot.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(picture), width, height), 0, 0);
   renderer.domElement.replaceWith(snapshot);
   harness.stats.gi = { engine: 'pmndrs/gi', three: THREE.REVISION, adapter: adapter.info, raysPerProbe, updateBudget, size: gridSize,
-    coldBuildMs, direct, outcomes, directTiming, giTiming, platform: stats };
+    coldBuildMs, direct, outcomes, directTiming, giTiming, motion, platform: stats };
   volume.dispose();
   for (const mesh of meshes) { mesh.geometry.dispose(); mesh.material.dispose(); }
   renderer.dispose();

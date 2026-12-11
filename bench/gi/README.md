@@ -36,7 +36,7 @@ node -p "require('$work/ddgi/node_modules/three/package.json').version"
 mkdir -p "$work/comparison/node_modules/@pmndrs"
 ln -s "$work/ddgi/packages/gi" "$work/comparison/node_modules/@pmndrs/gi"
 ln -s "$work/ddgi/node_modules/three" "$work/comparison/node_modules/three"
-cp bench/gi/{pmndrs.mjs,rig.ts,reference.ts} "$work/comparison/bench/gi/"
+cp bench/gi/{pmndrs.mjs,rig.ts,reference.ts,motion.ts} "$work/comparison/bench/gi/"
 cp examples/lifecycle/harness.ts "$work/comparison/examples/lifecycle/"
 sed 's#./pmndrs.mjs#./bench/gi/pmndrs.mjs#' bench/gi/pmndrs.html > "$work/comparison/index.html"
 (cd "$work/comparison" && "$work/ddgi/node_modules/.bin/vite" build --base ./)
@@ -45,7 +45,7 @@ node tools/shot.ts --root "$work/comparison/dist" --mode plain --size 384x288 \
 node bench/gi/compare.ts "$work/webgpu.json" "$work/ddgi.json"
 ```
 
-The eligibility check requires both direct-only and sealed receiver patches to be at most 3 codes per sRGB channel, a per-state difference of at most 0.005 in linear RGB RMS error, and the same launch telemetry checks as the browser feature gates. A passing pair still requires independent A/A calibration and counterbalanced clean runs for release qualification. The Linux diagnostic below did not supply an eligible pair.
+The eligibility check requires both direct-only and sealed receiver patches to be at most 3 codes per sRGB channel, per-state linear RGB RMS error of at most 0.02 against the reference and between paired receiver patches, a difference of at most 0.005 between the two engines’ reference errors, and the same launch telemetry checks as the browser feature gates. Use the formal runner below for independent A/A calibration and clean counterbalanced runs. The Linux diagnostic below did not supply an eligible pair.
 
 ## Supplemental Linux hardware results
 
@@ -69,3 +69,22 @@ The speedball showcase uses a coloured court and moving ball pool to expose boun
 ## Mac installed correctness
 
 The `5351772` tarball passed all 13 room checks under Chrome 158.0.8127.36 on Apple M5, using the native Apple Metal WebGPU adapter and ANGLE Metal for WebGL 2. Both lanes had zero late pipeline compilations and zero GPU errors. The run used Chromium's new headless mode, default hardware options and DPR 1. Timed sections were disabled. [Mac hardware reports](../results/070-gi-room)
+
+## Formal M5 collection
+
+Use a clean candidate checkout with dependencies installed. On the Apple M5, finish any competing timing queue and connect AC before collection. Build the production tarball and pinned comparator before quiet launch monitoring begins.
+
+```sh
+bash bench/gi/prepare-formal.sh /path/to/new/gi-work
+node bench/gi/formal.ts --work /path/to/new/gi-work --out /path/to/gi-results
+```
+
+The runner pins both built sites, the candidate revision, the host and the browser setup. It requires the same hardware adapter and browser flags throughout. Use `--rays 128|256|512` to select an agreed ray count before launch. The default is 128. Use a separate result directory for a different preset. Use `--quiet-wait` to extend the time allowed for a quiet opportunity before each launch.
+
+The first candidate/comparator pair checks that the chosen preset is eligible. The full schedule has five A/B candidate calibration pairs, nine independent C/D candidate validation pairs, and nine candidate/comparator pairs including that first pair. Launch order alternates within each series. Each sample has an independent browser process and is checked for clean machine telemetry. Every pair must individually pass the room checks, and its per-state linear RGB RMS difference must fit the paired limit. This also applies to the rendered pixels from the timed scene. The archived reports contain the raw checks even when the pair is ineligible.
+
+The dynamic workload runs all five room transitions after warmup. Each transition submits 60 capped frames. The timer includes geometry and light invalidation at the first frame, CPU tracing and probe uploads when needed, backend render submission, and completion of the GPU queue after each frame. This includes the comparator's submitted DDGI work. The queue fence measures complete service time while excluding time waiting for the next RAF. Capped frame interval p99, worst first-frame service time and wall time through each transition are recorded separately. Pixel readback runs in an extra untimed validation frame. The raw report also retains the direct-only measurements and the diagnostic visible-response trace.
+
+The shared five-percent-minimum paired sign gate calibrates each metric and checks the independent first five and all nine C/D pairs. A pass requires a paired improvement in total service time and no regression outside the validated margin in capped p99 or first-frame service time. An incomplete control or a quality or health failure yields no timing win. Repeat the command with the same inputs to resume a partial run. The runner retains completed pairs, including the first clean quality failure, and reruns the incomplete pair while keeping its earlier attempts. If the runner was interrupted and its browser children have exited, remove a stale `active.lock` before resuming.
+
+A single 128-ray Linux hardware smoke exercised the new queue-fenced browser path with installed candidate `5351772` and the pinned comparator. Both completed the five motion transitions and returned the expected sealed pixels. The three red states missed the matched-quality band in both the diagnostic and timed samples, so the runner stopped before collecting controls or issuing a timing decision.
