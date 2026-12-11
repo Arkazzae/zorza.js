@@ -128,3 +128,50 @@ test('shadows need matched Three.js quality for a release verdict and WebGL repo
     { collection: 'complete', eligibility: 'not-validated', verdict: 'hold' });
   assert.equal(qualificationDisposition(row, 0, report), null);
 });
+
+test('3D row checkpoint survives archived partial rows and a later failed preflight', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'zorza-qualify-render-checkpoint-'));
+  try {
+    const directory = join(temp, 'progress');
+    const render = join(temp, 'render');
+    const raw = join(render, 'raw', 'runs.json');
+    const shots = join(render, 'shots');
+    const row: QualificationRow = { id: 'r1-static10k', args: ['tools/bench.ts', '--strict', '--macos-release', '--scenes', 'static10k'],
+      report: join(render, 'report.json'), kind: 'capture' };
+    const stable = join(directory, 'r1-static10k.checkpoint.json');
+    let attempts = 0;
+    let queuePin: string | undefined;
+    const run = () => {
+      const stop = join(temp, `stop-${attempts + 1}`);
+      return runQualification([row], directory, { revision: 'same' }, Infinity, () => {}, async (argv) => {
+        attempts++;
+        assert.equal(argv[argv.indexOf('--stop-file') + 1], stop);
+        assert.equal(argv[argv.indexOf('--checkpoint') + 1], stable);
+        const pin = argv[argv.indexOf('--checkpoint-queue-pin') + 1];
+        queuePin ??= pin;
+        assert.equal(pin, queuePin);
+        if (attempts === 1) {
+          await mkdir(join(render, 'raw'), { recursive: true });
+          await mkdir(shots, { recursive: true });
+          await writeFile(raw, '[]');
+          await writeFile(join(shots, 'rep-0.png'), 'shot bytes');
+          await writeFile(stable, 'durable complete prefix');
+          return 2;
+        }
+        assert.equal(await readFile(stable, 'utf8'), 'durable complete prefix');
+        assert.equal(await readFile(join(shots, 'rep-0.png'), 'utf8'), 'shot bytes');
+        await assert.rejects(readFile(raw, 'utf8'), /ENOENT/);
+        if (attempts === 2) return 2;
+        await mkdir(join(render, 'raw'), { recursive: true });
+        await writeFile(raw, '[]');
+        await writeFile(row.report, '{}');
+        return 0;
+      }, join(directory, 'active.lock'), 300, stop);
+    };
+    await assert.rejects(run, /stopped before a complete result/);
+    await assert.rejects(run, /stopped before a complete result/);
+    await run();
+    const recorded = JSON.parse(await readFile(join(directory, 'progress.json'), 'utf8'));
+    assert.equal(typeof recorded.completed[row.id].files[stable], 'string');
+  } finally { await rm(temp, { recursive: true, force: true }); }
+});

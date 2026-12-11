@@ -32,10 +32,10 @@
 // See bench/README.md for the methodology and every fairness decision.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
-import { cpus, loadavg, tmpdir, totalmem } from 'node:os';
+import { cpus, hostname, loadavg, release, tmpdir, totalmem } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -53,8 +53,10 @@ import {
   hasMacLoadTelemetry, linuxDirtyReasons, measureQuietMachine, powerLimits, startLinuxProbe, trackMachine, workingSmClocks,
   type LaunchMachine, type ProbePhase, type SmClocks,
 } from './bench/machine.ts';
+import { completeFrameMetrics, hashArtifact, hashServedTree, openRenderCheckpoint, type RenderCell } from './bench/render-checkpoint.ts';
+import { verifyReleaseVendors } from './bench/release-070-vendors.ts';
 import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench/trees.ts';
-import { chromeFlagsFor, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, zorzaBackendParams } from './bench/engines.ts';
+import { chromeFlagsFor, isGlEngine, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, zorzaBackendParams } from './bench/engines.ts';
 import { build } from './build.ts';
 import { connectToChrome, type Cdp } from './cdp.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
@@ -206,10 +208,14 @@ function dirtyReasons(r: Run, best: Best, strict = Boolean(r.strictReference), m
 }
 
 /** Wait with Chrome closed so background work can finish before calibration or retry. */
-async function waitForQuiet(seconds: number, sampleSeconds: number, note: (message: string) => void): Promise<Awaited<ReturnType<typeof measureQuietMachine>>> {
+async function waitForQuiet(seconds: number, sampleSeconds: number, note: (message: string) => void,
+  checkStop?: () => void,
+): Promise<Awaited<ReturnType<typeof measureQuietMachine>>> {
   const deadline = performance.now() + seconds * 1000;
   for (;;) {
+    checkStop?.();
     const state = await measureQuietMachine(sampleSeconds, CLEAN);
+    checkStop?.();
     if (state.quiet) return state;
     const reason = state.reasons.join('; ');
     if (performance.now() >= deadline) throw new StopRun(`--strict: the machine did not become quiet within ${seconds} s: ${reason}`);
@@ -501,13 +507,8 @@ async function waitForLaunch(command: string | undefined): Promise<void> {
   }
 }
 
-/** `engine`: the row this browser runs, whose Chrome flags may differ (bench/engines.ts chromeFlagsFor). */
-async function launchChrome(width: number, height: number, uncapped: boolean, beforeSpawn?: () => Promise<void>, engine?: string): Promise<Browser> {
-  await waitForLaunch(launchOptions.when);
-  await beforeSpawn?.();
-  const profile = await mkdtemp(join(tmpdir(), 'zorza-bench-'));
-  ourProfiles.add(profile);
-  const flags = [
+function browserFlags(width: number, height: number, uncapped: boolean, engine?: string): string[] {
+  return [
     ...(CHROME_HEADLESS ? ['--headless=new'] : []), `--window-size=${width},${height}`, '--force-device-scale-factor=1', '--hide-scrollbars', '--mute-audio',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
     // Unquantised WebGPU timestamps (otherwise rounded to 100 µs); no other effect on rendering.
@@ -515,6 +516,15 @@ async function launchChrome(width: number, height: number, uncapped: boolean, be
     ...(uncapped ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []),
     ...chromeFlagsFor(engine, CHROME_FLAGS, process.platform),
   ];
+}
+
+/** `engine`: the row this browser runs, whose Chrome flags may differ (bench/engines.ts chromeFlagsFor). */
+async function launchChrome(width: number, height: number, uncapped: boolean, beforeSpawn?: () => Promise<void>, engine?: string): Promise<Browser> {
+  await waitForLaunch(launchOptions.when);
+  await beforeSpawn?.();
+  const profile = await mkdtemp(join(tmpdir(), 'zorza-bench-'));
+  ourProfiles.add(profile);
+  const flags = browserFlags(width, height, uncapped, engine);
   const args = [
     '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions',
     '--disable-background-networking', '--disable-sync', '--disable-component-update', '--metrics-recording-only', '--password-store=basic',
@@ -959,7 +969,8 @@ async function runCell(spec: RunSpec, port: number, frames: Frames, retries: num
 }
 
 /** Quiet reference for the calibration workloads (--strict): the empty page, three calibrations, the best of them. */
-type QuietReference = { best: Best; smMHz?: SmClocks };
+type QuietReference = { best: Best; smMHz?: SmClocks;
+  chrome?: { version: string; flags: string[]; cpuList?: string }; machine?: LaunchMachine };
 async function referenceCalibration(port: number): Promise<QuietReference | { reason: string }> {
   const probe = trackMachine();
   const best = newBest();
@@ -977,7 +988,7 @@ async function referenceCalibration(port: number): Promise<QuietReference | { re
   const dirty = dirtyReasons({ machine: probe.data }, best, true);
   if (dirty.length) return { reason: `--strict: quiet reference was dirty: ${dirty.join('; ')}` };
   const smMHz = probe.data.linux ? workingSmClocks(probe.data.linux.gpu.samples) : undefined;
-  return { best, smMHz };
+  return { best, smMHz, chrome: b && { version: b.version, flags: b.flags, cpuList: b.cpuList }, machine: probe.data };
 }
 
 /** A dirty reference never supplies a timing. Retry only before the first measured launch. */
@@ -1183,6 +1194,7 @@ async function main(): Promise<void> {
       'look-engine': { type: 'string' },
       gate: { type: 'string' }, 'gate-margins': { type: 'string' }, 'gate-columns': { type: 'string' }, 'gate-platform': { type: 'string' },
       'gate-rerun': { type: 'string' },
+      'checkpoint': { type: 'string' }, 'checkpoint-queue-pin': { type: 'string' }, 'stop-file': { type: 'string' },
     },
   });
   if (values.help) {
@@ -1278,6 +1290,14 @@ async function main(): Promise<void> {
   const renderDir = runDirectory(BENCH, name, 'render');
   const shotsDir = join(renderDir, 'shots');
 
+  const checkpointPath = values.checkpoint;
+  if (checkpointPath && (!values.strict || process.platform !== 'darwin' || cpus()[0]?.model !== 'Apple M5' ||
+    values.suite !== 'render' || !macReleasePlan || doBundles || values.merge || values.probe || values['look-parity'] ||
+    values['skip-build'] || values['build-only'] || values['inject-fault'] || values.quick || values['launch-when'] ||
+    (!frameScenes.length && !doLoad))) {
+    throw new Error('--checkpoint requires a measured strict Mac M5 release render capture with a fresh build');
+  }
+  if (!checkpointPath && (values['checkpoint-queue-pin'] || values['stop-file'])) throw new Error('Checkpoint controls require --checkpoint');
   if (values['look-parity'] && values.merge) throw new Error('--look-parity captures fresh frames');
   if (values.merge) {
     // One report from earlier raw runs, without building. For each (engine, scene) the last listed
@@ -1478,16 +1498,99 @@ async function main(): Promise<void> {
     console.log(`bench: load data ${Object.entries(loadData.bytes).map(([k, v]) => `${k} ${bytesFmt(v)}`).join(', ')}`);
     console.log(`bench: ${loadReps} cold launch(es) per engine, scene and resolution`);
   }
+  const frameGroups = Array.from({ length: reps }, (_, rep) => {
+    const cells: RunSpec[] = [];
+    for (const scene of frameScenes) {
+      const rows = selectedFrames(scene);
+      const order = rows.map((_, i) => rows[(i + rep) % rows.length]);
+      for (const [ri, res] of frameResolutions(scene).entries()) {
+        const modes: ('capped' | 'uncapped')[] = values['capped-only'] ? ['capped']
+          : values['uncapped-only'] || (ri > 0 && !everyResolution) ? ['uncapped'] : ['capped', 'uncapped'];
+        for (const mode of modes) for (const engine of order) {
+          const shotFile = rep === 0 && (mode === 'capped' || ri > 0)
+            ? join(shotsDir, `${scene}-${res.width}x${res.height}-${engine}.png`.replace(/[:=&]/g, '_')) : null;
+          const heap = mode === 'capped' && !values['no-heap'] && (ri === 0 || everyResolution || fullGate === true);
+          cells.push({ engine, scene, ...res, mode, rep, heap, censusEnabled: values.census || (mode === 'capped' && gateCensus), shotFile });
+        }
+      }
+    }
+    return { phase: 'frame' as const, rep, cells };
+  }).filter(group => group.cells.length);
+  const coldGroups = Array.from({ length: doLoad ? loadReps : 0 }, (_, rep) => {
+    const cells: LoadSpec[] = [];
+    const order = loadEngines.map((_, i) => loadEngines[(i + rep) % loadEngines.length]);
+    for (const [scene, files] of loadCells) for (const { width, height } of loadResolutions) {
+      for (const engine of order) {
+        const shotFile = join(shotsDir, `${scene}-${width}x${height}-${engine}-rep${rep}.png`.replace(/[:=&]/g, '_'));
+        cells.push({ ...files.get(engine)!, scene, engine, rep, width, height, shotFile });
+      }
+    }
+    return { phase: 'cold' as const, rep, cells };
+  });
+  const plan = [...frameGroups, ...coldGroups];
+  const checkpoint = checkpointPath ? await openRenderCheckpoint(checkpointPath, await checkpointPins(), plan) : null;
+
+  async function checkpointPins() {
+    function command(exe: string, args: string[], cwd = ENGINE_ROOT): string {
+      const result = spawnSync(exe, args, { cwd, encoding: 'utf8' });
+      if (result.status !== 0) throw new Error(result.error?.message ?? result.stderr.trim());
+      return result.stdout.trim();
+    }
+    function revision(root: string): string {
+      if (command('git', ['status', '--porcelain', '--', 'src', 'shaders', 'bench', 'tools', 'test', 'examples', 'package.json',
+        'package-lock.json', ':(exclude)bench/.models', ':(exclude)bench/.vendor', ':(exclude)bench/.runs', ':(exclude)bench/.out'], root)) throw new Error(`Checkpoint requires a clean checkout: ${root}`);
+      return command('git', ['rev-parse', 'HEAD'], root);
+    }
+    verifyReleaseVendors(VENDOR);
+    const files = [...new Set(coldGroups.flatMap(group => group.cells.flatMap(cell => cell.file.split(','))))].sort();
+    const sky = '/data/quality/environment-sky.hdr';
+    return {
+      queue: values['checkpoint-queue-pin'], candidate: revision(ENGINE_ROOT), engineHash,
+      trees: [...engineTrees.values()].map(tree => ({ name: tree.name, revision: revision(tree.root), engineHash: tree.build?.engineHash })),
+      host: hostname(), platform: process.platform, os: release(), node: process.version, arch: process.arch, cpu: cpus()[0]?.model,
+      frames, retries, requeue: values.requeue, headless: CHROME_HEADLESS, chromeFlags: CHROME_FLAGS, cpuList: values.cpus,
+      chrome: { path: CHROME, version: command(CHROME, ['--version']),
+        binary: await hashArtifact(CHROME.includes(sep) ? CHROME : command('which', [CHROME])) },
+      vendorLock: await hashArtifact(join(VENDOR, 'package-lock.json')),
+      vendorVersions: await hashArtifact(join(VENDOR, 'versions.json')),
+      output: await hashServedTree(OUT),
+      assets: await Promise.all([...files, sky].map(async url => {
+        const path = join(DATA, url.slice('/data/'.length));
+        return [url, url === sky && !existsSync(path) ? null : await hashArtifact(path)];
+      })),
+    };
+  }
+  function checkpointLaunch(run: Run, cell: RenderCell, ref: { chrome: { version: string } }, clean: boolean): boolean {
+    const board = treeOf(cell.engine)?.build ?? currentBuild;
+    const m = run.machine;
+    if (run.engineHash !== board.engineHash || run.chrome?.version !== ref.chrome.version || run.chrome.cpuList !== values.cpus ||
+      JSON.stringify(run.chrome.flags) !== JSON.stringify(browserFlags(cell.width, cell.height, cell.mode === 'uncapped', cell.engine)) ||
+      m?.platform !== 'darwin' || m.linux) return false;
+    // Superseded attempts can still seed visual repeatability and the update floor, so pin their identity too.
+    if (!clean) return true;
+    if (m.limits !== null || !hasMacLoadTelemetry(m.idleGpuPercent, m.foreignCpu?.cores) ||
+      m.idleGpuPercent > CLEAN.idleGpu || m.foreignCpu.cores > CLEAN.foreignCores) return false;
+    if (isLoadScene(cell.scene)) {
+      return Number.isFinite(run.firstFrameMs) && run.firstFrameMs > 0 && run.load != null && run.heapAfterLoad != null;
+    }
+    const gpu = cell.engine !== 'null' && !isGlEngine(cell.engine);
+    const calibrationPresent = [run.calibrationStart, run.calibrationEnd].every(sample =>
+      Number.isFinite(calMedian(sample, 'cpuMs')) && calMedian(sample, 'cpuMs') > 0 &&
+      (!gpu || Number.isFinite(calMedian(sample, 'gpuMs')) && calMedian(sample, 'gpuMs') > 0));
+    return calibrationPresent && completeFrameMetrics(run, gpu, (cell as RunSpec).heap, Boolean((cell as RunSpec).censusEnabled));
+  }
+
   // Strict: refuse to start on a machine that is not quiet, and take the quiet calibration reference.
   const best: Best = newBest();
   const server = await startBenchServer();
   let referenceSmMHz: SmClocks | undefined;
+  let resume: Awaited<ReturnType<NonNullable<typeof checkpoint>['begin']>> | undefined;
   try {
     let referenceDeadline = 0;
     const note = (message: string): void => console.log(`bench: ${message}`);
     const gpu = runGpu = await gpuAdapter(server.port, values.strict ? async () => {
       referenceDeadline = performance.now() + quietWait * 1000;
-      const m = await waitForQuiet(quietWait, 3, note);
+      const m = await waitForQuiet(quietWait, 3, note, values['stop-file'] ? checkStop : undefined);
       console.log(`bench: strict mode: quiet (other processes ${m.foreignCores} cores, GPU ${m.idleGpu ?? '?'} % busy)`);
     } : undefined);
     if (!gpu) console.log('bench: no WebGPU adapter: only WebGL engines can run');
@@ -1496,9 +1599,27 @@ async function main(): Promise<void> {
     if (values.strict) {
       const ref = await collectQuietReference(() => referenceCalibration(server.port), referenceDeadline, async (reason, remaining) => {
         note(`${reason}. Discarded before the first measured launch.`);
-        await waitForQuiet(remaining, 3, note);
+        await waitForQuiet(remaining, 3, note, values['stop-file'] ? checkStop : undefined);
       });
+      checkStop();
       best.cpu = ref.best.cpu; best.gpu = ref.best.gpu; referenceSmMHz = ref.smMHz;
+      if (checkpoint) {
+        if (!ref.chrome || !ref.machine || !gpu) throw new Error('Missing checkpoint calibration metadata');
+        resume = await checkpoint.begin({ cpu: best.cpu, gpu: best.gpu, chrome: ref.chrome, machine: ref.machine, adapter: gpu },
+          checkpointLaunch, CLEAN);
+        best.cpu = resume.anchor.cpu; best.gpu = resume.anchor.gpu;
+        for (const group of resume.groups) for (const run of group) {
+          if (run.ok) updateBest(best, run, false);
+          if (run.ok && run.mode && run.engine !== 'null' && Array.isArray(run.shot?.thumb)) {
+            const key = `${run.engine}|${run.scene}|${run.width}x${run.height}`;
+            if (!referenceThumbs.has(key)) referenceThumbs.set(key, run.shot.thumb);
+          }
+          runs.push(run);
+        }
+        await writeRawRuns();
+        await checkCheckpointPrefix();
+        console.log(`bench: reused ${resume.groups.length}/${plan.length} complete checkpoint groups`);
+      }
       console.log(`bench: quiet reference: CPU ${round(best.cpu, 3)} ms, GPU ${round(best.gpu, 3)} ms`);
     }
   } catch (error) {
@@ -1506,12 +1627,8 @@ async function main(): Promise<void> {
     throw error;
   }
   const requeueBudget = Number(values.requeue);
-  let perRep = 0;
-  for (const scene of frameScenes) for (const [ri] of frameResolutions(scene).entries()) {
-    perRep += selectedFrames(scene).length * (values['capped-only'] || values['uncapped-only'] ? 1 : ri > 0 && !everyResolution ? 1 : 2);
-  }
-  let total = reps * perRep + loadReps * loadEngines.length * loadScenes.length * loadResolutions.length;
-  let done = 0;
+  let total = plan.reduce((count, group) => count + group.cells.length, 0);
+  let done = resume ? runs.filter(run => !run.superseded).length : 0;
   const log = (r: Run): void => {
     done++;
     const gpuBusy = get(r, 'gpu.busy.p50');
@@ -1567,54 +1684,68 @@ async function main(): Promise<void> {
     note => runCell(spec, server.port, frames, retries, note, referenceSmMHz),
     mayRequeue ? r => { requeue.push(r); } : undefined,
   );
-  try {
-    for (let rep = 0; rep < reps; rep++) {
-      for (const scene of frameScenes) {
-        const rows = selectedFrames(scene);
-        // Rotate the engine order every repetition so no engine always runs first or last.
-        const order = rows.map((_, i) => rows[(i + rep) % rows.length]);
-        for (const [ri, res] of frameResolutions(scene).entries()) {
-          // The macOS gate collects capped and uncapped launches at both resolutions, including variants.
-          const modes: ('capped' | 'uncapped')[] = values['capped-only'] ? ['capped'] : values['uncapped-only'] || (ri > 0 && !everyResolution) ? ['uncapped'] : ['capped', 'uncapped'];
-          for (const mode of modes) {
-            for (const engine of order) {
-              const shotFile = rep === 0 && (mode === 'capped' || ri > 0) ? join(shotsDir, `${scene}-${res.width}x${res.height}-${engine}.png`.replace(/[:=&]/g, '_')) : null;
-              const heap = mode === 'capped' && !values['no-heap'] && (ri === 0 || everyResolution || fullGate === true);
-              const censusEnabled = values.census || (mode === 'capped' && gateCensus);
-              const spec: RunSpec = { engine, scene, width: res.width, height: res.height, mode, rep, heap, censusEnabled, shotFile };
-              await measure(spec);
-            }
-          }
-        }
+  const savedGroups = resume?.groups.length ?? 0;
+  let groupIndex = 0;
+  async function checkCheckpointPrefix(): Promise<void> {
+    if (!resume) return;
+    for (const [index, group] of resume.groups.entries()) {
+      for (const run of group) {
+        if (run.superseded) continue;
+        const dirty = dirtyReasons(run, best, true, true);
+        if (!dirty.length) continue;
+        run.dirty = dirty;
+        await resume.truncate(index);
+        await writeRawRuns();
+        throw new StopRun(`Benchmark checkpoint group ${index + 1} failed revalidation: ${dirty.join('; ')}`);
       }
-      // Dirty cells of this repetition run once more at its end (--requeue): the clean result replaces the dirty one.
+    }
+  }
+  async function finishGroup(index: number, from: number): Promise<void> {
+    if (!resume) return;
+    await checkCheckpointPrefix();
+    const group = runs.slice(from);
+    for (const run of group) if (run.ok && !run.superseded) run.dirty = dirtyReasons(run, best, true, true);
+    if (!await resume.commit(index, group)) {
+      throw new StopRun(`Benchmark checkpoint group ${index + 1} is incomplete or ineligible; the preceding groups were retained`);
+    }
+  }
+  function checkStop(): void {
+    if (values['stop-file'] && existsSync(values['stop-file'])) throw new StopRun('Stopped at a benchmark repetition boundary');
+  }
+  try {
+    for (const group of frameGroups) {
+      const index = groupIndex++;
+      if (index < savedGroups) continue;
+      checkStop();
+      const from = runs.length;
+      for (const spec of group.cells) await measure(spec);
+      // Dirty cells of this repetition run once more at its end (--requeue).
       const again = requeue.splice(0);
       for (const old of again) {
         console.log(`bench:   re-running dirty ${old.engine} ${old.scene} ${old.width}x${old.height} ${old.mode} rep ${old.rep}`);
         const r = await measure({ engine: old.engine, scene: old.scene, width: old.width, height: old.height, mode: old.mode, rep: old.rep, heap: old.heap === true || typeof old.heap === 'object', censusEnabled: old.censusEnabled, shotFile: null }, false);
         if (r.ok && !(r.dirty as string[]).length) old.superseded = true;
       }
+      await finishGroup(index, from);
     }
-    if (doLoad) {
-      for (let rep = 0; rep < loadReps; rep++) {
-        const order = loadEngines.map((_, i) => loadEngines[(i + rep) % loadEngines.length]);
-        const again: { old: Run; label: string; launch: () => Promise<Run> }[] = [];
-        for (const [scene, cells] of loadCells) for (const { width, height } of loadResolutions) {
-          for (const engine of order) {
-            const label = `${engine} ${scene} ${width}x${height} rep ${rep}`;
-            const launch = (suffix = ''): Promise<Run> => {
-              const shotFile = join(shotsDir, `${scene}-${width}x${height}-${engine}-rep${rep}${suffix}.png`.replace(/[:=&]/g, '_'));
-              return runLoadCell({ ...cells.get(engine)!, scene, engine, rep, width, height, shotFile }, server.port, retries, referenceSmMHz);
-            };
-            await measureLaunch(label, () => launch(), old => { again.push({ old, label, launch: () => launch('-retry') }); });
-          }
-        }
-        for (const { old, label, launch } of again) {
-          console.log(`bench:   re-running dirty ${label}`);
-          const r = await measureLaunch(label, launch);
-          if (r.ok && !isDirty(r)) old.superseded = true;
-        }
+    for (const group of coldGroups) {
+      const index = groupIndex++;
+      if (index < savedGroups) continue;
+      checkStop();
+      const from = runs.length;
+      const again: { old: Run; label: string; launch: () => Promise<Run> }[] = [];
+      for (const cell of group.cells) {
+        const label = `${cell.engine} ${cell.scene} ${cell.width}x${cell.height} rep ${cell.rep}`;
+        const launch = (retry = false): Promise<Run> => runLoadCell(retry ?
+          { ...cell, shotFile: cell.shotFile.replace(/\.png$/, '-retry.png') } : cell, server.port, retries, referenceSmMHz);
+        await measureLaunch(label, () => launch(), old => { again.push({ old, label, launch: () => launch(true) }); });
       }
+      for (const { old, label, launch } of again) {
+        console.log(`bench:   re-running dirty ${label}`);
+        const r = await measureLaunch(label, launch);
+        if (r.ok && !isDirty(r)) old.superseded = true;
+      }
+      await finishGroup(index, from);
     }
   } finally {
     await server.close();
