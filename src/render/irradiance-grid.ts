@@ -59,7 +59,7 @@ export function packIrradianceGrid(desc: IrradianceGridDesc): PackedIrradianceGr
   const probes = size[0] * size[1] * size[2];
   if (probes > MAX_PROBES) fail(`irradianceGrid.size: at most ${MAX_PROBES} probes`);
   const min = desc.bounds.min.map(Math.fround), max = desc.bounds.max.map(Math.fround);
-  const inverseSpan = min.map((v, i) => Math.fround((size[i] - 1) / (max[i] - v)));
+  const inverseSpan = min.map((v, i) => Math.fround((size[i] - 1) / Math.fround(max[i] - v)));
   if (min.length !== 3 || max.length !== 3 || !min.every(Number.isFinite) || !max.every(Number.isFinite)
     || !inverseSpan.every(n => Number.isFinite(n) && n > 0)) {
     fail('irradianceGrid.bounds: expected finite, increasing bounds on each axis in float32');

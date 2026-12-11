@@ -1,4 +1,8 @@
-import { UNIT_IRRADIANCE_GRID } from '../../../shaders/gl/irradiance-grid.glsl.ts';
+import { forwardFragmentSamplers, type ForwardGlslOptions } from '../../../shaders/gl/forward.glsl.ts';
+import { fail } from '../../core/assert.ts';
+import type { FeatureTable } from '../forward-variants.ts';
+import { GL_IRRADIANCE_GRID, planVariant, type GlPrograms } from './programs.ts';
+import { bindGlIrradianceGrid, irradianceGridGlsl, UNIT_IRRADIANCE_GRID } from '../../../shaders/gl/irradiance-grid.glsl.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import { createGlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import { packIrradianceGrid, unsupportedIrradianceGrid, type IrradianceGridDesc, type IrradianceGridResource } from '../irradiance-grid.ts';
@@ -50,4 +54,30 @@ export function createGlIrradianceGrid(record: Gl, mem: GpuMemory, desc: Irradia
       upload(first, end);
     },
   };
+}
+
+
+function fitsSamplerBudget(options: ForwardGlslOptions, limit: number): boolean {
+  return !options.irradianceGrid || forwardFragmentSamplers(options) + 1 <= limit;
+}
+
+const texts: NonNullable<GlPrograms['irradianceText']> = {
+  fragment(gl, text, options) {
+    if (!fitsSamplerBudget(options, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS))) {
+      fail('irradianceGrid: this material exceeds the device’s WebGL 2 fragment sampler limit');
+    }
+    return irradianceGridGlsl(text);
+  },
+  bind: bindGlIrradianceGrid,
+};
+
+export function prepareGlIrradianceGrid(record: Gl, mem: GpuMemory, desc: IrradianceGridDesc, programs: GlPrograms, features: FeatureTable,
+  variants: readonly number[], custom: boolean, mode: number): GlIrradianceGrid {
+  const { gl } = record;
+  const limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number;
+  const fits = variants.every(variant => fitsSamplerBudget(
+    planVariant(programs, features, variant, 'irradianceGrid', custom, mode | GL_IRRADIANCE_GRID).forward, limit));
+  const grid = createGlIrradianceGrid(record, mem, desc, fits ? undefined : `irradiance grid requires more than ${limit} WebGL 2 fragment samplers`);
+  if (grid.caps.supported) programs.irradianceText = texts;
+  return grid;
 }

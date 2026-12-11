@@ -137,7 +137,7 @@ function groupSuffix(features: number): string {
 }
 
 export interface ForwardPipelines {
-  irradianceText?: typeof import('../../shaders/irradiance-grid.wgsl.ts');
+  irradianceText?: (text: string) => string;
   volumeText?: typeof import('../../shaders/volume-glass.wgsl.ts');
   readonly frameLayout: GPUBindGroupLayout;
   readonly materialLayout: GPUBindGroupLayout;
@@ -225,7 +225,7 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   const forwardText = (): string => {
     let text = forwardModuleWgsl(features);
     if ((frame & FRAME_IRRADIANCE_GRID) !== 0 && alpha !== ALPHA_BLEND && !glass && !unlit
-      && (word & FEATURE_IMPOSTOR) === 0 && hook === null) text = fp.irradianceText!.irradianceGridWgsl(text);
+      && (word & FEATURE_IMPOSTOR) === 0 && hook === null) text = fp.irradianceText!(text);
     if (volumeGlass) return fp.volumeText!.volumeGlassWgsl(text, fog);
     const composed = hook === null ? text : shader !== null
       ? hookTools().shaders.shaderForwardWgsl(text, shader)

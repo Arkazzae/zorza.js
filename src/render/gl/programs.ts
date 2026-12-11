@@ -15,7 +15,7 @@
 import { fail } from '../../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../../gpu/gl.ts';
 import {
-  FORWARD_SAMPLERS, forwardFragmentGlsl, forwardFragmentSamplers, forwardVertexGlsl, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, type ForwardGlslOptions,
+  FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, type ForwardGlslOptions,
 } from '../../../shaders/gl/forward.glsl.ts';
 import { GLASS_MIP_FRAGMENT_GLSL } from '../../../shaders/gl/down13.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
@@ -138,7 +138,10 @@ export interface GlPrograms {
   impostorText: ((vertex: string, fragment: string) => { vertex: string; fragment: string }) | null;
   /** Programs linked so far (stats.pipelines). */
   linked: number;
-  irradianceText?: typeof import('../../../shaders/gl/irradiance-grid.glsl.ts');
+  irradianceText?: {
+    fragment(gl: WebGL2RenderingContext, text: string, options: ForwardGlslOptions): string;
+    bind(gl: WebGL2RenderingContext, program: WebGLProgram): void;
+  };
   volumeGlass?: typeof import('../../../shaders/gl/volume-glass.glsl.ts');
   byMode?: GlVariant[][];
 }
@@ -239,10 +242,7 @@ export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number 
 function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null): StartedProgram {
   const vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl);
   const stock = forwardFragmentGlsl(o, p.rangeCompressed);
-  if (o.irradianceGrid && forwardFragmentSamplers(o) + 1 > p.gl.getParameter(p.gl.MAX_TEXTURE_IMAGE_UNITS)) {
-    fail('irradianceGrid: this material exceeds the device’s WebGL 2 fragment sampler limit');
-  }
-  const base = o.irradianceGrid ? p.irradianceText!.irradianceGridGlsl(stock) : stock;
+  const base = o.irradianceGrid ? p.irradianceText!.fragment(p.gl, stock, o) : stock;
   const fragment = o.volumeGlass || o.volumeFade ? p.volumeGlass!.volumeForwardGlsl(base, o.volumeGlass === true, o.additive === true) : base;
   // A hooked text, or an impostor's (impostorText, set by the scene that draws one before its variants start); never both.
   const texts = hook !== null ? glHookTools().gl.hookForwardGlsl(vertex, fragment, hook)
@@ -284,7 +284,7 @@ function finishForward(p: GlPrograms, s: StartedProgram, hook: HookDef | null = 
   const block = gl.getUniformBlockIndex(program, FrameStruct.name);
   if (block !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, block, FRAME_BINDING);
   bindSamplers(gl, program);
-  p.irradianceText?.bindGlIrradianceGrid(gl, program);
+  p.irradianceText?.bind(gl, program);
   p.volumeGlass?.bindGlVolumeGlass(gl, program, p.volumeDivisor);
   bindHookTextures(gl, program, hook);
   const firstInstance = gl.getUniformLocation(program, 'firstInstance') ?? fail(`${label}: the program has no firstInstance uniform`);
@@ -315,7 +315,7 @@ interface VariantPlan {
   readonly depthHook: HookDef | null;
 }
 
-function planVariant(p: GlPrograms, features: FeatureTable, variant: number, where: string, custom: boolean, volumeMode: number): VariantPlan {
+export function planVariant(p: GlPrograms, features: FeatureTable, variant: number, where: string, custom: boolean, volumeMode: number): VariantPlan {
   const word = variantWord(features, variant), base = variant % BASE_VARIANTS;
   const problem = unsupportedFeatures(word);
   if (problem !== null) fail(`${where} needs ${problem}, which the WebGL 2 renderer does not draw yet; use the WebGPU backend for it`);
@@ -334,16 +334,6 @@ function planVariant(p: GlPrograms, features: FeatureTable, variant: number, whe
   const stock = optionsOf(word, layout, alpha, custom, volumeMode);
   const grid = (volumeMode & GL_IRRADIANCE_GRID) !== 0 && alpha !== ALPHA_BLEND && hook === null && !stock.unlit && !stock.glass && !stock.impostor;
   return { layout, alpha, doubleSided, word, forward: grid ? { ...stock, irradianceGrid: true } : stock, depth: casts ? depth : null, hook, depthHook };
-}
-
-/** Whether the requested stock receiver programs fit the fragment sampler limit. */
-export function glIrradianceBudgetProblem(p: GlPrograms, features: FeatureTable, variants: readonly number[], custom: boolean, mode: number): string | undefined {
-  const limit = p.gl.getParameter(p.gl.MAX_TEXTURE_IMAGE_UNITS) as number;
-  for (const variant of variants) {
-    const { forward } = planVariant(p, features, variant, 'irradianceGrid', custom, mode | GL_IRRADIANCE_GRID);
-    if (forward.irradianceGrid && forwardFragmentSamplers(forward) + 1 > limit) return `irradiance grid requires more than ${limit} WebGL 2 fragment samplers`;
-  }
-  return undefined;
 }
 
 /**
