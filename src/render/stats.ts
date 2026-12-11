@@ -190,7 +190,7 @@ export interface Stats {
   opaqueColor: number;
   /** 1 on frames that made part A's depth single-sampled between the parts for a part-B reader. */
   opaqueDepth: number;
-  /** Bytes of the opaqueColor target, every level (0 until a frame splits; also in targetBytes). */
+  /** Bytes of the opaqueColor target, every level (0 until an opaque colour capture; also in targetBytes). */
   opaqueColorBytes: number;
   /** Particles (ARCHITECTURE §18). Their draws, triangles and bytes are also in drawCalls, triangles and uploadBytes. */
   particles: ParticleStats;

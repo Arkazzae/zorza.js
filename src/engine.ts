@@ -505,8 +505,7 @@ export interface Scene {
    * included), so the memory counters in engine.stats are back to what they were before
    * createScene, to the byte, unless the engine allocated objects of its own in between (frames
    * allocate render targets on the first frame and on resize, the bloom and depth-of-field
-   * chains when they are switched on, and opaqueColor on the first frame that splits the main
-   * pass); its instances, lights, joints, line sets, attachments and anchors. What the engine shares
+   * chains when they are switched on, and opaqueColor on its first capture); its instances, lights, joints, line sets, attachments and anchors. What the engine shares
    * between scenes (pipelines, layouts, the environment) stays. Afterwards every handle of the scene
    * is dead: calls that query or write are no-ops with the dead-handle answer (isAlive false, slotOf
    * −1, despawn false, joints and transforms empty), calls that create something (spawn,

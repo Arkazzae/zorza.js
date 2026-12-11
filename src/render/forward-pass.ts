@@ -4,19 +4,13 @@ import type { DrawTargets } from './draw-list.ts';
 // back-to-front dynamic draws), all in one MSAA pass that resolves into the
 // HDR scene colour. The descriptor is built once; only views change on resize.
 //
-// The split (ARCHITECTURE §20, Frame slots; knobs.opaqueColor 'exact'): on a
-// frame that needs the colour of the opaque scene behind what it draws, the
-// main pass is two passes. Part A draws the solids but the glass, stores its
-// MSAA colour and depth and resolves into opaqueColor's level 0 (without MSAA
-// it draws into the scene colour, which is then copied there over the rendered
-// sub-rectangle); part B loads colour and depth, binds group 3 (opaqueColor)
-// and draws the glass (the dynamic draws from DynamicSet.glassStart to
-// opaqueEnd: the engine's glass sorts last among the solids, sort.ts) and then
-// the blended items, resolving into the scene colour. Part A's
-// depth is made single-sampled between the parts only for a part-B reader
-// that asks for it. Other frames encode the one pass exactly as before. No
-// frame splits on its own yet: the engine's glass (piece G3) will ask for it
-// from the cull; until then only the scene's test switches (SplitRequest) do.
+// The split (ARCHITECTURE §20, Frame slots; knobs.opaqueColor 'exact') separates
+// opaque draws from glass, blended items and readers of the opaque depth.
+// Part A stores scene colour and depth. When opaque colour is requested, it
+// also resolves into opaqueColor under MSAA or copies there after part A
+// without MSAA. The depth resolve runs between the passes for a depth reader.
+// Part B loads colour and depth, binds opaqueColor when captured, then draws
+// glass and blended items before resolving the complete scene colour.
 //
 // A scene's points and lines (line-pass.ts) draw after the solids and before the blended items: in the one pass, or
 // the opaque sets at the end of part A (so the glass shows them) and the translucent ones in part B after the glass.
@@ -55,7 +49,7 @@ export interface ForwardPass {
   readonly color: GPURenderPassColorAttachment;
   readonly depth: GPURenderPassDepthStencilAttachment;
   readonly desc: GPURenderPassDescriptor;
-  /** Part A of a split frame: clears, stores colour and depth, resolves into opaqueColor's level 0 under MSAA. */
+  /** Part A clears and stores colour and depth; MSAA resolves into opaqueColor when requested. */
   readonly colorA: GPURenderPassColorAttachment;
   readonly depthA: GPURenderPassDepthStencilAttachment;
   readonly descA: GPURenderPassDescriptor;
@@ -194,8 +188,8 @@ export function resizeForwardPass(pass: ForwardPass, t: RenderTargets): void {
 /**
  * Per frame, after preparePost (which sets the render size and whether the scene depth is read) and
  * before the output pass is rebound: decides whether this frame splits the main pass and points the
- * two parts at the targets. The first frame that splits allocates opaqueColor (the engine's, like the
- * other targets) and makes group 3; a resize remakes them; a steady frame allocates nothing. A change of
+ * two parts at the targets. The first opaque colour capture allocates opaqueColor and makes group 3;
+ * a resize remakes allocated targets. A steady frame allocates nothing. A change of
  * what the output pass reads sets post.outputDirty. Never splits under knobs.opaqueColor 'previous'. `readerDepth`: an
  * item in view this frame reads part A's depth (a soft particle, ARCHITECTURE §18), as SplitRequest.depth asks.
  */
