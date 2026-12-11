@@ -3,6 +3,8 @@ import { judgePairedRatios, noiseMargin, pairedRatio, validatedControlMargin } f
 import { featureRequirements, referenceIdentity, type Backend, type ComparisonRule, type FeatureCase, type Metric, type Reference } from './feature-requirements.ts';
 
 const baseline = 'ec9611e1ec3318190520be7695f78928c723dbff';
+// pixi.js@8.22.0 dist/pixi.min.mjs as installed from the benchmark vendor lock.
+const pixiArtifact = '66257bc46776898bf8c54daaed402ed8f9ac109379c47b2dfa8aa048544d2953';
 const hash = /^[a-f0-9]{64}$/;
 const revision = /^[a-f0-9]{40}$/;
 type Status = 'pass' | 'fail' | 'hold' | 'incomplete' | 'review';
@@ -115,7 +117,7 @@ export function evaluateFeature(name: FeatureCase, backend: Backend, report?: Fe
 
   function identify(reference: Reference): string[] {
     if (reference === 'pixi') {
-      if (report?.pixi !== '8.22.0' || !hash.test(report.pixiSha256 ?? '') ||
+      if (report?.pixi !== '8.22.0' || report.pixiSha256 !== pixiArtifact ||
           fixture.match === 'luma' && report.pixiFilters !== '6.1.5') return ['wrong or unrecorded PixiJS identity'];
     }
     if (reference.endsWith('060') && report?.baselineRevision !== baseline) return ['wrong or unrecorded v0.6.0 identity'];

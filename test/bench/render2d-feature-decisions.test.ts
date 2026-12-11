@@ -7,6 +7,7 @@ import { evaluateFeature, type FeatureReport } from '../../bench/render2d/featur
 import { featureCases, featureRequirements, type FeatureCase } from '../../bench/render2d/feature-requirements.ts';
 
 const digest = '0'.repeat(64);
+const pixiSha256 = '66257bc46776898bf8c54daaed402ed8f9ac109379c47b2dfa8aa048544d2953';
 const baselineRevision = 'ec9611e1ec3318190520be7695f78928c723dbff';
 const file = (name: string) => new URL(`../../bench/results/${name}`, import.meta.url);
 
@@ -25,7 +26,7 @@ function build(name: FeatureCase): FeatureReport {
     strict: true, releaseMachine: true, platform: 'darwin', cpu: 'Apple M5', harnessDirty: false, powerLimit: null,
     reps: 9, aaProtocol: 'independent-cd', match: fixture.match, hardware: { fallback: false, architecture: 'metal-3' },
     chrome: { version: 'Chrome/158', flags: [`--window-size=${fixture.width},${fixture.height}`] },
-    pixi: '8.22.0', pixiFilters: '6.1.5', pixiSha256: digest,
+    pixi: '8.22.0', pixiFilters: '6.1.5', pixiSha256,
     samples: Object.fromEntries([...['a', 'b', 'c', 'd'].map(key => [key, series(fixture.native, 1)]),
       ...lanes.map(lane => [lane, series(lane, 1.2)])]),
   };
@@ -49,6 +50,8 @@ test('data requires wins for all three references and validates provenance separ
   delete report.samples!.canvas2d;
   assert.equal(verify().decisions.find(rule => rule.requirement.endsWith('canvas2d'))?.status, 'incomplete');
   assert.equal(verify().decisions.find(rule => rule.requirement.endsWith('pixi'))?.status, 'fail');
+  report.pixiSha256 = digest;
+  assert.equal(verify().decisions.find(rule => rule.requirement.endsWith('pixi'))?.status, 'hold');
 });
 
 test('no regression uses the validated margin, and an A/A tie still needs a bounded median', () => {
