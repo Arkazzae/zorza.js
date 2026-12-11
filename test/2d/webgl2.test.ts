@@ -190,6 +190,14 @@ test('capture waits asynchronously, supports concurrent captures, and reuses a c
   fake.calls.length = 0;
   const first = engine.capture(scene, camera, { ...options, out });
   const second = engine.capture(scene, camera, options);
+  // Each first capture binds once to attach its texture and once to draw and read it.
+  const binds = fake.named('bindFramebuffer').map(call => call[2]);
+  assert.equal(binds.length, 8);
+  assert.deepEqual(binds, [binds[0], null, binds[0], null, binds[4], null, binds[4], null]);
+  assert.ok(binds[0] && binds[4] && binds[0] !== binds[4]);
+  const submissions = fake.calls.filter(call => call[0] === 'bindFramebuffer' || call[0] === 'readPixels');
+  assert.deepEqual(submissions.map(call => call[0] === 'bindFramebuffer' ? call[2] : 'pixels'),
+    [binds[0], null, binds[0], 'pixels', null, binds[4], null, binds[4], 'pixels', null]);
   assert.equal(fake.named('readPixels').length, 2);
   assert.equal(fake.named('getBufferSubData').length, 0);
   assert.equal(fake.named('createTexture').length, 2);
@@ -198,7 +206,9 @@ test('capture waits asynchronously, supports concurrent captures, and reuses a c
   assert.equal((await second).length, out.length);
   assert.equal(fake.named('getBufferSubData').length, 2);
   assert.equal(fake.named('deleteSync').length, 2);
+  const previousBinds = fake.named('bindFramebuffer').length;
   await engine.capture(scene, camera, options);
+  assert.deepEqual(fake.named('bindFramebuffer').slice(previousBinds).map(call => call[2]), [binds[0], null]);
   assert.equal(fake.named('createTexture').length, 2);
   assert.equal(fake.named('deleteTexture').length, 1);
   await assert.rejects(engine.capture(scene, camera, { ...options, out: new Uint8Array(4) }), /output buffer/);
