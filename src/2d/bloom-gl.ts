@@ -57,6 +57,46 @@ export function makeBloomGl2D(owner: Gl, mem: GpuMemory, config: BloomConfig2D) 
     frames.delete(key);
   }
 
+  function makeFrame(width: number, height: number, key: object): BloomFrame {
+    const scope = createMemory(mem);
+    const attachments: WebGLFramebuffer[] = [];
+    function texture(label: string, w: number, h: number, format: GLenum, bpp: number): GlTexture {
+      return createGlTexture(owner, scope, { label, width: w, height: h, internalFormat: format, bytesPerTexel: bpp }, 'target');
+    }
+    function attach(color: GlTexture, emission?: GlTexture | null): WebGLFramebuffer {
+      const framebuffer = gl.createFramebuffer();
+      if (!framebuffer) throw new EngineError('WebGL could not create a 2D bloom framebuffer');
+      attachments.push(framebuffer);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color.handle, 0);
+      if (emission) {
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, emission.handle, 0);
+        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      }
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new EngineError('WebGL 2D bloom framebuffer is incomplete');
+      return framebuffer;
+    }
+    try {
+      const color = texture('2D bloom scene', width, height, hdr ? chainFormat : gl.SRGB8_ALPHA8, bytes);
+      const emissive = hdr ? null : texture('2D SDR emission', width, height, gl.RGBA8, 4);
+      const framebuffer = attach(color, emissive);
+      const levels = bloomMipSizes(width, height, config.divisor, config.levels).map(([width, height], i) => {
+        const level = texture(`2D bloom level ${i}`, width, height, chainFormat, bytes);
+        return { texture: level, framebuffer: attach(level), width, height };
+      });
+      const frame = { width, height, mem: scope, color, emissive, framebuffer, levels, attachments };
+      remove(key);
+      frames.set(key, frame);
+      return frame;
+    } catch (problem) {
+      if (!owner.lost) for (const fbo of attachments) gl.deleteFramebuffer(fbo);
+      releaseScope(scope);
+      throw problem;
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+  }
+
   function deleteObjects(): void {
     for (const key of frames.keys()) remove(key);
     if (!owner.lost) {
@@ -98,43 +138,7 @@ export function makeBloomGl2D(owner: Gl, mem: GpuMemory, config: BloomConfig2D) 
       frame(width: number, height: number, key = onCanvas): BloomFrame {
         const previous = frames.get(key);
         if (previous?.width === width && previous.height === height) return previous;
-        const scope = createMemory(mem);
-        const attachments: WebGLFramebuffer[] = [];
-        function texture(label: string, w: number, h: number, format: GLenum, bpp: number): GlTexture {
-          return createGlTexture(owner, scope, { label, width: w, height: h, internalFormat: format, bytesPerTexel: bpp }, 'target');
-        }
-        function attach(color: GlTexture, emission?: GlTexture | null): WebGLFramebuffer {
-          const framebuffer = gl.createFramebuffer();
-          if (!framebuffer) throw new EngineError('WebGL could not create a 2D bloom framebuffer');
-          attachments.push(framebuffer);
-          gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color.handle, 0);
-          if (emission) {
-            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, emission.handle, 0);
-            gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
-          }
-          if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new EngineError('WebGL 2D bloom framebuffer is incomplete');
-          return framebuffer;
-        }
-        try {
-          const color = texture('2D bloom scene', width, height, hdr ? chainFormat : gl.SRGB8_ALPHA8, bytes);
-          const emissive = hdr ? null : texture('2D SDR emission', width, height, gl.RGBA8, 4);
-          const framebuffer = attach(color, emissive);
-          const levels = bloomMipSizes(width, height, config.divisor, config.levels).map(([width, height], i) => {
-            const level = texture(`2D bloom level ${i}`, width, height, chainFormat, bytes);
-            return { texture: level, framebuffer: attach(level), width, height };
-          });
-          const frame = { width, height, mem: scope, color, emissive, framebuffer, levels, attachments };
-          remove(key);
-          frames.set(key, frame);
-          return frame;
-        } catch (problem) {
-          if (!owner.lost) for (const fbo of attachments) gl.deleteFramebuffer(fbo);
-          releaseScope(scope);
-          throw problem;
-        } finally {
-          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        }
+        return makeFrame(width, height, key);
       },
       clearEmission() {
         if (!hdr) gl.clearBufferfv(gl.COLOR, 1, empty);
