@@ -165,6 +165,7 @@ export interface GateCell extends PairedVerdict {
   margin: number | null;
   floor: boolean;
   passed: boolean;
+  aaReplay?: { verdict: PairedVerdict; valid: boolean; original: GateVerdict };
   rerun?: { cause: 'dirty launch' | 'A/A failure'; source: string; original: GateVerdict };
 }
 
@@ -342,14 +343,35 @@ function causeForRerun(group: GateGroup, engine: string, metric: GateMetric, fir
   return control.verdict === 'win' || control.verdict === 'loss' ? 'A/A failure' : null;
 }
 
+function launchConfiguration(run: GateRun, phase: GatePhase): string | null {
+  const { engineHash: hash, chrome } = run;
+  if (!hash || hash === '?' || hash.startsWith('unknown')) return null;
+  if (phase === 'bundle') return hash;
+  if (!chrome?.version || !chrome.flags) return null;
+  return JSON.stringify([hash, chrome.version, chrome.flags, chrome.cpuList ?? null]);
+}
+
+function withReplay(group: GateGroup, metric: GateMetric, cell: GateCell): GateCell {
+  const phase = metric.phase;
+  const baseline = [...cleanLaunches(group.rows.get('zorza') ?? [], phase).values()];
+  const control = [...cleanLaunches(group.rows.get('zorza-aa2') ?? [], phase).values()];
+  const configurations = [...baseline, ...control].map(run => run === null ? null : launchConfiguration(run, phase));
+  const identical = configurations.length > 0 && configurations[0] !== null &&
+    configurations.every(config => config === configurations[0]);
+  const ratios = collectPairedRatios(group, 'zorza-aa2', phase, metric.read, phase === 'bundle' ? 1 : 9);
+  const replay = phase === 'bundle' ? judgeBundle(ratios, cell.margin) : judgePairedRatios(ratios, cell.margin, 9);
+  const valid = identical && (phase === 'bundle' ? replay.medianRatio === 1 : validatedControlMargin(cell.margin, replay) !== null);
+  const aaReplay = { verdict: replay, valid, original: cell.verdict };
+  return valid ? { ...cell, aaReplay } : { ...cell, verdict: 'incomplete', passed: false, aaReplay };
+}
+
 function sameConfiguration(original: GateGroup, rerun: GateGroup, engine: string, phase: GatePhase): boolean {
   const configurationIds = (group: GateGroup, id: string): Set<string> => {
     const configurations = new Set<string>();
     for (const run of group.rows.get(id) ?? []) {
       if (!run.ok || phaseOf(run) !== phase) continue;
-      const { engineHash: hash, chrome } = run;
-      if (!hash || hash === '?' || hash.startsWith('unknown') || !chrome?.version || !chrome.flags) continue;
-      configurations.add(JSON.stringify([hash, chrome.version, chrome.flags, chrome.cpuList ?? null]));
+      const config = launchConfiguration(run, phase);
+      if (config !== null) configurations.add(config);
     }
     return configurations;
   };
@@ -362,7 +384,7 @@ function sameConfiguration(original: GateGroup, rerun: GateGroup, engine: string
 
 export function evaluatePerformanceGate(
   runs: readonly GateRun[], margins: GateMargins, repetitions: GateRepetitions, mode: 'dev' | 'release', selectMetrics: SelectMetrics = metricsFor,
-  reruns: readonly GateRun[] = [],
+  reruns: readonly GateRun[] = [], requireReplay = false,
 ): GateReport {
   const byKey = new Map(margins.validated ? margins.margins.map(row => [marginKey(row.scene, row.metric), row.margin]) : []);
   const rerunGroups = mode === 'release' && repetitions === 9 ? groupGateRuns(reruns) : [];
@@ -379,10 +401,13 @@ export function evaluatePerformanceGate(
       const repeatFloor = repeat && tiesAtFloor(readFloorSamples(repeat, 'null', 9), readFloorSamples(repeat, 'zorza', 9), readFloorSamples(repeat, engine, 9), 9);
       for (const metric of selectMetrics(group, engine)) {
         const margin = byKey.get(marginKey(group.scene, metric.id)) ?? null;
-        const first = judgeCell(group, engine, metric, margin, repetitions, floor);
-        const cause = metric.phase !== 'bundle' && !first.passed && repeat && causeForRerun(group, engine, metric, first);
+        const judged = judgeCell(group, engine, metric, margin, repetitions, floor);
+        const first = requireReplay ? withReplay(group, metric, judged) : judged;
+        const cause = metric.phase !== 'bundle' && !first.passed && repeat &&
+          (causeForRerun(group, engine, metric, judged) ?? (first.aaReplay && !first.aaReplay.valid ? 'A/A failure' : null));
         if (cause && repeat && sameConfiguration(group, repeat, engine, metric.phase)) {
-          const second = judgeCell(repeat, engine, metric, margin, 9, repeatFloor === true);
+          const replacement = judgeCell(repeat, engine, metric, margin, 9, repeatFloor === true);
+          const second = requireReplay ? withReplay(repeat, metric, replacement) : replacement;
           if (second.verdict !== 'incomplete') {
             cells.push({ ...second, rerun: { cause, source: repeat.source, original: first.verdict } });
             continue;
@@ -397,7 +422,7 @@ export function evaluatePerformanceGate(
 }
 
 export function evaluateReleaseGate(runs: readonly GateRun[], margins: GateMargins, platform: 'linux' | 'darwin', reruns: readonly GateRun[] = []): GateReport {
-  const report = evaluatePerformanceGate(runs, margins, 9, 'release', releaseMetrics(platform, 9), reruns);
+  const report = evaluatePerformanceGate(runs, margins, 9, 'release', releaseMetrics(platform, 9), reruns, platform === 'darwin');
   report.missing = releaseCoverage(runs, platform);
   if (report.missing.length) report.status = 'incomplete';
   return report;
