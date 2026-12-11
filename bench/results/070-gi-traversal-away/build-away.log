@@ -1,0 +1,23 @@
+✔ independent diffuse GI reference isolates direct light, chroma and thin-wall visibility (46.261086ms)
+✔ doubling the independent room quadrature remains within 0.0002 linear RGB (193.055862ms)
+✔ GI ray traversal preserves parallel bounds and strict ray distances across rigid transforms (1.008473ms)
+✔ standalone diffuse GI integrates the illuminated floor in linear normalized units (3.033455ms)
+✔ direct visibility blocks bounce lighting without obscuring the probe-facing relay (6.484453ms)
+✔ caller-owned update output is reused without mutating retained snapshots (0.45307ms)
+✔ a replaced light copies caller inputs and keeps its state when replacement is rejected (1.873887ms)
+✔ rigid rotations, mutable lights and repeated invalidation keep budget progress (2.248692ms)
+✔ emissive diffuse hits can contribute without directly lit surfaces (0.670439ms)
+✔ geometry, budgets and grids are bounded and validated (0.256161ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 293.055241
+build-package: zorzajs@0.7.0-dev: 436 sources -> 840 files (4864 kB JavaScript, 1175 kB declarations; TypeScript 6.0.3) -> ../away-package (5593 ms)
+
+added 1 package in 347ms
+Installed GI fixture for zorzajs@0.7.0-dev
+bde18ed06366152de7bc6fe20e7ede7bd5ece71a2f0fc75a7b9fa503b1e52cea  /srv/storage/zorza-gi070.t2sWWG/away-pack/zorzajs-0.7.0-dev.tgz
