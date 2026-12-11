@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -69,25 +69,38 @@ test('serial queue preserves partial outputs and resumes without repeating accep
   } finally { await rm(temp, { recursive: true, force: true }); }
 });
 
-test('qualification verifies installed comparator identities against both recorded pins', async () => {
+test('qualification verifies fresh and coherently stale vendor trees against the tracked requirements', async () => {
   const temp = await mkdtemp(join(tmpdir(), 'zorza-qualify-vendor-'));
   try {
-    const names = ['three', '@babylonjs/core', '@babylonjs/loaders', '@babylonjs/ktx2decoder',
-      'babylonjs-ktx2decoder', 'playcanvas', 'pixi.js', 'pixi-filters', 'esbuild'];
-    const versions = Object.fromEntries(names.map(name => [name, '1.2.3']));
-    const packages = { '': { dependencies: versions }, ...Object.fromEntries(names.map(name =>
-      [`node_modules/${name}`, { version: versions[name] }])) };
-    await writeFile(join(temp, 'versions.json'), JSON.stringify(versions));
-    await writeFile(join(temp, 'package-lock.json'), JSON.stringify({ packages }));
-    for (const name of names) {
-      const dir = join(temp, 'node_modules', name);
-      await mkdir(dir, { recursive: true });
-      await writeFile(join(dir, 'package.json'), JSON.stringify({ version: versions[name] }));
+    const { dependencies } = JSON.parse(await readFile(new URL('../../bench/vendor-package.json', import.meta.url), 'utf8')) as {
+      dependencies: Record<string, string>;
+    };
+    async function install(versionOverride: Record<string, string> = {}) {
+      const versions = { ...dependencies, ...versionOverride };
+      const packages = { '': { dependencies: versions }, ...Object.fromEntries(Object.entries(versions).map(([name, version]) =>
+        [`node_modules/${name}`, { version }])) };
+      await writeFile(join(temp, 'versions.json'), JSON.stringify(versions));
+      await writeFile(join(temp, 'package-lock.json'), JSON.stringify({ packages }));
+      for (const [name, version] of Object.entries(versions)) {
+        const dir = join(temp, 'node_modules', name);
+        await mkdir(dir, { recursive: true });
+        await writeFile(join(dir, 'package.json'), JSON.stringify({ version }));
+      }
     }
     const { verifyReleaseVendors } = await import('../../tools/bench/release-070-vendors.ts');
+    await install();
     verifyReleaseVendors(temp);
-    await writeFile(join(temp, 'node_modules/three/package.json'), '{"version":"2.0.0"}');
-    assert.throws(() => verifyReleaseVendors(temp), /vendor three differs/);
+    await writeFile(join(temp, 'node_modules/three/package.json'), '{"version":"0.186.0"}');
+    assert.throws(() => verifyReleaseVendors(temp), /vendor three differs from its tracked pin/);
+    await install({ three: '0.186.0' });
+    assert.throws(() => verifyReleaseVendors(temp), /vendor three differs from its tracked pin/);
+    await install();
+    const recorded = { ...dependencies };
+    delete recorded['pixi-filters'];
+    await writeFile(join(temp, 'versions.json'), JSON.stringify(recorded));
+    assert.throws(() => verifyReleaseVendors(temp), /vendor pixi-filters differs from its tracked pin/);
+    await install();
+    verifyReleaseVendors(temp);
   } finally { await rm(temp, { recursive: true, force: true }); }
 });
 
