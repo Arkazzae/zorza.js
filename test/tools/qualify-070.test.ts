@@ -17,6 +17,9 @@ test('M5 qualification includes independent calibration before release rows and 
   assert.ok(rows.filter(row => row.id.startsWith('f2-')).every(row => !row.args.includes('zorza-060=/baseline')));
   assert.ok(rows.some(row => row.id === 'volume-webgl2-shadows-ultra'));
   assert.ok(rows.some(row => row.id === '2d-webgpu-targets'));
+  const stock = rows.filter(row => row.kind === 'stock');
+  assert.equal(stock.length, 10);
+  assert.ok(stock.every(row => row.id.startsWith('stock-paired-') && row.args[row.args.indexOf('--baseline-root') + 1] === '/baseline'));
   assert.ok(rows.every(row => !row.args.some(arg => ['--smoke', '--diagnostic', '--allow-busy'].includes(arg))));
 });
 
@@ -30,7 +33,7 @@ test('quiet wait is validated and forwarded to each timed row in the published p
   const plan = spawnSync(process.execPath, ['tools/qualify-070.ts', '--plan', '--quiet-wait', '1500.5'], { encoding: 'utf8' });
   assert.equal(plan.status, 0, plan.stderr);
   const rows = JSON.parse(plan.stdout) as QualificationRow[];
-  assert.equal(rows.length, 135);
+  assert.equal(rows.length, 125);
   assert.deepEqual(rows.filter(row => !row.args.includes('--quiet-wait')).map(row => row.id),
     ['r1-bundle', 'r1', 'r2-bundle', 'r2', 'f2-bundle', 'f2']);
   for (const row of rows.filter(row => row.args.includes('--quiet-wait'))) assert.deepEqual(row.args.slice(-2), ['--quiet-wait', '1500.5']);

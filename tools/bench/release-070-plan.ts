@@ -40,11 +40,9 @@ export function qualificationRows(root: string, name: string, baseline: string):
   }
   for (const backend of ['webgpu', 'webgl2']) {
     for (const scene of ['surface448', 'surface896', 'patch896', 'atlas1000', 'atlas10000']) {
-      for (const [label, engine] of [['v060', baseline], ['candidate', root]]) {
-        add(`stock-${label}-${backend}-${scene}`, 'stock', 'bench/render2d/run.ts', '--engine-root', engine,
-          '--backends', backend, '--cases', scene,
-          ...(backend === 'webgpu' ? ['--timestamps'] : []), ...(scene.startsWith('surface') ? ['--profile-upload'] : []));
-      }
+      add(`stock-paired-${backend}-${scene}`, 'stock', 'bench/render2d/run.ts', '--baseline-root', baseline,
+        '--backends', backend, '--cases', scene,
+        ...(backend === 'webgpu' ? ['--timestamps'] : []), ...(scene.startsWith('surface') ? ['--profile-upload'] : []));
     }
     for (const key of ['data448', 'data896', 'chunks', 'blend-alpha1000', 'blend-alpha10000', 'blend-mixed1000',
       'blend-mixed10000', 'shapes-debug', 'shapes-flow', 'bloom448', 'bloom896', 'targets', 'hooks', 'cameras']) {
