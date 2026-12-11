@@ -22,4 +22,6 @@ The projected-box scissor cuts full-resolution compositing work outside each vol
 
 The adjacent-slice predictor reduced the full 128³ pack from the original 573,576-byte diagnostic to 215,117 bytes on Apple M5, 24.9% below the matched adaptive grayscale PNG at 286,387 bytes. The browser decoded identical R8 bytes. Battery cold loads were 45.7–54.6 ms for the three pack controls and 45.5 ms for PNG, leaving the speed gate open. [Pack comparison](070-volume-diagnostics/pack-predicted-mac-webgpu.json)
 
+The h3 hardware matrix passed all 12 captures at 14 checks per capture on Chrome 158.0.8127.107. It covered low, medium, high and ultra on WebGPU, WebGL 2 with float targets, and WebGL 2 with `EXT_color_buffer_float` disabled through the engine's context feature mask. Masked WebGL 2 rendered volume emission and opaque occlusion with `hdr`, `glass` and `fade` false. Shadow sampling was available above low. All three measured destroy cycles in every capture returned buffers, textures and render targets to the exact warmed baseline, with zero GPU errors and late compiles. This supplementary matrix used the renderer snapshot before march scissoring. [Tier and churn data](070-linux/volume-tier-churn.json)
+
 M11 and M12 release qualification still depend on the accepted Mac timing groups and reference checks in the volume benchmark report.
