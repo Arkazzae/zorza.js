@@ -310,3 +310,18 @@ test('WebGL 2 2D drops programs still compiling when the engine is destroyed', a
   assert.equal(fake.live.size, 0);
   assert.deepEqual(fake.misuse, []);
 });
+
+test('WebGL 2 2D shapes on the SDR bloom path write the emission output its quads write', async () => {
+  const { fake, engine } = await rig(64, 48, undefined, { bloom: { strength: 0.5, forceSdr: true } });
+  assert.equal(engine.bloomMode, 'sdr');
+  fake.calls.length = 0;
+  const scene = engine.createScene({ shapeBatches: [{ capacity: 1 }] });
+  await scene.ready;
+  const shape = fake.named('shaderSource').map(call => call[2] as string).find(source => source.includes('uPixelWorld') && source.includes('outColor'));
+  assert.match(shape!, /layout\(location = 1\) out vec4 bloomEmission;/);
+  assert.match(shape!, /\n {2}bloomEmission = vec4\(vTint\.rgb \* vStyle\.w \* alpha, alpha\);\n}/);
+  engine.render(scene, engine.createCamera());
+  assert.equal(engine.stats.lateCompiles, 0);
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+});

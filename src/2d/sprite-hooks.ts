@@ -9,7 +9,7 @@ import {
 const NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 const RESERVED = new Set([
   'Vertex', 'camera', 'corners', 'vertex', 'fragment', 'nearest', 'SpriteHookBlock', 'spriteWords',
-  'uv', 'color', 'glow', 'fragColor', 'main', 'spriteDerivativeY',
+  'uv', 'color', 'glow', 'fragColor', 'bloomEmission', 'main', 'spriteDerivativeY',
 ]);
 const WIDTHS: Readonly<Record<SpriteHookParamType2D, number>> = { f32: 1, vec2f: 2, vec3f: 3, vec4f: 4 };
 

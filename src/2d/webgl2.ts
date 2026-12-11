@@ -9,7 +9,7 @@
 // Pixel rows: textures upload top row first and sample with v = 0 at that row, as on WebGPU; the target and the
 // canvas share GL's bottom-left origin, so the present pass copies pixel for pixel.
 
-import { EngineError } from '../core/assert.ts';
+import { EngineError, fail } from '../core/assert.ts';
 import {
   checkGlError, destroyGl, dropProgram, finishProgram, programsSettled, startProgram, type Gl, type StartedProgram,
 } from '../gpu/gl.ts';
@@ -33,6 +33,13 @@ export interface GlTextureRecord extends TextureRecord {
 }
 
 const ORIGIN_AND_X = 0, Y_AND_UV = 1, UV_SIZE = 2, TINT = 3, EMISSION = 4;
+
+/** `text` with its one `anchor` replaced: a shader that lost or repeats the anchor fails here instead of compiling unedited. */
+function editOnce(text: string, anchor: string, by: string): string {
+  const at = text.indexOf(anchor);
+  if (at < 0 || text.includes(anchor, at + 1)) fail(`2D WebGL 2 shader edit: expected one ${JSON.stringify(anchor)}`);
+  return text.slice(0, at) + by + text.slice(at + anchor.length);
+}
 
 function quadVertex(emission: boolean): string {
   return /* glsl */ `#version 300 es
@@ -365,10 +372,11 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
 
     function compileShapes(waits: Promise<void>[]): void {
       if (shape) return;
-      const fragment = sdr ? SHAPE_GL_FRAGMENT
-        .replace('out vec4 outColor;', 'layout(location = 0) out vec4 outColor;\nlayout(location = 1) out vec4 bloomEmission;')
-        .replace('outColor = vec4(vTint.rgb * (1.0 + vStyle.w) * alpha, alpha);',
-          'outColor = vec4(vTint.rgb * (1.0 + vStyle.w) * alpha, alpha);\n  bloomEmission = vec4(vTint.rgb * vStyle.w * alpha, alpha);')
+      // The SDR bloom path adds the emission output that its quads write (quadFragment).
+      const fragment = sdr ? editOnce(editOnce(SHAPE_GL_FRAGMENT,
+        'out vec4 outColor;', 'layout(location = 0) out vec4 outColor;\nlayout(location = 1) out vec4 bloomEmission;'),
+        'outColor = vec4(vTint.rgb * (1.0 + vStyle.w) * alpha, alpha);',
+        'outColor = vec4(vTint.rgb * (1.0 + vStyle.w) * alpha, alpha);\n  bloomEmission = vec4(vTint.rgb * vStyle.w * alpha, alpha);')
         : SHAPE_GL_FRAGMENT;
       compile('2D shapes', SHAPE_GL_VERTEX, fragment, program => {
         shape = { program, array: instanceArray('2D shapes', 3), camera: gl.getUniformLocation(program, 'uCamera'),
