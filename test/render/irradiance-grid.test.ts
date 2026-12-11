@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { Gl } from '../../src/gpu/gl.ts';
+import { createMemory } from '../../src/gpu/resources.ts';
+import { createGlIrradianceGrid } from '../../src/render/gl/irradiance-grid.ts';
+import { createGpuIrradianceGrid } from '../../src/render/irradiance-grid-webgpu.ts';
 import { packIrradianceGrid, type IrradianceGridDesc } from '../../src/render/irradiance-grid.ts';
 
 function samples(): IrradianceGridDesc {
@@ -52,10 +56,29 @@ test('irradiance grid bounds, capacity and optional visibility are checked', () 
   assert.throws(() => packIrradianceGrid({ ...source, size: [1, 2, 2] }), /every axis/);
   assert.throws(() => packIrradianceGrid({ ...source, size: [32, 32, 32] }), /at most 4096/);
   assert.throws(() => packIrradianceGrid({ ...source, bounds: { min: [4, 2, 1], max: [4, 5, 6] } }), /increasing bounds/);
+  assert.throws(() => packIrradianceGrid({ ...source, bounds: { min: [-3e38, 0, 0], max: [3e38, 1, 1] } }), /increasing bounds/);
   assert.throws(() => packIrradianceGrid({ ...source, maxRayDistance: undefined }), /finite positive distance/);
   const packed = packIrradianceGrid({ ...source, visibility: undefined, maxRayDistance: undefined });
   assert.equal(packed.visibility, false);
   assert.equal(packed.data[11], 0);
   assert.throws(() => packed.write(source), /visibility must match/);
   assert.throws(() => packed.write({ irradiance: new Float32Array(1) }), /complete probes/);
+});
+
+test('unsupported device limits yield explicit caps before allocating probe storage', () => {
+  const source = samples();
+  const mem = createMemory();
+  const constrainedGpu = { limits: { maxStorageBufferBindingSize: 1024, maxBufferSize: 4096 } } as GPUDevice;
+  const webgpu = createGpuIrradianceGrid(constrainedGpu, mem, source);
+  assert.equal(webgpu.caps.supported, false);
+  assert.match(webgpu.caps.reason ?? '', /WebGPU buffer limit/);
+  assert.equal(webgpu.buffer, undefined);
+  assert.throws(() => webgpu.update(source), /WebGPU buffer limit/);
+
+  const constrainedGl = { caps: { maxTextureSize: 2048 }, gl: { getParameter: () => 16 } } as unknown as Gl;
+  const webgl = createGlIrradianceGrid(constrainedGl, mem, source);
+  assert.equal(webgl.caps.supported, false);
+  assert.match(webgl.caps.reason ?? '', /WebGL 2 limits/);
+  assert.equal(webgl.bind, undefined);
+  assert.throws(() => webgl.update(source), /WebGL 2 limits/);
 });
