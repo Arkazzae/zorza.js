@@ -19,6 +19,8 @@ async function main() {
   engine.post.taa = false;
   const camera = engine.createCamera({ position: [0, 0, 4], target: [0, 0, 0], projection: 'orthographic',
     height: 2, near: 0.05, far: 20 });
+  const reverseCamera = engine.createCamera({ position: [0, 0, -4], target: [0, 0, 0], projection: 'orthographic',
+    height: 2, near: 0.05, far: 20 });
   const receiver = box(1, 1, 0.25);
   const content: SceneContent = {
     meshes: [buildMesh({ name: 'receiver', positions: receiver.positions, normals: receiver.normals, indices: receiver.indices })],
@@ -33,8 +35,8 @@ async function main() {
   const ambient = { intensity: 0 };
   const off = await engine.createScene(content, { ambient });
   off.envIntensity = 0;
-  const draw = async (scene: typeof off) => {
-    await new Promise<void>(resolve => requestAnimationFrame(now => { engine.frame(scene, camera, now); resolve(); }));
+  const draw = async (scene: typeof off, view = camera) => {
+    await new Promise<void>(resolve => requestAnimationFrame(now => { engine.frame(scene, view, now); resolve(); }));
     const data = readCanvas(canvas);
     const center = 4 * (32 + 65 * 32);
     return [...data.slice(center, center + 3)];
@@ -54,6 +56,15 @@ async function main() {
   check('constant field preserves indirect diffuse energy', clear.every((code, i) => Math.abs(code - [137, 188, 99][i]) <= 2),
     { rgb: clear.join(',') });
 
+  // The four rear corners lie across the opaque receiver. A dark rear field must leave its front unchanged.
+  scene.updateIrradianceGrid({ irradiance: new Float32Array(4 * 18), visibility: visibility.subarray(0, 4 * 12) });
+  const frontOnly = await draw(scene);
+  check('darker rear probes do not dilute the receiving side',
+    frontOnly.every((code, i) => Math.abs(code - clear[i]) <= 2), { rgb: frontOnly.join(',') });
+  const reverse = await draw(scene, reverseCamera);
+  check('the reverse face receives no light from the opposite side of the slab',
+    reverse.every((code, i) => Math.abs(code - black[i]) <= 1), { rgb: reverse.join(',') });
+
   // Of eight equal-weight corners, the last is clear. All other rays hit a near blocker.
   visibility.fill(0, 0, 7 * 12);
   scene.updateIrradianceGrid({ irradiance, visibility });
@@ -65,13 +76,26 @@ async function main() {
   const blocked = await draw(scene);
   check('all blocked corners stay at the direct-only floor', blocked.every((code, i) => Math.abs(code - black[i]) <= 1),
     { rgb: blocked.join(','), black: black.join(',') });
-  check('only the edited probe ranges were uploaded', caps.uploadBytes - bytesBefore === 9 * 128, { bytes: caps.uploadBytes - bytesBefore });
+  check('only the edited probe ranges were uploaded', caps.uploadBytes - bytesBefore === 13 * 128, { bytes: caps.uploadBytes - bytesBefore });
   scene.destroy();
+
+  // The receiving plane is 0.10 from the dark layer and 1.90 from the white layer.
+  // The dark layer has a 0.5 side weight halfway through the 0.20 transition band.
+  const tangentIrradiance = new Float32Array(8 * 18).fill(0.25, 4 * 18);
+  const tangent = await engine.createScene(content, { ambient, irradianceGrid: {
+    bounds: { min: [-1, -1, -0.10], max: [1, 1, 1.90] }, size: [2, 2, 2], irradiance: tangentIrradiance,
+  } });
+  tangent.envIntensity = 0;
+  const tangentRgb = await draw(tangent);
+  const expected = 255 * (1.055 * (0.25 * 0.05 / (0.95 * 0.5 + 0.05)) ** (1 / 2.4) - 0.055);
+  check('near-tangent probes fade continuously with a neutral field',
+    tangentRgb.every(code => Math.abs(code - expected) <= 2), { rgb: tangentRgb.join(','), expected });
+  tangent.destroy();
   check('scene disposal releases receiver resources', before === memory(), { before, after: memory() });
   check('grid frame has no GPU errors or late compiles', engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0,
     { errors: engine.stats.gpuErrors, late: engine.stats.lateCompiles });
   harness.stats.backend = engine.backend;
-  harness.stats.irradiance = { black, clear, partial, blocked, caps: { ...caps } };
+  harness.stats.irradiance = { black, clear, frontOnly, reverse, partial, blocked, tangentRgb, caps: { ...caps } };
   harness.stats.checks = checks;
   finishChecks();
   const animate = (now: number): void => {

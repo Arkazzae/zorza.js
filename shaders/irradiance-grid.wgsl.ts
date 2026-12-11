@@ -22,12 +22,13 @@ fn gridVisibility(base: u32, delta: vec3f, inverseDistance: f32) -> f32 {
   return visibility * visibility * visibility;
 }
 
-fn gridDiffuse(p: vec3f, n: vec3f) -> vec3f {
+fn gridDiffuse(p: vec3f, n: vec3f, ng: vec3f) -> vec3f {
   let lo = probes[0].xyz;
   if (any(p < lo) || any(p > probes[3].xyz)) { return vec3f(0); }
   let info = probes[2];
   let dims = vec3u(info.xyz);
   let inverseSpacing = probes[1].xyz;
+  let maxInverseSpacing = max(max(inverseSpacing.x, inverseSpacing.y), inverseSpacing.z);
   let q = clamp((p - lo) * inverseSpacing, vec3f(0), vec3f(dims - vec3u(1)));
   let cell = min(vec3u(q), dims - vec3u(2));
   let t = q - vec3f(cell);
@@ -40,9 +41,13 @@ fn gridDiffuse(p: vec3f, n: vec3f) -> vec3f {
     let probe = cell + corner;
     let w = select(vec3f(1) - t, t, corner != vec3u(0));
     let base = 4u + 8u * (probe.x + dims.x * (probe.y + dims.y * probe.z));
-    let visibility = gridVisibility(base, p - lo - vec3f(probe) / inverseSpacing, info.w);
+    let delta = p - lo - vec3f(probe) / inverseSpacing;
+    // Keep probes on the receiving side of the surface, with a continuous fade near the tangent plane.
+    let front = smoothstep(-0.1, 0.0, -dot(ng, delta) * maxInverseSpacing);
+    if (front == 0.0) { continue; }
+    let visibility = gridVisibility(base, delta, info.w);
     let rgb = probes[base + axis.x].rgb * weights.x + probes[base + axis.y].rgb * weights.y + probes[base + axis.z].rgb * weights.z;
-    let weight = w.x * w.y * w.z * visibility;
+    let weight = w.x * w.y * w.z * visibility * front;
     result += rgb * weight;
     validWeight += weight;
   }
@@ -55,7 +60,7 @@ export function irradianceGridWgsl(text: string): string {
   const ambient = 'indirectDiffuse = textureSampleLevel(ambientCube, envSampler, N, 0.0).rgb;';
   return GRID + editText(text, [
     [branch, `  var gridLight = vec3f(0.0);
-  if (!lightmapped) { gridLight = gridDiffuse(P, N); }
+  if (!lightmapped) { gridLight = gridDiffuse(P, N, s.ng); }
   if (!lightmapped && frame.time.w == 0.0 && all(gridLight == vec3f(0.0)))`, 1],
     [ambient, ambient.replace('.rgb;', '.rgb + gridLight;'), 1],
   ], 'irradiance grid');
