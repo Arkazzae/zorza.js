@@ -286,7 +286,9 @@ The release report marks missing mandatory scene, backend or resolution combinat
 
 ### Splitting a long run by scene
 
-The driver writes `bench/.runs/<name>/render/raw/runs.json` after each attempted launch. A strict capture records its fixed CPU and GPU reference on every timed row. The CLI has no checkpoint resume or option to reload that reference into a new capture. A fresh strict capture acquires its own reference. Keep interrupted raw files for diagnosis and repeat the affected group with a new name.
+The driver writes `bench/.runs/<name>/render/raw/runs.json` after each attempted launch. For a strict Apple M5 release capture, the [0.7.0 qualification queue](qualification-070.md) saves each complete counterbalanced repetition for eligible scene rows. Restart the queue with the same name and pinned inputs to reuse those repetitions. The driver checks the new calibration against the original reference and revalidates the saved runs. An interrupted repetition starts over in full.
+
+The manual commands below use `--skip-build` and run each part without a checkpoint. Each fresh strict capture acquires its own reference. Keep interrupted raw files for diagnosis and repeat the affected part with a new name.
 
 Build once per phase and keep the checkout, `bench/.out`, vendor packages, Chrome version and flags fixed across its parts. Archive `git rev-parse HEAD` and `bench/.out/build-info.json` with the raw data. `--skip-build` reuses the saved output and build metadata. For the main checkout it trusts the saved metadata, so keep other builds out of that worktree and check the recorded `engineHash` and `builtAt` in the parts.
 
