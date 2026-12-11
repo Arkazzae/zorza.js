@@ -55,6 +55,9 @@ export interface Edge {
 /** Which module may import which (ARCHITECTURE §3). Imports inside one module are always allowed. */
 export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/core': [],
+  'src/gi': [
+    { to: 'src/core', why: 'the standalone diffuse-light producer uses core triangle geometry' },
+  ],
   'src/gpu': [
     { to: 'src/core', why: '§3: core ← gpu' },
     { to: 'shaders/mipmap.wgsl.ts', why: 'the mip generator (load-time uploads) compiles its own shader; §3 places no shader below render', exception: true },
