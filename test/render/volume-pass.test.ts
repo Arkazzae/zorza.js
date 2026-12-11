@@ -2,7 +2,8 @@
 // blended items fade through its volume routes the pass on every frame, also before any volume is in view, and the
 // scene depth is made readable only on frames that march: such a frame clears the coverage and binds no view of a
 // texture made without TEXTURE_BINDING (the fake does not check usage; this file's device wrapper does, as WebGPU
-// validation would).
+// validation would). A camera view draws through a renderer of its own whose temporal antialiasing is off: its
+// volume composite takes no history even when the canvas frame before it did.
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
@@ -127,3 +128,35 @@ for (const tier of ['low', 'medium'] as const) {
     }
   });
 }
+
+test('a camera view after a temporal canvas frame composites its volume without history', async () => {
+  const { fake, engine, log, unreadable } = await rig('high', true);
+  try {
+    const scene = await engine.createScene(content(), { volumes: [volume(0)] });
+    const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 100 });
+    const composites = (): string[] => passes(log, 'volume composite').flatMap(p => p.pipelines);
+    const historyCopies = (): number => log.filter(p => p.copy?.to === 'volume history').length;
+    for (let frame = 0; frame < 3; frame++) engine.frame(scene, camera, frame * 16);
+    assert.ok(engine.stats.taa.historyFrames > 0);
+    assert.ok(composites().length > 0 && composites().every(label => label.includes('.history.')), composites().join());
+    assert.ok(historyCopies() > 0);
+    const views = await engine.prepareViews(scene, [{ camera }]);
+    log.length = 0;
+    engine.frameViews(scene, views, 48);
+    assert.ok(composites().length > 0, log.map(p => p.label).join());
+    assert.ok(composites().every(label => label.includes('.composite.')), composites().join());
+    assert.equal(historyCopies(), 0);
+    // The canvas frame after it composites with history again.
+    log.length = 0;
+    engine.frame(scene, camera, 64);
+    assert.ok(composites().length > 0 && composites().every(label => label.includes('.history.')), composites().join());
+    assert.ok(historyCopies() > 0);
+    assert.deepEqual(unreadable, []);
+    assert.deepEqual(fake.misuse, []);
+    views.release();
+    scene.destroy();
+  } finally {
+    engine.destroy();
+    fake.restore();
+  }
+});

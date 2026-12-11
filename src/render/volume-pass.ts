@@ -25,7 +25,11 @@ export interface GpuVolumes {
   fadeGroup?: () => GPUBindGroup;
   glassGroup?: (opaque: GPUTextureView, sampler: GPUSampler) => GPUBindGroup;
   prepare(camera: Camera): boolean;
-  draw(encoder: GPUCommandEncoder, targets: RenderTargets, inSplit: boolean): void;
+  /**
+   * `taaFrames`: -1 when the frame drawing it has no temporal resolve, else its TAA history frames (ForwardPass
+   * volumeHistoryFrames). Per draw, as a camera view draws through a renderer whose post chain is not the canvas's.
+   */
+  draw(encoder: GPUCommandEncoder, targets: RenderTargets, inSplit: boolean, taaFrames: number): void;
 }
 
 const FORMAT = 'rgba16float';
@@ -287,7 +291,7 @@ export async function createGpuVolumePass(
       return glassGroup;
     } } : {}),
     prepare(camera) { prepareVolumes(visibility, fields, camera); return visibility.count > 0; },
-    draw(encoder, targets, inSplit) {
+    draw(encoder, targets, inSplit, taaFrames) {
       if (visibility.count === 0 && !coverageEnabled) return;
       if (visibility.count === 0) {
         // Routed for the coverage readers alone (fade or glass): their transport reads cleared coverage.
@@ -304,11 +308,11 @@ export async function createGpuVolumePass(
       frame.marchWidth = Math.ceil(frame.fullWidth / divisor); frame.marchHeight = Math.ceil(frame.fullHeight / divisor);
       frame.ambient = frame.uniform[F_TIME + 3] > 0;
       frame.near = frame.uniform[F_CAMERA + 3];
-      const temporal = renderer.post.taaOn;
+      const temporal = taaFrames >= 0;
       frame.ditherSeed = temporal ? (frame.uniform[F_TIME + 2] % 64) / 64 : 0;
       if (temporal) {
         bindHistory();
-        history.begin(frame, renderer.stats.taa.historyFrames > 0);
+        history.begin(frame, taaFrames > 0);
         historyFrom.texture = rg!;
         historySize.width = frame.marchWidth;
         historySize.height = frame.marchHeight;

@@ -90,6 +90,11 @@ export interface ForwardPass {
   /** Drawn after the blended items this frame (the scene's particles), set by the renderer; null: nothing. */
   late: LateDraws | null;
   volumes: GpuVolumes | null;
+  /**
+   * The volume pass's temporal input, set with `volumes`: -1 on a frame without the temporal resolve (a camera
+   * view's, whose renderer has a post chain of its own), else the TAA history frames (0: history starts afresh).
+   */
+  volumeHistoryFrames: number;
   /** The scene's points and lines (SceneOptions.lines), set by the renderer each frame; null: none. */
   lines: LineRenderer | null;
   /** The line draws the last executeForwardPass encoded. */
@@ -135,7 +140,7 @@ export function initForwardPass(timestampWrites: GPURenderPassTimestampWrites | 
     batches: [], pending: [],
     split: false, captureOpaque: false, opaqueDepth: false, glassMips: null, skipBlended: false, timerMask: 0,
     targetsLayout: null, targetsSampler: null, targetsGroup: null, drawTargets: { opaque: null, glass: null, fade: null }, targetsView: null, depthResolve: null, shown: null, late: null,
-    lines: null, volumes: null, lineDraws: 0,
+    lines: null, volumes: null, volumeHistoryFrames: -1, lineDraws: 0,
   };
 }
 
@@ -293,7 +298,7 @@ export function executeForwardPass(
     if (pass.late !== null) pass.late.encode(p, t, false);
   }
   p.end();
-  pass.volumes?.draw(encoder, t, false);
+  pass.volumes?.draw(encoder, t, false, pass.volumeHistoryFrames);
   return triangles;
 }
 
@@ -332,7 +337,7 @@ function executeSplit(
     resolve.desc.timestampWrites = undefined; // timed with the gap (PASS_GLASS); the post chain times its own run
     executeDepthResolve(resolve, encoder, t);
   }
-  pass.volumes?.draw(encoder, t, true);
+  pass.volumes?.draw(encoder, t, true, pass.volumeHistoryFrames);
   const b = encoder.beginRenderPass(pass.descB);
   setSceneViewport(b, t);
   const bindings = pass.drawTargets;
