@@ -225,10 +225,12 @@ struct Result {
     }
   }
   let color = vec4f(scatter, 1.0 - transmittance);
-  ${coverage ? `let scale = dot(rayDirection, volume.cameraForward.xyz);
-  let nearest = -(volume.march.w + entry * scale);
+  // Metres along the ray to view depth: view depth = near + metres * scale. Never 0 here, so w also marks the texel
+  // as one whose ray meets the medium (the composite's fallback reads the entry's view depth from it).
+  let scale = dot(rayDirection, volume.cameraForward.xyz);
+  ${coverage ? `let nearest = -(volume.march.w + entry * scale);
   let farthest = volume.march.w + exit * scale;` : ''}
-  return Result(color, vec4f(stopDepth, entry, exit, 1.0)${coverage ? ', color, vec4f(nearest, farthest, 0.0, 0.0)' : ''});
+  return Result(color, vec4f(stopDepth, entry, exit, scale)${coverage ? ', color, vec4f(nearest, farthest, 0.0, 0.0)' : ''});
 }
 `;
 }
@@ -318,13 +320,17 @@ fn viewDepth(z: f32) -> f32 {
   var sum = vec4f(0.0);
   var normalization = 0.0;
   // A pixel no tap shares a surface with (an opaque feature thinner than the march spacing) takes the tap nearest it
-  // in depth: the depth weights alone would drop the medium in front of it.
+  // in depth: the depth weights alone would drop the medium in front of it. A pixel in front of that tap's entry
+  // into the medium has none in front of it.
   var nearest = vec4f(0.0);
   var nearestDistance = 1.0e30;
+  var nearestEntry = 0.0;
+  let near = viewDepth(1.0);
   for (var y = 0; y < 2; y++) {
     for (var x = 0; x < 2; x++) {
       let coord = clamp(origin + vec2i(x, y), vec2i(0), high);
-      let coarseDepth = viewDepth(textureLoad(depths, coord, 0).r);
+      let metadata = textureLoad(depths, coord, 0);
+      let coarseDepth = viewDepth(metadata.r);
       let distance = abs(coarseDepth - depth);
       let rel = max(0.005 * min(depth, coarseDepth), 0.02);
       let weight = (1.0 - abs(f32(x) - fraction.x)) * (1.0 - abs(f32(y) - fraction.y)) * exp(-distance / rel);
@@ -334,10 +340,12 @@ fn viewDepth(z: f32) -> f32 {
       if (distance < nearestDistance) {
         nearest = tap;
         nearestDistance = distance;
+        nearestEntry = near + metadata.g * metadata.w;
       }
     }
   }
-  let current = select(nearest, sum / max(normalization, 1e-5), normalization >= 1e-5);
+  let fallback = select(nearest, vec4f(0.0), depth < nearestEntry);
+  let current = select(fallback, sum / max(normalization, 1e-5), normalization >= 1e-5);
   return ${temporal ? 'stabilize(current, pixel.xy, clamp(vec2i(p + 0.5), vec2i(0), high), high)' : 'current'};
 }
 `;

@@ -10,7 +10,7 @@ void main() {
 }
 `;
 
-export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = false, coverage = false): string {
+export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = false): string {
   const updateShadow = shadows ? /* glsl */ `
     if (sunColor.w > 0.0 && i % shadowInterval == 0) {
       float depth = march.w + t * dot(rayDirection, cameraForward.xyz);
@@ -162,9 +162,14 @@ void main() {
   }
   ${sdr ? 'scatter /= 1.0 + max(scatter.r, max(scatter.g, scatter.b));' : ''}
   scattered = vec4(scatter, 1.0 - transmittance);
-  // Keep opaque depth in 16 bits even on the guaranteed RGBA8 path.
+  // As the WGSL march: w turns metres along the ray into view depth (near + metres * w), and is never 0 here.
+  float scale = dot(rayDirection, cameraForward.xyz);
+  // Keep opaque depth in 16 bits even on the guaranteed RGBA8 path, and there the entry's view depth as near / depth
+  // in the other two channels (0 where the ray misses the medium, as the early return writes).
   float packedDepth = floor(stopDepth * 65535.0 + 0.5);
-  depths = ${sdr ? 'vec4(floor(packedDepth / 256.0) / 255.0, mod(packedDepth, 256.0) / 255.0, 0.0, 1.0)' : coverage ? 'vec4(stopDepth, entry, exit, dot(rayDirection, cameraForward.xyz))' : 'vec4(stopDepth, entry, exit, 1.0)'};
+  float packedEntry = floor(clamp(march.w / (march.w + entry * scale), 0.0, 1.0) * 65535.0 + 0.5);
+  depths = ${sdr ? `vec4(floor(packedDepth / 256.0) / 255.0, mod(packedDepth, 256.0) / 255.0,
+    floor(packedEntry / 256.0) / 255.0, mod(packedEntry, 256.0) / 255.0)` : 'vec4(stopDepth, entry, exit, scale)'};
 }
 `;
 }
@@ -229,14 +234,15 @@ void main() {
   float depth = viewDepth(texelFetch(opaqueDepth, ivec2(gl_FragCoord.xy), 0).r);
   vec4 sum = vec4(0.0);
   float normalizer = 0.0;
-  // As the WGSL composite: a pixel no tap shares a surface with takes the tap nearest it in depth.
+  // As the WGSL composite: a pixel no tap shares a surface with takes the tap nearest it in depth, or nothing in front
+  // of that tap's entry into the medium.
   vec4 nearest = vec4(0.0);
-  float nearestGap = 1e30;
+  float nearestGap = 1e30, nearestEntry = 0.0, near = viewDepth(1.0);
   for (int y = 0; y < 2; y++) {
     for (int x = 0; x < 2; x++) {
       ivec2 coord = clamp(origin + ivec2(x, y), ivec2(0), high);
-      vec2 stored = texelFetch(volumeDepth, coord, 0).rg;
-      float coarse = viewDepth(${sdr ? 'dot(stored, vec2(65280.0, 255.0)) / 65535.0' : 'stored.r'});
+      vec4 stored = texelFetch(volumeDepth, coord, 0);
+      float coarse = viewDepth(${sdr ? 'dot(stored.rg, vec2(65280.0, 255.0)) / 65535.0' : 'stored.r'});
       float gap = abs(coarse - depth);
       float limit = max(0.005 * min(depth, coarse), 0.02);
       float weight = (1.0 - abs(float(x) - fraction.x)) * (1.0 - abs(float(y) - fraction.y)) * exp(-gap / limit);
@@ -246,10 +252,11 @@ void main() {
       if (gap < nearestGap) {
         nearest = tap;
         nearestGap = gap;
+        nearestEntry = ${sdr ? 'near / max(dot(stored.ba, vec2(65280.0, 255.0)) / 65535.0, 1e-6)' : 'near + stored.g * stored.a'};
       }
     }
   }
-  vec4 current = normalizer >= 1e-5 ? sum / max(normalizer, 1e-5) : nearest;
+  vec4 current = normalizer >= 1e-5 ? sum / max(normalizer, 1e-5) : depth < nearestEntry ? vec4(0.0) : nearest;
   outColor = ${temporal ? 'stabilize(current, gl_FragCoord.xy, clamp(ivec2(p + 0.5), ivec2(0), high), high)' : 'current'};
 }
 `;

@@ -1,6 +1,6 @@
 import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { createEngine, lookAt, type Engine, type LightDesc, type Tier, type VolumeDesc } from '../../src/engine.ts';
+import { createEngine, lookAt, type Engine, type LightDesc, type Scene, type Tier, type VolumeDesc } from '../../src/engine.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
 const params = new URLSearchParams(location.search);
@@ -121,39 +121,72 @@ async function pointAndOverlapFixture(engine: Engine, size: VolumeDesc['size']):
   deck.destroy();
 }
 
-// Poles thinner than the march spacing inside the smoke: all four low-resolution taps around one of their pixels can
-// lie on the smoke's far side, and the composite then takes the tap nearest in depth instead of dropping the smoke.
+// Poles thinner than the march spacing: all four low-resolution taps around one of their pixels can lie on the smoke's
+// far side. The composite then takes the tap nearest in depth for a pole inside the smoke instead of dropping the
+// smoke, and nothing for a pole in front of the smoke, which that tap's entry into it lies behind.
 async function thinFeatureFixture(engine: Engine, size: VolumeDesc['size']): Promise<void> {
-  const shape = box(0.028, 2.6, 0.028);
-  const scene = await engine.createScene({
-    meshes: [buildMesh({ name: 'pole', positions: shape.positions, indices: shape.indices, normals: shape.normals })],
+  const inner = box(0.028, 1, 0.028), outer = box(0.021, 0.8, 0.021);
+  const content = {
+    meshes: [
+      buildMesh({ name: 'pole', positions: inner.positions, indices: inner.indices, normals: inner.normals }),
+      buildMesh({ name: 'front pole', positions: outer.positions, indices: outer.indices, normals: outer.normals }),
+    ],
     materials: [{ name: 'blue', unlit: true, baseColorFactor: [0, 0, 1, 1] }],
-  }, {
-    ambient: { sky: [0, 0, 0], ground: [0, 0, 0] },
+  };
+  const ambient = { sky: [0, 0, 0], ground: [0, 0, 0] };
+  const camera = engine.createCamera({ position: [0, 0, 6], target: [0, 0, 0], near: 0.1, far: 20 });
+  // Each set about 0.96 px wide at the default 50° field of view and 4.125 px apart: across the sixteen, a pole's place
+  // in its pixel steps by 1/8 px over two pixels, so some fall between the half- and quarter-resolution taps. The
+  // inner set stands in the smoke's upper half (6 m away), the front set 0.5 m before it, below (4.5 m away).
+  const place = (scene: Scene): void => {
+    for (let i = 0; i < 16; i++) {
+      scene.spawn(0, { position: [(i - 7.5) * 0.12023, 0.5, 0] });
+      scene.spawn(1, { position: [(i - 7.5) * 0.09018, -0.45, 1.5] });
+    }
+  };
+  // The poles alone: which pixels they cover, and which wholly. WebGL 2 reads one sample's depth of an antialiased
+  // pixel (gl/renderer.ts), so a pixel the front set only partly covers may take the smoke behind it as WebGPU's
+  // nearest sample would not; the front check looks at wholly covered pixels.
+  const bareScene = await engine.createScene(content, { ambient });
+  bareScene.clearColor.fill(0);
+  bareScene.envIntensity = 0;
+  place(bareScene);
+  engine.frame(bareScene, camera, 0);
+  const bare = readCanvas(canvas);
+  bareScene.destroy();
+  const scene = await engine.createScene(content, {
+    ambient,
     volumes: [{ size, position: [0, 0, 0], halfSize: [1, 1, 1], density: new Uint8Array(size.width * size.height * size.depth).fill(255),
       medium: { scattering: [0, 0, 0], extinction: 1, emission: [0.6, 0.1, 0.03] } }],
   });
   scene.clearColor.fill(0);
   scene.envIntensity = 0;
-  const camera = engine.createCamera({ position: [0, 0, 6], target: [0, 0, 0], near: 0.1, far: 20 });
-  engine.frame(scene, camera, 0);
-  const smoke = readCanvas(canvas);
-  // About 0.96 px wide at the default 50° field of view, and 4.125 px apart: across the sixteen, a pole's place in its
-  // pixel steps by 1/8 px over two pixels, so some fall between the half- and quarter-resolution taps.
-  for (let i = 0; i < 16; i++) scene.spawn(0, { position: [(i - 7.5) * 0.12023, 0, 0] });
+  place(scene);
   engine.frame(scene, camera, 16);
   const poles = readCanvas(canvas);
-  const y = canvas.height / 2, unfogged: string[] = [];
-  let polePixels = 0;
-  for (let x = 0; x < canvas.width; x++) {
-    const blue = sample(poles, x, y)[2];
-    if (blue < sample(smoke, x, y)[2] + 30) continue;
-    polePixels++;
-    const red = sample(poles, x, y)[0];
-    if (red < 60) unfogged.push(`${x}: ${red}/${blue}`);
-  }
-  check('poles thinner than the march spacing keep the smoke in front of them', polePixels >= 12 && unfogged.length === 0,
-    { polePixels, unfogged: unfogged.join(', ') });
+  const row = (worldY: number, distance: number): number =>
+    Math.round(canvas.height / 2 - worldY * canvas.height / (2 * distance * Math.tan(camera.fovY / 2)));
+  const scan = (rows: readonly number[], covered: number, wrong: (red: number) => boolean): { polePixels: number; wrong: string } => {
+    const found: string[] = [];
+    let polePixels = 0;
+    for (const y of rows) {
+      for (let x = 0; x < canvas.width; x++) {
+        if (sample(bare, x, y)[2] < covered) continue;
+        polePixels++;
+        const [red, , blue] = sample(poles, x, y);
+        if (wrong(red)) found.push(`${x},${y}: ${red}/${blue}`);
+      }
+    }
+    return { polePixels, wrong: found.join(', ') };
+  };
+  // The smoke behind a front pole takes red near 190 there. Below the full render scale (the low tier's 0.85) the
+  // upscale lets a few percent of it into a wholly covered pixel, under 60.
+  const front = row(-0.45, 4.5);
+  const inside = scan([row(0.5, 6)], 30, red => red < 60), before = scan([front - 1, front, front + 1], 250, red => red > 90);
+  check('poles thinner than the march spacing keep the smoke in front of them', inside.polePixels >= 12 && inside.wrong === '',
+    inside);
+  check('poles thinner than the march spacing in front of the smoke take none of it', before.polePixels >= 6 && before.wrong === '',
+    before);
   scene.destroy();
 }
 

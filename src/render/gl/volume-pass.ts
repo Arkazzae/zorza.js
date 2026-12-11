@@ -77,7 +77,7 @@ export function createGlVolumePass(
   }
   function marchProgram(variant: number): WebGLProgram {
     const shadows = (variant & 1) !== 0, local = (variant & 2) !== 0;
-    const march = program(`volume march ${variant}`, volumeMarchGlsl(!hdr, shadows, local, coverageEnabled), 'Volume', VOLUME_BINDING);
+    const march = program(`volume march ${variant}`, volumeMarchGlsl(!hdr, shadows, local), 'Volume', VOLUME_BINDING);
     gl.uniform1i(gl.getUniformLocation(march, 'density'), UNIT_BASE);
     gl.uniform1i(gl.getUniformLocation(march, 'opaqueDepth'), UNIT_ORM);
     gl.uniform1i(gl.getUniformLocation(march, 'ambientCube'), UNIT_AMBIENT);
