@@ -1,0 +1,106 @@
+{
+  "eligible": true,
+  "quality": [],
+  "errors": [
+    {
+      "name": "red open",
+      "candidate": 0.0005829067576928897,
+      "comparator": 0.0012765642685788746,
+      "difference": 0.000693657510885985,
+      "imageDistance": 0.0007956922800440054
+    },
+    {
+      "name": "red partition",
+      "candidate": 0.000058249194968954465,
+      "comparator": 0.0006147791186790425,
+      "difference": 0.0005565299237100881,
+      "imageDistance": 0.0006052935070981469
+    },
+    {
+      "name": "red shutter",
+      "candidate": 0,
+      "comparator": 0,
+      "difference": 0,
+      "imageDistance": 0
+    },
+    {
+      "name": "blue partition",
+      "candidate": 0.002579009521844952,
+      "comparator": 0.0007845732885737442,
+      "difference": 0.0017944362332712079,
+      "imageDistance": 0.002042152153114457
+    },
+    {
+      "name": "blue open",
+      "candidate": 0.0025810140239373143,
+      "comparator": 0.001059341458405947,
+      "difference": 0.0015216725655313674,
+      "imageDistance": 0.001932081708483201
+    },
+    {
+      "name": "red restored",
+      "candidate": 0.0005829067576928897,
+      "comparator": 0.0027300378558740707,
+      "difference": 0.002147131098181181,
+      "imageDistance": 0.002766397674494922
+    }
+  ],
+  "motionErrors": [
+    {
+      "name": "red open",
+      "candidate": 0.0005829067576928897,
+      "comparator": 0.0012765642685788746,
+      "difference": 0.000693657510885985,
+      "imageDistance": 0.0007956922800440054
+    },
+    {
+      "name": "red partition",
+      "candidate": 0.000058249194968954465,
+      "comparator": 0.0013600347413380422,
+      "difference": 0.0013017855463690877,
+      "imageDistance": 0.0013265312408657548
+    },
+    {
+      "name": "red shutter",
+      "candidate": 0,
+      "comparator": 0,
+      "difference": 0,
+      "imageDistance": 0
+    },
+    {
+      "name": "blue partition",
+      "candidate": 0.002579009521844952,
+      "comparator": 0.0021249028175566722,
+      "difference": 0.00045410670428827973,
+      "imageDistance": 0.0007633794002164262
+    },
+    {
+      "name": "blue open",
+      "candidate": 0.0025810140239373143,
+      "comparator": 0.0021201367973588967,
+      "difference": 0.00046087722657841765,
+      "imageDistance": 0.001100834376263652
+    },
+    {
+      "name": "red restored",
+      "candidate": 0.0005829067576928897,
+      "comparator": 0.002523981795621245,
+      "difference": 0.0019410750379283553,
+      "imageDistance": 0.002323827904908387
+    }
+  ],
+  "telemetry": {
+    "candidate": [],
+    "comparator": []
+  },
+  "candidate": {
+    "activeMs": 1105.5000019073486,
+    "firstFrameMs": 8.899999618530273,
+    "frameP99Ms": 16.80000000000291
+  },
+  "comparator": {
+    "activeMs": 1080.8000087738037,
+    "firstFrameMs": 4,
+    "frameP99Ms": 16.80000000000291
+  }
+}

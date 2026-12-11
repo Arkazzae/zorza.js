@@ -103,14 +103,15 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
   const extentX = max[0] - min[0], extentY = max[1] - min[1], extentZ = max[2] - min[2];
   const rays = directions(raysPerProbe);
   const primary = new DiffuseRayQuery(), shadow = new DiffuseRayQuery();
-  const totals = new Float64Array(36), incident = new Float64Array(3);
+  const totals = new Float64Array(36);
+  let red = 0, green = 0, blue = 0;
   const bias = Math.min(maxRayDistance, 1) * 1e-6;
   const ray = new Float64Array(8), lightRay = new Float64Array(8);
   ray[6] = maxRayDistance; ray[7] = lightRay[7] = bias;
   let cursor = 0, remaining = probes, rayCount = 0;
 
   function bounce(): number {
-    incident.fill(0);
+    red = green = blue = 0;
     rayCount++;
     if (!primary.trace(meshes, ray, false)) return 1;
     const distance = primary.distance, mesh = meshes[primary.mesh];
@@ -120,7 +121,7 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
     const normalY = side * (r[3] * n[k] + r[4] * n[k + 1] + r[5] * n[k + 2]);
     const normalZ = side * (r[6] * n[k] + r[7] * n[k + 1] + r[8] * n[k + 2]);
     const x = ray[0] + ray[3] * distance, y = ray[1] + ray[4] * distance, z = ray[2] + ray[5] * distance;
-    incident.set(mesh.emission);
+    red = mesh.emission[0]; green = mesh.emission[1]; blue = mesh.emission[2];
     if (mesh.albedo[0] === 0 && mesh.albedo[1] === 0 && mesh.albedo[2] === 0) return distance / maxRayDistance;
     const offset = Math.max(bias, 1e-12 * Math.max(Math.abs(x), Math.abs(y), Math.abs(z)));
     for (const light of lights) {
@@ -144,7 +145,9 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
       lightRay[3] = lx; lightRay[4] = ly; lightRay[5] = lz; lightRay[6] = d - offset;
       if (shadow.trace(meshes, lightRay, true)) continue;
       const outgoing = light.intensity * cosine * attenuation / Math.PI;
-      for (let channel = 0; channel < 3; channel++) incident[channel] += outgoing * light.color[channel] * mesh.albedo[channel];
+      red += outgoing * light.color[0] * mesh.albedo[0];
+      green += outgoing * light.color[1] * mesh.albedo[1];
+      blue += outgoing * light.color[2] * mesh.albedo[2];
     }
     return distance / maxRayDistance;
   }
@@ -163,7 +166,7 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
       for (let axis = 0; axis < 3; axis++) {
         const direction = ray[3 + axis], weight = Math.abs(direction);
         const start = (axis * 2 + (direction >= 0 ? 0 : 1)) * 6;
-        totals[start] += incident[0] * weight; totals[start + 1] += incident[1] * weight; totals[start + 2] += incident[2] * weight;
+        totals[start] += red * weight; totals[start + 1] += green * weight; totals[start + 2] += blue * weight;
         totals[start + 3] += distance * weight; totals[start + 4] += distance * distance * weight; totals[start + 5] += weight;
       }
     }
