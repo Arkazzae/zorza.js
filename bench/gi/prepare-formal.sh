@@ -26,7 +26,7 @@ curl -fLsS "https://codeload.github.com/pmndrs/gi/tar.gz/$ddgi" | tar -xz --stri
 node -e 'if (require(process.argv[1]).version !== "0.187.0") process.exit(1)' "$work/ddgi/node_modules/three/package.json"
 ln -s "$work/ddgi/packages/gi" "$work/comparison/node_modules/@pmndrs/gi"
 ln -s "$work/ddgi/node_modules/three" "$work/comparison/node_modules/three"
-cp bench/gi/{pmndrs.mjs,rig.ts,reference.ts,motion.ts} "$work/comparison/bench/gi/"
+cp bench/gi/{pmndrs.mjs,rig.ts,reference.ts,motion.ts,observation.ts} "$work/comparison/bench/gi/"
 cp examples/lifecycle/harness.ts "$work/comparison/examples/lifecycle/"
 sed 's#./pmndrs.mjs#./bench/gi/pmndrs.mjs#' bench/gi/pmndrs.html > "$work/comparison/index.html"
 (cd "$work/comparison" && "$work/ddgi/node_modules/.bin/vite" build --base ./)

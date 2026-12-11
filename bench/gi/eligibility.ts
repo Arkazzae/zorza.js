@@ -1,12 +1,13 @@
 import { timingHealthReasons } from '../../tools/bench/browser-gate-health.ts';
 import { type LaunchMachine } from '../../tools/bench/machine.ts';
 import type { measureMotion } from './motion.ts';
+import { linear, motionFrames, validationFrames, type RoomObservation } from './observation.ts';
 import { reference } from './reference.ts';
 import { states, type Vec3 } from './rig.ts';
 
 type Motion = Awaited<ReturnType<typeof measureMotion>>;
 type Rgb = readonly Vec3[];
-interface Outcome { name: string; error: number; rgb: Rgb; }
+interface Outcome { name: string; error: number; rgb: Rgb; observation?: RoomObservation; }
 export type Engine = 'zorza' | 'ddgi';
 export interface ProbeReport {
   ok: boolean;
@@ -25,7 +26,6 @@ export interface ProbeReport {
 const black = (rgb: Vec3) => rgb.every(channel => channel <= 3);
 const validRgb = (rgb: Rgb) => rgb.length === 2 && rgb.every(patch =>
   patch.length === 3 && patch.every(channel => Number.isFinite(channel) && channel >= 0 && channel <= 255));
-const linear = (code: number) => code <= 10.31475 ? code / 3294.6 : ((code / 255 + 0.055) / 1.055) ** 2.4;
 const expected = states.map(state => reference(state).map(probe => probe.bounce));
 
 function rms(first: Rgb, second: readonly (readonly number[])[], direct?: Rgb) {
@@ -41,6 +41,19 @@ function checkPatterns(samples: readonly Outcome[], issues: string[]) {
       restored[0][0] - restored[0][2] <= 8 || restored[1][0] <= 8) issues.push('missing signed off-camera chroma transfer');
   for (const sample of samples) {
     if (sample.error > 0.02) issues.push(`${sample.name} RMS error exceeds 0.02 linear RGB`);
+  }
+}
+
+function checkObservation(samples: readonly Outcome[], issues: string[], label: string) {
+  for (const { name, rgb, observation } of samples) {
+    if (!observation || observation.firstFrame !== motionFrames + 1 || observation.frames !== validationFrames ||
+        !Number.isFinite(observation.rmsDrift) || observation.rmsDrift < 0 ||
+        !validRgb(observation.peak) || JSON.stringify(observation.rgb) !== JSON.stringify(rgb)) {
+      throw new Error(`Invalid ${label}${name} observation`);
+    }
+    if (observation.rmsDrift > 0.005) issues.push(`${label}${name} observation windows differ by more than 0.005 linear RGB`);
+    const sealed = name === 'red partition' ? [1] : name === 'blue partition' ? [0] : name === 'red shutter' ? [0, 1] : [];
+    if (sealed.some(side => !black(observation.peak[side]))) issues.push(`${label}${name} leaks in observation window`);
   }
 }
 
@@ -61,8 +74,9 @@ export function inspectGi(report: ProbeReport, engine: Engine, formal = false, p
 
   let motionOutcomes: Outcome[] | null = null;
   if (formal) {
+    checkObservation(outcomes, issues, '');
     const motion = data.motion;
-    if (!motion || motion.framesPerState !== 60 || motion.transitions.length !== states.length - 1 ||
+    if (!motion || motion.framesPerState !== motionFrames || motion.transitions.length !== states.length - 1 ||
         [motion.activeMs, motion.firstFrameMs, motion.frameP99Ms].some(ms => !(ms > 0) || !Number.isFinite(ms))) {
       throw new Error(`Missing ${engine} complete-frame measurements`);
     }
@@ -72,9 +86,10 @@ export function inspectGi(report: ProbeReport, engine: Engine, formal = false, p
           [state.submitAndCompleteMs, state.firstFrameMs, state.wallMs].some(ms => !(ms > 0) || !Number.isFinite(ms))) {
         throw new Error(`Invalid ${engine} timed room samples`);
       }
-      return { name: state.name, rgb: state.rgb, error: rms(state.rgb, expected[i], direct[i]) };
+      return { name: state.name, rgb: state.rgb, observation: state.observation, error: rms(state.rgb, expected[i], direct[i]) };
     })];
     checkPatterns(motionOutcomes, issues);
+    checkObservation(motionOutcomes, issues, 'timed ');
   }
   return {
     settings: JSON.stringify([report.chrome.version, report.chrome.flags, report.adapter.vendor, report.adapter.architecture,
