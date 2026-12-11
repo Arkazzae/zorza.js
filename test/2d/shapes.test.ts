@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { Session } from 'node:inspector/promises';
 import { test } from 'node:test';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
@@ -87,4 +88,80 @@ test('shape pushes and packed debug lines stay below the heap probe resolution f
   assert.equal(batch.count, count + 1);
   assert.equal(batch.dropped, 0);
   assert.ok(bytesPerFrame < 8, `steady-state heap grew ${bytesPerFrame.toFixed(3)} bytes per frame`);
+});
+
+test('packed fractional arrows keep scalar records and capacity behavior', () => {
+  const data = Float64Array.of(0.25, 2.5, 5.125, 6.25, 1, 3, 5, 7, 8, 8, 9, 9);
+  const style = { width: 'hairline', color: [0.2, 0.6, 0.9, 1], emission: 0.3 } as const;
+  const packed = new ShapeBatch({ capacity: 2, crisp: true });
+  const scalar = new ShapeBatch({ capacity: 2, crisp: true });
+  assert.equal(packed.pushArrows(data, 3, style, 0.45, true), 2);
+  assert.equal(packed.dropped, 1);
+  scalar.pushArrow(0.25, -2.5, 5.125, -6.25, style, 0.45);
+  scalar.pushArrow(1, -3, 5, -7, style, 0.45);
+  assert.deepEqual(packed.records, scalar.records);
+  packed.clear();
+  assert.throws(() => packed.pushArrows(data, 1, style, 0), /head length/);
+  assert.throws(() => packed.pushArrows(data, 4), /coordinate buffer/);
+  assert.equal(packed.count, 0);
+  assert.throws(() => packed.pushArrows(packed.records.subarray(0, 8), 2), /overlap/);
+  assert.throws(() => packed.pushArrows(Float32Array.of(0, 0, 1, 1, NaN, 0, 1, 1), 2), /coordinates/);
+  assert.equal(packed.count, 1);
+  assert.equal(packed.dirty, true);
+  packed.close();
+  assert.throws(() => packed.pushArrows(data, 1), /destroyed scene/);
+});
+
+test('full packed flow rebuilds avoid per-arrow allocations, including collected objects', async t => {
+  const columns = 444, rows = 252, count = columns * rows;
+  const batch = new ShapeBatch({ capacity: count, crisp: true });
+  const records = batch.records, style = { width: 1 } as const;
+  const coords = new Float32Array(count * 4);
+  function rebuildFlow(frame: number): void {
+    batch.clear();
+    const start = 1 + (frame & 1);
+    let i = 0;
+    for (let y = 0; y < rows; y++) {
+      for (let x = start; x < start + columns; x++) {
+        coords[i++] = x; coords[i++] = y + 0.5;
+        coords[i++] = x + 1.8; coords[i++] = y + 0.5;
+      }
+    }
+    batch.pushArrows(coords, count, style, 0.45);
+    batch.uploaded();
+  }
+  const retained = new Array<Uint8Array>(8);
+  function allocationControl(): void {
+    for (let i = 0; i < 4096; i++) retained[i % retained.length] = new Uint8Array(64);
+  }
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void;
+  for (let frame = 0; frame < 1_000; frame++) rebuildFlow(frame);
+  gc();
+  const session = new Session();
+  session.connect();
+  try {
+    await session.post('HeapProfiler.startSampling', {
+      samplingInterval: 512, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true,
+    });
+    const frames = 600;
+    for (let frame = 0; frame < frames; frame++) rebuildFlow(frame);
+    allocationControl();
+    gc();
+    const { profile } = await session.post('HeapProfiler.stopSampling');
+    const bytes = (node: typeof profile.head): number => node.selfSize + node.children.reduce((sum, child) => sum + bytes(child), 0);
+    function attributed(node: typeof profile.head, name: string): number {
+      if (node.callFrame.functionName === name) return bytes(node);
+      return node.children.reduce((sum, child) => sum + attributed(child, name), 0);
+    }
+    const observed = attributed(profile.head, 'rebuildFlow'), control = attributed(profile.head, 'allocationControl');
+    t.diagnostic(`flow: ${observed} sampled B over ${frames} frames, allocation control: ${control} B`);
+    assert.ok(control > 128 * 1024, 'sampling must include objects collected before the profile ends');
+    assert.ok(observed < count * frames / 1000, 'full flow must stay below 0.001 sampled bytes per arrow');
+    assert.equal(batch.records, records);
+    assert.equal(batch.count, count);
+    assert.equal(batch.dropped, 0);
+  } finally {
+    session.disconnect();
+  }
 });

@@ -115,9 +115,7 @@ export async function overlay(inputs: Inputs): Promise<Fixture> {
     coordinates(frame);
     if (batch) {
       batch.clear();
-      if (flow) for (let i = 0; i < coords.length; i += 4) {
-        batch.pushArrow(coords[i], coords[i + 1], coords[i + 2], coords[i + 3], FLOW_STYLE, ARM);
-      }
+      if (flow) batch.pushArrows(coords, count, FLOW_STYLE, ARM);
       else batch.pushSegments(coords, count);
     } else {
       let handle = 0;
