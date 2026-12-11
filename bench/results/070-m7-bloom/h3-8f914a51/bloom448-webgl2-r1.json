@@ -1,0 +1,806 @@
+{
+  "aaProtocol": "independent-cd",
+  "releaseMachine": false,
+  "diagnosticOnly": false,
+  "case": "bloom448",
+  "backend": "webgl2",
+  "revision": "8f914a51f77bb14e68c4c17c1e2ec6c761c6b50b",
+  "harnessRevision": "8f914a51f77bb14e68c4c17c1e2ec6c761c6b50b",
+  "harnessDirty": false,
+  "runnerSha256": "83c38d48979370d89e8c98fe85a468c54fa9dabb3b7e67781dfe2b250c1f102e",
+  "nativeGain": 11.448282951570846,
+  "match": "luma",
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=448,252",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "hardware": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+  "pixi": "8.22.0",
+  "pixiSha256": "66257bc46776898bf8c54daaed402ed8f9ac109379c47b2dfa8aa048544d2953",
+  "pixiFilters": "6.1.5",
+  "strict": false,
+  "stopped": null,
+  "earlierAttempts": [],
+  "platform": "linux",
+  "os": "6.8.0-142-generic",
+  "arch": "x64",
+  "cpu": "AMD Ryzen 9 9900X 12-Core Processor",
+  "reps": 1,
+  "powerLimit": null,
+  "bloomTargetBytes": {
+    "native": [
+      751072
+    ],
+    "comparator": [
+      1806336
+    ],
+    "noHigher": true
+  },
+  "warmedFirstFrame": false,
+  "comparison": [
+    {
+      "metric": "gpuMs",
+      "noise": null,
+      "validation": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 1,
+        "lower": 0,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "replay": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 1,
+        "lower": 0,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "margin": null,
+      "variants": [
+        {
+          "variant": "a",
+          "median": 0.04128,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "b",
+          "median": 0.04116,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "c",
+          "median": 0.04112,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "d",
+          "median": 0.04128,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "pixi",
+          "median": 0.05128,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        }
+      ]
+    },
+    {
+      "metric": "cpuMeanMs",
+      "noise": null,
+      "validation": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 0,
+        "lower": 1,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "replay": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 0,
+        "lower": 1,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "margin": null,
+      "variants": [
+        {
+          "variant": "a",
+          "median": 0.04722230964236789,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "b",
+          "median": 0.030555552906460233,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "c",
+          "median": 0.03888893127441406,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "d",
+          "median": 0.038888904783460826,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "pixi",
+          "median": 0.1388889948527018,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        }
+      ]
+    },
+    {
+      "metric": "frameP99Ms",
+      "noise": null,
+      "validation": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 1,
+        "lower": 0,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "replay": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 1,
+        "lower": 0,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "margin": null,
+      "variants": [
+        {
+          "variant": "a",
+          "median": 16.800000000000182,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "b",
+          "median": 16.800000000000182,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "c",
+          "median": 16.799999999999727,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "d",
+          "median": 16.800000000000182,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "pixi",
+          "median": 16.800000000000182,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        }
+      ]
+    },
+    {
+      "metric": "firstFrameMs",
+      "noise": null,
+      "validation": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 1,
+        "lower": 0,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "replay": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 1,
+        "lower": 0,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "margin": null,
+      "variants": [
+        {
+          "variant": "a",
+          "median": 25.5,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "b",
+          "median": 25.399999618530273,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "c",
+          "median": 21.899999618530273,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "d",
+          "median": 23,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "pixi",
+          "median": 113.90000057220459,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        }
+      ]
+    }
+  ],
+  "samples": {
+    "a": [
+      {
+        "mode": "engine",
+        "backend": "webgl2",
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "hash": "c2be4190692ac3bbe9080df8d8bca4fc7e0d5e8b90f8ffad79a84207e3e6dd72",
+        "lumaGain": 11.448282951570846,
+        "targetBytes": 751072,
+        "cpuMeanMs": 0.04722230964236789,
+        "cpuP99Ms": 0.19999980926513672,
+        "frameP99Ms": 16.800000000000182,
+        "firstDrawMs": 2.40000057220459,
+        "firstFrameMs": 25.5,
+        "gpuMs": 0.04128,
+        "gpuSamples": 24,
+        "gpuSampleMs": [
+          0.04348,
+          0.04072,
+          0.0416,
+          0.04068,
+          0.04164,
+          0.041,
+          0.0418,
+          0.041,
+          0.04168,
+          0.04096,
+          0.04172,
+          0.04096,
+          0.04156,
+          0.04132,
+          0.04144,
+          0.04084,
+          0.04144,
+          0.04052,
+          0.04176,
+          0.04084,
+          0.04164,
+          0.04096,
+          0.04128,
+          0.04076
+        ],
+        "gpuWithoutBloomMs": 0.01276,
+        "gpuWithoutBloomSamplesMs": [
+          0.01364,
+          0.01256,
+          0.01296,
+          0.01248,
+          0.01296,
+          0.01276,
+          0.01276,
+          0.013,
+          0.01468,
+          0.01276,
+          0.01268,
+          0.01284,
+          0.01356,
+          0.01244,
+          0.01256,
+          0.01248,
+          0.01272,
+          0.01272,
+          0.01272,
+          0.01272,
+          0.01284,
+          0.01272,
+          0.0128,
+          0.0128
+        ],
+        "gpuBloomDeltaMs": 0.028519999999999997,
+        "storageMode": "hdr",
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "health": {
+          "power": null
+        }
+      }
+    ],
+    "b": [
+      {
+        "mode": "engine",
+        "backend": "webgl2",
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "hash": "c2be4190692ac3bbe9080df8d8bca4fc7e0d5e8b90f8ffad79a84207e3e6dd72",
+        "lumaGain": 11.448282951570846,
+        "targetBytes": 751072,
+        "cpuMeanMs": 0.030555552906460233,
+        "cpuP99Ms": 0.19999980926513672,
+        "frameP99Ms": 16.800000000000182,
+        "firstDrawMs": 1.1999998092651367,
+        "firstFrameMs": 25.399999618530273,
+        "gpuMs": 0.04116,
+        "gpuSamples": 24,
+        "gpuSampleMs": [
+          0.04288,
+          0.04116,
+          0.04188,
+          0.0408,
+          0.04144,
+          0.0408,
+          0.04184,
+          0.04464,
+          0.04168,
+          0.04128,
+          0.04148,
+          0.04052,
+          0.04144,
+          0.04064,
+          0.04168,
+          0.0404,
+          0.041,
+          0.04028,
+          0.04116,
+          0.04064,
+          0.04172,
+          0.04044,
+          0.04124,
+          0.04052
+        ],
+        "gpuWithoutBloomMs": 0.01256,
+        "gpuWithoutBloomSamplesMs": [
+          0.01352,
+          0.01228,
+          0.01224,
+          0.01228,
+          0.01288,
+          0.01264,
+          0.01256,
+          0.0126,
+          0.01384,
+          0.01252,
+          0.01252,
+          0.01244,
+          0.01344,
+          0.0122,
+          0.01224,
+          0.01232,
+          0.0124,
+          0.01272,
+          0.0128,
+          0.01248,
+          0.01284,
+          0.01256,
+          0.01276,
+          0.01256
+        ],
+        "gpuBloomDeltaMs": 0.0286,
+        "storageMode": "hdr",
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "health": {
+          "power": null
+        }
+      }
+    ],
+    "c": [
+      {
+        "mode": "engine",
+        "backend": "webgl2",
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "hash": "c2be4190692ac3bbe9080df8d8bca4fc7e0d5e8b90f8ffad79a84207e3e6dd72",
+        "lumaGain": 11.448282951570846,
+        "targetBytes": 751072,
+        "cpuMeanMs": 0.03888893127441406,
+        "cpuP99Ms": 0.10000038146972656,
+        "frameP99Ms": 16.799999999999727,
+        "firstDrawMs": 1.0999994277954102,
+        "firstFrameMs": 21.899999618530273,
+        "gpuMs": 0.04112,
+        "gpuSamples": 24,
+        "gpuSampleMs": [
+          0.04336,
+          0.04064,
+          0.04092,
+          0.04504,
+          0.042,
+          0.04164,
+          0.04172,
+          0.04048,
+          0.04144,
+          0.0406,
+          0.04168,
+          0.04068,
+          0.0414,
+          0.04052,
+          0.04132,
+          0.0404,
+          0.04112,
+          0.0402,
+          0.0412,
+          0.04076,
+          0.04132,
+          0.04048,
+          0.04112,
+          0.04076
+        ],
+        "gpuWithoutBloomMs": 0.01252,
+        "gpuWithoutBloomSamplesMs": [
+          0.01384,
+          0.01228,
+          0.01228,
+          0.01236,
+          0.01272,
+          0.013,
+          0.01284,
+          0.01264,
+          0.01496,
+          0.01252,
+          0.01252,
+          0.01264,
+          0.01336,
+          0.01232,
+          0.01232,
+          0.01232,
+          0.01256,
+          0.01248,
+          0.01284,
+          0.01244,
+          0.01256,
+          0.01248,
+          0.01264,
+          0.01248
+        ],
+        "gpuBloomDeltaMs": 0.028599999999999997,
+        "storageMode": "hdr",
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "health": {
+          "power": null
+        }
+      }
+    ],
+    "d": [
+      {
+        "mode": "engine",
+        "backend": "webgl2",
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "hash": "c2be4190692ac3bbe9080df8d8bca4fc7e0d5e8b90f8ffad79a84207e3e6dd72",
+        "lumaGain": 11.448282951570846,
+        "targetBytes": 751072,
+        "cpuMeanMs": 0.038888904783460826,
+        "cpuP99Ms": 0.19999980926513672,
+        "frameP99Ms": 16.800000000000182,
+        "firstDrawMs": 1.1999998092651367,
+        "firstFrameMs": 23,
+        "gpuMs": 0.04128,
+        "gpuSamples": 24,
+        "gpuSampleMs": [
+          0.04312,
+          0.04076,
+          0.04136,
+          0.04076,
+          0.04628,
+          0.04156,
+          0.04232,
+          0.04068,
+          0.04168,
+          0.04056,
+          0.04184,
+          0.04064,
+          0.0416,
+          0.0406,
+          0.04144,
+          0.04036,
+          0.04128,
+          0.04032,
+          0.04136,
+          0.04076,
+          0.0418,
+          0.04036,
+          0.0414,
+          0.0406
+        ],
+        "gpuWithoutBloomMs": 0.01256,
+        "gpuWithoutBloomSamplesMs": [
+          0.01376,
+          0.01224,
+          0.01212,
+          0.01244,
+          0.0126,
+          0.01276,
+          0.01264,
+          0.01284,
+          0.01544,
+          0.01072,
+          0.01244,
+          0.01256,
+          0.0134,
+          0.0122,
+          0.01264,
+          0.01272,
+          0.01236,
+          0.01164,
+          0.0124,
+          0.01256,
+          0.01256,
+          0.0126,
+          0.01068,
+          0.01252
+        ],
+        "gpuBloomDeltaMs": 0.028719999999999996,
+        "storageMode": "hdr",
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "health": {
+          "power": null
+        }
+      }
+    ],
+    "pixi": [
+      {
+        "mode": "pixi",
+        "backend": "webgl2",
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "hash": "d841cb6df9e036852c593b2a22489092d0d4191d539d7da3493612ab3bf2bdfc",
+        "lumaGain": 11.463275049083643,
+        "targetBytes": 1806336,
+        "cpuMeanMs": 0.1388889948527018,
+        "cpuP99Ms": 0.3000001907348633,
+        "frameP99Ms": 16.800000000000182,
+        "firstDrawMs": 0,
+        "firstFrameMs": 113.90000057220459,
+        "gpuMs": 0.05128,
+        "gpuSamples": 24,
+        "gpuSampleMs": [
+          0.057,
+          0.05256,
+          0.05232,
+          0.04636,
+          0.06712,
+          0.05132,
+          0.05192,
+          0.06852,
+          0.05424,
+          0.05128,
+          0.05084,
+          0.05132,
+          0.04388,
+          0.04728,
+          0.04348,
+          0.04356,
+          0.04484,
+          0.04376,
+          0.04476,
+          0.0602,
+          0.04368,
+          0.052,
+          0.05444,
+          0.04392
+        ],
+        "gpuWithoutBloomMs": 0.00888,
+        "gpuWithoutBloomSamplesMs": [
+          0.01484,
+          0.00992,
+          0.0096,
+          0.00844,
+          0.00832,
+          0.00912,
+          0.00812,
+          0.0078,
+          0.014,
+          0.0078,
+          0.00784,
+          0.00892,
+          0.00904,
+          0.00812,
+          0.00768,
+          0.00936,
+          0.00928,
+          0.00772,
+          0.00784,
+          0.00932,
+          0.00888,
+          0.00928,
+          0.00932,
+          0.00884
+        ],
+        "gpuBloomDeltaMs": 0.0424,
+        "filter": "AdvancedBloomFilter",
+        "bloomScale": 0.8935546875,
+        "blur": 20,
+        "quality": 4,
+        "health": {
+          "power": null
+        }
+      }
+    ]
+  }
+}
