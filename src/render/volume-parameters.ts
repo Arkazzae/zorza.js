@@ -1,4 +1,4 @@
-import { F_INV_VIEW_PROJ, F_PROJ, F_VIEW } from './frame-uniforms.ts';
+import { F_INV_VIEW_PROJ, F_PROJ, F_VIEW, F_VIEW_PROJ } from './frame-uniforms.ts';
 import { L_COLOR, L_DIR, L_INFO, LIGHT_FLOATS, type LightList } from './lights.ts';
 import type { Fog } from './fog.ts';
 import type { DensityWriter, VolumeField } from './volume-fields.ts';
@@ -23,6 +23,38 @@ export interface VolumeFrame {
   steps: number;
   lightSteps: number;
   near: number;
+}
+
+/**
+ * Full-resolution scissor around the projected box, with one low-resolution texel of guard for tent filtering.
+ * The view-projection here is the same jittered matrix used by the shaders. A box that crosses the near plane uses
+ * the complete viewport because projecting only its original corners cannot bound the clipped polygon there.
+ */
+export function volumeCompositeRect(out: Int32Array, box: ArrayLike<number>, f: VolumeFrame): boolean {
+  const { uniform: m, fullWidth: width, fullHeight: height } = f;
+  const p = F_VIEW_PROJ;
+  let left = 1, right = 0, top = 1, bottom = 0;
+  for (let i = 0; i < 8; i++) {
+    const a = i & 1 ? 1 : -1, b = i & 2 ? 1 : -1, c = i & 4 ? 1 : -1;
+    const x = box[12] + box[0] * a + box[4] * b + box[8] * c;
+    const y = box[13] + box[1] * a + box[5] * b + box[9] * c;
+    const z = box[14] + box[2] * a + box[6] * b + box[10] * c;
+    const w = m[p + 3] * x + m[p + 7] * y + m[p + 11] * z + m[p + 15];
+    if (w <= 0 || m[p + 2] * x + m[p + 6] * y + m[p + 10] * z + m[p + 14] > w) {
+      return false;
+    }
+    const u = 0.5 + 0.5 * (m[p] * x + m[p + 4] * y + m[p + 8] * z + m[p + 12]) / w;
+    const v = 0.5 - 0.5 * (m[p + 1] * x + m[p + 5] * y + m[p + 9] * z + m[p + 13]) / w;
+    left = Math.min(left, u); right = Math.max(right, u);
+    top = Math.min(top, v); bottom = Math.max(bottom, v);
+  }
+  const padX = Math.ceil(width / f.marchWidth) + 1, padY = Math.ceil(height / f.marchHeight) + 1;
+  const x = Math.max(0, Math.min(width, Math.floor(left * width) - padX));
+  const y = Math.max(0, Math.min(height, Math.floor(top * height) - padY));
+  out[0] = x; out[1] = y;
+  out[2] = Math.max(0, Math.min(width, Math.ceil(right * width) + padX) - x);
+  out[3] = Math.max(0, Math.min(height, Math.ceil(bottom * height) + padY) - y);
+  return out[2] < width || out[3] < height;
 }
 
 /** Frame block layout shared by the WGSL and GLSL passes. */
