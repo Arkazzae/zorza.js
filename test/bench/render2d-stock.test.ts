@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkStockRevisions, compareStock, STOCK_BASELINE_REVISION, stockLaunchOrder, type StockSample } from '../../bench/render2d/stock-comparison.ts';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { checkStockRevisions, compareStock, STOCK_BASELINE_REVISION, stockLaunchOrder, type StockLaunchEvidence, type StockSample } from '../../tools/bench/stock-2d.ts';
 import { qualificationRows } from '../../tools/bench/release-070-plan.ts';
-import { qualificationDisposition } from '../../tools/qualify-070.ts';
+import { qualificationDisposition, runQualification } from '../../tools/qualify-070.ts';
 
 const revision = 'a'.repeat(40);
 const modes = ['canvas2d', 'zorza-a', 'zorza-b', 'zorza-c', 'zorza-d', 'tag', 'pixi'] as const;
@@ -13,10 +16,13 @@ const samples = (mean: number): StockSample[] => Array.from({ length: 9 }, () =>
 test('tag and candidate launch exactly once per rotated group with both relative orders', () => {
   const orders = Array.from({ length: 9 }, (_, i) => stockLaunchOrder(modes, i));
   assert.deepEqual(orders[0], modes);
-  assert.deepEqual(orders[1], [...modes.slice(1), modes[0]]);
+  assert.deepEqual(orders[1], [...modes].reverse());
+  assert.deepEqual(orders[2], [...modes.slice(1), modes[0]]);
   assert.ok(orders.every(order => new Set(order).size === modes.length));
-  const tagFirst = orders.filter(order => order.indexOf('tag') < order.indexOf('zorza-a')).length;
-  assert.ok(tagFirst === 4 || tagFirst === 5);
+  for (const [left, right] of [['zorza-a', 'zorza-b'], ['zorza-c', 'zorza-d'], ['tag', 'zorza-a']] as const) {
+    const leftFirst = orders.filter(order => order.indexOf(left) < order.indexOf(right)).length;
+    assert.ok(leftFirst === 4 || leftFirst === 5);
+  }
 });
 
 test('stock gate confirms a CPU regression only with exact matched work and independently validated timings', () => {
@@ -27,6 +33,9 @@ test('stock gate confirms a CPU regression only with exact matched work and inde
   assert.equal(compareStock(runs, 9, false).status, 'diagnostic');
   runs.set('tag', samples(1.2));
   assert.equal(compareStock(runs, 9, true).status, 'no-confirmed-regression');
+  runs.set('zorza-c', samples(1).map(sample => ({ ...sample, uploadBytes: 32 })));
+  assert.equal(compareStock(runs, 9, true).status, 'work-mismatch');
+  runs.set('zorza-c', samples(1.2));
   runs.set('zorza-d', samples(1.5));
   assert.equal(compareStock(runs, 9, true).status, 'incomplete');
   runs.set('tag', runs.get('tag')!.slice(0, 8));
@@ -42,16 +51,66 @@ test('paired release rows reject wrong pins and preserve standalone stock report
   const row = qualificationRows('/candidate', 'test', '/baseline').find(r => r.id === 'stock-paired-webgpu-surface448')!;
   const hash = 'b'.repeat(64);
   const pins = { revision, baselineRevision: STOCK_BASELINE_REVISION, candidateSha256: hash, tagSha256: hash, harnessSha256: hash };
+  const runs = (mode: string): StockLaunchEvidence[] => samples(mode === 'tag' ? 1 : 1.2).map(sample => ({
+    ...sample, name: 'surface448', mode: mode === 'tag' || mode.startsWith('zorza-') ? 'zorza' : mode,
+    width: 448, height: 252, uploadBytes: 448 * 252 * 4 * 48,
+    observedBackend: mode === 'canvas2d' ? 'canvas2d' : 'webgpu', glRenderer: null,
+    fallbackAdapter: false, lateCompiles: 0, gpuErrors: 0, frameMs: { p99: 16.8 }, firstFrameMs: 1.2,
+    chrome: { version: 'Chrome/158.0.8127.36', flags: ['--headless=new'] },
+    adapter: { vendor: 'apple', architecture: 'metal-3', description: '', fallback: false }, powerLimit: null,
+    machine: { platform: 'darwin', foreignCpu: { cores: 0.1, top: [] }, idleGpuPercent: 3, limits: null }, dirtyReasons: [],
+  }));
   const cell = { scene: 'surface448', backend: 'webgpu', cpuCalibration: { margin: 0.05 }, stockComparison: { status: 'regression' },
-    launchGroups: Array.from({ length: 9 }, (_, i) => stockLaunchOrder(modes, i)),
-    rows: modes.map(mode => ({ mode, runs: samples(mode === 'tag' ? 1 : 1.2) })) };
+    launchGroups: Array.from({ length: 9 }, (_, i) => stockLaunchOrder(modes, i)), pixelHash: hash,
+    rows: modes.map(mode => ({ mode, runs: runs(mode) })), gpu: [{ mode: 'zorza-a' }, { mode: 'tag' }],
+    uploadProfile: [{ mode: 'canvas2d' }, { mode: 'zorza-a' }, { mode: 'tag' }, { mode: 'pixi' }] };
   const report = { strict: true, releaseMachine: true, aaProtocol: 'independent-cd', revision, reps: 9,
+    platform: 'darwin', cpu: 'Apple M5', chrome: 'Chrome/158.0.8127.36', harnessRevision: revision,
     dirty: false, harnessDirty: false, pairedBuild: pins, scenes: [cell] };
-  assert.deepEqual(qualificationDisposition(row, 0, report), { collection: 'complete', eligibility: 'eligible', verdict: 'hold' });
-  assert.equal(qualificationDisposition(row, 0, { ...report, pairedBuild: { ...pins, baselineRevision: revision } }), null);
-  assert.equal(qualificationDisposition(row, 0, { ...report, scenes: [] }), null);
-  assert.equal(qualificationDisposition(row, 0, { ...report, scenes: [{ ...cell, launchGroups: [] }] }), null);
-  assert.equal(qualificationDisposition(row, 0, { ...report, scenes: [{ ...cell, stockComparison: { status: 'no-confirmed-regression' } }] }), null);
-  assert.deepEqual(qualificationDisposition({ ...row, args: ['bench/render2d/run.ts'] }, 0, { ...report, pairedBuild: undefined }),
+  const queuePins = { revision, baselineRevision: STOCK_BASELINE_REVISION,
+    chromeVersion: 'Google Chrome 158.0.8127.36', chromeHeadless: true, chromeFlags: [] };
+  const accept = (data: unknown) => qualificationDisposition(row, 0, data, queuePins);
+  assert.deepEqual(accept(report), { collection: 'complete', eligibility: 'eligible', verdict: 'hold' });
+  assert.equal(accept({ ...report, pairedBuild: { ...pins, baselineRevision: revision } }), null);
+  const foreign = 'c'.repeat(40);
+  assert.equal(accept({ ...report, revision: foreign, harnessRevision: foreign, pairedBuild: { ...pins, revision: foreign } }), null);
+  assert.equal(accept({ ...report, scenes: [] }), null);
+  assert.equal(accept({ ...report, scenes: [{ ...cell, launchGroups: [] }] }), null);
+  assert.equal(accept({ ...report, scenes: [{ ...cell, stockComparison: { status: 'no-confirmed-regression' } }] }), null);
+
+  const changed = structuredClone(report);
+  const [changedCell] = changed.scenes;
+  changedCell.rows = changedCell.rows.filter(row => row.mode !== 'pixi');
+  changedCell.launchGroups = Array.from({ length: 9 }, (_, i) => stockLaunchOrder(modes.filter(mode => mode !== 'pixi'), i));
+  assert.equal(accept(changed), null);
+  for (const discard of [
+    (run: StockLaunchEvidence) => { delete run.machine; },
+    (run: StockLaunchEvidence) => { run.observedBackend = 'webgl2'; },
+    (run: StockLaunchEvidence) => { run.mode = 'region'; },
+    (run: StockLaunchEvidence) => { run.width++; },
+    (run: StockLaunchEvidence) => { run.updates--; },
+    (run: StockLaunchEvidence) => { run.uploadBytes = 32 * 32 * 4 * 48; },
+    (run: StockLaunchEvidence) => { run.chrome.version = 'Chrome/157.0.8127.36'; },
+    (run: StockLaunchEvidence) => { run.adapter!.fallback = true; },
+  ]) {
+    const changed = structuredClone(report);
+    discard(changed.scenes[0].rows[2].runs[4]);
+    assert.equal(accept(changed), null);
+  }
+  assert.deepEqual(qualificationDisposition({ ...row, args: ['bench/render2d/run.ts'] }, 0, report),
     { collection: 'complete', eligibility: 'eligible', verdict: 'review' });
+});
+
+test('queue verifies stock checkout again after launching, before accepting evidence', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'zorza-stock-verify-'));
+  try {
+    const row = { ...qualificationRows('/candidate', 'test', '/baseline').find(r => r.kind === 'stock')!,
+      report: join(temp, 'stock.json') };
+    let launched = false;
+    await assert.rejects(runQualification([row], temp, { revision }, 1, () => {
+      if (launched) throw new Error('Checkout changed during qualification.');
+    }, async () => { launched = true; return 0; }), /Checkout changed during qualification/);
+    const progress = JSON.parse(await readFile(join(temp, 'progress.json'), 'utf8'));
+    assert.deepEqual(progress.completed, {});
+  } finally { await rm(temp, { recursive: true, force: true }); }
 });

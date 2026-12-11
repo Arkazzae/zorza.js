@@ -13,11 +13,9 @@ import { readTimingHealth, timingHealthReasons, waitForQuietTiming } from '../..
 import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
 import { judgePairedRatios, noiseMargin, pairedRatio, validatedControlMargin } from '../../tools/bench/gate.ts';
 
-import { checkStockRevisions, compareStock, stockLaunchOrder } from './stock-comparison.ts';
+import { checkStockRevisions, compareStock, STOCK_SIZES as sizes, stockLaunchOrder, stockModes } from '../../tools/bench/stock-2d.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const sizes = { surface448: '448x252', surface896: '896x504', patch896: '896x504',
-  atlas1000: '896x504', atlas10000: '896x504' } as const;
 type Scene = keyof typeof sizes;
 type Mode = 'canvas2d' | 'zorza-a' | 'zorza-b' | 'zorza-c' | 'zorza-d' | 'region' | 'pixi' | 'tag';
 type Backend = 'webgpu' | 'webgl2';
@@ -169,10 +167,7 @@ try {
   const hardware = new Map<Backend, string>();
   for (const scene of names as Scene[]) {
     for (const backend of selectedBackends) {
-      const modes: Mode[] = ['canvas2d', 'zorza-a', 'zorza-b', 'zorza-c', 'zorza-d'];
-      if (pairedBuild) modes.push('tag');
-      if (pixi) modes.push('pixi');
-      if (scene === 'patch896') modes.push('region');
+      const modes = stockModes(scene, pixi !== null, pairedBuild !== undefined);
       const samples = new Map(modes.map(mode => [mode, [] as Sample[]]));
       let pixelHash: string | undefined;
       async function checkedLaunch(mode: Mode, timestamps = false, profile = false): Promise<Sample> {
@@ -206,7 +201,7 @@ try {
       }
       const launchGroups = [];
       for (let rep = 0; rep < reps; rep++) {
-        const order = stockLaunchOrder(modes, rep);
+        const order = stockLaunchOrder(modes, rep, pairedBuild !== undefined);
         for (const mode of order) samples.get(mode)!.push(await checkedLaunch(mode));
         launchGroups.push(order);
       }

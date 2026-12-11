@@ -11,7 +11,7 @@ import { DEFAULT_QUIET_WAIT, parseQuietWait } from './bench/browser-gate-health.
 import { verifyReleaseVendors } from './bench/release-070-vendors.ts';
 import { qualificationLaunchArgs, qualificationRows, type QualificationRow } from './bench/release-070-plan.ts';
 
-import { compareStock, STOCK_BASELINE_REVISION, stockLaunchOrder, type StockSample } from '../bench/render2d/stock-comparison.ts';
+import { checkStockLaunchEvidence, compareStock, STOCK_BASELINE_REVISION, stockLaunchOrder, stockModes, type StockLaunchEvidence } from './bench/stock-2d.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -32,7 +32,7 @@ const sha = (file: string): string => createHash('sha256').update(readFileSync(f
 const complete = (eligibility: Evidence['eligibility'], verdict: Evidence['verdict']): Evidence =>
   ({ collection: 'complete', eligibility, verdict });
 
-export function qualificationDisposition(row: QualificationRow, code: number, report: any): Evidence | null {
+export function qualificationDisposition(row: QualificationRow, code: number, report: any, queuePins?: Readonly<Record<string, unknown>>): Evidence | null {
   if (!report || report.stopped) {
     return row.kind === 'volume' && report?.strict && report.releaseMachine
       && /^No tested stack matched|^No godrays settings matched/.test(report.stopped ?? '')
@@ -68,17 +68,31 @@ export function qualificationDisposition(row: QualificationRow, code: number, re
       }
       const pins = report.pairedBuild;
       const scene = report.scenes?.[0];
-      if (!pins || report.reps !== 9 || report.dirty !== false || report.harnessDirty !== false ||
-        pins.revision !== report.revision || !/^[0-9a-f]{40}$/.test(pins.revision) ||
+      if (!pins || !queuePins || report.reps !== 9 || report.dirty !== false || report.harnessDirty !== false ||
+        report.platform !== 'darwin' || report.cpu !== 'Apple M5' ||
+        pins.revision !== queuePins.revision || report.revision !== queuePins.revision ||
+        report.harnessRevision !== queuePins.revision || !/^[0-9a-f]{40}$/.test(pins.revision) ||
         pins.revision === pins.baselineRevision || pins.baselineRevision !== STOCK_BASELINE_REVISION ||
+        pins.baselineRevision !== queuePins.baselineRevision ||
         [pins.candidateSha256, pins.tagSha256, pins.harnessSha256].some(hash => !/^[0-9a-f]{64}$/.test(hash)) ||
         report.scenes?.length !== 1 || scene.scene !== row.args[row.args.indexOf('--cases') + 1] ||
         scene.backend !== row.args[row.args.indexOf('--backends') + 1]) return null;
-      if (!Array.isArray(scene.rows) || !Array.isArray(scene.launchGroups) || scene.launchGroups.length !== 9) return null;
-      const modes = scene.rows.map((row: any) => row.mode);
-      if (new Set(modes).size !== modes.length || scene.launchGroups.some((order: unknown, rep: number) =>
-        JSON.stringify(order) !== JSON.stringify(stockLaunchOrder(modes, rep)))) return null;
-      const samples = new Map<string, StockSample[]>(scene.rows.map((row: any) => [row.mode, row.runs]));
+      const withPixi = !row.args.includes('--no-pixi');
+      const modes = stockModes(scene.scene, withPixi, true);
+      const expectedGpu = row.args.includes('--timestamps') && scene.backend === 'webgpu'
+        ? modes.filter(mode => mode === 'zorza-a' || mode === 'tag' || mode === 'region') : [];
+      const expectedProfile = row.args.includes('--profile-upload') && (scene.scene.startsWith('surface') || scene.scene === 'patch896')
+        ? modes.filter(mode => ['canvas2d', 'zorza-a', 'region', 'pixi', 'tag'].includes(mode)) : [];
+      const hasModes = (entries: any, expected: readonly string[]) => Array.isArray(entries)
+        && JSON.stringify(entries.map(entry => entry?.mode)) === JSON.stringify(expected);
+      if (!hasModes(scene.rows, modes) || !hasModes(scene.gpu, expectedGpu) || !hasModes(scene.uploadProfile, expectedProfile) ||
+        !Array.isArray(scene.launchGroups) || scene.launchGroups.length !== 9 ||
+        scene.launchGroups.some((order: unknown, rep: number) => JSON.stringify(order) !== JSON.stringify(stockLaunchOrder(modes, rep)))) return null;
+      const samples = new Map<string, StockLaunchEvidence[]>(scene.rows.map((row: any) => [row.mode, row.runs]));
+      const version = typeof queuePins.chromeVersion === 'string' ? queuePins.chromeVersion.match(/\d+(?:\.\d+){3}/)?.[0] : undefined;
+      const browserVersion: string = report.chrome;
+      if (!version || ![`Chrome/${version}`, `HeadlessChrome/${version}`].includes(browserVersion) || !Array.isArray(queuePins.chromeFlags) || typeof queuePins.chromeHeadless !== 'boolean' ||
+        !checkStockLaunchEvidence(samples, scene.scene, scene.backend, scene.pixelHash, browserVersion, queuePins.chromeFlags, queuePins.chromeHeadless)) return null;
       const comparison = compareStock(samples, report.reps, true);
       if (comparison.status !== scene.stockComparison?.status) return null;
       switch (comparison.status) {
@@ -212,8 +226,9 @@ export async function runQualification(
         ...(stopFile ? ['--stop-file', stopFile] : [])] : [];
       console.log(`Starting ${row.id} · ${log}`);
       const code = await launch([...qualificationLaunchArgs(row, quietWait), ...checkpointArgs, ...resume], log);
+      if (row.kind === 'stock' && row.args.includes('--baseline-root')) verify();
       const report = existsSync(row.report) ? JSON.parse(await readFile(row.report, 'utf8')) : undefined;
-      const evidence = qualificationDisposition(row, code, report);
+      const evidence = qualificationDisposition(row, code, report, pins);
       if (!evidence) {
         throw new Error(`${row.id} stopped before a complete result. See ${log} and rerun the same command to continue.`);
       }
