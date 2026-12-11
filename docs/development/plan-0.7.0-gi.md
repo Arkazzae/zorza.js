@@ -26,3 +26,22 @@ The candidate adds an opt-in world-space irradiance grid for indirect diffuse li
 Correctness, the supported dynamic response and qualified performance on the M5 determine release eligibility. Record any unsupported scene or unavailable matched-quality comparison explicitly. Specular GI, environment reflections, screen radiance caches and multiple bounces are separate future decisions.
 
 The installed hardware acceptance fixture and separate pinned DDGI quality and telemetry check are described in the [GI benchmark guide](../../bench/gi/README.md). These are separate from the stock M5 queue.
+
+## Receiver-side quality trial
+
+The red-open receiver is a quarter of the way from the front probe layer to a dark layer behind the receiving slab. Distance moments average over an angular lobe, so those dark probes can retain weight even though they are across the slab. The receiver now fades probes on the far side of the unperturbed surface normal. The fade spans one tenth of the shortest grid spacing and is applied independently of the distance moments. The producer's fixed 128-ray integration also under-samples the visible part of the narrow red relay. Increasing the ray count reduces that remaining error at additional CPU cost.
+
+Single-launch h3 diagnostics used Chrome 158, AMD RDNA4 hardware and the same 702 probes, 72-probe update cap, independent Lambert reference and room states. The corrected captures passed the 13 room checks on both backends. Direct-only hashes matched the prior hardware captures, and the shutter and the opposite receiver behind the partition remained at zero.
+
+A separate white slab passed all 10 controlled receiver checks on both backends. Far-side dark probes preserved the front colour, the reversed view of the slab stayed black, and a single credible front probe retained the constant field. Fully occluded corners stayed black. The neutral near-tangent test predicted 42.66 sRGB codes for all three channels and measured [43, 43, 42] on WebGPU and [43, 43, 43] on WebGL 2, within one code of the analytical result.
+
+| Receiver and primary rays per probe | Backend | Red open RMS | Red partition RMS | Blue partition RMS | Blue open RMS | Cold producer (ms) | Slowest CPU update (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Distance moments, 128 | WebGPU | 0.014256 | 0.013446 | 0.003944 | 0.005919 | 36.9 | 5.6 |
+| Distance moments, 512 | WebGPU | 0.006428 | 0.006028 | 0.007908 | 0.008088 | 113.9 | 15.5 |
+| Front-side fade, 128 | WebGPU | 0.010794 | 0.010064 | 0.002705 | 0.004392 | 34.5 | 5.0 |
+| Front-side fade, 128 | WebGL 2 | 0.010639 | 0.009905 | 0.002970 | 0.004538 | 32.8 | 4.8 |
+| Front-side fade, 256 | WebGPU | 0.003227 | 0.001044 | 0.001536 | 0.004401 | 64.1 | 9.1 |
+| Front-side fade, 256 | WebGL 2 | 0.003186 | 0.000910 | 0.001737 | 0.004592 | 58.6 | 8.8 |
+
+Red restored reproduced red open and red shutter stayed at zero. At 256 rays, all three red-state RMS gaps were within 0.005 of the archived pinned DDGI results. The blue partition still exceeded that absolute difference because the candidate was closer to the independent reference by 0.007009 on WebGPU. The independent reference, default 128-ray settings and pinned absolute tolerance remain in force. Release qualification still needs an eligible matched-quality pair and clean M5 timing. [Pinned comparison results](../../bench/results/070-gi-room/eligibility.json)
