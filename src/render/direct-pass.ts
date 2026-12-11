@@ -23,17 +23,12 @@ import { createTexture } from '../gpu/resources-webgpu.ts';
 import type { DrawResources } from './draw-list.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
-import { DIRECT_NAMES, directReady, FRAME_DIRECT, frameSpecializedWgsl } from './forward-frame.ts';
-import { DEPTH_FORMAT, moduleFeatures, type ForwardPipelines } from './forward-pipelines.ts';
+import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import type { PipelineTable } from './pipeline-table.ts';
-import { baseVariant, variantHook, variantWord } from './forward-variants.ts';
-import { isShaderDef } from './hook-core.ts';
-import { ALPHA_BLEND, FEATURE_ADDITIVE, FEATURE_DISPLAY_COLOR, FEATURE_GLASS, FEATURE_IMPOSTOR } from './materials.ts';
 import type { PostChain } from './post-chain.ts';
 import { depthTargetDesc, type RenderTargets } from './targets.ts';
 import { executeBatched, type ChunkVisibility, type ForwardPass } from './forward-pass.ts';
 import type { StaticWorld } from './static-world.ts';
-import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
 
 /** The renderer's canvas pass for frames drawn straight into the canvas. */
 export interface DirectPass {
@@ -113,31 +108,6 @@ export function resizeDirectPass(device: GPUDevice, mem: GpuMemory, pass: Direct
     pass.depthView = pass.depth.createView();
   }
   pass.depthAttachment.view = pass.depthView!;
-}
-
-/**
- * Whether every variant a scene can draw can be drawn straight into the canvas: opaque or mask, not glass, additive,
- * an impostor or in display colour, not a rung-2 definition, and with a hook that takes none of FRAME_DIRECT's names
- * and whose text keeps the entry points it wraps.
- */
-export function directVariantsOk(fp: ForwardPipelines, variants: Iterable<number>): boolean {
-  for (const v of variants) {
-    if (((baseVariant(v) % 6) / 2 | 0) === ALPHA_BLEND) return false;
-    const word = variantWord(fp.features, v);
-    if ((word & (FEATURE_GLASS | FEATURE_ADDITIVE | FEATURE_IMPOSTOR | FEATURE_DISPLAY_COLOR)) !== 0) return false;
-    const id = variantHook(fp.features, v);
-    if (id !== 0) {
-      const hook = fp.hooks.list[id];
-      if (hook === null || hook === undefined || isShaderDef(hook)) return false;
-      for (const d of hook.module.decls) if (!d.env && DIRECT_NAMES.includes(d.name)) return false;
-    } else if (!directReady(forwardModuleWgsl(moduleFeatures(word)))) return false;
-  }
-  return true;
-}
-
-/** Checks that FRAME_DIRECT composes onto a frame set's base text (load time; throws when the forward text changed). */
-export function checkDirectText(frame: number): void {
-  frameSpecializedWgsl(forwardModuleWgsl(0), frame | FRAME_DIRECT, 'forward direct');
 }
 
 /** Records each static chunk's opaque bundle with the FRAME_DIRECT pipelines (scene build). */
