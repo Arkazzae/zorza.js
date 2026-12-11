@@ -91,15 +91,15 @@ export function packIrradianceGrid(desc: IrradianceGridDesc): PackedIrradianceGr
     if ((visibility && moments?.length !== count * VIS_PER_PROBE) || (!visibility && moments !== undefined)) {
       fail('irradianceGrid.update: visibility must match the grid and probe range');
     }
+    // Ordered bounds reject NaN and infinities without passing each Float32 value to Number.isFinite.
     for (let i = 0; i < irradiance.length; i++) {
       const value = irradiance[i];
-      if (!Number.isFinite(value) || value < 0) fail('irradianceGrid.irradiance: expected finite nonnegative radiance');
+      if (!(value >= 0 && value < Infinity)) fail('irradianceGrid.irradiance: expected finite nonnegative radiance');
     }
     if (moments !== undefined) {
       for (let i = 0; i < moments.length; i += 2) {
         const mean = moments[i], second = moments[i + 1];
-        if (!Number.isFinite(mean) || !Number.isFinite(second) || mean < 0 || mean > 1 || second < 0 || second > 1
-          || second > mean + 1e-6 || second < mean * mean - 1e-6) {
+        if (!(mean >= 0 && mean <= 1 && second >= 0 && second <= 1) || second > mean + 1e-6 || second < mean * mean - 1e-6) {
           fail('irradianceGrid.visibility: invalid normalized first-hit moments');
         }
       }

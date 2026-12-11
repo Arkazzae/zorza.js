@@ -43,11 +43,19 @@ test('irradiance grid updates copy and replace only a validated contiguous range
   assert.equal(packed.data[112], 0.25);
   assert.equal(packed.data[115], 1);
   const latest = packed.data.slice();
-  irradiance[20] = NaN;
-  assert.throws(() => packed.write({ irradiance, visibility }), /finite nonnegative/);
+  for (const invalid of [NaN, Infinity, -Infinity, -0.5]) {
+    irradiance[20] = invalid;
+    assert.throws(() => packed.write({ irradiance, visibility }), /finite nonnegative/);
+  }
   irradiance[20] = 0;
-  visibility[1] = -1;
-  assert.throws(() => packed.write({ irradiance, visibility }), /invalid normalized first-hit moments/);
+  for (const invalid of [NaN, Infinity, -Infinity, -0.5, 1.5]) {
+    visibility[0] = invalid;
+    assert.throws(() => packed.write({ irradiance, visibility }), /invalid normalized first-hit moments/);
+    visibility[0] = 1;
+    visibility[1] = invalid;
+    assert.throws(() => packed.write({ irradiance, visibility }), /invalid normalized first-hit moments/);
+    visibility[1] = 1;
+  }
   assert.throws(() => packed.write({ irradiance, visibility, firstProbe: 7 }), /in-bounds range/);
   assert.deepEqual(packed.data, latest);
   assert.deepEqual([packed.first, packed.end], [112, 176]);
