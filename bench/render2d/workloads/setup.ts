@@ -2,6 +2,7 @@ export type Backend = 'webgpu' | 'webgl2';
 export interface Fixture {
   backend: Backend | 'canvas2d';
   draw(frame: number): void;
+  profile?(frame: number): void;
   verify?(pixels: Uint8ClampedArray, frame: number): void;
   metrics?(): Record<string, unknown>;
   /** Resource calibration and parity checks before the timed draw loop. */

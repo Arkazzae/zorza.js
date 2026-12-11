@@ -41,19 +41,34 @@ export async function plane({ canvas, backend, mode, width, height, scene: workl
       }
     }
   }
+  // Profile in a separate window so clock reads do not change the timed draw lane.
+  const phases = { samples: 0, writeCells: 0, markDirty: 0, upload: 0, draw: 0 };
+  function profileClock(enabled: boolean): number { return enabled ? performance.now() : 0; }
+  function finishProfile(enabled: boolean, start: number, wrote: number, marked: number, uploaded: number): void {
+    if (!enabled) return;
+    phases.samples++;
+    phases.writeCells += wrote - start;
+    phases.markDirty += marked - wrote;
+    phases.upload += uploaded - marked;
+    phases.draw += performance.now() - uploaded;
+  }
   if (mode === 'canvas2d') {
     const context = canvas.getContext('2d', { alpha: false })!;
     const image = new ImageData(width, height), colors = new Uint32Array(PALETTE.buffer), packed = new Uint32Array(image.data.buffer);
     for (let i = 0; i < packed.length; i++) packed[i] = colors[values[i * 2]];
     context.putImageData(image, 0, 0);
-    return { backend: 'canvas2d', verify, draw(frame) {
-      const x0 = bounds(frame);
+    function paint(frame: number, profile = false): void {
+      const start = profileClock(profile), x0 = bounds(frame);
       for (let y = top; y < bottom; y++) {
         const start = y * width;
         for (let x = left; x < right; x++) packed[start + x] = colors[colorAt(x, y, frame, x0)];
       }
+      const wrote = profileClock(profile);
       context.putImageData(image, 0, 0, left, top, right - left, bottom - top);
-    } };
+      finishProfile(profile, start, wrote, wrote, wrote);
+    }
+    return { backend: 'canvas2d', verify, draw: paint, profile: frame => paint(frame, true),
+      metrics: () => ({ phaseTotalsMs: phases }) };
   }
   const engine = await createEngine2D(canvas, { backend, onError: message => { throw new Error(message); } });
   engine.resize(width, height);
@@ -66,24 +81,29 @@ export async function plane({ canvas, backend, mode, width, height, scene: workl
   const texture = surface ? null : engine.createTexture({ width, height, format: 'rg8', data: values });
   if (texture) scene.addSprite({ texture, colorMap });
   let uploadBytes = 0, maxUploadBytes = 0;
-  return { backend: engine.backend, verify, prepare: async () => { engine.render(scene, camera); }, metrics() {
-    return { uploadBytes, maxUploadBytes, lateCompiles: engine.stats.lateCompiles, gpuErrors: engine.stats.gpuErrors };
-  }, draw(frame) {
-    const x0 = bounds(frame);
+  function paint(frame: number, profile = false): void {
+    const start = profileClock(profile), x0 = bounds(frame);
     for (let y = top; y < bottom; y++) {
       const row = y * width;
       for (let x = left; x < right; x++) values[(row + x) * 2] = colorAt(x, y, frame, x0);
     }
-    if (surface) {
-      surface.markDirty(left, top, right - left, bottom - top);
-      surface.flush();
-    } else engine.writeTexture(texture!, values);
+    const wrote = profileClock(profile);
+    surface?.markDirty(left, top, right - left, bottom - top);
+    const marked = profileClock(profile);
+    if (surface) surface.flush();
+    else engine.writeTexture(texture!, values);
+    const uploaded = profileClock(profile);
     engine.render(scene, camera);
+    finishProfile(profile, start, wrote, marked, uploaded);
     uploadBytes = engine.stats.textureUploadBytes;
     const tileWidth = Math.min(width, Math.ceil(right / TILE_SIZE) * TILE_SIZE) - Math.floor(left / TILE_SIZE) * TILE_SIZE;
     const tileHeight = Math.min(height, Math.ceil(bottom / TILE_SIZE) * TILE_SIZE) - Math.floor(top / TILE_SIZE) * TILE_SIZE;
     const expected = surface ? tileWidth * tileHeight * 2 : values.byteLength;
     if (uploadBytes !== expected) throw new Error(`reported upload ${uploadBytes} bytes, expected ${expected}`);
     maxUploadBytes = Math.max(uploadBytes, maxUploadBytes);
-  } };
+  }
+  return { backend: engine.backend, verify, prepare: async () => { engine.render(scene, camera); },
+    draw: paint, profile: frame => paint(frame, true), metrics() {
+      return { uploadBytes, maxUploadBytes, phaseTotalsMs: phases, lateCompiles: engine.stats.lateCompiles, gpuErrors: engine.stats.gpuErrors };
+    } };
 }
