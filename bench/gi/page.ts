@@ -2,12 +2,14 @@ import { createEngine, type LightDesc, type SceneContent } from '../../src/index
 import { box, buildMesh } from '../../src/asset/geometry.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../../examples/lifecycle/harness.ts';
 import { reference } from './reference.ts';
+import { measureMotion } from './motion.ts';
 import { boxesFor, cameraHeight, cameraY, gridBounds, gridSize, maxRayDistance, probes, room, states, type RoomState, type Vec3 } from './rig.ts';
 
 const args = new URLSearchParams(location.search);
 const backend = args.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const enabled = args.get('mode') === 'gi';
-const width = 384, height = 288, rays = 128, updateBudget = 72;
+const width = 384, height = 288, rays = Number(args.get('rays') ?? 128), updateBudget = 72;
+if (![128, 256, 512].includes(rays)) throw new Error('Expected 128, 256 or 512 rays per probe');
 const canvas = document.createElement('canvas');
 canvas.width = width;
 canvas.height = height;
@@ -60,8 +62,19 @@ async function digest(pixels: Uint8ClampedArray): Promise<string> {
 }
 
 async function main() {
+  const context = args.has('formal') && backend === 'webgpu' ? canvas.getContext('webgpu') as GPUCanvasContext | null : null;
+  let queue: GPUQueue | undefined;
+  const configure = context?.configure;
+  if (context && configure) {
+    // Capture the engine-owned queue without adding a production API or wrapping timed submissions.
+    context.configure = function (configuration) {
+      queue = configuration.device.queue;
+      configure.call(this, configuration);
+    };
+  }
   const engine = await createEngine(canvas, { tier: 'medium', backend, onError: fail,
-    gpu: { disableFeatures: args.has('limited') ? [backend === 'webgpu' ? 'float32-filterable' : 'EXT_color_buffer_float'] : [] } });
+    gpu: { disableFeatures: args.has('limited') ? [backend === 'webgpu' ? 'float32-filterable' : 'EXT_color_buffer_float'] : [] } })
+    .finally(() => { if (context && configure) context.configure = configure; });
   engine.post.directOutput = false;
   engine.post.renderScale = 1;
   engine.post.toneMapper = 'none';
@@ -239,6 +252,26 @@ async function main() {
         Math.abs(neutralRgb[0][0] - neutralRgb[0][2]) <= 2, { rgb: JSON.stringify(neutralRgb) });
       scene.updateIrradianceGrid(producer.grid);
       if (args.has('timings')) perf.gi = await measure(scene);
+
+      if (args.has('formal')) {
+        const gpuQueue = queue;
+        if (!gpuQueue) throw new Error('Formal timing requires the WebGPU submission queue');
+        const motion = await measureMotion((state, previous) => {
+          transform(scene, partition, shutter, state);
+          if (state.light !== previous.light) producer.setLight(0, { kind: 'point', ...state.light });
+          if (state.partitionPosition !== previous.partitionPosition) producer.setMeshTransform(5, state.partitionPosition);
+          if (state.shutterPosition !== previous.shutterPosition) producer.setMeshTransform(6, state.shutterPosition);
+        }, now => {
+          if (producer.pendingProbes > 0) {
+            const update = producer.update(updateBudget);
+            scene.updateIrradianceGrid({ firstProbe: update.start,
+              irradiance: producer.grid.irradiance.subarray(update.start * 18, (update.start + update.count) * 18),
+              visibility: producer.grid.visibility.subarray(update.start * 12, (update.start + update.count) * 12) });
+          }
+          engine.frame(scene, camera, now);
+        }, () => gpuQueue.onSubmittedWorkDone(), () => probesOf(readCanvas(canvas)));
+        Object.assign(harness.stats.gi as object, { motion });
+      }
 
       if (firstPicture) {
         const image = document.createElement('canvas');
