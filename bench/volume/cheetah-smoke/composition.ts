@@ -25,17 +25,19 @@ export async function composition(
   });
   try {
     configureOutput(engine);
-    const shape = box(1, 1, 0.06);
-    const mesh = buildMesh({ name: 'weapon depth markers', positions: shape.positions, normals: shape.normals, indices: shape.indices });
+    const marker = (name: string, width: number, height: number) => {
+      const shape = box(width, height, 0.06);
+      return buildMesh({ name, positions: shape.positions, normals: shape.normals, indices: shape.indices });
+    };
     const scene = await engine.createScene({
-      meshes: [mesh],
+      meshes: [marker('far weapon marker', 4, 2), marker('near weapon marker', 1, 1)],
       materials: [
         { name: 'far red receiver', unlit: true, baseColorFactor: [0.8, 0.02, 0.01, 1] },
         { name: 'near green occluder', unlit: true, baseColorFactor: [0.01, 0.65, 0.02, 1] },
       ],
     });
-    scene.spawn(0, { position: [0, 0, -1], scale: [4, 2, 1], materials: [0] });
-    const near = scene.spawn(0, { position: [0, 0, 0], materials: [1] });
+    scene.spawn(0, { position: [0, 0, -1], materials: [0] });
+    const near = scene.spawn(1, { position: [0, 0, 0], materials: [1] });
     const camera = engine.createCamera({ position: [0, 0, 14], target: [0, 0, 0], fovY: Math.PI / 6, far: 20 });
     const output = document.createElement('canvas');
     output.width = world.width;
