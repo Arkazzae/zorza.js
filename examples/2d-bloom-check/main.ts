@@ -11,6 +11,7 @@ async function main(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const backend = (params.get('backend') ?? 'auto') as BackendPreference;
   const fallback = params.has('fallback');
+  const allocationWorkload = params.has('allocations');
   const opaque = self.origin === 'null', webgpuExposed = navigator.gpu !== undefined;
   if (fallback && (!opaque || backend !== 'auto')) {
     throw new Error('fallback check requires an opaque origin and an automatic backend');
@@ -30,7 +31,8 @@ async function main(): Promise<void> {
   const scene = engine.createScene({ spriteCapacity: 8, lineCapacity: 0, emission: true, clearColor: CLEAR,
     shapeBatches: [{ capacity: 1, layer: 1 }] });
   const white = engine.createTexture({ width: 1, height: 1, data: Uint8Array.of(255, 255, 255, 255) });
-  const density = engine.createTexture({ width: 1, height: 1, format: 'r8', data: Uint8Array.of(0) });
+  const densityBytes = Uint8Array.of(0);
+  const density = engine.createTexture({ width: 1, height: 1, format: 'r8', data: densityBytes });
   const palette = engine.createTexture({ width: 1, height: 1, data: Uint8Array.of(250, 122, 34, 255) });
   const emissionPalette = engine.createTexture({ width: 1, height: 1, format: 'r8', data: Uint8Array.of(255) });
   scene.addSprite({ texture: white, x: 20, y: 8, width: 18, height: 20, tint: [0.8, 0.8, 0.8, 1] });
@@ -41,7 +43,9 @@ async function main(): Promise<void> {
     texture: density, colorMap: { palette, emissionPalette, mode: 'index' }, emission: 4,
     x: 168, y: 77, width: 18, height: 20,
   });
-  scene.shapeBatches[0].pushCircle(95, 92, 3, { color: [0.1, 0.45, 0.75, 1], emission: 4 });
+  const shapeStyle = { color: [0.1, 0.45, 0.75, 1], emission: 4 } as const;
+  const shapes = scene.shapeBatches[0];
+  shapes.pushCircle(95, 92, 3, shapeStyle);
 
   const options = { width: WIDTH, height: HEIGHT };
   const target = engine.createRenderTarget(WIDTH, HEIGHT);
@@ -89,6 +93,11 @@ async function main(): Promise<void> {
   harness.stats = stats;
   harness.ready = true;
   function paint(): void {
+    if (allocationWorkload) {
+      engine.writeTexture(density, densityBytes);
+      shapes.clear();
+      shapes.pushCircle(95, 92, 3, shapeStyle);
+    }
     engine.render(scene, camera);
     stats.lateCompiles = engine.stats.lateCompiles;
     stats.gpuErrors = engine.stats.gpuErrors;
