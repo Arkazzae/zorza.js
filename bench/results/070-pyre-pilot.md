@@ -2,7 +2,7 @@
 
 Pyre revision `5a78c3a` ran in an isolated copy with a tarball built from Zorza `854f4f3`. The package still carried the development tree's `0.6.0` version string and vendored 81 reachable files. The archive's SHA-1 was `8e964501a027ce33572381a77cc2169b397f658f`. The activity checkout and its tracking branch remain untouched. [Opt-in adapter patch](070-pyre-pilot/adapter.patch) · [Raw results](070-pyre-pilot/report.json)
 
-The `?pilot=070` presenter maps pressure, heat, velocity and lifetime with an `r32float` range palette, draws vector overlays through one shape batch, captures through Zorza and switches the solo, shared and worker clocks to the fixed stepper. The original CPU matter painter still handles material shimmer, optics, decor and its spatial glow. The underlying matter paths cannot express all four effects through one material-index and shade palette. The scalar lookup was exercised in the direct presenter. Worker-fed presentation uses worker-composed RGBA frames with the optional overlay and capture paths. The original Pyre viewport remains in use while brush, touch pinch and minimap interactions await camera qualification.
+The `?pilot=070` presenter maps pressure, heat, velocity and lifetime with an `r32float` range palette, draws vector overlays through one shape batch, captures through Zorza and switches the solo, shared and worker clocks to the fixed stepper. The original CPU matter painter still handles material shimmer, optics, decor and its spatial glow. The underlying matter paths cannot express all four effects through one material-index and shade palette. The scalar lookup was exercised in the direct presenter. Worker-fed presentation uses worker-composed RGBA frames with the optional overlay and capture paths. The live activity continues to use its original viewport. The camera audit below exercises the input path separately.
 
 On Apple M5, Chrome 158.0.8127.36, forced WebGPU Metal and WebGL 2:
 
@@ -19,7 +19,7 @@ Single-run diagnostics in milliseconds. Heat paint uses ten in-page samples. “
 
 The unchanged 192 × 108 minimap copy took less than 0.1 ms at the timer's resolution when the CPU painter had already produced its mirror. With the scalar presenter, lazily creating the CPU mirror and copying it to the minimap took a median of 0.8 ms on WebGPU and 0.7 ms on WebGL 2. This work runs when the minimap is visible, at most ten times per second.
 
-The timings are diagnostic. Paired capture qualification and acceptance of the optional camera migration remain pending.
+The timings are diagnostic. Paired capture qualification and adoption of the optional live camera migration remain pending.
 
 To reproduce, apply the patch to a copy of the named Pyre revision and install a locally packed engine from the named Zorza commit:
 
@@ -34,3 +34,32 @@ PYRE_BASELINE=/path/to/original-pyre/src node test/pilot070-shared.mjs
 ```
 
 Open the built `pilot070.html?backend=webgpu` and `pilot070.html?backend=webgl2` in the shot harness. To try the opt-in presenter in the activity, open `index.html?pilot=070`.
+
+
+## Audit of the five opt-in changes
+
+| Migration | Isolated verification |
+|---|---|
+| Scalar views | Heat, pressure, speed and lifetime matched the original CPU raster byte for byte. Matter retained the CPU painter for shimmer, optics, decor and spatial glow. |
+| Overlays | The seeded board rendered the flow, velocity and gravity arrows using the declared shape batch. |
+| Capture | 3× heat PNG output matched the original Canvas2D composition on hardware WebGPU and WebGL 2. |
+| Camera and anchors | The packaged helpers passed an isolated browser input replay using Pyre's stage-input module and its original viewport transform as the reference. The live activity still uses its CSS sheet and DOM integration. |
+| Stepper | The opt-in solo, shared and worker clocks kept caps of 17, 8 and 16 steps. The worker trace reproduced the original state at every compared tick. The two peers in the shared-room fixture preserved the baseline hashes before and after the edit. |
+
+The camera page draws a real camera-controlled board using the installed package. The browser driver sends mouse and touch through Chrome's input pipeline and compares brush cells, fit/clamp/zoom placement, minimap fractions, and caption and inspector anchors with the legacy calculations. It exercises mouse press and drag, Ctrl-wheel zoom, middle-button pan, touch tap and drag, long press, translated two-finger pinch, and mouse and touch minimap presses. The floating-point camera uses Pyre's fractional CSS scaling.
+
+Chrome 158.0.8127.107 on h3 passed all four hardware lanes at 960 × 560 CSS px and DPR 1.25, and 390 × 700 CSS px and DPR 1.6. Across 1,148 assertions, all 24 sampled brush cells matched exactly. Maximum placement drift was 0.000031 CSS px. This diagnostic uses a dedicated page. Live activity hit-testing and caption editing after a compositor switch, and comparative camera timing in the activity, are still outside the evidence. The regular production build continues to vendor 81 modules and excludes the camera page. [Camera audit patch](070-pyre-pilot/camera-audit.patch) · [Hardware reports](070-pyre-pilot/camera-h3.json)
+
+Apply the supplemental patch after the adapter from the root of the isolated Pyre copy. Build the developer fixture and run its browser driver with a Zorza checkout for the browser harness.
+
+```sh
+git apply /path/to/adapter.patch
+git apply /path/to/camera-audit.patch
+cd pyre
+pnpm add --ignore-scripts /path/to/zorzajs-0.6.0.tgz
+pnpm typecheck
+node tools/build.mjs --bench
+ZORZA_ROOT=/path/to/zorza.js node test/pilot070-camera.mjs
+```
+
+The Linux browser run used the Xvfb wrapper with `CHROME_HEADLESS=0` and `CHROME_FLAGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan --ignore-gpu-blocklist"`.

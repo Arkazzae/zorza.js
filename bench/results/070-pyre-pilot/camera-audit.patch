@@ -1,0 +1,385 @@
+diff --git a/pyre/pilot070-camera.html b/pyre/pilot070-camera.html
+new file mode 100644
+index 0000000..1f3486c
+--- /dev/null
++++ b/pyre/pilot070-camera.html
+@@ -0,0 +1,16 @@
++<!doctype html>
++<html lang="en">
++<meta charset="utf-8">
++<title>Pyre camera interaction pilot</title>
++<link rel="icon" href="data:,">
++<style>
++body { margin: 0; background: #111214; color: white; }
++#stage { position: relative; width: 100vw; height: 100vh; overflow: hidden; touch-action: none; }
++canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
++#minimap { position: absolute; right: 12px; bottom: 12px; width: 136px; height: 76px; background: #546176; touch-action: none; }
++#marker, #caption { position: absolute; left: 0; top: 0; pointer-events: none; }
++</style>
++<script type="importmap">{"imports":{"zorzajs":"./vendor/zorzajs/src/index.js","zorzajs/2d":"./vendor/zorzajs/src/2d/index.js","zorzajs/input":"./vendor/zorzajs/src/input/index.js"}}</script>
++<div id="stage"><canvas></canvas><div id="minimap" hidden></div><div id="caption">Caption</div><div id="marker">Inspector</div></div>
++<script type="module" src="./src/pilot070-camera.js"></script>
++</html>
+diff --git a/pyre/src/pilot070-camera.ts b/pyre/src/pilot070-camera.ts
+new file mode 100644
+index 0000000..3d439f9
+--- /dev/null
++++ b/pyre/src/pilot070-camera.ts
+@@ -0,0 +1,173 @@
++// Diagnostic only. Drive the installed camera and Pyre's legacy viewport with the same stage events.
++import { addWorldAnchor, createAnchors, projectAnchors2D } from 'zorzajs';
++import { createEngine2D } from 'zorzajs/2d';
++import { bounded } from './raster.ts';
++import { createStageInput, POINTER_MOUSE, POINTER_TOUCH, type StagePointer } from './stage-input.ts';
++import { WORLD_WIDTH as worldW, WORLD_HEIGHT as worldH, clampView, centreOn, home, pan, pinch, showsWhole,
++  visibleFraction, wholeView, zoomAt, type Viewport } from './viewport.ts';
++
++const stage = document.querySelector<HTMLElement>('#stage')!;
++const canvas = document.querySelector('canvas')!;
++const minimap = document.querySelector<HTMLElement>('#minimap')!;
++const caption = document.querySelector<HTMLElement>('#caption')!;
++const marker = document.querySelector<HTMLElement>('#marker')!;
++const report = { ready: false, error: '', backend: '', hardware: false, checks: 0, maxCssError: 0,
++  width: 0, height: 0, dpr: 0, coverage: {} as Record<string, number>, samples: [] as { kind: string; cell: number[] }[] };
++Object.assign(globalThis, { pyreCameraAudit: report });
++const record = (kind: string) => { report.coverage[kind] = (report.coverage[kind] ?? 0) + 1; };
++const fail = (message: string) => { report.error ||= message; };
++const close = (tag: string, a: number, b: number, limit = 0.00015) => {
++  report.checks++;
++  report.maxCssError = Math.max(report.maxCssError, Math.abs(a - b));
++  if (Math.abs(a - b) > limit) fail(`${tag}: ${a} vs ${b}`);
++};
++
++async function run(): Promise<void> {
++  const request = new URLSearchParams(location.search).get('backend');
++  const engine = await createEngine2D(canvas, { backend: request === 'webgl2' ? 'webgl2' : 'webgpu', onError: fail });
++  report.backend = engine.backend;
++  report.hardware = !engine.stats.fallbackAdapter;
++  const camera = engine.createCamera({ pixelSnap: false });
++  const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 1 });
++  const board = engine.createTexture({ width: 2, height: 2, data: Uint8Array.of(
++    189, 71, 23, 255, 87, 153, 212, 255, 116, 117, 66, 255, 32, 63, 107, 255,
++  ) });
++  scene.addSprite({ texture: board, width: worldW, height: worldH });
++  const anchors = createAnchors(2);
++  const points = [{ element: caption, x: 207, y: 121.5 }, { element: marker, x: 229.5, y: 144.5 }];
++  for (const point of points) addWorldAnchor(anchors, point.x, point.y, 0);
++  const bounds = { x: 0, y: 0, width: worldW, height: worldH };
++  const working = { x: 0, y: 0 };
++  let reference: Viewport;
++  let previousCenter: [number, number] | null = null;
++  let startReference: Viewport, startCamera: Viewport;
++  let brush = -1, pendingTouch: StagePointer | null = null;
++
++  function setView(v: Viewport) {
++    camera.setView((report.width / 2 - v.x) / v.scale, (report.height / 2 - v.y) / v.scale, v.scale);
++  }
++  function viewport(): Viewport {
++    const origin = engine.worldToScreen(camera, 0, 0, working);
++    return { scale: camera.zoom, x: origin.x, y: origin.y };
++  }
++  function update(tag: string, referenceNext: Viewport) {
++    reference = clampView(referenceNext, report.width, report.height, worldW, worldH);
++    engine.clampCamera(camera, bounds);
++    const next = viewport();
++    close(tag + ' x', next.x, reference.x);
++    close(tag + ' y', next.y, reference.y);
++    close(tag + ' zoom', next.scale, reference.scale, 1e-10);
++    const actual = visibleFraction(next, report.width, report.height, worldW, worldH);
++    const expected = visibleFraction(reference, report.width, report.height, worldW, worldH);
++    for (const key of ['left', 'top', 'width', 'height'] as const) close(tag + ' minimap ' + key, actual[key], expected[key], 1e-10);
++    minimap.hidden = showsWhole(actual);
++    projectAnchors2D(anchors, camera, report.width, report.height, canvas.width, canvas.height);
++    for (const [i, point] of points.entries()) {
++      const o = 4 * (i + 1);
++      const x = anchors.out[o], y = anchors.out[o + 1];
++      point.element.style.transform = `translate(${x}px, ${y}px)`;
++      close(tag + ' anchor x', x, reference.x + reference.scale * point.x);
++      close(tag + ' anchor y', y, reference.y + reference.scale * point.y);
++    }
++    engine.render(scene, camera);
++    record(tag);
++  }
++  const minScale = () => Math.min(1, wholeView(report.width, report.height, worldW, worldH).scale);
++  function fit() {
++    report.width = stage.clientWidth;
++    report.height = stage.clientHeight;
++    report.dpr = devicePixelRatio;
++    engine.resize(report.width, report.height, report.dpr);
++    engine.fitCamera(camera, bounds, { padding: 12 });
++    // Match Pyre's landscape contain and portrait fill-height home policies.
++    if (report.width < report.height) camera.setView(worldW / 2, worldH / 2, report.height / worldH);
++    if (camera.zoom < 0.25) camera.setView(worldW / 2, worldH / 2, 0.25);
++    update('fit', home(report.width, report.height, worldW, worldH));
++  }
++  function cell(kind: string, x: number, y: number) {
++    const p = engine.screenToWorld(camera, x, y, working);
++    const coordinates = [bounded(p.x, worldW - 1), bounded(p.y, worldH - 1)];
++    const legacy = [bounded((x - reference.x) / reference.scale, worldW - 1), bounded((y - reference.y) / reference.scale, worldH - 1)];
++    report.checks += 2;
++    if (coordinates[0] !== legacy[0] || coordinates[1] !== legacy[1]) fail(`${kind}: cell ${coordinates} vs ${legacy}`);
++    report.samples.push({ kind, cell: coordinates });
++    record(kind);
++  }
++  stage.addEventListener('wheel', e => {
++    e.preventDefault();
++    if (!(e.ctrlKey || e.metaKey)) return;
++    const rect = stage.getBoundingClientRect(), x = e.clientX - rect.left, y = e.clientY - rect.top;
++    const factor = Math.exp(-Math.max(-50, Math.min(50, e.deltaY * (e.deltaMode ? 25 : 1))) * 0.01);
++    const old = viewport();
++    engine.zoomCameraAt(camera, x, y, Math.max(Math.min(minScale(), old.scale), Math.min(16, old.scale * factor)));
++    update('wheel', zoomAt(reference, factor, x, y, minScale()));
++  }, { passive: false });
++  stage.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });
++  minimap.onpointerdown = e => {
++    const r = minimap.getBoundingClientRect();
++    const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
++    camera.setView(x * worldW, y * worldH);
++    update(e.pointerType === 'touch' ? 'minimapTouch' : 'minimapMouse',
++      centreOn(reference, x, y, report.width, report.height, worldW, worldH));
++  };
++  function move(p: StagePointer) {
++    if (p.id === brush && pendingTouch === null && previousCenter === null) {
++      cell(p.type === POINTER_TOUCH ? 'touchStroke' : 'mouseStroke', p.x, p.y);
++    }
++  }
++  const hands = createStageInput(stage, {
++    down(p) {
++      if (p.button !== 0 || previousCenter) return;
++      brush = p.id;
++      if (p.type === POINTER_MOUSE) cell('mouseBrush', p.x, p.y);
++      else if (p.type === POINTER_TOUCH) pendingTouch = p;
++    },
++    move, sample: move, leave() {},
++    up(p, cancelled) {
++      if (p.id !== brush) return;
++      if (pendingTouch && !cancelled) cell('touchTap', pendingTouch.x, pendingTouch.y);
++      pendingTouch = null;
++      brush = -1;
++    },
++    dragStart(p) {
++      if (pendingTouch?.id !== p.id) return;
++      pendingTouch = null;
++      cell('touchStroke', p.x, p.y);
++    },
++    longPress(p) {
++      if (pendingTouch?.id !== p.id) return;
++      cell('touchLongPress', p.x, p.y);
++      pendingTouch = null;
++      brush = -1;
++    },
++    pinchStart(x, y) {
++      pendingTouch = null;
++      brush = -1;
++      previousCenter = [x, y];
++      startReference = reference;
++      startCamera = viewport();
++      record('pinchStart');
++    },
++    pinchMove(x, y, scale) {
++      if (!previousCenter) return;
++      setView(startCamera);
++      const [cx, cy] = previousCenter;
++      engine.zoomCameraAt(camera, cx, cy, Math.max(minScale(), Math.min(16, startCamera.scale * scale)));
++      setView(pan(viewport(), x - cx, y - cy));
++      update('pinch', pinch(startReference, previousCenter, 1, [x, y], scale, minScale()));
++    },
++    pinchEnd(moved) {
++      previousCenter = null;
++      if (moved) record('pinchEnd');
++    },
++    pan(dx, dy) {
++      setView(pan(viewport(), dx, dy));
++      update('mousePan', pan(reference, dx, dy));
++    },
++  });
++  fit();
++  report.ready = true;
++  function tick(now: number) { hands.frame(now); requestAnimationFrame(tick); }
++  requestAnimationFrame(tick);
++}
++run().catch(error => fail(String(error)));
+diff --git a/pyre/test/pilot070-camera.mjs b/pyre/test/pilot070-camera.mjs
+new file mode 100644
+index 0000000..49fc28e
+--- /dev/null
++++ b/pyre/test/pilot070-camera.mjs
+@@ -0,0 +1,128 @@
++import assert from 'node:assert/strict';
++import { spawn } from 'node:child_process';
++import { mkdtemp, rm } from 'node:fs/promises';
++import { tmpdir } from 'node:os';
++import { join, resolve } from 'node:path';
++import { pathToFileURL } from 'node:url';
++import { setTimeout as sleep } from 'node:timers/promises';
++
++const root = process.env.ZORZA_ROOT;
++if (!root) throw new Error('ZORZA_ROOT must point to a Zorza checkout with browser tools');
++const tool = file => pathToFileURL(join(resolve(root), 'tools', file));
++const { startServer } = await import(tool('serve.ts'));
++const { connectToChrome } = await import(tool('cdp.ts'));
++const { CHROME, CHROME_FLAGS, CHROME_HEADLESS } = await import(tool('chrome.ts'));
++const server = await startServer({ root: resolve('dist'), mode: 'plain', port: 0 });
++const profile = await mkdtemp(join(tmpdir(), 'pyre-camera-browser-'));
++const flags = [...(CHROME_HEADLESS ? ['--headless=new'] : []), '--remote-debugging-port=0', '--no-first-run',
++  '--no-default-browser-check', '--disable-extensions', '--disable-background-networking',
++  '--window-size=1100,900', ...CHROME_FLAGS];
++const proc = spawn(CHROME, [...flags, `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
++let cdp;
++try {
++  ({ cdp } = await connectToChrome(proc, profile));
++  const chrome = await cdp.send('Browser.getVersion');
++  const reports = [];
++  for (const backend of ['webgpu', 'webgl2']) for (const [width, height, dpr] of [[960, 560, 1.25], [390, 700, 1.6]]) {
++    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
++    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
++    const send = (method, params) => cdp.send(method, params, sessionId);
++    const evalPage = async expression => {
++      const r = await send('Runtime.evaluate', { expression, returnByValue: true });
++      if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
++      return r.result.value;
++    };
++    const pause = async () => { await sleep(55); };
++    const mouse = (type, x, y, button, buttons, extra = {}) => send('Input.dispatchMouseEvent',
++      { type, x, y, button, buttons, ...extra });
++    const touch = (type, points) => send('Input.dispatchTouchEvent',
++      { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
++    const mouseClick = async ([x, y]) => {
++      await mouse('mousePressed', x, y, 'left', 1, { clickCount: 1 });
++      await pause();
++      await mouse('mouseReleased', x, y, 'left', 0, { clickCount: 1 });
++      await pause();
++    };
++    const minimap = () => evalPage(`(() => {
++      const map = document.querySelector('#minimap'), r = map.getBoundingClientRect();
++      if (map.hidden) throw new Error('minimap missing after zoom');
++      return [r.left + r.width * 0.58, r.top + r.height * 0.42];
++    })()`);
++    const url = server.pageUrl('pilot070-camera.html', new URLSearchParams({ backend }).toString());
++    await send('Page.enable', {});
++    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false });
++    await send('Page.navigate', { url });
++    let report;
++    for (let i = 0; i < 100; i++) {
++      report = await evalPage('globalThis.pyreCameraAudit');
++      if (report?.error || report?.ready) break;
++      await pause();
++    }
++    assert.ok(report?.ready && !report.error, `${backend} ${width}: ${JSON.stringify(report)}`);
++    assert.equal(report.hardware, true);
++    assert.equal(report.backend, backend);
++    const x = Math.round(width * 0.44), y = Math.round(height * 0.42);
++    await mouse('mousePressed', x, y, 'left', 1, { clickCount: 1 });
++    await pause();
++    await mouse('mouseMoved', x + 23, y + 11, 'left', 1);
++    await pause();
++    await mouse('mouseReleased', x + 23, y + 11, 'left', 0, { clickCount: 1 });
++    await pause();
++    for (let i = 0; i < 3; i++) {
++      await mouse('mouseWheel', x, y, 'none', 0, { deltaX: 0, deltaY: -45, modifiers: 2 });
++      await pause();
++    }
++    await mouse('mousePressed', x, y, 'middle', 4, { clickCount: 1 });
++    await pause();
++    await mouse('mouseMoved', x - 27, y + 16, 'middle', 4);
++    await pause();
++    await mouse('mouseReleased', x - 27, y + 16, 'middle', 0, { clickCount: 1 });
++    await pause();
++    await mouseClick(await minimap());
++    await touch('touchStart', [[x - 3, y + 13]]);
++    await pause();
++    await touch('touchEnd', []);
++    await pause();
++    await touch('touchStart', [[x + 5, y - 22]]);
++    await pause();
++    await touch('touchMove', [[x + 34, y - 5]]);
++    await pause();
++    await touch('touchMove', [[x + 54, y + 5]]);
++    await pause();
++    await touch('touchEnd', []);
++    await pause();
++    await touch('touchStart', [[x - 12, y - 6]]);
++    await sleep(460);
++    await touch('touchEnd', []);
++    await pause();
++    await touch('touchStart', [[x - 32, y - 18], [x + 32, y + 18]]);
++    await pause();
++    await touch('touchMove', [[x - 47, y - 29], [x + 53, y + 31]]);
++    await pause();
++    await touch('touchMove', [[x - 67, y - 32], [x + 76, y + 38]]);
++    await pause();
++    await touch('touchEnd', []);
++    await pause();
++    await touch('touchStart', [await minimap()]);
++    await pause();
++    await touch('touchEnd', []);
++    await pause();
++    report = await evalPage('globalThis.pyreCameraAudit');
++    assert.equal(report.error, '', `${backend} ${width}: ${JSON.stringify(report)}`);
++    for (const lane of ['fit', 'wheel', 'mouseBrush', 'mouseStroke', 'mousePan', 'touchTap', 'touchStroke', 'touchLongPress',
++      'pinchStart', 'pinch', 'pinchEnd', 'minimapMouse', 'minimapTouch']) {
++      assert.ok(report.coverage[lane], `${backend} ${width}: missing ${lane} in ${JSON.stringify(report)}`);
++    }
++    reports.push(report);
++    await cdp.send('Target.closeTarget', { targetId });
++  }
++  console.log(JSON.stringify({ chrome, flags, reports }, null, 2));
++} finally {
++  if (cdp) await cdp.send('Browser.close').catch(() => {});
++  if (proc.exitCode === null) {
++    await Promise.race([new Promise(done => proc.once('exit', done)), sleep(3000)]);
++    if (proc.exitCode === null) proc.kill('SIGKILL');
++  }
++  await rm(profile, { recursive: true, force: true });
++  await server.close();
++}
+diff --git a/pyre/tools/build.mjs b/pyre/tools/build.mjs
+index 77ed47b..1a78699 100644
+--- a/pyre/tools/build.mjs
++++ b/pyre/tools/build.mjs
+@@ -6,7 +6,7 @@ const root = new URL('../', import.meta.url);
+ export const output = new URL('dist/', root);
+ // The dev harness (bench.html driving src/sim-worker.ts) is served by
+ // `pnpm dev` but stays out of the release folder.
+-const BENCH = ['bench.html', 'pilot070.html', 'src/bench.ts', 'src/sim-worker.ts', 'src/pilot070.ts'];
++const BENCH = ['bench.html', 'pilot070.html', 'pilot070-camera.html', 'src/pilot070-camera.ts', 'src/bench.ts', 'src/sim-worker.ts', 'src/pilot070.ts'];
+ 
+ /**
+  * Builds dist/, the complete Stellarr activity folder the release packs:
+@@ -17,7 +17,7 @@ export async function build({ bench = false } = {}) {
+   await rm(output, { recursive: true, force: true });
+   await mkdir(new URL('src/', output), { recursive: true });
+   // stellarr.json and icon.png make dist/ a complete Stellarr activity folder.
+-  for (const name of ['index.html', 'style.css', 'mark.svg', 'icon.png', 'stellarr.json', ...(bench ? ['bench.html', 'pilot070.html'] : [])]) {
++  for (const name of ['index.html', 'style.css', 'mark.svg', 'icon.png', 'stellarr.json', ...(bench ? ['bench.html', 'pilot070.html', 'pilot070-camera.html'] : [])]) {
+     await cp(new URL(name, root), new URL(name, output));
+   }
+   // Fonts ship with the activity, with their licence: Stellar instances may
+@@ -42,7 +42,7 @@ export async function build({ bench = false } = {}) {
+   };
+   await strip('src/');
+   // The WebGPU engine, copied from the installed zorzajs into dist/vendor/.
+-  await vendorZorza(new URL('vendor/zorzajs/', output));
++  await vendorZorza(new URL('vendor/zorzajs/', output), { bench });
+ }
+ 
+ if (import.meta.main) await build({ bench: process.argv.includes('--bench') });
+diff --git a/pyre/tools/vendor.mjs b/pyre/tools/vendor.mjs
+index ef0cfa0..23288ab 100644
+--- a/pyre/tools/vendor.mjs
++++ b/pyre/tools/vendor.mjs
+@@ -33,12 +33,12 @@ async function closure(src, entries) {
+ }
+ 
+ /** Copies the reachable zorzajs modules, its LICENSE and a VERSION note into `target`. */
+-export async function vendorZorza(target) {
++export async function vendorZorza(target, { bench = false } = {}) {
+   const pkgDir = fileURLToPath(new URL(`node_modules/${PKG}`, root));
+   const vendor = fileURLToPath(target);
+   let names;
+   try {
+-    names = await closure(join(pkgDir, 'dist'), ENTRIES);
++    names = await closure(join(pkgDir, 'dist'), bench ? [...ENTRIES, 'src/index.js'] : ENTRIES);
+   } catch (error) {
+     if (error?.code === 'ENOENT') throw new Error(`${PKG} is not installed: run \`pnpm install\` in pyre/ first`);
+     throw error;

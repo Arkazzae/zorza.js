@@ -1,0 +1,303 @@
+{
+  "chrome": {
+    "protocolVersion": "1.3",
+    "product": "Chrome/158.0.8127.107",
+    "revision": "@03768130ff041b65ae5b9ec12e4f1902756ffb44",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "jsVersion": "15.8.62.84"
+  },
+  "flags": [
+    "--remote-debugging-port=0",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-extensions",
+    "--disable-background-networking",
+    "--window-size=1100,900",
+    "--enable-unsafe-webgpu",
+    "--enable-features=Vulkan",
+    "--use-angle=vulkan",
+    "--ignore-gpu-blocklist"
+  ],
+  "reports": [
+    {
+      "ready": true,
+      "error": "",
+      "backend": "webgpu",
+      "hardware": true,
+      "checks": 287,
+      "maxCssError": 0.000030267808369899285,
+      "width": 960,
+      "height": 560,
+      "dpr": 1.25,
+      "coverage": {
+        "fit": 1,
+        "mouseBrush": 1,
+        "mouseStroke": 1,
+        "wheel": 3,
+        "mousePan": 7,
+        "minimapMouse": 1,
+        "touchTap": 1,
+        "touchStroke": 2,
+        "touchLongPress": 1,
+        "pinchStart": 1,
+        "pinch": 12,
+        "pinchEnd": 1,
+        "minimapTouch": 1
+      },
+      "samples": [
+        {
+          "kind": "mouseBrush",
+          "cell": [
+            196,
+            104
+          ]
+        },
+        {
+          "kind": "mouseStroke",
+          "cell": [
+            207,
+            109
+          ]
+        },
+        {
+          "kind": "touchTap",
+          "cell": [
+            249,
+            100
+          ]
+        },
+        {
+          "kind": "touchStroke",
+          "cell": [
+            255,
+            97
+          ]
+        },
+        {
+          "kind": "touchStroke",
+          "cell": [
+            259,
+            99
+          ]
+        },
+        {
+          "kind": "touchLongPress",
+          "cell": [
+            248,
+            97
+          ]
+        }
+      ]
+    },
+    {
+      "ready": true,
+      "error": "",
+      "backend": "webgpu",
+      "hardware": true,
+      "checks": 287,
+      "maxCssError": 0.000030030760399313294,
+      "width": 390,
+      "height": 700,
+      "dpr": 1.600000023841858,
+      "coverage": {
+        "fit": 1,
+        "mouseBrush": 1,
+        "mouseStroke": 1,
+        "wheel": 3,
+        "mousePan": 7,
+        "minimapMouse": 1,
+        "touchTap": 1,
+        "touchStroke": 2,
+        "touchLongPress": 1,
+        "pinchStart": 1,
+        "pinch": 12,
+        "pinchEnd": 1,
+        "minimapTouch": 1
+      },
+      "samples": [
+        {
+          "kind": "mouseBrush",
+          "cell": [
+            215,
+            105
+          ]
+        },
+        {
+          "kind": "mouseStroke",
+          "cell": [
+            224,
+            109
+          ]
+        },
+        {
+          "kind": "touchTap",
+          "cell": [
+            255,
+            99
+          ]
+        },
+        {
+          "kind": "touchStroke",
+          "cell": [
+            261,
+            96
+          ]
+        },
+        {
+          "kind": "touchStroke",
+          "cell": [
+            264,
+            97
+          ]
+        },
+        {
+          "kind": "touchLongPress",
+          "cell": [
+            254,
+            96
+          ]
+        }
+      ]
+    },
+    {
+      "ready": true,
+      "error": "",
+      "backend": "webgl2",
+      "hardware": true,
+      "checks": 287,
+      "maxCssError": 0.000030267808369899285,
+      "width": 960,
+      "height": 560,
+      "dpr": 1.25,
+      "coverage": {
+        "fit": 1,
+        "mouseBrush": 1,
+        "mouseStroke": 1,
+        "wheel": 3,
+        "mousePan": 7,
+        "minimapMouse": 1,
+        "touchTap": 1,
+        "touchStroke": 2,
+        "touchLongPress": 1,
+        "pinchStart": 1,
+        "pinch": 12,
+        "pinchEnd": 1,
+        "minimapTouch": 1
+      },
+      "samples": [
+        {
+          "kind": "mouseBrush",
+          "cell": [
+            196,
+            104
+          ]
+        },
+        {
+          "kind": "mouseStroke",
+          "cell": [
+            207,
+            109
+          ]
+        },
+        {
+          "kind": "touchTap",
+          "cell": [
+            249,
+            100
+          ]
+        },
+        {
+          "kind": "touchStroke",
+          "cell": [
+            255,
+            97
+          ]
+        },
+        {
+          "kind": "touchStroke",
+          "cell": [
+            259,
+            99
+          ]
+        },
+        {
+          "kind": "touchLongPress",
+          "cell": [
+            248,
+            97
+          ]
+        }
+      ]
+    },
+    {
+      "ready": true,
+      "error": "",
+      "backend": "webgl2",
+      "hardware": true,
+      "checks": 287,
+      "maxCssError": 0.000030030760399313294,
+      "width": 390,
+      "height": 700,
+      "dpr": 1.600000023841858,
+      "coverage": {
+        "fit": 1,
+        "mouseBrush": 1,
+        "mouseStroke": 1,
+        "wheel": 3,
+        "mousePan": 7,
+        "minimapMouse": 1,
+        "touchTap": 1,
+        "touchStroke": 2,
+        "touchLongPress": 1,
+        "pinchStart": 1,
+        "pinch": 12,
+        "pinchEnd": 1,
+        "minimapTouch": 1
+      },
+      "samples": [
+        {
+          "kind": "mouseBrush",
+          "cell": [
+            215,
+            105
+          ]
+        },
+        {
+          "kind": "mouseStroke",
+          "cell": [
+            224,
+            109
+          ]
+        },
+        {
+          "kind": "touchTap",
+          "cell": [
+            255,
+            99
+          ]
+        },
+        {
+          "kind": "touchStroke",
+          "cell": [
+            261,
+            96
+          ]
+        },
+        {
+          "kind": "touchStroke",
+          "cell": [
+            264,
+            97
+          ]
+        },
+        {
+          "kind": "touchLongPress",
+          "cell": [
+            254,
+            96
+          ]
+        }
+      ]
+    }
+  ]
+}
