@@ -407,7 +407,7 @@ Exported from `zorzajs` (`src/scene/orbit.ts`).
 | `createOrbit` | `(yaw = 0.6, pitch = 0.35, distance = 6, options?: OrbitOptions) => Orbit` |
 | `attachOrbit` | `(orbit, element, keyTarget?) => () => void` (returns detach cleanup) |
 | `updateOrbit` | `(orbit, dt) => boolean` (advances damping, inertia, and `focusOrbit`; returns `true` while moving) |
-| `applyOrbit` | `(orbit, camera) => void` (writes pose into camera and syncs `fovY`; sets an orthographic camera's `height` and places it halfway through its depth range) |
+| `applyOrbit` | `(orbit, camera) => void` (writes pose into camera and syncs `fovY`; sets an orthographic camera's `height` and places it halfway through its depth range; remembers the camera, so `zoomToCursor` measures the cursor from where its last update showed the target, the safe area's centre) |
 | `focusOrbit` | `(orbit, x, y, z, distance?, time?) => void` (frames target with easing time constant) |
 | `stopOrbit` | `(orbit) => void` (cancels active momentum) |
 

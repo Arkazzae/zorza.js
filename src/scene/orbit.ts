@@ -26,6 +26,14 @@ const FOCUS_TIME = 18, CURSOR_X = 19, CURSOR_Y = 20, ASPECT = 21;
 // inlined (with the default budget an orbit loop inlined it alone, and under load not).
 const STEP = 22, SHIFT = 23, MOTION = 24;
 
+/**
+ * The projection matrix of the camera each orbit was last applied to (applyOrbit), which updateCamera rewrites in
+ * place: the cursor is read against it when input arrives, so it holds the projection of the frame on screen. A safe
+ * area moves the target's image off the view's centre there, and zoomShift moves the target by the cursor's offset
+ * from that image. Kept beside the Orbit, whose fields are public, its options derived from them.
+ */
+const lensOf = new WeakMap<Orbit, Float32Array>();
+
 /** Pitch stays this far from straight up or down, where the view direction would be parallel to +Y. */
 const PITCH_CAP = Math.PI / 2 - 1e-3;
 /** A channel whose rest is below this (radians, log distance or world units) is finished. */
@@ -132,6 +140,7 @@ export function applyOrbit(o: Orbit, cam: Camera): void {
   lookAt(cam, x, y, z, o.target[0], o.target[1], o.target[2]);
   if (ortho) cam.height = 2 * o.distance * Math.tan(cam.fovY / 2);
   o.fovY = cam.fovY;
+  if (lensOf.get(o) !== cam.proj) lensOf.set(o, cam.proj);
 }
 
 /**
@@ -209,8 +218,11 @@ export function attachOrbit(o: Orbit, element: HTMLElement, keyTarget: EventTarg
   const height = (): number => Math.max(1, element.clientHeight);
   const cursorAt = (x: number, y: number): void => {
     const w = Math.max(1, element.clientWidth), h = height();
-    m[CURSOR_X] = (2 * x) / w - 1;
-    m[CURSOR_Y] = 1 - (2 * y) / h;
+    // In NDC from the target's image: a perspective projection (w = -z) moves it by -proj[8], -proj[9], an
+    // orthographic one (w = 1) by proj[12], proj[13]; a camera never applied or updated has neither.
+    const p = lensOf.get(o), ortho = p === undefined || p[15] !== 0;
+    m[CURSOR_X] = (2 * x) / w - 1 - (p === undefined ? 0 : ortho ? p[12] : -p[8]);
+    m[CURSOR_Y] = 1 - (2 * y) / h - (p === undefined ? 0 : ortho ? p[13] : -p[9]);
     m[ASPECT] = w / h;
   };
   const done = (): void => { if (!(o.damping > 0)) settle(o); };
@@ -412,7 +424,8 @@ function step(o: Orbit, c: number, input: boolean): void {
 
 /**
  * Zoom to the cursor: the point under the cursor at the target's depth, target + d·K, stays put while
- * the distance changes by motion[SHIFT] (K is the cursor's offset in the view plane per unit of distance).
+ * the distance changes by motion[SHIFT] (K is the cursor's offset in the view plane per unit of distance). The cursor
+ * is in NDC from the target's image (lensOf), so a cursor on the target, or a key zoom (0, 0), leaves it in place.
  */
 function zoomShift(o: Orbit): void {
   const m = o.motion, nx = m[CURSOR_X], ny = m[CURSOR_Y], dd = m[SHIFT];
