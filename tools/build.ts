@@ -98,10 +98,9 @@ export function stripFile(code: string, file: string): string {
 // Parses every stripped module in one child process (vm.SourceTextModule needs
 // --experimental-vm-modules). It catches what strip mode lets through but no
 // browser can run, chiefly decorators, which ARCHITECTURE §1 bans. The JSON is
-// decoded once, whole: a pipe read can end inside a multi-byte character, and
-// strip mode writes such characters in code (U+00A0, U+2002 where it erases a
-// type holding ±, → and the like), so decoding each read on its own would put
-// U+FFFD in an innocent module and fail it.
+// decoded once, whole: a pipe read can end inside a multi-byte character.
+// Decoding reads separately can put U+FFFD in valid code, including where the
+// input contains Unicode whitespace outside comments and string literals.
 const SYNTAX_CHECKER = `
 import vm from 'node:vm';
 const chunks = [];
