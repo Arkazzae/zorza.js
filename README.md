@@ -49,7 +49,7 @@ engine.start(scene, camera, (_dt, time) => scene.setRotation(cube, 'y', time));
 
 ## Modules
 
-Import the 3D engine from `zorzajs`, or use any subsystem standalone in browsers or Node: `zorzajs/2d`, `zorzajs/physics`, `zorzajs/physics2d`, `zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zorzajs/geometry`, `zorzajs/asset`, and `zorzajs/core`. See [Package entries](docs/start/installing.md#package-entries) for what each one exports.
+Import the 3D engine from `zorzajs`, or use any subsystem standalone in browsers or Node: `zorzajs/2d`, `zorzajs/physics`, `zorzajs/physics2d`, `zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zorzajs/geometry`, `zorzajs/asset`, `zorzajs/core`, and `zorzajs/gi`. See [Package entries](docs/start/installing.md#package-entries) for what each one exports.
 
 ## Try the examples locally
 
