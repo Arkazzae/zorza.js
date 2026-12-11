@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { createDiffuseGi, type DiffuseGiMesh, type DiffuseGiOptions, type DiffuseGiVec3 } from '../../src/gi/index.ts';
+import { DiffuseMesh, DiffuseRayQuery } from '../../src/gi/geometry.ts';
 
 const floor: DiffuseGiMesh = {
   positions: [-80, 0, -80, -80, 0, 80, 80, 0, -80, 80, 0, 80],
@@ -15,6 +16,24 @@ const options: DiffuseGiOptions = {
 function channel(data: Float32Array, probe: number, lobe: number, color: number): number {
   return data[probe * 18 + lobe * 3 + color];
 }
+
+test('GI ray traversal preserves parallel bounds and strict ray distances across rigid transforms', () => {
+  const mesh = new DiffuseMesh({ positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], albedo: [1, 1, 1] });
+  const ray = new DiffuseRayQuery(), meshes = [mesh];
+  assert.ok(ray.trace(meshes, 0, 0.5, 1, -0, 0, -1, 2, 0, false));
+  assert.equal(ray.distance, 1);
+  assert.ok(!ray.trace(meshes, -Number.EPSILON, 0.5, 1, 0, 0, -1, 2, 0, false));
+  assert.ok(!ray.trace(meshes, 0, 0.5, 1, 0, 0, -1, 1, 0, true));
+  assert.ok(!ray.trace(meshes, 0, 0.5, 1, 0, 0, -1, 2, 1, true));
+
+  mesh.setTransform([1, 0, 0], [0, 0, 1, 1]);
+  assert.ok(ray.trace(meshes, 0.75, 0.25, 1, 0, 0, -1, 2, 0, true));
+  mesh.setTransform([2, 0, 0]);
+  assert.ok(ray.trace(meshes, 1.75, 0.25, 1, 0, 0, -1, 2, 0, true));
+  mesh.setTransform([2, 0, 0], [0, 0, 0, -1]);
+  assert.ok(!ray.trace(meshes, 1.75, 0.25, 1, 0, 0, -1, 2, 0, true));
+  assert.ok(ray.trace(meshes, 2.25, 0.25, 1, 0, 0, -1, 2, 0, true));
+});
 
 test('standalone diffuse GI integrates the illuminated floor in linear normalized units', () => {
   const producer = createDiffuseGi(options);

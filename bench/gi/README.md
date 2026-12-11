@@ -94,3 +94,21 @@ The same setup and runner completed a 256-ray pair on Linux with the corrected r
 The original 256-ray comparison sampled diagnostic frame 60 and timed frame 61. The pinned DDGI red-partition near patch varied between 63.88 and 66.72 sRGB red in the last eight diagnostic frames, and timed frame 61 read 56.32. The sealed patch stayed zero. The fixture also marked the unchanged lamp dirty on every comparator transition. It now marks actual lamp changes and uses the common 61–120 observation window. The extended 256-ray repeat was clean on Linux. Its red-partition paired reference-error difference fell to 0.00074 diagnostic and 0.00017 timed. Peak sealed leakage passed, and the largest paired error difference across both passes was 0.00233. DDGI's diagnostic blue-open half-window drift was 0.00642, above the 0.005 convergence limit, so this pair also remains ineligible.
 
 At 512 rays for both engines, the same settled-window check and launch telemetry accepted one Linux pair. The largest paired error differences were 0.00130 diagnostic and 0.00207 timed. DDGI's largest half-window drift was 0.00190, and Zorza's was zero. Zorza required 1493.9 ms of queue-fenced service across the 300 motion frames, compared with 1059.5 ms for DDGI. Capped p99 was 33.3 versus 16.8 ms, and worst first-frame service was 15.4 versus 3.8 ms. Zorza's longest CPU probe update was 17.8 ms, and DDGI traced 36,864 rays for 72 probes. This pair establishes matched image quality for the measured scene. It leaves M5 qualification open and gives no basis for changing the default ray preset. [512-ray hardware smoke](../results/070-gi-formal-smoke)
+
+## CPU ray traversal follow-up
+
+The engine-free room profile on h3 attributed 67% of its CPU samples to BVH node and triangle traversal and another 15% to per-mesh ray setup. The revised solver carries ray coordinates as scalars, rejects empty slab intervals without a per-node axis loop, and skips the matrix multiplication for translation-only meshes. It uses the original slab divisions and preserves the mesh, node and triangle visit order, ray origin, direction, count and update sequence.
+
+Four Node 26.13.0 processes ran the pre-change and optimized code in ABBA order. After two full warmups per process, each process measured three complete sequences of the same room transitions. At 512 rays per probe and 72 probes per step, 300 timed updates per version showed a median of 11.91 → 9.37 ms, p99 of 14.67 → 11.75 ms and maximum of 15.01 → 11.96 ms. The two versions produced byte-identical irradiance, distance moments and update records after every step, including the initial solve and the five state changes. Parallel-ray, boundary-hit, rigid-transform and light-visibility tests also passed.
+
+In one same-session h3 WebGPU diagnostic with independently installed tarballs, both builds passed all 13 room checks and the pinned DDGI quality and launch-health validator at 512 rays. Direct hashes, observed probe colours and motion observation windows were identical between Zorza builds. The optimized WebGL 2 package also passed all 13 room checks.
+
+| Metric (ms) | Zorza before | Zorza optimized | Pinned DDGI |
+| --- | ---: | ---: | ---: |
+| Cold build and solve | 119.6 | 89.0 | 203.2 |
+| Longest CPU probe update | 17.1 | 11.9 | GPU compute |
+| Capped motion frame p99 | 33.3 | 16.8 | 16.8 |
+| Total fenced service, 300 frames | 1514.8 | 1229.8 | 1073.8 |
+| Worst first-frame service | 15.7 | 11.8 | 4.1 |
+
+DDGI still completed the fenced workload 156 ms sooner and delivered its slowest first response frame 7.7 ms sooner. The Linux diagnostic is a single matched comparison. The M5 qualification remains open.
