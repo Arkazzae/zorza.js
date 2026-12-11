@@ -217,6 +217,10 @@ Milestones 2, 8 and 10 depend on nothing else in this plan and can land at any p
 
 All three examples use the public package. Their art, rules and controls live in example code. Document the minimal imports and frame order beside each, so a game can adopt one feature on its own.
 
+## Dynamic diffuse global illumination
+
+The 0.7.0 candidate includes an opt-in bounded irradiance grid, a producer of indirect diffuse lighting and receivers on WebGPU and WebGL 2. The GI row covers colour transfer, off-screen sources, occlusion, moving lights or geometry, resource ownership and matched-quality performance on M5. [Implementation plan and release checks](plan-0.7.0-gi.md)
+
 ## Cheetah Strike and Zorza Prism
 
 The 0.7.0 scope includes an isolated Cheetah Strike renderer pilot and a design plan for Zorza Prism. The pilot inventories opaque map geometry and checks smoke and depth composition. The Prism deliverable for this release is the source review, proposed architecture and criteria for a future experiment. Its implementation and performance qualification belong to a later scope decision. [Cheetah Strike scope](plan-0.7.0-cheetah-strike.md) · [Prism design and references](plan-0.7.0-cluster-lod.md)
