@@ -65,3 +65,15 @@ On h3, three independent interleaved Chrome launches measured the emissive-only 
 | 1920 × 1080 WebGL 2 cloud | 0.289 | 0.268 | 0.0032 | 1 |
 
 The dynamic smoke path still transfers 32,768 R8 bytes per frame. The timing comparisons isolate the shader change and leave the matched-slice release verdict open. [Samples and RGB checksums](070-volume-diagnostics/native-ray-optimization-h3.json)
+
+## Cold density reader on Linux
+
+On Ryzen 9 9900X and hardware Radeon WebGPU, reconstructing the predictor in the private inflate buffer cut the cold density-decode median from 6.9 ms to 4.7 ms. The candidate kept the same 214,705-byte pack, 25% smaller than the 285,898-byte Up-filtered grayscale PNG on this host. Every browser launch matched the original density SHA-256 and displayed the same RGBA sample, with zero late compiles and GPU errors.
+
+| Path | Median fetch-to-display | Density or sheet operation |
+|---|---:|---:|
+| Original buffered pack | 53.0 ms | 6.9 ms density decode |
+| Candidate buffered pack | 49.8 ms | 4.7 ms density decode |
+| PNG in candidate session | 58.8 ms | 14.5 ms bitmap, sheet read and slice extraction |
+
+The first cold group control supplies each table median across three launches. The other native controls saw 6.8–6.9 ms density decode before the change and 4.7 ms afterward. Scene creation took roughly 37 ms on all paths. An isolated Node 26 decode replay alternated readers for 72 measured pairs, using the same compressed bytes and checking output equality. Median density decode fell from 4.00 ms to 2.78 ms. These Linux diagnostics leave the matched Mac release gate pending. [Cold browser and decoder data](070-volume-diagnostics/pack-cold-linux.json)
