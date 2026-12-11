@@ -89,11 +89,14 @@ async function main(): Promise<void> {
     let warmed: Awaited<ReturnType<typeof warmedFrameTiming>> | undefined;
     if (quality) {
       let bestError = Infinity;
+      let candidateEmpty: ReturnType<typeof readCanvas> | undefined;
       for (const density of [0, 0.125, 0.25, 0.5, 1, 2, 4, 8, 12, 16, 24, 32, 48, 64]) {
         effect.density(density);
         // GodraysNode updates once per Three.js animation frame.
         await frames(() => { effect.draw(); return false; });
-        const error = shadowError(readCanvas(canvas), quality);
+        const pixels = readCanvas(canvas);
+        if (density === 0) candidateEmpty = pixels;
+        const error = shadowError(pixels, quality, candidateEmpty);
         rows.push({ ...error, density });
         if (density > 0 && error.rmse < bestError) { bestError = error.rmse; best = density; }
       }

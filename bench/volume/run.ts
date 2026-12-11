@@ -94,7 +94,8 @@ const calibration: (ErrorMetrics & { slices: number })[] = [];
 let matched: ErrorMetrics & { slices: number } | undefined;
 let nativeError: ErrorMetrics | undefined, stopped: string | undefined;
 let assets: Awaited<ReturnType<typeof makeVolumeAssets>> | undefined, capture: string | undefined;
-const godrays: { threeVersion?: string; native?: ShadowError; attempts: GodraysMatch[]; matched?: GodraysMatch } = { attempts: [] };
+const godrays: { threeVersion?: string; chrome?: Shot['chrome'];
+  adapter?: Shot['adapter']; native?: ShadowError; attempts: GodraysMatch[]; matched?: GodraysMatch } = { attempts: [] };
 let godraysCase = false;
 const matchingBrowser = requireMatchingBrowser();
 function measureError(stats: VolumeStats): ErrorMetrics {
@@ -158,6 +159,8 @@ try {
     const native = nativeProbe.stats.volume.comparison;
     if (!native) throw new Error('Missing native shadow quality report');
     godrays.native = native;
+    godrays.chrome = nativeProbe.chrome;
+    godrays.adapter = nativeProbe.adapter;
     for (const [scale, steps, falloff] of [[0.5, 40, 2], [0.5, 60, 0], [1, 80, 2], [1, 80, 0]]) {
       const settings = { scale, steps, falloff };
       const params = new URLSearchParams(Object.entries(settings).map(([key, n]) => [key, String(n)]));
