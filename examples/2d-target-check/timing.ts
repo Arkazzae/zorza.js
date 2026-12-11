@@ -82,7 +82,9 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
     scene.addChild(board);
     const left = RenderTexture.create({ width: half, height, scaleMode: 'nearest' });
     const right = RenderTexture.create({ width: half, height, scaleMode: 'nearest' });
-    const large = RenderTexture.create({ width, height, resolution: scale, scaleMode: 'nearest', format: pbo ? 'rgba8unorm-srgb' : 'bgra8unorm' });
+    // Pixi's extractor copies into a temporary texture using the GPU's preferred canvas format.
+    const captureFormat = backend === 'webgpu' ? navigator.gpu.getPreferredCanvasFormat() : pbo ? 'rgba8unorm-srgb' : 'bgra8unorm';
+    const large = RenderTexture.create({ width, height, resolution: scale, scaleMode: 'nearest', format: captureFormat });
     const first = new Sprite(left), second = new Sprite(right);
     second.x = half;
     output.addChild(first, second);
