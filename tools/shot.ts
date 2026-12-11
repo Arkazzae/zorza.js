@@ -7,6 +7,9 @@
 //     [--url-params "scene=materials&tier=high&shot=1"] [--timeout 60] [--root dist]
 //     [--ranges media|all] [--headful]
 //
+// Allocation diagnostics use --mode plain --heap-sampling 512 [--allocation-warmup 120].
+// The report attributes sampled bytes to engine source stacks and checks a positive control.
+//
 // The page must expose (ARCHITECTURE §7):
 //   globalThis.__zorza = { ready, error, frame, stats }
 // and may add `gpuErrors: string[]` or `stats.gpuErrors: number`, and `backend` (copied to the report).
@@ -29,6 +32,7 @@ import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { connectToChrome, type Cdp } from './cdp.ts';
 import { trackMachine } from './bench/machine.ts';
+import { summarizeHeapSamples } from './bench/heap-sampling.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
 import { SERVE_MODES, startServer, type ServeHandle, type ServeMode } from './serve.ts';
 
@@ -89,10 +93,14 @@ async function main(): Promise<number> {
       ranges: { type: 'string', default: 'media' },
       headful: { type: 'boolean', default: false },
       'timing-health': { type: 'boolean', default: false },
+      'heap-sampling': { type: 'string' },
+      'allocation-warmup': { type: 'string', default: '120' },
     },
   });
 
   const mode = values.mode as ServeMode;
+  const allocationInterval = values['heap-sampling'] === undefined ? null : Number(values['heap-sampling']);
+  const allocationWarmup = Number(values['allocation-warmup']);
   const frames = Number(values.frames);
   const dpr = Number(values.dpr);
   const timeoutMs = Number(values.timeout) * 1000;
@@ -132,6 +140,10 @@ async function main(): Promise<number> {
     if (!SERVE_MODES.includes(mode)) throw new Error(`--mode must be one of ${SERVE_MODES.join(', ')}`);
     if (!size) throw new Error('--size must look like 1920x1080');
     if (!(frames >= 1) || !Number.isInteger(frames)) throw new Error('--frames must be a positive integer');
+    if (allocationInterval !== null && (!Number.isInteger(allocationInterval) || allocationInterval < 1
+      || !Number.isInteger(allocationWarmup) || allocationWarmup < 1 || mode !== 'plain')) {
+      throw new Error('--heap-sampling needs a positive byte interval, positive warm-up frame count and plain mode');
+    }
     if (!(dpr > 0)) throw new Error('--dpr must be positive');
     if (values.ranges !== 'media' && values.ranges !== 'all') throw new Error('--ranges must be media or all');
     if (!(await stat(join(root, page)).catch(() => null))?.isFile()) throw new Error(`${join(root, page)} does not exist (run node tools/build.ts first?)`);
@@ -271,6 +283,18 @@ async function main(): Promise<number> {
     result.devicePixelRatio = await evaluate('devicePixelRatio');
     result.adapter = await evaluate(ADAPTER_PROBE).catch(() => null);
 
+    if (allocationInterval !== null) {
+      const first = last.frame ?? 0;
+      const deadline = Date.now() + timeoutMs;
+      for (;;) {
+        const sample = await state();
+        if (sample?.error) throw new Error(sample.error);
+        if ((sample?.frame ?? 0) >= first + allocationWarmup) break;
+        if (Date.now() >= deadline) throw new Error('allocation workload did not finish warming up');
+        await sleep(100);
+      }
+    }
+
     // ---- run N frames ----
     // The recorder is allocated before the first heap reading and allocates nothing per frame.
     await evaluate(`(() => {
@@ -294,6 +318,9 @@ async function main(): Promise<number> {
     };
     const loadRequests = summarizeRequests();
     server.resetStats();
+    if (allocationInterval !== null) await ps('HeapProfiler.startSampling', {
+      samplingInterval: allocationInterval, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true,
+    });
     await evaluate('(globalThis.__zorzaShot.lastFrame = globalThis.__zorza.frame, globalThis.__zorzaShot.started = true)');
     const runDeadline = Date.now() + Math.max(15000, (frames / 60) * 4000);
     let stalledSince = Date.now(), lastFrame = startFrame;
@@ -305,6 +332,18 @@ async function main(): Promise<number> {
       if (Date.now() - stalledSince > 5000) throw new Error(`__zorza.frame stopped advancing at ${lastFrame} (does the page render every frame?)`);
       if (Date.now() > runDeadline) throw new Error(`run of ${frames} frames did not finish in time (at __zorza.frame ${lastFrame})`);
       await sleep(200);
+    }
+    if (allocationInterval !== null) {
+      await evaluate(`(function zorzaAllocationSamplingControl() {
+        const keep = new Array(8);
+        for (let i = 0; i < 8192; i++) keep[i & 7] = new Uint8Array(64);
+        globalThis.__zorzaAllocationControl = keep;
+      })()`);
+      await ps('HeapProfiler.collectGarbage');
+      const { profile } = await ps('HeapProfiler.stopSampling');
+      const sample = summarizeHeapSamples(profile.head);
+      result.allocations = { samplingInterval: allocationInterval, warmupFrames: allocationWarmup, requestedFrames: frames, ...sample };
+      if (sample.controlBytes < 128 * 1024) throw new Error('allocation sampling missed its positive control');
     }
     const stamps: number[] = await evaluate('Array.from(globalThis.__zorzaShot.stamps)');
     const intervals = stamps.slice(1).map((t, i) => t - stamps[i]).sort((a, b) => a - b);

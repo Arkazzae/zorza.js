@@ -346,7 +346,10 @@ async function main(): Promise<void> {
   harness.stats.sdr = sdr;
   harness.stats.volumeCaps = scene.volumeCaps;
   finishChecks();
+  const allocationWorkload = params.has('allocations');
+  if (allocationWorkload) camera.safeArea = { x: 8, y: 8, width: canvas.width - 44, height: canvas.height - 16 };
   const tick = (): void => {
+    if (allocationWorkload) scene.writeVolume(0, bytes);
     engine.frame(scene, camera, frame++ * 16);
     harness.frame++;
     requestAnimationFrame(tick);
