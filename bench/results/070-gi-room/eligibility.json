@@ -1,0 +1,50 @@
+{
+  "eligible": false,
+  "quality": [
+    "red open RMS error differs by more than 0.005 linear RGB",
+    "red partition RMS error differs by more than 0.005 linear RGB",
+    "red restored RMS error differs by more than 0.005 linear RGB"
+  ],
+  "telemetry": {
+    "candidate": [],
+    "comparator": []
+  },
+  "errors": [
+    {
+      "name": "red open",
+      "candidate": 0.014255586502343272,
+      "comparator": 0.0028838888458999337,
+      "difference": 0.011371697656443337
+    },
+    {
+      "name": "red partition",
+      "candidate": 0.013446114660477494,
+      "comparator": 0.0015127535160221108,
+      "difference": 0.011933361144455383
+    },
+    {
+      "name": "red shutter",
+      "candidate": 0,
+      "comparator": 0,
+      "difference": 0
+    },
+    {
+      "name": "blue partition",
+      "candidate": 0.003944236007754261,
+      "comparator": 0.008545845100747282,
+      "difference": 0.004601609092993021
+    },
+    {
+      "name": "blue open",
+      "candidate": 0.0059194232011267976,
+      "comparator": 0.004599227865964615,
+      "difference": 0.0013201953351621824
+    },
+    {
+      "name": "red restored",
+      "candidate": 0.014255586502343272,
+      "comparator": 0.001343696852002804,
+      "difference": 0.012911889650340468
+    }
+  ]
+}

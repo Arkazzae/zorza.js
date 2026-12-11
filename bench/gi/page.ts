@@ -107,7 +107,8 @@ async function main() {
   }
   const memory = () => ({ targets: engine.stats.targetBytes, textures: engine.stats.textureBytes, buffers: engine.stats.bufferBytes });
   const references = states.map(state => reference(state));
-  const controlsDirect = [];
+  const controlsDirect: { name: string; rgb: Vec3[]; controls: ReturnType<typeof controlSamples>; hash: string;
+    memory: ReturnType<typeof memory>; draws: number; pipelines: number }[] = [];
   for (const [i, state] of states.entries()) {
     transform(direct, directPartition, directShutter, state);
     const pixels = draw(direct, await nowFrame());
@@ -122,16 +123,33 @@ async function main() {
   async function measure(scene: typeof direct) {
     for (let i = 0; i < 12; i++) engine.frame(scene, camera, await nowFrame());
     const intervals: number[] = [], cpu: number[] = [], gpu: number[] = [];
+    const gl = backend === 'webgl2' ? canvas.getContext('webgl2') : null;
+    const timer = gl?.getExtension('EXT_disjoint_timer_query_webgl2');
+    const queries: WebGLQuery[] = [];
     let latest = performance.now(), samples = engine.stats.gpuSamples;
     for (let i = 0; i < 60; i++) {
       const now = await nowFrame();
+      const query = timer ? gl?.createQuery() : null;
+      if (gl && timer && query) gl.beginQuery(timer.TIME_ELAPSED_EXT, query);
       engine.frame(scene, camera, now);
+      if (gl && timer && query) {
+        gl.endQuery(timer.TIME_ELAPSED_EXT);
+        queries.push(query);
+      }
       intervals.push(now - latest);
       latest = now;
       cpu.push(engine.stats.cpuMs.total);
       if (engine.stats.gpuSamples !== samples) {
         samples = engine.stats.gpuSamples;
         gpu.push(engine.stats.gpuMs.total);
+      }
+    }
+    if (gl && timer) {
+      for (let i = 0; i < 8 && queries.some(query => !gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)); i++) await nowFrame();
+      const valid = !gl.getParameter(timer.GPU_DISJOINT_EXT);
+      for (const query of queries) {
+        if (valid && gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) gpu.push(gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6);
+        gl.deleteQuery(query);
       }
     }
     return { cpuMedianMs: milliseconds(cpu, 0.5), frameP99Ms: milliseconds(intervals, 0.99),
@@ -192,9 +210,9 @@ async function main() {
         const observedIndirect = rgb.map((p, j) => p.map((c, k) => linear(c) - linear(controlsDirect[i].rgb[j][k])));
         const expected = references[i].map(p => p.bounce);
         const error = Math.sqrt(observedIndirect.flatMap((p, j) => p.map((c, k) => (c - expected[j][k]) ** 2)).reduce((sum, v) => sum + v, 0) / 6);
-        const stale = outcomes[i - 1]?.rgb;
+        const stale: Vec3[] | undefined = outcomes[i - 1]?.rgb;
         const within = (a: Vec3[], b: Vec3[]) => a.every((probe, j) => probe.every((channel, k) => Math.abs(channel - b[j][k]) <= 1));
-        const firstResponseFrame = stale ? steps.findIndex(step => !within(step.rgb, stale)) + 1 : 0;
+        const firstResponseFrame: number = stale ? steps.findIndex(step => !within(step.rgb, stale)) + 1 : 0;
         const settledFrame = steps.findLastIndex(step => !within(step.rgb, rgb)) + 2;
         outcomes.push({ name: state.name, rgb, controls: controlSamples(pixels), expected, observedIndirect, error,
           updateWallMs, frames: steps.length, firstResponseFrame, settledFrame: changed ? settledFrame : 0, steps, caps: scene.irradianceGridCaps, memory: memory() });
