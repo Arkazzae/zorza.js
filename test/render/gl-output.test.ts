@@ -516,6 +516,81 @@ test('webgl2 temporal antialiasing: a stretched instance draws its velocity with
   assert.deepEqual(fake.misuse, []);
 });
 
+test('webgl2 temporal antialiasing turned on after the scene loaded: no program links inside a frame; a kind it lacks is made after it, its draws skipped until then', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float', 'KHR_parallel_shader_compile'] });
+  const canvas = new FakeCanvas(fake.gl, 64, 48);
+  const errors: string[] = [];
+  const engine = await createEngine(canvas.canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60, onError: (m) => errors.push(m) });
+  const scene = await engine.createScene({ ...content(), meshes: [panel, panel] }, { stretch: [1] });
+  const h = scene.spawn(1);
+  scene.setScale(h, 2, 1, 0.5);
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  let now = 0;
+  /** One frame: its draws and the programs it linked or handed to the driver. */
+  const frame = (): { draws: number; links: number } => {
+    fake.calls.length = 0;
+    scene.setPosition(h, now / 1000, 0, 0);
+    engine.frame(scene, camera, (now += 16));
+    return { draws: fake.calls.filter((c) => c[0] === 'drawElementsInstanced').length, links: fake.calls.filter((c) => c[0] === 'linkProgram' || c[0] === 'compileShader').length };
+  };
+  const tasks = async (n: number): Promise<void> => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
+  const off = frame().draws;
+  // On: its code loads and its programs link between frames (loadPost); the frames draw without it meanwhile.
+  engine.post.taa = true;
+  let first = frame();
+  const jittered = (): boolean => engine.stats.taa.jitterX !== 0 || engine.stats.taa.jitterY !== 0;
+  for (let i = 0; i < 50 && !jittered(); i++) { assert.equal(first.links, 0, 'no link inside a frame'); await tasks(1); first = frame(); }
+  // Its first frame (jittered): the scene's stretch kinds were never asked for, so they are made after the frame; the
+  // stretched panel keeps the camera's motion until they are in.
+  assert.ok(jittered(), 'resolving');
+  assert.equal(first.links, 0, 'nothing linked by the frame that first draws the scene with it');
+  assert.equal(first.draws, off, 'the stretched panel skipped while its program is made');
+  const pipelines = engine.stats.pipelines;
+  await tasks(3);
+  assert.equal(engine.stats.pipelines, pipelines, 'stats.pipelines is written by frames');
+  const later = [frame(), frame()];
+  assert.ok(later.every((f) => f.links === 0));
+  assert.equal(engine.stats.pipelines, pipelines + 2, 'the static and skinned stretch kinds linked between frames');
+  assert.equal(later[1].draws, off + 1, `the stretched panel drawn into the velocity once its program is in: ${later[1].draws} against ${off}`);
+  assert.equal(engine.stats.lateCompiles, 0);
+  assert.equal(engine.stats.gpuErrors, 0);
+  assert.deepEqual(errors, []);
+  scene.destroy();
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+});
+
+test('webgl2 temporal antialiasing: an engine destroyed while its programs compile makes nothing more and reports nothing', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float', 'KHR_parallel_shader_compile'] });
+  const canvas = new FakeCanvas(fake.gl, 64, 48);
+  const errors: string[] = [];
+  const engine = await createEngine(canvas.canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60, onError: (m) => errors.push(m) });
+  const scene = await engine.createScene(content());
+  const camera = engine.createCamera();
+  // The driver still compiling: KHR_parallel_shader_compile's COMPLETION_STATUS_KHR answers false until `done`.
+  let done = false, asked = 0;
+  const gl = fake.gl as unknown as { getProgramParameter(p: unknown, name: number): unknown };
+  const answer = gl.getProgramParameter.bind(gl);
+  gl.getProgramParameter = (p, name) => {
+    if (name === 0x91b1 && !done) { asked++; return false; }
+    return answer(p, name);
+  };
+  engine.post.taa = true;
+  engine.frame(scene, camera, 16);
+  for (let i = 0; i < 100 && asked === 0; i++) await new Promise((r) => setTimeout(r, 1));
+  assert.ok(asked > 0, 'its programs are compiling');
+  const samplers = fake.created.Sampler ?? 0, buffers = fake.created.Buffer ?? 0;
+  scene.destroy();
+  engine.destroy();
+  done = true;
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 2));
+  assert.deepEqual(errors, [], 'nothing reported after the engine is gone');
+  assert.deepEqual([fake.created.Sampler ?? 0, fake.created.Buffer ?? 0], [samplers, buffers], 'no sampler or uniform buffer made after');
+  assert.deepEqual([...fake.live].filter((o) => o.kind === 'Program' || o.kind === 'Shader'), [], 'its started programs dropped');
+  assert.deepEqual(fake.misuse, []);
+});
+
 test('webgl2 temporal antialiasing: a run of statics only is not drawn again; one shared with a game instance is', async () => {
   const draws = async (spawn: boolean, mergeStatics: boolean): Promise<{ on: number; off: number }> => {
     const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });

@@ -390,7 +390,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (released || record.lost) return;
         if (needBloom && bloom === null) bloom = bloomModule!.createGlBloom(gl, knobs.bloomMips, knobs.bloomDivisor, transparent);
         if (needDof && dof === null) dof = dofModule!.createGlDof(gl);
-        if (taaModule !== null && taa === null) taa = taaModule.createGlTaa(record, frameMem, post, programs);
+        if (taaModule !== null && taa === null) {
+          // Its programs settle between tasks (gpu/gl.ts programsSettled): the renderer may be gone by then, and then
+          // nothing is made (null).
+          const made = await taaModule.createGlTaa(record, frameMem, post, programs, notify, () => released || record.lost);
+          if (made !== null) taa = made;
+        }
       }).catch((error: unknown) => {
         postFailed = true;
         notify(`engine.post: bloom, depth of field or TAA could not load (${error instanceof Error ? error.message : String(error)})`);
@@ -415,6 +420,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     checkGlError(gl, 'WebGL 2 renderer setup');
 
     const stats = createStats(), history = createStatsHistory();
+    // Programs linked inside frames, which stall the frame that links them (stats.lateCompiles, WebGPU's late pipeline
+    // creations): what programs.linked grew by over each renderFrame. Load work links between frames.
+    let lateLinks = 0;
     stats.msaa = samples;
     stats.colorFormat = floatColor ? 'rgba16float' : 'rgba8unorm-srgb';
     const post = createPostSettings();
@@ -884,6 +892,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       stats.gpuErrors = record.errorCount;
       // After a loss nothing reaches the context: the game destroys the engine and starts a new one once it is restored.
       if (record.lost) return;
+      const linkedBefore = programs.linked;
       // The drawing buffer, not the canvas attributes: a browser may give a smaller buffer than asked for. A camera view
       // (gl/views-gl.ts) draws at its rectangle's size; one into a texture at full scale, its colour copied out as it is.
       const w = view === null ? gl.drawingBufferWidth : view.width, h = view === null ? gl.drawingBufferHeight : view.height;
@@ -1239,6 +1248,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       stats.opaqueDepth = opaqueDepth !== null ? 1 : 0;
       stats.opaqueColorBytes = targets.opaqueBytes;
       stats.pipelines = programs.linked;
+      lateLinks += programs.linked - linkedBefore;
+      stats.lateCompiles = lateLinks;
       stats.renderScale = scale;
       stats.renderWidth = rw; stats.renderHeight = rh;
       stats.renderScaleMin = dynres.minSeen;
@@ -1303,7 +1314,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
             programs.linked += scene.volumes.programCount;
           }
           // The temporal antialiasing movers' programs the scene's instances need (gl/taa.ts), linked with it.
-          taa?.forScene(scene);
+          await taa?.forScene(scene);
           // An editable scene keeps what its edits need (edit-gl.ts), from the content it was built from.
           if (options.editable === true) glEdits!.initGlEdits(scene, host, resolveContent(content), host.glassFallback());
           // SceneCore.screen, which Scene.setScreenParam writes and the output pass reads (the scene's own fields are gl/scene.ts's).
