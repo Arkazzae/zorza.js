@@ -177,7 +177,9 @@ Development started at `5e0e247` on top of the published `v0.6.0` baseline (`ec9
 | 12. Volume extensions | Cascaded shadows, local lights and glass passed combined browser probes. Named density pack sections round-tripped PNG and raw inputs. [Volume report](../../bench/results/070-m11-volumes.md) · [Pack format](../reference/pack-format.md) | An independently measured verdict for each extension, including transferred bytes and time to the first visible frame for packed density. |
 | 13. Pilot and package | The installed sandbox, artillery and weather map passed on both M5 backends. Packaged Pyre retained the original simulation hashes through a WebGL 2 guest edit in a WebGPU-hosted room. Seven candidate fixtures passed in Safari. [Installed examples](../../bench/results/070-m13-installed-2d.md) · [Pyre pilot](../../bench/results/070-pyre-pilot.md) · [Safari](../../bench/results/070-safari.md) | Release-machine timings, pilot adoption decisions and a final check of the selected package contents. |
 
-At `9501bbb`, the integrated tree passed 1,979 tests with one skipped, both TypeScript projects, architecture checks, the build and all 22 installed-package checks.
+At `68edb71`, the integrated tree passed 1,980 tests with one skipped, both TypeScript projects, architecture checks, the build and all 22 installed-package checks. The final installed weather exercise picked the glasshouse during panel animation on both M5 backends. [Installed weather results](../../bench/results/070-m11-volumes.md)
+
+The predicted 128³ pack used 215,117 bytes against 286,387 bytes for the same density in a PNG slice sheet. Cold-load times on battery were 45.7–54.6 ms for the pack and 45.5 ms for PNG. Scissoring the cloud composite reduced its 1080p WebGPU diagnostic median to 6.062 ms, against 3.146 ms for matched slices. Neither comparison has qualified on the release machine. [Volume diagnostics](../../bench/results/070-volume-diagnostics.md) · [Scissor comparison](../../bench/results/070-m11-volumes.md)
 
 ### Trying the candidate with a 0.6.0 game
 
