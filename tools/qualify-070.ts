@@ -192,7 +192,8 @@ export async function runQualification(
       console.log(`${row.id}: ${evidence.collection}, ${evidence.eligibility}, ${evidence.verdict}`);
     }
     const completed = Object.values(progress.completed);
-    console.log(`${completed.length}/${rows.length} rows recorded, ${completed.filter(row => row.verdict === 'hold').length} held`);
+    const count = (verdict: Evidence['verdict']) => completed.filter(row => row.verdict === verdict).length;
+    console.log(`${completed.length}/${rows.length} rows recorded, ${count('pass')} passed, ${count('hold')} held, ${count('review')} for review`);
   } finally {
     await rm(lock);
   }
