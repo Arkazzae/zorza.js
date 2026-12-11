@@ -106,7 +106,7 @@ const COMPOSED_NAMES = [
 export function packHookParams(hook: string, params: unknown): HookParam[] {
   if (params === undefined) return [];
   if (params === null || typeof params !== 'object' || Array.isArray(params)) fail(`hook ${hook}: params must be an object of name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f'`);
-  return packNamedFloats(`hook ${hook}`, 'parameter', params as Record<string, unknown>, HOOK_PARAM_FLOATS);
+  return packNamedFloats(`hook ${hook}`, 'parameter', params as Record<string, unknown>, HOOK_PARAM_FLOATS, glslReserves);
 }
 
 
@@ -165,7 +165,7 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
   if (d.instance !== undefined && (d.instance === null || typeof d.instance !== 'object' || Array.isArray(d.instance))) {
     fail(`hook ${d.name}: instance must be an object of field name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f'`);
   }
-  const instance = d.instance === undefined ? [] : packNamedFloats(`hook ${d.name}`, 'instance field', d.instance, INSTANCE_FIELD_FLOATS);
+  const instance = d.instance === undefined ? [] : packNamedFloats(`hook ${d.name}`, 'instance field', d.instance, INSTANCE_FIELD_FLOATS, glslReserves);
   const textures = checkTextureNames(d.name, d.textures, engineNames);
   const light = declaresLight(d.wgsl);
   const module = checkHook({ name: d.name, source: d.wgsl, environment: hookEnvironment(params, attributes, instance, textures, light) });

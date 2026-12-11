@@ -1,6 +1,7 @@
 // The names GLSL ES 3.00 keeps for itself: the WGSL→GLSL translation (gl/wgsl-glsl.ts) renames a hook's own names
 // away from them, and an environment name, which the engine's GLSL glue declares as spelled, must not be one
-// (hooks.ts refuses such a hook parameter when it is declared, on either backend).
+// (hooks.ts refuses such a hook parameter when it is declared, and a scene such an instance field, on either backend).
+// It loads with the hook modules, or for a scene that declares instance fields: no start fetches it.
 
 /** GLSL ES 3.00 keywords, reserved words and built-in functions a WGSL name may be. */
 export const GLSL_RESERVED: ReadonlySet<string> = new Set((

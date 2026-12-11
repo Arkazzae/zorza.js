@@ -572,8 +572,9 @@ export async function buildGlScene(
   // Morph targets' code, likewise only for a scene whose meshes have them (createGlMorph reads it).
   if (content.meshes.some((m) => m.morph !== undefined)) await loadMorph();
   // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones,
-  // as on WebGPU (renderer.ts).
-  const fieldLayout = packInstanceFields(opts.instanceFields);
+  // as on WebGPU (renderer.ts), with the words GLSL reserves loaded only for a scene that declares fields.
+  const fieldLayout = opts.instanceFields === undefined ? null
+    : packInstanceFields(opts.instanceFields, (await import('../../gpu/hooks/glsl-reserved.ts')).glslReserves);
   const hookUsedIds = new Set(materialHookIds(content.materials, hookMap, fog?.space ?? null, glassFallback));
   for (const h of hookMap.values()) if (hookUsedIds.has(h.id)) checkHookFields(h, fieldLayout);
   if (fieldLayout !== null && stretched) {

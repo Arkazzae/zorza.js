@@ -609,7 +609,9 @@ async function buildRenderScene(
   const hookMap = new Map(sceneHooks.map(h => [h.name, h]));
   const hookOf = materialHookIds(content.materials, hookMap, fogSpace, glassFallback);
   // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones.
-  const fieldLayout = packInstanceFields(opts.instanceFields);
+  // The words GLSL reserves, which a field may not be named, load only for a scene that declares fields.
+  const fieldLayout = opts.instanceFields === undefined ? null
+    : packInstanceFields(opts.instanceFields, (await import('../gpu/hooks/glsl-reserved.ts')).glslReserves);
   for (const h of sceneHooks) if (hookOf.includes(h.id)) checkHookFields(h, fieldLayout);
   const hookUsed = (pick: (h: HookDef) => boolean): HookDef[] => sceneHooks.filter(h => pick(h) && hookOf.includes(h.id));
   // A screen hook (screen-hooks.ts): checked, compiled on the device the first time its name is seen, kept for the engine's life.

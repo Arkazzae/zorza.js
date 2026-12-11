@@ -100,7 +100,7 @@ export function checkScreenHookDesc(d: ScreenHookDesc, engineNames: ReadonlySet<
   if (d.params !== undefined && (d.params === null || typeof d.params !== 'object' || Array.isArray(d.params))) {
     fail(`${where}: params must be an object of name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f'`);
   }
-  const params = d.params === undefined ? [] : packNamedFloats(where, 'parameter', d.params, SCREEN_PARAM_FLOATS);
+  const params = d.params === undefined ? [] : packNamedFloats(where, 'parameter', d.params, SCREEN_PARAM_FLOATS, glslReserves);
   const module = checkHook({ name: d.name, source: d.wgsl, environment: screenEnvironment(params) });
   const own = module.decls.filter((x) => !x.env);
   for (const x of own) {
