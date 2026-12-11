@@ -2,6 +2,18 @@
 
 Chrome 158.0.8127.36 on Apple M5 passed all 18 data texture checks on forced WebGPU and WebGL 2. Each of `r8`, `rg8`, `r16uint` and `r32float` matched its CPU reference byte for byte after a full upload and a padded bottom-right region upload. The fixture also covers emission palette scaling, replacing a live sprite's palette, and interpolating palette colours in linear light.
 
+## M5 qualification on AC, 11 December 2026
+
+The 448 × 252 WebGPU runner accepted zero launches in three quiet-machine checks. Each check sampled repeatedly with Chrome closed. Thermal and power checks passed. The two independent-control runs required both CPU and idle-GPU telemetry. No A/A margin or performance verdict was produced.
+
+| Candidate | Wait limit | Foreign CPU at timeout | Idle GPU at timeout |
+| --- | ---: | ---: | ---: |
+| [`142b7bd`](070-baseline/mac-data448-ac-preflight.json) | 180 s | 0.70 cores | 15% |
+| [`e28904c`](070-baseline/mac-data448-ac-independent-preflight.json) | 360 s | 2.66 cores | 14% |
+| `696edda` | 240 s | 1.41 cores | 21% |
+
+The release limits are 0.5 foreign CPU cores and 10% idle GPU use. At the final timeout, the largest CPU consumers were macOS media analysis, WindowServer and Codex.
+
 The timing fixture recolours every cell of a 448 × 252 or 896 × 504 board on every frame. Zorza's colour-map path uploads two bytes per cell. Its stock RGBA path, PixiJS 8.22.0 and Canvas2D apply the same mapping on the CPU and consume four bytes per cell. Generation of test input is outside the timing window. Timed CPU work includes colouring, upload and draw. The displayed bytes must match the independent CPU output before the runner reports timings.
 
 The release-machine comparison, nine clean pairs, first-frame and capped p99 qualification remain pending.
