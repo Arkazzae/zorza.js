@@ -21,3 +21,16 @@ The slice count met the independent error tolerance for the full frame, dense pi
 Both lanes upload 32,768 R8 bytes per frame and verify which light list rendered. The 4-light launches overlap. The 16- and 64-light controls show lower GPU busy time for the clustered path in these diagnostics. [4 lights](070-volume-diagnostics/lights4-mac-webgpu.json) · [16 lights](070-volume-diagnostics/lights16-mac-webgpu.json) · [64 lights](070-volume-diagnostics/lights64-mac-webgpu.json)
 
 The cold 128³ test loaded the compressed, unpredicted density pack in 29.9–32.2 ms across native launches, compared with 39.3 ms for the 289,042-byte grayscale PNG. The 573,576-byte pack failed the payload-size criterion. Both decoded the same SHA-256 and displayed the same sampled RGBA pixel. The initial benchmark used default zlib with the smaller of unfiltered and Up-filtered encodings. Level 9 with the Up filter produces 286,387 bytes, versus 322,881 for adaptive filtering, 495,981 unfiltered, and 329,474 from Pillow 11.3.0 with optimization enabled. [Unpredicted pack diagnostic](070-volume-diagnostics/pack-mac-webgpu.json)
+
+## Ground mist and Godrays
+
+Three.js 0.187.0 GodraysNode with upstream depth-aware blending rendered the same perspective scene and building shadow casters. The calibration tested 44 combinations of density, sample count, render resolution and distance falloff. The best setting by whole-frame error used density 0.5, 80 steps and full resolution with falloff 2.
+
+| RGB error vs ultra shadow reference | Medium Zorza | Closest Godrays |
+| --- | ---: | ---: |
+| Full frame RMSE | 1.128 | 18.850 |
+| 487,042 shadow-shaft pixels RMSE | 1.996 | 10.436 |
+| 1,308,239 pixels outside the mist signal RMSE | 0.444 | 22.424 |
+| Mean red gain inside visibly lit mist | 28.959 | 25.733 |
+
+The closest setting approached the reference gain of 29.199 in the mist region and lit much of the surrounding terrain. Godrays accumulates light through the shadow-camera frustum with a uniform density and does not sample the bounded 3D density field. The runner declined the matched comparison. Timings for the native shadowed A/B/C launches were 12.091 / 8.880 / 6.586 ms versus 8.389 ms for native unshadowed mist. This battery diagnostic leaves the extension gate open. [All Godrays settings and native timings](070-volume-diagnostics/shadows-godrays-mac-webgpu.json)
