@@ -1,6 +1,6 @@
 # Zorza Prism — cluster LOD
 
-Prism is an opt-in prototype for static opaque geometry. The first release decision compares frame time at matched visual quality on the release Mac. The experiment uses the installed engine's ordinary geometry and material path on both backends.
+**0.7.0 deliverable: design plan only.** Prism is a proposed opt-in cluster LOD for static opaque geometry. This document records the source review and the experiment a later implementation would need. A future prototype would use the installed engine's ordinary geometry and material path on both backends with an original, redistributable textured fixture.
 
 ## What the reference implementations teach us
 
@@ -27,9 +27,9 @@ Two conditions would change the design decision. If Prism reduces triangles but 
 
 Two code details are particularly relevant to a textured fixture. AIFanatic's projection function fixes its test FOV at 90 degrees. A Zorza consumer changing camera FOV would select the wrong detail if it reused that constant. apekshik's builder carries normals and UVs into attribute-aware simplification and protects coincident positions across UV seams; its fallback uses a different simplification rule. Inspect the selected coarse cut with texture coordinates visible, especially along large walls. [Projection function](https://github.com/AIFanatic/three-nanite/blob/0caf68e2b71ee9b91c3e53f5ad981de8ac9fb8e6/src/MeshletObject3D.ts#L163-L172) · [Attribute simplification and fallback](https://github.com/apekshik/three-nanite/blob/b730aac13ab0ea67b75214613eea56c14151f6e5/src/build.js#L283-L320)
 
-## Implementation and decision
+## Proposed experiment after 0.7.0
 
 1. **Build offline.** Partition an indexed opaque primitive into spatially coherent leaves. Record per-node bounds, error and original material membership. Preserve open boundaries, UV and normal seams. Test that every refinement covers the same surface exactly once. Label the prototype's hierarchy and error metric precisely. A tree with fixed borders is a valid starting point; its reduction ratio must be measured.
 2. **Select and render.** Project the error using the actual view and output size. Keep the finer cut at the near plane. Draw the selected geometry with stock Zorza materials. Verify near, mixed and far cuts on WebGL 2 and WebGPU, including a camera moving across a threshold. Check shared edges and silhouettes independently of average image error. Preserve a whole-mesh path for unsupported inputs.
 3. **Measure alternatives.** Run the same track with original geometry, conventional whole-object LOD and Prism. Record CPU selection and submission, GPU frame time, draw ranges, submitted triangles, pack size, transfer and resident bytes. Keep material complexity and image resolution fixed.
-4. **Decide on 0.7.0.** Publish the pilot and measurements. Promote a runtime or pack-format change only after correctness on both backends, a net frame-time win on the M5 at matched error under the existing paired gate, and an acceptable measured memory and load cost. Report any missing comparison as open. GPU-driven selection, occlusion, geometry paging and a software rasterizer each need a separate profile demonstrating the specific bottleneck before further implementation.
+4. **Decide whether to ship Prism.** Publish the pilot and measurements. Promote a runtime or pack-format change only after correctness on both backends, a net frame-time win on the M5 at matched error under the existing paired gate, and an acceptable measured memory and load cost. Report any missing comparison as open. GPU-driven selection, occlusion, geometry paging and a software rasterizer each need a separate profile demonstrating the specific bottleneck before further implementation.

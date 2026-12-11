@@ -219,7 +219,7 @@ All three examples use the public package. Their art, rules and controls live in
 
 ## Zorza Prism
 
-Zorza Prism compares a static opaque hierarchy to conventional LOD and full geometry along the same camera track. Its production decision uses the existing M5 release gate. [Prism design, references and acceptance](plan-0.7.0-cluster-lod.md)
+The 0.7.0 design review for Zorza Prism records the proposed cluster LOD architecture and comparison criteria. Implementation and performance qualification belong to a later scope decision. [Prism design](plan-0.7.0-cluster-lod.md)
 
 ## Sandbox pilot
 
