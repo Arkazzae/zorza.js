@@ -1,12 +1,13 @@
 import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { createEngine, lookAt, type Engine, type LightDesc, type VolumeDesc } from '../../src/engine.ts';
+import { createEngine, lookAt, type Engine, type LightDesc, type Tier, type VolumeDesc } from '../../src/engine.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
 const params = new URLSearchParams(location.search);
 const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const requestedTier = params.get('tier');
-const tier = requestedTier === 'low' || requestedTier === 'high' ? requestedTier : 'medium';
+const tier: Tier = requestedTier === 'low' || requestedTier === 'high' || requestedTier === 'ultra' ? requestedTier : 'medium';
+const sdr = params.has('sdr');
 const canvas = document.createElement('canvas');
 canvas.width = 256;
 canvas.height = 192;
@@ -234,8 +235,48 @@ async function particleFadeFixture(engine: Engine, size: VolumeDesc['size']): Pr
   scene.destroy();
 }
 
+async function churnFixture(engine: Engine, size: VolumeDesc['size']): Promise<void> {
+  const shape = box(1, 1, 0.04);
+  const content = {
+    meshes: [buildMesh({ name: 'panes', positions: shape.positions, indices: shape.indices, normals: shape.normals })],
+    materials: [
+      { name: 'glass', glass: { transmissionFactor: 0.9 } },
+      { name: 'fade', unlit: true, alphaMode: 'blend' as const, volumeFade: true },
+    ],
+  };
+  const volumes: VolumeDesc[] = [{
+    size, position: [0, 0, 0], halfSize: [1, 1, 1], glass: true, localLights: true, receiveShadows: true,
+    density: new Uint8Array(size.width * size.height * size.depth).fill(200),
+    medium: { scattering: [0, 0, 0], extinction: 0.5, emission: [0.35, 0.1, 0] },
+  }];
+  const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0] });
+  const memory = () => [engine.stats.bufferBytes, engine.stats.textureBytes, engine.stats.targetBytes];
+  // Warm the render-target cache for the optional glass capture before measuring scene lifetime.
+  let baseline = '';
+  for (let i = 0; i < 4; i++) {
+    const scene = await engine.createScene(content, { volumes });
+    scene.spawn(0, { position: [-0.5, 0, 0] });
+    scene.spawn(0, { position: [0.5, 0, 0], materials: [1] });
+    const caps = scene.volumeCaps;
+    check('volume tier reports composite, shadows, glass and blend capabilities',
+      caps?.hdr === !sdr && caps.receiveShadows === (tier !== 'low') && caps.beforeBlended && caps.glass === !sdr && caps.fade === !sdr,
+      { tier, sdr, capabilities: JSON.stringify(caps) });
+    engine.frame(scene, camera, i * 16);
+    const used = memory();
+    scene.destroy();
+    const after = memory();
+    if (i === 0) baseline = JSON.stringify(after);
+    else check('destroy releases volume scene targets, textures and buffers',
+      JSON.stringify(after) === baseline && used[0] + used[1] + used[2] > after[0] + after[1] + after[2],
+      { before: baseline, after: JSON.stringify(after) });
+  }
+}
+
 async function main(): Promise<void> {
-  const engine = await createEngine(canvas, { tier, backend, fixedDt: 1 / 60 });
+  if (sdr && backend !== 'webgl2') throw new Error('SDR volume checks require --url-params backend=webgl2&sdr=1');
+  const engine = await createEngine(canvas, {
+    tier, backend, fixedDt: 1 / 60, gpu: { disableFeatures: sdr ? ['EXT_color_buffer_float'] : [] },
+  });
   engine.post.directOutput = false;
   engine.post.dither = 0;
   engine.post.toneMapper = 'none';
@@ -282,6 +323,7 @@ async function main(): Promise<void> {
   check('camera inside the volume', inside[0] > 130 && inside[0] < 180, { r: inside[0] });
   if (engine.post.taa) check('volume frames used temporal antialiasing', engine.stats.taa.historyFrames > 0,
     { history: engine.stats.taa.historyFrames });
+  if (params.has('churn')) await churnFixture(engine, size);
   if (params.has('shadow')) await shadowFixture(engine, size);
   if (params.has('glass')) await glassFixture(engine, size);
   if (params.has('fade')) {
@@ -301,6 +343,8 @@ async function main(): Promise<void> {
   harness.stats.checks = checks;
   harness.stats.backend = engine.backend;
   harness.stats.tier = tier;
+  harness.stats.sdr = sdr;
+  harness.stats.volumeCaps = scene.volumeCaps;
   finishChecks();
   const tick = (): void => {
     engine.frame(scene, camera, frame++ * 16);
