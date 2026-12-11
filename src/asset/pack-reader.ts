@@ -105,6 +105,22 @@ async function decodeSection(s: TocSection, stored: Uint8Array, verify: boolean)
   return inflate(stored, s.rawLength, `section '${s.name}'`);
 }
 
+/** Restores adjacent-slice R8 differences in an owned array. */
+function restoreDensity(bytes: Uint8Array, slice: number): Uint8Array {
+  if (slice % 4 === 0 && bytes.byteOffset % 4 === 0 && bytes.length % 4 === 0) {
+    const words = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4);
+    const step = slice / 4, low = 0x7f7f7f7f, high = 0x80808080;
+    for (let i = step; i < words.length; i++) {
+      const delta = words[i], previous = words[i - step];
+      // The low seven bits can only carry into their own byte's high bit.
+      words[i] = ((delta & low) + (previous & low)) ^ ((delta ^ previous) & high);
+    }
+  } else {
+    for (let i = slice; i < bytes.length; i++) bytes[i] += bytes[i - slice];
+  }
+  return bytes;
+}
+
 interface Deferred<T> {
   promise: Promise<T>;
   resolve: (v: T) => void;
@@ -146,7 +162,7 @@ export async function openPack(buffer: ArrayBuffer | Uint8Array, options: OpenPa
   assertLittleEndian();
   let bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   // Sections are 8-aligned in the file; keep that true in memory for typed-array views.
-  if (bytes.byteOffset % 8 !== 0) bytes = bytes.slice();
+  if (bytes.byteOffset % 8 !== 0) bytes = Uint8Array.from(bytes);
   const header = decodePackHeader(bytes);
   if (bytes.length < tocEndOf(header)) {
     throw new PackError(`pack: file is ${bytes.length} bytes but its TOC ends at ${tocEndOf(header)} (truncated)`);
@@ -161,7 +177,14 @@ export async function openPack(buffer: ArrayBuffer | Uint8Array, options: OpenPa
     const s = toc.sections[i];
     return decodeSection(s, bytes.subarray(s.offset, s.offset + s.length), verify);
   };
-  return new Pack(header, toc, load, () => {}, Promise.resolve(), verify);
+  // A predicted section is always compressed. In buffer mode this decode owns
+  // its inflated allocation, so it can reverse the predictor without a copy.
+  return new Pack(header, toc, load, () => {}, Promise.resolve(), verify,
+    async (index, slice) => {
+      const owned = toc.sections[index].codec === 'deflate-raw';
+      const data = await load(index);
+      return restoreDensity(owned ? data : Uint8Array.from(data), slice);
+    });
 }
 
 /**
@@ -606,6 +629,7 @@ export class Pack {
   readonly verify: boolean;
   private readonly load: (index: number) => Promise<Uint8Array>;
   private readonly drop: (index: number) => void;
+  private readonly loadPredictedVolume?: (index: number, slice: number) => Promise<Uint8Array>;
 
   constructor(
     header: PackHeader,
@@ -614,12 +638,14 @@ export class Pack {
     drop: (index: number) => void,
     done: Promise<void>,
     verify: boolean,
+    loadPredictedVolume?: (index: number, slice: number) => Promise<Uint8Array>,
   ) {
     this.header = header;
     this.toc = toc;
     this.byteLength = packFileLength(header, toc);
     this.load = load;
     this.drop = drop;
+    this.loadPredictedVolume = loadPredictedVolume;
     this.done = done;
     this.verify = verify;
   }
@@ -651,12 +677,14 @@ export class Pack {
   async volume(name: string): Promise<PackedVolumeDensity> {
     const v = this.toc.volumes?.find((entry) => entry.name === name);
     if (v === undefined) throw new PackError(`pack: no volume '${name}'`);
-    let density = await this.section(v.section);
+    let density: Uint8Array;
     if (v.predictor === 'z-delta') {
-      // The decoded section is shared with the section cache and other calls to volume().
-      density = Uint8Array.from(density);
       const slice = v.width * v.height;
-      for (let i = slice; i < density.length; i++) density[i] += density[i - slice];
+      // Streaming holds a shared decoded copy for section(); preserve its predicted bytes.
+      density = this.loadPredictedVolume ? await this.loadPredictedVolume(v.section, slice)
+        : restoreDensity(Uint8Array.from(await this.section(v.section)), slice);
+    } else {
+      density = await this.section(v.section);
     }
     return { size: { width: v.width, height: v.height, depth: v.depth }, density };
   }

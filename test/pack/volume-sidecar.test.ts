@@ -100,3 +100,37 @@ test('compressed density can predict adjacent slices and still returns its origi
   invalid.volumes![0].predictor = 'z-delta';
   assert.throws(() => validatePackToc(invalid, 0), PackError);
 });
+
+test('aligned predicted volume reads keep stored data and concurrent results independent', async () => {
+  const width = 64, height = 16, depth = 5, slice = width * height;
+  const density = Uint8Array.from({ length: slice * depth }, (_, i) =>
+    ((Math.imul(i % slice, 0x9e3779b9) >>> 24) + 71 * Math.floor(i / slice)) & 255);
+  const asset = model();
+  const volume = { name: 'mist', file: 'mist.r8', width, height, depth, bytes: density };
+  const compressed = buildPack([{ ...asset, volumes: [{ ...volume, codec: 'deflate-raw' }] }]);
+  const raw = buildPack([{ ...asset, volumes: [{ ...volume, codec: 'raw' }] }]);
+  const entry = compressed.toc.volumes![0];
+  assert.equal(entry.predictor, 'z-delta');
+
+  const storage = Buffer.alloc(compressed.bytes.length + 2, 0x88);
+  storage.set(compressed.bytes, 1);
+  const bytes = storage.subarray(1, -1), before = Buffer.from(storage);
+  const reader = await openPack(bytes);
+  const stream = await openPackStream(new Blob([Uint8Array.from(bytes)]).stream());
+  for (const pack of [reader, stream]) {
+    const [first, second, predicted] = await Promise.all([pack.volume('mist'), pack.volume('mist'), pack.section(entry.section)]);
+    assert.deepEqual(first.density, density);
+    assert.deepEqual(second.density, density);
+    assert.notEqual(first.density.buffer, second.density.buffer);
+    assert.equal(predicted[slice], 71);
+    first.density.fill(0);
+    assert.deepEqual((await pack.volume('mist')).density, density);
+    assert.equal((await pack.section(entry.section))[slice], 71);
+  }
+  assert.deepEqual(storage, before);
+
+  const rawPack = await openPack(raw.bytes);
+  const result = await rawPack.volume('mist');
+  assert.equal(result.density.buffer, raw.bytes.buffer);
+  assert.deepEqual(result.density, density);
+});
