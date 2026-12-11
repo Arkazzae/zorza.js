@@ -14,6 +14,8 @@ The 448 × 252 WebGPU runner accepted zero launches in three quiet-machine check
 
 The release limits are 0.5 foreign CPU cores and 10% idle GPU use. At the final timeout, the largest CPU consumers were macOS media analysis, WindowServer and Codex.
 
+A later attempt at `73a42ae` reached three quiet prelaunch windows on AC. The launches themselves recorded 0.86, 0.76 and 1.03 foreign CPU cores, so the first control supplied no accepted sample. A one-time display-sleep request briefly turned off the display at 01:31:53 local time. macOS recorded it turning on one second later.
+
 The timing fixture recolours every cell of a 448 × 252 or 896 × 504 board on every frame. Zorza's colour-map path uploads two bytes per cell. Its stock RGBA path, PixiJS 8.22.0 and Canvas2D apply the same mapping on the CPU and consume four bytes per cell. Generation of test input is outside the timing window. Timed CPU work includes colouring, upload and draw. The displayed bytes must match the independent CPU output before the runner reports timings.
 
 The release-machine comparison, nine clean pairs, first-frame and capped p99 qualification remain pending.
