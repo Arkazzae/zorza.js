@@ -1,0 +1,77 @@
+{
+  "engineSourceRevision": "8f914a51f77bb14e68c4c17c1e2ec6c761c6b50b",
+  "fixtureRevision": "ed6c20e7b74c2350c4bc0226f15c1043aef2703c",
+  "machine": "h3, Linux x86-64, Ryzen 9 9900X, Radeon AI PRO R9700 (RDNA 4, RADV/Vulkan)",
+  "runs": {
+    "webgl2-check": {
+      "ok": true,
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--autoplay-policy=document-user-activation-required",
+          "--window-size=448,252",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "adapter": {
+        "vendor": "amd",
+        "architecture": "rdna-4",
+        "description": "",
+        "fallback": false
+      },
+      "stats": {
+        "checksDone": true,
+        "captureMs": 3,
+        "passed": 19,
+        "failed": 0
+      },
+      "gpuErrors": {
+        "count": 0,
+        "messages": []
+      },
+      "query": "backend=webgl2&loss=1&churn=1",
+      "screenshotSha256": "b0345a4a30eccb14a0d8050296c0c5e9e7b7b5c576ecf72a728252a282f229d5"
+    },
+    "webgpu-check": {
+      "ok": true,
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--autoplay-policy=document-user-activation-required",
+          "--window-size=448,252",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "adapter": {
+        "vendor": "amd",
+        "architecture": "rdna-4",
+        "description": "",
+        "fallback": false
+      },
+      "stats": {
+        "checksDone": true,
+        "captureMs": 1,
+        "passed": 19,
+        "failed": 0
+      },
+      "gpuErrors": {
+        "count": 0,
+        "messages": []
+      },
+      "query": "backend=webgpu&loss=1&churn=1",
+      "screenshotSha256": "b0345a4a30eccb14a0d8050296c0c5e9e7b7b5c576ecf72a728252a282f229d5"
+    }
+  }
+}
