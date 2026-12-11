@@ -1,10 +1,10 @@
 import { Stepper } from '../../src/core/index.ts';
 
 export const rate = 40, maxSteps = 16;
-export const trace = [0.0125, 0.0125, 0.25, 0.0125, 0.0125, 0.025, 0.025, 0.05];
+export const trace = [0.0125, 0.0125, 0.5, 0.0125, 0.0125, 0.025, 0.025, 0.05];
 const traceMs = trace.map(dt => dt * 1000);
 
-function simulation(): { step: () => void; digest: () => number } {
+function simulation(): { step: () => void; digest: () => number; cells: Uint8Array } {
   const cells = new Uint8Array(256);
   cells[0] = 1;
   let ticks = 0;
@@ -18,12 +18,17 @@ function simulation(): { step: () => void; digest: () => number } {
       }
       ticks++;
     },
-    digest: () => ticks + cells[ticks & 127],
+    cells,
+    digest: () => {
+      let hash = ticks;
+      for (const cell of cells) hash = Math.imul(hash ^ cell, 16777619);
+      return hash >>> 0;
+    },
   };
 }
 
-export function createStepperWorkload(useStepper: boolean): { run: (frames: number) => void; digest: () => number } {
-  const { step, digest } = simulation();
+export function createStepperWorkload(useStepper: boolean): { run: (frames: number) => void; digest: () => number; cells: Uint8Array } {
+  const { step, digest, cells } = simulation();
   const stepMs = 1000 / rate;
   let accumulator = 0;
   if (useStepper) {
@@ -32,7 +37,7 @@ export function createStepperWorkload(useStepper: boolean): { run: (frames: numb
       run(frames) {
         for (let i = 0; i < frames; i++) stepper.advance(trace[i & 7]);
       },
-      digest,
+      digest, cells,
     };
   }
   return {
@@ -48,6 +53,6 @@ export function createStepperWorkload(useStepper: boolean): { run: (frames: numb
         if (accumulator >= stepMs) accumulator = 0;
       }
     },
-    digest,
+    digest, cells,
   };
 }

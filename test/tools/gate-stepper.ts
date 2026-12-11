@@ -7,12 +7,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build } from '../../tools/build.ts';
-import { judgePairedRatios, noiseMargin, pairedRatio } from '../../tools/bench/gate.ts';
+import { controls, pairedBrowserGate } from './browser-pair-gate.ts';
 import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
-import { cleanTimingLaunch, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
+import { cleanTimingLaunchWhenQuiet, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
 
 
-type Mode = 'a' | 'b' | 'c' | 'stepper';
+type Mode = typeof controls[number] | 'stepper';
 interface Stats {
   variant: Mode;
   batch: number;
@@ -22,6 +22,7 @@ interface Stats {
   meanCpuMs: number;
   cappedP99FrameIntervalMs: number;
   digest: number;
+  imageDigest: number;
 }
 interface Shot {
   ok: boolean;
@@ -35,10 +36,13 @@ interface Shot {
 const { values } = parseArgs({ options: { out: { type: 'string' }, smoke: { type: 'boolean' } } });
 const groups = values.smoke ? 1 : 9;
 const strict = !values.smoke;
+if (strict) assert.ok(platform() === 'darwin' && /Apple M5/.test(cpus()[0]?.model ?? ''),
+  'Release timing requires the Apple M5 Mac. Use --smoke for a harness check on another machine.');
 const dir = await mkdtemp(join(tmpdir(), 'zorza-stepper-gate-'));
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const modes: Mode[] = ['a', 'b', 'c', 'stepper'];
-const rows: Record<Mode, (Stats & { health: TimingHealth })[]> = { a: [], b: [], c: [], stepper: [] };
+const modes: Mode[] = [...controls, 'stepper'];
+const rows: Record<Mode, (Stats & { health: TimingHealth })[]> = { a: [], b: [], c: [], d: [], stepper: [] };
+let imageDigest: number | undefined;
 let chrome: Shot['chrome'] | undefined, digest: number | undefined;
 
 try {
@@ -47,7 +51,7 @@ try {
   for (let rep = 0; rep < groups; rep++) {
     for (let i = 0; i < modes.length; i++) {
       const mode = modes[(i + rep) % modes.length];
-      const sample = cleanTimingLaunch(mode, strict, () => {
+      const sample = await cleanTimingLaunchWhenQuiet(mode, strict, () => {
         const before = strict ? powerLimits() : null;
         const processResult = spawnSync(process.execPath, [join(root, 'tools/shot.ts'), '--root', dir, '--page', 'stepper-bench.html',
           '--mode', 'plain', '--size', '320x240', '--frames', '2', '--url-params', `variant=${mode}`, '--out', join(dir, 'page.png'), ...(strict ? ['--timing-health'] : []),
@@ -57,21 +61,19 @@ try {
         assert.ok(shot.ok && shot.exceptions.length === 0, shot.error ?? 'browser benchmark failed');
         chrome ??= shot.chrome;
         digest ??= shot.stats.digest;
+        imageDigest ??= shot.stats.imageDigest;
         assert.deepEqual(shot.chrome, chrome);
         assert.equal(shot.stats.variant, mode);
+        assert.ok(Number.isInteger(shot.stats.digest) && Number.isInteger(shot.stats.imageDigest));
         assert.equal(shot.stats.digest, digest);
+        assert.equal(shot.stats.imageDigest, imageDigest);
         return { ...shot.stats, health: readTimingHealth(shot.machine, before) };
       });
       rows[mode].push(sample);
     }
     console.error(`Stepper browser gate completed ${rep + 1}/${groups} groups`);
   }
-  const ratios = (mode: Mode): number[] => rows[mode].map((r, i) => pairedRatio(r.meanCpuMs, rows.a[i].meanCpuMs) ?? NaN);
-  const calibrated = noiseMargin(ratios('b').slice(0, 5));
-  const validation = judgePairedRatios(ratios('c').slice(0, 5), calibrated, 5);
-  const replay = judgePairedRatios(ratios('c'), validation.verdict === 'tie' ? calibrated : null, 9);
-  const margin = replay.verdict === 'tie' ? calibrated : null;
-  const gate = judgePairedRatios(ratios('stepper'), margin, 9);
+  const comparison = pairedBrowserGate(rows, 'stepper');
   const med = (r: Stats[], field: keyof Omit<Stats, 'variant'>): number => r.map(x => x[field]).sort((a, b) => a - b)[groups >> 1];
   const summary = Object.fromEntries(modes.map(mode => [mode, {
     meanCpuMs: med(rows[mode], 'meanCpuMs'), firstFrameMs: med(rows[mode], 'firstFrameMs'),
@@ -79,10 +81,10 @@ try {
   }]));
   const revision = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
   const result = JSON.stringify({ revision, host: { platform: platform(), release: release(), arch: arch(), cpu: cpus()[0]?.model },
-    chrome, smoke: values.smoke ?? false, machineQuiet: strict, calibrated, validation, replay, margin, gate, summary, rows }, null, 2) + '\n';
+    chrome, aaProtocol: 'independent-cd', smoke: values.smoke ?? false, machineQuiet: strict, ...comparison, summary, rows }, null, 2) + '\n';
   if (values.out) await writeFile(values.out, result);
   console.log(result);
-  process.exitCode = values.smoke || gate.verdict === 'win' || gate.verdict === 'tie' ? 0 : 1;
+  process.exitCode = values.smoke || comparison.passed ? 0 : 1;
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

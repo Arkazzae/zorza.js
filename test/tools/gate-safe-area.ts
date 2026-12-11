@@ -6,12 +6,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build } from '../../tools/build.ts';
-import { judgePairedRatios, noiseMargin, pairedRatio } from '../../tools/bench/gate.ts';
+import { controls, pairedBrowserGate } from './browser-pair-gate.ts';
 import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
-import { cleanTimingLaunch, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
+import { cleanTimingLaunchWhenQuiet, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
 
 
-type Mode = 'a' | 'b' | 'c' | 'safe-area';
+type Mode = typeof controls[number] | 'safe-area';
 type Backend = 'webgpu' | 'webgl2';
 
 interface Timings {
@@ -28,6 +28,8 @@ interface Stats extends Timings {
   width: number;
   height: number;
   stable: boolean;
+  workDigest: number;
+  imageDigest: number;
   drawCalls: number;
   direct: boolean;
   targets: number;
@@ -48,9 +50,11 @@ assert.ok(values.backend === undefined || values.backend === 'webgpu' || values.
 const backends: Backend[] = values.backend === undefined ? ['webgpu', 'webgl2'] : [values.backend];
 const groups = values.smoke ? 1 : 9;
 const strict = !values.smoke;
+if (strict) assert.ok(platform() === 'darwin' && /Apple M5/.test(cpus()[0]?.model ?? ''),
+  'Release timing requires the Apple M5 Mac. Use --smoke for a harness check on another machine.');
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const dir = await mkdtemp(join(tmpdir(), 'zorza-safe-area-gate-'));
-const modes: Mode[] = ['a', 'b', 'c', 'safe-area'];
+const modes: Mode[] = [...controls, 'safe-area'];
 let chrome: Shot['chrome'] | undefined;
 
 function launch(backend: Backend, mode: Mode): Stats & { health: TimingHealth } {
@@ -76,40 +80,45 @@ try {
   await build({ root, outDir: dir });
   const result = [];
   for (const backend of backends) {
-    const rows: Record<Mode, (Stats & { health: TimingHealth })[]> = { a: [], b: [], c: [], 'safe-area': [] };
+    const rows: Record<Mode, (Stats & { health: TimingHealth })[]> = { a: [], b: [], c: [], d: [], 'safe-area': [] };
     let reference: Stats | undefined;
+    let shiftedDigest: number | undefined;
     for (let rep = 0; rep < groups; rep++) {
       for (let i = 0; i < modes.length; i++) {
         const mode = modes[(i + rep) % modes.length];
-        const stats = cleanTimingLaunch(`${backend}/${mode}`, strict, () => launch(backend, mode));
+        const stats = await cleanTimingLaunchWhenQuiet(`${backend}/${mode}`, strict, () => launch(backend, mode));
         reference ??= stats;
         assert.equal(stats.adapter, reference.adapter);
         assert.equal(stats.drawCalls, reference.drawCalls);
         assert.equal(stats.direct, reference.direct);
         assert.equal(stats.targets, reference.targets);
+        assert.equal(stats.workDigest, reference.workDigest);
+        assert.ok(Number.isInteger(stats.imageDigest));
+        if (mode === 'safe-area') {
+          shiftedDigest ??= stats.imageDigest;
+          assert.equal(stats.imageDigest, shiftedDigest, 'shifted replay changed between launches');
+          assert.notEqual(stats.imageDigest, reference.imageDigest, 'safe area did not shift the rendered scene');
+        } else {
+          assert.equal(stats.imageDigest, reference.imageDigest, 'centred replay changed between controls');
+        }
         rows[mode].push(stats);
       }
       console.error(`Safe-area ${backend} gate completed ${rep + 1}/${groups} groups`);
     }
-    const ratios = (mode: Mode): number[] => rows[mode].map((r, i) => pairedRatio(r.meanCpuMs, rows.a[i].meanCpuMs) ?? NaN);
-    const calibrated = noiseMargin(ratios('b').slice(0, 5));
-    const validation = judgePairedRatios(ratios('c').slice(0, 5), calibrated, 5);
-    const replay = judgePairedRatios(ratios('c'), validation.verdict === 'tie' ? calibrated : null, 9);
-    const margin = replay.verdict === 'tie' ? calibrated : null;
-    const gate = judgePairedRatios(ratios('safe-area'), margin, 9);
+    const comparison = pairedBrowserGate(rows, 'safe-area');
     const med = (r: Stats[], field: keyof Timings): number => r.map(x => x[field]).sort((a, b) => a - b)[groups >> 1];
     const summary = Object.fromEntries(modes.map(mode => [mode, {
       meanCpuMs: med(rows[mode], 'meanCpuMs'), firstFrameMs: med(rows[mode], 'firstFrameMs'),
       warmedCpuP99Ms: med(rows[mode], 'warmedCpuP99Ms'), cappedP99FrameIntervalMs: med(rows[mode], 'cappedP99FrameIntervalMs'),
     }]));
-    result.push({ backend, calibrated, validation, replay, margin, gate, summary, rows });
+    result.push({ backend, ...comparison, summary, rows });
   }
   const revision = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
   const json = JSON.stringify({ revision, host: { platform: platform(), release: release(), arch: arch(), cpu: cpus()[0]?.model },
-    chrome, smoke: values.smoke ?? false, machineQuiet: strict, result }, null, 2) + '\n';
+    chrome, aaProtocol: 'independent-cd', smoke: values.smoke ?? false, machineQuiet: strict, result }, null, 2) + '\n';
   if (values.out) await writeFile(values.out, json);
   console.log(json);
-  process.exitCode = values.smoke || result.every(row => row.gate.verdict === 'win' || row.gate.verdict === 'tie') ? 0 : 1;
+  process.exitCode = values.smoke || result.every(row => row.passed) ? 0 : 1;
 } finally {
   await rm(dir, { recursive: true, force: true });
 }
