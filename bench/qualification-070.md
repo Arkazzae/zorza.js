@@ -30,6 +30,20 @@ Without `--keep-going`, a row that ends incomplete stops the queue. With it, a r
 
 The queue records collection, eligibility and verdict independently. Its final line counts passed, held and review rows separately, followed by blocked rows. A completed timing group can still hold a feature, and a collected feature report marked for review needs its per-metric decision applied. Inspect the individual feature verdicts, reference quality results, percentile tables and loading measurements before declaring a release gate passed. Previously collected Linux or three-control reports remain supplementary. Package, installed-example, Safari and pilot checks have their own acceptance evidence. [3D commands and margins](render.md#collecting-the-macos-release-data) · [2D feature workloads](render2d/README.md#070-feature-workloads) · [Release plan](../docs/development/plan-0.7.0.md#performance-gates)
 
+## Unattended overnight run
+
+`bench/qualify-unattended.sh` wraps the queue for an unattended window on the M5. It refuses to start unless `pmset -g batt` reports AC power. Next it samples foreign load for 10 s with the harness's own quiet check and prints the busiest processes. It then runs the queue under `caffeinate -dimsu` and passes every argument through. The queue gets a stop file, `bench/.runs/qualify-unattended.stop` unless `QUALIFY_STOP_FILE` names another, and the script prints its path. Create the file to pause at the next 3D repetition or row boundary. Remove it and repeat the command to continue.
+
+Close every GUI app first, including the IDE, chat apps and browsers. A timing launch allows other processes at most 0.5 CPU cores. WindowServer and the IDE alone idle at about 0.6 cores on this Mac. With them open, launches are rejected and the queue cannot pass. Check the printed sample before leaving the machine.
+
+For an overnight ship-set run:
+
+```sh
+sh bench/qualify-unattended.sh --name m5-070-ship --baseline-root /path/to/0.6.0 --ship-set --keep-going --quiet-wait 1800
+```
+
+The ship set is about 2,300 launches. The full queue's 15,300 launches were estimated to need at least 85 quiet hours. At that rate the ship set needs about 13 hours, so it can take a second night. Repeat the same command to continue. It retries any blocked rows.
+
 ## Diffuse GI
 
 Run the installed WebGPU and WebGL 2 acceptance room and the separate pinned DDGI quality and telemetry check before running the separate counterbalanced M5 collection with independent A/A controls. The 125 queue rows do not include GI. Supplemental measurements or correctness checks do not advance GI qualification. [GI commands and measured results](gi/README.md)
