@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
+import { readFileSync, readdirSync } from 'node:fs';
+import { copyFile, cp, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { arch, cpus, platform, release, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,11 +13,13 @@ import { readTimingHealth, timingHealthReasons, waitForQuietTiming } from '../..
 import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
 import { judgePairedRatios, noiseMargin, pairedRatio, validatedControlMargin } from '../../tools/bench/gate.ts';
 
+import { checkStockRevisions, compareStock, stockLaunchOrder } from './stock-comparison.ts';
+
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const sizes = { surface448: '448x252', surface896: '896x504', patch896: '896x504',
   atlas1000: '896x504', atlas10000: '896x504' } as const;
 type Scene = keyof typeof sizes;
-type Mode = 'canvas2d' | 'zorza-a' | 'zorza-b' | 'zorza-c' | 'zorza-d' | 'region' | 'pixi';
+type Mode = 'canvas2d' | 'zorza-a' | 'zorza-b' | 'zorza-c' | 'zorza-d' | 'region' | 'pixi' | 'tag';
 type Backend = 'webgpu' | 'webgl2';
 const backends: Backend[] = ['webgpu', 'webgl2'];
 type Timing = { mean: number; median: number; p95: number; p99: number; count: number };
@@ -40,6 +43,7 @@ const { values } = parseArgs({
     'quiet-wait': { type: 'string', default: '300' },
     backends: { type: 'string', default: backends.join(',') },
     'engine-root': { type: 'string' },
+    'baseline-root': { type: 'string' },
     'no-pixi': { type: 'boolean', default: false },
     mode: { type: 'string' },
     'allow-busy': { type: 'boolean', default: false },
@@ -64,6 +68,28 @@ if (selectedBackends.some(backend => !backends.includes(backend)) || new Set(sel
 const strict = reps === 9 && !values['allow-busy'], quietWait = Number(values['quiet-wait']);
 if (!Number.isFinite(quietWait) || quietWait < 0) throw new Error('--quiet-wait must be a nonnegative number of seconds');
 const engineRoot = resolve(values['engine-root'] ?? root);
+const git = (cwd: string, ...args: string[]) => spawnSync('git', args, { cwd, encoding: 'utf8' }).stdout?.trim();
+const releaseMachine = platform() === 'darwin' && cpus()[0]?.model === 'Apple M5';
+const baselineRoot = values['baseline-root'] === undefined ? undefined : resolve(values['baseline-root']);
+let pairedBuild: { revision: string; baselineRevision: string; candidateSha256: string; tagSha256: string; harnessSha256: string } | undefined;
+function pinnedInputs() {
+  const revision = git(engineRoot, 'rev-parse', 'HEAD'), baselineRevision = git(baselineRoot!, 'rev-parse', 'HEAD');
+  checkStockRevisions(revision, baselineRevision);
+  for (const dir of new Set([root, engineRoot, baselineRoot!])) {
+    if (git(dir, 'status', '--porcelain') !== '') throw new Error(`Stock comparison requires a clean checkout: ${dir}`);
+  }
+  return { revision, baselineRevision };
+}
+function stagedHash(dir: string, paths: string[]): string {
+  const hash = createHash('sha256');
+  for (const base of paths) {
+    const path = join(dir, base);
+    const files = readdirSync(path, { recursive: true, withFileTypes: true })
+      .filter(file => file.isFile()).map(file => join(file.parentPath, file.name)).sort();
+    for (const file of files) hash.update(file.slice(dir.length)).update('\0').update(createHash('sha256').update(readFileSync(file)).digest());
+  }
+  return hash.digest('hex');
+}
 const serveMode = values.mode ?? (values['no-pixi'] ? 'opaque' : 'plain');
 if (!['opaque', 'plain', 'origin'].includes(serveMode)) throw new Error('--mode takes opaque, plain or origin.');
 if (!values['no-pixi'] && serveMode !== 'plain') throw new Error('PixiJS requires --mode plain. Use --no-pixi for iframe modes.');
@@ -71,7 +97,7 @@ if (!values['no-pixi'] && serveMode !== 'plain') throw new Error('PixiJS require
 async function launch(stage: string, scene: Scene, backend: Backend, mode: Mode, timestamps = false, profile = false) {
   if (strict) await waitForQuietTiming(`${scene}/${backend}/${mode}`, quietWait);
   const preLaunchPowerLimit = powerLimits();
-  const params = new URLSearchParams({ case: scene, backend, mode: mode.startsWith('zorza-') ? 'zorza' : mode });
+  const params = new URLSearchParams({ case: scene, backend, mode: mode === 'tag' || mode.startsWith('zorza-') ? 'zorza' : mode });
   if (profile) params.set('profile', '1');
   if (timestamps) params.set('gpu', '1');
   const screenshot = join(stage, 'frame.png');
@@ -112,6 +138,7 @@ function ratios(reference: Sample[], candidate: Sample[], count = reference.leng
 
 const stage = await mkdtemp(join(tmpdir(), 'zorza-render2d-'));
 try {
+  const pins = baselineRoot && pinnedInputs();
   await build({ root: engineRoot, outDir: stage, dirs: ['src', 'shaders'] });
   const harnessStage = join(stage, 'harness');
   await build({ root, outDir: harnessStage, dirs: ['bench/render2d'] });
@@ -127,30 +154,42 @@ try {
     }
   }
 
+  const tagStage = join(stage, 'tag');
+  if (pins) {
+    await build({ root: baselineRoot!, outDir: tagStage, dirs: ['src', 'shaders'] });
+    await cp(join(stage, 'bench'), join(tagStage, 'bench'), { recursive: true });
+    const harnessSha256 = stagedHash(stage, ['bench']);
+    if (harnessSha256 !== stagedHash(tagStage, ['bench'])) throw new Error('Stock fixture build differs between trees.');
+    pairedBuild = { ...pins, candidateSha256: stagedHash(stage, ['src', 'shaders']),
+      tagSha256: stagedHash(tagStage, ['src', 'shaders']), harnessSha256 };
+  }
+
   const scenes = [];
   let browserKey: string | undefined, browserFlags: string | undefined;
   const hardware = new Map<Backend, string>();
   for (const scene of names as Scene[]) {
     for (const backend of selectedBackends) {
       const modes: Mode[] = ['canvas2d', 'zorza-a', 'zorza-b', 'zorza-c', 'zorza-d'];
+      if (pairedBuild) modes.push('tag');
       if (pixi) modes.push('pixi');
       if (scene === 'patch896') modes.push('region');
       const samples = new Map(modes.map(mode => [mode, [] as Sample[]]));
       let pixelHash: string | undefined;
       async function checkedLaunch(mode: Mode, timestamps = false, profile = false): Promise<Sample> {
-        let sample = await launch(stage, scene, backend, mode, timestamps, profile);
+        const launchStage = mode === 'tag' ? tagStage : stage;
+        let sample = await launch(launchStage, scene, backend, mode, timestamps, profile);
         if (strict) {
           for (let retry = 0; sample.dirtyReasons.length; retry++) {
             const reason = `${scene}/${backend}/${mode}: ${sample.dirtyReasons.join('; ')}`;
             if (retry >= 2) throw new Error(`Timing launch stayed dirty: ${reason}`);
             process.stderr.write(`Retrying dirty launch ${reason}\n`);
-            sample = await launch(stage, scene, backend, mode, timestamps, profile);
+            sample = await launch(launchStage, scene, backend, mode, timestamps, profile);
           }
         }
         if (!pixelHash && values.shots) {
           const directory = resolve(values.shots);
           await mkdir(directory, { recursive: true });
-          await copyFile(join(stage, 'frame.png'), join(directory, `${scene}-${backend}.png`));
+          await copyFile(join(launchStage, 'frame.png'), join(directory, `${scene}-${backend}.png`));
         }
         pixelHash ??= sample.pixelHash;
         if (sample.pixelHash !== pixelHash) throw new Error(`${scene}/${backend}/${mode} screenshot differs from the reference.`);
@@ -165,11 +204,11 @@ try {
         }
         return sample;
       }
+      const launchGroups = [];
       for (let rep = 0; rep < reps; rep++) {
-        for (let i = 0; i < modes.length; i++) {
-          const mode = modes[(i + rep) % modes.length];
-          samples.get(mode)!.push(await checkedLaunch(mode));
-        }
+        const order = stockLaunchOrder(modes, rep);
+        for (const mode of order) samples.get(mode)!.push(await checkedLaunch(mode));
+        launchGroups.push(order);
       }
       const a = samples.get('zorza-a')!, b = samples.get('zorza-b')!, c = samples.get('zorza-c')!, d = samples.get('zorza-d')!;
       const calibrationRatios = ratios(a, b, 5);
@@ -191,17 +230,18 @@ try {
       }));
       const gpu = [];
       if (values.timestamps && backend === 'webgpu') {
-        for (const mode of modes.filter(mode => mode === 'zorza-a' || mode === 'region')) {
+        for (const mode of modes.filter(mode => mode === 'zorza-a' || mode === 'region' || mode === 'tag')) {
           gpu.push({ mode, ...await checkedLaunch(mode, true) });
         }
       }
       const uploadProfile = [];
       if (values['profile-upload'] && (scene.startsWith('surface') || scene === 'patch896')) {
-        for (const mode of modes.filter(mode => ['canvas2d', 'zorza-a', 'region', 'pixi'].includes(mode))) {
+        for (const mode of modes.filter(mode => ['canvas2d', 'zorza-a', 'region', 'pixi', 'tag'].includes(mode))) {
           uploadProfile.push({ mode, ...await checkedLaunch(mode, false, true) });
         }
       }
       scenes.push({ scene, backend, pixelHash, rows, gpu, uploadProfile,
+        ...(pairedBuild ? { launchGroups, stockComparison: compareStock(samples, reps, strict && releaseMachine && powerLimitsSeen.length === 0) } : {}),
         cpuCalibration: { measuredMargin, margin, validation, replay, powerLimitsSeen },
         referenceToZorza: median(ratios(a, samples.get('canvas2d')!)),
         maxAaDifference: Math.max(...a.map((sample, i) => Math.abs(sample.cpu.mean - b[i].cpu.mean))),
@@ -209,10 +249,16 @@ try {
       process.stderr.write(`Captured ${scene}/${backend} (${reps} repetitions)\n`);
     }
   }
-  const git = (cwd: string, ...args: string[]) => spawnSync('git', args, { cwd, encoding: 'utf8' }).stdout?.trim();
+  if (pairedBuild) {
+    const latest = pinnedInputs();
+    if (latest.revision !== pairedBuild.revision || latest.baselineRevision !== pairedBuild.baselineRevision) {
+      throw new Error('Stock comparison checkouts changed during collection.');
+    }
+  }
   const report = {
     aaProtocol: 'independent-cd',
-    releaseMachine: platform() === 'darwin' && cpus()[0]?.model === 'Apple M5',
+    releaseMachine,
+    ...(pairedBuild ? { pairedBuild } : {}),
     revision: git(engineRoot, 'rev-parse', 'HEAD'), dirty: Boolean(git(engineRoot, 'status', '--porcelain')),
     harnessRevision: git(root, 'rev-parse', 'HEAD'), harnessDirty: Boolean(git(root, 'status', '--porcelain', '--', 'bench/render2d')),
     platform: platform(), osRelease: release(), architecture: arch(), cpu: cpus()[0]?.model, chrome: browserKey, serveMode, pixi, reps, strict, scenes,
