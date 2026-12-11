@@ -113,3 +113,7 @@ physical-quality case. The fixture keeps it visible in its default report
 and exposes a strict physical verdict via `require-physical=1`. The timing
 qualification and a spatially nonuniform whole-glasshouse reference remain
 open.
+
+The follow-up first-moment experiment resolves the linear gradient in
+isolation and worsens two nonlinear profiles. It remains on the diagnostic
+branch. [Image deltas, GPU cost and exact-transport alternatives](depth-moment.md)
