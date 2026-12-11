@@ -5,5 +5,5 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false
   },
-  "include": ["tools", "test", "bench/physics2d", "bench/render2d", "bench/gi"]
+  "include": ["tools", "test", "bench/physics2d", "bench/render2d", "bench/gi", "bench/pyre"]
 }
