@@ -1,5 +1,8 @@
 # Diffuse global illumination
 
+> [!WARNING]
+> Diffuse GI is experimental in 0.7.0. It ships outside the release's milestones, and its update cost has not qualified against a matched-quality alternative on the release machine. `zorzajs/gi` and `irradianceGrid` may change in a later minor release. A scene without `irradianceGrid` is unaffected. [Release status](../../development/status-0.7.0.md)
+
 Import `createDiffuseGi` from `zorzajs/gi`. The producer runs in a browser, worker or Node without an engine or graphics device. Pass the resulting `grid` to an engine scene as `irradianceGrid`.
 
 ## Scene data and transport
