@@ -1,0 +1,129 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "examples/2d-bloom-check/index.html",
+  "mode": "plain",
+  "url": "http://localhost:43831/examples/2d-bloom-check/index.html?backend=webgl2",
+  "size": {
+    "width": 224,
+    "height": 112
+  },
+  "dpr": 1,
+  "frames": 4,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=224,112",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "readyMs": 1992,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 4,
+    "p50": 16.6,
+    "p95": 16.7,
+    "p99": 16.7,
+    "max": 16.7,
+    "mean": 16.65,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "backend": {
+    "selected": "webgl2"
+  },
+  "stats": {
+    "mode": "hdr",
+    "offPasses": 2,
+    "onPasses": 9,
+    "noUpsamples": 6,
+    "offBytes": 301056,
+    "onBytes": 468048,
+    "plainHalo": 94,
+    "paletteHalo": 154,
+    "shapeHalo": 87,
+    "targetDifference": 0,
+    "offRestored": true,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "gpuPassMs": 0.03932,
+    "gpuSamples": 19
+  },
+  "pageFrames": 12,
+  "heap": {
+    "before": {
+      "usedSize": 1063032,
+      "totalSize": 2097152,
+      "embedderHeapUsedSize": 552648,
+      "backingStorageSize": 315979
+    },
+    "after": {
+      "usedSize": 1061396,
+      "totalSize": 1835008,
+      "embedderHeapUsedSize": 359704,
+      "backingStorageSize": 315979
+    },
+    "growthBytes": -1636,
+    "usedGrowthBytes": -1636,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "../parity-webgl2.png",
+    "width": 224,
+    "height": 112,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 224,
+      "height": 112
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 30,
+      "bytes": 208053,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 30
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": [
+      {
+        "target": "page",
+        "level": "warning",
+        "source": "rendering",
+        "text": "performance warning: READ-usage buffer was written, then fenced, but written again before being read back. This discarded the shadow copy that was created to accelerate readback.",
+        "url": "http://localhost:43831/src/2d/webgl2.js"
+      }
+    ]
+  },
+  "exceptions": []
+}
