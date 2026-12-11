@@ -1,0 +1,1365 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "bench/volume/local-lights/index.html",
+  "mode": "plain",
+  "url": "http://localhost:42377/bench/volume/local-lights/index.html",
+  "size": {
+    "width": 1920,
+    "height": 1080
+  },
+  "dpr": 1,
+  "frames": 1,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=1920,1080",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "readyMs": 4342,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 1,
+    "p50": 16.6,
+    "p95": 16.6,
+    "p99": 16.6,
+    "max": 16.6,
+    "mean": 16.6,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "stats": {
+    "checksDone": true,
+    "checks": [
+      {
+        "name": "4 lights use the requested culling mode and the same R8 upload in each phase",
+        "pass": true,
+        "measured": {
+          "count": 4,
+          "phases": [
+            {
+              "phase": 0,
+              "flat": {
+                "lights": 4,
+                "clustered": 0,
+                "clusterEntries": 0,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "clustered": {
+                "lights": 4,
+                "clustered": 1,
+                "clusterEntries": 268,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            },
+            {
+              "phase": 1,
+              "flat": {
+                "lights": 4,
+                "clustered": 0,
+                "clusterEntries": 0,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "clustered": {
+                "lights": 4,
+                "clustered": 1,
+                "clusterEntries": 268,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            },
+            {
+              "phase": 2,
+              "flat": {
+                "lights": 4,
+                "clustered": 0,
+                "clusterEntries": 0,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "clustered": {
+                "lights": 4,
+                "clustered": 1,
+                "clusterEntries": 268,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            },
+            {
+              "phase": 3,
+              "flat": {
+                "lights": 4,
+                "clustered": 0,
+                "clusterEntries": 0,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "clustered": {
+                "lights": 4,
+                "clustered": 1,
+                "clusterEntries": 268,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            }
+          ]
+        }
+      },
+      {
+        "name": "4 lights give full-frame parity within one RGB code in each phase",
+        "pass": true,
+        "measured": {
+          "count": 4,
+          "phases": [
+            {
+              "phase": 0,
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            },
+            {
+              "phase": 1,
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            },
+            {
+              "phase": 2,
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            },
+            {
+              "phase": 3,
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            }
+          ]
+        }
+      },
+      {
+        "name": "every one of the 4 flat-list lights contributes to phase zero",
+        "pass": true,
+        "measured": {
+          "count": 4,
+          "contributions": [
+            {
+              "index": 0,
+              "kind": "spot",
+              "lights": 4,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5082,
+              "maxDelta": 29
+            },
+            {
+              "index": 1,
+              "kind": "point",
+              "lights": 4,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 183977,
+              "maxDelta": 89
+            },
+            {
+              "index": 2,
+              "kind": "spot",
+              "lights": 4,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5459,
+              "maxDelta": 56
+            },
+            {
+              "index": 3,
+              "kind": "point",
+              "lights": 4,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 195808,
+              "maxDelta": 93
+            }
+          ]
+        }
+      },
+      {
+        "name": "16 lights use the requested culling mode and the same R8 upload in each phase",
+        "pass": true,
+        "measured": {
+          "count": 16,
+          "phases": [
+            {
+              "phase": 0,
+              "flat": {
+                "lights": 16,
+                "clustered": 0,
+                "clusterEntries": 0,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "clustered": {
+                "lights": 16,
+                "clustered": 1,
+                "clusterEntries": 1232,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            },
+            {
+              "phase": 1,
+              "flat": {
+                "lights": 16,
+                "clustered": 0,
+                "clusterEntries": 0,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "clustered": {
+                "lights": 16,
+                "clustered": 1,
+                "clusterEntries": 1232,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            },
+            {
+              "phase": 2,
+              "flat": {
+                "lights": 16,
+                "clustered": 0,
+                "clusterEntries": 0,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "clustered": {
+                "lights": 16,
+                "clustered": 1,
+                "clusterEntries": 1232,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            },
+            {
+              "phase": 3,
+              "flat": {
+                "lights": 16,
+                "clustered": 0,
+                "clusterEntries": 0,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "clustered": {
+                "lights": 16,
+                "clustered": 1,
+                "clusterEntries": 1232,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            }
+          ]
+        }
+      },
+      {
+        "name": "16 lights give full-frame parity within one RGB code in each phase",
+        "pass": true,
+        "measured": {
+          "count": 16,
+          "phases": [
+            {
+              "phase": 0,
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            },
+            {
+              "phase": 1,
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            },
+            {
+              "phase": 2,
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            },
+            {
+              "phase": 3,
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            }
+          ]
+        }
+      },
+      {
+        "name": "every one of the 16 flat-list lights contributes to phase zero",
+        "pass": true,
+        "measured": {
+          "count": 16,
+          "contributions": [
+            {
+              "index": 0,
+              "kind": "spot",
+              "lights": 16,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5110,
+              "maxDelta": 40
+            },
+            {
+              "index": 1,
+              "kind": "point",
+              "lights": 16,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 178027,
+              "maxDelta": 57
+            },
+            {
+              "index": 2,
+              "kind": "spot",
+              "lights": 16,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5239,
+              "maxDelta": 37
+            },
+            {
+              "index": 3,
+              "kind": "point",
+              "lights": 16,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 185707,
+              "maxDelta": 59
+            },
+            {
+              "index": 4,
+              "kind": "spot",
+              "lights": 16,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5423,
+              "maxDelta": 52
+            },
+            {
+              "index": 5,
+              "kind": "point",
+              "lights": 16,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 183770,
+              "maxDelta": 171
+            },
+            {
+              "index": 6,
+              "kind": "spot",
+              "lights": 16,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5196,
+              "maxDelta": 40
+            },
+            {
+              "index": 7,
+              "kind": "point",
+              "lights": 16,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 131559,
+              "maxDelta": 45
+            },
+            {
+              "index": 8,
+              "kind": "spot",
+              "lights": 16,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5128,
+              "maxDelta": 38
+            },
+            {
+              "index": 9,
+              "kind": "point",
+              "lights": 16,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 178762,
+              "maxDelta": 52
+            },
+            {
+              "index": 10,
+              "kind": "spot",
+              "lights": 16,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5307,
+              "maxDelta": 45
+            },
+            {
+              "index": 11,
+              "kind": "point",
+              "lights": 16,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 185603,
+              "maxDelta": 60
+            },
+            {
+              "index": 12,
+              "kind": "spot",
+              "lights": 16,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5266,
+              "maxDelta": 39
+            },
+            {
+              "index": 13,
+              "kind": "point",
+              "lights": 16,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 184627,
+              "maxDelta": 173
+            },
+            {
+              "index": 14,
+              "kind": "spot",
+              "lights": 16,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5322,
+              "maxDelta": 47
+            },
+            {
+              "index": 15,
+              "kind": "point",
+              "lights": 16,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 129682,
+              "maxDelta": 39
+            }
+          ]
+        }
+      },
+      {
+        "name": "64 lights use the requested culling mode and the same R8 upload in each phase",
+        "pass": true,
+        "measured": {
+          "count": 64,
+          "phases": [
+            {
+              "phase": 0,
+              "flat": {
+                "lights": 64,
+                "clustered": 0,
+                "clusterEntries": 0,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "clustered": {
+                "lights": 64,
+                "clustered": 1,
+                "clusterEntries": 4528,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            },
+            {
+              "phase": 1,
+              "flat": {
+                "lights": 64,
+                "clustered": 0,
+                "clusterEntries": 0,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "clustered": {
+                "lights": 64,
+                "clustered": 1,
+                "clusterEntries": 4528,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            },
+            {
+              "phase": 2,
+              "flat": {
+                "lights": 64,
+                "clustered": 0,
+                "clusterEntries": 0,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "clustered": {
+                "lights": 64,
+                "clustered": 1,
+                "clusterEntries": 4528,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            },
+            {
+              "phase": 3,
+              "flat": {
+                "lights": 64,
+                "clustered": 0,
+                "clusterEntries": 0,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "clustered": {
+                "lights": 64,
+                "clustered": 1,
+                "clusterEntries": 4528,
+                "clusterOverflow": 0,
+                "uploadBytes": 32768,
+                "gpuErrors": 0,
+                "lateCompiles": 0
+              },
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            }
+          ]
+        }
+      },
+      {
+        "name": "64 lights give full-frame parity within one RGB code in each phase",
+        "pass": true,
+        "measured": {
+          "count": 64,
+          "phases": [
+            {
+              "phase": 0,
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            },
+            {
+              "phase": 1,
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            },
+            {
+              "phase": 2,
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            },
+            {
+              "phase": 3,
+              "pixelsAboveOne": 0,
+              "maxDelta": 0
+            }
+          ]
+        }
+      },
+      {
+        "name": "every one of the 64 flat-list lights contributes to phase zero",
+        "pass": true,
+        "measured": {
+          "count": 64,
+          "contributions": [
+            {
+              "index": 0,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 4315,
+              "maxDelta": 26
+            },
+            {
+              "index": 1,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 114012,
+              "maxDelta": 40
+            },
+            {
+              "index": 2,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5181,
+              "maxDelta": 34
+            },
+            {
+              "index": 3,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 130336,
+              "maxDelta": 48
+            },
+            {
+              "index": 4,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5175,
+              "maxDelta": 42
+            },
+            {
+              "index": 5,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 125098,
+              "maxDelta": 62
+            },
+            {
+              "index": 6,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5142,
+              "maxDelta": 40
+            },
+            {
+              "index": 7,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 73666,
+              "maxDelta": 24
+            },
+            {
+              "index": 8,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 4979,
+              "maxDelta": 30
+            },
+            {
+              "index": 9,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 146242,
+              "maxDelta": 38
+            },
+            {
+              "index": 10,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5131,
+              "maxDelta": 37
+            },
+            {
+              "index": 11,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 157133,
+              "maxDelta": 38
+            },
+            {
+              "index": 12,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5194,
+              "maxDelta": 39
+            },
+            {
+              "index": 13,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 153245,
+              "maxDelta": 149
+            },
+            {
+              "index": 14,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5102,
+              "maxDelta": 35
+            },
+            {
+              "index": 15,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 99316,
+              "maxDelta": 29
+            },
+            {
+              "index": 16,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5067,
+              "maxDelta": 36
+            },
+            {
+              "index": 17,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 159281,
+              "maxDelta": 34
+            },
+            {
+              "index": 18,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5220,
+              "maxDelta": 45
+            },
+            {
+              "index": 19,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 166013,
+              "maxDelta": 40
+            },
+            {
+              "index": 20,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5110,
+              "maxDelta": 33
+            },
+            {
+              "index": 21,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 161408,
+              "maxDelta": 154
+            },
+            {
+              "index": 22,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5185,
+              "maxDelta": 43
+            },
+            {
+              "index": 23,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 114165,
+              "maxDelta": 27
+            },
+            {
+              "index": 24,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5071,
+              "maxDelta": 38
+            },
+            {
+              "index": 25,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 161497,
+              "maxDelta": 41
+            },
+            {
+              "index": 26,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5085,
+              "maxDelta": 34
+            },
+            {
+              "index": 27,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 166261,
+              "maxDelta": 37
+            },
+            {
+              "index": 28,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5269,
+              "maxDelta": 47
+            },
+            {
+              "index": 29,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 162373,
+              "maxDelta": 137
+            },
+            {
+              "index": 30,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5053,
+              "maxDelta": 34
+            },
+            {
+              "index": 31,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 120065,
+              "maxDelta": 31
+            },
+            {
+              "index": 32,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5088,
+              "maxDelta": 35
+            },
+            {
+              "index": 33,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 161637,
+              "maxDelta": 34
+            },
+            {
+              "index": 34,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5206,
+              "maxDelta": 41
+            },
+            {
+              "index": 35,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 165866,
+              "maxDelta": 41
+            },
+            {
+              "index": 36,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5124,
+              "maxDelta": 34
+            },
+            {
+              "index": 37,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 162766,
+              "maxDelta": 151
+            },
+            {
+              "index": 38,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5215,
+              "maxDelta": 42
+            },
+            {
+              "index": 39,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 117844,
+              "maxDelta": 27
+            },
+            {
+              "index": 40,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5139,
+              "maxDelta": 37
+            },
+            {
+              "index": 41,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 159713,
+              "maxDelta": 38
+            },
+            {
+              "index": 42,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5168,
+              "maxDelta": 38
+            },
+            {
+              "index": 43,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 165700,
+              "maxDelta": 39
+            },
+            {
+              "index": 44,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5176,
+              "maxDelta": 36
+            },
+            {
+              "index": 45,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 162348,
+              "maxDelta": 78
+            },
+            {
+              "index": 46,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5157,
+              "maxDelta": 41
+            },
+            {
+              "index": 47,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 114716,
+              "maxDelta": 29
+            },
+            {
+              "index": 48,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 4900,
+              "maxDelta": 23
+            },
+            {
+              "index": 49,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 145689,
+              "maxDelta": 38
+            },
+            {
+              "index": 50,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5226,
+              "maxDelta": 43
+            },
+            {
+              "index": 51,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 157979,
+              "maxDelta": 38
+            },
+            {
+              "index": 52,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5192,
+              "maxDelta": 42
+            },
+            {
+              "index": 53,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 153238,
+              "maxDelta": 42
+            },
+            {
+              "index": 54,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5066,
+              "maxDelta": 34
+            },
+            {
+              "index": 55,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 99406,
+              "maxDelta": 27
+            },
+            {
+              "index": 56,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 4332,
+              "maxDelta": 25
+            },
+            {
+              "index": 57,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 112570,
+              "maxDelta": 43
+            },
+            {
+              "index": 58,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5182,
+              "maxDelta": 34
+            },
+            {
+              "index": 59,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 130818,
+              "maxDelta": 46
+            },
+            {
+              "index": 60,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5158,
+              "maxDelta": 44
+            },
+            {
+              "index": 61,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 126495,
+              "maxDelta": 39
+            },
+            {
+              "index": 62,
+              "kind": "spot",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 5154,
+              "maxDelta": 42
+            },
+            {
+              "index": 63,
+              "kind": "point",
+              "lights": 64,
+              "clustered": 0,
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "pixelsAboveOne": 72755,
+              "maxDelta": 24
+            }
+          ]
+        }
+      }
+    ],
+    "passed": 9,
+    "failed": 0
+  },
+  "pageFrames": 12,
+  "heap": {
+    "before": {
+      "usedSize": 3352072,
+      "totalSize": 4456448,
+      "embedderHeapUsedSize": 621528,
+      "backingStorageSize": 1878256
+    },
+    "after": {
+      "usedSize": 3351644,
+      "totalSize": 4456448,
+      "embedderHeapUsedSize": 573464,
+      "backingStorageSize": 1878256
+    },
+    "growthBytes": -428,
+    "usedGrowthBytes": -428,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "../phase-zero.png",
+    "width": 1920,
+    "height": 1080,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 1920,
+      "height": 1080
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 154,
+      "bytes": 1597922,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 154
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": []
+}
