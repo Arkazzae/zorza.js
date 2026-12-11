@@ -40,11 +40,17 @@ The Node probe creates one ordinary textured sprite through each tree’s public
 
 On WebGPU the probe counts `beginRenderPass` calls. On WebGL 2 it counts draws grouped by consecutive framebuffer targets, including the presentation draw.
 
+## h3 stock 2D browser captures
+
+All five stock WebGPU cases matched `v0.6.0` byte for byte at `65fe0df1` on h3. Four fresh stock launches per revision agreed in each case and reported one sprite batch, zero late compiles and zero GPU errors. The tag and candidate also agreed on measured texture and instance upload bytes. WebGPU reported zero allocated target bytes. [2D RGB hashes and counters](070-stock-parity-h3-2d.json)
+
+The ANGLE GL attempt stopped at the first forced WebGL 2 case because Chrome did not expose a hardware renderer under this host’s GL configuration.
+
 ## Reproduce the functional comparison
 
 Use a separate candidate checkout, a clean tag checkout and the standard browser setup for the host. On h3 run browser invocations under `flock --close ~/zorza-bench/bench.lock`. The two trees share the candidate harness and scene inputs. The steps below capture representative 3D paths at 960 × 540 and all stock 2D cases on both backends.
 
-```sh
+```bash
 baseline=/absolute/path/to/clean-v0.6.0
 node test/tools/stock-2d-pipelines-070.ts "$baseline"
 node tools/bench.ts --suite render --zorza-tree "zorza-060=$baseline" \
@@ -52,17 +58,19 @@ node tools/bench.ts --suite render --zorza-tree "zorza-060=$baseline" \
   --engines zorza,zorza-060 --capped-only --quick --reps 1 --no-heap \
   --census --res 960x540 --out m1-r2
 
-# Use the host’s Chrome flags. On Linux, select ANGLE Vulkan for WebGPU
-# and ANGLE GL for WebGL 2. Run each size separately to pin the flags.
+# Use the host's Chrome flags. Set CHROME_FLAGS_WEBGL2 when WebGL 2
+# requires different flags. Run each size separately to pin the flags.
 tag_2d=()
 candidate_2d=()
 for backend in webgpu webgl2; do
+  flags=${CHROME_FLAGS:-}
+  if [[ $backend == webgl2 ]]; then flags=${CHROME_FLAGS_WEBGL2:-$flags}; fi
   for scene in surface448 surface896 patch896 atlas1000 atlas10000; do
     tag_report="/tmp/m1-r2-tag-$backend-$scene.json"
     candidate_report="/tmp/m1-r2-candidate-$backend-$scene.json"
-    node bench/render2d/run.ts --engine-root "$baseline" --no-pixi --reps 1 \
+    CHROME_FLAGS="$flags" node bench/render2d/run.ts --engine-root "$baseline" --no-pixi --reps 1 \
       --backends "$backend" --cases "$scene" --out "$tag_report"
-    node bench/render2d/run.ts --engine-root "$PWD" --no-pixi --reps 1 \
+    CHROME_FLAGS="$flags" node bench/render2d/run.ts --engine-root "$PWD" --no-pixi --reps 1 \
       --backends "$backend" --cases "$scene" --out "$candidate_report"
     tag_2d+=(--tag-2d "$tag_report")
     candidate_2d+=(--candidate-2d "$candidate_report")
