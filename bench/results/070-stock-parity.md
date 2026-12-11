@@ -52,19 +52,26 @@ node tools/bench.ts --suite render --zorza-tree "zorza-060=$baseline" \
   --engines zorza,zorza-060 --capped-only --quick --reps 1 --no-heap \
   --census --res 960x540 --out m1-r2
 
-# Select Chrome flags appropriate for each backend before its two launches.
-# Linux with ANGLE uses Vulkan for WebGPU and GL for WebGL 2.
+# Use the host’s Chrome flags. On Linux, select ANGLE Vulkan for WebGPU
+# and ANGLE GL for WebGL 2. Run each size separately to pin the flags.
+tag_2d=()
+candidate_2d=()
 for backend in webgpu webgl2; do
-  node bench/render2d/run.ts --engine-root "$baseline" --no-pixi --reps 1 \
-    --backends "$backend" --out "/tmp/m1-r2-tag-$backend.json"
-  node bench/render2d/run.ts --engine-root "$PWD" --no-pixi --reps 1 \
-    --backends "$backend" --out "/tmp/m1-r2-candidate-$backend.json"
+  for scene in surface448 surface896 patch896 atlas1000 atlas10000; do
+    tag_report="/tmp/m1-r2-tag-$backend-$scene.json"
+    candidate_report="/tmp/m1-r2-candidate-$backend-$scene.json"
+    node bench/render2d/run.ts --engine-root "$baseline" --no-pixi --reps 1 \
+      --backends "$backend" --cases "$scene" --out "$tag_report"
+    node bench/render2d/run.ts --engine-root "$PWD" --no-pixi --reps 1 \
+      --backends "$backend" --cases "$scene" --out "$candidate_report"
+    tag_2d+=(--tag-2d "$tag_report")
+    candidate_2d+=(--candidate-2d "$candidate_report")
+  done
 done
 
 node tools/bench/stock-parity-070.ts \
   --render bench/.runs/m1-r2/render/raw/runs.json \
-  --tag-2d /tmp/m1-r2-tag-webgpu.json --tag-2d /tmp/m1-r2-tag-webgl2.json \
-  --candidate-2d /tmp/m1-r2-candidate-webgpu.json --candidate-2d /tmp/m1-r2-candidate-webgl2.json \
+  "${tag_2d[@]}" "${candidate_2d[@]}" \
   > /tmp/m1-r2-stock-parity.json
 ```
 
