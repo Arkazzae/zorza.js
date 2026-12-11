@@ -50,7 +50,8 @@ export function createGlIrradianceGrid(record: Gl, mem: GpuMemory, desc: Irradia
   return {
     caps, bind,
     update(desc) {
-      const [first, end] = packed.write(desc);
+      packed.write(desc);
+      const { first, end } = packed;
       upload(first, end);
     },
   };

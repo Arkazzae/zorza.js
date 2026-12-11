@@ -54,6 +54,9 @@ export interface DiffuseGiUpdate {
   readonly rays: number;
 }
 
+/** Caller-owned storage for an update result. Omit it to receive an independent snapshot. */
+export type DiffuseGiUpdateTarget = { -readonly [K in keyof DiffuseGiUpdate]: DiffuseGiUpdate[K] };
+
 export interface DiffuseGi {
   readonly grid: DiffuseGiGrid;
   readonly pendingProbes: number;
@@ -62,7 +65,7 @@ export interface DiffuseGi {
   setMeshTransform(index: number, position: ArrayLike<number>, rotation?: ArrayLike<number>): void;
   setLight(index: number, light: DiffuseGiLight): void;
   /** Solve one contiguous range, up to 8 probes by default. Cursor wraps between calls. */
-  update(maxProbes?: number): DiffuseGiUpdate;
+  update(maxProbes?: number, out?: DiffuseGiUpdateTarget): DiffuseGiUpdate;
   /** Recompute the whole grid for the latest scene and return its stable payload. */
   bake(): DiffuseGiGrid;
 }

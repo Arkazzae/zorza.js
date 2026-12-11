@@ -47,8 +47,10 @@ export interface PackedIrradianceGrid {
   readonly probes: number;
   readonly visibility: boolean;
   readonly data: Float32Array<ArrayBuffer>;
-  /** Validates the entire input before writing. Returns the updated interval in floats. */
-  write(desc: IrradianceGridUpdate): readonly [first: number, end: number];
+  /** The most recent validated upload range in floats. */
+  readonly first: number;
+  readonly end: number;
+  write(desc: IrradianceGridUpdate): void;
 }
 
 export function packIrradianceGrid(desc: IrradianceGridDesc): PackedIrradianceGrid {
@@ -78,9 +80,10 @@ export function packIrradianceGrid(desc: IrradianceGridDesc): PackedIrradianceGr
   data.set(size, 8);
   data[11] = visibility ? inverseDistance : 0;
   data.set(max, 12);
-  const write: PackedIrradianceGrid['write'] = update => {
+  function write(update: IrradianceGridUpdate): void {
     const first = update.firstProbe ?? 0;
-    const count = update.irradiance.length / RGB_PER_PROBE;
+    const irradiance = update.irradiance;
+    const count = irradiance.length / RGB_PER_PROBE;
     if (!Number.isInteger(first) || first < 0 || !Number.isInteger(count) || count === 0 || first + count > probes) {
       fail('irradianceGrid.update: expected a nonempty in-bounds range of complete probes');
     }
@@ -88,7 +91,10 @@ export function packIrradianceGrid(desc: IrradianceGridDesc): PackedIrradianceGr
     if ((visibility && moments?.length !== count * VIS_PER_PROBE) || (!visibility && moments !== undefined)) {
       fail('irradianceGrid.update: visibility must match the grid and probe range');
     }
-    for (const value of update.irradiance) if (!Number.isFinite(value) || value < 0) fail('irradianceGrid.irradiance: expected finite nonnegative radiance');
+    for (let i = 0; i < irradiance.length; i++) {
+      const value = irradiance[i];
+      if (!Number.isFinite(value) || value < 0) fail('irradianceGrid.irradiance: expected finite nonnegative radiance');
+    }
     if (moments !== undefined) {
       for (let i = 0; i < moments.length; i += 2) {
         const mean = moments[i], second = moments[i + 1];
@@ -105,17 +111,19 @@ export function packIrradianceGrid(desc: IrradianceGridDesc): PackedIrradianceGr
         const rgb = probe * RGB_PER_PROBE + axis * 3;
         const vis = probe * VIS_PER_PROBE + axis * 2;
         const lobe = o + axis * 4;
-        data[lobe] = update.irradiance[rgb];
-        data[lobe + 1] = update.irradiance[rgb + 1];
-        data[lobe + 2] = update.irradiance[rgb + 2];
+        data[lobe] = irradiance[rgb];
+        data[lobe + 1] = irradiance[rgb + 1];
+        data[lobe + 2] = irradiance[rgb + 2];
         data[lobe + 3] = moments?.[vis] ?? 1;
         data[o + 24 + axis] = moments?.[vis + 1] ?? 1;
       }
     }
-    return [start, start + count * PROBE_FLOATS];
-  };
+    packed.first = start;
+    packed.end = start + count * PROBE_FLOATS;
+  }
+  const packed = { probes, visibility, data, first: 0, end: 0, write };
   write(desc);
-  return { probes, visibility, data, write };
+  return packed;
 }
 
 export function unsupportedIrradianceGrid(grid: PackedIrradianceGrid, reason: string): IrradianceGridResource {

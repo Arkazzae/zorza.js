@@ -33,6 +33,8 @@ if (count) {
 
 `setLight(index, light)` and `setMeshTransform` invalidate the grid without resetting the scan cursor. New values publish one contiguous range at a time, and untouched probes retain the last solve until their turn. `update()` defaults to eight probes and reports the range, completion, and total ray queries. A moving scene may contain probes from several recent updates. `bake()` computes a coherent full solve at the current pose. Use a higher ray count for an offline comparison and hold poses fixed until the update completes when measuring convergence.
 
+`update(maxProbes)` returns a new result snapshot. A caller that reads the result immediately can reuse a record by passing it as the second argument. Create it before the frame loop with `const out = { start: 0, count: 0, complete: false, rays: 0 }` and call `gi.update(maxProbes, out)`. For recurring fixed ranges, a caller can also precompute and reuse the payload views and upload descriptors.
+
 The producer owns its probe arrays and reuses them across updates. Scene grid updates copy complete probe records. Destroy the scene to release receiver resources and let the standalone producer become unreachable when its scene data is no longer needed.
 
 ## Rendering the grid
