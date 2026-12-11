@@ -4,6 +4,7 @@ import { createGIRenderer, DDGIVolume } from '@pmndrs/gi/three';
 import { fail, harness, readCanvas } from '../../examples/lifecycle/harness.ts';
 import { reference } from './reference.ts';
 import { measureMotion } from './motion.ts';
+import { linear, motionFrames, observeRoom } from './observation.ts';
 import { boxesFor, cameraHeight, cameraY, gridBounds, gridSize, probes, room, states } from './rig.ts';
 
 const args = new URLSearchParams(location.search);
@@ -11,7 +12,7 @@ const width = 384, height = 288, raysPerProbe = Number(args.get('rays') ?? 128),
 if (![128, 256, 512].includes(raysPerProbe)) throw new Error('Expected 128, 256 or 512 rays per probe');
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
 const percentile = (values, p) => values.slice().sort((a, b) => a - b)[Math.ceil(p * values.length) - 1] ?? null;
-const linear = code => code <= 10.31475 ? code / 3294.6 : ((code / 255 + 0.055) / 1.055) ** 2.4;
+
 function sample(pixels) {
   return probes.map(([x, y]) => {
     const cx = Math.round(width / 2 + x * height / cameraHeight), cy = Math.round(height / 2 - (y - cameraY) * height / cameraHeight);
@@ -62,10 +63,14 @@ async function main() {
         gi?.markChanged(meshes[i]);
       }
     }
-    lamp.position.set(...state.light.position);
-    lamp.intensity = state.light.intensity;
-    lamp.distance = state.light.range;
-    gi?.markChanged(lamp);
+    if (lamp.position.x !== state.light.position[0] || lamp.position.y !== state.light.position[1] ||
+        lamp.position.z !== state.light.position[2] || lamp.intensity !== state.light.intensity ||
+        lamp.distance !== state.light.range) {
+      lamp.position.set(...state.light.position);
+      lamp.intensity = state.light.intensity;
+      lamp.distance = state.light.range;
+      gi?.markChanged(lamp);
+    }
   }
   async function render(samplePixels = false) {
     await nextFrame();
@@ -125,19 +130,21 @@ async function main() {
     apply(state, volume.threeGI);
     const frames = [];
     const start = performance.now();
-    const passes = Number(args.get('response-frames') ?? 60);
+    const passes = args.has('formal') ? motionFrames : Number(args.get('response-frames') ?? motionFrames);
     for (let frame = 0; frame < passes; frame++) {
       const rendered = await render(true);
       frames.push({ rgb: rendered.rgb, cpuMs: rendered.cpuMs });
       if (i === 0 && frame === passes - 1) picture = rendered.rgba;
     }
     const wallMs = performance.now() - start;
-    const rgb = frames.at(-1).rgb;
+    const observation = args.has('formal') ? await observeRoom(() => renderer.render(scene, camera),
+      () => sample(readCanvas(renderer.domElement))) : undefined;
+    const rgb = observation?.rgb ?? frames.at(-1).rgb;
     const expected = reference(state).map(p => p.bounce);
     const observedIndirect = rgb.map((p, j) => p.map((c, k) => linear(c) - linear(direct[i][j][k])));
     const error = Math.sqrt(observedIndirect.flatMap((p, j) => p.map((c, k) => (c - expected[j][k]) ** 2)).reduce((sum, v) => sum + v, 0) / 6);
     const settledFrame = frames.findLastIndex(frame => frame.rgb.some((probe, j) => probe.some((channel, k) => Math.abs(channel - rgb[j][k]) > 1))) + 2;
-    outcomes.push({ name: state.name, rgb, expected, observedIndirect, error, wallMs, settledFrame, frames });
+    outcomes.push({ name: state.name, rgb, expected, observedIndirect, error, wallMs, settledFrame, frames, observation });
   }
   const giTiming = await timing(volume.threeGI, volume.platform);
   const motion = args.has('formal') ? await measureMotion(state => apply(state, volume.threeGI),
