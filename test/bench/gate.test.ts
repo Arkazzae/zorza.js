@@ -260,3 +260,15 @@ test('the Mac release capture schedules BatchedMesh only on the two qualified sc
   assert.equal(r2Part.trimEnd().split('\n').at(-1), variantLine);
   assert.doesNotMatch(plan(...filter), /three-webgpu:batch=1/);
 });
+
+test('3D calibration validates C/D independently of the A/B denominator', () => {
+  const metric = FRAME_METRICS.find(metric => metric.id === 'engine-cpu')!;
+  const row = (engine: string, value: number): GateRun[] => Array.from({ length: 5 }, (_, rep) => ({
+    engine, rep, ok: true, mode: 'capped', scene: 'static10k', width: 1920, height: 1080, cpu: { engine: { mean: value } },
+  }));
+  const base = [...row('zorza', 1), ...row('zorza-aa1', 1.01), ...row('zorza-aa2', 2)];
+  const accepted = calibrateGateMargins([...base, ...row('zorza-aa3', 2.01)], 'independent', () => [metric]);
+  assert.equal(accepted.margins.aaProtocol, 'independent-cd');
+  assert.equal(accepted.report.status, 'pass');
+  assert.equal(calibrateGateMargins([...base, ...row('zorza-aa3', 1)], 'invalid', () => [metric]).report.status, 'fail');
+});

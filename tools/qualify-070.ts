@@ -1,0 +1,193 @@
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { cpus, platform, release, hostname } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
+import { qualificationRows, type QualificationRow } from './bench/release-070-plan.ts';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+
+function command(file: string, args: string[], cwd = root): string {
+  const result = spawnSync(file, args, { cwd, encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(result.error?.message ?? result.stderr.trim());
+  return result.stdout.trim();
+}
+
+interface Evidence {
+  collection: 'complete' | 'quality-blocked';
+  eligibility: 'eligible' | 'not-validated' | 'not-applicable';
+  verdict: 'pass' | 'hold' | 'review';
+}
+type Completed = Evidence & { files: Record<string, string> };
+type Progress = { pins: Record<string, unknown>; completed: Record<string, Completed> };
+const sha = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
+const complete = (eligibility: Evidence['eligibility'], verdict: Evidence['verdict']): Evidence =>
+  ({ collection: 'complete', eligibility, verdict });
+
+function disposition(row: QualificationRow, code: number, report: any): Evidence | null {
+  if (!report || report.stopped) {
+    return row.kind === 'volume' && report?.strict && report.releaseMachine
+      && /^No tested stack matched|^No godrays settings matched/.test(report.stopped ?? '')
+      ? { collection: 'quality-blocked', eligibility: 'not-validated', verdict: 'hold' } : null;
+  }
+  switch (row.kind) {
+    case 'calibration':
+      return code === 0 && report.meta?.performanceGate?.status === 'pass' ? complete('eligible', 'review') : null;
+    case 'release': {
+      const status = report.meta?.performanceGate?.status;
+      return status === 'fail' ? complete('eligible', 'hold') : status === 'pass' && code === 0 ? complete('eligible', 'pass') : null;
+    }
+    case 'capture':
+      return code === 0 ? complete('not-applicable', 'review') : null;
+    case 'volume':
+      if (!report.strict || !report.releaseMachine || report.shots?.a?.length !== 9) return null;
+      return complete(report.qualified ? 'eligible' : 'not-validated', report.releaseGate ? 'pass' : 'hold');
+    case 'stepper':
+    case 'safe-area': {
+      if (report.smoke || !report.machineQuiet || report.aaProtocol !== 'independent-cd') return null;
+      const eligible = row.kind === 'stepper' ? report.margin !== null : report.result.every((r: any) => r.margin !== null);
+      return complete(eligible ? 'eligible' : 'not-validated', code === 0 ? 'pass' : 'hold');
+    }
+    case 'stock':
+      return code === 0 && report.strict && report.releaseMachine && report.aaProtocol === 'independent-cd'
+        ? complete(report.scenes.every((scene: any) => scene.cpuCalibration.margin !== null) ? 'eligible' : 'not-validated', 'review') : null;
+    case 'feature':
+      return code === 0 && report.strict && report.aaProtocol === 'independent-cd'
+        ? complete(report.comparison.every((metric: any) => metric.margin !== null) ? 'eligible' : 'not-validated', 'review') : null;
+  }
+}
+
+async function main(): Promise<void> {
+  const { values } = parseArgs({ options: {
+    name: { type: 'string', default: 'm5-070' }, 'baseline-root': { type: 'string' },
+    plan: { type: 'boolean' }, limit: { type: 'string', default: 'Infinity' },
+  } });
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(values.name)) throw new Error('Use an alphanumeric run name with hyphens or underscores.');
+  const baseline = resolve(values['baseline-root'] ?? 'zorza-0.6.0');
+  const directory = join(root, 'bench/.runs', values.name, 'qualification');
+  const rows = qualificationRows(root, values.name, baseline);
+  const limit = Number(values.limit);
+  if (limit !== Infinity && (!Number.isSafeInteger(limit) || limit < 1)) throw new Error('--limit must be a positive number of rows.');
+  if (values.plan) {
+    console.log(JSON.stringify(rows, null, 2));
+    return;
+  }
+  if (!values['baseline-root']) throw new Error('Provide --baseline-root pointing to a clean v0.6.0 checkout.');
+  if (platform() !== 'darwin' || cpus()[0]?.model !== 'Apple M5') throw new Error('Run release timing on the Apple M5 Mac.');
+  function checkout(cwd: string): string {
+    if (command('git', ['status', '--porcelain', '--', 'src', 'shaders', 'bench', 'tools', 'test', 'examples', 'package.json',
+      'package-lock.json', ':(exclude)bench/.models', ':(exclude)bench/.vendor', ':(exclude)bench/.runs', ':(exclude)bench/.out'], cwd)) {
+      throw new Error(`Qualification requires clean benchmark and source inputs: ${cwd}`);
+    }
+    return command('git', ['rev-parse', 'HEAD'], cwd);
+  }
+  const revision = checkout(root), baselineRevision = checkout(baseline);
+  if (baselineRevision !== command('git', ['rev-parse', 'v0.6.0^{commit}'])) throw new Error('--baseline-root does not contain v0.6.0.');
+  const vendor = join(root, 'bench/.vendor');
+  const ktx = process.env.KTX ?? 'ktx';
+  const pins = {
+    revision, baselineRevision, node: process.version, arch: process.arch, os: release(), host: hostname(),
+    chrome: CHROME, chromeVersion: command(CHROME, ['--version']), chromeFlags: CHROME_FLAGS, chromeHeadless: CHROME_HEADLESS,
+    vendorLock: sha(join(vendor, 'package-lock.json')), vendors: sha(join(vendor, 'versions.json')),
+    ktx, ktxVersion: command(ktx, ['--version']), rows,
+  };
+  await runQualification(rows, directory, pins, limit, () => {
+    if (checkout(root) !== revision || checkout(baseline) !== baselineRevision) throw new Error('Checkout changed during qualification.');
+  }, async (argv, log) => {
+    const fd = openSync(log, 'w');
+    try {
+      return await new Promise<number>((resolveCode, reject) => {
+        const child = spawn(process.execPath, argv, { cwd: root, stdio: ['ignore', fd, fd] });
+        child.once('error', reject);
+        child.once('close', (status) => resolveCode(status ?? 1));
+      });
+    } finally { closeSync(fd); }
+  }, join(root, 'bench/.runs/qualification.active.lock'));
+}
+
+export async function runQualification(
+  rows: QualificationRow[], directory: string, pins: Record<string, unknown>, limit: number,
+  verify: () => void, launch: (args: string[], log: string) => Promise<number>,
+  lock = join(directory, 'active.lock'),
+): Promise<void> {
+  await mkdir(directory, { recursive: true });
+  try {
+    await writeFile(lock, `${process.pid}\n`, { flag: 'wx' });
+  } catch {
+    throw new Error(`Queue is locked at ${lock}. Remove a stale lock only after its process and browser have exited.`);
+  }
+  try {
+    const stateFile = join(directory, 'progress.json');
+    const progress: Progress = existsSync(stateFile) ? JSON.parse(await readFile(stateFile, 'utf8')) : { pins, completed: {} };
+    if (JSON.stringify(progress.pins) !== JSON.stringify(pins)) throw new Error('Queue inputs changed. Restore them or use a new --name.');
+    for (const row of rows) {
+      const completed = progress.completed[row.id];
+      if (completed && Object.entries(completed.files).some(([file, hash]) => !existsSync(file) || sha(file) !== hash)) {
+        throw new Error(`Recorded evidence changed for ${row.id}.`);
+      }
+    }
+    async function save(): Promise<void> {
+      const next = join(directory, 'progress.next.json');
+      await writeFile(next, JSON.stringify(progress, null, 2) + '\n');
+      await rename(next, stateFile);
+    }
+    await save();
+    let remaining = limit;
+    for (const row of rows) {
+      if (progress.completed[row.id]) continue;
+      if (remaining-- === 0) break;
+      verify();
+      if (row.id === 'r1' && rows.slice(0, rows.indexOf(row)).some(part => progress.completed[part.id]?.collection !== 'complete')) {
+        throw new Error('The 3D calibration requires every R1 part.');
+      }
+      const attempt = new Date().toISOString().replaceAll(/[:.]/g, '-');
+      const log = join(directory, `${row.id}-${attempt}.log`);
+      const nested = row.args[0] === 'tools/bench.ts';
+      const previous = nested ? dirname(row.report) : row.report;
+      let resume: string[] = [];
+      if (existsSync(previous)) {
+        const archive = `${previous}-${attempt}`;
+        if (!nested && row.kind === 'feature') {
+          const earlier = JSON.parse(await readFile(previous, 'utf8'));
+          if (earlier.aaProtocol === 'independent-cd' && /Timing launch stayed dirty|machine did not become quiet/.test(earlier.stopped ?? '')) {
+            resume = ['--resume', archive];
+          }
+        }
+        await rename(previous, archive);
+      }
+      console.log(`Starting ${row.id} · ${log}`);
+      const code = await launch([...row.args, ...resume], log);
+      const report = existsSync(row.report) ? JSON.parse(await readFile(row.report, 'utf8')) : undefined;
+      const evidence = disposition(row, code, report);
+      if (!evidence) {
+        throw new Error(`${row.id} stopped before a complete result. See ${log} and rerun the same command to continue.`);
+      }
+      const files = [row.report];
+      if (nested && !row.args.includes('--merge')) files.push(join(dirname(row.report), 'raw/runs.json'));
+      if (row.kind === 'calibration') {
+        const path = join(dirname(row.report), 'gate-margins.json');
+        const margins = JSON.parse(await readFile(path, 'utf8'));
+        files.push(path);
+        if (margins.aaProtocol !== 'independent-cd' || !margins.validated) throw new Error('R1 did not validate independent A/A margins.');
+      }
+      progress.completed[row.id] = { ...evidence, files: Object.fromEntries(files.map(file => [file, sha(file)])) };
+      await save();
+      console.log(`${row.id}: ${evidence.collection}, ${evidence.eligibility}, ${evidence.verdict}`);
+    }
+    const completed = Object.values(progress.completed);
+    console.log(`${completed.length}/${rows.length} rows recorded, ${completed.filter(row => row.verdict === 'hold').length} held`);
+  } finally {
+    await rm(lock);
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  void main().catch(error => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  });
+}

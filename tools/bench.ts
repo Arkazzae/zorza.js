@@ -82,7 +82,7 @@ const PHYSICS_BUNDLES = ['rapier', 'rapier-simd', 'havok', 'jolt', 'cannon', 'en
  */
 const QUALITY_BUNDLES = ['three-webgpu', 'babylon-webgpu', 'three-webgl'];
 const isStreamScene = (value: string): boolean => value.split(':')[0] === 'stream';
-const AA_ENGINES = ['zorza-aa1', 'zorza-aa2'];
+const AA_ENGINES = ['zorza-aa1', 'zorza-aa2', 'zorza-aa3'];
 
 let engineTrees = new Map<string, BenchTree>();
 const treeOf = (engine: string): BenchTree | undefined => engineTrees.get(engine.split(':')[0]);
@@ -185,6 +185,10 @@ function dirtyReasons(r: Run, best: Best): string[] {
   const m = r.machine ?? {};
   if (m.foreignCpu && m.foreignCpu.cores > CLEAN.foreignCores) out.push(`other processes used ${m.foreignCpu.cores} CPU cores (${m.foreignCpu.top.slice(0, 3).map((t: { command: string; cores: number }) => `${t.command} ${t.cores}`).join(', ')})`);
   if (m.idleGpuPercent !== null && m.idleGpuPercent !== undefined && m.idleGpuPercent > CLEAN.idleGpu) out.push(`GPU ${m.idleGpuPercent} % busy before the launch`);
+  if (r.strictReference && process.platform === 'darwin'
+    && (!Number.isFinite(m.idleGpuPercent ?? NaN) || !Number.isFinite(m.foreignCpu?.cores ?? NaN))) {
+    out.push('missing Mac idle GPU or foreign CPU telemetry');
+  }
   if (m.limits) out.push(`power: ${m.limits}`);
   if (m.linux) out.push(...linuxDirtyReasons(m.linux));
   const streamWindow = r.streaming?.window;

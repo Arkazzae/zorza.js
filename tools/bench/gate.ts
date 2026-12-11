@@ -73,9 +73,9 @@ function cleanLaunches(runs: readonly GateRun[], phase: GatePhase): Map<number, 
 }
 
 export function collectPairedRatios(
-  group: GateGroup, comparison: string, phase: GatePhase, read: ReadMeasurement, repetitions: GateRepetitions | 1,
+  group: GateGroup, comparison: string, phase: GatePhase, read: ReadMeasurement, repetitions: GateRepetitions | 1, baseline = 'zorza',
 ): number[] {
-  const zorza = cleanLaunches(group.rows.get('zorza') ?? [], phase);
+  const zorza = cleanLaunches(group.rows.get(baseline) ?? [], phase);
   const other = cleanLaunches(group.rows.get(comparison) ?? [], phase);
   const ratios: number[] = [];
   for (let rep = 0; rep < repetitions; rep++) {
@@ -171,6 +171,7 @@ export interface GateCell extends PairedVerdict {
 export interface GateMargins {
   version: 1;
   calibrationRun: string;
+  aaProtocol?: 'independent-cd' | 'shared-a';
   validated: boolean;
   margins: { scene: string; metric: string; margin: number }[];
 }
@@ -186,7 +187,7 @@ export interface GateReport {
 export type SelectMetrics = (group: GateGroup, comparison: string) => readonly GateMetric[];
 // zorza-webgl2 is Zorza on forced WebGL 2, not a competitor: the WebGPU gate leaves it out (its own comparison is
 // against the parity-passing WebGL rows, plan-0.6.0's release checks).
-const CONTROL_ENGINES = new Set(['null', 'zorza', 'zorza-aa1', 'zorza-aa2', 'zorza-webgl2']);
+const CONTROL_ENGINES = new Set(['null', 'zorza', 'zorza-aa1', 'zorza-aa2', 'zorza-aa3', 'zorza-webgl2']);
 
 export function metricsFor(group: GateGroup, comparison: string): readonly GateMetric[] {
   if (group.scene === 'load' || group.scene.startsWith('load:')) return [LOAD_METRIC];
@@ -283,6 +284,7 @@ export function calibrateGateMargins(runs: readonly GateRun[], calibrationRun: s
   report: GateReport; margins: GateMargins;
 } {
   const groups = groupGateRuns(runs);
+  const usesIndependentControls = groups.some(group => group.rows.has('zorza-aa3'));
   const required = new Map<string, { scene: string; metric: string; ratios: number[] }>();
   const fixed = new Map<string, GateMargins['margins'][number]>();
   const controls: { group: GateGroup; metric: GateMetric }[] = [];
@@ -310,14 +312,21 @@ export function calibrateGateMargins(runs: readonly GateRun[], calibrationRun: s
     fixed.set(key, { scene, metric, margin });
   }
   const cells = controls.map(({ group, metric }) => {
-    const cell = judgeCell(group, 'zorza-aa2', metric, fixed.get(marginKey(group.scene, metric.id))?.margin ?? null, 5);
-    return { ...cell, passed: metric.phase === 'bundle' ? cell.medianRatio === 1 : cell.verdict === 'tie' };
+    const margin = fixed.get(marginKey(group.scene, metric.id))?.margin ?? null;
+    const cell = judgeCell(group, 'zorza-aa2', metric, margin, 5);
+    if (!usesIndependentControls) {
+      return { ...cell, passed: metric.phase === 'bundle' ? cell.medianRatio === 1 : cell.verdict === 'tie' };
+    }
+    const ratios = collectPairedRatios(group, 'zorza-aa3', metric.phase, metric.read, metric.phase === 'bundle' ? 1 : 5, 'zorza-aa2');
+    const verdict = metric.phase === 'bundle' ? judgeBundle(ratios, margin) : judgePairedRatios(ratios, margin, 5);
+    return { ...cell, ...verdict, engine: 'zorza-aa3',
+      passed: metric.phase === 'bundle' ? verdict.medianRatio === 1 : validatedControlMargin(margin, verdict) !== null };
   });
   const total = cells.length, ties = cells.filter(cell => cell.passed).length;
   const validation = { ties, total, tieRate: total === 0 ? 0 : ties / total };
   incomplete ||= total === 0 || cells.some(cell => cell.verdict === 'incomplete');
   const validated = !incomplete && validation.tieRate >= 0.95 && cells.every(cell => cell.scene !== 'bundle' || cell.passed);
-  const margins: GateMargins = { version: 1, calibrationRun, validated, margins: [...fixed.values()] };
+  const margins: GateMargins = { version: 1, calibrationRun, aaProtocol: usesIndependentControls ? 'independent-cd' : 'shared-a', validated, margins: [...fixed.values()] };
   return { margins, report: { mode: 'calibrate', status: incomplete ? 'incomplete' : margins.validated ? 'pass' : 'fail', cells, validation } };
 }
 

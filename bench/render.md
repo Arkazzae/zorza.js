@@ -254,13 +254,15 @@ Bundle sizes are deterministic. Each compressor compares one pair of byte counts
 
 ### Collecting the macOS release data
 
+For 0.7.0, use the [resumable M5 qualification queue](qualification-070.md) to keep clean scene groups and their evidence together across sessions.
+
 R1, R2 and F2 use the same [20-entry macOS render manifest](../tools/bench/gate.ts). It includes the standard frame scenes, the qualified additions, both cold-load scenes and the bundle measurement. `--macos-release` selects the manifest for capture. The macOS release gate selects it by default. Physics timing uses the [separate physics suite](physics/README.md).
 
 Three.js WebGL is included in `lights500`. Its standard material reads the 500 moving point lights from data textures and passed all three 1080p frames against both references. The timed row still needs both release resolutions. [Lights and fog recheck](results/release-050-gl-fog-lights-look-parity.json)
 
 S5 `particles` enters the manifest after 36/36 comparisons using rendered opaque depth. S1 `shadows` and native S6 `post` still have reference image differences above tolerance. Shared S6 passes its separate WebGPU image check. S9 is a separate 720p low-tier diagnostic. S13 `glass` has a separate G6 cost run and unresolved full-scene reference images. S14 `aurora` depends on the analytic sky. [Scene status and capture records](../docs/development/plan-0.5.0.md#s-new-benchmark-scenes-s1s15)
 
-For the full comparison, run the phases in order on the release Mac. Prepare the vendor packages and KTX2 tool as described under [cold load](#gpu-heap-and-load-measurements). R1 adds `zorza-aa1` and `zorza-aa2` to `zorza` and writes `bench/.runs/r1/render/gate-margins.json`. R2 uses the default comparison rows, including `null` and Babylon WebGPU FAST. F2 adds `zorza-aa2` to the comparison rows and reads the validated R1 margins.
+For the full comparison, run the phases in order on the release Mac. Prepare the vendor packages and KTX2 tool as described under [cold load](#gpu-heap-and-load-measurements). R1 adds `zorza-aa1`, `zorza-aa2` and `zorza-aa3` to `zorza`. It calibrates with `zorza` versus `zorza-aa1`, validates with the independent `zorza-aa2` versus `zorza-aa3` pair, and writes `bench/.runs/r1/render/gate-margins.json`. R2 uses the default comparison rows, including `null` and Babylon WebGPU FAST. F2 adds `zorza-aa2` to the comparison rows and reads the validated R1 margins.
 
 ```sh
 node tools/bench.ts --suite render --macos-release \
@@ -311,9 +313,9 @@ f2_engines=$(node --input-type=module -e '
 For each phase, run complete scene groups with its engine list. Keep the two resolutions, both frame modes, all repetitions and all required control rows together for each scene. The parts use plain render captures with the same census settings as the full commands. Bundle can be its own part and runs without Chrome. For example, split R1 into frame, cold and bundle parts, then grade them together.
 
 ```sh
-run_render_part r1-frames "$mac_frames" 5 --engines zorza,zorza-aa1,zorza-aa2
-run_render_part r1-cold load,load:ktx2 5 --engines zorza,zorza-aa1,zorza-aa2
-run_render_part r1-bundle bundle 5 --engines zorza,zorza-aa1,zorza-aa2
+run_render_part r1-frames "$mac_frames" 5 --engines zorza,zorza-aa1,zorza-aa2,zorza-aa3
+run_render_part r1-cold load,load:ktx2 5 --engines zorza,zorza-aa1,zorza-aa2,zorza-aa3
+run_render_part r1-bundle bundle 5 --engines zorza,zorza-aa1,zorza-aa2,zorza-aa3
 
 node tools/bench.ts --merge r1-frames,r1-cold,r1-bundle \
   --strict --gate calibrate --gate-platform darwin --out r1
