@@ -85,8 +85,8 @@ const clonePool = (p: ArenaPool): ArenaPool => ({
 
 /**
  * The meshes `plan` adds, each written into a vertex range and an index range of the arena's pages (arena-pages.ts),
- * and the ranges of the added meshes it releases given back. Writes go to ranges no frame draws from; a page a
- * range needs is made in `mem`.
+ * and the ranges of the added meshes it releases or replaces held for the publish point. Writes go to ranges no frame
+ * draws from; a page a range needs is made in `mem`.
  */
 async function prepareMeshes(
   r: Renderer, scene: RenderScene, plan: EditPlan, mem: GpuMemory, materials: PreparedMaterials | null, contentOf: (slot: number) => number,
@@ -94,11 +94,11 @@ async function prepareMeshes(
   const edits = scene.edits;
   const { first, descs } = plan.addMeshes;
   const vertexPools = edits === null ? [] : edits.vertexPools.map(clonePool), indexPools = edits === null ? [] : edits.indexPools.map(clonePool);
-  const opened: { vertex: boolean; slot: number; buffer: GPUBuffer }[] = [], emptied: { vertex: boolean; slot: number }[] = [];
+  const opened: { vertex: boolean; slot: number; buffer: GPUBuffer }[] = [], held: PreparedMeshes['held'][number][] = [];
   const ranges: { vertex: ArenaRange; index: ArenaRange }[] = [];
   if (edits === null) {
     return {
-      first, descs, tables: null, ranges, vertexPools, indexPools, opened, emptied, arena: scene.arena, vertexPages: [], indexPages: [], indices: [],
+      first, descs, tables: null, ranges, vertexPools, indexPools, opened, held, arena: scene.arena, vertexPages: [], indexPages: [], indices: [],
       free: { meshes: [], rows: [] }, replaced: [],
     };
   }
@@ -108,12 +108,13 @@ async function prepareMeshes(
     // A mesh of the build keeps its bytes in page 0, which never shrinks.
     if (at === undefined) continue;
     const layout = scene.arena.meshLayout[edits.meshArena[index]], format = scene.arena.geometry.indexFormat[scene.arena.firstGeometry[edits.meshArena[index]]];
-    if (freeRange(vertexPools[layout], at.vertex)) emptied.push({ vertex: true, slot: at.vertex.page * 2 + layout });
-    if (freeRange(indexPools[format], at.index)) emptied.push({ vertex: false, slot: at.index.page * 2 + format });
+    // Statics this edit removes may still draw it until it publishes.
+    held.push({ vertex: true, pool: layout, range: at.vertex }, { vertex: false, pool: format, range: at.index });
   }
   const pages = { vertexPools, indexPools, opened, vertexPages: [...edits.vertexPages], indexPages: [...edits.indexPages] };
   // Replacements: the new bytes in ranges of their own, and the same arena index and rows rewritten (a replacement
-  // keeps the submesh count); the ranges of a mesh an edit placed are given back, a build mesh's stay in page 0.
+  // keeps the submesh count); the ranges of a mesh an edit placed are given back at the publish point (the frames before
+  // it draw the old mesh from them), a build mesh's stay in page 0.
   let base = scene.arena;
   const replaced: { index: number; arena: number; desc: MeshDesc; ranges: { vertex: ArenaRange; index: ArenaRange } }[] = [];
   const count = materials?.grown?.count ?? scene.materials.count;
@@ -132,8 +133,7 @@ async function prepareMeshes(
     const old = edits.meshRanges[index];
     if (old !== undefined) {
       const layout = base.meshLayout[a], format = base.geometry.indexFormat[base.firstGeometry[a]];
-      if (freeRange(vertexPools[layout], old.vertex)) emptied.push({ vertex: true, slot: old.vertex.page * 2 + layout });
-      if (freeRange(indexPools[format], old.index)) emptied.push({ vertex: false, slot: old.index.page * 2 + format });
+      held.push({ vertex: true, pool: layout, range: old.vertex }, { vertex: false, pool: format, range: old.index });
     }
     const t = buildMeshArena([desc], count).tables;
     padMeshBounds(t, edits.boundsPad);
@@ -142,7 +142,7 @@ async function prepareMeshes(
     base = replaceInArena(base, t, a);
     replaced.push({ index, arena: a, desc, ranges: at });
   }
-  if (descs.length === 0) return { first, descs, tables: null, ranges, vertexPools, indexPools, opened, emptied, free, replaced, ...arenaAfter(scene, base, null, opened, emptied, free) };
+  if (descs.length === 0) return { first, descs, tables: null, ranges, vertexPools, indexPools, opened, held, free, replaced, ...arenaAfter(scene, base, null, opened, free) };
   descs.forEach((m, k) => {
     const why = m.morph !== undefined ? 'has morph targets' : m.secondaryUv !== undefined ? 'has a secondary UV set'
       : (m.attributes?.length ?? 0) > 0 ? 'has vertex attributes of its own' : null;
@@ -181,24 +181,22 @@ async function prepareMeshes(
     ranges.push(at);
     moveMeshRows(tables, k, m, at);
   });
-  const after = arenaAfter(scene, base, tables, opened, emptied, free);
+  const after = arenaAfter(scene, base, tables, opened, free);
   // The sort keys hold a row in KEY_GEOMETRY_BITS: rows released meshes gave back are taken first.
   const rows = after.arena.geometry.count;
   if (rows > 1 << KEY_GEOMETRY_BITS) fail(`scene edit: ${rows} geometry rows, past the ${1 << KEY_GEOMETRY_BITS} a scene draws`);
-  return { first, descs, tables, ranges, vertexPools, indexPools, opened, emptied, free, replaced, ...after };
+  return { first, descs, tables, ranges, vertexPools, indexPools, opened, held, free, replaced, ...after };
 }
 
 /**
  * `base` (the scene's arena with this edit's replacements) with `t` (the added meshes' tables, moved to their ranges)
- * placed in it, at entries `free` gives back first (placeInArena), and the page arrays after.
+ * placed in it, at entries `free` gives back first (placeInArena), and the page arrays after. No page empties during
+ * a prepare (its ranges are held until the publish point), so a page this edit opens takes a slot no live page holds.
  */
 function arenaAfter(
-  scene: RenderScene, base: MeshArena<GPUBuffer>, t: MeshArena<never> | null, opened: PreparedMeshes['opened'], emptied: PreparedMeshes['emptied'],
-  free: ArenaFree,
+  scene: RenderScene, base: MeshArena<GPUBuffer>, t: MeshArena<never> | null, opened: PreparedMeshes['opened'], free: ArenaFree,
 ): Pick<PreparedMeshes, 'arena' | 'vertexPages' | 'indexPages' | 'indices'> {
   const edits = scene.edits!, vertexPages = [...edits.vertexPages], indexPages = [...edits.indexPages];
-  // Emptied first: a page this edit empties and then opens again at the same slot holds the new buffer.
-  for (const e of emptied) (e.vertex ? vertexPages : indexPages)[e.slot] = null;
   for (const o of opened) (o.vertex ? vertexPages : indexPages)[o.slot] = o.buffer;
   if (t === null) return { arena: base, vertexPages, indexPages, indices: [] };
   return { ...placeInArena(base, t, free), vertexPages, indexPages };
@@ -216,10 +214,17 @@ function publishMeshes(scene: RenderScene, m: PreparedMeshes): void {
   if (edits === null) return;
   edits.vertexPools.splice(0, edits.vertexPools.length, ...m.vertexPools);
   edits.indexPools.splice(0, edits.indexPools.length, ...m.indexPools);
-  for (const e of m.emptied) release(scene.mem, (e.vertex ? edits.vertexPages : edits.indexPages)[e.slot] ?? null);
   // The page arrays as the prepare left them, in the arrays every DrawResources holds.
   edits.vertexPages.splice(0, edits.vertexPages.length, ...m.vertexPages);
   edits.indexPages.splice(0, edits.indexPages.length, ...m.indexPages);
+  // The ranges it gave back, free from now on: the frames before this point drew from them, the frames after draw what
+  // replaces them. A page they leave empty goes; the last submitted frame may still read it, which WebGPU allows.
+  for (const h of m.held) {
+    if (!freeRange((h.vertex ? edits.vertexPools : edits.indexPools)[h.pool], h.range)) continue;
+    const pages = h.vertex ? edits.vertexPages : edits.indexPages, slot = h.range.page * 2 + h.pool;
+    release(scene.mem, pages[slot] ?? null);
+    pages[slot] = null;
+  }
   const t = m.tables, a = scene.arena as Mutable<MeshArena<GPUBuffer>>, base = a.submeshCount.length;
   edits.arenaFree.meshes.splice(0, edits.arenaFree.meshes.length, ...m.free.meshes);
   edits.arenaFree.rows.splice(0, edits.arenaFree.rows.length, ...m.free.rows);
@@ -418,8 +423,23 @@ function contentMaterial(scene: RenderScene, plan: EditPlan, m: PreparedMaterial
   };
 }
 
-/** The load phase: uploads what `plan` adds. Rejects after freeing what it made. */
-export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: EditPlan): Promise<WebGpuPreparedEdit> {
+/** Each scene's last prepare, settled to nothing: the next one waits for it (prepareSceneEdit). */
+const lastPrepare = new WeakMap<RenderScene, Promise<void>>();
+
+/**
+ * The load phase: uploads what `plan` adds. Rejects after freeing what it made. One prepare of a scene runs at a time:
+ * an edit aborted while it prepares is discarded only when its prepare settles, and the queue moves on at once, so the
+ * next prepare waits for it here. Both write into ranges the scene's pools hold free, and the one still running could
+ * otherwise write into a range the next one took, and published by then.
+ */
+export function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: EditPlan): Promise<WebGpuPreparedEdit> {
+  const before = lastPrepare.get(scene);
+  const now = before === undefined ? prepareNow(r, scene, plan) : before.then(() => prepareNow(r, scene, plan));
+  lastPrepare.set(scene, now.then(() => {}, () => {}));
+  return now;
+}
+
+async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Promise<WebGpuPreparedEdit> {
   checkApplied(plan, WEBGPU_EDIT_FIELDS, 'WebGPU');
   // An impostor it adds draws only on an impostor quad, as at createScene (impostor-checks.ts).
   if (scene.edits != null) {

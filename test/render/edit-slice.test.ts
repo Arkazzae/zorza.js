@@ -9,6 +9,7 @@ import { createEngine, type Scene } from '../../src/engine.ts';
 import type { MeshDesc, StaticInstanceDesc } from '../../src/render/content-types.ts';
 import type { RenderScene } from '../../src/render/renderer.ts';
 import { createEditSlicer } from '../../src/render/edit-slice.ts';
+import { poolBytes } from '../../src/render/arena-pages.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
 test('the slicer: a slice ends once it has run its budget, the task yields, and the next unit starts a new one', async () => {
@@ -74,6 +75,111 @@ async function addAll(budgetMs: number): Promise<{ report: { slices: number; lon
     fake.restore();
   }
 }
+
+/** 200 meshes of their own, each placed once (so merged), two to a chunk over the same 100 chunks, one of group 1 and one of 2. */
+const OWN_MESHES = Array.from({ length: 200 }, (_, k) => quad(`own${k}`));
+const ownStatics = (first: number): StaticInstanceDesc[] => OWN_MESHES.map((_, k) => ({
+  mesh: first + k, position: [(k % 10) * 16 + (k < 100 ? 1 : 4), 0, (Math.floor(k / 10) % 10) * 16 + 1], group: k < 100 ? 1 : 2,
+}));
+
+type Write = { buffer: object; offset: number; bytes: number; gap: number };
+type Live = { buffer: object; start: number; end: number };
+
+/**
+ * The byte ranges the scene's chunks draw from the arena's pages (the merged meshes an edit wrote for them) and those
+ * of the meshes edits placed, with the buffer each is in.
+ */
+function liveRanges(gpu: RenderScene): Live[] {
+  const edits = gpu.edits!, out: Live[] = [];
+  const page = (vertex: boolean, slot: number): object =>
+    (slot < 2 ? (vertex ? gpu.arena.vertexBuffers : gpu.arena.indexBuffers)[slot] : (vertex ? edits.vertexPages : edits.indexPages)[slot]) as object;
+  const add = (vertex: boolean, slot: number, r: { offset: number; size: number }): void => { out.push({ buffer: page(vertex, slot), start: r.offset, end: r.offset + r.size }); };
+  for (const merged of edits.statics.chunkMerged) {
+    for (const m of merged ?? []) { add(true, m.vertex.page * 2 + m.layout, m.vertex); add(false, m.index.page * 2 + m.format, m.index); }
+  }
+  edits.meshRanges.forEach((r, content) => {
+    if (r === undefined) return;
+    const a = edits.meshArena[content], row = gpu.arena.firstGeometry[a];
+    add(true, gpu.arena.geometry.vertexSlot[row], r.vertex); add(false, gpu.arena.geometry.indexSlot[row], r.index);
+  });
+  return out;
+}
+
+/** Records every queue.writeBuffer of the fake device into `writes`: buffer, offset, bytes and the gap between frames it fell in. */
+function trackWrites(fake: ReturnType<typeof installFakeWebGpu>, writes: Write[], gap: () => number): void {
+  const queue = fake.device()!.queue as unknown as { writeBuffer(...a: unknown[]): void };
+  const write = queue.writeBuffer.bind(queue);
+  queue.writeBuffer = (buffer, offset, data, _dataOffset, size) => {
+    const d = data as ArrayBufferView | ArrayBuffer;
+    const bytes = size !== undefined ? (size as number) * (ArrayBuffer.isView(d) ? (d as Uint8Array).BYTES_PER_ELEMENT : 1) : d.byteLength;
+    writes.push({ buffer: buffer as object, offset: offset as number, bytes, gap: gap() });
+    write(buffer, offset, data, _dataOffset, size);
+  };
+}
+
+/** Bytes in use in the scene's vertex and index pools. */
+const used = (gpu: RenderScene): number => [...gpu.edits!.vertexPools, ...gpu.edits!.indexPools].reduce((n, p) => n + poolBytes(p).used, 0);
+
+test('webgpu: a second sliced edit writes no byte a live chunk still draws, and frees the chunks\' old ranges when it publishes', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const scene: Scene = await engine.createScene({ meshes: MESHES, materials: MATERIALS, statics: [{ mesh: 0 }] }, { editable: true });
+    const gpu = scene.internal, camera = engine.createCamera();
+    let t = 0, gaps = 0;
+    /** Commits an edit and draws a frame a task until it settles; `abortAfter` frames in, it is aborted. */
+    const run = async (stage: (e: ReturnType<Scene['edit']>) => void, budgetMs: number, abortAfter = Infinity) => {
+      const edit = scene.edit();
+      stage(edit);
+      const done = edit.commit({ budgetMs });
+      let settled = false, frames = 0;
+      done.then(() => { settled = true; }, () => { settled = true; });
+      for (; !settled && frames < 4000; frames++) {
+        if (frames === abortAfter) edit.abort();
+        await new Promise((r) => setImmediate(r));
+        engine.frame(scene, camera, t += 16);
+        gaps++;
+      }
+      return { done, frames };
+    };
+    // Edit 1: 200 statics of their own meshes, merged two to a chunk into the pages.
+    const first = MESHES.length;
+    await (await run((e) => { e.addMeshes(OWN_MESHES); e.addStatics(ownStatics(first)); }, 1e6)).done;
+    const live = liveRanges(gpu);
+    assert.ok(gpu.edits!.statics.chunkMerged.filter((m) => (m?.length ?? 0) > 0).length >= 100, 'every chunk draws a merged mesh from the pages');
+    const pools = JSON.stringify([gpu.edits!.vertexPools, gpu.edits!.indexPools]);
+    const writes: Write[] = [];
+    trackWrites(fake, writes, () => gaps);
+    const hits = (): Write[] => writes.filter((w) => live.some((l) => l.buffer === w.buffer && w.offset < l.end && w.offset + w.bytes > l.start));
+    // Edit 2, abandoned: it removes group 2 in slices of a tiny budget, and is aborted while frames draw among them.
+    const aborted = await run((e) => e.removeStatics(2), 1e-3, 10);
+    await assert.rejects(aborted.done);
+    assert.ok(writes.length > 0, 'the prepare wrote merged meshes before it was discarded');
+    assert.deepEqual(hits(), [], 'into ranges no live chunk draws');
+    assert.equal(JSON.stringify([gpu.edits!.vertexPools, gpu.edits!.indexPools]), pools, 'the scene\'s pools as they were: the chunks\' ranges still taken');
+    // Edit 2 again: every chunk planned and recorded again with the static left, frames drawn among its slices.
+    writes.length = 0;
+    const again = await run((e) => e.removeStatics(2), 1e-3);
+    const report = await again.done;
+    assert.ok(report.slices > 50 && again.frames > 50, `${report.slices} slices, ${again.frames} frames`);
+    assert.ok(writes.length > 0);
+    assert.deepEqual(hits(), [], 'no byte a live chunk draws was written before the edit published');
+    // The aborted prepare went on until it settled, and the next waited for it: one chunk's bytes between two frames,
+    // never two prepares' (which would write into the same free ranges, one of them for a chunk about to publish).
+    const pageWrites = new Map<number, number>();
+    for (const w of writes) if (/^(vertices|indices)\.page/.test((w.buffer as { label: string }).label)) pageWrites.set(w.gap, (pageWrites.get(w.gap) ?? 0) + 1);
+    assert.ok(Math.max(...pageWrites.values()) <= 2, `page writes between two frames: ${[...pageWrites.values()].join()}`);
+    // At the publish point the old merged meshes were freed: what the pools hold in use is what draws now, besides page 0.
+    const page0 = [...gpu.edits!.vertexPools, ...gpu.edits!.indexPools].reduce((n, p) => n + (p.pages[0]?.size ?? 0), 0);
+    assert.equal(used(gpu), page0 + liveRanges(gpu).reduce((n, l) => n + l.end - l.start, 0));
+    engine.frame(scene, camera, t += 16);
+    assert.equal(engine.stats.lateCompiles, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
 
 test('webgpu: an edit of statics over 100 chunks prepares in slices of its budget, frames drawn between them, and publishes the same chunks', async () => {
   const whole = await addAll(1e6), sliced = await addAll(1e-3);

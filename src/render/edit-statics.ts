@@ -15,7 +15,7 @@ import type { EditSlicer } from './edit-slice.ts';
 import { fail } from '../core/assert.ts';
 import { release, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
 import type { EditPlan } from '../scene/edit-plan.ts';
-import { freeRange, type ArenaRange } from './arena-pages.ts';
+import type { ArenaRange } from './arena-pages.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import type { MeshDesc } from './content-types.ts';
 import { prepareBundleBatches } from './forward-pass.ts';
@@ -99,10 +99,10 @@ export async function prepareStatics(
     // A chunk is a unit of work: past the slice's budget the task yields first, so a frame can run (edit-slice.ts).
     const due = slicer?.next();
     if (due !== undefined) await due;
-    // The merged meshes this chunk had from an earlier edit: given back.
+    // The merged meshes this chunk had from an earlier edit: given back at the publish point. The chunk draws them in
+    // every frame until then, frames this prepare's slices let run among them, so no write of this edit may land there.
     for (const old of st.chunkMerged[c] ?? []) {
-      if (freeRange(meshes.vertexPools[old.layout], old.vertex)) meshes.emptied.push({ vertex: true, slot: old.vertex.page * 2 + old.layout });
-      if (freeRange(meshes.indexPools[old.format], old.index)) meshes.emptied.push({ vertex: false, slot: old.index.page * 2 + old.format });
+      meshes.held.push({ vertex: true, pool: old.layout, range: old.vertex }, { vertex: false, pool: old.format, range: old.index });
     }
     const { statics, plan: alone } = planChunk(chunks, c, content, st.chunkSize, st.merge, mergeable, noCast);
     if (statics.length === 0) { recorded.push({ chunk: c, world: null, objects: [], merged: [] }); continue; }

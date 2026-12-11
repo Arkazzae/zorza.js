@@ -118,6 +118,54 @@ test('webgl2: meshes past a full vertex buffer go into a larger one at the publi
   engine.destroy();
 });
 
+test('webgl2: an edit discarded after its prepare leaves the bytes the draws read; the replaced range is freed only at the publish point', async () => {
+  const { fake, engine } = await start();
+  const scene = await engine.createScene(content(), { editable: true });
+  const gl = scene.internal as unknown as GlRenderScene, clock = { t: 0 }, camera = engine.createCamera();
+  let a = -1;
+  await publish(engine, scene, (e) => { a = e.addMeshes([quad('a', 3)]); }, clock);
+  scene.spawn(a);
+  engine.frame(scene, camera, clock.t += 16);
+  // Where the live mesh's vertices are: its row's base vertex in its layout's buffer.
+  const at = gl.meshArena![a], row = gl.arena.firstGeometry[at], mesh = quad('a', 3);
+  const stride = mesh.vertices.byteLength / mesh.vertexCount, buffer = gl.arena.vertexBuffers[gl.arena.geometry.layout[row]]!.handle;
+  const first = gl.arena.geometry.baseVertex[row] * stride, end = first + mesh.vertices.byteLength;
+  /** bufferSubData calls since `from` into the live mesh's vertex bytes. */
+  const hits = (from: number): number[] => {
+    let bound: unknown = null;
+    const out: number[] = [];
+    for (const c of fake.calls.slice(from)) {
+      if (c[0] === 'bindBuffer' && c[1] === fake.gl.ARRAY_BUFFER) bound = c[2];
+      if (c[0] === 'bufferSubData' && c[1] === fake.gl.ARRAY_BUFFER && bound === buffer) {
+        const offset = c[2] as number, bytes = (c[3] as ArrayBufferView).byteLength;
+        if (offset < end && offset + bytes > first) out.push(offset);
+      }
+    }
+    return out;
+  };
+  // A replacement of the same size, prepared and then aborted before a frame publishes it.
+  let from = fake.calls.length;
+  const edit = scene.edit();
+  edit.replaceMesh(a, quad('a', 5));
+  const done = edit.commit();
+  for (let k = 0; k < 20 && edit.state !== 'ready'; k++) await new Promise((r) => setImmediate(r));
+  assert.equal(edit.state, 'ready');
+  assert.ok(fake.named('bufferSubData').length > 0);
+  edit.abort();
+  await assert.rejects(done, /aborted/);
+  assert.deepEqual(hits(from), [], 'the replacement went into bytes no draw reads');
+  engine.frame(scene, camera, clock.t += 16);
+  // Published: the same, and its old range is free for the mesh after it, which takes it.
+  from = fake.calls.length;
+  await publish(engine, scene, (e) => e.replaceMesh(a, quad('a', 5)), clock);
+  assert.deepEqual(hits(from), []);
+  const b = (await (async () => { let n = -1; await publish(engine, scene, (e) => { n = e.addMeshes([quad('b', 7)]); }, clock); return n; })());
+  assert.equal(gl.arena.geometry.baseVertex[gl.arena.firstGeometry[gl.meshArena![b]]] * stride, first, 'the next mesh takes the range the replaced one gave back');
+  engine.frame(scene, camera, clock.t += 16);
+  assert.deepEqual(fake.misuse, []);
+  engine.destroy();
+});
+
 test('webgl2: the backend applies every field of RFC 22\'s plans', () => {
   assert.deepEqual([...GL_EDIT_FIELDS].sort(), [...WEBGPU_EDIT_FIELDS].sort());
 });

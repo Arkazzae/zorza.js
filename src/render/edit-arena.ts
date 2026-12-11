@@ -15,17 +15,22 @@ export interface PreparedMeshes {
   /** The arena tables of the added meshes alone (buildMeshArena), their rows moved to where their ranges are. */
   readonly tables: MeshArena<never> | null;
   readonly ranges: readonly { readonly vertex: ArenaRange; readonly index: ArenaRange }[];
-  /** The pools with this edit's ranges taken and released ones given back; the scene's until the edit publishes. */
+  /** Copies of the scene's pools with this edit's ranges taken; the scene's until the edit publishes. */
   readonly vertexPools: ArenaPool[];
   readonly indexPools: ArenaPool[];
   /** Pages this edit opened, by slot. */
   readonly opened: { readonly vertex: boolean; readonly slot: number; readonly buffer: GPUBuffer }[];
-  /** Pages the released meshes left empty, by slot. */
-  readonly emptied: { readonly vertex: boolean; readonly slot: number }[];
+  /**
+   * Ranges the edit gives back: the bytes of the meshes it releases and replaces, and the merged meshes of the chunks it
+   * records again. Frames go on drawing them until the edit publishes, so they stay taken in the prepare's pools (no
+   * write of this edit can land in them) and publishMeshes frees them, and releases a page they leave empty. A failed
+   * or discarded edit drops its copies of the pools, so the scene's keep them taken.
+   */
+  readonly held: { readonly vertex: boolean; readonly pool: number; readonly range: ArenaRange }[];
   /**
    * The arena as this edit leaves it: the scene's tables with the added meshes' joined on, and the page arrays with this
-   * edit's pages opened and emptied ones gone. What the rest of the prepare reads (a static of an added mesh), and what
-   * publish installs in the scene's arena and DrawResources.
+   * edit's pages opened. What the rest of the prepare reads (a static of an added mesh), and what publish installs in
+   * the scene's arena and DrawResources.
    */
   arena: MeshArena<GPUBuffer>;
   vertexPages: (GPUBuffer | null)[];
@@ -40,7 +45,8 @@ export interface PreparedMeshes {
 
 /**
  * Writes a mesh's vertices and indices into a vertex range and an index range of `state`'s pools, opening a page in
- * `mem` when none fits (listed in `state.opened`). The ranges are ones no frame draws from. Returns them.
+ * `mem` when none fits (listed in `state.opened`). The ranges are ones no frame draws from: the pools free a range a
+ * frame may still draw only at the publish point (PreparedMeshes.held). Returns them.
  */
 export function placeMeshBytes(
   r: Renderer, scene: RenderScene, state: Pick<PreparedMeshes, 'vertexPools' | 'indexPools' | 'opened' | 'vertexPages' | 'indexPages'>,

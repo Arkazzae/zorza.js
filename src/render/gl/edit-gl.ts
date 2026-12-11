@@ -246,8 +246,14 @@ interface GlPreparedMeshes {
   readonly arena: MeshArena<GlBuffer>;
   readonly indices: readonly number[];
   readonly ranges: readonly { readonly vertex: { offset: number; size: number }; readonly index: { offset: number; size: number } }[];
+  /** Copies of the scene's pools with this edit's ranges taken. */
   readonly vertexPools: GlPool[];
   readonly indexPools: GlPool[];
+  /**
+   * The ranges of the meshes it releases and replaces (by layout or format), freed at the publish point: until then the
+   * draws read them, and an edit discarded after its prepare (aborted, or a release taken up) leaves them as they were.
+   */
+  readonly held: { readonly vertex: boolean; readonly pool: number; readonly offset: number; readonly size: number }[];
   readonly free: ArenaFree;
   /** Buffers this edit made to hold more than the old ones (by layout, by format), or null where the old one is kept. */
   readonly vertexBuffers: (GlBuffer | null)[];
@@ -256,8 +262,22 @@ interface GlPreparedMeshes {
 
 const editsOf = (scene: GlRenderScene): GlEdits => sceneEdits.get(scene) ?? fail('scene edit: the scene keeps no build state (not created with SceneOptions.editable)');
 
-/** The load phase: uploads and compiles what `plan` adds. Rejects after freeing what it made. */
-export async function prepareGlEdit(scene: GlRenderScene, plan: EditPlan): Promise<GlPreparedEdit> {
+/** Each scene's last prepare, settled to nothing: the next one waits for it (prepareGlEdit). */
+const lastPrepare = new WeakMap<GlRenderScene, Promise<void>>();
+
+/**
+ * The load phase: uploads and compiles what `plan` adds. Rejects after freeing what it made. One prepare of a scene
+ * runs at a time: an edit aborted while it prepares is discarded only when its prepare settles, and the queue moves on
+ * at once, so the next prepare waits for it here; both write into free ranges of the same buffers.
+ */
+export function prepareGlEdit(scene: GlRenderScene, plan: EditPlan): Promise<GlPreparedEdit> {
+  const before = lastPrepare.get(scene);
+  const now = before === undefined ? prepareGlNow(scene, plan) : before.then(() => prepareGlNow(scene, plan));
+  lastPrepare.set(scene, now.then(() => {}, () => {}));
+  return now;
+}
+
+async function prepareGlNow(scene: GlRenderScene, plan: EditPlan): Promise<GlPreparedEdit> {
   checkApplied(plan, GL_EDIT_FIELDS, 'WebGL 2');
   const edits = editsOf(scene), host = edits.host;
   // An impostor it adds draws only on an impostor quad, as at createScene (impostor-checks.ts).
@@ -447,12 +467,15 @@ async function prepareGlMeshes(
   const copyPool = (p: GlPool): GlPool => ({ used: p.used, free: p.free.map((f) => ({ ...f })) });
   const vertexPools = edits.vertexPools.map(copyPool), indexPools = edits.indexPools.map(copyPool);
   const free: ArenaFree = { meshes: [...edits.arenaFree.meshes], rows: edits.arenaFree.rows.map((r) => ({ ...r })) };
-  // The released meshes an edit placed give their ranges back (a mesh of the build keeps its bytes).
+  // The released and replaced meshes an edit placed give their ranges back at the publish point (a mesh of the build
+  // keeps its bytes). Not here: a range freed now could take this edit's bytes, written below, while draws still read
+  // the old mesh there, and an edit discarded after its prepare would leave them so.
+  const held: GlPreparedMeshes['held'][number][] = [];
   const giveBack = (index: number): void => {
     const at = edits.meshRanges[index], a = edits.meshArena[index];
     if (at === undefined || a < 0) return;
-    freeRegion(vertexPools[arena.meshLayout[a]], at.vertex.offset, at.vertex.size);
-    freeRegion(indexPools[arena.geometry.indexFormat[arena.firstGeometry[a]]], at.index.offset, at.index.size);
+    held.push({ vertex: true, pool: arena.meshLayout[a], offset: at.vertex.offset, size: at.vertex.size },
+      { vertex: false, pool: arena.geometry.indexFormat[arena.firstGeometry[a]], offset: at.index.offset, size: at.index.size });
   };
   for (const index of plan.release.meshes) giveBack(index);
   // Submeshes' materials as slots; what an edit cannot add or replace yet, refused by name.
@@ -536,7 +559,7 @@ async function prepareGlMeshes(
   return {
     first, descs, arena: after, indices: placed.indices, ranges: ranges.map((r) => ({ vertex: r.vertex, index: r.index })),
     replaced: replacing.map((p, k) => ({ ...p, ranges: { vertex: replacedRanges[k].vertex, index: replacedRanges[k].index } })),
-    vertexPools, indexPools, free, vertexBuffers, indexBuffers,
+    vertexPools, indexPools, held, free, vertexBuffers, indexBuffers,
   };
 }
 
@@ -678,6 +701,8 @@ function publishGlMaterials(scene: GlRenderScene, edits: GlEdits, m: GlPreparedM
 function publishGlMeshes(scene: GlRenderScene, edits: GlEdits, m: GlPreparedMeshes, gl: WebGL2RenderingContext): void {
   edits.vertexPools.splice(0, 2, ...m.vertexPools);
   edits.indexPools.splice(0, 2, ...m.indexPools);
+  // The ranges it gave back, free from now on: no draw after this point reads them.
+  for (const h of m.held) freeRegion((h.vertex ? edits.vertexPools : edits.indexPools)[h.pool], h.offset, h.size);
   edits.arenaFree.meshes.splice(0, edits.arenaFree.meshes.length, ...m.free.meshes);
   edits.arenaFree.rows.splice(0, edits.arenaFree.rows.length, ...m.free.rows);
   const a = scene.arena as { -readonly [K in keyof MeshArena<GlBuffer>]: MeshArena<GlBuffer>[K] }, base = a.submeshCount.length;
