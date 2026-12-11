@@ -1,0 +1,97 @@
+{
+  "quality": [
+    "timed red partition RMS error differs by more than 0.005 linear RGB"
+  ],
+  "errors": [
+    {
+      "name": "red open",
+      "candidate": 0.003227373059862132,
+      "comparator": 0.0019705828859960194,
+      "difference": 0.0012567901738661127,
+      "imageDistance": 0.005150695681695034
+    },
+    {
+      "name": "red partition",
+      "candidate": 0.0010442024347531752,
+      "comparator": 0.0009551305821430463,
+      "difference": 0.0000890718526101289,
+      "imageDistance": 0.0006584596606144673
+    },
+    {
+      "name": "red shutter",
+      "candidate": 0,
+      "comparator": 0,
+      "difference": 0,
+      "imageDistance": 0
+    },
+    {
+      "name": "blue partition",
+      "candidate": 0.0015364196783658802,
+      "comparator": 0.0015613924292730012,
+      "difference": 0.000024972750907121047,
+      "imageDistance": 0.00042836275949846423
+    },
+    {
+      "name": "blue open",
+      "candidate": 0.004401214210205533,
+      "comparator": 0.004549118156037783,
+      "difference": 0.00014790394583224977,
+      "imageDistance": 0.0055406578366120245
+    },
+    {
+      "name": "red restored",
+      "candidate": 0.003227373059862132,
+      "comparator": 0.0016697983720311968,
+      "difference": 0.0015575746878309354,
+      "imageDistance": 0.004693705754308968
+    }
+  ],
+  "motionErrors": [
+    {
+      "name": "red open",
+      "candidate": 0.003227373059862132,
+      "comparator": 0.0019705828859960194,
+      "difference": 0.0012567901738661127,
+      "imageDistance": 0.005150695681695034
+    },
+    {
+      "name": "red partition",
+      "candidate": 0.0010442024347531752,
+      "comparator": 0.007177864963765454,
+      "difference": 0.006133662529012278,
+      "imageDistance": 0.006135638149288321
+    },
+    {
+      "name": "red shutter",
+      "candidate": 0,
+      "comparator": 0,
+      "difference": 0,
+      "imageDistance": 0
+    },
+    {
+      "name": "blue partition",
+      "candidate": 0.0015364196783658802,
+      "comparator": 0.003572070072620212,
+      "difference": 0.002035650394254332,
+      "imageDistance": 0.0020856603773333985
+    },
+    {
+      "name": "blue open",
+      "candidate": 0.004401214210205533,
+      "comparator": 0.005681077760126943,
+      "difference": 0.0012798635499214096,
+      "imageDistance": 0.008677146905596221
+    },
+    {
+      "name": "red restored",
+      "candidate": 0.003227373059862132,
+      "comparator": 0.0019555558124086598,
+      "difference": 0.0012718172474534724,
+      "imageDistance": 0.0033402172527724453
+    }
+  ],
+  "telemetry": [
+    [],
+    []
+  ]
+}
