@@ -87,6 +87,14 @@ async function fixture(engine: Engine2D): Promise<void> {
   engine.resize(80, 40, 1.25);
   const camera = engine.createCamera({ x: 18.1, y: 8.3, zoom: 1.37 });
   const picture = { width: 100, height: 50 };
+  const edit = { x: 9, y: 7, width: 8, height: 8 };
+  for (let y = edit.y; y < edit.y + edit.height; y++) {
+    for (let x = edit.x; x < edit.x + edit.width; x++) data[(y * 36 + x) * 4 + 2] = 65;
+  }
+  surface.markDirty(edit.x, edit.y, edit.width, edit.height);
+  const seamUploadBytes = surface.flush();
+  if (seamUploadBytes !== 12 * 12 * 4 || surface.flush()) throw new Error('editing over page seams changed the dirty tile byte count');
+  engine.writeTextureRegion(linear, edit, data, { offset: (edit.y * 36 + edit.x) * 4, bytesPerRow: 36 * 4 });
   const pagePixels = await engine.capture(tiled, camera, picture);
   const wholePixels = await engine.capture(whole, camera, picture);
   for (let i = 0; i < wholePixels.length; i++) {
@@ -119,7 +127,7 @@ async function fixture(engine: Engine2D): Promise<void> {
   if (field.pageCount !== 16 || engine.stats.visibleItems >= field.pageCount || engine.stats.textureUploadBytes !== craterBytes) {
     throw new Error('terrain page count, camera culling or dirty upload telemetry differs');
   }
-  harness.stats = { seamlessPixels: pagePixels.length / 4, sandboxBytes, craterBytes, terrainPages: field.pageCount,
+  harness.stats = { seamlessPixels: pagePixels.length / 4, seamUploadBytes, sandboxBytes, craterBytes, terrainPages: field.pageCount,
     visiblePages: engine.stats.visibleItems, textureUploadBytes: engine.stats.textureUploadBytes,
     gpuErrors: engine.stats.gpuErrors, lateCompiles: engine.stats.lateCompiles };
   harness.ready = true;
