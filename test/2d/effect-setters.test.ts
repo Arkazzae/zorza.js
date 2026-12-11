@@ -70,40 +70,55 @@ function replaceBinding(scene: Scene2D, replaced: number, frame: number): void {
   scene.setSpriteHook(replaced, { name: 'water', params: { phase: frame & 63, dark: [0, frame & 63, 1] } });
 }
 
-/** Sampled bytes allocated by 600 animated frames, and by the same frames replacing a binding instead. */
-async function sampledBytes(t: TestContext, { scene, mapped, hooked, replaced }: Rig): Promise<void> {
+/**
+ * Samples what 600 animated frames allocate, and the same frames replacing a binding instead, once a short probe of
+ * the setter loop reads zero; returns how many frames the setters animated in all.
+ */
+async function sampledBytes(t: TestContext, { scene, mapped, hooked, replaced }: Rig): Promise<number> {
+  let animated = 0;
   function animateFrames(frames: number): void {
     for (let frame = 0; frame < frames; frame++) animate(scene, mapped, hooked, frame);
+    animated += frames;
   }
   function replaceFrames(frames: number): void {
     for (let frame = 0; frame < frames; frame++) replaceBinding(scene, replaced, frame);
   }
   setFlagsFromString('--expose-gc');
   const gc = runInNewContext('gc') as () => void;
-  // Optimised code compiles on a background thread and installs between turns, so the warm-up yields a few times.
-  for (let round = 0; round < 16; round++) {
-    animateFrames(1_250);
-    await new Promise(resolve => setTimeout(resolve, 5));
-  }
-  gc();
   const session = new Session();
   session.connect();
   try {
-    await session.post('HeapProfiler.startSampling', {
-      samplingInterval: 512, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true,
-    });
-    const frames = 600;
-    animateFrames(frames);
-    replaceFrames(frames);
-    gc();
-    const { profile } = await session.post('HeapProfiler.stopSampling');
-    const bytes = (node: typeof profile.head): number => node.selfSize + node.children.reduce((sum, child) => sum + bytes(child), 0);
-    function attributed(node: typeof profile.head, name: string): number {
+    type Profile = Awaited<ReturnType<typeof stopSampling>>;
+    async function stopSampling() { return (await session.post('HeapProfiler.stopSampling')).profile; }
+    async function sampled(run: () => void): Promise<Profile> {
+      await session.post('HeapProfiler.startSampling', {
+        samplingInterval: 512, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true,
+      });
+      run();
+      return stopSampling();
+    }
+    const bytes = (node: Profile['head']): number => node.selfSize + node.children.reduce((sum, child) => sum + bytes(child), 0);
+    function attributed(node: Profile['head'], name: string): number {
       if (node.callFrame.functionName === name) return bytes(node);
       return node.children.reduce((sum, child) => sum + attributed(child, name), 0);
     }
+    // Optimised code compiles on a background thread and installs between turns, so the warm-up yields until a short
+    // probe of the setter loop reads zero: a loaded machine only takes more rounds, and a real allocation never reads
+    // zero, so it still fails below.
+    for (let round = 0; round < 40; round++) {
+      animateFrames(1_250);
+      await new Promise(resolve => setTimeout(resolve, 2));
+      if (attributed((await sampled(() => animateFrames(200))).head, 'animateFrames') === 0) break;
+    }
+    gc();
+    const frames = 600;
+    const profile = await sampled(() => {
+      animateFrames(frames);
+      replaceFrames(frames);
+      gc();
+    });
     // On failure, the allocating frames under the setter loop name the culprit.
-    const dump = (node: typeof profile.head, depth: number, inside: boolean): void => {
+    const dump = (node: Profile['head'], depth: number, inside: boolean): void => {
       const here = inside || node.callFrame.functionName === 'animateFrames';
       if (here && bytes(node)) t.diagnostic(`${' '.repeat(depth)}${node.callFrame.functionName}:${node.callFrame.lineNumber + 1} self ${node.selfSize} B`);
       for (const child of node.children) dump(child, depth + 1, here);
@@ -113,6 +128,7 @@ async function sampledBytes(t: TestContext, { scene, mapped, hooked, replaced }:
     if (observed) dump(profile.head, 0, false);
     assert.ok(control > 64 * 1024, 'the probe must see what replacing a binding allocates');
     assert.ok(observed < frames * 3 * 2, 'setters must stay below 2 sampled bytes per call');
+    return animated;
   } finally {
     session.disconnect();
   }
@@ -161,11 +177,11 @@ test('WebGPU 2D range and hook setters write the bound uniform buffers in place 
     engine.render(scene, camera);
 
     const before = { ...fake.created };
-    await sampledBytes(t, rig);
+    const animated = await sampledBytes(t, rig);
     assert.equal(fake.created.buffer - before.buffer, 600, 'only the binding replacements made buffers');
     assert.equal(fake.created.bindGroup - before.bindGroup, 600, 'and bind groups');
-    assert.equal(writes.get(mapBuffer), 2 + 20_600);
-    assert.equal(writes.get(hookBuffer), 3 + 41_200);
+    assert.equal(writes.get(mapBuffer), 2 + animated, 'one write per range change');
+    assert.equal(writes.get(hookBuffer), 3 + animated * 2, 'one write per parameter change');
     assert.deepEqual([...mapWords], [2, 1, 599 & 63, 0.125]);
     assert.deepEqual([...hookWords], [599 & 63, 0, 599 & 63, 1]);
     engine.render(scene, camera);
