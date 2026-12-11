@@ -75,3 +75,16 @@ Hardware WebGPU and WebGL 2 passed on both the historical `854f4f3` package and 
 The paired runner prepares the fixed activity revision and candidate tarball outside both repositories. Each launch has one presenter, one forced backend and a matching Section scene replay. A/A controls, browser telemetry, state and image checks apply independently per backend. The camera, overlay and shared-room scripts remain separate functional checks. [Preparation and strict M5 commands](../pyre/README.md)
 
 The h3 dry run used installed candidate `7e07fe7`, Chrome 158.0.8127.107 and hardware AMD RDNA 4. Preparation passed all 595 Pyre tests. All four fresh CPU and pilot launches reproduced hash `1937280654` at tick 0 and `3382404699` at tick 144, with identical 192 × 108 minimap pixels and 3× PNG bytes. First and final compile counts and GPU error counts were zero. Single-pair paint medians improved from 1.50 to 1.20 ms on WebGPU and from 1.20 to 0.90 ms on WebGL 2. Minimap refresh and total PNG export became slower in both pairs, and the 16.8 ms frame p99 matched. These are dry-run observations. The strict M5 pairs and adoption decision remain open.
+
+### Apple M5 presenter checks
+
+The prepared `e01e6fe9` site and its installed candidate tarball reproduced their h3 hashes on the AC-powered M5. Chrome 158.0.8127.36 ran one CPU/pilot pair per backend. All four launches reproduced the same tick-144 world hash, minimap and 3× PNG. Each reported zero GPU errors and late compiles.
+
+| Backend and presenter | Paint median | Minimap mean | End-to-end PNG median | Frame interval p99 |
+| --- | ---: | ---: | ---: | ---: |
+| WebGPU CPU | 1.10 ms | 0.020 ms | 4.2 ms | 16.8 ms |
+| WebGPU pilot | 0.80 ms | 0.950 ms | 6.7 ms | 16.8 ms |
+| WebGL 2 CPU | 0.90 ms | 0.015 ms | 4.1 ms | 16.8 ms |
+| WebGL 2 pilot | 0.60 ms | 0.880 ms | 10.9 ms | 16.8 ms |
+
+These are diagnostic pairs in CPU-first order. Background CPU ranged from 0.66 to 1.25 cores during the four launches. A separate strict WebGPU attempt stopped after three dirty CPU-presenter launches and sealed zero pairs. The pilot reduced paint time in these observations while minimap refresh and PNG export took longer. Adoption still requires the counterbalanced M5 series. [Raw launch windows, replay hashes, screenshots, telemetry and input pins](070-pyre-pilot/m5-e01e6fe9-presenters.tar.gz)
