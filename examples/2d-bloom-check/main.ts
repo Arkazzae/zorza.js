@@ -17,7 +17,7 @@ async function main(): Promise<void> {
     throw new Error('fallback check requires an opaque origin and an automatic backend');
   }
   const engine = await createEngine2D(canvas, {
-    backend, timestamps: true, bloom: { strength: 0, forceSdr: params.has('sdr') },
+    backend, timestamps: !params.has('no-timers'), bloom: { strength: 0, forceSdr: params.has('sdr') },
     onError: message => { harness.error = message; },
   });
   harness.backend = { selected: engine.backend };
