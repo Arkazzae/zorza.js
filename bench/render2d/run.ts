@@ -8,15 +8,15 @@ import { parseArgs } from 'node:util';
 import { comparisonOutput, writeComparisonJson } from '../../tools/bench/paths.ts';
 import { build } from '../../tools/build.ts';
 import { decodePng } from '../../tools/bench/png.ts';
-import { waitForQuietTiming } from '../../tools/bench/browser-gate-health.ts';
-import { linuxDirtyReasons, powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
-import { judgePairedRatios, noiseMargin, pairedRatio } from '../../tools/bench/gate.ts';
+import { readTimingHealth, timingHealthReasons, waitForQuietTiming } from '../../tools/bench/browser-gate-health.ts';
+import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
+import { judgePairedRatios, noiseMargin, pairedRatio, validatedControlMargin } from '../../tools/bench/gate.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const sizes = { surface448: '448x252', surface896: '896x504', patch896: '896x504',
   atlas1000: '896x504', atlas10000: '896x504' } as const;
 type Scene = keyof typeof sizes;
-type Mode = 'canvas2d' | 'zorza-a' | 'zorza-b' | 'zorza-c' | 'region' | 'pixi';
+type Mode = 'canvas2d' | 'zorza-a' | 'zorza-b' | 'zorza-c' | 'zorza-d' | 'region' | 'pixi';
 type Backend = 'webgpu' | 'webgl2';
 const backends: Backend[] = ['webgpu', 'webgl2'];
 type Timing = { mean: number; median: number; p95: number; p99: number; count: number };
@@ -99,15 +99,9 @@ async function launch(stage: string, scene: Scene, backend: Backend, mode: Mode,
   }
   if (mode !== 'canvas2d' && mode !== 'pixi' && stats.drawCalls !== 1) throw new Error(`${scene}/${mode} should draw one batch.`);
   const pixelHash = createHash('sha256').update(rgb).digest('hex');
-  const powerLimit = preLaunchPowerLimit ?? machine?.limits ?? powerLimits();
-  const dirtyReasons: string[] = [];
-  if (powerLimit) dirtyReasons.push(powerLimit);
-  if (machine?.foreignCpu && machine.foreignCpu.cores > 0.5) {
-    dirtyReasons.push(`foreign CPU ${machine.foreignCpu.cores} cores (${machine.foreignCpu.top.map(item => item.command).join(', ')})`);
-  }
-  if (machine?.idleGpuPercent != null && machine.idleGpuPercent > 10) dirtyReasons.push(`idle GPU ${machine.idleGpuPercent}% busy`);
-  if (machine?.linux) dirtyReasons.push(...linuxDirtyReasons(machine.linux));
-  if (strict && !machine?.foreignCpu) dirtyReasons.push('missing machine telemetry');
+  const health = readTimingHealth(machine, preLaunchPowerLimit);
+  const powerLimit = health.power;
+  const dirtyReasons = strict ? timingHealthReasons(health) : powerLimit === null ? [] : [powerLimit];
   return { chrome, adapter, pixelHash, powerLimit, machine, dirtyReasons, ...stats };
 }
 
@@ -134,11 +128,11 @@ try {
   }
 
   const scenes = [];
-  let browserKey: string | undefined;
+  let browserKey: string | undefined, browserFlags: string | undefined;
   const hardware = new Map<Backend, string>();
   for (const scene of names as Scene[]) {
     for (const backend of selectedBackends) {
-      const modes: Mode[] = ['canvas2d', 'zorza-a', 'zorza-b', 'zorza-c'];
+      const modes: Mode[] = ['canvas2d', 'zorza-a', 'zorza-b', 'zorza-c', 'zorza-d'];
       if (pixi) modes.push('pixi');
       if (scene === 'patch896') modes.push('region');
       const samples = new Map(modes.map(mode => [mode, [] as Sample[]]));
@@ -161,7 +155,9 @@ try {
         pixelHash ??= sample.pixelHash;
         if (sample.pixelHash !== pixelHash) throw new Error(`${scene}/${backend}/${mode} screenshot differs from the reference.`);
         browserKey ??= sample.chrome.version;
-        if (sample.chrome.version !== browserKey) throw new Error('Chrome version changed during comparison.');
+        const flags = JSON.stringify(sample.chrome.flags);
+        browserFlags ??= flags;
+        if (sample.chrome.version !== browserKey || flags !== browserFlags) throw new Error('Chrome version or flags changed during comparison.');
         if (mode !== 'canvas2d') {
           const key = backend === 'webgpu' ? JSON.stringify(sample.adapter) : sample.glRenderer!;
           if (hardware.has(backend) && key !== hardware.get(backend)) throw new Error(`${backend} adapter changed during comparison.`);
@@ -175,14 +171,14 @@ try {
           samples.get(mode)!.push(await checkedLaunch(mode));
         }
       }
-      const a = samples.get('zorza-a')!, b = samples.get('zorza-b')!, c = samples.get('zorza-c')!;
+      const a = samples.get('zorza-a')!, b = samples.get('zorza-b')!, c = samples.get('zorza-c')!, d = samples.get('zorza-d')!;
       const calibrationRatios = ratios(a, b, 5);
       const measuredMargin = noiseMargin(calibrationRatios);
-      const validation = judgePairedRatios(ratios(a, c, 5), measuredMargin, 5);
-      const replay = judgePairedRatios(ratios(a, c), validation.verdict === 'tie' ? measuredMargin : null, 9);
+      const validation = judgePairedRatios(ratios(c, d, 5), measuredMargin, 5);
+      const replay = judgePairedRatios(ratios(c, d), validation.verdict === 'tie' ? measuredMargin : null, 9);
       const powerLimitsSeen = [...new Set([...samples.values()].flat()
         .map(sample => sample.powerLimit).filter(limit => limit !== null))];
-      const margin = strict && replay.verdict === 'tie' && powerLimitsSeen.length === 0 ? measuredMargin : null;
+      const margin = strict && powerLimitsSeen.length === 0 ? validatedControlMargin(measuredMargin, replay) : null;
       const rows = [...samples].map(([mode, runs]) => ({
         mode, cpuMeanMs: median(runs.map(run => run.cpu.mean)), frameP95Ms: median(runs.map(run => run.frameMs.p95)),
         frameP99Ms: median(runs.map(run => run.frameMs.p99)), firstDrawMs: median(runs.map(run => run.initMs)),
@@ -215,6 +211,8 @@ try {
   }
   const git = (cwd: string, ...args: string[]) => spawnSync('git', args, { cwd, encoding: 'utf8' }).stdout?.trim();
   const report = {
+    aaProtocol: 'independent-cd',
+    releaseMachine: platform() === 'darwin' && cpus()[0]?.model === 'Apple M5',
     revision: git(engineRoot, 'rev-parse', 'HEAD'), dirty: Boolean(git(engineRoot, 'status', '--porcelain')),
     harnessRevision: git(root, 'rev-parse', 'HEAD'), harnessDirty: Boolean(git(root, 'status', '--porcelain', '--', 'bench/render2d')),
     platform: platform(), osRelease: release(), architecture: arch(), cpu: cpus()[0]?.model, chrome: browserKey, serveMode, pixi, reps, strict, scenes,
