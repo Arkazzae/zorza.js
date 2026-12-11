@@ -399,7 +399,16 @@ test('soft emitters in view split the main pass on tiers with scene depth; elsew
       assert.equal(softPipelines.length, 1);
       assert.equal(r.engine.stats.opaqueColor, 1, 'split');
       assert.equal(r.engine.stats.opaqueDepth, 1, 'part A\'s depth made');
+      assert.equal(r.engine.stats.opaqueColorBytes, 0, 'soft depth alone needs no opaque colour target');
       assert.ok(r.draws.length === 1 && r.draws[0].pass === 'forward B' && r.draws[0].pipeline.includes('.soft'));
+      r.engine.resize(131, 73, 1);
+      frame(r, scene);
+      assert.equal(r.engine.stats.opaqueDepth, 1, 'soft depth resolves at the new size');
+      assert.equal(r.engine.stats.opaqueColorBytes, 0, 'resize still needs no opaque colour target');
+      scene.internal.split.show = true;
+      frame(r, scene);
+      assert.ok(r.engine.stats.opaqueColorBytes > 0, 'an explicit colour request still captures');
+      scene.internal.split.show = false;
       // Out of view: no draw, no split, once the box of the last lifetime no longer holds the old start points.
       p.setEmitterPosition(e, 0, 1, 60);
       for (let f = 0; f < 130; f++) frame(r, scene);
