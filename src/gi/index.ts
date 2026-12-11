@@ -136,7 +136,7 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
   const hits = new Int32Array(probes * raysPerProbe).fill(STALE);
   // Mutation epochs: a probe's solve epoch, a mesh's last move, and the epoch from which each kept pose applied.
   // Doubles count exactly to 2^53 mutations.
-  let epoch = 0;
+  let epoch = 0, primed = false;
   const solvedAt = new Float64Array(probes).fill(-1), movedAt = new Float64Array(meshCount);
   const poses = new Float64Array(meshCount * POSE_HISTORY * 12), poseEpoch = new Float64Array(meshCount * POSE_HISTORY);
   const poseRotated = new Uint8Array(meshCount * POSE_HISTORY);
@@ -298,9 +298,31 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
     solvedAt[probe] = epoch;
   }
 
+  /**
+   * V8 optimizes solve, bounce and primaryHit during the first solve of the grid, when every ray is traced. The first
+   * update after a change would then run the cache paths (replaying hits, checking moved meshes) for the first time,
+   * discard that optimized code and run slowly until it is rebuilt: in the room fixture at 128 rays, the first 72-probe
+   * update after the bake took 2.3 ms instead of 0.7 ms. Solving probe 0 through those paths once, before the first
+   * update, gives them type feedback first. Every mesh is presented as moved from its current pose, so the extra
+   * solves find the hits a plain solve finds. The first update always starts at probe 0 and solves it again, so no
+   * update returns a different grid.
+   */
+  function prime(): void {
+    primed = true;
+    const saved = movedAt.slice();
+    solve(0);
+    movedAt.fill(epoch + 0.5);
+    solve(0);
+    movedAt.set(saved);
+    solve(0);
+    // The first real solve of probe 0 traces every ray, as for every other probe.
+    solvedAt[0] = -1;
+  }
+
   function update(maxProbes = 8, out?: DiffuseGiUpdateTarget): DiffuseGiUpdate {
     if (!Number.isInteger(maxProbes) || maxProbes < 0) fail('GI update budget must be a nonnegative integer');
     const start = cursor, count = Math.min(maxProbes, remaining, probes - cursor);
+    if (!primed && count > 0) prime();
     rayCount = 0;
     for (let i = start; i < start + count; i++) solve(i);
     cursor = (start + count) % probes;

@@ -114,7 +114,8 @@ export class DiffuseMesh {
 
 function hitsBox(boxes: Float64Array, box: number, x: number, y: number, z: number,
   dx: number, dy: number, dz: number, near: number, far: number): boolean {
-  // Keep the slab divisions and the inclusive interval used by the original traversal.
+  // Keep the slab divisions and the inclusive interval used by the original traversal. crossesMeshBox repeats this
+  // body for the root box: change both together.
   const minX = boxes[box], maxX = boxes[box + 3];
   if (dx === 0) {
     if (x < minX || x > maxX) return false;
@@ -141,21 +142,46 @@ function hitsBox(boxes: Float64Array, box: number, x: number, y: number, z: numb
  * Whether the ray's interval from its minimum distance to `bound[0]` meets the root box of `mesh` placed at the pose
  * stored in `poses` (position at `offset`, rotation at `offset + 3`). The arithmetic is trace's own root test at that
  * pose, bit for bit, so a false result proves that trace would skip the mesh for any closest distance up to the bound.
- * The bound comes in an array because a double argument is boxed when V8 does not inline the call.
+ * It takes no double argument and makes no call, because V8 boxes the doubles of a call it does not inline, and
+ * whether it inlines this one depends on the feedback the producer happened to collect first.
  */
 export function crossesMeshBox(mesh: DiffuseMesh, poses: Float64Array, offset: number, rotated: boolean,
   ray: Float64Array, bound: Float64Array): boolean {
-  const dx = ray[3], dy = ray[4], dz = ray[5], far = bound[0];
-  const x = ray[0] - poses[offset], y = ray[1] - poses[offset + 1], z = ray[2] - poses[offset + 2];
-  if (!rotated) return hitsBox(mesh.tree.nodeBox, 0, x, y, z, dx, dy, dz, ray[7], far);
-  const r = offset + 3;
-  return hitsBox(mesh.tree.nodeBox, 0,
-    poses[r] * x + poses[r + 3] * y + poses[r + 6] * z,
-    poses[r + 1] * x + poses[r + 4] * y + poses[r + 7] * z,
-    poses[r + 2] * x + poses[r + 5] * y + poses[r + 8] * z,
-    poses[r] * dx + poses[r + 3] * dy + poses[r + 6] * dz,
-    poses[r + 1] * dx + poses[r + 4] * dy + poses[r + 7] * dz,
-    poses[r + 2] * dx + poses[r + 5] * dy + poses[r + 8] * dz, ray[7], far);
+  const wx = ray[3], wy = ray[4], wz = ray[5];
+  const x0 = ray[0] - poses[offset], y0 = ray[1] - poses[offset + 1], z0 = ray[2] - poses[offset + 2];
+  let x = x0, y = y0, z = z0, dx = wx, dy = wy, dz = wz;
+  if (rotated) {
+    const r = offset + 3;
+    x = poses[r] * x0 + poses[r + 3] * y0 + poses[r + 6] * z0;
+    y = poses[r + 1] * x0 + poses[r + 4] * y0 + poses[r + 7] * z0;
+    z = poses[r + 2] * x0 + poses[r + 5] * y0 + poses[r + 8] * z0;
+    dx = poses[r] * wx + poses[r + 3] * wy + poses[r + 6] * wz;
+    dy = poses[r + 1] * wx + poses[r + 4] * wy + poses[r + 7] * wz;
+    dz = poses[r + 2] * wx + poses[r + 5] * wy + poses[r + 8] * wz;
+  }
+  // hitsBox's body for box 0, operation for operation.
+  const boxes = mesh.tree.nodeBox;
+  let near = ray[7], far = bound[0];
+  const minX = boxes[0], maxX = boxes[3];
+  if (dx === 0) {
+    if (x < minX || x > maxX) return false;
+  } else {
+    const a = (minX - x) / dx, b = (maxX - x) / dx;
+    near = Math.max(near, dx > 0 ? a : b); far = Math.min(far, dx > 0 ? b : a);
+    if (near > far) return false;
+  }
+  const minY = boxes[1], maxY = boxes[4];
+  if (dy === 0) {
+    if (y < minY || y > maxY) return false;
+  } else {
+    const a = (minY - y) / dy, b = (maxY - y) / dy;
+    near = Math.max(near, dy > 0 ? a : b); far = Math.min(far, dy > 0 ? b : a);
+    if (near > far) return false;
+  }
+  const minZ = boxes[2], maxZ = boxes[5];
+  if (dz === 0) return z >= minZ && z <= maxZ;
+  const a = (minZ - z) / dz, b = (maxZ - z) / dz;
+  return Math.max(near, dz > 0 ? a : b) <= Math.min(far, dz > 0 ? b : a);
 }
 
 /** Reusable closest-hit traversal. Rigid transforms preserve the distance along the ray. */
