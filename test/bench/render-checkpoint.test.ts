@@ -104,7 +104,7 @@ test('wrong pins, order, metrics, duplicate clean cells and corrupt digests are 
   await assert.rejects((await openRenderCheckpoint(path, pins, schedule)).begin(clean, validate, limits), /raw digest changed/);
 });
 
-test('built payload pin ignores only volatile build metadata including the tagged tree', async t => {
+test('built payload pin ignores only volatile build metadata, including the tagged tree, and copied documentation', async t => {
   const temp = await mkdtemp(join(tmpdir(), 'zorza-checkpoint-build-'));
   t.after(() => rm(temp, { recursive: true, force: true }));
   const file = join(temp, '.engine-trees', 'zorza-060', 'bench', 'bundles', 'zorza.js');
@@ -114,6 +114,8 @@ test('built payload pin ignores only volatile build metadata including the tagge
   await writeFile(meta, '{"builtAt":1}');
   const before = await hashServedTree(temp);
   await writeFile(meta, '{"builtAt":2}');
+  assert.equal(await hashServedTree(temp), before);
+  await writeFile(join(dirname(file), 'README.md'), 'Documentation copied by the build');
   assert.equal(await hashServedTree(temp), before);
   await writeFile(file, 'export const a = 2;');
   assert.notEqual(await hashServedTree(temp), before);

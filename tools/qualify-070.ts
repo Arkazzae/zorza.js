@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
 import { DEFAULT_QUIET_WAIT, parseQuietWait } from './bench/browser-gate-health.ts';
+import { changedTrees, measuredInputs, type MeasuredInputs } from './bench/measured-inputs.ts';
 import { verifyReleaseVendors } from './bench/release-070-vendors.ts';
 import { qualificationLaunchArgs, qualificationRows, type QualificationRow } from './bench/release-070-plan.ts';
 
@@ -26,11 +27,27 @@ interface Evidence {
   eligibility: 'eligible' | 'not-validated' | 'not-applicable';
   verdict: 'pass' | 'hold' | 'review';
 }
-type Completed = Evidence & { files: Record<string, string> };
-type Progress = { pins: Record<string, unknown>; completed: Record<string, Completed> };
+/** `revision` is the HEAD a row ran at, for information: progress follows the measured trees, not HEAD. */
+type Completed = Evidence & { files: Record<string, string>; revision?: string };
+type Progress = { pins: Record<string, unknown>; revisions?: string[]; completed: Record<string, Completed> };
 const sha = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
 const complete = (eligibility: Evidence['eligibility'], verdict: Evidence['verdict']): Evidence =>
   ({ collection: 'complete', eligibility, verdict });
+
+/** What differs between the pins a queue started with and the current ones, named for the refusal message. */
+export function pinChanges(saved: Readonly<Record<string, unknown>> | undefined, current: Readonly<Record<string, unknown>>): string[] {
+  const out: string[] = [];
+  for (const key of new Set([...Object.keys(saved ?? {}), ...Object.keys(current)])) {
+    const before = saved?.[key], after = current[key];
+    if (JSON.stringify(before) === JSON.stringify(after)) continue;
+    const trees = key === 'inputs' && before && typeof before === 'object' && after && typeof after === 'object'
+      ? changedTrees(before as Record<string, unknown>, after as MeasuredInputs) : [];
+    if (trees.length) out.push(...trees.map(tree => `the ${tree} changed`));
+    else if (key === 'revision' && after === undefined) out.push('this progress pins a checkout revision from an earlier queue version');
+    else out.push(key);
+  }
+  return out;
+}
 
 export function qualificationDisposition(row: QualificationRow, code: number, report: any, queuePins?: Readonly<Record<string, unknown>>): Evidence | null {
   if (!report || report.stopped) {
@@ -134,22 +151,26 @@ async function main(): Promise<void> {
     }
     return command('git', ['rev-parse', 'HEAD'], cwd);
   }
-  const revision = checkout(root), baselineRevision = checkout(baseline);
+  // The candidate is pinned by the content of its measured trees, so commits outside them keep recorded progress.
+  const inputs = measuredInputs(root), baselineRevision = checkout(baseline);
   if (baselineRevision !== command('git', ['rev-parse', 'v0.6.0^{commit}'])) throw new Error('--baseline-root does not contain v0.6.0.');
   const vendor = join(root, 'bench/.vendor');
   verifyReleaseVendors(vendor);
   const vendorLock = join(vendor, 'package-lock.json'), vendorVersions = join(vendor, 'versions.json');
   const ktx = process.env.KTX ?? 'ktx';
   const pins = {
-    revision, baselineRevision, node: process.version, arch: process.arch, os: release(), host: hostname(),
+    inputs, baselineRevision, node: process.version, arch: process.arch, os: release(), host: hostname(),
     chrome: CHROME, chromeVersion: command(CHROME, ['--version']), chromeFlags: CHROME_FLAGS, chromeHeadless: CHROME_HEADLESS,
     vendorLock: sha(vendorLock), vendors: sha(vendorVersions),
     ktx, ktxVersion: command(ktx, ['--version']), rows,
   };
   await runQualification(rows, directory, pins, limit, () => {
-    if (checkout(root) !== revision || checkout(baseline) !== baselineRevision) throw new Error('Checkout changed during qualification.');
+    const changed = changedTrees(inputs, measuredInputs(root));
+    if (changed.length) throw new Error(`The ${changed.join(' and the ')} changed during qualification.`);
+    if (checkout(baseline) !== baselineRevision) throw new Error('The v0.6.0 checkout changed during qualification.');
     if (sha(vendorLock) !== pins.vendorLock || sha(vendorVersions) !== pins.vendors) throw new Error('Vendor pins changed during qualification.');
     verifyReleaseVendors(vendor);
+    return command('git', ['rev-parse', 'HEAD']);
   }, async (argv, log) => {
     const fd = openSync(log, 'w');
     try {
@@ -163,9 +184,13 @@ async function main(): Promise<void> {
   }, join(root, 'bench/.runs/qualification.active.lock'), quietWait, values['stop-file'] ? resolve(values['stop-file']) : undefined);
 }
 
+/**
+ * `verify` checks the pinned inputs before each row and returns the checkout's HEAD, which is recorded with the row
+ * and checked against a paired stock report, but never pinned.
+ */
 export async function runQualification(
   rows: QualificationRow[], directory: string, pins: Record<string, unknown>, limit: number,
-  verify: () => void, launch: (args: string[], log: string) => Promise<number>,
+  verify: () => string | void, launch: (args: string[], log: string) => Promise<number>,
   lock = join(directory, 'active.lock'), quietWait = DEFAULT_QUIET_WAIT, stopFile?: string,
 ): Promise<void> {
   await mkdir(directory, { recursive: true });
@@ -176,8 +201,9 @@ export async function runQualification(
   }
   try {
     const stateFile = join(directory, 'progress.json');
-    const progress: Progress = existsSync(stateFile) ? JSON.parse(await readFile(stateFile, 'utf8')) : { pins, completed: {} };
-    if (JSON.stringify(progress.pins) !== JSON.stringify(pins)) throw new Error('Queue inputs changed. Restore them or use a new --name.');
+    const progress: Progress = existsSync(stateFile) ? JSON.parse(await readFile(stateFile, 'utf8')) : { pins, revisions: [], completed: {} };
+    const changes = pinChanges(progress.pins, pins);
+    if (changes.length) throw new Error(`Queue inputs changed since this run started: ${changes.join('; ')}. Restore them or use a new --name.`);
     for (const row of rows) {
       const completed = progress.completed[row.id];
       if (completed && Object.entries(completed.files).some(([file, hash]) => !existsSync(file) || sha(file) !== hash)) {
@@ -196,7 +222,8 @@ export async function runQualification(
       if (progress.completed[row.id]) continue;
       if (remaining-- === 0) break;
       if (stopFile && existsSync(stopFile)) throw new Error(`Queue paused by ${stopFile}. Remove it to resume.`);
-      verify();
+      const revision = verify() || undefined;
+      if (revision && !(progress.revisions ??= []).includes(revision)) progress.revisions.push(revision);
       if (row.id === 'r1' && rows.slice(0, rows.indexOf(row)).some(part => progress.completed[part.id]?.collection !== 'complete')) {
         throw new Error('The 3D calibration requires every R1 part.');
       }
@@ -213,7 +240,9 @@ export async function runQualification(
         if (!nested && row.kind === 'feature') {
           const earlier = JSON.parse(await readFile(previous, 'utf8'));
           if (earlier.aaProtocol === 'independent-cd' && /Timing launch stayed dirty|machine did not become quiet/.test(earlier.stopped ?? '')) {
-            resume = ['--resume', archive];
+            // The feature runner resumes only at the HEAD that collected the samples. After a later commit the row starts afresh.
+            if (!revision || (earlier.revision === revision && earlier.harnessRevision === revision)) resume = ['--resume', archive];
+            else console.log(`${row.id}: starting afresh, its partial samples were collected at ${earlier.harnessRevision}`);
           }
         }
         await rename(previous, archive);
@@ -228,7 +257,8 @@ export async function runQualification(
       const code = await launch([...qualificationLaunchArgs(row, quietWait), ...checkpointArgs, ...resume], log);
       if (row.kind === 'stock' && row.args.includes('--baseline-root')) verify();
       const report = existsSync(row.report) ? JSON.parse(await readFile(row.report, 'utf8')) : undefined;
-      const evidence = qualificationDisposition(row, code, report, pins);
+      // A paired stock report must come from the HEAD this row ran at.
+      const evidence = qualificationDisposition(row, code, report, revision ? { ...pins, revision } : pins);
       if (!evidence) {
         throw new Error(`${row.id} stopped before a complete result. See ${log} and rerun the same command to continue.`);
       }
@@ -241,7 +271,7 @@ export async function runQualification(
         files.push(path);
         if (margins.aaProtocol !== 'independent-cd' || !margins.validated) throw new Error('R1 did not validate independent A/A margins.');
       }
-      progress.completed[row.id] = { ...evidence, files: Object.fromEntries(files.map(file => [file, sha(file)])) };
+      progress.completed[row.id] = { ...evidence, files: Object.fromEntries(files.map(file => [file, sha(file)])), ...(revision ? { revision } : {}) };
       await save();
       console.log(`${row.id}: ${evidence.collection}, ${evidence.eligibility}, ${evidence.verdict}`);
     }

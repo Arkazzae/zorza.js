@@ -2,11 +2,16 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { parseQuietWait } from '../../tools/bench/browser-gate-health.ts';
+import { changedTrees, measuredInputs } from '../../tools/bench/measured-inputs.ts';
 import { qualificationLaunchArgs, qualificationRows, type QualificationRow } from '../../tools/bench/release-070-plan.ts';
-import { qualificationDisposition, runQualification } from '../../tools/qualify-070.ts';
+import { pinChanges, qualificationDisposition, runQualification } from '../../tools/qualify-070.ts';
+
+const pinsFor = (engine = 'engine-1', harness = 'harness-1') => ({ inputs: { engine, harness }, chromeVersion: 'Chrome 158' });
+const ENGINE_TREE = 'engine tree (src, shaders, package.json, package-lock.json)';
+const HARNESS_TREE = 'harness tree (bench without results, tools, the browser gate scripts and the examples the pages load)';
 
 test('M5 qualification includes independent calibration before release rows and no diagnostic launches', () => {
   const rows = qualificationRows('/source', 'test', '/baseline');
@@ -56,7 +61,7 @@ test('serial queue preserves partial outputs and resumes without repeating accep
     }));
     const launched: string[][] = [];
     let interrupt = true;
-    const run = (pins = { revision: 'same' }, wait = 300) => runQualification(rows, temp, pins, Infinity, () => {}, async args => {
+    const run = (pins = pinsFor(), wait = 300) => runQualification(rows, temp, pins, Infinity, () => {}, async args => {
       const [, id] = args;
       launched.push(args.slice(1));
       await writeFile(join(temp, `${id}.json`), '{}');
@@ -66,9 +71,107 @@ test('serial queue preserves partial outputs and resumes without repeating accep
     interrupt = false;
     await run(undefined, 1800);
     assert.deepEqual(launched, [['a', '--quiet-wait', '300'], ['b', '--quiet-wait', '300'], ['b', '--quiet-wait', '1800']]);
-    await assert.rejects(() => run({ revision: 'changed' }), /inputs changed/);
+    await assert.rejects(() => run(pinsFor('engine-2')), /inputs changed since this run started: the engine tree/);
     await writeFile(rows[0].report, '{"different":true}');
     await assert.rejects(run, /evidence changed/);
+  } finally { await rm(temp, { recursive: true, force: true }); }
+});
+
+test('progress follows the measured trees and records the HEAD of each row for information', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'zorza-qualify-pins-'));
+  try {
+    const rows: QualificationRow[] = ['a', 'b', 'c'].map(id => ({
+      id, args: ['bench/render2d/run.ts', id], report: join(temp, `${id}.json`), kind: 'capture',
+    }));
+    let head = 'rev-1';
+    const launched: string[] = [];
+    const run = (pins: Record<string, unknown> = pinsFor(), limit = Infinity) => runQualification(rows, temp, pins, limit, () => head, async args => {
+      launched.push(args[1]);
+      await writeFile(join(temp, `${args[1]}.json`), '{}');
+      return 0;
+    }, join(temp, 'lock'));
+    await run(undefined, 1);
+    head = 'rev-2'; // A documentation commit: a new HEAD over the same measured trees.
+    await run();
+    assert.deepEqual(launched, ['a', 'b', 'c']);
+    const progress = JSON.parse(await readFile(join(temp, 'progress.json'), 'utf8'));
+    assert.equal(progress.pins.revision, undefined);
+    assert.deepEqual(progress.revisions, ['rev-1', 'rev-2']);
+    assert.deepEqual(['a', 'b', 'c'].map(id => progress.completed[id].revision), ['rev-1', 'rev-2', 'rev-2']);
+    await assert.rejects(() => run(pinsFor('engine-1', 'harness-2')), new RegExp(`the ${HARNESS_TREE.replace(/[()]/g, '\\$&')} changed`));
+    await assert.rejects(() => run(pinsFor('engine-2', 'harness-2')), /the engine tree .* changed; the harness tree/);
+  } finally { await rm(temp, { recursive: true, force: true }); }
+});
+
+test('pin changes name the changed tree, other pins and progress pinned to HEAD by an earlier queue', () => {
+  assert.deepEqual(pinChanges(pinsFor(), pinsFor()), []);
+  assert.deepEqual(pinChanges(pinsFor(), pinsFor('engine-2')), [`the ${ENGINE_TREE} changed`]);
+  assert.deepEqual(pinChanges(pinsFor(), { ...pinsFor(), chromeVersion: 'Chrome 159' }), ['chromeVersion']);
+  assert.deepEqual(pinChanges({ revision: 'a'.repeat(40), chromeVersion: 'Chrome 158' }, pinsFor()),
+    ['this progress pins a checkout revision from an earlier queue version', 'inputs']);
+});
+
+test('measured trees skip documentation, results and unrelated tests but not engine or harness content', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'zorza-qualify-trees-'));
+  const git = (...args: string[]): void => {
+    const result = spawnSync('git', ['-c', 'user.name=Queue Test', '-c', 'user.email=queue@example.invalid', '-c', 'commit.gpgsign=false',
+      '-c', 'core.hooksPath=/dev/null', ...args], { cwd: temp, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  const put = async (path: string, text: string): Promise<void> => {
+    await mkdir(dirname(join(temp, path)), { recursive: true });
+    await writeFile(join(temp, path), text);
+  };
+  try {
+    git('init', '-q');
+    for (const path of ['src/engine.ts', 'shaders/frame.wgsl', 'package.json', 'bench/render2d/run.ts', 'bench/README.md', 'bench/results/old.md',
+      'tools/bench.ts', 'examples/2d-check/main.ts', 'examples/platformer-room/room.ts', 'test/tools/gate-stepper.ts', 'test/render/unit.test.ts',
+      'docs/plan.md']) await put(path, path);
+    git('add', '.');
+    git('commit', '-qm', 'base');
+    const base = measuredInputs(temp);
+    for (const path of ['bench/README.md', 'bench/results/new.json', 'examples/platformer-room/room.ts', 'test/render/unit.test.ts', 'docs/plan.md']) {
+      await put(path, 'edited');
+    }
+    assert.deepEqual(measuredInputs(temp), base);
+    git('add', '.');
+    git('commit', '-qm', 'docs');
+    assert.deepEqual(measuredInputs(temp), base);
+    await put('src/engine.ts', 'edited');
+    assert.throws(() => measuredInputs(temp), /requires committed engine and harness inputs/);
+    git('commit', '-qam', 'engine');
+    const engine = measuredInputs(temp);
+    assert.deepEqual(changedTrees(base, engine), [ENGINE_TREE]);
+    await put('src/new.ts', 'untracked');
+    assert.throws(() => measuredInputs(temp), /requires committed/);
+    await rm(join(temp, 'src/new.ts'));
+    for (const path of ['examples/2d-check/main.ts', 'test/tools/gate-stepper.ts', 'tools/bench.ts']) {
+      const before = measuredInputs(temp);
+      await put(path, 'edited');
+      git('commit', '-qam', path);
+      assert.deepEqual(changedTrees(before, measuredInputs(temp)), [HARNESS_TREE]);
+    }
+  } finally { await rm(temp, { recursive: true, force: true }); }
+});
+
+test('a feature row resumes its partial samples only at the HEAD that collected them', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'zorza-qualify-feature-resume-'));
+  try {
+    const row: QualificationRow = { id: '2d-webgpu-hooks', kind: 'feature', report: join(temp, 'hooks.json'),
+      args: ['bench/render2d/features.ts', '--backend', 'webgpu', '--case', 'hooks'] };
+    let head = 'rev-1';
+    const resumed: boolean[] = [];
+    const run = () => runQualification([row], temp, pinsFor(), Infinity, () => head, async args => {
+      resumed.push(args.includes('--resume'));
+      await writeFile(row.report, JSON.stringify({ aaProtocol: 'independent-cd', revision: head, harnessRevision: head,
+        stopped: 'Timing launch stayed dirty: hooks/webgpu/a: foreign CPU 0.7 cores' }));
+      return 1;
+    }, join(temp, 'lock'));
+    await assert.rejects(run, /stopped before a complete result/);
+    await assert.rejects(run, /stopped before a complete result/);
+    head = 'rev-2';
+    await assert.rejects(run, /stopped before a complete result/);
+    assert.deepEqual(resumed, [false, true, false]);
   } finally { await rm(temp, { recursive: true, force: true }); }
 });
 
@@ -146,7 +249,7 @@ test('3D row checkpoint survives archived partial rows and a later failed prefli
     let queuePin: string | undefined;
     const run = () => {
       const stop = join(temp, `stop-${attempts + 1}`);
-      return runQualification([row], directory, { revision: 'same' }, Infinity, () => {}, async (argv) => {
+      return runQualification([row], directory, pinsFor(), Infinity, () => {}, async (argv) => {
         attempts++;
         assert.equal(argv[argv.indexOf('--stop-file') + 1], stop);
         assert.equal(argv[argv.indexOf('--checkpoint') + 1], stable);

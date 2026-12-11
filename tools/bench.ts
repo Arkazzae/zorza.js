@@ -54,6 +54,7 @@ import {
   type LaunchMachine, type ProbePhase, type SmClocks,
 } from './bench/machine.ts';
 import { completeFrameMetrics, hashArtifact, hashServedTree, openRenderCheckpoint, type RenderCell } from './bench/render-checkpoint.ts';
+import { measuredInputs } from './bench/measured-inputs.ts';
 import { verifyReleaseVendors } from './bench/release-070-vendors.ts';
 import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench/trees.ts';
 import { chromeFlagsFor, isGlEngine, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, zorzaBackendParams } from './bench/engines.ts';
@@ -1555,7 +1556,8 @@ async function main(): Promise<void> {
     const files = [...new Set(coldGroups.flatMap(group => group.cells.flatMap(cell => cell.file.split(','))))].sort();
     const sky = '/data/quality/environment-sky.hdr';
     return {
-      queue: values['checkpoint-queue-pin'], candidate: revision(ENGINE_ROOT), engineHash,
+      // The candidate is pinned by its measured trees, not HEAD, so a documentation commit keeps the completed repetitions.
+      queue: values['checkpoint-queue-pin'], candidate: measuredInputs(ENGINE_ROOT), engineHash,
       trees: [...engineTrees.values()].map(tree => ({ name: tree.name, revision: revision(tree.root), engineHash: tree.build?.engineHash })),
       host: hostname(), platform: process.platform, os: release(), node: process.version, arch: process.arch, cpu: cpus()[0]?.model,
       frames, retries, requeue: values.requeue, headless: CHROME_HEADLESS, chromeFlags: CHROME_FLAGS, cpuList: values.cpus,
