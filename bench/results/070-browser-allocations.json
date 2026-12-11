@@ -1,0 +1,1540 @@
+[
+  {
+    "page": "examples/2d-bloom-check/index.html",
+    "backend": "webgpu",
+    "adapter": {
+      "vendor": "amd",
+      "architecture": "rdna-4",
+      "description": "",
+      "fallback": false
+    },
+    "chrome": {
+      "version": "Chrome/158.0.8127.107",
+      "flags": [
+        "--autoplay-policy=document-user-activation-required",
+        "--window-size=448,336",
+        "--force-device-scale-factor=1",
+        "--hide-scrollbars",
+        "--mute-audio",
+        "--enable-unsafe-webgpu",
+        "--enable-features=Vulkan",
+        "--use-angle=vulkan",
+        "--ignore-gpu-blocklist"
+      ]
+    },
+    "ok": true,
+    "gpuErrors": {
+      "count": 0,
+      "messages": []
+    },
+    "lateCompiles": 0,
+    "pageFrames": 604,
+    "canvas": {
+      "width": 448,
+      "height": 224
+    },
+    "allocations": {
+      "samplingInterval": 512,
+      "warmupFrames": 120,
+      "engineBytes": 569212,
+      "controlBytes": 1531300,
+      "otherBytes": 83212,
+      "engineStacks": [
+        {
+          "bytes": 140624,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18",
+            "draw /src/2d/webgpu.js:247:11",
+            "encode /src/2d/bloom-webgpu.js:127:11"
+          ]
+        },
+        {
+          "bytes": 134704,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18",
+            "draw /src/2d/webgpu.js:247:11"
+          ]
+        },
+        {
+          "bytes": 85860,
+          "stack": [
+            "(root) :0:0",
+            "(anonymous) /src/gpu/timestamps.js:68:25"
+          ]
+        },
+        {
+          "bytes": 52320,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18"
+          ]
+        },
+        {
+          "bytes": 23832,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18",
+            "prepare /src/2d/scene.js:580:10"
+          ]
+        },
+        {
+          "bytes": 22788,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "pushCircle /src/2d/shapes.js:234:13",
+            "#append /src/2d/shapes.js:144:10"
+          ]
+        },
+        {
+          "bytes": 20400,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18",
+            "draw /src/2d/webgpu.js:247:11",
+            "then :0:0"
+          ]
+        },
+        {
+          "bytes": 16592,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "writeTexture /src/2d/engine.js:338:17",
+            "write /src/2d/engine.js:173:17",
+            "writeTexture /src/2d/webgpu.js:146:26"
+          ]
+        },
+        {
+          "bytes": 16572,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11"
+          ]
+        },
+        {
+          "bytes": 15720,
+          "stack": [
+            "(root) :0:0",
+            "(anonymous) /src/gpu/timestamps.js:68:25",
+            "Uint32Array :0:0"
+          ]
+        },
+        {
+          "bytes": 13992,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18",
+            "screenOffset /src/core/screen-offset.js:2:29"
+          ]
+        },
+        {
+          "bytes": 10728,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18",
+            "draw /src/2d/webgpu.js:247:11",
+            "afterSubmitTimer /src/gpu/timestamps.js:111:33"
+          ]
+        },
+        {
+          "bytes": 7248,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "get gpuPassMs /src/2d/engine.js:238:20",
+            "get gpuPassMs /src/2d/webgpu.js:177:20"
+          ]
+        },
+        {
+          "bytes": 5756,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18",
+            "draw /src/2d/webgpu.js:247:11",
+            "afterSubmitTimer /src/gpu/timestamps.js:111:33",
+            "then :0:0"
+          ]
+        },
+        {
+          "bytes": 2076,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18",
+            "draw /src/2d/webgpu.js:247:11",
+            "resolveTimer /src/gpu/timestamps.js:95:29"
+          ]
+        }
+      ],
+      "requestedFrames": 600
+    }
+  },
+  {
+    "page": "examples/2d-bloom-check/index.html",
+    "backend": "webgl2",
+    "adapter": {
+      "vendor": "amd",
+      "architecture": "rdna-4",
+      "description": "",
+      "fallback": false
+    },
+    "chrome": {
+      "version": "Chrome/158.0.8127.107",
+      "flags": [
+        "--autoplay-policy=document-user-activation-required",
+        "--window-size=448,336",
+        "--force-device-scale-factor=1",
+        "--hide-scrollbars",
+        "--mute-audio",
+        "--enable-unsafe-webgpu",
+        "--enable-features=Vulkan",
+        "--use-angle=vulkan",
+        "--ignore-gpu-blocklist"
+      ]
+    },
+    "ok": true,
+    "gpuErrors": {
+      "count": 0,
+      "messages": []
+    },
+    "lateCompiles": 0,
+    "pageFrames": 604,
+    "canvas": {
+      "width": 448,
+      "height": 224
+    },
+    "allocations": {
+      "samplingInterval": 512,
+      "warmupFrames": 120,
+      "engineBytes": 245576,
+      "controlBytes": 1507416,
+      "otherBytes": 87816,
+      "engineStacks": [
+        {
+          "bytes": 59568,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18"
+          ]
+        },
+        {
+          "bytes": 54944,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18",
+            "draw /src/2d/webgl2.js:379:11",
+            "frame /src/2d/bloom-gl.js:98:12"
+          ]
+        },
+        {
+          "bytes": 53880,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18",
+            "draw /src/2d/webgl2.js:379:11"
+          ]
+        },
+        {
+          "bytes": 30564,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18",
+            "prepare /src/2d/scene.js:580:10"
+          ]
+        },
+        {
+          "bytes": 19680,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "pushCircle /src/2d/shapes.js:234:13",
+            "#append /src/2d/shapes.js:144:10"
+          ]
+        },
+        {
+          "bytes": 11916,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11"
+          ]
+        },
+        {
+          "bytes": 7776,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18",
+            "screenOffset /src/core/screen-offset.js:2:29"
+          ]
+        },
+        {
+          "bytes": 7248,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18",
+            "draw /src/2d/webgl2.js:379:11",
+            "begin /src/gpu/gl-timer.js:31:10"
+          ]
+        }
+      ],
+      "requestedFrames": 600
+    }
+  },
+  {
+    "page": "examples/volume-check/index.html",
+    "backend": "webgpu",
+    "adapter": {
+      "vendor": "amd",
+      "architecture": "rdna-4",
+      "description": "",
+      "fallback": false
+    },
+    "chrome": {
+      "version": "Chrome/158.0.8127.107",
+      "flags": [
+        "--autoplay-policy=document-user-activation-required",
+        "--window-size=448,336",
+        "--force-device-scale-factor=1",
+        "--hide-scrollbars",
+        "--mute-audio",
+        "--enable-unsafe-webgpu",
+        "--enable-features=Vulkan",
+        "--use-angle=vulkan",
+        "--ignore-gpu-blocklist"
+      ]
+    },
+    "ok": true,
+    "gpuErrors": {
+      "count": 0,
+      "messages": []
+    },
+    "lateCompiles": 0,
+    "pageFrames": 605,
+    "canvas": {
+      "width": 256,
+      "height": 192
+    },
+    "allocations": {
+      "samplingInterval": 512,
+      "warmupFrames": 120,
+      "engineBytes": 2168584,
+      "controlBytes": 1542192,
+      "otherBytes": 103464,
+      "engineStacks": [
+        {
+          "bytes": 341892,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "updateCameraSize /src/scene/camera.js:95:33",
+            "refreshCamera /src/scene/camera.js:101:23",
+            "lookAt /src/core/math/mat4.js:101:23"
+          ]
+        },
+        {
+          "bytes": 287260,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28"
+          ]
+        },
+        {
+          "bytes": 159552,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "prepareDynamicAt /src/render/dynamic-draws.js:2274:33"
+          ]
+        },
+        {
+          "bytes": 155928,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "cullStatic /src/render/renderer.js:937:20",
+            "cullChunks /src/render/static-world.js:385:27"
+          ]
+        },
+        {
+          "bytes": 111888,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "preparePost /src/render/post-chain.js:182:28",
+            "writePostUniforms /src/render/post-settings.js:254:34"
+          ]
+        },
+        {
+          "bytes": 100500,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "prepareAmbient /src/render/ambient-pass.js:107:31",
+            "updateAmbient /src/render/ambient.js:174:30"
+          ]
+        },
+        {
+          "bytes": 89100,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "finishFrameStats /src/render/webgpu-backend.js:47:23",
+            "finishFrameStats /src/render/renderer.js:1341:33",
+            "recordFrame /src/render/stats.js:277:28"
+          ]
+        },
+        {
+          "bytes": 85904,
+          "stack": [
+            "(root) :0:0",
+            "(anonymous) /src/gpu/timestamps.js:68:25"
+          ]
+        },
+        {
+          "bytes": 63720,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "cullStatic /src/render/renderer.js:937:20",
+            "orderNearFirst /src/render/renderer.js:983:24"
+          ]
+        },
+        {
+          "bytes": 53880,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17"
+          ]
+        },
+        {
+          "bytes": 51288,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "finishFrameStats /src/render/webgpu-backend.js:47:23",
+            "recordFrame /src/render/stats.js:277:28"
+          ]
+        },
+        {
+          "bytes": 51288,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "recordFrame /src/render/stats.js:277:28"
+          ]
+        },
+        {
+          "bytes": 50816,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "afterSubmitTimer /src/gpu/timestamps.js:111:33"
+          ]
+        },
+        {
+          "bytes": 50244,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "executeForwardPass /src/render/forward-pass.js:282:35",
+            "executeSplit /src/render/forward-pass.js:323:22",
+            "draw /src/render/volume-pass.js:279:9",
+            "volumeMarchRect /src/render/volume-parameters.js:64:32"
+          ]
+        },
+        {
+          "bytes": 43512,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "executeForwardPass /src/render/forward-pass.js:282:35",
+            "executeSplit /src/render/forward-pass.js:323:22",
+            "draw /src/render/volume-pass.js:279:9",
+            "writeVolumeParameters /src/render/volume-parameters.js:73:38"
+          ]
+        },
+        {
+          "bytes": 34704,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "updateAmbient /src/render/ambient.js:174:30"
+          ]
+        },
+        {
+          "bytes": 33300,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/renderer.js:1061:28"
+          ]
+        },
+        {
+          "bytes": 31596,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "cullStatic /src/render/renderer.js:937:20"
+          ]
+        },
+        {
+          "bytes": 31080,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "preparePost /src/render/post-chain.js:182:28",
+            "writePostUniforms /src/render/post-settings.js:254:34",
+            "cocAtInfinity /src/render/post-settings.js:248:30"
+          ]
+        },
+        {
+          "bytes": 27504,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "executeForwardPass /src/render/forward-pass.js:282:35",
+            "executeSplit /src/render/forward-pass.js:323:22"
+          ]
+        },
+        {
+          "bytes": 23832,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "tick /src/core/clock.js:26:21"
+          ]
+        },
+        {
+          "bytes": 22272,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "preparePost /src/render/post-chain.js:182:28"
+          ]
+        },
+        {
+          "bytes": 21304,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "executeForwardPass /src/render/forward-pass.js:282:35",
+            "executeSplit /src/render/forward-pass.js:323:22",
+            "draw /src/render/volume-pass.js:279:9"
+          ]
+        },
+        {
+          "bytes": 20208,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "updateCameraSize /src/scene/camera.js:95:33",
+            "refreshCamera /src/scene/camera.js:101:23",
+            "project /src/scene/camera.js:137:17"
+          ]
+        },
+        {
+          "bytes": 17800,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "afterSubmitTimer /src/gpu/timestamps.js:111:33",
+            "then :0:0"
+          ]
+        },
+        {
+          "bytes": 16572,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "executeForwardPass /src/render/forward-pass.js:282:35",
+            "executeSplit /src/render/forward-pass.js:323:22",
+            "draw /src/render/volume-pass.js:279:9",
+            "writeVolumeComposite /src/render/volume-parameters.js:107:37"
+          ]
+        },
+        {
+          "bytes": 14528,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "writeVolume /src/engine-scene.js:91:23",
+            "write /src/render/volume-density-webgpu.js:23:10"
+          ]
+        },
+        {
+          "bytes": 14508,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "preparePost /src/render/post-chain.js:182:28",
+            "writePostUniforms /src/render/post-settings.js:254:34",
+            "max :0:0"
+          ]
+        },
+        {
+          "bytes": 13464,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "refreshCamera /src/scene/camera.js:101:23",
+            "project /src/scene/camera.js:137:17"
+          ]
+        },
+        {
+          "bytes": 12948,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "updateCameraSize /src/scene/camera.js:95:33",
+            "refreshCamera /src/scene/camera.js:101:23"
+          ]
+        },
+        {
+          "bytes": 10884,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "preparePost /src/render/post-chain.js:182:28",
+            "writePostUniforms /src/render/post-settings.js:254:34",
+            "min :0:0"
+          ]
+        },
+        {
+          "bytes": 9348,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "executeForwardPass /src/render/forward-pass.js:282:35",
+            "executeSplit /src/render/forward-pass.js:323:22"
+          ]
+        },
+        {
+          "bytes": 8808,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "updateAmbient /src/render/ambient.js:174:30"
+          ]
+        },
+        {
+          "bytes": 8380,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "then :0:0"
+          ]
+        },
+        {
+          "bytes": 8320,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "executeOutputPass /src/render/output-pass.js:119:34"
+          ]
+        },
+        {
+          "bytes": 7248,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "updateCameraSize /src/scene/camera.js:95:33"
+          ]
+        },
+        {
+          "bytes": 7248,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "prepareDynamicAt /src/render/dynamic-draws.js:2274:33"
+          ]
+        },
+        {
+          "bytes": 6768,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "canvasView /src/render/renderer.js:921:20"
+          ]
+        },
+        {
+          "bytes": 5700,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "updateCameraSize /src/scene/camera.js:95:33",
+            "refreshCamera /src/scene/camera.js:101:23",
+            "mul /src/core/math/mat4.js:24:20"
+          ]
+        },
+        {
+          "bytes": 5700,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "preparePost /src/render/post-chain.js:182:28",
+            "writePostUniforms /src/render/post-settings.js:254:34",
+            "cocAtInfinity /src/render/post-settings.js:248:30",
+            "tan :0:0"
+          ]
+        },
+        {
+          "bytes": 5700,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "preparePost /src/render/post-chain.js:182:28",
+            "writePostUniforms /src/render/post-settings.js:254:34",
+            "cocAtInfinity /src/render/post-settings.js:248:30",
+            "max :0:0"
+          ]
+        },
+        {
+          "bytes": 5700,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "preparePost /src/render/post-chain.js:182:28",
+            "writePostUniforms /src/render/post-settings.js:254:34",
+            "pow :0:0"
+          ]
+        },
+        {
+          "bytes": 5700,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "resolveTimer /src/gpu/timestamps.js:95:29"
+          ]
+        },
+        {
+          "bytes": 4688,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "canvasView /src/render/renderer.js:921:20"
+          ]
+        },
+        {
+          "bytes": 4688,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "executeForwardPass /src/render/forward-pass.js:282:35",
+            "executeSplit /src/render/forward-pass.js:323:22",
+            "draw /src/render/volume-pass.js:279:9"
+          ]
+        },
+        {
+          "bytes": 4668,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "updateCameraSize /src/scene/camera.js:95:33",
+            "refreshCamera /src/scene/camera.js:101:23",
+            "invert /src/core/math/mat4.js:60:23"
+          ]
+        },
+        {
+          "bytes": 4668,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "prepareDynamicAt /src/render/dynamic-draws.js:2274:33",
+            "viewVisibleOf /src/render/dynamic-draws.js:2246:30"
+          ]
+        },
+        {
+          "bytes": 4140,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "updateCameraSize /src/scene/camera.js:95:33",
+            "refreshCamera /src/scene/camera.js:101:23",
+            "project /src/scene/camera.js:137:17",
+            "tan :0:0"
+          ]
+        },
+        {
+          "bytes": 3624,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "prepareDynamicAt /src/render/dynamic-draws.js:2274:33",
+            "viewVisibleOf /src/render/dynamic-draws.js:2246:30"
+          ]
+        },
+        {
+          "bytes": 2608,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "executeOutputPass /src/render/output-pass.js:119:34"
+          ]
+        },
+        {
+          "bytes": 2592,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "prepareShadows /src/render/shadow-maps.js:281:31",
+            "prepareShadowViews /src/render/shadow-views.js:547:35"
+          ]
+        },
+        {
+          "bytes": 2076,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "refreshCamera /src/scene/camera.js:101:23",
+            "project /src/scene/camera.js:137:17"
+          ]
+        },
+        {
+          "bytes": 2076,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "prepareShadowViews /src/render/shadow-views.js:547:35"
+          ]
+        },
+        {
+          "bytes": 1560,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "refreshCamera /src/scene/camera.js:101:23",
+            "invert /src/core/math/mat4.js:60:23"
+          ]
+        },
+        {
+          "bytes": 1032,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "finishFrameStats /src/render/webgpu-backend.js:47:23",
+            "recordFrame /src/render/stats.js:277:28",
+            "rank /src/render/stats.js:262:14"
+          ]
+        },
+        {
+          "bytes": 1032,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "refreshCamera /src/scene/camera.js:101:23",
+            "project /src/scene/camera.js:137:17",
+            "tan :0:0"
+          ]
+        },
+        {
+          "bytes": 720,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "executeForwardPass /src/render/forward-pass.js:282:35",
+            "executeSplit /src/render/forward-pass.js:323:22",
+            "setSceneViewport /src/render/targets.js:145:33"
+          ]
+        },
+        {
+          "bytes": 516,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/webgpu-backend.js:40:18",
+            "renderFrame /src/render/renderer.js:1061:28",
+            "refreshCamera /src/scene/camera.js:101:23",
+            "invert /src/core/math/mat4.js:60:23"
+          ]
+        }
+      ],
+      "requestedFrames": 600
+    }
+  },
+  {
+    "page": "examples/volume-check/index.html",
+    "backend": "webgl2",
+    "adapter": {
+      "vendor": "amd",
+      "architecture": "rdna-4",
+      "description": "",
+      "fallback": false
+    },
+    "chrome": {
+      "version": "Chrome/158.0.8127.107",
+      "flags": [
+        "--autoplay-policy=document-user-activation-required",
+        "--window-size=448,336",
+        "--force-device-scale-factor=1",
+        "--hide-scrollbars",
+        "--mute-audio",
+        "--enable-unsafe-webgpu",
+        "--enable-features=Vulkan",
+        "--use-angle=vulkan",
+        "--ignore-gpu-blocklist"
+      ]
+    },
+    "ok": true,
+    "gpuErrors": {
+      "count": 0,
+      "messages": []
+    },
+    "lateCompiles": 0,
+    "pageFrames": 604,
+    "canvas": {
+      "width": 256,
+      "height": 192
+    },
+    "allocations": {
+      "samplingInterval": 512,
+      "warmupFrames": 120,
+      "engineBytes": 1515280,
+      "controlBytes": 1524344,
+      "otherBytes": 97400,
+      "engineStacks": [
+        {
+          "bytes": 351216,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "updateCameraSize /src/scene/camera.js:95:33",
+            "refreshCamera /src/scene/camera.js:101:23",
+            "lookAt /src/core/math/mat4.js:101:23"
+          ]
+        },
+        {
+          "bytes": 281292,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25"
+          ]
+        },
+        {
+          "bytes": 256944,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "prepareDynamic /src/render/dynamic-draws.js:2260:31",
+            "prepareDynamicAt /src/render/dynamic-draws.js:2274:33"
+          ]
+        },
+        {
+          "bytes": 128472,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "prepareGlAmbient /src/render/gl/environment.js:113:33",
+            "updateAmbient /src/render/ambient.js:174:30"
+          ]
+        },
+        {
+          "bytes": 96876,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "writePostUniforms /src/render/post-settings.js:254:34"
+          ]
+        },
+        {
+          "bytes": 67344,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "finishFrameStats /src/render/gl/renderer.js:1328:23",
+            "recordFrame /src/render/stats.js:277:28"
+          ]
+        },
+        {
+          "bytes": 66312,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17"
+          ]
+        },
+        {
+          "bytes": 39372,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "draw /src/render/gl/volume-pass.js:203:9",
+            "writeVolumeParameters /src/render/volume-parameters.js:73:38"
+          ]
+        },
+        {
+          "bytes": 31080,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "writePostUniforms /src/render/post-settings.js:254:34",
+            "cocAtInfinity /src/render/post-settings.js:248:30"
+          ]
+        },
+        {
+          "bytes": 28488,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "updateCameraSize /src/scene/camera.js:95:33",
+            "refreshCamera /src/scene/camera.js:101:23",
+            "project /src/scene/camera.js:137:17"
+          ]
+        },
+        {
+          "bytes": 26424,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "recordFrame /src/render/stats.js:277:28"
+          ]
+        },
+        {
+          "bytes": 18648,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "draw /src/render/gl/volume-pass.js:203:9",
+            "writeVolumeComposite /src/render/volume-parameters.js:107:37"
+          ]
+        },
+        {
+          "bytes": 15024,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "updateCameraSize /src/scene/camera.js:95:33",
+            "refreshCamera /src/scene/camera.js:101:23"
+          ]
+        },
+        {
+          "bytes": 12948,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "tick /src/core/clock.js:26:21"
+          ]
+        },
+        {
+          "bytes": 12948,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "refreshCamera /src/scene/camera.js:101:23",
+            "project /src/scene/camera.js:137:17"
+          ]
+        },
+        {
+          "bytes": 9840,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "writePostUniforms /src/render/post-settings.js:254:34",
+            "min :0:0"
+          ]
+        },
+        {
+          "bytes": 9324,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "writePostUniforms /src/render/post-settings.js:254:34",
+            "max :0:0"
+          ]
+        },
+        {
+          "bytes": 8292,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "prepareDynamic /src/render/dynamic-draws.js:2260:31",
+            "prepareDynamicAt /src/render/dynamic-draws.js:2274:33",
+            "viewVisibleOf /src/render/dynamic-draws.js:2246:30"
+          ]
+        },
+        {
+          "bytes": 6732,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "updateCameraSize /src/scene/camera.js:95:33",
+            "refreshCamera /src/scene/camera.js:101:23",
+            "project /src/scene/camera.js:137:17",
+            "tan :0:0"
+          ]
+        },
+        {
+          "bytes": 5700,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "writePostUniforms /src/render/post-settings.js:254:34",
+            "cocAtInfinity /src/render/post-settings.js:248:30",
+            "tan :0:0"
+          ]
+        },
+        {
+          "bytes": 5700,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "writePostUniforms /src/render/post-settings.js:254:34",
+            "pow :0:0"
+          ]
+        },
+        {
+          "bytes": 5184,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "updateCameraSize /src/scene/camera.js:95:33"
+          ]
+        },
+        {
+          "bytes": 5184,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "updateCameraSize /src/scene/camera.js:95:33",
+            "refreshCamera /src/scene/camera.js:101:23",
+            "invert /src/core/math/mat4.js:60:23"
+          ]
+        },
+        {
+          "bytes": 5184,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "writePostUniforms /src/render/post-settings.js:254:34",
+            "cocAtInfinity /src/render/post-settings.js:248:30",
+            "max :0:0"
+          ]
+        },
+        {
+          "bytes": 4668,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "prepareGlShadows /src/render/gl/shadows.js:135:33",
+            "prepareShadowViews /src/render/shadow-views.js:547:35"
+          ]
+        },
+        {
+          "bytes": 4140,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "allocatedSize /src/render/post-dynres.js:36:30"
+          ]
+        },
+        {
+          "bytes": 3624,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "refreshCamera /src/scene/camera.js:101:23",
+            "invert /src/core/math/mat4.js:60:23"
+          ]
+        },
+        {
+          "bytes": 2076,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "refreshCamera /src/scene/camera.js:101:23",
+            "project /src/scene/camera.js:137:17",
+            "tan :0:0"
+          ]
+        },
+        {
+          "bytes": 2076,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "prepareShadowViews /src/render/shadow-views.js:547:35"
+          ]
+        },
+        {
+          "bytes": 1560,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "draw /src/render/gl/volume-pass.js:203:9"
+          ]
+        },
+        {
+          "bytes": 1560,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "finishFrameStats /src/render/gl/renderer.js:1328:23",
+            "recordFrame /src/render/stats.js:277:28",
+            "rank /src/render/stats.js:262:14"
+          ]
+        },
+        {
+          "bytes": 532,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "renderFrame /src/render/gl/renderer.js:882:25",
+            "draw /src/render/gl/volume-pass.js:203:9",
+            "volumeCompositeRect /src/render/volume-parameters.js:33:36"
+          ]
+        },
+        {
+          "bytes": 516,
+          "stack": [
+            "(root) :0:0",
+            "tick /examples/volume-check/main.js:351:16",
+            "frame /src/engine.js:672:17",
+            "recordFrame /src/render/stats.js:277:28",
+            "rank /src/render/stats.js:262:14"
+          ]
+        }
+      ],
+      "requestedFrames": 600
+    }
+  },
+  {
+    "page": "examples/2d-bloom-check/index.html",
+    "backend": "webgl2",
+    "adapter": {
+      "vendor": "amd",
+      "architecture": "rdna-4",
+      "description": "",
+      "fallback": false
+    },
+    "chrome": {
+      "version": "Chrome/158.0.8127.107",
+      "flags": [
+        "--autoplay-policy=document-user-activation-required",
+        "--window-size=448,336",
+        "--force-device-scale-factor=1",
+        "--hide-scrollbars",
+        "--mute-audio",
+        "--enable-unsafe-webgpu",
+        "--enable-features=Vulkan",
+        "--use-angle=vulkan",
+        "--ignore-gpu-blocklist"
+      ]
+    },
+    "ok": true,
+    "gpuErrors": {
+      "count": 0,
+      "messages": []
+    },
+    "lateCompiles": 0,
+    "pageFrames": 604,
+    "canvas": {
+      "width": 448,
+      "height": 224
+    },
+    "allocations": {
+      "samplingInterval": 512,
+      "warmupFrames": 120,
+      "engineBytes": 203580,
+      "controlBytes": 1464980,
+      "otherBytes": 84544,
+      "engineStacks": [
+        {
+          "bytes": 65784,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18"
+          ]
+        },
+        {
+          "bytes": 56988,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18",
+            "draw /src/2d/webgl2.js:379:11"
+          ]
+        },
+        {
+          "bytes": 24864,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18",
+            "prepare /src/2d/scene.js:580:10"
+          ]
+        },
+        {
+          "bytes": 20208,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "pushCircle /src/2d/shapes.js:234:13",
+            "#append /src/2d/shapes.js:144:10"
+          ]
+        },
+        {
+          "bytes": 16056,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11"
+          ]
+        },
+        {
+          "bytes": 10356,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18",
+            "screenOffset /src/core/screen-offset.js:2:29"
+          ]
+        },
+        {
+          "bytes": 9324,
+          "stack": [
+            "(root) :0:0",
+            "paint /examples/2d-bloom-check/main.js:95:17",
+            "render /src/2d/engine.js:427:11",
+            "drawTo /src/2d/engine.js:204:18",
+            "draw /src/2d/webgl2.js:379:11",
+            "begin /src/gpu/gl-timer.js:31:10"
+          ]
+        }
+      ],
+      "requestedFrames": 600
+    }
+  }
+]
