@@ -1,0 +1,193 @@
+{
+  "baseRevision": "253ed9d507380c6fdfb3bf9afad2cdcb1b122867",
+  "beforeRawSha256": "692833f11ad6280f978f92ad9e6422192ad045fcee89474ffc9f5653d9e79f76",
+  "correctedPageSha256": "35e555e2071192206ee4772e3812bbde363a2df8e0fe88df2ceb1ff64c779248",
+  "scope": "quality-only; extension rows verify density accounting without a reference verdict",
+  "captures": {
+    "fixed-gl-quality": {
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--autoplay-policy=document-user-activation-required",
+          "--window-size=480,270",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "size": {
+        "width": 480,
+        "height": 270
+      },
+      "urlParams": "backend=webgl2&workload=smoke&lane=volume&quality=1&width=480&height=270",
+      "backend": "webgl2",
+      "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+      "tier": "medium",
+      "extension": null,
+      "clustered": 0,
+      "densityBytesPerFrame": 32768,
+      "framesWithWrongBytes": 0,
+      "firstLateCompiles": 0,
+      "gpuErrors": 0,
+      "lateCompiles": 0,
+      "errors": [
+        {
+          "rmse": 1.7910406600885798,
+          "densityRmse": 1.4051303423445252,
+          "silhouetteRmse": 0.5075560744629897,
+          "densityPixels": 75404,
+          "silhouettePixels": 3240
+        },
+        {
+          "rmse": 1.7893072319672692,
+          "densityRmse": 1.403128948568344,
+          "silhouetteRmse": 0.5173929582541966,
+          "densityPixels": 75453,
+          "silhouettePixels": 3240
+        },
+        {
+          "rmse": 1.7909128474497282,
+          "densityRmse": 1.404176771820955,
+          "silhouetteRmse": 0.49866075787084874,
+          "densityPixels": 75463,
+          "silhouettePixels": 3240
+        },
+        {
+          "rmse": 1.7898857068599099,
+          "densityRmse": 1.400640435942955,
+          "silhouetteRmse": 0.5333526231079507,
+          "densityPixels": 75415,
+          "silhouettePixels": 3240
+        }
+      ],
+      "errorsMatchBeforeFix": true
+    },
+    "fixed-gpu-quality": {
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--autoplay-policy=document-user-activation-required",
+          "--window-size=480,270",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "size": {
+        "width": 480,
+        "height": 270
+      },
+      "urlParams": "backend=webgpu&workload=smoke&lane=volume&quality=1&width=480&height=270",
+      "backend": "webgpu",
+      "glRenderer": null,
+      "tier": "medium",
+      "extension": null,
+      "clustered": 0,
+      "densityBytesPerFrame": 32768,
+      "framesWithWrongBytes": 0,
+      "firstLateCompiles": 0,
+      "gpuErrors": 0,
+      "lateCompiles": 0,
+      "errors": [
+        {
+          "rmse": 1.794078193331051,
+          "densityRmse": 1.4131159599815473,
+          "silhouetteRmse": 0.5245025077713511,
+          "densityPixels": 75404,
+          "silhouettePixels": 3240
+        },
+        {
+          "rmse": 1.7925622223475686,
+          "densityRmse": 1.4110158320917217,
+          "silhouetteRmse": 0.5243063220499671,
+          "densityPixels": 75453,
+          "silhouettePixels": 3240
+        },
+        {
+          "rmse": 1.7945705723360812,
+          "densityRmse": 1.4125915798897692,
+          "silhouetteRmse": 0.5102851619458062,
+          "densityPixels": 75463,
+          "silhouettePixels": 3240
+        },
+        {
+          "rmse": 1.7934931832471261,
+          "densityRmse": 1.4089891776637398,
+          "silhouetteRmse": 0.5294806835368814,
+          "densityPixels": 75415,
+          "silhouettePixels": 3240
+        }
+      ]
+    },
+    "fixed-lights-quality": {
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--autoplay-policy=document-user-activation-required",
+          "--window-size=480,270",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "size": {
+        "width": 480,
+        "height": 270
+      },
+      "urlParams": "backend=webgpu&workload=smoke&lane=volume&extension=lights4&quality=1&width=480&height=270",
+      "backend": "webgpu",
+      "glRenderer": null,
+      "tier": "medium",
+      "extension": "lights4",
+      "clustered": 1,
+      "densityBytesPerFrame": 32768,
+      "framesWithWrongBytes": 0,
+      "firstLateCompiles": 0,
+      "gpuErrors": 0,
+      "lateCompiles": 0
+    },
+    "fixed-glass-quality": {
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--autoplay-policy=document-user-activation-required",
+          "--window-size=480,270",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "size": {
+        "width": 480,
+        "height": 270
+      },
+      "urlParams": "backend=webgl2&workload=smoke&lane=volume&extension=glass&quality=1&width=480&height=270",
+      "backend": "webgl2",
+      "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+      "tier": "medium",
+      "extension": "glass",
+      "clustered": 0,
+      "densityBytesPerFrame": 0,
+      "framesWithWrongBytes": 0,
+      "firstLateCompiles": 0,
+      "gpuErrors": 0,
+      "lateCompiles": 0
+    }
+  }
+}
