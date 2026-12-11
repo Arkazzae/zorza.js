@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build } from '../../tools/build.ts';
-import { cleanTimingLaunchWhenQuiet, parseQuietWait, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
+import { cleanTimingLaunchWhenQuiet, parseQuietWait, readTimingHealth, requireMatchingBrowser, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
 import { judgePairedRatios, noiseMargin, pairedRatio, validatedControlMargin } from '../../tools/bench/gate.ts';
 import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
 import type { Extension } from './extensions.ts';
@@ -73,8 +73,8 @@ interface VolumeStats {
 }
 interface Shot {
   readonly stats: { volume: VolumeStats };
-  readonly chrome: { version: string };
-  readonly adapter?: { fallback: boolean; description?: string };
+  readonly chrome: { version: string; flags: string[] };
+  readonly adapter?: { vendor?: string; architecture?: string; fallback: boolean; description?: string };
   readonly machine?: LaunchMachine;
   readonly gpuErrors: { count: number };
   readonly health?: TimingHealth;
@@ -89,6 +89,7 @@ let nativeError: ErrorMetrics | undefined, stopped: string | undefined;
 let assets: Awaited<ReturnType<typeof makeVolumeAssets>> | undefined, capture: string | undefined;
 const godrays: { threeVersion?: string; native?: ShadowError; attempts: GodraysMatch[]; matched?: GodraysMatch } = { attempts: [] };
 let godraysCase = false;
+const matchingBrowser = requireMatchingBrowser();
 function measureError(stats: VolumeStats): ErrorMetrics {
   const { rmse, densityRmse, silhouetteRmse } = stats;
   if (rmse === null || densityRmse === null || silhouetteRmse === null ||
@@ -120,6 +121,7 @@ try {
       (values.backend === 'webgl2' && (!stats.glRenderer || /swiftshader|llvmpipe|software/i.test(stats.glRenderer)))) {
       throw new Error('Volume workload did not use the requested hardware backend');
     }
+    matchingBrowser(report.chrome, values.backend === 'webgpu' ? report.adapter! : stats.glRenderer!);
     if (storage) {
       const shown = JSON.stringify(stats.rgba);
       if (stats.densityHash !== assets?.hash || !Number.isFinite(stats.loadMs) ||

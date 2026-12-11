@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -67,4 +67,37 @@ test('serial queue preserves partial outputs and resumes without repeating accep
     await writeFile(rows[0].report, '{"different":true}');
     await assert.rejects(run, /evidence changed/);
   } finally { await rm(temp, { recursive: true, force: true }); }
+});
+
+test('qualification verifies installed comparator identities against both recorded pins', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'zorza-qualify-vendor-'));
+  try {
+    const names = ['three', '@babylonjs/core', '@babylonjs/loaders', '@babylonjs/ktx2decoder',
+      'babylonjs-ktx2decoder', 'playcanvas', 'pixi.js', 'pixi-filters', 'esbuild'];
+    const versions = Object.fromEntries(names.map(name => [name, '1.2.3']));
+    const packages = { '': { dependencies: versions }, ...Object.fromEntries(names.map(name =>
+      [`node_modules/${name}`, { version: versions[name] }])) };
+    await writeFile(join(temp, 'versions.json'), JSON.stringify(versions));
+    await writeFile(join(temp, 'package-lock.json'), JSON.stringify({ packages }));
+    for (const name of names) {
+      const dir = join(temp, 'node_modules', name);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'package.json'), JSON.stringify({ version: versions[name] }));
+    }
+    const { verifyReleaseVendors } = await import('../../tools/bench/release-070-vendors.ts');
+    verifyReleaseVendors(temp);
+    await writeFile(join(temp, 'node_modules/three/package.json'), '{"version":"2.0.0"}');
+    assert.throws(() => verifyReleaseVendors(temp), /vendor three differs/);
+  } finally { await rm(temp, { recursive: true, force: true }); }
+});
+
+test('same-case volume launches cannot change browser or adapter', async () => {
+  const { requireMatchingBrowser } = await import('../../tools/bench/browser-gate-health.ts');
+  const match = requireMatchingBrowser();
+  const chrome = { version: 'Chrome/158', flags: ['--test'] };
+  const adapter = { vendor: 'apple', architecture: 'metal-3', fallback: false };
+  match(chrome, adapter);
+  match(chrome, { fallback: false, architecture: 'metal-3', vendor: 'apple' });
+  assert.throws(() => match({ ...chrome, version: 'Chrome/159' }, adapter), /Browser or hardware changed/);
+  assert.throws(() => match(chrome, { ...adapter, architecture: 'rdna-4' }), /Browser or hardware changed/);
 });

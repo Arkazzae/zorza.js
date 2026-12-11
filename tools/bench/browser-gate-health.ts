@@ -79,3 +79,15 @@ export async function cleanTimingLaunchWhenQuiet<T extends { health: TimingHealt
     console.error(`Retrying dirty launch ${message}`);
   }
 }
+
+export function requireMatchingBrowser() {
+  let reference: string | undefined;
+  return (browser: { version: string; flags: readonly string[] }, gpu: {
+    vendor?: string; architecture?: string; description?: string; fallback: boolean;
+  } | string): void => {
+    const key = JSON.stringify([browser.version, browser.flags, typeof gpu === 'string' ? gpu :
+      [gpu.vendor, gpu.architecture, gpu.description, gpu.fallback]]);
+    if (reference !== undefined && reference !== key) throw new Error('Browser or hardware changed during comparison');
+    reference = key;
+  };
+}

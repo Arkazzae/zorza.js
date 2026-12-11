@@ -1741,7 +1741,7 @@ async function performanceReport(options: GateOptions, name: string, resultsDir:
       .map(run => ({ ...run, source: options.rerun }))
     : [];
   if (options.strict && reruns.length) {
-    assessLaunches(reruns, undefined, true);
+    assessLaunches(reruns, undefined, true, options.platform === 'darwin');
     invalidLaunches ||= reruns.some(r => !r.superseded && (!r.ok || isDirty(r)));
   }
   const report = options.mode === 'release' ? evaluateReleaseGate(sourceRuns, margins, options.platform, reruns)

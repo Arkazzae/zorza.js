@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
 import { DEFAULT_QUIET_WAIT, parseQuietWait } from './bench/browser-gate-health.ts';
+import { verifyReleaseVendors } from './bench/release-070-vendors.ts';
 import { qualificationLaunchArgs, qualificationRows, type QualificationRow } from './bench/release-070-plan.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -90,15 +91,19 @@ async function main(): Promise<void> {
   const revision = checkout(root), baselineRevision = checkout(baseline);
   if (baselineRevision !== command('git', ['rev-parse', 'v0.6.0^{commit}'])) throw new Error('--baseline-root does not contain v0.6.0.');
   const vendor = join(root, 'bench/.vendor');
+  verifyReleaseVendors(vendor);
+  const vendorLock = join(vendor, 'package-lock.json'), vendorVersions = join(vendor, 'versions.json');
   const ktx = process.env.KTX ?? 'ktx';
   const pins = {
     revision, baselineRevision, node: process.version, arch: process.arch, os: release(), host: hostname(),
     chrome: CHROME, chromeVersion: command(CHROME, ['--version']), chromeFlags: CHROME_FLAGS, chromeHeadless: CHROME_HEADLESS,
-    vendorLock: sha(join(vendor, 'package-lock.json')), vendors: sha(join(vendor, 'versions.json')),
+    vendorLock: sha(vendorLock), vendors: sha(vendorVersions),
     ktx, ktxVersion: command(ktx, ['--version']), rows,
   };
   await runQualification(rows, directory, pins, limit, () => {
     if (checkout(root) !== revision || checkout(baseline) !== baselineRevision) throw new Error('Checkout changed during qualification.');
+    if (sha(vendorLock) !== pins.vendorLock || sha(vendorVersions) !== pins.vendors) throw new Error('Vendor pins changed during qualification.');
+    verifyReleaseVendors(vendor);
   }, async (argv, log) => {
     const fd = openSync(log, 'w');
     try {
