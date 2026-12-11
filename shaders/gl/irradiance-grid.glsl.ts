@@ -31,12 +31,13 @@ float gridVisibility(int base, vec3 delta, float inverseDistance) {
   return visibility * visibility * visibility;
 }
 
-vec3 gridDiffuse(vec3 p, vec3 n) {
+vec3 gridDiffuse(vec3 p, vec3 n, vec3 ng) {
   vec3 lo = gridRecord(0).xyz;
   if (any(lessThan(p, lo)) || any(greaterThan(p, gridRecord(3).xyz))) return vec3(0);
   vec4 info = gridRecord(2);
   ivec3 dims = ivec3(info.xyz);
   vec3 inverseSpacing = gridRecord(1).xyz;
+  float maxInverseSpacing = max(max(inverseSpacing.x, inverseSpacing.y), inverseSpacing.z);
   vec3 q = clamp((p - lo) * inverseSpacing, vec3(0), vec3(dims - 1));
   ivec3 cell = min(ivec3(q), dims - 2);
   vec3 t = q - vec3(cell);
@@ -49,9 +50,13 @@ vec3 gridDiffuse(vec3 p, vec3 n) {
     ivec3 probe = cell + corner;
     vec3 w = mix(1.0 - t, t, notEqual(corner, ivec3(0)));
     int base = 4 + 8 * (probe.x + dims.x * (probe.y + dims.y * probe.z));
-    float visibility = gridVisibility(base, p - lo - vec3(probe) / inverseSpacing, info.w);
+    vec3 delta = p - lo - vec3(probe) / inverseSpacing;
+    // Keep probes on the receiving side of the surface, with a continuous fade near the tangent plane.
+    float front = smoothstep(-0.1, 0.0, -dot(ng, delta) * maxInverseSpacing);
+    if (front == 0.0) continue;
+    float visibility = gridVisibility(base, delta, info.w);
     vec3 rgb = gridRecord(base + axis.x).rgb * weights.x + gridRecord(base + axis.y).rgb * weights.y + gridRecord(base + axis.z).rgb * weights.z;
-    float weight = w.x * w.y * w.z * visibility;
+    float weight = w.x * w.y * w.z * visibility * front;
     result += rgb * weight;
     validWeight += weight;
   }
@@ -65,7 +70,7 @@ export function irradianceGridGlsl(text: string): string {
   const shade = 'vec3 shadeSurface(';
   if (!text.includes(branch) || !text.includes(ambient) || !text.includes(shade)) throw new Error('irradianceGrid: forward diffuse shader anchor missing');
   return text.replace(shade, GRID + shade)
-    .replace(branch, `  vec3 gridLight = lightmapped ? vec3(0) : gridDiffuse(P, N);
+    .replace(branch, `  vec3 gridLight = lightmapped ? vec3(0) : gridDiffuse(P, N, s.ng);
   if (!lightmapped && frame.time.w == 0.0 && all(equal(gridLight, vec3(0))))`)
     .replace(ambient, ambient.replace('.rgb;', '.rgb + gridLight;'));
 }
