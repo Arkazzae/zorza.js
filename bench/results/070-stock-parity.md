@@ -42,9 +42,9 @@ On WebGPU the probe counts `beginRenderPass` calls. On WebGL 2 it counts draws g
 
 ## h3 stock 2D browser captures
 
-All five stock WebGPU cases matched `v0.6.0` byte for byte at `65fe0df1` on h3. Four fresh stock launches per revision agreed in each case and reported one sprite batch, zero late compiles and zero GPU errors. The tag and candidate also agreed on measured texture and instance upload bytes. WebGPU reported zero allocated target bytes. [2D RGB hashes and counters](070-stock-parity-h3-2d.json)
+All five stock cases matched `v0.6.0` byte for byte at `65fe0df1` on both backends. The two backends also matched each other in each case. Each of the 80 stock Zorza launches reported one sprite batch, zero late compiles and zero GPU errors. Texture and instance uploads and allocated target bytes matched the tag in every case. The WebGL 2 targets used 451,584 bytes at 448 × 252 and 1,806,336 bytes at 896 × 504. WebGPU drew directly to the canvas. [2D RGB hashes and counters](070-stock-parity-h3-2d.json)
 
-The ANGLE GL attempt stopped at the first forced WebGL 2 case because Chrome did not expose a hardware renderer under this host’s GL configuration.
+The ANGLE GL attempt stopped because Chrome did not expose a hardware renderer on h3. With ANGLE Vulkan, the forced WebGL 2 canvas reported Radeon AI Pro R9700 (RADV GFX1201) for both revisions in all five pairs. WebGPU used the same hardware adapter. Both lanes ran under the h3 lock with Chromium profiles, temporary directories and caches on `/srv/storage`. Free space on the system partition fell by 168 KiB during the successful WebGL 2 batch, and neither batch recorded a disk-full error.
 
 ## Reproduce the functional comparison
 
