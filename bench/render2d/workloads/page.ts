@@ -74,35 +74,49 @@ async function main(): Promise<void> {
   });
   fixture.verify?.(picture!, 95);
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(picture!)));
-  let timings: readonly number[] = [];
   const gl = fixture.backend === 'webgl2' ? canvas.getContext('webgl2') : null;
-  if (timer?.available) {
-    timer.beginWindow();
-    let tick = 0;
-    await frames(() => {
-      timer.beginFrame(tick);
-      fixture.draw(tick);
-      timer.endFrame();
-      return ++tick < 24;
-    });
-    await timer.drain();
-    timings = timer.busy;
-  } else if (measureGpu && gl) {
-    timings = await glTimings(gl, () => fixture.draw(95));
+  async function gpuTimings(): Promise<readonly number[]> {
+    if (timer?.available) {
+      timer.beginWindow();
+      let tick = 0;
+      await frames(() => {
+        timer.beginFrame(tick);
+        fixture.draw(tick);
+        timer.endFrame();
+        return ++tick < 24;
+      });
+      await timer.drain();
+      return Array.from(timer.busy);
+    }
+    return measureGpu && gl ? glTimings(gl, () => fixture.draw(95)) : [];
   }
+  const timings = await gpuTimings();
+  const gpuPasses = timer?.passFrame?.passes.map(pass => ({ label: pass.label, startMs: pass.startMs, endMs: pass.endMs }));
+  const targetBytes = fixture.targetBytes?.(), metrics = fixture.metrics?.();
+  let unfiltered: readonly number[] = [];
+  if (fixture.setBloomEnabled) {
+    fixture.setBloomEnabled(false);
+    fixture.draw(95);
+    unfiltered = await gpuTimings();
+    fixture.setBloomEnabled(true);
+  }
+  const gpuMs = percentile(timings, 0.5), gpuWithoutBloomMs = percentile(unfiltered, 0.5);
   const info = gl?.getExtension('WEBGL_debug_renderer_info');
   const glRenderer = gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null;
   const lumaGain = fixture.gain?.(picture!);
   harness.stats.workload = {
     mode, backend: fixture.backend, glRenderer,
     hash: Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join(''),
-    lumaGain, targetBytes: fixture.targetBytes?.(),
+    lumaGain, targetBytes,
     cpuMeanMs: cpu.reduce((sum, item) => sum + item, 0) / cpu.length,
     cpuP99Ms: percentile([...cpu], 0.99), frameP99Ms: percentile([...intervals], 0.99),
-    firstDrawMs, firstFrameMs, gpuMs: percentile(timings, 0.5), gpuSamples: timings.length,
-    ...fixture.metrics?.(),
+    firstDrawMs, firstFrameMs, gpuMs, gpuSamples: timings.length,
+    gpuSampleMs: measureGpu ? timings : undefined, gpuPasses,
+    gpuWithoutBloomMs, gpuWithoutBloomSamplesMs: measureGpu ? unfiltered : undefined,
+    gpuBloomDeltaMs: gpuMs !== undefined && gpuWithoutBloomMs !== undefined ? gpuMs - gpuWithoutBloomMs : undefined,
+    ...metrics,
   };
-  if (measureGpu && (!timings.length || !Number.isFinite(lumaGain))) {
+  if (measureGpu && (timings.length !== 24 || unfiltered.length !== 24 || !Number.isFinite(lumaGain))) {
     throw new Error('bloom workload needs valid display luma and hardware timestamps');
   }
   fixture.draw(95);

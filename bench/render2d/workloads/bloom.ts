@@ -74,6 +74,7 @@ export async function bloom(inputs: Inputs): Promise<Fixture> {
     function paint(): void { renderer.render(scene); }
     return {
       backend, gain, draw: paint,
+      setBloomEnabled(enabled) { scene.filters = enabled ? [filter] : []; },
       async prepare() {
         paint();
         scene.filters = [filter];
@@ -106,6 +107,7 @@ export async function bloom(inputs: Inputs): Promise<Fixture> {
   let beforeBloom = 0;
   return {
     backend: engine.backend, gain,
+    setBloomEnabled(enabled) { engine.setBloom(enabled ? 0.4 : 0, 0.7); },
     async prepare() {
       engine.render(scene, camera);
       beforeBloom = engine.stats.targetBytes;
