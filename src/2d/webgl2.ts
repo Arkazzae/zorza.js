@@ -376,7 +376,7 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
         if (emission) emissive ??= emissiveProgram();
         if (shapeBlendMask) shape ??= shapeProgram();
       },
-      draw(scene: DrawScene<GlTextureRecord, GlBuffer>, projection, upload, frame, destination, pixelWorld = 1) {
+      draw(scene: DrawScene<GlTextureRecord, GlBuffer>, projection, upload, frame, destination, pixelWorld = 1, readback = false) {
         // The drawing buffer can be smaller than the canvas attributes request.
         const width = destination?.width ?? gl.drawingBufferWidth;
         const height = destination?.height ?? gl.drawingBufferHeight;
@@ -497,7 +497,8 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
           gl.disable(gl.BLEND);
         }
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        // Keep the private capture framebuffer only until readTexture issues its read.
+        if (!readback || glowFrame) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         if (glowFrame) {
           passCount += bloom!.encode(glowFrame, emptyArray, destination?.framebuffer ?? null);
           gl.bindSampler(0, sampler);
@@ -521,13 +522,18 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
       },
       async readTexture(target, out) {
         const { width, height } = target;
-        const buffer = target.readback ??= createGlBuffer(record, mem, '2D capture readback', width * height * 4, gl.PIXEL_PACK_BUFFER, gl.STREAM_READ);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer.handle);
-        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
-        const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        let buffer: GlBuffer, fence: WebGLSync | null;
+        try {
+          buffer = target.readback ??= createGlBuffer(record, mem, '2D capture readback', width * height * 4, gl.PIXEL_PACK_BUFFER, gl.STREAM_READ);
+          // Bloom's final pass restores the default framebuffer itself.
+          if (bloom?.enabled) gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer.handle);
+          gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+          fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        } finally {
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        }
         if (!fence) throw new EngineError('2D WebGL 2 could not create a capture fence');
         captureFences.add(fence);
         gl.flush();
