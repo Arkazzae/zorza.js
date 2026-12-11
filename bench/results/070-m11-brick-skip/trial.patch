@@ -1,0 +1,202 @@
+--- a/shaders/volume.wgsl.ts
++++ b/shaders/volume.wgsl.ts
+@@ -1,3 +1,4 @@
++import { VOLUME_BRICK_SIZE } from '../src/render/volume-bricks.ts';
+ import { FRAME_WGSL } from '../src/render/frame-uniforms.ts';
+ import { LIGHTS_WGSL } from '../src/render/lights.ts';
+ import shadowSample from './shadow-sample.wgsl.ts';
+@@ -92,6 +93,7 @@
+ @group(0) @binding(4) var ambientCube: texture_cube<f32>;
+ @group(0) @binding(5) var detailDensity: texture_3d<f32>;
+ @group(0) @binding(6) var detailSampler: sampler;
++@group(0) @binding(13) var<storage, read> occupancy: array<u32>;
+
+ @vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+   let x = f32((i << 1) & 2u);
+@@ -132,6 +134,21 @@
+   return d;
+ }
+
++const BRICK = ${VOLUME_BRICK_SIZE}u;
++
++fn brickAt(box: vec3f, dims: vec3u) -> vec3u {
++  let texel = clamp((box * 0.5 + 0.5) * vec3f(dims), vec3f(0.0), vec3f(dims - 1u));
++  return vec3u(texel) / BRICK;
++}
++
++fn brickLimit(brick: vec3u, dims: vec3u, box: vec3f, direction: vec3f) -> f32 {
++  let lo = vec3f(brick * BRICK);
++  let hi = vec3f(min((brick + 1u) * BRICK, dims));
++  let plane = select(lo, hi, direction > vec3f(0.0)) / vec3f(dims) * 2.0 - 1.0;
++  let times = select((plane - box) / direction, vec3f(1.0e30), direction == vec3f(0.0));
++  return min(times.x, min(times.y, times.z));
++}
++
+ fn sunTransmission(p: vec3f, direction: vec3f, world: vec3f) -> f32 {
+   let count = u32(volume.march.y);
+   if (count == 0u) { return 1.0; }
+@@ -179,10 +196,38 @@
+   if (all(volume.scattering.xyz == vec3f(0.0)) && volume.fog.w == 0.0
+       && (volume.scattering.w == 0.0 || volume.scattering.w >= 0.01)) {
+     var densityDistance = 0.0;
+-    for (var i = 0u; i < count; i++) {
+-      let t = entry + ds * (f32(i) + dither);
+-      densityDistance += sampleDensity(boxOrigin + boxDirection * t, origin + rayDirection * t) * ds;
+-      if (densityDistance * volume.scattering.w > 6.907755) { break; }
++    if (occupancy[0] == 0u) {
++      for (var i = 0u; i < count; i++) {
++        let t = entry + ds * (f32(i) + dither);
++        densityDistance += sampleDensity(boxOrigin + boxDirection * t, origin + rayDirection * t) * ds;
++        if (densityDistance * volume.scattering.w > 6.907755) { break; }
++      }
++    } else {
++      let dims = textureDimensions(density);
++      let bricks = (dims + BRICK - 1u) / BRICK;
++      var until = 0u;
++      var i = 0u;
++      loop {
++        if (i >= count) { break; }
++        let t = entry + ds * (f32(i) + dither);
++        let box = boxOrigin + boxDirection * t;
++        if (i >= until) {
++          let brick = brickAt(box, dims);
++          let distance = brickLimit(brick, dims, box, boxDirection);
++          let run = u32(clamp(floor(distance / ds) + 1.0, 1.0, f32(count - i)));
++          // Check the final lattice sample. Each coordinate is monotonic between the two samples.
++          let lastT = entry + ds * (f32(i + run - 1u) + dither);
++          let lastBox = boxOrigin + boxDirection * lastT;
++          until = select(i + 1u, i + run, all(brickAt(lastBox, dims) == brick));
++          if (occupancy[1u + (brick.z * bricks.y + brick.y) * bricks.x + brick.x] == 0u) {
++            i = until;
++            continue;
++          }
++        }
++        densityDistance += sampleDensity(box, origin + rayDirection * t) * ds;
++        if (densityDistance * volume.scattering.w > 6.907755) { break; }
++        i++;
++      }
+     }
+     transmittance = exp(-densityDistance * volume.scattering.w);
+     if (volume.scattering.w > 0.0) {
+--- a/src/render/volume-density-webgpu.ts
++++ b/src/render/volume-density-webgpu.ts
+@@ -4,6 +4,7 @@
+
+ export interface GpuVolumeDensity {
+   readonly view: GPUTextureView;
++  invalidateBricks?: () => void;
+   write(data: Uint8Array, region?: VolumeDensityRegion): number;
+ }
+
+@@ -41,6 +42,8 @@
+           device.queue.writeTexture(target, bytes, layout, extent);
+         }
+       }
++      this.invalidateBricks?.();
++      this.invalidateBricks = undefined;
+       return upload.bytes;
+     },
+   };
+--- a/src/render/volume-pass.ts
++++ b/src/render/volume-pass.ts
+@@ -1,7 +1,8 @@
++import { buildVolumeBricks, VOLUME_BRICK_SIZE } from './volume-bricks.ts';
+ import { volumeCompositeWgsl, volumeMarchWgsl } from '../../shaders/volume.wgsl.ts';
+ import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
+ import { createBuffer, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+-import { createTexture } from '../gpu/resources-webgpu.ts';
++import { createBufferWithData, createTexture } from '../gpu/resources-webgpu.ts';
+ import type { Camera } from '../scene/camera.ts';
+ import { VOLUME_GLASS_GROUP, VOLUME_FADE_GROUP, layoutEntries } from './bindings.ts';
+ import type { ResolvedMaterial } from './content-defaults.ts';
+@@ -58,6 +59,7 @@
+     { binding: 4, visibility: FRAGMENT, texture: { sampleType: 'float', viewDimension: 'cube' } },
+     { binding: 5, visibility: FRAGMENT, texture: { sampleType: 'float', viewDimension: '3d' } },
+     { binding: 6, visibility: FRAGMENT, sampler: { type: 'filtering' } },
++    { binding: 13, visibility: FRAGMENT, buffer: { type: 'read-only-storage' } },
+   ];
+   const layouts = variants.map((variant) => {
+     const entries = marchEntries.slice();
+@@ -132,6 +134,34 @@
+   });
+   const uniform = fields.map(() => createBuffer(device, memory, 'volume box', VOLUME_UNIFORM_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST));
+   const compositeUniform = createBuffer(device, memory, 'volume composite', COMPOSITE_UNIFORM_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
++  const uploadBytes = descriptors.reduce((total, desc, i) => total + (desc.density === undefined ? 0 : fields[i].density.write(desc.density))
++    + (desc.detail === undefined ? 0 : fields[i].detail!.write(desc.detail.density)), 0);
++  let emptyBricks: GPUBuffer | undefined;
++  const resetBricks = new Uint32Array(1);
++  const bricks = descriptors.map((desc, index) => {
++    const { width, height, depth } = desc.size, block = VOLUME_BRICK_SIZE;
++    const byteSize = 4 * (1 + Math.ceil(width / block) * Math.ceil(height / block) * Math.ceil(depth / block));
++    const medium = fields[index].medium;
++    if (desc.density && medium[0] === 0 && medium[1] === 0 && medium[2] === 0 &&
++      byteSize <= Math.min(device.limits.maxBufferSize, device.limits.maxStorageBufferBindingSize)) {
++      const prepStart = performance.now();
++      const bounds = buildVolumeBricks(desc.density, desc.size);
++      const prepMs = performance.now() - prepStart;
++      if (bounds.nonempty !== bounds.flags.length - 1) {
++        const uploadStart = performance.now();
++        const buffer = createBufferWithData(device, memory, 'volume occupancy', bounds.flags,
++          GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
++        console.warn('volume occupancy study', JSON.stringify({
++          prepMs, uploadCpuMs: performance.now() - uploadStart, mappedBytes: buffer.size, texelReads: bounds.texelReads,
++          nonemptyBricks: bounds.nonempty, bricks: bounds.flags.length - 1,
++        }));
++        fields[index].density.invalidateBricks = () => device.queue.writeBuffer(buffer, 0, resetBricks);
++        return buffer;
++      }
++    }
++    emptyBricks ??= createBufferWithData(device, memory, 'disabled volume occupancy', resetBricks, GPUBufferUsage.STORAGE);
++    return emptyBricks;
++  });
+   const compositeRect = new Int32Array(4), marchRect = new Int32Array(4);
+   const volumeFloats = new Float32Array(VOLUME_UNIFORM_FLOATS);
+   const compositeFloats = new Float32Array(COMPOSITE_UNIFORM_FLOATS);
+@@ -212,6 +242,7 @@
+         { binding: 2, resource: sampler }, { binding: 3, resource: depthView! },
+         { binding: 4, resource: ambientCube },
+         { binding: 5, resource: (fields[i].detail ?? fields[i].density).view }, { binding: 6, resource: detailSampler },
++        { binding: 13, resource: { buffer: bricks[i] } },
+       ];
+       if (variant !== 0) entries.push({ binding: 7, resource: { buffer: renderer.frame.buffer } });
+       if (variant & 1) entries.push(
+@@ -252,8 +283,7 @@
+   return {
+     fields, caps: { hdr: outputFormat === 'rgba16float' || outputFormat === 'rg11b10ufloat', receiveShadows: shadowMaps, glass, fade,
+       beforeBlended: knobs.opaqueColor === 'exact' },
+-    uploadBytes: descriptors.reduce((total, desc, i) => total + (desc.density === undefined ? 0 : fields[i].density.write(desc.density))
+-      + (desc.detail === undefined ? 0 : fields[i].detail!.write(desc.detail.density)), 0),
++    uploadBytes,
+     ...(fade ? { fadeGroup(): GPUBindGroup {
+       return fadeGroup ??= device.createBindGroup({
+         label: 'volume fade', layout: bindGroupLayout(cache, 'forward.volume-fade', layoutEntries(VOLUME_FADE_GROUP)),
+--- /dev/null
++++ b/src/render/volume-bricks.ts
+@@ -0,0 +1,27 @@
++import type { VolumeGridSize } from './volume-density.ts';
++
++export const VOLUME_BRICK_SIZE = 4;
++
++/** Every brick includes a one-texel halo for trilinear filtering. */
++export function buildVolumeBricks(data: Uint8Array, { width, height, depth }: VolumeGridSize) {
++  const size = VOLUME_BRICK_SIZE;
++  const nx = Math.ceil(width / size), ny = Math.ceil(height / size), nz = Math.ceil(depth / size);
++  const flags = new Uint32Array(1 + nx * ny * nz);
++  flags[0] = 1;
++  let nonempty = 0, texelReads = 0, index = 1;
++  for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++, index++) {
++    scan: for (let tz = Math.max(0, z * size - 1); tz <= Math.min(depth - 1, (z + 1) * size); tz++) {
++      for (let ty = Math.max(0, y * size - 1); ty <= Math.min(height - 1, (y + 1) * size); ty++) {
++        const row = (tz * height + ty) * width;
++        for (let tx = Math.max(0, x * size - 1); tx <= Math.min(width - 1, (x + 1) * size); tx++) {
++          texelReads++;
++          if (data[row + tx] === 0) continue;
++          flags[index] = 1;
++          nonempty++;
++          break scan;
++        }
++      }
++    }
++  }
++  return { flags, nonempty, texelReads };
++}
