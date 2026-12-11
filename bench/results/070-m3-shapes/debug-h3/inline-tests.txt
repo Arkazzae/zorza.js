@@ -1,0 +1,16 @@
+✔ 2D shape batches retain one fixed backing store across 600 rebuilt frames (1.796233ms)
+✔ 2D shape batches accept packed debug segments and count overflow (0.412334ms)
+✔ 2D shape validation preserves capacity for the next legal push (0.192883ms)
+✔ shape pushes and packed debug lines stay below the heap probe resolution for 600 frames (34.343998ms)
+ℹ heap growth 5.840 bytes per frame before collection
+✔ packed fractional arrows keep scalar records and capacity behavior (0.39458ms)
+✔ full packed flow rebuilds avoid per-arrow allocations, including collected objects (1437.261134ms)
+ℹ flow: 0 sampled B over 600 frames, allocation control: 1156104 B
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1532.672249
