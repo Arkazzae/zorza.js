@@ -2,17 +2,10 @@ import { FRAME_WGSL } from '../src/render/frame-uniforms.ts';
 import { LIGHTS_WGSL } from '../src/render/lights.ts';
 import shadowSample from './shadow-sample.wgsl.ts';
 
-// Fixed-step Beer-Lambert transport. Distances along the normalised world ray
-// are in metres even after transforming the ray into the density box.
+// Beer-Lambert transport in steps that follow the grid texels a ray crosses. Distances along the normalised world
+// ray are in metres even after transforming the ray into the density box.
 export function volumeMarchWgsl(multisampled: boolean, shadows = false, localLights = false, coverage = false): string {
   const opaque = multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d';
-  const depth = multisampled ? /* wgsl */ `
-  var depth = 0.0;
-  let samples = textureNumSamples(opaqueDepth);
-  for (var i = 0u; i < samples; i++) {
-    depth = max(depth, textureLoad(opaqueDepth, pixel, i32(i)));
-  }
-  return depth;` : 'return textureLoad(opaqueDepth, pixel, 0);';
   const lighting = shadows || localLights ? FRAME_WGSL + LIGHTS_WGSL + '@group(0) @binding(7) var<uniform> frame: Frame;\n' : '';
   const cascadeCode = shadows ? /* wgsl */ `
 @group(0) @binding(8) var shadowAtlas: texture_depth_2d_array;
@@ -101,8 +94,9 @@ struct Volume {
   return vec4f(2.0 * x - 1.0, 1.0 - 2.0 * y, 0.0, 1.0);
 }
 
+// The first sample's depth, as the composite reads it (and as WebGL 2 reads the one sample its depth blit keeps).
 fn sceneDepth(pixel: vec2i) -> f32 {
-  ${depth}
+  return textureLoad(opaqueDepth, pixel, 0);
 }
 fn unproject(uv: vec2f, depth: f32) -> vec3f {
   let p = volume.inverseViewProjection * vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), depth, 1.0);
