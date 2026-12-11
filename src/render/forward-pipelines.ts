@@ -137,7 +137,8 @@ function groupSuffix(features: number): string {
 }
 
 export interface ForwardPipelines {
-  irradianceText?: (text: string) => string;
+  irradianceText?: (word: number, alpha: number, hasHook: boolean) => ((text: string) => string) | undefined;
+  directText?: (text: string, name: string) => string;
   volumeText?: typeof import('../../shaders/volume-glass.wgsl.ts');
   readonly frameLayout: GPUBindGroupLayout;
   readonly materialLayout: GPUBindGroupLayout;
@@ -219,21 +220,24 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   const features = moduleFeatures(word), extended = (features & MODULE_EXTENDED) !== 0;
   // The frame set's constants go in after every other edit (forward-frame.ts), so set 0 compiles the text of before.
   const frameName = frameSetName(frame);
-  const moduleName = `${forwardModuleName(features)}${hook !== null ? `.hook${hook.id}` : ''}${volumeFade ? '.volume-fade' : ''}${frameName}`;
-  // The text is built only when the cache has no module of that name: the cache keeps modules, not their text.
   const alpha = ((base % 6) / 2) | 0;
+  const irradiance = (frame & FRAME_IRRADIANCE_GRID) !== 0 ? fp.irradianceText?.(word, alpha, hook !== null) : undefined;
+  const moduleFrame = irradiance === undefined ? frame & ~FRAME_IRRADIANCE_GRID : frame;
+  const moduleName = `${forwardModuleName(features)}${hook !== null ? `.hook${hook.id}` : ''}${volumeFade ? '.volume-fade' : ''}${frameSetName(moduleFrame)}`;
+  // The cache keeps modules, so build a module's text only on its first use.
   const forwardText = (): string => {
-    let text = forwardModuleWgsl(features);
-    if ((frame & FRAME_IRRADIANCE_GRID) !== 0 && alpha !== ALPHA_BLEND && !glass && !unlit
-      && (word & FEATURE_IMPOSTOR) === 0 && hook === null) text = fp.irradianceText!(text);
-    if (volumeGlass) return fp.volumeText!.volumeGlassWgsl(text, fog);
-    const composed = hook === null ? text : shader !== null
-      ? hookTools().shaders.shaderForwardWgsl(text, shader)
-      : hookTools().hooks.hookForwardWgsl(text, hook);
-    return volumeFade ? fp.volumeText!.volumeFadeWgsl(composed, fog, additive) : composed;
+    const moduleText = forwardModuleWgsl(features);
+    const text = irradiance?.(moduleText) ?? moduleText;
+    let composed = volumeGlass ? fp.volumeText!.volumeGlassWgsl(text, fog)
+      : hook === null ? text : shader !== null
+        ? hookTools().shaders.shaderForwardWgsl(text, shader)
+        : hookTools().hooks.hookForwardWgsl(text, hook);
+    if (volumeFade && !volumeGlass) composed = fp.volumeText!.volumeFadeWgsl(composed, fog, additive);
+    composed = frameSpecializedWgsl(composed, moduleFrame, moduleName);
+    return (frame & FRAME_DIRECT) !== 0 ? fp.directText!(composed, moduleName) : composed;
   };
-  const module = hook === null && features === 0 && frame === FRAME_TYPICAL ? fp.module
-    : fp.cache.shaderModules.get(moduleName) ?? shaderModule(fp.cache, moduleName, frameSpecializedWgsl(forwardText(), frame, moduleName));
+  const module = hook === null && features === 0 && moduleFrame === FRAME_TYPICAL ? fp.module
+    : fp.cache.shaderModules.get(moduleName) ?? shaderModule(fp.cache, moduleName, forwardText());
   const secondaryUv = (word & FEATURE_SECONDARY_UV) !== 0;
   const maps = {
     MAP_BASE: textures & TEX_BASE ? 1 : 0, MAP_NORMAL: textures & TEX_NORMAL ? 1 : 0,

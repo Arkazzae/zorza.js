@@ -20,7 +20,8 @@ import { createDrawList } from '../../src/render/draw-list.ts';
 import type { DynamicSet } from '../../src/render/dynamic-draws.ts';
 import { directSettingsOk, executeDirectPass, initDirectPass, type DirectScene } from '../../src/render/direct-pass.ts';
 import type { ChunkVisibility, ForwardPass } from '../../src/render/forward-pass.ts';
-import { DIRECT_NAMES, directReady, FRAME_DIRECT, FRAME_NO_SHADOWS, FRAME_TYPICAL, frameSpecializedWgsl } from '../../src/render/forward-frame.ts';
+import { FRAME_DIRECT, FRAME_NO_SHADOWS, FRAME_TYPICAL, frameSpecializedWgsl as specializeFrame } from '../../src/render/forward-frame.ts';
+import { DIRECT_NAMES, directReady, directWgsl } from '../../src/render/forward-direct-text.ts';
 import { checkHookDesc, engineModuleNames, hookForwardWgsl, type HookDef } from '../../src/render/hooks.ts';
 import type { PostChain } from '../../src/render/post-chain.ts';
 import { createPostSettings, type PostSettings } from '../../src/render/post-settings.ts';
@@ -34,6 +35,11 @@ const SOLID_KINDS = [
   0, MODULE_PLACED, MODULE_EXTENDED, MODULE_MORPH, MODULE_SPECULAR, MODULE_FOG, MODULE_STRETCH, MODULE_CLEARCOAT,
   MODULE_PLACED | MODULE_EXTENDED | MODULE_SPECULAR | MODULE_FOG,
 ];
+
+function frameSpecializedWgsl(text: string, frame: number, name: string): string {
+  const specialized = specializeFrame(text, frame, name);
+  return (frame & FRAME_DIRECT) !== 0 ? directWgsl(specialized, name) : specialized;
+}
 
 function assertDirect(text: string, what: string): void {
   const direct = frameSpecializedWgsl(text, FRAME_TYPICAL | FRAME_DIRECT, what);

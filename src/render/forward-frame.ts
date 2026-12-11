@@ -7,7 +7,6 @@
 // every other edit, so frame set 0, the engine's text, is the text of before.
 
 import { fail } from '../core/assert.ts';
-import { DISPLAY_SURFACE_WGSL } from '../../shaders/post-tonemap.wgsl.ts';
 
 /** The scene has no cluster grid (cluster-lights.ts: lightCulling 'flat', or 'auto' under CLUSTER_THRESHOLD lights). */
 export const FRAME_NO_CLUSTERS = 1;
@@ -53,56 +52,6 @@ export function sceneFrameSet(f: SceneFrameFacts): number {
     | (f.ggx ? FRAME_ENV_GGX : FRAME_ENV_LEGACY);
 }
 
-/** The fragment entry points FRAME_DIRECT wraps, as every forward text but the impostor's writes them. */
-const DIRECT_ENTRIES: readonly (readonly [string, string])[] = [
-  ['fs_opaque', 'directSolidOpaque'],
-  ['fs_mask', 'directSolidMask'],
-];
-const entryOf = (name: string): string => `@fragment\nfn ${name}(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {`;
-
-/**
- * What FRAME_DIRECT appends: the output pass's colour path for a pixel that needs no post effect, applied per fragment
- * (shaders/output.wgsl.ts: exposure, tone mapping and sRGB through sceneToDisplay, then its triangular dither of
- * frame.post.y 8-bit steps from the same noise at the same pixel), and the wrapped entry points.
- */
-const DIRECT_WGSL = `${DISPLAY_SURFACE_WGSL}
-// Interleaved gradient noise (Jimenez 2014), in [0, 1): the output pass's dither noise (output.wgsl.ts ign).
-fn directIgn(p: vec2f) -> f32 {
-  return fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715))));
-}
-
-fn directColor(hdr: vec3f, p: vec2f) -> vec3f {
-  let noise = directIgn(p) + directIgn(p + vec2f(37.0, 17.0)) - 1.0;
-  return displaySurface(hdr) + noise * (frame.post.y / 255.0);
-}
-${DIRECT_ENTRIES.map(([entry, inner]) => `
-${entryOf(entry)}
-  let c = ${inner}(in, front);
-  return vec4f(directColor(c.rgb, in.clip.xy), c.a);
-}
-`).join('')}`;
-
-/** Names FRAME_DIRECT declares at module scope, which a hook drawn that way must not declare (direct-pass.ts). */
-export const DIRECT_NAMES: readonly string[] = [
-  ...[...DIRECT_WGSL.matchAll(/^(?:fn|const)\s+([A-Za-z_]\w*)/gm)].map((m) => m[1]).filter((n) => !n.startsWith('fs_')),
-  ...DIRECT_ENTRIES.map(([, inner]) => inner),
-];
-
-/** A forward text drawing straight into the canvas: its solid entry points become functions the wrappers call. */
-function directWgsl(text: string, name: string): string {
-  for (const [entry, inner] of DIRECT_ENTRIES) {
-    const parts = text.split(entryOf(entry));
-    if (parts.length !== 2) fail(`${name}: drawing straight into the canvas expects one ${entry}, the text has ${parts.length - 1}`);
-    text = parts.join(`fn ${inner}(in: VsOut, front: bool) -> vec4f {`);
-  }
-  return `${text}\n${DIRECT_WGSL}`;
-}
-
-/** Whether a forward text can be drawn straight into the canvas (it has the solid entry points FRAME_DIRECT wraps). */
-export function directReady(text: string): boolean {
-  return DIRECT_ENTRIES.every(([entry]) => text.split(entryOf(entry)).length === 2);
-}
-
 /** The suffix a frame set adds to a forward module's and pipeline's cache name ('' for set 0). */
 export function frameSetName(frame: number): string {
   return frame === 0 ? '' : `.f${frame}`;
@@ -134,5 +83,5 @@ export function frameSpecializedWgsl(text: string, frame: number, name: string):
     if (n < min || n > max) fail(`${name}: frame set ${frame} expects ${min === max ? min : `${min}–${max}`} of ${JSON.stringify(written)}, the text has ${n}`);
     text = parts.join(constant);
   }
-  return (frame & FRAME_DIRECT) !== 0 ? directWgsl(text, name) : text;
+  return text;
 }
