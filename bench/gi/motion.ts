@@ -1,13 +1,12 @@
-import { states, type RoomState, type Vec3 } from './rig.ts';
-
-export const motionFrames = 60;
+import { states, type RoomState } from './rig.ts';
+import { motionFrames, observeRoom, type ReceiverPatches } from './observation.ts';
 
 /** Queue a complete room frame before fencing, so deferred GPU work counts on both engines. */
 export async function measureMotion(
   transition: (state: RoomState, previous: RoomState) => void,
   frame: (now: number) => void,
   fence: () => Promise<void>,
-  pixels: () => readonly Vec3[],
+  pixels: () => ReceiverPatches,
 ) {
   const intervals: number[] = [];
   const transitions = [];
@@ -30,10 +29,8 @@ export async function measureMotion(
       if (n === 0) firstFrameMs = elapsed;
     }
     const wallMs = performance.now() - first;
-    // The canvas must be sampled in the same animation callback as its render.
-    // Keep that extra validation frame, including the readback, outside timing.
-    frame(await new Promise<number>(resolve => requestAnimationFrame(resolve)));
-    transitions.push({ name: states[i].name, rgb: pixels(), submitAndCompleteMs, firstFrameMs, wallMs });
+    const observation = await observeRoom(frame, pixels);
+    transitions.push({ name: states[i].name, rgb: observation.rgb, observation, submitAndCompleteMs, firstFrameMs, wallMs });
   }
   intervals.sort((a, b) => a - b);
   return {

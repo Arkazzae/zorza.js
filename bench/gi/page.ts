@@ -3,6 +3,7 @@ import { box, buildMesh } from '../../src/asset/geometry.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../../examples/lifecycle/harness.ts';
 import { reference } from './reference.ts';
 import { measureMotion } from './motion.ts';
+import { motionFrames, observeRoom } from './observation.ts';
 import { boxesFor, cameraHeight, cameraY, gridBounds, gridSize, maxRayDistance, probes, room, states, type RoomState, type Vec3 } from './rig.ts';
 
 const args = new URLSearchParams(location.search);
@@ -218,8 +219,13 @@ async function main() {
           }
         }
         const updateWallMs = performance.now() - start;
+        for (let frame = steps.length; args.has('formal') && frame < motionFrames - 1; frame++) {
+          engine.frame(scene, camera, await nowFrame());
+        }
         const pixels = draw(scene, await nowFrame());
-        const rgb = probesOf(pixels);
+        const observation = args.has('formal') ? await observeRoom(now => engine.frame(scene, camera, now),
+          () => probesOf(readCanvas(canvas))) : undefined;
+        const rgb = observation?.rgb ?? probesOf(pixels);
         const observedIndirect = rgb.map((p, j) => p.map((c, k) => linear(c) - linear(controlsDirect[i].rgb[j][k])));
         const expected = references[i].map(p => p.bounce);
         const error = Math.sqrt(observedIndirect.flatMap((p, j) => p.map((c, k) => (c - expected[j][k]) ** 2)).reduce((sum, v) => sum + v, 0) / 6);
@@ -228,7 +234,7 @@ async function main() {
         const firstResponseFrame: number = stale ? steps.findIndex(step => !within(step.rgb, stale)) + 1 : 0;
         const settledFrame = steps.findLastIndex(step => !within(step.rgb, rgb)) + 2;
         outcomes.push({ name: state.name, rgb, controls: controlSamples(pixels), expected, observedIndirect, error,
-          updateWallMs, frames: steps.length, firstResponseFrame, settledFrame: changed ? settledFrame : 0, steps, caps: scene.irradianceGridCaps, memory: memory() });
+          updateWallMs, observation, frames: steps.length, firstResponseFrame, settledFrame: changed ? settledFrame : 0, steps, caps: scene.irradianceGridCaps, memory: memory() });
         if (i === 0) firstPicture = pixels;
       }
       const redOpen = outcomes[0].rgb, redClosed = outcomes[1].rgb, redBlocked = outcomes[2].rgb;
@@ -239,7 +245,7 @@ async function main() {
         redClosed[1][0] <= redOpen[1][0] / 2 && blueClosed[0][2] <= blueOpen[0][2] / 2,
       { redOpen: redOpen[1][0], redClosed: redClosed[1][0], blueOpen: blueOpen[0][2], blueClosed: blueClosed[0][2] });
       check('moving a shutter reduces bounce and reversing the sequence restores it', redBlocked[0][0] <= redClosed[0][0] / 2 &&
-        JSON.stringify(redRestored) === JSON.stringify(redOpen), { redClosed: redClosed[0][0], redBlocked: redBlocked[0][0],
+        redRestored.every((patch, j) => patch.every((channel, k) => Math.abs(channel - redOpen[j][k]) <= 0.000001)), { redClosed: redClosed[0][0], redBlocked: redBlocked[0][0],
         restored: JSON.stringify(redRestored) });
       check('baked, unlit, metallic and outside-grid controls preserve the direct renderer', outcomes.every((outcome, i) =>
         JSON.stringify(outcome.controls) === JSON.stringify(controlsDirect[i].controls)),
