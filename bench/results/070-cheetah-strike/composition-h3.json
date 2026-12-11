@@ -1,0 +1,537 @@
+{
+  "host": "h3, AMD Ryzen 9 9900X, Radeon AI Pro R9700",
+  "candidate": {
+    "revision": "1cc968eb89c58256e9cc120cbb87384629618b68",
+    "name": "zorzajs@0.7.0-dev",
+    "tarballSha256": "73cbff85842c8d0e58163d81c67fe5d52337e91201f96808364a4f46a30ef6a6"
+  },
+  "fixtureRevision": "7fc2398cd715c9845f41d1f75beb0f0c3c60e881",
+  "gameSource": {
+    "package": "@stellar/activity-cheetah-strike@0.7.2",
+    "revision": "7202f094672aeeb0b223ecc6405eb9d6b1bc5094"
+  },
+  "artifacts": {
+    "webgpu": {
+      "query": "backend=webgpu&composition=1",
+      "browser": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--autoplay-policy=document-user-activation-required",
+          "--window-size=768,192",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "adapter": {
+        "vendor": "amd",
+        "architecture": "rdna-4",
+        "description": "",
+        "fallback": false
+      },
+      "dpr": 1,
+      "passed": 16,
+      "failed": 0,
+      "measurements": {
+        "backend": "webgpu",
+        "glRenderer": null,
+        "densityHash": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8",
+        "uploadBytes": 58989,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "caps": {
+          "hdr": true,
+          "receiveShadows": true,
+          "glass": false,
+          "fade": true,
+          "beforeBlended": true
+        },
+        "probes": [
+          [
+            "voxel slab uploads once in tightly packed R8 game order",
+            {
+              "uploadBytes": 58989,
+              "densityHash": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8"
+            }
+          ],
+          [
+            "opaque scene depth stops smoke at the wall",
+            {
+              "left": 89,
+              "wall": 89,
+              "right": 177,
+              "empty": 0
+            }
+          ],
+          [
+            "a perspective viewer inside the authored density sees smoke",
+            {
+              "insideSmoke": 163
+            }
+          ],
+          [
+            "asymmetric horizontal lobe keeps the authored axis mapping",
+            {
+              "asymmetric": 155,
+              "right": 177
+            }
+          ],
+          [
+            "transparent FX use depth-aware volume ordering",
+            {
+              "beforeBlended": true,
+              "fade": true
+            }
+          ],
+          [
+            "alpha foreground, interior and background markers follow smoke transport",
+            {
+              "front": 155,
+              "inside": 119,
+              "behind": 99
+            }
+          ],
+          [
+            "alpha FX still depth-test against opaque geometry",
+            {
+              "hidden": 97,
+              "wallBlue": 97
+            }
+          ],
+          [
+            "additive foreground, interior and background markers follow smoke transport",
+            {
+              "front": 160,
+              "inside": 121,
+              "behind": 99
+            }
+          ],
+          [
+            "additive FX still depth-test against opaque geometry",
+            {
+              "hidden": 97,
+              "wallBlue": 97
+            }
+          ],
+          [
+            "weapon uses its own projection and renders only where it has coverage",
+            {
+              "wideWall": "0,0,0,0",
+              "foregroundWall": "231,39,25,255"
+            }
+          ],
+          [
+            "weapon geometry keeps its own depth ordering",
+            {
+              "nearBehind": "231,39,25,255",
+              "nearFront": "25,211,39,255"
+            }
+          ],
+          [
+            "weapon draws over the opaque wall and blended world FX",
+            {
+              "worldWall": "89,93,97,255",
+              "finalWall": "231,39,25,255",
+              "worldFx": "166,144,119,255",
+              "finalFx": "25,211,39,255",
+              "blueWithFx": 119,
+              "blueWithoutFx": 79
+            }
+          ],
+          [
+            "world post-processing changes exposed world pixels and UI composites last",
+            {
+              "baseWorld": "177,153,79,255",
+              "gradedWorld": "154,131,58,255",
+              "beforeHud": "25,211,39,255",
+              "baseHud": "255,64,224,255",
+              "gradedHud": "255,64,224,255"
+            }
+          ],
+          [
+            "weapon engine renders and releases its resources without late compiles or GPU errors",
+            {
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "bufferBytes": 0,
+              "textureBytes": 0,
+              "targetBytes": 0
+            }
+          ],
+          [
+            "volume-scene teardown frees the density, mesh and volume targets",
+            {
+              "held": "{\"buffers\":484688,\"textures\":280187,\"targets\":2162689}",
+              "after": "{\"buffers\":4480,\"textures\":208910,\"targets\":1769473}"
+            }
+          ],
+          [
+            "no GPU errors or first-frame volume compile",
+            {
+              "lateCompiles": 0,
+              "gpuErrors": 0
+            }
+          ]
+        ]
+      },
+      "screenshot": {
+        "file": "composition-webgpu.png",
+        "width": 768,
+        "height": 192,
+        "sha256": "929589ed3b1e286e700b107473a0651677a62682749fcb70901871cdca658c40"
+      }
+    },
+    "webgl2": {
+      "query": "backend=webgl2&composition=1",
+      "browser": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--autoplay-policy=document-user-activation-required",
+          "--window-size=768,192",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "adapter": {
+        "vendor": "amd",
+        "architecture": "rdna-4",
+        "description": "",
+        "fallback": false
+      },
+      "dpr": 1,
+      "passed": 16,
+      "failed": 0,
+      "measurements": {
+        "backend": "webgl2",
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "densityHash": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8",
+        "uploadBytes": 58989,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "caps": {
+          "hdr": true,
+          "receiveShadows": true,
+          "glass": false,
+          "fade": true,
+          "beforeBlended": true
+        },
+        "probes": [
+          [
+            "voxel slab uploads once in tightly packed R8 game order",
+            {
+              "uploadBytes": 58989,
+              "densityHash": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8"
+            }
+          ],
+          [
+            "opaque scene depth stops smoke at the wall",
+            {
+              "left": 89,
+              "wall": 89,
+              "right": 177,
+              "empty": 0
+            }
+          ],
+          [
+            "a perspective viewer inside the authored density sees smoke",
+            {
+              "insideSmoke": 163
+            }
+          ],
+          [
+            "asymmetric horizontal lobe keeps the authored axis mapping",
+            {
+              "asymmetric": 155,
+              "right": 177
+            }
+          ],
+          [
+            "transparent FX use depth-aware volume ordering",
+            {
+              "beforeBlended": true,
+              "fade": true
+            }
+          ],
+          [
+            "alpha foreground, interior and background markers follow smoke transport",
+            {
+              "front": 156,
+              "inside": 119,
+              "behind": 99
+            }
+          ],
+          [
+            "alpha FX still depth-test against opaque geometry",
+            {
+              "hidden": 97,
+              "wallBlue": 97
+            }
+          ],
+          [
+            "additive foreground, interior and background markers follow smoke transport",
+            {
+              "front": 161,
+              "inside": 122,
+              "behind": 100
+            }
+          ],
+          [
+            "additive FX still depth-test against opaque geometry",
+            {
+              "hidden": 97,
+              "wallBlue": 97
+            }
+          ],
+          [
+            "weapon uses its own projection and renders only where it has coverage",
+            {
+              "wideWall": "0,0,0,0",
+              "foregroundWall": "231,39,25,255"
+            }
+          ],
+          [
+            "weapon geometry keeps its own depth ordering",
+            {
+              "nearBehind": "231,39,25,255",
+              "nearFront": "25,211,39,255"
+            }
+          ],
+          [
+            "weapon draws over the opaque wall and blended world FX",
+            {
+              "worldWall": "89,93,97,255",
+              "finalWall": "231,39,25,255",
+              "worldFx": "167,144,119,255",
+              "finalFx": "25,211,39,255",
+              "blueWithFx": 119,
+              "blueWithoutFx": 80
+            }
+          ],
+          [
+            "world post-processing changes exposed world pixels and UI composites last",
+            {
+              "baseWorld": "177,153,80,255",
+              "gradedWorld": "154,132,59,255",
+              "beforeHud": "25,211,39,255",
+              "baseHud": "255,64,224,255",
+              "gradedHud": "255,64,224,255"
+            }
+          ],
+          [
+            "weapon engine renders and releases its resources without late compiles or GPU errors",
+            {
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "bufferBytes": 0,
+              "textureBytes": 0,
+              "targetBytes": 0
+            }
+          ],
+          [
+            "volume-scene teardown frees the density, mesh and volume targets",
+            {
+              "held": "{\"buffers\":292096,\"textures\":267885,\"targets\":3342336}",
+              "after": "{\"buffers\":3760,\"textures\":196608,\"targets\":2949120}"
+            }
+          ],
+          [
+            "no GPU errors or first-frame volume compile",
+            {
+              "lateCompiles": 0,
+              "gpuErrors": 0
+            }
+          ]
+        ]
+      },
+      "screenshot": {
+        "file": "composition-webgl2.png",
+        "width": 768,
+        "height": 192,
+        "sha256": "1e4048aca613270b65dfb096c964cf179de259b488a83113f4b94f495ae47375"
+      }
+    },
+    "webgl2-sdr": {
+      "query": "backend=webgl2&composition=1&sdr=1",
+      "browser": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--autoplay-policy=document-user-activation-required",
+          "--window-size=768,192",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "adapter": {
+        "vendor": "amd",
+        "architecture": "rdna-4",
+        "description": "",
+        "fallback": false
+      },
+      "dpr": 1,
+      "passed": 16,
+      "failed": 0,
+      "measurements": {
+        "backend": "webgl2",
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "densityHash": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8",
+        "uploadBytes": 58989,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "caps": {
+          "hdr": false,
+          "receiveShadows": true,
+          "glass": false,
+          "fade": false,
+          "beforeBlended": true
+        },
+        "probes": [
+          [
+            "voxel slab uploads once in tightly packed R8 game order",
+            {
+              "uploadBytes": 58989,
+              "densityHash": "1e06670a755547920b69baa0d7ac4813609343afb382ca90cefb81b8579f06d8"
+            }
+          ],
+          [
+            "opaque scene depth stops smoke at the wall",
+            {
+              "left": 89,
+              "wall": 89,
+              "right": 177,
+              "empty": 0
+            }
+          ],
+          [
+            "a perspective viewer inside the authored density sees smoke",
+            {
+              "insideSmoke": 163
+            }
+          ],
+          [
+            "asymmetric horizontal lobe keeps the authored axis mapping",
+            {
+              "asymmetric": 156,
+              "right": 177
+            }
+          ],
+          [
+            "transparent FX use depth-aware volume ordering",
+            {
+              "beforeBlended": true,
+              "fade": false
+            }
+          ],
+          [
+            "alpha foreground, interior and background markers follow smoke transport",
+            {
+              "front": 183,
+              "inside": 183,
+              "behind": 183
+            }
+          ],
+          [
+            "alpha FX still depth-test against opaque geometry",
+            {
+              "hidden": 97,
+              "wallBlue": 97
+            }
+          ],
+          [
+            "additive foreground, interior and background markers follow smoke transport",
+            {
+              "front": 216,
+              "inside": 216,
+              "behind": 216
+            }
+          ],
+          [
+            "additive FX still depth-test against opaque geometry",
+            {
+              "hidden": 97,
+              "wallBlue": 97
+            }
+          ],
+          [
+            "weapon uses its own projection and renders only where it has coverage",
+            {
+              "wideWall": "0,0,0,0",
+              "foregroundWall": "231,38,26,255"
+            }
+          ],
+          [
+            "weapon geometry keeps its own depth ordering",
+            {
+              "nearBehind": "231,38,26,255",
+              "nearFront": "25,209,39,255"
+            }
+          ],
+          [
+            "weapon draws over the opaque wall and blended world FX",
+            {
+              "worldWall": "89,93,97,255",
+              "finalWall": "231,38,26,255",
+              "worldFx": "102,88,183,255",
+              "finalFx": "25,209,39,255",
+              "blueWithFx": 183,
+              "blueWithoutFx": 79
+            }
+          ],
+          [
+            "world post-processing changes exposed world pixels and UI composites last",
+            {
+              "baseWorld": "177,152,79,255",
+              "gradedWorld": "154,131,59,255",
+              "beforeHud": "25,209,39,255",
+              "baseHud": "255,64,224,255",
+              "gradedHud": "255,64,224,255"
+            }
+          ],
+          [
+            "weapon engine renders and releases its resources without late compiles or GPU errors",
+            {
+              "gpuErrors": 0,
+              "lateCompiles": 0,
+              "bufferBytes": 0,
+              "textureBytes": 0,
+              "targetBytes": 0
+            }
+          ],
+          [
+            "volume-scene teardown frees the density, mesh and volume targets",
+            {
+              "held": "{\"buffers\":292096,\"textures\":267885,\"targets\":2064384}",
+              "after": "{\"buffers\":3760,\"textures\":196608,\"targets\":1966080}"
+            }
+          ],
+          [
+            "no GPU errors or first-frame volume compile",
+            {
+              "lateCompiles": 0,
+              "gpuErrors": 0
+            }
+          ]
+        ]
+      },
+      "screenshot": {
+        "file": "composition-webgl2-sdr.png",
+        "width": 768,
+        "height": 192,
+        "sha256": "18477da3ee9ffdf70beccccacf80a782e8a9ccc5f15215e00daff026f5471622"
+      }
+    }
+  }
+}

@@ -33,3 +33,17 @@ Chrome 158.0.8127.107 on h3 used the installed `zorzajs@0.7.0-dev` package built
 The SDR tier composites smoke before the markers and reports no depth-aware FX fade. All three paths still depth-tested markers against the opaque wall. Destroying the scene released the density, mesh buffers and scene-owned volume targets. Engine-level targets and common textures remained until engine teardown. The captured panels show the occluding wall, camera inside, and alpha marker overlap from left to right. These are correctness diagnostics. [Raw probes and source digests](smoke.json) · [WebGPU](smoke-webgpu.png) · [WebGL 2 HDR](smoke-webgl2.png) · [WebGL 2 SDR](smoke-webgl2-sdr.png)
 
 On Apple M5, the installed tarball from `34bb523` passed all 11 checks on each of WebGPU, WebGL 2 HDR and forced WebGL 2 SDR. All three launches reported zero GPU errors and late compiles. [Mac captures and package digest](smoke-m5.json)
+
+## Weapon and UI composition on h3
+
+The public `zorzajs@0.7.0-dev` tarball from `1cc968eb` ran the composition fixture from `7fc2398` in Chrome 158.0.8127.107 on the Radeon AI Pro R9700. The output was 768 × 192 at DPR 1, with three 256 × 192 panels. Forced WebGPU, WebGL 2 HDR and WebGL 2 SDR each passed all 16 checks, including the 11 smoke checks. Both engine instances reported zero GPU errors and late compiles. Destroying the weapon engine reduced its buffer, texture and target counters to zero in all three launches. [Raw pixel probes, package digest and hardware](composition-h3.json)
+
+| Pixel probe (8-bit channel values) | WebGPU | WebGL 2 HDR | WebGL 2 SDR |
+| --- | ---: | ---: | ---: |
+| Weapon alpha over the wall, 90° / 30° vertical FOV | 0 / 255 | 0 / 255 | 0 / 255 |
+| Weapon green, small marker behind / in front of large marker | 39 / 211 | 39 / 211 | 38 / 209 |
+| World blue at the overlap, FX off / on / covered by weapon | 79 / 119 / 39 | 80 / 119 / 39 | 79 / 183 / 39 |
+| Exposed world red, tone mapping off / ACES | 177 / 154 | 177 / 154 | 177 / 154 |
+| HUD RGBA with either world tone setting | 255, 64, 224, 255 | 255, 64, 224, 255 | 255, 64, 224, 255 |
+
+The captures show the graded world, the independent weapon output and the composited UI, in that order. [WebGPU](composition-webgpu.png) · [WebGL 2 HDR](composition-webgl2.png) · [WebGL 2 SDR](composition-webgl2-sdr.png) · [Reproduction steps](../../volume/cheetah-smoke/README.md)
