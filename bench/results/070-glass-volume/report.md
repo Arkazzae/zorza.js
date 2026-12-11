@@ -73,7 +73,7 @@ channel error. They apply only to this fixture.
 | Glasshouse front panel | 0.526 | 0.403 |
 
 The maximum channel error across all seven probes was 1.131 on WebGPU and
-0.671 on WebGL 2 HDR. The fog and opaque backdrop are uniform in each sampled
+0.589 on WebGL 2 HDR. The fog and opaque backdrop are uniform in each sampled
 region, so the clear and rough references coincide. The full-frame
 glasshouse image in textured, spatially varying mist, pane edge behaviour
 and the rough mip's treatment of nonuniform smoke remain unqualified.
