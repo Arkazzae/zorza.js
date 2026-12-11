@@ -17,9 +17,15 @@ function reasons(health: TimingHealth): string[] {
   if (power) out.push(power);
   if (!machine?.foreignCpu) out.push('missing machine telemetry');
   else if (machine.foreignCpu.cores > QUIET.foreignCores) out.push(`foreign CPU ${machine.foreignCpu.cores} cores`);
-  if (machine?.idleGpuPercent != null && machine.idleGpuPercent > QUIET.idleGpu) out.push(`idle GPU ${machine.idleGpuPercent}% busy`);
+  if (process.platform === 'darwin' && !Number.isFinite(machine?.idleGpuPercent ?? NaN)) out.push('missing idle GPU telemetry');
+  else if (machine?.idleGpuPercent != null && machine.idleGpuPercent > QUIET.idleGpu) out.push(`idle GPU ${machine.idleGpuPercent}% busy`);
   if (machine?.linux) out.push(...linuxDirtyReasons(machine.linux));
   return out;
+}
+
+/** Validate saved launch telemetry with the same rules as a new strict launch. */
+export function acceptedTimingHealth(health: TimingHealth): boolean {
+  return reasons(health).length === 0;
 }
 
 export function cleanTimingLaunch<T extends { health: TimingHealth }>(name: string, strict: boolean, launch: () => T): T {

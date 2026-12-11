@@ -5,9 +5,9 @@ import { arch, cpus, platform, release, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { judgePairedRatios, noiseMargin, pairedRatio } from '../../tools/bench/gate.ts';
-import { cleanTimingLaunchWhenQuiet, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
-import { linuxDirtyReasons, powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
+import { judgePairedRatios, noiseMargin, pairedRatio, validatedControlMargin } from '../../tools/bench/gate.ts';
+import { acceptedTimingHealth, cleanTimingLaunchWhenQuiet, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
+import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
 import { comparisonOutput, writeComparisonJson } from '../../tools/bench/paths.ts';
 import { build } from '../../tools/build.ts';
 
@@ -141,16 +141,11 @@ interface PartialReport {
   glRenderer?: string | null;
   match: string;
   powerLimit: string | null;
+  aaProtocol?: string;
   samples: Record<string, Run[]>;
   earlierAttempts?: EarlierAttempt[];
 }
 
-function accepted(run: Run): boolean {
-  const { machine, power } = run.health;
-  return power === null && !!machine?.foreignCpu && machine.foreignCpu.cores <= 0.5 &&
-    (machine.idleGpuPercent === null || machine.idleGpuPercent <= 10) &&
-    (!machine.linux || linuxDirtyReasons(machine.linux).length === 0);
-}
 
 try {
   const engine = join(stage, 'engine'), built = join(stage, 'dist');
@@ -188,7 +183,7 @@ try {
     baselineRevision = await stageRef('v0.6.0', baseline);
     await build({ root: baseline, outDir: join(targetFixture, 'v060'), dirs: ['src', 'shaders'] });
   }
-  const variants = ['a', 'b', 'c', ...fixture.alternatives];
+  const variants = ['a', 'b', 'c', 'd', ...fixture.alternatives];
   const samples = new Map(variants.map(variant => [variant, [] as Run[]]));
   let hash: string | undefined, chrome: Shot['chrome'] | undefined, hardware: Shot['adapter'] | undefined;
   let maxPower: string | null = null, glRenderer: string | null = null;
@@ -197,7 +192,7 @@ try {
   let startGroup = 0;
   if (values.resume !== undefined) {
     const earlier = JSON.parse(await readFile(resolve(values.resume), 'utf8')) as PartialReport;
-    if (!strict || !earlier.strict || earlier.powerLimit !== null || earlier.reps !== reps || earlier.case !== values.case ||
+    if (earlier.aaProtocol !== 'independent-cd' || !strict || !earlier.strict || earlier.powerLimit !== null || earlier.reps !== reps || earlier.case !== values.case ||
       earlier.backend !== backend || earlier.revision !== revision || earlier.harnessRevision !== harnessRevision || earlier.harnessDirty || harnessDirty ||
       earlier.pixi !== pixi || (earlier.pixiFilters ?? null) !== pixiFilters || earlier.baselineRevision !== baselineRevision ||
       (earlier.pixiSha256 !== undefined && earlier.pixiSha256 !== pixiSha256) ||
@@ -213,7 +208,7 @@ try {
     for (let i = 0; i < variants.length; i++) {
       const variant = variants[(i + startGroup) % variants.length], runs = earlier.samples[variant];
       const mode = variant.length === 1 ? fixture.native : variant;
-      if (runs.length > startGroup + 1 || runs.some(run => run.mode !== mode || !accepted(run))) {
+      if (runs.length > startGroup + 1 || runs.some(run => run.mode !== mode || !acceptedTimingHealth(run.health))) {
         throw new Error(`The prior run contains invalid ${variant} samples`);
       }
       if (runs.length > startGroup) {
@@ -291,14 +286,14 @@ try {
     stopped = error instanceof Error ? error.message : String(error);
     process.stderr.write(`Stopped ${values.case}/${backend}: ${stopped}\n`);
   }
-  const a = samples.get('a')!, b = samples.get('b')!, c = samples.get('c')!;
+  const a = samples.get('a')!, b = samples.get('b')!, c = samples.get('c')!, d = samples.get('d')!;
   const ratios = (as: readonly Run[], bs: readonly Run[], metric: Metric, count: number) =>
     as.slice(0, count).map((sample, i) => pairedRatio(sample[metric] ?? NaN, bs[i]?.[metric] ?? NaN) ?? NaN);
   const comparison = fixture.metrics.map(metric => {
     const noise = noiseMargin(ratios(a, b, metric, 5));
-    const validation = judgePairedRatios(ratios(a, c, metric, 5), noise, 5);
-    const replay = judgePairedRatios(ratios(a, c, metric, 9), validation.verdict === 'tie' ? noise : null, 9);
-    const margin = strict && replay.verdict === 'tie' && maxPower === null ? noise : null;
+    const validation = judgePairedRatios(ratios(c, d, metric, 5), noise, 5);
+    const replay = judgePairedRatios(ratios(c, d, metric, 9), validation.verdict === 'tie' ? noise : null, 9);
+    const margin = strict && maxPower === null ? validatedControlMargin(noise, replay) : null;
     return {
       metric, noise, validation, replay, margin,
       variants: variants.map(variant => {
@@ -313,6 +308,7 @@ try {
   });
 
   const report = {
+    aaProtocol: 'independent-cd',
     case: values.case, backend, revision, baselineRevision, harnessRevision, harnessDirty, runnerSha256,
     hash, nativeGain, match: fixture.match ?? 'exact', chrome, hardware, glRenderer, pixi, pixiSha256, pixiFilters, strict, stopped, earlierAttempts, platform: platform(), os: release(), arch: arch(), cpu: cpus()[0]?.model, reps, powerLimit: maxPower,
     bloomTargetBytes: fixture.match === 'luma' ? {
