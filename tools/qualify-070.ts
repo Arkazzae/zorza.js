@@ -30,7 +30,7 @@ const sha = (file: string): string => createHash('sha256').update(readFileSync(f
 const complete = (eligibility: Evidence['eligibility'], verdict: Evidence['verdict']): Evidence =>
   ({ collection: 'complete', eligibility, verdict });
 
-function disposition(row: QualificationRow, code: number, report: any): Evidence | null {
+export function qualificationDisposition(row: QualificationRow, code: number, report: any): Evidence | null {
   if (!report || report.stopped) {
     return row.kind === 'volume' && report?.strict && report.releaseMachine
       && /^No tested stack matched|^No godrays settings matched/.test(report.stopped ?? '')
@@ -47,7 +47,12 @@ function disposition(row: QualificationRow, code: number, report: any): Evidence
       return code === 0 ? complete('not-applicable', 'review') : null;
     case 'volume':
       if (!report.strict || !report.releaseMachine || report.shots?.a?.length !== 9) return null;
-      return complete(report.qualified ? 'eligible' : 'not-validated', report.releaseGate ? 'pass' : 'hold');
+      if (report.qualificationScope === 'quality-blocked') {
+        return { collection: 'quality-blocked', eligibility: 'not-validated', verdict: 'hold' };
+      }
+      if (report.qualificationScope === 'cost-only') return complete('not-applicable', 'review');
+      if (report.qualificationScope !== 'gate') return null;
+      return complete(report.qualified ? 'eligible' : 'not-validated', report.qualified && report.releaseGate ? 'pass' : 'hold');
     case 'stepper':
     case 'safe-area': {
       if (report.smoke || !report.machineQuiet || report.aaProtocol !== 'independent-cd') return null;
@@ -170,7 +175,7 @@ export async function runQualification(
       console.log(`Starting ${row.id} · ${log}`);
       const code = await launch([...qualificationLaunchArgs(row, quietWait), ...resume], log);
       const report = existsSync(row.report) ? JSON.parse(await readFile(row.report, 'utf8')) : undefined;
-      const evidence = disposition(row, code, report);
+      const evidence = qualificationDisposition(row, code, report);
       if (!evidence) {
         throw new Error(`${row.id} stopped before a complete result. See ${log} and rerun the same command to continue.`);
       }

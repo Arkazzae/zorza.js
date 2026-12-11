@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseQuietWait } from '../../tools/bench/browser-gate-health.ts';
 import { qualificationLaunchArgs, qualificationRows, type QualificationRow } from '../../tools/bench/release-070-plan.ts';
-import { runQualification } from '../../tools/qualify-070.ts';
+import { qualificationDisposition, runQualification } from '../../tools/qualify-070.ts';
 
 test('M5 qualification includes independent calibration before release rows and no diagnostic launches', () => {
   const rows = qualificationRows('/source', 'test', '/baseline');
@@ -100,4 +100,18 @@ test('same-case volume launches cannot change browser or adapter', async () => {
   match(chrome, { fallback: false, architecture: 'metal-3', vendor: 'apple' });
   assert.throws(() => match({ ...chrome, version: 'Chrome/159' }, adapter), /Browser or hardware changed/);
   assert.throws(() => match(chrome, { ...adapter, architecture: 'rdna-4' }), /Browser or hardware changed/);
+});
+
+test('shadows need matched Three.js quality for a release verdict and WebGL reports cost only', () => {
+  const row = qualificationRows('/source', 'test', '/baseline').find(row => row.id === 'volume-webgpu-shadows-medium')!;
+  const report = { strict: true, releaseMachine: true, shots: { a: Array(9).fill(null) }, qualified: true, releaseGate: true };
+  assert.deepEqual(qualificationDisposition(row, 0, { ...report, qualificationScope: 'gate' }),
+    { collection: 'complete', eligibility: 'eligible', verdict: 'pass' });
+  assert.deepEqual(qualificationDisposition(row, 0, { ...report, qualificationScope: 'quality-blocked' }),
+    { collection: 'quality-blocked', eligibility: 'not-validated', verdict: 'hold' });
+  assert.deepEqual(qualificationDisposition(row, 0, { ...report, qualificationScope: 'cost-only' }),
+    { collection: 'complete', eligibility: 'not-applicable', verdict: 'review' });
+  assert.deepEqual(qualificationDisposition(row, 0, { ...report, qualificationScope: 'gate', qualified: false }),
+    { collection: 'complete', eligibility: 'not-validated', verdict: 'hold' });
+  assert.equal(qualificationDisposition(row, 0, report), null);
 });
