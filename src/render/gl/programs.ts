@@ -15,7 +15,7 @@
 import { fail } from '../../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../../gpu/gl.ts';
 import {
-  FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, type ForwardGlslOptions,
+  FORWARD_SAMPLERS, forwardFragmentGlsl, forwardFragmentSamplers, forwardVertexGlsl, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, type ForwardGlslOptions,
 } from '../../../shaders/gl/forward.glsl.ts';
 import { GLASS_MIP_FRAGMENT_GLSL } from '../../../shaders/gl/down13.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
@@ -39,6 +39,8 @@ import { glVertexLayout, type GlVertexLayout } from './vertex.ts';
 export const FRAME_BINDING = 0;
 /** The post uniform block's binding point (post-settings.ts PostStruct: the output and bloom passes). */
 export const POST_BINDING = 1;
+
+export const GL_IRRADIANCE_GRID = 4;
 
 /** Feature bits the WebGL 2 forward programs draw. */
 const SUPPORTED = TEX_ALL | UVX_ALL | UNLIT | FEATURE_COLORS | FEATURE_STRETCH | FEATURE_MIRROR | FEATURE_MORPH | FEATURE_ADDITIVE | FEATURE_SPECULAR
@@ -136,8 +138,9 @@ export interface GlPrograms {
   impostorText: ((vertex: string, fragment: string) => { vertex: string; fragment: string }) | null;
   /** Programs linked so far (stats.pipelines). */
   linked: number;
+  irradianceText?: typeof import('../../../shaders/gl/irradiance-grid.glsl.ts');
   volumeGlass?: typeof import('../../../shaders/gl/volume-glass.glsl.ts');
-  volumeVariants?: GlVariant[][];
+  byMode?: GlVariant[][];
 }
 
 export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: boolean, shadows: boolean, parallel = false, volumeDivisor = 2): GlPrograms {
@@ -147,10 +150,10 @@ export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: bo
   };
 }
 
-export function glVariantTable(p: GlPrograms, custom: boolean, volumeMode = 0): GlVariant[] {
-  if (volumeMode === 0) return custom ? p.customVariants : p.variants;
-  const sets = p.volumeVariants ??= [];
-  return sets[volumeMode * 2 + Number(custom)] ??= [];
+export function glVariantTable(p: GlPrograms, custom: boolean, mode = 0): GlVariant[] {
+  if (mode === 0) return custom ? p.customVariants : p.variants;
+  const sets = p.byMode ??= [];
+  return sets[mode * 2 + Number(custom)] ??= [];
 }
 
 /** The program a word draws with. An unlit one samples its base colour only: its other textures change nothing. */
@@ -230,12 +233,16 @@ const IMPOSTOR_TEXT = MAX_HOOKS + 1;
 
 /** A program's key: forwardKey's bits, and above them the hook's id or IMPOSTOR_TEXT (0 for neither). */
 export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number {
-  return forwardKey(o) + (hook !== null ? hook.id : o.impostor === true ? IMPOSTOR_TEXT : 0) * 2 ** 32 + (o.volumeGlass ? 2 ** 44 : o.volumeFade ? 2 ** 45 : 0);
+  return forwardKey(o) + (hook !== null ? hook.id : o.impostor === true ? IMPOSTOR_TEXT : 0) * 2 ** 32 + (o.volumeGlass ? 2 ** 44 : o.volumeFade ? 2 ** 45 : 0) + (o.irradianceGrid ? 2 ** 46 : 0);
 }
 
 function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null): StartedProgram {
   const vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl);
-  const base = forwardFragmentGlsl(o, p.rangeCompressed);
+  const stock = forwardFragmentGlsl(o, p.rangeCompressed);
+  if (o.irradianceGrid && forwardFragmentSamplers(o) + 1 > p.gl.getParameter(p.gl.MAX_TEXTURE_IMAGE_UNITS)) {
+    fail('irradianceGrid: this material exceeds the device’s WebGL 2 fragment sampler limit');
+  }
+  const base = o.irradianceGrid ? p.irradianceText!.irradianceGridGlsl(stock) : stock;
   const fragment = o.volumeGlass || o.volumeFade ? p.volumeGlass!.volumeForwardGlsl(base, o.volumeGlass === true, o.additive === true) : base;
   // A hooked text, or an impostor's (impostorText, set by the scene that draws one before its variants start); never both.
   const texts = hook !== null ? glHookTools().gl.hookForwardGlsl(vertex, fragment, hook)
@@ -277,6 +284,7 @@ function finishForward(p: GlPrograms, s: StartedProgram, hook: HookDef | null = 
   const block = gl.getUniformBlockIndex(program, FrameStruct.name);
   if (block !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, block, FRAME_BINDING);
   bindSamplers(gl, program);
+  p.irradianceText?.bindGlIrradianceGrid(gl, program);
   p.volumeGlass?.bindGlVolumeGlass(gl, program, p.volumeDivisor);
   bindHookTextures(gl, program, hook);
   const firstInstance = gl.getUniformLocation(program, 'firstInstance') ?? fail(`${label}: the program has no firstInstance uniform`);
@@ -323,7 +331,19 @@ function planVariant(p: GlPrograms, features: FeatureTable, variant: number, whe
   // depth program otherwise. One that casts runs its vertex function there too; a surface function does not reach it.
   const casts = depth !== null && (hook === null || hook.castShadows);
   const depthHook = casts && hook !== null && hook.vertex ? hook : null;
-  return { layout, alpha, doubleSided, word, forward: optionsOf(word, layout, alpha, custom, volumeMode), depth: casts ? depth : null, hook, depthHook };
+  const stock = optionsOf(word, layout, alpha, custom, volumeMode);
+  const grid = (volumeMode & GL_IRRADIANCE_GRID) !== 0 && alpha !== ALPHA_BLEND && hook === null && !stock.unlit && !stock.glass && !stock.impostor;
+  return { layout, alpha, doubleSided, word, forward: grid ? { ...stock, irradianceGrid: true } : stock, depth: casts ? depth : null, hook, depthHook };
+}
+
+/** Whether the requested stock receiver programs fit the fragment sampler limit. */
+export function glIrradianceBudgetProblem(p: GlPrograms, features: FeatureTable, variants: readonly number[], custom: boolean, mode: number): string | undefined {
+  const limit = p.gl.getParameter(p.gl.MAX_TEXTURE_IMAGE_UNITS) as number;
+  for (const variant of variants) {
+    const { forward } = planVariant(p, features, variant, 'irradianceGrid', custom, mode | GL_IRRADIANCE_GRID);
+    if (forward.irradianceGrid && forwardFragmentSamplers(forward) + 1 > limit) return `irradiance grid requires more than ${limit} WebGL 2 fragment samplers`;
+  }
+  return undefined;
 }
 
 /**

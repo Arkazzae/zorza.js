@@ -30,6 +30,7 @@ import type { ScreenParamValues } from './screen-hooks.ts';
 import type { SceneOptions } from './renderer.ts';
 import type { SplitRequest } from './split-request.ts';
 import type { Stats } from './stats.ts';
+import type { IrradianceGridResource } from './irradiance-grid.ts';
 import type { VolumeStorage } from './volume-fields.ts';
 
 /** The part of a scene both renderers build alike: what the engine and its scene methods reach. */
@@ -47,6 +48,7 @@ export interface SceneCore extends JointState {
   readonly clearColor: Float64Array;
   readonly fog: Fog | null;
   readonly volumes?: VolumeStorage;
+  readonly irradianceGrid?: IrradianceGridResource;
   readonly ambient: Ambient;
   /** Its points and lines (SceneOptions.lines): the live sets, in creation order, as picking walks them; else null. */
   readonly lines: { readonly sets: readonly LineSet[] } | null;
