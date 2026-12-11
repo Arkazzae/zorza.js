@@ -20,18 +20,18 @@ async function main() {
   engine.post.taa = false;
   const camera = engine.createCamera({ position: [3, 5, 6], target: [0, 0, 0], near: 0.1, far: 20 });
   const sceneGeometry = [
-    { ...relay, position: [-2, 0.95, 0], albedo: [0.85, 0.18, 0.08] },
-    { ...receiver, position: [0, -0.05, 0], albedo: [0.65, 0.65, 0.65] },
+    { ...relay, position: [-2, 0.95, 0], albedo: [0.85, 0.18, 0.08], emission: [0.35, 0.04, 0.015] },
+    { ...receiver, position: [0, -0.05, 0], albedo: [0.65, 0.65, 0.65], emission: [0, 0, 0] },
   ] as const;
   const content: SceneContent = {
     meshes: sceneGeometry.map((mesh, i) => buildMesh({ ...mesh, name: i === 0 ? 'relay' : 'receiver' })),
-    materials: sceneGeometry.map(({ albedo }) => ({ baseColorFactor: [...albedo, 1], metallicFactor: 0 })),
+    materials: sceneGeometry.map(({ albedo, emission }) => ({ baseColorFactor: [...albedo, 1], emissiveFactor: emission, metallicFactor: 0 })),
     statics: sceneGeometry.map(({ position }, index) => ({ mesh: index, position, materials: [index] })),
     lights: [light],
   };
   if (mode !== 'direct' && mode !== 'steady' && mode !== 'update') throw new Error('Expected direct, steady or update');
   const producer = mode === 'direct' ? null : createDiffuseGi({
-    size: [4, 4, 4], bounds: { min: [-1.85, 0.01, -1.9], max: [1.9, 2, 1.9] }, maxRayDistance: 8,
+    size: [4, 4, 4], bounds: { min: [-2.2, -0.2, -2.2], max: [2.2, 2, 2.2] }, maxRayDistance: 8,
     raysPerProbe: 64, meshes: sceneGeometry, lights: [light],
   });
   const scene = await engine.createScene(content, { ambient: { intensity: 0 }, irradianceGrid: producer?.bake() });
