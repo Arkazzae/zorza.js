@@ -41,7 +41,7 @@ zorza_root="$PWD"
 
 ## Run strict pairs
 
-Run on an AC-powered Apple M5, separately from the stock qualification queue, with a quiet machine and hardware Chrome. The runner uses a copy of the prepared site, so rebuilding the activity for the shared-room fixture does not affect timing. It keeps raw Chrome reports in a new directory and applies the same machine telemetry checks as the browser feature gates. It verifies the prepared source pin and records the tarball and site hashes. Changes to browser version, flags, GPU, ticks, state hashes or capture hashes invalidate the comparison. Unexpected GPU errors and late compiles invalidate a launch.
+Run on an AC-powered Apple M5, separately from the stock qualification queue, with a quiet machine and hardware Chrome. The runner uses a copy of the prepared site, so rebuilding the activity for the shared-room fixture does not affect timing. It verifies the clean source revision and hashes the actual tarball and site bytes. The prepared manifest, tarball and site require regular files. Changes to browser version, flags, GPU, ticks, state hashes or capture hashes invalidate the comparison. Unexpected GPU errors and late compiles invalidate a launch.
 
 ```sh
 for backend in webgpu webgl2; do
@@ -51,5 +51,13 @@ done
 ```
 
 Five CPU/CPU launch pairs calibrate each metric. Nine independent CPU/CPU pairs must validate that margin. Nine counterbalanced CPU/pilot launch pairs determine each metric's verdict through the shared paired gate. This is 46 clean launches per backend. Each backend gets its own report, with candidate improvements, regressions, ties and incomplete measurements reported individually. `--smoke` runs one pair on a hardware backend, checks correctness, and leaves the timing decision empty.
+
+### Resume after an interruption
+
+Run the same command with the original `--out`. Keep the same checkout, prepared files, host, backend and Chrome configuration. You may adjust `--quiet-wait`. The runner verifies the saved schedule and each complete pair in its original slot order. It reads the saved Chrome reports by SHA-256 and checks their telemetry, browser, GPU and replay hashes before a new launch enters the comparison.
+
+A pair is published atomically once both clean slots are recorded. Recovery can seal two already verified slots from the same original batch. For an incomplete pair, the runner starts both slots again in their scheduled order. Raw attempts, screenshots and `partial-*.json` summaries stay in the results directory. The final `report.json` keeps the accepted pairs in `runs`. The adjacent `collection.json` lists the accepted and unused raw trial reports. A terminal replay, fixture or GPU rejection closes that directory. A final timing report also closes it. Reports created by the original runner predate the checkpoint evidence.
+
+An uncatchable stop can leave `active.lock` with its owner's hostname and PID. On the recorded host, check the PID with `kill -0 <pid>` and verify that its `tools/shot.ts` child has stopped writing to the results directory. With one operator handling recovery and no launch still active, archive the stale lock with `mv active.lock active.lock.stale-<unique-name>` inside the results directory, then run the same command. Keep the archived lock with the raw attempts.
 
 This workload measures Pyre's direct scalar presentation, minimap mirror and PNG export paths. The original activity retains its CPU matter painter, worker-composed RGBA transport and live CSS viewport. The overlay, camera and shared-room checks supply functional evidence alongside the direct presenter timings.
