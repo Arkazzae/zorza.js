@@ -20,6 +20,7 @@ import {
   createGlBuffer, createGlCompressedTexture, createGlTexture, mipCount, type GlBuffer, type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
 import { createAmbient, type Ambient } from '../ambient.ts';
+import type { GlIrradianceGrid } from './irradiance-grid.ts';
 import { createGlAmbientCube, type GlAmbientCube } from './environment.ts';
 import type { LightCulling } from '../cluster-lights.ts';
 import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture } from '../content-defaults.ts';
@@ -50,7 +51,7 @@ import { isCompressed, isPixels, texelBytes } from '../texture-sources.ts';
 import { DEFAULT_MAX_INSTANCES } from '../../core/handle.ts';
 import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts';
 import {
-  dropVariants, ensureVariant, finishVariants, glVariantTable, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
+  dropVariants, ensureVariant, finishVariants, GL_IRRADIANCE_GRID, glIrradianceBudgetProblem, glVariantTable, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
 } from './programs.ts';
 import type { GlEnvironmentBinding } from './environments.ts';
 import type { GlVolumes } from './volume-pass.ts';
@@ -191,6 +192,7 @@ export interface GlRenderScene {
   readonly fog: Fog | null;
   readonly ambient: Ambient;
   readonly ambientCube: GlAmbientCube;
+  readonly irradianceGrid?: GlIrradianceGrid;
   /** Its particles (SceneOptions.particles; src/fx/particles-gl.ts), set by the engine once they are made, else null. */
   effects: GlSceneEffects | null;
   /**
@@ -214,7 +216,7 @@ export interface GlRenderScene {
   readonly hasBlendedGlass: boolean;
   /** By material, 1 for rough glass: a frame with one in view builds opaqueColor's mip chain. Null without any. */
   readonly roughGlass: Uint8Array | null;
-  readonly volumeMode: number;
+  readonly forwardMode: number;
   /** What asks its frames to split the main pass (gl/renderer.ts renderFrame; test switches for now). */
   readonly split: SplitRequest;
   /** Its variant table (GlPrograms.variants, or customVariants with a custom environment), what its draws name. */
@@ -586,10 +588,15 @@ export async function buildGlScene(
   const volumeMode = opts.volumes?.length && !glassFallback && fog?.space !== 'srgb'
     ? (await import('./volume-pass.ts')).glVolumeMode(host, content.materials, opts, hookOf, environment.ggx) : 0;
   if (volumeMode !== 0) host.programs.volumeGlass ??= await import('../../../shaders/gl/volume-glass.glsl.ts');
-  const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null, volumeMode);
+  const irradianceGrid = opts.irradianceGrid === undefined ? undefined
+    : (await import('./irradiance-grid.ts')).createGlIrradianceGrid(host.record, mem, opts.irradianceGrid,
+      glIrradianceBudgetProblem(host.programs, host.features, variants, environment.ggx, volumeMode));
+  if (irradianceGrid?.caps.supported) host.programs.irradianceText ??= await import('../../../shaders/gl/irradiance-grid.glsl.ts');
+  const forwardMode = volumeMode | (irradianceGrid?.caps.supported ? GL_IRRADIANCE_GRID : 0);
+  const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null, forwardMode);
   try {
     if (lineDraw !== null) batch.others.push(...lineDraw.startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', lineHooks));
-    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, volumeMode, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw });
+    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw });
   } catch (error) {
     dropVariants(host.programs, batch);
     throw error;
@@ -607,7 +614,8 @@ interface GlScenePlan {
   readonly fog: Fog | null;
   readonly environment: GlEnvironmentBinding;
   readonly roughGlass: Uint8Array | null;
-  readonly volumeMode: number;
+  readonly forwardMode: number;
+  readonly irradianceGrid?: GlIrradianceGrid;
   readonly glassFallback: boolean;
   /** The scene's hooks by name (SceneOptions.hooks), for the material tables. */
   readonly hookMap: ReadonlyMap<string, HookDef>;
@@ -623,7 +631,7 @@ interface GlScenePlan {
 async function fillGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, plan: GlScenePlan,
 ): Promise<GlRenderScene> {
-  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, volumeMode, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw } = plan;
+  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw } = plan;
   const gl = host.record.gl;
   const { textures, formats } = await uploadGlTextures(host, mem, content);
   const lightmaps = content.lightmaps ? uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
@@ -761,7 +769,7 @@ async function fillGlScene(
   const ambientCube = createGlAmbientCube(host.record, mem);
   // The programs, waited for last, so the work above overlapped their compiling; every variant then finds its own.
   await finishVariants(host.programs, batch);
-  for (const v of variants) ensureVariant(host.programs, host.features, v, 'createScene: the content', environment.ggx, volumeMode);
+  for (const v of variants) ensureVariant(host.programs, host.features, v, 'createScene: the content', environment.ggx, forwardMode);
   // Last: nothing after it can fail, so a failed load leaves no programs behind (the scope holds only buffers).
   batch.othersDone = true;
   const lines = lineDraw !== null
@@ -774,12 +782,12 @@ async function fillGlScene(
     joints, jointTable, jointHigh: IDENTITY_JOINTS, jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0,
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient: createAmbient(opts.ambient),
-    ambientCube, effects: null, lines, split: createSplitRequest(), morph, environment, boundsPad, fieldLayout, viewStaticBits,
+    ambientCube, irradianceGrid, effects: null, lines, split: createSplitRequest(), morph, environment, boundsPad, fieldLayout, viewStaticBits,
     viewTargets: targetIndices.map((index) => ({ index, texture: textures[index], width: content.textures[index].target!.width, height: content.textures[index].target!.height })),
     hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && (materials.featuresOf[i] & FEATURE_GLASS) !== 0),
-    roughGlass, volumeMode,
-    variants: glVariantTable(host.programs, environment.ggx, volumeMode),
-    dynamicResources: { pipelines: glVariantTable(host.programs, environment.ggx, volumeMode) },
+    roughGlass, forwardMode,
+    variants: glVariantTable(host.programs, environment.ggx, forwardMode),
+    dynamicResources: { pipelines: glVariantTable(host.programs, environment.ggx, forwardMode) },
     meshCount: content.meshes.length, staticInstanceCount: content.statics.length, lightmaps,
     lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
     buildMs: performance.now() - t0,

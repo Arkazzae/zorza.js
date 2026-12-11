@@ -60,6 +60,7 @@ import type { Stats } from './render/stats.ts';
 import type { PostSettings } from './render/post-settings.ts';
 import type { ColorLut } from './render/post-lut.ts';
 import type { Fog } from './render/fog.ts';
+import type { IrradianceGridCaps, IrradianceGridUpdate } from './render/irradiance-grid.ts';
 import type { Ambient } from './render/ambient.ts';
 import type { Environment, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
 import type { BodyPoseSource } from './scene/body-bindings.ts';
@@ -112,6 +113,7 @@ export interface SceneOptions extends RenderSceneOptions {
   pick?: PickOptions;
 }
 export type { Fog, FogDesc, FogSpace } from './render/fog.ts';
+export type { IrradianceGridCaps, IrradianceGridDesc, IrradianceGridUpdate } from './render/irradiance-grid.ts';
 export type { Ambient, AmbientDesc } from './render/ambient.ts';
 export type { Environment, EnvironmentCube, EnvironmentImage, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
 /** Initial pose and appearance of a dynamic instance. Omitted pose components use identity. */
@@ -459,6 +461,10 @@ export interface Scene {
    */
   readonly fog: Fog | null;
   readonly volumeCaps: VolumeCapabilities | null;
+  /** Diffuse GI grid support and uploaded bytes. Null when the scene has no grid or has been destroyed. */
+  readonly irradianceGridCaps: IrradianceGridCaps | null;
+  /** Copy and upload a complete consecutive range of probes into an existing scene-owned grid. */
+  updateIrradianceGrid(update: IrradianceGridUpdate): void;
   /** Write R8 density bytes to a volume declared in SceneOptions.volumes, in declaration order. */
   writeVolume(volume: number, density: Uint8Array): void;
   writeVolumeRegion(volume: number, density: Uint8Array, region: VolumeDensityRegion): void;

@@ -11,6 +11,8 @@
 import type { Gpu } from '../gpu/gpu.ts';
 import { beginLoad, createPipelineCache, endLoad, freeze, shaderChecks, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createMemory, releaseScope, replaceBuffer, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
+import type { GpuIrradianceGrid } from './irradiance-grid-webgpu.ts';
+import type { IrradianceGridDesc } from './irradiance-grid.ts';
 import { createBufferWithData } from '../gpu/resources-webgpu.ts';
 import { createMipGenerator, type MipGenerator } from '../gpu/mipmaps.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer, type GpuTimer } from '../gpu/timestamps.ts';
@@ -85,7 +87,7 @@ export { attachRenderOutput, takeRenderOutput, type FrameTime, type RenderOutput
 export { forwardVariantsFor } from './forward-variants.ts';
 import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, type ShadowSystem } from './shadow-maps.ts';
 import { clustersPossible, createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
-import { FRAME_DIRECT, FRAME_NO_SHADOWS, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, sceneFrameSet } from './forward-frame.ts';
+import { FRAME_DIRECT, FRAME_IRRADIANCE_GRID, FRAME_NO_SHADOWS, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, sceneFrameSet } from './forward-frame.ts';
 import {
   directSettingsOk, directVariantsOk, executeDirectPass, initDirectPass, recordDirectBundles, resizeDirectPass, type DirectPass, type DirectScene,
 } from './direct-pass.ts';
@@ -217,6 +219,8 @@ export interface SceneOptions {
   particles?: readonly { readonly volumeFade?: boolean }[];
   /** Fixed set of oriented density boxes, allocated during scene creation. */
   volumes?: readonly VolumeDesc[];
+  /** Optional world-space diffuse indirect irradiance for stock opaque and masked materials. */
+  irradianceGrid?: IrradianceGridDesc;
   /**
    * Portable shader hooks its materials may name (MaterialDesc.hook; src/render/hooks.ts HookDesc): WGSL `vertex` and
    * `surface` functions composed into the engine's forward and shadow pipelines. Registered for the engine's life:
@@ -401,6 +405,7 @@ export interface RenderScene {
   readonly ambient: Ambient;
   /** The scene's ambient cube (group 0 binding 10) and what makes it. */
   readonly ambientCube: AmbientCube;
+  readonly irradianceGrid?: GpuIrradianceGrid;
   /** Its particles (set by the engine when the scene has SceneOptions.particles), else null: nothing is prepared or drawn. */
   effects: SceneEffects | null;
   /** Its points and lines (SceneOptions.lines), else null. */
@@ -628,12 +633,15 @@ async function buildRenderScene(
   // What the scene can never take, so its pipelines can leave it out (forward-frame.ts): no cluster grid, no light with
   // a shadow view, no lightmaps, and its environment's one path. Every view of the scene draws with these pipelines.
   const lightCapacity = Math.max(opts.maxLights ?? 64, content.lights.length);
+  const irradianceGrid = opts.irradianceGrid === undefined ? undefined
+    : (await import('./irradiance-grid-webgpu.ts')).createGpuIrradianceGrid(device, mem, opts.irradianceGrid);
+  if (irradianceGrid?.buffer) r.forward.irradianceText ??= await import('../../shaders/irradiance-grid.wgsl.ts');
   const frameSet = sceneFrameSet({
     clusters: clustersPossible(opts.lightCulling ?? 'auto', Math.max(1, lightCapacity)),
     shadows: r.shadowPipelines !== null && r.knobs.shadowMapSize > 0 && content.lights.some(l => l.castShadows === true),
     lightmaps: content.lightmaps !== undefined,
     ggx: environment.ggx,
-  }) | volumeMode;
+  }) | volumeMode | (irradianceGrid?.buffer ? FRAME_IRRADIANCE_GRID : 0);
   if ((frameSet & (FRAME_VOLUME_GLASS | FRAME_VOLUME_FADE)) !== 0) {
     r.forward.volumeText ??= await import('../../shaders/volume-glass.wgsl.ts');
   }
@@ -773,7 +781,7 @@ async function buildRenderScene(
       { binding: 4, resource: environment.specular },
       { binding: 5, resource: r.res.envSampler },
       { binding: 6, resource: lightmaps.createView({ dimension: '2d-array' }) },
-      { binding: 7, resource: { buffer: r.res.emptyProbes } },
+      { binding: 7, resource: { buffer: irradianceGrid?.buffer ?? r.res.emptyProbes } },
       { binding: 8, resource: { buffer: clusters.gridBuffer } },
       { binding: 9, resource: { buffer: clusters.listBuffer } },
       { binding: 10, resource: ambientCube.view },
@@ -884,7 +892,7 @@ async function buildRenderScene(
     },
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0, jointPeak: IDENTITY_JOINTS,
-    layers, exposure: 1, envIntensity: 1, environment, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient, ambientCube, effects: null, lines, screen, viewTargets, viewStaticBits,
+    layers, exposure: 1, envIntensity: 1, environment, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient, ambientCube, irradianceGrid, effects: null, lines, screen, viewTargets, viewStaticBits,
     lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
     meshCount: content.meshes.length,
     staticInstanceCount: content.statics.length,
