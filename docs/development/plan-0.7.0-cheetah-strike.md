@@ -1,0 +1,11 @@
+# Cheetah Strike pilot for Zorza 0.7.0
+
+Cheetah Strike is a second 3D consumer for this release. The audited game package is `@stellar/activity-cheetah-strike@0.7.2`, at registry revision `7202f094`. Its renderer uses Three.js (`^0.185.1` in the manifest), custom volumetric smoke and a layered frame. The pilot runs in isolation against a packed Zorza candidate. Keep the game's assets in the local checkout and record their hashes for reproduction. [Game sources](https://github.com/Arkazzae/stellar-activities-registry/tree/7202f094/cheetah-strike)
+
+| Work | Comparison and acceptance |
+| --- | --- |
+| Opaque map geometry | Count indexed triangles and material primitives on a locally available map. Use the same camera track, projection, resolution, materials and transforms for the full-detail and reduced paths. Report how much of the map the fixture actually renders. Include an indoor corner, a long sightline and a close silhouette. [Prism plan](plan-0.7.0-cluster-lod.md) |
+| Smoke and depth | Compare the game renderer's smoke inputs and pass order with a volume in the installed engine. Capture a wall in front of smoke, a view from inside and an overlapping transparent effect. Record supported tier capabilities, visible differences, late compiles, GPU errors and cleanup. Document any conversion from the game's procedural field to a density grid. [Game smoke pass](https://github.com/Arkazzae/stellar-activities-registry/blob/7202f094/cheetah-strike/src/render/volsmoke.js) |
+| Frame composition | Inventory the background scene, main camera, transparent effects, post-processing and foreground camera. Identify where a shared depth buffer or a separate projection matters. Record uncovered passes individually so a map or smoke fixture cannot be mistaken for a full game port. [Game renderer](https://github.com/Arkazzae/stellar-activities-registry/blob/7202f094/cheetah-strike/src/render/renderer.js) |
+
+Run correctness on forced WebGPU and WebGL 2. Record engine, game and asset revisions, output size and hardware in each report. Report frame CPU, GPU time when available, submitted triangles, draws, transferred bytes and peak geometry memory for the geometry comparison. The existing nine-pair qualification rules on M5 decide any engine performance claim. The original game retains ownership of its simulation, networking and collision geometry.

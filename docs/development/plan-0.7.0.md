@@ -217,6 +217,10 @@ Milestones 2, 8 and 10 depend on nothing else in this plan and can land at any p
 
 All three examples use the public package. Their art, rules and controls live in example code. Document the minimal imports and frame order beside each, so a game can adopt one feature on its own.
 
+## Cheetah Strike and Zorza Prism
+
+The 0.7.0 scope includes an isolated Cheetah Strike renderer pilot and the Zorza Prism cluster-LOD experiment. The pilot checks opaque map geometry, smoke and depth composition. Prism compares a static opaque hierarchy to conventional LOD and full geometry along the same camera track. Its production decision uses the existing M5 release gate. [Cheetah Strike scope](plan-0.7.0-cheetah-strike.md) · [Prism design, references and acceptance](plan-0.7.0-cluster-lod.md)
+
 ## Sandbox pilot
 
 The 0.5.0 pilot sandbox vendors the 0.7.0 package, which also brings the WebGL 2 fallback from 0.6.0 that its 0.5.2 copy lacks. Its simulation, save format, lockstep hash and golden hashes stay unchanged throughout. Run each step as an opt-in presenter change, compared with the CPU raster at matched ticks.
