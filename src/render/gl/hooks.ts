@@ -29,6 +29,10 @@ import {
 import { LINE_HOOK_FLOATS, LINE_HOOK_PARAMS_AT } from '../line-hooks.ts';
 import { hookGlslNames } from '../../gpu/hooks/wgsl-glsl.ts';
 
+// The names a hook may not declare, which gl/scene.ts registers hooks against: given with this module, which only a
+// scene with hooks loads (hook-tools.ts loadGlHookTools), so the WebGL 2 start does not carry the list.
+export { HOOK_ENGINE_NAMES } from '../hook-engine-names.ts';
+
 /**
  * What WebGL 2 does not draw of a hook yet, as words for a refusal, or null when it draws all of it: null for every
  * hook so far (vertex, surface and light functions, parameters, attributes, instance fields, textures); the place a

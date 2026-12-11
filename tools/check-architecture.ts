@@ -266,6 +266,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/fx/particles.ts', why: 'particles on WebGPU (SceneContent.particles)' },
   { path: 'src/render/gl/edit-gl.ts', why: 'scene edits (RFC 22) on WebGL 2' },
   { path: 'src/render/gl/hooks.ts', why: 'portable hooks on WebGL 2 (RFC 20)' },
+  { path: 'src/render/hook-engine-names.ts', why: 'portable hooks (RFC 20): the engine names a hook may not declare, written out for WebGL 2' },
   { path: 'src/render/gl/screen-hooks.ts', why: 'screen hooks on WebGL 2 (RFC 20)' },
   { path: 'src/gpu/hooks/wgsl-glsl.ts', why: 'portable hooks on WebGL 2: the WGSL to GLSL translator' },
   { path: 'shaders/gl/taa.glsl.ts', why: 'TAA on WebGL 2' },

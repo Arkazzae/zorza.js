@@ -55,7 +55,6 @@ import {
 } from './programs.ts';
 import type { GlEnvironmentBinding } from './environments.ts';
 import type { GlVolumes } from './volume-pass.ts';
-import { HOOK_ENGINE_NAMES } from '../hook-engine-names.ts';
 import type { HookDef } from '../hook-core.ts';
 import { hookTools, loadGlHookTools, usesHooks } from '../hook-tools.ts';
 import { checkHookFields, packInstanceFields, type InstanceFieldLayout } from '../instance-fields.ts';
@@ -551,7 +550,8 @@ export async function buildGlScene(
   const tools = usesHooks(opts, content.materials) ? await loadGlHookTools() : null;
   let hookMap = new Map<string, HookDef>(), lineHooks: HookDef[] = [];
   if (tools !== null) {
-    const engineNames = new Set(HOOK_ENGINE_NAMES);
+    // The engine's names arrive with the hook modules (gl/hooks.ts), so a start without hooks does not carry the list.
+    const engineNames = new Set(tools.gl.HOOK_ENGINE_NAMES);
     for (const d of hookDescs) {
       const def = tools.hooks.checkHookDesc(d, engineNames), problem = tools.gl.glHookProblem(def);
       if (problem !== null) fail(`createScene: hook '${def.name}' has ${problem}, ${GL_REFUSES}`);
