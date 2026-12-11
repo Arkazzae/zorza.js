@@ -10,7 +10,7 @@ fixture and shared lifecycle harness from the Zorza checkout.
 ```sh
 consumer=$(mktemp -d)
 built=$(mktemp -d)
-npm install --prefix "$consumer" --ignore-scripts --no-audit --no-fund /path/to/zorzajs-0.7.0-dev.tgz
+npm install --prefix "$consumer" --ignore-scripts --no-audit --no-fund /path/to/zorzajs-<version>.tgz
 node --input-type=module -e '
   import { build } from "./tools/build.ts";
   await build({root: process.cwd(), outDir: process.argv[1],

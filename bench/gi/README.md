@@ -10,7 +10,7 @@ From a clean candidate checkout with dependencies installed, build the local pac
 work=$(mktemp -d)
 node tools/build-package.ts --out "$work/package"
 npm pack "$work/package" --pack-destination "$work" --quiet
-npm install --prefix "$work/site" --no-save "$work/zorzajs-0.7.0-dev.tgz"
+npm install --prefix "$work/site" --no-save "$work"/zorzajs-*.tgz
 node bench/gi/install-fixture.ts "$work/site"
 node --test test/bench/gi-reference.test.ts
 for backend in webgpu webgl2; do

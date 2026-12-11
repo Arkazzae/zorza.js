@@ -22,7 +22,7 @@ for version in candidate predecessor; do
   npm ci --prefix "$directory/source"
   node "$directory/source/tools/build-package.ts" --out "$directory/package"
   npm pack "$directory/package" --pack-destination "$directory" --quiet
-  npm install --prefix "$directory/site" --ignore-scripts --no-audit --no-fund --no-save "$directory/zorzajs-0.7.0-dev.tgz"
+  npm install --prefix "$directory/site" --ignore-scripts --no-audit --no-fund --no-save "$directory"/zorzajs-*.tgz
   cp "$fixture/index.html" "$fixture/audit.js" "$directory/site/"
 done
 node tools/serve.ts --root "$work/candidate/site" --mode plain --port 4180 &

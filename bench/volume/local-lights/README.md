@@ -9,7 +9,7 @@ stage=$(mktemp -d)
 node tools/build-package.ts --out "$stage/package"
 npm pack "$stage/package" --quiet --pack-destination "$stage"
 mkdir "$stage/unpacked"
-tar -xzf "$stage/zorzajs-0.7.0-dev.tgz" -C "$stage/unpacked"
+tar -xzf "$stage"/zorzajs-*.tgz -C "$stage/unpacked"
 node --input-type=module -e '
   import { build } from "./tools/build.ts";
   await build({root: process.cwd(), outDir: process.argv[1],
