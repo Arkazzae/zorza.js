@@ -1,0 +1,156 @@
+{
+  "baseRevision": "2eb7205a3bd9b6536c3658d94b5fa12c1e307da9",
+  "scope": "untimed native shadow transport correctness",
+  "fixtureSha256": {
+    "page.ts": "b88066c7e89cea434e33cc0bf5642c4bf02af03e1adc463ecf750355ea412b9a",
+    "oracle.ts": "1581c69321072cfd33f727a699307d5759e08f68eccfebc25f61a33e9e780423"
+  },
+  "captures": [
+    {
+      "backend": "webgpu",
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--autoplay-policy=document-user-activation-required",
+          "--window-size=480,270",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "size": {
+        "width": 480,
+        "height": 270
+      },
+      "adapter": {
+        "vendor": "amd",
+        "architecture": "rdna-4",
+        "description": "",
+        "fallback": false
+      },
+      "checks": [
+        {
+          "name": "requested backend runs on hardware",
+          "pass": true,
+          "measured": {
+            "backend": "webgpu",
+            "fallback": false,
+            "renderer": "rdna-4"
+          }
+        },
+        {
+          "name": "independent midpoint integral converges",
+          "pass": true,
+          "measured": {
+            "count": 560,
+            "convergenceRms": 0.0005157359549321801
+          }
+        },
+        {
+          "name": "shadow transports lose light where the geometric oracle predicts it",
+          "pass": true,
+          "measured": {
+            "strong": 187,
+            "detected": 186,
+            "deficitRms": 0.005771549143387473,
+            "expectedMean": 0.05815836409657897,
+            "measuredMean": 0.05277044341908405
+          }
+        },
+        {
+          "name": "rays outside or fully in front of mist show no shadow effect",
+          "pass": true,
+          "measured": {
+            "outside": 320,
+            "outsidePeak": 0
+          }
+        },
+        {
+          "name": "no GPU errors or late compiles",
+          "pass": true,
+          "measured": {
+            "gpuErrors": 0,
+            "lateCompiles": 0
+          }
+        }
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--autoplay-policy=document-user-activation-required",
+          "--window-size=480,270",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "size": {
+        "width": 480,
+        "height": 270
+      },
+      "adapter": {
+        "vendor": "amd",
+        "architecture": "rdna-4",
+        "description": "",
+        "fallback": false
+      },
+      "checks": [
+        {
+          "name": "requested backend runs on hardware",
+          "pass": true,
+          "measured": {
+            "backend": "webgl2",
+            "fallback": false,
+            "renderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)"
+          }
+        },
+        {
+          "name": "independent midpoint integral converges",
+          "pass": true,
+          "measured": {
+            "count": 560,
+            "convergenceRms": 0.0005157359549321801
+          }
+        },
+        {
+          "name": "shadow transports lose light where the geometric oracle predicts it",
+          "pass": true,
+          "measured": {
+            "strong": 187,
+            "detected": 186,
+            "deficitRms": 0.005749406026135442,
+            "expectedMean": 0.05815836409657897,
+            "measuredMean": 0.052857460775375606
+          }
+        },
+        {
+          "name": "rays outside or fully in front of mist show no shadow effect",
+          "pass": true,
+          "measured": {
+            "outside": 320,
+            "outsidePeak": 0
+          }
+        },
+        {
+          "name": "no GPU errors or late compiles",
+          "pass": true,
+          "measured": {
+            "gpuErrors": 0,
+            "lateCompiles": 0
+          }
+        }
+      ]
+    }
+  ]
+}
