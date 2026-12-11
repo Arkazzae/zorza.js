@@ -8,6 +8,7 @@ export interface Fixture {
   prepare?(): Promise<void>;
   /** Measure the canonical glow gain in display RGB. */
   gain?(pixels: Uint8ClampedArray): number;
+  setBloomEnabled?(enabled: boolean): void;
   /** Report the fixture's target allocations in bytes. */
   targetBytes?(): number;
 }

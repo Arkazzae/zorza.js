@@ -48,12 +48,18 @@ export async function overlay(inputs: Inputs): Promise<Fixture> {
 
   function verify(pixels: Uint8ClampedArray, frame: number): void {
     if (flow) {
-      // Canvas2D, analytic and retained arrowheads cover their boundary pixels differently.
-      // Compare three occupied span probes and the empty margin at this exact frame.
-      for (const [x, y] of [[16, 8], [width >> 1, height >> 1], [width - 8, height - 2]]) {
-        if (pixels[(y * width + x) * 4] < 225) throw new Error(`flow arrow span missing at ${x},${y}`);
+      // Arrowhead antialiasing differs at the outer boundary. Check the full occupied
+      // interior and the guaranteed empty columns independently on every row.
+      for (let y = 0; y < height; y++) {
+        const row = y * width;
+        for (let x = 4; x < width - 5; x++) {
+          const pixel = (row + x) * 4;
+          if (pixels[pixel] < 225 || pixels[pixel + 1] < 225 || pixels[pixel + 2] < 225) {
+            throw new Error(`flow arrow span missing at ${x},${y}`);
+          }
+        }
+        if (pixels[row * 4] !== 0 || pixels[(row + width - 1) * 4] !== 0) throw new Error(`flow arrows escaped the margin on row ${y}`);
       }
-      if (pixels[0] !== 0 || pixels[(width - 1) * 4] !== 0) throw new Error('flow arrow escaped its margin');
       return;
     }
     const start = 1 + (frame & 1);

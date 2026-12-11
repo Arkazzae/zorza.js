@@ -13,7 +13,7 @@ import { build } from '../../tools/build.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 type Backend = 'webgpu' | 'webgl2';
-type Metric = 'cpuMeanMs' | 'firstDrawMs' | 'firstFrameMs' | 'frameP99Ms' | 'captureMs' | 'gpuMs';
+type Metric = 'cpuP99Ms' | 'cpuMeanMs' | 'firstDrawMs' | 'firstFrameMs' | 'frameP99Ms' | 'captureMs' | 'gpuMs';
 interface Timing {
   mode: string;
   backend: string;
@@ -25,6 +25,9 @@ interface Timing {
   cpuP99Ms: number;
   frameP99Ms: number;
   gpuMs?: number;
+  gpuSamples?: number;
+  drawCalls?: number;
+  uploadBytes?: number;
   lumaGain?: number;
   targetBytes?: number;
   glRenderer?: string | null;
@@ -37,22 +40,25 @@ interface Fixture {
 }
 const workload = 'bench/render2d/workloads';
 const cpuMetrics: Metric[] = ['cpuMeanMs', 'frameP99Ms', 'firstFrameMs'];
+const blendMetrics: Metric[] = ['cpuMeanMs', 'cpuP99Ms', 'frameP99Ms', 'firstFrameMs'];
 const gpuMetrics: Metric[] = ['gpuMs', 'cpuMeanMs', 'frameP99Ms', 'firstFrameMs'];
 const fixtures: Record<string, Fixture> = {
   chunks: { page: workload, stats: 'workload', native: 'chunks', alternatives: ['full', 'canvas2d'],
+    width: 896, height: 504, metrics: cpuMetrics },
+  'chunks-patch': { page: workload, stats: 'workload', native: 'chunks', alternatives: ['full', 'canvas2d'],
     width: 896, height: 504, metrics: cpuMetrics },
   'shapes-debug': { page: workload, stats: 'workload', native: 'engine', alternatives: ['retained060', 'pixi', 'canvas2d'],
     width: 896, height: 504, metrics: cpuMetrics },
   'shapes-flow': { page: workload, stats: 'workload', native: 'engine', alternatives: ['retained060', 'pixi', 'canvas2d'],
     width: 448, height: 252, metrics: cpuMetrics, match: 'probes' },
   'blend-alpha1000': { page: workload, stats: 'workload', native: 'alpha', alternatives: ['alpha060'],
-    width: 896, height: 504, metrics: cpuMetrics, noRegression: true },
+    width: 896, height: 504, metrics: blendMetrics, noRegression: true },
   'blend-alpha10000': { page: workload, stats: 'workload', native: 'alpha', alternatives: ['alpha060'],
-    width: 896, height: 504, metrics: cpuMetrics, noRegression: true },
+    width: 896, height: 504, metrics: blendMetrics, noRegression: true },
   'blend-mixed1000': { page: workload, stats: 'workload', native: 'mixed', alternatives: ['alphalayers'],
-    width: 896, height: 504, metrics: cpuMetrics, match: 'probes', noRegression: true },
+    width: 896, height: 504, metrics: blendMetrics, match: 'probes', noRegression: true },
   'blend-mixed10000': { page: workload, stats: 'workload', native: 'mixed', alternatives: ['alphalayers'],
-    width: 896, height: 504, metrics: cpuMetrics, match: 'probes', noRegression: true },
+    width: 896, height: 504, metrics: blendMetrics, match: 'probes', noRegression: true },
   bloom448: { page: workload, stats: 'workload', native: 'engine', alternatives: ['pixi'],
     width: 448, height: 252, metrics: gpuMetrics, match: 'luma' },
   bloom896: { page: workload, stats: 'workload', native: 'engine', alternatives: ['pixi'],
@@ -257,14 +263,15 @@ try {
           }
           if (fixture.match === 'luma') {
             if (timing.lumaGain === undefined || !Number.isFinite(timing.lumaGain) || timing.lumaGain <= 0 ||
-              timing.targetBytes === undefined || !Number.isFinite(timing.targetBytes)) {
-              throw new Error(`Missing luma gain or render target bytes in ${variant}`);
+              timing.targetBytes === undefined || !Number.isSafeInteger(timing.targetBytes) || timing.targetBytes <= 0 ||
+              timing.gpuSamples !== 24 || timing.gpuMs === undefined || !Number.isFinite(timing.gpuMs) || timing.gpuMs <= 0) {
+              throw new Error(`Missing luma, target bytes or 24 GPU timestamps in ${variant}`);
             }
             if (mode === fixture.native) nativeGain ??= timing.lumaGain;
             if (nativeGain === undefined || Math.abs(timing.lumaGain - nativeGain) > Math.max(0.5, nativeGain * 0.05)) {
               throw new Error(`Measured luma gain differs in ${variant}`);
             }
-          } else if (fixture.match !== 'probes') {
+          } else if (fixture.match !== 'probes' || mode === fixture.native) {
             hash ??= timing.hash;
             if (hash !== timing.hash) throw new Error(`Matched-output fixture differs in ${variant}`);
           }
@@ -289,11 +296,19 @@ try {
   const a = samples.get('a')!, b = samples.get('b')!, c = samples.get('c')!, d = samples.get('d')!;
   const ratios = (as: readonly Run[], bs: readonly Run[], metric: Metric, count: number) =>
     as.slice(0, count).map((sample, i) => pairedRatio(sample[metric] ?? NaN, bs[i]?.[metric] ?? NaN) ?? NaN);
+  const alphaBaseline = samples.get('alpha060');
+  const alphaDrawParity = alphaBaseline ? {
+    native: a.map(sample => sample.drawCalls),
+    baseline: alphaBaseline.map(sample => sample.drawCalls),
+    matched: a.length === reps && alphaBaseline.length === reps &&
+      a.every((sample, i) => Number.isSafeInteger(sample.drawCalls) && sample.drawCalls === alphaBaseline[i].drawCalls),
+  } : undefined;
   const comparison = fixture.metrics.map(metric => {
     const noise = noiseMargin(ratios(a, b, metric, 5));
     const validation = judgePairedRatios(ratios(c, d, metric, 5), noise, 5);
-    const replay = judgePairedRatios(ratios(c, d, metric, 9), validation.verdict === 'tie' ? noise : null, 9);
-    const margin = strict && maxPower === null ? validatedControlMargin(noise, replay) : null;
+    const validated = validatedControlMargin(noise, validation);
+    const replay = judgePairedRatios(ratios(c, d, metric, 9), validated, 9);
+    const margin = strict && !harnessDirty && values.case !== 'chunks-patch' && maxPower === null ? validatedControlMargin(validated, replay) : null;
     return {
       metric, noise, validation, replay, margin,
       variants: variants.map(variant => {
@@ -301,7 +316,7 @@ try {
         const values = runs.flatMap(run => run[metric] ?? []);
         const verdict = judgePairedRatios(ratios(a, runs, metric, 9), margin, 9);
         const nonRegression = fixture.noRegression && margin !== null && verdict.medianRatio !== null
-          ? Number(verdict.medianRatio) >= 1 / (1 + margin) : undefined;
+          ? alphaDrawParity?.matched !== false && Number(verdict.medianRatio) >= 1 / (1 + margin) : undefined;
         return { variant, median: runs.length && values.length === runs.length ? median(values) : null, verdict, nonRegression };
       }),
     };
@@ -309,6 +324,8 @@ try {
 
   const report = {
     aaProtocol: 'independent-cd',
+    releaseMachine: platform() === 'darwin' && cpus()[0]?.model === 'Apple M5',
+    diagnosticOnly: values.case === 'chunks-patch',
     case: values.case, backend, revision, baselineRevision, harnessRevision, harnessDirty, runnerSha256,
     hash, nativeGain, match: fixture.match ?? 'exact', chrome, hardware, glRenderer, pixi, pixiSha256, pixiFilters, strict, stopped, earlierAttempts, platform: platform(), os: release(), arch: arch(), cpu: cpus()[0]?.model, reps, powerLimit: maxPower,
     bloomTargetBytes: fixture.match === 'luma' ? {
@@ -317,6 +334,7 @@ try {
       noHigher: a.length === reps && samples.get('pixi')!.length === reps &&
         a.every((sample, i) => sample.targetBytes! <= samples.get('pixi')![i].targetBytes!),
     } : undefined,
+    alphaDrawParity,
     warmedFirstFrame: a.length === reps && a.every(sample => sample.firstDrawMs <= sample.cpuP99Ms), comparison, samples: Object.fromEntries(samples),
   };
   const printed = JSON.stringify(report, null, 2) + '\n';
