@@ -18,3 +18,5 @@ node tools/build.ts
 node tools/shot.ts --page examples/2d-check/index.html --url-params 'backend=webgpu&timings=1' --frames 15 --size 420x800
 node tools/shot.ts --page examples/2d-check/index.html --url-params 'backend=webgl2&timings=1' --frames 15 --size 420x800
 ```
+
+The warmed h3 profile also exercises this same native sweep with all 500 anchors. [Allocation profiles and source attribution](070-m2-m8-allocations.md)
