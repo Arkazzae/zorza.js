@@ -1,0 +1,658 @@
+{
+  "exercise": [
+    {
+      "phase": "before",
+      "backend": "webgpu",
+      "maximumErrorCss": 0.000022357429656949535
+    },
+    {
+      "phase": "after",
+      "backend": "webgpu",
+      "maximumErrorCss": 0.00001901750420074677
+    },
+    {
+      "phase": "before",
+      "backend": "webgl2",
+      "maximumErrorCss": 0.000022357429713792953
+    },
+    {
+      "phase": "after",
+      "backend": "webgl2",
+      "maximumErrorCss": 0.000020101287020679592
+    }
+  ],
+  "profiles": [
+    {
+      "phase": "before",
+      "backend": "webgpu",
+      "mode": "steady",
+      "chrome": "Chrome/158.0.8127.107",
+      "frames": 605,
+      "controlBytes": 1515536,
+      "totals": {
+        "app": 142228,
+        "engine": 1715816,
+        "outside": 89232
+      },
+      "sampledSites": {
+        "panel": 13040,
+        "fit": 0,
+        "pick": 0,
+        "smokeUpload": 3120,
+        "domAnchors": 0
+      },
+      "leaders": {
+        "app": [
+          {
+            "bytes": 60284,
+            "frame": "updateWeather /src/weather-map/main.js:245:53"
+          },
+          {
+            "bytes": 51804,
+            "frame": "afterWeather /src/weather-map/main.js:262:27"
+          },
+          {
+            "bytes": 13040,
+            "frame": "applyPanelTransform /src/weather-map/main.js:239:31"
+          },
+          {
+            "bytes": 9324,
+            "frame": "afterWeather /src/weather-map/main.js:262:27"
+          },
+          {
+            "bytes": 2592,
+            "frame": "afterWeather /src/weather-map/main.js:262:27"
+          }
+        ],
+        "engine": [
+          {
+            "bytes": 151776,
+            "frame": "lookAt /node_modules/zorzajs/dist/src/core/math/mat4.js:101:23"
+          },
+          {
+            "bytes": 136260,
+            "frame": "renderFrame /node_modules/zorzajs/dist/src/render/renderer.js:1063:28"
+          },
+          {
+            "bytes": 111888,
+            "frame": "updateCascades /node_modules/zorzajs/dist/src/render/shadow-views.js:370:24"
+          },
+          {
+            "bytes": 100500,
+            "frame": "updateAmbient /node_modules/zorzajs/dist/src/render/ambient.js:174:30"
+          },
+          {
+            "bytes": 89100,
+            "frame": "recordFrame /node_modules/zorzajs/dist/src/render/stats.js:277:28"
+          }
+        ]
+      },
+      "workload": {
+        "mode": "steady",
+        "panelChanges": 0,
+        "selections": 0,
+        "smokeWrites": 912,
+        "smokeSourceBytes": 4096,
+        "panelStyleWrites": 912,
+        "labelWrites": 2,
+        "frameUploadMin": 4116,
+        "frameUploadMax": 35572
+      },
+      "maximumErrorCss": 0.00006823937914531829,
+      "adapter": "rdna-4"
+    },
+    {
+      "phase": "before",
+      "backend": "webgpu",
+      "mode": "motion",
+      "chrome": "Chrome/158.0.8127.107",
+      "frames": 605,
+      "controlBytes": 1509120,
+      "totals": {
+        "app": 160984,
+        "engine": 2308200,
+        "outside": 81448
+      },
+      "sampledSites": {
+        "panel": 20904,
+        "fit": 1064,
+        "pick": 486788,
+        "smokeUpload": 15568,
+        "domAnchors": 44836
+      },
+      "leaders": {
+        "app": [
+          {
+            "bytes": 84604,
+            "frame": "updateWeather /src/weather-map/main.js:245:53"
+          },
+          {
+            "bytes": 38856,
+            "frame": "afterWeather /src/weather-map/main.js:262:27"
+          },
+          {
+            "bytes": 20904,
+            "frame": "applyPanelTransform /src/weather-map/main.js:239:31"
+          },
+          {
+            "bytes": 5700,
+            "frame": "afterWeather /src/weather-map/main.js:262:27"
+          },
+          {
+            "bytes": 4140,
+            "frame": "updateWeather /src/weather-map/main.js:245:53"
+          }
+        ],
+        "engine": [
+          {
+            "bytes": 406128,
+            "frame": "testInstance /node_modules/zorzajs/dist/src/scene/mesh-picking.js:366:22"
+          },
+          {
+            "bytes": 144044,
+            "frame": "renderFrame /node_modules/zorzajs/dist/src/render/renderer.js:1063:28"
+          },
+          {
+            "bytes": 134172,
+            "frame": "lookAt /node_modules/zorzajs/dist/src/core/math/mat4.js:101:23"
+          },
+          {
+            "bytes": 122772,
+            "frame": "updateCascades /node_modules/zorzajs/dist/src/render/shadow-views.js:370:24"
+          },
+          {
+            "bytes": 101016,
+            "frame": "recordFrame /node_modules/zorzajs/dist/src/render/stats.js:277:28"
+          }
+        ]
+      },
+      "workload": {
+        "mode": "motion",
+        "panelChanges": 16,
+        "selections": 16,
+        "smokeWrites": 912,
+        "smokeSourceBytes": 4096,
+        "panelStyleWrites": 912,
+        "labelWrites": 463,
+        "frameUploadMin": 4116,
+        "frameUploadMax": 35572
+      },
+      "maximumErrorCss": 0.00011356797488486777,
+      "adapter": "rdna-4"
+    },
+    {
+      "phase": "after",
+      "backend": "webgpu",
+      "mode": "steady",
+      "chrome": "Chrome/158.0.8127.107",
+      "frames": 605,
+      "controlBytes": 1525336,
+      "totals": {
+        "app": 111900,
+        "engine": 1704928,
+        "outside": 101604
+      },
+      "sampledSites": {
+        "panel": 3108,
+        "fit": 0,
+        "pick": 0,
+        "smokeUpload": 4680,
+        "domAnchors": 0
+      },
+      "leaders": {
+        "app": [
+          {
+            "bytes": 52320,
+            "frame": "afterWeather /src/weather-map/main.js:270:27"
+          },
+          {
+            "bytes": 43512,
+            "frame": "updateWeather /src/weather-map/main.js:253:53"
+          },
+          {
+            "bytes": 4668,
+            "frame": "afterWeather /src/weather-map/main.js:270:27"
+          },
+          {
+            "bytes": 3624,
+            "frame": "afterWeather /src/weather-map/main.js:270:27"
+          },
+          {
+            "bytes": 3108,
+            "frame": "applyPanelTransform /src/weather-map/main.js:243:31"
+          }
+        ],
+        "engine": [
+          {
+            "bytes": 162144,
+            "frame": "lookAt /node_modules/zorzajs/dist/src/core/math/mat4.js:101:23"
+          },
+          {
+            "bytes": 153368,
+            "frame": "renderFrame /node_modules/zorzajs/dist/src/render/renderer.js:1063:28"
+          },
+          {
+            "bytes": 98940,
+            "frame": "updateCascades /node_modules/zorzajs/dist/src/render/shadow-views.js:370:24"
+          },
+          {
+            "bytes": 96876,
+            "frame": "recordFrame /node_modules/zorzajs/dist/src/render/stats.js:277:28"
+          },
+          {
+            "bytes": 84544,
+            "frame": "draw /node_modules/zorzajs/dist/src/render/volume-pass.js:279:9"
+          }
+        ]
+      },
+      "workload": {
+        "mode": "steady",
+        "panelChanges": 0,
+        "selections": 0,
+        "smokeWrites": 911,
+        "smokeSourceBytes": 4096,
+        "panelStyleWrites": 1,
+        "labelWrites": 2,
+        "frameUploadMin": 4116,
+        "frameUploadMax": 35572
+      },
+      "maximumErrorCss": 0.00006823937914531829,
+      "adapter": "rdna-4"
+    },
+    {
+      "phase": "after",
+      "backend": "webgpu",
+      "mode": "motion",
+      "chrome": "Chrome/158.0.8127.107",
+      "frames": 605,
+      "controlBytes": 1550484,
+      "totals": {
+        "app": 168636,
+        "engine": 2323960,
+        "outside": 89112
+      },
+      "sampledSites": {
+        "panel": 29300,
+        "fit": 0,
+        "pick": 501960,
+        "smokeUpload": 10384,
+        "domAnchors": 44316
+      },
+      "leaders": {
+        "app": [
+          {
+            "bytes": 62160,
+            "frame": "updateWeather /src/weather-map/main.js:253:53"
+          },
+          {
+            "bytes": 58536,
+            "frame": "afterWeather /src/weather-map/main.js:270:27"
+          },
+          {
+            "bytes": 29300,
+            "frame": "applyPanelTransform /src/weather-map/main.js:243:31"
+          },
+          {
+            "bytes": 7248,
+            "frame": "afterWeather /src/weather-map/main.js:270:27"
+          },
+          {
+            "bytes": 4140,
+            "frame": "afterWeather /src/weather-map/main.js:270:27"
+          }
+        ],
+        "engine": [
+          {
+            "bytes": 434616,
+            "frame": "testInstance /node_modules/zorzajs/dist/src/scene/mesh-picking.js:366:22"
+          },
+          {
+            "bytes": 154916,
+            "frame": "renderFrame /node_modules/zorzajs/dist/src/render/renderer.js:1063:28"
+          },
+          {
+            "bytes": 147120,
+            "frame": "lookAt /node_modules/zorzajs/dist/src/core/math/mat4.js:101:23"
+          },
+          {
+            "bytes": 109308,
+            "frame": "updateCascades /node_modules/zorzajs/dist/src/render/shadow-views.js:370:24"
+          },
+          {
+            "bytes": 85992,
+            "frame": "updateAmbient /node_modules/zorzajs/dist/src/render/ambient.js:174:30"
+          }
+        ]
+      },
+      "workload": {
+        "mode": "motion",
+        "panelChanges": 16,
+        "selections": 15,
+        "smokeWrites": 911,
+        "smokeSourceBytes": 4096,
+        "panelStyleWrites": 911,
+        "labelWrites": 462,
+        "frameUploadMin": 4116,
+        "frameUploadMax": 35572
+      },
+      "maximumErrorCss": 0.00011356797488486777,
+      "adapter": "rdna-4"
+    },
+    {
+      "phase": "before",
+      "backend": "webgl2",
+      "mode": "steady",
+      "chrome": "Chrome/158.0.8127.107",
+      "frames": 605,
+      "controlBytes": 1470712,
+      "totals": {
+        "app": 139556,
+        "engine": 1762292,
+        "outside": 82052
+      },
+      "sampledSites": {
+        "panel": 12512,
+        "fit": 0,
+        "pick": 0,
+        "smokeUpload": 0,
+        "domAnchors": 0
+      },
+      "leaders": {
+        "app": [
+          {
+            "bytes": 55560,
+            "frame": "updateWeather /src/weather-map/main.js:245:53"
+          },
+          {
+            "bytes": 55428,
+            "frame": "afterWeather /src/weather-map/main.js:262:27"
+          },
+          {
+            "bytes": 12512,
+            "frame": "applyPanelTransform /src/weather-map/main.js:239:31"
+          },
+          {
+            "bytes": 5700,
+            "frame": "afterWeather /src/weather-map/main.js:262:27"
+          },
+          {
+            "bytes": 3624,
+            "frame": "afterWeather /src/weather-map/main.js:262:27"
+          }
+        ],
+        "engine": [
+          {
+            "bytes": 472348,
+            "frame": "pointAttributes /node_modules/zorzajs/dist/src/render/gl/vertex.js:63:32"
+          },
+          {
+            "bytes": 197364,
+            "frame": "lookAt /node_modules/zorzajs/dist/src/core/math/mat4.js:101:23"
+          },
+          {
+            "bytes": 177168,
+            "frame": "renderFrame /node_modules/zorzajs/dist/src/render/gl/renderer.js:882:25"
+          },
+          {
+            "bytes": 161628,
+            "frame": "updateAmbient /node_modules/zorzajs/dist/src/render/ambient.js:174:30"
+          },
+          {
+            "bytes": 109824,
+            "frame": "updateCascades /node_modules/zorzajs/dist/src/render/shadow-views.js:370:24"
+          }
+        ]
+      },
+      "workload": {
+        "mode": "steady",
+        "panelChanges": 0,
+        "selections": 0,
+        "smokeWrites": 915,
+        "smokeSourceBytes": 4096,
+        "panelStyleWrites": 915,
+        "labelWrites": 2,
+        "frameUploadMin": 4992,
+        "frameUploadMax": 134240
+      },
+      "maximumErrorCss": 0.00006823937914531829,
+      "adapter": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)"
+    },
+    {
+      "phase": "before",
+      "backend": "webgl2",
+      "mode": "motion",
+      "chrome": "Chrome/158.0.8127.107",
+      "frames": 606,
+      "controlBytes": 1496720,
+      "totals": {
+        "app": 169752,
+        "engine": 2111580,
+        "outside": 79844
+      },
+      "sampledSites": {
+        "panel": 21944,
+        "fit": 1584,
+        "pick": 533384,
+        "smokeUpload": 0,
+        "domAnchors": 39088
+      },
+      "leaders": {
+        "app": [
+          {
+            "bytes": 86128,
+            "frame": "updateWeather /src/weather-map/main.js:245:53"
+          },
+          {
+            "bytes": 43512,
+            "frame": "afterWeather /src/weather-map/main.js:262:27"
+          },
+          {
+            "bytes": 21944,
+            "frame": "applyPanelTransform /src/weather-map/main.js:239:31"
+          },
+          {
+            "bytes": 6216,
+            "frame": "afterWeather /src/weather-map/main.js:262:27"
+          },
+          {
+            "bytes": 3624,
+            "frame": "updateWeather /src/weather-map/main.js:245:53"
+          }
+        ],
+        "engine": [
+          {
+            "bytes": 491604,
+            "frame": "testInstance /node_modules/zorzajs/dist/src/scene/mesh-picking.js:366:22"
+          },
+          {
+            "bytes": 190116,
+            "frame": "renderFrame /node_modules/zorzajs/dist/src/render/gl/renderer.js:882:25"
+          },
+          {
+            "bytes": 173532,
+            "frame": "lookAt /node_modules/zorzajs/dist/src/core/math/mat4.js:101:23"
+          },
+          {
+            "bytes": 159036,
+            "frame": "updateAmbient /node_modules/zorzajs/dist/src/render/ambient.js:174:30"
+          },
+          {
+            "bytes": 114444,
+            "frame": "pointAttributes /node_modules/zorzajs/dist/src/render/gl/vertex.js:63:32"
+          }
+        ]
+      },
+      "workload": {
+        "mode": "motion",
+        "panelChanges": 16,
+        "selections": 16,
+        "smokeWrites": 916,
+        "smokeSourceBytes": 4096,
+        "panelStyleWrites": 916,
+        "labelWrites": 467,
+        "frameUploadMin": 6720,
+        "frameUploadMax": 134232
+      },
+      "maximumErrorCss": 0.00011356797488486777,
+      "adapter": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)"
+    },
+    {
+      "phase": "after",
+      "backend": "webgl2",
+      "mode": "steady",
+      "chrome": "Chrome/158.0.8127.107",
+      "frames": 605,
+      "controlBytes": 1527584,
+      "totals": {
+        "app": 115008,
+        "engine": 1787512,
+        "outside": 87708
+      },
+      "sampledSites": {
+        "panel": 6216,
+        "fit": 0,
+        "pick": 0,
+        "smokeUpload": 0,
+        "domAnchors": 0
+      },
+      "leaders": {
+        "app": [
+          {
+            "bytes": 47136,
+            "frame": "updateWeather /src/weather-map/main.js:253:53"
+          },
+          {
+            "bytes": 46620,
+            "frame": "afterWeather /src/weather-map/main.js:270:27"
+          },
+          {
+            "bytes": 7776,
+            "frame": "afterWeather /src/weather-map/main.js:270:27"
+          },
+          {
+            "bytes": 6216,
+            "frame": "applyPanelTransform /src/weather-map/main.js:243:31"
+          },
+          {
+            "bytes": 3108,
+            "frame": "updateWeather /src/weather-map/main.js:253:53"
+          }
+        ],
+        "engine": [
+          {
+            "bytes": 495900,
+            "frame": "pointAttributes /node_modules/zorzajs/dist/src/render/gl/vertex.js:63:32"
+          },
+          {
+            "bytes": 178716,
+            "frame": "renderFrame /node_modules/zorzajs/dist/src/render/gl/renderer.js:882:25"
+          },
+          {
+            "bytes": 170424,
+            "frame": "lookAt /node_modules/zorzajs/dist/src/core/math/mat4.js:101:23"
+          },
+          {
+            "bytes": 163692,
+            "frame": "updateAmbient /node_modules/zorzajs/dist/src/render/ambient.js:174:30"
+          },
+          {
+            "bytes": 121212,
+            "frame": "updateCascades /node_modules/zorzajs/dist/src/render/shadow-views.js:370:24"
+          }
+        ]
+      },
+      "workload": {
+        "mode": "steady",
+        "panelChanges": 0,
+        "selections": 0,
+        "smokeWrites": 915,
+        "smokeSourceBytes": 4096,
+        "panelStyleWrites": 1,
+        "labelWrites": 2,
+        "frameUploadMin": 4992,
+        "frameUploadMax": 134240
+      },
+      "maximumErrorCss": 0.00006823937914531829,
+      "adapter": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)"
+    },
+    {
+      "phase": "after",
+      "backend": "webgl2",
+      "mode": "motion",
+      "chrome": "Chrome/158.0.8127.107",
+      "frames": 605,
+      "controlBytes": 1541308,
+      "totals": {
+        "app": 166552,
+        "engine": 2157604,
+        "outside": 78284
+      },
+      "sampledSites": {
+        "panel": 33908,
+        "fit": 0,
+        "pick": 582928,
+        "smokeUpload": 0,
+        "domAnchors": 44300
+      },
+      "leaders": {
+        "app": [
+          {
+            "bytes": 72528,
+            "frame": "updateWeather /src/weather-map/main.js:253:53"
+          },
+          {
+            "bytes": 45072,
+            "frame": "afterWeather /src/weather-map/main.js:270:27"
+          },
+          {
+            "bytes": 33908,
+            "frame": "applyPanelTransform /src/weather-map/main.js:243:31"
+          },
+          {
+            "bytes": 5700,
+            "frame": "afterWeather /src/weather-map/main.js:270:27"
+          },
+          {
+            "bytes": 3624,
+            "frame": "updateWeather /src/weather-map/main.js:253:53"
+          }
+        ],
+        "engine": [
+          {
+            "bytes": 528384,
+            "frame": "testInstance /node_modules/zorzajs/dist/src/scene/mesh-picking.js:366:22"
+          },
+          {
+            "bytes": 189084,
+            "frame": "renderFrame /node_modules/zorzajs/dist/src/render/gl/renderer.js:882:25"
+          },
+          {
+            "bytes": 168876,
+            "frame": "lookAt /node_modules/zorzajs/dist/src/core/math/mat4.js:101:23"
+          },
+          {
+            "bytes": 146088,
+            "frame": "updateAmbient /node_modules/zorzajs/dist/src/render/ambient.js:174:30"
+          },
+          {
+            "bytes": 119664,
+            "frame": "pointAttributes /node_modules/zorzajs/dist/src/render/gl/vertex.js:63:32"
+          }
+        ]
+      },
+      "workload": {
+        "mode": "motion",
+        "panelChanges": 16,
+        "selections": 16,
+        "smokeWrites": 915,
+        "smokeSourceBytes": 4096,
+        "panelStyleWrites": 915,
+        "labelWrites": 466,
+        "frameUploadMin": 6720,
+        "frameUploadMax": 134232
+      },
+      "maximumErrorCss": 0.00011356797488486777,
+      "adapter": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)"
+    }
+  ]
+}
