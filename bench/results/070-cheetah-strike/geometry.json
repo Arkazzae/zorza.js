@@ -1,0 +1,152 @@
+{
+  "source": {
+    "revision": "7202f094672aeeb0b223ecc6405eb9d6b1bc5094",
+    "branch": "main",
+    "trackedFilesClean": true
+  },
+  "scope": "Default glTF scene, before visibility culling or custom material rewrites. Null means missing on disk.",
+  "maps": [
+    {
+      "map": "de_mirage",
+      "world": {
+        "bytes": 49645148,
+        "sha256": "36e8855b7a12ca93f5ceb807470c897fca51af950a04ff8823fc0f9698e5db64",
+        "meshNodes": 355,
+        "uniqueMeshes": 355,
+        "materials": 353,
+        "drawUnits": {
+          "opaque": {
+            "primitives": 272,
+            "triangles": 1027282,
+            "positionEntries": 1248086
+          },
+          "mask": {
+            "primitives": 23,
+            "triangles": 189266,
+            "positionEntries": 212112
+          },
+          "blend": {
+            "primitives": 80,
+            "triangles": 7151,
+            "positionEntries": 9733
+          }
+        },
+        "largestOpaquePrimitive": 93686,
+        "topTenOpaquePrimitiveTriangles": 416860,
+        "instancingNodes": 0,
+        "explicitLodEntries": 0,
+        "extensionsUsed": [
+          "EXT_meshopt_compression",
+          "EXT_texture_webp",
+          "KHR_lights_punctual",
+          "KHR_mesh_quantization"
+        ],
+        "meshoptBufferViews": 1834
+      },
+      "props": null,
+      "sky": {
+        "bytes": 30387712,
+        "sha256": "ea3ccbf5c12ded47cba9297b26487c6febd453bda92d96ffd09673012b63e338",
+        "meshNodes": 209,
+        "uniqueMeshes": 209,
+        "materials": 49,
+        "drawUnits": {
+          "opaque": {
+            "primitives": 217,
+            "triangles": 148609,
+            "positionEntries": 731267
+          },
+          "mask": {
+            "primitives": 5,
+            "triangles": 31392,
+            "positionEntries": 107524
+          },
+          "blend": {
+            "primitives": 3,
+            "triangles": 507,
+            "positionEntries": 585
+          }
+        },
+        "largestOpaquePrimitive": 48480,
+        "topTenOpaquePrimitiveTriangles": 111456,
+        "instancingNodes": 0,
+        "explicitLodEntries": 0,
+        "extensionsUsed": [
+          "KHR_lights_punctual"
+        ],
+        "meshoptBufferViews": 0
+      }
+    },
+    {
+      "map": "de_nuke",
+      "world": {
+        "bytes": 85508112,
+        "sha256": "90e847fc85c444c7cba16bdbcbbd51f07cbad5ded978d445d3c743b81e003c7b",
+        "meshNodes": 571,
+        "uniqueMeshes": 571,
+        "materials": 512,
+        "drawUnits": {
+          "opaque": {
+            "primitives": 530,
+            "triangles": 3512810,
+            "positionEntries": 4110557
+          },
+          "mask": {
+            "primitives": 17,
+            "triangles": 14682,
+            "positionEntries": 19582
+          },
+          "blend": {
+            "primitives": 38,
+            "triangles": 28364,
+            "positionEntries": 37369
+          }
+        },
+        "largestOpaquePrimitive": 195074,
+        "topTenOpaquePrimitiveTriangles": 1191302,
+        "instancingNodes": 0,
+        "explicitLodEntries": 0,
+        "extensionsUsed": [
+          "EXT_meshopt_compression",
+          "EXT_texture_webp",
+          "KHR_lights_punctual",
+          "KHR_mesh_quantization"
+        ],
+        "meshoptBufferViews": 2712
+      },
+      "props": null,
+      "sky": {
+        "bytes": 17943728,
+        "sha256": "cf4a10dead69c5f8d840162fe71fd75907e56eaec5051e105a973830713517f4",
+        "meshNodes": 414,
+        "uniqueMeshes": 414,
+        "materials": 60,
+        "drawUnits": {
+          "opaque": {
+            "primitives": 309,
+            "triangles": 89010,
+            "positionEntries": 1086110
+          },
+          "mask": {
+            "primitives": 110,
+            "triangles": 20688,
+            "positionEntries": 28868
+          },
+          "blend": {
+            "primitives": 7,
+            "triangles": 85,
+            "positionEntries": 149
+          }
+        },
+        "largestOpaquePrimitive": 3120,
+        "topTenOpaquePrimitiveTriangles": 25152,
+        "instancingNodes": 0,
+        "explicitLodEntries": 0,
+        "extensionsUsed": [
+          "KHR_lights_punctual"
+        ],
+        "meshoptBufferViews": 0
+      }
+    }
+  ]
+}
