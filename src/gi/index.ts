@@ -138,6 +138,8 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
   // Doubles count exactly to 2^53 mutations.
   let epoch = 0, primed = false;
   const solvedAt = new Float64Array(probes).fill(-1), movedAt = new Float64Array(meshCount);
+  // prime() keeps movedAt here, so the first update allocates nothing either.
+  const movedBefore = new Float64Array(meshCount);
   const poses = new Float64Array(meshCount * POSE_HISTORY * 12), poseEpoch = new Float64Array(meshCount * POSE_HISTORY);
   const poseRotated = new Uint8Array(meshCount * POSE_HISTORY);
   const poseHead = new Int32Array(meshCount), poseCount = new Int32Array(meshCount).fill(1);
@@ -309,11 +311,11 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
    */
   function prime(): void {
     primed = true;
-    const saved = movedAt.slice();
+    movedBefore.set(movedAt);
     solve(0);
     movedAt.fill(epoch + 0.5);
     solve(0);
-    movedAt.set(saved);
+    movedAt.set(movedBefore);
     solve(0);
     // The first real solve of probe 0 traces every ray, as for every other probe.
     solvedAt[0] = -1;
