@@ -9,12 +9,21 @@ ${fullscreen}
 ${downsample13}
 ${upsample9}
 
+// The chain sees the whole linear scene, so only light above display white may feed it: a peak channel at or below
+// 1.0 passes nothing, a quadratic knee eases the excess in over [1, 2], and above that the excess past 1.5 passes.
+// Scaling all channels by one factor keeps the hue.
+fn overWhite(c: vec3f) -> vec3f {
+  let peak = max(c.r, max(c.g, c.b));
+  let knee = clamp(peak - 1.0, 0.0, 1.0);
+  return c * (max(knee * knee * 0.5, peak - 1.5) / max(peak, 1e-4));
+}
+
 @fragment
 fn first(v: FullscreenOut) -> @location(0) vec4f {
   let size = vec2f(textureDimensions(src));
   let c = down13(v.uv, 1.0 / size, vec2f(1.0), true);
   let safe = select(vec3f(0.0), min(c, vec3f(65000.0)), (c == c) & (c >= vec3f(0.0)));
-  return vec4f(safe, 1.0);
+  return vec4f(overWhite(safe), 1.0);
 }
 
 @fragment

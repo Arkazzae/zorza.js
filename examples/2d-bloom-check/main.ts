@@ -73,13 +73,16 @@ async function main(): Promise<void> {
     const i = (y * WIDTH + x) * 4;
     return Math.max(pixels[i], pixels[i + 1], pixels[i + 2]);
   };
+  // The plain sprite stays below display white: neither its edge glows nor its inside brightens, in either mode.
   const plainHalo = peak(on, 18, 20), paletteHalo = peak(on, 163, 86), shapeHalo = peak(on, 100, 92);
+  const plainBase = peak(off, 22, 12), plainBrightened = peak(on, 22, 12) - plainBase;
   if (!offRestored || targetDifference > 1 || engine.stats.passCount !== offPasses || engine.stats.targetBytes !== offBytes) {
     throw new Error(`disabled frame or offscreen bloom differs: ${offRestored}, ${targetDifference}, ${engine.stats.targetBytes}/${offBytes}`);
   }
   if (onPasses !== 9 || onBytes <= offBytes || paletteHalo < 8 || shapeHalo < 5
-    || peak(off, 163, 86) || peak(off, 100, 92) || (engine.bloomMode === 'sdr' ? plainHalo !== 0 : plainHalo < 8)) {
-    throw new Error(`bloom ramp or pass accounting differs: ${engine.bloomMode} ${onPasses} ${onBytes} halo ${plainHalo}/${paletteHalo}/${shapeHalo}`);
+    || peak(off, 163, 86) || peak(off, 100, 92) || plainHalo !== 0 || plainBase === 0 || plainBrightened !== 0) {
+    throw new Error(`bloom ramp or pass accounting differs: ${engine.bloomMode} ${onPasses} ${onBytes} halo ${plainHalo}/${paletteHalo}/${shapeHalo}`
+      + ` plain ${plainBase}+${plainBrightened}`);
   }
 
   engine.setBloom(0.65, 0);
@@ -87,7 +90,7 @@ async function main(): Promise<void> {
   const noUpsamples = engine.stats.passCount;
   if (noUpsamples !== 6) throw new Error('zero bloom radius retained upsample passes');
   engine.setBloom(0.65, 0.7);
-  const stats = { mode: engine.bloomMode, offPasses, onPasses, noUpsamples, offBytes, onBytes, plainHalo, paletteHalo, shapeHalo,
+  const stats = { mode: engine.bloomMode, offPasses, onPasses, noUpsamples, offBytes, onBytes, plainHalo, plainBrightened, paletteHalo, shapeHalo,
     targetDifference, offRestored, lateCompiles: 0, gpuErrors: 0, gpuPassMs: null as number | null, gpuSamples: 0 };
   if (fallback) Object.assign(stats, { opaque, webgpuExposed, requestedBackend: backend, skippedWebgpuStage: skipped.stage,
     skippedWebgpuReason: skipped.message, hardware: !engine.stats.fallbackAdapter });

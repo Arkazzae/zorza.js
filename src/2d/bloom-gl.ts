@@ -4,7 +4,8 @@ import { dropProgram, finishPrograms, programsSettled, startProgram, type Gl, ty
 import { createGlTexture, createMemory, releaseScope, type GlTexture, type GpuMemory } from '../gpu/resources.ts';
 import type { BloomConfig2D } from './bloom-options.ts';
 import {
-  BLOOM_DOWN_2D_GLSL, BLOOM_FIRST_2D_GLSL, BLOOM_PRESENT_2D_GLSL, BLOOM_UP_2D_GLSL, BLOOM_VERTEX_2D_GLSL,
+  BLOOM_DOWN_2D_GLSL, BLOOM_FIRST_2D_GLSL, BLOOM_FIRST_HDR_2D_GLSL, BLOOM_PRESENT_2D_GLSL, BLOOM_UP_2D_GLSL,
+  BLOOM_VERTEX_2D_GLSL,
 } from './bloom-gl-shaders.ts';
 
 interface BloomLevel {
@@ -106,7 +107,7 @@ export async function makeBloomGl2D(owner: Gl, mem: GpuMemory, config: BloomConf
 
   try {
     started = [
-      startProgram(gl, '2D bloom first', BLOOM_VERTEX_2D_GLSL, BLOOM_FIRST_2D_GLSL),
+      startProgram(gl, '2D bloom first', BLOOM_VERTEX_2D_GLSL, hdr ? BLOOM_FIRST_HDR_2D_GLSL : BLOOM_FIRST_2D_GLSL),
       startProgram(gl, '2D bloom down', BLOOM_VERTEX_2D_GLSL, BLOOM_DOWN_2D_GLSL),
       startProgram(gl, '2D bloom up', BLOOM_VERTEX_2D_GLSL, BLOOM_UP_2D_GLSL),
       startProgram(gl, '2D bloom present', BLOOM_VERTEX_2D_GLSL, BLOOM_PRESENT_2D_GLSL),
