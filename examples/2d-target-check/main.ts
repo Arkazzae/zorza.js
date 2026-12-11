@@ -38,7 +38,8 @@ async function checkDeviceLoss(): Promise<void> {
 async function main(): Promise<void> {
   const mode = params.get('timings');
   if (mode) {
-    harness.stats.targetTiming = await timeTargets(canvas, backend, mode);
+    const scale = params.get('scale') === '1' ? 1 : 3;
+    harness.stats.targetTiming = await timeTargets(canvas, backend, mode, scale, params.get('phases') === '1');
     finishChecks();
     requestAnimationFrame(tick);
     return;
@@ -114,6 +115,31 @@ async function main(): Promise<void> {
   check('overlapping 3x capture rasterizes world lines at output scale and survives resize', capture3x.length === scaledWidth * scaledHeight * 4 &&
     capture3x[blue + 2] >= 253 && capture3x[green + 1] >= 253 && capture3x[red] > 170 && capture3x[red + 3] === 255,
     { blue: capture3x[blue + 2], green: capture3x[green + 1], red: capture3x[red] });
+
+  // 65 pixels force padded WebGPU rows. Different clear colors expose cross-request storage reuse.
+  const oddWidth = width + 1, oddHeight = 3, oddBytes = oddWidth * oddHeight * 4;
+  const redScene = engine.createScene({ clearColor: [1, 0, 0] });
+  const greenScene = engine.createScene({ clearColor: [0, 1, 0] });
+  const dst = new Uint8Array(oddBytes + 6).fill(123);
+  const out = dst.subarray(3, 3 + oddBytes);
+  const [redFrame, greenFrame, reusedFrame] = await Promise.all([
+    engine.capture(redScene, leftCamera, { width: oddWidth, height: oddHeight }),
+    engine.capture(greenScene, leftCamera, { width: oddWidth, height: oddHeight }),
+    engine.capture(redScene, leftCamera, { width: oddWidth, height: oddHeight, out }),
+  ]);
+  const redPixel = [255, 0, 0, 255], greenPixel = [0, 255, 0, 255];
+  check('same-size overlapping reads preserve exact pixels and caller subview bounds',
+    redFrame.every((byte, i) => byte === redPixel[i % 4]) &&
+    greenFrame.every((byte, i) => byte === greenPixel[i % 4]) &&
+    reusedFrame === out && out.every((byte, i) => byte === redPixel[i % 4]) &&
+    dst.subarray(0, 3).every(byte => byte === 123) && dst.subarray(-3).every(byte => byte === 123),
+    { oddWidth, oddHeight });
+  redFrame.fill(23);
+  const nextFrame = await engine.capture(greenScene, leftCamera, { width: oddWidth, height: oddHeight });
+  check('returned buffers stay independently writable after the readback cache is reused',
+    new Set([redFrame.buffer, greenFrame.buffer, reusedFrame.buffer, nextFrame.buffer]).size === 4 &&
+    redFrame.every(byte => byte === 23) && greenFrame.every((byte, i) => byte === greenPixel[i % 4]) &&
+    out.every((byte, i) => byte === redPixel[i % 4]) && nextFrame.every((byte, i) => byte === greenPixel[i % 4]), {});
 
   const late = engine.stats.lateCompiles, errors = engine.stats.gpuErrors;
   const pending = engine.capture(scene, leftCamera, { width, height });

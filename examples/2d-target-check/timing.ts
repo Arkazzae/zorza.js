@@ -1,8 +1,61 @@
 import { createEngine2D, type BackendPreference } from '../../src/2d/index.ts';
 import { frames } from '../lifecycle/harness.ts';
 
-export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPreference, mode: string): Promise<object> {
-  const width = 448, height = 252, outputWidth = width * 3, outputHeight = height * 3;
+type CapturePhases = {
+  readbackStart?: number;
+  readbackReady?: number;
+  hostCopyMs?: number;
+  scaleMs?: number;
+};
+
+// Instrument browser calls only in the phase diagnostic, separate from gate timings.
+function profileReadback(backend: string, active: () => CapturePhases | undefined): () => void {
+  if (backend === 'webgpu') {
+    const prototype = GPUBuffer.prototype;
+    const map = prototype.mapAsync;
+    prototype.mapAsync = function (...args) {
+      const phase = active();
+      if (phase) phase.readbackStart = performance.now();
+      const mapped = map.apply(this, args);
+      if (phase) void mapped.then(() => { phase.readbackReady = performance.now(); }, () => {});
+      return mapped;
+    };
+    return () => { prototype.mapAsync = map; };
+  }
+  const prototype = WebGL2RenderingContext.prototype;
+  const read = prototype.readPixels, wait = prototype.clientWaitSync, copy = prototype.getBufferSubData;
+  prototype.readPixels = new Proxy(read, {
+    apply(method, target, args) {
+      const phase = active();
+      if (phase) phase.readbackStart = performance.now();
+      return Reflect.apply(method, target, args);
+    },
+  });
+  prototype.clientWaitSync = function (...args) {
+    const status = wait.apply(this, args);
+    const phase = active();
+    if (phase && (status === this.ALREADY_SIGNALED || status === this.CONDITION_SATISFIED)) {
+      phase.readbackReady = performance.now();
+    }
+    return status;
+  };
+  prototype.getBufferSubData = function (...args) {
+    const phase = active();
+    const started = performance.now();
+    copy.apply(this, args);
+    if (phase) phase.hostCopyMs = performance.now() - started;
+  };
+  return () => {
+    prototype.readPixels = read;
+    prototype.clientWaitSync = wait;
+    prototype.getBufferSubData = copy;
+  };
+}
+
+export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPreference, mode: string,
+  scale = 3, profile = false): Promise<object> {
+  const width = 448, height = 252, outputWidth = width * scale, outputHeight = height * scale;
+  let activePhase: CapturePhases | undefined;
   const half = width / 2;
   const pixels = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++) {
@@ -29,7 +82,7 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
     scene.addChild(board);
     const left = RenderTexture.create({ width: half, height, scaleMode: 'nearest' });
     const right = RenderTexture.create({ width: half, height, scaleMode: 'nearest' });
-    const large = RenderTexture.create({ width, height, resolution: 3, scaleMode: 'nearest', format: pbo ? 'rgba8unorm-srgb' : 'bgra8unorm' });
+    const large = RenderTexture.create({ width, height, resolution: scale, scaleMode: 'nearest', format: pbo ? 'rgba8unorm-srgb' : 'bgra8unorm' });
     const first = new Sprite(left), second = new Sprite(right);
     second.x = half;
     output.addChild(first, second);
@@ -96,8 +149,15 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
       screen.drawImage(source, half - 12, 0, half, height, half, 0, half, height);
     };
     capture = async () => {
+      const started = activePhase ? performance.now() : 0;
       read.drawImage(source, 0, 0, outputWidth, outputHeight);
-      return read.getImageData(0, 0, outputWidth, outputHeight).data;
+      const ready = activePhase ? performance.now() : 0;
+      const result = read.getImageData(0, 0, outputWidth, outputHeight).data;
+      if (activePhase) {
+        activePhase.scaleMs = ready - started;
+        activePhase.hostCopyMs = performance.now() - ready;
+      }
+      return result;
     };
     dispose = () => {};
   } else {
@@ -133,29 +193,51 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
   let readbackError: unknown;
   let firstFrameMs = 0;
   const cpu: number[] = [], intervals: number[] = [], captures: number[] = [], captureSubmitMs: number[] = [];
-  await frames(now => {
-    const start = performance.now();
-    if (tick === 0) firstFrameMs = start - firstStarted;
-    draw();
-    if (tick >= 24) {
-      cpu.push(performance.now() - start);
-      intervals.push(now - previous);
-    }
-    const take = [12, 24, 42, 60, 78].includes(tick);
-    if (take && !pending) {
-      const started = performance.now();
-      const measured = tick >= 24;
-      pending = capture();
-      if (measured) captureSubmitMs.push(performance.now() - started);
-      void pending.then(() => {
-        if (measured) { captures.push(performance.now() - started); frameCaptures++; }
-        pending = undefined;
-      }, error => { readbackError = error; pending = undefined; });
-    }
-    previous = now;
-    return tick++ < 95;
-  });
-  await pending;
+  const capturePhases: object[] = [];
+  const stopProfiling = profile && mode === 'engine' ? profileReadback(observedBackend, () => activePhase) : undefined;
+  try {
+    await frames(now => {
+      const start = performance.now();
+      if (tick === 0) firstFrameMs = start - firstStarted;
+      draw();
+      if (tick >= 24) {
+        cpu.push(performance.now() - start);
+        intervals.push(now - previous);
+      }
+      const take = [12, 24, 42, 60, 78].includes(tick);
+      if (take && !pending) {
+        const started = performance.now();
+        const measured = tick >= 24;
+        const phase: CapturePhases | undefined = profile && measured ? {} : undefined;
+        activePhase = phase;
+        pending = capture();
+        if (measured) captureSubmitMs.push(performance.now() - started);
+        void pending.then(() => {
+          const finished = performance.now();
+          if (measured) { captures.push(finished - started); frameCaptures++; }
+          if (phase) {
+            const { readbackStart, readbackReady, hostCopyMs, scaleMs } = phase;
+            if (mode === 'engine' && (readbackStart === undefined || readbackReady === undefined)) {
+              readbackError = new Error('capture phase diagnostic did not observe the readback');
+            }
+            capturePhases.push({
+              workBeforeReadbackMs: readbackStart === undefined ? undefined : readbackStart - started,
+              readbackWaitMs: readbackStart === undefined || readbackReady === undefined ? undefined : readbackReady - readbackStart,
+              finishAfterReadbackMs: readbackReady === undefined ? undefined : finished - readbackReady,
+              hostCopyMs, scaleMs,
+            });
+          }
+          activePhase = undefined;
+          pending = undefined;
+        }, error => { readbackError = error; activePhase = undefined; pending = undefined; });
+      }
+      previous = now;
+      return tick++ < 95;
+    });
+    await pending;
+  } finally {
+    stopProfiling?.();
+  }
   if (readbackError) throw readbackError;
   if (frameCaptures !== 4) throw new Error(`expected 4 completed timed captures, got ${frameCaptures}`);
   const result = await capture();
@@ -169,7 +251,7 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
     return values[Math.ceil(values.length * value) - 1];
   };
   return {
-    mode, backend: observedBackend, glRenderer, width, height, firstDrawMs, firstFrameMs, captures, captureSubmitMs, hash: Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join(''),
+    mode, backend: observedBackend, glRenderer, width, height, outputWidth, outputHeight, ...(profile ? { capturePhases } : {}), firstDrawMs, firstFrameMs, captures, captureSubmitMs, hash: Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join(''),
     frameP99Ms: percentile(intervals, 0.99), cpuMeanMs: cpu.reduce((sum, item) => sum + item, 0) / cpu.length,
     cpuP99Ms: percentile(cpu, 0.99),
   };
