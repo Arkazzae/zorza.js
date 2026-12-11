@@ -2,7 +2,8 @@ import { createEngine2D, type BackendPreference, type SpriteHookDesc2D } from '.
 import { check, diffImages, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
 const canvas = document.querySelector('canvas')!;
-const backend = (new URLSearchParams(location.search).get('backend') ?? 'webgpu') as BackendPreference;
+const args = new URLSearchParams(location.search);
+const backend = (args.get('backend') ?? 'webgpu') as BackendPreference;
 const spriteHooks: SpriteHookDesc2D[] = [
   { name: 'identity', wgsl: 'fn sprite(i: SpriteHookIn) -> vec4f { return textureSample(source, spriteSampler, i.uv); }' },
   {
@@ -32,7 +33,71 @@ const spriteHooks: SpriteHookDesc2D[] = [
   { name: 'derivatives', wgsl: 'fn sprite(i: SpriteHookIn) -> vec4f { return vec4f(step(0.0, dpdy(i.uv.y)), 0.0, 0.0, 1.0); }' },
 ];
 
+async function disabled(): Promise<void> {
+  if (backend !== 'webgpu' && backend !== 'webgl2') throw new Error('Disabled check requires an explicit backend');
+  const proto = backend === 'webgpu' ? GPUDevice.prototype : WebGL2RenderingContext.prototype;
+  const methods = backend === 'webgpu' ? ['createRenderPipeline', 'createRenderPipelineAsync'] : ['linkProgram'];
+  const descriptors = methods.map(name => Object.getOwnPropertyDescriptor(proto, name));
+  let pipelines = 0;
+  for (const name of methods) {
+    const original = Reflect.get(proto, name) as (...args: unknown[]) => unknown;
+    Object.defineProperty(proto, name, { configurable: true, value: function (this: unknown, ...args: unknown[]) {
+      pipelines++;
+      return Reflect.apply(original, this, args);
+    } });
+  }
+  try {
+    async function stock(surface: HTMLCanvasElement, hooks?: SpriteHookDesc2D[]) {
+      pipelines = 0;
+      const engine = await createEngine2D(surface, {
+        backend, ...(hooks && { spriteHooks: hooks }), onError: message => { throw new Error(message); },
+      });
+      try {
+        const startupPipelines = pipelines;
+        engine.resize(16, 8);
+        const camera = engine.createCamera({ x: 8, y: 4 });
+        const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 1 });
+        const texture = engine.createTexture({ width: 2, height: 2, data: Uint8Array.of(
+          221, 12, 72, 220, 4, 140, 161, 255, 24, 200, 190, 160, 177, 80, 12, 112,
+        ) });
+        scene.addSprite({ texture, width: 16, height: 8, tint: [0.85, 0.92, 0.76, 0.8] });
+        engine.render(scene, camera);
+        const pixels = await engine.capture(scene, camera, { width: 16, height: 8 });
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(pixels)));
+        const hash = Array.from(digest, value => value.toString(16).padStart(2, '0')).join('');
+        return { startupPipelines, pipelines, hash, gpuErrors: engine.stats.gpuErrors, lateCompiles: engine.stats.lateCompiles };
+      } finally {
+        engine.destroy();
+      }
+    }
+
+    const omitted = await stock(canvas);
+    const empty = await stock(document.createElement('canvas'), []);
+    const registered = await stock(document.createElement('canvas'), [spriteHooks[0]]);
+    check('omitted and empty hook lists compile the same stock pipelines',
+      omitted.startupPipelines > 0 && omitted.startupPipelines === empty.startupPipelines && omitted.pipelines === empty.pipelines, {});
+    check('registering a hook prepares additional pipelines at startup',
+      registered.startupPipelines > omitted.startupPipelines, {});
+    check('stock sprites keep the same exact capture with hook support disabled or enabled',
+      omitted.hash === empty.hash && empty.hash === registered.hash, {});
+    check('stock draws and capture compile no additional pipelines',
+      [omitted, empty, registered].every(result => result.startupPipelines === result.pipelines && !result.gpuErrors && !result.lateCompiles), {});
+    harness.stats.disabledHooks = { backend, omitted, empty, registered };
+  } finally {
+    methods.forEach((name, i) => {
+      const descriptor = descriptors[i];
+      if (descriptor) Object.defineProperty(proto, name, descriptor);
+      else Reflect.deleteProperty(proto, name);
+    });
+  }
+}
+
 async function main(): Promise<void> {
+  if (args.has('disabled')) {
+    await disabled();
+    finish();
+    return;
+  }
   const engine = await createEngine2D(canvas, { backend, spriteHooks, onError: message => { throw new Error(message); } });
   engine.resize(16, 8);
   const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 2, blendModes: ['add'], emission: true });
@@ -90,6 +155,10 @@ async function main(): Promise<void> {
   check('an item cannot select an unregistered hook', late, {});
   check('hook draws emit no GPU errors or late compiles', engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0,
     { errors: engine.stats.gpuErrors, late: engine.stats.lateCompiles });
+  finish();
+}
+
+function finish(): void {
   finishChecks();
   const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
