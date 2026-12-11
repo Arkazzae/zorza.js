@@ -48,6 +48,8 @@ The candidate was faster on the CPU and GPU in both pairs. The timed baseline an
 
 The regular wall passes the S5 look judge against Three.js and Babylon.js at frames 60, 180 and 420 for both Zorza builds. All eight Zorza baseline/candidate image pairs match across the full decoded RGB buffer, including the hard control and the frame 60 replay of both modes. The soft probe reduced display luma by 21.21, 32.92 and 60.62 levels in both builds, above the two-level threshold. The pinned references also passed each probe. [RGB hashes and depth probes](070-stock-3d-performance-h3/s5-regular-pixels.json)
 
+The shifted wall also passes at frames 60, 180 and 420 against both references. All eight baseline/candidate RGB hashes match again. On the half facing the near panel the candidate reduces display luma by 28.73, 39.78 and 66.05 levels. The far half matches the hard control on all three frames. [Shifted wall hashes and paired probes](070-stock-3d-performance-h3/s5-shifted-pixels.json)
+
 The local full test suite on `27c19c71` with the candidate passed 2,047 tests with four skipped. The focused run passed 58 particle, split, direct, view, transmissive and volume tests. The particle regression test checks the depth resolve and absence of an opaque colour allocation before and after resize, and verifies that explicit colour capture still allocates its target. Type checking passed.
 
 These are 1080p h3 WebGPU diagnostics. F2 still requires the M5, both planned resolutions, the full backend matrix and the independent nine-pair A/A replay against the validated margins. [F2 protocol](../render.md#collecting-the-macos-release-data)
