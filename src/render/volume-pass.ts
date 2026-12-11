@@ -16,7 +16,7 @@ import type { RenderTargets } from './targets.ts';
 import { createGpuVolumeDensity, type GpuVolumeDensity } from './volume-density-webgpu.ts';
 import { createVolumeVisibility, prepareVolumes, VolumeField, type VolumeCapabilities, type VolumeDesc } from './volume-fields.ts';
 import { HISTORY_FLOATS, VolumeHistoryClock } from './volume-history.ts';
-import { COMPOSITE_UNIFORM_FLOATS, VOLUME_UNIFORM_FLOATS, volumeCompositeRect, writeVolumeComposite, writeVolumeParameters, type VolumeFrame, type VolumeLighting } from './volume-parameters.ts';
+import { COMPOSITE_UNIFORM_FLOATS, VOLUME_UNIFORM_FLOATS, volumeCompositeRect, volumeMarchRect, writeVolumeComposite, writeVolumeParameters, type VolumeFrame, type VolumeLighting } from './volume-parameters.ts';
 
 export interface GpuVolumes {
   readonly fields: readonly VolumeField<GpuVolumeDensity>[];
@@ -132,7 +132,7 @@ export async function createGpuVolumePass(
   });
   const uniform = fields.map(() => createBuffer(device, memory, 'volume box', VOLUME_UNIFORM_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST));
   const compositeUniform = createBuffer(device, memory, 'volume composite', COMPOSITE_UNIFORM_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
-  const compositeRect = new Int32Array(4);
+  const compositeRect = new Int32Array(4), marchRect = new Int32Array(4);
   const volumeFloats = new Float32Array(VOLUME_UNIFORM_FLOATS);
   const compositeFloats = new Float32Array(COMPOSITE_UNIFORM_FLOATS);
   const marchAttachments: GPURenderPassColorAttachment[] = [
@@ -305,11 +305,17 @@ export async function createGpuVolumePass(
       device.queue.writeBuffer(compositeUniform, 0, compositeFloats);
       output.view = inSplit && targets.msaaView !== null ? targets.msaaView : targets.sceneView!;
       for (let i = 0; i < visibility.count; i++) {
-        const index = visibility.indices[i];
-        writeVolumeParameters(volumeFloats, fields[index], frame, lighting);
+        const index = visibility.indices[i], field = fields[index];
+        const scissor = volumeCompositeRect(compositeRect, field.box, frame);
+        writeVolumeParameters(volumeFloats, field, frame, lighting);
         device.queue.writeBuffer(uniform[index], 0, volumeFloats);
         const march = encoder.beginRenderPass(marchDesc);
         march.setViewport(0, 0, frame.marchWidth, frame.marchHeight, 0, 1);
+        if (scissor) {
+          // The attachment clear also resets skipped texels before copying temporal history.
+          volumeMarchRect(marchRect, compositeRect, frame);
+          march.setScissorRect(marchRect[0], marchRect[1], marchRect[2], marchRect[3]);
+        }
         march.setPipeline(marchPipelines[variantIndices[index]]);
         march.setBindGroup(0, bindGroups[index]);
         march.draw(3);
@@ -319,7 +325,7 @@ export async function createGpuVolumePass(
         }
         const composite = encoder.beginRenderPass(compositeDesc);
         composite.setViewport(0, 0, frame.fullWidth, frame.fullHeight, 0, 1);
-        if (volumeCompositeRect(compositeRect, fields[index].box, frame)) {
+        if (scissor) {
           composite.setScissorRect(compositeRect[0], compositeRect[1], compositeRect[2], compositeRect[3]);
         }
         if (temporal) {

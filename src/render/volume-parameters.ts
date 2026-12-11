@@ -57,6 +57,18 @@ export function volumeCompositeRect(out: Int32Array, box: ArrayLike<number>, f: 
   return out[2] < width || out[3] < height;
 }
 
+/**
+ * Cover all low-resolution taps that compositing and temporal stabilization can read.
+ * Bounds are expressed from the top left on both backends.
+ */
+export function volumeMarchRect(out: Int32Array, composite: Int32Array, frame: VolumeFrame): void {
+  const x = frame.marchWidth / frame.fullWidth, y = frame.marchHeight / frame.fullHeight;
+  out[0] = Math.max(0, Math.floor(composite[0] * x - 1.5));
+  out[1] = Math.max(0, Math.floor(composite[1] * y - 1.5));
+  out[2] = Math.min(frame.marchWidth, Math.ceil((composite[0] + composite[2]) * x + 1.5)) - out[0];
+  out[3] = Math.min(frame.marchHeight, Math.ceil((composite[1] + composite[3]) * y + 1.5)) - out[1];
+}
+
 /** Frame block layout shared by the WGSL and GLSL passes. */
 export function writeVolumeParameters(
   out: Float32Array, field: VolumeField<DensityWriter>, frame: VolumeFrame, lighting: VolumeLighting,
