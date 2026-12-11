@@ -1,0 +1,126 @@
+import { fail } from '../core/assert.ts';
+
+type Triple = readonly [number, number, number];
+
+/** A regular grid of indirect irradiance at world-space probes. */
+export interface IrradianceGridDesc {
+  readonly bounds: { readonly min: Triple; readonly max: Triple };
+  /** Probe counts per axis. Probes include both ends of each axis. */
+  readonly size: Triple;
+  /** Linear RGB E/π. X changes fastest, with +X, −X, +Y, −Y, +Z, −Z RGB per probe. */
+  readonly irradiance: Float32Array;
+  /** Optional mean and second moment of first-hit distance, normalized by maxRayDistance, in the same lobe order. */
+  readonly visibility?: Float32Array;
+  readonly maxRayDistance?: number;
+}
+
+export interface IrradianceGridUpdate {
+  readonly irradiance: Float32Array;
+  readonly visibility?: Float32Array;
+  /** Index of the first probe to replace. Payload arrays contain complete consecutive probes. */
+  readonly firstProbe?: number;
+}
+
+export interface IrradianceGridCaps {
+  readonly supported: boolean;
+  readonly probes: number;
+  readonly visibility: boolean;
+  readonly residentBytes: number;
+  readonly uploadBytes: number;
+  readonly reason?: string;
+}
+
+export interface IrradianceGridResource {
+  readonly caps: IrradianceGridCaps;
+  update(desc: IrradianceGridUpdate): void;
+}
+
+const MAX_AXIS = 32;
+const MAX_PROBES = 4096;
+const HEADER_FLOATS = 16;
+const LOBES = 6;
+const PROBE_FLOATS = 32;
+const RGB_PER_PROBE = LOBES * 3;
+const VIS_PER_PROBE = LOBES * 2;
+
+export interface PackedIrradianceGrid {
+  readonly probes: number;
+  readonly visibility: boolean;
+  readonly data: Float32Array<ArrayBuffer>;
+  /** Validates the entire input before writing. Returns the updated interval in floats. */
+  write(desc: IrradianceGridUpdate): readonly [first: number, end: number];
+}
+
+export function packIrradianceGrid(desc: IrradianceGridDesc): PackedIrradianceGrid {
+  const size = desc.size;
+  if (size.length !== 3 || !size.every(n => Number.isInteger(n) && n >= 2 && n <= MAX_AXIS)) {
+    fail(`irradianceGrid.size: every axis must have 2–${MAX_AXIS} probes`);
+  }
+  const probes = size[0] * size[1] * size[2];
+  if (probes > MAX_PROBES) fail(`irradianceGrid.size: at most ${MAX_PROBES} probes`);
+  const min = desc.bounds.min.map(Math.fround), max = desc.bounds.max.map(Math.fround);
+  const inverseSpan = min.map((v, i) => Math.fround((size[i] - 1) / (max[i] - v)));
+  if (min.length !== 3 || max.length !== 3 || !min.every(Number.isFinite) || !max.every(Number.isFinite)
+    || !inverseSpan.every(n => Number.isFinite(n) && n > 0)) {
+    fail('irradianceGrid.bounds: expected finite, increasing bounds on each axis in float32');
+  }
+  const visibility = desc.visibility !== undefined;
+  const inverseDistance = Math.fround(1 / (desc.maxRayDistance ?? 0));
+  if (visibility && !(Number.isFinite(inverseDistance) && inverseDistance > 0)) {
+    fail('irradianceGrid.maxRayDistance: expected a finite positive distance with visibility moments');
+  }
+  if (desc.irradiance.length !== probes * RGB_PER_PROBE) {
+    fail(`irradianceGrid.irradiance: expected ${probes * RGB_PER_PROBE} floats`);
+  }
+  const data = new Float32Array(HEADER_FLOATS + probes * PROBE_FLOATS);
+  data.set(min, 0);
+  data.set(inverseSpan, 4);
+  data.set(size, 8);
+  data[11] = visibility ? inverseDistance : 0;
+  data.set(max, 12);
+  const write: PackedIrradianceGrid['write'] = update => {
+    const first = update.firstProbe ?? 0;
+    const count = update.irradiance.length / RGB_PER_PROBE;
+    if (!Number.isInteger(first) || first < 0 || !Number.isInteger(count) || count === 0 || first + count > probes) {
+      fail('irradianceGrid.update: expected a nonempty in-bounds range of complete probes');
+    }
+    const moments = update.visibility;
+    if ((visibility && moments?.length !== count * VIS_PER_PROBE) || (!visibility && moments !== undefined)) {
+      fail('irradianceGrid.update: visibility must match the grid and probe range');
+    }
+    for (const value of update.irradiance) if (!Number.isFinite(value) || value < 0) fail('irradianceGrid.irradiance: expected finite nonnegative radiance');
+    if (moments !== undefined) {
+      for (let i = 0; i < moments.length; i += 2) {
+        const mean = moments[i], second = moments[i + 1];
+        if (!Number.isFinite(mean) || !Number.isFinite(second) || mean < 0 || mean > 1 || second < 0 || second > 1
+          || second > mean + 1e-6 || second < mean * mean - 1e-6) {
+          fail('irradianceGrid.visibility: invalid normalized first-hit moments');
+        }
+      }
+    }
+    const start = HEADER_FLOATS + first * PROBE_FLOATS;
+    for (let probe = 0; probe < count; probe++) {
+      const o = start + probe * PROBE_FLOATS;
+      for (let axis = 0; axis < LOBES; axis++) {
+        const rgb = probe * RGB_PER_PROBE + axis * 3;
+        const vis = probe * VIS_PER_PROBE + axis * 2;
+        const lobe = o + axis * 4;
+        data[lobe] = update.irradiance[rgb];
+        data[lobe + 1] = update.irradiance[rgb + 1];
+        data[lobe + 2] = update.irradiance[rgb + 2];
+        data[lobe + 3] = moments?.[vis] ?? 1;
+        data[o + 24 + axis] = moments?.[vis + 1] ?? 1;
+      }
+    }
+    return [start, start + count * PROBE_FLOATS];
+  };
+  write(desc);
+  return { probes, visibility, data, write };
+}
+
+export function unsupportedIrradianceGrid(grid: PackedIrradianceGrid, reason: string): IrradianceGridResource {
+  return {
+    caps: { supported: false, probes: grid.probes, visibility: grid.visibility, residentBytes: 0, uploadBytes: 0, reason },
+    update: () => fail(`irradianceGrid.update: ${reason}`),
+  };
+}

@@ -31,7 +31,7 @@
 // asynchronous.
 
 import { PipelineTable } from './pipeline-table.ts';
-import { FRAME_DIRECT, FRAME_TYPICAL, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
+import { FRAME_DIRECT, FRAME_IRRADIANCE_GRID, FRAME_TYPICAL, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
 import forwardWgsl, {
   forwardModuleName, forwardModuleWgsl, loadImpostorText, MODULE_ADDITIVE, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_MORPH, MODULE_PLACED,
   MODULE_CLEARCOAT, MODULE_DISPERSION, MODULE_IMPOSTOR, MODULE_GLASS, MODULE_GLASS_FALLBACK, MODULE_SECONDARY_UV, MODULE_SPECULAR, MODULE_STRETCH,
@@ -137,6 +137,7 @@ function groupSuffix(features: number): string {
 }
 
 export interface ForwardPipelines {
+  irradianceText?: typeof import('../../shaders/irradiance-grid.wgsl.ts');
   volumeText?: typeof import('../../shaders/volume-glass.wgsl.ts');
   readonly frameLayout: GPUBindGroupLayout;
   readonly materialLayout: GPUBindGroupLayout;
@@ -220,8 +221,11 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   const frameName = frameSetName(frame);
   const moduleName = `${forwardModuleName(features)}${hook !== null ? `.hook${hook.id}` : ''}${volumeFade ? '.volume-fade' : ''}${frameName}`;
   // The text is built only when the cache has no module of that name: the cache keeps modules, not their text.
+  const alpha = ((base % 6) / 2) | 0;
   const forwardText = (): string => {
-    const text = forwardModuleWgsl(features);
+    let text = forwardModuleWgsl(features);
+    if ((frame & FRAME_IRRADIANCE_GRID) !== 0 && alpha !== ALPHA_BLEND && !glass && !unlit
+      && (word & FEATURE_IMPOSTOR) === 0 && hook === null) text = fp.irradianceText!.irradianceGridWgsl(text);
     if (volumeGlass) return fp.volumeText!.volumeGlassWgsl(text, fog);
     const composed = hook === null ? text : shader !== null
       ? hookTools().shaders.shaderForwardWgsl(text, shader)
@@ -236,7 +240,6 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
     MAP_ORM: textures & TEX_ORM ? 1 : 0, MAP_EMISSIVE: textures & TEX_EMISSIVE ? 1 : 0,
   };
   const vlayout = (base / 6) | 0;
-  const alpha = ((base % 6) / 2) | 0;
   const doubleSided = base & 1;
   // Texture set ALL keeps the names the base variants always had; the name is made from the features, not the number.
   const name = `forward.${vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][alpha]}.${doubleSided ? 'double' : 'back'}.${colorFormat}.x${fp.sampleCount}${set === TEX_ALL ? '' : `.t${set}`}${colors ? '.vc' : ''}${specular ? `.s${specular}` : ''}${morph ? '.morph' : ''}${stretch ? '.stretch' : ''}${mirror ? '.mirror' : ''}${fog ? '.fog' : ''}${additive ? '.additive' : ''}${word & FEATURE_BASE_UV ? '.baseuv' : ''}${displayColor ? '.srgb' : ''}${glass ? `.glass${(word >> 13) & 3}${glassFallback ? '.fallback' : ''}` : ''}${secondaryUv ? '.uv1' : ''}${word & FEATURE_DISPERSION ? '.dispersion' : ''}${word & FEATURE_CLEARCOAT ? `.cc${(word & FEATURE_CLEARCOAT_ALL) >>> 17}` : ''}${hook !== null ? `.hook-${hook.name}` : ''}${volumeFade ? '.volume-fade' : ''}${frameName}`;
