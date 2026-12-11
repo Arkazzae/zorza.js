@@ -12,6 +12,23 @@ The comparison pins the baseline to `v0.6.0` (`ec9611e1ec3318190520be7695f78928c
 | Stock parts of opt-in feature fixtures | h3 observed exact images for eight ordinary sprites and one 3D pillar on both backends at `6f6cdac`. These runs measured sampled JS allocation. The M3 disabled path separately matched the tag's stock image. [Allocation controls](070-browser-allocations.md#stock-controls-and-timer-disabled-follow-up) · [Shape controls](070-m3-shapes.md) |
 | Stock controls in the installed room | Six room states per backend at `5351772` matched the tag in image hashes, draw calls, pipeline counts and warmed byte snapshots. The fixture establishes these counts for its room workload. [Installed room report](../gi/README.md) |
 
+## h3 diagnostic
+
+The six frame-180 pairs at 960 × 540 matched decoded RGB byte for byte. The candidate was `65fe0df1`, before the direct-shader change in `1cc968eb`. Chrome 158.0.8127.107 used forced WebGPU on the Radeon AI Pro R9700 with RADV. All 12 launches completed. [RGB hashes, browser flags and census](070-stock-parity-h3-render.json)
+
+Each pair encoded two render passes and zero compute passes. Draw and pipeline counts and warmed GPU resource counts and bytes were identical in every pair. Both revisions recorded zero late compiles and zero GPU errors. The census estimates allocated sizes from WebGPU descriptors. [Census implementation](../harness/census.ts)
+
+| Scene | Draws | Pipelines | Buffers | Textures | GPU bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `static10k` | 301 | 35 | 19 | 17 | 52,864,395 |
+| `instances100k` | 5 | 35 | 19 | 15 | 34,069,147 |
+| `lights500` | 67 | 35 | 21 | 15 | 20,918,735 |
+| `materials` | 3,871 | 33 | 19 | 270 | 1,451,211,263 |
+| `blend` | 32 | 33 | 19 | 15 | 19,970,627 |
+| `ambient` | 301 | 35 | 19 | 20 | 57,102,539 |
+
+The 3D images and counts at the two final resolutions are still due in R2. The h3 sample covers the merged mesh flight, moving instances, clustered lights, material variation, alpha blending and environment lighting. Full release-size coverage still needs those workloads, the remaining eleven frame workloads and the two cold-load images. The release-size census needs all 17 frame workloads.
+
 ## Reproduce the functional comparison
 
 Use a separate candidate checkout, a clean tag checkout and the standard browser setup for the host. On h3 run browser invocations under `flock --close ~/zorza-bench/bench.lock`. The two trees share the candidate harness and scene inputs. The steps below capture representative 3D paths at 960 × 540 and all stock 2D cases on both backends.
@@ -39,6 +56,6 @@ node tools/bench/stock-parity-070.ts \
   > /tmp/m1-r2-stock-parity.json
 ```
 
-The [comparison reader](../../tools/bench/stock-parity-070.ts) accepts repeated `--render` inputs from the R2 queue and resolves each saved PNG relative to the checkout or `--root`. It pairs launches within a source at the same backend, frame, dimensions, repetition and mode. It hashes decoded RGB and reports nonzero differences with the existing 6.17 covered RGB mean and 18.46 local limits. Late compiles and GPU errors are recorded with the workload. Missing images, pipeline counts and census values remain visible. R2 only saves a subset of repetition screenshots, so use the missing image list for matrix coverage and the individual rows for launch coverage. For 2D, it verifies repeated stock Zorza hashes and compares draw counts, upload bytes and target bytes. The 2D runner exposes late compiles but has no total pipeline count or pass census.
+The [comparison reader](../../tools/bench/stock-parity-070.ts) accepts repeated `--render` inputs from the R2 queue and resolves each saved PNG relative to the checkout or `--root`. It pairs launches within a source at the same backend, frame, dimensions, repetition and mode. It hashes decoded RGB and reports nonzero differences with the existing 6.17 covered RGB mean and 18.46 local limits. Late compiles and GPU errors are recorded with the workload. At the second size the capped and uncapped captures share a filename. The reader credits the final writer and reports separate coverage for images and resource counts. For 2D, it verifies repeated stock Zorza hashes and compares draw counts, upload bytes and target bytes. The 2D runner exposes late compiles. Total pipeline and pass counts require an additional 2D probe.
 
 For timing, use the [M5 qualification queue](../qualification-070.md) and its calibrated controls. The 960 × 540 launch diagnostic uses one repetition and does not add coverage at the two final sizes.

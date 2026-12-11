@@ -1,0 +1,828 @@
+{
+  "tagRevision": "ec9611e1ec3318190520be7695f78928c723dbff",
+  "candidateRevision": "65fe0df121003fa546e4c5f3bf9e05c914e06529",
+  "machine": {
+    "cpu": "AMD Ryzen 9 9900X 12-Core Processor",
+    "cores": 24,
+    "memory": 100858904576,
+    "platform": "linux",
+    "node": "v26.13.0",
+    "gpu": {
+      "vendor": "amd",
+      "architecture": "rdna-4",
+      "description": "AMD Radeon AI Pro R9700 (RADV GFX1201)",
+      "fallback": false
+    }
+  },
+  "chrome": "Chrome/158.0.8127.107",
+  "tolerance": {
+    "mean": 6.17,
+    "local": 18.46,
+    "sample": [],
+    "source": "0.5.0 release plan"
+  },
+  "render": [
+    {
+      "scene": "static10k",
+      "width": 960,
+      "height": 540,
+      "rep": 0,
+      "mode": "capped",
+      "backend": "webgpu",
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--window-size=960,540",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--disable-background-timer-throttling",
+          "--disable-renderer-backgrounding",
+          "--disable-backgrounding-occluded-windows",
+          "--enable-webgpu-developer-features",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "frame": 180,
+      "tagHash": "a3f6abe3d0d7884b",
+      "candidateHash": "c206fd8fe2eea0a4",
+      "tagDirty": [],
+      "candidateDirty": [],
+      "tag": {
+        "draws": 301,
+        "pipelines": 35,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "reportedBufferBytes": 32932224,
+        "reportedTextureBytes": 1269770,
+        "reportedTargetBytes": 18662401,
+        "renderPasses": 2,
+        "computePasses": 0,
+        "buffers": 19,
+        "textures": 17,
+        "bytes": 52864395,
+        "bufferBytes": 32932224,
+        "textureBytes": 19932171,
+        "unknownFormats": []
+      },
+      "candidate": {
+        "draws": 301,
+        "pipelines": 35,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "reportedBufferBytes": 32932224,
+        "reportedTextureBytes": 1269770,
+        "reportedTargetBytes": 18662401,
+        "renderPasses": 2,
+        "computePasses": 0,
+        "buffers": 19,
+        "textures": 17,
+        "bytes": 52864395,
+        "bufferBytes": 32932224,
+        "textureBytes": 19932171,
+        "unknownFormats": []
+      },
+      "missingCensus": [],
+      "changedCensus": [],
+      "rgb": "exact",
+      "mean": 0,
+      "local": 0,
+      "max": 0,
+      "tagRgb": "df25224c6a67b7aca721de14e4ccb6e73265803adb7b493e191bf8fd7b11f553",
+      "candidateRgb": "df25224c6a67b7aca721de14e4ccb6e73265803adb7b493e191bf8fd7b11f553",
+      "issues": []
+    },
+    {
+      "scene": "instances100k",
+      "width": 960,
+      "height": 540,
+      "rep": 0,
+      "mode": "capped",
+      "backend": "webgpu",
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--window-size=960,540",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--disable-background-timer-throttling",
+          "--disable-renderer-backgrounding",
+          "--disable-backgrounding-occluded-windows",
+          "--enable-webgpu-developer-features",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "frame": 180,
+      "tagHash": "a3f6abe3d0d7884b",
+      "candidateHash": "c206fd8fe2eea0a4",
+      "tagDirty": [],
+      "candidateDirty": [],
+      "tag": {
+        "draws": 5,
+        "pipelines": 35,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "reportedBufferBytes": 14836024,
+        "reportedTextureBytes": 570722,
+        "reportedTargetBytes": 18662401,
+        "renderPasses": 2,
+        "computePasses": 0,
+        "buffers": 19,
+        "textures": 15,
+        "bytes": 34069147,
+        "bufferBytes": 14836024,
+        "textureBytes": 19233123,
+        "unknownFormats": []
+      },
+      "candidate": {
+        "draws": 5,
+        "pipelines": 35,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "reportedBufferBytes": 14836024,
+        "reportedTextureBytes": 570722,
+        "reportedTargetBytes": 18662401,
+        "renderPasses": 2,
+        "computePasses": 0,
+        "buffers": 19,
+        "textures": 15,
+        "bytes": 34069147,
+        "bufferBytes": 14836024,
+        "textureBytes": 19233123,
+        "unknownFormats": []
+      },
+      "missingCensus": [],
+      "changedCensus": [],
+      "rgb": "exact",
+      "mean": 0,
+      "local": 0,
+      "max": 0,
+      "tagRgb": "3b9e0223715a8fbdde257181f4ea46f7f71cc914a9e0e5de0faa232cb235149f",
+      "candidateRgb": "3b9e0223715a8fbdde257181f4ea46f7f71cc914a9e0e5de0faa232cb235149f",
+      "issues": []
+    },
+    {
+      "scene": "lights500",
+      "width": 960,
+      "height": 540,
+      "rep": 0,
+      "mode": "capped",
+      "backend": "webgpu",
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--window-size=960,540",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--disable-background-timer-throttling",
+          "--disable-renderer-backgrounding",
+          "--disable-backgrounding-occluded-windows",
+          "--enable-webgpu-developer-features",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "frame": 180,
+      "tagHash": "a3f6abe3d0d7884b",
+      "candidateHash": "c206fd8fe2eea0a4",
+      "tagDirty": [],
+      "candidateDirty": [],
+      "tag": {
+        "draws": 67,
+        "pipelines": 35,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "reportedBufferBytes": 1685612,
+        "reportedTextureBytes": 570722,
+        "reportedTargetBytes": 18662401,
+        "renderPasses": 2,
+        "computePasses": 0,
+        "buffers": 21,
+        "textures": 15,
+        "bytes": 20918735,
+        "bufferBytes": 1685612,
+        "textureBytes": 19233123,
+        "unknownFormats": []
+      },
+      "candidate": {
+        "draws": 67,
+        "pipelines": 35,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "reportedBufferBytes": 1685612,
+        "reportedTextureBytes": 570722,
+        "reportedTargetBytes": 18662401,
+        "renderPasses": 2,
+        "computePasses": 0,
+        "buffers": 21,
+        "textures": 15,
+        "bytes": 20918735,
+        "bufferBytes": 1685612,
+        "textureBytes": 19233123,
+        "unknownFormats": []
+      },
+      "missingCensus": [],
+      "changedCensus": [],
+      "rgb": "exact",
+      "mean": 0,
+      "local": 0,
+      "max": 0,
+      "tagRgb": "fcd2a2d64489ce4e28d928df9d5c3ce123109ad3490dc66fd89a9f5783ba363a",
+      "candidateRgb": "fcd2a2d64489ce4e28d928df9d5c3ce123109ad3490dc66fd89a9f5783ba363a",
+      "issues": []
+    },
+    {
+      "scene": "materials",
+      "width": 960,
+      "height": 540,
+      "rep": 0,
+      "mode": "capped",
+      "backend": "webgpu",
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--window-size=960,540",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--disable-background-timer-throttling",
+          "--disable-renderer-backgrounding",
+          "--disable-backgrounding-occluded-windows",
+          "--enable-webgpu-developer-features",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "frame": 180,
+      "tagHash": "a3f6abe3d0d7884b",
+      "candidateHash": "c206fd8fe2eea0a4",
+      "tagDirty": [],
+      "candidateDirty": [],
+      "tag": {
+        "draws": 3871,
+        "pipelines": 33,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "reportedBufferBytes": 672240,
+        "reportedTextureBytes": 1431876622,
+        "reportedTargetBytes": 18662401,
+        "renderPasses": 2,
+        "computePasses": 0,
+        "buffers": 19,
+        "textures": 270,
+        "bytes": 1451211263,
+        "bufferBytes": 672240,
+        "textureBytes": 1450539023,
+        "unknownFormats": []
+      },
+      "candidate": {
+        "draws": 3871,
+        "pipelines": 33,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "reportedBufferBytes": 672240,
+        "reportedTextureBytes": 1431876622,
+        "reportedTargetBytes": 18662401,
+        "renderPasses": 2,
+        "computePasses": 0,
+        "buffers": 19,
+        "textures": 270,
+        "bytes": 1451211263,
+        "bufferBytes": 672240,
+        "textureBytes": 1450539023,
+        "unknownFormats": []
+      },
+      "missingCensus": [],
+      "changedCensus": [],
+      "rgb": "exact",
+      "mean": 0,
+      "local": 0,
+      "max": 0,
+      "tagRgb": "a43aa2f7656f715e43514971a6fe9e8d5d0396c0e3ce0eab2016c35b3cd90242",
+      "candidateRgb": "a43aa2f7656f715e43514971a6fe9e8d5d0396c0e3ce0eab2016c35b3cd90242",
+      "issues": []
+    },
+    {
+      "scene": "blend",
+      "width": 960,
+      "height": 540,
+      "rep": 0,
+      "mode": "capped",
+      "backend": "webgpu",
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--window-size=960,540",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--disable-background-timer-throttling",
+          "--disable-renderer-backgrounding",
+          "--disable-backgrounding-occluded-windows",
+          "--enable-webgpu-developer-features",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "frame": 180,
+      "tagHash": "a3f6abe3d0d7884b",
+      "candidateHash": "c206fd8fe2eea0a4",
+      "tagDirty": [],
+      "candidateDirty": [],
+      "tag": {
+        "draws": 32,
+        "pipelines": 33,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "reportedBufferBytes": 1065184,
+        "reportedTextureBytes": 243042,
+        "reportedTargetBytes": 18662401,
+        "renderPasses": 2,
+        "computePasses": 0,
+        "buffers": 19,
+        "textures": 15,
+        "bytes": 19970627,
+        "bufferBytes": 1065184,
+        "textureBytes": 18905443,
+        "unknownFormats": []
+      },
+      "candidate": {
+        "draws": 32,
+        "pipelines": 33,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "reportedBufferBytes": 1065184,
+        "reportedTextureBytes": 243042,
+        "reportedTargetBytes": 18662401,
+        "renderPasses": 2,
+        "computePasses": 0,
+        "buffers": 19,
+        "textures": 15,
+        "bytes": 19970627,
+        "bufferBytes": 1065184,
+        "textureBytes": 18905443,
+        "unknownFormats": []
+      },
+      "missingCensus": [],
+      "changedCensus": [],
+      "rgb": "exact",
+      "mean": 0,
+      "local": 0,
+      "max": 0,
+      "tagRgb": "1e6d147720e0717f3f97371b446a6da96990c4fd8fb61d51cd58b342123242f1",
+      "candidateRgb": "1e6d147720e0717f3f97371b446a6da96990c4fd8fb61d51cd58b342123242f1",
+      "issues": []
+    },
+    {
+      "scene": "ambient",
+      "width": 960,
+      "height": 540,
+      "rep": 0,
+      "mode": "capped",
+      "backend": "webgpu",
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--window-size=960,540",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--disable-background-timer-throttling",
+          "--disable-renderer-backgrounding",
+          "--disable-backgrounding-occluded-windows",
+          "--enable-webgpu-developer-features",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "frame": 180,
+      "tagHash": "a3f6abe3d0d7884b",
+      "candidateHash": "c206fd8fe2eea0a4",
+      "tagDirty": [],
+      "candidateDirty": [],
+      "tag": {
+        "draws": 301,
+        "pipelines": 35,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "reportedBufferBytes": 32932032,
+        "reportedTextureBytes": 5508106,
+        "reportedTargetBytes": 18662401,
+        "renderPasses": 2,
+        "computePasses": 0,
+        "buffers": 19,
+        "textures": 20,
+        "bytes": 57102539,
+        "bufferBytes": 32932032,
+        "textureBytes": 24170507,
+        "unknownFormats": []
+      },
+      "candidate": {
+        "draws": 301,
+        "pipelines": 35,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "reportedBufferBytes": 32932032,
+        "reportedTextureBytes": 5508106,
+        "reportedTargetBytes": 18662401,
+        "renderPasses": 2,
+        "computePasses": 0,
+        "buffers": 19,
+        "textures": 20,
+        "bytes": 57102539,
+        "bufferBytes": 32932032,
+        "textureBytes": 24170507,
+        "unknownFormats": []
+      },
+      "missingCensus": [],
+      "changedCensus": [],
+      "rgb": "exact",
+      "mean": 0,
+      "local": 0,
+      "max": 0,
+      "tagRgb": "6cbc60efa80a8dc615bc09ac718da26a9f820a69ff139699062d92b40ef9e91d",
+      "candidateRgb": "6cbc60efa80a8dc615bc09ac718da26a9f820a69ff139699062d92b40ef9e91d",
+      "issues": []
+    }
+  ],
+  "missingReleaseImages": [
+    {
+      "scene": "static10k",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "static10k",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "instances100k",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "instances100k",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "skinned200",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "skinned200",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "lights500",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "lights500",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "static10k:merge=0",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "static10k:merge=0",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "animblend",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "animblend",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "materials",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "materials",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "blend",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "blend",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "particles",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "particles",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "static10k:fog=1",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "static10k:fog=1",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "churn",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "churn",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "stream",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "stream",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "physics-render",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "physics-render",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "anchors",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "anchors",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "ambient",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "ambient",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "ambient:hemi=0",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "ambient:hemi=0",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "ambient:ibl=0",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "ambient:ibl=0",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "load",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "load",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "load:ktx2",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "load:ktx2",
+      "width": 2560,
+      "height": 1664
+    }
+  ],
+  "missingReleaseCensus": [
+    {
+      "scene": "static10k",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "static10k",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "instances100k",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "instances100k",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "skinned200",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "skinned200",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "lights500",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "lights500",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "static10k:merge=0",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "static10k:merge=0",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "animblend",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "animblend",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "materials",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "materials",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "blend",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "blend",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "particles",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "particles",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "static10k:fog=1",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "static10k:fog=1",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "churn",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "churn",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "stream",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "stream",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "physics-render",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "physics-render",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "anchors",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "anchors",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "ambient",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "ambient",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "ambient:hemi=0",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "ambient:hemi=0",
+      "width": 2560,
+      "height": 1664
+    },
+    {
+      "scene": "ambient:ibl=0",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "scene": "ambient:ibl=0",
+      "width": 2560,
+      "height": 1664
+    }
+  ]
+}
