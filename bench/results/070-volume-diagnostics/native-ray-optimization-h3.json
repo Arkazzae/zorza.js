@@ -1,0 +1,1140 @@
+{
+  "baselineRevision": "330c79e859cba33abe35209457577a0101cb7c0a",
+  "host": "h3",
+  "qualified": false,
+  "protocol": "Three interleaved Chrome launches per revision, each median of 24 GPU frames.",
+  "evidence": [
+    {
+      "change": "emissive-volume integral",
+      "job": "cloud-webgpu",
+      "size": [
+        2560,
+        1664
+      ],
+      "baseline": [
+        {
+          "gpuMs": 0.5702,
+          "gpuSamples": [
+            0.57276,
+            0.56616,
+            0.57556,
+            0.56672,
+            0.57732,
+            0.56628,
+            0.57536,
+            0.56824,
+            0.57216,
+            0.56664,
+            0.57428,
+            0.56516,
+            0.57356,
+            0.56536,
+            0.57408,
+            0.56528,
+            0.57856,
+            0.56448,
+            0.57532,
+            0.56576,
+            0.57424,
+            0.5666,
+            0.57548,
+            0.56556
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.13924
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.14316,
+              "endMs": 0.37392
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.3752,
+              "endMs": 0.44196
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.44316,
+              "endMs": 0.51112
+            },
+            {
+              "label": "output",
+              "startMs": 0.5124,
+              "endMs": 0.58044
+            }
+          ],
+          "targetBytes": 255590401,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.57106,
+          "gpuSamples": [
+            0.56652,
+            0.57616,
+            0.56832,
+            0.58016,
+            0.5698,
+            0.57632,
+            0.56428,
+            0.57968,
+            0.55516,
+            0.57064,
+            0.5642,
+            0.57148,
+            0.56808,
+            0.57776,
+            0.56828,
+            0.56576,
+            0.56264,
+            0.57492,
+            0.57408,
+            0.57984,
+            0.56076,
+            0.581,
+            0.57236,
+            0.57884
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.13508
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.1394,
+              "endMs": 0.37552
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.37688,
+              "endMs": 0.44692
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.44816,
+              "endMs": 0.50548
+            },
+            {
+              "label": "output",
+              "startMs": 0.50672,
+              "endMs": 0.57468
+            }
+          ],
+          "targetBytes": 255590401,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.5721,
+          "gpuSamples": [
+            0.56616,
+            0.57652,
+            0.56368,
+            0.57404,
+            0.57164,
+            0.57516,
+            0.56496,
+            0.5772,
+            0.5646,
+            0.57336,
+            0.56804,
+            0.57396,
+            0.57076,
+            0.57492,
+            0.56444,
+            0.5764,
+            0.5682,
+            0.57528,
+            0.56692,
+            0.57716,
+            0.56772,
+            0.58156,
+            0.56956,
+            0.57256
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.13596
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.14028,
+              "endMs": 0.37732
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.37868,
+              "endMs": 0.44604
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.44728,
+              "endMs": 0.505
+            },
+            {
+              "label": "output",
+              "startMs": 0.50624,
+              "endMs": 0.57432
+            }
+          ],
+          "targetBytes": 255590401,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        }
+      ],
+      "candidate": [
+        {
+          "gpuMs": 0.54052,
+          "gpuSamples": [
+            0.53396,
+            0.54664,
+            0.53328,
+            0.5456,
+            0.53548,
+            0.54524,
+            0.53684,
+            0.54652,
+            0.53188,
+            0.546,
+            0.53312,
+            0.5422,
+            0.53412,
+            0.54476,
+            0.53104,
+            0.54592,
+            0.53448,
+            0.54568,
+            0.53884,
+            0.5454,
+            0.53748,
+            0.5456,
+            0.53488,
+            0.54336
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.13948
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.14356,
+              "endMs": 0.34564
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.347,
+              "endMs": 0.4144
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.41568,
+              "endMs": 0.47232
+            },
+            {
+              "label": "output",
+              "startMs": 0.4736,
+              "endMs": 0.54196
+            }
+          ],
+          "targetBytes": 255590401,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.5362,
+          "gpuSamples": [
+            0.53132,
+            0.54104,
+            0.53232,
+            0.54016,
+            0.53248,
+            0.53812,
+            0.5344,
+            0.54536,
+            0.53172,
+            0.53764,
+            0.5354,
+            0.54068,
+            0.52732,
+            0.54784,
+            0.54024,
+            0.537,
+            0.53292,
+            0.5448,
+            0.535,
+            0.54072,
+            0.53268,
+            0.54328,
+            0.53272,
+            0.53012
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.1378
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.14196,
+              "endMs": 0.34376
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.34512,
+              "endMs": 0.41256
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.41384,
+              "endMs": 0.47032
+            },
+            {
+              "label": "output",
+              "startMs": 0.4716,
+              "endMs": 0.5394
+            }
+          ],
+          "targetBytes": 255590401,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.5373,
+          "gpuSamples": [
+            0.53388,
+            0.54384,
+            0.53068,
+            0.54388,
+            0.53028,
+            0.54124,
+            0.53224,
+            0.5382,
+            0.53236,
+            0.54176,
+            0.5364,
+            0.54292,
+            0.53428,
+            0.54264,
+            0.535,
+            0.5452,
+            0.52872,
+            0.54704,
+            0.53416,
+            0.54204,
+            0.5314,
+            0.54228,
+            0.53032,
+            0.53828
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.13856
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.14272,
+              "endMs": 0.3452
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.34656,
+              "endMs": 0.4142
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.41548,
+              "endMs": 0.47256
+            },
+            {
+              "label": "output",
+              "startMs": 0.4738,
+              "endMs": 0.54192
+            }
+          ],
+          "targetBytes": 255590401,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        }
+      ],
+      "baselineMs": 0.57106,
+      "candidateMs": 0.5373,
+      "pixels": {
+        "count": 116,
+        "max": 1,
+        "rmse": 0.003012809857455244,
+        "baseSha": "e69b46fb1867a35be147de84263cf2af7a17492d644ba7378191a1cd546b92ce",
+        "candidateSha": "7b8845c6ebf0fbbf8ac25c3add13323eca641fd1b4cfd2f2bb747a0d17cd4224"
+      }
+    },
+    {
+      "change": "emissive-volume integral",
+      "job": "smoke-webgpu",
+      "size": [
+        1920,
+        1080
+      ],
+      "baseline": [
+        {
+          "gpuMs": 0.26622,
+          "gpuSamples": [
+            0.26632,
+            0.26596,
+            0.26756,
+            0.26504,
+            0.27884,
+            0.26548,
+            0.27584,
+            0.26484,
+            0.26748,
+            0.26576,
+            0.26552,
+            0.2654,
+            0.26932,
+            0.2664,
+            0.2654,
+            0.26544,
+            0.26596,
+            0.26648,
+            0.26612,
+            0.26692,
+            0.26512,
+            0.2666,
+            0.28068,
+            0.2668
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.05644
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.0592,
+              "endMs": 0.17464
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.17596,
+              "endMs": 0.20796
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.2092,
+              "endMs": 0.23652
+            },
+            {
+              "label": "output",
+              "startMs": 0.23756,
+              "endMs": 0.27268
+            }
+          ],
+          "targetBytes": 124416001,
+          "densityBytesPerFrame": 32768,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.2672,
+          "gpuSamples": [
+            0.26716,
+            0.26856,
+            0.26616,
+            0.26668,
+            0.2672,
+            0.26696,
+            0.26792,
+            0.26724,
+            0.26664,
+            0.26756,
+            0.26744,
+            0.26812,
+            0.2672,
+            0.26916,
+            0.27092,
+            0.26724,
+            0.26684,
+            0.2656,
+            0.26704,
+            0.26648,
+            0.28848,
+            0.26832,
+            0.26708,
+            0.26672
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.05724
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.06004,
+              "endMs": 0.17528
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.1766,
+              "endMs": 0.20884
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.21008,
+              "endMs": 0.23732
+            },
+            {
+              "label": "output",
+              "startMs": 0.2384,
+              "endMs": 0.2736
+            }
+          ],
+          "targetBytes": 124416001,
+          "densityBytesPerFrame": 32768,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.26478,
+          "gpuSamples": [
+            0.26544,
+            0.26612,
+            0.26464,
+            0.26548,
+            0.26644,
+            0.26508,
+            0.2644,
+            0.26552,
+            0.26412,
+            0.26572,
+            0.26488,
+            0.26676,
+            0.26444,
+            0.26364,
+            0.26484,
+            0.26484,
+            0.2632,
+            0.2646,
+            0.26404,
+            0.26452,
+            0.26428,
+            0.26428,
+            0.26472,
+            0.26496
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.0564
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.05916,
+              "endMs": 0.17344
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.17476,
+              "endMs": 0.20696
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.2082,
+              "endMs": 0.23552
+            },
+            {
+              "label": "output",
+              "startMs": 0.2366,
+              "endMs": 0.27184
+            }
+          ],
+          "targetBytes": 124416001,
+          "densityBytesPerFrame": 32768,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        }
+      ],
+      "candidate": [
+        {
+          "gpuMs": 0.25173999999999996,
+          "gpuSamples": [
+            0.2512,
+            0.2498,
+            0.25388,
+            0.25144,
+            0.25124,
+            0.25128,
+            0.25204,
+            0.25264,
+            0.25064,
+            0.25132,
+            0.25132,
+            0.25452,
+            0.25216,
+            0.25248,
+            0.25208,
+            0.24944,
+            0.2502,
+            0.2722,
+            0.2524,
+            0.25084,
+            0.2534,
+            0.25056,
+            0.27208,
+            0.25244
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.0566
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.0594,
+              "endMs": 0.15876
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.16004,
+              "endMs": 0.19236
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.19356,
+              "endMs": 0.22128
+            },
+            {
+              "label": "output",
+              "startMs": 0.22236,
+              "endMs": 0.25756
+            }
+          ],
+          "targetBytes": 124416001,
+          "densityBytesPerFrame": 32768,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.25106,
+          "gpuSamples": [
+            0.25104,
+            0.24904,
+            0.2518,
+            0.25092,
+            0.25092,
+            0.25244,
+            0.25068,
+            0.25176,
+            0.25096,
+            0.25396,
+            0.25312,
+            0.25012,
+            0.25384,
+            0.25108,
+            0.25316,
+            0.25496,
+            0.25008,
+            0.25044,
+            0.25104,
+            0.248,
+            0.25008,
+            0.25156,
+            0.25112,
+            0.25364
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.05716
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.05996,
+              "endMs": 0.15908
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.16036,
+              "endMs": 0.19236
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.1936,
+              "endMs": 0.22104
+            },
+            {
+              "label": "output",
+              "startMs": 0.22212,
+              "endMs": 0.25744
+            }
+          ],
+          "targetBytes": 124416001,
+          "densityBytesPerFrame": 32768,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.2514,
+          "gpuSamples": [
+            0.2516,
+            0.25128,
+            0.25156,
+            0.2496,
+            0.25152,
+            0.2538,
+            0.25304,
+            0.25192,
+            0.24992,
+            0.25232,
+            0.25168,
+            0.25032,
+            0.24968,
+            0.25468,
+            0.2508,
+            0.25188,
+            0.24904,
+            0.25184,
+            0.25116,
+            0.25036,
+            0.25076,
+            0.25056,
+            0.25176,
+            0.25064
+          ],
+          "passes": [
+            {
+              "label": "forward A",
+              "startMs": 0,
+              "endMs": 0.05652
+            },
+            {
+              "label": "volume march",
+              "startMs": 0.05928,
+              "endMs": 0.1596
+            },
+            {
+              "label": "volume composite",
+              "startMs": 0.16088,
+              "endMs": 0.193
+            },
+            {
+              "label": "forward B",
+              "startMs": 0.1942,
+              "endMs": 0.22168
+            },
+            {
+              "label": "output",
+              "startMs": 0.22276,
+              "endMs": 0.25792
+            }
+          ],
+          "targetBytes": 124416001,
+          "densityBytesPerFrame": 32768,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": null,
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        }
+      ],
+      "baselineMs": 0.26622,
+      "candidateMs": 0.2514,
+      "pixels": {
+        "count": 70,
+        "max": 1,
+        "rmse": 0.003354485357914222,
+        "baseSha": "dba58e983378945a3fd8a4ed6bcf5c8d6c409a7354a8472f2874c65201469547",
+        "candidateSha": "b448714b0d3d1ce50f87c6610fa277d9ef3a6c54a3ae2bd634c2bd41dc3a87a4"
+      }
+    },
+    {
+      "change": "emissive-volume integral",
+      "job": "cloud-webgl2",
+      "size": [
+        1920,
+        1080
+      ],
+      "baseline": [
+        {
+          "gpuMs": 0.28966000000000003,
+          "gpuSamples": [
+            0.29128,
+            0.28844,
+            0.29152,
+            0.28944,
+            0.28872,
+            0.28992,
+            0.28892,
+            0.28988,
+            0.28988,
+            0.28904,
+            0.28896,
+            0.29176,
+            0.29044,
+            0.28916,
+            0.29172,
+            0.28868,
+            0.29004,
+            0.29136,
+            0.29132,
+            0.28928,
+            0.28896,
+            0.28836,
+            0.28504,
+            0.2914
+          ],
+          "passes": [],
+          "targetBytes": 132710400,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.28914,
+          "gpuSamples": [
+            0.28908,
+            0.28924,
+            0.2926,
+            0.2898,
+            0.28688,
+            0.28896,
+            0.28712,
+            0.28832,
+            0.289,
+            0.2894,
+            0.2892,
+            0.29048,
+            0.28828,
+            0.28856,
+            0.2852,
+            0.29188,
+            0.28568,
+            0.2892,
+            0.29224,
+            0.2914,
+            0.28824,
+            0.28952,
+            0.2882,
+            0.29224
+          ],
+          "passes": [],
+          "targetBytes": 132710400,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.28864,
+          "gpuSamples": [
+            0.28996,
+            0.28808,
+            0.28872,
+            0.29148,
+            0.28836,
+            0.28856,
+            0.28912,
+            0.28768,
+            0.29008,
+            0.28764,
+            0.28868,
+            0.28788,
+            0.2878,
+            0.28844,
+            0.2886,
+            0.29272,
+            0.29388,
+            0.289,
+            0.28856,
+            0.28872,
+            0.28876,
+            0.28064,
+            0.28696,
+            0.28912
+          ],
+          "passes": [],
+          "targetBytes": 132710400,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        }
+      ],
+      "candidate": [
+        {
+          "gpuMs": 0.26749999999999996,
+          "gpuSamples": [
+            0.26564,
+            0.26756,
+            0.26804,
+            0.2692,
+            0.26748,
+            0.26928,
+            0.26708,
+            0.26612,
+            0.26704,
+            0.27112,
+            0.26684,
+            0.2686,
+            0.26724,
+            0.26788,
+            0.26668,
+            0.26788,
+            0.26768,
+            0.26752,
+            0.26696,
+            0.2674,
+            0.26652,
+            0.27072,
+            0.26644,
+            0.2678
+          ],
+          "passes": [],
+          "targetBytes": 132710400,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.26758000000000004,
+          "gpuSamples": [
+            0.26792,
+            0.26716,
+            0.26716,
+            0.26812,
+            0.2678,
+            0.2706,
+            0.26888,
+            0.26812,
+            0.272,
+            0.26696,
+            0.27128,
+            0.26304,
+            0.2666,
+            0.263,
+            0.26732,
+            0.2672,
+            0.26844,
+            0.2644,
+            0.26956,
+            0.26668,
+            0.26756,
+            0.26728,
+            0.27004,
+            0.2676
+          ],
+          "passes": [],
+          "targetBytes": 132710400,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        },
+        {
+          "gpuMs": 0.26780000000000004,
+          "gpuSamples": [
+            0.26896,
+            0.26788,
+            0.26756,
+            0.26988,
+            0.26668,
+            0.2694,
+            0.29156,
+            0.26788,
+            0.2676,
+            0.2672,
+            0.26884,
+            0.26884,
+            0.27,
+            0.2668,
+            0.2664,
+            0.26264,
+            0.26728,
+            0.26772,
+            0.27184,
+            0.26744,
+            0.26792,
+            0.26612,
+            0.268,
+            0.26712
+          ],
+          "passes": [],
+          "targetBytes": 132710400,
+          "densityBytesPerFrame": 0,
+          "firstLateCompiles": 0,
+          "gpuErrors": 0,
+          "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+          "webgpuAdapter": {
+            "vendor": "amd",
+            "architecture": "rdna-4",
+            "description": "",
+            "fallback": false
+          },
+          "chrome": "Chrome/158.0.8127.107"
+        }
+      ],
+      "baselineMs": 0.28914,
+      "candidateMs": 0.26758000000000004,
+      "pixels": {
+        "count": 62,
+        "max": 1,
+        "rmse": 0.003156986503931911,
+        "baseSha": "b96e43e764564df535f9dc9bc6d78f9f8494734dcdba35ca96997b5db39967fe",
+        "candidateSha": "9a905114bdc0cd27dc6709b656f6661ee4904fd69420cbe9f6b673621db4748a"
+      }
+    }
+  ],
+  "fixtures": []
+}
