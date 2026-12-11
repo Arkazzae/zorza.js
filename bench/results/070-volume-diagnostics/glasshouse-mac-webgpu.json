@@ -1,0 +1,1135 @@
+{
+  "case": "glasshouse",
+  "backend": "webgpu",
+  "tier": "medium",
+  "strict": false,
+  "revision": "a98af30a5adf6365511784bde3093063f6b61238",
+  "dirty": false,
+  "reps": 1,
+  "width": 1920,
+  "height": 1080,
+  "host": {
+    "platform": "darwin",
+    "architecture": "arm64",
+    "systemRelease": "27.0.0",
+    "cpu": "Apple M5"
+  },
+  "releaseMachine": true,
+  "calibration": [],
+  "qualified": false,
+  "noise": null,
+  "validation": {
+    "verdict": "incomplete",
+    "pairs": 1,
+    "higher": 1,
+    "lower": 0,
+    "medianRatio": null,
+    "winP": null,
+    "lossP": null
+  },
+  "replay": {
+    "verdict": "incomplete",
+    "pairs": 1,
+    "higher": 1,
+    "lower": 0,
+    "medianRatio": null,
+    "winP": null,
+    "lossP": null
+  },
+  "verdict": null,
+  "metric": "gpuMs",
+  "payloadNoHigher": true,
+  "releaseGate": false,
+  "shots": {
+    "a": [
+      {
+        "ok": true,
+        "error": null,
+        "page": "bench/volume/index.html",
+        "mode": "plain",
+        "url": "http://localhost:64360/bench/volume/index.html?backend=webgpu&tier=medium&workload=cloud&lane=volume&slices=1&width=1920&height=1080&extension=glasshouse",
+        "size": {
+          "width": 1920,
+          "height": 1080
+        },
+        "dpr": 1,
+        "frames": 1,
+        "chrome": {
+          "version": "Chrome/158.0.8127.36",
+          "flags": [
+            "--headless=new",
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=1920,1080",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio"
+          ]
+        },
+        "readyMs": 1042,
+        "devicePixelRatio": 1,
+        "adapter": {
+          "vendor": "apple",
+          "architecture": "metal-3",
+          "description": "",
+          "fallback": false
+        },
+        "frameIntervalMs": {
+          "count": 1,
+          "p50": 16.8,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "mean": 16.8,
+          "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+        },
+        "stats": {
+          "checksDone": false,
+          "volume": {
+            "workload": "cloud",
+            "lane": "volume",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "tier": "medium",
+            "extension": "glasshouse",
+            "clustered": 0,
+            "count": null,
+            "rmse": null,
+            "densityRmse": null,
+            "silhouetteRmse": null,
+            "errors": [],
+            "gpuMs": 5.177344,
+            "gpuSamples": [
+              6.488064,
+              6.619136,
+              7.929856,
+              8.192,
+              4.718592,
+              4.9152,
+              4.849664,
+              4.718592,
+              4.849664,
+              4.653056,
+              5.111808,
+              5.24288,
+              4.849664,
+              4.784128,
+              4.9152,
+              4.980736,
+              5.767168,
+              6.5536,
+              6.815744,
+              6.22592,
+              6.619136,
+              6.684672,
+              8.126464,
+              4.718592
+            ],
+            "passes": [
+              {
+                "label": "forward A",
+                "startMs": 0,
+                "endMs": 0.720896
+              },
+              {
+                "label": "glass mip 1",
+                "startMs": 0.065536,
+                "endMs": 1.048576
+              },
+              {
+                "label": "glass mip 2",
+                "startMs": 0.065536,
+                "endMs": 1.114112
+              },
+              {
+                "label": "glass mip 3",
+                "startMs": 0.065536,
+                "endMs": 1.179648
+              },
+              {
+                "label": "glass mip 4",
+                "startMs": 0.065536,
+                "endMs": 1.179648
+              },
+              {
+                "label": "glass mip 5",
+                "startMs": 0.065536,
+                "endMs": 1.179648
+              },
+              {
+                "label": "glass mip 6",
+                "startMs": 0.065536,
+                "endMs": 1.179648
+              },
+              {
+                "label": "glass mip 7",
+                "startMs": 0.065536,
+                "endMs": 1.245184
+              },
+              {
+                "label": "glass mip 8",
+                "startMs": 0.131072,
+                "endMs": 1.245184
+              },
+              {
+                "label": "glass mip 9",
+                "startMs": 0.131072,
+                "endMs": 1.245184
+              },
+              {
+                "label": "glass mip 10",
+                "startMs": 0.131072,
+                "endMs": 1.245184
+              },
+              {
+                "label": "volume march",
+                "startMs": 0.131072,
+                "endMs": 3.407872
+              },
+              {
+                "label": "volume composite",
+                "startMs": 0.131072,
+                "endMs": 4.849664
+              },
+              {
+                "label": "forward B",
+                "startMs": 0.196608,
+                "endMs": 5.767168
+              },
+              {
+                "label": "output",
+                "startMs": 0.196608,
+                "endMs": 6.488064
+              }
+            ],
+            "densityBytesPerFrame": 0,
+            "framesWithWrongBytes": 0,
+            "firstLateCompiles": 0,
+            "gpuErrors": 0,
+            "lateCompiles": 0,
+            "targetBytes": 154827641
+          }
+        },
+        "pageFrames": 13,
+        "heap": {
+          "before": {
+            "usedSize": 3403940,
+            "totalSize": 3932160,
+            "embedderHeapUsedSize": 549424,
+            "backingStorageSize": 2466540
+          },
+          "after": {
+            "usedSize": 3403172,
+            "totalSize": 3932160,
+            "embedderHeapUsedSize": 548552,
+            "backingStorageSize": 2466540
+          },
+          "growthBytes": -768,
+          "usedGrowthBytes": -768,
+          "backingStoreGrowthBytes": 0,
+          "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+        },
+        "screenshot": {
+          "path": "../../../var/folders/zq/qt6mcp_n1tjcxtfr4wfs1q9r0000gn/T/zorza-volume-N5uu3C/sample.png",
+          "width": 1920,
+          "height": 1080,
+          "clipCss": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          }
+        },
+        "requests": {
+          "untilReady": {
+            "total": 162,
+            "bytes": 1718264,
+            "ignoredRanges": 0,
+            "byStatus": {
+              "200": 162
+            },
+            "repeated": {}
+          },
+          "duringRun": {
+            "total": 0,
+            "bytes": 0,
+            "ignoredRanges": 0,
+            "byStatus": {},
+            "repeated": {}
+          }
+        },
+        "gpuErrors": {
+          "count": 0,
+          "messages": []
+        },
+        "console": {
+          "errors": [],
+          "warnings": []
+        },
+        "exceptions": [],
+        "health": {
+          "power": "on battery"
+        }
+      }
+    ],
+    "b": [
+      {
+        "ok": true,
+        "error": null,
+        "page": "bench/volume/index.html",
+        "mode": "plain",
+        "url": "http://localhost:64374/bench/volume/index.html?backend=webgpu&tier=medium&workload=cloud&lane=volume&slices=1&width=1920&height=1080&extension=glasshouse",
+        "size": {
+          "width": 1920,
+          "height": 1080
+        },
+        "dpr": 1,
+        "frames": 1,
+        "chrome": {
+          "version": "Chrome/158.0.8127.36",
+          "flags": [
+            "--headless=new",
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=1920,1080",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio"
+          ]
+        },
+        "readyMs": 1045,
+        "devicePixelRatio": 1,
+        "adapter": {
+          "vendor": "apple",
+          "architecture": "metal-3",
+          "description": "",
+          "fallback": false
+        },
+        "frameIntervalMs": {
+          "count": 1,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.7,
+          "max": 16.7,
+          "mean": 16.7,
+          "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+        },
+        "stats": {
+          "checksDone": false,
+          "volume": {
+            "workload": "cloud",
+            "lane": "volume",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "tier": "medium",
+            "extension": "glasshouse",
+            "clustered": 0,
+            "count": null,
+            "rmse": null,
+            "densityRmse": null,
+            "silhouetteRmse": null,
+            "errors": [],
+            "gpuMs": 5.373952,
+            "gpuSamples": [
+              4.849664,
+              4.718592,
+              4.784128,
+              5.24288,
+              5.24288,
+              5.505024,
+              5.767168,
+              5.505024,
+              5.177344,
+              5.505024,
+              5.767168,
+              6.5536,
+              7.405568,
+              7.405568,
+              7.733248,
+              7.340032,
+              7.340032,
+              8.257536,
+              4.9152,
+              4.653056,
+              4.653056,
+              4.784128,
+              4.718592,
+              5.24288
+            ],
+            "passes": [
+              {
+                "label": "forward A",
+                "startMs": 0,
+                "endMs": 0.589824
+              },
+              {
+                "label": "glass mip 1",
+                "startMs": 0.065536,
+                "endMs": 0.851968
+              },
+              {
+                "label": "glass mip 2",
+                "startMs": 0.065536,
+                "endMs": 0.917504
+              },
+              {
+                "label": "glass mip 3",
+                "startMs": 0.065536,
+                "endMs": 0.917504
+              },
+              {
+                "label": "glass mip 4",
+                "startMs": 0.065536,
+                "endMs": 0.917504
+              },
+              {
+                "label": "glass mip 5",
+                "startMs": 0.065536,
+                "endMs": 0.98304
+              },
+              {
+                "label": "glass mip 6",
+                "startMs": 0.131072,
+                "endMs": 0.98304
+              },
+              {
+                "label": "glass mip 7",
+                "startMs": 0.131072,
+                "endMs": 0.98304
+              },
+              {
+                "label": "glass mip 8",
+                "startMs": 0.131072,
+                "endMs": 0.98304
+              },
+              {
+                "label": "glass mip 9",
+                "startMs": 0.262144,
+                "endMs": 0.98304
+              },
+              {
+                "label": "glass mip 10",
+                "startMs": 0.32768,
+                "endMs": 0.98304
+              },
+              {
+                "label": "volume march",
+                "startMs": 0.32768,
+                "endMs": 2.62144
+              },
+              {
+                "label": "volume composite",
+                "startMs": 0.32768,
+                "endMs": 3.735552
+              },
+              {
+                "label": "forward B",
+                "startMs": 0.32768,
+                "endMs": 4.456448
+              },
+              {
+                "label": "output",
+                "startMs": 0.458752,
+                "endMs": 4.849664
+              }
+            ],
+            "densityBytesPerFrame": 0,
+            "framesWithWrongBytes": 0,
+            "firstLateCompiles": 0,
+            "gpuErrors": 0,
+            "lateCompiles": 0,
+            "targetBytes": 154827641
+          }
+        },
+        "pageFrames": 12,
+        "heap": {
+          "before": {
+            "usedSize": 3404304,
+            "totalSize": 4194304,
+            "embedderHeapUsedSize": 650264,
+            "backingStorageSize": 2466540
+          },
+          "after": {
+            "usedSize": 3403208,
+            "totalSize": 3932160,
+            "embedderHeapUsedSize": 548552,
+            "backingStorageSize": 2466540
+          },
+          "growthBytes": -1096,
+          "usedGrowthBytes": -1096,
+          "backingStoreGrowthBytes": 0,
+          "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+        },
+        "screenshot": {
+          "path": "../../../var/folders/zq/qt6mcp_n1tjcxtfr4wfs1q9r0000gn/T/zorza-volume-N5uu3C/sample.png",
+          "width": 1920,
+          "height": 1080,
+          "clipCss": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          }
+        },
+        "requests": {
+          "untilReady": {
+            "total": 162,
+            "bytes": 1718264,
+            "ignoredRanges": 0,
+            "byStatus": {
+              "200": 162
+            },
+            "repeated": {}
+          },
+          "duringRun": {
+            "total": 0,
+            "bytes": 0,
+            "ignoredRanges": 0,
+            "byStatus": {},
+            "repeated": {}
+          }
+        },
+        "gpuErrors": {
+          "count": 0,
+          "messages": []
+        },
+        "console": {
+          "errors": [],
+          "warnings": []
+        },
+        "exceptions": [],
+        "health": {
+          "power": "on battery"
+        }
+      }
+    ],
+    "c": [
+      {
+        "ok": true,
+        "error": null,
+        "page": "bench/volume/index.html",
+        "mode": "plain",
+        "url": "http://localhost:64392/bench/volume/index.html?backend=webgpu&tier=medium&workload=cloud&lane=volume&slices=1&width=1920&height=1080&extension=glasshouse",
+        "size": {
+          "width": 1920,
+          "height": 1080
+        },
+        "dpr": 1,
+        "frames": 1,
+        "chrome": {
+          "version": "Chrome/158.0.8127.36",
+          "flags": [
+            "--headless=new",
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=1920,1080",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio"
+          ]
+        },
+        "readyMs": 1054,
+        "devicePixelRatio": 1,
+        "adapter": {
+          "vendor": "apple",
+          "architecture": "metal-3",
+          "description": "",
+          "fallback": false
+        },
+        "frameIntervalMs": {
+          "count": 1,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.7,
+          "max": 16.7,
+          "mean": 16.7,
+          "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+        },
+        "stats": {
+          "checksDone": false,
+          "volume": {
+            "workload": "cloud",
+            "lane": "volume",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "tier": "medium",
+            "extension": "glasshouse",
+            "clustered": 0,
+            "count": null,
+            "rmse": null,
+            "densityRmse": null,
+            "silhouetteRmse": null,
+            "errors": [],
+            "gpuMs": 5.701632,
+            "gpuSamples": [
+              7.274496,
+              8.192,
+              4.718592,
+              4.718592,
+              4.980736,
+              4.980736,
+              4.784128,
+              5.111808,
+              6.22592,
+              6.422528,
+              6.422528,
+              6.160384,
+              7.20896,
+              8.454144,
+              8.585216,
+              4.9152,
+              5.046272,
+              4.849664,
+              4.784128,
+              4.849664,
+              5.24288,
+              6.160384,
+              6.488064,
+              6.488064
+            ],
+            "passes": [
+              {
+                "label": "forward A",
+                "startMs": 0,
+                "endMs": 1.048576
+              },
+              {
+                "label": "glass mip 1",
+                "startMs": 0.065536,
+                "endMs": 1.507328
+              },
+              {
+                "label": "glass mip 2",
+                "startMs": 0.065536,
+                "endMs": 1.6384
+              },
+              {
+                "label": "glass mip 3",
+                "startMs": 0.065536,
+                "endMs": 1.703936
+              },
+              {
+                "label": "glass mip 4",
+                "startMs": 0.131072,
+                "endMs": 1.703936
+              },
+              {
+                "label": "glass mip 5",
+                "startMs": 0.131072,
+                "endMs": 1.769472
+              },
+              {
+                "label": "glass mip 6",
+                "startMs": 0.131072,
+                "endMs": 1.769472
+              },
+              {
+                "label": "glass mip 7",
+                "startMs": 0.131072,
+                "endMs": 1.769472
+              },
+              {
+                "label": "glass mip 8",
+                "startMs": 0.131072,
+                "endMs": 1.769472
+              },
+              {
+                "label": "glass mip 9",
+                "startMs": 0.196608,
+                "endMs": 1.835008
+              },
+              {
+                "label": "glass mip 10",
+                "startMs": 0.196608,
+                "endMs": 1.835008
+              },
+              {
+                "label": "volume march",
+                "startMs": 0.262144,
+                "endMs": 4.128768
+              },
+              {
+                "label": "volume composite",
+                "startMs": 0.32768,
+                "endMs": 5.636096
+              },
+              {
+                "label": "forward B",
+                "startMs": 0.32768,
+                "endMs": 6.619136
+              },
+              {
+                "label": "output",
+                "startMs": 0.458752,
+                "endMs": 7.274496
+              }
+            ],
+            "densityBytesPerFrame": 0,
+            "framesWithWrongBytes": 0,
+            "firstLateCompiles": 0,
+            "gpuErrors": 0,
+            "lateCompiles": 0,
+            "targetBytes": 154827641
+          }
+        },
+        "pageFrames": 12,
+        "heap": {
+          "before": {
+            "usedSize": 3373136,
+            "totalSize": 4456448,
+            "embedderHeapUsedSize": 650528,
+            "backingStorageSize": 2489760
+          },
+          "after": {
+            "usedSize": 3372040,
+            "totalSize": 4194304,
+            "embedderHeapUsedSize": 704640,
+            "backingStorageSize": 2489760
+          },
+          "growthBytes": -1096,
+          "usedGrowthBytes": -1096,
+          "backingStoreGrowthBytes": 0,
+          "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+        },
+        "screenshot": {
+          "path": "../../../var/folders/zq/qt6mcp_n1tjcxtfr4wfs1q9r0000gn/T/zorza-volume-N5uu3C/sample.png",
+          "width": 1920,
+          "height": 1080,
+          "clipCss": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          }
+        },
+        "requests": {
+          "untilReady": {
+            "total": 162,
+            "bytes": 1718264,
+            "ignoredRanges": 0,
+            "byStatus": {
+              "200": 162
+            },
+            "repeated": {}
+          },
+          "duringRun": {
+            "total": 0,
+            "bytes": 0,
+            "ignoredRanges": 0,
+            "byStatus": {},
+            "repeated": {}
+          }
+        },
+        "gpuErrors": {
+          "count": 0,
+          "messages": []
+        },
+        "console": {
+          "errors": [],
+          "warnings": []
+        },
+        "exceptions": [],
+        "health": {
+          "power": "on battery"
+        }
+      }
+    ],
+    "fog": [
+      {
+        "ok": true,
+        "error": null,
+        "page": "bench/volume/index.html",
+        "mode": "plain",
+        "url": "http://localhost:64408/bench/volume/index.html?backend=webgpu&tier=medium&workload=cloud&lane=fog&slices=1&width=1920&height=1080&extension=glasshouse",
+        "size": {
+          "width": 1920,
+          "height": 1080
+        },
+        "dpr": 1,
+        "frames": 1,
+        "chrome": {
+          "version": "Chrome/158.0.8127.36",
+          "flags": [
+            "--headless=new",
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=1920,1080",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio"
+          ]
+        },
+        "readyMs": 1048,
+        "devicePixelRatio": 1,
+        "adapter": {
+          "vendor": "apple",
+          "architecture": "metal-3",
+          "description": "",
+          "fallback": false
+        },
+        "frameIntervalMs": {
+          "count": 1,
+          "p50": 16.8,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "mean": 16.8,
+          "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+        },
+        "stats": {
+          "checksDone": false,
+          "volume": {
+            "workload": "cloud",
+            "lane": "fog",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "tier": "medium",
+            "extension": "glasshouse",
+            "clustered": 0,
+            "count": null,
+            "rmse": null,
+            "densityRmse": null,
+            "silhouetteRmse": null,
+            "errors": [],
+            "gpuMs": 6.88128,
+            "gpuSamples": [
+              6.750208,
+              6.815744,
+              7.012352,
+              6.88128,
+              6.946816,
+              6.88128,
+              6.88128,
+              6.946816,
+              7.077888,
+              6.88128,
+              6.88128,
+              6.88128,
+              6.946816,
+              6.684672,
+              6.750208,
+              6.750208,
+              6.815744,
+              6.946816,
+              6.88128,
+              6.750208,
+              6.88128,
+              6.946816,
+              6.488064,
+              3.670016
+            ],
+            "passes": [
+              {
+                "label": "forward A",
+                "startMs": 0,
+                "endMs": 0.786432
+              },
+              {
+                "label": "volume march",
+                "startMs": 0,
+                "endMs": 3.801088
+              },
+              {
+                "label": "volume composite",
+                "startMs": 0.065536,
+                "endMs": 5.636096
+              },
+              {
+                "label": "forward B",
+                "startMs": 0.065536,
+                "endMs": 6.029312
+              },
+              {
+                "label": "output",
+                "startMs": 0.393216,
+                "endMs": 6.750208
+              }
+            ],
+            "densityBytesPerFrame": 0,
+            "framesWithWrongBytes": 0,
+            "firstLateCompiles": 0,
+            "gpuErrors": 0,
+            "lateCompiles": 0,
+            "targetBytes": 124416001
+          }
+        },
+        "pageFrames": 13,
+        "heap": {
+          "before": {
+            "usedSize": 3304892,
+            "totalSize": 3670016,
+            "embedderHeapUsedSize": 545240,
+            "backingStorageSize": 2456094
+          },
+          "after": {
+            "usedSize": 3304124,
+            "totalSize": 3670016,
+            "embedderHeapUsedSize": 544368,
+            "backingStorageSize": 2456094
+          },
+          "growthBytes": -768,
+          "usedGrowthBytes": -768,
+          "backingStoreGrowthBytes": 0,
+          "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+        },
+        "screenshot": {
+          "path": "../../../var/folders/zq/qt6mcp_n1tjcxtfr4wfs1q9r0000gn/T/zorza-volume-N5uu3C/sample.png",
+          "width": 1920,
+          "height": 1080,
+          "clipCss": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          }
+        },
+        "requests": {
+          "untilReady": {
+            "total": 161,
+            "bytes": 1714845,
+            "ignoredRanges": 0,
+            "byStatus": {
+              "200": 161
+            },
+            "repeated": {}
+          },
+          "duringRun": {
+            "total": 0,
+            "bytes": 0,
+            "ignoredRanges": 0,
+            "byStatus": {},
+            "repeated": {}
+          }
+        },
+        "gpuErrors": {
+          "count": 0,
+          "messages": []
+        },
+        "console": {
+          "errors": [],
+          "warnings": []
+        },
+        "exceptions": [],
+        "health": {
+          "power": "on battery"
+        }
+      }
+    ],
+    "panes": [
+      {
+        "ok": true,
+        "error": null,
+        "page": "bench/volume/index.html",
+        "mode": "plain",
+        "url": "http://localhost:64426/bench/volume/index.html?backend=webgpu&tier=medium&workload=cloud&lane=panes&slices=1&width=1920&height=1080&extension=glasshouse",
+        "size": {
+          "width": 1920,
+          "height": 1080
+        },
+        "dpr": 1,
+        "frames": 1,
+        "chrome": {
+          "version": "Chrome/158.0.8127.36",
+          "flags": [
+            "--headless=new",
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=1920,1080",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio"
+          ]
+        },
+        "readyMs": 976,
+        "devicePixelRatio": 1,
+        "adapter": {
+          "vendor": "apple",
+          "architecture": "metal-3",
+          "description": "",
+          "fallback": false
+        },
+        "frameIntervalMs": {
+          "count": 1,
+          "p50": 16.8,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "mean": 16.8,
+          "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+        },
+        "stats": {
+          "checksDone": false,
+          "volume": {
+            "workload": "cloud",
+            "lane": "panes",
+            "backend": "webgpu",
+            "glRenderer": null,
+            "tier": "medium",
+            "extension": "glasshouse",
+            "clustered": 0,
+            "count": null,
+            "rmse": null,
+            "densityRmse": null,
+            "silhouetteRmse": null,
+            "errors": [],
+            "gpuMs": 4.292608,
+            "gpuSamples": [
+              3.2768,
+              5.308416,
+              3.2768,
+              5.308416,
+              3.342336,
+              5.308416,
+              3.2768,
+              5.308416,
+              3.2768,
+              5.24288,
+              3.2768,
+              5.308416,
+              3.2768,
+              5.373952,
+              3.2768,
+              5.308416,
+              3.2768,
+              5.24288,
+              3.2768,
+              5.308416,
+              3.2768,
+              5.373952,
+              3.2768,
+              5.308416
+            ],
+            "passes": [
+              {
+                "label": "forward A",
+                "startMs": 0,
+                "endMs": 0.98304
+              },
+              {
+                "label": "glass mip 1",
+                "startMs": 0,
+                "endMs": 1.441792
+              },
+              {
+                "label": "glass mip 2",
+                "startMs": 0.065536,
+                "endMs": 1.572864
+              },
+              {
+                "label": "glass mip 3",
+                "startMs": 0.065536,
+                "endMs": 1.6384
+              },
+              {
+                "label": "glass mip 4",
+                "startMs": 0.065536,
+                "endMs": 1.6384
+              },
+              {
+                "label": "glass mip 5",
+                "startMs": 0.065536,
+                "endMs": 1.703936
+              },
+              {
+                "label": "glass mip 6",
+                "startMs": 0.065536,
+                "endMs": 1.703936
+              },
+              {
+                "label": "glass mip 7",
+                "startMs": 0.131072,
+                "endMs": 1.703936
+              },
+              {
+                "label": "glass mip 8",
+                "startMs": 0.98304,
+                "endMs": 1.703936
+              },
+              {
+                "label": "glass mip 9",
+                "startMs": 1.441792,
+                "endMs": 1.769472
+              },
+              {
+                "label": "glass mip 10",
+                "startMs": 1.572864,
+                "endMs": 1.769472
+              },
+              {
+                "label": "forward B",
+                "startMs": 1.6384,
+                "endMs": 2.555904
+              },
+              {
+                "label": "output",
+                "startMs": 1.6384,
+                "endMs": 3.2768
+              }
+            ],
+            "densityBytesPerFrame": 0,
+            "framesWithWrongBytes": 0,
+            "firstLateCompiles": 0,
+            "gpuErrors": 0,
+            "lateCompiles": 0,
+            "targetBytes": 138238841
+          }
+        },
+        "pageFrames": 12,
+        "heap": {
+          "before": {
+            "usedSize": 3281012,
+            "totalSize": 3670016,
+            "embedderHeapUsedSize": 540536,
+            "backingStorageSize": 2412286
+          },
+          "after": {
+            "usedSize": 3280244,
+            "totalSize": 3670016,
+            "embedderHeapUsedSize": 539664,
+            "backingStorageSize": 2412286
+          },
+          "growthBytes": -768,
+          "usedGrowthBytes": -768,
+          "backingStoreGrowthBytes": 0,
+          "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+        },
+        "screenshot": {
+          "path": "../../../var/folders/zq/qt6mcp_n1tjcxtfr4wfs1q9r0000gn/T/zorza-volume-N5uu3C/sample.png",
+          "width": 1920,
+          "height": 1080,
+          "clipCss": {
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080
+          }
+        },
+        "requests": {
+          "untilReady": {
+            "total": 154,
+            "bytes": 1665493,
+            "ignoredRanges": 0,
+            "byStatus": {
+              "200": 154
+            },
+            "repeated": {}
+          },
+          "duringRun": {
+            "total": 0,
+            "bytes": 0,
+            "ignoredRanges": 0,
+            "byStatus": {},
+            "repeated": {}
+          }
+        },
+        "gpuErrors": {
+          "count": 0,
+          "messages": []
+        },
+        "console": {
+          "errors": [],
+          "warnings": []
+        },
+        "exceptions": [],
+        "health": {
+          "power": "on battery"
+        }
+      }
+    ]
+  }
+}

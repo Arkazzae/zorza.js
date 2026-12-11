@@ -40,3 +40,12 @@ The closest setting approached the reference gain of 29.199 in the mist region a
 Apple M5 corridor smoke at 1920 × 1080 matched an eight-slice stack on all four density phases. Worst-phase display RGB RMSE was 0.784 / 0.512 overall, 0.360 / 0.662 in visible density and 0.370 / 0.532 around the building silhouette. Native timings were 4.948 / 4.850 / 6.717 ms against 2.687 ms for slices and 0.983 ms for the backdrop. Every native frame uploaded 32,768 R8 bytes and the first frame reported zero late compiles. The comparator switched among four prebuilt slice atlases. GPU busy samples cover render and compute passes. [Apple M5 smoke](070-volume-diagnostics/smoke-mac-webgpu.json)
 
 In the supplementary h3 cloud diagnostic, eight slices matched all three error probes at 1920 × 1080. The RDNA 4 WebGPU native controls measured 0.288 / 0.283 / 0.288 ms, with 0.238 ms for slices and 0.119 ms for the backdrop. [h3 cloud](070-volume-diagnostics/cloud1080-h3-webgpu.json)
+
+## Glass and volumes
+
+| 1920 × 1080 Apple M5, WebGPU | Combined A / B / C ms | Volume-only ms | Glass-only ms | Combined target bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Panes at three smoke depths | 5.145 / 7.012 / 7.078 | 6.750 | 3.539 | 154,827,641 |
+| Glasshouse in mist | 5.177 / 5.374 / 5.702 | 6.881 | 4.293 | 154,827,641 |
+
+Combined frame costs stayed within the sum of the two separate frames in each diagnostic group, with zero late compiles. [Panes](070-volume-diagnostics/glass-mac-webgpu.json) · [Glasshouse](070-volume-diagnostics/glasshouse-mac-webgpu.json)
