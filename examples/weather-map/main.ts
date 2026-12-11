@@ -201,8 +201,11 @@ async function main(): Promise<void> {
   const mapBounds = { min: [-16.5, -0.5, -13], max: [16.5, 6, 13] };
   const houseBounds = { min: [houseX - 1.3, houseGround, houseZ - 0.9], max: [houseX + 1.3, houseGround + 1.7, houseZ + 0.9] };
   let bounds = profiling || params.get('focus') === 'glasshouse' ? houseBounds : mapBounds;
+  const fitViewport = { width: canvas.width, height: canvas.height, padding: 12 };
   const fit = (): void => {
-    orbit.distance = frameBounds(camera, bounds, { width: canvas.width, height: canvas.height, padding: 12 });
+    fitViewport.width = canvas.width;
+    fitViewport.height = canvas.height;
+    orbit.distance = frameBounds(camera, bounds, fitViewport);
     orbit.target.set(camera.target);
     focus.textContent = bounds === mapBounds ? 'Focus glasshouse' : 'Show whole map';
   };
@@ -236,10 +239,15 @@ async function main(): Promise<void> {
   function togglePanel(): void { shown = !shown; showPanel(); }
   toggle.onclick = togglePanel;
   showPanel();
+  let lastPanelOffset = NaN, lastPanelNarrow = narrow.matches;
   function applyPanelTransform(): void {
     const offset = (1 - open) * 100;
-    panel.style.transform = narrow.matches ? `translateY(${offset}%)` : `translateX(${offset}%)`;
+    const isNarrow = narrow.matches;
+    if (offset === lastPanelOffset && isNarrow === lastPanelNarrow) return;
+    panel.style.transform = isNarrow ? `translateY(${offset}%)` : `translateX(${offset}%)`;
     if (workload) workload.panelStyleWrites++;
+    lastPanelOffset = offset;
+    lastPanelNarrow = isNarrow;
   }
 
   engine.start(scene, camera, function updateWeather(dt, time) {
