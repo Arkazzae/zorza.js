@@ -11,6 +11,8 @@ import { DEFAULT_QUIET_WAIT, parseQuietWait } from './bench/browser-gate-health.
 import { verifyReleaseVendors } from './bench/release-070-vendors.ts';
 import { qualificationLaunchArgs, qualificationRows, type QualificationRow } from './bench/release-070-plan.ts';
 
+import { compareStock, STOCK_BASELINE_REVISION, stockLaunchOrder, type StockSample } from '../bench/render2d/stock-comparison.ts';
+
 const root = fileURLToPath(new URL('../', import.meta.url));
 
 function command(file: string, args: string[], cwd = root): string {
@@ -59,9 +61,34 @@ export function qualificationDisposition(row: QualificationRow, code: number, re
       const eligible = row.kind === 'stepper' ? report.margin !== null : report.result.every((r: any) => r.margin !== null);
       return complete(eligible ? 'eligible' : 'not-validated', code === 0 ? 'pass' : 'hold');
     }
-    case 'stock':
-      return code === 0 && report.strict && report.releaseMachine && report.aaProtocol === 'independent-cd'
-        ? complete(report.scenes.every((scene: any) => scene.cpuCalibration.margin !== null) ? 'eligible' : 'not-validated', 'review') : null;
+    case 'stock': {
+      if (code !== 0 || !report.strict || !report.releaseMachine || report.aaProtocol !== 'independent-cd') return null;
+      if (!row.args.includes('--baseline-root')) {
+        return complete(report.scenes.every((scene: any) => scene.cpuCalibration.margin !== null) ? 'eligible' : 'not-validated', 'review');
+      }
+      const pins = report.pairedBuild;
+      const scene = report.scenes?.[0];
+      if (!pins || report.reps !== 9 || report.dirty !== false || report.harnessDirty !== false ||
+        pins.revision !== report.revision || !/^[0-9a-f]{40}$/.test(pins.revision) ||
+        pins.revision === pins.baselineRevision || pins.baselineRevision !== STOCK_BASELINE_REVISION ||
+        [pins.candidateSha256, pins.tagSha256, pins.harnessSha256].some(hash => !/^[0-9a-f]{64}$/.test(hash)) ||
+        report.scenes?.length !== 1 || scene.scene !== row.args[row.args.indexOf('--cases') + 1] ||
+        scene.backend !== row.args[row.args.indexOf('--backends') + 1]) return null;
+      if (!Array.isArray(scene.rows) || !Array.isArray(scene.launchGroups) || scene.launchGroups.length !== 9) return null;
+      const modes = scene.rows.map((row: any) => row.mode);
+      if (new Set(modes).size !== modes.length || scene.launchGroups.some((order: unknown, rep: number) =>
+        JSON.stringify(order) !== JSON.stringify(stockLaunchOrder(modes, rep)))) return null;
+      const samples = new Map<string, StockSample[]>(scene.rows.map((row: any) => [row.mode, row.runs]));
+      const comparison = compareStock(samples, report.reps, true);
+      if (comparison.status !== scene.stockComparison?.status) return null;
+      switch (comparison.status) {
+        case 'no-confirmed-regression': return complete('eligible', 'pass');
+        case 'regression': return complete('eligible', 'hold');
+        case 'incomplete':
+        case 'work-mismatch': return complete('not-validated', 'hold');
+        default: return null;
+      }
+    }
     case 'feature':
       return code === 0 && report.strict && report.aaProtocol === 'independent-cd'
         ? complete(report.comparison.every((metric: any) => metric.margin !== null) ? 'eligible' : 'not-validated', 'review') : null;

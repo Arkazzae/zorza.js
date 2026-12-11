@@ -7,7 +7,7 @@ npm run bench -- render2d --reps 9 --timestamps --profile-upload --name baseline
 
 The command writes `bench/.runs/baseline-2d/render2d/report.json` and prints the JSON to stdout. Use `--out <file.json>` to choose a file directly. Use `--engine-root <checkout>` to build the renderer and shaders from a specific revision while running the current benchmark. Use `--cases atlas1000,atlas10000` and `--backends webgpu` to capture a smaller group. Use `--shots <directory>` to keep each group's pixel reference.
 
-Each repetition starts a fresh Chrome profile for Canvas2D, three identical Zorza runs and PixiJS 8.22.0. The order rotates across repetitions. The patch also runs Zorza with a region upload. Every launch draws 24 warm-up frames and 72 measured frames, then captures fixture frame 3. The runner compares a hash of the decoded RGB pixels across all launches in each group and requires hardware rendering. It uses a plain page for the standard PixiJS shader bindings. `--no-pixi` keeps the suite's original opaque iframe mode. `--no-pixi --mode plain` uses that same group in a plain page.
+Each repetition starts a fresh Chrome profile for Canvas2D, four identical Zorza runs and PixiJS 8.22.0. The order rotates across repetitions. The patch also runs Zorza with a region upload. Every launch draws 24 warm-up frames and 72 measured frames, then captures fixture frame 3. The runner compares a hash of the decoded RGB pixels across all launches in each group and requires hardware rendering. It uses a plain page for the standard PixiJS shader bindings. `--no-pixi` keeps the suite's original opaque iframe mode. `--no-pixi --mode plain` uses that same group in a plain page.
 
 On Linux with the Gamescope wrapper, use the GL ANGLE backend for this comparison so Chrome captures both Canvas2D and WebGPU fixture colours.
 
@@ -21,6 +21,25 @@ The fixtures use synthetic RGBA8 surfaces at 448 × 252 and 896 × 504, a moving
 The CPU mean covers the update and draw calls on updated frames, plus the small test path on unchanged frames. It excludes pixel generation, which is completed before timing. `firstDrawMs` includes renderer initialization and the first frame wait. `firstFrameMs` measures submission of the first frame with the same boundary as warmed CPU frames. Frame intervals come from requestAnimationFrame under Chrome's display cap. The optional profile uses separate launches and measures the synchronous upload API and subsequent draw independently on changed frames. Canvas2D's `putImageData` includes drawing. Profiles measure CPU call duration rather than device or compositor work. The separate WebGPU timestamp runs measure Zorza's color pass. The renderer suite's archived 0.6.0 WebGL 2, Canvas2D and PixiJS rows have no GPU pass timings.
 
 The first five Zorza A/B pairs set a per-fixture and per-backend margin using the 3D gate's p90 calculation and 5% minimum. Independent C/D pairs validate it and replay the nine-pair baseline. With a validated margin, a comparison wins with at least eight favorable pairs and a median beyond the margin. Nine-repetition runs require the 3D harness's machine telemetry limits, and the Mac must supply an idle GPU sample. Reports label the control protocol and whether they ran on the release Mac. Older reports without protocol metadata retain their original A/B and A/C results. A launch is retried when it exceeds 0.5 foreign CPU cores or 10% idle GPU use, or reports a power or thermal limit. Use `--allow-busy` for diagnostic nine-repetition runs with no gate verdict. The prepared surfaces and small patch are diagnostic workloads. Pixel generation and the later feature workloads each need their own gate fixtures. See the [0.7.0 performance plan](../../docs/development/plan-0.7.0.md#performance-gates) and [0.5.0 results](../results/050-native-2d.md).
+
+### Stock parity with the release tag
+
+From a clean candidate checkout with pinned vendors, run the stock group with the clean `v0.6.0` checkout. Run this command in a quiet M5 window on AC power and choose a new output name. Add `--cases surface448 --backends webgpu` to collect one queue cell. Keep previous standalone results under their own names.
+
+```sh
+node bench/render2d/run.ts --baseline-root /path/to/clean-v0.6.0 \
+  --reps 9 --timestamps --profile-upload --name stock-paired-070
+```
+
+Adding `--baseline-root` adds one tag launch to each existing rotated group. Both builds run the same harness and display the same pixels on the same backend. The report pins the two source revisions, the hashes of both built renderer trees and the hash of the shared built harness. It records launch order and checks image, draw, update, upload and target counters. The first five independent candidate A/B pairs estimate CPU noise. Candidate C/D must validate it over the first five and over all nine pairs. The recorded tag and candidate A then form one comparison per group. A qualified regression requires a candidate slowdown beyond the validated margin and at least eight slower pairs. A missing margin or mismatch holds the cell for investigation. Fewer reps, busy runs and h3 results are diagnostic.
+
+| Comparison | Release use |
+| --- | --- |
+| Candidate vs. tag, same full upload, full moving-patch surface upload or atlas | The existing renderer CPU mean is the no-regression metric. Identical images and work counters establish that the samples performed the same work. |
+| Prepared RGBA surfaces and moving patch vs. Canvas2D or PixiJS | Report CPU and transfers. These prepared inputs do not measure pixel generation or the 0.7.0 colour-mapping feature. |
+| Region upload, one-off GPU pass and upload/draw profiles, capped p99 and first frame | Report these as separate costs. They do not determine the stock renderer CPU gate. |
+
+Standalone `--engine-root` reports keep their existing interpretation. Use new paired rows from a single clean snapshot for qualification. [Existing renderer requirement](../../docs/development/plan-0.7.0.md#release-checks) · [Original fixtures and CPU metric](../results/050-native-2d.md#renderer-against-canvas2d)
 
 | 0.7.0 comparison | PixiJS path |
 | --- | --- |
