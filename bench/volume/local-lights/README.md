@@ -15,8 +15,8 @@ node --input-type=module -e '
   await build({root: process.cwd(), outDir: process.argv[1],
     dirs: ["bench/volume", "examples/lifecycle"]});
 ' "$stage/site"
-ln -s "$stage/unpacked/package/src" "$stage/site/src"
-ln -s "$stage/unpacked/package/shaders" "$stage/site/shaders"
+ln -s "$stage/unpacked/package/dist/src" "$stage/site/src"
+ln -s "$stage/unpacked/package/dist/shaders" "$stage/site/shaders"
 node tools/shot.ts --root "$stage/site" --mode plain --size 1920x1080 --frames 1 --timeout 150 \
   --page bench/volume/local-lights/index.html --out "$stage/smoke.png" > "$stage/parity.json"
 ```
