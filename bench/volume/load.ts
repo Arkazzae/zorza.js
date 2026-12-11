@@ -1,4 +1,5 @@
 import { openPack, openPackStream, type PackedVolumeDensity } from '../../src/asset/pack-reader.ts';
+import { warmedFrameTiming } from './frame-timing.ts';
 import type { Camera, Engine } from '../../src/engine.ts';
 import { backdrop, makeField } from './field.ts';
 
@@ -59,7 +60,9 @@ export async function coldLoad(engine: Engine, camera: Camera, canvas: HTMLCanva
   const scene = await engine.createScene(stage, { volumes: [{ ...field.volume, ...grid }] });
   mark('scene');
   scene.envIntensity = 0;
+  const firstFrameStart = performance.now();
   engine.frame(scene, camera, 0);
+  const firstFrameMs = performance.now() - firstFrameStart;
   mark('submit');
   pixel.drawImage(canvas, canvas.width / 2, canvas.height / 2, 1, 1, 0, 0, 1, 1);
   const rgba = Array.from(pixel.getImageData(0, 0, 1, 1).data);
@@ -67,5 +70,6 @@ export async function coldLoad(engine: Engine, camera: Camera, canvas: HTMLCanva
   const loadMs = phaseStarted - start;
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(grid.density)));
   const densityHash = Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
-  return { loadMs, phasesMs, payloadBytes, densityHash, rgba };
+  const warmed = await warmedFrameTiming(frame => engine.frame(scene, camera, (frame + 1) * 1000 / 60));
+  return { loadMs, phasesMs, payloadBytes, densityHash, rgba, firstFrameMs, ...warmed };
 }
