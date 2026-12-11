@@ -6,7 +6,10 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { parseQuietWait } from '../../tools/bench/browser-gate-health.ts';
 import { changedTrees, measuredInputs } from '../../tools/bench/measured-inputs.ts';
-import { qualificationLaunchArgs, qualificationRows, type QualificationRow } from '../../tools/bench/release-070-plan.ts';
+import {
+  estimateLaunches, FEATURE_COMPARATORS, KIND_GROUPS, parseRowSelection, qualificationLaunchArgs, qualificationPrerequisites, qualificationRows,
+  selectQualificationRows, SHIP_SET, type QualificationRow,
+} from '../../tools/bench/release-070-plan.ts';
 import { pinChanges, qualificationDisposition, runQualification } from '../../tools/qualify-070.ts';
 
 const pinsFor = (engine = 'engine-1', harness = 'harness-1') => ({ inputs: { engine, harness }, chromeVersion: 'Chrome 158' });
@@ -37,8 +40,12 @@ test('quiet wait is validated and forwarded to each timed row in the published p
   }
   const plan = spawnSync(process.execPath, ['tools/qualify-070.ts', '--plan', '--quiet-wait', '1500.5'], { encoding: 'utf8' });
   assert.equal(plan.status, 0, plan.stderr);
-  const rows = JSON.parse(plan.stdout) as QualificationRow[];
+  const rows = JSON.parse(plan.stdout) as (QualificationRow & { launches: number })[];
   assert.equal(rows.length, 125);
+  assert.deepEqual(Object.fromEntries(Object.entries(KIND_GROUPS).map(([group, kinds]) =>
+    [group, rows.filter(row => kinds.includes(row.kind)).length])), { '3d': 63, stock: 10, feature: 28, volume: 21, gate: 3 });
+  assert.ok(rows.every(row => Number.isSafeInteger(row.launches) && row.launches >= 0));
+  assert.match(plan.stderr, new RegExp(`^125 rows \\(every row\\), about ${rows.reduce((sum, row) => sum + row.launches, 0)} Chrome launches`));
   assert.deepEqual(rows.filter(row => !row.args.includes('--quiet-wait')).map(row => row.id),
     ['r1-bundle', 'r1', 'r2-bundle', 'r2', 'f2-bundle', 'f2']);
   for (const row of rows.filter(row => row.args.includes('--quiet-wait'))) assert.deepEqual(row.args.slice(-2), ['--quiet-wait', '1500.5']);
@@ -51,6 +58,86 @@ test('quiet wait is validated and forwarded to each timed row in the published p
     assert.equal(child.status, 1, child.stderr);
     assert.match(child.stderr, /--quiet-wait expects a nonnegative finite number of seconds/);
   }
+});
+
+test('launch estimates follow each runner\'s schedule and add up to the reviewed queue size', () => {
+  const rows = qualificationRows('/source', 'test', '/baseline');
+  const launches = (id: string): number => estimateLaunches(rows.find(row => row.id === id)!);
+  // An R1 frame repetition is 16 launches: four Zorza builds, two resolutions, capped and uncapped. The adapter probe
+  // and the quiet reference precede them.
+  assert.equal(launches('r1-static10k'), 2 + 5 * 16);
+  assert.equal(launches('r1-load'), 2 + 9 * 4 * 2);
+  assert.equal(launches('f2-static10k'), 2 + 9 * 11 * 4);
+  assert.equal(launches('r1-bundle'), 0);
+  assert.equal(launches('r1'), 0);
+  assert.equal(launches('stock-paired-webgpu-patch896'), 9 * 8 + 3);
+  assert.equal(launches('stock-paired-webgl2-surface448'), 9 * 7 + 4);
+  assert.equal(launches('2d-webgpu-data448'), 9 * 7);
+  assert.equal(launches('volume-webgpu-cloud1080'), 9 * 6 + 2);
+  assert.equal(launches('volume-webgpu-shadows-high'), 9 * 6 + 5);
+  assert.equal(launches('volume-webgl2-shadows-high'), 9 * 5);
+  assert.equal(launches('safe-area-webgl2'), 9 * 5);
+  const total = rows.reduce((sum, row) => sum + estimateLaunches(row), 0);
+  assert.ok(total > 15_000 && total < 15_600, `${total} launches`);
+});
+
+test('feature comparator counts match the feature runner\'s fixtures', async () => {
+  const source = await readFile(new URL('../../bench/render2d/features.ts', import.meta.url), 'utf8');
+  const start = source.indexOf('const fixtures');
+  const table = source.slice(start, source.indexOf('};', start));
+  const counts = [...table.matchAll(/^\s*'?([\w-]+)'?: \{[^}]*?alternatives: \[([^\]]*)\]/gm)]
+    .map(([, key, list]) => [key, list.split(',').filter(item => item.trim()).length]);
+  assert.deepEqual(Object.fromEntries(counts), FEATURE_COMPARATORS);
+});
+
+test('row filters select by id and kind in queue order and keep merges with their captures', () => {
+  const all = qualificationRows('/source', 'test', '/baseline');
+  const select = (options: Parameters<typeof parseRowSelection>[1]): string[] =>
+    selectQualificationRows(all, parseRowSelection(all, options)).map(row => row.id);
+  assert.equal(select({ kinds: '3d' }).length, 63);
+  assert.deepEqual(select({ kinds: 'gate' }), ['safe-area-webgpu', 'safe-area-webgl2', 'stepper']);
+  assert.deepEqual(parseRowSelection(all, { kinds: 'stock,feature,stock' }), parseRowSelection(all, { kinds: ' feature , stock' }));
+  assert.deepEqual(select({ rows: 'stepper,2d-webgl2-hooks', kinds: 'feature' }), ['2d-webgl2-hooks']);
+  assert.deepEqual(select({ rows: 'stepper,r1-static10k' }), ['r1-static10k', 'stepper']);
+  assert.throws(() => select({ rows: 'r1-static10k,nope' }), /Unknown qualification rows: nope/);
+  assert.throws(() => select({ kinds: '2d' }), /--kinds takes 3d, stock, feature, volume, gate, not 2d/);
+  assert.throws(() => select({ kinds: ' , ' }), /comma-separated/);
+  assert.throws(() => select({ rows: 'f2' }), /f2 merges rows outside the selection: f2-static10k, .*, r1\./);
+  assert.throws(() => select({ shipSet: true, kinds: 'volume' }), /No qualification row matches --ship-set --kinds volume/);
+  assert.equal(qualificationPrerequisites({ id: 'r1' }).length, 20);
+  assert.deepEqual(qualificationPrerequisites({ id: 'f2' }).slice(-1), ['r1']);
+  assert.deepEqual(qualificationPrerequisites({ id: 'r1-static10k' }), []);
+  const limited = spawnSync(process.execPath, ['tools/qualify-070.ts', '--plan', '--kinds', 'gate', '--rows', 'stepper,r1-load'], { encoding: 'utf8' });
+  assert.equal(limited.status, 0, limited.stderr);
+  assert.deepEqual((JSON.parse(limited.stdout) as QualificationRow[]).map(row => row.id), ['stepper']);
+});
+
+test('the ship set holds the feature, browser gate and stock rows, cheapest first', () => {
+  const all = qualificationRows('/source', 'test', '/baseline');
+  const expected = all.filter(row => ['feature', 'safe-area', 'stepper', 'stock'].includes(row.kind))
+    .map((row, order) => ({ id: row.id, launches: estimateLaunches(row), order }))
+    .sort((a, b) => a.launches - b.launches || a.order - b.order).map(row => row.id);
+  assert.deepEqual(SHIP_SET, expected);
+  assert.deepEqual(selectQualificationRows(all, parseRowSelection(all, { shipSet: true })).map(row => row.id), SHIP_SET);
+  const plan = spawnSync(process.execPath, ['tools/qualify-070.ts', '--plan', '--ship-set'], { encoding: 'utf8' });
+  assert.equal(plan.status, 0, plan.stderr);
+  const rows = JSON.parse(plan.stdout) as (QualificationRow & { launches: number })[];
+  assert.deepEqual(rows.map(row => row.id), SHIP_SET);
+  assert.match(plan.stderr, new RegExp(`^41 rows \\(--ship-set\\), about ${rows.reduce((sum, row) => sum + row.launches, 0)} Chrome launches`));
+});
+
+test('a resumed queue keeps the row selection it started with', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'zorza-qualify-selection-'));
+  try {
+    const all = qualificationRows(temp, 'test', '/baseline');
+    const run = (options: Parameters<typeof parseRowSelection>[1]) => {
+      const selection = parseRowSelection(all, options), rows = selectQualificationRows(all, selection);
+      return runQualification(rows, temp, { ...pinsFor(), selection, rows }, 0, () => {}, async () => 1, join(temp, 'lock'));
+    };
+    await run({ shipSet: true });
+    await run({ shipSet: true });
+    await assert.rejects(() => run({ kinds: 'gate' }), /the row selection \(started with --ship-set, now --kinds gate\)\. Restore/);
+  } finally { await rm(temp, { recursive: true, force: true }); }
 });
 
 test('serial queue preserves partial outputs and resumes without repeating accepted rows', async () => {

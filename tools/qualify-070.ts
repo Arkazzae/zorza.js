@@ -10,7 +10,10 @@ import { CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
 import { DEFAULT_QUIET_WAIT, parseQuietWait } from './bench/browser-gate-health.ts';
 import { changedTrees, measuredInputs, type MeasuredInputs } from './bench/measured-inputs.ts';
 import { verifyReleaseVendors } from './bench/release-070-vendors.ts';
-import { qualificationLaunchArgs, qualificationRows, type QualificationRow } from './bench/release-070-plan.ts';
+import {
+  describeSelection, estimateLaunches, parseRowSelection, qualificationLaunchArgs, qualificationPrerequisites, qualificationRows,
+  selectQualificationRows, type QualificationRow, type RowSelection,
+} from './bench/release-070-plan.ts';
 
 import { checkStockLaunchEvidence, compareStock, STOCK_BASELINE_REVISION, stockLaunchOrder, stockModes, type StockLaunchEvidence } from './bench/stock-2d.ts';
 
@@ -37,13 +40,18 @@ const complete = (eligibility: Evidence['eligibility'], verdict: Evidence['verdi
 /** What differs between the pins a queue started with and the current ones, named for the refusal message. */
 export function pinChanges(saved: Readonly<Record<string, unknown>> | undefined, current: Readonly<Record<string, unknown>>): string[] {
   const out: string[] = [];
+  const same = (key: string): boolean => JSON.stringify(saved?.[key]) === JSON.stringify(current[key]);
   for (const key of new Set([...Object.keys(saved ?? {}), ...Object.keys(current)])) {
     const before = saved?.[key], after = current[key];
-    if (JSON.stringify(before) === JSON.stringify(after)) continue;
+    // The selection decides the planned rows: name it once.
+    if (same(key) || (key === 'rows' && !same('selection'))) continue;
     const trees = key === 'inputs' && before && typeof before === 'object' && after && typeof after === 'object'
       ? changedTrees(before as Record<string, unknown>, after as MeasuredInputs) : [];
     if (trees.length) out.push(...trees.map(tree => `the ${tree} changed`));
     else if (key === 'revision' && after === undefined) out.push('this progress pins a checkout revision from an earlier queue version');
+    else if (key === 'selection') {
+      out.push(`the row selection (started with ${describeSelection(before as RowSelection)}, now ${describeSelection(after as RowSelection)})`);
+    } else if (key === 'rows') out.push('the planned row arguments');
     else out.push(key);
   }
   return out;
@@ -130,16 +138,23 @@ async function main(): Promise<void> {
   const { values } = parseArgs({ options: {
     name: { type: 'string', default: 'm5-070' }, 'baseline-root': { type: 'string' },
     plan: { type: 'boolean' }, 'stop-file': { type: 'string' }, 'quiet-wait': { type: 'string' }, limit: { type: 'string', default: 'Infinity' },
+    rows: { type: 'string' }, kinds: { type: 'string' }, 'ship-set': { type: 'boolean' },
   } });
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(values.name)) throw new Error('Use an alphanumeric run name with hyphens or underscores.');
   const baseline = resolve(values['baseline-root'] ?? 'zorza-0.6.0');
   const directory = join(root, 'bench/.runs', values.name, 'qualification');
-  const rows = qualificationRows(root, values.name, baseline);
+  // Filters apply before --limit, and the queue pins the selection with its progress.
+  const all = qualificationRows(root, values.name, baseline);
+  const selection = parseRowSelection(all, { rows: values.rows, kinds: values.kinds, shipSet: values['ship-set'] });
+  const rows = selectQualificationRows(all, selection);
   const quietWait = parseQuietWait(values['quiet-wait']);
   const limit = Number(values.limit);
   if (limit !== Infinity && (!Number.isSafeInteger(limit) || limit < 1)) throw new Error('--limit must be a positive number of rows.');
   if (values.plan) {
-    console.log(JSON.stringify(rows.map(row => ({ ...row, args: qualificationLaunchArgs(row, quietWait) })), null, 2));
+    const planned = rows.map(row => ({ ...row, args: qualificationLaunchArgs(row, quietWait), launches: estimateLaunches(row) }));
+    console.log(JSON.stringify(planned, null, 2));
+    const launches = planned.reduce((sum, row) => sum + row.launches, 0);
+    console.error(`${planned.length} rows (${describeSelection(selection)}), about ${launches} Chrome launches before dirty retries`);
     return;
   }
   if (!values['baseline-root']) throw new Error('Provide --baseline-root pointing to a clean v0.6.0 checkout.');
@@ -162,7 +177,7 @@ async function main(): Promise<void> {
     inputs, baselineRevision, node: process.version, arch: process.arch, os: release(), host: hostname(),
     chrome: CHROME, chromeVersion: command(CHROME, ['--version']), chromeFlags: CHROME_FLAGS, chromeHeadless: CHROME_HEADLESS,
     vendorLock: sha(vendorLock), vendors: sha(vendorVersions),
-    ktx, ktxVersion: command(ktx, ['--version']), rows,
+    ktx, ktxVersion: command(ktx, ['--version']), selection, rows,
   };
   await runQualification(rows, directory, pins, limit, () => {
     const changed = changedTrees(inputs, measuredInputs(root));
@@ -224,8 +239,10 @@ export async function runQualification(
       if (stopFile && existsSync(stopFile)) throw new Error(`Queue paused by ${stopFile}. Remove it to resume.`);
       const revision = verify() || undefined;
       if (revision && !(progress.revisions ??= []).includes(revision)) progress.revisions.push(revision);
-      if (row.id === 'r1' && rows.slice(0, rows.indexOf(row)).some(part => progress.completed[part.id]?.collection !== 'complete')) {
-        throw new Error('The 3D calibration requires every R1 part.');
+      // Checked against the full plan's ids, so a row selection cannot satisfy a merge vacuously.
+      const unmet = qualificationPrerequisites(row).filter(id => progress.completed[id]?.collection !== 'complete');
+      if (unmet.length) {
+        throw new Error(row.id === 'r1' ? 'The 3D calibration requires every R1 part.' : `${row.id} requires complete rows: ${unmet.join(', ')}.`);
       }
       const attempt = `${new Date().toISOString().replaceAll(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`;
       const log = join(directory, `${row.id}-${attempt}.log`);
