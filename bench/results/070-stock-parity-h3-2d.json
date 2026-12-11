@@ -3,6 +3,361 @@
   "candidateRevision": "65fe0df121003fa546e4c5f3bf9e05c914e06529",
   "sprites": [
     {
+      "key": "atlas1000/webgl2",
+      "tagLaunches": 4,
+      "candidateLaunches": 4,
+      "tag": {
+        "rgb": "63c229a91c3b4e64bd97715aac2924f4bd6b5fd7f239867eca3a6ae8f47fa210",
+        "backend": "webgl2",
+        "chrome": {
+          "version": "Chrome/158.0.8127.107",
+          "flags": [
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=896,504",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio",
+            "--enable-unsafe-webgpu",
+            "--enable-features=Vulkan",
+            "--use-angle=vulkan",
+            "--ignore-gpu-blocklist"
+          ]
+        },
+        "adapter": {
+          "vendor": "amd",
+          "architecture": "rdna-4",
+          "description": "",
+          "fallback": false
+        },
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "draws": 1,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 0,
+        "instanceBytes": 4032000,
+        "targetBytes": 1806336
+      },
+      "candidate": {
+        "rgb": "63c229a91c3b4e64bd97715aac2924f4bd6b5fd7f239867eca3a6ae8f47fa210",
+        "backend": "webgl2",
+        "chrome": {
+          "version": "Chrome/158.0.8127.107",
+          "flags": [
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=896,504",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio",
+            "--enable-unsafe-webgpu",
+            "--enable-features=Vulkan",
+            "--use-angle=vulkan",
+            "--ignore-gpu-blocklist"
+          ]
+        },
+        "adapter": {
+          "vendor": "amd",
+          "architecture": "rdna-4",
+          "description": "",
+          "fallback": false
+        },
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "draws": 1,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 0,
+        "instanceBytes": 4032000,
+        "targetBytes": 1806336
+      },
+      "rgb": "exact",
+      "missingMetrics": [],
+      "changedMetrics": [],
+      "issues": []
+    },
+    {
+      "key": "atlas10000/webgl2",
+      "tagLaunches": 4,
+      "candidateLaunches": 4,
+      "tag": {
+        "rgb": "21950ae7b2ceb2ee787c406f5562ac3aa04b9cf4d525dd4a9b6678327034268f",
+        "backend": "webgl2",
+        "chrome": {
+          "version": "Chrome/158.0.8127.107",
+          "flags": [
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=896,504",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio",
+            "--enable-unsafe-webgpu",
+            "--enable-features=Vulkan",
+            "--use-angle=vulkan",
+            "--ignore-gpu-blocklist"
+          ]
+        },
+        "adapter": {
+          "vendor": "amd",
+          "architecture": "rdna-4",
+          "description": "",
+          "fallback": false
+        },
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "draws": 1,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 0,
+        "instanceBytes": 40320000,
+        "targetBytes": 1806336
+      },
+      "candidate": {
+        "rgb": "21950ae7b2ceb2ee787c406f5562ac3aa04b9cf4d525dd4a9b6678327034268f",
+        "backend": "webgl2",
+        "chrome": {
+          "version": "Chrome/158.0.8127.107",
+          "flags": [
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=896,504",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio",
+            "--enable-unsafe-webgpu",
+            "--enable-features=Vulkan",
+            "--use-angle=vulkan",
+            "--ignore-gpu-blocklist"
+          ]
+        },
+        "adapter": {
+          "vendor": "amd",
+          "architecture": "rdna-4",
+          "description": "",
+          "fallback": false
+        },
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "draws": 1,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 0,
+        "instanceBytes": 40320000,
+        "targetBytes": 1806336
+      },
+      "rgb": "exact",
+      "missingMetrics": [],
+      "changedMetrics": [],
+      "issues": []
+    },
+    {
+      "key": "patch896/webgl2",
+      "tagLaunches": 4,
+      "candidateLaunches": 4,
+      "tag": {
+        "rgb": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+        "backend": "webgl2",
+        "chrome": {
+          "version": "Chrome/158.0.8127.107",
+          "flags": [
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=896,504",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio",
+            "--enable-unsafe-webgpu",
+            "--enable-features=Vulkan",
+            "--use-angle=vulkan",
+            "--ignore-gpu-blocklist"
+          ]
+        },
+        "adapter": {
+          "vendor": "amd",
+          "architecture": "rdna-4",
+          "description": "",
+          "fallback": false
+        },
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "draws": 1,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 86704128,
+        "instanceBytes": 0,
+        "targetBytes": 1806336
+      },
+      "candidate": {
+        "rgb": "e293eba8ff6c8431c9bcffe9deebdf9b6b53adcb33ecba72e55b7eacfdf68b31",
+        "backend": "webgl2",
+        "chrome": {
+          "version": "Chrome/158.0.8127.107",
+          "flags": [
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=896,504",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio",
+            "--enable-unsafe-webgpu",
+            "--enable-features=Vulkan",
+            "--use-angle=vulkan",
+            "--ignore-gpu-blocklist"
+          ]
+        },
+        "adapter": {
+          "vendor": "amd",
+          "architecture": "rdna-4",
+          "description": "",
+          "fallback": false
+        },
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "draws": 1,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 86704128,
+        "instanceBytes": 0,
+        "targetBytes": 1806336
+      },
+      "rgb": "exact",
+      "missingMetrics": [],
+      "changedMetrics": [],
+      "issues": []
+    },
+    {
+      "key": "surface448/webgl2",
+      "tagLaunches": 4,
+      "candidateLaunches": 4,
+      "tag": {
+        "rgb": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+        "backend": "webgl2",
+        "chrome": {
+          "version": "Chrome/158.0.8127.107",
+          "flags": [
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=448,252",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio",
+            "--enable-unsafe-webgpu",
+            "--enable-features=Vulkan",
+            "--use-angle=vulkan",
+            "--ignore-gpu-blocklist"
+          ]
+        },
+        "adapter": {
+          "vendor": "amd",
+          "architecture": "rdna-4",
+          "description": "",
+          "fallback": false
+        },
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "draws": 1,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 21676032,
+        "instanceBytes": 0,
+        "targetBytes": 451584
+      },
+      "candidate": {
+        "rgb": "7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696",
+        "backend": "webgl2",
+        "chrome": {
+          "version": "Chrome/158.0.8127.107",
+          "flags": [
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=448,252",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio",
+            "--enable-unsafe-webgpu",
+            "--enable-features=Vulkan",
+            "--use-angle=vulkan",
+            "--ignore-gpu-blocklist"
+          ]
+        },
+        "adapter": {
+          "vendor": "amd",
+          "architecture": "rdna-4",
+          "description": "",
+          "fallback": false
+        },
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "draws": 1,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 21676032,
+        "instanceBytes": 0,
+        "targetBytes": 451584
+      },
+      "rgb": "exact",
+      "missingMetrics": [],
+      "changedMetrics": [],
+      "issues": []
+    },
+    {
+      "key": "surface896/webgl2",
+      "tagLaunches": 4,
+      "candidateLaunches": 4,
+      "tag": {
+        "rgb": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+        "backend": "webgl2",
+        "chrome": {
+          "version": "Chrome/158.0.8127.107",
+          "flags": [
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=896,504",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio",
+            "--enable-unsafe-webgpu",
+            "--enable-features=Vulkan",
+            "--use-angle=vulkan",
+            "--ignore-gpu-blocklist"
+          ]
+        },
+        "adapter": {
+          "vendor": "amd",
+          "architecture": "rdna-4",
+          "description": "",
+          "fallback": false
+        },
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "draws": 1,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 86704128,
+        "instanceBytes": 0,
+        "targetBytes": 1806336
+      },
+      "candidate": {
+        "rgb": "553033340da21adfae8b6b311150ebfe8b1117bcfb8c9bd12a0d8004fc871021",
+        "backend": "webgl2",
+        "chrome": {
+          "version": "Chrome/158.0.8127.107",
+          "flags": [
+            "--autoplay-policy=document-user-activation-required",
+            "--window-size=896,504",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            "--mute-audio",
+            "--enable-unsafe-webgpu",
+            "--enable-features=Vulkan",
+            "--use-angle=vulkan",
+            "--ignore-gpu-blocklist"
+          ]
+        },
+        "adapter": {
+          "vendor": "amd",
+          "architecture": "rdna-4",
+          "description": "",
+          "fallback": false
+        },
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "draws": 1,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 86704128,
+        "instanceBytes": 0,
+        "targetBytes": 1806336
+      },
+      "rgb": "exact",
+      "missingMetrics": [],
+      "changedMetrics": [],
+      "issues": []
+    },
+    {
       "key": "atlas1000/webgpu",
       "tagLaunches": 4,
       "candidateLaunches": 4,
@@ -358,11 +713,5 @@
       "issues": []
     }
   ],
-  "missingStock2dImages": [
-    "surface448/webgl2",
-    "surface896/webgl2",
-    "patch896/webgl2",
-    "atlas1000/webgl2",
-    "atlas10000/webgl2"
-  ]
+  "missingStock2dImages": []
 }
