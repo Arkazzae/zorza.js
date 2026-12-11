@@ -105,6 +105,7 @@ export function createFakeGl(options: FakeGlOptions = {}): FakeGl {
         case 'MAX_COMBINED_TEXTURE_IMAGE_UNITS': return 32;
         case 'MAX_UNIFORM_BLOCK_SIZE': return 16384;
         case 'MAX_ARRAY_TEXTURE_LAYERS': return 256;
+        case 'MAX_3D_TEXTURE_SIZE': return 256;
         case 'VENDOR': return 'WebKit';
         case 'RENDERER': return 'WebKit WebGL';
         default: return 0;

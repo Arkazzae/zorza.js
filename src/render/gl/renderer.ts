@@ -1111,7 +1111,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           drawGlassMips(opaque!, rw, rh);
         }
         if (drawVolumes || ((scene.forwardMode & 2) !== 0 || (glassInView && (scene.forwardMode & 1) !== 0))) {
-          volumes!.draw(targets, rw, rh, drawFbo!, emptyVao!, opaqueDepth?.handle ?? null, scene.ambientCube.lit, volumeHistoryFrames);
+          volumes!.draw(targets, rw, rh, drawFbo!, emptyVao!, opaqueDepth?.handle ?? null, scene.ambientCube.lit, volumeHistoryFrames,
+            view !== null ? frameMem : null);
         }
         // What the glass refracts (forward.glsl.ts refractedColor), bound before part B.
         if (opaque !== null) {
@@ -1140,7 +1141,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, opaqueDepthFbo);
         gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
-        volumes!.draw(targets, rw, rh, resolvedFirst ? resolveFbo! : drawFbo!, emptyVao!, depth.handle, scene.ambientCube.lit, volumeHistoryFrames);
+        volumes!.draw(targets, rw, rh, resolvedFirst ? resolveFbo! : drawFbo!, emptyVao!, depth.handle, scene.ambientCube.lit, volumeHistoryFrames,
+          view !== null ? frameMem : null);
       }
       gl.disable(gl.CULL_FACE);
       gl.disable(gl.BLEND);

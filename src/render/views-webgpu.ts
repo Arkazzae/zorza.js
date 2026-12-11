@@ -128,6 +128,8 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, r
   // The bundle batch arrays are scratch the renderer sized for the scene (scene build): views draw one after another.
   (fpass as { batches: GPURenderBundle[][] }).batches = r.fpass.batches;
   fpass.pending = r.fpass.pending;
+  // The scene's volume pass keeps targets for each view's (volume-pass.ts TargetSlot), released with the list.
+  fpass.volumeMemory = mem;
   const own = createPostChain(r.device, mem, knobs, r.post.black, timer);
   // The engine's post settings (Engine.post) are every view's.
   const post: PostChain = { ...own, settings: r.post.settings };

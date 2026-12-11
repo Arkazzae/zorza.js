@@ -23,13 +23,33 @@ export interface GlVolumes {
   readonly programCount: number;
   readonly coverage: readonly [WebGLTexture, WebGLTexture] | null;
   prepare(camera: Camera): boolean;
+  /** `size`: the frame's targets; `scope`: where a camera view's are made (its list's), null for the canvas's. */
   draw(size: GlVolumeSize, rw: number, rh: number, framebuffer: WebGLFramebuffer, vao: WebGLVertexArrayObject,
-    depth: WebGLTexture | null, ambient: boolean, taaFrames: number): void;
+    depth: WebGLTexture | null, ambient: boolean, taaFrames: number, scope: GpuMemory | null): void;
 }
 
 interface GlVolumeSize {
   width: number;
   height: number;
+}
+
+/**
+ * What the pass keeps for one frame target set (the canvas's, or a camera view's), as the WebGPU pass's TargetSlot:
+ * views drawn one after another keep theirs, so no frame makes them again. A view's go with its list's scope.
+ */
+interface GlSlot {
+  readonly size: GlVolumeSize;
+  readonly memory: GpuMemory;
+  readonly fbo: WebGLFramebuffer;
+  readonly coverageFbo: WebGLFramebuffer | null;
+  width: number;
+  height: number;
+  radiance: GlTexture | null;
+  metadata: GlTexture | null;
+  coverageColor: GlTexture | null;
+  coverageDepth: GlTexture | null;
+  readonly history: VolumeHistoryClock;
+  readonly historyTextures: GlTexture[];
 }
 
 /** Whether the scene can afford each optional volume reader under the GL stage's sampler limit. */
@@ -105,10 +125,6 @@ export function createGlVolumePass(
   }
   const composite = compositeProgram(false);
   const temporalComposite = hdr ? compositeProgram(true) : null;
-  const coverageFbo = coverageEnabled ? gl.createFramebuffer() ?? fail('volume coverage could not create a framebuffer') : null;
-  if (coverageFbo !== null) {
-    record(memory, { gl, handle: coverageFbo, label: 'volume coverage framebuffer', destroy: () => { if (!owner.lost) gl.deleteFramebuffer(coverageFbo); } }, COUNT_NONE, 0);
-  }
   const coverageProgram = coverageEnabled ? linkProgram(gl, 'volume coverage', VOLUME_VERTEX_GLSL, VOLUME_COVERAGE_GLSL) : null;
   const nearLocation = coverageProgram === null ? null : gl.getUniformLocation(coverageProgram, 'nearDepth');
   if (coverageProgram !== null) {
@@ -124,48 +140,63 @@ export function createGlVolumePass(
   const compositeFloats = new Float32Array(COMPOSITE_UNIFORM_FLOATS);
   const volumeBuffer = createGlBuffer(owner, memory, 'volume box', volumeFloats.byteLength, gl.UNIFORM_BUFFER);
   const compositeBuffer = createGlBuffer(owner, memory, 'volume composite', compositeFloats.byteLength, gl.UNIFORM_BUFFER);
-  const fbo = gl.createFramebuffer() ?? fail('volume pass could not create a framebuffer');
-  record(memory, { gl, handle: fbo, label: 'volume framebuffer', destroy: () => { if (!owner.lost) gl.deleteFramebuffer(fbo); } }, COUNT_NONE, 0);
-  let radiance: GlTexture | null = null, metadata: GlTexture | null = null;
-  let width = 0, height = 0;
-  const history = new VolumeHistoryClock(fields.length), historyTextures: GlTexture[] = [];
   let historyBuffer: ReturnType<typeof createGlBuffer> | null = null;
-
-  function releaseHistory(): void {
-    for (const texture of historyTextures) release(memory, texture);
-    historyTextures.length = 0;
-    history.clear();
+  const slots: GlSlot[] = [];
+  function framebuffer(scope: GpuMemory, label: string, handle: WebGLFramebuffer): WebGLFramebuffer {
+    record(scope, { gl, handle, label, destroy: () => { if (!owner.lost) gl.deleteFramebuffer(handle); } }, COUNT_NONE, 0);
+    return handle;
+  }
+  /** The slot of `size`, made by the first frame that draws into it; also forgets the slots of released lists. */
+  function slotFor(size: GlVolumeSize, scope: GpuMemory | null): GlSlot {
+    for (let i = 0; i < slots.length; i++) if (slots[i].size === size) return slots[i];
+    for (let i = slots.length - 1; i >= 0; i--) if (slots[i].memory.released) slots.splice(i, 1);
+    const at = scope ?? memory;
+    const made: GlSlot = {
+      size, memory: at,
+      fbo: framebuffer(at, 'volume framebuffer', gl.createFramebuffer() ?? fail('volume pass could not create a framebuffer')),
+      coverageFbo: coverageEnabled
+        ? framebuffer(at, 'volume coverage framebuffer', gl.createFramebuffer() ?? fail('volume coverage could not create a framebuffer'))
+        : null,
+      width: 0, height: 0, radiance: null, metadata: null, coverageColor: null, coverageDepth: null,
+      history: new VolumeHistoryClock(fields.length), historyTextures: [],
+    };
+    slots.push(made);
+    return made;
   }
 
-  let coverageColor: GlTexture | null = null, coverageDepth: GlTexture | null = null;
+  function releaseHistory(s: GlSlot): void {
+    for (const texture of s.historyTextures) release(s.memory, texture);
+    s.historyTextures.length = 0;
+    s.history.clear();
+  }
+
+  // The coverage of the last draw's slot, which the frame's readers bind (gl/renderer.ts drawList).
   const coverageViews: [WebGLTexture, WebGLTexture] = [null!, null!];
   const emptyColor = new Float32Array(4), emptyInterval = new Float32Array([-65504, 0, 0, 0]);
   const both = [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1], onlyColor = [gl.COLOR_ATTACHMENT0, gl.NONE], onlyDepth = [gl.NONE, gl.COLOR_ATTACHMENT1];
 
-  function allocTargets(size: GlVolumeSize): void {
-    const w = Math.ceil(size.width / divisor), h = Math.ceil(size.height / divisor);
-    if (w === width && h === height) return;
-    releaseHistory();
-    release(memory, radiance);
-    release(memory, metadata);
-    release(memory, coverageColor);
-    release(memory, coverageDepth);
-    width = w;
-    height = h;
-    const desc = { width, height, internalFormat: hdr ? gl.RGBA16F : gl.RGBA8, bytesPerTexel: hdr ? 8 : 4 };
-    radiance = createGlTexture(owner, memory, { ...desc, label: 'volume scattered radiance' }, 'target');
-    metadata = createGlTexture(owner, memory, { ...desc, label: 'volume depth metadata' }, 'target');
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  function allocTargets(s: GlSlot): void {
+    const w = Math.ceil(s.size.width / divisor), h = Math.ceil(s.size.height / divisor);
+    if (w === s.width && h === s.height) return;
+    releaseHistory(s);
+    release(s.memory, s.radiance);
+    release(s.memory, s.metadata);
+    release(s.memory, s.coverageColor);
+    release(s.memory, s.coverageDepth);
+    s.width = w;
+    s.height = h;
+    const desc = { width: w, height: h, internalFormat: hdr ? gl.RGBA16F : gl.RGBA8, bytesPerTexel: hdr ? 8 : 4 };
+    const radiance = s.radiance = createGlTexture(owner, s.memory, { ...desc, label: 'volume scattered radiance' }, 'target');
+    const metadata = s.metadata = createGlTexture(owner, s.memory, { ...desc, label: 'volume depth metadata' }, 'target');
+    gl.bindFramebuffer(gl.FRAMEBUFFER, s.fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, radiance.handle, 0);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, metadata.handle, 0);
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) fail('volume pass could not attach its render targets');
-    if (coverageFbo !== null) {
-      coverageColor = createGlTexture(owner, memory, { ...desc, label: 'volume coverage radiance' }, 'target');
-      coverageDepth = createGlTexture(owner, memory, { ...desc, label: 'volume coverage interval' }, 'target');
-      coverageViews[0] = coverageColor.handle;
-      coverageViews[1] = coverageDepth.handle;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, coverageFbo);
+    if (s.coverageFbo !== null) {
+      const coverageColor = s.coverageColor = createGlTexture(owner, s.memory, { ...desc, label: 'volume coverage radiance' }, 'target');
+      const coverageDepth = s.coverageDepth = createGlTexture(owner, s.memory, { ...desc, label: 'volume coverage interval' }, 'target');
+      gl.bindFramebuffer(gl.FRAMEBUFFER, s.coverageFbo);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, coverageColor.handle, 0);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, coverageDepth.handle, 0);
       gl.drawBuffers(both);
@@ -173,12 +204,12 @@ export function createGlVolumePass(
     }
   }
 
-  function bindHistory(): void {
-    if (historyTextures.length > 0) return;
+  function bindHistory(s: GlSlot): void {
+    if (s.historyTextures.length > 0) return;
     historyBuffer ??= createGlBuffer(owner, memory, 'volume history projection', HISTORY_FLOATS * 4, gl.UNIFORM_BUFFER);
     for (let i = 0; i < fields.length; i++) {
-      historyTextures.push(createGlTexture(owner, memory, {
-        label: 'volume history', internalFormat: gl.RGBA16F, bytesPerTexel: 8, width, height,
+      s.historyTextures.push(createGlTexture(owner, s.memory, {
+        label: 'volume history', internalFormat: gl.RGBA16F, bytesPerTexel: 8, width: s.width, height: s.height,
       }, 'target'));
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -200,10 +231,13 @@ export function createGlVolumePass(
     uploadBytes: descriptors.reduce((total, desc, i) => total + (desc.density === undefined ? 0 : fields[i].density.write(desc.density))
       + (desc.detail === undefined ? 0 : fields[i].detail!.write(desc.detail.density)), 0),
     prepare(camera) { prepareVolumes(visibility, fields, camera); return visibility.count > 0; },
-    draw(size, rw, rh, framebuffer, vao, depth, ambient, taaFrames) {
+    draw(size, rw, rh, framebuffer, vao, depth, ambient, taaFrames, scope) {
       if (visibility.count === 0 && !coverageEnabled) return;
-      allocTargets(size);
+      const s = slotFor(size, scope), coverageFbo = s.coverageFbo, history = s.history;
+      allocTargets(s);
       if (coverageFbo !== null) {
+        coverageViews[0] = s.coverageColor!.handle;
+        coverageViews[1] = s.coverageDepth!.handle;
         gl.bindFramebuffer(gl.FRAMEBUFFER, coverageFbo);
         gl.drawBuffers(both);
         gl.clearBufferfv(gl.COLOR, 0, emptyColor);
@@ -220,11 +254,11 @@ export function createGlVolumePass(
       const temporal = temporalComposite !== null && taaFrames >= 0;
       frame.ditherSeed = temporal ? (frame.uniform[F_TIME + 2] % 64) / 64 : 0;
       if (temporal) {
-        bindHistory();
+        bindHistory(s);
         history.begin(frame, taaFrames > 0);
         gl.bindBufferBase(gl.UNIFORM_BUFFER, HISTORY_BINDING, historyBuffer!.handle);
-      } else if (historyTextures.length > 0) {
-        releaseHistory();
+      } else if (s.historyTextures.length > 0) {
+        releaseHistory(s);
       }
       writeVolumeComposite(compositeFloats, frame);
       gl.bindBufferBase(gl.UNIFORM_BUFFER, COMPOSITE_BINDING, compositeBuffer.handle);
@@ -242,7 +276,7 @@ export function createGlVolumePass(
         if (temporal) gl.bindBuffer(gl.UNIFORM_BUFFER, volumeBuffer.handle);
         writeVolumeParameters(volumeFloats, field, frame, lighting);
         gl.bufferSubData(gl.UNIFORM_BUFFER, 0, volumeFloats);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, s.fbo);
         gl.viewport(0, 0, frame.marchWidth, frame.marchHeight);
         gl.disable(gl.BLEND);
         gl.useProgram(fieldPrograms[index]);
@@ -254,8 +288,8 @@ export function createGlVolumePass(
           gl.bindFramebuffer(gl.FRAMEBUFFER, coverageFbo);
           gl.useProgram(coverageProgram);
           gl.uniform1f(nearLocation, frame.near);
-          bind(UNIT_BASE, gl.TEXTURE_2D, radiance!.handle);
-          bind(UNIT_NORMAL, gl.TEXTURE_2D, metadata!.handle);
+          bind(UNIT_BASE, gl.TEXTURE_2D, s.radiance!.handle);
+          bind(UNIT_NORMAL, gl.TEXTURE_2D, s.metadata!.handle);
           gl.enable(gl.BLEND);
           gl.drawBuffers(onlyColor);
           gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -273,18 +307,18 @@ export function createGlVolumePass(
         }
         gl.enable(gl.BLEND);
         gl.useProgram(temporal ? temporalComposite : composite);
-        bind(UNIT_BASE, gl.TEXTURE_2D, radiance!.handle);
-        bind(UNIT_NORMAL, gl.TEXTURE_2D, metadata!.handle);
+        bind(UNIT_BASE, gl.TEXTURE_2D, s.radiance!.handle);
+        bind(UNIT_NORMAL, gl.TEXTURE_2D, s.metadata!.handle);
         if (temporal) {
           history.mark(index);
           gl.bindBuffer(gl.UNIFORM_BUFFER, historyBuffer!.handle);
           gl.bufferSubData(gl.UNIFORM_BUFFER, 0, history.data as Float32Array<ArrayBuffer>);
-          bind(UNIT_EMISSIVE, gl.TEXTURE_2D, historyTextures[index].handle);
+          bind(UNIT_EMISSIVE, gl.TEXTURE_2D, s.historyTextures[index].handle);
         }
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         if (scissor) gl.disable(gl.SCISSOR_TEST);
         if (temporal) {
-          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fbo);
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, s.fbo);
           gl.readBuffer(gl.COLOR_ATTACHMENT0);
           gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, frame.marchWidth, frame.marchHeight);
         }

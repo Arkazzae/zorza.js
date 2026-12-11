@@ -3,12 +3,14 @@
 // scene depth is made readable only on frames that march: such a frame clears the coverage and binds no view of a
 // texture made without TEXTURE_BINDING (the fake does not check usage; this file's device wrapper does, as WebGPU
 // validation would). A camera view draws through a renderer of its own whose temporal antialiasing is off: its
-// volume composite takes no history even when the canvas frame before it did.
+// volume composite takes no history even when the canvas frame before it did. Canvas frames and views of other sizes
+// keep their volume targets and groups, here and in the WebGL 2 pass (gl/volume-pass.ts) on the fake of fake-gl.ts.
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type Engine, type SceneContent, type Tier, type VolumeDesc } from '../../src/engine.ts';
+import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
 
 const sprite = buildMesh({ name: 'sprite', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
@@ -36,6 +38,8 @@ interface Rig {
   log: Logged[];
   /** Bind groups that reference a view of a texture created without TEXTURE_BINDING. */
   unreadable: string[];
+  /** Bind groups and textures made so far. */
+  made: { bindGroups: number; textures: number };
 }
 
 async function rig(tier: Tier, taa: boolean): Promise<Rig> {
@@ -47,9 +51,11 @@ async function rig(tier: Tier, taa: boolean): Promise<Rig> {
   // The density grid is a 3D texture; the fake's limits have no 3D entry (WebGPU's default is 2048).
   (fake.device()!.limits as unknown as Record<string, number>).maxTextureDimension3D = 2048;
   const usage = new WeakMap<object, number>();
+  const made = { bindGroups: 0, textures: 0 };
   const label = (o: unknown): string => (o as { label?: string } | null)?.label ?? '';
   const createTexture = device.createTexture.bind(device);
   device.createTexture = ((d: { usage: number }) => {
+    made.textures++;
     const texture = createTexture(d as never) as object;
     usage.set(texture, d.usage);
     return texture;
@@ -57,6 +63,7 @@ async function rig(tier: Tier, taa: boolean): Promise<Rig> {
   const unreadable: string[] = [];
   const createBindGroup = device.createBindGroup.bind(device);
   device.createBindGroup = ((d: { label?: string; entries: { binding: number; resource: { texture?: object } }[] }) => {
+    made.bindGroups++;
     for (const e of d.entries) {
       const texture = e.resource.texture;
       const used = texture === undefined ? undefined : usage.get(texture);
@@ -86,7 +93,7 @@ async function rig(tier: Tier, taa: boolean): Promise<Rig> {
     }) as GPUCommandEncoder['copyTextureToTexture'];
     return encoder;
   }) as never;
-  return { fake, engine, log, unreadable };
+  return { fake, engine, log, unreadable, made };
 }
 
 const passes = (log: readonly Logged[], name: string): Logged[] => log.filter(p => p.label === name);
@@ -170,6 +177,87 @@ test('volumes split the main pass only on frames with something to draw over the
   } finally {
     engine.destroy();
     fake.restore();
+  }
+});
+
+test('canvas frames and camera views of other sizes keep their volume targets and groups', async () => {
+  const { fake, engine, log, unreadable, made } = await rig('high', true);
+  try {
+    const scene = await engine.createScene(content(), { volumes: [volume(0)] });
+    scene.spawn(0, { position: [0, 0, -3] });
+    const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 100 });
+    const views = await engine.prepareViews(scene, [
+      { camera, rect: { x: 0, y: 0, width: 16, height: 48 } },
+      { camera, rect: { x: 16, y: 0, width: 48, height: 48 } },
+    ]);
+    const historyCopies = (): number => log.filter(p => p.copy?.to === 'volume history').length;
+    // The canvas frames resolve temporally, the views do not: both warm up once.
+    for (let frame = 0; frame < 2; frame++) {
+      engine.frame(scene, camera, frame * 32);
+      engine.frameViews(scene, views, frame * 32 + 16);
+    }
+    const before = { ...made };
+    for (let frame = 2; frame < 5; frame++) {
+      log.length = 0;
+      engine.frame(scene, camera, frame * 32);
+      assert.ok(historyCopies() > 0, `frame ${frame}: the canvas keeps its volume history`);
+      engine.frameViews(scene, views, frame * 32 + 16);
+      assert.equal(passes(log, 'volume march').length, 3, log.map(p => p.label).join());
+    }
+    assert.deepEqual(made, before, 'no bind group or texture made after the first frames');
+    assert.ok(engine.stats.taa.historyFrames > 2, 'the canvas history kept counting');
+    // A released list's targets go with it; a new list draws with targets of its own.
+    views.release();
+    const again = await engine.prepareViews(scene, [{ camera, rect: { x: 0, y: 0, width: 32, height: 48 } }]);
+    engine.frameViews(scene, again, 200);
+    assert.deepEqual(unreadable, []);
+    assert.deepEqual(fake.misuse, []);
+    assert.equal(engine.stats.gpuErrors, 0);
+    again.release();
+    scene.destroy();
+  } finally {
+    engine.destroy();
+    fake.restore();
+  }
+});
+
+test('WebGL 2: canvas frames and camera views of other sizes keep their volume targets and framebuffers', async () => {
+  const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  try {
+    const scene = await engine.createScene(content(), { volumes: [volume(0)] });
+    scene.spawn(0, { position: [0, 0, -3] });
+    const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 100 });
+    const views = await engine.prepareViews(scene, [
+      { camera, rect: { x: 0, y: 0, width: 16, height: 48 } },
+      { camera, rect: { x: 16, y: 0, width: 48, height: 48 } },
+    ]);
+    const made = (): string => `${gl.created.Texture} textures, ${gl.created.Framebuffer} framebuffers`;
+    for (let frame = 0; frame < 2; frame++) {
+      engine.frame(scene, camera, frame * 32);
+      engine.frameViews(scene, views, frame * 32 + 16);
+    }
+    const before = made(), bytes = engine.stats.targetBytes;
+    for (let frame = 2; frame < 5; frame++) {
+      engine.frame(scene, camera, frame * 32);
+      engine.frameViews(scene, views, frame * 32 + 16);
+    }
+    assert.equal(made(), before, 'no texture or framebuffer made after the first frames');
+    assert.equal(engine.stats.targetBytes, bytes);
+    // A released list's volume targets go with it; a new list draws with targets of its own.
+    engine.frame(scene, camera, 160);
+    const canvasBytes = engine.stats.targetBytes;
+    views.release();
+    assert.ok(engine.stats.targetBytes < canvasBytes, 'the views\' targets went with their list');
+    const again = await engine.prepareViews(scene, [{ camera, rect: { x: 0, y: 0, width: 32, height: 48 } }]);
+    engine.frameViews(scene, again, 200);
+    again.release();
+    engine.frame(scene, camera, 216);
+    assert.deepEqual(gl.misuse, []);
+    assert.equal(engine.stats.gpuErrors, 0);
+    scene.destroy();
+  } finally {
+    engine.destroy();
   }
 });
 

@@ -28,8 +28,37 @@ export interface GpuVolumes {
   /**
    * `taaFrames`: -1 when the frame drawing it has no temporal resolve, else its TAA history frames (ForwardPass
    * volumeHistoryFrames). Per draw, as a camera view draws through a renderer whose post chain is not the canvas's.
+   * `scope`: where the targets of a camera view's draws are made (ForwardPass volumeMemory), null for the canvas's.
    */
-  draw(encoder: GPUCommandEncoder, targets: RenderTargets, inSplit: boolean, taaFrames: number): void;
+  draw(encoder: GPUCommandEncoder, targets: RenderTargets, inSplit: boolean, taaFrames: number, scope: GpuMemory | null): void;
+}
+
+/**
+ * What the pass keeps for one RenderTargets (the canvas's, or a camera view's): its low-resolution targets, its bind
+ * groups and its temporal history. Views drawn one after another in a frame each keep theirs, so no frame makes them
+ * again. A view's are made in its list's memory scope and go with the list (releaseRenderViews).
+ */
+interface TargetSlot {
+  readonly targets: RenderTargets;
+  readonly memory: GpuMemory;
+  width: number;
+  height: number;
+  rg: GPUTexture | null;
+  metadata: GPUTexture | null;
+  coverageColor: GPUTexture | null;
+  coverageDepth: GPUTexture | null;
+  /** Scattered radiance, depth metadata, coverage radiance, coverage interval. */
+  readonly views: GPUTextureView[];
+  depthView: GPUTextureView | null;
+  readonly bindGroups: GPUBindGroup[];
+  compositeGroup: GPUBindGroup | null;
+  fadeGroup: GPUBindGroup | null;
+  glassGroup: GPUBindGroup | null;
+  glassOpaque: GPUTextureView | null;
+  readonly history: VolumeHistoryClock;
+  readonly historyTextures: GPUTexture[];
+  readonly historyGroups: GPUBindGroup[];
+  historyDepth: GPUTextureView | null;
 }
 
 const FORMAT = 'rgba16float';
@@ -154,34 +183,39 @@ export async function createGpuVolumePass(
   const marchDesc: GPURenderPassDescriptor = { label: 'volume march', colorAttachments: marchAttachments };
   const output: GPURenderPassColorAttachment = { view: null!, loadOp: 'load', storeOp: 'store' };
   const compositeDesc: GPURenderPassDescriptor = { label: 'volume composite', colorAttachments: [output] };
-  const bindGroups: GPUBindGroup[] = new Array(fields.length);
-  let rg: GPUTexture | null = null, metadata: GPUTexture | null = null;
-  let coverageColor: GPUTexture | null = null, coverageDepth: GPUTexture | null = null;
-  const coverageViews: [GPUTextureView, GPUTextureView] = [null!, null!];
-  let fadeGroup: GPUBindGroup | null = null, glassGroup: GPUBindGroup | null = null, glassOpaque: GPUTextureView | null = null;
-  let compositeGroup: GPUBindGroup | null = null, depthView: GPUTextureView | null = null;
-  let width = 0, height = 0;
   const frame: VolumeFrame = {
     uniform: renderer.frame.f32, fullWidth: 0, fullHeight: 0, marchWidth: 0, marchHeight: 0, ambient: false, ditherSeed: 0,
     steps: knobs.msaa === 1 ? 20 : knobs.dofSamples === 64 ? 64 : 40,
     lightSteps: knobs.msaa === 1 ? 2 : 4, near: 0,
   };
-  const history = new VolumeHistoryClock(fields.length);
-  const historyTextures: GPUTexture[] = [];
   const historyUniforms: GPUBuffer[] = [];
-  const historyGroups: GPUBindGroup[] = [];
-  let historyDepth: GPUTextureView | null = null;
   const historyFrom: GPUTexelCopyTextureInfo = { texture: null! };
   const historyTo: GPUTexelCopyTextureInfo = { texture: null! };
   const historySize = { width: 0, height: 0 };
+  const slots: TargetSlot[] = [];
+  // The slot of the last draw: the coverage readers of its frame (fadeGroup, glassGroup) bind its coverage.
+  let slot: TargetSlot = null!;
 
-  function releaseHistory(): void {
-    for (const texture of historyTextures) releaseTexture(memory, texture);
-    historyTextures.length = 0;
-    historyGroups.length = 0;
-    historyDepth = null;
-    historyFrom.texture = historyTo.texture = null!;
-    history.clear();
+  /** The slot of `targets`, made by the first frame that draws into them; also forgets the slots of released lists. */
+  function slotFor(targets: RenderTargets, scope: GpuMemory | null): TargetSlot {
+    for (let i = 0; i < slots.length; i++) if (slots[i].targets === targets) return slots[i];
+    for (let i = slots.length - 1; i >= 0; i--) if (slots[i].memory.released) slots.splice(i, 1);
+    const made: TargetSlot = {
+      targets, memory: scope ?? memory, width: 0, height: 0, rg: null, metadata: null, coverageColor: null, coverageDepth: null,
+      views: [null!, null!, null!, null!], depthView: null, bindGroups: new Array(fields.length), compositeGroup: null,
+      fadeGroup: null, glassGroup: null, glassOpaque: null,
+      history: new VolumeHistoryClock(fields.length), historyTextures: [], historyGroups: [], historyDepth: null,
+    };
+    slots.push(made);
+    return made;
+  }
+
+  function releaseHistory(s: TargetSlot): void {
+    for (const texture of s.historyTextures) releaseTexture(s.memory, texture);
+    s.historyTextures.length = 0;
+    s.historyGroups.length = 0;
+    s.historyDepth = null;
+    s.history.clear();
   }
 
   /**
@@ -189,39 +223,50 @@ export async function createGpuVolumePass(
    * any volume is in view, when the scene depth may not be readable yet (renderer.ts renderFrame makes it
    * TEXTURE_BINDING from the first frame that marches), so nothing here binds that depth.
    */
-  function sizeTargets(targets: RenderTargets): void {
-    const widthNeeded = Math.ceil(targets.width / divisor), heightNeeded = Math.ceil(targets.height / divisor);
-    if (width === widthNeeded && height === heightNeeded) return;
-    releaseHistory();
-    releaseTexture(memory, rg);
-    releaseTexture(memory, metadata);
-    releaseTexture(memory, coverageColor);
-    releaseTexture(memory, coverageDepth);
-    width = widthNeeded;
-    height = heightNeeded;
+  function sizeTargets(s: TargetSlot): void {
+    const widthNeeded = Math.ceil(s.targets.width / divisor), heightNeeded = Math.ceil(s.targets.height / divisor);
+    if (s.width === widthNeeded && s.height === heightNeeded) return;
+    releaseHistory(s);
+    releaseTexture(s.memory, s.rg);
+    releaseTexture(s.memory, s.metadata);
+    releaseTexture(s.memory, s.coverageColor);
+    releaseTexture(s.memory, s.coverageDepth);
+    s.width = widthNeeded;
+    s.height = heightNeeded;
     const desc: GPUTextureDescriptor = {
-      size: [width, height], format: FORMAT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      size: [s.width, s.height], format: FORMAT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     };
-    rg = createTexture(device, memory, { ...desc, label: 'volume scattered radiance', usage: desc.usage | GPUTextureUsage.COPY_SRC }, true);
-    metadata = createTexture(device, memory, { ...desc, label: 'volume depth metadata' }, true);
-    marchAttachments[0].view = rg.createView();
-    marchAttachments[1].view = metadata.createView();
+    s.rg = createTexture(device, s.memory, { ...desc, label: 'volume scattered radiance', usage: desc.usage | GPUTextureUsage.COPY_SRC }, true);
+    s.metadata = createTexture(device, s.memory, { ...desc, label: 'volume depth metadata' }, true);
+    s.views[0] = s.rg.createView();
+    s.views[1] = s.metadata.createView();
     if (coverageEnabled) {
-      glassGroup = fadeGroup = null;
-      coverageColor = createTexture(device, memory, { ...desc, label: 'volume coverage radiance' }, true);
-      coverageDepth = createTexture(device, memory, { ...desc, label: 'volume coverage interval' }, true);
-      coverageAttachments[0].view = coverageViews[0] = coverageColor.createView();
-      coverageAttachments[1].view = coverageViews[1] = coverageDepth.createView();
+      s.glassGroup = s.fadeGroup = null;
+      s.coverageColor = createTexture(device, s.memory, { ...desc, label: 'volume coverage radiance' }, true);
+      s.coverageDepth = createTexture(device, s.memory, { ...desc, label: 'volume coverage interval' }, true);
+      s.views[2] = s.coverageColor.createView();
+      s.views[3] = s.coverageDepth.createView();
     }
     // The march and composite groups name the released targets: made again with the next scene depth they bind.
-    depthView = null;
+    s.depthView = null;
+  }
+
+  /** Points the shared pass descriptors at slot `s`'s targets. */
+  function attach(s: TargetSlot): void {
+    marchAttachments[0].view = s.views[0];
+    marchAttachments[1].view = s.views[1];
+    if (coverageEnabled) {
+      coverageAttachments[0].view = s.views[2];
+      coverageAttachments[1].view = s.views[3];
+    }
   }
 
   /** The march and composite groups, which read the scene depth: only on frames with a volume in view. */
-  function bindTargets(targets: RenderTargets): void {
-    sizeTargets(targets);
-    if (targets.depthView === depthView) return;
-    depthView = targets.depthView;
+  function bindTargets(s: TargetSlot): void {
+    sizeTargets(s);
+    if (s.targets.depthView === s.depthView) return;
+    const depthView = s.depthView = s.targets.depthView;
+    const bindGroups = s.bindGroups;
     for (let i = 0; i < fields.length; i++) {
       const variant = fieldVariants[i];
       const entries: GPUBindGroupEntry[] = [
@@ -241,26 +286,26 @@ export async function createGpuVolumePass(
       );
       bindGroups[i] = device.createBindGroup({ layout: layouts[variantIndices[i]], entries });
     }
-    compositeGroup = device.createBindGroup({ layout: compositeLayout, entries: [
-      { binding: 0, resource: { buffer: compositeUniform } }, { binding: 1, resource: marchAttachments[0].view },
-      { binding: 2, resource: marchAttachments[1].view }, { binding: 3, resource: depthView! },
+    s.compositeGroup = device.createBindGroup({ layout: compositeLayout, entries: [
+      { binding: 0, resource: { buffer: compositeUniform } }, { binding: 1, resource: s.views[0] },
+      { binding: 2, resource: s.views[1] }, { binding: 3, resource: depthView! },
     ] });
   }
 
-  function bindHistory(): void {
-    if (historyDepth === depthView) return;
-    historyDepth = depthView;
-    history.clear();
+  function bindHistory(s: TargetSlot): void {
+    if (s.historyDepth === s.depthView) return;
+    s.historyDepth = s.depthView;
+    s.history.clear();
     for (let i = 0; i < fields.length; i++) {
       historyUniforms[i] ??= createBuffer(device, memory, 'volume history projection', HISTORY_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
-      historyTextures[i] ??= createTexture(device, memory, {
-        label: 'volume history', format: FORMAT, size: [width, height],
+      s.historyTextures[i] ??= createTexture(device, s.memory, {
+        label: 'volume history', format: FORMAT, size: [s.width, s.height],
         usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING,
       }, true);
-      historyGroups[i] = device.createBindGroup({ layout: historyLayout, entries: [
-        { binding: 0, resource: { buffer: compositeUniform } }, { binding: 1, resource: marchAttachments[0].view },
-        { binding: 2, resource: marchAttachments[1].view }, { binding: 3, resource: depthView! },
-        { binding: 4, resource: { buffer: historyUniforms[i] } }, { binding: 5, resource: historyTextures[i].createView() },
+      s.historyGroups[i] = device.createBindGroup({ layout: historyLayout, entries: [
+        { binding: 0, resource: { buffer: compositeUniform } }, { binding: 1, resource: s.views[0] },
+        { binding: 2, resource: s.views[1] }, { binding: 3, resource: s.depthView! },
+        { binding: 4, resource: { buffer: historyUniforms[i] } }, { binding: 5, resource: s.historyTextures[i].createView() },
         { binding: 6, resource: sampler },
       ] });
     }
@@ -272,37 +317,40 @@ export async function createGpuVolumePass(
     uploadBytes: descriptors.reduce((total, desc, i) => total + (desc.density === undefined ? 0 : fields[i].density.write(desc.density))
       + (desc.detail === undefined ? 0 : fields[i].detail!.write(desc.detail.density)), 0),
     ...(fade ? { fadeGroup(): GPUBindGroup {
-      return fadeGroup ??= device.createBindGroup({
+      return slot.fadeGroup ??= device.createBindGroup({
         label: 'volume fade', layout: bindGroupLayout(cache, 'forward.volume-fade', layoutEntries(VOLUME_FADE_GROUP)),
         entries: [
-          { binding: 2, resource: coverageViews[0] }, { binding: 3, resource: coverageViews[1] },
+          { binding: 2, resource: slot.views[2] }, { binding: 3, resource: slot.views[3] },
         ],
       });
     } } : {}),
     ...(glass ? { glassGroup(opaque: GPUTextureView, sampler: GPUSampler): GPUBindGroup {
-      if (glassGroup === null || opaque !== glassOpaque) {
-        glassOpaque = opaque;
-        glassGroup = device.createBindGroup({
+      if (slot.glassGroup === null || opaque !== slot.glassOpaque) {
+        slot.glassOpaque = opaque;
+        slot.glassGroup = device.createBindGroup({
           label: 'volume glass', layout: bindGroupLayout(cache, 'forward.volume-glass', layoutEntries(VOLUME_GLASS_GROUP)),
           entries: [
             { binding: 0, resource: opaque }, { binding: 1, resource: sampler },
-            { binding: 2, resource: coverageViews[0] }, { binding: 3, resource: coverageViews[1] },
+            { binding: 2, resource: slot.views[2] }, { binding: 3, resource: slot.views[3] },
           ],
         });
       }
-      return glassGroup;
+      return slot.glassGroup;
     } } : {}),
     prepare(camera) { prepareVolumes(visibility, fields, camera); return visibility.count > 0; },
-    draw(encoder, targets, inSplit, taaFrames) {
+    draw(encoder, targets, inSplit, taaFrames, scope) {
       if (visibility.count === 0 && !coverageEnabled) return;
+      const s = slot = slotFor(targets, scope);
       if (visibility.count === 0) {
         // Routed for the coverage readers alone (fade or glass): their transport reads cleared coverage.
-        sizeTargets(targets);
+        sizeTargets(s);
+        attach(s);
         for (const attachment of coverageAttachments) attachment.loadOp = 'clear';
         encoder.beginRenderPass(clearCoverage).end();
         return;
       }
-      bindTargets(targets);
+      bindTargets(s);
+      attach(s);
       if (coverageEnabled) {
         for (const attachment of coverageAttachments) attachment.loadOp = 'clear';
       }
@@ -312,14 +360,15 @@ export async function createGpuVolumePass(
       frame.near = frame.uniform[F_CAMERA + 3];
       const temporal = taaFrames >= 0;
       frame.ditherSeed = temporal ? (frame.uniform[F_TIME + 2] % 64) / 64 : 0;
+      const history = s.history;
       if (temporal) {
-        bindHistory();
+        bindHistory(s);
         history.begin(frame, taaFrames > 0);
-        historyFrom.texture = rg!;
+        historyFrom.texture = s.rg!;
         historySize.width = frame.marchWidth;
         historySize.height = frame.marchHeight;
-      } else if (historyTextures.length > 0) {
-        releaseHistory();
+      } else if (s.historyTextures.length > 0) {
+        releaseHistory(s);
       }
       writeVolumeComposite(compositeFloats, frame);
       device.queue.writeBuffer(compositeUniform, 0, compositeFloats);
@@ -339,7 +388,7 @@ export async function createGpuVolumePass(
           march.setScissorRect(marchRect[0], marchRect[1], marchRect[2], marchRect[3]);
         }
         march.setPipeline(marchPipelines[variantIndices[index]]);
-        march.setBindGroup(0, bindGroups[index]);
+        march.setBindGroup(0, s.bindGroups[index]);
         march.draw(3);
         march.end();
         if (coverageEnabled && i === 0) {
@@ -354,15 +403,15 @@ export async function createGpuVolumePass(
           history.mark(index);
           device.queue.writeBuffer(historyUniforms[index], 0, history.data as Float32Array<ArrayBuffer>);
           composite.setPipeline(temporalPipeline);
-          composite.setBindGroup(0, historyGroups[index]);
+          composite.setBindGroup(0, s.historyGroups[index]);
         } else {
           composite.setPipeline(compositePipeline);
-          composite.setBindGroup(0, compositeGroup!);
+          composite.setBindGroup(0, s.compositeGroup!);
         }
         composite.draw(3);
         composite.end();
         if (temporal) {
-          historyTo.texture = historyTextures[index];
+          historyTo.texture = s.historyTextures[index];
           encoder.copyTextureToTexture(historyFrom, historyTo, historySize);
         }
       }
