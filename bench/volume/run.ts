@@ -61,6 +61,10 @@ interface VolumeStats {
   backend: string;
   densityBytesPerFrame: number;
   firstLateCompiles: number;
+  firstFrameMs?: number;
+  cappedSamples?: number;
+  cappedP99FrameIntervalMs?: number;
+  warmedCpuP99Ms?: number;
   glRenderer: string | null;
   clustered: number;
   loadMs?: number;
@@ -121,6 +125,10 @@ try {
       (values.backend === 'webgl2' && (!stats.glRenderer || /swiftshader|llvmpipe|software/i.test(stats.glRenderer)))) {
       throw new Error('Volume workload did not use the requested hardware backend');
     }
+    if (!quality && !params.has('shadow-probe') && (stats.cappedSamples !== 72 ||
+      !(stats.cappedP99FrameIntervalMs! > 0) || !Number.isFinite(stats.cappedP99FrameIntervalMs) ||
+      !Number.isFinite(stats.firstFrameMs) || stats.firstFrameMs! < 0 ||
+      !Number.isFinite(stats.warmedCpuP99Ms) || stats.warmedCpuP99Ms! < 0)) throw new Error('Missing volume first-frame or capped timing');
     matchingBrowser(report.chrome, values.backend === 'webgpu' ? report.adapter! : stats.glRenderer!);
     if (storage) {
       const shown = JSON.stringify(stats.rgba);
@@ -207,7 +215,9 @@ try {
   const validated = validatedControlMargin(noise, validation);
   const replay = judgePairedRatios(ratio(shots.c, shots.d, 9), validated, 9);
   const margin = validatedControlMargin(validated, replay);
-  const qualified = strict && !stopped && margin !== null;
+  const qualificationScope = extension !== 'shadows' || godraysCase ? 'gate'
+    : compareShadows ? 'quality-blocked' : 'cost-only';
+  const qualified = strict && !stopped && margin !== null && qualificationScope === 'gate';
   const alternate = glass ? shots.fog.map((shot, i) => ({
     ...shot, stats: { volume: { ...shot.stats.volume,
       gpuMs: (shot.stats.volume.gpuMs ?? NaN) + (shots.panes[i]?.stats.volume.gpuMs ?? NaN),
@@ -225,7 +235,7 @@ try {
   await writeFile(output, JSON.stringify({
     case: values.case, backend: values.backend, tier: values.tier, strict, revision, dirty, reps, width, height, host, releaseMachine,
     packTransport: storage ? values['pack-stream'] ? 'stream' : 'buffer' : undefined,
-    nativeError, calibration, matched, qualified, stopped, controls: ['a', 'b', 'c', 'd'], noise, validation, replay, margin, verdict, metric, assets, payloadNoHigher,
+    nativeError, calibration, matched, qualificationScope, qualified, stopped, controls: ['a', 'b', 'c', 'd'], noise, validation, replay, margin, verdict, metric, assets, payloadNoHigher,
     godrays: compareShadows ? godrays : undefined,
     releaseGate: releaseMachine && qualified && payloadNoHigher && (glass || extension === 'lights4'
       ? nonRegression : verdict?.verdict === 'win'), shots,

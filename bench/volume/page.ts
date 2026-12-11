@@ -2,6 +2,7 @@ import { createEngine, type Engine, type Scene, type Tier } from '../../src/engi
 import { frames, harness, readCanvas } from '../../examples/lifecycle/harness.ts';
 import { installGpuTimer } from '../harness/gpu-timer.ts';
 import { extend, type Extension } from './extensions.ts';
+import { warmedFrameTiming } from './frame-timing.ts';
 import { coldLoad } from './load.ts';
 import { loadShadowReference, shadowError, SHADOW_FOV } from './shadow-quality.ts';
 import { backdrop, makeField, OCCLUDER, reference, slices, type Workload } from './field.ts';
@@ -84,7 +85,8 @@ async function main(): Promise<void> {
     const effect = await makeGodrays(canvas, config.content, settings);
     const rows = [];
     let best = Number(params.get('density') ?? 8);
-    let gpuMs: number | undefined;
+    let gpuMs: number | undefined, firstFrameMs: number | undefined;
+    let warmed: Awaited<ReturnType<typeof warmedFrameTiming>> | undefined;
     if (quality) {
       let bestError = Infinity;
       for (const density of [0.5, 1, 2, 4, 8, 12, 16, 24, 32, 48, 64]) {
@@ -96,7 +98,10 @@ async function main(): Promise<void> {
       }
     } else {
       effect.density(best);
-      for (let i = 0; i < 10; i++) effect.draw();
+      const first = performance.now();
+      effect.draw();
+      firstFrameMs = performance.now() - first;
+      for (let i = 1; i < 10; i++) effect.draw();
       if (!timer?.available) throw new Error('Godrays needs hardware timestamp support');
       timer.beginWindow();
       let frame = 0;
@@ -110,11 +115,12 @@ async function main(): Promise<void> {
       if (timer.busy.length !== 24) throw new Error(`Godrays reported ${timer.busy.length}/24 GPU timings`);
       const sorted = [...timer.busy].sort((a, b) => a - b);
       gpuMs = (sorted[11] + sorted[12]) * 0.5;
+      warmed = await warmedFrameTiming(() => effect.draw());
     }
     effect.density(best);
     effect.draw();
     harness.stats.volume = { lane, backend, firstLateCompiles: 0, settings, rows, best, targetBytes: effect.targetBytes(), gpuMs,
-      gpuSamples: timer?.busy ?? [] };
+      gpuSamples: timer?.busy ?? [], firstFrameMs, ...warmed };
     harness.ready = true;
     requestAnimationFrame(tick);
     return;
@@ -187,6 +193,8 @@ async function main(): Promise<void> {
   }
   const errors: ReturnType<typeof rgbErrors>[] = [];
   let timings: readonly number[] = [];
+  let firstFrameMs: number | undefined;
+  let warmed: Awaited<ReturnType<typeof warmedFrameTiming>> | undefined;
   if (qualityOnly) {
     for (let phase = 0; phase < field.fields.length; phase++) {
       paint(phase);
@@ -196,7 +204,14 @@ async function main(): Promise<void> {
     }
   } else {
     let warmup = 0;
-    await frames(() => { paint(warmup); return ++warmup < 24; });
+    await frames(() => {
+      if (warmup === 0) {
+        const first = performance.now();
+        paint(warmup);
+        firstFrameMs = performance.now() - first;
+      } else paint(warmup);
+      return ++warmup < 24;
+    });
     if (timer?.available) {
       timer.beginWindow();
       let frame = 0;
@@ -213,6 +228,7 @@ async function main(): Promise<void> {
       timings = await glElapsed(gl, paint);
     }
     if (timings.length !== 24) throw new Error(`expected 24 valid hardware GPU timestamps, found ${timings.length}`);
+    warmed = await warmedFrameTiming(paint);
   }
   const sorted = [...timings].sort((a, b) => a - b);
   harness.stats.volume = {
@@ -222,7 +238,7 @@ async function main(): Promise<void> {
     silhouetteRmse: errors.length ? Math.max(...errors.map(error => error.silhouetteRmse)) : null, errors,
     gpuMs: sorted.length ? (sorted[11] + sorted[12]) * 0.5 : null, gpuSamples: timings,
     passes: timer?.passFrame?.passes.map(pass => ({ label: pass.label, startMs: pass.startMs, endMs: pass.endMs })) ?? [],
-    densityBytesPerFrame: totalDensityBytes / frameNumber, framesWithWrongBytes, firstLateCompiles,
+    densityBytesPerFrame: totalDensityBytes / frameNumber, framesWithWrongBytes, firstLateCompiles, firstFrameMs, ...warmed,
     draws: engine.stats.draws, gpuErrors: engine.stats.gpuErrors, lateCompiles: engine.stats.lateCompiles,
     targetBytes: engine.stats.targetBytes,
   };
