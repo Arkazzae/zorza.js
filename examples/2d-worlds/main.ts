@@ -467,8 +467,10 @@ async function main(): Promise<void> {
       }
       for (let i = stallTicks + manualTicks; i < 27; i++) simulation.advance(step);
       if (craters !== 1 || world.stepCount < 1) throw new Error('the fixed-step shot did not carve a crater');
-      harness.stats.fixedStepExercise = { stallTicks, droppedSeconds, pausedTicks, manualTicks, finalPhysicsTicks: world.stepCount };
-      harness.stats.physicsHash = world.hash();
+      Object.assign(liveStats, {
+        fixedStepExercise: { stallTicks, droppedSeconds, pausedTicks, manualTicks, finalPhysicsTicks: world.stepCount },
+        physicsHash: world.hash(),
+      });
       field.flush();
       drawAim();
     } else {
@@ -487,7 +489,8 @@ async function main(): Promise<void> {
     liveStats.pngBytes = png.size;
     if (artillery) {
       const digest = await crypto.subtle.digest('SHA-256', await png.arrayBuffer());
-      harness.stats.pngSha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      const pngSha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      Object.assign(liveStats, { pngSha256 });
     }
     liveStats.exercise = true;
   }
