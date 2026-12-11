@@ -11,7 +11,7 @@ export function extend(scene: SceneContent, field: Field, extension: Extension, 
     const count = Number(extension.slice(6));
     for (let i = 0; i < count; i++) {
       const col = i % 8, row = Math.floor(i / 8);
-      const position = [(col - 3.5) * 1.1, (row - (Math.ceil(count / 8) - 1) / 2) * 0.62, 1.7] as const;
+      const position = [col - 3.5, (row - (Math.ceil(count / 8) - 1) / 2) * 0.52, 1.7] as const;
       const base = { position, range: 1.6, intensity: 1.8, color: [1, 0.72, 0.42] as const };
       lights.push(i % 2 ? { ...base, kind: 'point' } :
         { ...base, kind: 'spot', direction: [0, 0, -1], outerAngle: 0.41, innerAngle: 0.23 });
