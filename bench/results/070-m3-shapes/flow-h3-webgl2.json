@@ -1,0 +1,539 @@
+{
+  "aaProtocol": "independent-cd",
+  "releaseMachine": false,
+  "diagnosticOnly": false,
+  "case": "shapes-flow",
+  "backend": "webgl2",
+  "revision": "befff6ae9fac7a7154048a04b5edc2a79464b47a",
+  "baselineRevision": "ec9611e1ec3318190520be7695f78928c723dbff",
+  "harnessRevision": "befff6ae9fac7a7154048a04b5edc2a79464b47a",
+  "harnessDirty": false,
+  "runnerSha256": "83c38d48979370d89e8c98fe85a468c54fa9dabb3b7e67781dfe2b250c1f102e",
+  "hash": "89d14734a7a28aea392076f733c2cfae7be8a308316e17ecd916e3ce2af1f12d",
+  "match": "probes",
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=448,252",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "hardware": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+  "pixi": "8.22.0",
+  "pixiSha256": "66257bc46776898bf8c54daaed402ed8f9ac109379c47b2dfa8aa048544d2953",
+  "pixiFilters": null,
+  "strict": false,
+  "stopped": null,
+  "earlierAttempts": [],
+  "platform": "linux",
+  "os": "6.8.0-142-generic",
+  "arch": "x64",
+  "cpu": "AMD Ryzen 9 9900X 12-Core Processor",
+  "reps": 1,
+  "powerLimit": null,
+  "warmedFirstFrame": false,
+  "comparison": [
+    {
+      "metric": "cpuMeanMs",
+      "noise": null,
+      "validation": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 0,
+        "lower": 1,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "replay": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 0,
+        "lower": 1,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "margin": null,
+      "variants": [
+        {
+          "variant": "a",
+          "median": 1.3694444100062053,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "b",
+          "median": 1.4958333174387615,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "c",
+          "median": 2.174999992052714,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "d",
+          "median": 1.9361110660764906,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "retained060",
+          "median": 18.981944428549873,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "pixi",
+          "median": 102.15277780426874,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "canvas2d",
+          "median": 243.8652777539359,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        }
+      ]
+    },
+    {
+      "metric": "frameP99Ms",
+      "noise": null,
+      "validation": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 0,
+        "lower": 0,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "replay": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 0,
+        "lower": 0,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "margin": null,
+      "variants": [
+        {
+          "variant": "a",
+          "median": 16.800000000000182,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "b",
+          "median": 16.800000000000182,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "c",
+          "median": 16.800000000000182,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "d",
+          "median": 16.800000000000182,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "retained060",
+          "median": 33.40000000000009,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "pixi",
+          "median": 133.39999999999964,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "canvas2d",
+          "median": 250.10000000000036,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        }
+      ]
+    },
+    {
+      "metric": "firstFrameMs",
+      "noise": null,
+      "validation": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 1,
+        "lower": 0,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "replay": {
+        "verdict": "incomplete",
+        "pairs": 1,
+        "higher": 1,
+        "lower": 0,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "margin": null,
+      "variants": [
+        {
+          "variant": "a",
+          "median": 22.699999809265137,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "b",
+          "median": 19.699999809265137,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "c",
+          "median": 20.100000381469727,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "d",
+          "median": 20.5,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 0,
+            "lower": 1,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "retained060",
+          "median": 76.30000019073486,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "pixi",
+          "median": 260.30000019073486,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "canvas2d",
+          "median": 253.10000038146973,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        }
+      ]
+    }
+  ],
+  "samples": {
+    "a": [
+      {
+        "mode": "engine",
+        "backend": "webgl2",
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "hash": "89d14734a7a28aea392076f733c2cfae7be8a308316e17ecd916e3ce2af1f12d",
+        "cpuMeanMs": 1.3694444100062053,
+        "cpuP99Ms": 1.9000005722045898,
+        "frameP99Ms": 16.800000000000182,
+        "firstDrawMs": 8.09999942779541,
+        "firstFrameMs": 22.699999809265137,
+        "gpuSamples": 0,
+        "shapes": 111888,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 5370624,
+        "health": {
+          "power": null
+        }
+      }
+    ],
+    "b": [
+      {
+        "mode": "engine",
+        "backend": "webgl2",
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "hash": "89d14734a7a28aea392076f733c2cfae7be8a308316e17ecd916e3ce2af1f12d",
+        "cpuMeanMs": 1.4958333174387615,
+        "cpuP99Ms": 2.6999998092651367,
+        "frameP99Ms": 16.800000000000182,
+        "firstDrawMs": 7.899999618530273,
+        "firstFrameMs": 19.699999809265137,
+        "gpuSamples": 0,
+        "shapes": 111888,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 5370624,
+        "health": {
+          "power": null
+        }
+      }
+    ],
+    "c": [
+      {
+        "mode": "engine",
+        "backend": "webgl2",
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "hash": "89d14734a7a28aea392076f733c2cfae7be8a308316e17ecd916e3ce2af1f12d",
+        "cpuMeanMs": 2.174999992052714,
+        "cpuP99Ms": 3,
+        "frameP99Ms": 16.800000000000182,
+        "firstDrawMs": 8.100000381469727,
+        "firstFrameMs": 20.100000381469727,
+        "gpuSamples": 0,
+        "shapes": 111888,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 5370624,
+        "health": {
+          "power": null
+        }
+      }
+    ],
+    "d": [
+      {
+        "mode": "engine",
+        "backend": "webgl2",
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "hash": "89d14734a7a28aea392076f733c2cfae7be8a308316e17ecd916e3ce2af1f12d",
+        "cpuMeanMs": 1.9361110660764906,
+        "cpuP99Ms": 2.59999942779541,
+        "frameP99Ms": 16.800000000000182,
+        "firstDrawMs": 8.5,
+        "firstFrameMs": 20.5,
+        "gpuSamples": 0,
+        "shapes": 111888,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 5370624,
+        "health": {
+          "power": null
+        }
+      }
+    ],
+    "retained060": [
+      {
+        "mode": "retained060",
+        "backend": "webgl2",
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "hash": "89d14734a7a28aea392076f733c2cfae7be8a308316e17ecd916e3ce2af1f12d",
+        "cpuMeanMs": 18.981944428549873,
+        "cpuP99Ms": 21.600000381469727,
+        "frameP99Ms": 33.40000000000009,
+        "firstDrawMs": 32.30000019073486,
+        "firstFrameMs": 76.30000019073486,
+        "gpuSamples": 0,
+        "shapes": 111888,
+        "lateCompiles": 0,
+        "gpuErrors": 0,
+        "uploadBytes": 18797184,
+        "health": {
+          "power": null
+        }
+      }
+    ],
+    "pixi": [
+      {
+        "mode": "pixi",
+        "backend": "webgl2",
+        "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+        "hash": "89d14734a7a28aea392076f733c2cfae7be8a308316e17ecd916e3ce2af1f12d",
+        "cpuMeanMs": 102.15277780426874,
+        "cpuP99Ms": 138.39999961853027,
+        "frameP99Ms": 133.39999999999964,
+        "firstDrawMs": 211.10000038146973,
+        "firstFrameMs": 260.30000019073486,
+        "gpuSamples": 0,
+        "health": {
+          "power": null
+        }
+      }
+    ],
+    "canvas2d": [
+      {
+        "mode": "canvas2d",
+        "backend": "canvas2d",
+        "glRenderer": null,
+        "hash": "88d3ccd84f6913d294adac1ef79c42e99d7e5267fafc7de4b4b94880d4788c68",
+        "cpuMeanMs": 243.8652777539359,
+        "cpuP99Ms": 245.30000019073486,
+        "frameP99Ms": 250.10000000000036,
+        "firstDrawMs": 252.80000019073486,
+        "firstFrameMs": 253.10000038146973,
+        "gpuSamples": 0,
+        "health": {
+          "power": null
+        }
+      }
+    ]
+  }
+}
