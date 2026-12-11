@@ -1,0 +1,384 @@
+{
+  "aaProtocol": "independent-cd",
+  "case": "data448",
+  "backend": "webgpu",
+  "revision": "e28904c1618a946483e3539ac9bd02460381d3bb",
+  "baselineRevision": "ec9611e1ec3318190520be7695f78928c723dbff",
+  "harnessRevision": "e28904c1618a946483e3539ac9bd02460381d3bb",
+  "harnessDirty": false,
+  "runnerSha256": "dfa63fbca9f97192236d8e11aa2b4a5c929472d346449432542bca82bf456b93",
+  "match": "exact",
+  "glRenderer": null,
+  "pixi": "8.22.0",
+  "pixiSha256": "66257bc46776898bf8c54daaed402ed8f9ac109379c47b2dfa8aa048544d2953",
+  "pixiFilters": null,
+  "strict": true,
+  "stopped": "The machine did not become quiet within 360 s: data448/webgpu/a: other processes use 2.66 CPU cores (XProtectRemediatorPirrit 89E6EBDD-9046-4943-9D0E-1C27CDAF661 0.99, XProtectRemediatorKeySteal 4A90BBF2-5850-403A-8712-D45860528 0.95, WindowServer -daemon 0.38); the GPU is 14 % busy",
+  "earlierAttempts": [],
+  "platform": "darwin",
+  "os": "27.0.0",
+  "arch": "arm64",
+  "cpu": "Apple M5",
+  "reps": 9,
+  "powerLimit": null,
+  "warmedFirstFrame": false,
+  "comparison": [
+    {
+      "metric": "cpuMeanMs",
+      "noise": null,
+      "validation": {
+        "verdict": "incomplete",
+        "pairs": 0,
+        "higher": 0,
+        "lower": 0,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "replay": {
+        "verdict": "incomplete",
+        "pairs": 0,
+        "higher": 0,
+        "lower": 0,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "margin": null,
+      "variants": [
+        {
+          "variant": "a",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "b",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "c",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "d",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "rgba060",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "pixi",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "canvas2d",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        }
+      ]
+    },
+    {
+      "metric": "frameP99Ms",
+      "noise": null,
+      "validation": {
+        "verdict": "incomplete",
+        "pairs": 0,
+        "higher": 0,
+        "lower": 0,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "replay": {
+        "verdict": "incomplete",
+        "pairs": 0,
+        "higher": 0,
+        "lower": 0,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "margin": null,
+      "variants": [
+        {
+          "variant": "a",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "b",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "c",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "d",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "rgba060",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "pixi",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "canvas2d",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        }
+      ]
+    },
+    {
+      "metric": "firstFrameMs",
+      "noise": null,
+      "validation": {
+        "verdict": "incomplete",
+        "pairs": 0,
+        "higher": 0,
+        "lower": 0,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "replay": {
+        "verdict": "incomplete",
+        "pairs": 0,
+        "higher": 0,
+        "lower": 0,
+        "medianRatio": null,
+        "winP": null,
+        "lossP": null
+      },
+      "margin": null,
+      "variants": [
+        {
+          "variant": "a",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "b",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "c",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "d",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "rgba060",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "pixi",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "canvas2d",
+          "median": null,
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 0,
+            "higher": 0,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        }
+      ]
+    }
+  ],
+  "samples": {
+    "a": [],
+    "b": [],
+    "c": [],
+    "d": [],
+    "rgba060": [],
+    "pixi": [],
+    "canvas2d": []
+  }
+}
