@@ -89,12 +89,13 @@ async function main(): Promise<void> {
     let warmed: Awaited<ReturnType<typeof warmedFrameTiming>> | undefined;
     if (quality) {
       let bestError = Infinity;
-      for (const density of [0.5, 1, 2, 4, 8, 12, 16, 24, 32, 48, 64]) {
+      for (const density of [0, 0.125, 0.25, 0.5, 1, 2, 4, 8, 12, 16, 24, 32, 48, 64]) {
         effect.density(density);
-        effect.draw();
+        // GodraysNode updates once per Three.js animation frame.
+        await frames(() => { effect.draw(); return false; });
         const error = shadowError(readCanvas(canvas), quality);
         rows.push({ ...error, density });
-        if (error.rmse < bestError) { bestError = error.rmse; best = density; }
+        if (density > 0 && error.rmse < bestError) { bestError = error.rmse; best = density; }
       }
     } else {
       effect.density(best);
@@ -118,7 +119,7 @@ async function main(): Promise<void> {
       warmed = await warmedFrameTiming(() => effect.draw());
     }
     effect.density(best);
-    effect.draw();
+    await frames(() => { effect.draw(); return false; });
     harness.stats.volume = { lane, backend, firstLateCompiles: 0, settings, rows, best, targetBytes: effect.targetBytes(), gpuMs,
       gpuSamples: timer?.busy ?? [], firstFrameMs, ...warmed };
     harness.ready = true;
