@@ -1,0 +1,204 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "bench/volume/glass-quality/index.html",
+  "mode": "plain",
+  "url": "http://localhost:38221/bench/volume/glass-quality/index.html?backend=webgpu&case=churn",
+  "size": {
+    "width": 301,
+    "height": 195
+  },
+  "dpr": 1,
+  "frames": 1,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=301,195",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "readyMs": 2193,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 1,
+    "p50": 16.7,
+    "p95": 16.7,
+    "p99": 16.7,
+    "max": 16.7,
+    "mean": 16.7,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "stats": {
+    "checksDone": true,
+    "glass": {
+      "backend": "webgpu",
+      "renderer": null,
+      "gpuErrors": 0,
+      "lateCompiles": 0,
+      "rows": [
+        {
+          "width": 288,
+          "height": 192,
+          "prepass": true,
+          "memory": [
+            490608,
+            331790,
+            2949109
+          ]
+        },
+        {
+          "width": 301,
+          "height": 195,
+          "prepass": true,
+          "memory": [
+            490608,
+            331790,
+            3133409
+          ]
+        },
+        {
+          "width": 288,
+          "height": 192,
+          "prepass": true,
+          "memory": [
+            490608,
+            331790,
+            2949109
+          ]
+        },
+        {
+          "width": 288,
+          "height": 192,
+          "prepass": true,
+          "memory": [
+            490608,
+            331790,
+            2949109
+          ]
+        },
+        {
+          "width": 301,
+          "height": 195,
+          "prepass": true,
+          "memory": [
+            490608,
+            331790,
+            3133409
+          ]
+        },
+        {
+          "width": 288,
+          "height": 192,
+          "prepass": true,
+          "memory": [
+            490608,
+            331790,
+            2949109
+          ]
+        },
+        {
+          "width": 288,
+          "height": 192,
+          "prepass": true,
+          "memory": [
+            490608,
+            331790,
+            2949109
+          ]
+        },
+        {
+          "width": 301,
+          "height": 195,
+          "prepass": true,
+          "memory": [
+            490608,
+            331790,
+            3133409
+          ]
+        },
+        {
+          "width": 288,
+          "height": 192,
+          "prepass": true,
+          "memory": [
+            490608,
+            331790,
+            2949109
+          ]
+        }
+      ]
+    },
+    "passed": 15,
+    "failed": 0
+  },
+  "pageFrames": 13,
+  "heap": {
+    "before": {
+      "usedSize": 3167076,
+      "totalSize": 3407872,
+      "embedderHeapUsedSize": 539896,
+      "backingStorageSize": 1929028
+    },
+    "after": {
+      "usedSize": 3166308,
+      "totalSize": 3407872,
+      "embedderHeapUsedSize": 539800,
+      "backingStorageSize": 1929028
+    },
+    "growthBytes": -768,
+    "usedGrowthBytes": -768,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "../run-new/results/quality-churn-webgpu.png",
+    "width": 288,
+    "height": 192,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 288,
+      "height": 192
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 172,
+      "bytes": 1852119,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 172
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": []
+}

@@ -117,3 +117,17 @@ open.
 The follow-up first-moment experiment resolves the linear gradient in
 isolation and worsens two nonlinear profiles. It remains on the diagnostic
 branch. [Image deltas, GPU cost and exact-transport alternatives](depth-moment.md)
+
+## Single-pane depth prepass on h3
+
+The isolated full-resolution prepass used revision `c6348fbb` as its baseline. Its installed tarball SHA-256 was `52685e94c199acb72b2a8c725e12e644d91bd7c027880cef58577e605fc40638`. The table counts assertions for that experimental package on hardware Chrome.
+
+| Fixture | WebGPU | WebGL 2 |
+| --- | --- | --- |
+| Nonuniform density | [18/18](prepass-h3/quality-spatial-webgpu.json) | [18/18](prepass-h3/quality-spatial-webgl2.json) |
+| Moving pane | [11/11](prepass-h3/quality-motion-webgpu.json) | [11/11](prepass-h3/quality-motion-webgl2.json) |
+| Adversarial diagnostics | [13/13](prepass-h3/quality-adversarial-webgpu.json) | [13/13](prepass-h3/quality-adversarial-webgl2.json) |
+| Uniform density | [9/9](prepass-h3/quality-uniform-webgpu.json) | [9/9](prepass-h3/quality-uniform-webgl2.json) |
+| Resize, visibility and destruction | [15/15](prepass-h3/quality-churn-webgpu.json) | [Stopped on ZENRKZV](prepass-h3/quality-churn-webgl2.json) |
+
+The prototype remains on hold. At a 2× march, its depth lookups can miss a fully covered single-column pane. Refraction can also use a depth from another surface. The hardware single-column check and the full cost comparison were interrupted. The isolated runtime remains available on the local review branch identified in the [development handoff](../../../docs/development/status-0.7.0.md).
