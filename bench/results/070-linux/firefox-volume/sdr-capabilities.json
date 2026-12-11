@@ -1,0 +1,141 @@
+{
+  "revision": "c45ed05",
+  "firefox": "161.0.1",
+  "query": "sdr=1&churn=1",
+  "ready": true,
+  "error": null,
+  "frame": 3,
+  "stats": {
+    "checksDone": true,
+    "checks": [
+      {
+        "name": "perspective emission through a homogeneous box",
+        "pass": true,
+        "measured": {
+          "r": 191,
+          "g": 85,
+          "b": 43
+        }
+      },
+      {
+        "name": "perspective opaque pillar blocks volume emission",
+        "pass": true,
+        "measured": {
+          "occluded": "[[0,187,0],[0,187,0],[0,187,0]]"
+        }
+      },
+      {
+        "name": "orthographic emission through a homogeneous box",
+        "pass": true,
+        "measured": {
+          "r": 191,
+          "g": 85,
+          "b": 43
+        }
+      },
+      {
+        "name": "orthographic opaque pillar blocks volume emission",
+        "pass": true,
+        "measured": {
+          "occluded": "[[0,187,0],[0,187,0],[0,187,0]]"
+        }
+      },
+      {
+        "name": "strided region counts only its R8 texels",
+        "pass": true,
+        "measured": {
+          "upload": 12
+        }
+      },
+      {
+        "name": "camera inside the volume",
+        "pass": true,
+        "measured": {
+          "r": 161
+        }
+      },
+      {
+        "name": "volume tier reports composite, shadows, glass and blend capabilities",
+        "pass": true,
+        "measured": {
+          "tier": "medium",
+          "sdr": true,
+          "capabilities": "{\"hdr\":false,\"receiveShadows\":true,\"glass\":false,\"fade\":false,\"beforeBlended\":true}"
+        }
+      },
+      {
+        "name": "volume tier reports composite, shadows, glass and blend capabilities",
+        "pass": true,
+        "measured": {
+          "tier": "medium",
+          "sdr": true,
+          "capabilities": "{\"hdr\":false,\"receiveShadows\":true,\"glass\":false,\"fade\":false,\"beforeBlended\":true}"
+        }
+      },
+      {
+        "name": "destroy releases volume scene targets, textures and buffers",
+        "pass": true,
+        "measured": {
+          "before": "[291448,209001,2064384]",
+          "after": "[291448,209001,2064384]"
+        }
+      },
+      {
+        "name": "volume tier reports composite, shadows, glass and blend capabilities",
+        "pass": true,
+        "measured": {
+          "tier": "medium",
+          "sdr": true,
+          "capabilities": "{\"hdr\":false,\"receiveShadows\":true,\"glass\":false,\"fade\":false,\"beforeBlended\":true}"
+        }
+      },
+      {
+        "name": "destroy releases volume scene targets, textures and buffers",
+        "pass": true,
+        "measured": {
+          "before": "[291448,209001,2064384]",
+          "after": "[291448,209001,2064384]"
+        }
+      },
+      {
+        "name": "volume tier reports composite, shadows, glass and blend capabilities",
+        "pass": true,
+        "measured": {
+          "tier": "medium",
+          "sdr": true,
+          "capabilities": "{\"hdr\":false,\"receiveShadows\":true,\"glass\":false,\"fade\":false,\"beforeBlended\":true}"
+        }
+      },
+      {
+        "name": "destroy releases volume scene targets, textures and buffers",
+        "pass": true,
+        "measured": {
+          "before": "[291448,209001,2064384]",
+          "after": "[291448,209001,2064384]"
+        }
+      },
+      {
+        "name": "zero GPU errors and late compiles",
+        "pass": true,
+        "measured": {
+          "errors": 0,
+          "late": 0
+        }
+      }
+    ],
+    "backend": "webgl2",
+    "tier": "medium",
+    "sdr": true,
+    "volumeCaps": {
+      "hdr": false,
+      "receiveShadows": true,
+      "glass": false,
+      "fade": false,
+      "beforeBlended": true
+    },
+    "passed": 14,
+    "failed": 0
+  },
+  "glRenderer": "llvmpipe, or similar",
+  "floatColorAvailableBeforeMask": true
+}
