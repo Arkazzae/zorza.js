@@ -217,6 +217,18 @@ Milestones 2, 8 and 10 depend on nothing else in this plan and can land at any p
 
 All three examples use the public package. Their art, rules and controls live in example code. Document the minimal imports and frame order beside each, so a game can adopt one feature on its own.
 
+## Additional 0.7.0 scope
+
+| Area | Deliverable in this release | First decision or evidence |
+| --- | --- | --- |
+| [Cheetah Strike](plan-0.7.0-cheetah-strike.md) | Isolated renderer pilot and map inventory | Installed smoke fixture on both backends, depth and FX ordering, hashed opaque geometry inventory. |
+| [Zorza Prism](plan-0.7.0-cluster-lod.md) | Design and source review | A later implementation must beat conventional whole-object LOD at matched visual error on the same map track. |
+| [Diffuse GI](plan-0.7.0-gi.md) | Opt-in candidate implementation and independent acceptance fixture | Verify actual colour transfer, partition leakage and response to change; qualify CPU update cost and GPU receiver cost. |
+| [Gas, liquid dynamics and rendering](plan-0.7.0-fluids.md) | Design and comparison with RFC 21 | A transported density reference, a fixed-step tank and a separate recorded-particle surface test distinguish three different costs. |
+| [Geospatial scenes](plan-0.7.0-geospatial.md) | Coordinate, tile-streaming and atmosphere plan | Prove local precision and tile continuity before adding planetary effects. |
+
+The two new design tracks can be reviewed independently of the GI implementation. Neither introduces a runtime dependency or a new timing requirement for shipping 0.7.0. Any future implementation decision uses correctness on the declared backends and matched-quality performance on M5.
+
 ## Dynamic diffuse global illumination
 
 The 0.7.0 candidate includes an opt-in bounded irradiance grid, a producer of indirect diffuse lighting and receivers on WebGPU and WebGL 2. The GI row covers colour transfer, off-screen sources, occlusion, moving lights or geometry, resource ownership and matched-quality performance on M5. [Implementation plan and release checks](plan-0.7.0-gi.md)
