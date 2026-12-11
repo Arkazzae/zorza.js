@@ -1,6 +1,16 @@
 import { hasIdleGpuTelemetry, linuxDirtyReasons, measureQuietMachine, powerLimits, type LaunchMachine } from './machine.ts';
 
 const QUIET = { foreignCores: 0.5, idleGpu: 10 };
+export const DEFAULT_QUIET_WAIT = 300;
+
+export function parseQuietWait(value?: string): number {
+  if (value === undefined) return DEFAULT_QUIET_WAIT;
+  const seconds = Number(value);
+  if (!value.trim() || !Number.isFinite(seconds * 1000) || seconds < 0) {
+    throw new Error('--quiet-wait expects a nonnegative finite number of seconds');
+  }
+  return seconds;
+}
 
 export interface TimingHealth {
   readonly machine?: LaunchMachine;
@@ -43,7 +53,7 @@ export function cleanTimingLaunch<T extends { health: TimingHealth }>(name: stri
 
 
 /** Wait with Chrome closed so foreign processes can finish before a launch. */
-export async function waitForQuietTiming(name: string, waitSeconds = 300): Promise<void> {
+export async function waitForQuietTiming(name: string, waitSeconds = DEFAULT_QUIET_WAIT): Promise<void> {
   const deadline = performance.now() + waitSeconds * 1000;
   for (;;) {
     const idle = await measureQuietMachine(3, QUIET);
@@ -56,7 +66,7 @@ export async function waitForQuietTiming(name: string, waitSeconds = 300): Promi
 
 /** Apply the postlaunch check only after a quiet opportunity, retrying a dirty launch at most twice. */
 export async function cleanTimingLaunchWhenQuiet<T extends { health: TimingHealth }>(
-  name: string, strict: boolean, launch: () => T, waitSeconds = 300,
+  name: string, strict: boolean, launch: () => T, waitSeconds = DEFAULT_QUIET_WAIT,
 ): Promise<T> {
   if (!strict) return launch();
   for (let retry = 0; ; retry++) {
