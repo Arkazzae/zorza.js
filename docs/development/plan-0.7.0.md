@@ -233,6 +233,8 @@ The two new design tracks can be reviewed independently of the GI implementation
 
 The 0.7.0 candidate includes an opt-in bounded irradiance grid, a producer of indirect diffuse lighting and receivers on WebGPU and WebGL 2. The GI row covers colour transfer, off-screen sources, occlusion, moving lights or geometry, resource ownership and matched-quality performance on M5. [Implementation plan and release checks](plan-0.7.0-gi.md) · [Installed acceptance and pinned comparison commands](../../bench/gi/README.md)
 
+The installed package at `5351772` passed all 13 room checks on each M5 backend and all 22 Mac package checks. On h3 the candidate passed the room checks, including the limited WebGL 2 configuration. Three red-light states exceeded the 0.005 matched-quality tolerance against pinned DDGI. Resolve this difference and repeat the quality comparison before using M5 frame times for a GI release decision. [Installed room and quality results](../../bench/gi/README.md) · [Package and receiver checks](../../bench/results/070-gi-receiver.md)
+
 ## Cheetah Strike and Zorza Prism
 
 The 0.7.0 scope includes an isolated Cheetah Strike renderer pilot and a design plan for Zorza Prism. The pilot inventories opaque map geometry and checks smoke and depth composition. The Prism deliverable for this release is the source review, proposed architecture and criteria for a future experiment. Its implementation and performance qualification belong to a later scope decision. [Cheetah Strike scope](plan-0.7.0-cheetah-strike.md) · [Prism design and references](plan-0.7.0-cluster-lod.md)
