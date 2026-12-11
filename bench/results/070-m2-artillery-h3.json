@@ -1,0 +1,205 @@
+{
+  "controlRevision": "befff6ae9fac7a7154048a04b5edc2a79464b47a",
+  "controlInstrumentation": "Recorded world.hash() before capture and SHA-256 of the PNG blob without changing the prior 27-call schedule.",
+  "candidateRevision": "f932a46056e9c77b3c0d0300edcf37fbc9404f19",
+  "machine": "h3, Linux x86-64, Ryzen 9 9900X, Radeon AI PRO R9700 (RDNA 4, RADV/Vulkan)",
+  "nodeVerification": {
+    "node": "v26.13.0",
+    "typecheck": true,
+    "build": true,
+    "passed": 32,
+    "failed": 0
+  },
+  "runs": {
+    "candidate-webgl2": {
+      "ok": true,
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--autoplay-policy=document-user-activation-required",
+          "--window-size=640,360",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "adapter": {
+        "vendor": "amd",
+        "architecture": "rdna-4",
+        "description": "",
+        "fallback": false
+      },
+      "backend": {
+        "selected": "webgl2"
+      },
+      "stats": {
+        "world": "artillery",
+        "view": "matter",
+        "craters": 1,
+        "gpuErrors": 0,
+        "exercise": true,
+        "physicsSteps": 15,
+        "flowArrows": 0,
+        "pngBytes": 291492,
+        "fixedStepExercise": {
+          "stallTicks": 3,
+          "droppedSeconds": 0.15,
+          "pausedTicks": 0,
+          "manualTicks": 1,
+          "finalPhysicsTicks": 15
+        },
+        "physicsHash": 2185287004,
+        "pngSha256": "3d3efb0edf9ae261c215eac01cb87abd7ecc8d85d6f8436cd95528bc25b2bfa3"
+      },
+      "gpuErrors": {
+        "count": 0,
+        "messages": []
+      },
+      "query": "world=artillery&exercise=1&backend=webgl2",
+      "screenshotSha256": "a8aa043b2cb3af91fcedd0f6e6db13ccdea794f617ab59fccb2cc525b6b9dbe6"
+    },
+    "candidate-webgpu": {
+      "ok": true,
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--autoplay-policy=document-user-activation-required",
+          "--window-size=640,360",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "adapter": {
+        "vendor": "amd",
+        "architecture": "rdna-4",
+        "description": "",
+        "fallback": false
+      },
+      "backend": {
+        "selected": "webgpu"
+      },
+      "stats": {
+        "world": "artillery",
+        "view": "matter",
+        "craters": 1,
+        "gpuErrors": 0,
+        "exercise": true,
+        "physicsSteps": 15,
+        "flowArrows": 0,
+        "pngBytes": 291213,
+        "fixedStepExercise": {
+          "stallTicks": 3,
+          "droppedSeconds": 0.15,
+          "pausedTicks": 0,
+          "manualTicks": 1,
+          "finalPhysicsTicks": 15
+        },
+        "physicsHash": 2185287004,
+        "pngSha256": "161f3f133353535a9229235a90d2c3c8f31988977e2586c2efcacf4d3f5d21ff"
+      },
+      "gpuErrors": {
+        "count": 0,
+        "messages": []
+      },
+      "query": "world=artillery&exercise=1&backend=webgpu",
+      "screenshotSha256": "a4c9b9de5e563f08b012175964e2f3c7123f9dbf792ee9ab20c9cd4201190662"
+    },
+    "control-webgl2": {
+      "ok": true,
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--autoplay-policy=document-user-activation-required",
+          "--window-size=640,360",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "adapter": {
+        "vendor": "amd",
+        "architecture": "rdna-4",
+        "description": "",
+        "fallback": false
+      },
+      "backend": {
+        "selected": "webgl2"
+      },
+      "stats": {
+        "world": "artillery",
+        "view": "matter",
+        "craters": 1,
+        "gpuErrors": 0,
+        "exercise": true,
+        "physicsSteps": 15,
+        "flowArrows": 0,
+        "pngBytes": 291492,
+        "physicsHash": 2185287004,
+        "pngSha256": "3d3efb0edf9ae261c215eac01cb87abd7ecc8d85d6f8436cd95528bc25b2bfa3"
+      },
+      "gpuErrors": {
+        "count": 0,
+        "messages": []
+      },
+      "query": "world=artillery&exercise=1&backend=webgl2",
+      "screenshotSha256": "a8aa043b2cb3af91fcedd0f6e6db13ccdea794f617ab59fccb2cc525b6b9dbe6"
+    },
+    "control-webgpu": {
+      "ok": true,
+      "chrome": {
+        "version": "Chrome/158.0.8127.107",
+        "flags": [
+          "--autoplay-policy=document-user-activation-required",
+          "--window-size=640,360",
+          "--force-device-scale-factor=1",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist"
+        ]
+      },
+      "adapter": {
+        "vendor": "amd",
+        "architecture": "rdna-4",
+        "description": "",
+        "fallback": false
+      },
+      "backend": {
+        "selected": "webgpu"
+      },
+      "stats": {
+        "world": "artillery",
+        "view": "matter",
+        "craters": 1,
+        "gpuErrors": 0,
+        "exercise": true,
+        "physicsSteps": 15,
+        "flowArrows": 0,
+        "pngBytes": 291213,
+        "physicsHash": 2185287004,
+        "pngSha256": "161f3f133353535a9229235a90d2c3c8f31988977e2586c2efcacf4d3f5d21ff"
+      },
+      "gpuErrors": {
+        "count": 0,
+        "messages": []
+      },
+      "query": "world=artillery&exercise=1&backend=webgpu",
+      "screenshotSha256": "a4c9b9de5e563f08b012175964e2f3c7123f9dbf792ee9ab20c9cd4201190662"
+    }
+  }
+}
