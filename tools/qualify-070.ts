@@ -32,7 +32,10 @@ interface Evidence {
 }
 /** `revision` is the HEAD a row ran at, for information: progress follows the measured trees, not HEAD. */
 type Completed = Evidence & { files: Record<string, string>; revision?: string };
-type Progress = { pins: Record<string, unknown>; revisions?: string[]; completed: Record<string, Completed> };
+interface ForeignProcess { command: string; cores: number }
+/** A row --keep-going passed over for want of clean launches. It is never evidence, and the next run retries it. */
+type Blocked = { reason: string; top: ForeignProcess[]; at: string; log?: string; revision?: string };
+type Progress = { pins: Record<string, unknown>; revisions?: string[]; completed: Record<string, Completed>; blocked?: Record<string, Blocked> };
 const sha = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
 const complete = (eligibility: Evidence['eligibility'], verdict: Evidence['verdict']): Evidence =>
   ({ collection: 'complete', eligibility, verdict });
@@ -55,6 +58,35 @@ export function pinChanges(saved: Readonly<Record<string, unknown>> | undefined,
     else out.push(key);
   }
   return out;
+}
+
+/**
+ * Terminal messages of a runner that used up its dirty-launch retries or its quiet wait: the 3D runner's `bench:`
+ * line, an uncaught `Error:`, the feature runner's `Stopped <case>/<backend>:` line or the volume runner's bare message.
+ */
+const QUIET_FAILURE = /^(?:bench: |Error: |Stopped [^:\s]+: )?((?:--strict: )?(?:Timing launch stayed dirty: |the machine did not become quiet within |quiet reference was dirty: |\S.* stayed dirty in \d+ launches: ).*)$/i;
+
+/** The busiest foreign processes a quiet or launch check named, as in "… 0.62 CPU cores (WindowServer 0.31, Code Helper (Renderer) 0.2)". */
+export function foreignProcesses(reason: string): ForeignProcess[] {
+  for (const part of reason.split('; ')) {
+    const at = part.search(/(?:other processes used?|foreign CPU) [\d.]+ (?:CPU )?cores \(/);
+    if (at === -1) continue;
+    const list = part.slice(part.indexOf('(', at) + 1, part.lastIndexOf(')'));
+    return list.split(', ').map(item => /^(.+) (\d+(?:\.\d+)?)$/.exec(item)).filter(match => match !== null)
+      .map(([, command, cores]) => ({ command, cores: Number(cores) }));
+  }
+  return [];
+}
+
+/** Why a row ran out of clean launches or quiet waiting, from its partial report or the end of its log, or null for any other stop. */
+export function qualificationBlock(log: string, report?: { stopped?: unknown }): { reason: string; top: ForeignProcess[] } | null {
+  const lines = [...(typeof report?.stopped === 'string' ? [report.stopped] : []), ...log.split('\n').reverse()];
+  for (const line of lines) {
+    // Indented lines are source excerpts and stack frames, never the message.
+    const reason = QUIET_FAILURE.exec(line.trimEnd())?.[1];
+    if (reason) return { reason, top: foreignProcesses(reason) };
+  }
+  return null;
 }
 
 export function qualificationDisposition(row: QualificationRow, code: number, report: any, queuePins?: Readonly<Record<string, unknown>>): Evidence | null {
@@ -138,7 +170,7 @@ async function main(): Promise<void> {
   const { values } = parseArgs({ options: {
     name: { type: 'string', default: 'm5-070' }, 'baseline-root': { type: 'string' },
     plan: { type: 'boolean' }, 'stop-file': { type: 'string' }, 'quiet-wait': { type: 'string' }, limit: { type: 'string', default: 'Infinity' },
-    rows: { type: 'string' }, kinds: { type: 'string' }, 'ship-set': { type: 'boolean' },
+    rows: { type: 'string' }, kinds: { type: 'string' }, 'ship-set': { type: 'boolean' }, 'keep-going': { type: 'boolean' },
   } });
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(values.name)) throw new Error('Use an alphanumeric run name with hyphens or underscores.');
   const baseline = resolve(values['baseline-root'] ?? 'zorza-0.6.0');
@@ -196,17 +228,20 @@ async function main(): Promise<void> {
         child.once('close', (status) => resolveCode(status ?? 1));
       });
     } finally { closeSync(fd); }
-  }, join(root, 'bench/.runs/qualification.active.lock'), quietWait, values['stop-file'] ? resolve(values['stop-file']) : undefined);
+  }, join(root, 'bench/.runs/qualification.active.lock'), quietWait, values['stop-file'] ? resolve(values['stop-file']) : undefined,
+  { keepGoing: values['keep-going'] });
 }
 
 /**
  * `verify` checks the pinned inputs before each row and returns the checkout's HEAD, which is recorded with the row
- * and checked against a paired stock report, but never pinned.
+ * and checked against a paired stock report, but never pinned. With `keepGoing`, a row that stays dirty or never
+ * sees a quiet machine, or whose merge inputs are missing for that reason, is recorded as blocked and the queue moves on.
  */
 export async function runQualification(
   rows: QualificationRow[], directory: string, pins: Record<string, unknown>, limit: number,
   verify: () => string | void, launch: (args: string[], log: string) => Promise<number>,
   lock = join(directory, 'active.lock'), quietWait = DEFAULT_QUIET_WAIT, stopFile?: string,
+  options: { keepGoing?: boolean } = {},
 ): Promise<void> {
   await mkdir(directory, { recursive: true });
   try {
@@ -232,18 +267,27 @@ export async function runQualification(
     }
     await save();
     const queuePin = createHash('sha256').update(JSON.stringify(pins)).digest('hex');
+    async function block(row: QualificationRow, reason: string, top: ForeignProcess[], revision?: string, log?: string): Promise<void> {
+      (progress.blocked ??= {})[row.id] = { reason, top, at: new Date().toISOString(), ...(log ? { log } : {}), ...(revision ? { revision } : {}) };
+      await save();
+      console.log(`${row.id}: blocked, ${reason}`);
+    }
     let remaining = limit;
     for (const row of rows) {
       if (progress.completed[row.id]) continue;
-      if (remaining-- === 0) break;
+      if (remaining === 0) break;
+      // Checked against the full plan's ids, so a row selection cannot satisfy a merge vacuously.
+      const unmet = qualificationPrerequisites(row).filter(id => progress.completed[id]?.collection !== 'complete');
+      const prerequisite = row.id === 'r1' ? 'The 3D calibration requires every R1 part.' : `${row.id} requires complete rows: ${unmet.join(', ')}.`;
+      if (unmet.length && options.keepGoing) {
+        await block(row, prerequisite, []);
+        continue;
+      }
+      remaining--;
       if (stopFile && existsSync(stopFile)) throw new Error(`Queue paused by ${stopFile}. Remove it to resume.`);
       const revision = verify() || undefined;
       if (revision && !(progress.revisions ??= []).includes(revision)) progress.revisions.push(revision);
-      // Checked against the full plan's ids, so a row selection cannot satisfy a merge vacuously.
-      const unmet = qualificationPrerequisites(row).filter(id => progress.completed[id]?.collection !== 'complete');
-      if (unmet.length) {
-        throw new Error(row.id === 'r1' ? 'The 3D calibration requires every R1 part.' : `${row.id} requires complete rows: ${unmet.join(', ')}.`);
-      }
+      if (unmet.length) throw new Error(prerequisite);
       const attempt = `${new Date().toISOString().replaceAll(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`;
       const log = join(directory, `${row.id}-${attempt}.log`);
       const nested = row.args[0] === 'tools/bench.ts';
@@ -277,8 +321,14 @@ export async function runQualification(
       // A paired stock report must come from the HEAD this row ran at.
       const evidence = qualificationDisposition(row, code, report, revision ? { ...pins, revision } : pins);
       if (!evidence) {
-        throw new Error(`${row.id} stopped before a complete result. See ${log} and rerun the same command to continue.`);
+        // Only a machine that stayed busy passes a row over. A pause, a crash or a failed check still stops the queue.
+        const paused = stopFile !== undefined && existsSync(stopFile);
+        const blocked = options.keepGoing && !paused ? qualificationBlock(await readFile(log, 'utf8').catch(() => ''), report) : null;
+        if (!blocked) throw new Error(`${row.id} stopped before a complete result. See ${log} and rerun the same command to continue.`);
+        await block(row, blocked.reason, blocked.top, revision, log);
+        continue;
       }
+      if (progress.blocked) delete progress.blocked[row.id];
       const files = [row.report];
       if (nested && !row.args.includes('--merge')) files.push(join(dirname(row.report), 'raw/runs.json'));
       if (checkpoint) files.push(checkpoint);
@@ -294,7 +344,8 @@ export async function runQualification(
     }
     const completed = Object.values(progress.completed);
     const count = (verdict: Evidence['verdict']) => completed.filter(row => row.verdict === verdict).length;
-    console.log(`${completed.length}/${rows.length} rows recorded, ${count('pass')} passed, ${count('hold')} held, ${count('review')} for review`);
+    const blocked = Object.keys(progress.blocked ?? {}).filter(id => !progress.completed[id]).length;
+    console.log(`${completed.length}/${rows.length} rows recorded, ${count('pass')} passed, ${count('hold')} held, ${count('review')} for review, ${blocked} blocked`);
   } finally {
     await rm(lock);
   }

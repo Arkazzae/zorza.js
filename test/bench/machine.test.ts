@@ -103,4 +103,8 @@ test('strict launches and quiet waits share one definition of a quiet machine', 
   });
   assert.deepEqual(timingHealthReasons(health(0.5, 10), 'darwin'), []);
   assert.deepEqual(timingHealthReasons(health(0.51, 11), 'darwin'), ['foreign CPU 0.51 cores', 'idle GPU 11% busy']);
+  const top = [{ command: 'WindowServer', cores: 0.31 }, { command: 'Code Helper (Renderer)', cores: 0.2 },
+    { command: 'mds_stores', cores: 0.06 }, { command: 'Finder', cores: 0.05 }];
+  assert.deepEqual(timingHealthReasons({ ...health(0.62, 0), machine: { ...health(0.62, 0).machine, foreignCpu: { cores: 0.62, top } } }, 'darwin'),
+    ['foreign CPU 0.62 cores (WindowServer 0.31, Code Helper (Renderer) 0.2, mds_stores 0.06)']);
 });

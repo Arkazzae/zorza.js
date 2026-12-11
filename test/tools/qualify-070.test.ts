@@ -10,7 +10,7 @@ import {
   estimateLaunches, FEATURE_COMPARATORS, KIND_GROUPS, parseRowSelection, qualificationLaunchArgs, qualificationPrerequisites, qualificationRows,
   selectQualificationRows, SHIP_SET, type QualificationRow,
 } from '../../tools/bench/release-070-plan.ts';
-import { pinChanges, qualificationDisposition, runQualification } from '../../tools/qualify-070.ts';
+import { pinChanges, qualificationBlock, qualificationDisposition, runQualification } from '../../tools/qualify-070.ts';
 
 const pinsFor = (engine = 'engine-1', harness = 'harness-1') => ({ inputs: { engine, harness }, chromeVersion: 'Chrome 158' });
 const ENGINE_TREE = 'engine tree (src, shaders, package.json, package-lock.json)';
@@ -137,6 +137,116 @@ test('a resumed queue keeps the row selection it started with', async () => {
     await run({ shipSet: true });
     await run({ shipSet: true });
     await assert.rejects(() => run({ kinds: 'gate' }), /the row selection \(started with --ship-set, now --kinds gate\)\. Restore/);
+  } finally { await rm(temp, { recursive: true, force: true }); }
+});
+
+test('a stopped row counts as blocked only when the machine stayed busy', () => {
+  const dirty3d = [
+    'bench: DIRTY: other processes used 0.7 CPU cores (WindowServer 0.4)',
+    'bench: --strict: zorza static10k 1920x1080 capped rep 0 stayed dirty in 3 launches: other processes used 0.66 CPU cores ' +
+      '(WindowServer 0.31, Code Helper (Renderer) 0.2, mds_stores 0.05); power: on battery',
+  ].join('\n');
+  assert.deepEqual(qualificationBlock(dirty3d), {
+    reason: '--strict: zorza static10k 1920x1080 capped rep 0 stayed dirty in 3 launches: other processes used 0.66 CPU cores ' +
+      '(WindowServer 0.31, Code Helper (Renderer) 0.2, mds_stores 0.05); power: on battery',
+    top: [{ command: 'WindowServer', cores: 0.31 }, { command: 'Code Helper (Renderer)', cores: 0.2 }, { command: 'mds_stores', cores: 0.05 }],
+  });
+  assert.match(qualificationBlock('bench: --strict: the machine did not become quiet within 300 s: other processes use 0.6 CPU cores ' +
+    '(WindowServer 0.35, Slack Helper 0.2)')!.reason, /^--strict: the machine did not become quiet/);
+  assert.deepEqual(qualificationBlock('bench: --strict: quiet reference was dirty: GPU 14 % busy before the launch')?.top, []);
+  // An uncaught runner error prints the throwing source line before the message.
+  const gate = [
+    'Retrying dirty launch webgpu/safe-area: foreign CPU 0.7 cores (WindowServer 0.5)',
+    'file:///checkout/tools/bench/browser-gate-health.ts:78',
+    '    if (retry >= 2) throw new Error(`Timing launch stayed dirty: ${message}`);',
+    '                    ^',
+    '',
+    'Error: Timing launch stayed dirty: webgpu/safe-area: foreign CPU 0.66 cores (WindowServer 0.4, Code Helper 0.2)',
+    '    at cleanTimingLaunchWhenQuiet (file:///checkout/tools/bench/browser-gate-health.ts:78:31)',
+    '',
+    'Node.js v26.13.0',
+  ].join('\n');
+  assert.deepEqual(qualificationBlock(gate)?.top, [{ command: 'WindowServer', cores: 0.4 }, { command: 'Code Helper', cores: 0.2 }]);
+  // The feature and volume runners keep the message in their partial report, and print it.
+  assert.equal(qualificationBlock('', { stopped: 'The machine did not become quiet within 300 s: hooks/webgpu/a: other processes use 0.9 CPU cores (Xcode 0.9)' })
+    ?.top[0].command, 'Xcode');
+  assert.ok(qualificationBlock('Stopped hooks/webgpu: Timing launch stayed dirty: hooks/webgpu/pixi: idle GPU 30% busy'));
+  assert.ok(qualificationBlock('The machine did not become quiet within 300 s: cloud1080/webgpu/a: the GPU is 40 % busy'));
+  for (const log of [
+    'Error: surface448/webgpu/zorza-a screenshot differs from the reference.',
+    'bench: Stopped at a benchmark repetition boundary',
+    'bench: Stopped while waiting to retry a dirty launch',
+    'Error: Stock comparison checkouts changed during collection.',
+    '    if (retry >= 2) throw new Error(`Timing launch stayed dirty: ${reason}`);',
+  ]) assert.equal(qualificationBlock(log), null, log);
+  assert.equal(qualificationBlock('', { stopped: 'Matched-output fixture differs in pixi' }), null);
+});
+
+test('--keep-going records a busy-machine row as blocked, moves on and retries it on the next run', async t => {
+  const temp = await mkdtemp(join(tmpdir(), 'zorza-qualify-keep-going-'));
+  const lines: string[] = [];
+  t.mock.method(console, 'log', (line: string) => { lines.push(line); });
+  try {
+    const rows: QualificationRow[] = ['busy', 'clean', 'broken'].map(id => ({
+      id, args: ['bench/render2d/run.ts', id], report: join(temp, `${id}.json`), kind: 'capture',
+    }));
+    let busy = true, broken = true;
+    const launched: string[] = [];
+    const run = (keepGoing: boolean) => runQualification(rows, temp, pinsFor(), Infinity, () => 'rev-1', async (args, log) => {
+      const id = args[1];
+      launched.push(id);
+      if (id === 'busy' && busy) {
+        await writeFile(log, 'Error: Timing launch stayed dirty: busy: foreign CPU 0.66 cores (WindowServer 0.4, Code Helper (Renderer) 0.2)\n');
+        return 1;
+      }
+      if (id === 'broken' && broken) {
+        await writeFile(log, 'Error: broken screenshot differs from the reference.\n');
+        return 1;
+      }
+      await writeFile(join(temp, `${id}.json`), '{}');
+      return 0;
+    }, join(temp, 'lock'), 300, undefined, { keepGoing });
+    await assert.rejects(() => run(false), /busy stopped before a complete result/);
+    await assert.rejects(() => run(true), /broken stopped before a complete result/);
+    let progress = JSON.parse(await readFile(join(temp, 'progress.json'), 'utf8'));
+    assert.deepEqual(Object.keys(progress.completed), ['clean']);
+    assert.match(progress.blocked.busy.reason, /^Timing launch stayed dirty: busy: foreign CPU 0.66 cores/);
+    assert.deepEqual(progress.blocked.busy.top, [{ command: 'WindowServer', cores: 0.4 }, { command: 'Code Helper (Renderer)', cores: 0.2 }]);
+    assert.equal(progress.blocked.busy.revision, 'rev-1');
+    broken = false;
+    await run(true);
+    assert.equal(lines.at(-1), '2/3 rows recorded, 0 passed, 0 held, 2 for review, 1 blocked');
+    busy = false;
+    await run(true);
+    progress = JSON.parse(await readFile(join(temp, 'progress.json'), 'utf8'));
+    assert.deepEqual(progress.blocked, {});
+    assert.equal(lines.at(-1), '3/3 rows recorded, 0 passed, 0 held, 3 for review, 0 blocked');
+    assert.deepEqual(launched, ['busy', 'busy', 'clean', 'broken', 'busy', 'broken', 'busy']);
+  } finally { await rm(temp, { recursive: true, force: true }); }
+});
+
+test('--keep-going passes over a merge whose captures are blocked, and a pause still stops the queue', async t => {
+  const temp = await mkdtemp(join(tmpdir(), 'zorza-qualify-keep-going-merge-'));
+  t.mock.method(console, 'log', () => {});
+  try {
+    const capture: QualificationRow = { id: 'r1-static10k', kind: 'capture', args: ['tools/bench.ts', '--scenes', 'static10k'],
+      report: join(temp, 'r1-static10k', 'report.json') };
+    const merge: QualificationRow = { id: 'r1', kind: 'calibration', args: ['tools/bench.ts', '--merge', 'r1-static10k'],
+      report: join(temp, 'r1', 'report.json') };
+    const stop = join(temp, 'stop');
+    const launched: string[] = [];
+    const run = (directory: string, pause = false) => runQualification([capture, merge], directory, pinsFor(), Infinity, () => {}, async (args, log) => {
+      launched.push(args.includes('--merge') ? 'r1' : 'r1-static10k');
+      await writeFile(log, 'bench: --strict: the machine did not become quiet within 300 s: other processes use 0.8 CPU cores (WindowServer 0.5, Slack 0.3)\n');
+      if (pause) await writeFile(stop, '');
+      return 2;
+    }, join(directory, 'lock'), 300, stop, { keepGoing: true });
+    await run(join(temp, 'queue'));
+    const progress = JSON.parse(await readFile(join(temp, 'queue', 'progress.json'), 'utf8'));
+    assert.deepEqual(launched, ['r1-static10k']);
+    assert.deepEqual(progress.blocked['r1-static10k'].top, [{ command: 'WindowServer', cores: 0.5 }, { command: 'Slack', cores: 0.3 }]);
+    assert.deepEqual(progress.blocked.r1, { reason: 'The 3D calibration requires every R1 part.', top: [], at: progress.blocked.r1.at });
+    await assert.rejects(() => run(join(temp, 'paused'), true), /r1-static10k stopped before a complete result/);
   } finally { await rm(temp, { recursive: true, force: true }); }
 });
 

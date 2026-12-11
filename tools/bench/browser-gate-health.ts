@@ -26,7 +26,11 @@ export function timingHealthReasons(health: TimingHealth, platform = process.pla
   if (power) out.push(power);
   const foreignCores = machine?.foreignCpu?.cores ?? NaN;
   if (!Number.isFinite(foreignCores) || foreignCores < 0) out.push('missing machine telemetry');
-  else if (foreignCores > QUIET_LIMITS.foreignCores) out.push(`foreign CPU ${foreignCores} cores`);
+  else if (foreignCores > QUIET_LIMITS.foreignCores) {
+    // Name the busiest processes as the 3D runner and the quiet wait do, so a stopped queue row can record them.
+    const top = machine?.foreignCpu?.top.slice(0, 3).map(process => `${process.command} ${process.cores}`).join(', ');
+    out.push(`foreign CPU ${foreignCores} cores${top ? ` (${top})` : ''}`);
+  }
   if (platform === 'darwin' && !hasIdleGpuTelemetry(machine?.idleGpuPercent)) out.push('missing idle GPU telemetry');
   else if (machine?.idleGpuPercent != null && machine.idleGpuPercent > QUIET_LIMITS.idleGpu) out.push(`idle GPU ${machine.idleGpuPercent}% busy`);
   if (machine?.linux) out.push(...linuxDirtyReasons(machine.linux));
