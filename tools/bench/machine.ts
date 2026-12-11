@@ -268,6 +268,7 @@ interface ProcTimes { at: number; procs: Map<number, { sec: number; command: str
 export function procTimes(): ProcTimes {
   const ps = spawnSync('ps', ['-A', '-o', 'pid=,time=,command='], { encoding: 'utf8' });
   const procs = new Map<number, { sec: number; command: string }>();
+  if (ps.status !== 0) return { at: performance.now(), procs };
   for (const line of (ps.stdout ?? '').split('\n')) {
     const m = /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line);
     if (!m) continue;
@@ -295,6 +296,7 @@ const isOurs = (pid: number, command: string, profile: string): boolean => pid =
 /** Average CPU cores other processes used between two snapshots, with the busiest of them. */
 export function foreignCpu(a: ProcTimes, b: ProcTimes, profile: string): { cores: number; top: { command: string; cores: number }[] } {
   const wall = (b.at - a.at) / 1000;
+  if (!a.procs.size || !b.procs.size || !(wall > 0)) return { cores: NaN, top: [] };
   const list: { command: string; cores: number }[] = [];
   let total = 0;
   for (const [pid, p] of b.procs) {
@@ -324,6 +326,15 @@ export async function idleGpuSample(): Promise<number | null> {
   return v.length ? median(v) : null;
 }
 
+export function hasIdleGpuTelemetry(idleGpu: number | null | undefined): boolean {
+  return typeof idleGpu === 'number' && Number.isFinite(idleGpu) && idleGpu >= 0 && idleGpu <= 100;
+}
+
+/** Require measured load readings from both Mac counters used for the release gate. */
+export function hasMacLoadTelemetry(idleGpu: number | null | undefined, foreignCores: number | undefined): boolean {
+  return hasIdleGpuTelemetry(idleGpu) && Number.isFinite(foreignCores) && (foreignCores ?? -1) >= 0;
+}
+
 /** Sample a closed-browser interval so the strict runners can wait out foreign load. */
 export async function measureQuietMachine(seconds: number, threshold: { foreignCores: number; idleGpu: number }) {
   const started = procTimes();
@@ -334,6 +345,9 @@ export async function measureQuietMachine(seconds: number, threshold: { foreignC
   const telemetry = await linux?.finish();
   const limits = powerLimits();
   const reasons: string[] = [];
+  if (process.platform === 'darwin' && !hasMacLoadTelemetry(idleGpu, cpu.cores)) {
+    reasons.push('missing Mac idle GPU or foreign CPU telemetry');
+  }
   if (cpu.cores > threshold.foreignCores) {
     const busiest = cpu.top.slice(0, 3).map(process => `${process.command} ${process.cores}`).join(', ');
     reasons.push(`other processes use ${cpu.cores} CPU cores (${busiest})`);
@@ -345,6 +359,7 @@ export async function measureQuietMachine(seconds: number, threshold: { foreignC
 }
 
 export interface LaunchMachine {
+  platform?: NodeJS.Platform;
   idleGpuPercent: number | null;
   limits: string | null;
   foreignCpu?: ReturnType<typeof foreignCpu>;
@@ -358,7 +373,7 @@ export function trackMachine(referenceSmMHz?: SmClocks): {
   mark(phase: ProbePhase): void;
   finish(profile?: string): Promise<void>;
 } {
-  const data: LaunchMachine = { idleGpuPercent: null, limits: null };
+  const data: LaunchMachine = { platform: process.platform, idleGpuPercent: null, limits: null };
   let t0: ProcTimes | undefined;
   let linux: ReturnType<typeof startLinuxProbe> | undefined;
   return {

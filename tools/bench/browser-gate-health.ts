@@ -1,4 +1,4 @@
-import { linuxDirtyReasons, measureQuietMachine, powerLimits, type LaunchMachine } from './machine.ts';
+import { hasIdleGpuTelemetry, linuxDirtyReasons, measureQuietMachine, powerLimits, type LaunchMachine } from './machine.ts';
 
 const QUIET = { foreignCores: 0.5, idleGpu: 10 };
 
@@ -15,9 +15,10 @@ export function timingHealthReasons(health: TimingHealth): string[] {
   const { machine, power } = health;
   const out: string[] = [];
   if (power) out.push(power);
-  if (!machine?.foreignCpu) out.push('missing machine telemetry');
-  else if (machine.foreignCpu.cores > QUIET.foreignCores) out.push(`foreign CPU ${machine.foreignCpu.cores} cores`);
-  if (process.platform === 'darwin' && !Number.isFinite(machine?.idleGpuPercent ?? NaN)) out.push('missing idle GPU telemetry');
+  const foreignCores = machine?.foreignCpu?.cores ?? NaN;
+  if (!Number.isFinite(foreignCores) || foreignCores < 0) out.push('missing machine telemetry');
+  else if (foreignCores > QUIET.foreignCores) out.push(`foreign CPU ${foreignCores} cores`);
+  if (process.platform === 'darwin' && !hasIdleGpuTelemetry(machine?.idleGpuPercent)) out.push('missing idle GPU telemetry');
   else if (machine?.idleGpuPercent != null && machine.idleGpuPercent > QUIET.idleGpu) out.push(`idle GPU ${machine.idleGpuPercent}% busy`);
   if (machine?.linux) out.push(...linuxDirtyReasons(machine.linux));
   return out;
