@@ -27,7 +27,7 @@ const demos = fallback ? [bloomFallback] : [
   { id: 'surfaces', page: '2d-worlds', params: { fixture: '1' }, size: '640x360' },
   { id: 'shapes', page: '2d-shape-check', params: {}, size: '448x224' },
   { id: 'bloom', page: '2d-bloom-check', params: {}, size: '448x224' },
-  { id: 'weather', page: 'weather-map', params: {}, size: '960x600' },
+  { id: 'weather', page: 'weather-map', params: { exercise: '1' }, size: '960x600' },
 ] as const;
 const publicImports = {
   '../../src/engine.js': 'zorzajs',

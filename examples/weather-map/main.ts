@@ -249,7 +249,10 @@ async function main(): Promise<void> {
     harness.stats.projection = camera.projection;
     harness.frame = engine.stats.frame;
     if (!exercise || engine.stats.frame >= 18) {
-      if (exercise && (maximumError > 0.25 || !pickedHouse)) fail('weather selection or safe-area probe failed');
+      if (exercise) {
+        harness.stats.exercise = maximumError <= 0.25 && pickedHouse;
+        if (!harness.stats.exercise) fail('weather selection or safe-area probe failed');
+      }
       harness.ready = true;
     }
   });
