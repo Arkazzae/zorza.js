@@ -112,3 +112,5 @@ In one same-session h3 WebGPU diagnostic with independently installed tarballs, 
 | Worst first-frame service | 15.7 | 11.8 | 4.1 |
 
 DDGI still completed the fenced workload 156 ms sooner and delivered its slowest first response frame 7.7 ms sooner. The Linux diagnostic is a single matched comparison. The M5 qualification remains open.
+
+The installed optimized package at `a35ef1f` also passed all 13 room checks at 512 rays per probe on the M5, separately on WebGPU and WebGL 2. Both runs reported zero GPU errors and zero late compiles. These functional runs collected no paired performance verdict. [M5 WebGPU](../results/070-gi-room/mac-512-webgpu.json) · [M5 WebGL 2](../results/070-gi-room/mac-512-webgl2.json)
