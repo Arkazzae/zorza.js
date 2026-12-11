@@ -1,0 +1,120 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "bench/render2d/workloads/index.html",
+  "mode": "plain",
+  "url": "http://localhost:36935/bench/render2d/workloads/index.html?backend=webgpu&timings=engine&fixture=shapes-flow&width=448&height=252",
+  "size": {
+    "width": 448,
+    "height": 252
+  },
+  "dpr": 1,
+  "frames": 1,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=448,252",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "readyMs": 3446,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 1,
+    "p50": 16.6,
+    "p95": 16.6,
+    "p99": 16.6,
+    "max": 16.6,
+    "mean": 16.6,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "stats": {
+    "checksDone": false,
+    "workload": {
+      "mode": "engine",
+      "backend": "webgpu",
+      "glRenderer": null,
+      "hash": "89d14734a7a28aea392076f733c2cfae7be8a308316e17ecd916e3ce2af1f12d",
+      "cpuMeanMs": 2.0305555396609836,
+      "cpuP99Ms": 2.40000057220459,
+      "frameP99Ms": 16.799999999999727,
+      "firstDrawMs": 8.5,
+      "firstFrameMs": 34.60000038146973,
+      "gpuSamples": 0,
+      "shapes": 111888,
+      "lateCompiles": 0,
+      "gpuErrors": 0,
+      "uploadBytes": 5370624
+    }
+  },
+  "pageFrames": 12,
+  "heap": {
+    "before": {
+      "usedSize": 913964,
+      "totalSize": 2097152,
+      "embedderHeapUsedSize": 474800,
+      "backingStorageSize": 7882297
+    },
+    "after": {
+      "usedSize": 912848,
+      "totalSize": 1835008,
+      "embedderHeapUsedSize": 371904,
+      "backingStorageSize": 7882297
+    },
+    "growthBytes": -1116,
+    "usedGrowthBytes": -1116,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "../webgpu/flow/after.png",
+    "width": 448,
+    "height": 252,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 448,
+      "height": 252
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 39,
+      "bytes": 260619,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 39
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": []
+}
