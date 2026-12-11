@@ -209,18 +209,28 @@ function dirtyReasons(r: Run, best: Best, strict = Boolean(r.strictReference), m
 
 /** Wait with Chrome closed so background work can finish before calibration or retry. */
 async function waitForQuiet(seconds: number, sampleSeconds: number, note: (message: string) => void,
-  checkStop?: () => void,
+  checkStop?: () => void, sample = measureQuietMachine,
 ): Promise<Awaited<ReturnType<typeof measureQuietMachine>>> {
   const deadline = performance.now() + seconds * 1000;
   for (;;) {
     checkStop?.();
-    const state = await measureQuietMachine(sampleSeconds, CLEAN);
+    const state = await sample(sampleSeconds, CLEAN);
     checkStop?.();
     if (state.quiet) return state;
     const reason = state.reasons.join('; ');
     if (performance.now() >= deadline) throw new StopRun(`--strict: the machine did not become quiet within ${seconds} s: ${reason}`);
     note(`waiting for quiet: ${reason}`);
   }
+}
+
+/** Leave a rejected cell in the raw record if stopped before its replacement can run. */
+export async function waitForDirtyRetry(run: Run, seconds: number, note: (message: string) => void,
+  stopFile?: string, sample = measureQuietMachine,
+): Promise<void> {
+  await waitForQuiet(seconds, 5, note, stopFile ? () => {
+    if (existsSync(stopFile)) throw new StopRun('Stopped while waiting to retry a dirty launch');
+  } : undefined, sample);
+  run.superseded = true;
 }
 
 // ---------------------------------------------------------------------------
@@ -1670,8 +1680,7 @@ async function main(): Promise<void> {
       if (values.strict) {
         // Strict: never keep a dirty figure. Wait for quiet, then measure the cell again.
         if (tries >= requeueBudget + 1) throw new StopRun(`--strict: ${label} stayed dirty in ${tries + 1} launches: ${dirty.join('; ')}`);
-        await waitForQuiet(quietWait, 5, note);
-        r.superseded = true;
+        await waitForDirtyRetry(r, quietWait, note, values['stop-file']);
         total++;
         continue;
       }
