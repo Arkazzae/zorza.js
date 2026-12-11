@@ -21,14 +21,14 @@ export function readTimingHealth(machine: LaunchMachine | undefined, before: str
   return { machine, power: before ?? machine?.limits ?? powerLimits() };
 }
 
-export function timingHealthReasons(health: TimingHealth): string[] {
+export function timingHealthReasons(health: TimingHealth, platform = process.platform): string[] {
   const { machine, power } = health;
   const out: string[] = [];
   if (power) out.push(power);
   const foreignCores = machine?.foreignCpu?.cores ?? NaN;
   if (!Number.isFinite(foreignCores) || foreignCores < 0) out.push('missing machine telemetry');
   else if (foreignCores > QUIET.foreignCores) out.push(`foreign CPU ${foreignCores} cores`);
-  if (process.platform === 'darwin' && !hasIdleGpuTelemetry(machine?.idleGpuPercent)) out.push('missing idle GPU telemetry');
+  if (platform === 'darwin' && !hasIdleGpuTelemetry(machine?.idleGpuPercent)) out.push('missing idle GPU telemetry');
   else if (machine?.idleGpuPercent != null && machine.idleGpuPercent > QUIET.idleGpu) out.push(`idle GPU ${machine.idleGpuPercent}% busy`);
   if (machine?.linux) out.push(...linuxDirtyReasons(machine.linux));
   return out;

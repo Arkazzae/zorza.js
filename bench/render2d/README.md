@@ -52,3 +52,18 @@ The feature runner measures 72 capped frames per fresh launch after 24 warm-up f
 - The bloom cases use the same emission ramp and board at 448 × 252 and 896 × 504. PixiJS 8.22.0 uses `AdvancedBloomFilter` from pixi-filters 6.1.5. Its scale is calibrated to match the native increase in mean display luma in the unlit band around the board, within 0.5 channel units or 5% of the gain. The runner reports GPU busy time on WebGPU and elapsed GPU time on WebGL 2, with separate 24-sample windows for bloom enabled and disabled. Reports preserve the raw samples, WebGPU pass labels and the observed difference between median GPU costs. The comparison uses the full enabled draw so it includes the bloom path's scene rendering overhead. It checks the extra native target bytes against the PixiJS filter's recorded pooled color allocations. The first PixiJS frame is calibrated before timing, so interpret its first-use figure in that context.
 
 The feature runner (`bench/render2d/features.ts`) labels its independent-control reports `aaProtocol: "independent-cd"`. It uses A/B for calibration and C/D for validation and nine-group replay. A strict Mac launch requires idle GPU telemetry in addition to the CPU, thermal and power checks. Resume accepts only saved launches that satisfy the same protocol and checks. Earlier Linux reports with three controls used A/B and A/C, and retain their original supplementary results.
+
+## Archive and review feature decisions
+
+The standalone evaluator reads existing feature JSON files. It does not launch Chrome or modify the qualification queue. Use the queue output directory or list explicit artifacts. Passing the full candidate commit ID checks that all supplied timing rows measure the intended candidate.
+
+```sh
+node bench/render2d/decide-features.ts \
+  --queue bench/.runs/m5-070/qualification \
+  --revision "$(git rev-parse HEAD)" --out /tmp/070-2d-decisions.json
+node bench/render2d/decide-features.ts bench/results/070-2d-data448-h3.json
+```
+
+The report enumerates all 28 cases and backends. It records the input SHA-256, selected comparator, timing samples, recomputed A/A results, and the per-requirement decision. `timingStatus` summarizes the specified timing comparisons. The row `status` also includes the applicable timing constraints and evidence still needed for a release decision. A captured timing win never resolves a separate allocation or acceptance check.
+
+The evaluator uses the nine-pair sign gate and validated independent A/A margin for wins. For no regression it checks the paired median against the existing reciprocal margin. Linux and diagnostic evidence stays supplementary. Older captures without independent C/D produce incomplete decisions even if their historical summary reports a win. Overall capture-run p99 remains available for review because it does not isolate the frames surrounding capture. Packaged Pyre, zero allocations and feature-off parity retain their separate evidence. A valid JSON report can include held or failed rows. The command's exit status describes evaluation and input validity.
