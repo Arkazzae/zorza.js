@@ -1,0 +1,15 @@
+{
+  "prepared": {
+    "revision": "3b0c44ee2ad24b514eb26f47e885dd662d7035ee",
+    "ddgi": "fd25b5a5f33990a3d883a68f2299e880760134a0",
+    "three": "0.187.0"
+  },
+  "build": {
+    "zorza": "2ff73852e127796326ef062734bf6f52efb9f1c19fa5f5549354f183fedf17aa",
+    "ddgi": "d20d37cffb72df2f5285e5287abd77ba14a6f673f2324ec960392709da7909ab"
+  },
+  "tarball": {
+    "filename": "zorzajs-0.7.0-dev.tgz",
+    "sha256": "07bdef6192b99ae045c0465cdd6f374f24ccd328fceeec3dc39137fae0cccf48"
+  }
+}

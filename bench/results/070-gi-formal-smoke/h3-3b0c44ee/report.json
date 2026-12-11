@@ -1,0 +1,21 @@
+{
+  "revision": "3b0c44ee2ad24b514eb26f47e885dd662d7035ee",
+  "prepared": {
+    "revision": "3b0c44ee2ad24b514eb26f47e885dd662d7035ee",
+    "ddgi": "fd25b5a5f33990a3d883a68f2299e880760134a0",
+    "three": "0.187.0"
+  },
+  "strict": false,
+  "rays": 512,
+  "platform": "linux",
+  "host": "ubuntu-llm",
+  "os": "6.8.0-142-generic",
+  "cpu": "AMD Ryzen 9 9900X 12-Core Processor",
+  "build": {
+    "zorza": "2ff73852e127796326ef062734bf6f52efb9f1c19fa5f5549354f183fedf17aa",
+    "ddgi": "d20d37cffb72df2f5285e5287abd77ba14a6f673f2324ec960392709da7909ab"
+  },
+  "acceptedPairs": 1,
+  "stopped": null,
+  "decision": null
+}

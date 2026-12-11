@@ -1,0 +1,2150 @@
+{
+  "ok": true,
+  "error": null,
+  "page": "bench/gi/index.html",
+  "mode": "plain",
+  "url": "http://localhost:65122/bench/gi/index.html?backend=webgl2&mode=gi&timings=1&rays=512",
+  "size": {
+    "width": 384,
+    "height": 288
+  },
+  "dpr": 1,
+  "frames": 1,
+  "chrome": {
+    "version": "Chrome/158.0.8127.36",
+    "flags": [
+      "--headless=new",
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=384,288",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio"
+    ]
+  },
+  "readyMs": 3875,
+  "devicePixelRatio": 1,
+  "adapter": {
+    "vendor": "apple",
+    "architecture": "metal-3",
+    "description": "",
+    "fallback": false
+  },
+  "frameIntervalMs": {
+    "count": 1,
+    "p50": 16.6,
+    "p95": 16.6,
+    "p99": 16.6,
+    "max": 16.6,
+    "mean": 16.6,
+    "note": "interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)"
+  },
+  "stats": {
+    "checksDone": true,
+    "gi": {
+      "backend": "webgl2",
+      "refs": [
+        [
+          {
+            "direct": 0,
+            "bounce": [
+              0.057559300883716746,
+              0.0031587421216673827,
+              0.001754856734259657
+            ]
+          },
+          {
+            "direct": 0,
+            "bounce": [
+              0.01773566035964967,
+              0.0009732984343710186,
+              0.0005407213524283436
+            ]
+          }
+        ],
+        [
+          {
+            "direct": 0,
+            "bounce": [
+              0.057559300883716746,
+              0.0031587421216673827,
+              0.001754856734259657
+            ]
+          },
+          {
+            "direct": 0,
+            "bounce": [
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        [
+          {
+            "direct": 0,
+            "bounce": [
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "direct": 0,
+            "bounce": [
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        [
+          {
+            "direct": 0,
+            "bounce": [
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "direct": 0,
+            "bounce": [
+              0.001754856734259657,
+              0.004562627509075108,
+              0.057559300883716746
+            ]
+          }
+        ],
+        [
+          {
+            "direct": 0,
+            "bounce": [
+              0.0005407213524283436,
+              0.0014058755163136934,
+              0.01773566035964967
+            ]
+          },
+          {
+            "direct": 0,
+            "bounce": [
+              0.001754856734259657,
+              0.004562627509075108,
+              0.057559300883716746
+            ]
+          }
+        ],
+        [
+          {
+            "direct": 0,
+            "bounce": [
+              0.057559300883716746,
+              0.0031587421216673827,
+              0.001754856734259657
+            ]
+          },
+          {
+            "direct": 0,
+            "bounce": [
+              0.01773566035964967,
+              0.0009732984343710186,
+              0.0005407213524283436
+            ]
+          }
+        ]
+      ],
+      "direct": [
+        {
+          "name": "red open",
+          "rgb": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "controls": {
+            "baked": [
+              158,
+              158,
+              158
+            ],
+            "unlit": [
+              215,
+              215,
+              215
+            ],
+            "metallic": [
+              0,
+              0,
+              0
+            ],
+            "outside": [
+              0,
+              0,
+              0
+            ]
+          },
+          "hash": "4d64df5abc782115f3065b7ade46b7c3c34488652e600b841890e6c3319d8114",
+          "memory": {
+            "targets": 8290304,
+            "textures": 208904,
+            "buffers": 324336
+          },
+          "draws": 7,
+          "pipelines": 3
+        },
+        {
+          "name": "red partition",
+          "rgb": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "controls": {
+            "baked": [
+              158,
+              158,
+              158
+            ],
+            "unlit": [
+              215,
+              215,
+              215
+            ],
+            "metallic": [
+              0,
+              0,
+              0
+            ],
+            "outside": [
+              0,
+              0,
+              0
+            ]
+          },
+          "hash": "4d64df5abc782115f3065b7ade46b7c3c34488652e600b841890e6c3319d8114",
+          "memory": {
+            "targets": 8290304,
+            "textures": 208904,
+            "buffers": 324336
+          },
+          "draws": 8,
+          "pipelines": 3
+        },
+        {
+          "name": "red shutter",
+          "rgb": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "controls": {
+            "baked": [
+              158,
+              158,
+              158
+            ],
+            "unlit": [
+              215,
+              215,
+              215
+            ],
+            "metallic": [
+              0,
+              0,
+              0
+            ],
+            "outside": [
+              0,
+              0,
+              0
+            ]
+          },
+          "hash": "8f79dfa3bea1e3e01638f2ff0c1f983ebcf22df0d6d5a060a5843669dcec6ba1",
+          "memory": {
+            "targets": 8290304,
+            "textures": 208904,
+            "buffers": 324336
+          },
+          "draws": 9,
+          "pipelines": 3
+        },
+        {
+          "name": "blue partition",
+          "rgb": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "controls": {
+            "baked": [
+              158,
+              158,
+              158
+            ],
+            "unlit": [
+              215,
+              215,
+              215
+            ],
+            "metallic": [
+              0,
+              0,
+              0
+            ],
+            "outside": [
+              0,
+              0,
+              0
+            ]
+          },
+          "hash": "3f2a6aa89f2fea642be5ddd07c0bb4ceb3d2985b55a39da1f0049f54ce24535e",
+          "memory": {
+            "targets": 8290304,
+            "textures": 208904,
+            "buffers": 324336
+          },
+          "draws": 8,
+          "pipelines": 3
+        },
+        {
+          "name": "blue open",
+          "rgb": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "controls": {
+            "baked": [
+              158,
+              158,
+              158
+            ],
+            "unlit": [
+              215,
+              215,
+              215
+            ],
+            "metallic": [
+              0,
+              0,
+              0
+            ],
+            "outside": [
+              0,
+              0,
+              0
+            ]
+          },
+          "hash": "3f2a6aa89f2fea642be5ddd07c0bb4ceb3d2985b55a39da1f0049f54ce24535e",
+          "memory": {
+            "targets": 8290304,
+            "textures": 208904,
+            "buffers": 324336
+          },
+          "draws": 7,
+          "pipelines": 3
+        },
+        {
+          "name": "red restored",
+          "rgb": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "controls": {
+            "baked": [
+              158,
+              158,
+              158
+            ],
+            "unlit": [
+              215,
+              215,
+              215
+            ],
+            "metallic": [
+              0,
+              0,
+              0
+            ],
+            "outside": [
+              0,
+              0,
+              0
+            ]
+          },
+          "hash": "4d64df5abc782115f3065b7ade46b7c3c34488652e600b841890e6c3319d8114",
+          "memory": {
+            "targets": 8290304,
+            "textures": 208904,
+            "buffers": 324336
+          },
+          "draws": 7,
+          "pipelines": 3
+        }
+      ],
+      "perf": {
+        "direct": {
+          "cpuMedianMs": 0.20000004768371582,
+          "frameP99Ms": 16.800000000000068,
+          "gpuMedianMs": 0.36325,
+          "gpuSamples": 60
+        },
+        "gi": {
+          "cpuMedianMs": 0.20000004768371582,
+          "frameP99Ms": 16.799999999999727,
+          "gpuMedianMs": 0.538791,
+          "gpuSamples": 60
+        }
+      },
+      "caps": {
+        "supported": true,
+        "probes": 702,
+        "visibility": true,
+        "residentBytes": 90112,
+        "uploadBytes": 718912
+      },
+      "coldBuildMs": 65.39999997615814,
+      "rays": 512,
+      "size": [
+        13,
+        6,
+        9
+      ],
+      "updateBudget": 72,
+      "outcomes": [
+        {
+          "name": "red open",
+          "rgb": [
+            [
+              67.92,
+              10.28,
+              6
+            ],
+            [
+              34.56,
+              3,
+              2
+            ]
+          ],
+          "controls": {
+            "baked": [
+              158,
+              158,
+              158
+            ],
+            "unlit": [
+              215,
+              215,
+              215
+            ],
+            "metallic": [
+              0,
+              0,
+              0
+            ],
+            "outside": [
+              0,
+              0,
+              0
+            ]
+          },
+          "expected": [
+            [
+              0.057559300883716746,
+              0.0031587421216673827,
+              0.001754856734259657
+            ],
+            [
+              0.01773566035964967,
+              0.0009732984343710186,
+              0.0005407213524283436
+            ]
+          ],
+          "observedIndirect": [
+            [
+              0.05767021450887852,
+              0.0031202573908820494,
+              0.001821161901293025
+            ],
+            [
+              0.01644761610489114,
+              0.0009105809506465125,
+              0.000607053967097675
+            ]
+          ],
+          "error": 0.0005300268519417256,
+          "updateWallMs": 0,
+          "frames": 0,
+          "firstResponseFrame": 0,
+          "settledFrame": 0,
+          "steps": [],
+          "caps": {
+            "supported": true,
+            "probes": 702,
+            "visibility": true,
+            "residentBytes": 90112,
+            "uploadBytes": 718912
+          },
+          "memory": {
+            "targets": 10387456,
+            "textures": 221200,
+            "buffers": 735024
+          }
+        },
+        {
+          "name": "red partition",
+          "rgb": [
+            [
+              67.92,
+              10.28,
+              6
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "controls": {
+            "baked": [
+              158,
+              158,
+              158
+            ],
+            "unlit": [
+              215,
+              215,
+              215
+            ],
+            "metallic": [
+              0,
+              0,
+              0
+            ],
+            "outside": [
+              0,
+              0,
+              0
+            ]
+          },
+          "expected": [
+            [
+              0.057559300883716746,
+              0.0031587421216673827,
+              0.001754856734259657
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "observedIndirect": [
+            [
+              0.05767021450887852,
+              0.0031202573908820494,
+              0.001821161901293025
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "error": 0.00005504434867369654,
+          "updateWallMs": 163.60000002384186,
+          "frames": 10,
+          "firstResponseFrame": 2,
+          "settledFrame": 2,
+          "steps": [
+            {
+              "first": 0,
+              "count": 72,
+              "rays": 36864,
+              "solveMs": 3.700000047683716,
+              "uploadMs": 0.09999990463256836,
+              "renderMs": 0.20000004768371582,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  34.56,
+                  3,
+                  2
+                ]
+              ]
+            },
+            {
+              "first": 72,
+              "count": 72,
+              "rays": 48007,
+              "solveMs": 7.099999904632568,
+              "uploadMs": 0,
+              "renderMs": 0.10000002384185791,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "first": 144,
+              "count": 72,
+              "rays": 45568,
+              "solveMs": 5.899999976158142,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "first": 216,
+              "count": 72,
+              "rays": 43576,
+              "solveMs": 5.600000023841858,
+              "uploadMs": 0.10000002384185791,
+              "renderMs": 0.09999990463256836,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "first": 288,
+              "count": 72,
+              "rays": 42438,
+              "solveMs": 5.799999952316284,
+              "uploadMs": 0,
+              "renderMs": 0.10000002384185791,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "first": 360,
+              "count": 72,
+              "rays": 41455,
+              "solveMs": 5.600000023841858,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "first": 432,
+              "count": 72,
+              "rays": 40421,
+              "solveMs": 5.700000047683716,
+              "uploadMs": 0.09999990463256836,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "first": 504,
+              "count": 72,
+              "rays": 40001,
+              "solveMs": 5.299999952316284,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "first": 576,
+              "count": 72,
+              "rays": 39064,
+              "solveMs": 4.900000095367432,
+              "uploadMs": 0.09999990463256836,
+              "renderMs": 0.10000002384185791,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "first": 648,
+              "count": 54,
+              "rays": 29009,
+              "solveMs": 3.5,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            }
+          ],
+          "caps": {
+            "supported": true,
+            "probes": 702,
+            "visibility": true,
+            "residentBytes": 90112,
+            "uploadBytes": 718912
+          },
+          "memory": {
+            "targets": 10387456,
+            "textures": 221200,
+            "buffers": 735024
+          }
+        },
+        {
+          "name": "red shutter",
+          "rgb": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "controls": {
+            "baked": [
+              158,
+              158,
+              158
+            ],
+            "unlit": [
+              215,
+              215,
+              215
+            ],
+            "metallic": [
+              0,
+              0,
+              0
+            ],
+            "outside": [
+              0,
+              0,
+              0
+            ]
+          },
+          "expected": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "observedIndirect": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "error": 0,
+          "updateWallMs": 170.5,
+          "frames": 10,
+          "firstResponseFrame": 2,
+          "settledFrame": 2,
+          "steps": [
+            {
+              "first": 0,
+              "count": 72,
+              "rays": 36864,
+              "solveMs": 4.800000071525574,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "first": 72,
+              "count": 72,
+              "rays": 47184,
+              "solveMs": 8.299999952316284,
+              "uploadMs": 0.10000002384185791,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "first": 144,
+              "count": 72,
+              "rays": 44145,
+              "solveMs": 7.899999976158142,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "first": 216,
+              "count": 72,
+              "rays": 42300,
+              "solveMs": 7.200000047683716,
+              "uploadMs": 0,
+              "renderMs": 0.10000002384185791,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "first": 288,
+              "count": 72,
+              "rays": 41130,
+              "solveMs": 7.299999952316284,
+              "uploadMs": 0,
+              "renderMs": 0.10000002384185791,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "first": 360,
+              "count": 72,
+              "rays": 40444,
+              "solveMs": 6.899999976158142,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "first": 432,
+              "count": 72,
+              "rays": 39493,
+              "solveMs": 6.5,
+              "uploadMs": 0.10000002384185791,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "first": 504,
+              "count": 72,
+              "rays": 39190,
+              "solveMs": 6,
+              "uploadMs": 0,
+              "renderMs": 0.10000002384185791,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "first": 576,
+              "count": 72,
+              "rays": 38384,
+              "solveMs": 5.600000023841858,
+              "uploadMs": 0,
+              "renderMs": 0.09999990463256836,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "first": 648,
+              "count": 54,
+              "rays": 28553,
+              "solveMs": 3.9000000953674316,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            }
+          ],
+          "caps": {
+            "supported": true,
+            "probes": 702,
+            "visibility": true,
+            "residentBytes": 90112,
+            "uploadBytes": 718912
+          },
+          "memory": {
+            "targets": 10387456,
+            "textures": 221200,
+            "buffers": 735024
+          }
+        },
+        {
+          "name": "blue partition",
+          "rgb": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              5,
+              13,
+              64.04
+            ]
+          ],
+          "controls": {
+            "baked": [
+              158,
+              158,
+              158
+            ],
+            "unlit": [
+              215,
+              215,
+              215
+            ],
+            "metallic": [
+              0,
+              0,
+              0
+            ],
+            "outside": [
+              0,
+              0,
+              0
+            ]
+          },
+          "expected": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0.001754856734259657,
+              0.004562627509075108,
+              0.057559300883716746
+            ]
+          ],
+          "observedIndirect": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0.0015176349177441874,
+              0.004024717018496307,
+              0.05133256166635896
+            ]
+          ],
+          "error": 0.0025533606341149396,
+          "updateWallMs": 172.60000002384186,
+          "frames": 10,
+          "firstResponseFrame": 2,
+          "settledFrame": 2,
+          "steps": [
+            {
+              "first": 0,
+              "count": 72,
+              "rays": 36864,
+              "solveMs": 4.899999976158142,
+              "uploadMs": 0.10000002384185791,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ]
+            },
+            {
+              "first": 72,
+              "count": 72,
+              "rays": 47855,
+              "solveMs": 7.800000071525574,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            },
+            {
+              "first": 144,
+              "count": 72,
+              "rays": 45180,
+              "solveMs": 7.399999976158142,
+              "uploadMs": 0,
+              "renderMs": 0.10000002384185791,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            },
+            {
+              "first": 216,
+              "count": 72,
+              "rays": 43761,
+              "solveMs": 6.699999928474426,
+              "uploadMs": 0,
+              "renderMs": 0.10000002384185791,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            },
+            {
+              "first": 288,
+              "count": 72,
+              "rays": 42215,
+              "solveMs": 6.5,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            },
+            {
+              "first": 360,
+              "count": 72,
+              "rays": 41540,
+              "solveMs": 6.100000023841858,
+              "uploadMs": 0,
+              "renderMs": 0.10000002384185791,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            },
+            {
+              "first": 432,
+              "count": 72,
+              "rays": 40502,
+              "solveMs": 6,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            },
+            {
+              "first": 504,
+              "count": 72,
+              "rays": 40098,
+              "solveMs": 5.5,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            },
+            {
+              "first": 576,
+              "count": 72,
+              "rays": 39254,
+              "solveMs": 5.200000047683716,
+              "uploadMs": 0.10000002384185791,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            },
+            {
+              "first": 648,
+              "count": 54,
+              "rays": 29065,
+              "solveMs": 3.6999999284744263,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            }
+          ],
+          "caps": {
+            "supported": true,
+            "probes": 702,
+            "visibility": true,
+            "residentBytes": 90112,
+            "uploadBytes": 718912
+          },
+          "memory": {
+            "targets": 10387456,
+            "textures": 221200,
+            "buffers": 735024
+          }
+        },
+        {
+          "name": "blue open",
+          "rgb": [
+            [
+              2,
+              5,
+              36.68
+            ],
+            [
+              5,
+              13,
+              64.04
+            ]
+          ],
+          "controls": {
+            "baked": [
+              158,
+              158,
+              158
+            ],
+            "unlit": [
+              215,
+              215,
+              215
+            ],
+            "metallic": [
+              0,
+              0,
+              0
+            ],
+            "outside": [
+              0,
+              0,
+              0
+            ]
+          },
+          "expected": [
+            [
+              0.0005407213524283436,
+              0.0014058755163136934,
+              0.01773566035964967
+            ],
+            [
+              0.001754856734259657,
+              0.004562627509075108,
+              0.057559300883716746
+            ]
+          ],
+          "observedIndirect": [
+            [
+              0.000607053967097675,
+              0.0015176349177441874,
+              0.01822298647169133
+            ],
+            [
+              0.0015176349177441874,
+              0.004024717018496307,
+              0.05133256166635896
+            ]
+          ],
+          "error": 0.0025616492111574557,
+          "updateWallMs": 169.60000002384186,
+          "frames": 10,
+          "firstResponseFrame": 2,
+          "settledFrame": 2,
+          "steps": [
+            {
+              "first": 0,
+              "count": 72,
+              "rays": 36864,
+              "solveMs": 4.899999976158142,
+              "uploadMs": 0,
+              "renderMs": 0.10000002384185791,
+              "rgb": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            },
+            {
+              "first": 72,
+              "count": 72,
+              "rays": 49274,
+              "solveMs": 7.199999928474426,
+              "uploadMs": 0,
+              "renderMs": 0.10000002384185791,
+              "rgb": [
+                [
+                  2,
+                  5,
+                  36.68
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            },
+            {
+              "first": 144,
+              "count": 72,
+              "rays": 47178,
+              "solveMs": 6.700000047683716,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  2,
+                  5,
+                  36.68
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            },
+            {
+              "first": 216,
+              "count": 72,
+              "rays": 45546,
+              "solveMs": 6.100000023841858,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  2,
+                  5,
+                  36.68
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            },
+            {
+              "first": 288,
+              "count": 72,
+              "rays": 44122,
+              "solveMs": 5.799999952316284,
+              "uploadMs": 0,
+              "renderMs": 0.10000002384185791,
+              "rgb": [
+                [
+                  2,
+                  5,
+                  36.68
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            },
+            {
+              "first": 360,
+              "count": 72,
+              "rays": 43075,
+              "solveMs": 5.699999928474426,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  2,
+                  5,
+                  36.68
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            },
+            {
+              "first": 432,
+              "count": 72,
+              "rays": 42037,
+              "solveMs": 5.100000023841858,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  2,
+                  5,
+                  36.68
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            },
+            {
+              "first": 504,
+              "count": 72,
+              "rays": 41363,
+              "solveMs": 4.699999928474426,
+              "uploadMs": 0,
+              "renderMs": 0.10000002384185791,
+              "rgb": [
+                [
+                  2,
+                  5,
+                  36.68
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            },
+            {
+              "first": 576,
+              "count": 72,
+              "rays": 40508,
+              "solveMs": 4.300000071525574,
+              "uploadMs": 0.10000002384185791,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  2,
+                  5,
+                  36.68
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            },
+            {
+              "first": 648,
+              "count": 54,
+              "rays": 29901,
+              "solveMs": 3,
+              "uploadMs": 0,
+              "renderMs": 0.10000002384185791,
+              "rgb": [
+                [
+                  2,
+                  5,
+                  36.68
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            }
+          ],
+          "caps": {
+            "supported": true,
+            "probes": 702,
+            "visibility": true,
+            "residentBytes": 90112,
+            "uploadBytes": 718912
+          },
+          "memory": {
+            "targets": 10387456,
+            "textures": 221200,
+            "buffers": 735024
+          }
+        },
+        {
+          "name": "red restored",
+          "rgb": [
+            [
+              67.92,
+              10.28,
+              6
+            ],
+            [
+              34.56,
+              3,
+              2
+            ]
+          ],
+          "controls": {
+            "baked": [
+              158,
+              158,
+              158
+            ],
+            "unlit": [
+              215,
+              215,
+              215
+            ],
+            "metallic": [
+              0,
+              0,
+              0
+            ],
+            "outside": [
+              0,
+              0,
+              0
+            ]
+          },
+          "expected": [
+            [
+              0.057559300883716746,
+              0.0031587421216673827,
+              0.001754856734259657
+            ],
+            [
+              0.01773566035964967,
+              0.0009732984343710186,
+              0.0005407213524283436
+            ]
+          ],
+          "observedIndirect": [
+            [
+              0.05767021450887852,
+              0.0031202573908820494,
+              0.001821161901293025
+            ],
+            [
+              0.01644761610489114,
+              0.0009105809506465125,
+              0.000607053967097675
+            ]
+          ],
+          "error": 0.0005300268519417256,
+          "updateWallMs": 169.5,
+          "frames": 10,
+          "firstResponseFrame": 2,
+          "settledFrame": 2,
+          "steps": [
+            {
+              "first": 0,
+              "count": 72,
+              "rays": 36864,
+              "solveMs": 5.400000095367432,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  2,
+                  5,
+                  36.68
+                ],
+                [
+                  5,
+                  13,
+                  64.04
+                ]
+              ]
+            },
+            {
+              "first": 72,
+              "count": 72,
+              "rays": 49420,
+              "solveMs": 8,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  34.56,
+                  3,
+                  2
+                ]
+              ]
+            },
+            {
+              "first": 144,
+              "count": 72,
+              "rays": 47528,
+              "solveMs": 7,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  34.56,
+                  3,
+                  2
+                ]
+              ]
+            },
+            {
+              "first": 216,
+              "count": 72,
+              "rays": 45376,
+              "solveMs": 6.200000047683716,
+              "uploadMs": 0.10000002384185791,
+              "renderMs": 0.10000002384185791,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  34.56,
+                  3,
+                  2
+                ]
+              ]
+            },
+            {
+              "first": 288,
+              "count": 72,
+              "rays": 44327,
+              "solveMs": 5.899999976158142,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  34.56,
+                  3,
+                  2
+                ]
+              ]
+            },
+            {
+              "first": 360,
+              "count": 72,
+              "rays": 43002,
+              "solveMs": 5.699999928474426,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  34.56,
+                  3,
+                  2
+                ]
+              ]
+            },
+            {
+              "first": 432,
+              "count": 72,
+              "rays": 41942,
+              "solveMs": 5.300000071525574,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  34.56,
+                  3,
+                  2
+                ]
+              ]
+            },
+            {
+              "first": 504,
+              "count": 72,
+              "rays": 41267,
+              "solveMs": 4.700000047683716,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  34.56,
+                  3,
+                  2
+                ]
+              ]
+            },
+            {
+              "first": 576,
+              "count": 72,
+              "rays": 40348,
+              "solveMs": 4.399999976158142,
+              "uploadMs": 0,
+              "renderMs": 0,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  34.56,
+                  3,
+                  2
+                ]
+              ]
+            },
+            {
+              "first": 648,
+              "count": 54,
+              "rays": 29849,
+              "solveMs": 3.100000023841858,
+              "uploadMs": 0,
+              "renderMs": 0.10000002384185791,
+              "rgb": [
+                [
+                  67.92,
+                  10.28,
+                  6
+                ],
+                [
+                  34.56,
+                  3,
+                  2
+                ]
+              ]
+            }
+          ],
+          "caps": {
+            "supported": true,
+            "probes": 702,
+            "visibility": true,
+            "residentBytes": 90112,
+            "uploadBytes": 718912
+          },
+          "memory": {
+            "targets": 10387456,
+            "textures": 221200,
+            "buffers": 735024
+          }
+        }
+      ],
+      "held": {
+        "targets": 10387456,
+        "textures": 221200,
+        "buffers": 735024
+      },
+      "released": {
+        "targets": 8290304,
+        "textures": 208904,
+        "buffers": 324336
+      },
+      "lateCompiles": 0,
+      "gpuErrors": 0,
+      "glRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+      "checks": [
+        {
+          "name": "direct receiver is behind the active key baffle",
+          "pass": true,
+          "measured": {
+            "state": "red open",
+            "rgb": "[[0,0,0],[0,0,0]]"
+          }
+        },
+        {
+          "name": "direct receiver is behind the active key baffle",
+          "pass": true,
+          "measured": {
+            "state": "red partition",
+            "rgb": "[[0,0,0],[0,0,0]]"
+          }
+        },
+        {
+          "name": "direct receiver is behind the active key baffle",
+          "pass": true,
+          "measured": {
+            "state": "red shutter",
+            "rgb": "[[0,0,0],[0,0,0]]"
+          }
+        },
+        {
+          "name": "direct receiver is behind the active key baffle",
+          "pass": true,
+          "measured": {
+            "state": "blue partition",
+            "rgb": "[[0,0,0],[0,0,0]]"
+          }
+        },
+        {
+          "name": "direct receiver is behind the active key baffle",
+          "pass": true,
+          "measured": {
+            "state": "blue open",
+            "rgb": "[[0,0,0],[0,0,0]]"
+          }
+        },
+        {
+          "name": "direct receiver is behind the active key baffle",
+          "pass": true,
+          "measured": {
+            "state": "red restored",
+            "rgb": "[[0,0,0],[0,0,0]]"
+          }
+        },
+        {
+          "name": "off-screen red and blue relays reverse signed red-minus-blue chroma",
+          "pass": true,
+          "measured": {
+            "red": "[[67.92,10.28,6],[34.56,3,2]]",
+            "blue": "[[2,5,36.68],[5,13,64.04]]"
+          }
+        },
+        {
+          "name": "thin partition shields both opposite receivers",
+          "pass": true,
+          "measured": {
+            "redOpen": 34.56,
+            "redClosed": 0,
+            "blueOpen": 36.68,
+            "blueClosed": 0
+          }
+        },
+        {
+          "name": "moving a shutter reduces bounce and reversing the sequence restores it",
+          "pass": true,
+          "measured": {
+            "redClosed": 67.92,
+            "redBlocked": 0,
+            "restored": "[[67.92,10.28,6],[34.56,3,2]]"
+          }
+        },
+        {
+          "name": "baked, unlit, metallic and outside-grid controls preserve the direct renderer",
+          "pass": true,
+          "measured": {
+            "baked": "[158,158,158]",
+            "directBaked": "[158,158,158]"
+          }
+        },
+        {
+          "name": "neutral off-screen relays remove signed chroma",
+          "pass": true,
+          "measured": {
+            "rgb": "[[46.76,46.76,46.76],[22.04,22.04,22.04]]"
+          }
+        },
+        {
+          "name": "GI resources return to the warmed direct-only baseline",
+          "pass": true,
+          "measured": {
+            "before": "{\"targets\":8290304,\"textures\":208904,\"buffers\":324336}",
+            "held": "{\"targets\":10387456,\"textures\":221200,\"buffers\":735024}",
+            "released": "{\"targets\":8290304,\"textures\":208904,\"buffers\":324336}"
+          }
+        },
+        {
+          "name": "zero late compiles and GPU errors",
+          "pass": true,
+          "measured": {
+            "lateCompiles": 0,
+            "gpuErrors": 0
+          }
+        }
+      ]
+    },
+    "passed": 13,
+    "failed": 0
+  },
+  "pageFrames": 12,
+  "heap": {
+    "before": {
+      "usedSize": 3406560,
+      "totalSize": 3670016,
+      "embedderHeapUsedSize": 575552,
+      "backingStorageSize": 2418851
+    },
+    "after": {
+      "usedSize": 3405556,
+      "totalSize": 3932160,
+      "embedderHeapUsedSize": 571472,
+      "backingStorageSize": 2418851
+    },
+    "growthBytes": -1004,
+    "usedGrowthBytes": -1004,
+    "backingStoreGrowthBytes": 0,
+    "note": "Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page's own target; growth = JS heap + ArrayBuffer backing stores"
+  },
+  "screenshot": {
+    "path": "bench/.runs/gi-3b0c44ee-verified/m5-room-512/webgl2.png",
+    "width": 384,
+    "height": 288,
+    "clipCss": {
+      "x": 0,
+      "y": 0,
+      "width": 384,
+      "height": 288
+    }
+  },
+  "requests": {
+    "untilReady": {
+      "total": 135,
+      "bytes": 1606913,
+      "ignoredRanges": 0,
+      "byStatus": {
+        "200": 135
+      },
+      "repeated": {}
+    },
+    "duringRun": {
+      "total": 0,
+      "bytes": 0,
+      "ignoredRanges": 0,
+      "byStatus": {},
+      "repeated": {}
+    }
+  },
+  "gpuErrors": {
+    "count": 0,
+    "messages": []
+  },
+  "console": {
+    "errors": [],
+    "warnings": []
+  },
+  "exceptions": [],
+  "machine": {
+    "platform": "darwin",
+    "idleGpuPercent": 16,
+    "limits": null,
+    "foreignCpu": {
+      "cores": 0.87,
+      "top": [
+        {
+          "command": "WindowServer -daemon",
+          "cores": 0.31
+        },
+        {
+          "command": "Codex (Aperitif)",
+          "cores": 0.06
+        },
+        {
+          "command": "Codex (Aperitif Renderer)",
+          "cores": 0.05
+        },
+        {
+          "command": "fseventsd",
+          "cores": 0.03
+        },
+        {
+          "command": "NotificationCenter",
+          "cores": 0.03
+        }
+      ]
+    }
+  }
+}
