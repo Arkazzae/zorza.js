@@ -92,6 +92,10 @@ async function main(): Promise<void> {
   }
   const timings = await gpuTimings();
   const gpuPasses = timer?.passFrame?.passes.map(pass => ({ label: pass.label, startMs: pass.startMs, endMs: pass.endMs }));
+  if (fixture.profile) {
+    let frame = 96;
+    await frames(() => { fixture.profile!(frame); return ++frame < 168; });
+  }
   const targetBytes = fixture.targetBytes?.(), metrics = fixture.metrics?.();
   let unfiltered: readonly number[] = [];
   if (fixture.setBloomEnabled) {
