@@ -117,7 +117,8 @@ export function wrapScene(
     get volumeCaps() { return st?.internal.volumes?.caps ?? null; },
     get irradianceGridCaps() { return st?.internal.irradianceGrid?.caps ?? null; },
     updateIrradianceGrid(update) {
-      (st?.internal.irradianceGrid ?? fail('updateIrradianceGrid: no live grid')).update(update);
+      const { irradianceGrid } = (st ?? destroyedScene('updateIrradianceGrid')).internal;
+      (irradianceGrid ?? fail('updateIrradianceGrid: no live grid')).update(update);
     },
     writeVolume,
     writeVolumeRegion: writeVolume,
