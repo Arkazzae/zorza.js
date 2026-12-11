@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PACK_VERSION } from '../../src/asset/pack-format.ts';
 import { encodePng } from '../../tools/bench/png.ts';
+import { prepareVolumeSection } from '../../tools/pack/volume-sidecar.ts';
 import { writePack } from '../../tools/pack/writer.ts';
 
 export async function makeVolumeAssets(outDir: string) {
@@ -15,11 +16,12 @@ export async function makeVolumeAssets(outDir: string) {
     bytes[(z * size + y) * size + x] = value;
     gray[(Math.floor(z / columns) * size + y) * width + (z % columns) * size + x] = value;
   }
-  const pack = writePack([{ name: 'mist', kind: 'volume', bytes, compressible: true }], {
+  const { section, predictor } = prepareVolumeSection({ name: 'mist', file: 'mist.r8', width: size, height: size, depth: size, bytes });
+  const pack = writePack([section], {
     format: 'zorza-pack', version: PACK_VERSION, generator: 'volume-cold-load',
     models: [{ name: 'mist', source: 'mist.r8', meshes: [], materials: [], skeleton: -1, clips: [], boundsMin: [0, 0, 0], boundsMax: [0, 0, 0] }],
     meshes: [], materials: [], textures: [], skeletons: [], clips: [], nodes: [], lights: [], probes: [],
-    volumes: [{ name: 'mist', model: 0, section: 0, width: size, height: size, depth: size }],
+    volumes: [{ name: 'mist', model: 0, section: 0, width: size, height: size, depth: size, ...(predictor === undefined ? {} : { predictor }) }],
   });
   const image = { width, height, gray };
   const candidates = (['none', 'up', 'adaptive'] as const).map(filter => ({ filter, bytes: encodePng(image, filter, 9) }));
@@ -28,6 +30,6 @@ export async function makeVolumeAssets(outDir: string) {
   await Promise.all([writeFile(join(outDir, 'mist.zpack'), pack.bytes), writeFile(join(outDir, 'mist.png'), selected.bytes)]);
   return { hash: createHash('sha256').update(bytes).digest('hex'), pngFilter: selected.filter,
     pngCandidates: candidates.map(candidate => ({ filter: candidate.filter, bytes: candidate.bytes.length })),
-    packCodec: pack.sections[0].codec, payloadBytes: { pack: pack.bytes.length, png: selected.bytes.length } };
+    packCodec: pack.sections[0].codec, predictor, payloadBytes: { pack: pack.bytes.length, png: selected.bytes.length } };
 
 }
