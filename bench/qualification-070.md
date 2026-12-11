@@ -16,4 +16,4 @@ The queue records collection, eligibility and verdict independently. A completed
 
 ## Diffuse GI
 
-Run the installed WebGPU and WebGL 2 acceptance room and the separate pinned DDGI quality and telemetry check before attempting matched-quality M5 timing. The 135 stock queue rows do not include GI. Supplemental measurements or correctness checks do not advance GI qualification. [GI commands and measured results](gi/README.md)
+Run the installed WebGPU and WebGL 2 acceptance room and the separate pinned DDGI quality and telemetry check before running the separate counterbalanced M5 collection with independent A/A controls. The 135 stock queue rows do not include GI. Supplemental measurements or correctness checks do not advance GI qualification. [GI commands and measured results](gi/README.md)
