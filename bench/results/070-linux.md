@@ -29,3 +29,14 @@ Each row ran twice on the same host, with Chrome forced to WebGPU or WebGL 2 and
 | `d9fdfc6` | Sprite hooks in the opaque embed | [8 passed](070-linux/hooks-webgpu.json) | [8 passed](070-linux/hooks-webgl2.json) |
 
 Firefox 161.0.1 also ran the forced WebGL 2 pages at `3bdc8f8` under Xvfb. It used the llvmpipe software renderer. All 18 colour-map probes, nine render-target probes and 21 shape probes passed. [Colour maps](070-linux/firefox-m5/1.json) · [Render targets](070-linux/firefox-m5/2.json) · [Shapes](070-linux/firefox-m5/3.json)
+
+## Firefox WebGL 2 volume coverage
+
+Firefox 161.0.1 on h3 forced WebGL 2 at `c45ed05`. The browser ran in a private Xvfb display with Mesa software rendering requested, and reported `llvmpipe, or similar`. WebDriver BiDi read the volume fixture after its final checks. These are functional software-renderer results.
+
+| Fixture | Result |
+| --- | --- |
+| `backend=webgl2&shadow=1&glass=1&fade=1&locals=1` | 28/28. Emission, opaque depth, cascaded shafts, clear and rough glass, attenuation of blended meshes and particles, and flat versus clustered lights passed. [Report](070-linux/firefox-volume/hdr-extensions.json) |
+| `backend=webgl2&sdr=1&churn=1` | 14/14. Masking `EXT_color_buffer_float` exercised SDR emission and depth, the four-tier capability matrix, and cleanup of scene-owned GPU resources. [Report](070-linux/firefox-volume/sdr-capabilities.json) |
+
+Both runs reported zero engine GPU errors or late compiles. Firefox emitted browser warnings about texture initialization on first use. Linux hardware and Safari volume coverage are recorded separately. [Linux volume matrix](070-m11-volumes.md) · [Safari](070-safari.md)
