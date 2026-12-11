@@ -1,0 +1,1102 @@
+{
+  "case": "shadows",
+  "backend": "webgpu",
+  "tier": "medium",
+  "strict": false,
+  "revision": "a70ad2db56d6b4a8eb14b12e54e9eb3fddc6e60d",
+  "dirty": false,
+  "reps": 9,
+  "width": 1920,
+  "height": 1080,
+  "host": {
+    "platform": "linux",
+    "architecture": "x64",
+    "systemRelease": "6.8.0-142-generic",
+    "cpu": "AMD Ryzen 9 9900X 12-Core Processor"
+  },
+  "releaseMachine": false,
+  "shadowQualityOnly": true,
+  "calibration": [],
+  "qualificationScope": "quality-blocked",
+  "qualified": false,
+  "controls": [
+    "a",
+    "b",
+    "c",
+    "d"
+  ],
+  "noise": null,
+  "validation": {
+    "verdict": "incomplete",
+    "pairs": 0,
+    "higher": 0,
+    "lower": 0,
+    "medianRatio": null,
+    "winP": null,
+    "lossP": null
+  },
+  "replay": {
+    "verdict": "incomplete",
+    "pairs": 0,
+    "higher": 0,
+    "lower": 0,
+    "medianRatio": null,
+    "winP": null,
+    "lossP": null
+  },
+  "margin": null,
+  "verdict": null,
+  "metric": "gpuMs",
+  "payloadNoHigher": true,
+  "godrays": {
+    "attempts": [
+      {
+        "rmse": 13.67742350521464,
+        "shaftRmse": 24.44497984188894,
+        "outsideRmse": 1.3800474329576824,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 0.01168725289497829,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 0,
+        "density": 0,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 11.267028229403296,
+        "shaftRmse": 17.392891570541742,
+        "outsideRmse": 7.507233987564962,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 8.717860054538809,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 7.565521232461082,
+        "density": 0.125,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 12.66916106551296,
+        "shaftRmse": 13.144706441303649,
+        "outsideRmse": 13.152907100182436,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 15.54602702405688,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 13.272545954018629,
+        "density": 0.25,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.992583750656994,
+        "shaftRmse": 10.450500232166911,
+        "outsideRmse": 22.607361977075882,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 26.09346991037132,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 22.772216626391653,
+        "density": 0.5,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 32.003535322650656,
+        "shaftRmse": 19.377173673461506,
+        "outsideRmse": 37.4012935279074,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 42.425908745888506,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 37.60218724332046,
+        "density": 1,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 52.326034748672576,
+        "shaftRmse": 39.71453883770438,
+        "outsideRmse": 58.64937172806567,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 65.75229055333635,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 58.88311031000126,
+        "density": 2,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 79.43702508312705,
+        "shaftRmse": 68.32773574229513,
+        "outsideRmse": 86.08154000671988,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 95.97915308946767,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 86.3451593560161,
+        "density": 4,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 110.06619790237801,
+        "shaftRmse": 101.4667866720126,
+        "outsideRmse": 116.38670530326456,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 129.6683304326047,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 116.68020178226584,
+        "density": 8,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 126.78144232861374,
+        "shaftRmse": 119.99286054660361,
+        "outsideRmse": 132.59436076063764,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 148.0582369192473,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 132.9046666442104,
+        "density": 12,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 136.782565864205,
+        "shaftRmse": 131.28850901319692,
+        "outsideRmse": 142.13207527696542,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 159.08320363114998,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 142.45385638646206,
+        "density": 16,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 146.60478071795467,
+        "shaftRmse": 143.10143183278666,
+        "outsideRmse": 151.07597976588727,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 170.19750256209733,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 151.41356108505116,
+        "density": 24,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 149.69473087780494,
+        "shaftRmse": 147.01292389146366,
+        "outsideRmse": 153.65329479041455,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 173.546366933227,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 154.00132984215873,
+        "density": 32,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 150.8376779937929,
+        "shaftRmse": 147.92955096360754,
+        "outsideRmse": 154.73901863622646,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 174.33810484025548,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 155.0913359289055,
+        "density": 48,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 150.8376779937929,
+        "shaftRmse": 147.92955096360754,
+        "outsideRmse": 154.73901863622646,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 174.33810484025548,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 155.0913359289055,
+        "density": 64,
+        "settings": {
+          "scale": 0.5,
+          "steps": 40,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 13.67742350521464,
+        "shaftRmse": 24.44497984188894,
+        "outsideRmse": 1.3800474329576824,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 0.01168725289497829,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 0,
+        "density": 0,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 11.280009543020691,
+        "shaftRmse": 17.342026393113585,
+        "outsideRmse": 7.616410752453664,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 8.815490657609237,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 7.677574819939581,
+        "density": 0.125,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 12.702056952946847,
+        "shaftRmse": 13.089620040693777,
+        "outsideRmse": 13.232369615466181,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 15.714772759219079,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 13.352815185283324,
+        "density": 0.25,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 19.087420030669726,
+        "shaftRmse": 10.467035018665248,
+        "outsideRmse": 22.728056665981544,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 26.19736710957087,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 22.892776428128983,
+        "density": 0.5,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 32.21116886415188,
+        "shaftRmse": 19.57156374191707,
+        "outsideRmse": 37.628956883745296,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 42.679516766722635,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 37.83044430890498,
+        "density": 1,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 52.61456239718647,
+        "shaftRmse": 39.988413012391305,
+        "outsideRmse": 58.95136887657817,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 66.04538681919132,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 59.18569824124952,
+        "density": 2,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 79.78901334514397,
+        "shaftRmse": 68.67677846907262,
+        "outsideRmse": 86.44807728016536,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 96.32784111674219,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 86.7120860975642,
+        "density": 4,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 110.42799255621219,
+        "shaftRmse": 101.83139897326886,
+        "outsideRmse": 116.75602222373095,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 130.02649758102234,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 117.0498637232333,
+        "density": 8,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 127.08925411791994,
+        "shaftRmse": 120.31424983768257,
+        "outsideRmse": 132.90148932440948,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 148.37368796338183,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 133.21212359107415,
+        "density": 12,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 137.03379643217758,
+        "shaftRmse": 131.55623765440464,
+        "outsideRmse": 142.37774175713426,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 159.33198903090107,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 142.69987297002126,
+        "density": 16,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 146.72667039609195,
+        "shaftRmse": 143.25619744236923,
+        "outsideRmse": 151.17975151613575,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 170.33676820494733,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 151.51770859596624,
+        "density": 24,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 149.75340710801146,
+        "shaftRmse": 147.0487432698752,
+        "outsideRmse": 153.70854675104238,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 173.5766852977783,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 154.05682936010223,
+        "density": 32,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 150.8376779937929,
+        "shaftRmse": 147.92955096360754,
+        "outsideRmse": 154.73901863622646,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 174.33810484025548,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 155.0913359289055,
+        "density": 48,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 150.8376779937929,
+        "shaftRmse": 147.92955096360754,
+        "outsideRmse": 154.73901863622646,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 174.33810484025548,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 155.0913359289055,
+        "density": 64,
+        "settings": {
+          "scale": 0.5,
+          "steps": 60,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 13.67742350521464,
+        "shaftRmse": 24.44497984188894,
+        "outsideRmse": 1.3800474329576824,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 0.01168725289497829,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 0,
+        "density": 0,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 11.271975350622496,
+        "shaftRmse": 17.453968458996627,
+        "outsideRmse": 7.439078220041453,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 8.616927476672775,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 7.496999075359339,
+        "density": 0.125,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 12.66699086350062,
+        "shaftRmse": 13.159520130227643,
+        "outsideRmse": 13.144935075040316,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 15.516925176535533,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 13.264020052444891,
+        "density": 0.25,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 18.96403789158027,
+        "shaftRmse": 10.433213279809443,
+        "outsideRmse": 22.576831286201376,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 26.045021352940726,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 22.741462800727493,
+        "density": 0.5,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 31.93631197809706,
+        "shaftRmse": 19.275319877164854,
+        "outsideRmse": 37.341335105732526,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 42.32865894331695,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 37.54224045752524,
+        "density": 1,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 52.23698822991771,
+        "shaftRmse": 39.558699140039316,
+        "outsideRmse": 58.57814920905333,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 65.59934676102341,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 58.81181823714732,
+        "density": 2,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 79.32317418167064,
+        "shaftRmse": 68.14278555902841,
+        "outsideRmse": 85.99237220534845,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 95.79394092736422,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 86.25590058959358,
+        "density": 4,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 109.94829426410823,
+        "shaftRmse": 101.2704954414866,
+        "outsideRmse": 116.29724945534859,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 129.47861511292396,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 116.59067306652561,
+        "density": 8,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 126.6797100235419,
+        "shaftRmse": 119.81697409820714,
+        "outsideRmse": 132.52039711926952,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 147.89555587927856,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 132.83064410812142,
+        "density": 12,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 136.70132172808067,
+        "shaftRmse": 131.14740916826582,
+        "outsideRmse": 142.07349403830452,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 158.9418678647826,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 142.3952227607871,
+        "density": 16,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 146.5589634736351,
+        "shaftRmse": 143.01408332627136,
+        "outsideRmse": 151.04610107332545,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 170.11086661504137,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 151.38362600722388,
+        "density": 24,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 149.67562781643107,
+        "shaftRmse": 146.97360614551758,
+        "outsideRmse": 153.64151976262002,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 173.51032378265236,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 153.98950592478923,
+        "density": 32,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 150.8376779937929,
+        "shaftRmse": 147.92955096360754,
+        "outsideRmse": 154.73901863622646,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 174.33810484025548,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 155.0913359289055,
+        "density": 48,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 150.8376779937929,
+        "shaftRmse": 147.92955096360754,
+        "outsideRmse": 154.73901863622646,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 174.33810484025548,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 155.0913359289055,
+        "density": 64,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 2
+        }
+      },
+      {
+        "rmse": 13.67742350521464,
+        "shaftRmse": 24.44497984188894,
+        "outsideRmse": 1.3800474329576824,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 0.01168725289497829,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 0,
+        "density": 0,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 11.28233030205875,
+        "shaftRmse": 17.35122573668617,
+        "outsideRmse": 7.602851067378041,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 8.786588155315489,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 7.663762874125999,
+        "density": 0.125,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 12.701363146198322,
+        "shaftRmse": 13.095019518614468,
+        "outsideRmse": 13.230246505444006,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 15.70747621274736,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 13.350479579922055,
+        "density": 0.25,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 19.077381102935917,
+        "shaftRmse": 10.456823946988958,
+        "outsideRmse": 22.71820167858766,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 26.176924000909832,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 22.882855415391603,
+        "density": 0.5,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 32.18843512165939,
+        "shaftRmse": 19.535313034295182,
+        "outsideRmse": 37.61014962474447,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 42.63894234578219,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 37.811703849934105,
+        "density": 1,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 52.5852178788977,
+        "shaftRmse": 39.92897298616263,
+        "outsideRmse": 58.9299848466731,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 65.98125643718964,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 59.164287424110455,
+        "density": 2,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 79.74971642661828,
+        "shaftRmse": 68.60689991809863,
+        "outsideRmse": 86.41927651008605,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 96.26102212987597,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 86.68323838572533,
+        "density": 4,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 110.38749030287715,
+        "shaftRmse": 101.75824139707845,
+        "outsideRmse": 116.72728154627202,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 129.95672675136282,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 117.02108922972455,
+        "density": 8,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 127.05412727983813,
+        "shaftRmse": 120.2496160935526,
+        "outsideRmse": 132.87680676429596,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 148.31513924775288,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 133.18740949310717,
+        "density": 12,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 137.00690800391118,
+        "shaftRmse": 131.5039664383903,
+        "outsideRmse": 142.35993403729069,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 159.28239807197386,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 142.68203822208633,
+        "density": 16,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 146.71160480427716,
+        "shaftRmse": 143.22660146227963,
+        "outsideRmse": 151.1698385449826,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 170.30933779048817,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 151.50777286184882,
+        "density": 24,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 149.74748839842292,
+        "shaftRmse": 147.03647341641903,
+        "outsideRmse": 153.70519439456308,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 173.5663576815639,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 154.05345273766278,
+        "density": 32,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 150.8376779937929,
+        "shaftRmse": 147.92955096360754,
+        "outsideRmse": 154.73901863622646,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 174.33810484025548,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 155.0913359289055,
+        "density": 48,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      },
+      {
+        "rmse": 150.8376779937929,
+        "shaftRmse": 147.92955096360754,
+        "outsideRmse": 154.73901863622646,
+        "shaftCount": 487674,
+        "outsideCount": 1301039,
+        "visible": 391281,
+        "visibleGain": 174.33810484025548,
+        "referenceGain": 29.252710967309937,
+        "opaqueRmse": 0.4438331299286053,
+        "outsideFogRmse": 155.0913359289055,
+        "density": 64,
+        "settings": {
+          "scale": 1,
+          "steps": 80,
+          "falloff": 0
+        }
+      }
+    ],
+    "threeVersion": "0.187.0",
+    "native": {
+      "rmse": 1.1312840325235738,
+      "shaftRmse": 2.000108847075877,
+      "outsideRmse": 0.4469117509506569,
+      "shaftCount": 487674,
+      "outsideCount": 1301039,
+      "visible": 391281,
+      "visibleGain": 29.009520012471857,
+      "referenceGain": 29.252710967309937
+    },
+    "chrome": {
+      "version": "Chrome/158.0.8127.107",
+      "flags": [
+        "--autoplay-policy=document-user-activation-required",
+        "--window-size=1920,1080",
+        "--force-device-scale-factor=1",
+        "--hide-scrollbars",
+        "--mute-audio",
+        "--enable-unsafe-webgpu",
+        "--enable-features=Vulkan",
+        "--use-angle=vulkan",
+        "--ignore-gpu-blocklist"
+      ]
+    },
+    "adapter": {
+      "vendor": "amd",
+      "architecture": "rdna-4",
+      "description": "",
+      "fallback": false
+    }
+  },
+  "releaseGate": false,
+  "shots": {
+    "a": [],
+    "b": [],
+    "c": [],
+    "d": [],
+    "unshadowed": []
+  }
+}
