@@ -12,7 +12,7 @@ See the [API digest](api-digest.md) for common calls and the [guides](../README.
 | [2D renderer](api/2d.md) | `zorzajs/2d` | `createEngine2D`, cameras, sprites, data textures, palettes, shape batches, tiled surfaces, hooks, bloom, targets and capture |
 | [Content, Geometry, Models, Normal Maps](api/content-and-geometry.md) | `zorzajs`, `zorzajs/geometry` | `SceneContent`, `MaterialDesc`, `TextureDesc`, `LightDesc`, `buildMesh`, `buildMeshes`, `geometry.*`, `createModel`, `normalMapFromHeight` |
 | [Diffuse GI](api/gi.md) | `zorzajs/gi`, `zorzajs` | **Experimental.** `createDiffuseGi` and irradiance grids |
-| [Volumetric media](api/engine-and-scene.md#volumetric-media) | `zorzajs` | **Unqualified in 0.7.0.** Density fields, shadows, local lights, glass and volume packs |
+| [Volumetric media](api/engine-and-scene.md#volumetric-media) | `zorzajs` | **Experimental. Unqualified in 0.7.0.** Density fields, shadows, local lights, glass and volume packs |
 | [Particles](api/particles.md) | `zorzajs` | `Particles`, `EmitterOptions`, `ParticleKindDesc` |
 | [World streaming](api/streaming.md) | `zorzajs` | `createWorldStreamer`, `distancePolicy`, `heightPolicy`, `createSceneStreamTarget`, `WorldStreamer`, `EditStreamTarget` |
 | [Pack Reader](api/packs.md) | `zorzajs`, `zorzajs/asset` | `fetchPackStream`, `openPack`, `openPackStream`, `placeModel`, `packLevel`, `Pack`, `PackContent`, `PackLevel`, `PackError` |

@@ -79,7 +79,10 @@ export interface ParticleKindDesc {
   readonly stretch?: number;
   /** 'additive' (default) adds light and hides nothing; 'premultiplied' hides what is behind by its alpha. */
   readonly blend?: 'additive' | 'premultiplied';
-  /** Attenuate this kind through the volume in front of each particle. */
+  /**
+   * Attenuate this kind through the volume in front of each particle.
+   * @experimental
+   */
   readonly volumeFade?: boolean;
   /** Premultiplied kinds: draw each emitter's particles far to near, sorted on the CPU every frame (its cost is in the stats). */
   readonly sort?: boolean;

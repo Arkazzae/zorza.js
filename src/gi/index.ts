@@ -95,7 +95,10 @@ function probeCoordinates(min: number, max: number, count: number): Float64Array
   return values;
 }
 
-/** One bounce of engine-free diffuse transport over a bounded rigid scene. */
+/**
+ * One bounce of engine-free diffuse transport over a bounded rigid scene.
+ * @experimental
+ */
 export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
   const lower = vector(options.bounds.min, 'grid minimum'), upper = vector(options.bounds.max, 'grid maximum');
   const min = [Math.fround(lower[0]), Math.fround(lower[1]), Math.fround(lower[2])] as const;

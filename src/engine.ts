@@ -461,15 +461,28 @@ export interface Scene {
    * and its density at any time to update the next frame. The space is fixed at scene build.
    */
   readonly fog: Fog | null;
+  /** @experimental Volumetric media are unqualified in 0.7.0. */
   readonly volumeCaps: VolumeCapabilities | null;
-  /** Diffuse GI grid support and uploaded bytes. Null when the scene has no grid or has been destroyed. */
+  /**
+   * Diffuse GI grid support and uploaded bytes. Null when the scene has no grid or has been destroyed.
+   * @experimental
+   */
   readonly irradianceGridCaps: IrradianceGridCaps | null;
-  /** Copy and upload a complete consecutive range of probes into an existing scene-owned grid. */
+  /**
+   * Copy and upload a complete consecutive range of probes into an existing scene-owned grid.
+   * @experimental
+   */
   updateIrradianceGrid(update: IrradianceGridUpdate): void;
-  /** Write R8 density bytes to a volume declared in SceneOptions.volumes, in declaration order. */
+  /**
+   * Write R8 density bytes to a volume declared in SceneOptions.volumes, in declaration order.
+   * @experimental
+   */
   writeVolume(volume: number, density: Uint8Array): void;
+  /** @experimental */
   writeVolumeRegion(volume: number, density: Uint8Array, region: VolumeDensityRegion): void;
+  /** @experimental */
   setVolumePose(volume: number, pose: VolumePose): void;
+  /** @experimental */
   setVolumeMedium(volume: number, medium: VolumeMedium): void;
   /**
    * The hemisphere ambient light (ARCHITECTURE §23), three.js's HemisphereLight: irradiance intensity × mix(ground,

@@ -218,9 +218,15 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
 export interface SceneOptions {
   /** Coverage needs to know whether a scene's particle kinds request it. */
   particles?: readonly { readonly volumeFade?: boolean }[];
-  /** Fixed set of oriented density boxes, allocated during scene creation. */
+  /**
+   * Fixed set of oriented density boxes, allocated during scene creation.
+   * @experimental Volumetric media are unqualified in 0.7.0.
+   */
   volumes?: readonly VolumeDesc[];
-  /** Optional world-space diffuse indirect irradiance for stock opaque and masked materials. */
+  /**
+   * Optional world-space diffuse indirect irradiance for stock opaque and masked materials.
+   * @experimental
+   */
   irradianceGrid?: IrradianceGridDesc;
   /**
    * Portable shader hooks its materials may name (MaterialDesc.hook; src/render/hooks.ts HookDesc): WGSL `vertex` and

@@ -378,7 +378,7 @@ if (scene.pickLines(camera, view, x, y, hit, 2)) select(hit.handle, hit.kind, hi
 ## Volumetric media
 
 > [!WARNING]
-> Volumetric media are not qualified in 0.7.0. In measurements on the release machine the volume pass did not beat the slice stack it replaces, so by the release plan's rule volumes and their shadows, local lights, glass variant and packed density are held outside 0.7.0's supported features. The API draws on both backends and passes its checks, and it may change in a later minor release. A scene without `volumes` is unaffected. [Release status](../../development/status-0.7.0.md)
+> Volumetric media are experimental and unqualified in 0.7.0. In measurements on the release machine the volume pass did not beat the slice stack it replaces, so by the release plan's rule volumes and their shadows, local lights, glass variant and packed density are held outside 0.7.0's supported features. The API draws on both backends and passes its checks, and it may change in a later minor release. A scene without `volumes` is unaffected. [Release status](../../development/status-0.7.0.md)
 
 Declare oriented density boxes in `SceneOptions.volumes`. Each has a fixed `size` in texels, a `position`, a `halfSize` in metres, an optional `rotation` quaternion, and a `medium` with linear `scattering` albedo, `extinction` per metre and optional `anisotropy` and linear `emission`. Box indices follow declaration order. The initial `density` is optional and defaults to zero. A `detail` grid multiplies the box density with a tile whose `scale` and `scroll` can change between frames.
 

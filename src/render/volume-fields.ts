@@ -3,6 +3,7 @@ import * as mat4 from '../core/math/mat4.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import type { VolumeDensityRegion, VolumeGridSize } from './volume-density.ts';
 
+/** @experimental */
 export interface VolumeMedium {
   /** Linear RGB scattering albedo in [0, 1]. */
   scattering: ArrayLike<number>;
@@ -14,6 +15,7 @@ export interface VolumeMedium {
   emission?: ArrayLike<number>;
 }
 
+/** @experimental */
 export interface VolumePose {
   position: ArrayLike<number>;
   /** Positive half-width, half-height and half-depth in metres. */
@@ -22,6 +24,7 @@ export interface VolumePose {
   rotation?: ArrayLike<number>;
 }
 
+/** @experimental Volumetric media are unqualified in 0.7.0. */
 export interface VolumeDesc extends VolumePose {
   size: VolumeGridSize;
   medium: VolumeMedium;
@@ -35,6 +38,7 @@ export interface VolumeDesc extends VolumePose {
   glass?: boolean;
 }
 
+/** @experimental */
 export interface VolumeDetail {
   readonly size: VolumeGridSize;
   readonly density: Uint8Array;
@@ -54,6 +58,7 @@ export interface VolumeStorage {
   uploadBytes: number;
 }
 
+/** @experimental */
 export interface VolumeCapabilities {
   /** The composite and low-resolution targets can represent HDR radiance. */
   readonly hdr: boolean;

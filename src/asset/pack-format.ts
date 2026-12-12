@@ -1225,6 +1225,7 @@ export function decodeReducedClipSection(bytes: Uint8Array, jointCount: number, 
   };
 }
 
+/** @experimental */
 export interface TocVolume {
   name: string;
   model: number;
@@ -1247,7 +1248,10 @@ export interface PackToc {
   textures: TocTexture[];
   skeletons: TocSkeleton[];
   clips: TocClip[];
-  /** Named R8 density grids. Absent in packs that do not declare a volume sidecar. */
+  /**
+   * Named R8 density grids. Absent in packs that do not declare a volume sidecar.
+   * @experimental
+   */
   volumes?: TocVolume[];
   /** Reserved for the scene description (placed instances, lights, probes); empty in v1 packs. */
   nodes: unknown[];

@@ -15,7 +15,7 @@ All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/phy
 | [Follow a world point](../guides/attachments-and-anchors.md#2d-world-anchors) | Import `createAnchors`, `addWorldAnchor`, `setAnchorPosition`, `projectAnchors2D` and `removeAnchor` from `zorzajs`. Use a zero z coordinate for 2D. |
 | [Advance a simulation](api/modules.md#fixed-rate-stepping) | `Stepper` from `zorzajs/core` takes `rate` in Hz and `maxSteps` per call. Pass seconds to `advance`. Read `fraction` for interpolation. |
 | [Diffuse GI](api/gi.md) | **Experimental.** `createDiffuseGi` from `zorzajs/gi` computes an irradiance grid. Upload it with `scene.updateIrradianceGrid`. |
-| [Volumetric media](api/engine-and-scene.md#volumetric-media) | **Unqualified in 0.7.0.** Declare `volumes` when creating a scene. Update density with `writeVolume` or `writeVolumeRegion`. Shadows, local lights, glass and volume packs share this status. |
+| [Volumetric media](api/engine-and-scene.md#volumetric-media) | **Experimental. Unqualified in 0.7.0.** Declare `volumes` when creating a scene. Update density with `writeVolume` or `writeVolumeRegion`. Shadows, local lights, glass and volume packs share this status. |
 
 ## Common signatures
 

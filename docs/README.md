@@ -62,7 +62,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [API reference](reference/api-reference.md) | Per-module signature tables under [`reference/api/`](reference/api/engine-and-scene.md) |
 | [2D renderer API](reference/api/2d.md) | Cameras, sprites, data textures, palettes, shape batches, tiled updates, bloom and capture |
 | [Diffuse GI API](reference/api/gi.md) | Experimental `zorzajs/gi` producer and irradiance grid |
-| [Volumetric media](reference/api/engine-and-scene.md#volumetric-media) | Density fields, shadows, local lights, glass and packs, unqualified in 0.7.0 |
+| [Volumetric media](reference/api/engine-and-scene.md#volumetric-media) | Experimental density fields, shadows, local lights, glass and packs, unqualified in 0.7.0 |
 | [Physics 2D API](reference/api/physics2d.md) | `zorzajs/physics2d` XY rigid bodies, sensors, queries, CCD, and snapshots |
 | [CLI tools](reference/tools.md) | Flags, defaults, and exit codes for scripts in `tools/` |
 | [Stats](reference/stats.md) | Every field of `engine.stats` and the `__zorza` test record |

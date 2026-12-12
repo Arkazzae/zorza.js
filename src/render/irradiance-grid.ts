@@ -3,7 +3,10 @@ import { IRRADIANCE_GRID_MAX_PROBES as MAX_PROBES } from '../core/shading-consta
 
 type Triple = readonly [number, number, number];
 
-/** A regular grid of indirect irradiance at world-space probes. */
+/**
+ * A regular grid of indirect irradiance at world-space probes.
+ * @experimental
+ */
 export interface IrradianceGridDesc {
   readonly bounds: { readonly min: Triple; readonly max: Triple };
   /** Probe counts per axis. Probes include both ends of each axis. */
@@ -15,6 +18,7 @@ export interface IrradianceGridDesc {
   readonly maxRayDistance?: number;
 }
 
+/** @experimental */
 export interface IrradianceGridUpdate {
   readonly irradiance: Float32Array;
   readonly visibility?: Float32Array;
@@ -28,6 +32,7 @@ export interface IrradianceGridUpdate {
   readonly probeCount?: number;
 }
 
+/** @experimental */
 export interface IrradianceGridCaps {
   readonly supported: boolean;
   readonly probes: number;
