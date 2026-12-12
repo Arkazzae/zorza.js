@@ -1,7 +1,11 @@
 // PNG without dependencies, for the benchmark driver: it reads Chrome screenshots, writes difference images
 // and encodes the textures of the load benchmark.
 // Only what those two need: 8-bit RGB and RGBA, non-interlaced, in; 8-bit RGB or RGBA out.
-import { crc32, deflateSync, inflateSync } from 'node:zlib';
+import * as zlib from 'node:zlib';
+import { crc32 as portableCrc32 } from '../../src/asset/pack-format.ts';
+
+// The installed packer also uses this encoder on Node releases without native CRC-32.
+const { deflateSync, inflateSync, crc32 = portableCrc32 } = zlib;
 
 export interface Rgb8 {
   width: number;

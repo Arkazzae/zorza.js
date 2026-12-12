@@ -68,7 +68,7 @@ npx zorzajs inspect public/level.bin
 
 Run `npx zorzajs audio --help` for sprite, library manifest, dialogue envelope, and loudness tools. Sprite, envelope, and loudness commands require `ffmpeg` on `PATH`. See [Audio tools](../reference/tools.md#audio-tools) for flags and the `FFMPEG` override.
 
-The installed commands are tested on Node 20.12.0, 22.0.0, and 26.13.0. Node 20.12.0 is the first 20.x release that can inspect a pack with compressed sections.
+The installed commands are tested on Node 20.12.0, 22.0.0, and 26.13.0. Node 20.12.0 is the first 20.x release that can inspect a pack with compressed sections. Importing a Zstandard-supercompressed KTX2 texture variant requires a Node release with Zstandard support. On other releases, export the KTX2 levels whole or with zlib supercompression.
 
 Use Node 24+ to run `node tools/pack.ts level.glb --out public/level.bin` or the audio tools in a source checkout. When using the packer from a checkout, use the tag that matches the installed engine.
 
