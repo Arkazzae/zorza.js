@@ -9,6 +9,7 @@
 | [0.6.0 renderer baselines](070-baseline.md) | Stock 2D and physics2d captures. The deciding 0.7.0 timings use Linux h3. |
 | [Linux baseline and browser checks](070-linux.md) | Strict 50-launch 3D baseline on R9700, dual-backend candidate fixtures and Firefox WebGL 2 smoke coverage. |
 | [R9700 hardware checks](070-gpu-preflight.md) | Comparison with the 0.6.0 tag, corrected image fixtures and installed-package checks on h3. |
+| [Reference images](070-quality-preflight.md) | All 51 Zorza images per backend matched 0.6.0. The comparison with three.js and Babylon.js records the remaining differences. |
 | [Safari WebGL 2](070-safari.md) | Seven candidate smoke fixtures on macOS, including HDR bloom, targets, volumes and framing. |
 | [Stock renderer parity against v0.6.0](070-stock-parity.md) · [After the direct shader move](070-stock-parity-post-direct.md) | The h3 frame-180 pairs matched decoded RGB byte for byte, before and after direct shader setup moved to scene creation. |
 | [S5 soft particles on h3](070-stock-3d-performance-h3.md) | Four WebGPU engines on the shared particle scene. With the opaque colour resolve change, the candidate spent 9.6% less uncapped GPU busy time than the baseline and 4.7% less than three.js. |
