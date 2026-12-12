@@ -18,8 +18,9 @@ out vec4 outColor;
 ${DOWN13_GLSL}
 `;
 
+const finiteChannel = 'float finiteChannel(float c) { return !isnan(c) && c >= 0.0 ? min(c, 65000.0) : 0.0; }';
 const finiteFirst = /* glsl */ `
-float finiteChannel(float c) { return !isnan(c) && c >= 0.0 ? min(c, 65000.0) : 0.0; }
+${finiteChannel}
 vec3 firstLevel() {
   vec3 c = down13(uv, 1.0 / vec2(textureSize(src, 0)), vec2(1.0), true);
   return vec3(finiteChannel(c.r), finiteChannel(c.g), finiteChannel(c.b));
@@ -39,12 +40,23 @@ void main() {
  * (bloom-webgpu-shaders.ts): nothing at or below a peak of 1.0, a quadratic knee over [1, 2], the excess past 1.5 above.
  */
 export const BLOOM_FIRST_HDR_2D_GLSL: string = /* glsl */ `
-${filterHeader}${finiteFirst}
-void main() {
-  vec3 c = firstLevel();
+${filterHeader}${finiteChannel}
+vec3 overWhite(vec3 source) {
+  vec3 c = vec3(finiteChannel(source.r), finiteChannel(source.g), finiteChannel(source.b));
   float peak = max(c.r, max(c.g, c.b));
   float knee = clamp(peak - 1.0, 0.0, 1.0);
-  outColor = vec4(c * (max(knee * knee * 0.5, peak - 1.5) / max(peak, 1e-4)), 1.0);
+  return c * (max(knee * knee * 0.5, peak - 1.5) / max(peak, 1e-4));
+}
+void main() {
+  ivec2 srcSize = textureSize(src, 0), dstSize = ivec2(round(gl_FragCoord.xy / uv));
+  ivec2 pixel = ivec2(gl_FragCoord.xy);
+  ivec2 begin = pixel * srcSize / dstSize, end = (pixel + ivec2(1)) * srcSize / dstSize;
+  vec3 sum = vec3(0.0);
+  for (int y = begin.y; y < end.y; y++) {
+    for (int x = begin.x; x < end.x; x++) sum += overWhite(texelFetch(src, ivec2(x, y), 0).rgb);
+  }
+  ivec2 extent = end - begin;
+  outColor = vec4(sum / float(extent.x * extent.y), 1.0);
 }
 `.trimStart();
 

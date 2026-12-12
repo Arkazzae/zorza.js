@@ -85,13 +85,35 @@ async function main(): Promise<void> {
       + ` plain ${plainBase}+${plainBrightened}`);
   }
 
+  let singleTexelHalo: number | null = null;
+  if (engine.bloomMode === 'hdr') {
+    // At 2.0 linear a one-pixel emitter is brighter than white but becomes dimmer than white if the kernel averages first.
+    const width = 17, height = 13;
+    engine.resize(width, height, 1);
+    const pinpoint = engine.createScene({ spriteCapacity: 1, lineCapacity: 0, emission: true, clearColor: CLEAR });
+    await pinpoint.ready;
+    pinpoint.addSprite({ texture: white, x: 8, y: 6, width: 1, height: 1, emission: 1 });
+    const close = engine.createCamera({ x: width / 2, y: height / 2, pixelSnap: true });
+    const noGlow = await engine.capture(pinpoint, close, { width, height });
+    engine.setBloom(1, 0);
+    const glow = await engine.capture(pinpoint, close, { width, height });
+    const outside = (6 * width + 9) * 4;
+    singleTexelHalo = glow[outside] - noGlow[outside];
+    if (noGlow[outside] !== 0 || singleTexelHalo < 8) {
+      const row = (a: Uint8Array) => [...a].filter((_, i) => i % 4 === 0 && Math.floor(i / (width * 4)) === 6);
+      throw new Error(`isolated HDR texel lost its glow (${singleTexelHalo}): ${row(noGlow)} / ${row(glow)}`);
+    }
+    pinpoint.destroy();
+    engine.resize(WIDTH, HEIGHT, 1);
+  }
+
   engine.setBloom(0.65, 0);
   engine.render(scene, camera);
   const noUpsamples = engine.stats.passCount;
   if (noUpsamples !== 6) throw new Error('zero bloom radius retained upsample passes');
   engine.setBloom(0.65, 0.7);
   const stats = { mode: engine.bloomMode, offPasses, onPasses, noUpsamples, offBytes, onBytes, plainHalo, plainBrightened, paletteHalo, shapeHalo,
-    targetDifference, offRestored, lateCompiles: 0, gpuErrors: 0, gpuPassMs: null as number | null, gpuSamples: 0 };
+    targetDifference, offRestored, singleTexelHalo, lateCompiles: 0, gpuErrors: 0, gpuPassMs: null as number | null, gpuSamples: 0 };
   if (fallback) Object.assign(stats, { opaque, webgpuExposed, requestedBackend: backend, skippedWebgpuStage: skipped.stage,
     skippedWebgpuReason: skipped.message, hardware: !engine.stats.fallbackAdapter });
   harness.stats = stats;
