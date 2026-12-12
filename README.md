@@ -10,6 +10,16 @@
   2D and 3D rendering · Rigid-body physics · No runtime dependencies or WebAssembly
 </p>
 
+<p align="center">
+  <a href="https://zorza-eclipse.vercel.app/">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/eclipse-still.jpg">
+      <img src="docs/assets/eclipse.gif" alt="The camera climbs over a waterfall to reveal forested islands floating above a valley." width="600">
+    </picture>
+  </a><br>
+  <a href="https://zorza-eclipse.vercel.app/">Play Eclipse</a> · A real-time flight rendered in Zorza.js
+</p>
+
 Build a 3D scene, draw a changing 2D world or use the physics, animation, audio and input modules separately. Zorza tries WebGPU first and falls back to WebGL 2. For the API that matches your installed version, open the documentation at its [release tag](https://github.com/Arkazzae/zorza.js/tags).
 
 ## Spin a cube in 15 lines
