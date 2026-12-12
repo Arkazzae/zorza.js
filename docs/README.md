@@ -11,7 +11,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Quick start](start/quick-start.md) | Run the viewer locally, render a spinning crate, and load a `.bin` pack |
 | [Your first game](start/first-game.md) | Walkthrough combining rendering, input, physics, and contact events |
 | [Installing](start/installing.md) | npm vs. git installs, subpath exports, TypeScript 5.7.2+, Vite, and Node |
-| [0.7.0 release notes](development/release-notes-0.7.0.md) | Changes since 0.6.0, upgrade instructions and feature status |
+| [0.7.1 release notes](development/release-notes-0.7.1.md) | Upgrade from 0.7.0, refine static meshes and opt in to material, lighting and camera features |
 | [Conventions](start/conventions.md) | Coordinate system, units, colors, UVs, handles, and frame order |
 | [Requirements](start/requirements.md) | Browser WebGPU support, tested environments, and reference budgets |
 
@@ -36,6 +36,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | Guide | Covers |
 | --- | --- |
 | [Geometry in code](guides/geometry-in-code.md) | Three.js-compatible primitives, curves, and multi-part `createModel` trees |
+| [Tessellation and height displacement](reference/api/content-and-geometry.md#tessellation-and-height-displacement) | Adaptive subdivision, triangle budgets, height maps and seam handling |
 | [Custom meshes](guides/custom-meshes.md) | `buildMesh` and `buildMeshes`, vertex precision, tangents, skinning, splitting above 65,535 vertices |
 | [Assets and packs](guides/assets-and-packs.md) | glTF to `.bin` packing, streaming loads, merging packs, skinned bounds |
 
@@ -62,8 +63,8 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Error codes](reference/errors.md) | Find the message and source location for an error from the installed package |
 | [API reference](reference/api-reference.md) | Per-module signature tables under [`reference/api/`](reference/api/engine-and-scene.md) |
 | [2D renderer API](reference/api/2d.md) | Cameras, sprites, data textures, palettes, shape batches, tiled updates, bloom and capture |
-| [Diffuse GI API](reference/api/gi.md) | Experimental `zorzajs/gi` producer and irradiance grid |
-| [Volumetric media](reference/api/engine-and-scene.md#volumetric-media) | Experimental density fields, shadows, local lights, glass and packs, unqualified in 0.7.0 |
+| [Diffuse GI API](reference/api/gi.md) | Experimental `zorzajs/gi` producer, overlapping probe grids and lit material hooks |
+| [Volumetric media](reference/api/engine-and-scene.md#volumetric-media) | Experimental density fields, shadows, local light sampling, glass and packs |
 | [Physics 2D API](reference/api/physics2d.md) | `zorzajs/physics2d` XY rigid bodies, sensors, queries, CCD, and snapshots |
 | [CLI tools](reference/tools.md) | Flags, defaults, and exit codes for scripts in `tools/` |
 | [Stats](reference/stats.md) | Every field of `engine.stats` and the `__zorza` test record |
@@ -78,9 +79,9 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Setup and testing](development/setup-and-testing.md) | Repo layout, coding rules, local checks, and CI workflows |
 | [GPU testing](development/gpu-testing.md) | Driving Chrome with `tools/shot.ts`, Linux gamescope setup, testable pages, example suite |
 | [Benchmarks and quality](development/benchmarks-and-quality.md) | What to run after a change, plus links into [`bench/`](../bench/README.md) |
-| [0.7.1 candidate](development/release-notes-0.7.1.md) | Tessellation, materials, lighting, cameras and the [verification record](development/status-0.7.1.md) |
+| [0.7.1 verification record](development/status-0.7.1.md) | WebGPU and WebGL 2 results, compatibility, experiments and limits |
 | [0.7.1 plan](development/plan-0.7.1.md) | Eclipse workarounds, test scenes and release criteria for WebGPU and WebGL 2 |
-| [0.7.0 status](development/status-0.7.0.md) | [Audit](development/audit-0.7.0.md), verification and remaining release checks |
+| [0.7.0 status](development/status-0.7.0.md) | [Release notes and upgrade from 0.6.0](development/release-notes-0.7.0.md), [audit](development/audit-0.7.0.md) and verification |
 | [Release archive](archive/README.md) | Original plans and research for 0.5.0 and 0.6.0 |
 | [Plan 0.7.0 — worlds as data on the GPU](development/plan-0.7.0.md) | Data textures and colour maps, 2D hooks, blend modes and bloom, shape batches, render targets and capture, fixed-rate stepping, camera fitting, 2D anchors and chunked surfaces. Volumetric media and safe-area framing in 3D. Performance gates against named alternatives, two non-blocking tracks and conditional work |
 | [Qualification](../bench/qualification-070.md) | Run and interpret the 0.7.0 measurements on Linux |

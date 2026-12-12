@@ -1,23 +1,36 @@
-# Zorza.js 0.7.1 candidate
+# Zorza.js 0.7.1 release notes
 
-The local install preview is `0.7.1-dev.1`. The source manifest and public release still identify [0.7.0](release-notes-0.7.0.md). See the [verification record](status-0.7.1.md) for measurements and limits. [Eclipse](https://zorza-eclipse.vercel.app/?lightning=0) is the published reference flight.
+[Upgrade from 0.7.0](#changes-for-existing-scenes) · [Verification record](status-0.7.1.md) · [Previous release](release-notes-0.7.0.md)
 
-To try the development build in a separate project, install the local tarball. For the comparison site build the preview in its own checkout. Keep the existing dependency lock for production.
+Use a height map to change a static mesh's silhouette at load time, share one UV adjustment across material maps, or fade refraction near the edge of a camera view. Existing asset packs work unchanged. The fixes below apply to existing scenes automatically.
+
+## Try a local build
+
+From a clean source checkout with development dependencies installed, build and check the package. The second command keeps the tested tarball in the specified directory.
 
 ```sh
-npm install --no-save --package-lock=false ./zorzajs-0.7.1-dev.1.tgz
+node tools/build-package.ts
+node tools/check-package.ts --out .shots/package-071
 ```
+
+In a separate test project, replace the path below with the path to that tarball. This leaves the project's manifest and lockfile unchanged.
+
+```sh
+npm install --no-save --package-lock=false /path/to/zorzajs-0.7.1.tgz
+```
+
+For registry installs, see [Installing](../start/installing.md). Check the version in the lockfile when comparing with the [Eclipse reference flight](https://zorza-eclipse.vercel.app/?lightning=0), whose deployment can change independently of the engine.
 
 ## Changes for existing scenes
 
 - WebGL 2 emits only the helpers reachable from each shader stage. A wind vertex hook can now coexist with a fragment helper that takes derivatives. A derivative on the vertex path fails validation before GPU compilation. Missing hook descriptions and conflicts with generated shader symbols also fail at registration.
 - Camera and shadow culling account for the displacement of the materials assigned to each instance. A rain emitter with a large displacement leaves adjacent rocks' bounds unchanged. WebGL 2 includes the last static instance when fitting shadows.
 - Reentering a streamed area on WebGPU can reuse a retired mesh row. Static draws now follow the actual row assigned by the allocator. A repeated high → low → high terrain switch reproduces the old missing draw.
-- The [changes from dev](status-0.7.1.md#source-and-compatibility) include input, shader validation, 2D ordering, UI, animation and physics fixes.
+- Other [compatibility fixes](status-0.7.1.md#source-and-compatibility) cover input, shader validation, 2D drawing order, UI handles, inverse kinematics and continuous collision detection.
 
 ## Giving a surface a silhouette
 
-Use [`tessellate`](../reference/api/content-and-geometry.md) during loading on static meshes. It produces ordinary mesh inputs, so the same shape reaches the shadow, depth and colour passes on both backends. Height and scale are independent of texture colour space.
+Use [`tessellate`](../reference/api/content-and-geometry.md#tessellation-and-height-displacement) during loading on static meshes. It produces ordinary mesh inputs, so the same shape reaches the shadow, depth and colour passes on both backends. Height and scale are independent of texture colour space.
 
 ```ts
 import { plane, tessellate, buildMesh } from 'zorzajs/geometry';
@@ -34,7 +47,7 @@ const bank = buildMesh(tessellate({ name: 'bank', ...plane(8, 4, 8, 4) }, {
 
 The box limits edge subdivision in local coordinates. Displacement still applies across the mesh. Use the same positions and input normals at the two sides of a smooth UV seam. Set a triangle budget before processing large scans. A model that is already skinned needs a separate preparation path. See the [silhouette test](../../examples/tessellation-check/main.ts).
 
-For smaller detail, opt in to `surfaceFrame: true` and implement `adjustUv`. The [relief example](../../examples/parallax-check/parallax.ts) uses one height lookup sequence for all stock PBR maps. The view and tangent basis come from the active camera. Preserve the shared UV layout and use the original UV on degenerate charts. Keep alpha masks on the original sampling path.
+For finer detail, opt in to the experimental [surface frame](../reference/api/engine-and-scene.md#portable-shader-hooks) with `surfaceFrame: true` and implement `adjustUv`. The [relief example](../../examples/parallax-check/parallax.ts) uses one height lookup sequence for all stock PBR maps. The view and tangent basis come from the active camera. Preserve the shared UV layout and use the original UV on degenerate charts. Keep alpha masks on the original sampling path.
 
 ## Lighting, glass and cameras
 
@@ -47,4 +60,4 @@ For smaller detail, opt in to `surfaceFrame: true` and implement `adjustUv`. The
 | [Portal transitions](../reference/api/engine-and-scene.md#camera-views-and-portals) | Compare both target dimensions with `engine.caps.viewTargetMaxSize`. Zero means unavailable. Cut history explicitly on a discontinuity. A prepared list can alternate with a continuous single-camera shot. |
 | [Application timing](../reference/stats.md) | Keep the normal animation loop by default. For manual back-pressure, call `await engine.prepareFrameQueue?.()`, check availability and handle a refused draw. Attribute a delayed GPU result to `gpuSampleFrame` and `gpuSampleView`. Keep missing times empty. |
 
-The frame queue, lighting, surface and volume additions are opt-in. The asset pack format is unchanged. The [terrain selector](../../bench/prism/README.md), [temporal comparison](../../examples/flight-check/README.md), [screen helpers](screens-0.7.1.md) and [weather alternatives](../../examples/weather-check/README.md) remain experiments. They add no automatic passes to existing scenes. Startup byte counts and timings from individual runs do not establish a general frame-rate improvement.
+The frame queue, diffuse GI, surface frame and volumetric media are experimental and opt-in. The [terrain selector](../../bench/prism/README.md), [temporal comparison](../../examples/flight-check/README.md), [screen helpers](screens-0.7.1.md) and [weather alternatives](../../examples/weather-check/README.md) remain experiments. They add no automatic passes to existing scenes. Startup byte counts and timings from individual runs do not establish a general frame-rate improvement.
