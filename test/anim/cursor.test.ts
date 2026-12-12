@@ -140,6 +140,21 @@ test('sampled clips: cursor sampling equals fresh search and an independent brut
   });
 });
 
+test('sampled clips skip invalid track indices without aliasing a valid cursor', () => {
+  const clip = createClip(skel, irregularClip(5));
+  const cursors = createCursors(clip);
+  const pose = createPose(skel.jointCount);
+  // A clip supplied by a JS caller can have arbitrary keys in place of a Uint32Array.
+  Object.defineProperty(cursors, '__proto__', { set() { assert.fail('unexpected cursor write'); } });
+  for (const key of ['__proto__', '0', -1, 0.5, NaN, 2 ** 32, clip.cursorCount]) {
+    const activeTracks = [key, 2] as unknown as Uint32Array;
+    cursors.fill(0);
+    sampleClip({ ...clip, activeTracks }, cursors, clip.duration, pose, null);
+    assert.equal(cursors[0], 0);
+    assert.equal(cursors[2], clip.trackKeys[2] - 2);
+  }
+});
+
 test('reduced clips: per-channel cursors equal fresh search and a brute-force decode (loops, reverse, jumps)', () => {
   const data = irregularClip(9);
   const r = compressClip(skel, data, { tolerance: 0.001, frameRate: 60 });

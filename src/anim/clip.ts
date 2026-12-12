@@ -516,7 +516,11 @@ function sampleSampled(clip: AnimClip, cursors: Uint32Array, out: Pose, mask: Fl
   const d = clip.data, trackK = clip.trackK, trackA = clip.trackA, trackD = clip.trackD;
   const active = clip.activeTracks;
   for (let i = 0; i < active.length; i++) {
-    const tr = active[i];
+    // JavaScript callers can supply a clip without going through createClip.
+    const index = active[i];
+    if (typeof index !== 'number') continue;
+    const tr = index >>> 0;
+    if (tr !== index || tr >= clip.cursorCount) continue;
     const n = clip.trackKeys[tr], f = clip.trackFirst[tr];
     if (n < 2) { trackK[tr] = 0; trackA[tr] = 0; trackD[tr] = 0; continue; }
     let k = cursors[tr];
