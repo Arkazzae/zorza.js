@@ -1,3 +1,4 @@
+import { acquireTimingLock } from '../../tools/bench/timing-lock.ts';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -67,6 +68,7 @@ const strict = reps === 9 && !values['allow-busy'], quietWait = Number(values['q
 if (!Number.isFinite(quietWait) || quietWait < 0) throw new Error('--quiet-wait must be a nonnegative number of seconds');
 const engineRoot = resolve(values['engine-root'] ?? root);
 const git = (cwd: string, ...args: string[]) => spawnSync('git', args, { cwd, encoding: 'utf8' }).stdout?.trim();
+if (strict) acquireTimingLock();
 const releaseMachine = platform() === 'darwin' && cpus()[0]?.model === 'Apple M5';
 const baselineRoot = values['baseline-root'] === undefined ? undefined : resolve(values['baseline-root']);
 let pairedBuild: { revision: string; baselineRevision: string; candidateSha256: string; tagSha256: string; harnessSha256: string } | undefined;

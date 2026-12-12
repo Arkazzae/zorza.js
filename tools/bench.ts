@@ -30,6 +30,7 @@
 // (bench/quality/suite.ts: pictures of reference glTF models against three.js
 // and Babylon.js, no timings; not part of the default `all`).
 // See bench/README.md for the methodology and every fairness decision.
+import { acquireTimingLock } from './bench/timing-lock.ts';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
@@ -1337,6 +1338,7 @@ async function main(): Promise<void> {
   if (gate && suite !== 'render' && suite !== 'all') throw new Error('--gate requires the render suite');
   if (values['look-parity'] && (suite !== 'render' || gate)) throw new Error('--look-parity runs the render suite in a separate invocation from --gate');
   if (doBundles && (values['look-parity'] || (suite !== 'render' && suite !== 'all'))) throw new Error('the bundle scene requires render measurements');
+  if (values.strict && !values['build-only']) acquireTimingLock();
   // Each suite prints its own plan: the physics and quality suites print theirs when they start.
   if (suite !== 'physics' && suite !== 'quality' && !values['look-parity']) {
     console.log(`bench: engines ${engines.join(', ')}; scenes ${scenes.join(', ')}; ${resolutions.map(r => `${r.width}x${r.height}`).join(', ')}; ${reps} rep(s)${quick ? ' (quick)' : ''}`);

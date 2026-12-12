@@ -1,3 +1,4 @@
+import { acquireTimingLock } from './bench/timing-lock.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, existsSync, openSync, readFileSync, writeSync } from 'node:fs';
@@ -230,6 +231,7 @@ async function main(): Promise<void> {
     return command('git', ['rev-parse', 'HEAD'], cwd);
   }
   // The candidate is pinned by the content of its measured trees, so commits outside them keep recorded progress.
+  acquireTimingLock();
   const inputs = measuredInputs(root), baselineRevision = checkout(baseline);
   if (baselineRevision !== command('git', ['rev-parse', 'v0.6.0^{commit}'])) throw new Error('--baseline-root does not contain v0.6.0.');
   const vendor = join(root, 'bench/.vendor');

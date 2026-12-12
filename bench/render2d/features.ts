@@ -1,3 +1,4 @@
+import { acquireTimingLock } from '../../tools/bench/timing-lock.ts';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { copyFile, cp, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -85,6 +86,7 @@ const fixture = fixtures[values.case], backend: Backend = values.backend, reps =
 if (!Number.isInteger(reps) || reps < 1 || reps > 9) throw new Error('--reps must be an integer from 1 to 9');
 const strict = values.diagnostic !== true, quietWait = Number(values['quiet-wait']);
 if (!Number.isFinite(quietWait) || quietWait < 0) throw new Error('--quiet-wait must be a nonnegative number of seconds');
+if (strict) acquireTimingLock();
 const out = comparisonOutput(join(root, 'bench'), 'render2d', {
   name: values.name ?? (values.out === undefined ? `070-${values.case}-${backend}` : undefined), out: values.out,
 });

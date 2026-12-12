@@ -1,3 +1,4 @@
+import { acquireTimingLock } from '../../tools/bench/timing-lock.ts';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -53,6 +54,7 @@ const strict = !values.smoke;
 const quietWait = parseQuietWait(values['quiet-wait']);
 if (strict) assert.ok(platform() === 'darwin' && /Apple M5/.test(cpus()[0]?.model ?? ''),
   'Release timing requires the Apple M5 Mac. Use --smoke for a harness check on another machine.');
+if (strict) acquireTimingLock();
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const dir = await mkdtemp(join(tmpdir(), 'zorza-safe-area-gate-'));
 const modes: Mode[] = [...controls, 'safe-area'];
