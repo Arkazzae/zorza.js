@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build } from '../../tools/build.ts';
-import { controls, pairedBrowserGate } from './browser-pair-gate.ts';
+import { controls, pairedBrowserGate } from '../../tools/bench/browser-pair-gate.ts';
 import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
 import { cleanTimingLaunchWhenQuiet, parseQuietWait, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
 

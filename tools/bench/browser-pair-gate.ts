@@ -1,4 +1,4 @@
-import { judgePairedRatios, noiseMargin, pairedRatio, validatedControlMargin } from '../../tools/bench/gate.ts';
+import { judgePairedRatios, noiseMargin, pairedRatio, validatedControlMargin } from './gate.ts';
 
 export const controls = ['a', 'b', 'c', 'd'] as const;
 

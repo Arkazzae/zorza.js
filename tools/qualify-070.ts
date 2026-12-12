@@ -6,7 +6,7 @@ import { cpus, platform, release, hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { judgeFeatureReport, judgeGateReport, judgeStockReport } from '../test/tools/verdict-070.ts';
+import { judgeFeatureReport, judgeGateReport, judgeStockReport } from './bench/verdict-070.ts';
 import { CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
 import { DEFAULT_QUIET_WAIT, parseQuietWait } from './bench/browser-gate-health.ts';
 import { changedTrees, measuredInputs, type MeasuredInputs } from './bench/measured-inputs.ts';

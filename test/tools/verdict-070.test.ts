@@ -14,7 +14,7 @@ import { STOCK_BASELINE_REVISION, stockLaunchOrder, stockModes, type StockLaunch
 import {
   judgeComparator, judgeFeatureReport, judgeGateReport, judgeQueue, judgeStockReport, judgeVolumeReport, MATERIAL_FRACTION, MATERIAL_MS, MAX_CONTROL_NOISE,
   reportRowIds, SOURCES,
-} from './verdict-070.ts';
+} from '../../tools/bench/verdict-070.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const tool = fileURLToPath(new URL('./verdict-070.ts', import.meta.url));

@@ -409,12 +409,12 @@ test('measured trees skip documentation, results and unrelated tests but not eng
   try {
     git('init', '-q');
     for (const path of ['src/engine.ts', 'shaders/frame.wgsl', 'package.json', 'bench/render2d/run.ts', 'bench/README.md', 'bench/results/old.md',
-      'tools/bench.ts', 'examples/2d-check/main.ts', 'examples/platformer-room/room.ts', 'test/tools/gate-stepper.ts', 'test/render/unit.test.ts',
+      'tools/bench.ts', 'tools/bench/browser-pair-gate.ts', 'tools/bench/verdict-070.ts', 'examples/2d-check/main.ts', 'examples/platformer-room/room.ts', 'test/tools/gate-stepper.ts', 'test/render/unit.test.ts',
       'docs/plan.md']) await put(path, path);
     git('add', '.');
     git('commit', '-qm', 'base');
     const base = measuredInputs(temp);
-    for (const path of ['bench/README.md', 'bench/results/new.json', 'examples/platformer-room/room.ts', 'test/render/unit.test.ts', 'docs/plan.md']) {
+    for (const path of ['bench/README.md', 'bench/results/new.json', 'examples/platformer-room/room.ts', 'test/render/unit.test.ts', 'docs/plan.md', 'tools/bench/verdict-070.ts']) {
       await put(path, 'edited');
     }
     assert.deepEqual(measuredInputs(temp), base);
@@ -429,7 +429,7 @@ test('measured trees skip documentation, results and unrelated tests but not eng
     await put('src/new.ts', 'untracked');
     assert.throws(() => measuredInputs(temp), /requires committed/);
     await rm(join(temp, 'src/new.ts'));
-    for (const path of ['examples/2d-check/main.ts', 'test/tools/gate-stepper.ts', 'tools/bench.ts']) {
+    for (const path of ['examples/2d-check/main.ts', 'test/tools/gate-stepper.ts', 'tools/bench.ts', 'tools/bench/browser-pair-gate.ts']) {
       const before = measuredInputs(temp);
       await put(path, 'edited');
       git('commit', '-qam', path);
