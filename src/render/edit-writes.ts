@@ -1,5 +1,5 @@
 // Rectangles written to editable textures on WebGPU (RFC 22 writeTextures). An editable texture is RGBA8 at its
-// image's size on every tier (materials.ts decodeTextures), so a rectangle the ledger checked against the image lies
+// image's size on every tier (texture-decode.ts decodeTextures), so a rectangle the ledger checked against the image lies
 // in the texture's base level as given. Prepare finds each write's texture and checks it takes the rectangle; a write
 // to a texture the same edit adds goes at once, as nothing samples that texture before the publish point. The others
 // go at the publish point, between frames, in the order they were staged: the base-level rectangles first (one

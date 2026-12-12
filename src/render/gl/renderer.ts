@@ -28,11 +28,11 @@ import { fail } from '../../core/assert.ts';
 import type { Caps } from '../../gpu/caps.ts';
 import { checkGlError, destroyGl, linkProgram, type Gl } from '../../gpu/gl.ts';
 import {
-  checkOpen, createGlBuffer, createGlRenderbuffer, createGlTexture, createMemory, release, releaseScope, type GlBuffer, type GlRenderbuffer,
+  checkOpen, createGlBuffer, createGlRenderbuffer, createGlTexture, createMemory, release, releaseScope, type GlBuffer,
   type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
 import { ALL_VISIBILITY } from '../../scene/views.ts';
-import type { GlViewDestination, GlViewHost } from './views-gl.ts';
+import type { GlViewDestination, GlViewHost, GlViewState, Targets } from './views-gl.ts';
 import { updateCameraSize, type Camera } from '../../scene/camera.ts';
 import { OUTPUT_VERTEX_GLSL, outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
 import {
@@ -133,45 +133,6 @@ const UNIT_DOF = FORWARD_UNITS + 3;
  * allocatedSize), multisampled through renderbuffers. A frame draws into its bottom-left render size, the
  * sub-rectangle of the scale chosen for it, so a scale change allocates nothing.
  */
-interface Targets {
-  width: number;
-  height: number;
-  /** Single-sample scene colour, read by the output pass (the resolve target with MSAA). */
-  color: GlTexture | null;
-  /** Multisampled colour (null without MSAA). */
-  colorMs: GlRenderbuffer | null;
-  depth: GlRenderbuffer | null;
-  /**
-   * opaqueColor (ARCHITECTURE §20, Frame slots): part A's colour on a frame that splits the main pass, resolved under
-   * MSAA. Made by the first frame that splits, at the targets' size; a resize drops it and the next split remakes it.
-   */
-  opaque: GlTexture | null;
-  /** A framebuffer on each of opaqueColor's levels past 0, which the glass mip chain draws (index level − 1). */
-  opaqueLevels: WebGLFramebuffer[];
-  /** opaqueColor's bytes, every level (0 while it is not allocated). */
-  opaqueBytes: number;
-  /** Part A's depth, single-sampled, for a part-B reader (a soft particle): made by the first frame one is in view. */
-  opaqueDepth: GlTexture | null;
-}
-
-/**
- * What a camera view draws with of its own (gl/views-gl.ts): the frame's targets, framebuffers, post textures and
- * exposure state, and the scope they are allocated in; renderView swaps them with the engine's for the view's frame.
- */
-interface GlViewState {
-  mem: GpuMemory;
-  targets: Targets;
-  drawFbo: WebGLFramebuffer;
-  resolveFbo: WebGLFramebuffer;
-  opaqueFbo: WebGLFramebuffer;
-  opaqueDepthFbo: WebGLFramebuffer;
-  /** The framebuffer on the view target a view into a texture copies its colour to (made by gl/views-gl.ts). */
-  targetFbo: WebGLFramebuffer | null;
-  bloom: GlBloom | null;
-  dof: GlDof | null;
-  exposureWasOn: boolean;
-}
-
 /**
  * Fails, naming the limit, when the context cannot run the forward programs: their samplers per stage and units in all
  * (FORWARD_UNITS), and the frame uniform block. WebGL 2 promises all of these (16 per stage, 32 in all, 16 KiB), so
@@ -810,21 +771,6 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     let view: GlViewDestination | null = null;
     const outputOrigins = new Map<WebGLProgram, { origin: WebGLUniformLocation | null; top: WebGLUniformLocation | null }>();
 
-    /** A view's bloom and depth of field: the engine's programs with a chain of the view's own, made at its first frame. */
-    const viewBloom = (b: GlBloom): GlBloom => ({ ...b, levels: [], framebuffers: [], width: 0, height: 0, canvasWidth: 0, canvasHeight: 0, state: [], stateFramebuffers: [], current: 0 });
-    const viewDof = (d: GlDof): GlDof => ({ ...d, textures: [], framebuffers: [], canvasWidth: 0, canvasHeight: 0, depth: null, depthFramebuffer: null });
-
-    /** A view's own targets, framebuffers and post state; the programs are the engine's. */
-    function createViewState(viewMem: GpuMemory): GlViewState {
-      const fbo = (): WebGLFramebuffer => gl.createFramebuffer() ?? fail('WebGL could not create a view framebuffer (context lost?)');
-      return {
-        mem: viewMem, drawFbo: fbo(), resolveFbo: fbo(), opaqueFbo: fbo(), opaqueDepthFbo: fbo(), targetFbo: null, exposureWasOn: false,
-        targets: { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels: [], opaqueBytes: 0, opaqueDepth: null },
-        bloom: bloom === null ? null : viewBloom(bloom),
-        dof: dof === null ? null : viewDof(dof),
-      };
-    }
-
     /** Exchanges the frame's targets and post state with `v`'s (a view's going in, the engine's coming back). */
     function swapViewState(v: GlViewState): void {
       [targets, v.targets] = [v.targets, targets];
@@ -840,17 +786,6 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
 
     /** One view's frame: renderFrame with the view's state and destination. */
     function renderView(scene: GlRenderScene, camera: Camera, t: FrameTime, dest: GlViewDestination, state: GlViewState): void {
-      // A view into a texture copies through a framebuffer on its target, made the first time it draws.
-      if (dest.texture !== null && state.targetFbo === null) {
-        state.targetFbo = gl.createFramebuffer() ?? fail('WebGL could not create a view target framebuffer (context lost?)');
-        gl.bindFramebuffer(gl.FRAMEBUFFER, state.targetFbo);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, dest.texture.handle, 0);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      }
-      dest.targetFbo = state.targetFbo;
-      // Bloom or depth of field loaded after the view was made (loadPost): the view takes them now.
-      if (state.bloom === null && bloom !== null) state.bloom = viewBloom(bloom);
-      if (state.dof === null && dof !== null) state.dof = viewDof(dof);
       swapViewState(state);
       view = dest;
       activeView = state;
@@ -860,15 +795,6 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (activeView !== null) swapViewState(state);
         activeView = view = null;
       }
-    }
-
-    /** Deletes a view's framebuffers; its textures and renderbuffers go with its memory scope (gl/views-gl.ts). */
-    function deleteViewState(v: GlViewState): void {
-      if (record.lost) return;
-      for (const f of [v.drawFbo, v.resolveFbo, v.opaqueFbo, v.opaqueDepthFbo, v.targetFbo, ...v.targets.opaqueLevels]) gl.deleteFramebuffer(f);
-      if (v.bloom !== null) for (const f of [...v.bloom.framebuffers, ...v.bloom.stateFramebuffers]) gl.deleteFramebuffer(f);
-      if (v.dof !== null) for (const f of [...v.dof.framebuffers, v.dof.depthFramebuffer]) gl.deleteFramebuffer(f);
-      v.targets.opaqueLevels.length = 0;
     }
 
     /** A view into a texture: the resolved scene colour into its rectangle, the rows turned over. */
@@ -1310,9 +1236,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     // Camera views (views-gl.ts), made when a scene first prepares a list (backend.ts lazyViews).
     const viewHost: GlViewHost = {
       record, stats, mem, floatColor,
-      createViewState: (viewMem) => createViewState(viewMem),
-      renderView: (scene, camera, t, dest, state) => renderView(scene, camera, t, dest, state as GlViewState),
-      deleteViewState: (state) => deleteViewState(state as GlViewState),
+      bloom: () => bloom, dof: () => dof, renderView,
     };
 
     function releaseScene(scene: GlRenderScene): void {
@@ -1345,7 +1269,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         }
         lutNeutral = next === null;
       },
-      async createScene(content, options: SceneOptions = {}) {
+      async createScene(content, options: SceneOptions = {}, decoder) {
         // Effects engine.post has on when the scene loads are ready for its first frame.
         await loadPost(post.bloom > 0 || post.autoExposure, post.depthOfField, post.taa);
         // Scene edits' applier, for an editable scene (see glEdits).
@@ -1370,7 +1294,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         const sceneMem = createMemory(mem);
         let scene: GlRenderScene | undefined;
         try {
-          scene = await buildGlScene(host, sceneMem, content, options, environment);
+          scene = await buildGlScene(host, sceneMem, content, options, environment, decoder);
           if (options.volumes?.length) {
             const { createGlVolumePass } = await import('./volume-pass.ts');
             checkOpen(mem, 'createScene');

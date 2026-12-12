@@ -28,6 +28,8 @@ import { hookTools } from './render/hook-tools.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
 import type { VolumeDensityRegion } from './render/volume-density.ts';
 
+export { decodeTextures } from './render/texture-decode.ts';
+
 /** What a live scene's methods reach; destroy() sets it to null, so a destroyed Scene object holds none of it. */
 interface SceneState {
   readonly renderer: RenderBackend;

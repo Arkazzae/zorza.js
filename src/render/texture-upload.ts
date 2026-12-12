@@ -1,12 +1,13 @@
-// Texture uploads on WebGPU: the decoded pixels (materials.ts decodeTextures, shared with the WebGL 2 renderer) become
+// Texture uploads on WebGPU: the decoded pixels (texture-decode.ts decodeTextures, shared with the WebGL 2 renderer) become
 // textures with every mip level, made by the mip generator (gpu/mipmaps.ts), whose shaders only this renderer loads.
 
+import type { TextureDecoder } from './texture-decode.ts';
+import { checkSceneOpen } from './backend.ts';
 import { fail } from '../core/assert.ts';
-import { checkOpen, mipCount, type GpuMemory } from '../gpu/resources.ts';
+import { mipCount, type GpuMemory } from '../gpu/resources.ts';
 import { createCompressedTexture, createTexture } from '../gpu/resources-webgpu.ts';
 import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import type { ResolvedTexture } from './content-defaults.ts';
-import { decodeTextures } from './materials.ts';
 import { isCompressed, isPixels, texelBytes, texelSize } from './texture-sources.ts';
 
 /**
@@ -26,16 +27,17 @@ import { isCompressed, isPixels, texelBytes, texelSize } from './texture-sources
  */
 export async function uploadTextures(
   device: GPUDevice, mem: GpuMemory, mips: MipGenerator, descs: readonly ResolvedTexture[], maxSize: number,
-  targetFormat: GPUTextureFormat | null = null,
+  targetFormat: GPUTextureFormat | null = null, decoder?: Promise<TextureDecoder>,
 ): Promise<GPUTexture[]> {
   const bc = device.features.has('texture-compression-bc');
   // View targets (TextureDesc.target) have no pixels to decode: a texture of the scene colour's format that camera
   // views copy their resolved colour into (views-webgpu.ts), cleared to transparent black.
   const isTarget = (t: ResolvedTexture): boolean => t.target !== undefined;
   const plain = descs.some(isTarget) ? descs.filter((t) => !isTarget(t)) : descs;
-  const { sources, formats } = await decodeTextures(plain, maxSize, device.limits.maxTextureDimension2D, () => bc ? null : 'texture-compression-bc');
+  const { sources, formats } = plain.length === 0 ? { sources: [], formats: [] }
+    : await (await (decoder ?? import('./texture-decode.ts'))).decodeTextures(plain, maxSize, device.limits.maxTextureDimension2D, () => bc ? null : 'texture-compression-bc');
   try {
-    checkOpen(mem, 'scene textures');
+    checkSceneOpen(mem, 'scene textures');
     const encoder = device.createCommandEncoder({ label: 'texture mips' });
     let next = 0;
     const textures = descs.map((t) => {

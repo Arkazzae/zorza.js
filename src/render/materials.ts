@@ -6,13 +6,12 @@
 
 import { fail } from '../core/assert.ts';
 import { compose as composeUv, invert as invertUv, isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
-import { fitCompressedLevels, type BlockFormat, type CompressedLevels } from '../gpu/texture-levels.ts';
+import type { BlockFormat } from '../gpu/texture-levels.ts';
 import { DIELECTRIC_F0 } from './brdf.ts';
 import { resolveMaterial, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
-import type { MaterialClearcoat, MaterialDesc, MaterialSampler, MaterialSpecular, MeshDesc, TextureDesc, TexturePixels, TextureSlot } from './content-types.ts';
+import type { MaterialClearcoat, MaterialDesc, MaterialSampler, MaterialSpecular, MeshDesc, TextureDesc, TextureSlot } from './content-types.ts';
 import type { FogSpace } from './fog.ts';
 import type { HookParam } from './hooks.ts';
-import { fitSize, textureSourceKind } from './texture-sources.ts';
 import {
   MATERIAL_FLOATS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET,
   MB_NORMAL_FRAME, MB_NORMAL_HANDED, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, M_BASE_COLOR, M_EMISSIVE, M_PBR,
@@ -513,91 +512,10 @@ export function sampledFormat(format: GPUTextureFormat): GPUTextureFormat {
 }
 
 /**
- * A texture's pixels as uploadTextures (texture-upload.ts) receives them from decodeTextures, and the WebGPU format of
- * its usage: for block-compressed levels (fitted to the size, one level without mipmaps) their block format.
- */
-export interface DecodedTextures {
-  readonly sources: (ImageBitmap | TexturePixels | CompressedLevels)[];
-  readonly formats: GPUTextureFormat[];
-}
-
-/**
  * What the device lacks to sample `format` (a feature or extension name, for the error), or null when it can. Given by
  * the renderer: WebGPU's texture-compression-bc, WebGL 2's EXT_texture_compression_bptc and _rgtc.
  */
 export type BlockSupport = (format: BlockFormat) => string | null;
-
-/**
- * The backend-neutral half of uploadTextures (texture-upload.ts; both renderers upload the result): checks every
- * description, then decodes and downsizes as uploadTextures describes. The bitmaps it makes are the caller's to close once uploaded
- * (those that are not the description's own image). `deviceMax` is the device's texture side (WebGPU's
- * maxTextureDimension2D, WebGL 2's MAX_TEXTURE_SIZE): block-compressed levels that cannot start within it fail here,
- * naming the texture, before anything is decoded.
- */
-export async function decodeTextures(
-  descs: readonly ResolvedTexture[], maxSize: number, deviceMax: number, blocks: BlockSupport,
-): Promise<DecodedTextures> {
-  const kinds = descs.map(textureSourceKind);
-  // An editable texture (a scene edit writes rectangles to it, RFC 22) is RGBA8 at its image's size on every tier: the
-  // rectangles are in its image's texels.
-  const editable = descs.map((t) => (t as { readonly editable?: boolean }).editable === true);
-  descs.forEach((t, i) => {
-    if (editable[i] && kinds[i] === 'compressed') fail(`texture ${t.name}: an editable texture is written as RGBA8; give it its image, not block-compressed levels`);
-  });
-  const formats = descs.map((t, i) => kinds[i] === 'compressed' ? blockFormatFor(t, blocks) : formatFor(t));
-  const fitted = descs.map((t, i) => kinds[i] === 'compressed' ? fitBlocks(t, maxSize, deviceMax) : null);
-  const decode: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
-  const sources = await Promise.all(descs.map(async (t, i): Promise<ImageBitmap | TexturePixels | CompressedLevels> => {
-    const kind = kinds[i];
-    if (kind === 'compressed') {
-      const fit = fitted[i]!;
-      return t.mipmaps === false && fit.levels.length > 1 ? { ...fit, levels: fit.levels.slice(0, 1) } : fit;
-    }
-    let bmp: ImageBitmap;
-    // An editable one is not shrunk to the tier's size, only refused past the device's.
-    const cap = editable[i] ? deviceMax : maxSize;
-    if (kind === 'pixels') {
-      const p = t.image as TexturePixels;
-      if (fitSize(p.width, p.height, cap) === null) return p;
-      if (editable[i]) fail(`texture ${t.name}: an editable texture keeps its ${p.width} × ${p.height} texels, past the device's ${deviceMax}`);
-      // Too large for the tier: made the bitmap a caller would have made, and shrunk below as every bitmap is.
-      const data = p.data instanceof Uint8ClampedArray ? p.data : new Uint8ClampedArray(p.data.buffer, p.data.byteOffset, p.data.byteLength);
-      bmp = await createImageBitmap(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, p.width, p.height), decode);
-    } else if (kind === 'bitmap') bmp = t.image as ImageBitmap;
-    else {
-      const source = kind === 'canvas' ? t.image as HTMLCanvasElement | OffscreenCanvas : new Blob([t.bytes as Uint8Array<ArrayBuffer>], { type: t.mime });
-      try {
-        bmp = await createImageBitmap(source, decode);
-      } catch (e) {
-        return fail(`texture ${t.name}: the browser could not read its ${kind === 'canvas' ? 'canvas' : `${t.mime} bytes`} (${(e as Error).message})`);
-      }
-    }
-    const fit = fitSize(bmp.width, bmp.height, cap);
-    if (fit !== null && editable[i]) fail(`texture ${t.name}: an editable texture keeps its ${bmp.width} × ${bmp.height} texels, past the device's ${deviceMax}`);
-    if (fit !== null) {
-      const source = bmp;
-      bmp = await createImageBitmap(bmp, { ...decode, resizeWidth: fit[0], resizeHeight: fit[1], resizeQuality: 'high' });
-      if (source !== t.image) source.close();
-    }
-    return bmp;
-  }));
-  return { sources, formats };
-}
-
-/**
- * A texture's block-compressed levels from the first that fits both sizes (fitCompressedLevels). The chain stops early
- * when it runs out of levels or the next one is not whole blocks: past the tier's size it uploads as it is, but past
- * the device's limit it fails here, where a decoded image would have shrunk, rather than leave a texture the device
- * refuses (an error after the fact on WebGPU, none at all on WebGL 2).
- */
-function fitBlocks(t: ResolvedTexture, maxSize: number, deviceMax: number): CompressedLevels {
-  const src = t.compressed!, fit = fitCompressedLevels(src, Math.min(maxSize, deviceMax));
-  if (Math.max(fit.width, fit.height) > deviceMax) {
-    fail(`texture ${t.name}: its ${src.format} levels cannot start below ${fit.width} × ${fit.height} (the next level is missing or not `
-      + `whole 4 × 4 blocks), and this device's textures are at most ${deviceMax} texels a side`);
-  }
-  return fit;
-}
 
 /**
  * The scene's materials: the tables (backend-neutral) with P, the backend's copy of the parameter blocks (a storage

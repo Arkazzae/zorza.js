@@ -1,6 +1,6 @@
 // Texture sources (TextureDesc.image, bytes and compressed): which kind each description gives, checked before anything is
 // decoded or created, and the bytes a source of pixels in memory uploads. Pure and duck-typed, so it runs under Node;
-// the steps that need a browser (decoding, reading a canvas, shrinking) are decodeTextures' (materials.ts).
+// the steps that need a browser (decoding, reading a canvas, shrinking) are decodeTextures' (texture-decode.ts).
 
 import { fail } from '../core/assert.ts';
 import { checkCompressedLevels, type CompressedLevels } from '../gpu/texture-levels.ts';

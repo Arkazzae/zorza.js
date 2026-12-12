@@ -807,13 +807,13 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
         const edits = await import('./engine-edits.ts');
         editing ??= { edits, queue: edits.createEditQueue() };
       }
-      // Fetch the scene methods alongside the build. The backend must still begin now so it
+      // Fetch the scene methods and texture decoder alongside the build. The backend must still begin now so it
       // retains any shared environment before returning control to the caller.
       const runtime = import('./engine-scene.ts');
       void runtime.catch(() => {}); // handled below even when the backend takes longer to build
       let internal: SceneCore | undefined, wrapScene: typeof import('./engine-scene.ts').wrapScene;
       try {
-        internal = await e.backend.createScene(content, sceneOptions);
+        internal = await e.backend.createScene(content, sceneOptions, runtime);
         ({ wrapScene } = await runtime);
       } catch (err) {
         // A failed build released itself. If the scene methods failed to load, release the completed build.

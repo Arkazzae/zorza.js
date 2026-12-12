@@ -12,10 +12,11 @@
 // pipelines, compiled with the others while the scene loads, and binds its hook block at group 1 binding 1 besides its
 // own block. Sets without a hook draw with the line module and layout as they did.
 
+import { checkSceneOpen } from './backend.ts';
 import linesWgsl, { POINT_ATTRIBUTES, SEGMENT_ATTRIBUTES } from '../../shaders/lines.wgsl.ts';
 import { fail } from '../core/assert.ts';
 import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderChecks, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { checkOpen, createBuffer, release, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
+import { createBuffer, release, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
 import { layoutEntries, LINE_SET_GROUP, LineSetStruct, type BindingDef } from './bindings.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import type { HookDef } from './hooks.ts';
@@ -130,7 +131,7 @@ const key = (shape: Shape, opaque: boolean, fog: boolean): string => `${shape}${
 
 /** Compiles the pipelines a scene's line sets can use; load work (beginLoad/endLoad), awaited with the scene. */
 export async function createLineRenderer(t: LineTarget): Promise<LineRenderer> {
-  checkOpen(t.mem, 'lines');
+  checkSceneOpen(t.mem, 'lines');
   const cache = t.cache;
   beginLoad(cache);
   try {

@@ -12,7 +12,8 @@
 // the engine's glass (with its maps and dispersion), per-axis scale and mirrors so far. A scene whose content needs anything else is refused at load, naming the material
 // and the feature (unsupportedFeatures), instead of drawing it wrongly.
 
-import { checkOpen, type GpuMemory } from '../../gpu/resources.ts';
+import { checkSceneOpen } from '../backend.ts';
+import { type GpuMemory } from '../../gpu/resources.ts';
 import { fail } from '../../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../../gpu/gl.ts';
 import {
@@ -429,7 +430,7 @@ export async function finishVariants(p: GlPrograms, batch: GlProgramBatch, mem: 
   const own = [...batch.forward.map(f => f.started), ...batch.depth.map(d => d.started), ...(batch.glassMip !== null ? [batch.glassMip] : [])];
   await programsSettled(p.gl, p.parallel, [...own, ...batch.others], () => mem.released || signal?.aborted === true);
   signal?.throwIfAborted();
-  checkOpen(mem, 'scene programs');
+  checkSceneOpen(mem, 'scene programs');
   let at = 0;
   try {
     // A load that overlapped this one may have finished the same key first: its program is kept, this copy deleted.

@@ -41,7 +41,7 @@ export function checkApplied(plan: EditPlan, applied: readonly EditField[], back
 
 /**
  * The textures `plan` adds, resolved as createScene resolves its content's, with their content indices (an editable one
- * keeps its `editable`, which decoding reads: materials.ts decodeTextures).
+ * keeps its `editable`, which decoding reads: texture-decode.ts decodeTextures).
  */
 export function addedTextures(plan: EditPlan): { readonly indices: number[]; readonly descs: ResolvedTexture[] } {
   const { first, descs } = plan.addTextures;

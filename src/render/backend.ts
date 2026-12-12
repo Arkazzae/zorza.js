@@ -2,14 +2,14 @@
 // WebGPU (webgpu-backend.ts) or WebGL 2 (gl/renderer.ts). The engine opens one backend at creation, loads only that
 // renderer's module and drives it through RenderBackend. What a frame shares between backends (the dynamic set
 // with its culling and sorting, attachments, lifecycles, the joint allocator) works on SceneCore, the part of a
-// scene both renderers build alike. Type imports only, besides the benchmark's output handoff, so the engine can
-// import this module without loading either renderer.
+// scene both renderers build alike. It shares guards and the benchmark's output handoff without loading either renderer.
 
+import type { TextureDecoder } from './texture-decode.ts';
 import { fail } from '../core/assert.ts';
 import type { PipelineLookup } from './pipeline-table.ts';
 import type { Backend } from '../gpu/backend.ts';
 import type { Caps } from '../gpu/caps.ts';
-import type { GpuMemory } from '../gpu/resources.ts';
+import { checkOpen, type GpuMemory } from '../gpu/resources.ts';
 import type { Camera } from '../scene/camera.ts';
 import type { EditPlan } from '../scene/edit-plan.ts';
 import type { ViewDesc, ViewRect } from '../scene/views.ts';
@@ -36,6 +36,11 @@ import type { VolumeStorage } from './volume-fields.ts';
 
 export function checkLightCulling(mode: LightCulling): void {
   if (mode !== 'auto' && mode !== 'flat' && mode !== 'clustered') fail('lightCulling must be auto, flat or clustered');
+}
+
+/** A pending scene or edit can outlive the parent scope while a driver or decoder finishes. */
+export function checkSceneOpen(mem: GpuMemory, what: string): void {
+  for (let m: GpuMemory | null = mem; m !== null; m = m.parent) checkOpen(m, what);
 }
 
 /** The part of a scene both renderers build alike: what the engine and its scene methods reach. */
@@ -123,7 +128,7 @@ export interface RenderBackend<S extends SceneCore = SceneCore, E extends Prepar
   readonly defaultEnvironment: Environment;
   createEnvironment(source: EnvironmentSource, options?: EnvironmentOptions): Promise<Environment>;
   setColorLut(lut: ColorLut | null): void;
-  createScene(content: SceneContent, options?: SceneOptions): Promise<S>;
+  createScene(content: SceneContent, options: SceneOptions | undefined, decoder: Promise<TextureDecoder>): Promise<S>;
   /** Scene.allocateJoints: hands out `count` joints, growing the scene's palette on the GPU when needed. */
   allocateJoints(scene: S, count: number): number;
   /** Scene.createLines, on a scene created with SceneOptions.lines (the engine checks that first). */

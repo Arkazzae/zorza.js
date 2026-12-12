@@ -21,6 +21,8 @@
 // and no bundle is recorded again. A released material's slot, and its group once no live material draws with it, are
 // free for the edits after it. An edit whose live materials need more slots than the set has grows it (edit-grow.ts).
 
+export { initSceneEdits } from './edit-build.ts';
+
 import { createEditSlicer } from './edit-slice.ts';
 import { adoptScope, createMemory, release, releaseScope, type GpuMemory } from '../gpu/resources.ts';
 import { copyArenaFree, freeRange, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';

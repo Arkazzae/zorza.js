@@ -8,9 +8,11 @@
 //   forward pass (visible bundles + dynamic draws, MSAA resolve) → post chain
 //   (post-chain.ts) → output pass.
 
+import type { initSceneEdits } from './edit-build.ts';
+import type { TextureDecoder } from './texture-decode.ts';
 import type { Gpu } from '../gpu/gpu.ts';
 import { beginLoad, createPipelineCache, endLoad, freeze, shaderChecks, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { checkOpen, createMemory, releaseScope, replaceBuffer, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
+import { createMemory, releaseScope, replaceBuffer, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
 import type { GpuIrradianceGrid } from './irradiance-grid-webgpu.ts';
 import type { IrradianceGridDesc } from './irradiance-grid.ts';
 import { createBufferWithData } from '../gpu/resources-webgpu.ts';
@@ -38,14 +40,13 @@ import {
 import { createMaterialDefaults, createMaterialSet, uploadMaterialParams, type MaterialDefaults } from './materials-webgpu.ts';
 import { LAYOUT_SKINNED, padMeshBounds, type MeshArena } from './meshes.ts';
 import { createMeshArena } from './meshes-webgpu.ts';
-import { createArenaPool, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
-import { strideOf } from './vertex-layout.ts';
+import type { ArenaFree, ArenaPool, ArenaRange } from './arena-pages.ts';
 import { uploadTextures } from './texture-upload.ts';
 import type { FrameResources } from './environment.ts';
 import { createFrameResources, uploadLightmaps, writeEnvironment } from './environment-webgpu.ts';
 import { createEnvironmentStore, type Environment, type EnvironmentBinding, type EnvironmentStore } from './environments.ts';
 import { buildStaticWorld, cullChunks, planStatics, staticReadsTargets, type StaticWorld, type StaticWorldInput } from './static-world.ts';
-import { staticChunksOfBuild, type StaticChunks } from './static-edits.ts';
+import type { StaticChunks } from './static-edits.ts';
 import { checkStaticScale, stretchMeshes } from './stretch-plan.ts';
 import { staticAxes } from './static-merge.ts';
 import { createDynamicSet, enableDynamicMorph, prepareDynamicAt, roughGlassVisible, setDynamicJointBuffer, spawnStatics, type DynamicSet, type WebGpuDynamicStores } from './dynamic-draws.ts';
@@ -81,7 +82,7 @@ import type { ShaderDesc } from './material-shaders.ts';
 import { forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { allocateJointRange, IDENTITY_JOINTS, JOINT_FLOATS } from './joints.ts';
-import type { FrameTime, RenderOutputOverride } from './backend.ts';
+import { checkSceneOpen, type FrameTime, type RenderOutputOverride } from './backend.ts';
 // The benchmark's output handoff lives with the backend interface; the bench and its test import it from here.
 export { attachRenderOutput, takeRenderOutput, type FrameTime, type RenderOutputOverride } from './backend.ts';
 export { forwardVariantsFor } from './forward-variants.ts';
@@ -513,14 +514,6 @@ export interface SceneEdits {
   readonly meshRanges: ({ readonly vertex: ArenaRange; readonly index: ArenaRange } | undefined)[];
 }
 
-/** SceneEdits.groupUsers and groupKeys of a material set built for `n` materials. */
-function groupState(set: MaterialSet, n: number): Pick<SceneEdits, 'groupUsers' | 'groupKeys'> {
-  const groupUsers = new Array<number>(set.bindGroups.length).fill(0), groupKeys: string[] = [];
-  for (let i = 0; i < n; i++) groupUsers[set.bindGroupOf[i]]++;
-  for (const [key, g] of set.keys ?? []) groupKeys[g] = key;
-  return { groupUsers, groupKeys };
-}
-
 /**
  * Loads temporal antialiasing (taa-frame.ts) by dynamic import, makes its passes and its copy into `format` (the scene
  * colour's), as load work: the first scene or frame that turns it on. A failure is reported once and leaves it off.
@@ -533,23 +526,24 @@ export function loadTaa(r: Renderer, format: GPUTextureFormat): Promise<void> {
     });
 }
 
-export async function createRenderScene(r: Renderer, content: SceneContent, opts: SceneOptions = {}): Promise<RenderScene> {
+export async function createRenderScene(r: Renderer, content: SceneContent, opts: SceneOptions = {}, decoder?: Promise<TextureDecoder>, initEdits?: typeof initSceneEdits): Promise<RenderScene> {
   // Temporal antialiasing on when the scene loads is ready for its first frame (loadTaa).
   if (r.post.settings.taa) await loadTaa(r, r.colorFormat);
   // A build that fails part-way releases what it created.
-  checkOpen(r.mem, 'createScene');
+  checkSceneOpen(r.mem, 'createScene');
   const environment = r.environments.acquire(opts.environment);
   const mem = createMemory(r.mem);
   try {
-    const scene = await buildRenderScene(r, resolveContent(content), opts, mem, environment);
+    if (opts.editable === true && initEdits === undefined) initEdits = (await import('./edit-build.ts')).initSceneEdits;
+    const scene = await buildRenderScene(r, resolveContent(content), opts, mem, environment, decoder, initEdits);
     if (opts.volumes?.length) {
       const { createGpuVolumePass, volumeDrawBinding } = await import('./volume-pass.ts');
-      checkOpen(mem, 'createScene');
+      checkSceneOpen(mem, 'createScene');
       scene.volumes = await createGpuVolumePass(r, mem, scene.colorFormat, scene, scene.ambientCube.view, scene.shadows.atlasView, opts.volumes, (scene.frameSet & FRAME_VOLUME_GLASS) !== 0, (scene.frameSet & FRAME_VOLUME_FADE) !== 0);
       if (scene.volumes.caps.fade) scene.dynamicResources.bindCoverage = volumeDrawBinding(r.forward.features);
     }
     // Temporal antialiasing's movers of the scene's kinds (morph targets, stretched instances), as load work.
-    checkOpen(mem, 'createScene');
+    checkSceneOpen(mem, 'createScene');
     await r.post.taa?.forScene(scene);
     return scene;
   } catch (e) {
@@ -560,7 +554,7 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
 }
 
 async function buildRenderScene(
-  r: Renderer, content: ResolvedContent, opts: SceneOptions, mem: GpuMemory, environment: EnvironmentBinding,
+  r: Renderer, content: ResolvedContent, opts: SceneOptions, mem: GpuMemory, environment: EnvironmentBinding, decoder?: Promise<TextureDecoder>, initEdits?: typeof initSceneEdits,
 ): Promise<RenderScene> {
   const t0 = performance.now();
   const device = r.device;
@@ -601,10 +595,10 @@ async function buildRenderScene(
   const sceneHooks: HookDef[] = [];
   let lineHooks: HookDef[] = [];
   if (tools !== null) {
-    checkOpen(mem, 'createScene');
+    checkSceneOpen(mem, 'createScene');
     const checkedHooks = hookDescs.map(d => tools.hooks.checkHookDesc(d, hookEngineNames()));
     await Promise.all(checkedHooks.filter(d => !r.forward.hooks.byName.has(d.name)).map(d => tools.hooks.checkHookCompiles(device, d)));
-    checkOpen(mem, 'createScene');
+    checkSceneOpen(mem, 'createScene');
     sceneHooks.push(...tools.hooks.registerHooks(r.forward.hooks, hookDescs, hookEngineNames()));
     // Rung-2 definitions (material-shaders.ts): ids in the same registry, after the scene's hooks (a compat names one);
     // a material naming one becomes a hooked material of it, with its blend and cull.
@@ -660,7 +654,7 @@ async function buildRenderScene(
     directOk = direct.directVariantsOk(r.forward, variants);
     if (directOk) r.forward.directText = direct.directWgsl;
   }
-  checkOpen(mem, 'createScene');
+  checkSceneOpen(mem, 'createScene');
   beginLoad(r.cache);
   if (morphed) ensureMorphLayouts(r.forward);
   const scenePipelines = pipelinesFor(r.forward, frameSet);
@@ -681,7 +675,8 @@ async function buildRenderScene(
   const screenReady = screenDef === null ? null : screenOutputPipeline(r.cache, r.output, screenDef);
   const compiling = Promise.all([roughGlassReady, screenReady, ...jobs] as const).finally(() => endLoad(r.cache));
   compiling.catch(() => {}); // awaited below
-  const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize, fogSpace === 'srgb' ? null : colorFormat);
+  const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize, fogSpace === 'srgb' ? null : colorFormat, decoder);
+  checkSceneOpen(mem, 'createScene');
   const materials = createMaterialSet(
     device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures, (f) => materialLayoutFor(r.forward, f),
     fogSpace, glassFallback, content.meshes.some(m => m.secondaryUv !== undefined), hookMap,
@@ -710,7 +705,7 @@ async function buildRenderScene(
   // A shader module this scene's variants were the first to need reports its errors here, with line numbers.
   await shaderChecks(r.cache);
   const [roughGlass, screenPipeline] = await compiling;
-  checkOpen(mem, 'createScene');
+  checkSceneOpen(mem, 'createScene');
   // The depth pipelines of every variant whose word the engine's table numbered so far (this scene's among them).
   if (r.shadowPipelines !== null) fillShadowDepth(r.shadowPipelines);
 
@@ -813,7 +808,7 @@ async function buildRenderScene(
     device, cache: r.cache, mem, frameLayout: r.forward.frameLayout, frameGroup: frameBindGroup, colorFormat, sampleCount: r.targets.sampleCount,
     fog: fogSpace === null ? 'none' : fogSpace === 'srgb' ? 'display' : 'linear', hooks: lineHooks,
   }) : null;
-  checkOpen(mem, 'createScene');
+  checkSceneOpen(mem, 'createScene');
   const filler = world.opaqueBundles.find(b => b !== null) ?? world.blendBundles.find(b => b !== null);
   if (filler) prepareBundleBatches(r.fpass, world.chunkCount, filler[0]);
   // The static chunks' bundles for frames straight into the canvas: the same draws with the FRAME_DIRECT pipelines.
@@ -846,28 +841,14 @@ async function buildRenderScene(
   bindShadowScene(shadows, world, dynamic, arena, materials.shadowBindGroups, r.forward.drawLayout, hookStreams);
   if (spawned > 0) spawnStatics(dynamic, arena, materials, content.statics, plan.spawned);
   const layers = new Float32Array(LIGHT_LAYERS).fill(1);
-  const edits: SceneEdits | null = opts.editable === true ? {
-    meshes: [...content.meshes], materials: [...content.materials], textures: [...content.textures], twins, fogSpace, glassFallback,
-    needsSecondary: content.meshes.some(m => m.secondaryUv !== undefined), hooks: hookMap,
-    // Page 0 of each pool is the build's buffer, all of it in use.
-    vertexPools: [0, 1].map(l => createArenaPool(arena.vertexBuffers[l]?.size ?? 0, strideOf(l === LAYOUT_SKINNED ? 'skinned' : 'static'))),
-    indexPools: [0, 1].map(f => createArenaPool(arena.indexBuffers[f]?.size ?? 0, 4)),
-    vertexPages: [], indexPages: [], meshArena: content.meshes.map((_, i) => i), meshNames: new Map(), meshRanges: [], boundsPad, arenaFree: { meshes: [], rows: [] },
-    materialSlot: content.materials.map((_, i) => i), freeMaterialSlots: [],
-    ...groupState(materials, content.materials.length), groupPlainKeys: [], freeGroups: [],
-    statics: {
-      chunks: staticChunksOfBuild(content.meshes, content.statics, plan, chunkSize, noCast), chunkSize, merge: opts.mergeStatics !== false,
-      // As the build's (an impostor's quad turns to the camera about its instance: never merged).
-      mergeable: (set, m) => set.alphaOf[m] !== ALPHA_BLEND && (set.featuresOf[m] & FEATURE_IMPOSTOR) === 0
-        && !(set.hookOf !== undefined && set.hookOf[m] !== 0 && r.forward.hooks.list[set.hookOf[m]]!.vertex),
-      noCast: noCast === null ? null : (set, m) => (set.noCastOf?.[m] ?? 0) !== 0,
-      world: {
-        device, forward: r.forward, pipelines: scenePipelines, colorFormat, frameBindGroup, jointBuffer: staticJoints, morph, morphLayout: r.forward.morphDrawLayout,
-        ...(hookStreams !== undefined ? { hookStreams } : {}), fields: fieldLayout,
-      },
-      chunkObjects: [], chunkResources: [], chunkMerged: [],
+  const edits = initEdits === undefined ? null : initEdits({
+    content, materials, arena, twins, fogSpace, glassFallback, hookMap, boundsPad, plan, chunkSize, noCast,
+    merge: opts.mergeStatics !== false,
+    world: {
+      device, forward: r.forward, pipelines: scenePipelines, colorFormat, frameBindGroup, jointBuffer: staticJoints, morph, morphLayout: r.forward.morphDrawLayout,
+      ...(hookStreams !== undefined ? { hookStreams } : {}), fields: fieldLayout,
     },
-  } : null;
+  });
   // The screen hook's parameter block (group 1 of its output pipeline), written with the scene's values.
   let screen: RenderScene['screen'] = null;
   if (screenDef !== null) {

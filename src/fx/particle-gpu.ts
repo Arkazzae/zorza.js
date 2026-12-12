@@ -4,11 +4,12 @@
 // scope (src/gpu/resources.ts), so a frame creates nothing but the soft particles' depth bind group, the first frame
 // part A's depth exists and after a resize. The draw is encoded at the end of the main pass (forward-pass.ts LateDraws).
 
+import { checkSceneOpen } from '../render/backend.ts';
 import particlesWgsl, {
   PARTICLE_DEPTH_GROUP, PARTICLE_FRAGMENT_CONSTANTS, PARTICLE_GROUP, PARTICLE_RECORD_FLOATS, PARTICLE_VERTEX_CONSTANTS, ParticleFrameStruct,
 } from '../../shaders/particles.wgsl.ts';
 import { bindGroupLayout, beginLoad, endLoad, pipelineLayout, renderPipeline, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
-import { checkOpen, createBuffer } from '../gpu/resources.ts';
+import { createBuffer } from '../gpu/resources.ts';
 import { createBufferWithData } from '../gpu/resources-webgpu.ts';
 import { VOLUME_FADE_GROUP, layoutEntries } from '../render/bindings.ts';
 import { DEPTH_FORMAT } from '../render/forward-pipelines.ts';
@@ -72,7 +73,7 @@ function constants(names: readonly string[], k: Kind): Record<string, number> {
  */
 export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: readonly Kind[]): Promise<ParticleGpu> {
   const device = r.device, cache = r.cache, mem = rs.mem;
-  checkOpen(mem, 'particles');
+  checkSceneOpen(mem, 'particles');
   const displayColor = rs.fog?.space === 'srgb';
   beginLoad(cache);
   try {
@@ -114,7 +115,7 @@ export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: rea
     compiling.catch(() => {}); // awaited below, after the compilation report
     await shaderChecks(cache);
     const pipelines = await compiling;
-    checkOpen(mem, 'particles');
+    checkSceneOpen(mem, 'particles');
 
     const clock = createBuffer(device, mem, 'particles.clock', ParticleFrameStruct.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     const standIn = kinds.some(k => !k.features.sorted) ? createBuffer(device, mem, 'particles.order (none)', 16, GPUBufferUsage.STORAGE) : null;
