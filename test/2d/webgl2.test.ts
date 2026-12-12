@@ -312,8 +312,9 @@ test('WebGL 2 2D loads its variants with the first scene that declares a program
   blended.addSprite({ texture, blend: 'multiply' });
   blended.addSprite({ texture });
   assert.throws(() => blended.addSprite({ texture, hook: { name: 'water' } }), /unknown hook 'water'/, 'an engine without hooks loads no hook records');
+  await blended.ready;
   engine.render(blended, camera);
-  assert.equal(fake.named('linkProgram').length, linked, 'blend modes are GL state: the scene is ready at once');
+  assert.equal(fake.named('linkProgram').length, linked, 'blend modes are GL state: they compile nothing and load no variants');
   assert.deepEqual(fake.named('blendFuncSeparate').map(call => call.slice(1, 3)),
     [[fake.gl.ONE, fake.gl.ONE], [fake.gl.DST_COLOR, fake.gl.ONE_MINUS_SRC_ALPHA], [fake.gl.ONE, fake.gl.ONE_MINUS_SRC_ALPHA]],
     'add, multiply, then alpha for the last batch');

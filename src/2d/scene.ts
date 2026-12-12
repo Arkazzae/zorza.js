@@ -75,8 +75,8 @@ export interface SceneOptions2D {
 export interface Scene2D {
   readonly destroyed: boolean;
   /**
-   * Settles once the pipelines for the scene's declared features have compiled, and rejects if one failed. A scene
-   * can be filled meanwhile, and renders once it settles. It is settled at creation when nothing new had to compile.
+   * Settles once the variants the scene declares have compiled, and rejects if one failed; settled at creation when the
+   * engine or a ready scene declared them all, on either backend. The scene can be filled meanwhile, and renders after.
    */
   readonly ready: Promise<void>;
   readonly shapeBatches: readonly ShapeBatch2D[];

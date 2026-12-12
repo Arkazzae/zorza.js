@@ -14,7 +14,7 @@ import type { Renderer2D, RendererOptions2D } from './renderer.ts';
 import { bloomConfig, checkBloomControls, type BloomMode2D, type BloomOptions2D } from './bloom-options.ts';
 import { buildChunkedSurface, type ChunkedSurface2D, type ChunkedSurfaceOptions2D } from './chunked-surface.ts';
 import { blendCode, SHAPE_BYTES, ShapeBatch } from './shapes.ts';
-import { colorMapSamples } from './color-map.ts';
+import { colorMapSamples, MAP_FLOAT, MAP_UINT } from './color-map.ts';
 import { DrawScene, QUAD_BYTES, validColor, type Pixels2D, type Scene2D, type SceneOptions2D, type Texture2D,
   type Region2D, type TextureOptions2D, type TextureRecord } from './scene.ts';
 
@@ -153,6 +153,18 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
   }
 }
 
+/**
+ * The pipeline variants a scene's declarations select, one bit each, in the units the finest backend compiles:
+ * (item kind, emission, blend mode) for plain quads, each colour-map sample kind and the declared hooks, and the blend
+ * mode of shape batches. Whether a scene is ready at once follows from these, so it is the same on both backends.
+ */
+function variantKeys(blends: number, emission: boolean, shapeBlends: number, maps: number, hooks: boolean): number {
+  const kinds = 1 | (maps & MAP_FLOAT ? 2 : 0) | (maps & MAP_UINT ? 4 : 0) | (hooks ? 8 : 0);
+  let keys = shapeBlends << 24;
+  for (let kind = 0; kind < 4; kind++) if (kinds & (1 << kind)) keys |= blends << (kind * 6 + (emission ? 3 : 0));
+  return keys;
+}
+
 function engineOn<R extends TextureRecord, B>(
   canvas: HTMLCanvasElement | OffscreenCanvas, renderer: Renderer2D<R, B>, skipped: readonly BackendFailure[],
   renderTargets: boolean, hooks?: SceneHooks2D,
@@ -165,6 +177,10 @@ function engineOn<R extends TextureRecord, B>(
   let textureUploadBytes = 0, destroyed = false;
   let cssWidth = canvas.width, cssHeight = canvas.height;
   let idleCapture: R | undefined;
+  // The variants that engine creation compiled (alpha quads; each hook's alpha quads) or a scene declared, and the
+  // readiness of scenes whose declarations are still compiling, by the keys each declared first.
+  let declared = variantKeys(1, false, 0, 0, hooks !== undefined);
+  const declaring = new Map<Promise<void>, number>();
 
   function checkOpen(): void {
     if (destroyed) fail('2D engine was destroyed');
@@ -306,10 +322,21 @@ function engineOn<R extends TextureRecord, B>(
         const emissionBuffer = emission && capacity ? renderer.createQuadBuffer(sceneMem, capacity * 4) : null;
         const scene = new DrawScene(sceneMem, buffer, { r, g, b, a: 1 }, spriteCapacity, lineCapacity, textures, renderer.white, onDestroy,
           blendMask, emissionBuffer, shapeStream, renderer, hooks, maps ? Object.freeze(colorMaps!.slice()) : undefined);
-        // Last, so a failed check above leaves no compilation behind. A scene that declares nothing new is ready now.
-        if (blendMask !== 1 || emission || shapeBlendMask || maps) {
-          scene.compileWith(renderer.prepareStyles({ blends: blendMask, emission, shapeBlends: shapeBlendMask, maps }));
+        // Last, so a failed check above leaves no compilation behind. A scene whose variants were all declared by the
+        // engine or by scenes that are ready is ready now; any other waits for them, on either backend, even where
+        // the backend has nothing to compile (WebGL 2 blends by GL state).
+        const keys = variantKeys(blendMask, emission, shapeBlendMask, maps, hooks !== undefined), fresh = keys & ~declared;
+        const waits: Promise<void>[] = [];
+        for (const [done, first] of declaring) if (first & keys) waits.push(done);
+        if (fresh) {
+          const done = renderer.prepareStyles({ blends: blendMask, emission, shapeBlends: shapeBlendMask, maps }) ?? Promise.resolve();
+          declared |= fresh;
+          declaring.set(done, fresh);
+          // A failed compilation leaves its variants undeclared, for the next scene that needs them to try again.
+          done.then(() => declaring.delete(done), () => { declaring.delete(done); declared &= ~fresh; });
+          waits.push(done);
         }
+        if (waits.length) scene.compileWith(waits.length === 1 ? waits[0] : Promise.all(waits).then(() => undefined));
         scenes.add(scene);
         return scene;
       } catch (error) {
