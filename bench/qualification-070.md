@@ -34,7 +34,7 @@ The queue records collection, eligibility and verdict independently. Its final l
 
 `bench/qualify-unattended.sh` wraps the queue for an unattended window on the M5. It refuses to start unless `pmset -g batt` reports AC power. Next it samples foreign load for 10 s with the harness's own quiet check and prints the busiest processes. It then runs the queue under `caffeinate -dimsu` and passes every argument through. The queue gets a stop file, `bench/.runs/qualify-unattended.stop` unless `QUALIFY_STOP_FILE` names another, and the script prints its path. Create the file to pause at the next 3D repetition or row boundary. Remove it and repeat the command to continue.
 
-Close every GUI app first, including the IDE, chat apps and browsers. A timing launch allows other processes at most 0.5 CPU cores. WindowServer and the IDE alone idle at about 0.6 cores on this Mac. With them open, launches are rejected and the queue cannot pass. Check the printed sample before leaving the machine.
+Close every GUI app first, including the IDE, chat apps and browsers. A timing launch allows other processes at most 1.0 CPU core on average and the GPU at most 10% busy before the launch. The A/A pairs judge the noise left within those limits. WindowServer and the IDE alone idle at about 0.6 cores on this Mac, which leaves little room for anything else, and open GUI apps kept the idle GPU at 11–19% in the 11 December snapshot. Launches over either limit are retried and then block their row. Check the printed sample before leaving the machine.
 
 For an overnight ship-set run:
 

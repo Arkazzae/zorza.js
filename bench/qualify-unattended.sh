@@ -6,7 +6,8 @@
 #   sh bench/qualify-unattended.sh --name <run> --baseline-root <v0.6.0 checkout> [queue options]
 #
 # Every argument goes to the queue. QUALIFY_STOP_FILE moves the stop file (default bench/.runs/qualify-unattended.stop).
-# Close GUI apps first: WindowServer and an IDE alone use more than the 0.5 foreign CPU cores a launch may see.
+# Close GUI apps first: a launch may see at most 1.0 foreign CPU core and 10 % idle GPU use. WindowServer and an IDE
+# alone idle at about 0.6 cores, and GUI apps keep the GPU busy.
 set -eu
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"

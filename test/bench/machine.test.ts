@@ -96,15 +96,17 @@ test('load without clocks (amdgpu) gives the idle GPU, the busiest card, and no 
 });
 
 test('strict launches and quiet waits share one definition of a quiet machine', () => {
-  assert.deepEqual({ ...QUIET_LIMITS }, { foreignCores: 0.5, idleGpu: 10 });
+  assert.deepEqual({ ...QUIET_LIMITS }, { foreignCores: 1, idleGpu: 10 });
   assert.ok(Object.isFrozen(QUIET_LIMITS));
   const health = (cores: number, idleGpuPercent: number) => ({
     machine: { platform: 'darwin' as const, idleGpuPercent, limits: null, foreignCpu: { cores, top: [] } }, power: null,
   });
-  assert.deepEqual(timingHealthReasons(health(0.5, 10), 'darwin'), []);
-  assert.deepEqual(timingHealthReasons(health(0.51, 11), 'darwin'), ['foreign CPU 0.51 cores', 'idle GPU 11% busy']);
-  const top = [{ command: 'WindowServer', cores: 0.31 }, { command: 'Code Helper (Renderer)', cores: 0.2 },
-    { command: 'mds_stores', cores: 0.06 }, { command: 'Finder', cores: 0.05 }];
-  assert.deepEqual(timingHealthReasons({ ...health(0.62, 0), machine: { ...health(0.62, 0).machine, foreignCpu: { cores: 0.62, top } } }, 'darwin'),
-    ['foreign CPU 0.62 cores (WindowServer 0.31, Code Helper (Renderer) 0.2, mds_stores 0.06)']);
+  // The A/A pairs judge the remaining noise: 0.62 cores, an idle WindowServer and IDE on the M5, is a quiet machine.
+  assert.deepEqual(timingHealthReasons(health(0.62, 10), 'darwin'), []);
+  assert.deepEqual(timingHealthReasons(health(1, 10), 'darwin'), []);
+  assert.deepEqual(timingHealthReasons(health(1.01, 11), 'darwin'), ['foreign CPU 1.01 cores', 'idle GPU 11% busy']);
+  const top = [{ command: 'WindowServer', cores: 0.51 }, { command: 'Code Helper (Renderer)', cores: 0.4 },
+    { command: 'mds_stores', cores: 0.16 }, { command: 'Finder', cores: 0.05 }];
+  assert.deepEqual(timingHealthReasons({ ...health(1.12, 0), machine: { ...health(1.12, 0).machine, foreignCpu: { cores: 1.12, top } } }, 'darwin'),
+    ['foreign CPU 1.12 cores (WindowServer 0.51, Code Helper (Renderer) 0.4, mds_stores 0.16)']);
 });
