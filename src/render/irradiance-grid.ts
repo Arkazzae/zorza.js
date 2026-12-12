@@ -87,10 +87,10 @@ export function packIrradianceGrid(desc: IrradianceGridDesc): PackedIrradianceGr
   data[11] = visibility ? inverseDistance : 0;
   data.set(max, 12);
   function write(update: IrradianceGridUpdate): void {
-    const first = update.firstProbe ?? 0;
+    const first = update.firstProbe === undefined ? 0 : update.firstProbe;
     const irradiance = update.irradiance, ranged = update.probeCount !== undefined;
-    const count = update.probeCount ?? irradiance.length / RGB_PER_PROBE;
-    if (!Number.isInteger(first) || first < 0 || !Number.isInteger(count) || count === 0 || first + count > probes) {
+    const count = ranged ? update.probeCount : irradiance.length / RGB_PER_PROBE;
+    if (!Number.isInteger(first) || first < 0 || !Number.isInteger(count) || count <= 0 || first + count > probes) {
       fail('irradianceGrid.update: expected a nonempty in-bounds range of complete probes');
     }
     // Probe index of the replaced range within the payload arrays.
@@ -105,12 +105,12 @@ export function packIrradianceGrid(desc: IrradianceGridDesc): PackedIrradianceGr
     // Ordered bounds reject NaN and infinities without passing each Float32 value to Number.isFinite.
     for (let i = source * RGB_PER_PROBE; i < (source + count) * RGB_PER_PROBE; i++) {
       const value = irradiance[i];
-      if (!(value >= 0 && value < Infinity)) fail('irradianceGrid.irradiance: expected finite nonnegative radiance');
+      if (typeof value !== 'number' || !(value >= 0 && value < Infinity)) fail('irradianceGrid.irradiance: expected finite nonnegative radiance');
     }
     if (moments !== undefined) {
       for (let i = source * VIS_PER_PROBE; i < (source + count) * VIS_PER_PROBE; i += 2) {
         const mean = moments[i], second = moments[i + 1];
-        if (!(mean >= 0 && mean <= 1 && second >= 0 && second <= 1) || second > mean + 1e-6 || second < mean * mean - 1e-6) {
+        if (typeof mean !== 'number' || typeof second !== 'number' || !(mean >= 0 && mean <= 1 && second >= 0 && second <= 1) || second > mean + 1e-6 || second < mean * mean - 1e-6) {
           fail('irradianceGrid.visibility: invalid normalized first-hit moments');
         }
       }

@@ -83,6 +83,27 @@ test('a ranged update reads one probe range from whole-grid arrays like a payloa
   assert.throws(() => ranged.write({ ...descriptor, firstProbe: 0 }), /finite nonnegative/);
 });
 
+test('untyped updates reject coercible values without changing the last upload', () => {
+  const source = samples();
+  const packed = packIrradianceGrid(source);
+  const baseline = packed.data.slice();
+  const previousRange = [packed.first, packed.end];
+  for (const value of [null, true, '0.5']) {
+    const irradiance = Array.from<unknown>(source.irradiance);
+    const visibility = Array.from<unknown>(source.visibility!);
+    irradiance[0] = value;
+    assert.throws(() => packed.write({ ...source, irradiance: irradiance as unknown as Float32Array }), /finite nonnegative/);
+    visibility[0] = value;
+    visibility[1] = value;
+    assert.throws(() => packed.write({ ...source, visibility: visibility as unknown as Float32Array }), /normalized first-hit/);
+  }
+  assert.throws(() => packed.write({ ...source, probeCount: -1 }), /nonempty in-bounds/);
+  assert.throws(() => packed.write({ ...source, probeCount: null as unknown as number }), /nonempty in-bounds/);
+  assert.throws(() => packed.write({ ...source, firstProbe: null as unknown as number }), /nonempty in-bounds/);
+  assert.deepEqual(packed.data, baseline);
+  assert.deepEqual([packed.first, packed.end], previousRange);
+});
+
 test('irradiance grid bounds, capacity and optional visibility are checked', () => {
   const source = samples();
   assert.throws(() => packIrradianceGrid({ ...source, size: [1, 2, 2] }), /every axis/);
