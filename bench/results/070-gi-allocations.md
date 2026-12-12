@@ -65,7 +65,7 @@ node bench/gi/install-fixture.ts "$work/site"
 
 export CHROME="$PWD/tools/chrome-xvfb.sh" CHROME_HEADLESS=0
 export CHROME_FLAGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan --ignore-gpu-blocklist"
-flock --close ~/zorza-bench/bench.lock \
+flock --close "$HOME/zorza-bench/bench.lock" \
   node tools/shot.ts --root "$work/site" --mode plain --size 256x192 \
     --page bench/gi/allocations/index.html \
     --url-params 'backend=webgpu&mode=update&measure=exact' \

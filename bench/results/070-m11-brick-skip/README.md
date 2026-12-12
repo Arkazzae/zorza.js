@@ -68,7 +68,7 @@ The experiment rejects this occupancy implementation for M11. It leaves the nati
 
 ## Raw evidence and reproduction
 
-The isolated h3 workspace is `~/benchmarks/zorza-m11-bricks.Diml0m`. `results/` holds all original browser replies, PNGs, Node logs and the CPU sparsity profile. `h3.json` retains 22 checked browser launches, per-pass traces, the 24-frame windows, image hashes, preparation measurements, both dynamic-write probes and the CPU sparsity profile. The native decoded image comparisons were checked under the h3 bench lock. The study also keeps the earlier history-disabled probe in `results/history-off/`.
+The isolated h3 workspace is `<benchmark-workspace>`. `results/` holds all original browser replies, PNGs, Node logs and the CPU sparsity profile. `h3.json` retains 22 checked browser launches, per-pass traces, the 24-frame windows, image hashes, preparation measurements, both dynamic-write probes and the CPU sparsity profile. The native decoded image comparisons were checked under the h3 bench lock. The study also keeps the earlier history-disabled probe in `results/history-off/`.
 
 | File | SHA-256 |
 | --- | --- |

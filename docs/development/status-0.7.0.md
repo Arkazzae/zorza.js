@@ -98,7 +98,7 @@ All of its engine code is on this branch, except the glass prepass prototype (on
 - The two GI allocation patches were adopted here and verified in Node. Their comparison in Chrome on both backends never ran. A first-frame prototype saved about 0.1 ms and was kept as evidence only.
 - The application owner decides which rendering paths to adopt separately from the release.
 - The external game pilot the owner ordered out of the repository is gone from the remote, which has only `main` and `dev`, and since 12 December from every local branch and worktree: no ref reaches a commit that touches it. Its objects stay in the local object store until git next prunes unreachable objects.
-- Five stopped M5 queues, all at 0 of 125 rows, and hand-over notes outside the repository under `~/.codex/visualizations/2026/12/11/`.
+- Five stopped M5 queues, all at 0 of 125 rows. The handover notes are stored outside the repository.
 
 ## Original release proposal before the audit fixes
 

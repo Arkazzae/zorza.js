@@ -47,7 +47,7 @@ diagnostic costs from two groups, without release-machine A/A calibration.
 They do not resolve the M5 timing gate.
 
 The scratch directory is
-`~/benchmarks/zorza-070-dev/glass-moment.vioKCj` on h3. Its
+`<benchmark-workspace>` on h3. Its
 `run.sh` builds and installs both packages, runs the uniform, spatial and
 adversarial pages, and captures the paired volume, fog and backdrop lanes.
 The analytic fixture and 22 focused Node tests passed TypeScript and runtime
