@@ -167,23 +167,34 @@ function addToGroups(ctx: MeshCollideContext, m: ManifoldBuilder): void {
 /** The last hit rayTriangle found: t, then the normal. (Returned, t would be boxed.) */
 const triHit = new Float64Array(4);
 
-/** Möller–Trumbore against local triangle `tri`: true on a hit, with t and the normal facing the ray in triHit. */
+// Permutation, shear and inverse depth direction for the current local ray.
+const rayProjection = new Float64Array(6);
+
+function projectRay(T: Float64Array): void {
+  let z = 0;
+  if (Math.abs(T[4]) > Math.abs(T[3 + z])) z = 1;
+  if (Math.abs(T[5]) > Math.abs(T[3 + z])) z = 2;
+  const x = (z + 1) % 3, y = (z + 2) % 3, inv = 1 / T[3 + z];
+  rayProjection[0] = x; rayProjection[1] = y; rayProjection[2] = z;
+  rayProjection[3] = T[3 + x] * inv; rayProjection[4] = T[3 + y] * inv; rayProjection[5] = inv;
+}
+
+/** Shear along the ray onto a coordinate plane so neighbouring triangles test identical shared edges. */
 function rayTriangle(T: Float64Array): boolean {
-  const ox = T[0], oy = T[1], oz = T[2], dx = T[3], dy = T[4], dz = T[5];
+  const P = rayProjection, x = P[0], y = P[1], z = P[2];
+  const az = tri[z] - T[z], bz = tri[3 + z] - T[z], cz = tri[6 + z] - T[z];
+  const ax = tri[x] - T[x] - P[3] * az, ay = tri[y] - T[y] - P[4] * az;
+  const bx = tri[3 + x] - T[x] - P[3] * bz, by = tri[3 + y] - T[y] - P[4] * bz;
+  const cx = tri[6 + x] - T[x] - P[3] * cz, cy = tri[6 + y] - T[y] - P[4] * cz;
+  const a = bx * cy - by * cx, b = cx * ay - cy * ax, c = ax * by - ay * bx;
+  if ((a < 0 || b < 0 || c < 0) && (a > 0 || b > 0 || c > 0)) return false;
+  const det = a + b + c;
+  if (det === 0) return false;
+  const t = (a * az + b * bz + c * cz) * P[5] / det;
+  if (t < 0) return false;
+  const dx = T[3], dy = T[4], dz = T[5];
   const e1x = tri[3] - tri[0], e1y = tri[4] - tri[1], e1z = tri[5] - tri[2];
   const e2x = tri[6] - tri[0], e2y = tri[7] - tri[1], e2z = tri[8] - tri[2];
-  const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
-  const det = e1x * px + e1y * py + e1z * pz;
-  if (det > -1e-14 && det < 1e-14) return false;
-  const inv = 1 / det;
-  const sx = ox - tri[0], sy = oy - tri[1], sz = oz - tri[2];
-  const u = (sx * px + sy * py + sz * pz) * inv;
-  if (u < 0 || u > 1) return false;
-  const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
-  const v = (dx * qx + dy * qy + dz * qz) * inv;
-  if (v < 0 || u + v > 1) return false;
-  const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
-  if (t < 0) return false;
   let nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
   // Face the ray.
   if (nx * dx + ny * dy + nz * dz > 0) { nx = -nx; ny = -ny; nz = -nz; }
@@ -195,6 +206,7 @@ function rayTriangle(T: Float64Array): boolean {
 /** Ray (local: origin T[0..3), unit dir T[3..6), max T[6]) against a mesh: t, normal, triangle into out. */
 export function rayMesh(s: Shape, T: Float64Array, out: Float64Array): boolean {
   const m = s.mesh!, B = m.nodeBox;
+  projectRay(T);
   const ox = T[0], oy = T[1], oz = T[2], dx = T[3], dy = T[4], dz = T[5];
   // 1 / 0 is ±Infinity, and an axis the ray does not move along takes its own branch below. (A conditional with an
   // Infinity constant here would box each reciprocal.)
@@ -208,7 +220,9 @@ export function rayMesh(s: Shape, T: Float64Array, out: Float64Array): boolean {
     if (dx === 0) { if (ox < B[o] || ox > B[o + 3]) continue; } else { a = (B[o] - ox) * ix; b = (B[o + 3] - ox) * ix; if (a > b) { const x = a; a = b; b = x; } if (a > t0) t0 = a; if (b < t1) t1 = b; }
     if (dy === 0) { if (oy < B[o + 1] || oy > B[o + 4]) continue; } else { a = (B[o + 1] - oy) * iy; b = (B[o + 4] - oy) * iy; if (a > b) { const x = a; a = b; b = x; } if (a > t0) t0 = a; if (b < t1) t1 = b; }
     if (dz === 0) { if (oz < B[o + 2] || oz > B[o + 5]) continue; } else { a = (B[o + 2] - oz) * iz; b = (B[o + 5] - oz) * iz; if (a > b) { const x = a; a = b; b = x; } if (a > t0) t0 = a; if (b < t1) t1 = b; }
-    if (t0 > t1) continue;
+    // At a shared vertex, rounded slab endpoints can reverse by a few ULPs. Keep that leaf and let the
+    // triangle's edge tests decide; this expansion does not change accepted hit distances.
+    if (t0 > t1 && t0 - t1 > 8 * Number.EPSILON * Math.max(Math.abs(t0), Math.abs(t1))) continue;
     const na = m.nodeA[node];
     if (na < 0) {
       const first = -1 - na, count = m.nodeB[node];
@@ -243,6 +257,7 @@ export function rayHeightfield(s: Shape, T: Float64Array, out: Float64Array): bo
     if (a > t0) t0 = a; if (b < t1) t1 = b;
     if (t0 > t1) return false;
   }
+  projectRay(T);
   // Walk the segment in steps of one cell, querying the cells it crosses.
   const step = Math.min(h.cellX, h.cellZ);
   let best = T[6], found = -1;

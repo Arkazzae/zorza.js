@@ -159,6 +159,29 @@ test('heightfield: bodies rest on the surface and rays match brute force', () =>
   }
 });
 
+test('oblique rays through grid vertices hit the mesh and the heightfield from either side', () => {
+  const r = rng(2), n = 7, cell = 0.83, height: number[] = [];
+  for (let i = 0; i < (n + 1) ** 2; i++) height.push(0.4 * (r() - 0.5));
+  const size = cell * n;
+  const g = grid(n, size, (x, z) => height[Math.round((z + size / 2) / cell) * (n + 1) + Math.round((x + size / 2) / cell)]);
+  const mesh = triangleMesh(g.v, g.i), field = heightfield(n + 1, n + 1, height, cell, cell);
+  for (const shape of [mesh, field]) {
+    const w = new World();
+    w.createBody({ type: 'static', shape });
+    for (let z = 1; z < n; z++) for (let x = 1; x < n; x++) {
+      const o = 3 * (z * (n + 1) + x), y = height[o / 3];
+      const px = shape === mesh ? g.v[o] : x * cell, pz = shape === mesh ? g.v[o + 2] : z * cell;
+      const dx = (r() - 0.5) * 0.8, dz = (r() - 0.5) * 0.8;
+      for (const sign of [-1, 1]) {
+        const hit = w.rayCast({ from: [px - dx, y - sign, pz - dz], to: [px + dx, y + sign, pz + dz] });
+        assert.ok(hit, `${shape.kind} vertex ${x},${z} with direction ${sign}`);
+        assert.ok(Math.abs(hit.distance - Math.hypot(dx, 1, dz)) < 1e-10);
+        assert.ok(hit.normal[1] * sign < 0);
+      }
+    }
+  }
+});
+
 test('continuous collision stops a fast spinning plank at a thin wall', () => {
   for (const ccd of [false, true]) {
     const w = new World({ gravity: [0, 0, 0] });
