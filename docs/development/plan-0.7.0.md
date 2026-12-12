@@ -142,7 +142,7 @@ A row passes in one of two ways, and its last column says which. A win uses the 
 - **A row passes when each of its comparators is a win or a tie.** Its other conditions still hold it when broken: target bytes, zero allocations, no late compile, and the first-frame and surrounding-frame guards. Missing pairs or an unvalidated margin leave a row undecided.
 - **A held feature stays in the package.** Its API pages say it is not qualified in 0.7.0, and it may change in a later minor release. A held 2D feature loads only for a page that declares it, so it costs other games nothing. Features built on a held one are held with it, as before.
 - **The quiet-machine limit is 1.0 foreign CPU core**, up from 0.5, which an idle desktop session alone exceeded. The A/A pairs judge the noise. The idle-GPU limit stays 10%.
-- **The full 0.7.0 comparison set:** the 2D feature rows, the paired stock 2D rows, safe-area framing and the stepper. Milestone 1's 3D comparison against three.js, Babylon.js and PlayCanvas runs after the release and gates nothing in it, so the notes quote no new 3D comparison.
+- The original rule reads “**The ship set decides 0.7.0:** the 2D feature rows, the paired stock 2D rows, safe-area framing and the stepper.” The [limited review](../../bench/results/070-qualification.md) leaves that full set incomplete. Milestone 1's 3D comparison against three.js, Babylon.js and PlayCanvas runs after the release and gates nothing in it, so the notes quote no new 3D comparison.
 - **Volumetric media and their four extensions are held, and diffuse GI ships as experimental.** The extra volume measurements were cancelled under the limit.
 - **No new scope before the tag.**
 
