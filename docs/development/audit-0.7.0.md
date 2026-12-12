@@ -58,12 +58,12 @@ A hunt over the logic outside rendering (physics, physics2d, animation, input, a
 | P4 | `stepHeight` is not a limit: ledges up to about 1.7 times it are climbed. | `src/physics/character.ts:172` | Before | fixed `53148db5` |
 | P5 | A collider's `frictionCombine` or `restitutionCombine` cannot take effect against a default collider, because the default rules rank highest. Ice with friction 0.02 and `'min'` gets 0.11. No behavioural test covers the rules. | `src/physics/world.ts:117-129`, `:452-453` | Before | fixed `858d6258` |
 | P6 | 2D `rayCast` misses a polygon when the ray enters exactly through a vertex (38 of 360 rotations of a box). | `src/physics2d/collision.ts:189` | Before | fixed `4bcf824e` |
-| P7 | Rays miss rounded boxes, cylinders and hulls at shallow angles: the march steps by distance with a 64-step cap. | `src/physics/queries.ts:347-373` | Before | open |
+| P7 | Rays miss rounded boxes, cylinders and hulls at shallow angles: the march steps by distance with a 64-step cap. | `src/physics/queries.ts:347-373` | Before | fixed `5f83212c` |
 | P8 | `shapeCast` against a half-space reports the probe core's support point as the hit point (off by the radius). | `src/physics/queries.ts:597-605` | Before | fixed `a00efcfa` |
-| P9 | A ray through an exact interior vertex of a mesh or heightfield falls through the crack between triangles. | `src/physics/mesh-collide.ts:169` | Before | open |
+| P9 | A ray through an exact interior vertex of a mesh or heightfield falls through the crack between triangles. | `src/physics/mesh-collide.ts:169` | Before | fixed `c3f2786f` |
 | P10 | A `createBody` that throws leaves an orphan body: the body is allocated before its colliders are checked. A spawner that catches capacity errors loses slots. | `src/physics/world.ts:272`, `:435-436` | Before | fixed `9c1fa5ce` |
 | P11 | Setting `paused = true` inside a `Stepper` step does not stop the remaining steps of that advance. | `src/core/stepper.ts:79` | Before | open |
-| P12 | Extreme-speed CCD still lets a rotating rod cross a 1 cm wall at 1,500 m/s. Case 58 of the 300-case, seed-1 run crossed on step 3 on both `755da126` and `05304faf`. This is separate from the initial-contact freeze in P2. | `src/physics/ccd.ts` | Before | open |
+| P12 | Extreme-speed CCD still lets a rotating rod cross a 1 cm wall at 1,500 m/s. Case 58 of the 300-case, seed-1 run crossed on step 3 on both `755da126` and `05304faf`. This is separate from the initial-contact freeze in P2. | `src/physics/ccd.ts` | Before | fixed `e1e94b6b` |
 
 The same hunt corrected D12: scale is checked; positions, quaternions, `setTint` and `setUser` are not, and what a NaN position does to culling depends on the NaN's sign bit, so it can differ between processors. Behaviour it found undefined in the docs: a snapshot restored into another world throws a `TypeError`; a zero-length ray returns nothing from inside a shape; a clip event at time 0 never fires on entry; one animation update that spans several loops emits one event; `quat.normalize` of a huge quaternion returns zeros.
 
@@ -91,7 +91,7 @@ The rules are the ground rules in [ARCHITECTURE.md](../../ARCHITECTURE.md) §1 a
 | R6 | Errors are `EngineError` or `PackError`. | 97 sites throw a plain `Error` (audio 38, input 25, anim 7); they miss `instanceof EngineError` and keep their full text in the production build. | Before | open |
 | R7 | Rendering features are gated by the image-quality suite. | No record that `tools/bench.ts --suite quality` ran on this tree. | Before | open |
 | R8 | Physics replays bit for bit between Node and Chrome. | [Replay check](../architecture/physics-and-audio.md) on the revised step matched in all 11 scenes, including restoration from snapshots. | Before | verified `05304faf` |
-| R9 | The architecture document describes the code. | No `/gi` entry, stale feature states, "four exceptions" against 11, seven features missing from the feature-word list, 23 code comments that cite sections that moved. | Before | paused |
+| R9 | The architecture document describes the code. | No `/gi` entry, stale feature states, "four exceptions" against 11, seven features missing from the feature-word list, 23 code comments that cite sections that moved. | Before | module and shader maps `6a8a962d`, comment references pending |
 | R10 | Engine code serves games. | Benchmark aids sit in the engine and its public types: `rewriteDynamic`, `PostSettings.passRepeat` and `debugRamp`, `RenderOutputOverride`. | After | open |
 
 ## Public API and documentation
@@ -105,7 +105,7 @@ Names and error codes are permanent once tagged, so the first five are before th
 | A3 | `Camera2D.setScreenOrigin` is marked internal but ships in the declarations; there is no `stripInternal`. 57 types used in public signatures cannot be imported. `checkBackendSupport` and the `Backend` types come only from `zorzajs/2d`. | Before | open |
 | A4 | Two stability labels in prose only ("experimental", "not qualified"), no `@experimental` tag, none in the digest or the index. | Before | open |
 | A5 | The API digest names 24% of runtime exports and none of the 0.7.0 additions; the reference pages name 50%. `compressClip` is documented and not exported. Nothing tests the coverage. | Before | open |
-| A6 | Stale statements: "arrive in 0.6.0" (`guides/custom-meshes.md:73`), "off by default in 0.6.0", RFC 22 and 24 as planned, `start/requirements.md` written as branch notes, README sizes from before 0.6.0 and no mention of WebGL 2. | Before | open |
+| A6 | Stale statements: "arrive in 0.6.0" (`guides/custom-meshes.md:73`), "off by default in 0.6.0", RFC 22 and 24 as planned, `start/requirements.md` written as branch notes, README sizes from before 0.6.0 and no mention of WebGL 2. | Before | fixed `379d1143` |
 | A7 | The [2D worlds guide](../../examples/2d-worlds/README.md) now explains the controls and checks. Separate the 33 check fixtures from the 13 demos after release. | Before (README), after (move) | fixed `5f7cdbd0` for the guide |
 | A8 | The public surface has no boundary: `export *` in `anim` leaks 49 helpers, `input` exports 130 undocumented constants, `World` and `AudioEngine` expose internals. | After | open |
 | A9 | Promised for 0.7.0 and not done or recorded: the ray-query traversal, "at most 10 start files under esbuild". | Before (notes) | open |
@@ -117,13 +117,13 @@ Names and error codes are permanent once tagged, so the first five are before th
 | --- | --- | --- | --- |
 | T1 | The fake devices accept invalid shaders, usage flags, alignment and framebuffers. Seven of the nine GPU mutations passed the selected Node tests, including invalid shader text and swapped uniform slots. The two detected changes affected WGSL lighting and a shadow hash. The tenth mutation changed physics friction and failed the trace hash. | After, started before | open |
 | T2 | No shader is compiled outside the hand-run pages. Add WGSL and GLSL validation to CI first, then a software-GPU run of the check pages. | Before (validation) | open |
-| T3 | CI does not run for `release/**`; `main` does not require the `package` job that holds the size ceiling; `dev` takes direct pushes (19 of 123 were red). The tag workflow runs no typecheck. | Before | open |
+| T3 | CI does not run for `release/**`; `main` does not require the `package` job that holds the size ceiling; `dev` takes direct pushes (19 of 123 were red). The tag workflow runs no typecheck. | Before | CI and tag checks `a14a7fc5`, repository settings unchanged |
 | T4 | 0.7.0 features have the thinnest protection: volumes have no CPU twin, 2D on WebGPU has four tests, the GPU side of GI is checked only by a hand-run page. | Before | open |
-| T5 | `gpu-pass` runs one parameter set per row. The volume variants, the 2D exercises and the GI room run outside it. Its row list is parsed from Markdown and the test asserts only "at least 20". | Before | open |
+| T5 | `gpu-pass` runs one parameter set per row. The volume variants, the 2D exercises and the GI room run outside it. Its row list is parsed from Markdown and the test asserts only "at least 20". | Before | fixed `7c8dbbab` |
 | T6 | Allocation tests are the main flake source: four methods, 60-second retries, an unpinned Node. | After | open |
 | T7 | 174 shader hash literals with "undo" helpers catch every edit and diagnose none. Physics combine rules have no direct test. | After | open |
 | T8 | Tests read committed result files and skip silently when the comparison engines are absent. | Before | fixed `a3f959da` |
-| T9 | The commit hook rejects `Merge branch 'codex/...'` because the name test runs before the merge exemption. | Before | open |
+| T9 | The commit hook rejects `Merge branch 'codex/...'` because the name test runs before the merge exemption. | Before | fixed `a14a7fc5` |
 
 ## Measurement tooling and process
 
@@ -137,7 +137,7 @@ Names and error codes are permanent once tagged, so the first five are before th
 | M6 | The 3D gate needs a win in about 1,500 cells, including metrics where both engines read zero. It cannot pass. | After | open |
 | M7 | Release-specific code is copied per release: 1,401 lines with the version in the file name, `*060` lane names in 13 files, "Apple M5" in 10 checks. It should be one runner and a release manifest. | After | open |
 | M8 | About 2,000 lines in 13 files repeat the paired runner (launch, retry, lane rotation, identity checks, A/A ladder, checkpoints). | After | open |
-| M9 | 1,780 lines of plans for closed releases sit beside live process, and live documents route readers into them. | Before | open |
+| M9 | 1,780 lines of plans for closed releases sit beside live process, and live documents route readers into them. | Before | fixed `379d1143` |
 
 ## Source structure
 
