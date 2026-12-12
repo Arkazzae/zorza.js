@@ -22,6 +22,7 @@ const tris = new Int32Array(2048);
 const triV = new Float64Array(9);
 const moving = new Convex();
 const other = new Convex();
+const point = new Convex();
 const gr = new GjkResult();
 const seed = new Float64Array(3);
 const q = new Float64Array(4);
@@ -29,8 +30,8 @@ const wq = new Float64Array(4);
 const m9 = new Float64Array(9);
 const wp = new Float64Array(3);
 const sweptBox = new Float64Array(6);
-/** [current best fraction, |Δp|, Δθ, target gap, collider reach] */
-const S = new Float64Array(5);
+/** [current best fraction, |Δp|, Δθ, target gap, collider reach, Δpx, Δpy, Δpz] */
+const S = new Float64Array(8);
 
 /** Collider c of body b at fraction t of the step's motion, into `moving`. */
 function poseAt(w: World, b: number, c: number, t: number): void {
@@ -64,7 +65,7 @@ function poseAt(w: World, b: number, c: number, t: number): void {
 
 /**
  * Conservative advancement of collider c (body b) against `other` from 0 to
- * S[0]; returns the first fraction with a gap below the target, or S[0].
+ * S[0]; returns the first blocking fraction, or S[0].
  * S[4] is the largest distance of the collider's surface from the body's centre.
  */
 function advance(w: World, b: number, c: number, plane: boolean): number {
@@ -86,7 +87,25 @@ function advance(w: World, b: number, c: number, plane: boolean): number {
       gjk(moving, other, seed, 0, gr);
       gap = gr.distance - moving.radius - other.radius;
     }
-    if (gap <= target) return t;
+    if (gap <= target) {
+      if (it !== 0) return t;
+      // The solver handles initial contacts. Only rewind when the body still
+      // travels into the surface after the solve by more than the target gap.
+      if (dp <= target) return limit;
+      if (plane) {
+        const n = other.triN;
+        return -(S[5] * n[0] + S[6] * n[1] + S[7] * n[2]) > target ? 0 : limit;
+      }
+      if (gr.distance === 0) {
+        // Overlapping cores have no GJK normal. Find the direction from the
+        // moving shape's origin instead, if it is outside the other core.
+        point.p[0] = moving.p[0]; point.p[1] = moving.p[1]; point.p[2] = moving.p[2];
+        gjk(point, other, seed, 0, gr);
+        if (gr.distance === 0) return limit;
+      }
+      const n = gr.n;
+      return S[5] * n[0] + S[6] * n[1] + S[7] * n[2] > target ? 0 : limit;
+    }
     t += (gap - 0.5 * target) / bound;
     if (t >= limit) return limit;
   }
@@ -108,6 +127,7 @@ export function continuousCollision(w: World): void {
     // Small motions are covered by the speculative margin.
     if (dp + dth * B.extent[b] < 0.5 * cfg.speculativeDistance) continue;
     S[0] = 1; S[1] = dp; S[2] = dth; S[3] = 0.25 * cfg.speculativeDistance;
+    S[5] = dx; S[6] = dy; S[7] = dz;
     for (let c = B.colliderHead[b]; c >= 0; c = C.next[c]) {
       if (C.flags[c] & CF_SENSOR) continue;
       const shape = w.shapes[C.shape[c]];
