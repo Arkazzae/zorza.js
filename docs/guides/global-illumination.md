@@ -42,7 +42,7 @@ const scene = await engine.createScene({
 }, { irradianceGrid: gi.bake() });
 
 const camera = engine.createCamera({ position: [2.8, 2.2, 4], target: [0, 0.7, 0] });
-engine.frame(scene, camera, performance.now());
+requestAnimationFrame(now => engine.frame(scene, camera, now));
 ```
 
 The initial bake is synchronous. Run it before interactive work or solve the producer's grid in a worker and send the completed records to the renderer. The same producer can run in Node to make a pre-baked grid.

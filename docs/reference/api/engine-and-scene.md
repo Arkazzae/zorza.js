@@ -18,7 +18,7 @@ isWebGPUAvailable(): Promise<boolean>
 | --- | --- | --- | --- |
 | `backend` | `'webgpu' \| 'webgl2' \| 'auto'` | `'auto'` | The renderer to start. See [Backends](#backends) |
 | `tier` | `'low' \| 'medium' \| 'high' \| 'ultra'` | `'high'` | Selects [quality knobs](../../guides/post-processing-and-quality.md#quality-tiers) |
-| `fixedDt` | `number` | `0` | If `> 0`, advances clock by exact `fixedDt` seconds per frame |
+| `fixedDt` | `number` | `0` | Finite and nonnegative. Positive values advance the clock by exactly that many seconds per frame |
 | `timestamps` | `boolean` | auto (`caps.timestampQuery`) | Set `false` to disable GPU timestamp queries |
 | `transparent` | `boolean` | `false` | Shows the page through the canvas where nothing is drawn. See [Transparent canvas](#transparent-canvas) |
 | `onError` | `(message: string) => void` | `console.error` | Uncaptured GPU errors and device loss; bad values found in a live record during a frame (`scene.ambient`), once per bad value, without throwing |
@@ -43,7 +43,7 @@ The output pass divides each scene sample by its coverage, applies exposure, ton
 | `createScene(content, options?)` | `Promise<Scene>` | Uploads scene resources and compiles all needed pipelines |
 | `createCamera({ position?, target?, projection?, fovY?, height?, near?, far? })`, `createCamera(fovY?, near?)` | `Camera` | Default `projection` = `'perspective'`, `fovY` = `50°` in radians, `near` = `0.05` m; orthographic `height` = `10` m, `far` = `1000` m. See [Orthographic projection](#orthographic-projection) |
 | `resize(cssW, cssH, dpr)` | `void` | Updates canvas backing store (capped by `knobs.maxDpr`) and anchor CSS viewport |
-| `frame(scene, camera, nowMs, update?)` | `void` | Advances clock and renders one frame (manual loop) |
+| `frame(scene, camera, nowMs, update?)` | `void` | Advances the clock and renders one frame. A stale or invalid timestamp contributes zero wall-clock time and preserves the last valid timestamp |
 | `start(scene, camera, update?, after?)` | `void` | Runs `requestAnimationFrame` loop; stops if scene is destroyed |
 | `stop()`, `destroy()` | `void` | Stops loop; `destroy()` frees all live scenes, engine resources, and `GPUDevice` (idempotent) |
 

@@ -601,6 +601,8 @@ function destroyedEngine(what: string): never {
 }
 
 export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions = {}): Promise<Engine> {
+  const fixedDt = options.fixedDt === undefined ? 0 : options.fixedDt;
+  if (!Number.isFinite(fixedDt) || fixedDt < 0) fail('createEngine: fixedDt must be finite and nonnegative');
   const output = takeRenderOutput(options);
   const knobs = knobsFor(options.tier);
   const transparent = options.transparent ?? false;
@@ -635,7 +637,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   }
   const stats = backend.stats;
   stats.tier = options.tier ?? 'high';
-  const clock = createClock(options.fixedDt ?? 0);
+  const clock = createClock(fixedDt);
   const time = { time: 0, dt: 0, frame: 0 };
   let st: EngineState | null = { backend, canvas };
   /** Scenes created and not destroyed: the engine releases them with itself. */
