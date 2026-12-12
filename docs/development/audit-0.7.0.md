@@ -48,6 +48,24 @@ A hunt over the engine's lifecycle and wrong use added these, each with a failin
 
 The same hunt listed behaviour the documentation does not define, which needs a decision and a sentence each: a scene passed to another engine's `frame`; `createScene` during a 3D device loss (resolves to a scene that draws nothing, where 2D throws); `resize` to NaN, to zero and past the texture limit; `stats.instancesAlive` counting statics on WebGL 2 only; stale handles that are silent in 3D and throw in 2D.
 
+A hunt over the logic outside rendering (physics, physics2d, animation, input, audio, geometry, core) added these. All predate 0.7.0: nothing but one GI commit has touched `src/physics` since `v0.6.0`. Each has a seeded script that reproduces it.
+
+| Id | Defect | Where | When | State |
+| --- | --- | --- | --- | --- |
+| P1 | A body wider than about 16 triangles sinks into or falls through a flat heightfield or triangle mesh: the contact group holds 64 raw points and drops every triangle after it fills, so all kept contacts sit on one edge. A 3 m box on 0.25 m cells is 266 m down after 10 s. | `src/physics/mesh-collide.ts:139-160` | Before | in work |
+| P2 | A body with `ccd: true` freezes while it touches static or kinematic geometry and moves faster than about 6 cm/s: at time 0 the gap is already inside the target, so each step rewinds it and keeps its velocity. | `src/physics/ccd.ts:89`, `:148` | Before | in work |
+| P3 | The character controller hangs in mid-air on a slope steeper than `maxSlope`: the slope is turned into a wall for downward motion, so the fall is never deflected. | `src/physics/character.ts:141` | Before | in work |
+| P4 | `stepHeight` is not a limit: ledges up to about 1.7 times it are climbed. | `src/physics/character.ts:172` | Before | in work |
+| P5 | A collider's `frictionCombine` or `restitutionCombine` cannot take effect against a default collider, because the default rules rank highest. Ice with friction 0.02 and `'min'` gets 0.11. No behavioural test covers the rules. | `src/physics/world.ts:117-129`, `:452-453` | Before | in work |
+| P6 | 2D `rayCast` misses a polygon when the ray enters exactly through a vertex (38 of 360 rotations of a box). | `src/physics2d/collision.ts:189` | Before | in work |
+| P7 | Rays miss rounded boxes, cylinders and hulls at shallow angles: the march steps by distance with a 64-step cap. | `src/physics/queries.ts:347-373` | Before | in work |
+| P8 | `shapeCast` against a half-space reports the probe core's support point as the hit point (off by the radius). | `src/physics/queries.ts:597-605` | Before | in work |
+| P9 | A ray through an exact interior vertex of a mesh or heightfield falls through the crack between triangles. | `src/physics/mesh-collide.ts:169` | Before | in work |
+| P10 | A `createBody` that throws leaves an orphan body: the body is allocated before its colliders are checked. A spawner that catches capacity errors loses slots. | `src/physics/world.ts:272`, `:435-436` | Before | in work |
+| P11 | Setting `paused = true` inside a `Stepper` step does not stop the remaining steps of that advance. | `src/core/stepper.ts:79` | Before | in work |
+
+The same hunt corrected D12: scale is checked; positions, quaternions, `setTint` and `setUser` are not, and what a NaN position does to culling depends on the NaN's sign bit, so it can differ between processors. Behaviour it found undefined in the docs: a snapshot restored into another world throws a `TypeError`; a zero-length ray returns nothing from inside a shape; a clip event at time 0 never fires on entry; one animation update that spans several loops emits one event; `quat.normalize` of a huge quaternion returns zeros.
+
 ## Rules of the project the repository breaks
 
 The rules are the ground rules in [ARCHITECTURE.md](../../ARCHITECTURE.md) §1 and §11. The rule stays; the repository changes.
