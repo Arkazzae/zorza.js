@@ -20,8 +20,7 @@ const backends = values.backends.split(',');
 if (backends.some(backend => backend !== 'webgpu' && backend !== 'webgl2')) throw new Error('--backends takes webgpu or webgl2.');
 
 const fallback = values['opaque-fallback'] === true;
-const bloomFallback = { id: 'opaque-fallback', page: '2d-bloom-check', params: { sdr: '1', fallback: '1' }, size: '448x224' } as const;
-const demos = fallback ? [bloomFallback] : [
+const demos = fallback ? [{ id: 'opaque-fallback', page: '2d-opaque-fallback', params: { webgpu: 'absent' }, size: '224x112' }] : [
   { id: 'sandbox', page: '2d-worlds', params: { world: 'sandbox', exercise: '1' }, size: '640x360' },
   { id: 'artillery', page: '2d-worlds', params: { world: 'artillery', exercise: '1' }, size: '640x360' },
   { id: 'surfaces', page: '2d-worlds', params: { fixture: '1' }, size: '640x360' },
@@ -46,6 +45,44 @@ function run(command: string, args: string[], cwd: string): string {
   const result = spawnSync(command, args, { cwd, encoding: 'utf8', timeout: 120_000 });
   if (result.status !== 0) throw new Error(result.stderr || result.stdout || result.error?.message || `${command} failed`);
   return result.stdout.trim();
+}
+
+interface ExampleCapture {
+  ok: boolean;
+  error?: string | null;
+  backend?: { selected: string };
+  gpuErrors?: { count: number };
+  stats?: {
+    backend?: string; exercise?: boolean;
+    checksDone?: boolean; passed?: number; failed?: number;
+    embedded?: boolean; origin?: string; parentBlocked?: boolean; crossOriginIsolated?: boolean;
+    isSecureContext?: boolean; webgpuExposed?: boolean; adapterAvailable?: boolean;
+    requestedBackend?: string; skippedWebgpuStage?: string; hardware?: boolean;
+    floatColor?: boolean; bloomMode?: string; lateCompiles?: number; gpuErrors?: number;
+  };
+}
+
+function captureFallback(args: string[]): ExampleCapture {
+  const shot = spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8', timeout: 120_000 });
+  // shot.ts prints the structured failure on stdout even when Chrome writes diagnostics to stderr.
+  let capture: ExampleCapture;
+  try {
+    capture = JSON.parse(shot.stdout) as ExampleCapture;
+  } catch {
+    throw new Error(shot.error?.message || shot.stderr?.trim() || shot.stdout?.trim() || 'The opaque fallback shot did not return JSON');
+  }
+  if (shot.status !== 0 && !capture.error) capture.error = shot.error?.message || shot.stderr?.trim() || 'The opaque fallback shot failed';
+  return capture;
+}
+
+function opaqueChecksPassed(capture: ExampleCapture): boolean {
+  const s = capture.stats;
+  return !!s && s.checksDone === true && s.passed === 10 && s.failed === 0
+    && s.embedded === true && s.origin === 'null' && s.parentBlocked === true && s.crossOriginIsolated === false
+    && s.isSecureContext === false && s.webgpuExposed === false && s.adapterAvailable === false
+    && s.requestedBackend === 'default' && s.skippedWebgpuStage === 'adapter' && s.hardware === true
+    && s.floatColor === false && s.bloomMode === 'sdr' && s.lateCompiles === 0 && s.gpuErrors === 0
+    && capture.gpuErrors?.count === 0;
 }
 
 try {
@@ -90,19 +127,21 @@ try {
       const expected = fallback ? 'webgl2' : backend;
       const file = `${demo.id}-${backend}`, page = `examples/${demo.page}/index.html`;
       const screenshot = join(output, `${file}.png`);
-      const params = new URLSearchParams({ ...demo.params, backend });
-      const result = run(process.execPath, [join(root, 'tools/shot.ts'), '--root', consumer, '--mode', fallback ? 'opaque' : 'plain',
-        '--page', page, '--size', demo.size, '--frames', '2', '--url-params', params.toString(), '--out', screenshot], root);
-      const capture = JSON.parse(result) as {
-        ok: boolean; backend?: { selected: string }; gpuErrors?: { count: number };
-        stats?: { backend?: string; exercise?: boolean; opaque?: boolean; skippedWebgpuStage?: string; hardware?: boolean; mode?: string };
-      };
+      const params = new URLSearchParams(demo.params);
+      if (!fallback) params.set('backend', backend);
+      const args = [join(root, 'tools/shot.ts'), '--root', consumer, '--mode', fallback ? 'opaque' : 'plain',
+        '--page', page, '--size', demo.size, '--frames', '2', '--url-params', params.toString(), '--out', screenshot];
+      const capture = fallback
+        ? captureFallback([...args, '--opaque-fallback'])
+        : JSON.parse(run(process.execPath, args, root)) as ExampleCapture;
+      const report = () => writeFile(join(output, `${file}.json`), JSON.stringify({ ...capture, packageHash, installedExports: imports }, null, 2) + '\n');
+      if (fallback) await report();
+      if (capture.error) throw new Error(`${file}: ${capture.error}`);
       if (!capture.ok || (capture.backend?.selected ?? capture.stats?.backend) !== expected || capture.gpuErrors?.count ||
-        ('exercise' in demo.params && !capture.stats?.exercise) ||
-        (fallback && (!capture.stats?.opaque || capture.stats.skippedWebgpuStage !== 'adapter' || !capture.stats.hardware || capture.stats.mode !== 'sdr'))) {
+        ('exercise' in demo.params && !capture.stats?.exercise) || (fallback && !opaqueChecksPassed(capture))) {
         throw new Error(`${file} did not complete on ${expected}`);
       }
-      await writeFile(join(output, `${file}.json`), JSON.stringify({ ...capture, packageHash, installedExports: imports }, null, 2) + '\n');
+      if (!fallback) await report();
       process.stderr.write(`Captured installed ${file}\n`);
     }
   }

@@ -93,6 +93,7 @@ async function main(): Promise<number> {
       ranges: { type: 'string', default: 'media' },
       headful: { type: 'boolean', default: false },
       'isolated-clock': { type: 'boolean' },
+      'opaque-fallback': { type: 'boolean' },
       'timing-health': { type: 'boolean', default: false },
       'heap-sampling': { type: 'string' },
       'allocation-warmup': { type: 'string', default: '120' },
@@ -150,8 +151,13 @@ async function main(): Promise<number> {
     if (!(await stat(join(root, page)).catch(() => null))?.isFile()) throw new Error(`${join(root, page)} does not exist (run node tools/build.ts first?)`);
     const width = Number(size[1]), height = Number(size[2]);
 
+    const opaqueFallback = values['opaque-fallback'] === true;
+    if (opaqueFallback && (mode !== 'opaque' || page !== 'examples/2d-opaque-fallback/index.html')) {
+      throw new Error('--opaque-fallback requires the 2d-opaque-fallback page in opaque mode');
+    }
     server = await startServer({ root, mode, port: 0, ranges: values.ranges, isolatedClock: values['isolated-clock'] });
-    const url = server.pageUrl(page, values['url-params']);
+    const pageUrl = server.pageUrl(page, values['url-params']);
+    const url = opaqueFallback ? pageUrl.replace('http://localhost:', 'http://opaque.test:') : pageUrl;
     result.url = url;
 
     const flags = [
@@ -161,6 +167,10 @@ async function main(): Promise<number> {
       `--force-device-scale-factor=${dpr}`,
       '--hide-scrollbars', '--mute-audio',
       ...CHROME_FLAGS,
+      ...(opaqueFallback ? [
+        '--disable-gl-extensions=GL_EXT_color_buffer_float',
+        '--no-proxy-server', '--host-resolver-rules=MAP opaque.test 127.0.0.1',
+      ] : []),
     ];
     profile = await mkdtemp(join(tmpdir(), 'zorza-shot-'));
     const headful = values.headful || !CHROME_HEADLESS;

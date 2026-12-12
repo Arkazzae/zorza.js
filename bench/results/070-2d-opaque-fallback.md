@@ -14,6 +14,16 @@ The secure localhost controls retained both `navigator.gpu` and an available ada
 
 ## Replay
 
-Compile the fixture and `examples/lifecycle/harness.ts` into an isolated consumer, replace the fixture's engine import with `zorzajs/2d`, and map that specifier to the npm-installed module through an import map. Run the normal opaque server and launch `examples/2d-opaque-fallback/index.html` at 224 × 112 with `webgpu=absent`. In a scratch copy of `tools/shot.ts`, replace `localhost` with `opaque.test` in the URL from `server.pageUrl(...)`, then append the single Chrome argument `--host-resolver-rules=MAP opaque.test 127.0.0.1` and the flag `--no-proxy-server`. The usual h3 Vulkan and ANGLE arguments and the float extension switch are in the browser report.
+Configure the hardware browser as in the [h3 qualification guide](../qualification-070.md). From a checkout that contains the fixture, run the installed-package check:
+
+```sh
+node tools/check-package-examples.ts --tarball /path/to/zorzajs-0.7.0.tgz --opaque-fallback --out .shots/installed-2d-opaque-fallback
+```
+
+The runner installs the tarball in a temporary consumer and maps the fixture's imports to the installed exports.
+It opens the opaque iframe at 224 × 112 with `webgpu=absent`. Chrome maps `opaque.test` to loopback,
+bypasses proxies, and disables the float color attachment extension for this launch.
+The report `opaque-fallback-auto.json` records the ten checks, browser flags and installed package hash.
+
 
 The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-2d-opaque-fallback/`.
