@@ -27,7 +27,7 @@ Run `node test/tools/gate-stepper.ts --out <report.json>`. The current runner la
 
 The measurements below are a Node microbenchmark from implementation commit `4e04862`.
 
-Run `node test/tools/bench-stepper.ts`. The current unbudgeted comparison replays a 500 ms stall every eight frames, with matching 40 Hz, 16-step catch-up settings and a 256-cell update per tick. The hand-written scheduler uses the accumulator loop from the Demo pilot worker at `5a78c3a`. Both variants receive identical elapsed times and do the same simulation work. The probe isolates scheduling and the shared simulation callback, omitting the worker host's elapsed-time clamp, wall-clock instrumentation, messaging and rendering.
+Run `node test/tools/bench-stepper.ts`. The current unbudgeted comparison replays a 500 ms stall every eight frames, with matching 40 Hz, 16-step catch-up settings and a 256-cell update per tick. The reference is a hand-written fixed-step accumulator. Both variants receive identical elapsed times and do the same simulation work. The probe isolates scheduling and the shared simulation callback, omitting the worker host's elapsed-time clamp, wall-clock instrumentation, messaging and rendering.
 
 | Node measurement | Hand-written | Stepper |
 | --- | ---: | ---: |

@@ -83,6 +83,6 @@ Use a new queue name for the paired stock rows. Separate candidate and tag repor
 
 [Stock queue audit and remaining release decisions](qualification-070-audit.md)
 
-## Packaged Demo pilot
+## Packaged integration comparison
 
-Schedule the pilot in its own M5 window. Each backend requires 46 clean launches covering control and CPU-versus-pilot pairs. Record the tick and capture hashes, first-frame cost and frame p99 alongside pixel generation, paint, minimap refresh and PNG export. The h3 smoke run verified that both presenters reached the same tick-144 state and produced identical minimap and PNG output on both backends. [Preparation and M5 commands](demo/README.md) · [Pilot results](results/070-demo-pilot.md)
+Run the packaged integration comparison in its own M5 window using the external application's fixture. Each backend requires 46 clean launches covering the control and the paired CPU presenter comparison. Keep the fixture and its results with the application. Record the tick and capture hashes, first-frame cost and frame p99 alongside pixel generation, paint, minimap refresh and PNG export.

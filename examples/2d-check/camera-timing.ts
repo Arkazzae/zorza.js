@@ -36,7 +36,7 @@ export async function timeCameras(engine: Engine2D, canvas: HTMLCanvasElement, t
   let scale = 1, x = 0, y = 0;
   function cssStep(step: number): void {
     if (step === 0) {
-      // Demo's portrait home, cursor zoom and clamp equations, expressed as scalar
+      // Portrait fit, cursor zoom and clamp equations, expressed as scalar
       // locals so the reference has no per-update viewport allocation.
       scale = Math.max(width / bounds.width, height / bounds.height);
       x = (width - bounds.width * scale) / 2;

@@ -6,7 +6,7 @@
 
 | Workload | Result |
 | --- | --- |
-| [0.6.0 renderer baselines](070-baseline.md) | Stock 2D, physics2d and packaged Demo captures. The Mac timing gates are pending. |
+| [0.6.0 renderer baselines](070-baseline.md) | Stock 2D and physics2d captures. The Mac timing gates are pending. |
 | [Linux baseline and browser checks](070-linux.md) | Strict 50-launch 3D baseline on R9700, dual-backend candidate fixtures and Firefox WebGL 2 smoke coverage. |
 | [Safari WebGL 2](070-safari.md) | Seven candidate smoke fixtures on macOS, including HDR bloom, targets, volumes and framing. |
 | [Stock renderer parity against v0.6.0](070-stock-parity.md) · [After the direct shader move](070-stock-parity-post-direct.md) | The h3 frame-180 pairs matched decoded RGB byte for byte, before and after direct shader setup moved to scene creation. |
@@ -28,7 +28,6 @@
 | [Sprite hooks](070-m6-sprite-hooks.md) | An installed contour hook against a PixiJS custom mesh and Canvas2D. Every lane matched the CPU image byte for byte on h3. |
 | [Fallback in an opaque sandbox](070-2d-opaque-fallback.md) | The installed `zorzajs/2d` entry in an opaque-origin iframe without WebGPU. |
 | [Installed examples](070-m13-installed-2d.md) | Twelve M5 launches checked sandbox, artillery, weather and renderer fixtures from the installed tarball across both GPU backends. |
-| [Demo pilot](070-demo-pilot.md) · [Adoption evidence](070-demo-adoption.md) | A WebGL 2 guest edited the shared world in a WebGPU-hosted room. The candidate preserved the simulation hashes. The adoption report sets out the options by path and the owner decision. |
 
 ### Allocations
 
@@ -79,7 +78,7 @@
 | [Ambient light and animation](050-s15-s2-look-parity.md) | 48 additional comparisons agree across WebGL and Babylon WebGPU FAST for the ambient and layered animation fixtures. |
 | [glTF and lighting registry](g6-khronos-full-quality.json) | 47 of 51 cases agree. The reference renderers differ in three cases. Zorza omits the copper pot's clearcoat in one case. |
 | [3D physics](050-physics-release.md) | Zorza and Jolt retained all 1,000 boxes in the container. Zorza had the shorter mean step in all nine pairs in each runtime. |
-| [Native 2D and Demo](050-native-2d.md) | Pixel comparisons, upload sizes, Node and Chrome replay, and Demo host and guest state. |
+| [Native 2D](050-native-2d.md) | Pixel comparisons, upload sizes, and Node and Chrome replay. |
 | [Dense 2D pile](050-2d-pile-gate.md) | Both solvers met the 5 mm limit. Rapier ran faster in every validated pair at both Zorza solver caps. |
 
 ### Rendering evidence

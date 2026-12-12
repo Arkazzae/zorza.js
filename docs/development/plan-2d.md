@@ -1,14 +1,14 @@
 # Native 2D plan for Zorza 0.5.0
 
-Zorza 0.5.0 delivers a WebGPU 2D renderer for pixel-art sprites and live pixel surfaces, with Pyre as an integration pilot. The same release adds a standalone, deterministic rigid-body solver for the XY plane. A physics playground exercises both modules together.
+Zorza 0.5.0 delivers a WebGPU 2D renderer for pixel-art sprites and live pixel surfaces. The same release adds a standalone, deterministic rigid-body solver for the XY plane. A physics playground exercises both modules together.
 
 | Target | Entry | What a game can do | Proof |
 | --- | --- | --- | --- |
-| 0.5.0 | `zorzajs/2d` | Draw and animate atlas sprites, upload a pixel surface, draw simple overlays, and map a pointer through an orthographic camera | Installed-package sprite example, a 2D benchmark, and a packaged Pyre comparison |
+| 0.5.0 | `zorzajs/2d` | Draw and animate atlas sprites, upload a pixel surface, draw simple overlays, and map a pointer through an orthographic camera | Installed-package sprite example, a 2D benchmark, and a packaged integration comparison |
 | 0.5.0 | `zorzajs/physics2d` | Simulate circles and convex bodies with solid contacts and sensors, query the world, and replay a fixed-step run | Headless tests and an interactive playground with a stack, moving platform, sensor and fast projectile |
 | Follow-on 2D work | Existing 2D entries | Add chunked tilemaps, additional atlas filters and the collision features required by the next game | A game workload exercising each addition |
 
-The 0.5.0 plan schedules the renderer and solver before R1. Pyre's gameplay comes from a cellular simulator with its own matter, air, gravity and light rules. The integration starts at its pixel buffer. [0.5.0 release plan](plan-0.5.0.md#d-native-webgpu-2d-and-rigid-body-physics) · [Pyre simulation](https://github.com/Arkazzae/StellarrActivities/blob/b29244d59844d964249884f127997f83444d95fb/pyre/src/world.ts#L1786)
+The 0.5.0 plan schedules the renderer and solver before R1. A cellular simulation can integrate through its pixel buffer and keep its own matter, air, gravity and light rules. [0.5.0 release plan](plan-0.5.0.md#d-native-webgpu-2d-and-rigid-body-physics)
 
 ## 0.5.0 renderer
 
@@ -28,7 +28,7 @@ The host drives `render(scene, camera)` from its existing loop or calls it after
 
 ### Proposed API
 
-An interactive game and Pyre should use the same entry points. Names here express the consumer contract for the first implementation. Verify it from the installed package before stabilizing the exports.
+The packaged examples and external consumers use the same entry points. Names here express the consumer contract for the first implementation. Verify it from the installed package before stabilizing the exports.
 
 ```ts
 import { createEngine2D } from 'zorzajs/2d';
@@ -48,17 +48,17 @@ function drawChangedSurface(rgba: Uint8Array | Uint8ClampedArray) {
 
 The second consumer is an original top-down example. It loads a static atlas from bytes, animates a moving character by changing its source region, follows it with the camera and draws a pointer marker in world space. Both examples use the public API. Give coordinate helpers caller-provided output storage for hot paths. Measure engine-owned JavaScript allocations and report WebGPU per-frame objects and calls separately. [Render measurements](../../bench/render.md#gpu-heap-and-load-measurements)
 
-## Pyre integration
+## Integrating a cellular renderer
 
-Pyre uses a 448 × 252 grid and a 40 Hz simulation at 1×. Its renderer colors pixels, composites decoration and applies bloom on the CPU. Flow, speed and gravity draw extra arrows after pixel upload. The browser loop already redraws only when dirty and samples the minimap at up to 10 Hz. A full board write is 451,584 bytes, or 441 KiB. Forty full writes per second move 17.23 MiB/s of source bytes. This is a workload size for the benchmark. [Pixel buffer and overlays](https://github.com/Arkazzae/StellarrActivities/blob/b29244d59844d964249884f127997f83444d95fb/pyre/src/render.ts#L399) · [Simulation and draw loop](https://github.com/Arkazzae/StellarrActivities/blob/b29244d59844d964249884f127997f83444d95fb/pyre/src/main.ts#L1985)
+A synthetic 448 × 252 grid at 40 Hz represents a live pixel surface. A full board write is 451,584 bytes, or 441 KiB. Forty full writes per second move 17.23 MiB/s of source bytes.
 
-1. **Establish the Canvas2D reference.** Record the default chamber, a saved chamber with different dimensions, a scene with bloom and moving matter, and each of the seven inspection views. Capture CPU pixel output and composed screenshots at fixed input and ticks. Record pointer, pinch, line preview, minimap and capture behavior. Store benchmark fixtures that can be replayed identically.
-2. **Extract presentation from pixel generation.** Make pixel generation fill the existing reusable RGBA buffer. Expose view arrows and the line preview as presentation inputs. First feed those inputs into Canvas2D and compare the seven views, screenshots and controls with the reference. Pyre keeps the same simulation revision, save schema, command stream and lockstep hash.
-3. **Run WebGPU as an opt-in presenter.** The presenter draws a board-sized quad and uploads only on a changed pixel frame. A line preview update can render against the existing texture. Give the two canvas elements identical backing sizes and CSS placement for the first comparison. Retain the CSS viewport in Pyre and exercise Zorza's camera transforms in its sprite example. Use a stable board element for pointer capture and focus across presenter changes. If initialization fails or the device is lost, present the current buffer on Canvas2D, preserving the live chamber and active view. Cancel or supersede pending initialization when the chamber is replaced. [Pyre viewport and load handling](https://github.com/Arkazzae/StellarrActivities/blob/b29244d59844d964249884f127997f83444d95fb/pyre/src/main.ts#L723) · [WebGPU canvas contexts](https://www.w3.org/TR/webgpu/#canvas-context)
-4. **Route captures through an explicit source.** Compose a scratch Canvas2D image from the latest CPU pixels and the applicable overlays for existing PNG and clipboard export, library thumbnails, room previews and the minimap. Keep the existing size and cadence for each consumer. Verify every caller of `drawImage(canvas, …)`, `canvas.toDataURL()` and `canvas.getContext('2d')` that touches the main board. Include an idle or paused frame and the first frame after a scene switch. [PNG and clipboard](https://github.com/Arkazzae/StellarrActivities/blob/b29244d59844d964249884f127997f83444d95fb/pyre/src/main.ts#L850) · [Room thumbnails](https://github.com/Arkazzae/StellarrActivities/blob/b29244d59844d964249884f127997f83444d95fb/pyre/src/main.ts#L2399)
-5. **Ship a self-contained activity build for the pilot.** Pyre currently type-strips and copies local modules, which leaves bare specifiers for the browser to resolve. Its pilot build should take a pinned Zorza tarball, stage the compiled 2D entry and its relative module graph inside the activity, and load through a local browser module. Validate both the final packaged activity and the tracked source/JavaScript conventions in Pyre, including SDK versions and the package's offline runtime. [Pyre build](https://github.com/Arkazzae/StellarrActivities/blob/b29244d59844d964249884f127997f83444d95fb/pyre/tools/build.mjs#L16) · [Pyre source twin test](https://github.com/Arkazzae/StellarrActivities/blob/b29244d59844d964249884f127997f83444d95fb/pyre/test/twins.test.ts#L19)
+1. **Establish the Canvas2D reference.** Capture CPU pixels and composed output at fixed inputs and ticks. Include moving pixels, pointer and zoom input, minimap updates and capture.
+2. **Extract presentation from pixel generation.** Fill a reusable RGBA buffer and pass overlays separately. Feed the same data to both presenters and verify the simulation state and command replay.
+3. **Run WebGPU as an opt-in presenter.** Give the two canvases the same backing size and CSS placement. Use a stable pointer and focus target. If device creation or rendering fails, draw the latest buffer on Canvas2D and keep the simulation and view state. [WebGPU canvas contexts](https://developer.mozilla.org/en-US/docs/Web/API/GPUCanvasContext)
+4. **Route captures through an explicit source.** Compose a scratch image from the latest CPU pixels and applicable overlays for PNG or clipboard export, thumbnails and minimap views. Check paused frames and the first frame after a scene switch.
+5. **Validate the installed build.** Pin the Zorza tarball and validate the browser build with its normal module resolver. Keep the application-specific build, runner and evidence in the consumer repository.
 
-Verify pixel parity on the opaque board and check overlays separately for placement, endpoints, order and appearance. Replay identical commands against both presenters at matching ticks and require the same serialized state and hashes. In a shared-room smoke test, mix a Canvas2D guest and a WebGPU guest, then switch the WebGPU client back to Canvas2D after a simulated device failure. Verify brush targeting after zoom on mouse and touch, minimap panning, pause and single-step, palette and view switches, `.osyp` load, and PNG export in the packaged Stellarr host. [Lockstep contract](https://github.com/Arkazzae/StellarrActivities/blob/b29244d59844d964249884f127997f83444d95fb/pyre/src/lockstep.ts#L28)
+Verify pixel parity on the opaque surface and check overlay placement and order separately. Replay the same commands at matching ticks and require the same serialized state and hashes. Exercise zoom, pause, resize and capture in the installed build.
 
 ## 0.5.0 implementation order and release checks
 
@@ -67,21 +67,21 @@ Verify pixel parity on the opaque board and check overlays separately for placem
 | Camera, texture and one quad | A 448 × 252 color pattern renders at 1:1 with the expected orientation and colors. Repeat at fractional DPR and an odd-width texture. The world/screen transform round-trips and the cursor stays over the same world point during anchored zoom. |
 | Atlas, layers and lines | One atlas batch draws 1,000 visible sprites with one instanced draw. A multi-texture alpha fixture proves order. Tests cover clipping, pivots, stale handles and repeated resize/destroy. |
 | Installed package and benchmark | Clean Node import is side-effect-free, strict TypeScript and the Vite consumer build pass, the 2D import graph excludes the 3D renderer, and the 3D consumer's bundle and viewer are checked against the pre-feature baseline. Add the example to the existing browser shot harness and record the 2D benchmark before R1. |
-| Pyre pilot | The two presenters pass the parity and lifecycle checks in the activity build. A real WebGPU adapter passes the Stellarr host smoke test. Keep Canvas2D available to the activity and make any default change a decision based on the paired results. |
+| Packaged integration | The two presenters pass pixel parity and lifecycle checks in the installed consumer. Verify the WebGPU hardware adapter and retain a Canvas2D fallback. |
 
 Build the render benchmark around three workload classes:
 
 | Workload | Fixed input | Measure |
 | --- | --- | --- |
-| Pixel surface | Same captured Pyre frames, fixed resolution and update cadence, repeated at a larger surface size | Upload bytes, CPU present cost, GPU busy time when available, and capped p99 frame intervals |
+| Pixel surface | Same captured synthetic frames, fixed resolution and update cadence, repeated at a larger surface size | Upload bytes, CPU present cost, GPU busy time when available, and capped p99 frame intervals |
 | Sprite batches | 1,000 and 10,000 visible animated sprites on one atlas, plus a short overlapping multi-texture case | Draw calls, instance upload bytes, CPU batch/encode time, and allocation behavior |
-| Embedded Pyre | Same scene, inputs, viewport and tick count with Canvas2D and WebGPU, including pause, zoom and a visible minimap | Simulation and pixel-generation time separately from presentation, frame intervals, cold load, and capture overhead |
+| Packaged integration | Same scene, inputs, viewport and tick count with Canvas2D and WebGPU, including pause, zoom and a visible minimap | Simulation and pixel-generation time separately from presentation, frame intervals, cold load, and capture overhead |
 
-Run the release checks on the local Apple M5 Mac with Chrome 158 and Metal. Pair A/B runs on the same host and browser with equal output. Establish the noise floor with A/A runs before comparing timings. Record adapter, browser, resolution, backing dimensions and artifact revision with results. For 3D, keep the current release gate and confirm the changes that reach shared GPU code against the existing viewer and performance harness. For 2D, require passing visual fixtures, package checks and the allocation test, with zero GPU errors and late compiles. Keep Pyre opt-in while results are within measurement noise. Consider making it the default after a measured improvement to presentation time, with frame intervals, cold load and captures inside the agreed budgets on pilot hardware. [GPU testing](gpu-testing.md) · [0.5.0 release gate](plan-0.5.0.md#release-gate)
+Run the release checks on the local Apple M5 Mac with Chrome 158 and Metal. Pair A/B runs on the same host and browser with equal output. Establish the noise floor with A/A runs before comparing timings. Record adapter, browser, resolution, backing dimensions and artifact revision with results. For 3D, keep the current release gate and confirm the changes that reach shared GPU code against the existing viewer and performance harness. For 2D, require passing visual fixtures, package checks and the allocation test, with zero GPU errors and late compiles. Keep the alternate presenter opt-in until paired measurements show an improvement within the frame, cold load and capture budgets. [GPU testing](gpu-testing.md) · [0.5.0 release gate](plan-0.5.0.md#release-gate)
 
-Start the implementation with the camera, one RGBA texture and one quad, exercised on a synthetic 448 × 252 grid in `examples/2d/`. Run `npm test`, the architecture and type checks, and `node tools/build.ts` at each engine piece. Once the example exposes `__zorza`, use `node tools/shot.ts --page examples/2d/index.html` for screenshots and the sandbox smoke test. Keep the package validated by `tools/check-package.ts` as the tarball used for the Pyre pilot.
+Start the implementation with the camera, one RGBA texture and one quad, exercised on a synthetic 448 × 252 grid in `examples/2d/`. Run `npm test`, the architecture and type checks, and `node tools/build.ts` at each engine piece. Once the example exposes `__zorza`, use `node tools/shot.ts --page examples/2d/index.html` for screenshots and the sandbox smoke test. Verify the consumer uses the same tarball that passed `tools/check-package.ts`.
 
-The development build now has `fixture=1`, `surface=1`, `sprites=1000` and `sprites=10000` modes in the shot harness. Chrome on Metal rendered 10,000 atlas sprites in one draw at DPR 1.25. Pyre's seven inspection views matched Canvas2D pixel for pixel in the browser fixture. The same fixture exercised the minimap, PNG capture, a different-sized save and device loss. The paired volcano-scene timings and local Stellarr voice test cover the packaged presenter. The WebGPU pilot stays opt-in. The [0.5.0 results](../../bench/results/050-native-2d.md) record both renderer and physics comparisons.
+The development build now has `fixture=1`, `surface=1`, `sprites=1000` and `sprites=10000` modes in the shot harness. Chrome on Metal rendered 10,000 atlas sprites in one draw at DPR 1.25. The [0.5.0 results](../../bench/results/050-native-2d.md) record the synthetic renderer and physics comparisons.
 
 ## 0.5.0 rigid-body physics
 
@@ -142,4 +142,4 @@ node tools/shot.ts --page examples/physics2d/index.html --url-params 'replay=1&b
 
 The timing fixture warms up each scene for 180 ticks and reports the median and p95 of 48 eight-tick samples, normalized per tick. The sensor and projectile rows include their fixture commands. The full release performance run compares engines after establishing correctness on the same scenes.
 
-Distance and revolute joints are the next solver additions once the contact, sleep and replay fixtures pass. A platformer workload can then drive chain edges, one-way platforms and a character controller. Any future attempt to couple rigid bodies with Pyre's cellular world needs explicit rules for grid occupancy, force exchange and lockstep order. Test that coupling as its own game feature once the two systems have separate baselines.
+Distance and revolute joints are the next solver additions once the contact, sleep and replay fixtures pass. A platformer workload can then drive chain edges, one-way platforms and a character controller. Any future attempt to couple rigid bodies with a cellular grid needs explicit rules for grid occupancy, force exchange and lockstep order. Test that coupling as its own game feature once the two systems have separate baselines.

@@ -1,5 +1,5 @@
-// Scheduling comparison against the 40 Hz, 16-step catch-up loop in the
-// Demo pilot's sim-worker-app.ts, using identical simulation work.
+// Scheduling comparison against a hand-written 40 Hz accumulator with a
+// 16-step catch-up limit, using identical simulation work.
 import assert from 'node:assert/strict';
 import { Stepper } from '../../src/core/index.ts';
 import { createStepperWorkload, maxSteps, rate, trace } from '../support/stepper-workload.ts';

@@ -56,8 +56,6 @@ The public renderer scales by rerasterizing directly into the requested framebuf
 
 The fixture checks three overlapping 65 × 3 requests with separate GPU storage. Two use engine-allocated byte arrays and the third uses an offset view into a caller allocation with guard bytes on both sides. Red and green captures are checked byte for byte. One returned buffer is overwritten before a fourth capture reuses the warmed GPU storage. The test verifies all four backing buffers remain distinct and each prior result retains its expected contents. The same fixture also checks the resized minimap, native-scale orientation against the canvas, line rendering at 3×, overlap across output sizes during a viewport resize, engine destruction with a pending capture, injected backend loss and warmed resources after churn.
 
-The Demo dry run at `1b389b8` exercised a different minimap path. Its scalar presenter builds a CPU mirror when the minimap refreshes, and PNG export adds canvas and encoder work after reading the engine's RGBA bytes. Both minimap refresh and total PNG export regressed in the single dry-run pairs, with identical output and 16.8 ms p99. Those results describe the activity's end-to-end paths. [Demo pilot report](070-demo-pilot.md)
-
 Forced hardware WebGPU and WebGL 2 each passed all 19 checks with zero unexpected GPU errors. Their screenshots have the same SHA-256. This run used renderer source `f58291a6` and fixture `08f6e31` on h3 with Chrome 158.0.8127.107, a Ryzen 9 9900X and hardware Radeon AI PRO R9700. The browser URLs selected `loss=1&churn=1`. Typecheck and build passed on the same archive with the fixture changes applied.
 
 ## 1× and 3× phase profile on h3

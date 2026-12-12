@@ -77,22 +77,6 @@ All five fixtures matched pixel for pixel in every launch. The atlas fixtures us
 
 Canvas2D used less CPU time for the pixel-surface fixtures. The 1,000-sprite fixture used less CPU time in Zorza. The 10,000-sprite difference is smaller than the maximum variation between identical Zorza launches. For the patch, `writeTextureRegion` cut submitted texture data over the 72 measured frames from 86,704,128 to 239,616 bytes. The separately measured median render pass stayed at 0.066 ms with either upload path.
 
-## Packaged Demo pilot
-
-The `codex/demo-zorza-2d` pilot uses the compiled `zorzajs@0.5.0-dev` package. Three paired Chrome launches of the 448 × 252 volcano fixture reached tick 96 and state hash `4039481430`. The board pixels matched in all six launches. A separate pair also matched the minimap hash `3895194223`. The test advances a fixed tick on each frame and measures the volcano board and minimap. The local Stellarr voice simulator tested the application shell and shared room separately.
-
-| Metric | Canvas2D ms | WebGPU ms |
-| --- | ---: | ---: |
-| Simulation, mean per frame | 5.399 | 5.389 |
-| Pixel generation, mean per frame | 1.408 | 1.400 |
-| Paint, mean per frame | 0.013 | 0.164 |
-| Minimap update, mean when refreshed | 0.017 | 0.050 |
-| First draw after fixture creation | 32.9 | 43.3 |
-| PNG capture | 11.4 | 10.7 |
-| Capped frame interval, p99 | 16.8 | 16.8 |
-
-A WebGPU host and a Canvas2D guest in the local Stellarr host had the same paused tick and state hash after the guest's edit. Standalone app fixtures also checked all seven inspection views, a different-sized save, PNG export and fallback on device loss. Canvas2D stays the activity default. The pilot opts into WebGPU via its local package build.
-
 ## Release checks
 
-The 900-tick physics replay and the continuations from snapshots agreed in Node and Chrome. The final stream digest was `3350023366`, with 183 events and 201 CCD hits. The 3D materials viewer matched the pre-2D `e45b3ca` frame pixel for pixel at 640 × 360. Zorza passed 1,150 tests, with 3 skipped, and all 19 tarball checks. Architecture and TypeScript checks passed. Demo passed 368 tests and its TypeScript checks.
+The 900-tick physics replay and the continuations from snapshots agreed in Node and Chrome. The final stream digest was `3350023366`, with 183 events and 201 CCD hits. The 3D materials viewer matched the pre-2D `e45b3ca` frame pixel for pixel at 640 × 360. Zorza passed 1,150 tests, with 3 skipped, and all 19 tarball checks. Architecture and TypeScript checks passed.

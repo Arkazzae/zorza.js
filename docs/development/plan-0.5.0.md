@@ -37,7 +37,7 @@ Goal 1 was the whole of 0.5.0 until an outside review of `dev` found that the fi
 | `T` | The packer inside the npm package, a tested TypeScript range, checks on `dev` | `T1`–`T7` | No |
 | `V` | A README with code in it, docs that describe what installs, a glTF support table | `V1`–`V6` | No |
 | `G` | Glass finished and a quality suite with no unexplained difference | Glass steps of [design 20](../design/20-custom-shaders.md), second UV set | No |
-| `D` | Native WebGPU 2D entry, standalone rigid-body solver and Demo pilot | [Native 2D plan](plan-2d.md) | No |
+| `D` | Native WebGPU 2D entry, standalone rigid-body solver and packaged integration | [Native 2D plan](plan-2d.md) | No |
 | `B` | Bench fixes and measurement tools | `B1`–`B9` | No |
 | `S` | New benchmark scenes | `S1`–`S15` | No |
 | `R` | Clean baselines | `R1`–`R2` | No |
@@ -248,7 +248,7 @@ The [recorded measurements](../../bench/results/g6-khronos-full-quality.json) in
 
 ## D. Native WebGPU 2D and rigid-body physics
 
-The `zorzajs/2d` entry covers an orthographic camera, atlas sprites, lines and texture uploads during play. The Demo pilot compares the packaged module with the activity's Canvas2D path on the same simulated state. The standalone `zorzajs/physics2d` entry supplies XY rigid bodies, contacts, sensors, queries, circle CCD and deterministic replay. Both entries and their reproducible fixtures land before R1. The [2D plan](plan-2d.md) defines the API and release checks.
+The `zorzajs/2d` entry covers an orthographic camera, atlas sprites, lines and texture uploads during play. An external integration compares the packaged module with a Canvas2D presenter on the same simulated state. The standalone `zorzajs/physics2d` entry supplies XY rigid bodies, contacts, sensors, queries, circle CCD and deterministic replay. Both entries and their reproducible fixtures land before R1. The [2D plan](plan-2d.md) defines the API and release checks.
 
 ## Unfinished designs
 
