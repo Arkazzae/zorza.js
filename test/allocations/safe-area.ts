@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createCamera, updateCameraSize } from '../../src/scene/camera.ts';
+import { createCamera, updateCameraSize } from '../../src/scene-contract/camera.ts';
 import { applyOrbit, createOrbit } from '../../src/scene/orbit.ts';
 import { checkExactHeap } from './exact-heap.ts';
 

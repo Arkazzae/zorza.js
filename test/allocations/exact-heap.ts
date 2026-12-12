@@ -39,4 +39,3 @@ export async function checkExactHeap(name: string, run: RunFrames, frames?: numb
     session.disconnect();
   }
 }
-
