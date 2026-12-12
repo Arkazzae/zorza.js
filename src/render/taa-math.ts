@@ -42,6 +42,51 @@ export const VEL_RECT = f32Index(TAA_VELOCITY_PARAMS, 'rect');
 export const VEL_INV_VIEW_PROJ = f32Index(TAA_VELOCITY_PARAMS, 'invViewProj');
 export const VEL_PREV_VIEW_PROJ = f32Index(TAA_VELOCITY_PARAMS, 'prevViewProj');
 
+/** The WebGPU movers' view (shaders/taa-velocity-draw.wgsl.ts), written by src/render/taa-frame.ts. */
+export const TAA_VELOCITY_VIEW = defineStruct('VelocityView', [
+  // The frame's jittered view-projection (where the forward pass drew), and this and last frame's unjittered ones.
+  ['jittered', 'mat4x4f'],
+  ['current', 'mat4x4f'],
+  ['previous', 'mat4x4f'],
+  // Render rectangle (width, height).
+  ['rect', 'vec4f'],
+  // Last frame's copies in prev, in vec4s: transform slots [0, x), joint rows [x, y), morph blocks [y, z).
+  ['regions', 'vec4u'],
+  // A vertex hook's frame time, material stride and instance fields' stride (the forward's frame.time.x, counts.w, shadowAtlas.z).
+  ['hook', 'vec4f'],
+]);
+export const VV_JITTERED = f32Index(TAA_VELOCITY_VIEW, 'jittered');
+export const VV_CURRENT = f32Index(TAA_VELOCITY_VIEW, 'current');
+export const VV_PREVIOUS = f32Index(TAA_VELOCITY_VIEW, 'previous');
+export const VV_RECT = f32Index(TAA_VELOCITY_VIEW, 'rect');
+export const VV_REGIONS = f32Index(TAA_VELOCITY_VIEW, 'regions');
+export const VV_HOOK = f32Index(TAA_VELOCITY_VIEW, 'hook');
+
+/**
+ * The WebGL 2 movers' view (shaders/gl/taa-movers.glsl.ts), written by src/render/gl/taa.ts: VelocityView's matrices
+ * and rectangle, then the copies' extents as texel counts (floats) where WebGPU has its regions.
+ */
+export const TAA_MOVERS_VIEW = defineStruct('MoversView', [
+  ['jittered', 'mat4x4f'],
+  ['current', 'mat4x4f'],
+  ['previous', 'mat4x4f'],
+  // Render rectangle (width, height).
+  ['rect', 'vec4f'],
+  // Texels of the previous transforms and joints copies; the stretch region's first texel now and in the copy.
+  ['counts', 'vec4f'],
+  // Texels of the previous morph blocks copy.
+  ['blocks', 'vec4f'],
+  // A vertex hook's frame time, material stride and instance fields' stride.
+  ['hook', 'vec4f'],
+]);
+export const MV_JITTERED = f32Index(TAA_MOVERS_VIEW, 'jittered');
+export const MV_CURRENT = f32Index(TAA_MOVERS_VIEW, 'current');
+export const MV_PREVIOUS = f32Index(TAA_MOVERS_VIEW, 'previous');
+export const MV_RECT = f32Index(TAA_MOVERS_VIEW, 'rect');
+export const MV_COUNTS = f32Index(TAA_MOVERS_VIEW, 'counts');
+export const MV_BLOCKS = f32Index(TAA_MOVERS_VIEW, 'blocks');
+export const MV_HOOK = f32Index(TAA_MOVERS_VIEW, 'hook');
+
 /** The resolve's uniform (shaders/taa.wgsl.ts, shaders/gl/taa.glsl.ts), written by src/render/taa.ts. */
 export const TAA_PARAMS = defineStruct('TaaParams', [
   // Render rectangle (width, height), then the target's allocated size.

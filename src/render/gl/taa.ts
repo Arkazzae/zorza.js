@@ -25,7 +25,7 @@ import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { TAA_FRAGMENT_GLSL, TAA_GL_SAMPLERS } from '../../../shaders/gl/taa.glsl.ts';
 import { TAA_VELOCITY_FRAGMENT_GLSL, TAA_VELOCITY_GL_SAMPLERS } from '../../../shaders/gl/taa-velocity.glsl.ts';
 import {
-  MOVER_MORPH, MOVER_SKINNED, MOVER_STRETCH, TAA_MOVERS_FLOATS, TAA_MOVERS_FRAGMENT_GLSL, TAA_MOVERS_HOOK_ANCHOR, TAA_MOVERS_MAIN_ANCHOR,
+  MOVER_MORPH, MOVER_SKINNED, MOVER_STRETCH, TAA_MOVERS_FRAGMENT_GLSL, TAA_MOVERS_HOOK_ANCHOR, TAA_MOVERS_MAIN_ANCHOR,
   taaMoversVertexGlsl, UNIT_PREV_BLOCKS, UNIT_PREV_JOINTS, UNIT_PREV_TRANSFORMS,
 } from '../../../shaders/gl/taa-movers.glsl.ts';
 import { UNIT_MATERIALS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS } from '../../../shaders/gl/forward.glsl.ts';
@@ -42,8 +42,8 @@ import { F_COUNTS, F_INV_VIEW_PROJ, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW_PROJ 
 import type { PostSettings } from '../post-settings.ts';
 import type { Stats } from '../stats.ts';
 import {
-  TAA_PARAMS, TAA_VELOCITY_PARAMS, taaBeginFrame, taaEndFrame, TP_PREV, TP_RECT, TP_REPROJECT, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ,
-  VEL_RECT, type TaaClock,
+  MV_BLOCKS, MV_COUNTS, MV_CURRENT, MV_HOOK, MV_JITTERED, MV_PREVIOUS, MV_RECT, TAA_MOVERS_VIEW, TAA_PARAMS, TAA_VELOCITY_PARAMS,
+  taaBeginFrame, taaEndFrame, TP_PREV, TP_RECT, TP_REPROJECT, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, type TaaClock,
 } from '../taa-math.ts';
 
 /** What encode reads of the renderer's scene targets (gl/renderer.ts Targets). */
@@ -155,7 +155,7 @@ export async function createGlTaa(
     gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     const velocityParams = createGlBuffer(owner, mem, 'taa velocity params', TAA_VELOCITY_PARAMS.size, gl.UNIFORM_BUFFER);
     const resolveParams = createGlBuffer(owner, mem, 'taa params', TAA_PARAMS.size, gl.UNIFORM_BUFFER);
-    const moversParams = createGlBuffer(owner, mem, 'taa movers view', TAA_MOVERS_FLOATS * 4, gl.UNIFORM_BUFFER);
+    const moversParams = createGlBuffer(owner, mem, 'taa movers view', TAA_MOVERS_VIEW.size, gl.UNIFORM_BUFFER);
     return buildGlTaa(owner, mem, settings, programs, velocityProgram, resolveProgram, moverPrograms, sampler, velocityParams, resolveParams, moversParams, report);
   } catch (error) {
     for (const p of made) gl.deleteProgram(p);
@@ -202,7 +202,7 @@ function finishMover(gl: WebGL2RenderingContext, s: StartedProgram, kind: number
     const at = gl.getUniformLocation(program, name);
     if (at !== null) gl.uniform1i(at, unit);
   }
-  gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, 'MoversView'), GL_TAA_BINDING);
+  gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, TAA_MOVERS_VIEW.name), GL_TAA_BINDING);
   return {
     program, firstInstance: gl.getUniformLocation(program, 'firstInstance'),
     baseVertex: kind & MOVER_MORPH ? gl.getUniformLocation(program, 'baseVertex') : null,
@@ -217,7 +217,7 @@ function buildGlTaa(
 ): GlTaa {
   const gl = owner.gl;
   const velocityData = new Float32Array(TAA_VELOCITY_PARAMS.size >> 2), resolveData = new Float32Array(TAA_PARAMS.size >> 2);
-  const moversData = new Float32Array(TAA_MOVERS_FLOATS);
+  const moversData = new Float32Array(TAA_MOVERS_VIEW.size >> 2);
   // Last frame's transform, joint and morph block tables (copies taken before this frame's upload), where the transforms
   // copy's stretch region starts (-1: unknown), and the framebuffers the copy reads and writes through.
   const prev: { transforms: GlTexture | null; joints: GlTexture | null; blocks: GlTexture | null; stretchBase: number } = {
@@ -376,11 +376,11 @@ function buildGlTaa(
   const drawMovers = (scene: GlRenderScene, rw: number, rh: number): void => {
     const dyn = scene.dynamic, end = dyn.glassStart, m = moversData;
     // The stretch region's first texel now (after this frame's upload), and in next frame's copy.
-    m[54] = dyn.capacity * 2;
-    const stretchBase = m[54];
+    m[MV_COUNTS + 2] = dyn.capacity * 2;
+    const stretchBase = m[MV_COUNTS + 2];
     // A vertex hook's time, material stride and instance fields' stride (the forward's frame.time.x, counts.w, shadowAtlas.z),
     // as floats: the shader reads uint(mv.hook.y). counts.w is a u32 word, so it is read as one and stored as its value.
-    if (frame !== null && frameU32 !== null) { m[60] = frame[F_TIME]; m[61] = frameU32[F_COUNTS + 3]; m[62] = frame[F_SHADOW_ATLAS + 2]; }
+    if (frame !== null && frameU32 !== null) { m[MV_HOOK] = frame[F_TIME]; m[MV_HOOK + 1] = frameU32[F_COUNTS + 3]; m[MV_HOOK + 2] = frame[F_SHADOW_ATLAS + 2]; }
     if (end <= 0 || prev.transforms === null || prev.joints === null) { prev.stretchBase = stretchBase; return; }
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.moversFbo);
     gl.viewport(0, 0, rw, rh);
@@ -483,19 +483,19 @@ function buildGlTaa(
       const glScene = scene as GlRenderScene, m = moversData;
       // The renderer's frame uniform is one array for the renderer's life: its u32 view is made once.
       if (frame !== f) { frame = f; frameU32 = new Uint32Array(f.buffer, f.byteOffset, f.length); }
-      m.set(taa.viewProj, 0); m.set(camera.viewProj, 16); m.set(taa.prevViewProj, 32);
-      m[48] = rw; m[49] = rh;
+      m.set(taa.viewProj, MV_JITTERED); m.set(camera.viewProj, MV_CURRENT); m.set(taa.prevViewProj, MV_PREVIOUS);
+      m[MV_RECT] = rw; m[MV_RECT + 1] = rh;
       // A scene first seen here (TAA turned on after it loaded): its kinds are made after this frame.
       if (!seen.has(glScene)) askScene(glScene, true);
       const transforms = glScene.dynamic.stores.tables[STORE_TRANSFORMS].texture, joints = glScene.jointTable.texture;
       prev.transforms = snapshot(transforms, prev.transforms, 'taa previous transforms');
       prev.joints = snapshot(joints, prev.joints, 'taa previous joints');
-      m[52] = transforms.width * transforms.height; m[53] = joints.width * joints.height;
+      m[MV_COUNTS] = transforms.width * transforms.height; m[MV_COUNTS + 1] = joints.width * joints.height;
       // The copy's stretch region: where last frame's upload left it, unknown for another scene.
-      m[55] = glScene === moversScene ? prev.stretchBase : -1;
+      m[MV_COUNTS + 3] = glScene === moversScene ? prev.stretchBase : -1;
       const blocks = glScene.morph === null ? null : glScene.morph.blocks.texture;
       if (blocks !== null) prev.blocks = snapshot(blocks, prev.blocks, 'taa previous morph blocks', gl.RGBA32UI);
-      m[56] = blocks === null ? 0 : blocks.width * blocks.height;
+      m[MV_BLOCKS] = blocks === null ? 0 : blocks.width * blocks.height;
       moversScene = glScene;
       taaEndFrame(taa, camera);
     },

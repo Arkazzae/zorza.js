@@ -32,7 +32,10 @@ import type { Renderer, RenderScene } from './renderer.ts';
 import type { Stats } from './stats.ts';
 import type { RenderTargets } from './targets.ts';
 import { encodeTaaPass, initTaaPass, releaseTaaPass, resizeTaaPass, type TaaPass } from './taa.ts';
-import { TAA_VELOCITY_PARAMS, taaBeginFrame, taaEndFrame, TP_PREV, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT } from './taa-math.ts';
+import {
+  TAA_VELOCITY_PARAMS, TAA_VELOCITY_VIEW, taaBeginFrame, taaEndFrame, TP_PREV, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, VV_CURRENT,
+  VV_HOOK, VV_JITTERED, VV_PREVIOUS, VV_RECT, VV_REGIONS,
+} from './taa-math.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
 
 const FRAGMENT = 2;
@@ -143,8 +146,6 @@ export async function createTaaFrame(cache: PipelineCache, mem: GpuMemory, alpha
 }
 
 /** Floats of the movers' uniform: jittered, current and previous view-projection, rect, the copies' regions (u32), hook. */
-const MOVER_FLOATS = 16 * 3 + 4 + 4 + 4;
-const MOVER_REGIONS = 52, MOVER_HOOK = 56;
 
 /**
  * The movers' pass: its pipelines by kind (MOVER_*), made on demand, and last frame's transform slots, joint rows and
@@ -217,8 +218,8 @@ export async function createTaaMovers(tf: TaaFrame, mem: GpuMemory, forward: For
   const emptyLayout = bindGroupLayout(cache, 'post.taa.movers.empty', []);
   const prevLayout = bindGroupLayout(cache, 'post.taa.movers.previous', [{ binding: 0, visibility: 1, buffer: { type: 'read-only-storage' } }]);
   const layout = pipelineLayout(cache, 'post.taa.movers', [viewLayout, emptyLayout, forward.drawLayout, prevLayout]);
-  const viewParams = createBuffer(device, mem, 'taa movers view', MOVER_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
-  const viewData = new Float32Array(MOVER_FLOATS);
+  const viewParams = createBuffer(device, mem, 'taa movers view', TAA_VELOCITY_VIEW.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+  const viewData = new Float32Array(TAA_VELOCITY_VIEW.size >> 2);
   const m: TaaMovers = {
     module, forward, layout, pipelines: new Map(), pending: new Set(), hookPipelines: new Map(), hookPending: new Set(), frame: null, frameU32: null,
     viewParams, viewData, viewU32: new Uint32Array(viewData.buffer),
@@ -342,7 +343,7 @@ function snapshotTaaPrevious(tf: TaaFrame, m: TaaMovers, scene: RenderScene): vo
     sizes[0] = t; sizes[1] = j; sizes[2] = b;
     m.prevGroup = device.createBindGroup({ label: 'taa previous', layout: m.prevLayout, entries: [{ binding: 0, resource: { buffer: m.prev } }] });
     const u = m.viewU32;
-    u[MOVER_REGIONS] = t / 16; u[MOVER_REGIONS + 1] = (t + j) / 16; u[MOVER_REGIONS + 2] = (t + j + b) / 16;
+    u[VV_REGIONS] = t / 16; u[VV_REGIONS + 1] = (t + j) / 16; u[VV_REGIONS + 2] = (t + j + b) / 16;
   }
   const e = device.createCommandEncoder();
   e.copyBufferToBuffer(transforms, 0, m.prev, 0, t);
@@ -365,7 +366,7 @@ function encodeTaaMovers(tf: TaaFrame, encoder: GPUCommandEncoder, depth: GPUTex
   // A vertex hook's time, material stride and instance fields' stride (the forward's frame.time.x, counts.w, shadowAtlas.z),
   // as floats: the shader reads u32(velView.hook.y). counts.w is a u32 word, so it is read as one and stored as its value.
   const v = m.viewData, fr = m.frame, fu = m.frameU32;
-  if (fr !== null && fu !== null) { v[MOVER_HOOK] = fr[F_TIME]; v[MOVER_HOOK + 1] = fu[F_COUNTS + 3]; v[MOVER_HOOK + 2] = fr[F_SHADOW_ATLAS + 2]; }
+  if (fr !== null && fu !== null) { v[VV_HOOK] = fr[F_TIME]; v[VV_HOOK + 1] = fu[F_COUNTS + 3]; v[VV_HOOK + 2] = fr[F_SHADOW_ATLAS + 2]; }
   tf.device.queue.writeBuffer(m.viewParams, 0, v.buffer, v.byteOffset, v.byteLength);
   if (m.desc === null || m.descDepth !== depth || m.descColor !== tf.velocityView) {
     m.desc = {
@@ -545,8 +546,8 @@ export function beginTaaFrame(
     const v = m.viewData;
     // The renderer's frame uniform is one array for the renderer's life: its u32 view is made once.
     if (m.frame !== f) { m.frame = f; m.frameU32 = new Uint32Array(f.buffer, f.byteOffset, f.length); }
-    v.set(tf.viewProj, 0); v.set(viewProj, 16); v.set(tf.prevViewProj, 32);
-    v[48] = rw; v[49] = rh;
+    v.set(tf.viewProj, VV_JITTERED); v.set(viewProj, VV_CURRENT); v.set(tf.prevViewProj, VV_PREVIOUS);
+    v[VV_RECT] = rw; v[VV_RECT + 1] = rh;
     snapshotTaaPrevious(tf, m, scene);
   }
   taaEndFrame(tf, camera);
