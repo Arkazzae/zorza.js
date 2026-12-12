@@ -231,3 +231,16 @@ export function debugRampValue(out: Float64Array, u: number, v: number): Float64
   out[0] = h[0] * k; out[1] = h[1] * k; out[2] = h[2] * k;
   return out;
 }
+
+/** Reuses the display conversion while its mapper, exposure, and source RGB match. */
+export function displayClearAt(out: Float64Array, seen: Float64Array, mode: number, scene: {
+  readonly exposure: number;
+  readonly clearColor: ArrayLike<number>;
+}): Float64Array {
+  const { exposure, clearColor: rgb } = scene;
+  if (seen[0] !== mode || seen[1] !== exposure || seen[2] !== rgb[0] || seen[3] !== rgb[1] || seen[4] !== rgb[2]) {
+    seen[0] = mode; seen[1] = exposure; seen[2] = rgb[0]; seen[3] = rgb[1]; seen[4] = rgb[2];
+    sceneToDisplay(out, mode, exposure, rgb[0], rgb[1], rgb[2]);
+  }
+  return out;
+}

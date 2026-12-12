@@ -45,7 +45,7 @@ import { PARTICLE_UNITS } from '../../../shaders/gl/particle-units.glsl.ts';
 import type { ParticleStats } from '../stats.ts';
 import { lazyViews, type FrameTime, type RenderBackend } from '../backend.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
-import { prepareDynamic, roughGlassVisible, STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.ts';
+import { prepareDynamicAt, roughGlassVisible, STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.ts';
 import { mipCount } from '../../gpu/texture-levels.ts';
 import type { Environment } from '../environments.ts';
 import { createFeatureTable } from '../forward-variants.ts';
@@ -64,7 +64,7 @@ import {
   settingsFlags,
   toneMapperId, writePostUniforms, type PostSettings,
 } from '../post-settings.ts';
-import { sceneToDisplay } from '../post-tonemap.ts';
+import { displayClearAt } from '../post-tonemap.ts';
 import type { QualityKnobs } from '../quality.ts';
 import type { SceneOptions } from '../renderer.ts';
 import type { ScreenHookDef } from '../screen-hooks.ts';
@@ -435,6 +435,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     let frameMem: GpuMemory = mem;
     let mipsProbed = false;
     const clear = new Float32Array(4), clearDepth = new Float32Array(1), displayClear = new Float64Array(3);
+    const displayClearSeen = new Float64Array(5).fill(NaN), dynamicEyeAxis = new Float64Array(6);
     let postReported = 0;
 
     /** The scene target at the drawing buffer's size: on the first frame and after a resize, never in between. */
@@ -914,11 +915,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
 
       const dyn = scene.dynamic;
       // Blended draws sort by distance from the eye, or along the view axis under the orthographic projection.
-      const v = camera.view, ortho = camera.proj[15] !== 0;
-      prepareDynamic(
-        dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2], scene.hasBlendedGlass,
-        ortho ? -v[2] : 0, ortho ? -v[6] : 0, ortho ? -v[10] : 0, view === null ? ALL_VISIBILITY : view.mask,
-      );
+      const v = camera.view, eye = camera.position, ortho = camera.proj[15] !== 0, ea = dynamicEyeAxis;
+      ea[0] = eye[0]; ea[1] = eye[1]; ea[2] = eye[2];
+      ea[3] = ortho ? -v[2] : 0; ea[4] = ortho ? -v[6] : 0; ea[5] = ortho ? -v[10] : 0;
+      prepareDynamicAt(dyn, scene.arena, camera.planes, ea, scene.hasBlendedGlass, view === null ? ALL_VISIBILITY : view.mask);
       // Particles (gl/particles.ts) with the final camera, after the instances their emitters may follow.
       const fx = scene.effects;
       const volumes = scene.volumes;
@@ -1015,7 +1015,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       if (transparent) clear.fill(0);
       else if (display) {
         // The target holds display RGB: so does its clear colour (renderer.ts renderFrame).
-        sceneToDisplay(displayClear, toneMapper, scene.exposure, cc[0], cc[1], cc[2]);
+        displayClearAt(displayClear, displayClearSeen, toneMapper, scene);
         clear[0] = displayClear[0]; clear[1] = displayClear[1]; clear[2] = displayClear[2]; clear[3] = 1;
       } else { clear[0] = cc[0] * k; clear[1] = cc[1] * k; clear[2] = cc[2] * k; clear[3] = 1; }
       gl.clearBufferfv(gl.COLOR, 0, clear);

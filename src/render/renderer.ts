@@ -64,7 +64,7 @@ import {
   type PostChain,
 } from './post-chain.ts';
 import { toneMapperId } from './post-settings.ts';
-import { sceneToDisplay } from './post-tonemap.ts';
+import { displayClearAt } from './post-tonemap.ts';
 import {
   createSplitRequest, executeForwardPass, initForwardPass, prepareBundleBatches, prepareSplit, releaseBundleBatches,
   resizeForwardPass, setClearColor, type ChunkVisibility, type ForwardPass, type LateDraws, type SplitRequest,
@@ -1198,15 +1198,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const encoder = device.createCommandEncoder();
   const clear = scene.clearColor;
   let targetClear: ArrayLike<number> = clear;
-  if (displayColor || direct) {
-    // Converted when what it is made from changes, not every frame: the call takes four doubles, boxed each time.
-    const seen = displayClearSeen, exposure = scene.exposure;
-    if (seen[0] !== toneMapper || seen[1] !== exposure || seen[2] !== clear[0] || seen[3] !== clear[1] || seen[4] !== clear[2]) {
-      seen[0] = toneMapper; seen[1] = exposure; seen[2] = clear[0]; seen[3] = clear[1]; seen[4] = clear[2];
-      sceneToDisplay(displayClearColor, toneMapper, exposure, clear[0], clear[1], clear[2]);
-    }
-    targetClear = displayClearColor;
-  }
+  if (displayColor || direct) targetClear = displayClearAt(displayClearColor, displayClearSeen, toneMapper, scene);
   if (direct) {
     // Straight into the canvas: the clear colour as the output pass would show it (exposed, tone-mapped, sRGB).
     const c = r.direct.color.clearValue as GPUColorDict;
