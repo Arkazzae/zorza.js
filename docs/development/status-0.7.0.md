@@ -2,6 +2,8 @@
 
 Updated 12 December 2026. Release work continues on branch `release/0.7.0`, which starts at `1cdbbf09` (equal to `dev` and `origin/dev` at that point). The package version is `0.7.0`. `0d875ff3` is the last verified integration point: later commits change no file under `src` or `shaders` and not `package.json`. No release-machine row has been collected on it, so changing the engine there costs no evidence. The second review below found work that should land before the measurement window. The Apple M5 on AC power decides every performance gate; h3 results are supplementary. [Release plan](plan-0.7.0.md) · [Performance gates](plan-0.7.0.md#performance-gates)
 
+Later on 12 December four audits and three independent reviews of the fix commits ran against this branch. Their findings, ranked and with the state of each fix, are in the [audit page](audit-0.7.0.md); that page, not this one, is the list of open defects. The aim the owner stated the same day, to beat every alternative on speed and resources down to the weakest machines, has its own [programme](plan-low-end.md), which starts after the tag.
+
 ## Verified at `0d875ff3`
 
 All on the M5 with Chrome 158.
@@ -27,7 +29,7 @@ Each finding names its evidence. "Measured" means on this tree on 12 December. "
   - Sprite hooks on CPU time against Canvas2D (0.619 against 0.428 ms, h3 WebGPU), and 2,000 debug segments on WebGL 2.
   - Bloom is unresolved, and the 11 December fix changed its fixture (emission 1.2 → 4, an HDR threshold), so every earlier bloom figure describes a different effect.
 - **Volumes can't pass on both backends in this release.** WebGPU is at 3.47 against 3.15 ms. WebGL 2 measured about 6.3 ms after the first optimisation against 3.3 ms for ten slices (diagnostic), and two of the four optimisations are WebGPU-only.
-- **A finished queue isn't a set of verdicts.** The queue marks all 28 feature rows `review`: nothing applies each plan rule to its comparators. A row that crashes or fails a check stops the queue even with `--keep-going`; only a busy machine is passed over. [Audit](../../bench/qualification-070-audit.md)
+- **A finished queue isn't a set of verdicts.** The queue marks all 28 feature rows `review`. `test/tools/verdict-070.ts` (`70e04d24`) now applies the amended rules to a queue's reports, and with `--keep-going` a row that crashes or fails a check is recorded as errored and passed over (`73a297ff`). The runners themselves still decide by the old rules; see the audit page, item M1. [Audit](../../bench/qualification-070-audit.md)
 - **Zero allocations for the stepper and cameras isn't shown.** Heap samples land in `clampCamera` and the `fraction` getter, which fits number boxing, but the probe can't tell. [Allocation profiles](../../bench/results/070-m2-m8-allocations.md)
 - **Milestone 1's 3D comparison** (63 rows, about 11,900 launches) has not run.
 
@@ -59,16 +61,16 @@ Only bloom, sprite hooks and the backend load lazily. Colour maps, data formats,
 
 - The [API digest](../reference/api-digest.md) has none of the 0.7.0 names. The 2D guide changed by 39 lines for eight features, and safe areas, render targets, capture and chunked surfaces have reference text only. `examples/2d-worlds` has no README, which the plan asks for.
 - The package gained eight runtime exports and lost none (measured against the published 0.6.0): `Stepper`, `frameBounds`, `createAnchors`, `addWorldAnchor`, `removeAnchor`, `setAnchorPosition`, `projectAnchors2D` and `createDiffuseGi`. The new 2D options and scene methods have had no naming review, and a label can't change core 2D names later.
-- A release notes draft exists on an agent branch, at a revision that is not in this branch's history. It is unreviewed, and its sizes and feature list will change.
+- A release notes draft exists on the local branch `worktree-agent-ae6ba15887a4bb859`, outside this branch's history. It is unreviewed, and its sizes and feature list will change.
 
 ### Left unfinished by the previous coordination
 
-All of its engine code is on this branch, except the glass prepass prototype (on local `codex/glass-prepass-review`, at a revision that is not in this branch's history), which has a WebGL 2 lifecycle fault and stays on hold. What it left is evidence and decisions:
+All of its engine code is on this branch, except the glass prepass prototype (on the local branch `codex/glass-prepass-review`, outside this branch's history), which has a WebGL 2 lifecycle fault and stays on hold. What it left is evidence and decisions:
 
 - The bloom timing run on h3 stopped after three of nine groups.
 - The two GI allocation patches were adopted here and verified in Node. Their comparison in Chrome on both backends never ran. A first-frame prototype saved about 0.1 ms and was kept as evidence only.
 - The Demo adoption decision waits for paired M5 costs.
-- The external game pilot the owner ordered out of the repository is gone from the remote, which now has only `main` and `dev`. Four local branches (`codex/070-gi-alloc-h3`, `codex/070-gi-firstframe`, `codex/capture-h3`, `codex/strip-utf8-2626`) and a stale local tracking ref still carry it.
+- The external game pilot the owner ordered out of the repository is gone from the remote, which has only `main` and `dev`, and since 12 December from every local branch and worktree: no ref reaches a commit that touches it. Its objects stay in the local object store until git next prunes unreachable objects.
 - Five stopped M5 queues, all at 0 of 125 rows, and hand-over notes outside the repository under `~/.codex/visualizations/2026/12/11/`.
 
 ## Proposed path to the release
@@ -91,7 +93,7 @@ The quiet-machine limit was 0.5 foreign CPU cores, which WindowServer and an ope
 
 Decided by the owner on 12 December and written into the [plan's amended rules](plan-0.7.0.md#rules-as-amended-on-12-december-2026): quality before date; ties inside the noise pass and only a material loss holds a feature; a held feature keeps its code and gets a label; the quiet-machine limit is 1.0 core; the ship set decides the release and the 3D comparison follows it; raw results leave the tree.
 
-Still the owner's to approve: deleting local branches and worktrees (from a list), pushing `release/0.7.0` with its pull request, the tag and the publish.
+On 12 December the owner approved the local clean-up, and it was done: 162 of 171 worktrees and 111 of 121 local branches were removed after their uncommitted changes, measurement runs and branch tips were saved outside the repository. Still the owner's to approve: pushing `release/0.7.0` with its pull request, the tag and the publish.
 
 ## Gate status before M5 qualification
 
@@ -153,7 +155,7 @@ These fixes change public API, output or error codes since `1cdbbf09`. [Error ta
 
 ## Housekeeping after the release
 
-- Since `v0.6.0`, `bench/results` gained 468 tracked files (7.0 MiB and 131,000 lines). The index links 17 of its 33 top-level 0.7.0 reports. Superseded sets sit next to their replacements. Keep the linked reports and move raw captures out of the tree. Three tests read committed result files and need fixtures of their own first.
+- Done on 12 December (`a3f959da` to `b38fc17b`): raw result files left the tree, 619 files down to 83, with every report kept and the raw files reachable in history at `12ae0d53`. The two tests that read committed results have fixtures of their own. The index lists every report.
 - The A/A margin protocol exists in eight copies, launching and parsing pages in eight, and checkpoint and resume in five. One paired-lane runner would replace them.
 - `examples/` now mixes two user-facing examples with about eleven test fixtures.
-- Docs and results cite 60 commits that aren't in `dev`'s history. The branch they were built on is no longer on the remote. Cite only revisions that `dev` contains.
+- Done on 12 December (`b8d64a82`): 41 cited revisions that were not in this branch's history now name the equal change under its hash here, and the rest say that the revision is no longer in history.
