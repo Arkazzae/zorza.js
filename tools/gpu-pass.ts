@@ -88,10 +88,11 @@ async function main(): Promise<void> {
   }
   const failed = outcomes.filter((o) => !o.ok).length;
   writeFileSync(join(values.out!, 'summary.json'), JSON.stringify({ commit, outcomes }, null, 1));
+  const tableCell = (value: string): string => value.replace(/[&\\|<>]/g, c => `&#${c.charCodeAt(0)};`);
   const md = [
     `GPU page pass at ${commit}: ${outcomes.length - failed}/${outcomes.length} runs passed.`, '',
     '| Page | Backend | Result | Started | Checks | Adapter | Query |', '|---|---|---|---|---|---|---|',
-    ...outcomes.map((o) => `| \`${o.page}\` | ${o.backend} | ${o.ok ? 'pass' : `**fail**: ${o.error.replace(/\|/g, '\\|')}`} | ${o.started ?? '–'} | ${o.checks || '–'} | ${o.adapter || '–'} | ${o.params.replace(/\|/g, '\\|')} |`),
+    ...outcomes.map((o) => `| \`${o.page}\` | ${o.backend} | ${o.ok ? 'pass' : `**fail**: ${tableCell(o.error)}`} | ${o.started ?? '–'} | ${o.checks || '–'} | ${o.adapter || '–'} | ${tableCell(o.params)} |`),
   ].join('\n');
   writeFileSync(join(values.out!, 'summary.md'), md + '\n');
   console.log(`gpu-pass: ${outcomes.length - failed}/${outcomes.length} passed (${commit}); ${join(values.out!, 'summary.md')}`);

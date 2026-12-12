@@ -45,7 +45,7 @@ node tools/shot.ts --page examples/viewer/index.html \
 | `heap.growthBytes` | JS heap plus ArrayBuffer growth between forced GCs (should stay near 0) |
 | `requests.repeated` | Duplicate fetches caught in sandbox mode |
 
-The contribution workflow validates selected complete shader modules with Naga and links their GLSL ES counterparts with glslang before browser testing. Run `node tools/validate-shaders.ts` with `naga` and `glslangValidator` on your PATH to reproduce the CPU-only check.
+The contribution workflow validates selected complete shader modules with Naga and links their GLSL ES counterparts with glslang before browser testing. Run `node test/tools/validate-shaders.ts` with `naga` and `glslangValidator` on your PATH to reproduce the CPU-only check.
 
 The Linux browser job exercises both backends in Chrome with SwiftShader. It also runs the existing 2D fixture in Firefox through GeckoDriver. Firefox WebGL 2 must pass. If Firefox cannot expose a WebGPU adapter and device, the test prints a skip for that backend. On a machine with Firefox WebGPU support, run `node tools/firefox-smoke.ts --require-webgpu` with GeckoDriver on your PATH and an active display to require both. The software runs provide correctness evidence. Use the hardware pass for release measurements.
 

@@ -397,7 +397,8 @@ test('progress follows the measured trees and records the HEAD of each row for i
     assert.equal(progress.pins.revision, undefined);
     assert.deepEqual(progress.revisions, ['rev-1', 'rev-2']);
     assert.deepEqual(['a', 'b', 'c'].map(id => progress.completed[id].revision), ['rev-1', 'rev-2', 'rev-2']);
-    await assert.rejects(() => run(pinsFor('engine-1', 'harness-2')), new RegExp(`the ${HARNESS_TREE.replace(/[()]/g, '\\$&')} changed`));
+    await assert.rejects(() => run(pinsFor('engine-1', 'harness-2')),
+      (error: Error) => error.message.includes(`the ${HARNESS_TREE} changed`));
     await assert.rejects(() => run(pinsFor('engine-2', 'harness-2')), /the engine tree .* changed; the harness tree/);
   } finally { await rm(temp, { recursive: true, force: true }); }
 });

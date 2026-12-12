@@ -306,7 +306,7 @@ function metricValue(sample: Sample, metric: Metric): number {
   if (metric === 'captureSurroundingP99Ms') {
     const windows = sample.captureFrameIntervals;
     if (!Array.isArray(windows) || windows.length !== 4 ||
-      !windows.every(window => Array.isArray(window) && window.length === 3 && window.every(value => finite(value) && value >= 0))) return NaN;
+      !windows.every(intervals => Array.isArray(intervals) && intervals.length === 3 && intervals.every(value => finite(value) && value >= 0))) return NaN;
     // The nearest-rank p99 of twelve intervals is their maximum.
     return Math.max(...windows.flat());
   }

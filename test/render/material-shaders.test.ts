@@ -48,7 +48,7 @@ test('a definition needs both programs with their signatures, maxDisplacement an
   assert.deepEqual([def.shader.blend, def.shader.cull, def.shader.fog], ['opaque', 'back', true]);
   const bad = (d: Partial<ShaderDesc> & Record<string, unknown>, re: RegExp): void => { assert.throws(() => checkShaderDesc({ ...PLAIN, ...d } as ShaderDesc, NAMES), re); };
   bad({ wgsl: PLAIN.wgsl.replace(/fn fragment[^]*$/, '') }, /declares no fn fragment/);
-  bad({ wgsl: PLAIN.wgsl.replace('fn vertex(v: MaterialVertexIn)', 'fn vertex(v: VertexHookIn)').replace(/toWorld\(v\.position\)/, 'v.position').replace('MaterialVaryings(v.uv)', 'MaterialVaryings(v.uv)') }, /vertex must be fn vertex\(v: MaterialVertexIn\) -> MaterialVertexOut/);
+  bad({ wgsl: PLAIN.wgsl.replace('fn vertex(v: MaterialVertexIn)', 'fn vertex(v: VertexHookIn)').replace(/toWorld\(v\.position\)/, 'v.position') }, /vertex must be fn vertex\(v: MaterialVertexIn\) -> MaterialVertexOut/);
   bad({ wgsl: PLAIN.wgsl.replace('-> vec4f {\n  let p', '-> vec3f {\n  let p').replace(/vec4f\(shade\(([^]*)\), 1\.0\);/, 'shade($1);') }, /fragment must be fn fragment\(f: MaterialFragmentIn\) -> vec4f/);
   bad({ maxDisplacement: undefined as unknown as number }, /maxDisplacement[^]*is required/);
   bad({ compat: undefined as unknown as string }, /compat is required/);
