@@ -811,18 +811,21 @@ export function judgeQueue(options: { directory?: string; reports?: string[]; al
       const rowJudgement: RowJudgement = { ...judged, group, queue, report: source };
       if (!allocationEvidence || !rowJudgement.outside.includes(ZERO_ALLOCATIONS)) return rowJudgement;
       const pinned = recordedHash === source?.sha256 ? progress?.pins?.inputs : undefined;
-      const runs = evidenceMatches(allocationEvidence, report.revision, pinned) ? allocationRunsFor(row.id, allocationEvidence) : undefined;
-      if (!runs) {
+      const evidence = evidenceMatches(allocationEvidence, report.revision, pinned) ? allocationRunsFor(row.id, allocationEvidence) : undefined;
+      if (!evidence?.runs.length) {
         if (rowJudgement.timing === 'pass') rowJudgement.reasons.push('attached allocation evidence is incomplete or from a different revision');
         return rowJudgement;
       }
       const [feature] = Object.keys(rowJudgement.features) as FeatureId[];
+      const { runs, missing } = evidence;
       const broken = runs.some(run => run.sampledBytes > 0);
-      rowJudgement.outside = rowJudgement.outside.filter(item => item !== ZERO_ALLOCATIONS);
+      const complete = missing.length === 0;
+      if (complete) rowJudgement.outside = rowJudgement.outside.filter(item => item !== ZERO_ALLOCATIONS);
       rowJudgement.allocationEvidence = allocationSource;
-      const reason = broken ? 'steady-state CPU allocation sampled' : 'zero bytes sampled in the named warmed CPU workloads';
-      rowJudgement.conditions = [...rowJudgement.conditions, { feature, name: 'zero allocations', status: broken ? 'broken' : 'met',
-        source: cite('amendedRow', 'auditFeatures'), reason, detail: runs }];
+      const reason = broken ? 'steady-state CPU allocation sampled'
+        : complete ? 'zero bytes sampled in the named warmed CPU workloads' : 'one or more required allocation workloads have no evidence';
+      rowJudgement.conditions = [...rowJudgement.conditions, { feature, name: 'zero allocations', status: broken ? 'broken' : complete ? 'met' : 'unknown',
+        source: cite('amendedRow', 'auditFeatures'), reason, detail: complete ? runs : { runs, missing } }];
       const part = rowJudgement.features[feature]!;
       if (broken) rowJudgement.features[feature] = combine([part, { verdict: 'hold', reasons: [reason] }]);
       const verdict = rowVerdict(rowJudgement.features, rowJudgement.outside);

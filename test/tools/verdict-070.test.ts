@@ -542,3 +542,20 @@ test('allocation evidence is scoped to the workload, revision and complete posit
     assert.throws(read, /Invalid.*sample/);
   } finally { await rm(temp, { recursive: true, force: true }); }
 });
+
+test('partial allocation evidence is shown without passing the camera row', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'zorza-verdict-anchors-'));
+  const report = join(temp, 'timing.json'), allocations = join(temp, 'allocations.json');
+  try {
+    await writeFile(report, JSON.stringify(featureReport('cameras', { canvas2d: 2 })));
+    await writeFile(allocations, JSON.stringify({ scheme: 'node-inspector-070-v1', revision, runtime: 'v26.13.0',
+      sampledFrames: 1000, samplingInterval: 1, includesCollected: true, runs: [
+        { name: 'setAnchorPosition', profile: 'default', sampledBytes: 0, positiveControlBytes: 3000, observerInclusiveBPerFrame: 0.01 },
+      ] }));
+    const row = judgeQueue({ reports: [report], allocations }).rows.find(row => row.id === '2d-webgpu-cameras')!;
+    assert.equal(row.timing, 'pass');
+    assert.equal(row.verdict, 'undecided');
+    assert.equal(row.conditions.at(-1)?.status, 'unknown');
+    assert.equal(row.allocationEvidence?.path, allocations);
+  } finally { await rm(temp, { recursive: true, force: true }); }
+});

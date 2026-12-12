@@ -67,19 +67,19 @@ export function evidenceMatches(evidence: AllocationEvidence, revision: unknown,
     && evidence.inputs.engine === pins.engine && evidence.inputs.harness === pins.harness);
 }
 
-/** Only RT-independent CPU work enters these allocation probes, with observers enabled at one sampled byte. */
-export function allocationRunsFor(id: string, evidence: AllocationEvidence): AllocationRun[] | undefined {
+/** These probes observe shared CPU work without measuring backend APIs. */
+export function allocationRunsFor(id: string, evidence: AllocationEvidence): { runs: AllocationRun[]; missing: string[] } {
   const names = id === 'stepper' ? stepperNames : /^2d-(webgpu|webgl2)-cameras$/.test(id) ? cameraNames
     : /^safe-area-(webgpu|webgl2)$/.test(id) ? ['moving safe-area projection']
       : /^2d-(webgpu|webgl2)-shapes-(debug|flow)$/.test(id) ? [`shape ${id.split('-').at(-1)} rebuild`] : [];
   const profiles = names.length > 1 ? ALLOCATION_PROFILES : ['default'];
-  const runs: AllocationRun[] = [];
+  const runs: AllocationRun[] = [], missing: string[] = [];
   for (const name of names) {
     for (const profile of profiles) {
       const match = evidence.runs.find(run => run.name === name && run.profile === profile);
-      if (!match) return undefined;
-      runs.push(match);
+      if (match) runs.push(match);
+      else missing.push(`${name}/${profile}`);
     }
   }
-  return runs.length ? runs : undefined;
+  return { runs, missing };
 }
