@@ -244,21 +244,26 @@ export function ensureShadowStretch(sp: ShadowPipelines, morph: boolean): Promis
  */
 export function fillShadowDepth(sp: ShadowPipelines): void {
   const table = sp.forward.features;
-  for (; sp.filled < table.next; sp.filled++) {
-    const word = table.words[sp.filled];
+  // A concurrent or rejected load can reserve a word before its depth module is ready. Fill later
+  // entries now, but keep the cursor at the first gap so the original load or a retry can finish it.
+  for (let i = sp.filled; i < table.next; i++) {
+    const word = table.words[i];
     const morph = (word & FEATURE_MORPH) !== 0, stretch = (word & FEATURE_STRETCH) !== 0;
     const source = stretch ? (morph ? sp.morphStretchDepth : sp.stretchDepth) : morph ? sp.morphDepth : sp.byBase;
-    if (source.length === 0) return;
-    for (let b = 0; b < BASE_VARIANTS; b++) sp.depth.set(sp.filled * BASE_VARIANTS + b, source[b]);
+    if (source.length === 0) continue;
+    for (let b = 0; b < BASE_VARIANTS; b++) sp.depth.set(i * BASE_VARIANTS + b, source[b]);
+    if (i === sp.filled) sp.filled++;
   }
   // Hooked words: the hook's depth pipelines, which a scene whose hooked materials cast has awaited (ensureShadowHook).
   // A hook that casts no shadow leaves its variants without one: its items never reach the depth pass.
-  for (; sp.filledCustom < table.customNext; sp.filledCustom++) {
-    const id = table.customHook[sp.filledCustom - FEATURE_INDICES];
-    if (!sp.forward.hooks.list[id]!.castShadows) continue;
-    const stretch = (table.words[sp.filledCustom] & FEATURE_STRETCH) !== 0;
-    const source = sp.hookDepth.get(id * 2 + Number(stretch));
-    if (source === undefined) return;
-    for (let b = 0; b < BASE_VARIANTS; b++) sp.depth.set(sp.filledCustom * BASE_VARIANTS + b, source[b]);
+  for (let i = sp.filledCustom; i < table.customNext; i++) {
+    const id = table.customHook[i - FEATURE_INDICES];
+    if (sp.forward.hooks.list[id]!.castShadows) {
+      const stretch = (table.words[i] & FEATURE_STRETCH) !== 0;
+      const source = sp.hookDepth.get(id * 2 + Number(stretch));
+      if (source === undefined) continue;
+      for (let b = 0; b < BASE_VARIANTS; b++) sp.depth.set(i * BASE_VARIANTS + b, source[b]);
+    }
+    if (i === sp.filledCustom) sp.filledCustom++;
   }
 }

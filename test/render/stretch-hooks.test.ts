@@ -158,3 +158,31 @@ test('taa: a static vertex hook with per-axis scale invalidates velocity even wi
     assert.ok(seen.some(label => label.startsWith('post.taa.movers.hook') && label.endsWith('.stretch.static')), seen.join());
   } finally { engine.destroy(); gpu.restore(); }
 });
+
+test('webgpu: a failed build cannot block later shadow variants or a retry', async () => {
+  const gpu = installFakeWebGpu();
+  const engine = await createEngine(gpu.canvas, { tier: 'high' });
+  try {
+    const content = {
+      meshes: [panel], materials,
+      statics: [{ mesh: 0, materials: [0], scale: [-1, 2, 1] }],
+      lights: [{ kind: 'directional' as const, direction: [0, -1, -1], intensity: 1, castShadows: true }],
+    };
+    const opts = { hooks: [lift], mergeStatics: false };
+    await assert.rejects(engine.createScene(content, {
+      ...opts, stretch: true, instanceFields: { amount: 'f32' },
+    }), /instanceFields/);
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    // The failed build registered a stretched hook but did not build its depth pipeline. These fogged
+    // words follow that gap. Retrying the first layout must also fill the missing slot.
+    const fixed = await engine.createScene({
+      ...content, statics: [...content.statics, { mesh: 0, materials: [1], scale: 1 }],
+    }, { ...opts, fog: { density: 0.1 } });
+    engine.frame(fixed, camera, 0);
+    const retry = await engine.createScene(content, { ...opts, stretch: true });
+    retry.spawn(0, { materials: [1], scale: [-1, 2, 1] });
+    engine.frame(retry, camera, 16);
+    assert.equal(engine.stats.lateCompiles, 0);
+  } finally { engine.destroy(); gpu.restore(); }
+});
