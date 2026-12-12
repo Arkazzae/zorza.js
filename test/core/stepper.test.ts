@@ -40,6 +40,21 @@ test('pause preserves fractional time and single step runs only while paused', (
   assert.equal(ticks, 2);
 });
 
+test('pausing inside a step stops the advance and retains admitted time', () => {
+  let ticks = 0;
+  const stepper = new Stepper({ rate: 4, maxSteps: 4 }, () => {
+    if (++ticks === 1) stepper.paused = true;
+  });
+  assert.equal(stepper.advance(0.625), 1);
+  assert.equal(stepper.droppedTime, 0);
+  assert.equal(stepper.advance(2), 0);
+  assert.equal(stepper.singleStep(), 1);
+  stepper.paused = false;
+  assert.equal(stepper.advance(0), 1);
+  assert.equal(stepper.fraction, 0.5);
+  assert.equal(ticks, 3);
+});
+
 test('tempo changes preserve elapsed real time stored in the backlog', () => {
   const stepper = new Stepper({ rate: 60, maxSteps: 4 }, () => {});
   assert.equal(stepper.advance(stepSeconds / 4), 0);

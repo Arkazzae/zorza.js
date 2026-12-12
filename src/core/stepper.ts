@@ -77,7 +77,7 @@ export class Stepper {
     this.#backlog = Math.min(this.#maxTime, total);
     this.#droppedTime = Math.max(0, total - this.#maxTime);
 
-    while (this.#backlog + h * 1e-12 >= h && this.#steps < this.#maxSteps) {
+    while (!this.paused && this.#backlog + h * 1e-12 >= h && this.#steps < this.#maxSteps) {
       if (now !== undefined && now() - start >= this.#budgetMs) break;
       this.#backlog = Math.max(0, this.#backlog - h);
       this.#step(h);
@@ -85,8 +85,8 @@ export class Stepper {
     }
 
     // Keep an immediately due step when the budget cuts a frame short. Use a
-    // value below one full step so render interpolation stays below one.
-    if (this.#backlog >= h) {
+    // value below one full step so render interpolation stays below one. A step that pauses retains its backlog.
+    if (!this.paused && this.#backlog >= h) {
       const retained = h * (1 - Number.EPSILON);
       this.#droppedTime += this.#backlog - retained;
       this.#backlog = retained;
