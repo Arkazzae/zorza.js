@@ -30,7 +30,7 @@ export async function makeAllocationScene(canvas: HTMLCanvasElement) {
   scene.addInstanceAnchor(handles[5], 0.5, 0, 0);
   const camera = engine.createCamera();
   lookAt(camera, 0, 2, 7, 0, 0, 0);
-  const left = engine.createCamera(), right = engine.createCamera();
+  const left = engine.createCamera(), right = engine.createCamera({ projection: 'orthographic', height: 7, far: 50 });
   lookAt(left, -2, 2, 6, 0, 0, 0);
   lookAt(right, 2, 3, 6, 0, 0, 0);
   const views = await engine.prepareViews(scene, [
@@ -47,4 +47,3 @@ export async function makeAllocationScene(canvas: HTMLCanvasElement) {
   for (let n = 0; n < 8; n++) { frame(n); frameViews(n); }
   return { engine, scene, frame, frameViews };
 }
-

@@ -16,7 +16,7 @@ const commands = new Set(fake.calls.map(call => call[0]));
 recording.engine.destroy();
 
 // Copy the warmed context to eliminate the proxy and its recording arguments from the measured loop.
-const gl: WebGL2RenderingContext = Object.defineProperties({}, Object.getOwnPropertyDescriptors(fake.gl));
+const gl = Object.defineProperties({} as WebGL2RenderingContext, Object.getOwnPropertyDescriptors(fake.gl));
 const { engine, frame, frameViews } = await makeAllocationScene(new FakeCanvas(gl, 320, 200).canvas);
 if (engine.stats.lateCompiles !== 0 || fake.misuse.length > 0) throw new Error(`late compiles ${engine.stats.lateCompiles}, misuse ${fake.misuse}`);
 const noop = () => {};

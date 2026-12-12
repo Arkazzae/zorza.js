@@ -120,8 +120,9 @@ test('shifted frustum culling and shadow cascade cover the camera slice', () => 
     updateCamera(camera, 1000, 600);
     const fit = createCascadeFit(), p = camera.proj;
     const ortho = projection === 'orthographic';
-    fitCascade(fit, 0, 0, 0, 0, 0, -1, Math.tan(camera.fovY * 0.5), camera.aspect,
-      1, 40, 0, -1, 0, 1024, Infinity, true, ortho ? camera.height / 2 : 0, camera);
+    const input = Float64Array.of(0, 0, 0, 0, 0, -1, Math.tan(camera.fovY * 0.5), camera.aspect,
+      1, 40, 0, -1, 0, Infinity, ortho ? camera.height / 2 : 0);
+    fitCascade(fit, input, 1024, true, camera);
     for (const depth of [1, 40]) {
       for (const x of [-0.999, 0.999]) {
         for (const y of [-0.999, 0.999]) {

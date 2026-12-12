@@ -163,10 +163,11 @@ export function cascadeSplits(out: Float32Array, near: number, far: number, coun
  * within those extents of the axis point at d, so every such d is in the range; the range can be wider. Writes
  * [enter, leave] to out; enter > leave when the axis misses the widened box.
  */
-export function orthoBoxDepths(
-  out: Float64Array, b: ArrayLike<number>, px: number, py: number, pz: number, fx: number, fy: number, fz: number,
-  rx: number, ry: number, rz: number, ux: number, uy: number, uz: number, halfW: number, halfH: number,
-): Float64Array {
+export function orthoBoxDepths(out: Float64Array, b: ArrayLike<number>, input: Float64Array): Float64Array {
+  const px = input[0], py = input[1], pz = input[2];
+  const fx = input[3], fy = input[4], fz = input[5];
+  const rx = input[6], ry = input[7], rz = input[8], ux = input[9], uy = input[10], uz = input[11];
+  const halfW = input[12], halfH = input[13];
   out[0] = -Infinity; out[1] = Infinity;
   slab(out, b[0], b[3], halfW * Math.abs(rx) + halfH * Math.abs(ux), px, fx);
   slab(out, b[1], b[4], halfW * Math.abs(ry) + halfH * Math.abs(uy), py, fy);
