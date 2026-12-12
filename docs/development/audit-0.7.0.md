@@ -14,19 +14,19 @@ Confirmed ones have a failing run on the fake devices or in Node.
 
 | Id | Defect | Where | When | State |
 | --- | --- | --- | --- | --- |
-| D1 | Diffuse GI: a probe just behind a face sees through it. Regression from the skin fix `67d4870f`; breaks "opaque backsides always occlude". | `src/gi/geometry.ts:293`, `src/gi/index.ts:126-128` | Before | open |
-| D2 | Diffuse GI: the same fix is incomplete. A lit face seen from inside the skin shadows itself, and the skin scales with probe spacing while float32 rounding scales with the coordinate. | `src/gi/index.ts:224`, `:234`, `:252` | Before | open |
+| D1 | Diffuse GI: a probe just behind a face sees through it. Regression from the skin fix `67d4870f`; breaks "opaque backsides always occlude". | `src/gi/geometry.ts:293`, `src/gi/index.ts:126-128` | Before | fixed `181e0945` |
+| D2 | Diffuse GI: the same fix is incomplete. A lit face seen from inside the skin shadows itself, and the skin scales with probe spacing while float32 rounding scales with the coordinate. | `src/gi/index.ts:224`, `:234`, `:252` | Before | fixed `181e0945` |
 | D3 | Scene edits: a prepare queued behind an aborted one runs after `scene.destroy()` and writes into released buffers, on both backends. | `src/render/edit-webgpu.ts:435-450`, `src/render/gl/edit-gl.ts:266-280` | Before | fixed `407a23f1` |
 | D4 | Scene edits: aborting a sliced prepare no longer frees the queue. The next edit publishes after 96 frames where it took 1. | same chain | Before | fixed `407a23f1` |
 | D5 | 2D: `render` right after `createScene({ blendModes })` works on WebGL 2 and throws on WebGPU. | `src/2d/webgl2.ts:439-452`, `src/2d/webgpu.ts:229` | Before | fixed `fa3315df` |
 | D6 | 2D: `scene.ready` rejects on WebGL 2 and resolves on WebGPU when the engine is destroyed or the device is lost mid-compile. | `src/2d/webgpu.ts:86-88` | Before | fixed `94149240` |
-| D7 | WebGL 2 TAA: every frame of the compile window chains another load, and a failed link recompiles once per queued callback. | `src/render/gl/renderer.ts:920`, `:382-401` | Before | open |
+| D7 | WebGL 2 TAA: every frame of the compile window chains another load, and a failed link recompiles once per queued callback. | `src/render/gl/renderer.ts:920`, `:382-401` | Before | fixed `b23f914b` |
 | D8 | Volumes: a flat grid gets one or two march steps, and shadow and local-light samples follow the step count (`b0454dc8`). | `src/render/volume-fields.ts:101-102`, both volume shaders | Before | open |
 | D9 | Volumes, WebGL 2 RGBA8 path: a ray that misses the medium writes its depth unpacked while the composite reads it packed. | `shaders/gl/volume.glsl.ts:114`, `:248` | Before | open |
 | D10 | `color.fromHex` rejects the `Float64Array` colour records the engine itself exposes, so a documented call fails to compile. | `src/core/math/color.ts:21` | Before | open |
-| D11 | The irradiance grid check accepts `null`, `true` and strings from an untyped caller. | `src/render/irradiance-grid.ts:107-115` | Before | open |
+| D11 | The irradiance grid check accepts `null`, `true` and strings from an untyped caller. | `src/render/irradiance-grid.ts:107-115` | Before | fixed `26149498`, `5e23b809` |
 | D12 | Scene setters (`setTransformAxes`, `setTint`, `setUser`, `setUvTransform`) accept any number; a NaN reaches culling unreported. | `src/engine-scene.ts:226` | Before | open |
-| D13 | Hover text is wrong: `Scene.edit()` says no renderer applies edits; `MaterialDesc.clearcoat` says WebGL 2 refuses a coat. | `src/engine.ts:496-501`, `src/render/content-types.ts:349` | Before | open |
+| D13 | Hover text is wrong: `Scene.edit()` says no renderer applies edits; `MaterialDesc.clearcoat` says WebGL 2 refuses a coat. | `src/engine.ts:496-501`, `src/render/content-types.ts:349` | Before | fixed `3389d332` |
 | D14 | 3D WebGL 2 has no GPU timer, so `stats.gpuMs` stays 0 and dynamic resolution runs on CPU frame time. | `src/2d/gl-timer.ts` is used by 2D only | After | open |
 | D15 | On frames that no longer split, `gpuMs.main` omits the volume march and composite. | `src/render/forward-pass.ts:306-307` | After | open |
 | D16 | 2D WebGL 2: between `isContextLost()` turning true and the event, `ready` can resolve with a dead program. | `src/2d/gl.ts:238`, `:292` | Before | fixed `94149240` |
@@ -39,12 +39,12 @@ A hunt over the engine's lifecycle and wrong use added these, each with a failin
 | Id | Defect | Where | When | State |
 | --- | --- | --- | --- | --- |
 | D20 | A mark on a dead slot breaks every later frame. `slotOf` of a dead handle is −1, the documented bulk recipe passes it to `markMoved`, and the upload then throws on every frame; `markJoints` does not clamp at all. | `src/render/dynamic-draws.ts:930-936`, `src/render/joints.ts:114-118` | Before | fixed `66cdb907` |
-| D21 | WebGL 2 leaks programs, samplers and framebuffers when `engine.destroy()` lands during a load: caches are filled after the release emptied them. | `src/render/gl/programs.ts:427-441`, `gl/scene.ts:453-472`, `src/fx/particles-gl.ts:81-86`, `gl/renderer.ts:396`, `:1335` | Before | open |
-| D22 | An `onError` handler that destroys the engine or the scene during a frame leaves the frame running on released objects. | `src/render/renderer.ts:1070`, `gl/renderer.ts:582`, `:922` | Before | open |
-| D23 | A clock reading earlier than the last gives `update` a negative `dt`, and a `Stepper` inside it then throws. `fixedDt` is not validated: `Infinity` and strings are accepted. The GI guide's own loop mixes the two clocks. | `src/core/clock.ts:26-37`, `src/engine.ts:638` | Before | open |
+| D21 | WebGL 2 leaks programs, samplers and framebuffers when `engine.destroy()` lands during a load: caches are filled after the release emptied them. | `src/render/gl/programs.ts:427-441`, `gl/scene.ts:453-472`, `src/fx/particles-gl.ts:81-86`, `gl/renderer.ts:396`, `:1335` | Before | fixed `9a868de7` |
+| D22 | An `onError` handler that destroys the engine or the scene during a frame leaves the frame running on released objects. | `src/render/renderer.ts:1070`, `gl/renderer.ts:582`, `:922` | Before | fixed `6b821ea0` |
+| D23 | A clock reading earlier than the last gives `update` a negative `dt`, and a `Stepper` inside it then throws. `fixedDt` is not validated: `Infinity` and strings are accepted. The GI guide's own loop mixes the two clocks. | `src/core/clock.ts:26-37`, `src/engine.ts:638` | Before | fixed `218ab0af` |
 | D24 | Options are not validated at creation: `tier: 'High'` and `'constructor'`, a non-function `onError`, fractional or NaN capacities (a plain `Error` or `RangeError`), `lightCulling: 'foo'`, `null` options. | `src/render/quality.ts:55`, `src/core/handle.ts:60`, `src/engine-scene.ts:300` | Before | open |
-| D25 | Volume writes throw after `scene.destroy()` where the docs say writes become no-ops; a volume without `medium` throws a `TypeError`. | `src/engine-scene.ts:85-90`, `src/render/volume-fields.ts:136` | Before | open |
-| D26 | Destroying the engine while TAA loads sends a "could not load" report to `onError`. | `src/render/renderer.ts:531` | Before | open |
+| D25 | Volume writes throw after `scene.destroy()` where the docs say writes become no-ops; a volume without `medium` throws a `TypeError`. | `src/engine-scene.ts:85-90`, `src/render/volume-fields.ts:136` | Before | fixed `28581b6f` |
+| D26 | Destroying the engine while TAA loads sends a "could not load" report to `onError`. | `src/render/renderer.ts:531` | Before | fixed `b23f914b` |
 
 The same hunt listed behaviour the documentation does not define, which needs a decision and a sentence each: a scene passed to another engine's `frame`; `createScene` during a 3D device loss (resolves to a scene that draws nothing, where 2D throws); `resize` to NaN, to zero and past the texture limit; `stats.instancesAlive` counting statics on WebGL 2 only; stale handles that are silent in 3D and throw in 2D.
 
@@ -83,7 +83,7 @@ The rules are the ground rules in [ARCHITECTURE.md](../../ARCHITECTURE.md) §1 a
 
 | Id | Rule | Breach | When | State |
 | --- | --- | --- | --- | --- |
-| R1 | Nothing in the repository knows a specific game. | `bench/demo/` and `bench/render2d/demo-fixture/` build and time one external game. | Before | open |
+| R1 | Nothing in the repository knows a specific game. | The external pilot, its source patches and fixtures now live outside the release tree. All 41 synthetic rows are unchanged. | Before | fixed `4e2641ba` |
 | R2 | Stay measurably faster than alternatives. | No 0.7.0 gate has a verdict. A tie lets a feature ship but is recorded as "not yet ahead" with a performance item; only a win may be called faster. | Before | open |
 | R3 | Zero frame-loop allocations. | The `performance.now()` exception "tracked for 0.7.0" is unchanged; the stepper, the 2D cameras and the anchors have no exact proof; no heap probe runs a 3D WebGL 2 frame. | Before | paused |
 | R4 | Shader structs come from single-source tables. | Eight host-shared structs are laid out by hand and filled at literal offsets: `Volume`, `History`, `Composite`, `AmbientParams`, `VelocityParams`, `VelocityView`, `ShadowView`, `MoversView`. One (`1af91dc7`) already rendered wrong. | Before | paused |
@@ -106,7 +106,7 @@ Names and error codes are permanent once tagged, so the first five are before th
 | A4 | Two stability labels in prose only ("experimental", "not qualified"), no `@experimental` tag, none in the digest or the index. | Before | open |
 | A5 | The API digest names 24% of runtime exports and none of the 0.7.0 additions; the reference pages name 50%. `compressClip` is documented and not exported. Nothing tests the coverage. | Before | open |
 | A6 | Stale statements: "arrive in 0.6.0" (`guides/custom-meshes.md:73`), "off by default in 0.6.0", RFC 22 and 24 as planned, `start/requirements.md` written as branch notes, README sizes from before 0.6.0 and no mention of WebGL 2. | Before | open |
-| A7 | `examples/` mixes 33 check fixtures with 13 demos; five demos import internal modules; `2d-worlds` has no README. | Before (README), after (move) | open |
+| A7 | The [2D worlds guide](../../examples/2d-worlds/README.md) now explains the controls and checks. Separate the 33 check fixtures from the 13 demos after release. | Before (README), after (move) | fixed `5f7cdbd0` for the guide |
 | A8 | The public surface has no boundary: `export *` in `anim` leaks 49 helpers, `input` exports 130 undocumented constants, `World` and `AudioEngine` expose internals. | After | open |
 | A9 | Promised for 0.7.0 and not done or recorded: the ray-query traversal, "at most 10 start files under esbuild". | Before (notes) | open |
 | A10 | Older 3D and 2D splits (`fixedStep` against `stepFixed`, `addCollider` against `createCollider`, silent against throwing dead handles). Add aliases in 0.8.0. | After | open |
@@ -129,11 +129,11 @@ Names and error codes are permanent once tagged, so the first five are before th
 
 | Id | Finding | When | State |
 | --- | --- | --- | --- |
-| M1 | The runners do not implement the amended rules. A tie fails in `tools/bench/gate.ts:280` and `:421`, `bench/render2d/feature-decisions.ts:176`, `bench/volume/run.ts:247` and `bench/physics2d/run.ts:104`. "No regression" has three definitions and A/A validation four forms. | Before | open |
-| M2 | The validated margin has no ceiling (the stepper recorded 44%). Under "a tie passes", more noise means a looser gate. A margin above about 10% must read "undecided". | Before | open |
-| M3 | The installed `pixi-filters` 6.1.5 matches `bench/vendor-package.json` but is missing from the installed lock and version record. The documented reinstall clears the vendor directory, including the KTX encoder. | Before | open |
-| M4 | Evidence pins cover 359 files, 198 of which cannot affect a ship-set row, and include the Chrome version, the OS release and the hostname. The evaluators sit inside the pin. No vendor lockfile, no `.nvmrc`, no pinned Chrome. | Before (evaluators out), after | open |
-| M5 | No machine-wide lock: two checkouts can time at once. | Before | open |
+| M1 | The 41-row release queue now applies the amended evaluator across 2D, stepper and framing. Standalone legacy runners in other suites still have their own rules. | Before | fixed `f7eeb6d0` for the ship set |
+| M2 | The validated margin has no ceiling (the stepper recorded 44%). Under "a tie passes", more noise means a looser gate. A margin above about 10% must read "undecided". | Before | fixed `189c319c` |
+| M3 | The installed `pixi-filters` 6.1.5 matches `bench/vendor-package.json` but is missing from the installed lock and version record. The documented reinstall clears the vendor directory, including the KTX encoder. | Before | fixed `0c181e47` |
+| M4 | Exclude verdict evaluation from timing pins. Reduce the remaining file list and review the toolchain pins after release. | Before (evaluators out), after | fixed `e7e40074` for evaluation |
+| M5 | No machine-wide lock: two checkouts can time at once. | Before | fixed `e05b7efc` |
 | M6 | The 3D gate needs a win in about 1,500 cells, including metrics where both engines read zero. It cannot pass. | After | open |
 | M7 | Release-specific code is copied per release: 1,401 lines with the version in the file name, `*060` lane names in 13 files, "Apple M5" in 10 checks. It should be one runner and a release manifest. | After | open |
 | M8 | About 2,000 lines in 13 files repeat the paired runner (launch, retry, lane rotation, identity checks, A/A ladder, checkpoints). | After | open |

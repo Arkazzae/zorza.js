@@ -6,6 +6,13 @@ Four audits and three independent reviews of the fix commits fed into the [list 
 
 ## Audit fixes on 12 December
 
+The latest work covers the following issues beyond the first integration checks below.
+
+- **Renderer lifetime.** `b23f914b`, `9a868de7`, `6b821ea0` and `28581b6f` coalesce pending TAA loads, release partially built scenes, stop frames after a teardown inside an error handler and make volume writes consistent with scene lifetime.
+- **GI.** `26149498` and `5e23b809` reject invalid updates before writing probes. `181e0945` traces the original grid coordinates and resolves coincident faces at vertex precision. The room passed 13 checks on each backend. A diagnostic CPU comparison with 128 rays showed roughly 13% more time for a full bake and 1% more for incremental updates.
+- **Clock.** `218ab0af` keeps a backwards or invalid timestamp from producing a negative frame interval and checks the configured fixed timestep.
+- **Qualification.** The release queue uses a common evaluator. Control noise above 10% leaves a comparison undecided. The vendor sync keeps the texture encoder, and timing runs share a machine lock. The external pilot and its patches were removed in `4e2641ba`. Its files were compared with an external copy first. All 41 synthetic rows remained identical.
+
 - **2D.** `9f46a42e` through `94149240` defer optional variants and GPU timers, add a separate 2D start ceiling, and align scene readiness across backends. New declarations wait on both backends. A pending compile rejects if the engine is destroyed or the device or context is lost. A stock scene is still ready immediately.
 - **Scenes.** `66cdb907` and `754cb992` clip bulk marks to valid storage. `407a23f1` cancels edit preparation at the next checkpoint after abort or destruction. Already-issued loads and compilation can still take time to settle.
 - **Physics.** `c8fcbd40` preserves contacts across a dense patch of terrain. `c0a8fbe3` lets bodies using CCD move along existing contacts. `05304faf` avoids a second GJK search for box cores. All 11 scenes in the [Node and Chrome replay](../architecture/physics-and-audio.md) matched, including 33 byte-for-byte snapshot comparisons. P12 tracks one extreme-speed case that crossed thin geometry on both the old and new builds.
@@ -45,7 +52,7 @@ Each finding names its evidence. "Measured" means on this tree on 12 December. "
 - **No gate has a verdict.** No M5 row has been collected. None of the 41 ship-set rows has run through the queue on this tree.
 - **Several ship-set rows lose on today's evidence** (diagnostic):
   - Chunked surfaces: both transport variants were slower than dirty Canvas2D in both h3 groups, and on WebGL 2 a full upload beat the chunked one in both groups. [Transport trial](../../bench/results/070-m9-surfaces/transport-trial.md)
-  - Capture and the minimap in the packaged Demo pilot, the feature's first intended user: painting got 0.30 ms faster, but the minimap refresh took 0.930 ms longer on WebGPU and 0.865 ms on WebGL 2, and PNG export 2.5 and 6.8 ms longer. [Demo adoption](../../bench/results/070-demo-adoption.md)
+  - In an external application, painting took 0.30 ms less. Refreshing the minimap took 0.930 ms longer on WebGPU and 0.865 ms longer on WebGL 2. PNG export took 2.5 and 6.8 ms longer, respectively.
   - Sprite hooks on CPU time against Canvas2D (0.619 against 0.428 ms, h3 WebGPU), and 2,000 debug segments on WebGL 2.
   - Bloom is unresolved, and the 11 December fix changed its fixture (emission 1.2 → 4, an HDR threshold), so every earlier bloom figure describes a different effect.
 - **Volumes can't pass on both backends in this release.** WebGPU is at 3.47 against 3.15 ms. WebGL 2 measured about 6.3 ms after the first optimisation against 3.3 ms for ten slices (diagnostic), and two of the four optimisations are WebGPU-only.
@@ -89,7 +96,7 @@ All of its engine code is on this branch, except the glass prepass prototype (on
 
 - The bloom timing run on h3 stopped after three of nine groups.
 - The two GI allocation patches were adopted here and verified in Node. Their comparison in Chrome on both backends never ran. A first-frame prototype saved about 0.1 ms and was kept as evidence only.
-- The Demo adoption decision waits for paired M5 costs.
+- The application owner decides which rendering paths to adopt separately from the release.
 - The external game pilot the owner ordered out of the repository is gone from the remote, which has only `main` and `dev`, and since 12 December from every local branch and worktree: no ref reaches a commit that touches it. Its objects stay in the local object store until git next prunes unreachable objects.
 - Five stopped M5 queues, all at 0 of 125 rows, and hand-over notes outside the repository under `~/.codex/visualizations/2026/12/11/`.
 
