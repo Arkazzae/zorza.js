@@ -4,7 +4,7 @@ import type { Scene } from './engine.ts';
 import { fail } from './core/assert.ts';
 import { readTransformRotation, type InstanceTransform } from './scene/instance-transform.ts';
 import type { RenderScene } from './render/renderer.ts';
-import { arenaMesh, materialSlot, type RenderBackend, type SceneCore } from './render/backend.ts';
+import { arenaMesh, checkLightCulling, materialSlot, type RenderBackend, type SceneCore } from './render/backend.ts';
 import { ALL_VISIBILITY } from './scene/views.ts';
 import { freeJoints, markJoints } from './render/joints.ts';
 import type { ParticleSystemCore } from './fx/particle-system.ts';
@@ -320,7 +320,11 @@ export function wrapScene(
       if (st !== null) setLightDirection(st.internal.lights, light, x, y, z);
     },
     get lightCulling() { return st !== null ? st.internal.clusters.mode : lightCulling; },
-    set lightCulling(mode: LightCulling) { if (st !== null) st.internal.clusters.mode = mode; },
+    set lightCulling(mode: LightCulling) {
+      if (st === null) return;
+      checkLightCulling(mode);
+      st.internal.clusters.mode = mode;
+    },
     allocateJoints(count) {
       const s = st ?? destroyedScene('allocateJoints');
       return s.renderer.allocateJoints(s.internal, count);

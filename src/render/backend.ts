@@ -5,6 +5,7 @@
 // scene both renderers build alike. Type imports only, besides the benchmark's output handoff, so the engine can
 // import this module without loading either renderer.
 
+import { fail } from '../core/assert.ts';
 import type { PipelineLookup } from './pipeline-table.ts';
 import type { Backend } from '../gpu/backend.ts';
 import type { Caps } from '../gpu/caps.ts';
@@ -32,6 +33,10 @@ import type { SplitRequest } from './split-request.ts';
 import type { Stats } from './stats.ts';
 import type { IrradianceGridResource } from './irradiance-grid.ts';
 import type { VolumeStorage } from './volume-fields.ts';
+
+export function checkLightCulling(mode: LightCulling): void {
+  if (mode !== 'auto' && mode !== 'flat' && mode !== 'clustered') fail('lightCulling must be auto, flat or clustered');
+}
 
 /** The part of a scene both renderers build alike: what the engine and its scene methods reach. */
 export interface SceneCore extends JointState {

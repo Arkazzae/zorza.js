@@ -77,6 +77,8 @@ The WebGL 2 renderer is incomplete. It draws metallic-roughness and unlit materi
 | `editable` | `false` | `true` keeps what scene edits need and enables `scene.edit()`. See [Scene edits](#scene-edits). A scene that is never edited draws as it would without the option |
 | `instanceFields` | none | Named floats every instance carries beyond `user`, in order: `{ name: 'f32' \| 'vec2f' \| 'vec3f' \| 'vec4f' \| { type, default? } }`, 16 floats at most, each field inside one `vec4f`. Spawns, statics and `setField` set them, and [hooks](#portable-shader-hooks) read them, on both backends. Not yet with `stretch` |
 
+Capacity options accept whole numbers. `maxInstances` must be positive, and the initial capacities may be zero. Unknown quality tiers and light-culling modes throw an `EngineError`.
+
 ### Fog
 
 `FogDesc.space` selects when the scene mixes exponential-squared fog. The default `'hdr'` uses scene-linear RGB and mixes before exposure and tone mapping. Use `'srgb'` to match the fog order of Three.js WebGL. Supply the displayed RGB components in `[0, 1]`.

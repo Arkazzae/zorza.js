@@ -2,6 +2,8 @@
 // names. Shadow, bloom, depth-of-field and resolution knobs are consumed by
 // later passes; they are fixed here so tiers stay one table.
 
+import { fail } from '../core/assert.ts';
+
 export type Tier = 'low' | 'medium' | 'high' | 'ultra';
 
 export interface QualityKnobs {
@@ -52,5 +54,7 @@ export const TIERS: Readonly<Record<Tier, QualityKnobs>> = {
 };
 
 export function knobsFor(tier: string | undefined): QualityKnobs {
-  return (tier && tier in TIERS ? TIERS[tier as Tier] : TIERS.high);
+  if (tier === undefined) return TIERS.high;
+  if (typeof tier !== 'string' || !Object.hasOwn(TIERS, tier)) fail('createEngine: expected tier low, medium, high or ultra');
+  return TIERS[tier as Tier];
 }

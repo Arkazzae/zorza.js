@@ -32,12 +32,13 @@ import type { GpuOptions } from './gpu/gpu.ts';
 import { openBackend, type Backend, type BackendFailure, type BackendPreference } from './gpu/backend.ts';
 import { destroyGl } from './gpu/gl.ts';
 import type { Caps } from './gpu/caps.ts';
+import { MAX_HANDLE_SLOTS } from './core/handle.ts';
 import { createClock, tick, type Clock } from './core/clock.ts';
 import { fail } from './core/assert.ts';
 import type { InstanceTransform } from './scene/instance-transform.ts';
 import { createCamera, type Camera, type CameraOptions } from './scene/camera.ts';
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
-import { takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
+import { checkLightCulling, takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
 import type { ViewRect } from './scene/views.ts';
 import type { EngineViews } from './engine-views.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
@@ -600,7 +601,13 @@ function destroyedEngine(what: string): never {
   return fail(`${what}: the engine was destroyed`);
 }
 
+function checkOptions(options: object, what: string): void {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) fail(`${what}: expected an options object`);
+}
+
 export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions = {}): Promise<Engine> {
+  checkOptions(options, 'createEngine');
+  if (options.onError !== undefined && typeof options.onError !== 'function') fail('createEngine: onError must be a function');
   const fixedDt = options.fixedDt === undefined ? 0 : options.fixedDt;
   if (!Number.isFinite(fixedDt) || fixedDt < 0) fail('createEngine: fixedDt must be finite and nonnegative');
   const output = takeRenderOutput(options);
@@ -775,6 +782,18 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     },
     async createScene(content, sceneOptions) {
       const e = st ?? destroyedEngine('createScene');
+      if (sceneOptions !== undefined) {
+        checkOptions(sceneOptions, 'createScene');
+        for (const name of ['dynamicCapacity', 'maxInstances', 'jointCapacity', 'maxLights'] as const) {
+          const value = sceneOptions[name];
+          const handles = name === 'maxInstances' || name === 'dynamicCapacity';
+          if (value !== undefined && (!Number.isSafeInteger(value) || value < (name === 'maxInstances' ? 1 : 0)
+            || (handles && value > MAX_HANDLE_SLOTS))) {
+            fail(`createScene: ${name} must be a valid whole number of slots`);
+          }
+        }
+        if (sceneOptions.lightCulling !== undefined) checkLightCulling(sceneOptions.lightCulling);
+      }
       // Picking's code and copy, before any GPU work: its option errors throw with nothing to release, and a scene that
       // picks nothing loads no picker. Without pick or lines the build starts in this call, as before picking was lazy.
       const wantsPicking = sceneOptions?.pick !== undefined || sceneOptions?.lines === true;
