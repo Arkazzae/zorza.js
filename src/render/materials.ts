@@ -8,8 +8,8 @@ import { fail } from '../core/assert.ts';
 import { compose as composeUv, invert as invertUv, isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
 import type { BlockFormat } from '../gpu/texture-levels.ts';
 import { DIELECTRIC_F0 } from './brdf.ts';
-import { resolveMaterial, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
-import type { MaterialClearcoat, MaterialDesc, MaterialSampler, MaterialSpecular, MeshDesc, TextureDesc, TextureSlot } from './content-types.ts';
+import { resolveMaterial, type ResolvedMaterial } from './content-defaults.ts';
+import type { MaterialClearcoat, MaterialDesc, MaterialSampler, MaterialSpecular, MeshDesc, TextureSlot } from './content-types.ts';
 import type { FogSpace } from './fog.ts';
 import type { HookParam } from './hooks.ts';
 import {
@@ -460,49 +460,8 @@ export function samplerKey(s: SamplerState): string {
   return `${s.addressModeU}|${s.addressModeV}|${s.magFilter}|${s.minFilter}|${s.mipmapFilter}`;
 }
 
-export function formatFor(t: ResolvedTexture): GPUTextureFormat {
-  switch (t.usage) {
-    case 'baseColor':
-    case 'emissive':
-    case 'specular':
-      if (t.colorSpace !== 'srgb') fail(`texture ${t.name}: ${t.usage} must be srgb`);
-      return 'rgba8unorm-srgb';
-    case 'normal':
-      if (t.colorSpace !== 'linear') fail(`texture ${t.name}: normal must be linear`);
-      return 'rg8unorm';
-    case 'transmission':
-    case 'thickness':
-    case 'orm':
-      if (t.colorSpace !== 'linear') fail(`texture ${t.name}: ${t.usage} must be linear`);
-      return 'rgba8unorm';
-    default:
-      return fail(`texture ${(t as TextureDesc).name}: unknown usage ${(t as TextureDesc).usage}`);
-  }
-}
-
-/**
- * The block format of a compressed texture (TextureDesc.compressed): checked against its usage, which must sample it as
- * formatFor's format, and against what the device offers. Load time.
- */
-export function blockFormatFor(t: ResolvedTexture, blocks: BlockSupport): GPUTextureFormat {
-  const block = t.compressed!.format, wanted = formatFor(t);
-  if (BLOCK_SAMPLES_AS[block] !== wanted) {
-    fail(`texture ${t.name}: ${t.usage} (${t.colorSpace}) needs ${blockFor(wanted)} blocks, got ${block}`);
-  }
-  const missing = blocks(block);
-  if (missing !== null) {
-    fail(`texture ${t.name}: ${block} needs ${missing}, which this device does not offer; give the image instead (a pack reader picks it when told engine.caps)`);
-  }
-  return block;
-}
-
-/** The block format that samples as `format`, for messages. */
-function blockFor(format: GPUTextureFormat): string {
-  return (Object.keys(BLOCK_SAMPLES_AS) as BlockFormat[]).find(b => BLOCK_SAMPLES_AS[b] === format) ?? format;
-}
-
 /** The uncompressed format each block format samples as: what a slot of that format accepts (createMaterialSet). */
-const BLOCK_SAMPLES_AS: Readonly<Record<BlockFormat, GPUTextureFormat>> = {
+export const BLOCK_SAMPLES_AS: Readonly<Record<BlockFormat, GPUTextureFormat>> = {
   'bc7-rgba-unorm-srgb': 'rgba8unorm-srgb', 'bc7-rgba-unorm': 'rgba8unorm', 'bc5-rg-unorm': 'rg8unorm',
 };
 
@@ -510,12 +469,6 @@ const BLOCK_SAMPLES_AS: Readonly<Record<BlockFormat, GPUTextureFormat>> = {
 export function sampledFormat(format: GPUTextureFormat): GPUTextureFormat {
   return BLOCK_SAMPLES_AS[format as BlockFormat] ?? format;
 }
-
-/**
- * What the device lacks to sample `format` (a feature or extension name, for the error), or null when it can. Given by
- * the renderer: WebGPU's texture-compression-bc, WebGL 2's EXT_texture_compression_bptc and _rgtc.
- */
-export type BlockSupport = (format: BlockFormat) => string | null;
 
 /**
  * The scene's materials: the tables (backend-neutral) with P, the backend's copy of the parameter blocks (a storage

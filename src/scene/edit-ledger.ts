@@ -28,7 +28,7 @@ const FEATURE_COLORS = 1;
 const FEATURE_MORPH = 2;
 const FEATURE_SECONDARY_UV = 4;
 
-/** Texture format families: a material's base slots take a texture of their family only (materials.ts formatFor). */
+/** Texture format families: a material's base slots take a texture of their family only (texture-decode.ts formatFor). */
 const FAMILY_COLOR = 0;
 const FAMILY_NORMAL = 1;
 const FAMILY_DATA = 2;
