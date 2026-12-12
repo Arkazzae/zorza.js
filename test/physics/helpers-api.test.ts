@@ -84,6 +84,37 @@ test('a falling character slides down an unwalkable slope instead of hovering', 
   assert.ok(ch.grounded && Math.abs(ch.position[1] - 0.91) < 0.02, `grounded at y=${ch.position[1]}`);
 });
 
+test('stepHeight bounds ledges independently of the capsule radius', () => {
+  for (const [stepHeight, ledge, climbs] of [[0, 0.02, false], [0.1, 0.1, true], [0.1, 0.11, false],
+    [0.3, 0.3, true], [0.3, 0.31, false]] as const) {
+    const w = new World();
+    ground(w);
+    w.createBody({ type: 'static', shape: S.boxShape(4, ledge, 4), position: [3, ledge * 0.5, 0] });
+    const ch = new CharacterController(w, { radius: 0.3, halfHeight: 0.6, position: [0, 0.91, 0], stepHeight });
+    const dt = 1 / 60;
+    let vy = 0;
+    run(w, 60, () => {
+      vy = ch.grounded ? 0 : vy - 9.81 * dt;
+      ch.move(4 * dt, vy * dt, 0, dt);
+    });
+    assert.equal(ch.position[0] > 1.5, climbs, `stepHeight ${stepHeight}, ledge ${ledge}, x=${ch.position[0]}`);
+  }
+});
+
+test('horizontal input with gravity walks up a gentle ramp and stops at a steep one', () => {
+  for (const [angle, plane] of [[Math.PI / 9, false], [Math.PI / 9, true], [Math.PI / 3, false]] as const) {
+    const w = new World();
+    ground(w);
+    if (plane) w.createBody({ type: 'static', shape: S.halfSpace(-Math.sin(angle), Math.cos(angle), 0, -3 * Math.sin(angle)) });
+    else w.createBody({ type: 'static', shape: S.boxShape(8, 0.2, 4), position: [3, -0.2, 0], rotation: axisAngle(0, 0, 1, angle) });
+    const ch = new CharacterController(w, { radius: 0.3, halfHeight: 0.6, position: [0, 0.91, 0], stepHeight: 0 });
+    const dt = 1 / 60;
+    run(w, 70, () => ch.move(4 * dt, -9.81 * dt * dt, 0, dt));
+    if (angle < 0.8) assert.ok(ch.position[1] > 1.2, `walked up the ramp: y=${ch.position[1]}`);
+    else assert.ok(ch.position[1] < 0.94 && ch.position[0] < 3.2, `blocked by steep ramp: ${ch.position}`);
+  }
+});
+
 test('debug draw writes lines for every shape kind and respects the buffer', () => {
   const w = new World();
   ground(w);

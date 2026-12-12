@@ -8,7 +8,7 @@
 // every JavaScript engine (ARCHITECTURE §12).
 
 import { cos } from './math.ts';
-import { QueryFilter, ShapeHit } from './queries.ts';
+import { QueryFilter, RayHit, ShapeHit } from './queries.ts';
 import * as S from './shapes.ts';
 import type { Shape } from './shapes.ts';
 import type { World } from './world.ts';
@@ -46,6 +46,7 @@ export class CharacterController {
   skin: number;
   private readonly filter = new QueryFilter();
   private readonly hit = new ShapeHit();
+  private readonly surface = new RayHit();
   private readonly p = new Float64Array(3);
   private readonly rem = new Float64Array(3);
   private readonly target = [0, 0, 0];
@@ -75,13 +76,13 @@ export class CharacterController {
     rem[0] = dx; rem[1] = 0; rem[2] = dz;
     if (dx !== 0 || dz !== 0) {
       const before0 = p[0], before2 = p[2];
-      this.slide(p, rem, 4);
+      this.slide(p, rem, 4, 'walk');
       const gx = p[0] - before0, gz = p[2] - before2;
       const want = Math.sqrt(dx * dx + dz * dz), got = Math.sqrt(gx * gx + gz * gz);
       if (got < 0.99 * want && this.stepHeight > 0) this.tryStep(before0, before2, dx, dz, got);
     }
     rem[0] = 0; rem[1] = dy; rem[2] = 0;
-    if (dy !== 0) this.slide(p, rem, 2);
+    if (dy !== 0) this.slide(p, rem, 2, 'vertical');
     // Snap down onto the ground when walking down gentle slopes.
     if (wasGrounded && dy <= 0 && !this.grounded) {
       const w = this.world, h = this.hit;
@@ -121,8 +122,17 @@ export class CharacterController {
     if (this.world.shapeCast(this.shape, p, ROT, 0, -1, 0, 2 * this.skin, h, this.filter) && h.normal[1] >= this.cosSlope) this.setGround(h.normal);
   }
 
+  /** A ray reads the surface normal at the witness, without smoothing a sharp edge by the capsule radius. */
+  private onSlope(): boolean {
+    const h = this.hit, r = this.surface, p = h.point, n = h.normal;
+    const inset = 1e-4 * this.shape.radius;
+    return this.world.rayCast(p[0] + n[0] * inset, p[1] + n[1] * inset, p[2] + n[2] * inset,
+      -n[0], -n[1], -n[2], 2 * inset, r, this.filter) && r.collider === h.collider
+      && n[0] * r.normal[0] + n[1] * r.normal[1] + n[2] * r.normal[2] >= 1 - 1e-6;
+  }
+
   /** Collide-and-slide of p by rem (consumed), up to `iterations` contacts. */
-  private slide(p: Float64Array, rem: Float64Array, iterations: number): void {
+  private slide(p: Float64Array, rem: Float64Array, iterations: number, mode: 'walk' | 'vertical' | 'step'): void {
     const w = this.world, h = this.hit, skin = this.skin;
     for (let it = 0; it < iterations; it++) {
       const len = Math.sqrt(rem[0] * rem[0] + rem[1] * rem[1] + rem[2] * rem[2]);
@@ -137,12 +147,12 @@ export class CharacterController {
       const left = len - go;
       rem[0] = ux * left; rem[1] = uy * left; rem[2] = uz * left;
       let nx = h.normal[0], ny = h.normal[1], nz = h.normal[2];
-      if (ny >= this.cosSlope) this.setGround(h.normal);
-      else if (ny > 0 && uy === 0) {
-        // Block uphill walking. A falling capsule needs the true slope normal to slide downhill.
+      const walkable = ny >= this.cosSlope;
+      if (mode !== 'vertical' && ny > 0 && (mode === 'step' || !walkable || !this.onSlope())) {
+        // Horizontal input cannot climb steep slopes or ride up the rounded contact at a sharp edge.
         const l = Math.sqrt(nx * nx + nz * nz) || 1;
         nx /= l; ny = 0; nz /= l;
-      }
+      } else if (walkable) this.setGround(h.normal);
       // Remove the component into the surface.
       const into = rem[0] * nx + rem[1] * ny + rem[2] * nz;
       if (into < 0) { rem[0] -= into * nx; rem[1] -= into * ny; rem[2] -= into * nz; }
@@ -163,13 +173,14 @@ export class CharacterController {
     p[1] += up;
     // Forward the remaining distance.
     rem[0] = x0 + dx - sx; rem[1] = 0; rem[2] = z0 + dz - sz;
-    this.slide(p, rem, 2);
+    this.slide(p, rem, 2, 'step');
     // Down.
     let down = up + this.skin;
     if (w.shapeCast(this.shape, p, ROT, 0, -1, 0, down + this.skin, h, this.filter)) {
-      // Landing on the step's edge gives a slanted normal: accept anything that
-      // supports from below; the rounded bottom rolls onto the step next frame.
-      if (h.normal[1] < 0.1) { p[0] = sx; p[1] = sy; p[2] = sz; return; }
+      // An edge may support the rounded bottom while its normal is slanted.
+      // Bound the actual surface height before allowing that landing.
+      const feet = sy - this.shape.boundingRadius - this.skin;
+      if (h.normal[1] < 0.1 || h.point[1] > feet + this.stepHeight + 1e-6) { p[0] = sx; p[1] = sy; p[2] = sz; return; }
       down = Math.max(0, h.distance - this.skin);
       if (h.normal[1] >= this.cosSlope) this.setGround(h.normal); else this.grounded = true;
     } else { p[0] = sx; p[1] = sy; p[2] = sz; return; }
