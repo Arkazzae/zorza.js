@@ -1,16 +1,20 @@
 // The start ratchet in tools/check-package.ts: which files a backend's start loads
 // in a Vite build manifest, how a measured start compares with its ceiling, and
 // how --write-ceiling lowers the committed ceiling without raising it, for the
-// createEngine page and the createEngine2D page.
+// createEngine page and the createEngine2D page. Then the checks of the
+// development copy: imports that cross between it and the production files, and
+// what Node and a bundle must show with the development condition and without it.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { errorCode, errorTable } from '../../tools/error-codes.ts';
 import {
-  BROTLI_SLACK, compareStart, lowerCeiling, ROLLDOWN_VERSION, START_BACKENDS, START_BACKENDS_2D, START_CEILING_FILE, START_PAGES,
-  startFiles, VITE_VERSION, type StartCeiling, type ViteManifest,
+  BROTLI_SLACK, bundleProblems, compareStart, conditionProblems, copyImportProblems, ENTRY_CONDITIONS, KNOWN_ERROR, knownProductionMessage, lowerCeiling,
+  ROLLDOWN_VERSION, START_BACKENDS, START_BACKENDS_2D, START_CEILING_FILE, START_PAGES, startFiles, VITE_VERSION, type ConditionRun, type StartCeiling,
+  type ViteManifest,
 } from '../../tools/check-package.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -194,5 +198,88 @@ describe('the ceiling', () => {
     for (const backend of Object.keys(START_BACKENDS_2D)) {
       assert.ok(committed.starts2d[backend]!.minified < committed.starts[backend]!.minified, `the 2D start of ${backend} is smaller than the 3D one`);
     }
+  });
+});
+
+describe('the development copy', () => {
+  const code = errorCode(KNOWN_ERROR.template);
+  const link = `https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/reference/errors.md#${code.toLowerCase()}`;
+
+  test('every entry lists the shared declarations, then the development copy, then the production files', () => {
+    assert.deepEqual(ENTRY_CONDITIONS, ['types', 'development', 'default']);
+  });
+
+  test('the known error is a message of the sources, with its values in place', () => {
+    const sites = [...errorTable(ROOT).values()].find(list => list[0]!.template === KNOWN_ERROR.template);
+    assert.ok(sites, KNOWN_ERROR.template);
+    assert.ok(sites.some(s => s.file === 'src/asset/primitives.ts'));
+    assert.equal(KNOWN_ERROR.template.replace(/\{(\d)\}/g, (_, i: string) => KNOWN_ERROR.values[Number(i)]!), KNOWN_ERROR.text);
+    assert.equal(KNOWN_ERROR.template.split(/\{\d+\}/).sort((a, b) => b.length - a.length)[0], KNOWN_ERROR.fragment);
+  });
+
+  test('an import across the development copy, either way, or to no module, is reported', () => {
+    const files = {
+      'dist/src/index.js': `export * from './core/assert.js';\nexport const x = () => import('../shaders/a.wgsl.js');\n`,
+      'dist/src/core/assert.js': 'export class EngineError extends Error {}\n',
+      'dist/shaders/a.wgsl.js': 'export default "";\n',
+      'dist/dev/src/index.js': `export * from './core/assert.js';\nexport const x = () => import('../shaders/a.wgsl.js');\n`,
+      'dist/dev/src/core/assert.js': 'export class EngineError extends Error {}\n',
+      'dist/dev/shaders/a.wgsl.js': 'export default "";\n',
+      'dist/tools/cli.js': `import { readFile } from 'node:fs/promises';\nimport '../src/core/assert.js';\n`,
+    };
+    assert.deepEqual(copyImportProblems(files), []);
+    assert.deepEqual(copyImportProblems({ ...files, 'dist/dev/src/index.js': `export * from '../../src/core/assert.js';\n` }), [
+      `dist/dev/src/index.js: '../../src/core/assert.js' leaves the development copy for dist/src/core/assert.js`,
+    ]);
+    assert.deepEqual(copyImportProblems({ ...files, 'dist/src/index.js': `const w = new URL('../dev/shaders/a.wgsl.js', import.meta.url);\n` }), [
+      `dist/src/index.js: '../dev/shaders/a.wgsl.js' names dist/dev/shaders/a.wgsl.js of the development copy`,
+    ]);
+    assert.deepEqual(copyImportProblems({ ...files, 'dist/dev/src/index.js': `import('./gone.js');\n` }), [
+      `dist/dev/src/index.js: './gone.js' names no module of the package`,
+    ]);
+  });
+
+  const entries = (prefix: string): Record<string, string> => ({ zorzajs: `${prefix}/src/index.js`, 'zorzajs/geometry': `${prefix}/src/asset/geometry.js` });
+  const development: ConditionRun = { resolved: entries('dist/dev'), sameClass: true, error: { message: KNOWN_ERROR.text, engineError: true } };
+  const production: ConditionRun = { resolved: entries('dist'), sameClass: true, error: { message: `${code} sphere|radius|NaN ${link}`, engineError: true } };
+
+  test('Node with the development condition loads the copy and says the text; without it, the production files and the code', () => {
+    assert.match(production.error!.message, knownProductionMessage());
+    assert.deepEqual(conditionProblems(development, true), []);
+    assert.deepEqual(conditionProblems(production, false), []);
+    assert.deepEqual(conditionProblems(production, true), [
+      'zorzajs loads dist/src/index.js, not the development copy',
+      'zorzajs/geometry loads dist/src/asset/geometry.js, not the development copy',
+      `sphere(Number.NaN) says "${production.error!.message}", not "${KNOWN_ERROR.text}"`,
+    ]);
+    assert.deepEqual(conditionProblems(development, false), [
+      'zorzajs loads dist/dev/src/index.js, not the production files',
+      'zorzajs/geometry loads dist/dev/src/asset/geometry.js, not the production files',
+      `sphere(Number.NaN) says "${KNOWN_ERROR.text}", not ${code} with sphere|radius|NaN and the link`,
+    ]);
+  });
+
+  test('one copy loaded part way, two classes, or no EngineError is reported', () => {
+    const mixed = { ...development, resolved: { ...development.resolved, 'zorzajs/core': 'dist/src/core/index.js' } };
+    assert.deepEqual(conditionProblems(mixed, true), ['zorzajs/core loads dist/src/core/index.js, not the development copy']);
+    assert.deepEqual(conditionProblems({ ...development, sameClass: false }, true), ['zorzajs and zorzajs/core export different EngineError classes']);
+    assert.deepEqual(conditionProblems({ ...development, error: { message: KNOWN_ERROR.text, engineError: false } }, true), [
+      'sphere(Number.NaN) threw something other than the EngineError of zorzajs and zorzajs/core',
+    ]);
+    assert.deepEqual(conditionProblems({ ...production, error: null }, false), ['sphere(Number.NaN) did not throw']);
+    assert.deepEqual(conditionProblems({ ...production, error: { message: `${code} sphere|radius|NaN`, engineError: true } }, false), [
+      `sphere(Number.NaN) says "${code} sphere|radius|NaN", not ${code} with sphere|radius|NaN and the link`,
+    ]);
+  });
+
+  test('a bundle with the development condition has the text and no code; one without has the code and not the text', () => {
+    const devBundle = 'function r(e,n,r){return Number.isFinite(r)||t(`${e}: ${n} is ${r}, not a finite number`),r}';
+    const shipped = 'function r(e,n,r){return Number.isFinite(r)||t(`' + code + ' ${e}|${n}|${r}`),r}class E extends Error{constructor(e){super(/^ZE[0-9A-Z]{5}( |$)/.test(e)?`${e} https://x/errors.md#${e.slice(0,7).toLowerCase()}`:e)}}';
+    assert.deepEqual(bundleProblems(devBundle, true), []);
+    assert.deepEqual(bundleProblems(shipped, false), []);
+    assert.deepEqual(bundleProblems(shipped, true), [
+      `the text "${KNOWN_ERROR.fragment}" is missing`, `it holds error codes (${code}), so production modules are in it`, 'it holds the link of the production EngineError',
+    ]);
+    assert.deepEqual(bundleProblems(devBundle, false), [`it holds the text "${KNOWN_ERROR.fragment}"`, `the code ${code} is missing`]);
   });
 });

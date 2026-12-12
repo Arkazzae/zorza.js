@@ -15,7 +15,7 @@ import {
   buildPackage, copyCrossing, declarationPathOf, DEV_DIST, devJsPathOf, DIST, entriesOf, jsPathOf, leftoverTsSpecifiers, multilineLiteralTypes,
   publishedManifest, reachedFiles, referenceDirectives, rewriteReadmeForNpm, type PackageResult, type RepoManifest,
 } from '../../tools/build-package.ts';
-import { allowedInTarball, tarballProblems } from '../../tools/check-package.ts';
+import { allowedInTarball, copyImportProblems, knownProductionMessage, tarballProblems } from '../../tools/check-package.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const repo = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')) as RepoManifest;
@@ -340,6 +340,7 @@ describe('the published build of the entries', () => {
     assert.equal(e.name, 'EngineError');
     const m = /^(ZE[0-9A-Z]{5}) sphere\|radius\|NaN https:\/\/github\.com\/[^ ]+\/errors\.md#(ze[0-9a-z]{5})$/.exec(e.message);
     assert.ok(m, e.message);
+    assert.match(e.message, knownProductionMessage(), 'the message tools/check-package.ts expects of the production files');
     assert.ok(e.message.includes(`/blob/v${manifest.version}/`));
     assert.equal(m![2], m![1].toLowerCase());
     assert.match(table.get(m![1])![0].template, /^\{0\}: \{1\} is \{2\}, not a finite number$/);
@@ -387,6 +388,12 @@ describe('the published build of the entries', () => {
       if (file.startsWith(`${DEV_DIST}/shaders/`) && js !== await readFile(join(result.outDir, file.replace(`${DEV_DIST}/`, `${DIST}/`)), 'utf8')) shaderComments++;
     }
     assert.ok(shaderComments > 0, 'the shader text of the development copy keeps its comments');
+  });
+
+  test('the development copy imports only itself, and nothing else imports it', async () => {
+    const files: Record<string, string> = {};
+    for (const file of result.files.filter(f => f.endsWith('.js'))) files[file] = await readFile(join(result.outDir, file), 'utf8');
+    assert.deepEqual(copyImportProblems(files), []);
   });
 
   test('the development entries throw EngineErrors with the text as written, of their own class', async () => {

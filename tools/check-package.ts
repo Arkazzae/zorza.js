@@ -8,6 +8,12 @@
 //              in it, every library .js has its .d.ts, every module of the
 //              development copy (dist/dev) has its production module, and the
 //              CLI is in it;
+//   copies     the modules of the development copy import only one another,
+//              and no other module imports one of them;
+//   conditions plain Node resolves every entry to the production files and
+//              `node --conditions=development` to the development copy, and a
+//              known error says its code, values and link under the first and
+//              its text as written under the second;
 //   types      tsc --noEmit on a file that imports every entry, with a strict
 //              consumer tsconfig (strict, noUncheckedIndexedAccess,
 //              exactOptionalPropertyTypes, noPropertyAccessFromIndexSignature,
@@ -26,7 +32,10 @@
 //   audio      the installed audio CLI generates a manifest and diagnoses missing FFmpeg;
 //   vite       a Vite build of a page that imports only createEngine, of one
 //              that imports only createEngine2D, and of one that imports only
-//              createOrbit, EngineError and vec3, with their sizes;
+//              createOrbit, EngineError and vec3, with their sizes; and two
+//              builds of a page that provokes the known error, one with the
+//              development condition set in resolve.conditions (it has the
+//              text and no code) and one without (the code and not the text);
 //   start      each backend's start in the createEngine build and in the
 //              createEngine2D build: the page's entry and the backend's dynamic
 //              entry with every chunk they import statically, minified and with
@@ -53,11 +62,13 @@
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
-import { DEV_DIST, DEVELOPMENT_CONDITION, DIST, PACKAGE_DIR, ROOT_FILES } from './build-package.ts';
+import { copyCrossing, DEV_DIST, DEVELOPMENT_CONDITION, DIST, PACKAGE_DIR, ROOT_FILES } from './build-package.ts';
+import { CODE_PATTERN, errorCode } from './error-codes.ts';
+import { findImports, parseSource } from './typescript-source.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** The versions CI checks with; --typescript and --vite override them. */
@@ -145,6 +156,91 @@ export function tarballProblems(
     } else if (!paths.includes(`${p.slice(0, -3)}.d.ts`)) {
       problems.push(`${p} has no .d.ts`);
     }
+  }
+  return problems;
+}
+
+/**
+ * Relative imports that cross between the development copy and the rest of the package, or name no module of it, in
+ * `files` (path in the package → JavaScript). Either crossing would let one app load both copies: two EngineError
+ * classes and two of every module's state.
+ */
+export function copyImportProblems(files: Readonly<Record<string, string>>): string[] {
+  const problems: string[] = [];
+  for (const [file, code] of Object.entries(files)) {
+    for (const { specifier } of findImports(parseSource(code))) {
+      if (!specifier.startsWith('./') && !specifier.startsWith('../')) continue;
+      const target = posix.join(posix.dirname(file), specifier);
+      const crossing = copyCrossing(file, target);
+      if (!Object.hasOwn(files, target)) problems.push(`${file}: '${specifier}' names no module of the package`);
+      else if (crossing !== null) problems.push(`${file}: '${specifier}' ${crossing}`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * The error the condition checks provoke, in an entry that needs no GPU: `sphere(Number.NaN)` of zorzajs/geometry
+ * (src/asset/primitives.ts). The development copy throws its text as written; the production files throw its code,
+ * its values and a link to docs/reference/errors.md.
+ */
+export const KNOWN_ERROR = {
+  entry: 'zorzajs/geometry',
+  call: 'sphere(Number.NaN)',
+  template: '{0}: {1} is {2}, not a finite number',
+  values: ['sphere', 'radius', 'NaN'],
+  text: 'sphere: radius is NaN, not a finite number',
+  /** The longest text of the template, which a bundle of the development copy holds and one of the production files does not. */
+  fragment: ', not a finite number',
+} as const;
+
+const knownCode = (): string => errorCode(KNOWN_ERROR.template);
+/** The production message of KNOWN_ERROR: its code, its values separated by `|`, and the link to its row. */
+export function knownProductionMessage(): RegExp {
+  const code = knownCode();
+  return new RegExp(`^${code} ${KNOWN_ERROR.values.join('\\|')} https://github\\.com/\\S+/docs/reference/errors\\.md#${code.toLowerCase()}$`);
+}
+
+/** What one Node run of the script conditionsCheck writes reports. `resolved` maps each entry to the path in the package it loads. */
+export interface ConditionRun {
+  resolved: Record<string, string>;
+  sameClass: boolean;
+  error: { message: string; engineError: boolean } | null;
+}
+
+/** What is wrong with a Node run with the development condition (`development`) or without it. */
+export function conditionProblems(run: ConditionRun, development: boolean): string[] {
+  const problems: string[] = [];
+  const entries = Object.entries(run.resolved);
+  if (entries.length === 0) problems.push('no entry was resolved');
+  for (const [specifier, path] of entries) {
+    const ok = development ? inDevelopmentCopy(path) : path.startsWith(`${DIST}/`) && !inDevelopmentCopy(path);
+    if (!ok) problems.push(`${specifier} loads ${path}, not ${development ? 'the development copy' : 'the production files'}`);
+  }
+  if (!run.sameClass) problems.push('zorzajs and zorzajs/core export different EngineError classes');
+  if (run.error === null) problems.push(`${KNOWN_ERROR.call} did not throw`);
+  else {
+    if (!run.error.engineError) problems.push(`${KNOWN_ERROR.call} threw something other than the EngineError of zorzajs and zorzajs/core`);
+    if (development && run.error.message !== KNOWN_ERROR.text) problems.push(`${KNOWN_ERROR.call} says "${run.error.message}", not "${KNOWN_ERROR.text}"`);
+    if (!development && !knownProductionMessage().test(run.error.message)) {
+      problems.push(`${KNOWN_ERROR.call} says "${run.error.message}", not ${knownCode()} with ${KNOWN_ERROR.values.join('|')} and the link`);
+    }
+  }
+  return problems;
+}
+
+/** What is wrong with the JavaScript of a bundle of the known error's page, built with the development condition or without it. */
+export function bundleProblems(js: string, development: boolean): string[] {
+  const problems: string[] = [];
+  const codes = [...new Set(js.match(CODE_PATTERN) ?? [])];
+  const hasText = js.includes(KNOWN_ERROR.fragment);
+  if (development) {
+    if (!hasText) problems.push(`the text "${KNOWN_ERROR.fragment}" is missing`);
+    if (codes.length > 0) problems.push(`it holds error codes (${codes.slice(0, 5).join(', ')}), so production modules are in it`);
+    if (js.includes('errors.md#')) problems.push('it holds the link of the production EngineError');
+  } else {
+    if (hasText) problems.push(`it holds the text "${KNOWN_ERROR.fragment}"`);
+    if (!codes.includes(knownCode())) problems.push(`the code ${knownCode()} is missing`);
   }
   return problems;
 }
@@ -504,6 +600,52 @@ function checkNode(consumer: string): Outcome {
   };
 }
 
+/** Every relative import of the installed JavaScript stays on its side of the development copy (copyImportProblems). */
+function checkCopies(installed: string): Outcome {
+  const files: Record<string, string> = {};
+  for (const path of listFiles(installed)) {
+    const file = relative(installed, path).split(sep).join('/');
+    if (file.endsWith('.js')) files[file] = readFileSync(path, 'utf8');
+  }
+  const development = Object.keys(files).filter(inDevelopmentCopy).length;
+  const problems = copyImportProblems(files);
+  return {
+    name: 'development copy', ok: problems.length === 0 && development > 0,
+    detail: problems.length > 0
+      ? problems.slice(0, 20).join('\n  ') + (problems.length > 20 ? `\n  … ${problems.length - 20} more` : '')
+      : `${development} modules under ${DEV_DIST}/ import only one another; the other ${Object.keys(files).length - development} import none of them`,
+  };
+}
+
+// Run twice in the consumer, with and without --conditions=development: where each entry resolves, whether the two
+// entries that export EngineError export one class, and what the known error says.
+const conditionsCheck = (entries: readonly string[]): string => `import { EngineError } from 'zorzajs';
+import { EngineError as CoreError } from 'zorzajs/core';
+import { ${KNOWN_ERROR.call.split('(')[0]} } from '${KNOWN_ERROR.entry}';
+const entries = ${JSON.stringify(entries)};
+const resolved = Object.fromEntries(entries.map(s => [s, decodeURIComponent(new URL(import.meta.resolve(s)).pathname).split('/node_modules/zorzajs/').pop()]));
+let error = null;
+try { ${KNOWN_ERROR.call}; } catch (e) { error = { message: String(e?.message), engineError: e instanceof EngineError && e instanceof CoreError }; }
+process.stdout.write(JSON.stringify({ resolved, sameClass: EngineError === CoreError, error }));
+`;
+
+function checkConditions(consumer: string): Outcome {
+  const manifest = JSON.parse(readFileSync(join(consumer, 'node_modules', 'zorzajs', 'package.json'), 'utf8')) as { name: string; exports: Record<string, unknown> };
+  const entries = Object.keys(manifest.exports).filter(p => p !== './package.json').map(p => manifest.name + p.slice(1));
+  writeFileSync(join(consumer, 'conditions-check.js'), conditionsCheck(entries));
+  const details: string[] = [];
+  const problems: string[] = [];
+  for (const development of [false, true]) {
+    const how = development ? `node --conditions=${DEVELOPMENT_CONDITION}` : 'node';
+    const r = run(process.execPath, [...development ? [`--conditions=${DEVELOPMENT_CONDITION}`] : [], 'conditions-check.js'], consumer);
+    if (r.status !== 0) { problems.push(`${how}: conditions-check.js failed:\n${r.stderr || r.stdout}`); continue; }
+    const out = JSON.parse(r.stdout) as ConditionRun;
+    problems.push(...conditionProblems(out, development).map(p => `${how}: ${p}`));
+    details.push(`${how}: ${entries.length} entries on ${development ? `${DEV_DIST}/` : `${DIST}/`}, ${KNOWN_ERROR.call} says "${out.error?.message}"`);
+  }
+  return { name: 'conditions', ok: problems.length === 0, detail: problems.length > 0 ? problems.join('\n  ') : details.join('; ') };
+}
+
 /** A quad, large enough for the packer to compress its vertex data. */
 function writeCliFixture(path: string): void {
   const coordinates = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0];
@@ -809,6 +951,40 @@ function checkStarts(project: string, version: string, starts: Partial<Record<St
   }));
 }
 
+// Vite selects the development copy when NODE_ENV is anything but production, so every build states it; the build with
+// the development condition gets it from its configuration alone.
+const VITE_ENV: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production' };
+const CONDITIONS_PAGE = `import { EngineError } from 'zorzajs';
+import { ${KNOWN_ERROR.call.split('(')[0]} } from '${KNOWN_ERROR.entry}';
+try { ${KNOWN_ERROR.call}; } catch (e) { console.log(e instanceof EngineError, e.message); }
+`;
+/** Vite's default client conditions with "development" in place of "development|production". */
+const DEVELOPMENT_VITE_CONFIG = `export default { resolve: { conditions: ['module', 'browser', '${DEVELOPMENT_CONDITION}'] } };\n`;
+
+/** Two Vite builds of the known error's page: with the development condition in resolve.conditions, and as Vite builds it. */
+function checkViteConditions(project: string, vite: string, version: string): Outcome[] {
+  const root = join(project, 'conditions');
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, 'index.html'), page('main.js'));
+  writeFileSync(join(root, 'main.js'), CONDITIONS_PAGE);
+  writeFileSync(join(project, 'development.config.js'), DEVELOPMENT_VITE_CONFIG);
+  return [false, true].map((development): Outcome => {
+    const name = `Vite ${version}, ${development ? `resolve.conditions ${DEVELOPMENT_CONDITION}` : 'default conditions'}`;
+    const outDir = join(project, 'out', development ? 'conditions-development' : 'conditions-default');
+    const config = development ? ['--config', join(project, 'development.config.js')] : [];
+    const r = run(process.execPath, [vite, 'build', root, ...config, '--outDir', outDir, '--emptyOutDir', '--logLevel', 'warn'], project, VITE_ENV);
+    if (r.status !== 0) return { name, ok: false, detail: `vite build failed:\n${r.stderr || r.stdout}` };
+    const scripts = existsSync(join(outDir, 'assets')) ? listFiles(join(outDir, 'assets')).filter(f => f.endsWith('.js')) : [];
+    const problems = scripts.length === 0 ? ['no script was built'] : bundleProblems(scripts.map(f => readFileSync(f, 'utf8')).join('\n'), development);
+    return {
+      name, ok: problems.length === 0,
+      detail: problems.length > 0 ? `${KNOWN_ERROR.call}: ${problems.join('; ')}` : development
+        ? `${KNOWN_ERROR.call}: the text "${KNOWN_ERROR.fragment}" and no error code`
+        : `${KNOWN_ERROR.call}: the code ${knownCode()} and not the text`,
+    };
+  });
+}
+
 function checkVite(tarball: string, temp: string, version: string, ratchet: StartRatchet): Outcome[] {
   const project = join(temp, 'vite');
   mkdirSync(project, { recursive: true });
@@ -827,7 +1003,7 @@ function checkVite(tarball: string, temp: string, version: string, ratchet: Star
     writeFileSync(join(root, 'index.html'), page('main.js'));
     writeFileSync(join(root, 'main.js'), main);
     const outDir = join(project, 'out', name);
-    const r = run(process.execPath, [vite, 'build', root, '--outDir', outDir, '--emptyOutDir', '--manifest', '--logLevel', 'warn'], project);
+    const r = run(process.execPath, [vite, 'build', root, '--outDir', outDir, '--emptyOutDir', '--manifest', '--logLevel', 'warn'], project, VITE_ENV);
     if (r.status !== 0) { outcomes.push({ name: `Vite ${version}, ${name}`, ok: false, detail: `${what}: vite build failed:\n${r.stderr || r.stdout}` }); continue; }
     const scripts = existsSync(join(outDir, 'assets')) ? listFiles(join(outDir, 'assets')).filter(f => f.endsWith('.js')) : [];
     let bytes = 0, gzip = 0;
@@ -844,6 +1020,7 @@ function checkVite(tarball: string, temp: string, version: string, ratchet: Star
       outcomes.push({ name: `Vite ${version}, ${startPage.label}`, ok: false, detail: (error as Error).message });
     }
   }
+  outcomes.push(...checkViteConditions(project, vite, version));
   outcomes.push(...checkStarts(project, version, starts, ratchet));
   return outcomes;
 }
@@ -894,7 +1071,9 @@ function main(): number {
     writeFileSync(join(consumer, 'package.json'), JSON.stringify({ name: 'zorza-package-check', version: '0.0.0', private: true, type: 'module' }));
     npm(['install', tarball], consumer);
     report(checkContents(info, join(consumer, 'node_modules', 'zorzajs')));
+    report(checkCopies(join(consumer, 'node_modules', 'zorzajs')));
     report(checkNode(consumer));
+    report(checkConditions(consumer));
     for (const o of checkCli(consumer, values['cli-node'])) report(o);
     for (const o of checkTypes(consumer, temp, values.typescript.split(',').map(v => v.trim()).filter(Boolean))) report(o);
     for (const o of checkVite(tarball, temp, values.vite, ratchet)) report(o);
