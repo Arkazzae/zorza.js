@@ -1,5 +1,5 @@
 // Stock WebGPU sprite shader. Optional shader composition loads with the variant renderer.
-export const QUAD_WGSL = /* wgsl */ `
+export const QUAD_WGSL: string = /* wgsl */ `
 @group(0) @binding(0) var<uniform> camera: vec4f;
 @group(0) @binding(1) var nearest: sampler;
 @group(1) @binding(0) var source: texture_2d<f32>;

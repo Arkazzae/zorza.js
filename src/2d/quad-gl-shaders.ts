@@ -1,5 +1,5 @@
 // Stock WebGL 2 sprite shaders. Optional shader composition loads with the variant renderer.
-export const QUAD_VERTEX = /* glsl */ `#version 300 es
+export const QUAD_VERTEX: string = /* glsl */ `#version 300 es
 layout(location = 0) in vec4 originAndX;
 layout(location = 1) in vec4 yAndUv;
 layout(location = 2) in vec2 uvSize;
@@ -19,7 +19,7 @@ void main() {
 }
 `;
 
-export const QUAD_FRAGMENT = /* glsl */ `#version 300 es
+export const QUAD_FRAGMENT: string = /* glsl */ `#version 300 es
 precision highp float;
 uniform highp sampler2D source;
 in vec2 uv;
