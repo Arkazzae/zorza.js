@@ -403,6 +403,10 @@ async function main(): Promise<number> {
     if (!result.error && exceptions.length) result.error = `${exceptions.length} uncaught exception(s)`;
     if (!result.error && result.console.errors.length) result.error = `${result.console.errors.length} console error(s)`;
     if (!result.error && result.gpuErrors.count) result.error = `${result.gpuErrors.count} GPU validation error(s)`;
+    if (result.error) {
+      const stderr = chrome?.stderr().trim();
+      if (stderr) process.stderr.write(stderr.slice(-6000) + '\n');
+    }
     result.ok = !result.error;
     if (machine) {
       await machine.finish(profile);

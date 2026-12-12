@@ -72,10 +72,15 @@ async function main(): Promise<void> {
         '--timeout', String(run.timeout), '--out', join(values.out, `${name}.png`)];
       if (run.params) args.push('--url-params', run.params);
       if (run.gi) args.push('--root', giRoot!, '--size', '384x288');
-      const result = failure ? null : spawnSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+      const webglFlags = process.env.GPU_PASS_CHROME_WEBGL_FLAGS;
+      const env = webglFlags !== undefined && run.backend === 'webgl2'
+        ? { ...process.env, CHROME_FLAGS: webglFlags }
+        : process.env;
+      const result = failure ? null : spawnSync(process.execPath, args, { cwd: ROOT, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
       writeFileSync(reportPath, result?.stdout || JSON.stringify({ ok: false, error: failure || (result?.stderr || result?.error?.message || 'no output').slice(0, 2000) }));
       const o = outcomeOf(run, reportPath, result?.status ?? null);
       outcomes.push(o);
+      if (!o.ok && result?.stderr) console.error(result.stderr.trimEnd());
       console.log(`${o.ok ? 'ok  ' : 'FAIL'} ${run.id} ${run.backend}${o.started ? ` (started ${o.started})` : ''}${o.checks ? ` checks ${o.checks}` : ''}${o.error ? ` — ${o.error}` : ''}`);
     }
   } finally {
