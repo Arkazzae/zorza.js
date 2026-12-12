@@ -201,7 +201,9 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'leaf',
 A definition is a whole vertex and fragment program (RFC 20, rung 2). It keeps the engine's instancing, batching, draw order, culling, lights, shadows and fog. A scene registers definitions in `SceneOptions.shaders`. A material names one in `MaterialDesc.shader`, with its values in `hookParams` and its textures in `hookTextures`:
 
 ```ts
-const glow = {
+import type { ShaderDesc } from 'zorzajs';
+
+const glow: ShaderDesc = {
   name: 'glow', maxDisplacement: 0, castShadows: true, compat: 'omit',
   params: { tint: 'vec3f' }, varyings: { height: 'f32' },
   wgsl: `fn vertex(v: MaterialVertexIn) -> MaterialVertexOut {
@@ -262,7 +264,9 @@ const dissolve = {
 A screen hook is WGSL the output pass runs for one scene, to distort, grade or recolour the frame (RFC 20, rung 1). It runs inside the pass's one full-screen draw, so it adds no pass. A scene enables it in `SceneOptions.screen`:
 
 ```ts
-const haze = {
+import type { ScreenHookDesc } from 'zorzajs';
+
+const haze: ScreenHookDesc = {
   name: 'haze',
   params: { strength: 'f32' },
   wgsl: `fn distort(c: ScreenHookIn) -> vec2f {

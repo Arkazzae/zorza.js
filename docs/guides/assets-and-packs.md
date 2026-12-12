@@ -158,7 +158,7 @@ function appendPack(into: Combined, from: PackContent) {
 The packer widens skinned bounds to hold every clip played alone. If IK, springs, or blended layers stretch limbs outside that box, pad `boundsMin`/`boundsMax` before `createScene`:
 
 ```ts
-const pad = (v: readonly [number, number, number], d: number): [number, number, number] => [v[0] + d, v[1] + d, v[2] + d];
+const pad = (v: ArrayLike<number>, d: number): [number, number, number] => [v[0]! + d, v[1]! + d, v[2]! + d];
 const meshes = content.meshes.map((m) =>
   m.layout !== 'skinned'
     ? m
