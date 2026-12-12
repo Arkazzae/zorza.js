@@ -83,14 +83,15 @@ export function wrapScene(
   let lightCulling: LightCulling = internal.clusters.mode;
   let linePicker: LinePicker | null = null;
   function volumeAt(index: number) {
-    const volumes = (st ?? destroyedScene('volume')).internal.volumes;
+    if (st === null) return;
+    const volumes = st.internal.volumes;
     const field = volumes?.fields[index];
     if (field === undefined || volumes === undefined) fail('volume index was not declared by this scene');
     return field;
   }
   function writeVolume(index: number, density: Uint8Array, region?: VolumeDensityRegion): void {
     const field = volumeAt(index);
-    st!.internal.volumes!.uploadBytes += field.density.write(density, region);
+    if (field !== undefined) st!.internal.volumes!.uploadBytes += field.density.write(density, region);
   }
   const scene: Scene = {
     get destroyed() { return st === null; },
@@ -122,8 +123,8 @@ export function wrapScene(
     },
     writeVolume,
     writeVolumeRegion: writeVolume,
-    setVolumePose(index, pose) { volumeAt(index).setPose(pose); },
-    setVolumeMedium(index, medium) { volumeAt(index).setMedium(medium); },
+    setVolumePose(index, pose) { volumeAt(index)?.setPose(pose); },
+    setVolumeMedium(index, medium) { volumeAt(index)?.setMedium(medium); },
     ambient: internal.ambient,
     particles: fx !== null ? fx.api : null,
     get instancesAlive() { return st !== null ? st.dyn.alive - st.dyn.reserved : 0; },

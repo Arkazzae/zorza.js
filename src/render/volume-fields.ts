@@ -69,8 +69,8 @@ export interface VolumeCapabilities {
 
 const ZERO = [0, 0, 0];
 
-function check3(a: ArrayLike<number>, lo: number, hi: number, strictLo = false): boolean {
-  if (a.length !== 3) return false;
+function check3(a: ArrayLike<number> | undefined, lo: number, hi: number, strictLo = false): boolean {
+  if (a?.length !== 3) return false;
   for (let i = 0; i < 3; i++) {
     if (!(Number.isFinite(Math.fround(a[i])) && a[i] <= hi && (strictLo ? Math.fround(a[i]) > lo : a[i] >= lo))) return false;
   }
@@ -133,6 +133,7 @@ export class VolumeField<Texture extends DensityWriter> {
   }
 
   setMedium(value: VolumeMedium): void {
+    if (value == null) fail('volume medium is required');
     const { scattering, extinction, anisotropy = 0, emission = ZERO } = value;
     if (!(check3(scattering, 0, 1) && check3(emission, 0, Infinity) && extinction >= 0
       && Number.isFinite(Math.fround(extinction)) && Math.abs(Math.fround(anisotropy)) < 1)) {
