@@ -1,6 +1,6 @@
 # 0.7.0 release status
 
-Updated 11 December 2026. Release work continues on branch `release/0.7.0`, which starts at `1cdbbf09` (equal to `dev` and `origin/dev` at that point). The package version is `0.7.0`, and the release candidate is frozen at `0d875ff3`: later commits change no file under `src` or `shaders` and not `package.json`. The Apple M5 on AC power decides every performance gate; h3 results are supplementary. [Release plan](plan-0.7.0.md) · [Performance gates](plan-0.7.0.md#performance-gates)
+Updated 12 December 2026. Release work continues on branch `release/0.7.0`, which starts at `1cdbbf09` (equal to `dev` and `origin/dev` at that point). The package version is `0.7.0`. `0d875ff3` is the last verified integration point: later commits change no file under `src` or `shaders` and not `package.json`. No release-machine row has been collected on it, so changing the engine there costs no evidence. The second review below found work that should land before the measurement window. The Apple M5 on AC power decides every performance gate; h3 results are supplementary. [Release plan](plan-0.7.0.md) · [Performance gates](plan-0.7.0.md#performance-gates)
 
 ## Verified at `0d875ff3`
 
@@ -12,15 +12,89 @@ All on the M5 with Chrome 158.
 - Parameter variants passed on both backends: `volume-check` at each tier, with TAA, `thin`, `shadow`, `locals`, `fade`, `glass`, `churn` and `allocations`, and with `sdr` on WebGL 2; `weather-map` with `exercise=1` in both projections and with `allocations=1`; `2d-worlds` with `fixture=1` and `exercise=1` in both worlds.
 - Twelve viewer frames without volumes (`glass`, `particles`, `compat`, `materials`, `post`, `fog`; both backends) were byte-identical to `b8b46c91`, the tree before the volume performance commits.
 - The installed diffuse GI room passed 13 of 13 checks on WebGPU, WebGL 2 and WebGL 2 without float colour targets.
-- No release-machine timing row has passed yet. The queue needs the unattended window in step 3.
+- No release-machine timing row has passed yet.
 
-## Path to the release
+## Second review, 12 December: what is not ready
 
-1. **Fix the defects found in the takeover review** (below). Each fix lands as its own commit with targeted tests. Done on `release/0.7.0`, except the two open rows.
-2. **Make the queue runnable.** Done. Progress was pinned to the checkout's HEAD, so a docs-only commit voided it; it is now pinned to hashes of the engine tree (`src`, `shaders`, `package.json`, `package-lock.json`) and of the harness files a row measures with. `--rows`, `--kinds` and `--ship-set` select rows, and `--keep-going` passes over a row the machine keeps too busy for. `bench/qualify-unattended.sh` refuses to start on battery and wraps the queue in `caffeinate` with a stop file. The quiet-machine limit stays 0.5 foreign CPU cores, defined once in `tools/bench/machine.ts`. On the M5, WindowServer and an open IDE alone use about 0.6 cores, which matches the 0.60–0.74-core rejections in every earlier attempt. Release timing therefore needs an unattended window: AC power, GUI apps closed, display asleep. Any change under `src` or `shaders` voids collected rows, so the candidate is frozen first.
-3. **Collect the ship set first.** That covers the 2D feature rows, stock 2D, safe area and stepper. Then collect the volume, 3D and GI rows in separate windows.
-4. **Apply each row's rule from the plan.** A row whose gate fails doesn't ship, and neither do the rows built on it. Record each hold with its measurement.
-5. **Release checks and publication.** Install the package, check the selected contents, update the guides and migration notes, then tag and publish. The owner approves the tag and the publish.
+Each finding names its evidence. "Measured" means on this tree on 12 December. "Diagnostic" means an earlier agent's run on h3 or the M5 without validated controls: a reading, never a gate verdict.
+
+### Gates
+
+- **No gate has a verdict.** No M5 row has been collected. None of the 41 ship-set rows has run through the queue on this tree.
+- **Several ship-set rows lose on today's evidence** (diagnostic):
+  - Chunked surfaces: both transport variants were slower than dirty Canvas2D in both h3 groups, and on WebGL 2 a full upload beat the chunked one in both groups. [Transport trial](../../bench/results/070-m9-surfaces/transport-trial.md)
+  - Capture and the minimap in the packaged Demo pilot, the feature's first intended user: painting got 0.30 ms faster, but the minimap refresh took 0.930 ms longer on WebGPU and 0.865 ms on WebGL 2, and PNG export 2.5 and 6.8 ms longer. [Demo adoption](../../bench/results/070-demo-adoption.md)
+  - Sprite hooks on CPU time against Canvas2D (0.619 against 0.428 ms, h3 WebGPU), and 2,000 debug segments on WebGL 2.
+  - Bloom is unresolved, and the 11 December fix changed its fixture (emission 1.2 → 4, an HDR threshold), so every earlier bloom figure describes a different effect.
+- **Volumes can't pass on both backends in this release.** WebGPU is at 3.47 against 3.15 ms. WebGL 2 measured about 6.3 ms after the first optimisation against 3.3 ms for ten slices (diagnostic), and two of the four optimisations are WebGPU-only.
+- **A finished queue isn't a set of verdicts.** The queue marks all 28 feature rows `review`: nothing applies each plan rule to its comparators. A row that crashes or fails a check stops the queue even with `--keep-going`; only a busy machine is passed over. [Audit](../../bench/qualification-070-audit.md)
+- **Zero allocations for the stepper and cameras isn't shown.** Heap samples land in `clampCamera` and the `fraction` getter, which fits number boxing, but the probe can't tell. [Allocation profiles](../../bench/results/070-m2-m8-allocations.md)
+- **Milestone 1's 3D comparison** (63 rows, about 11,900 launches) has not run.
+
+### Size
+
+The earlier statement that the start is below 0.6.0 holds for 3D only. For a 2D page that uses no new feature, the start doubled, and no ceiling guards it (measured: the same Vite 8.4.0 build of the published 0.6.0 and of this tree, entry plus the backend's chunks).
+
+| 2D start | 0.6.0 minified | 0.7.0 minified | 0.6.0 brotli | 0.7.0 brotli |
+| --- | ---: | ---: | ---: | ---: |
+| WebGL 2 | 28,205 B | 62,863 B | 10,286 B | 21,329 B |
+| WebGPU | 35,886 B | 68,897 B | 13,450 B | 24,050 B |
+
+Only bloom, sprite hooks and the backend load lazily. Colour maps, data formats, shapes, chunked surfaces, render targets and capture are in every start.
+
+### Confidence in the code
+
+- The 11 December fixes added 1,937 lines under `src` and `shaders` in 56 files, written by agents in one day. Each had one supervising read of its diff. Nobody has reviewed them independently.
+- Two volume performance commits (`c0397231`, `a94d4f3d`) exist on WebGPU only, so the two backends now sample depth differently in the march and the composite.
+- Still open from the first review: hand-written volume uniform layouts, and the `performance.now()` allocation exception.
+- The GI warm-up that primes the hit cache depends on how V8 optimises it.
+
+### Release checks not repeated on this tree
+
+- **Linux.** CI runs only for pushes and pull requests to `main` and `dev`, so none of these commits has run there, and h3 is unreachable.
+- **Safari, Firefox and the opaque-origin embed.** Their evidence is from earlier revisions, and the 2D creation path changed since (declarations, `scene.ready`).
+- **Parity with 0.6.0** on stock scenes, and the three examples from the installed tarball: earlier revisions only.
+
+### Documentation and API
+
+- The [API digest](../reference/api-digest.md) has none of the 0.7.0 names. The 2D guide changed by 39 lines for eight features, and safe areas, render targets, capture and chunked surfaces have reference text only. `examples/2d-worlds` has no README, which the plan asks for.
+- The package gained eight runtime exports and lost none (measured against the published 0.6.0): `Stepper`, `frameBounds`, `createAnchors`, `addWorldAnchor`, `removeAnchor`, `setAnchorPosition`, `projectAnchors2D` and `createDiffuseGi`. The new 2D options and scene methods have had no naming review, and a label can't change core 2D names later.
+- A release notes draft exists on an agent branch (`cabf25bf`). It is unreviewed, and its sizes and feature list will change.
+
+### Left unfinished by the previous coordination
+
+All of its engine code is on this branch, except the glass prepass prototype (`297fe783` on local `codex/glass-prepass-review`), which has a WebGL 2 lifecycle fault and stays on hold. What it left is evidence and decisions:
+
+- The bloom timing run on h3 stopped after three of nine groups.
+- The two GI allocation patches were adopted here and verified in Node. Their comparison in Chrome on both backends never ran. A first-frame prototype saved about 0.1 ms and was kept as evidence only.
+- The Demo adoption decision waits for paired M5 costs.
+- The external game pilot the owner ordered out of the repository is gone from the remote, which now has only `main` and `dev`. Four local branches (`codex/070-gi-alloc-h3`, `codex/070-gi-firstframe`, `codex/capture-h3`, `codex/strip-utf8-2626`) and a stale local tracking ref still carry it.
+- Five stopped M5 queues, all at 0 of 125 rows, and hand-over notes outside the repository under `~/.codex/visualizations/2026/12/11/`.
+
+## Proposed path to the release
+
+A proposal for the owner. The earlier path ran the ship set on the frozen tree; this one fixes what the review found first, because a 13-hour run on a tree that will change buys only a list of holds.
+
+1. **Probe on AC power.** One non-strict group for each ship-set row, about 250 launches. It shows which fixtures still run through the queue and gives a reading for every at-risk row.
+2. **Unfreeze and work in parallel.**
+   - Load 2D features by declaration, and add a 2D start to `tools/start-ceiling.json`. The target is the 0.6.0 figure for a page that declares nothing new. A held feature then costs nothing to a game that doesn't declare it.
+   - A timeboxed performance pass on the rows the probe shows losing: the chunked upload path, capture and minimap readback, sprite-hook CPU time, debug segments on WebGL 2. A row that still loses is held.
+   - An independent review of the 11 December fix delta, with confirmed defects fixed.
+   - Tooling outside the measured trees: a script that applies each plan rule to the queue's reports, checked against the existing h3 reports; an exact allocation probe for the stepper and cameras; and `--keep-going` passing over a row that errors, with the error recorded.
+3. **Verify and freeze again.** Suite, package with both ceilings, the GPU pass and variants, the GI room, then Safari, Firefox and the opaque embed.
+4. **Linux.** Push the branch and open the pull request to `main`, with the owner's approval, so CI runs before the measurement window.
+5. **The owner's unattended M5 window.** The ship set, then the six base volume rows and the GI rows for the record.
+6. **Verdicts and documentation.** Apply the rules with the script and record each hold. Update the digest, the guides, the `2d-worlds` README and the release notes with the measured results.
+7. **Merge, tag and publish**, each with the owner's approval. Milestone 1's 3D comparison follows the release unless the owner wants it in.
+
+The quiet-machine facts stand: the limit is 0.5 foreign CPU cores, WindowServer and an open IDE use about 0.6, so timing needs AC power, GUI apps closed and the display asleep. `bench/qualify-unattended.sh` runs the queue that way.
+
+Decisions the owner still has to take:
+
+- **What a hold means.** The plan says a failing feature doesn't ship. The labels in `b5a516b6` (volumes) and `332241ce` (GI) keep the code and mark the API; they are a proposal and revert cleanly.
+- **Quality or date.** This path adds work before the window.
+- **Local clean-up of the pilot's branches and the stale tracking ref.**
+- **Pushing `release/0.7.0`** and opening the pull request.
 
 ## Gate status before M5 qualification
 
@@ -85,4 +159,4 @@ These fixes change public API, output or error codes since `1cdbbf09`. [Error ta
 - Since `v0.6.0`, `bench/results` gained 468 tracked files (7.0 MiB and 131,000 lines). The index links 17 of its 33 top-level 0.7.0 reports. Superseded sets sit next to their replacements. Keep the linked reports and move raw captures out of the tree. Three tests read committed result files and need fixtures of their own first.
 - The A/A margin protocol exists in eight copies, launching and parsing pages in eight, and checkpoint and resume in five. One paired-lane runner would replace them.
 - `examples/` now mixes two user-facing examples with about eleven test fixtures.
-- Docs and results cite 60 commits that aren't in `dev`'s history; most of them live on `origin/codex/0.7.0-gi-validation`. Cite only revisions that `dev` contains.
+- Docs and results cite 60 commits that aren't in `dev`'s history. The branch they were built on is no longer on the remote. Cite only revisions that `dev` contains.
