@@ -28,17 +28,18 @@ Install the 0.7.0 version explicitly after publication. A dependency range start
 | If your game uses | What to check |
 | --- | --- |
 | Existing 2D sprites and lines | A scene without new declarations is ready immediately. |
-| New 2D features | Declare `bloom`, `spriteHooks` and `renderTargets` on the engine. Declare `colorMaps`, `blendModes`, `emission` and `shapeBatches` on the scene. Await `scene.ready` before the first render or capture. A WebGL 2 hook must leave `bloomEmission` free. |
-| Camera coordinates | Use CSS pixels for 2D padding and pointer positions. Use output pixels for the 3D safe rectangle and its padding. Recompute the rectangle after a layout change. |
-| An existing simulation clock | Pass elapsed seconds to `advance`. Use a fixed-step physics method inside the callback so only one clock accumulates elapsed time. |
+| New 2D features | Declare shared resources and programs (`bloom`, `spriteHooks` and `renderTargets`) on the engine. Each scene selects its own `colorMaps`, `blendModes`, `emission` and `shapeBatches`. Await `scene.ready` before the first render or capture. A WebGL 2 hook must leave `bloomEmission` free. |
+| Camera coordinates | `engine.fitCamera` uses the 2D viewport and takes padding in CSS pixels. `frameBounds` takes an explicit 3D view size and padding in output pixels. Set `camera.safeArea` in the same units. Recompute the rectangle when the layout changes. |
+| Labels in a 2D view | Import `projectAnchors2D` and the shared anchor table helpers from `zorzajs`. Both projections use the same table and DOM bindings. Keep the 2D renderer import in `zorzajs/2d`. |
+| An existing simulation clock | `Stepper` owns the accumulated time. Its `rate` is in steps per second. For a physics `timestep` in seconds use `rate = 1 / timestep`. Pass elapsed seconds to `advance` and call the fixed-step physics method in the callback. |
 | Physics snapshots and replays | Collision results can change. Record new reference runs before comparing hashes across versions. |
 | Error handling | Catch `EngineError` or `PackError` as appropriate. Production messages link to a versioned [error table](../reference/errors.md). A source file move preserves the code for an unchanged message. The table retains earlier anchors. |
 
 ## Features still under evaluation
 
-**Diffuse GI is experimental.** The [`zorzajs/gi` producer](../reference/api/gi.md) computes a bounded diffuse irradiance grid on the CPU. Upload updates to the scene on either backend. Compared with early development builds, the bounce now includes the dielectric diffuse weight. The producer accepts up to 4,096 probes and an update reports `probeCount`.
+**Diffuse GI is experimental.** The [`zorzajs/gi` producer](../reference/api/gi.md) computes a bounded diffuse irradiance grid on the CPU. Call `scene.updateIrradianceGrid` to copy a range of complete probes, including visibility when present, on either backend. Compared with early development builds, the bounce now includes the dielectric diffuse weight. The producer accepts up to 4,096 probes and an update reports `probeCount`.
 
-**Volumetric media are unqualified in 0.7.0.** The package includes density grids, shadows, local lights, glass interaction and volume packs. These APIs may change in a later minor version. A 0.6.0 reader cannot read a pack with the new volume section. See the [volume reference](../reference/api/engine-and-scene.md#volumetric-media) and [diagnostic measurements](../../bench/results/070-volume-diagnostics.md).
+**Volumetric media are unqualified in 0.7.0.** The package includes density grids, shadows, local lights, glass interaction and volume packs. Use `scene.writeVolume` to replace the density bytes and `scene.writeVolumeRegion` to write a box of texels. These APIs may change in a later minor version. A 0.6.0 reader cannot read a pack with the new volume section. See the [volume reference](../reference/api/engine-and-scene.md#volumetric-media) and [diagnostic measurements](../../bench/results/070-volume-diagnostics.md).
 
 ## Follow-up work
 
