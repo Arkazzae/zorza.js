@@ -191,13 +191,15 @@ const MOVER_SKINNED = 1, MOVER_STRETCH = 2, MOVER_MORPH = 4;
  * renderer.ts loadTaa, once this module is in.
  */
 export async function loadTaaFrame(r: Renderer, format: GPUTextureFormat): Promise<void> {
+  if (r.mem.released) return;
   const cache = r.cache;
   beginLoad(cache);
   try {
     const tf = await createTaaFrame(cache, r.mem, r.post.settings.taaBlend);
+    if (r.mem.released) return;
     await Promise.all([prepareTaaCopy(tf, format), createTaaMovers(tf, r.mem, r.forward)]);
     tf.settings = r.post.settings;
-    r.post.taa = tf;
+    if (!r.mem.released) r.post.taa = tf;
   } finally {
     endLoad(cache);
   }

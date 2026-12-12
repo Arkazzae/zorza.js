@@ -528,7 +528,9 @@ function groupState(set: MaterialSet, n: number): Pick<SceneEdits, 'groupUsers' 
  */
 export function loadTaa(r: Renderer, format: GPUTextureFormat): Promise<void> {
   return r.taaLoading ??= import('./taa-frame.ts').then((fns) => fns.loadTaaFrame(r, format))
-    .catch((error: unknown) => r.reportError(`engine.post.taa: could not load (${String(error)})`));
+    .catch((error: unknown) => {
+      if (!r.mem.released) r.reportError(`engine.post.taa: could not load (${String(error)})`);
+    });
 }
 
 export async function createRenderScene(r: Renderer, content: SceneContent, opts: SceneOptions = {}): Promise<RenderScene> {

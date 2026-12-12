@@ -373,17 +373,21 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     // (loadPost); the chain is allocated the first frame either is on.
     const canBloom = floatColor && knobs.bloomMips > 0, canDof = floatColor && knobs.depthOfField;
     const postFlags = GL_POST_FLAGS | (canBloom ? FLAG_BLOOM | FLAG_AUTO_EXPOSURE : 0) | (canDof ? FLAG_DOF : 0);
+    const LOAD_BLOOM = 1, LOAD_DOF = 2, LOAD_TAA = 4;
     let postLoading: Promise<void> = Promise.resolve();
-    let postFailed = false;
+    let postFailed = false, postQueued = 0;
     /**
      * Loads bloom (with auto exposure) and depth of field where asked for and drawable, and links their programs; one
      * load at a time, each once. A failure is reported once and leaves the effect off.
      */
     function loadPost(wantBloom: boolean, wantDof: boolean, wantTaa = false): Promise<void> {
-      const needBloom = wantBloom && canBloom && bloom === null, needDof = wantDof && canDof && dof === null;
-      const needTaa = wantTaa && floatColor && taa === null;
+      const needBloom = wantBloom && canBloom && (postQueued & LOAD_BLOOM) === 0;
+      const needDof = wantDof && canDof && (postQueued & LOAD_DOF) === 0;
+      const needTaa = wantTaa && floatColor && (postQueued & LOAD_TAA) === 0;
       if ((!needBloom && !needDof && !needTaa) || postFailed) return postLoading;
+      postQueued |= (needBloom ? LOAD_BLOOM : 0) | (needDof ? LOAD_DOF : 0) | (needTaa ? LOAD_TAA : 0);
       postLoading = postLoading.then(async () => {
+        if (postFailed) return;
         if (needBloom && bloomModule === null) bloomModule = await import('./bloom.ts');
         if (needDof && dofModule === null) dofModule = await import('./dof.ts');
         const taaModule = needTaa ? await import('./taa.ts') : null;
@@ -394,9 +398,11 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           // Its programs settle between tasks (gpu/gl.ts programsSettled): the renderer may be gone by then, and then
           // nothing is made (null).
           const made = await taaModule.createGlTaa(record, frameMem, post, programs, notify, () => released || record.lost);
-          if (made !== null) taa = made;
+          if (released || record.lost) made?.destroy(record.lost);
+          else taa = made;
         }
       }).catch((error: unknown) => {
+        if (released || record.lost) return;
         postFailed = true;
         notify(`engine.post: bloom, depth of field or TAA could not load (${error instanceof Error ? error.message : String(error)})`);
       });
