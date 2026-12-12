@@ -1084,7 +1084,14 @@ class Parser {
     if (ts === null || shapeOf(e.type) !== shapeOf(to)) return;
     e.type = to;
     switch (e.kind) {
-      case 'unary': this.settle(e.e, to); break;
+      case 'lit':
+        // WGSL refuses an abstract integer its concrete type cannot hold; only a literal negated at once may be i32's minimum.
+        if (s === 'aint' && ((ts === 'i32' && constInt(e)! > 2147483647) || (ts === 'u32' && constInt(e)! > 4294967295))) this.where.at(e.pos, `${e.text} does not fit ${ts}`);
+        break;
+      case 'unary':
+        if (e.op === '-' && ts === 'i32' && e.e.kind === 'lit' && scalarOf(e.e.type) === 'aint' && constInt(e.e) === 2147483648) e.e.type = to;
+        else this.settle(e.e, to);
+        break;
       case 'binary':
         if (e.op === '<<' || e.op === '>>') this.settle(e.l, to);
         else if (scalarOf(e.l.type) !== 'bool') { this.settle(e.l, withScalar(e.l.type, ts)); this.settle(e.r, withScalar(e.r.type, ts)); }
@@ -1129,16 +1136,21 @@ function literal(t: Token, where: Where): Expr {
   else if (v.endsWith('u')) s = 'u32';
   else if (v.endsWith('i')) s = 'i32';
   else s = /[.eE]/.test(v) ? 'afloat' : 'aint';
-  const n = Number(v.replace(/[fiu]$/, ''));
+  const n = literalValue(v);
   if (!Number.isFinite(n)) where.at(t.pos, `${v} is not a number`);
   if (s === 'i32' && (n > 2147483647)) where.at(t.pos, `${v} does not fit i32`);
   if (s === 'u32' && n > 4294967295) where.at(t.pos, `${v} does not fit u32`);
   return { kind: 'lit', pos: t.pos, text: v, type: scalar(s) };
 }
 
+/** The value of a number token: in a hex literal every digit counts (`f` is a digit) and only `i` or `u` is a suffix; in a decimal one `f`, `i` or `u` is. */
+export function literalValue(text: string): number {
+  return Number(/^0[xX]/.test(text) ? text.replace(/[iu]$/, '') : text.replace(/[fiu]$/, ''));
+}
+
 /** The value of an integer literal expression (with unary minus), else null. */
 export function constInt(e: Expr): number | null {
-  if (e.kind === 'lit' && /^(0[xX][0-9a-fA-F]+|\d+)[iu]?$/.test(e.text)) return Number(e.text.replace(/[iu]$/, ''));
+  if (e.kind === 'lit' && /^(0[xX][0-9a-fA-F]+|\d+)[iu]?$/.test(e.text)) return literalValue(e.text);
   if (e.kind === 'unary' && e.op === '-') { const v = constInt(e.e); return v === null ? null : -v; }
   if (e.kind === 'ident' && e.decl !== null && (e.decl.kind === 'const') && e.decl.init !== null) return constInt(e.decl.init);
   return null;

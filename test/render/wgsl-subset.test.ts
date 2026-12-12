@@ -5,7 +5,9 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
-import { hookGlsl } from '../../src/gpu/hooks/wgsl-glsl.ts';
+import { createRng } from '../../src/core/math/scalar.ts';
+import { GLSL_RESERVED } from '../../src/gpu/hooks/glsl-reserved.ts';
+import { hookGlsl, hookGlslNames } from '../../src/gpu/hooks/wgsl-glsl.ts';
 import { checkHook } from '../../src/gpu/hooks/wgsl-subset.ts';
 
 const ENV = `
@@ -43,6 +45,10 @@ test('each construct outside the RFC\'s subset is refused at its line and column
     ['fn f() -> f32 { return modf(1.5).fract; }', /modf returns a struct, which is not portable yet/],
     ['@vertex fn f() {}', /a hook function takes no @vertex/],
     ['enable f16;', /'enable' directives are not portable/],
+    ['fn f() -> i32 { let a: i32 = 2147483648; return a; }', /1:30: 2147483648 does not fit i32/],
+    ['fn f() -> i32 { let a = 2147483648; return a; }', /does not fit i32/],
+    ['fn f() -> i32 { return 3000000000; }', /does not fit i32/],
+    ['fn f() -> u32 { let a: u32 = 4294967296; return a; }', /1:30: 4294967296 does not fit u32/],
   ];
   for (const [src, want] of refused) assert.throws(() => check(src), want, src);
 });
@@ -115,4 +121,126 @@ fn f(x: f32) -> f32 { let gl_y = input(x); let a__b = gl_y; return a__b; }`);
 test('functions may call ones declared below them: prototypes come first', () => {
   const out = glsl('fn f() -> f32 { return g(2.0); }\nfn g(x: f32) -> f32 { return x * 2.0; }');
   assert.ok(out.indexOf('float g(float x);') < out.indexOf('float f()\n'));
+});
+
+const names = (body: string, reserved?: string[], environment = ENV) => {
+  const mod = check(`fn f() -> f32 {\n${body}\n}`, environment);
+  return { mod, ...hookGlslNames(mod, { reserved }) };
+};
+const declared = (text: string): string[] => [...text.matchAll(/^\s*(?:const )?(?:float|int|uint|bool) (\w+) =/gm)].map((m) => m[1]);
+
+test('hook names map to distinct GLSL names, never one with a double underscore', () => {
+  const same = (body: string, hook: string[], reserved?: string[]) => {
+    const { text, name } = names(body, reserved);
+    const out = hook.map((n) => name(n));
+    assert.equal(new Set(out).size, hook.length, `${body}: ${out}`);
+    for (const o of out) assert.doesNotMatch(o, /__/, o);
+    const decls = declared(text);
+    assert.equal(new Set(decls).size, decls.length, `${body}: declares ${decls}`);
+    return { text, out };
+  };
+  same('  let a__b = 1.0; let a_u_b = 2.0; return a__b + a_u_b;', ['a__b', 'a_u_b']);
+  same('  let a_u_b = 2.0; let a__b = 1.0; return a__b + a_u_b;', ['a__b', 'a_u_b']);
+  same('  let texture = 1.0; let texture_ = 2.0; return texture + texture_;', ['texture', 'texture_']);
+  same('  let texture_ = 2.0; let texture = 1.0; return texture + texture_;', ['texture', 'texture_']);
+  same('  let x_u_ = 1.0; let x__ = 2.0; return x_u_ + x__;', ['x_u_', 'x__']);
+  same('  let x__ = 2.0; let x_u_ = 1.0; return x_u_ + x__;', ['x_u_', 'x__']);
+  const r = same('  let foo_ = 1.0; return foo_;', ['foo_'], ['foo_']);
+  assert.match(r.text, /float foo_x = 1\.0;/);
+  const nested = same('  let texture = 1.0;\n  {\n    let texture_ = 2.0;\n    return texture + texture_;\n  }', ['texture', 'texture_']);
+  assert.match(nested.text, /float texture_ = 1\.0;/);
+  assert.match(nested.text, /float texture_x = 2\.0;/, 'the inner name does not shadow the outer one');
+});
+
+test('a hook name equal to an environment name keeps its spelling, a renamed one never takes an environment name', () => {
+  const shadow = names('  let scale = params.scale.x; let params = 2.0; return scale + params;');
+  assert.deepEqual(['params', 'scale'].map((n) => shadow.name(n)), ['params', 'scale']);
+  assert.match(shadow.text, /float params = 2\.0;/);
+  assert.match(shadow.text, /float scale = params\.scale\.x;/);
+  const env = `${ENV}\nstruct Held { input_: vec4f }\n@group(0) @binding(3) var<uniform> held: Held;`;
+  for (const body of ['let input = 1.0; let input_ = 2.0;', 'let input_ = 2.0; let input = 1.0;']) {
+    const { name, text } = names(`  ${body} return input + input_;`, undefined, env);
+    assert.equal(name('input_'), 'input_', 'unchanged: it shadows the field name');
+    assert.notEqual(name('input'), name('input_'));
+    assert.equal(name('input'), 'input_x', 'renamed: not an environment name');
+    const decls = declared(text);
+    assert.equal(new Set(decls).size, decls.length, `declares ${decls}`);
+  }
+});
+
+test('hook names that collide with nothing keep the spelling they had', () => {
+  const { name } = names('  let a__b = 1.0; let gl_y = 2.0; let input = 3.0; let plain = 4.0; return a__b + gl_y + input + plain;');
+  assert.deepEqual(['a__b', 'gl_y', 'input', 'plain'].map((n) => name(n)), ['a_u_b', 'wgl_y', 'input_', 'plain']);
+});
+
+test('random hook names: distinct, valid and stable in one module', () => {
+  const rng = createRng(20261212);
+  const pick = <T>(a: readonly T[]): T => a[Math.floor(rng() * a.length)];
+  const heads = ['a', 'b', 'u', 'x', 'texture', 'input', 'half', 'gl_', 'wgsl_', 'mix', '_a', 'params', 'scale', 'tex', 'samp'];
+  const pieces = [...heads, '_', '__', '0', '1', '9'];
+  const reservedPool = ['texture_', 'a_', 'x_u_', 'a_u_b', 'input_', 'u_', 'b_x', 'x_', 'wgl_a', 'mix_', 'a_u_', 'ux'];
+  let hooks = 0, names2 = 0;
+  for (let k = 0; k < 500; k++) {
+    const count = 2 + Math.floor(rng() * 7), picked = new Set<string>();
+    for (let tries = 0; picked.size < count && tries < 200; tries++) {
+      let n = pick(heads);
+      for (let p = Math.floor(rng() * 4); p > 0; p--) n += pick(pieces);
+      picked.add(n);
+    }
+    const reserved = reservedPool.filter(() => rng() < 0.4);
+    const list = [...picked];
+    let mod;
+    try { mod = check(`fn f() -> f32 {\n${list.map((n, i) => `  let ${n} = ${i}.0;`).join('\n')}\n  return ${list.join(' + ')};\n}`); } catch { continue; }
+    hooks++;
+    const { text, name } = hookGlslNames(mod, { reserved });
+    const out = list.map((n) => name(n));
+    names2 += out.length;
+    assert.equal(new Set(out).size, out.length, `${list} -> ${out}`);
+    for (let i = 0; i < out.length; i++) {
+      const o = out[i];
+      assert.doesNotMatch(o, /__/, `${list[i]} -> ${o}`);
+      assert.ok(!o.startsWith('gl_') && !o.startsWith('wgsl_') && !GLSL_RESERVED.has(o) && !reserved.includes(o), `${list[i]} -> ${o}`);
+      assert.equal(name(list[i]), o, 'the same hook name maps the same way');
+    }
+    assert.deepEqual(declared(text), out, 'each local is declared once, as mapped');
+  }
+  assert.ok(hooks > 150 && names2 > 500, `${hooks} hooks, ${names2} names`);
+});
+
+test('an abstract integer literal must fit the type it ends up as', () => {
+  for (const [src, want] of [
+    ['let a: i32 = -2147483648;', /int a = \(-2147483647 - 1\);/],
+    ['let a = -2147483648;', /int a = \(-2147483647 - 1\);/],
+    ['let a: i32 = -0x80000000;', /int a = \(-2147483647 - 1\);/],
+    ['let a: i32 = 2147483647;', /int a = 2147483647;/],
+    ['let a = -2147483647;', /int a = \(-2147483647\);/],
+    ['let a = 2147483647;', /int a = 2147483647;/],
+    ['let a: u32 = 4294967295;', /uint a = 4294967295u;/],
+    ['let a = 4294967295u;', /uint a = 4294967295u;/],
+  ] as [string, RegExp][]) {
+    const out = glsl(`fn f() { ${src} }`);
+    assert.match(out, want, src);
+    assert.doesNotMatch(out, /\(-\(-/, src);
+  }
+  for (const src of ['let a = 2147483648u; let b: i32 = 2147483648;', 'let a = 2147483648;', 'let a: i32 = 4294967296;'])
+    assert.throws(() => check(`fn f() { ${src} }`), /does not fit i32/, src);
+  assert.throws(() => check('fn f() { let a: u32 = 4294967296; }'), /does not fit u32/);
+});
+
+test('a hex literal is all of its digits: only i or u is a suffix there', () => {
+  const emits = (decl: string): string => glsl(`fn f() { ${decl} }`);
+  for (const [src, want] of [
+    ['let a: i32 = 0xff;', /int a = 255;/], ['let a: u32 = 0xff;', /uint a = 255u;/], ['let a: f32 = 0xff;', /float a = 255\.0;/],
+    ['let a: i32 = 0x1f;', /int a = 31;/], ['let a = 0x1f;', /int a = 31;/],
+    ['let a: i32 = 0xFF;', /int a = 255;/], ['let a = 0xffu;', /uint a = 255u;/], ['let a = 0xffi;', /int a = 255;/], ['let a: i32 = 0x10;', /int a = 16;/],
+    ['let a: i32 = 0x7fffffff;', /int a = 2147483647;/],
+    ['let a: u32 = 0x80000000;', /uint a = 2147483648u;/], ['let a: u32 = 0xffffffff;', /uint a = 4294967295u;/],
+    ['let a: i32 = -0x80000000;', /int a = \(-2147483647 - 1\);/],
+  ] as [string, RegExp][]) assert.match(emits(src), want, src);
+  for (const [src, want] of [
+    ['let a: i32 = 0x80000000;', /does not fit i32/], ['let a: i32 = 0xffffffff;', /does not fit i32/], ['let a: u32 = 0x100000000;', /does not fit u32/],
+  ] as [string, RegExp][]) assert.throws(() => check(`fn f() { ${src} }`), want, src);
+  assert.match(glsl('fn f(x: u32) -> u32 { return x & 0xff; }'), /x & 255u/);
+  assert.match(glsl('fn f(x: i32) -> i32 { return x & 0xff; }'), /x & 255\)/);
+  assert.throws(() => check('fn f() { let a = 0x1p4; }'));
 });
