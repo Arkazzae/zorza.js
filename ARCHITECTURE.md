@@ -45,7 +45,8 @@ src/
   render/    forward PBR, shadows, clustering, ambient light and environments, post-processing and TAA, dynamic draws,
              fog, shader hooks, lines, impostors, camera views, the scene-edit backend, volumetric media, the irradiance
              grid, stats; gl/ the WebGL 2 renderer
-  scene/     camera and safe-area framing, orbit and follow cameras, view lists, instance lifecycle flush, attachments,
+  scene-contract/   camera, views, shared scene content and edit records, geometry feature bits
+  scene/     safe-area framing, orbit and follow cameras, instance lifecycle flush, attachments,
              picking, LOD, body bindings, scene edits (RFC 22), world streaming (RFC 24)
   anim/      skeletons, clips, layered state graphs, IK, look-at, springs, clip compression, material tracks
   asset/     ZRZ1 pack format and reader, vertex streams, RGBE images; mesh builder, primitives, outlines, curves and
@@ -65,11 +66,11 @@ tools/       Node CLI tools (`build`, `serve`, `shot`, `gpu-pass`, `pack`, `benc
 examples/    browser test pages and examples; test/ unit tests; bench/ cross-engine benchmarks
 ```
 
-The main dependency chain is `core` ← `gpu` ← `render` ← `engine`. Scene code sits above the renderer. It uses the dynamic set and transform layout for lifecycle updates, attachments and edits. The lifecycle flush also reads the mesh arena type. Scene edits and the world streamer use the renderer's content types. Shader modules sit below their consumers, including the mip generator in `gpu`, particles and 2D bloom.
+The main dependency chain is `core` ← `gpu` ← `render` ← `engine`. Scene code uses the renderer's dynamic set for lifecycle updates, attachments and edits. The renderer and scene code share camera, view, content and edit records through `scene-contract`. It depends on `core` at runtime and imports texture level types from `gpu`. Geometry feature bits come from the same module on both sides.
 
-Run `node tools/check-architecture.ts --exceptions` for the current list of permitted imports. Four of the eleven recorded exceptions cross the dependency chain in reverse. The renderer reads camera and view records, the backend accepts scene edit plans through a type import, and shaders use the renderer's declaration tables. The other seven cover the mip shader, four scene dependencies on renderer records and the camera types used in picking and particles.
+Run `node tools/check-architecture.ts --exceptions` to list imports outside that chain. The mip generator in `gpu` imports the mip shader. Shader modules import the renderer's declaration tables.
 
-Standalone subsystems depend on `core`, and may use `gpu` for uploads, which none of them does yet. `physics`, `physics2d`, `gi`, and `ui` import `core` alone, and `audio` imports no other module. Beyond `core`, `input` reads the camera record through `import type` only (picking), `asset` reads the renderer's content records (`src/render/content-types.ts`) the same way, and `anim` reads `asset` the same way, except that the clip compressor imports the pack format's quantisers. `anim`, `physics`, `physics2d`, `audio`, `input`, `asset`, `geometry`, `gi`, and `core` all run without the renderer.
+Physics, 2D physics, GI and HTML anchors depend on `core`. Audio has no imports from other subsystems. Picking and particles use the shared camera type. Asset builders import shared content types from `src/scene-contract/content-types.ts`. Animation reads asset types and uses the pack format's quantisers for offline compression. Animation, physics, audio, input, assets, geometry, GI and core run without the renderer.
 
 Both factories choose a backend once, at creation (`backend: 'auto' | 'webgpu' | 'webgl2'`), and load that backend's renderer by dynamic import. Package entries and the WebGL 2 renderers (`src/render/gl/`, `shaders/gl/`, `src/2d/webgl2.ts`) load no WGSL module through static imports (checked), so what both 3D renderers share (feature words and variant numbers, the dynamic set, scene records) lives in modules without WGSL. The opt-in subsystems the check lists stay out of each backend's start and arrive by dynamic import once a scene or engine declares them (checked): in 3D, among others, particles, hooks, scene edits, camera views, lines, impostors, volumes, the irradiance grid and WebGL 2's post effects; in 2D, bloom and sprite hooks.
 

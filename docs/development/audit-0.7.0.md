@@ -5,7 +5,7 @@ Four read-only audits (engine source, tests and CI, measurement tooling and proc
 How to read it:
 
 - **When** says whether the item is fixed before the 0.7.0 tag or after the release. "Before" items are cheap now and permanent later (public names, error codes), or they are defects.
-- The previous round of work stopped at `755da126`. **State** is `open` when the work needs an owner, `paused` when a patch or probe awaits review, `fixed <commit>` when a fix has landed here, and `verified <commit>` when a missing check has passed. Source structure items S1–S9 are open.
+- The previous round of work stopped at `755da126`. **State** is `open` when the work needs an owner, `paused` when a patch or probe awaits review, `fixed <commit>` when a fix has landed here, and `verified <commit>` when a missing check has passed. Source structure items record their disposition in the last column.
 - A finding marked *plausible* was derived by reading and has no failing run yet.
 
 ## Defects in the code
@@ -32,7 +32,7 @@ Confirmed ones have a failing run on the fake devices or in Node.
 | D16 | 2D WebGL 2: between `isContextLost()` turning true and the event, `ready` can resolve with a dead program. | `src/2d/gl.ts:238`, `:292` | Before | fixed `94149240` |
 | D17 | *Plausible.* 2D HDR bloom: the threshold runs after the half-resolution filter, so a one-texel emitter needs radiance above 4 to bloom. | `src/2d/bloom-webgpu-shaders.ts:15-26` | Before | fixed `e604e292` |
 | D18 | *Plausible.* Volumes at MSAA silhouettes: sample 0 replaces the nearest depth and leaves a one-pixel fringe (`c0397231`, `a94d4f3d`). | `shaders/volume.wgsl.ts`, `sceneDepth` | After | open |
-| D19 | *Plausible.* WebGL 2 passes six doubles to `prepareDynamic` and recomputes `sceneToDisplay` each fog frame, both boxed per frame unless V8 inlines them. | `src/render/gl/renderer.ts:952`, `:1052` | Before | paused |
+| D19 | *Plausible.* WebGL 2 passes six doubles to `prepareDynamic` and recomputes `sceneToDisplay` each fog frame, both boxed per frame unless V8 inlines them. | `src/render/gl/renderer.ts:952`, `:1052` | Before | fixed `8a420d92` |
 
 A hunt over the engine's lifecycle and wrong use added these, each with a failing test on the fake devices:
 
@@ -102,13 +102,13 @@ Names and error codes are permanent once tagged, so the first five are before th
 | --- | --- | --- | --- |
 | A1 | Error codes hash the file path with the message, so moving a message renames its code: 22 of the 27 codes that vanished since 0.6.0 have identical text. The package links to `blob/main`, which will lose those anchors. Values print joined by spaces without the message. `errors.md` is linked from no user page. Its line column changes in a fifth of all engine commits. | Before | fixed `79498932` |
 | A2 | The 0.7.0 names disagree with 3D and with each other: `frameBounds` against `fitCamera` (different padding units), 2D features declared at two levels, anchors for 2D exported from the 3D entry, `Stepper` as a class with a rate in Hz beside `timestep` in seconds, `updateIrradianceGrid` beside `writeVolume`. | Before | open |
-| A3 | `Camera2D.setScreenOrigin` is marked internal but ships in the declarations; there is no `stripInternal`. 57 types used in public signatures cannot be imported. `checkBackendSupport` and the `Backend` types come only from `zorzajs/2d`. | Before | open |
-| A4 | Two stability labels in prose only ("experimental", "not qualified"), no `@experimental` tag, none in the digest or the index. | Before | open |
+| A3 | `Camera2D.setScreenOrigin` is marked internal but ships in the declarations; there is no `stripInternal`. 57 types used in public signatures cannot be imported. `checkBackendSupport` and the `Backend` types come only from `zorzajs/2d`. | Before | fixed `60e65d81` |
+| A4 | Two stability labels in prose only ("experimental", "not qualified"), no `@experimental` tag, none in the digest or the index. | Before | fixed `c972f53d` |
 | A5 | The API digest names 24% of runtime exports and none of the 0.7.0 additions; the reference pages name 50%. `compressClip` is documented and not exported. Nothing tests the coverage. | Before | open |
 | A6 | Stale statements: "arrive in 0.6.0" (`guides/custom-meshes.md:73`), "off by default in 0.6.0", RFC 22 and 24 as planned, `start/requirements.md` written as branch notes, README sizes from before 0.6.0 and no mention of WebGL 2. | Before | fixed `379d1143` |
 | A7 | The [2D worlds guide](../../examples/2d-worlds/README.md) now explains the controls and checks. Separate the 33 check fixtures from the 13 demos after release. | Before (README), after (move) | fixed `5f7cdbd0` for the guide |
 | A8 | The public surface has no boundary: `export *` in `anim` leaks 49 helpers, `input` exports 130 undocumented constants, `World` and `AudioEngine` expose internals. | After | open |
-| A9 | Promised for 0.7.0 and not done or recorded: the ray-query traversal, "at most 10 start files under esbuild". | Before (notes) | open |
+| A9 | Promised for 0.7.0 and not done or recorded: the ray-query traversal, "at most 10 start files under esbuild". | Before (notes) | recorded in [release notes](release-notes-0.7.0.md#follow-up-work) |
 | A10 | Older 3D and 2D splits (`fixedStep` against `stepFixed`, `addCollider` against `createCollider`, silent against throwing dead handles). Add aliases in 0.8.0. | After | open |
 
 ## Tests and CI
@@ -148,7 +148,7 @@ These cost every future change. Sizes are estimates from the audit.
 | S1 | The two 3D renderers are kept in step by hand: `renderFrame` twice, the scene build twice with the same 29 checks, edit refusals in three wordings, 126 shader functions in both languages, 223 comments that point at the twin. Fixes have had to be repeated (`b38b780f`, `704e7c62`, `23e47ec2`). | One frame plan, one `writeFrameUniforms`, one scene plan, one `edit-checks`, with no device and no WGSL import. 5 to 8 days. | After |
 | S2 | Shader variants are made by editing text at anchors through eight helpers; 20 call sites do not check how many times the anchor occurs. The same bug was fixed twice on 11 December. | One count-checked helper and a checker rule against `.replace(` on shader text, proved by a snapshot of every variant. 1 day. | Before |
 | S3 | Scene edits copy the mesh arena by lists of field names through `as unknown as Record`; a new per-mesh array would silently not survive an edit. | `satisfies readonly (keyof MeshArena)[]` and an exhaustiveness type. 2 hours. | Before |
-| S4 | `scene` and `render` import each other; `scene/edit-ledger.ts` redeclares `FEATURE_*` names with other values than `materials.ts`. | Move `camera.ts`, `views.ts`, `content-types.ts` and the edit-plan types to a neutral module. Removes seven exceptions. 1 to 2 days, after A1 so codes survive the move. | Before |
+| S4 | The scene and renderer shared camera and edit records through circular imports. | The `scene-contract` module owns the shared records and geometry feature bits. The architecture checker reports two exceptions, down from eleven. | Before · fixed `c6a72a61` |
 | S5 | The material feature word has one bit left; the sort key is full; WebGL 2 forward-mode bits are bare literals. | Name the bits now (1 hour); widen the word before the next feature (3 to 5 days). | Before (names) |
 | S6 | `createGlBackend` is one 1,182-line closure over about 40 nullable variables; camera views swap nine of them in and out. | Record plus module functions, as the WebGPU renderer is. 3 to 5 days. | After |
 | S7 | Unwired or superseded code: SSR (787 lines, called by neither renderer), the old `src/scene/instance-fields.ts` (223 lines, tests only), 16 unused exports, reserved `probeGrid` frame fields. | Delete the old module; decide on SSR. 2 hours. | Before |
