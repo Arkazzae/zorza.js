@@ -2,10 +2,7 @@ import { fail } from '../core/assert.ts';
 import { handleSplit, nextGeneration } from '../core/handle.ts';
 import { acquire, createIndexPool, release as freeSlot, type IndexPool } from '../core/pool.ts';
 import { releaseScope, type GpuMemory } from '../gpu/resources.ts';
-import {
-  createSpriteHookRecord, setSpriteHookParam, type SpriteHookBackend, type SpriteHookBinding2D, type SpriteHookDef2D,
-  type SpriteHookRecord,
-} from './sprite-hook-record.ts';
+import type { SceneHooks2D, SpriteHookBackend, SpriteHookBinding2D, SpriteHookRecord } from './sprite-hook-record.ts';
 import {
   createColorMapRecord, setColorMapRange, type ColorMap2D, type ColorMapBackend, type ColorMapRecord,
 } from './color-map.ts';
@@ -226,7 +223,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   readonly #blendModes: number;
   readonly #mapFormats: readonly TextureFormat2D[];
   readonly #effectBackend?: EffectBackend<R>;
-  readonly #hookDefinitions?: ReadonlyMap<string, SpriteHookDef2D>;
+  readonly #hooks?: SceneHooks2D;
   #effects: (RetainedEffect<R> | null)[] | null = null;
   #effectCache?: WeakMap<EffectDefinition, WeakMap<R, RetainedEffect<R>>>;
   readonly #blends: Uint8Array | null;
@@ -247,7 +244,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     mem: GpuMemory, buffer: B, clear: ClearColor2D, spriteCapacity: number, lineCapacity: number,
     textureLookup: ReadonlyMap<Texture2D, R>, white: R, onDestroy: (scene: DrawScene<R, B>) => void,
     blendModes = 1, emissionBuffer: B | null = null, shapeStream: ShapeStream2D<B> | null = null,
-    effectBackend?: EffectBackend<R>, hookDefinitions?: ReadonlyMap<string, SpriteHookDef2D>,
+    effectBackend?: EffectBackend<R>, hooks?: SceneHooks2D,
     mapFormats: readonly TextureFormat2D[] = NO_FORMATS,
   ) {
     const capacity = spriteCapacity + lineCapacity;
@@ -267,7 +264,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.uploadEmission = emissionBuffer === null ? null : new Float32Array(capacity);
     this.#blendModes = blendModes;
     this.#effectBackend = effectBackend;
-    this.#hookDefinitions = hookDefinitions;
+    this.#hooks = hooks;
     this.#blends = blendModes === 1 ? null : new Uint8Array(capacity);
     this.#emissions = emissionBuffer === null ? null : new Float32Array(capacity);
     this.#sortedShapes = shapeStream
@@ -438,7 +435,10 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
         effect.palette.users++;
         if (effect.emission) effect.emission.users++;
       } else {
-        effect = createSpriteHookRecord(definition, texture, this.#hookDefinitions, this.#textureLookup);
+        // An engine that declared no hooks did not load their records.
+        const hooks = this.#hooks;
+        if (!hooks) fail(`2D sprite hook: unknown hook '${definition.name}'`);
+        effect = hooks.createRecord(definition, texture, hooks.definitions, this.#textureLookup);
         this.#effectBackend?.prepareSpriteHook(this.mem, effect);
         for (let i = 1; i < effect.textures.length; i++) effect.textures[i].users++;
       }
@@ -517,7 +517,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   setSpriteHookParam(handle: number, name: string, x: number, y?: number, z?: number, w?: number): void {
     const effect = this.#effectOf(handle);
     if (effect?.kind !== 'hook') fail('2D sprite: expected a sprite drawn through a hook');
-    setSpriteHookParam(effect, name, x, y, z, w);
+    this.#hooks!.setParam(effect, name, x, y, z, w);
     this.#effectBackend?.writeSpriteHook(effect);
   }
 

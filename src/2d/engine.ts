@@ -9,7 +9,7 @@ import { Camera2D, checkBounds, clampOrigin, constrainOrigin, finite32, screenOf
 import {
   checkTexturePixelLayout, checkTexturePixels, textureFormatInfo, textureFormats2D, type TextureFormat2D,
 } from './texture-formats.ts';
-import type { SpriteHookDef2D, SpriteHookDesc2D } from './sprite-hook-record.ts';
+import type { SceneHooks2D, SpriteHookDesc2D } from './sprite-hook-record.ts';
 import type { Renderer2D, RendererOptions2D } from './renderer.ts';
 import { bloomConfig, checkBloomControls, type BloomMode2D, type BloomOptions2D } from './bloom-options.ts';
 import { buildChunkedSurface, type ChunkedSurface2D, type ChunkedSurfaceOptions2D } from './chunked-surface.ts';
@@ -123,8 +123,10 @@ function checkPixelRegion(texture: Texture2D, x: number, y: number, width: numbe
 
 export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions2D = {}): Promise<Engine2D> {
   const declarations = options.spriteHooks;
-  const definitions = declarations === undefined || (Array.isArray(declarations) && declarations.length === 0)
-    ? undefined : (await import('./sprite-hooks.ts')).checkSpriteHooks(declarations);
+  const hookChecks = declarations === undefined || (Array.isArray(declarations) && declarations.length === 0)
+    ? undefined : await import('./sprite-hooks.ts');
+  const definitions = hookChecks?.checkSpriteHooks(declarations!);
+  const hooks = definitions && hookChecks!.sceneHooks(definitions);
   const renderTargets = options.renderTargets ?? false;
   if (typeof renderTargets !== 'boolean') fail('2D engine: renderTargets must be a boolean');
   const rendererOptions: RendererOptions2D = {
@@ -139,10 +141,10 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
   try {
     if (opened.gpu) {
       return engineOn(canvas, await (await import('./webgpu.ts')).createWebGPURenderer2D(opened.gpu, rendererOptions), opened.skipped,
-        renderTargets, definitions);
+        renderTargets, hooks);
     }
     return engineOn(canvas, await (await import('./webgl2.ts')).createWebGL2Renderer2D(opened.gl, rendererOptions), opened.skipped,
-      renderTargets, definitions);
+      renderTargets, hooks);
   } catch (error) {
     // gpu.ts is loaded: it started the device.
     if (opened.gpu) (await import('../gpu/gpu.ts')).destroyGpu(opened.gpu);
@@ -153,7 +155,7 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
 
 function engineOn<R extends TextureRecord, B>(
   canvas: HTMLCanvasElement | OffscreenCanvas, renderer: Renderer2D<R, B>, skipped: readonly BackendFailure[],
-  renderTargets: boolean, definitions?: ReadonlyMap<string, SpriteHookDef2D>,
+  renderTargets: boolean, hooks?: SceneHooks2D,
 ): Engine2D {
   const mem = renderer.mem, limit = renderer.maxTextureSize, canvasLimit = renderer.maxCanvasSize;
   const scenes = new Set<DrawScene<R, B>>();
@@ -303,7 +305,7 @@ function engineOn<R extends TextureRecord, B>(
         const buffer = renderer.createQuadBuffer(sceneMem, Math.max(4, capacity * QUAD_BYTES));
         const emissionBuffer = emission && capacity ? renderer.createQuadBuffer(sceneMem, capacity * 4) : null;
         const scene = new DrawScene(sceneMem, buffer, { r, g, b, a: 1 }, spriteCapacity, lineCapacity, textures, renderer.white, onDestroy,
-          blendMask, emissionBuffer, shapeStream, renderer, definitions, maps ? Object.freeze(colorMaps!.slice()) : undefined);
+          blendMask, emissionBuffer, shapeStream, renderer, hooks, maps ? Object.freeze(colorMaps!.slice()) : undefined);
         // Last, so a failed check above leaves no compilation behind. A scene that declares nothing new is ready now.
         if (blendMask !== 1 || emission || shapeBlendMask || maps) {
           scene.compileWith(renderer.prepareStyles({ blends: blendMask, emission, shapeBlends: shapeBlendMask, maps }));

@@ -227,6 +227,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/2d/bloom-webgpu.ts', why: 'WebGPU 2D bloom, loaded at engine creation when requested' },
   { path: 'src/2d/bloom-gl.ts', why: 'WebGL 2 2D bloom, loaded at engine creation when requested' },
   { path: 'src/2d/sprite-hooks.ts', why: 'portable sprite hook registration (RFC 20)' },
+  { path: 'src/2d/sprite-hook-record.ts', why: 'portable sprite hook records and parameters (RFC 20)' },
   { path: 'src/2d/sprite-hook-glsl.ts', why: 'portable sprite hook translation on WebGL 2' },
   { path: 'src/2d/sprite-hook-webgpu.ts', why: 'portable sprite hook bindings on WebGPU' },
   // The 3D renderers time every frame they are asked to; a 2D engine loads its timer only when it samples GPU time.

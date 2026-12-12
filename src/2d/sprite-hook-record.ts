@@ -51,6 +51,13 @@ export interface SpriteHookRecord<R extends TextureRecord> {
   readonly words: Float32Array<ArrayBuffer>;
 }
 
+/** What a scene draws hooks with: an engine that declared hooks loads this module and hands its definitions over. */
+export interface SceneHooks2D {
+  readonly definitions: ReadonlyMap<string, SpriteHookDef2D>;
+  readonly createRecord: typeof createSpriteHookRecord;
+  readonly setParam: typeof setSpriteHookParam;
+}
+
 export interface SpriteHookBackend<R extends TextureRecord> {
   /** Binds a hook's textures and parameters; its pipeline variants compiled with the engine and the scene. */
   prepareSpriteHook(scope: GpuMemory, hook: SpriteHookRecord<R>): void;
