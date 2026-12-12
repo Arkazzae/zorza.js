@@ -10,9 +10,10 @@ import {
 } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import {
-  checkHookDesc, createHookRegistry, engineModuleNames, FORWARD_SURFACE_ANCHOR, FORWARD_VERTEX_ANCHOR, hookDepthWgsl, hookForwardWgsl, registerHooks,
+  checkHookDesc, createHookRegistry, engineModuleNames, FORWARD_SURFACE_ANCHOR, FORWARD_VERTEX_ANCHOR, hookDepthWgsl, hookForwardWgsl, registerCheckedHooks, registerHooks,
   type HookDef,
 } from '../../src/render/hooks.ts';
+import { registerGlHooks } from '../../src/render/gl/hooks.ts';
 
 const NAMES = engineModuleNames(forwardModuleWgsl(0), shadowDepthWgsl);
 const SWAY = `
@@ -33,6 +34,30 @@ test('a hook declares vertex or surface with the fixed signatures; a vertex hook
   assert.throws(() => checkHookDesc({ name: 'h', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { discard; }' }, NAMES), /discard is not portable/);
   const d = checkHookDesc({ name: 'cloth', wgsl: `${SWAY}\n${TINT}`, maxDisplacement: 0.1, castShadows: true }, NAMES);
   assert.deepEqual([d.vertex, d.surface, d.maxDisplacement, d.castShadows], [true, true, 0.1, true]);
+});
+
+test('surface frame helper names are reserved for bindings and declarations only on opt-in', () => {
+  for (const name of ['hookTangent', 'hookUv']) {
+    const desc = { name: 'bark', textures: [name], wgsl: TINT };
+    const framed = { ...desc, surfaceFrame: true, wgsl: TINT + '\nfn adjustUv(u: UvHookIn) -> vec2f { return u.uv; }' };
+    const collision = new RegExp(`texture name ${name} is a name of the engine`);
+    assert.throws(() => checkHookDesc(framed, NAMES), collision);
+    assert.throws(() => registerGlHooks(createHookRegistry(), [framed]), collision);
+    assert.throws(() => checkHookDesc({ name: 'bark', surfaceFrame: true, wgsl: `${TINT}\nfn ${name}() {}` }, NAMES),
+      new RegExp(`'${name}' is a name of the engine`));
+    assert.deepEqual(checkHookDesc(desc, NAMES).textures, [name]);
+  }
+});
+
+test('sparse hook lists fail before claiming any names on either backend', () => {
+  const reg = createHookRegistry();
+  const descs = [{ name: 'tint', wgsl: TINT }];
+  descs.length = 2;
+  const error = { name: 'EngineError', message: /hooks: expected/ };
+  assert.throws(() => registerHooks(reg, descs, NAMES), error);
+  assert.throws(() => registerGlHooks(reg, descs), error);
+  assert.throws(() => registerCheckedHooks(reg, descs.map(d => checkHookDesc(d, NAMES))), error);
+  assert.equal(reg.byName.size, 0);
 });
 
 test('a fragment-only operation reachable from vertex reports the original hook location', () => {

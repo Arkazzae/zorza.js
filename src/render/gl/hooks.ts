@@ -38,7 +38,7 @@ export { forwardFragmentSamplers } from '../../../shaders/gl/forward.glsl.ts';
 export function registerGlHooks(reg: HookRegistry, descs: readonly HookDesc[]): Map<string, HookDef> {
   if (!Array.isArray(descs)) fail('hooks: expected an array of hook descriptions');
   const names = new Set(HOOK_ENGINE_NAMES);
-  const defs = descs.map(d => checkHookDesc(d, names));
+  const defs = Array.from(descs, d => checkHookDesc(d, names));
   for (const def of defs) {
     const problem = glHookProblem(def);
     if (problem !== null) fail(`createScene: hook '${def.name}' has ${problem}, which the WebGL 2 renderer does not draw yet`);

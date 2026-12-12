@@ -171,16 +171,17 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
   }
   const instance = d.instance === undefined ? [] : packNamedFloats(`hook ${d.name}`, 'instance field', d.instance, INSTANCE_FIELD_FLOATS, glslReserves);
   if (d.receiveIrradianceGrid !== undefined && typeof d.receiveIrradianceGrid !== 'boolean') fail(`hook ${d.name}: receiveIrradianceGrid must be a boolean`);
-  // The optional receiver adds these globals. Existing hooks may use the names for their own indirect lighting.
-  if (d.receiveIrradianceGrid) engineNames = new Set([...engineNames, 'gridLobes', 'gridVisibility', 'gridDiffuse', 'gridCellDiffuse', 'gridRecord', 'irradianceGrid']);
-  const textures = checkTextureNames(d.name, d.textures, engineNames);
-  const light = declaresLight(d.wgsl);
   if (d.surfaceFrame !== undefined && typeof d.surfaceFrame !== 'boolean') fail(`hook ${d.name}: surfaceFrame must be a boolean`);
   const surfaceFrame = d.surfaceFrame === true;
+  // Optional globals apply to texture bindings and source declarations alike. Older hooks can still use them.
+  if (d.receiveIrradianceGrid) engineNames = new Set([...engineNames, 'gridLobes', 'gridVisibility', 'gridDiffuse', 'gridCellDiffuse', 'gridRecord', 'irradianceGrid']);
+  if (surfaceFrame) engineNames = new Set([...engineNames, 'hookUv', 'hookTangent']);
+  const textures = checkTextureNames(d.name, d.textures, engineNames);
+  const light = declaresLight(d.wgsl);
   const module = checkHook({ name: d.name, source: d.wgsl, environment: hookEnvironment(params, attributes, instance, textures, light, surfaceFrame) });
   const own = module.decls.filter((x) => !x.env);
   for (const x of own) {
-    if (engineNames.has(x.name) || COMPOSED_NAMES.includes(x.name) || (surfaceFrame && ['hookUv', 'hookTangent'].includes(x.name))) {
+    if (engineNames.has(x.name) || COMPOSED_NAMES.includes(x.name)) {
       fail(`hook ${d.name}: ${x.pos.line}:${x.pos.col}: '${x.name}' is a name of the engine's shaders; rename it`);
     }
   }
@@ -238,11 +239,14 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
  */
 export function registerHooks(reg: HookRegistry, descs: readonly HookDesc[], engineNames: ReadonlySet<string>): HookDef[] {
   if (!Array.isArray(descs)) fail('hooks: expected an array of hook descriptions');
-  return registerCheckedHooks(reg, descs.map(d => checkHookDesc(d, engineNames)));
+  return registerCheckedHooks(reg, Array.from(descs, d => checkHookDesc(d, engineNames)));
 }
 
 /** Both renderers validate the module before registration. Reuse its typed tree and call graph. */
 export function registerCheckedHooks(reg: HookRegistry, defs: readonly Omit<HookDef, 'id'>[]): HookDef[] {
+  // A caller can pass a list produced by Array.map, which skips missing descriptors.
+  // Check for holes before assigning any lifetime ids.
+  for (const def of defs) if (!def) fail('hooks: expected an array of hook descriptions');
   const out: HookDef[] = [], seen = new Set<string>();
   for (const checked of defs) {
     if (seen.has(checked.name)) fail(`hooks: '${checked.name}' is given twice`);
