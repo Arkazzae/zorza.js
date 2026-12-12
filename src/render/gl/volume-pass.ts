@@ -8,6 +8,7 @@ import { F_CAMERA, F_TIME } from '../frame-uniforms.ts';
 import type { QualityKnobs } from '../quality.ts';
 import { createVolumeVisibility, prepareVolumes, VolumeField, type VolumeCapabilities, type VolumeDesc } from '../volume-fields.ts';
 import { HISTORY_FLOATS, VolumeHistoryClock } from '../volume-history.ts';
+import { CompositeStruct, HistoryStruct, VolumeStruct } from '../volume-layout.ts';
 import { COMPOSITE_UNIFORM_FLOATS, VOLUME_UNIFORM_FLOATS, volumeCompositeRect, writeVolumeComposite, writeVolumeParameters, type VolumeFrame, type VolumeLighting } from '../volume-parameters.ts';
 import { createGlVolumeDensity, type GlVolumeDensity } from './volume-density.ts';
 import { FEATURE_GLASS, FEATURE_VOLUME_FADE, materialFeatures } from '../materials.ts';
@@ -97,7 +98,7 @@ export function createGlVolumePass(
   }
   function marchProgram(variant: number): WebGLProgram {
     const shadows = (variant & 1) !== 0, local = (variant & 2) !== 0;
-    const march = program(`volume march ${variant}`, volumeMarchGlsl(!hdr, shadows, local), 'Volume', VOLUME_BINDING);
+    const march = program(`volume march ${variant}`, volumeMarchGlsl(!hdr, shadows, local), VolumeStruct.name, VOLUME_BINDING);
     gl.uniform1i(gl.getUniformLocation(march, 'density'), UNIT_BASE);
     gl.uniform1i(gl.getUniformLocation(march, 'opaqueDepth'), UNIT_ORM);
     gl.uniform1i(gl.getUniformLocation(march, 'ambientCube'), UNIT_AMBIENT);
@@ -113,12 +114,12 @@ export function createGlVolumePass(
   for (const variant of new Set(fieldVariants)) programs.set(variant, marchProgram(variant));
   const fieldPrograms = fieldVariants.map(variant => programs.get(variant)!);
   function compositeProgram(temporal: boolean): WebGLProgram {
-    const p = program(temporal ? 'volume composite history' : 'volume composite', volumeCompositeGlsl(!hdr, temporal), 'Composite', COMPOSITE_BINDING);
+    const p = program(temporal ? 'volume composite history' : 'volume composite', volumeCompositeGlsl(!hdr, temporal), CompositeStruct.name, COMPOSITE_BINDING);
     gl.uniform1i(gl.getUniformLocation(p, 'volumeColor'), UNIT_BASE);
     gl.uniform1i(gl.getUniformLocation(p, 'volumeDepth'), UNIT_NORMAL);
     gl.uniform1i(gl.getUniformLocation(p, 'opaqueDepth'), UNIT_ORM);
     if (temporal) {
-      gl.uniformBlockBinding(p, gl.getUniformBlockIndex(p, 'History'), HISTORY_BINDING);
+      gl.uniformBlockBinding(p, gl.getUniformBlockIndex(p, HistoryStruct.name), HISTORY_BINDING);
       gl.uniform1i(gl.getUniformLocation(p, 'lastVolume'), UNIT_EMISSIVE);
     }
     return p;

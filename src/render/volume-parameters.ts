@@ -2,9 +2,12 @@ import { F_INV_VIEW_PROJ, F_PROJ, F_VIEW, F_VIEW_PROJ } from './frame-uniforms.t
 import { L_COLOR, L_DIR, L_INFO, LIGHT_FLOATS, type LightList } from './lights.ts';
 import type { Fog } from './fog.ts';
 import type { DensityWriter, VolumeField } from './volume-fields.ts';
+import {
+  C_PROJECTION_DEPTH, C_SIZE, V_AMBIENT, V_CAMERA_FORWARD, V_CHORD, V_DETAIL, V_EMISSION, V_FOG, V_INVERSE_VIEW_PROJECTION,
+  V_MARCH, V_SCATTERING, V_SIZE, V_SUN_COLOR, V_SUN_DIRECTION, V_WORLD_TO_BOX,
+} from './volume-layout.ts';
 
-export const VOLUME_UNIFORM_FLOATS = 76;
-export const COMPOSITE_UNIFORM_FLOATS = 8;
+export { COMPOSITE_UNIFORM_FLOATS, VOLUME_UNIFORM_FLOATS } from './volume-layout.ts';
 
 export interface VolumeLighting {
   readonly lights: LightList;
@@ -69,47 +72,60 @@ export function volumeMarchRect(out: Int32Array, composite: Int32Array, frame: V
   out[3] = Math.min(frame.marchHeight, Math.ceil((composite[1] + composite[3]) * y + 1.5)) - out[1];
 }
 
-/** Frame block layout shared by the WGSL and GLSL passes. */
+/**
+ * One box's march block (volume-layout.ts VolumeStruct), shared by the WGSL and GLSL passes. Leaves ambient.xyz and
+ * cameraForward.w as they were.
+ */
 export function writeVolumeParameters(
   out: Float32Array, field: VolumeField<DensityWriter>, frame: VolumeFrame, lighting: VolumeLighting,
 ): void {
-  for (let i = 0; i < 16; i++) out[i] = frame.uniform[F_INV_VIEW_PROJ + i];
-  out.set(field.worldToBox, 16);
-  out.set(field.medium, 32);
+  for (let i = 0; i < 16; i++) out[V_INVERSE_VIEW_PROJECTION + i] = frame.uniform[F_INV_VIEW_PROJ + i];
+  out.set(field.worldToBox, V_WORLD_TO_BOX);
+  // field.medium: scattering | extinction, then emission | anisotropy.
+  const medium = field.medium;
+  for (let i = 0; i < 4; i++) {
+    out[V_SCATTERING + i] = medium[i];
+    out[V_EMISSION + i] = medium[4 + i];
+  }
   const light = lighting.lights.directionalCount > 0 ? lighting.lights.directional[0] : -1;
+  const sun = V_SUN_DIRECTION, sunColor = V_SUN_COLOR;
   if (light >= 0 && light < lighting.lights.count) {
     const { f32, u32 } = lighting.lights, o = light * LIGHT_FLOATS;
     const strength = lighting.layers[u32[o + L_INFO + 1]];
-    out[40] = -f32[o + L_DIR]; out[41] = -f32[o + L_DIR + 1]; out[42] = -f32[o + L_DIR + 2]; out[43] = strength > 0 ? 1 : 0;
-    out[44] = f32[o + L_COLOR] * strength; out[45] = f32[o + L_COLOR + 1] * strength; out[46] = f32[o + L_COLOR + 2] * strength;
-    out[47] = field.receiveShadows ? u32[o + L_INFO + 2] : 0;
+    out[sun] = -f32[o + L_DIR]; out[sun + 1] = -f32[o + L_DIR + 1]; out[sun + 2] = -f32[o + L_DIR + 2]; out[sun + 3] = strength > 0 ? 1 : 0;
+    out[sunColor] = f32[o + L_COLOR] * strength; out[sunColor + 1] = f32[o + L_COLOR + 1] * strength;
+    out[sunColor + 2] = f32[o + L_COLOR + 2] * strength;
+    out[sunColor + 3] = field.receiveShadows ? u32[o + L_INFO + 2] : 0;
   } else {
-    out.fill(0, 40, 48);
+    out.fill(0, sun, sun + 4);
+    out.fill(0, sunColor, sunColor + 4);
   }
-  out[51] = frame.ambient ? 1 : 0;
+  out[V_AMBIENT + 3] = frame.ambient ? 1 : 0;
   const fog = lighting.fog;
   if (fog !== null && fog.space === 'hdr') {
-    out[52] = fog.color[0]; out[53] = fog.color[1]; out[54] = fog.color[2]; out[55] = fog.density;
+    out[V_FOG] = fog.color[0]; out[V_FOG + 1] = fog.color[1]; out[V_FOG + 2] = fog.color[2]; out[V_FOG + 3] = fog.density;
   } else {
-    out.fill(0, 52, 56);
+    out.fill(0, V_FOG, V_FOG + 4);
   }
-  out[56] = -frame.uniform[F_VIEW + 2]; out[57] = -frame.uniform[F_VIEW + 6]; out[58] = -frame.uniform[F_VIEW + 10];
-  out[60] = frame.fullWidth; out[61] = frame.fullHeight; out[62] = frame.marchWidth; out[63] = frame.marchHeight;
-  out[64] = frame.steps; out[65] = frame.lightSteps; out[66] = frame.ditherSeed; out[67] = frame.near;
+  const forward = V_CAMERA_FORWARD;
+  out[forward] = -frame.uniform[F_VIEW + 2]; out[forward + 1] = -frame.uniform[F_VIEW + 6]; out[forward + 2] = -frame.uniform[F_VIEW + 10];
+  out[V_SIZE] = frame.fullWidth; out[V_SIZE + 1] = frame.fullHeight; out[V_SIZE + 2] = frame.marchWidth; out[V_SIZE + 3] = frame.marchHeight;
+  out[V_MARCH] = frame.steps; out[V_MARCH + 1] = frame.lightSteps; out[V_MARCH + 2] = frame.ditherSeed; out[V_MARCH + 3] = frame.near;
   const detail = field.detailSettings, scroll = detail?.scroll;
   const scale = detail?.scale ?? 0;
-  out[68] = scroll ? scroll[0] % 1 || 0 : 0;
-  out[69] = scroll ? scroll[1] % 1 || 0 : 0;
-  out[70] = scroll ? scroll[2] % 1 || 0 : 0;
-  out[71] = Number.isFinite(Math.fround(scale)) && scale > 0 ? scale : 0;
+  out[V_DETAIL] = scroll ? scroll[0] % 1 || 0 : 0;
+  out[V_DETAIL + 1] = scroll ? scroll[1] % 1 || 0 : 0;
+  out[V_DETAIL + 2] = scroll ? scroll[2] % 1 || 0 : 0;
+  out[V_DETAIL + 3] = Number.isFinite(Math.fround(scale)) && scale > 0 ? scale : 0;
   // The steps follow the grid texels a ray crosses, the tier's count on the diagonal; detail noise, finer than the
   // grid, keeps the count.
-  out[72] = field.chord[0] * frame.steps; out[73] = field.chord[1] * frame.steps; out[74] = field.chord[2] * frame.steps;
-  out[75] = out[71] > 0 ? 0 : 1;
+  out[V_CHORD] = field.chord[0] * frame.steps; out[V_CHORD + 1] = field.chord[1] * frame.steps; out[V_CHORD + 2] = field.chord[2] * frame.steps;
+  out[V_CHORD + 3] = out[V_DETAIL + 3] > 0 ? 0 : 1;
 }
 
+/** The composite's block (volume-layout.ts CompositeStruct). */
 export function writeVolumeComposite(out: Float32Array, frame: VolumeFrame): void {
-  out[0] = frame.fullWidth; out[1] = frame.fullHeight; out[2] = frame.marchWidth; out[3] = frame.marchHeight;
-  out[4] = frame.uniform[F_PROJ + 14]; out[5] = frame.uniform[F_PROJ + 15];
-  out[6] = frame.uniform[F_PROJ + 10]; out[7] = frame.uniform[F_PROJ + 11];
+  out[C_SIZE] = frame.fullWidth; out[C_SIZE + 1] = frame.fullHeight; out[C_SIZE + 2] = frame.marchWidth; out[C_SIZE + 3] = frame.marchHeight;
+  out[C_PROJECTION_DEPTH] = frame.uniform[F_PROJ + 14]; out[C_PROJECTION_DEPTH + 1] = frame.uniform[F_PROJ + 15];
+  out[C_PROJECTION_DEPTH + 2] = frame.uniform[F_PROJ + 10]; out[C_PROJECTION_DEPTH + 3] = frame.uniform[F_PROJ + 11];
 }

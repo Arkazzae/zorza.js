@@ -1,6 +1,7 @@
 import { FRAME_GLSL, TABLE_GLSL } from './common.glsl.ts';
 import { LightStruct } from '../../src/render/lights.ts';
-import { glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
+import { glslBlock, glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
+import { CompositeStruct, HistoryStruct, VolumeStruct } from '../../src/render/volume-layout.ts';
 import { SHADOW_SAMPLE_GLSL } from './shadow-sample.glsl.ts';
 
 export const VOLUME_VERTEX_GLSL: string = /* glsl */ `#version 300 es
@@ -12,10 +13,10 @@ void main() {
 
 export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = false): string {
   const updateShadow = shadows ? /* glsl */ `
-    if (sunColor.w > 0.0 && i % shadowInterval == 0) {
-      float depth = march.w + t * dot(rayDirection, cameraForward.xyz);
-      uint view = uint(sunColor.w) - 1u;
-      sceneShadow = cascadeShadow(view, worldPoint, sunDirection.xyz, sunDirection.xyz, depth);
+    if (volume.sunColor.w > 0.0 && i % shadowInterval == 0) {
+      float depth = volume.march.w + t * dot(rayDirection, volume.cameraForward.xyz);
+      uint view = uint(volume.sunColor.w) - 1u;
+      sceneShadow = cascadeShadow(view, worldPoint, volume.sunDirection.xyz, volume.sunDirection.xyz, depth);
     }
 ` : '';
   const localCode = localLights ? TABLE_GLSL + glslStruct(LightStruct) + /* glsl */ `
@@ -45,22 +46,7 @@ precision highp float;
 precision highp int;
 
 ${shadows || localLights ? FRAME_GLSL : ''}${shadows ? SHADOW_SAMPLE_GLSL : ''}${localCode}
-layout(std140) uniform Volume {
-  mat4 inverseViewProjection;
-  mat4 worldToBox;
-  vec4 scattering;
-  vec4 emission;
-  vec4 sunDirection;
-  vec4 sunColor;
-  vec4 ambient;
-  vec4 fog;
-  vec4 cameraForward;
-  vec4 size;
-  vec4 march;
-  vec4 detail;
-  vec4 chord;
-};
-uniform mediump sampler3D density;
+${glslBlock(VolumeStruct, 'volume')}uniform mediump sampler3D density;
 uniform highp sampler2D opaqueDepth;
 uniform mediump samplerCube ambientCube;
 uniform mediump sampler3D detailDensity;
@@ -68,7 +54,7 @@ layout(location = 0) out vec4 scattered;
 layout(location = 1) out vec4 depths;
 
 vec3 unproject(vec2 uv, float depth) {
-  vec4 p = inverseViewProjection * vec4(uv * 2.0 - 1.0, depth, 1.0);
+  vec4 p = volume.inverseViewProjection * vec4(uv * 2.0 - 1.0, depth, 1.0);
   return p.xyz / p.w;
 }
 vec2 interval(vec3 origin, vec3 direction) {
@@ -86,26 +72,26 @@ vec2 interval(vec3 origin, vec3 direction) {
 }
 float sampleDensity(vec3 p, vec3 world) {
   float d = textureLod(density, p * 0.5 + 0.5, 0.0).r;
-  if (detail.w > 0.0) d *= textureLod(detailDensity, world * detail.w + detail.xyz, 0.0).r;
+  if (volume.detail.w > 0.0) d *= textureLod(detailDensity, world * volume.detail.w + volume.detail.xyz, 0.0).r;
   return d;
 }
 float sunTransmission(vec3 p, vec3 direction, vec3 world) {
-  int count = int(march.y);
+  int count = int(volume.march.y);
   if (count == 0) return 1.0;
   float ds = max(0.0, interval(p, direction).y) / float(count), sum = 0.0;
   for (int j = 0; j < count; j++) {
     float t = ds * (float(j) + 0.5);
-    sum += sampleDensity(p + direction * t, world + sunDirection.xyz * t);
+    sum += sampleDensity(p + direction * t, world + volume.sunDirection.xyz * t);
   }
-  return exp(-sum * ds * scattering.w);
+  return exp(-sum * ds * volume.scattering.w);
 }
 void main() {
-  vec2 uv = gl_FragCoord.xy / size.zw;
-  float stopDepth = texelFetch(opaqueDepth, ivec2(uv * size.xy), 0).r;
+  vec2 uv = gl_FragCoord.xy / volume.size.zw;
+  float stopDepth = texelFetch(opaqueDepth, ivec2(uv * volume.size.xy), 0).r;
   vec3 origin = unproject(uv, 1.0);
   vec3 rayDirection = normalize(unproject(uv, 0.5) - origin);
-  vec3 boxOrigin = (worldToBox * vec4(origin, 1.0)).xyz;
-  vec3 boxDirection = (worldToBox * vec4(rayDirection, 0.0)).xyz;
+  vec3 boxOrigin = (volume.worldToBox * vec4(origin, 1.0)).xyz;
+  vec3 boxDirection = (volume.worldToBox * vec4(rayDirection, 0.0)).xyz;
   vec2 hit = interval(boxOrigin, boxDirection);
   float entry = max(0.0, hit.x), exit = hit.y;
   if (stopDepth > 0.0) exit = min(exit, dot(unproject(uv, stopDepth) - origin, rayDirection));
@@ -115,33 +101,33 @@ void main() {
     return;
   }
   // As the WGSL march: the tier's count on the grid's diagonal, fewer steps on a box chord crossing fewer texels.
-  int count = int(march.x);
-  if (chord.w > 0.0) count = int(clamp(ceil(length(boxDirection * chord.xyz) * (hit.y - entry)), 1.0, march.x));
+  int count = int(volume.march.x);
+  if (volume.chord.w > 0.0) count = int(clamp(ceil(length(boxDirection * volume.chord.xyz) * (hit.y - entry)), 1.0, volume.march.x));
   float ds = (exit - entry) / float(count);
-  vec2 noisePixel = vec2(gl_FragCoord.x, size.w - gl_FragCoord.y);
-  float dither = fract(52.9829189 * fract(dot(noisePixel, vec2(0.06711056, 0.00583715)) + march.z));
+  vec2 noisePixel = vec2(gl_FragCoord.x, volume.size.w - gl_FragCoord.y);
+  float dither = fract(52.9829189 * fract(dot(noisePixel, vec2(0.06711056, 0.00583715)) + volume.march.z));
   vec3 scatter = vec3(0.0);
   float transmittance = 1.0;
   // The emissive-only integral telescopes while keeping the general path's sample positions.
   // Small nonzero extinction keeps the general loop's near-transparent step approximation.
-  if (all(equal(scattering.xyz, vec3(0.0))) && fog.w == 0.0
-      && (scattering.w == 0.0 || scattering.w >= 0.01)) {
+  if (all(equal(volume.scattering.xyz, vec3(0.0))) && volume.fog.w == 0.0
+      && (volume.scattering.w == 0.0 || volume.scattering.w >= 0.01)) {
     float densityDistance = 0.0;
     for (int i = 0; i < count; i++) {
       float t = entry + ds * (float(i) + dither);
       densityDistance += sampleDensity(boxOrigin + boxDirection * t, origin + rayDirection * t) * ds;
-      if (densityDistance * scattering.w > 6.907755) break;
+      if (densityDistance * volume.scattering.w > 6.907755) break;
     }
-    transmittance = exp(-densityDistance * scattering.w);
-    scatter = emission.xyz * (scattering.w > 0.0 ? (1.0 - transmittance) / scattering.w : densityDistance);
+    transmittance = exp(-densityDistance * volume.scattering.w);
+    scatter = volume.emission.xyz * (volume.scattering.w > 0.0 ? (1.0 - transmittance) / volume.scattering.w : densityDistance);
   } else {
-    float g = emission.w, mu = dot(rayDirection, sunDirection.xyz);
+    float g = volume.emission.w, mu = dot(rayDirection, volume.sunDirection.xyz);
     float phase = (1.0 - g * g) * 0.0795774715 / pow(max(1e-6, 1.0 + g * g - 2.0 * g * mu), 1.5);
-    vec3 sun = sunColor.xyz * phase;
-    vec3 sunBox = (worldToBox * vec4(sunDirection.xyz, 0.0)).xyz;
-    vec3 ambientLight = ambient.w > 0.0 ? textureLod(ambientCube, -rayDirection, 0.0).rgb : vec3(0.0);
+    vec3 sun = volume.sunColor.xyz * phase;
+    vec3 sunBox = (volume.worldToBox * vec4(volume.sunDirection.xyz, 0.0)).xyz;
+    vec3 ambientLight = volume.ambient.w > 0.0 ? textureLod(ambientCube, -rayDirection, 0.0).rgb : vec3(0.0);
     ${shadows ? 'float sceneShadow = 1.0; int shadowInterval = max(1, count / 8);' : ''}
-    ${localLights ? 'vec3 local = vec3(0.0); int lightInterval = max(1, count / max(1, int(march.y)));' : ''}
+    ${localLights ? 'vec3 local = vec3(0.0); int lightInterval = max(1, count / max(1, int(volume.march.y)));' : ''}
     for (int i = 0; i < count; i++) {
       float t = entry + ds * (float(i) + dither);
       vec3 boxPoint = boxOrigin + boxDirection * t;
@@ -150,15 +136,15 @@ void main() {
       ${localLights ? 'if (i % lightInterval == 0) local = volumeLocalLights(worldPoint, rayDirection, g);' : ''}
       float densitySample = sampleDensity(boxPoint, worldPoint);
       if (densitySample <= 0.0) continue;
-      float sigma = densitySample * scattering.w;
+      float sigma = densitySample * volume.scattering.w;
       float stepTransmittance = exp(-sigma * ds);
       vec3 illumination = ambientLight${localLights ? ' + local' : ''};
-      if (sunDirection.w > 0.0) illumination += sun * sunTransmission(boxPoint, sunBox, worldPoint)${shadows ? " * sceneShadow" : ""};
-      vec3 source = scattering.xyz * illumination * sigma + emission.xyz * densitySample;
+      if (volume.sunDirection.w > 0.0) illumination += sun * sunTransmission(boxPoint, sunBox, worldPoint)${shadows ? " * sceneShadow" : ""};
+      vec3 source = volume.scattering.xyz * illumination * sigma + volume.emission.xyz * densitySample;
       float integral = sigma > 1e-5 ? (1.0 - stepTransmittance) / sigma : ds;
-      float fogDistance = (march.w + t * dot(rayDirection, cameraForward.xyz)) * fog.w;
+      float fogDistance = (volume.march.w + t * dot(rayDirection, volume.cameraForward.xyz)) * volume.fog.w;
       float fogWeight = 1.0 - exp(-fogDistance * fogDistance);
-      scatter += transmittance * mix(source * integral, fog.xyz * (1.0 - stepTransmittance), fogWeight);
+      scatter += transmittance * mix(source * integral, volume.fog.xyz * (1.0 - stepTransmittance), fogWeight);
       transmittance *= stepTransmittance;
       if (transmittance < 0.001) break;
     }
@@ -166,11 +152,11 @@ void main() {
   ${sdr ? 'scatter /= 1.0 + max(scatter.r, max(scatter.g, scatter.b));' : ''}
   scattered = vec4(scatter, 1.0 - transmittance);
   // As the WGSL march: w turns metres along the ray into view depth (near + metres * w), and is never 0 here.
-  float scale = dot(rayDirection, cameraForward.xyz);
+  float scale = dot(rayDirection, volume.cameraForward.xyz);
   // Keep opaque depth in 16 bits even on the guaranteed RGBA8 path, and there the entry's view depth as near / depth
   // in the other two channels (0 where the ray misses the medium, as the early return writes).
   float packedDepth = floor(stopDepth * 65535.0 + 0.5);
-  float packedEntry = floor(clamp(march.w / (march.w + entry * scale), 0.0, 1.0) * 65535.0 + 0.5);
+  float packedEntry = floor(clamp(volume.march.w / (volume.march.w + entry * scale), 0.0, 1.0) * 65535.0 + 0.5);
   depths = ${sdr ? `vec4(floor(packedDepth / 256.0) / 255.0, mod(packedDepth, 256.0) / 255.0,
     floor(packedEntry / 256.0) / 255.0, mod(packedEntry, 256.0) / 255.0)` : 'vec4(stopDepth, entry, exit, scale)'};
 }
@@ -179,26 +165,21 @@ void main() {
 
 export function volumeCompositeGlsl(sdr: boolean, temporal = false): string {
   const history = temporal ? /* glsl */ `
-layout(std140) uniform History {
-  mat4 previous;
-  mat4 inverseView;
-  vec4 options;
-};
-uniform highp sampler2D lastVolume;
+${glslBlock(HistoryStruct, 'history')}uniform highp sampler2D lastVolume;
 
 vec3 volumeWorld(vec2 uv, float d) {
-  vec4 p = inverseView * vec4(uv * 2.0 - 1.0, d, 1.0);
+  vec4 p = history.inverse * vec4(uv * 2.0 - 1.0, d, 1.0);
   return p.xyz / p.w;
 }
 vec4 stabilize(vec4 current, vec2 pixel, ivec2 center, ivec2 high) {
-  if (options.x == 0.0) return current;
+  if (history.options.x == 0.0) return current;
   vec4 metadata = texelFetch(volumeDepth, center, 0);
   if (metadata.w == 0.0) return current;
-  vec2 uv = pixel / size.xy;
+  vec2 uv = pixel / composite.size.xy;
   vec3 begin = volumeWorld(uv, 1.0);
   vec3 rayDirection = normalize(volumeWorld(uv, 0.5) - begin);
   vec3 world = begin + rayDirection * ((metadata.y + metadata.z) * 0.5);
-  vec4 projected = previous * vec4(world, 1.0);
+  vec4 projected = history.previous * vec4(world, 1.0);
   if (projected.w <= 0.0) return current;
   vec2 lastUv = projected.xy / projected.w * 0.5 + 0.5;
   if (any(lessThan(lastUv, vec2(0.0))) || any(greaterThan(lastUv, vec2(1.0)))) return current;
@@ -210,29 +191,25 @@ vec4 stabilize(vec4 current, vec2 pixel, ivec2 center, ivec2 high) {
       hi = max(hi, value);
     }
   }
-  vec2 sampleUv = clamp(lastUv * size.zw, vec2(0.5), size.zw - 0.5) / vec2(textureSize(lastVolume, 0));
+  vec2 sampleUv = clamp(lastUv * composite.size.zw, vec2(0.5), composite.size.zw - 0.5) / vec2(textureSize(lastVolume, 0));
   return mix(current, clamp(textureLod(lastVolume, sampleUv, 0.0), lo, hi), 0.8);
 }
 ` : '';
   return /* glsl */ `#version 300 es
 precision highp float;
 precision highp int;
-layout(std140) uniform Composite {
-  vec4 size;
-  vec4 projectionDepth;
-};
-uniform highp sampler2D volumeColor;
+${glslBlock(CompositeStruct, 'composite')}uniform highp sampler2D volumeColor;
 uniform highp sampler2D volumeDepth;
 uniform highp sampler2D opaqueDepth;
 out vec4 outColor;
 ${history}
 float viewDepth(float z) {
-  vec4 p = projectionDepth;
+  vec4 p = composite.projectionDepth;
   return (p.x - z * p.y) / max(p.z - z * p.w, 1e-6);
 }
 void main() {
-  vec2 p = gl_FragCoord.xy * size.zw / size.xy - 0.5;
-  ivec2 origin = ivec2(floor(p)), high = ivec2(size.zw) - 1;
+  vec2 p = gl_FragCoord.xy * composite.size.zw / composite.size.xy - 0.5;
+  ivec2 origin = ivec2(floor(p)), high = ivec2(composite.size.zw) - 1;
   vec2 fraction = fract(p);
   float depth = viewDepth(texelFetch(opaqueDepth, ivec2(gl_FragCoord.xy), 0).r);
   vec4 sum = vec4(0.0);

@@ -1,5 +1,6 @@
 import { FRAME_WGSL } from '../src/render/frame-uniforms.ts';
 import { LIGHTS_WGSL } from '../src/render/lights.ts';
+import { CompositeStruct, HistoryStruct, VolumeStruct } from '../src/render/volume-layout.ts';
 import shadowSample from './shadow-sample.wgsl.ts';
 
 // Beer-Lambert transport in steps that follow the grid texels a ray crosses. Distances along the normalised world
@@ -61,25 +62,7 @@ fn volumeLocalLights(world: vec3f, viewRay: vec3f, pixel: vec2f, depth: f32, g: 
 ` : '';
   return /* wgsl */ `
 ${lighting}${cascadeCode}${localCode}
-struct Volume {
-  inverseViewProjection: mat4x4f,
-  worldToBox: mat4x4f,
-  scattering: vec4f,
-  emission: vec4f,
-  sunDirection: vec4f,
-  sunColor: vec4f,
-  ambient: vec4f,
-  fog: vec4f,
-  cameraForward: vec4f,
-  // full target size, low-resolution rendered size
-  size: vec4f,
-  // transport steps, sun-shadow steps, dither seed, near distance
-  march: vec4f,
-  detail: vec4f,
-  // grid texels per box unit over the diagonal's, times the transport steps; w 1 where the steps follow them
-  chord: vec4f,
-}
-
+${VolumeStruct.wgsl}
 @group(0) @binding(0) var<uniform> volume: Volume;
 @group(0) @binding(1) var density: texture_3d<f32>;
 @group(0) @binding(2) var linearClamp: sampler;
@@ -239,12 +222,7 @@ struct Result {
 export function volumeCompositeWgsl(multisampled: boolean, temporal = false): string {
   const opaque = multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d';
   const historyBlock = temporal ? /* wgsl */ `
-struct History {
-  previous: mat4x4f,
-  inverse: mat4x4f,
-  options: vec4f,
-}
-@group(0) @binding(4) var<uniform> history: History;
+${HistoryStruct.wgsl}@group(0) @binding(4) var<uniform> history: History;
 @group(0) @binding(5) var lastVolume: texture_2d<f32>;
 @group(0) @binding(6) var historySampler: sampler;
 
@@ -280,12 +258,7 @@ fn stabilize(current: vec4f, pixel: vec2f, center: vec2i, high: vec2i) -> vec4f 
 }
 ` : '';
   return /* wgsl */ `
-struct Composite {
-  size: vec4f,
-  // projection depth coefficients: 14, 15, 10, 11 (column-major).
-  projectionDepth: vec4f,
-}
-
+${CompositeStruct.wgsl}
 @group(0) @binding(0) var<uniform> composite: Composite;
 @group(0) @binding(1) var scattered: texture_2d<f32>;
 @group(0) @binding(2) var depths: texture_2d<f32>;

@@ -3,7 +3,9 @@
 // each block (volume-parameters.ts writeVolumeParameters and writeVolumeComposite, volume-history.ts
 // VolumeHistoryClock) to what the literal-offset writers of 0.7.0 wrote before the layouts moved onto the table. Each
 // buffer is filled with a sentinel bit pattern before a write, so a word the writers never touch (Volume's ambient.xyz
-// and cameraForward.w, History's options.yzw) keeps it, and a write that lands in the wrong place shows.
+// and cameraForward.w, History's options.yzw) keeps it, and a write that lands in the wrong place shows. The declaration
+// tests hold every shader variant to the tables: one generated declaration per block and no other, and in GLSL every
+// field read through the block's instance.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -299,45 +301,51 @@ test('the history block holds the bytes the 0.7.0 writer wrote', () => {
   check(historyCases(), HISTORY_BYTES, HISTORY_FLOATS);
 });
 
-/** The [name, type] fields of the first `struct Name { … }` in WGSL text, comments dropped. */
-function wgslFields(text: string, name: string): string[][] {
-  const body = new RegExp(`struct ${name} \\{([^}]*)\\}`).exec(text);
-  assert.ok(body, `struct ${name} declared`);
-  return body[1].split('\n').map(line => line.replace(/\/\/.*/, '').trim()).filter(line => line !== '')
-    .map(line => line.replace(/,$/, '').split(':').map(s => s.trim()));
-}
-
-/** The [name, type] fields of the first `layout(std140) uniform Name { … }` in GLSL text. */
-function glslFields(text: string, name: string): string[][] {
-  const body = new RegExp(`layout\\(std140\\) uniform ${name} \\{([^}]*)\\}`).exec(text);
-  assert.ok(body, `block ${name} declared`);
-  return body[1].split(';').map(s => s.trim()).filter(s => s !== '').map(s => s.split(/\s+/).reverse());
+/** Occurrences of `needle` in `text`. */
+function occurrences(text: string, needle: string): number {
+  return text.split(needle).length - 1;
 }
 
 const b = [false, true];
 const marchWgsl = b.flatMap(m => b.flatMap(s => b.flatMap(l => b.map(c => volumeMarchWgsl(m, s, l, c)))));
-const compositeWgsl = b.map(m => volumeCompositeWgsl(m));
+const compositeWgsl = b.flatMap(m => b.map(t => volumeCompositeWgsl(m, t)));
 const historyWgsl = b.map(m => volumeCompositeWgsl(m, true));
 const marchGlsl = b.flatMap(d => b.flatMap(s => b.map(l => volumeMarchGlsl(d, s, l))));
 const compositeGlsl = b.flatMap(d => b.map(t => volumeCompositeGlsl(d, t)));
 const historyGlsl = b.map(d => volumeCompositeGlsl(d, true));
 
-function tableFields(layout: StructLayout): string[][] {
-  return layout.fields.map(([name, type]) => [name, type]);
-}
+/** Each table, its GLSL block instance, and every WGSL and GLSL variant that declares it. */
+const declared: [StructLayout, string, string[], string[]][] = [
+  [VolumeStruct, 'volume', marchWgsl, marchGlsl],
+  [CompositeStruct, 'composite', compositeWgsl, compositeGlsl],
+  [HistoryStruct, 'history', historyWgsl, historyGlsl],
+];
 
-test('the tables declare the hand-written structs field for field', () => {
-  const pairs: [StructLayout, string[], string[], Record<string, string>][] = [
-    [VolumeStruct, marchWgsl, marchGlsl, {}],
-    [CompositeStruct, [...compositeWgsl, ...historyWgsl], compositeGlsl, {}],
-    // The one name the two texts differ in: WebGL 2's block called the field inverseView.
-    [HistoryStruct, historyWgsl, historyGlsl, { inverseView: 'inverse' }],
-  ];
-  for (const [layout, wgsl, glsl, renamed] of pairs) {
-    for (const text of wgsl) assert.deepEqual(wgslFields(text, layout.name), tableFields(layout), layout.name);
-    const generated = glslFields(glslBlock(layout, 'x'), layout.name);
+test('every volume shader variant declares its blocks from the tables and in no other way', () => {
+  for (const [layout, instance, wgsl, glsl] of declared) {
+    for (const text of wgsl) {
+      assert.equal(occurrences(text, layout.wgsl), 1, layout.name);
+      assert.equal(occurrences(text, `struct ${layout.name} `), 1, layout.name);
+    }
+    const block = glslBlock(layout, instance);
     for (const text of glsl) {
-      assert.deepEqual(glslFields(text, layout.name).map(([name, type]) => [renamed[name] ?? name, type]), generated, layout.name);
+      assert.equal(occurrences(text, block), 1, layout.name);
+      assert.equal(occurrences(text, `uniform ${layout.name} `), 1, layout.name);
+    }
+  }
+});
+
+test('the GLSL reads every block field through the block instance', () => {
+  // Node compiles no GLSL: a field read bare would fail only in the driver.
+  for (const [layout, instance, , glsl] of declared) {
+    for (const text of glsl) {
+      const body = text.replace(glslBlock(layout, instance), '').replace(/\/\/.*$/gm, '');
+      for (const [field] of layout.fields) {
+        for (const m of body.matchAll(new RegExp(`\\b${field}\\b`, 'g'))) {
+          const before = body.slice(m.index - instance.length - 1, m.index);
+          assert.equal(before, `${instance}.`, `${layout.name}.${field}: ${body.slice(m.index - 40, m.index + 20)}`);
+        }
+      }
     }
   }
 });
