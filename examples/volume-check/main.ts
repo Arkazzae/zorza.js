@@ -2,6 +2,7 @@ import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type Engine, type LightDesc, type Scene, type Tier, type VolumeDesc } from '../../src/engine.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
+import { densityIntegral, toSrgbByte, transportChannel } from './reference.ts';
 
 const params = new URLSearchParams(location.search);
 const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -119,6 +120,42 @@ async function pointAndOverlapFixture(engine: Engine, size: VolumeDesc['size']):
   check('overlapping screen projections compose both density boxes back to front',
     Math.abs(red - srgb(scatter)) <= 2 && Math.abs(blue - srgb(scatter * transmittance)) <= 2, { red, blue });
   deck.destroy();
+}
+
+/** Compares measured emission and background transmission to a CPU integral through an R8 gradient. */
+async function referenceFixture(engine: Engine): Promise<void> {
+  const size = { width: 3, height: 3, depth: 4 };
+  const slices = Uint8Array.of(255, 192, 64, 0); // ray order: from +z to -z
+  const area = size.width * size.height, density = new Uint8Array(area * size.depth);
+  for (let z = 0; z < size.depth; z++) density.fill(slices[size.depth - 1 - z], z * area, (z + 1) * area);
+  const emission = [0.35, 0, 0] as const, extinction = 0.6;
+  const background = [0.08, 0.25, 0.45] as const;
+  const plane = buildMesh({ name: 'clipping plane', positions: [0, -2, 0, 2, -2, 0, 2, 2, 0, 0, 2, 0], indices: [0, 1, 2, 0, 2, 3] });
+  const scene = await engine.createScene({
+    meshes: [plane],
+    materials: [{ name: 'background', unlit: true, baseColorFactor: [...background, 1] }],
+    statics: [{ mesh: 0, position: [0, 0, 0] }],
+  }, {
+    ambient: { sky: [0, 0, 0], ground: [0, 0, 0] },
+    volumes: [{ size, position: [0, 0, 0], halfSize: [1, 1, 1], density, medium: { scattering: [0, 0, 0], extinction, emission } }],
+  });
+  scene.clearColor.set(background);
+  scene.envIntensity = 0;
+  const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], projection: 'orthographic', height: 5, near: 0.1, far: 20 });
+  try {
+    engine.frame(scene, camera, 0);
+    const pixels = readCanvas(canvas), x = canvas.width / 2, y = canvas.height / 2;
+    for (const [label, dx, stop] of [['unoccluded', -19, 2], ['opaque depth through the midpoint', 19, 1]] as const) {
+      const expected = background.map((c, i) => toSrgbByte(transportChannel(densityIntegral(slices, 2, 0, stop), extinction, emission[i], c)));
+      const actual = sample(pixels, x + dx, y);
+      // The reference integrates the entire linear field; the shader samples a jittered discrete march.
+      check(`volume matches CPU transport: ${label}`, actual.every((c, i) => Math.abs(c - expected[i]) <= 3), {
+        actual: actual.join(','), expected: expected.join(','),
+      });
+    }
+  } finally {
+    scene.destroy();
+  }
 }
 
 // Poles thinner than the march spacing: all four low-resolution taps around one of their pixels can lie on the smoke's
@@ -419,6 +456,7 @@ async function main(): Promise<void> {
     await fadeFixture(engine);
     await particleFadeFixture(engine, size);
   }
+  if (!sdr && !engine.post.taa) await referenceFixture(engine);
   if (params.has('locals')) {
     const taa = engine.post.taa;
     engine.post.taa = false;
