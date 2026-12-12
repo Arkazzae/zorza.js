@@ -107,18 +107,19 @@ function gMag(g: Float64Array): number {
   return Math.max(Math.sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]), 1);
 }
 
+const COMBINE_EXPLICIT = 0x80;
 const COMBINE_RULES: Record<CombineRule, number> = { average: COMBINE_AVERAGE, min: COMBINE_MIN, max: COMBINE_MAX, multiply: COMBINE_MULTIPLY, geometric: COMBINE_GEOMETRIC };
 
 /**
- * Combines two colliders' material values (src[a], src[b]) by the stricter of
- * their rules into out[o]. Arrays and indices only: doubles passed to or
+ * Combines two colliders' material values into out[o]. Explicit rules outrank
+ * defaults. Two explicit rules keep their existing precedence. Doubles passed to or
  * returned from a call V8 does not inline are boxed.
  */
 function combineInto(out: Float64Array, o: number, src: Float64Array, rules: Uint8Array, a: number, b: number): void {
   const x = src[a], y = src[b];
   const r = rules[a] > rules[b] ? rules[a] : rules[b];
   let v: number;
-  switch (r) {
+  switch (r & (COMBINE_EXPLICIT - 1)) {
     case COMBINE_MIN: v = x < y ? x : y; break;
     case COMBINE_MAX: v = x > y ? x : y; break;
     case COMBINE_MULTIPLY: v = x * y; break;
@@ -449,8 +450,9 @@ export class World {
     C.rolling[c] = def.rollingResistance ?? 0;
     C.spinning[c] = def.spinningResistance ?? 0;
     C.density[c] = def.density ?? 1000;
-    C.frictionRule[c] = COMBINE_RULES[def.frictionCombine ?? 'geometric'];
-    C.restitutionRule[c] = COMBINE_RULES[def.restitutionCombine ?? 'max'];
+    const friction = def.frictionCombine, restitution = def.restitutionCombine;
+    C.frictionRule[c] = friction === undefined ? COMBINE_GEOMETRIC : COMBINE_RULES[friction] | COMBINE_EXPLICIT;
+    C.restitutionRule[c] = restitution === undefined ? COMBINE_MAX : COMBINE_RULES[restitution] | COMBINE_EXPLICIT;
     C.category[c] = (def.category ?? 1) >>> 0;
     C.mask[c] = (def.mask ?? 0xffffffff) >>> 0;
     C.group[c] = def.group ?? 0;

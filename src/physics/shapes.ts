@@ -46,6 +46,7 @@ export interface ColliderMaterial {
   userData?: number;
 }
 
+/** An explicit rule overrides an implicit default. If both are explicit, later rules in this list win. */
 export type CombineRule = 'average' | 'min' | 'max' | 'multiply' | 'geometric';
 
 export interface CompoundChild extends ColliderMaterial {
