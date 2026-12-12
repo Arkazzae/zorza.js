@@ -23,7 +23,7 @@ If these records differ, run `sh bench/fetch-vendors.sh` in the candidate checko
 node tools/qualify-070.ts --profile h3 --plan --baseline-root /path/to/0.6.0
 node tools/qualify-070.ts --profile h3 --preflight --baseline-root /path/to/0.6.0
 node tools/qualify-070.ts --profile h3 --baseline-root /path/to/0.6.0 --limit 1
-node tools/qualify-070.ts --profile h3 --baseline-root /path/to/0.6.0 --quiet-wait 1800 --keep-going
+node tools/qualify-070.ts --profile h3 --ship-set --name h3-070 --baseline-root /path/to/0.6.0 --quiet-wait 1800 --keep-going
 ```
 
 Select rows with `--rows <id,...>` and `--kinds <3d|stock|feature|volume|gate,...>`. `3d` covers the 63 capture and merge rows and `gate` covers the safe-area and stepper rows. `--ship-set` selects the 41 cheapest decisive rows from `SHIP_SET` in `tools/bench/release-070-plan.ts`: the 2D feature, browser gate and paired stock 2D rows, cheapest first. Filters combine and apply before `--limit`. Rows keep queue order, except in the ship set. A merge row requires its captures in the same selection, and F2 also requires R1. Progress pins the selection. Resume with the same filters or choose a new name. `--plan` adds an estimated Chrome launch count to each row and prints the total on stderr. The estimate counts measured launches and fixed probes but no dirty retries. It comes to about 15,300 launches for the full queue, 11,900 for the 3D rows and 2,300 for the ship set.
@@ -53,7 +53,7 @@ The verdict tool judges a finished or partial queue against the plan's gates, un
 
 A row stays undecided in these cases:
 
-- its report is not strict release evidence from the M5;
+- its report lacks strict evidence for the selected release host, browser or GPU,
 - it has fewer than nine pairs;
 - it lacks a lane or a validated margin;
 - `progress.json` does not record it as completed with the same bytes.
@@ -61,15 +61,17 @@ A row stays undecided in these cases:
 These positions stay undecided until the owner decides or the evidence is attached:
 
 - Zero allocations for shapes, stepping, cameras and safe area. No queue report carries them, so these rows print `undecided (timing pass)` at best.
-- The surrounding-frame guard of capture. The reports time the whole capture run.
+- Historical capture reports lack the intervals surrounding each readback. The current runner records three intervals around each of four captures and evaluates their p99 against both references.
 - A blend row whose CPU p99 holds while its CPU mean passes. The plan names no metric for that row.
 - Blend modes and emission while data textures are held. Emission palettes build on colour maps, but the blend rows time blend modes alone.
 - A capture or load time that loses by more than 5% but by no more than 0.05 ms. The plan states that floor per frame.
 - A stepper loss beyond 0.05 ms in a fixture frame of 2048 steps that is no more than 0.05 ms a step. The plan names no number of steps per frame.
 
-The tool lives in `test/tools`, outside the measured trees, so changing it voids no collected row. [Amended rules](../docs/development/plan-0.7.0.md#rules-as-amended-on-12-december-2026)
+The CLI in `test/tools` uses the common evaluator in `tools/bench/verdict-070.ts`. The evaluator is excluded from the measurement pins. A change to a measurement or its inputs requires fresh evidence. [Amended rules](../docs/development/plan-0.7.0.md#rules-as-amended-on-12-december-2026)
 
-## Unattended overnight run
+## Historical M5 runs
+
+For this release use the Linux commands above. The macOS wrapper below documents the earlier measurement setup.
 
 `bench/qualify-unattended.sh` wraps the queue for an unattended window on the M5. It refuses to start unless `pmset -g batt` reports AC power. Next it samples foreign load for 10 s with the harness's own quiet check and prints the busiest processes. It then runs the queue under `caffeinate -dimsu` and passes every argument through. The queue gets a stop file, `bench/.runs/qualify-unattended.stop` unless `QUALIFY_STOP_FILE` names another, and the script prints its path. Create the file to pause at the next 3D repetition or row boundary. Remove it and repeat the command to continue.
 
@@ -85,7 +87,7 @@ The ship set is about 2,300 launches. The full queue's 15,300 launches were esti
 
 ## Diffuse GI
 
-Run the installed WebGPU and WebGL 2 acceptance room and the separate pinned DDGI quality and telemetry check before running the separate counterbalanced M5 collection with independent A/A controls. The 125 queue rows do not include GI. Supplemental measurements or correctness checks do not advance GI qualification. [GI commands and measured results](gi/README.md)
+Use the [GI suite](gi/README.md) for the installed WebGPU and WebGL 2 room and the separate DDGI comparison. GI is experimental in 0.7.0. These measurements do not count towards the 41 deciding rows.
 
 Use a new queue name for the paired stock rows. Separate candidate and tag reports from an earlier queue cannot supply paired samples. [Standalone stock command and scope](render2d/README.md#stock-parity-with-the-release-tag)
 
@@ -93,4 +95,4 @@ Use a new queue name for the paired stock rows. Separate candidate and tag repor
 
 ## Packaged integration comparison
 
-Run the packaged integration comparison in its own M5 window using the external application's fixture. Each backend requires 46 clean launches covering the control and the paired CPU presenter comparison. Keep the fixture and its results with the application. Record the tick and capture hashes, first-frame cost and frame p99 alongside pixel generation, paint, minimap refresh and PNG export.
+This optional comparison requires an external application and its fixture. The public qualification run has no dependency on either.

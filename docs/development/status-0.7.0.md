@@ -1,6 +1,13 @@
 # 0.7.0 release status
 
-Updated 12 December 2026. Release work continues on branch `release/0.7.0`, which starts at `1cdbbf09` (equal to `dev` and `origin/dev` at that point). The package version is `0.7.0`. The engine has changed since the full GPU pass at `0d875ff3`. None of the 41 deciding rows has qualified on the current candidate. The owner selected Linux h3 with the Radeon AI PRO R9700 for this run. Earlier measurements on the Apple M5 and h3 remain diagnostic. [Release plan](plan-0.7.0.md) · [Amended gate rules](plan-0.7.0.md#rules-as-amended-on-12-december-2026)
+Updated 12 December 2026. [PR #38](https://github.com/Arkazzae/zorza.js/pull/38) targets `main` at the 0.6.0 tag. The public branch carries the combined engine changes without the external game pilot or its history. Short revisions from the internal reviews identify the original integration commits. The package version is `0.7.0`. The 41 deciding rows still require a frozen build on Linux h3. [Release plan](plan-0.7.0.md) · [Amended gate rules](plan-0.7.0.md#rules-as-amended-on-12-december-2026)
+
+## Checks since the audit
+
+- The PR tree at `b7a01dbd` passed 2,203 Node tests with a real animation pack and no skips. Architecture, type checks, all 24 package checks and both contribution jobs passed. Later changes require another pass.
+- A preliminary WebGPU quality run on h3 yielded 47 agreements, three reference disagreements and one difference. Zorza's four images outside the agreement group were byte-identical to 0.6.0. See the [image comparison](../../bench/results/070-quality-preflight.md).
+- On h3, WebGPU and WebGL 2 each passed 29 data-texture checks both natively and in a rootless GPU container. The native run sees all processes for the load check. A preliminary paired WebGPU run had nine clean groups but 26.6% control noise against the 10% limit. It remains undecided. See the [qualification procedure](../../bench/qualification-070.md).
+- The WebGL 2 volume correction exposed a packaging bug in nested shader templates. The production tool now processes template ranges in source order. The installed package passed all 24 checks locally with that change. Browser CI and the hardware pass are separate checks.
 
 Four audits and three independent reviews of the fix commits fed into the [list of open defects](audit-0.7.0.md). The [low-end performance programme](plan-low-end.md) starts after the tag.
 
@@ -78,9 +85,9 @@ Only bloom, sprite hooks and the backend load lazily. Colour maps, data formats,
 - Still open from the first review: hand-written volume uniform layouts, and the `performance.now()` allocation exception.
 - The GI warm-up that primes the hit cache depends on how V8 optimises it.
 
-### Release checks not repeated on this tree
+### Checks outstanding at the time of this review
 
-- **Linux.** CI runs only for pushes and pull requests to `main` and `dev`, so none of these commits has run there, and h3 is unreachable.
+- **Linux.** The original integration branch had no CI result at the time of this review.
 - **Safari, Firefox and the opaque-origin embed.** Their evidence is from earlier revisions, and the 2D creation path changed since (declarations, `scene.ready`).
 - **Parity with 0.6.0** on stock scenes, and the three examples from the installed tarball: earlier revisions only.
 
@@ -97,7 +104,7 @@ All of its engine code is on this branch, except the glass prepass prototype (on
 - The bloom timing run on h3 stopped after three of nine groups.
 - The two GI allocation patches were adopted here and verified in Node. Their comparison in Chrome on both backends never ran. A first-frame prototype saved about 0.1 ms and was kept as evidence only.
 - The application owner decides which rendering paths to adopt separately from the release.
-- The external game pilot the owner ordered out of the repository is gone from the remote, which has only `main` and `dev`, and since 12 December from every local branch and worktree: no ref reaches a commit that touches it. Its objects stay in the local object store until git next prunes unreachable objects.
+- The external game pilot is excluded from the public release history.
 - Five stopped M5 queues, all at 0 of 125 rows. The handover notes are stored outside the repository.
 
 ## Original release proposal before the audit fixes
@@ -112,7 +119,7 @@ A proposal for the owner. The earlier path ran the ship set on the frozen tree; 
    - Tooling outside the measured trees: a script that applies each plan rule to the queue's reports, checked against the existing h3 reports; an exact allocation probe for the stepper and cameras; and `--keep-going` passing over a row that errors, with the error recorded.
 3. **Verify and freeze again.** Suite, package with both ceilings, the GPU pass and variants, the GI room, then Safari, Firefox and the opaque embed.
 4. **Linux.** Push the branch and open the pull request to `main`, with the owner's approval, so CI runs before the measurement window.
-5. **The owner's unattended M5 window.** The ship set, then the six base volume rows and the GI rows for the record.
+5. **Timing.** The original proposal named an M5 window. The [amended rules](plan-0.7.0.md#rules-as-amended-on-12-december-2026) supersede that host choice.
 6. **Verdicts and documentation.** Apply the rules with the script and record each hold. Update the digest, the guides, the `2d-worlds` README and the release notes with the measured results.
 7. **Merge, tag and publish**, each with the owner's approval. Milestone 1's 3D comparison follows the release unless the owner wants it in.
 
@@ -176,7 +183,7 @@ These fixes change public API, output or error codes since `1cdbbf09`. [Error ta
 ## Scope
 
 - **Diffuse GI** has a public `zorzajs/gi` entry outside the 13 milestones. The release plan classifies it as experimental in 0.7.0 (`332241ce`).
-- **Volumes** and their four extensions stay in the package with the label “not qualified in 0.7.0” (`b5a516b6`). The M5 queue measures the base rows once for the record. The current media only emit light, so changing sun transmittance cannot speed up those scenes. Potential savings come from the depth-aware upsample (about 0.7 ms), fixed march cost (about 0.6 ms) and readable depth store (about 0.2 ms). [Skipping empty space](../../bench/results/070-m11-brick-skip/README.md) slowed this cloud down.
+- **Volumes** and their four extensions stay in the package with the label “not qualified in 0.7.0” (`b5a516b6`). The separate diagnostic suite measures the base rows once for the record. The current media only emit light, so changing sun transmittance cannot speed up those scenes. Potential savings come from the depth-aware upsample (about 0.7 ms), fixed march cost (about 0.6 ms) and readable depth store (about 0.2 ms). [Skipping empty space](../../bench/results/070-m11-brick-skip/README.md) slowed this cloud down.
 - **Design-only deliverables:** [Prism](plan-0.7.0-cluster-lod.md), [volumetric simulation](plan-0.7.0-fluids.md) and [geospatial scenes](plan-0.7.0-geospatial.md). Tracks G and P have not started.
 - **Not in the 0.7.0 plan:** several items deferred from 0.6.0. They are shadow-side culling for single-sided materials, trimming the instance fetch, the direct-to-canvas regression on Apple, and the character controller skipping mesh colliders.
 
