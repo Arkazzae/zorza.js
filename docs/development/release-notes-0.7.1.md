@@ -1,0 +1,50 @@
+# Zorza.js 0.7.1 candidate
+
+The local install preview is `0.7.1-dev.1`. The source manifest and public release still identify [0.7.0](release-notes-0.7.0.md). See the [verification record](status-0.7.1.md) for measurements and limits. [Eclipse](https://zorza-eclipse.vercel.app/?lightning=0) is the published reference flight.
+
+To try the development build in a separate project, install the local tarball. For the comparison site build the preview in its own checkout. Keep the existing dependency lock for production.
+
+```sh
+npm install --no-save --package-lock=false ./zorzajs-0.7.1-dev.1.tgz
+```
+
+## Changes for existing scenes
+
+- WebGL 2 emits only the helpers reachable from each shader stage. A wind vertex hook can now coexist with a fragment helper that takes derivatives. A derivative on the vertex path fails validation before GPU compilation. Missing hook descriptions and conflicts with generated shader symbols also fail at registration.
+- Camera and shadow culling account for the displacement of the materials assigned to each instance. A rain emitter with a large displacement leaves adjacent rocks' bounds unchanged. WebGL 2 includes the last static instance when fitting shadows.
+- Reentering a streamed area on WebGPU can reuse a retired mesh row. Static draws now follow the actual row assigned by the allocator. A repeated high → low → high terrain switch reproduces the old missing draw.
+- The [changes from dev](status-0.7.1.md#source-and-compatibility) include input, shader validation, 2D ordering, UI, animation and physics fixes.
+
+## Giving a surface a silhouette
+
+Use [`tessellate`](../reference/api/content-and-geometry.md) during loading on static meshes. It produces ordinary mesh inputs, so the same shape reaches the shadow, depth and colour passes on both backends. Height and scale are independent of texture colour space.
+
+```ts
+import { plane, tessellate, buildMesh } from 'zorzajs/geometry';
+
+const bank = buildMesh(tessellate({ name: 'bank', ...plane(8, 4, 8, 4) }, {
+  levels: 3, maxEdgeLength: 0.22, maxTriangles: 4096,
+  region: [-2, -2, -1, 2, 2, 1],
+  displacement: {
+    width: 3, height: 2, data: new Uint8Array([128, 255, 128, 128, 192, 128]),
+    address: 'clamp', reference: 128 / 255, scale: 0.2,
+  },
+}));
+```
+
+The box limits edge subdivision in local coordinates. Displacement still applies across the mesh. Use the same positions and input normals at the two sides of a smooth UV seam. Set a triangle budget before processing large scans. A model that is already skinned needs a separate preparation path. See the [silhouette test](../../examples/tessellation-check/main.ts).
+
+For smaller detail, opt in to `surfaceFrame: true` and implement `adjustUv`. The [relief example](../../examples/parallax-check/parallax.ts) uses one height lookup sequence for all stock PBR maps. The view and tangent basis come from the active camera. Preserve the shared UV layout and use the original UV on degenerate charts. Keep alpha masks on the original sampling path.
+
+## Lighting, glass and cameras
+
+| To use | Migration from 0.7.0 |
+| --- | --- |
+| [Stretched instances](../reference/api/engine-and-scene.md) | Set the instance scale per axis. Remove the corresponding scale from the hook and keep `maxDisplacement` in mesh units. Verify winding, motion, shadows and bounds before removing an old fallback. |
+| [Indirect diffuse light](../reference/api/gi.md) | Set `receiveIrradianceGrid: true` on eligible lit hooks. Remove any previous manual contribution from those materials to avoid double lighting. Supply a single grid as before or use up to four regions with IDs, fades and overlap weights. Check the scene's receiver capabilities. |
+| [Water at a screen edge](../reference/api/content-and-geometry.md) | Try `glass.refractionEdgeFade: 0.06`. Remove camera-dependent thickness reductions after comparing at grazing angles. Keep physical thickness for absorption. Foam and animated overlays remain application draws. |
+| [Narrow lights in fog](../reference/api/engine-and-scene.md#volumetric-media) | Try `localLights: true, localLightSteps: 24` on the affected field and compare with 64 samples. Omit the sample count to retain the previous tier cadence. |
+| [Portal transitions](../reference/api/engine-and-scene.md#camera-views-and-portals) | Compare both target dimensions with `engine.caps.viewTargetMaxSize`. Zero means unavailable. Cut history explicitly on a discontinuity. A prepared list can alternate with a continuous single-camera shot. |
+| [Application timing](../reference/stats.md) | Keep the normal animation loop by default. For manual back-pressure, call `await engine.prepareFrameQueue?.()`, check availability and handle a refused draw. Attribute a delayed GPU result to `gpuSampleFrame` and `gpuSampleView`. Keep missing times empty. |
+
+The frame queue, lighting, surface and volume additions are opt-in. The asset pack format is unchanged. The [terrain selector](../../bench/prism/README.md), [temporal comparison](../../examples/flight-check/README.md), [screen helpers](screens-0.7.1.md) and [weather alternatives](../../examples/weather-check/README.md) remain experiments. They add no automatic passes to existing scenes. Startup byte counts and timings from individual runs do not establish a general frame-rate improvement.

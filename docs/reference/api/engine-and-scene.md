@@ -209,6 +209,7 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'leaf',
 | `HookDesc` field | Meaning |
 | --- | --- |
 | `name` | Unique in the engine for its life: a later scene may register it again only with the same description |
+| `receiveIrradianceGrid` | Experimental. Use the [stock diffuse receiver](gi.md#rendering-the-grid) on a lit opaque or masked hook. Defaults to false. |
 | `surfaceFrame` | Experimental. Set to `true` for the active view and the optional `fn adjustUv(u: UvHookIn) -> vec2f` stage described below. Defaults to false. |
 | `wgsl` | Any combination of `fn vertex(v: VertexHookIn) -> VertexHookOut`, `fn surface(s: SurfaceHookIn) -> SurfaceHookIn` and `fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f`, with helpers, structs and constants |
 | `maxDisplacement` | Required for a vertex hook. Give the maximum distance a vertex can move in mesh units at scale 1, across every input and time. A bound that is too small can hide visible geometry or its shadow. |
