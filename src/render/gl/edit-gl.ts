@@ -278,6 +278,8 @@ export function prepareGlEdit(scene: GlRenderScene, plan: EditPlan): Promise<GlP
 }
 
 async function prepareGlNow(scene: GlRenderScene, plan: EditPlan): Promise<GlPreparedEdit> {
+  const { signal } = plan.cancellation;
+  signal.throwIfAborted();
   checkApplied(plan, GL_EDIT_FIELDS, 'WebGL 2');
   const edits = editsOf(scene), host = edits.host;
   // An impostor it adds draws only on an impostor quad, as at createScene (impostor-checks.ts).
@@ -295,6 +297,7 @@ async function prepareGlNow(scene: GlRenderScene, plan: EditPlan): Promise<GlPre
       descs: [...fresh.descs, ...plan.replaceTextures.map((t) => resolveTexture(t.desc, t.index))],
     };
     const up = added.descs.length > 0 ? await uploadGlTextureList(host, mem, added.descs) : { textures: [], formats: [] };
+    signal.throwIfAborted();
     let uploadBytes = updates.bytes;
     const textures = up.textures.map((texture, k) => {
       uploadBytes += uploadedTextureBytes(up.formats[k], texture.width, texture.height, 1);
@@ -316,6 +319,7 @@ async function prepareGlNow(scene: GlRenderScene, plan: EditPlan): Promise<GlPre
     }
     writeGlRectangles(host.record.gl, early);
     const materials = await prepareGlMaterials(scene, edits, plan, textures);
+    signal.throwIfAborted();
     // A replaced texture: every texture set a live material draws with, made again on the textures as the edit leaves them.
     const regroups: { index: number; group: GlMaterialGroup }[] = [];
     if (plan.replaceTextures.length > 0) {
@@ -335,6 +339,7 @@ async function prepareGlNow(scene: GlRenderScene, plan: EditPlan): Promise<GlPre
     }
     const slot = slotOf(edits, plan, materials);
     const meshes = await prepareGlMeshes(scene, edits, plan, mem, materials, slot);
+    signal.throwIfAborted();
     if (meshes !== null) for (const m of meshes.descs) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
     const statics = prepareGlStatics(scene, edits, plan, meshes, slot);
     if (meshes !== null) for (const p of meshes.replaced) uploadBytes += p.desc.vertices.byteLength + p.desc.indices.byteLength;
@@ -391,7 +396,8 @@ async function prepareGlMaterials(
   // The programs the added materials draw with on the live meshes, compiled as load work (programs.ts).
   const meshes = edits.meshes.filter((m): m is MeshDesc => m !== undefined);
   const variants = [...forwardVariantsFor({ meshes, materials: resolved }, host, edits.fogSpace, undefined, edits.glassFallback)];
-  await compileVariants(scene, host, variants, `scene edit: materials ${first} to ${first + descs.length - 1}`);
+  await compileVariants(scene, host, plan.cancellation.signal, variants, `scene edit: materials ${first} to ${first + descs.length - 1}`);
+  plan.cancellation.signal.throwIfAborted();
   // Texture sets for full keys the set lacks, at free indices first.
   const textures: (GlTexture | undefined)[] = [...scene.textures], formats: (GPUTextureFormat | undefined)[] = [...scene.textureFormats];
   const textureDescs = [...edits.textures];
@@ -412,17 +418,19 @@ async function prepareGlMaterials(
 }
 
 /** Compiles `variants` the scene's table lacks, as load work; a failure drops what it started. */
-async function compileVariants(scene: GlRenderScene, host: GlSceneHost, variants: readonly number[], where: string): Promise<void> {
+async function compileVariants(scene: GlRenderScene, host: GlSceneHost, signal: AbortSignal, variants: readonly number[], where: string): Promise<void> {
   const ggx = scene.environment.ggx, table = scene.variants;
   const missing = variants.filter((v) => table[v] === undefined);
   if (missing.length === 0) return;
   // An impostor's text loads with the first one an edit adds, as at createScene (gl/scene.ts, GlPrograms.impostorText).
   if (missing.some((v) => (variantWord(host.features, v) & FEATURE_IMPOSTOR) !== 0)) {
     host.programs.impostorText ??= (await import('../../../shaders/gl/impostor-draw.glsl.ts')).impostorForwardGlsl;
+    signal.throwIfAborted();
   }
   const batch = startVariants(host.programs, host.features, missing, where, ggx, scene.roughGlass !== null, scene.forwardMode);
   try {
-    await finishVariants(host.programs, batch);
+    await finishVariants(host.programs, batch, signal);
+    signal.throwIfAborted();
     for (const v of missing) ensureVariant(host.programs, host.features, v, where, ggx, scene.forwardMode);
     batch.othersDone = true;
   } catch (e) {
@@ -508,9 +516,10 @@ async function prepareGlMeshes(
     // The programs the scene's materials, and this edit's, draw the added meshes with (a kind the scene had none of).
     const all = Array.from({ length: materials?.n ?? edits.materials.length }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
     materials?.descs.forEach((m, k) => { all[materials.indices[k]] = m; });
-    await compileVariants(scene, host, [...forwardVariantsFor({ meshes: descs, materials: all }, host, edits.fogSpace, undefined, edits.glassFallback)],
+    await compileVariants(scene, host, plan.cancellation.signal, [...forwardVariantsFor({ meshes: descs, materials: all }, host, edits.fogSpace, undefined, edits.glassFallback)],
       `scene edit: meshes ${first} to ${first + descs.length - 1}`);
   }
+  plan.cancellation.signal.throwIfAborted();
   // Ranges for every mesh the edit places, replacements first; then the buffers that must grow to hold them.
   const place = (m: MeshDesc, layout: number, format: number) => ({
     vertex: { offset: allocate(vertexPools[layout], m.vertices.byteLength, strideOf(m.layout)), size: m.vertices.byteLength },

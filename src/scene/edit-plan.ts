@@ -102,6 +102,8 @@ export interface EditIndices {
 }
 
 export interface EditPlan {
+  /** Cancels this prepare attempt when the editor aborts it or its scene is destroyed. */
+  readonly cancellation: AbortController;
   /** The scene revision this edit publishes: the published revision + 1. */
   readonly revision: number;
   /** Milliseconds of CPU merge and encoding work per slice between frames (commit's budgetMs). */

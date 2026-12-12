@@ -172,6 +172,7 @@ async function prepareMeshes(
   beginLoad(r.cache);
   try {
     await ensureForwardVariants(r.forward, variants, scene.frameSet);
+    plan.cancellation.signal.throwIfAborted();
   } finally {
     endLoad(r.cache);
   }
@@ -358,6 +359,7 @@ async function prepareMaterials(
   beginLoad(r.cache);
   try {
     await ensureForwardVariants(r.forward, variants, scene.frameSet);
+    plan.cancellation.signal.throwIfAborted();
   } finally {
     endLoad(r.cache);
   }
@@ -440,6 +442,8 @@ export function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: EditPlan
 }
 
 async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Promise<WebGpuPreparedEdit> {
+  const { signal } = plan.cancellation;
+  signal.throwIfAborted();
   checkApplied(plan, WEBGPU_EDIT_FIELDS, 'WebGPU');
   // An impostor it adds draws only on an impostor quad, as at createScene (impostor-checks.ts).
   if (scene.edits != null) {
@@ -458,6 +462,7 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
       descs: [...fresh.descs, ...plan.replaceTextures.map((t) => resolveTexture(t.desc, t.index))],
     };
     const made = added.descs.length > 0 ? await uploadTextures(r.device, mem, r.mips, added.descs, r.knobs.textureMaxSize) : [];
+    signal.throwIfAborted();
     let uploadBytes = updates.bytes;
     for (const t of made) uploadBytes += uploadedTextureBytes(t.format, t.width, t.height, t.mipLevelCount);
     const textures = made.map((texture, k) => ({ index: added.indices[k], texture, desc: added.descs[k] }));
@@ -465,6 +470,7 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
     const writes = prepareTextureWrites(r, scene, plan, textures);
     uploadBytes += writes.bytes;
     const materials = await prepareMaterials(r, scene, plan, mem, textures);
+    signal.throwIfAborted();
     // The added materials' blocks, or the whole grown buffer, which the next frame's upload writes (uploadMaterialParams).
     if (materials !== null) {
       const grownBuffer = materials.grown !== null && materials.grown.params !== scene.materials.params;
@@ -473,15 +479,17 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
     const slotted = scene.edits === null ? plan : inSlots(plan, scene.edits, materials);
     const contentOf = contentMaterial(scene, plan, materials);
     const meshes = await prepareMeshes(r, scene, slotted, mem, materials, contentOf);
+    signal.throwIfAborted();
     // The CPU work from here in slices of plan.budgetMs between frames (edit-slice.ts): statics planned and recorded
     // chunk by chunk, chunks recorded again. Its first slice starts now, after the loading above (textures decoded and
     // uploaded, pipelines compiled, added meshes written), which awaits the GPU and the network and is not timed: a
     // slice is what the prepare ran without yielding, and EditReport.longestSliceMs says so.
-    const slicer = createEditSlicer(plan.budgetMs);
+    const slicer = createEditSlicer(plan.budgetMs, undefined, undefined, signal);
     for (const m of [...meshes.descs, ...meshes.replaced.map((p) => p.desc)]) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
     const written = new Set(mem.owned.keys());
     const view = materialsAfter(scene.materials, materials);
     const statics = await prepareStatics(r, scene, slotted, mem, meshes, view, contentOf, slicer);
+    signal.throwIfAborted();
     // What the statics wrote: the buffers of the chunks they recorded again (made with their contents) and the bytes of
     // the meshes they put in the pools.
     if (statics !== null) {

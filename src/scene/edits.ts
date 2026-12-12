@@ -15,8 +15,8 @@
 // A failed edit (its prepare rejected, its replay found a dependency gone, or a release was taken up) keeps its
 // reservations: `commit` again retries it with the same indices, `abort` gives them up for good. `abort` also cancels
 // a committed edit until it publishes (a request streaming no longer wants): its commit rejects, a prepared edit is
-// discarded at once and a prepare still running when it settles, and the queue moves on. Destroying the scene fails
-// its queued edits the same way.
+// discarded at once. A running prepare stops at its next checkpoint, and the queue moves on. Destroying the scene
+// fails its queued edits the same way.
 
 import { EngineError, fail } from '../core/assert.ts';
 import type { MaterialDesc, MeshDesc, TextureDesc } from '../render/content-types.ts';
@@ -529,6 +529,7 @@ function abort(r: EditRecord): void {
   unreserve(ed, r);
   ed.aborted.push({ id: r.id, base: r.base, end: r.end! });
   r.state = 'aborted';
+  r.plan?.cancellation.abort();
   r.ops.length = 0;
   r.grown.clear();
   r.plan = null; r.next = null; r.report = null; r.prepared = undefined; r.resolve = null; r.reject = null;
@@ -594,6 +595,7 @@ function plan(ed: EditorState, r: EditRecord): void {
     [...map].filter(([i]) => !isReleased(kind, i)).sort((a, b) => a[0] - b[0]).map(([index, desc]) => ({ index, desc }));
   const released: EditIndices = { meshes: sorted(acc.released.meshes), textures: sorted(acc.released.textures), materials: sorted(acc.released.materials) };
   r.plan = {
+    cancellation: new AbortController(),
     revision: ed.revision + 1,
     budgetMs: r.budgetMs,
     addMeshes: { first: r.base.mesh, descs: acc.meshes },
@@ -795,7 +797,8 @@ function destroyEditor(ed: EditorState): void {
   if (head !== null && head.editor === ed) {
     q.head = null;
     const ready = head.state === 'ready', prepared = head.prepared;
-    // A prepare still running is discarded when it settles (start()).
+    // The running prepare stops at its next checkpoint and cleans up its own resources.
+    head.plan?.cancellation.abort();
     failEdit(head, gone(head));
     schedule(q);
     if (ready) ed.applier.discard(prepared);

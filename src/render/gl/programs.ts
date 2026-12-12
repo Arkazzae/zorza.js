@@ -424,9 +424,10 @@ export function startVariants(
  * then checks the forward and depth ones and keeps them for ensureVariant. A failure deletes the forward and depth
  * programs not yet finished and throws naming the program; the others stay for dropVariants.
  */
-export async function finishVariants(p: GlPrograms, batch: GlProgramBatch): Promise<void> {
+export async function finishVariants(p: GlPrograms, batch: GlProgramBatch, signal?: AbortSignal): Promise<void> {
   const own = [...batch.forward.map(f => f.started), ...batch.depth.map(d => d.started), ...(batch.glassMip !== null ? [batch.glassMip] : [])];
   await programsSettled(p.gl, p.parallel, [...own, ...batch.others]);
+  signal?.throwIfAborted();
   let at = 0;
   try {
     // A load that overlapped this one may have finished the same key first: its program is kept, this copy deleted.
