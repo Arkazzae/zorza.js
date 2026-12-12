@@ -5,6 +5,7 @@ import { CompositeStruct, HistoryStruct, VolumeStruct } from '../../src/render/v
 import { SHADOW_SAMPLE_GLSL } from './shadow-sample.glsl.ts';
 
 export const VOLUME_VERTEX_GLSL: string = /* glsl */ `#version 300 es
+
 void main() {
   vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
   gl_Position = vec4(2.0 * p - 1.0, 0.0, 1.0);
@@ -85,6 +86,12 @@ float sunTransmission(vec3 p, vec3 direction, vec3 world) {
   }
   return exp(-sum * ds * volume.scattering.w);
 }
+${sdr ? `// Store 16-bit depth in the two 8-bit channels read by the composite.
+vec2 packDepth(float depth) {
+  float bits = floor(clamp(depth, 0.0, 1.0) * 65535.0 + 0.5);
+  return vec2(floor(bits / 256.0), mod(bits, 256.0)) / 255.0;
+}` : ''}
+
 void main() {
   vec2 uv = gl_FragCoord.xy / volume.size.zw;
   float stopDepth = texelFetch(opaqueDepth, ivec2(uv * volume.size.xy), 0).r;
@@ -97,7 +104,7 @@ void main() {
   if (stopDepth > 0.0) exit = min(exit, dot(unproject(uv, stopDepth) - origin, rayDirection));
   if (exit <= entry) {
     scattered = vec4(0.0);
-    depths = vec4(stopDepth, 0.0, 0.0, 0.0);
+    depths = ${sdr ? 'vec4(packDepth(stopDepth), 0.0, 0.0)' : 'vec4(stopDepth, 0.0, 0.0, 0.0)'};
     return;
   }
   // As the WGSL march: the tier's count on the grid's diagonal, fewer steps on a box chord crossing fewer texels.
@@ -155,10 +162,7 @@ void main() {
   float scale = dot(rayDirection, volume.cameraForward.xyz);
   // Keep opaque depth in 16 bits even on the guaranteed RGBA8 path, and there the entry's view depth as near / depth
   // in the other two channels (0 where the ray misses the medium, as the early return writes).
-  float packedDepth = floor(stopDepth * 65535.0 + 0.5);
-  float packedEntry = floor(clamp(volume.march.w / (volume.march.w + entry * scale), 0.0, 1.0) * 65535.0 + 0.5);
-  depths = ${sdr ? `vec4(floor(packedDepth / 256.0) / 255.0, mod(packedDepth, 256.0) / 255.0,
-    floor(packedEntry / 256.0) / 255.0, mod(packedEntry, 256.0) / 255.0)` : 'vec4(stopDepth, entry, exit, scale)'};
+  depths = ${sdr ? 'vec4(packDepth(stopDepth), packDepth(volume.march.w / (volume.march.w + entry * scale)))' : 'vec4(stopDepth, entry, exit, scale)'};
 }
 `;
 }

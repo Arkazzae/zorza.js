@@ -8,6 +8,8 @@ import { forwardFragmentGlsl, type ForwardGlslOptions } from '../../shaders/gl/f
 import { particleFragmentGlsl, type ParticleGlslOptions } from '../../shaders/gl/particles.glsl.ts';
 import { volumeForwardGlsl, volumeParticleGlsl } from '../../shaders/gl/volume-glass.glsl.ts';
 
+import { volumeCompositeGlsl, volumeMarchGlsl } from '../../shaders/gl/volume.glsl.ts';
+
 const BLENDED = {
   skinned: false, stretch: false, alpha: 2, unlit: false, mapBase: false, mapNormal: false, mapOrm: false, mapEmissive: false,
   uvxNormal: false, uvxOrm: false, uvxEmissive: false, vertexColor: false, morph: false, additive: false, secondaryUv: false,
@@ -57,4 +59,16 @@ test('a fragment whose anchors no longer occur as counted fails instead of losin
   assert.throws(() => volumeForwardGlsl(`${fragment}\nvoid main() {`, false, false), /void main/);
   const particle = particleFragmentGlsl(SPRITE);
   assert.throws(() => volumeParticleGlsl(particle.replace('  fragColor = c;', '  fragColor = c * 1.0;')), /particle/);
+});
+
+test('SDR volume metadata packs opaque depth identically whether the ray hits or misses', () => {
+  const miss = /if \(exit <= entry\) \{[^}]*depths = ([^;]+);/;
+  const sdr = volumeMarchGlsl(true);
+  assert.equal(miss.exec(sdr)?.[1], 'vec4(packDepth(stopDepth), 0.0, 0.0)');
+  assert.match(sdr, /depths = vec4\(packDepth\(stopDepth\), packDepth\(volume\.march\.w/);
+  assert.match(sdr, /vec2\(floor\(bits \/ 256\.0\), mod\(bits, 256\.0\)\) \/ 255\.0/);
+  assert.match(volumeCompositeGlsl(true), /dot\(stored\.rg, vec2\(65280\.0, 255\.0\)\) \/ 65535\.0/);
+  const hdr = volumeMarchGlsl(false);
+  assert.equal(miss.exec(hdr)?.[1], 'vec4(stopDepth, 0.0, 0.0, 0.0)');
+  assert.ok(!hdr.includes('packDepth'));
 });
