@@ -30,8 +30,11 @@ const wq = new Float64Array(4);
 const m9 = new Float64Array(9);
 const wp = new Float64Array(3);
 const sweptBox = new Float64Array(6);
-/** [current best fraction, |Δp|, maximum angular speed, target gap, collider reach, Δpx, Δpy, Δpz] */
-const S = new Float64Array(8);
+/**
+ * [current best fraction, |Δp|, maximum angular speed, target gap, collider reach, Δpx, Δpy, Δpz,
+ * unit rotation axis x, y, z (zero when the rotation is too small to have one)]
+ */
+const S = new Float64Array(11);
 
 /** Collider c of body b at fraction t of the step's motion, into `moving`. */
 function poseAt(w: World, b: number, c: number, t: number): void {
@@ -128,12 +131,19 @@ function advance(w: World, b: number, c: number, plane: boolean): number {
     // rotational motion. Tangential translation does not reduce this gap.
     const n = plane ? other.triN : gr.n;
     const projected = S[5] * n[0] + S[6] * n[1] + S[7] * n[2];
-    const closing = (plane ? -projected : projected) + rotationBound;
+    // The body turns about one fixed axis, so a point at distance r moves along n by at most
+    // speed * r * |axis x n|: spinning parallel to the surface does not close the gap.
+    const ax = S[8], ay = S[9], az = S[10];
+    const cx = ay * n[2] - az * n[1], cy = az * n[0] - ax * n[2], cz = ax * n[1] - ay * n[0];
+    const sine = ax === 0 && ay === 0 && az === 0 ? 1 : Math.min(1, Math.sqrt(cx * cx + cy * cy + cz * cz));
+    const closing = (plane ? -projected : projected) + rotationBound * sine;
     if (!(closing > 0)) return limit;
     t += (gap - 0.5 * target) / closing;
     if (t >= limit) return limit;
   }
-  return limit;
+  // Out of iterations, typically because the rotation bound far exceeds the true closing speed.
+  // Every advance keeps half the target gap by that bound, so stopping at t is safe and the full motion is not.
+  return t;
 }
 
 
@@ -155,6 +165,18 @@ export function continuousCollision(w: World): void {
     // there is (1 + dot) / 2, and the rotation speed is 2 * sqrt(1 - dot²) divided by it.
     S[0] = 1; S[1] = dp; S[2] = 4 * Math.sqrt((1 - dot) * (1 + dot)) / (1 + dot); S[3] = 0.25 * cfg.speculativeDistance;
     S[5] = dx; S[6] = dy; S[7] = dz;
+    {
+      // Axis of rot * conj(prevRot), after the sign flip poseAt applies.
+      const sign = B.prevRot[r0] * B.rot[r0] + B.prevRot[r0 + 1] * B.rot[r0 + 1] + B.prevRot[r0 + 2] * B.rot[r0 + 2] + B.prevRot[r0 + 3] * B.rot[r0 + 3] < 0 ? -1 : 1;
+      const px = sign * B.prevRot[r0], py = sign * B.prevRot[r0 + 1], pz = sign * B.prevRot[r0 + 2], pw = sign * B.prevRot[r0 + 3];
+      const qx = B.rot[r0], qy = B.rot[r0 + 1], qz = B.rot[r0 + 2], qw = B.rot[r0 + 3];
+      const rx = qw * -px + qx * pw + qy * -pz - qz * -py;
+      const ry = qw * -py - qx * -pz + qy * pw + qz * -px;
+      const rz = qw * -pz + qx * -py - qy * -px + qz * pw;
+      const len = Math.sqrt(rx * rx + ry * ry + rz * rz);
+      const k = len > 1e-9 ? 1 / len : 0;
+      S[8] = rx * k; S[9] = ry * k; S[10] = rz * k;
+    }
     for (let c = B.colliderHead[b]; c >= 0; c = C.next[c]) {
       if (C.flags[c] & CF_SENSOR) continue;
       const shape = w.shapes[C.shape[c]];

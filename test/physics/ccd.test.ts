@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, S, run, pos, axisAngle } from './helpers.ts';
+import { World, S, run, pos, rot, axisAngle } from './helpers.ts';
 import { triangleMesh } from '../../src/physics/mesh-builder.ts';
 
 for (const ground of ['box', 'half-space'] as const) {
@@ -71,4 +71,32 @@ test('a CCD sphere sliding on a mesh still stops at a wall in the same mesh', ()
   const ball = w.createBody({ shape: S.sphereShape(0.1), position: [-0.8, 0.1, 0], linearVelocity: [20, 0, 0], friction: 0, ccd: true });
   run(w, 8, () => { assert.ok(pos(w, ball)[0] < -0.099, 'sphere crossed the wall'); });
   assert.ok(pos(w, ball)[0] > -0.11, 'sphere did not reach the wall');
+});
+
+test('a long thin CCD rod hitting a 1 cm wall at an angle stays in front of it', () => {
+  const w = new World({ gravity: [0, 0, 0] });
+  w.createBody({ type: 'static', shape: S.boxShape(0.01, 40, 40), position: [0.005, 0, 0] });
+  const angle = 1.1;
+  const rod = w.createBody({
+    shape: S.boxShape(3.5, 0.007, 0.007), mass: 0.05, ccd: true,
+    position: [-(0.5 * 3.5 * Math.cos(angle) + 0.5 * 0.007 * Math.sin(angle) + 0.05), 0, 0], rotation: axisAngle(0, 0, 1, angle),
+    linearVelocity: [150, 0, 0],
+  });
+  run(w, 12, () => { assert.ok(pos(w, rod)[0] < 0, `rod centre passed the wall at x=${pos(w, rod)[0]}`); });
+});
+
+test('a CCD rod spinning parallel to a wall a few millimetres away turns as freely as without the wall', () => {
+  const angleAfter = (wall: boolean): number[] => {
+    const w = new World({ gravity: [0, 0, 0] });
+    if (wall) w.createBody({ type: 'static', shape: S.boxShape(0.01, 40, 40), position: [0.005, 0, 0] });
+    const rod = w.createBody({
+      shape: S.boxShape(0.007, 3.5, 0.007), mass: 0.05, ccd: true,
+      position: [-0.0075, 0, 0], angularVelocity: [-20, 0, 0],
+    });
+    run(w, 60);
+    return rot(w, rod);
+  };
+  const free = angleAfter(false), near = angleAfter(true);
+  const dot = Math.abs(free[0] * near[0] + free[1] * near[1] + free[2] * near[2] + free[3] * near[3]);
+  assert.ok(dot > 1 - 1e-9, `rod turned differently next to the wall: |dot| = ${dot}`);
 });
