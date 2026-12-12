@@ -20,6 +20,8 @@ export interface Caps {
   isFallbackAdapter: boolean;
   /** The backend draws temporal antialiasing (PostSettings.taa); fixed at startup. */
   taa: boolean;
+  /** Largest side of a camera view target in pixels, or 0 without renderable float colour. */
+  readonly viewTargetMaxSize?: number;
 }
 
 export const OPTIONAL_FEATURES: readonly GPUFeatureName[] = [

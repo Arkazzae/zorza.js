@@ -26,6 +26,12 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     const { medium: _medium, ...missingMedium } = volume;
     await assert.rejects(engine.createScene(content, { volumes: [missingMedium as VolumeDesc] }), { name: 'EngineError', message: /volume medium/ });
     assert.equal(fake.live.size, before);
+    for (const localLightSteps of [0, 65, 1.5, NaN, Infinity]) {
+      await assert.rejects(engine.createScene(content, { volumes: [{ ...volume, localLights: true, localLightSteps }] }), /localLightSteps.*integer/);
+      assert.equal(fake.live.size, before);
+    }
+    await assert.rejects(engine.createScene(content, { volumes: [{ ...volume, localLightSteps: 16 }] }), /requires localLights/);
+    assert.equal(fake.live.size, before);
     const scene = await engine.createScene(content, { volumes: [volume] });
     assert.throws(() => scene.writeVolume(1, new Uint8Array(8)), EngineError);
     scene.destroy();

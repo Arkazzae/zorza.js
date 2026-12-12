@@ -1,25 +1,28 @@
 import { forwardFragmentSamplers, type ForwardGlslOptions } from '../../../shaders/gl/forward.glsl.ts';
 import { fail } from '../../core/assert.ts';
 import type { FeatureTable } from '../forward-variants.ts';
-import { GL_IRRADIANCE_GRID, planVariant, type GlPrograms } from './programs.ts';
+import { GL_IRRADIANCE_GRID, GL_IRRADIANCE_SET, planVariant, type GlPrograms } from './programs.ts';
 import { bindGlIrradianceGrid, irradianceGridGlsl, UNIT_IRRADIANCE_GRID } from '../../../shaders/gl/irradiance-grid.glsl.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import { createGlTexture, type GpuMemory } from '../../gpu/resources.ts';
-import { packIrradianceGrid, unsupportedIrradianceGrid, type IrradianceGridDesc, type IrradianceGridResource } from '../irradiance-grid.ts';
+import { gridCaps, packIrradianceField, unsupportedIrradianceGrid, type IrradianceGridSource, type IrradianceGridResource } from '../irradiance-grid.ts';
 
 export interface GlIrradianceGrid extends IrradianceGridResource {
+  readonly mode?: number;
   bind?(): void;
 }
 
 const WIDTH = 256;
 
-export function createGlIrradianceGrid(record: Gl, mem: GpuMemory, desc: IrradianceGridDesc, rejected?: string): GlIrradianceGrid {
-  const packed = packIrradianceGrid(desc);
+export function createGlIrradianceGrid(record: Gl, mem: GpuMemory, desc: IrradianceGridSource, rejected?: string): GlIrradianceGrid {
+  const packed = packIrradianceField(desc);
   const { gl, caps: device } = record;
   const height = Math.ceil(packed.data.length / 4 / WIDTH);
   if (rejected !== undefined) return unsupportedIrradianceGrid(packed, rejected);
-  if (gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS) <= UNIT_IRRADIANCE_GRID || device.maxTextureSize < WIDTH || device.maxTextureSize < height) {
-    return unsupportedIrradianceGrid(packed, 'probe texture or sampler unit exceeds this device’s WebGL 2 limits');
+  const limit = gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS) <= UNIT_IRRADIANCE_GRID || device.maxTextureSize < WIDTH
+    ? 0 : WIDTH * device.maxTextureSize * 16;
+  if (limit < WIDTH * height * 16) {
+    return unsupportedIrradianceGrid(packed, 'probe texture or sampler unit exceeds this device’s WebGL 2 limits', limit);
   }
   gl.activeTexture(gl.TEXTURE0 + UNIT_IRRADIANCE_GRID);
   const texture = createGlTexture(record, mem, {
@@ -27,7 +30,7 @@ export function createGlIrradianceGrid(record: Gl, mem: GpuMemory, desc: Irradia
   }, 'buffer');
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  const caps = { supported: true, probes: packed.probes, visibility: packed.visibility, residentBytes: WIDTH * height * 16, uploadBytes: 0 };
+  const caps = gridCaps(packed, WIDTH * height * 16, limit);
   const bind = (): void => {
     gl.activeTexture(gl.TEXTURE0 + UNIT_IRRADIANCE_GRID);
     gl.bindTexture(gl.TEXTURE_2D, texture.handle);
@@ -48,9 +51,10 @@ export function createGlIrradianceGrid(record: Gl, mem: GpuMemory, desc: Irradia
   };
   upload(0, packed.data.length);
   return {
-    caps, bind,
+    caps, bind, mode: GL_IRRADIANCE_GRID | (packed.ends ? GL_IRRADIANCE_SET : 0),
     update(desc) {
       packed.write(desc);
+      caps.activeGrids = packed.active;
       const { first, end } = packed;
       upload(first, end);
     },
@@ -58,26 +62,28 @@ export function createGlIrradianceGrid(record: Gl, mem: GpuMemory, desc: Irradia
 }
 
 
-function fitsSamplerBudget(options: ForwardGlslOptions, limit: number): boolean {
-  return !options.irradianceGrid || forwardFragmentSamplers(options) + 1 <= limit;
+function fitsSamplerBudget(options: ForwardGlslOptions, hookTextures: number, limit: number): boolean {
+  return !options.irradianceGrid || forwardFragmentSamplers(options) + hookTextures + 1 <= limit;
 }
 
 const texts: NonNullable<GlPrograms['irradianceText']> = {
-  fragment(gl, text, options) {
-    if (!fitsSamplerBudget(options, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS))) {
+  fragment(gl, text, options, hookTextures) {
+    if (!fitsSamplerBudget(options, hookTextures, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS))) {
       fail('irradianceGrid: this material exceeds the device’s WebGL 2 fragment sampler limit');
     }
-    return irradianceGridGlsl(text);
+    return irradianceGridGlsl(text, options.irradianceGrid === 'set');
   },
   bind: bindGlIrradianceGrid,
 };
 
-export function prepareGlIrradianceGrid(record: Gl, mem: GpuMemory, desc: IrradianceGridDesc, programs: GlPrograms, features: FeatureTable,
+export function prepareGlIrradianceGrid(record: Gl, mem: GpuMemory, desc: IrradianceGridSource, programs: GlPrograms, features: FeatureTable,
   variants: readonly number[], custom: boolean, mode: number): GlIrradianceGrid {
   const { gl } = record;
   const limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number;
-  const fits = variants.every(variant => fitsSamplerBudget(
-    planVariant(programs, features, variant, 'irradianceGrid', custom, mode | GL_IRRADIANCE_GRID).forward, limit));
+  const fits = variants.every(variant => {
+    const { forward, hook } = planVariant(programs, features, variant, 'irradianceGrid', custom, mode | GL_IRRADIANCE_GRID);
+    return fitsSamplerBudget(forward, hook?.textures.length ?? 0, limit);
+  });
   const grid = createGlIrradianceGrid(record, mem, desc, fits ? undefined : `irradiance grid requires more than ${limit} WebGL 2 fragment samplers`);
   if (grid.caps.supported) programs.irradianceText = texts;
   return grid;

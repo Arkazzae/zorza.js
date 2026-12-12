@@ -1,6 +1,6 @@
 import { createEngine, type IrradianceGridDesc, type SceneContent } from '../../../src/index.ts';
 import { box, buildMesh } from '../../../src/asset/geometry.ts';
-import { check, checks, fail, finishChecks, harness, readCanvas } from '../../../examples/lifecycle/harness.ts';
+import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../../../examples/lifecycle/harness.ts';
 
 const args = new URLSearchParams(location.search);
 const backend = args.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -35,9 +35,12 @@ async function main() {
   const ambient = { intensity: 0 };
   const off = await engine.createScene(content, { ambient });
   off.envIntensity = 0;
-  const draw = async (scene: typeof off, view = camera) => {
+  const frame = async (scene: typeof off, view = camera) => {
     await new Promise<void>(resolve => requestAnimationFrame(now => { engine.frame(scene, view, now); resolve(); }));
-    const data = readCanvas(canvas);
+    return readCanvas(canvas);
+  };
+  const draw = async (scene: typeof off, view = camera) => {
+    const data = await frame(scene, view);
     const center = 4 * (32 + 65 * 32);
     return [...data.slice(center, center + 3)];
   };
@@ -92,6 +95,84 @@ async function main() {
     tangentRgb.every(code => Math.abs(code - expected) <= 2), { rgb: tangentRgb.join(','), expected });
   tangent.destroy();
   check('scene disposal releases receiver resources', before === memory(), { before, after: memory() });
+
+  // One receiver changes materials without changing the view or the grid. The identity hook runs both stages.
+  const identity = {
+    name: 'identity', maxDisplacement: 0, receiveIrradianceGrid: true,
+    wgsl: `fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position, v.normal, v.tangent); }
+fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }`,
+  };
+  const sideways = {
+    name: 'sideways', receiveIrradianceGrid: true,
+    wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.normal = vec3f(1.0, 0.0, 0.0); return o; }',
+  };
+  const custom = {
+    name: 'ownBounce', receiveIrradianceGrid: false,
+    wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.emissive = vec3f(0.25, 0.5, 0.125); return o; }',
+  };
+  const plain = content.materials![0], hooked = { ...plain, hook: identity.name };
+  const mask = { ...plain, alphaMode: 'mask', alphaCutoff: 0.5, baseColorTexture: 0 } as const;
+  const sun = { kind: 'directional', direction: [0, 0, -1], intensity: 0 } as const;
+  visibility.fill(1);
+  const variants = await engine.createScene({
+    meshes: [buildMesh({ name: 'slab', positions: receiver.positions, normals: receiver.normals, uvs: receiver.uvs, indices: receiver.indices })],
+    materials: [plain, hooked, mask, { ...mask, hook: identity.name }, { ...plain, hook: sideways.name },
+      { ...plain, hook: custom.name }, { ...hooked, metallicFactor: 1 }, { ...hooked, alphaMode: 'blend' }],
+    textures: [{ name: 'cutout', usage: 'baseColor', mipmaps: false,
+      image: { width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 0]) } }],
+    lights: [sun],
+  }, { ambient, irradianceGrid: grid, hooks: [identity, sideways, custom] });
+  variants.envIntensity = 0;
+  // Exact black is invariant to rounding of the 8-bit clear colour on the limited WebGL 2 target.
+  variants.clearColor.fill(0);
+  const slab = variants.spawn(0, { position: [0, 0, -0.125] });
+  const image = async (material: number) => {
+    variants.setMaterial(slab, material);
+    return frame(variants);
+  };
+  const stock = await image(0), opaque = diffImages(stock, await image(1), canvas.width);
+  const cutout = await image(2), masked = diffImages(cutout, await image(3), canvas.width);
+  const holes = diffImages(cutout, stock, canvas.width).pixels;
+  check('identity hook matches stock diffuse GI across the opaque receiver', opaque.pixels === 0, { ...opaque });
+  check('identity hook matches stock GI and cutout coverage', masked.pixels === 0 && holes > 100, { ...masked, holes });
+
+  const compare = async (name: string, material: number, expected: number[]) => {
+    variants.setMaterial(slab, material);
+    const rgb = await draw(variants);
+    check(name, rgb.every((value, i) => value === expected[i]), { rgb: rgb.join(','), expected: expected.join(',') });
+  };
+  await compare('opted-out hook adds its own indirect light only once', 5, clear);
+  await compare('hooked metal has no diffuse response', 6, black);
+  await compare('blended hook stays outside the diffuse receiver', 7, black);
+
+  // The front (+Z) probes emit only into their +X lobe. A hook turns the shading normal to +X.
+  // Choosing lobes with the unperturbed normal would give black, while using +X for visibility would halve the energy.
+  const lobes = new Float32Array(8 * 18);
+  for (let p = 4; p < 8; p++) lobes.set([0.25, 0.5, 0.125], p * 18);
+  variants.updateIrradianceGrid({ irradiance: lobes, visibility });
+  await compare('hook normal chooses the lobe and geometric normal rejects rear probes', 4, clear);
+  await compare('unmodified normal selects the dark lobe', 1, black);
+  variants.updateIrradianceGrid({ irradiance, visibility });
+  variants.setPosition(slab, 0, 0, -2);
+  await compare('hooked receiver outside the grid has no bounce', 1, black);
+  variants.setLight(0, { ...sun, intensity: 0.5 });
+  const direct = await draw(variants);
+  check('direct control lights the slab', direct.every((v, i) => v > black[i]), { rgb: direct.join(',') });
+  variants.setPosition(slab, 0, 0, -0.125);
+  variants.updateIrradianceGrid({ irradiance: new Float32Array(8 * 18), visibility });
+  await compare('zeroing the grid preserves direct light', 1, direct);
+  variants.destroy();
+
+  const baked = await engine.createScene({
+    meshes: content.meshes, materials: [hooked],
+    statics: [{ mesh: 0, position: [0, 0, -0.125], lightmap: { atlas: 0, scale: [1, 1], offset: [0, 0] } }],
+    lightmaps: { width: 1, height: 1, layersPerAtlas: 1, atlasCount: 1, data: new Uint16Array([0x3400, 0x3800, 0x3000, 0x3c00]) },
+  }, { ambient, irradianceGrid: grid, hooks: [identity] });
+  baked.envIntensity = 0;
+  const bakedRgb = await draw(baked);
+  check('baked diffuse takes precedence over the grid on a hook', bakedRgb.every((v, i) => v === clear[i]), { rgb: bakedRgb.join(',') });
+  baked.destroy();
+
   check('grid frame has no GPU errors or late compiles', engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0,
     { errors: engine.stats.gpuErrors, late: engine.stats.lateCompiles });
   harness.stats.backend = engine.backend;

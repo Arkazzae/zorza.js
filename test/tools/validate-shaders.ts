@@ -52,10 +52,12 @@ export function shaderValidationCases(): { wgsl: ShaderModule[]; glsl: ShaderPro
   ];
   for (const [mode, enabled] of [['single', false], ['multisample', true]] as const) {
     wgsl.push({ id: `volume-march-${mode}`, wgsl: volumeMarchWgsl(enabled, true, true, true) },
+      { id: `volume-local-${mode}`, wgsl: volumeMarchWgsl(enabled, true, true, true, true) },
       { id: `volume-composite-${mode}`, wgsl: volumeCompositeWgsl(enabled, true) });
   }
   for (const [mode, sdr] of [['hdr', false], ['sdr', true]] as const) {
     glsl.push({ id: `volume-march-${mode}`, vertex: VOLUME_VERTEX_GLSL, fragment: volumeMarchGlsl(sdr, true, true) },
+      { id: `volume-local-${mode}`, vertex: VOLUME_VERTEX_GLSL, fragment: volumeMarchGlsl(sdr, true, true, true) },
       { id: `volume-composite-${mode}`, vertex: VOLUME_VERTEX_GLSL, fragment: volumeCompositeGlsl(sdr, true) });
   }
   return { wgsl, glsl };

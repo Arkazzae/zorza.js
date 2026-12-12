@@ -31,22 +31,14 @@ import {
   SPECULAR_WEIGHT_MAP, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT, UVX_ALL,
   UVX_EMISSIVE, UVX_NORMAL, UVX_ORM,
 } from '../materials.ts';
-import { BASE_VARIANTS, variantHook, variantWord, type FeatureTable } from '../forward-variants.ts';
-import { createHookRegistry, type HookDef, type HookRegistry } from '../hook-core.ts';
+import { BASE_VARIANTS, receivesIrradianceGrid, variantHook, variantWord, type FeatureTable } from '../forward-variants.ts';
+import type { HookDef, HookRegistry } from '../hook-core.ts';
 import { glHookTools } from '../hook-tools.ts';
 import { MAX_HOOKS } from '../hook-core.ts';
-import { glVertexLayout, type GlVertexLayout } from './vertex.ts';
+import type { GlVertexLayout } from './vertex.ts';
+import { FRAME_BINDING, POST_BINDING, GL_VOLUME_GLASS, GL_VOLUME_FADE, GL_IRRADIANCE_GRID, GL_IRRADIANCE_SET } from './program-store.ts';
+export * from './program-store.ts';
 
-/** Uniform block binding of the frame uniform. */
-export const FRAME_BINDING = 0;
-/** The post uniform block's binding point (post-settings.ts PostStruct: the output and bloom passes). */
-export const POST_BINDING = 1;
-
-// Per-scene forward modes, independent of the material feature word.
-export const GL_VOLUME_GLASS = 1 << 0;
-export const GL_VOLUME_FADE = 1 << 1;
-export const GL_IRRADIANCE_GRID = 1 << 2;
-export const GL_VOLUME_MASK = GL_VOLUME_GLASS | GL_VOLUME_FADE;
 
 /** Feature bits the WebGL 2 forward programs draw. */
 const SUPPORTED = TEX_ALL | UVX_ALL | UNLIT | FEATURE_COLORS | FEATURE_STRETCH | FEATURE_MIRROR | FEATURE_MORPH | FEATURE_ADDITIVE | FEATURE_SPECULAR
@@ -145,18 +137,11 @@ export interface GlPrograms {
   /** Programs linked so far (stats.pipelines). */
   linked: number;
   irradianceText?: {
-    fragment(gl: WebGL2RenderingContext, text: string, options: ForwardGlslOptions): string;
+    fragment(gl: WebGL2RenderingContext, text: string, options: ForwardGlslOptions, hookTextures: number): string;
     bind(gl: WebGL2RenderingContext, program: WebGLProgram): void;
   };
   volumeGlass?: typeof import('../../../shaders/gl/volume-glass.glsl.ts');
   byMode?: GlVariant[][];
-}
-
-export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: boolean, shadows: boolean, parallel = false, volumeDivisor = 2): GlPrograms {
-  return {
-    gl, parallel, rangeCompressed, shadows, volumeDivisor, layouts: [glVertexLayout('static'), glVertexLayout('skinned')], forward: new Map(), depth: new Map(), variants: [], customVariants: [],
-    glassMip: null, hooks: createHookRegistry(), particles: new Map(), impostorText: null, linked: 0,
-  };
 }
 
 export function glVariantTable(p: GlPrograms, custom: boolean, mode = 0): GlVariant[] {
@@ -242,13 +227,13 @@ const IMPOSTOR_TEXT = MAX_HOOKS + 1;
 
 /** A program's key: forwardKey's bits, and above them the hook's id or IMPOSTOR_TEXT (0 for neither). */
 export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number {
-  return forwardKey(o) + (hook !== null ? hook.id : o.impostor === true ? IMPOSTOR_TEXT : 0) * 2 ** 32 + (o.volumeGlass ? 2 ** 44 : o.volumeFade ? 2 ** 45 : 0) + (o.irradianceGrid ? 2 ** 46 : 0);
+  return forwardKey(o) + (hook !== null ? hook.id : o.impostor === true ? IMPOSTOR_TEXT : 0) * 2 ** 32 + (o.volumeGlass ? 2 ** 44 : o.volumeFade ? 2 ** 45 : 0) + (o.irradianceGrid === 'set' ? 2 ** 47 : o.irradianceGrid ? 2 ** 46 : 0);
 }
 
 function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null): StartedProgram {
   const vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl);
   const stock = forwardFragmentGlsl(o, p.rangeCompressed);
-  const base = o.irradianceGrid ? p.irradianceText!.fragment(p.gl, stock, o) : stock;
+  const base = o.irradianceGrid ? p.irradianceText!.fragment(p.gl, stock, o, hook?.textures.length ?? 0) : stock;
   const fragment = o.volumeGlass || o.volumeFade ? p.volumeGlass!.volumeForwardGlsl(base, o.volumeGlass === true, o.additive === true) : base;
   // A hooked text, or an impostor's (impostorText, set by the scene that draws one before its variants start); never both.
   const texts = hook !== null ? glHookTools().gl.hookForwardGlsl(vertex, fragment, hook)
@@ -338,8 +323,8 @@ export function planVariant(p: GlPrograms, features: FeatureTable, variant: numb
   const casts = depth !== null && (hook === null || hook.castShadows);
   const depthHook = casts && hook !== null && hook.vertex ? hook : null;
   const stock = optionsOf(word, layout, alpha, custom, forwardMode);
-  const grid = (forwardMode & GL_IRRADIANCE_GRID) !== 0 && alpha !== ALPHA_BLEND && hook === null && !stock.unlit && !stock.glass && !stock.impostor;
-  return { layout, alpha, doubleSided, word, forward: grid ? { ...stock, irradianceGrid: true } : stock, depth: casts ? depth : null, hook, depthHook };
+  const grid = (forwardMode & GL_IRRADIANCE_GRID) !== 0 && receivesIrradianceGrid(word, alpha, hook);
+  return { layout, alpha, doubleSided, word, forward: grid ? { ...stock, irradianceGrid: (forwardMode & GL_IRRADIANCE_SET) !== 0 ? 'set' : true } : stock, depth: casts ? depth : null, hook, depthHook };
 }
 
 /**
@@ -470,18 +455,4 @@ export function dropVariants(p: GlPrograms, batch: GlProgramBatch): void {
   }
   if (!batch.othersDone) for (const s of batch.others) dropProgram(p.gl, s);
   batch.variantsDone = batch.othersDone = true;
-}
-
-/** Deletes the programs (not after a context loss: they went with the context). */
-export function deleteGlPrograms(p: GlPrograms, lost: boolean): void {
-  if (!lost) for (const f of p.forward.values()) p.gl.deleteProgram(f.program);
-  if (!lost) for (const d of p.depth.values()) p.gl.deleteProgram(d.program);
-  if (!lost && p.glassMip !== null) p.gl.deleteProgram(p.glassMip);
-  p.glassMip = null;
-  if (!lost) for (const q of p.particles.values()) p.gl.deleteProgram(q.program);
-  p.particles.clear();
-  p.forward.clear();
-  p.depth.clear();
-  p.variants.length = 0;
-  p.customVariants.length = 0;
 }

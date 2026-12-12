@@ -24,7 +24,8 @@ test('a GPU timing readback allocates one view of the mapped range and nothing e
   const timer = createGpuTimer(device, createMemory(), true, PASSES);
   const frame = (n: number): void => {
     for (let i = 0; i < n; i++) {
-      resolveTimer(timer, encoder);
+      timer.frameTag = 0.75;
+      resolveTimer(timer, encoder, timer.samples + 1);
       afterSubmitTimer(timer);
       // The map resolves before the next frame, so every frame reads back.
       pending!();
@@ -39,5 +40,7 @@ test('a GPU timing readback allocates one view of the mapped range and nothing e
   assert.ok(read.settled, `${read.perFrame.toFixed(2)} B a readback in window ${read.window} of ${read.windows}, against ${view.perFrame.toFixed(2)} B for a view`);
   assert.ok(timer.samples >= 400_000, `${timer.samples} readbacks`);
   for (let p = 0; p < PASSES; p++) assert.equal(timer.ms[p], 0.25);
+  assert.equal(timer.sampleFrame, timer.samples);
+  assert.equal(timer.sampleTag, 0.75);
   assert.equal(timer.spanMs, (PASSES - 1) + 0.25);
 });

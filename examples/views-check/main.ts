@@ -162,6 +162,36 @@ async function main(): Promise<void> {
     check('one view', d.pixels === 0 && engine.stats.pipelines === pipelines && errors(engine).late === 0 && errors(engine).gpu === 0, { ...d, pipelines: engine.stats.pipelines, before: pipelines, ...errors(engine) });
     views.release(); scene.destroy(); engine.destroy(); canvas.remove();
   }
+  // A cut on returning from a portal restarts TAA even for the same camera object.
+  {
+    const { engine, canvas } = await engineAt(W, H);
+    if (engine.caps.taa) {
+      engine.post.taa = true;
+      const scene = await engine.createScene(content(false, true), { mergeStatics: false });
+      const { a, b, map } = cameras(engine);
+      const views = await engine.prepareViews(scene, [{ camera: map, destination: 0 }, { camera: b }]);
+      // Let the renderer acquire readable depth, then take a fresh single-camera frame as the control.
+      engine.frame(scene, a, 0);
+      engine.frame(scene, a, 16);
+      engine.cut();
+      engine.frame(scene, a, 32);
+      const fresh = readCanvas(canvas);
+      engine.frame(scene, a, 48);
+      const before = engine.stats.taa.historyFrames;
+      engine.frameViews(scene, views, 64);
+      const during = engine.stats.taa.historyFrames;
+      engine.cut();
+      engine.frame(scene, a, 80);
+      const after = engine.stats.taa.historyFrames;
+      const d = diffImages(readCanvas(canvas), fresh, W);
+      check('single-camera TAA after views', before === 1 && during === before && after === 0 && d.pixels === 0
+        && errors(engine).late === 0 && errors(engine).gpu === 0, { before, during, after, ...d, ...errors(engine) });
+      views.release();
+      scene.destroy();
+    }
+    engine.destroy();
+    canvas.remove();
+  }
   // side by side: two players, the markers left out by their masks, against single-camera engines of the half's size.
   {
     const refA = await reference(content(false, false), HALF, H, (c) => c.a);

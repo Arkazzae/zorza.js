@@ -7,11 +7,18 @@ import { fail } from '../core/assert.ts';
 import { DEFAULT_MATERIALS } from './content-defaults.ts';
 import type { SceneContent } from '../scene-contract/content-types.ts';
 import type { FogSpace } from './fog.ts';
+import type { HookDef } from './hook-core.ts';
 import {
-  alphaClass, FEATURE_COLORS, FEATURE_LOW, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_SECONDARY_UV, FEATURE_SPECULAR_SHIFT, FEATURE_STRETCH, FEATURE_TEXTURES,
+  ALPHA_BLEND, alphaClass, FEATURE_GLASS, FEATURE_IMPOSTOR, UNLIT, FEATURE_COLORS, FEATURE_LOW, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_SECONDARY_UV, FEATURE_SPECULAR_SHIFT, FEATURE_STRETCH, FEATURE_TEXTURES,
   featureSpecular, geometryFeatures, materialFeatures, SPECULAR_STATES, TEX_ALL,
 } from './materials.ts';
 import { LAYOUT_SKINNED, LAYOUT_STATIC } from './meshes.ts';
+
+/** Both renderers add the same diffuse receiver to lit solids after surface evaluation. */
+export function receivesIrradianceGrid(word: number, alpha: number, hook: HookDef | null): boolean {
+  return alpha !== ALPHA_BLEND && (word & (FEATURE_GLASS | FEATURE_IMPOSTOR | UNLIT)) === 0
+    && (hook === null || hook.receiveIrradianceGrid === true);
+}
 
 /** layout × alpha × cull. */
 export const BASE_VARIANTS = 12;
@@ -195,7 +202,7 @@ export function variantSpecular(variant: number): number {
  */
 export function forwardVariantsFor(
   content: SceneContent, fp: { readonly features: FeatureTable } | null = null, fog: FogSpace | null = null, twins?: ArrayLike<number>, glassFallback = false,
-  hookOf?: ArrayLike<number>,
+  hookOf?: ArrayLike<number>, stretchMaterials?: Uint8Array,
 ): Set<number> {
   // The geometry's half of the word with the layout in bit 0, which no geometry feature uses (bit 0 is TEX_BASE).
   const kinds = new Set<number>();
@@ -212,12 +219,13 @@ export function forwardVariantsFor(
   for (const [i, m] of (content.materials ?? DEFAULT_MATERIALS).entries()) {
     const features = materialFeatures(m, fog, glassFallback), hook = hookOf?.[i] ?? 0;
     for (const k of kinds) {
+      if (stretchMaterials && (k & FEATURE_STRETCH) && !(stretchMaterials[i] & (k & FEATURE_MIRROR ? 2 : 1))) continue;
       const word = features | (k & ~1);
       if (hook !== 0) {
         // A hooked material on geometry a hook cannot take yet is refused where it is placed (hooks.ts); its words get
         // custom indices here, which needs the forward pipelines.
         if (fp === null) fail('forwardVariantsFor: content with hooked materials needs the forward pipelines');
-        if ((word & (FEATURE_MORPH | FEATURE_STRETCH | FEATURE_SECONDARY_UV)) !== 0) continue;
+        if ((word & (FEATURE_MORPH | FEATURE_SECONDARY_UV)) !== 0 || (m.shader !== undefined && (word & FEATURE_STRETCH) !== 0)) continue;
         out.add(variantOf(customIndex(fp.features, hook, word, `material ${i} (${m.name})`), k & 1, alphaClass(m, glassFallback), m.doubleSided ? 1 : 0));
         continue;
       }

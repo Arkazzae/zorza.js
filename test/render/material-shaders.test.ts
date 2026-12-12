@@ -41,6 +41,11 @@ fn fragment(f: MaterialFragmentIn) -> vec4f {
 };
 const defOf = (d: ShaderDesc, id = 7): ShaderDef => ({ id, ...checkShaderDesc(d, NAMES) });
 
+test('a material vertex program reports a derivative at the original call', () => {
+  const wgsl = PLAIN.wgsl.replace('toWorld(v.position)', 'toWorld(dpdx(v.position))');
+  assert.throws(() => defOf({ ...PLAIN, wgsl }), /plain.*2:23: dpdx.*fragment.*vertex/);
+});
+
 test('a definition needs both programs with their signatures, maxDisplacement and compat; what slice 2.1 lacks is refused', () => {
   const def = defOf(PLAIN);
   assert.ok(isShaderDef(def) && def.vertex && !def.surface);

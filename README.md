@@ -61,7 +61,9 @@ engine.start(scene, camera, (_dt, time) => scene.setRotation(cube, 'y', time));
 
 Import the 3D engine from `zorzajs` and the 2D renderer from `zorzajs/2d`. The [package entries](docs/start/installing.md#package-entries) let you use subsystems independently. Both physics engines also run in Node.
 
-In 0.7.0 [diffuse global illumination](docs/reference/api/gi.md) is experimental. [Volumetric media and their extensions](docs/reference/api/engine-and-scene.md#volumetric-media) are available for evaluation and have yet to qualify for release support.
+In 0.7.1, [`tessellate`](docs/reference/api/content-and-geometry.md#tessellation-and-height-displacement) in `zorzajs/geometry` can refine part of a static mesh and displace it with a height map. Run it at load time to give the mesh a new silhouette that also appears in its shadow. For finer details, a [material hook](docs/reference/api/engine-and-scene.md#portable-shader-hooks) can adjust the UVs shared by the material's maps.
+
+[Diffuse global illumination](docs/reference/api/gi.md) and [volumetric media](docs/reference/api/engine-and-scene.md#volumetric-media) remain experimental. The [verification record](docs/development/status-0.7.1.md) covers the tested configurations and limits.
 
 ## Try the examples locally
 
@@ -78,7 +80,7 @@ Open `http://localhost:4180/examples/viewer/index.html?scene=materials` and swap
 
 ## Docs
 
-[Documentation index](docs/README.md) · [0.7.0 release notes and upgrade guide](docs/development/release-notes-0.7.0.md)
+[Documentation index](docs/README.md) · [0.7.1 release notes and upgrade guide](docs/development/release-notes-0.7.1.md)
 
 - [Installing](docs/start/installing.md) · [Quick start](docs/start/quick-start.md) · [Your first game](docs/start/first-game.md) · [Conventions](docs/start/conventions.md) · [Requirements](docs/start/requirements.md)
 - [2D and Physics 2D](docs/guides/2d.md) · [Coming from three.js](docs/guides/coming-from-three.md) · [Benchmarks](bench/README.md)

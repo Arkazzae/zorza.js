@@ -12,7 +12,7 @@ void main() {
 }
 `;
 
-export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = false): string {
+export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = false, sampledLocal = false): string {
   const updateShadow = shadows ? /* glsl */ `
     if (volume.sunColor.w > 0.0 && i % shadowInterval == 0) {
       float depth = volume.march.w + t * dot(rayDirection, volume.cameraForward.xyz);
@@ -20,6 +20,28 @@ export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = fal
       sceneShadow = cascadeShadow(view, worldPoint, volume.sunDirection.xyz, volume.sunDirection.xyz, depth);
     }
 ` : '';
+  // Same integer overlap weights as volume.wgsl.ts. Sample each light interval only once.
+  const localState = !localLights ? '' : sampledLocal ? /* glsl */ `
+    int lightCount = int(volume.ambient.x);
+    float lightStep = (exit - entry) / float(lightCount);
+    int nextLight = 0, left = 0;
+    vec3 incident = vec3(0.0);` : 'vec3 local = vec3(0.0); int lightInterval = max(1, count / max(1, int(volume.march.y)));';
+  const updateLocal = !localLights ? '' : sampledLocal ? /* glsl */ `
+      vec3 local = vec3(0.0);
+      int need = lightCount;
+      while (need > 0) {
+        if (left == 0) {
+          float at = entry + (float(nextLight) + 0.5) * lightStep;
+          incident = volumeLocalLights(origin + rayDirection * at, rayDirection, g);
+          nextLight++;
+          left = count;
+        }
+        int overlap = min(left, need);
+        local += incident * (float(overlap) / float(lightCount));
+        left -= overlap;
+        need -= overlap;
+      }
+` : 'if (i % lightInterval == 0) local = volumeLocalLights(worldPoint, rayDirection, g);';
   const localCode = localLights ? TABLE_GLSL + glslStruct(LightStruct) + /* glsl */ `
 uniform highp usampler2D localLightRecords;
 ${glslTableReader(LightStruct, 'readVolumeLight', 'localLightRecords', 'uint')}
@@ -134,13 +156,13 @@ void main() {
     vec3 sunBox = (volume.worldToBox * vec4(volume.sunDirection.xyz, 0.0)).xyz;
     vec3 ambientLight = volume.ambient.w > 0.0 ? textureLod(ambientCube, -rayDirection, 0.0).rgb : vec3(0.0);
     ${shadows ? 'float sceneShadow = 1.0; int shadowInterval = max(1, count / 8);' : ''}
-    ${localLights ? 'vec3 local = vec3(0.0); int lightInterval = max(1, count / max(1, int(volume.march.y)));' : ''}
+    ${localState}
     for (int i = 0; i < count; i++) {
       float t = entry + ds * (float(i) + dither);
       vec3 boxPoint = boxOrigin + boxDirection * t;
       vec3 worldPoint = origin + rayDirection * t;
       ${updateShadow}
-      ${localLights ? 'if (i % lightInterval == 0) local = volumeLocalLights(worldPoint, rayDirection, g);' : ''}
+      ${updateLocal}
       float densitySample = sampleDensity(boxPoint, worldPoint);
       if (densitySample <= 0.0) continue;
       float sigma = densitySample * volume.scattering.w;

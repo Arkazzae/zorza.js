@@ -30,6 +30,14 @@ import { PBR_GLSL, PBR_SPECULAR_GLSL } from './pbr.glsl.ts';
 import TONEMAP_GLSL from './tonemap.glsl.ts';
 import { MORPH_DECLARATIONS_GLSL, MORPH_VERTEX_GLSL } from './morph.glsl.ts';
 import { SHADOW_SAMPLE_GLSL } from './shadow-sample.glsl.ts';
+import {
+  SECONDARY_UV_LOCATION, UNIT_INSTANCES, UNIT_TRANSFORMS, UNIT_ORDER, UNIT_JOINTS, UNIT_MATERIALS,
+  UNIT_BASE, UNIT_NORMAL, UNIT_ORM, UNIT_EMISSIVE, UNIT_LIGHTS, UNIT_ENVIRONMENT,
+  UNIT_AMBIENT, UNIT_SHADOW, UNIT_LIGHTMAPS, UNIT_MORPH_DELTAS, UNIT_MORPH_BLOCKS, UNIT_SPECULAR,
+  UNIT_SPECULAR_COLOR, UNIT_ENV_BRDF, UNIT_TRANSMISSION, UNIT_THICKNESS, UNIT_OPAQUE_COLOR, UNIT_CLEARCOAT,
+  UNIT_CLEARCOAT_ROUGHNESS, UNIT_CLEARCOAT_NORMAL,
+} from './forward-units.glsl.ts';
+export * from './forward-units.glsl.ts';
 
 /** What a forward program is specialised for (src/render/gl/programs.ts forwardKey). */
 export interface ForwardGlslOptions {
@@ -67,7 +75,7 @@ export interface ForwardGlslOptions {
    * table, where forward.wgsl.ts branches on frame.post.w. A program of its own, so the studio's text stays as it was.
    */
   readonly customEnvironment: boolean;
-  readonly irradianceGrid?: boolean;
+  readonly irradianceGrid?: boolean | 'set';
   /**
    * Display colour (FEATURE_DISPLAY_COLOR, a scene's 'srgb' fog): the surface exposed and tone-mapped in the fragment
    * (forward.wgsl.ts forwardDisplayWgsl), the fog mixed in display RGB, and the output pass told not to map it again.
@@ -131,62 +139,7 @@ export const GL_LIGHTS_ANCHOR: string = '  uint count = frame.counts.x;\n';
 export const GL_LIGHT_TERM: RegExp = /    if \(light\.info\.z != 0u\) \{ radiance \*= (.+?); \}\n    direct \+= LIGHT_BRDF\(L, NoL\) \* radiance;/g;
 /** The vertex stage's entry (a vertex hook's text goes before it) and its line after skinning (the hook goes there). */
 export const GL_VERTEX_MAIN_ANCHOR: string = '\nvoid main() {\n  Fetched f = fetchInstance(firstInstance + uint(gl_InstanceID));';
-export const GL_VERTEX_HOOK_ANCHOR: string = '  // forward.wgsl.ts finishVertex.\n';
-
-/** The vertex input location of the secondary UV stream (after the layout tables' five; vertex.ts points it). */
-export const SECONDARY_UV_LOCATION = 5;
-
-/** Texture units of the forward programs: the vertex stage's tables, then the fragment stage's. */
-export const UNIT_INSTANCES = 0;
-export const UNIT_TRANSFORMS = 1;
-export const UNIT_ORDER = 2;
-export const UNIT_JOINTS = 3;
-export const UNIT_MATERIALS = 4;
-export const UNIT_BASE = 5;
-export const UNIT_NORMAL = 6;
-export const UNIT_ORM = 7;
-export const UNIT_EMISSIVE = 8;
-export const UNIT_LIGHTS = 9;
-export const UNIT_ENVIRONMENT = 10;
-export const UNIT_AMBIENT = 11;
-export const UNIT_SHADOW = 12;
-/** The baked lightmaps (one RGBA16F 2D array; an empty one in a scene without them). */
-export const UNIT_LIGHTMAPS = 13;
-/** The vertex stage's morph target tables (morph.glsl.ts), in a scene with morph targets. */
-export const UNIT_MORPH_DELTAS = 14;
-export const UNIT_MORPH_BLOCKS = 15;
-/** KHR_materials_specular's weight (A) and colour (RGB) textures; one image that holds both is bound to both. */
-export const UNIT_SPECULAR = 16;
-export const UNIT_SPECULAR_COLOR = 17;
-/** A custom environment's split-sum BRDF table (environment-bake.ts), sampled when frame.post.w says one is bound. */
-export const UNIT_ENV_BRDF = 18;
-/** Glass: its transmission (R) and thickness (G) maps, and the frame's opaqueColor, which its transmission refracts. */
-export const UNIT_TRANSMISSION = 19;
-export const UNIT_THICKNESS = 20;
-export const UNIT_OPAQUE_COLOR = 21;
-// Exact glass cannot name a hook or a clear coat, so these units can share their numbers.
-export const UNIT_VOLUME_COLOR = 22;
-export const UNIT_VOLUME_INTERVAL = 31;
-/**
- * KHR_materials_clearcoat's strength (R), roughness (G) and normal (XY) maps. A coat is never glass (materials.ts
- * checkClearcoat), so the first two take the glass maps' units, which each material group binds again for itself.
- */
-export const UNIT_CLEARCOAT = UNIT_TRANSMISSION;
-export const UNIT_CLEARCOAT_ROUGHNESS = UNIT_THICKNESS;
-export const UNIT_CLEARCOAT_NORMAL = 22;
-/** Units the forward programs use. */
-export const FORWARD_UNITS = 23;
-/**
- * The most samplers one forward fragment stage declares: a lit glass program with every map, a custom environment,
- * lightmaps and shadows. WebGL 2 promises 16 (MAX_TEXTURE_IMAGE_UNITS); gl-glass.test.ts counts them.
- */
-export const FRAGMENT_SAMPLERS = 16;
-
-/**
- * A hook's textures (HookDesc.textures, at most 8): the output pass's units and the particle programs' after it, which
- * their owners bind again at every use, so a hooked draw may leave its textures there. No forward program declares them.
- */
-export const UNIT_HOOK_TEXTURES = FORWARD_UNITS;
+export const GL_VERTEX_HOOK_ANCHOR: string = '#ifdef STRETCH\n';
 
 /**
  * The samplers the fragment stage of a program with options `o` declares (the text's #ifdef'd uniforms; gl-hooks.test.ts
@@ -493,6 +446,9 @@ struct Surface {
   float transmissionRoughness;
   vec3 attenuation;
   vec3 thicknessScale;
+#ifdef GLASS_EXACT
+  float refractionEdgeFade;
+#endif
 #ifdef DISPERSION
   float dispersion;
 #endif
@@ -699,6 +655,9 @@ Surface sampleSurface(bool front) {
     s.transmissionRoughness = clamp(mp.pbr.x * orm.g, 0.0, 1.0);
     s.attenuation = g.emissive.rgb;
     s.thicknessScale = g.pbr.xyz;
+#ifdef GLASS_EXACT
+    s.refractionEdgeFade = g.emissive.w;
+#endif
 #ifdef DISPERSION
     s.dispersion = ${m('g', MG_DISPERSION, 1)};
 #endif
@@ -785,6 +744,8 @@ vec3 linearizeGlassColor(vec3 srgb) {
 }
 #endif
 
+vec3 glassBackground(vec2 pixel, float lod);
+
 // forward.wgsl.ts glassRay and GLASS_ATTENUATION: refract at the front interface with ior, travel the declared
 // thickness to the far side and read opaqueColor where that point lands, attenuated over the distance. GL's window
 // rows count up from the bottom, as do opaqueColor's (a blit of the scene target) and gl_FragCoord's, so the exit
@@ -794,22 +755,38 @@ vec3 transmissionTap(Surface s, vec3 V, float ior) {
   vec3 ray = direction * (s.glass.y * v_modelScale * s.thicknessScale);
   vec4 exitClip = frame.viewProj * vec4(v_world + ray, 1.0);
   vec2 pixel = gl_FragCoord.xy;
+  float weightExit = 1.0;
   if (s.glass.y > 0.0 && exitClip.w > 0.0) {
     pixel = (exitClip.xy / exitClip.w * 0.5 + 0.5) * frame.viewport.xy;
+    if (s.refractionEdgeFade > 0.0) {
+      vec2 margin = min(pixel, frame.viewport.xy - pixel);
+      float edge = min(margin.x, margin.y) - 0.5;
+      float width = s.refractionEdgeFade * min(frame.viewport.x, frame.viewport.y);
+      if (edge <= 0.0) { pixel = gl_FragCoord.xy; }
+      else if (edge < width) { weightExit = smoothstep(0.0, width, edge); }
+    }
   }
-  // With dynamic resolution only the viewport-sized rectangle of the allocation holds this frame.
-  vec2 uv = clamp(pixel, vec2(0.5), frame.viewport.xy - 0.5) / vec2(textureSize(opaqueColor, 0));
   float lod = log2(frame.viewport.x) * s.transmissionRoughness * clamp(2.0 * ior - 2.0, 0.0, 1.0);
-  vec3 background = textureLod(opaqueColor, uv, lod).rgb;
-#ifdef DISPLAY_COLOR
-  background = linearizeGlassColor(background);
-#endif
+  vec3 background = glassBackground(pixel, lod);
+  if (weightExit < 1.0) {
+    background = mix(glassBackground(gl_FragCoord.xy, lod), background, weightExit);
+  }
   vec3 attenuation = vec3(1.0);
   float distance = length(ray);
   if (distance > 0.0 && s.glass.z > 0.0) {
     attenuation = pow(s.attenuation, vec3(min(distance * s.glass.z, 1e20)));
   }
   return background * attenuation;
+}
+
+// Both taps include the same optional transport (volume-glass.glsl.ts).
+vec3 glassBackground(vec2 pixel, float lod) {
+  vec2 uv = clamp(pixel, vec2(0.5), frame.viewport.xy - 0.5) / vec2(textureSize(opaqueColor, 0));
+  vec3 background = textureLod(opaqueColor, uv, lod).rgb;
+#ifdef DISPLAY_COLOR
+  background = linearizeGlassColor(background);
+#endif
+  return background;
 }
 
 #ifdef DISPERSION

@@ -41,7 +41,7 @@ import {
   ALL_CHANNELS, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL,
   I_POS_SCALE, I_TRANSFORM, I_USER, STRETCH_FLOATS, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScale, writeTransform,
 } from './instance-layout.ts';
-import { ALPHA_BLEND, FEATURE_FOG, FEATURE_LOW, type MaterialSet } from './materials.ts';
+import { ALPHA_BLEND, FEATURE_FOG, FEATURE_LOW, materialDisplacement, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, type MeshArena } from './meshes.ts';
 import type { MorphMeshes } from './morph.ts';
 import { morph } from './morph-load.ts';
@@ -191,7 +191,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
       const word = materials.featuresOf[material] | arena.geometry.features[geometry];
       const hook = materials.hookOf !== undefined ? materials.hookOf[material] : 0;
       const index = hook !== 0 ? wordIndexOf(forward.features, word, hook) : featureIndexOf(forward.features, word);
-      if (index < 0) fail(`static mesh ${mesh}: material ${material} (${materials.names[material]}) has a hook, which cannot draw this mesh yet (morph targets, per-axis scale or a secondary UV set)`);
+      if (index < 0) fail(`static mesh ${mesh}: material ${material} (${materials.names[material]}) has a hook, which cannot draw this mesh yet (morph targets, a secondary UV set or a stretched custom shader)`);
       const variant = variantOf(index, arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material]);
       items.push({
         chunk, geometry, material, transform, mesh, lightmap, lightMask: lightMask >>> 0, morph, stretched: twin >= 0 ? 1 : 0,
@@ -281,7 +281,8 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
         u * ratios![ro], u * ratios![ro + 1], u * ratios![ro + 2]);
     }
     const a = arena.aabbs, mo = it.mesh * 6;
-    aabb.set(local, a[mo], a[mo + 1], a[mo + 2], a[mo + 3], a[mo + 4], a[mo + 5]);
+    const pad = materialDisplacement(materials, it.material);
+    aabb.set(local, a[mo] - pad, a[mo + 1] - pad, a[mo + 2] - pad, a[mo + 3] + pad, a[mo + 4] + pad, a[mo + 5] + pad);
     aabb.transformMat34(world, local, m34);
     const cb = chunkAabb.subarray(it.chunk * 6, it.chunk * 6 + 6);
     aabb.union(cb, cb, world);

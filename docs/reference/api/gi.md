@@ -1,7 +1,7 @@
 # Diffuse global illumination
 
 > [!WARNING]
-> Diffuse GI is experimental in 0.7.0. It ships outside the release's milestones, and its update cost has not qualified against a matched-quality alternative on the release machine. `zorzajs/gi` and `irradianceGrid` may change in a later minor release. A scene without `irradianceGrid` is unaffected. [Release status](../../development/status-0.7.0.md)
+> Diffuse GI remains experimental. The 0.7.1 candidate adds opt-in hook receivers and bounded grid sets. Matched-quality update cost remains unqualified on the release machine. `zorzajs/gi` and `irradianceGrid` may change in a later minor release. A scene without `irradianceGrid` is unaffected. [Release status](../../development/status-0.7.0.md)
 
 Import `createDiffuseGi` from `zorzajs/gi`. The producer runs in a browser, worker or Node without an engine or graphics device. Pass the resulting `grid` to an engine scene as `irradianceGrid`.
 
@@ -49,8 +49,44 @@ The producer owns its probe arrays and reuses them across updates. Scene grid up
 
 `SceneOptions.irradianceGrid` copies the input grid into scene-owned storage during scene creation. The receiver accepts two to 32 probes per axis and up to 4,096 probes. It also accepts precomputed irradiance in the same layout as the runtime producer. Probes are ordered with X changing fastest. Each probe holds 18 linear RGB floats in six lobes ordered +X, −X, +Y, −Y, +Z, −Z. Optional visibility uses mean distance and mean squared distance per lobe, divided by `maxRayDistance` and its square respectively.
 
-Stock opaque and masked PBR materials sample the grid with their shading normals. The resulting term contributes to diffuse light, so metallic and unlit surfaces receive no diffuse GI. Existing direct light, ambient light, and specular reflections retain their own paths. An instance with a baked lightmap uses its baked diffuse response. Outside the grid the added light is zero. Custom material shaders, hooks, impostors, glass and blended materials keep their existing shading.
+Stock opaque and masked PBR materials sample the grid with their shading normals. The resulting term contributes to diffuse light, so metallic and unlit surfaces receive no diffuse GI. Existing direct light, ambient light, and specular reflections retain their own paths. An instance with a baked lightmap uses its baked diffuse response. Outside the grid the added light is zero. Custom material shaders, impostors, glass and blended materials keep their existing shading.
+
+A lit opaque or masked hook can opt in on WebGPU and WebGL 2. Set `receiveIrradianceGrid: true` on its descriptor. The receiver runs once after surface evaluation, selects lobes with the resulting shading normal and tests visibility with the unperturbed normal. The same metallic, occlusion and lightmap rules apply. The flag defaults to false. Leave it off for a hook that already supplies its own indirect light through emissive.
+
+```ts
+const hook = {
+  name: 'stone',
+  receiveIrradianceGrid: true,
+  wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }',
+};
+// Materials with hook: 'stone' now share the stock receiver.
+const scene = await engine.createScene(content, { hooks: [hook], irradianceGrid: gi.bake() });
+```
 
 The receiver uses the eight surrounding probes. A probe behind the surface's unperturbed normal loses weight over a transition of one tenth of the shortest grid spacing. Recorded distances can further reduce a corner's weight when they indicate an obstruction. The shader divides by the visible weight with a denominator floor of one eighth. Credible visible corners retain constant-field energy in a partially occluded cell, while a cell with no credible view of any corner fades out. Six directional moments approximate visibility and can miss fine occluders. Use enough probes to sample both sides of important partitions.
 
 `scene.irradianceGridCaps` exposes support status, probe count, visibility mode, resident bytes and cumulative uploaded bytes. A missing or destroyed grid reports `null`. If a backend cannot fit the requested grid or its stock programs, the scene keeps its ordinary lighting and the caps report `supported: false` with a reason. Updates to a missing, destroyed or unsupported grid throw. `scene.updateIrradianceGrid` validates the complete range before changing stored values and copies the input synchronously. An update starts at `firstProbe` (0 by default), uses complete probes, and includes visibility whenever the grid was created with it. With `probeCount`, both arrays must hold the whole grid and only the named range is validated and copied. Bounds, dimensions and visibility mode stay fixed for the lifetime of the scene.
+
+## Overlapping regions
+
+A single grid retains its original layout and full strength up to its boundary. To fade at the edges or join regions, supply a set of one to four grids. Each keeps its own bounds, dimensions, optional visibility and 4,096-probe limit. Give each a unique nonempty string ID and a positive `fade` in world units. The optional relative `weight` ranges from 0 to 1 and defaults to 1.
+
+```ts
+const scene = await engine.createScene(content, { irradianceGrid: { grids: [
+  { ...valley.bake(), id: 'valley', fade: 2, weight: 0.5 },
+  { ...islands.bake(), id: 'islands', fade: 1 },
+] } });
+if (scene.irradianceGridCaps?.supported) {
+  // Probe indices and whole-array payloads belong to the named region.
+  scene.updateIrradianceGrid({ gridId: 'islands', firstProbe: 0, probeCount: 4,
+    irradiance: islands.grid.irradiance, visibility: islands.grid.visibility });
+  scene.updateIrradianceGrid({ gridId: 'valley', weight: 0 });
+  scene.updateIrradianceGrid({ gridId: 'valley', weight: 0.5 });
+}
+```
+
+For each enabled grid, coverage is `smoothstep(0, fade, distanceToNearestFace)` inside and zero outside. The receiver averages the regions by `coverage × weight` then multiplies by the sum of coverages capped at one. Where only one grid contributes, every positive weight yields the same intensity. For a seam between parallel faces, allow at least the larger fade width of overlap to keep constant irradiance across the join. Narrower overlaps or corners can dim. Outside all regions the result is zero. Setting a weight to zero disables the region with one 16-byte upload and keeps its probes for later. Update weights and probe ranges in separate calls.
+
+The allocation uses 64 bytes per grid plus 128 bytes per probe, with another 16 bytes per grid for a set. WebGPU uses one storage buffer. WebGL 2 uses one RGBA32F texture rounded up to 4,096-byte rows and one fragment sampler, including for hooked materials. Check `byteLimit`, `requestedGrids`, `supportedGrids` (the leading grids fitting the allocation), `allocatedGrids` and `activeGrids` (allocated with nonzero weight). `probes` counts all requested probes and `visibility` reports whether any member has moments. An oversized set or a sampler shortage disables the whole receiver and reports a reason.
+
+For an offline path see the [versioned bake example and measured controls](../../../bench/gi/README.md#weighted-grids-and-reusable-bakes). The example stays separate from the asset pack. A loaded bake retains the illumination of its source until you update the probes or load a replacement.

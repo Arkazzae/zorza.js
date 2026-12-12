@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { parallax } from '../../examples/parallax-check/parallax.ts';
+import { checkHookDesc, createHookRegistry, hookForwardWgsl, registerHooks } from '../../src/render/hooks.ts';
+import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
+import { resolveMaterial } from '../../src/render/content-defaults.ts';
+import { materialHookIds } from '../../src/render/materials.ts';
+import { optionsOf } from '../../src/render/gl/programs.ts';
+import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
+import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
+import { forwardVertexGlsl, forwardFragmentGlsl } from '../../shaders/gl/forward.glsl.ts';
+
+const names = new Set(HOOK_ENGINE_NAMES);
+const desc = {
+  name: 'rock', surfaceFrame: true, wgsl: parallax, textures: ['reliefHeight'],
+  params: { relief: 'vec4f', tile: 'vec4f' } as const,
+};
+
+test('one UV adjustment before all four primary samples, original gradients, no vertex derivatives', () => {
+  for (const extra of ['', 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base *= s.view; return o; }']) {
+    const def = { id: 1, ...checkHookDesc({ ...desc, wgsl: parallax + extra }, names) };
+    const text = hookForwardWgsl(forwardModuleWgsl(0), def);
+    assert.equal(text.match(/let uv = hookUv\(in, front\)/g)?.length, 1);
+    assert.equal(text.match(/, materialSampler, uv, dpdx\(in.uv.xy\), dpdy\(in.uv.xy\)/g)?.length, 4);
+    const o = optionsOf(0, 0, 0, false);
+    const { vertex, fragment } = hookForwardGlsl(forwardVertexGlsl(o, ''), forwardFragmentGlsl(o), def);
+    assert.doesNotMatch(vertex, /adjustUv|dFdx|textureGrad/);
+    assert.equal(fragment.match(/vec2 uv = hookUv\(\)/g)?.length, 1);
+    assert.equal(fragment.match(/, dFdx\(v_uv.xy\), dFdy\(v_uv.xy\)/g)?.length, 4);
+    assert.match(fragment, /viewDirection\(v_world\)/);
+  }
+});
+
+test('legacy positional surface constructors and helpers named adjustUv retain their meaning', () => {
+  const wgsl = `fn adjustUv(k: f32) -> f32 { return k; }
+fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
+  return SurfaceHookIn(s.base, adjustUv(s.alpha), s.normal, s.roughness, s.metallic, s.occlusion, s.emissive, s.world, s.uv, s.time, s.user);
+}`;
+  const def = { id: 1, ...checkHookDesc(desc, names) };
+  assert.throws(() => materialHookIds([resolveMaterial({ name: 'cutout', hook: 'rock', alphaMode: 'mask' }, 0)], new Map([['rock', def]]), null, false),
+    /cutout.*rock.*alpha mask/);
+  const legacy = checkHookDesc({ name: 'legacy', wgsl }, names);
+  assert.equal(legacy.adjustUv, false);
+  assert.doesNotMatch(hookForwardWgsl(forwardModuleWgsl(0), { id: 1, ...legacy }), /hookTangent|UvHookIn/);
+  const old = { name: 'identity', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }' };
+  const registry = createHookRegistry();
+  registerHooks(registry, [old], names);
+  assert.throws(() => registerHooks(registry, [{ ...old, surfaceFrame: true }], names), /other source or options/);
+  assert.throws(() => checkHookDesc({ ...desc, wgsl: 'fn adjustUv(u: UvHookIn) -> vec3f { return u.view; }' }, names), /rock: 1:.*adjustUv must/);
+});

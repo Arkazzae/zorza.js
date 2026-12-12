@@ -110,7 +110,10 @@ export type ConflictPolicy = 'allow' | 'reject' | 'swap' | 'replace';
 export interface RebindResult {
   ok: boolean;
   spec: string;
+  /** What the new binding collided with, as it was before the call. */
   conflicts: Conflict[];
+  /** The entries of `conflicts` whose binding was deleted, not rewritten (a plain binding under `replace`, or a swap that had nothing to give it). `[]` when nothing was deleted, and on failure. */
+  removed: Conflict[];
   error?: string;
 }
 
@@ -775,7 +778,7 @@ export function createActionMap(input: Input): ActionMap {
         parsed = parse(fullSpec);
         checkDims(d, parsed);
       } catch (err) {
-        return { ok: false, spec: fullSpec, conflicts: [], error: (err as Error).message };
+        return { ok: false, spec: fullSpec, conflicts: [], removed: [], error: (err as Error).message };
       }
       const def: BindingDef = { spec: parsed.spec, options: o.binding ? cleanOptions(o.binding) : old ? { ...old.options } : {}, parsed };
       // Only the changed part matters for conflicts when replacing a composite part.
@@ -783,11 +786,15 @@ export function createActionMap(input: Input): ActionMap {
         ? { ...def, parsed: { ...parsed, parts: [parsed.parts[o.part]] } }
         : def;
       const conflicts = conflictsFor(a, probe, slot);
-      if (conflicts.length && policy === 'reject') return { ok: false, spec: def.spec, conflicts, error: 'conflict' };
+      const removed: Conflict[] = [];
+      if (conflicts.length && policy === 'reject') return { ok: false, spec: def.spec, conflicts, removed, error: 'conflict' };
       if (conflicts.length && (policy === 'swap' || policy === 'replace')) {
-        for (const cf of conflicts) {
-          const od = actions[cf.action], ob = od.bindings[cf.slot];
-          if (!ob) continue;
+        // Edits remove bindings, which shifts the slots of later conflicts; find each one by identity at the time.
+        const targets = conflicts.map(cf => actions[cf.action].bindings[cf.slot]);
+        conflicts.forEach((cf, i) => {
+          const od = actions[cf.action], ob = targets[i];
+          const at = ob ? od.bindings.indexOf(ob) : -1;
+          if (at < 0) return;
           let replacement: string | null = null;
           if (policy === 'swap' && old) {
             if (o.part !== undefined && ob.parsed.composite) {
@@ -803,14 +810,17 @@ export function createActionMap(input: Input): ActionMap {
             if (pi >= 0) replacement = replacePart(ob.parsed, pi, 'None');
           }
           if (replacement !== null) {
-            try { const rp = parse(replacement); checkDims(od, rp); od.bindings[cf.slot] = { spec: rp.spec, options: ob.options, parsed: rp }; }
-            catch { od.bindings.splice(cf.slot, 1); }
-          } else od.bindings.splice(cf.slot, 1);
-        }
+            try { const rp = parse(replacement); checkDims(od, rp); od.bindings[at] = { spec: rp.spec, options: ob.options, parsed: rp }; return; }
+            catch { /* falls through to the removal */ }
+          }
+          od.bindings.splice(at, 1);
+          removed.push(cf);
+        });
       }
-      if (slot >= d.bindings.length) d.bindings.push(def); else d.bindings[slot] = def;
+      const oldAt = old ? d.bindings.indexOf(old) : -1;
+      if (oldAt >= 0) d.bindings[oldAt] = def; else d.bindings.push(def);
       dirty = true;
-      return { ok: true, spec: def.spec, conflicts };
+      return { ok: true, spec: def.spec, conflicts, removed };
     },
 
     removeBinding(a, slot) {

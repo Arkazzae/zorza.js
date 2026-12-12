@@ -158,7 +158,7 @@ export interface TaaMovers {
   readonly pipelines: Map<number, GPURenderPipeline>;
   /** Kinds whose pipeline is being made. */
   readonly pending: Set<number>;
-  /** A vertex hook's pipelines by hook id × 2 + layout (hooks.ts hookMoversWgsl), and those being made. */
+  /** A vertex hook's pipelines by hook id × 4 + layout and stretch bits (hooks.ts hookMoversWgsl), and those being made. */
   readonly hookPipelines: Map<number, GPURenderPipeline>;
   readonly hookPending: Set<number>;
   /** The frame uniform's data (beginTaaFrame): a vertex hook's time and strides, written by the time the movers draw. */
@@ -268,10 +268,11 @@ async function moversForScene(tf: TaaFrame, scene: RenderScene): Promise<void> {
   // The engine's vertex hooks (the scene's are registered as it loads), static and skinned, as the depth pipelines of
   // a hook's casters are made for every base variant (shadow-pipelines.ts ensureShadowHook).
   const hooked: Promise<void>[] = [];
+  const stretch = scene.arena.twinGeometry.some(first => first >= 0);
   for (const def of m.forward.hooks.list) {
     if (def === null || !def.vertex || isShaderDef(def)) continue;
-    for (const layout of [0, 1]) {
-      const made = requestHookMover(tf, m, def, layout);
+    for (let kind = 0; kind < (stretch ? 4 : 2); kind++) {
+      const made = requestHookMover(tf, m, def, kind);
       if (made !== null) hooked.push(made);
     }
   }
@@ -300,30 +301,31 @@ function requestMover(tf: TaaFrame, m: TaaMovers, kind: number): void {
  * layout its casters' depth pipelines use (shadow-pipelines.ts ensureShadowHook, MaterialSet.shadowBindGroups), its
  * attributes' stream at slot 1.
  */
-async function makeHookMover(tf: TaaFrame, m: TaaMovers, def: HookDef, layout: number): Promise<void> {
-  const cache = tf.cache, group = hookGroupOf(def), skinned = layout === 1;
-  const module = shaderModule(cache, `post.taa.movers.hook${def.id}`, hookTools().hooks.hookMoversWgsl(velocityDrawWgsl, def));
+async function makeHookMover(tf: TaaFrame, m: TaaMovers, def: HookDef, kind: number): Promise<void> {
+  const cache = tf.cache, group = hookGroupOf(def), skinned = (kind & MOVER_SKINNED) !== 0;
+  const stretch = (kind & MOVER_STRETCH) !== 0, name = `post.taa.movers.hook${def.id}${stretch ? '.stretch' : ''}`;
+  const module = shaderModule(cache, name, hookTools().hooks.hookMoversWgsl(velocityDrawWgsl, def, stretch));
   const pl = pipelineLayout(cache, `post.taa.movers.hook${group === 0 ? '' : `.g${group}`}`, [
     m.viewLayout, group === 0 ? m.forward.materialLayout : materialLayoutFor(m.forward, group), m.forward.drawLayout, m.prevLayout,
   ]);
   const vertices = vertexBufferLayout(skinned ? 'skinned' : 'static');
-  m.hookPipelines.set(def.id * 2 + layout, await renderPipeline(cache, `post.taa.movers.hook${def.id}.${skinned ? 'skinned' : 'static'}`, {
+  m.hookPipelines.set(def.id * 4 + kind, await renderPipeline(cache, `${name}.${skinned ? 'skinned' : 'static'}`, {
     layout: pl,
     vertex: { module, entryPoint: `vs_velocity_${skinned ? 'skinned' : 'static'}_hook`, buffers: def.attributes.length > 0 ? [vertices, hookStreamLayout(def)] : [vertices] },
     fragment: { module, entryPoint: 'fs_velocity', targets: [{ format: TAA_VELOCITY_FORMAT }] },
     primitive: { topology: 'triangle-list', cullMode: 'none' },
     depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'greater-equal', depthBias: 64, depthBiasSlopeScale: 1 },
   }));
-  m.hookPending.delete(def.id * 2 + layout);
+  m.hookPending.delete(def.id * 4 + kind);
 }
 
 /** Starts making a vertex hook's pipeline of a layout as load work (requestMover's way); returns the promise, or null. */
-function requestHookMover(tf: TaaFrame, m: TaaMovers, def: HookDef, layout: number): Promise<void> | null {
-  const key = def.id * 2 + layout;
+function requestHookMover(tf: TaaFrame, m: TaaMovers, def: HookDef, kind: number): Promise<void> | null {
+  const key = def.id * 4 + kind;
   if (m.hookPipelines.has(key) || m.hookPending.has(key)) return null;
   m.hookPending.add(key);
   beginLoad(tf.cache);
-  return makeHookMover(tf, m, def, layout).finally(() => endLoad(tf.cache));
+  return makeHookMover(tf, m, def, kind).finally(() => endLoad(tf.cache));
 }
 
 /**
@@ -362,7 +364,9 @@ function encodeTaaMovers(tf: TaaFrame, encoder: GPUCommandEncoder, depth: GPUTex
   const m = tf.movers, scene = tf.scene;
   if (m === null || scene === null || m.prevGroup === null) return;
   const dyn = scene.dynamic, end = dyn.glassStart;
-  if (end <= 0) return;
+  // A static placement can still animate its vertices. Its chunk's current transform table is the one to read.
+  const chunks = scene.materials.hookBounds ? scene.vis.visibleCount : 0;
+  if (end <= 0 && chunks === 0) return;
   // A vertex hook's time, material stride and instance fields' stride (the forward's frame.time.x, counts.w, shadowAtlas.z),
   // as floats: the shader reads u32(velView.hook.y). counts.w is a u32 word, so it is read as one and stored as its value.
   const v = m.viewData, fr = m.frame, fu = m.frameU32;
@@ -376,14 +380,26 @@ function encodeTaaMovers(tf: TaaFrame, encoder: GPUCommandEncoder, depth: GPUTex
     };
     m.descDepth = depth; m.descColor = tf.velocityView;
   }
-  const r = scene.dynamicResources, g = r.geometry, d = dyn.list.data, features = m.forward.features;
   const p = encoder.beginRenderPass(m.desc);
   p.setScissorRect(0, 0, Math.min(rw, tf.width), Math.min(rh, tf.height));
   p.setBindGroup(0, m.viewGroup);
-  p.setBindGroup(1, m.emptyGroup);
-  p.setBindGroup(2, r.drawBindGroup);
   p.setBindGroup(3, m.prevGroup);
-  // bound: the kind bound, or -1 − (hook id × 2 + layout) for a hook's pipeline; group1: the material group bound, -1 the empty one.
+  if (end > 0) drawMovers(tf, m, scene, p, scene.dynamicResources, dyn.list.data, end, false);
+  for (let i = 0; i < chunks; i++) {
+    const c = scene.vis.visible[i], list = scene.world.casterLists[c];
+    const resources = scene.edits?.statics.chunkResources[c] ?? scene.world.resources;
+    drawMovers(tf, m, scene, p, resources, list.data, list.count, true);
+  }
+  p.end();
+}
+
+function drawMovers(
+  tf: TaaFrame, m: TaaMovers, scene: RenderScene, p: GPURenderPassEncoder,
+  r: RenderScene['dynamicResources'], d: Uint32Array, end: number, statics: boolean,
+): void {
+  const g = r.geometry, features = m.forward.features;
+  if (!statics) { p.setBindGroup(1, m.emptyGroup); p.setBindGroup(2, r.drawBindGroup); }
+  // bound: the kind bound, or -1 − (hook id × 4 + layout and stretch bits) for a hook's pipeline; group1: the material group bound, -1 the empty one.
   let bound = -1 << 20, morphGroup = false, vertexSlot = -1, indexSlot = -1, group1 = -1;
   const groups = scene.materials.shadowBindGroups, hooks = m.forward.hooks.list, streams = r.hookStreams;
   for (let i = 0; i < end; i++) {
@@ -392,11 +408,14 @@ function encodeTaaMovers(tf: TaaFrame, encoder: GPUCommandEncoder, depth: GPUTex
     const def = pipeline >= CUSTOM_VARIANT_FIRST ? hooks[variantHook(features, pipeline)] : null;
     // A material shader (rung 2) has vertex programs of its own: its draws keep the camera's motion so far.
     if (def !== null && isShaderDef(def)) continue;
+    if (statics && !def?.vertex) continue;
+    const kind = layout | ((variantWord(features, pipeline) & FEATURE_STRETCH) !== 0 ? MOVER_STRETCH : 0) | (morph ? MOVER_MORPH : 0);
     if (def !== null && def.vertex) {
-      const key = def.id * 2 + layout;
+      const key = def.id * 4 + kind;
       if (-1 - key !== bound) {
         const pl = m.hookPipelines.get(key);
-        if (pl === undefined) { requestHookMover(tf, m, def, layout); continue; }
+        if (pl === undefined) { requestHookMover(tf, m, def, kind); continue; }
+        if (statics && group1 === -1) p.setBindGroup(2, r.drawBindGroup);
         p.setPipeline(pl);
         bound = -1 - key;
         if (morphGroup) { p.setBindGroup(2, r.drawBindGroup); morphGroup = false; }
@@ -406,9 +425,6 @@ function encodeTaaMovers(tf: TaaFrame, encoder: GPUCommandEncoder, depth: GPUTex
       const b = d[o + D_BIND_GROUP];
       if (b !== group1) { p.setBindGroup(1, groups[b]); group1 = b; }
     } else {
-      // A custom variant's word is not in the table (forward-variants.ts customIndex): a hooked mesh has no per-axis scale.
-      const kind = (layout === 1 ? MOVER_SKINNED : 0) | (pipeline < CUSTOM_VARIANT_FIRST && (variantWord(features, pipeline) & FEATURE_STRETCH) !== 0 ? MOVER_STRETCH : 0)
-        | (morph ? MOVER_MORPH : 0);
       if (kind !== bound) {
         const pl = m.pipelines.get(kind);
         if (pl === undefined) { requestMover(tf, m, kind); continue; }
@@ -424,7 +440,6 @@ function encodeTaaMovers(tf: TaaFrame, encoder: GPUCommandEncoder, depth: GPUTex
     if (is !== indexSlot) { p.setIndexBuffer((is < 2 ? r.indexBuffers[is] : r.indexPages![is])!, (is & 1) === 0 ? 'uint16' : 'uint32'); indexSlot = is; }
     p.drawIndexed(g.indexCount[geo], d[o + D_INSTANCE_COUNT], g.firstIndex[geo], g.baseVertex[geo], d[o + D_FIRST_INSTANCE]);
   }
-  p.end();
 }
 
 /** The copy into a scene colour format: made once per format, rounding to nearest into rg11b10ufloat (fs_copy_rg11b10). */

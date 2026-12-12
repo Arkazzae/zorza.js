@@ -79,7 +79,7 @@ export async function createGpuVolumePass(
   const divisor = knobs.msaa === 1 ? 4 : 2;
   const msaa = knobs.msaa > 1;
   const shadowMaps = knobs.shadowCascades > 0;
-  const fieldVariants = fields.map(field => (shadowMaps && field.receiveShadows ? 1 : 0) | (field.localLights ? 2 : 0));
+  const fieldVariants = fields.map(field => field.marchVariant(shadowMaps));
   const variants = [...new Set(fieldVariants)];
   // Into part B's samples on a frame that splits, else onto the resolved colour (forward-pass.ts prepareSplit
   // overVolume): both made here, as consecutive frames may take either.
@@ -144,7 +144,7 @@ export async function createGpuVolumePass(
     );
     const marching = (variant: number, layout: GPUBindGroupLayout): Promise<GPURenderPipeline> => {
       const kind = `march.${variant}${coverageEnabled ? ".coverage" : ""}`;
-      const march = shaderModule(cache, `${key}.${kind}`, volumeMarchWgsl(msaa, (variant & 1) !== 0, (variant & 2) !== 0, coverageEnabled));
+      const march = shaderModule(cache, `${key}.${kind}`, volumeMarchWgsl(msaa, (variant & 1) !== 0, (variant & 2) !== 0, coverageEnabled, (variant & 4) !== 0));
       return renderPipeline(cache, `${key}.${kind}`, {
         layout: pipelineLayout(cache, `${key}.${kind}`, [layout]),
         vertex: { module: march, entryPoint: 'vertex' },

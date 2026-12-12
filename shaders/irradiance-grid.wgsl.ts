@@ -55,10 +55,42 @@ fn gridDiffuse(p: vec3f, n: vec3f, ng: vec3f) -> vec3f {
 }
 `;
 
-export function irradianceGridWgsl(text: string): string {
+/** Reuse the single-grid receiver for each contributing grid, including its own visibility normalization. */
+function gridSet(): string {
+  const local = editText(GRID, [
+    ['fn gridDiffuse(', 'fn gridCellDiffuse(start: u32, ', 1],
+    [/probes\[([0-3])\]/g, 'probes[start + $1u]', 4],
+    ['let base = 4u +', 'let base = start + 4u +', 1],
+  ], 'irradiance grid set');
+  return local + /* wgsl */`
+fn gridDiffuse(p: vec3f, n: vec3f, ng: vec3f) -> vec3f {
+  var sum = vec3f(0.0);
+  var total = 0.0;
+  var coverage = 0.0;
+  let count = u32(probes[0].w);
+  for (var i = 0u; i < count; i++) {
+    let entry = probes[i];
+    if (entry.y <= 0.0) { continue; }
+    let start = u32(entry.x);
+    let edge = min(p - probes[start].xyz, probes[start + 3u].xyz - p);
+    let distance = min(edge.x, min(edge.y, edge.z));
+    if (distance <= 0.0) { continue; }
+    let fade = smoothstep(0.0, entry.z, distance);
+    let weight = fade * entry.y;
+    sum += weight * gridCellDiffuse(start, p, n, ng);
+    total += weight;
+    coverage += fade;
+  }
+  if (total <= 0.0) { return vec3f(0.0); }
+  return (sum / total) * min(1.0, coverage);
+}
+`;
+}
+
+export function irradianceGridWgsl(text: string, multiple = false): string {
   const branch = '  if (!lightmapped && frame.time.w == 0.0)';
   const ambient = 'indirectDiffuse = textureSampleLevel(ambientCube, envSampler, N, 0.0).rgb;';
-  return GRID + editText(text, [
+  return (multiple ? gridSet() : GRID) + editText(text, [
     [branch, `  var gridLight = vec3f(0.0);
   if (!lightmapped) { gridLight = gridDiffuse(P, N, s.ng); }
   if (!lightmapped && frame.time.w == 0.0 && all(gridLight == vec3f(0.0)))`, 1],

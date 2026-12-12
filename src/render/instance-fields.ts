@@ -16,7 +16,7 @@
 // the hook), and both pack alike, so the offsets agree.
 
 import { fail } from '../core/assert.ts';
-import { INSTANCE_FIELD_FLOATS, packNamedFloats, type HookDef, type HookParam, type HookParamType } from './hook-core.ts';
+import { INSTANCE_FIELD_FLOATS, packNamedFloats, type HookParam, type HookParamType } from './hook-core.ts';
 
 /** One field of SceneOptions.instanceFields: its type, and its value for an instance that is given none (default 0). */
 export interface InstanceFieldDesc {
@@ -99,16 +99,5 @@ export function writeGivenFields(layout: InstanceFieldLayout, out: Float32Array,
     for (let k = 0; k < fields.length; k++) if (fields[k].name === name) { f = fields[k]; break; }
     if (f === undefined) fail(`${where}: '${name}' is not one of the scene's instance fields (${fields.map((x) => x.name).join(', ')})`);
     writeFieldValue(out, block, f, values[name], where);
-  }
-}
-
-/** Refuses a hook whose instance fields are not the first fields of the scene's layout. */
-export function checkHookFields(def: Pick<HookDef, 'name' | 'instance'>, layout: InstanceFieldLayout | null): void {
-  if (def.instance.length === 0) return;
-  const want = def.instance.map((f) => `${f.name}: ${f.type}`).join(', ');
-  if (layout === null) fail(`hook ${def.name} reads instance fields (${want}), but the scene declares none (SceneOptions.instanceFields)`);
-  const ok = def.instance.every((f, i) => i < layout.fields.length && layout.fields[i].name === f.name && layout.fields[i].type === f.type);
-  if (!ok) {
-    fail(`hook ${def.name} reads instance fields (${want}), which must be the first fields of the scene's, in its order (${layout.fields.map((f) => `${f.name}: ${f.type}`).join(', ')})`);
   }
 }

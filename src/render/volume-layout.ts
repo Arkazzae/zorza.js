@@ -19,7 +19,7 @@ export const VolumeStruct = defineStruct('Volume', [
   ['sunDirection', 'vec4f'],
   // rgb its colour × layer strength, w its first shadow view + 1 (0: unshadowed)
   ['sunColor', 'vec4f'],
-  // w 1 when the scene's ambient cube holds light, xyz unused
+  // x explicit local-light sample count in march variants with bit 4, yz unused, w 1 for a lit ambient cube
   ['ambient', 'vec4f'],
   // rgb fog colour, w density (0 without HDR fog)
   ['fog', 'vec4f'],

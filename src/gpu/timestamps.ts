@@ -44,6 +44,9 @@ export interface GpuTimer {
   sampleTag: number;
   readonly slotMask: Uint32Array;
   readonly slotTag: Float64Array;
+  /** Originating frame, independent of the dynamic-resolution scale in sampleTag. */
+  readonly slotFrame: Float64Array;
+  sampleFrame: number;
   /** Set when the engine is destroyed: a readback that completes later is ignored. */
   released: boolean;
 }
@@ -52,7 +55,7 @@ export function createGpuTimer(device: GPUDevice, mem: GpuMemory, enabled: boole
   const timer: GpuTimer = {
     enabled, passCount, ms: new Float64Array(passCount), spanMs: 0, samples: 0,
     writes: [], querySet: null, resolveBuffer: null, readback: [], busy: new Uint8Array(RING), onMapped: [], pendingSlot: -1,
-    frameMask: 0xffffffff, frameTag: 0, sampleTag: 0, slotMask: new Uint32Array(RING), slotTag: new Float64Array(RING), released: false,
+    frameMask: 0xffffffff, frameTag: 0, sampleTag: 0, slotMask: new Uint32Array(RING), slotTag: new Float64Array(RING), slotFrame: new Float64Array(RING), sampleFrame: 0, released: false,
   };
   for (let i = 0; i < passCount; i++) timer.writes.push(undefined);
   if (!enabled) return timer;
@@ -83,6 +86,7 @@ export function createGpuTimer(device: GPUDevice, mem: GpuMemory, enabled: boole
       const span = (last - first) / 1e6;
       timer.spanMs = span > 0 && span < 1000 ? span : 0;
       timer.sampleTag = timer.slotTag[s];
+      timer.sampleFrame = timer.slotFrame[s];
       buffer.unmap();
       timer.busy[s] = 0;
       timer.samples++;
@@ -92,7 +96,7 @@ export function createGpuTimer(device: GPUDevice, mem: GpuMemory, enabled: boole
 }
 
 /** Records the query resolve into `encoder` when a readback slot is free. */
-export function resolveTimer(timer: GpuTimer, encoder: GPUCommandEncoder): void {
+export function resolveTimer(timer: GpuTimer, encoder: GPUCommandEncoder, frame = 0): void {
   timer.pendingSlot = -1;
   if (!timer.enabled) return;
   for (let s = 0; s < RING; s++) {
@@ -102,6 +106,7 @@ export function resolveTimer(timer: GpuTimer, encoder: GPUCommandEncoder): void 
     encoder.copyBufferToBuffer(timer.resolveBuffer!, 0, timer.readback[s], 0, size);
     timer.slotMask[s] = timer.frameMask;
     timer.slotTag[s] = timer.frameTag;
+    timer.slotFrame[s] = frame;
     timer.pendingSlot = s;
     return;
   }

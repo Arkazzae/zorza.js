@@ -137,3 +137,34 @@ These runs establish installed-package correctness. Both exceeded the strict tim
 The same installed package and the pinned DDGI site completed one h3 `formal.ts --smoke` pair at 512 rays per probe. The runner accepted the pair with empty quality and telemetry issue lists. The largest paired linear RGB reference-error difference was 0.00187 in the diagnostic window and 0.00162 in the timed scene's validation window, both within the 0.005 limit. The Linux smoke covers one pair.
 
 The raw files behind this page are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-gi-formal-smoke/` and `bench/results/070-gi-room/`.
+
+## Weighted grids and reusable bakes
+
+The 0.7.1 experiment uses the [same producer and receiver](../../docs/reference/api/gi.md) for a precomputed field and a changing room. From the repository root, run the round trip in memory or pass a fresh output filename to also verify disk I/O. Browser checks need the built pages.
+
+```sh
+node bench/gi/bake-room.ts
+node --test test/render/gi-bake.test.ts test/render/irradiance-grid*.test.ts
+node tools/build.ts
+node tools/gpu-pass.ts --only gi-room,gi-receiver,gi-receiver-limited,gi-crossing,gi-response --frames 3
+```
+
+[The offline helper](bake.ts) writes a standalone ZGIB v1 file outside the public pack. Its 80-byte little-endian header holds the four-byte magic, version and header length (two u16), XYZ dimensions and lobe count (four u8), maximum ray distance and XYZ min and max bounds (seven f32), rays per probe and payload bytes (two u32) and 32 bytes of source SHA-256. All irradiance precedes all visibility. X changes fastest, with lobes +X, −X, +Y, −Y, +Z, −Z. Each probe contributes 18 f32 values of linear RGB E/π and 12 f32 values of first-hit mean and second moment normalized by the maximum distance and its square. A SHA-256 of header and payload fills the last 32 bytes. A 13 × 6 × 9 room occupies 84,352 bytes.
+
+Supply `readBake(bytes, expectedSourceHash)` with a hash from an independent current-level manifest. Compute it with `sourceFingerprint(options)` during preparation. It includes geometry values and topology, Float32 coplanarity mode, poses, surface properties, lights, bounds, ray settings and version. A vertex edit with unchanged counts invalidates the file. Bump the version if transport or layout changes. The trailer detects corruption. Neither hash authenticates an untrusted file. The result can feed `irradianceGrid` directly or one entry in a grid set. The file carries no BVH or ray cache. A changing level needs a live producer with its own source geometry.
+
+### Diagnostic results
+
+One Chrome 158.0.8127.36 run on Apple Metal compared [two 5 × 5 receiver patches](response/page.ts) at 384 × 288. The camera faced away from the emitter. All three paths started from the same open red room, 702 probes at 192 rays each. The two static controls kept their initial indirect light through the five transitions. The compact control reproduces the six-lobe square-root RGBA8 atlas on this +Z wall with bilinear XZ filtering, decoding before Y interpolation and a one-eighth cell offset toward the front. It omits moments and artistic gain. Sixteen values clipped above one.
+
+| Field | GPU bytes WebGPU / WebGL 2 | Uploaded bytes including setup | Worst linear RGB RMS WebGPU / WebGL 2 |
+| --- | ---: | ---: | ---: |
+| Loaded bake | 89,920 / 90,112 | 89,920 | 0.03636 / 0.03646 |
+| Static RGBA8 atlas | 16,848 / 16,848 | 16,848 | 0.03134 / 0.03142 |
+| Scheduled producer | 89,920 / 90,112 | 539,200 | 0.00484 / 0.00492 |
+
+Each field ran separately. Bytes cover peak probe storage only. The live producer also keeps a 539,136-byte CPU hit cache plus geometry and working arrays. Both loaded and freshly computed fields initially agreed exactly. Closing the 8 cm partition left about 47 red codes on the opposite patch for the fixed bake and 41 for the atlas. Both scheduled paths reached zero there and on both patches behind the shutter. Every transition first changed and settled within one sRGB code on frame two. At 72 probes per frame the entire field matched a fresh bake after ten frames, 140–155 ms including animation scheduling and readback. Across 50 updates, CPU solve plus submission p50/p95 was 1.4/1.8 ms on WebGPU and 1.4/1.7 ms on WebGL 2. Loading and checking the bake took 1.1/1.0 ms, creating and baking the live field took 20.5/19.3 ms. These are diagnostic samples without paired performance qualification.
+
+The [crossing](crossing/page.ts) joined two 4,032-probe fields with weights 0.5 and 1. Across 23 positions the identity hook and stock frames agreed pixel for pixel on each backend. The centre stayed within one sRGB code of the analytical blend. In the overlap, reconstructed red plus blue deviated from 0.25 by at most 0.00438 on WebGPU and 0.00259 on WebGL 2. Storage peaked at 1,032,352 and 1,036,288 bytes respectively. Replacing 2,016 probes and toggling both grids off and on added 258,112 bytes to the initial 1,032,352-byte upload. Both exteriors reached zero.
+
+Keep the producer experimental. These controls use opaque proxies. Thin leaves, alpha cutouts, wind deformation and missing surfaces can let light through or block too much. A static bake cannot respond to a moving sun or changing canopy. Scheduled solves respond to supplied rigid poses and lights, with intermediate frames mixing probe ages. Full-flight cost and fidelity still need matched measurements.

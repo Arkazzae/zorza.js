@@ -17,7 +17,8 @@
 import { editText } from '../../../shaders/edit-text.ts';
 import { fail } from '../../core/assert.ts';
 import { MIN_ROUGHNESS } from '../brdf.ts';
-import type { HookDef } from '../hooks.ts';
+import { checkHookDesc, registerCheckedHooks, type HookDef, type HookDesc, type HookRegistry } from '../hooks.ts';
+import { HOOK_ENGINE_NAMES } from '../hook-engine-names.ts';
 import { MaterialStruct, REGION_HOOK } from '../material-layout.ts';
 import { glslStruct, glslTableReader } from '../struct-layout.ts';
 import {
@@ -30,9 +31,20 @@ import {
 import { LINE_HOOK_FLOATS, LINE_HOOK_PARAMS_AT } from '../line-hooks.ts';
 import { hookGlslNames, stripGlslLineComments } from '../../gpu/hooks/wgsl-glsl.ts';
 
-// The names a hook may not declare, which gl/scene.ts registers hooks against: given with this module, which only a
-// scene with hooks loads (hook-tools.ts loadGlHookTools), so the WebGL 2 start does not carry the list.
-export { HOOK_ENGINE_NAMES } from '../hook-engine-names.ts';
+// Only scenes with hook textures need to count the stock samplers for each material.
+export { forwardFragmentSamplers } from '../../../shaders/gl/forward.glsl.ts';
+
+// Validate the whole list before registering names. The checked modules retain their call graphs for translation.
+export function registerGlHooks(reg: HookRegistry, descs: readonly HookDesc[]): Map<string, HookDef> {
+  if (!Array.isArray(descs)) fail('hooks: expected an array of hook descriptions');
+  const names = new Set(HOOK_ENGINE_NAMES);
+  const defs = Array.from(descs, d => checkHookDesc(d, names));
+  for (const def of defs) {
+    const problem = glHookProblem(def);
+    if (problem !== null) fail(`createScene: hook '${def.name}' has ${problem}, which the WebGL 2 renderer does not draw yet`);
+  }
+  return new Map(registerCheckedHooks(reg, defs).map(h => [h.name, h]));
+}
 
 /**
  * What WebGL 2 does not draw of a hook yet, as words for a refusal, or null when it draws all of it: null for every
@@ -156,7 +168,9 @@ function withVertexHook(
   fieldStride: string, what: string,
 ): string {
   const head = `${def.params.length > 0 ? `${VERTEX_MATERIALS}\n` : ''}${attributeInputs(def)}${def.instance.length > 0 ? INSTANCE_BLOCK : ''}`;
-  const hook = hookGlslNames(def.module, { environment: true, reserved: checkTextureNames(def, text + head, glslIdentifiers(text + head)) });
+  const hook = hookGlslNames(def.module, {
+    environment: true, entryPoints: ['vertex'], reserved: checkTextureNames(def, text + head, glslIdentifiers(text + head)),
+  });
   const params = def.params.length > 0 ? `, hookParamsOf(f.inst.material, ${stride})` : '';
   const instance = def.instance.length > 0 ? `, hookInstanceAt(f.inst.transform, ${fieldStride})` : '';
   let v = replaceOnce(text, main, `\n${head}// ---- hook ${def.name}\n${hook.text}${paramsGlsl(def)}${instanceGlsl(def, true)}${main}`, `${what} entry`);
@@ -180,7 +194,7 @@ export function hookForwardGlsl(vertex: string, fragment: string, def: HookDef):
   }
 `, 'frame.time.x', 'frame.counts.w', 'uint(frame.shadowAtlas.z)', 'the forward vertex stage');
   }
-  if (!def.surface && !def.light) return { vertex: v, fragment };
+  if (!def.surface && !def.light && !def.adjustUv) return { vertex: v, fragment };
   // A surface or light hook's attributes and fields need the inputs and the block reads even without a vertex function.
   if (!def.vertex && (def.attributes.length > 0 || def.instance.length > 0)) {
     v = replaceOnce(v, GL_VERTEX_MAIN_ANCHOR, `\n${attributeInputs(def)}${def.instance.length > 0 ? INSTANCE_BLOCK : ''}${GL_VERTEX_MAIN_ANCHOR}`, 'the forward vertex stage entry');
@@ -192,9 +206,26 @@ export function hookForwardGlsl(vertex: string, fragment: string, def: HookDef):
   v = replaceOnce(v, GL_VARYING_ANCHOR('out'), `${GL_VARYING_ANCHOR('out')}\n${varyings('out')}`, 'the vertex varyings');
   v = replaceOnce(v, GL_IDS_ANCHOR, `${GL_IDS_ANCHOR}\n  v_hookUser = ${USER};${def.attributes.map((_, k) => `\n  v_hookAttr${k} = a_hook${k};`).join('')}${blocks.map((k) => `\n  v_hookInst${k} = hookInstanceBlock(f.inst.transform, uint(frame.shadowAtlas.z), ${k}u);`).join('')}`, 'the vertex stage');
   let fr = replaceOnce(fragment, GL_VARYING_ANCHOR('in'), `${GL_VARYING_ANCHOR('in')}\n${varyings('in')}`, 'the fragment varyings');
-  const hook = hookGlslNames(def.module, { environment: true, reserved: checkTextureNames(def, fr, glslIdentifiers(fr)) });
+  const hook = hookGlslNames(def.module, {
+    environment: true, entryPoints: def.adjustUv ? ['adjustUv', 'surface', 'light'] : ['surface', 'light'], reserved: checkTextureNames(def, fr, glslIdentifiers(fr)),
+  });
   // What a surface or light hook sees of the fragment's surface s0 (hooks.ts hookText's surfaceIn).
-  const surfaceIn = `SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, v_world, v_uv.xy, frame.time.x, v_hookUser${def.params.length > 0 ? ', hookParamsOf(v_ids.x, frame.counts.w)' : ''}${attributesOf(def, 'v_hookAttr')}${def.instance.length > 0 ? `, hookInstanceOf(${Array.from({ length: def.instanceBlocks }, (_, k) => `v_hookInst${k}`).join(', ')})` : ''})`;
+  const inputs = `v_world, v_uv.xy, frame.time.x, v_hookUser${def.params.length > 0 ? ', hookParamsOf(v_ids.x, frame.counts.w)' : ''}${attributesOf(def, 'v_hookAttr')}${def.instance.length > 0 ? `, hookInstanceOf(${Array.from({ length: def.instanceBlocks }, (_, k) => `v_hookInst${k}`).join(', ')})` : ''}`;
+  const frame = def.surfaceFrame ? ', frame.camera.xyz, viewDirection(v_world), s0.ng, hookTangent(s0.ng)' : '';
+  const frameGlue = !def.surfaceFrame ? '' : `
+vec4 hookTangent(vec3 ng) {
+  vec3 t = v_tangent.xyz - ng * dot(v_tangent.xyz, ng);
+  float side = gl_FrontFacing ? 1.0 : -1.0;
+  return vec4(t * inversesqrt(max(dot(t, t), 1e-20)), v_tangent.w) * side;
+}
+`;
+  const uvGlue = !def.adjustUv ? '' : `
+vec2 hookUv() {
+  vec3 ng = normalize(v_normal) * (gl_FrontFacing ? 1.0 : -1.0);
+  return ${hook.name('adjustUv')}(UvHookIn(${inputs}, frame.camera.xyz, viewDirection(v_world), ng, hookTangent(ng)));
+}
+`;
+  const surfaceIn = `SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, ${inputs}${frame})`;
   // hooks.ts hookText's hookSurfaceApply: the hook's results replace the surface's.
   const surfaceGlue = !def.surface ? '' : `
 Surface hookSurfaceApply(Surface s0) {
@@ -224,7 +255,18 @@ vec3 hookLightApply(SurfaceHookIn s, LightHookIn l) {
   // Before shadeSurface (and the entry): the hook's text, its reads and its glue.
   const glue = `
 // ---- hook ${def.name}
-${hook.text}${paramsGlsl(def)}${instanceGlsl(def, false)}${surfaceGlue}${lightGlue}`;
+${hook.text}${paramsGlsl(def)}${instanceGlsl(def, false)}${frameGlue}${uvGlue}${surfaceGlue}${lightGlue}`;
+  // Even an unlit hook can read the view (the stock unlit shader normally elides VIEW_GLSL).
+  if (def.surfaceFrame) fr = replaceOnce(fr, '#if !defined(UNLIT) || defined(FOG)', '#if 1', 'the active camera');
+  if (def.adjustUv) {
+    fr = replaceOnce(fr, 'Surface sampleSurface(bool front) {', 'vec2 hookUv();\nSurface sampleSurface(bool front) {', 'the UV prototype');
+    fr = replaceOnce(fr, 'vec2 uv = v_uv.xy;', 'vec2 uv = hookUv();', 'the primary coordinates');
+    // Keep the pre-intersection footprint, even across a discontinuity in the height field.
+    for (const [map, uv] of [['baseColorTex', 'uv'], ['normalTex', 'uvNormal'], ['ormTex', 'uvOrm'], ['emissiveTex', 'uvEmissive']]) {
+      fr = replaceOnce(fr, `texture(${map}, ${uv})`, `textureGrad(${map}, ${uv}, dFdx(v_uv.xy), dFdy(v_uv.xy))`, 'the primary maps');
+    }
+    if (!def.surface && !def.light) fr = replaceOnce(fr, GL_SURFACE_ANCHOR, glue + GL_SURFACE_ANCHOR, 'the fragment entry');
+  }
   if (def.light) fr = withLightHook(fr, glue);
   if (def.surface) {
     fr = replaceOnce(fr, GL_SURFACE_ANCHOR, `${def.light ? '' : glue}\nvoid main() {\n  Surface s = hookSurfaceApply(sampleSurface(gl_FrontFacing));`, 'the fragment entry');
@@ -304,7 +346,7 @@ export const GL_LINE_HOOK_BLOCK = 'LineHook';
  * translation; the names line hooks may not take at all are WGSL's (line-hooks.ts checkLineHook), as on WebGPU.
  */
 export function hookLineGlsl(vertex: string, def: HookDef, shape: GlLineShape): string {
-  const hook = hookGlslNames(def.module, { environment: true, reserved: glslIdentifiers(vertex) });
+  const hook = hookGlslNames(def.module, { environment: true, entryPoints: ['vertex'], reserved: glslIdentifiers(vertex) });
   const params = def.params.map((p) => `lineHook.v[${(LINE_HOOK_PARAMS_AT + p.offset) >> 2}].${'xyzw'.slice(p.offset & 3, (p.offset & 3) + p.width)}`);
   const glue = `
 // ---- line hook ${def.name}

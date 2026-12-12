@@ -9,7 +9,7 @@
 // WebGPU), meshes by content index (SceneCore.meshArena to arena indices), the free slots, texture sets and arena
 // entries edits may take again, the free ranges of each vertex and index buffer, and the dynamic handle of each static.
 //
-// Textures go up as the build's do (gl/scene.ts uploadGlTextureList). Materials take slots and texture sets as on
+// Textures go up as the build's do (gl/texture-upload.ts uploadGlTextureList). Materials take slots and texture sets as on
 // WebGPU; past the set's count the set grows (max(64, 2N)): its tables widened at the new stride and its parameter
 // table grown at the publish point, which the frame's dirty upload then writes whole (frames read the stride from the
 // set's count). There are no bundles on WebGL 2, so nothing is recorded again. Meshes go into the one vertex and index
@@ -28,6 +28,7 @@ import type { EditPlan } from '../../scene-contract/edit-plan.ts';
 import type { ArenaFree } from '../arena-pages.ts';
 import { resolveMaterial, resolveTexture, type ResolvedContent, type ResolvedMaterial, type ResolvedStatic, type ResolvedTexture } from '../content-defaults.ts';
 import type { MeshDesc } from '../../scene-contract/content-types.ts';
+import { fitGlStaticBounds } from './static-plan.ts';
 import { despawnDynamic, forgetMesh, refreshMeshRecords, spawnStatics } from '../dynamic-draws.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } from '../edit-apply.ts';
 import { freeArenaMesh, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
@@ -41,12 +42,13 @@ import {
   type MaterialSet, type MaterialTables,
 } from '../materials.ts';
 import { MATERIAL_FLOATS } from '../material-layout.ts';
-import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, padMeshBounds, type MeshArena } from '../meshes.ts';
+import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
 import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from '../sort.ts';
 import { staticAxes } from '../static-merge.ts';
 import { strideOf } from '../vertex-layout.ts';
 import { dropVariants, ensureVariant, finishVariants, startVariants, unsupportedFeatures } from './programs.ts';
-import { glGroupKeys, makeGlMaterialGroup, uploadGlTextureList, type GlMaterialGroup, type GlRenderScene, type GlSceneHost } from './scene.ts';
+import { uploadGlTextureList } from './texture-upload.ts';
+import { glGroupKeys, makeGlMaterialGroup, type GlMaterialGroup, type GlRenderScene, type GlSceneHost } from './scene.ts';
 import { growGlTable, type GlTable } from './tables.ts';
 
 /** The plan fields the WebGL 2 backend applies (RFC 22's table). */
@@ -506,12 +508,7 @@ async function prepareGlMeshes(
   const vertexBuffers: (GlBuffer | null)[] = [null, null], indexBuffers: (GlBuffer | null)[] = [null, null];
   const count = materials?.count ?? scene.materials.count;
   const tables = descs.length > 0 ? buildMeshArena(descs, count).tables : null;
-  if (tables !== null) padMeshBounds(tables, scene.boundsPad);
-  const own = replacing.map((p) => {
-    const t = buildMeshArena([p.desc], count).tables;
-    padMeshBounds(t, scene.boundsPad);
-    return t;
-  });
+  const own = replacing.map(p => buildMeshArena([p.desc], count).tables);
   if (tables !== null) {
     // The programs the scene's materials, and this edit's, draw the added meshes with (a kind the scene had none of).
     const all = Array.from({ length: materials?.n ?? edits.materials.length }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
@@ -631,6 +628,10 @@ export function publishGlEdit(scene: GlRenderScene, prepared: GlPreparedEdit, pl
   if (prepared.statics.length > 0) {
     const slots = spawnStatics(scene.dynamic, scene.arena, scene.materials, prepared.statics, prepared.statics.map((_, k) => k));
     slots.forEach((s, k) => edits.staticHandles.set(plan.addStatics.first + k, scene.dynamic.handles[s]));
+  }
+  if (scene.shadows.viewCount > 0 && (prepared.statics.length > 0 || plan.removeStatics.length > 0 || (meshes !== null && meshes.replaced.length > 0))) {
+    fitGlStaticBounds(scene.shadows.bounds, scene.dynamic, scene.arena, scene.materials);
+    scene.shadows.staticValid.fill(0);
   }
   // Released: textures (nothing refers to them), materials (their slots and unused texture sets free for the edits
   // after this one) and meshes (their content index gone; an added one's arena entry and ranges free).
