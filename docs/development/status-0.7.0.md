@@ -78,7 +78,7 @@ A proposal for the owner. The earlier path ran the ship set on the frozen tree; 
 1. **Probe on AC power.** One non-strict group for each ship-set row, about 250 launches. It shows which fixtures still run through the queue and gives a reading for every at-risk row.
 2. **Unfreeze and work in parallel.**
    - Load 2D features by declaration, and add a 2D start to `tools/start-ceiling.json`. The target is the 0.6.0 figure for a page that declares nothing new. A held feature then costs nothing to a game that doesn't declare it.
-   - A timeboxed performance pass on the rows the probe shows losing: the chunked upload path, capture and minimap readback, sprite-hook CPU time, debug segments on WebGL 2. A row that still loses is held.
+   - A timeboxed performance pass on the rows the probe shows losing materially: the chunked upload path, capture and minimap readback, sprite-hook CPU time, debug segments on WebGL 2. A row that still loses materially is held.
    - An independent review of the 11 December fix delta, with confirmed defects fixed.
    - Tooling outside the measured trees: a script that applies each plan rule to the queue's reports, checked against the existing h3 reports; an exact allocation probe for the stepper and cameras; and `--keep-going` passing over a row that errors, with the error recorded.
 3. **Verify and freeze again.** Suite, package with both ceilings, the GPU pass and variants, the GI room, then Safari, Firefox and the opaque embed.
@@ -87,14 +87,11 @@ A proposal for the owner. The earlier path ran the ship set on the frozen tree; 
 6. **Verdicts and documentation.** Apply the rules with the script and record each hold. Update the digest, the guides, the `2d-worlds` README and the release notes with the measured results.
 7. **Merge, tag and publish**, each with the owner's approval. Milestone 1's 3D comparison follows the release unless the owner wants it in.
 
-The quiet-machine facts stand: the limit is 0.5 foreign CPU cores, WindowServer and an open IDE use about 0.6, so timing needs AC power, GUI apps closed and the display asleep. `bench/qualify-unattended.sh` runs the queue that way.
+The quiet-machine limit was 0.5 foreign CPU cores, which WindowServer and an open IDE alone exceed at about 0.6; it is now 1.0. Timing still needs AC power and a machine nobody is working on, best with the display asleep. `bench/qualify-unattended.sh` runs the queue that way.
 
-Decisions the owner still has to take:
+Decided by the owner on 12 December and written into the [plan's amended rules](plan-0.7.0.md#rules-as-amended-on-12-december-2026): quality before date; ties inside the noise pass and only a material loss holds a feature; a held feature keeps its code and gets a label; the quiet-machine limit is 1.0 core; the ship set decides the release and the 3D comparison follows it; raw results leave the tree.
 
-- **What a hold means.** The plan says a failing feature doesn't ship. The labels in `b5a516b6` (volumes) and `332241ce` (GI) keep the code and mark the API; they are a proposal and revert cleanly.
-- **Quality or date.** This path adds work before the window.
-- **Local clean-up of the pilot's branches and the stale tracking ref.**
-- **Pushing `release/0.7.0`** and opening the pull request.
+Still the owner's to approve: deleting local branches and worktrees (from a list), pushing `release/0.7.0` with its pull request, the tag and the publish.
 
 ## Gate status before M5 qualification
 

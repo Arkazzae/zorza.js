@@ -131,6 +131,23 @@ The ground rules require Zorza to stay measurably faster than alternatives. In t
 
 A row passes in one of two ways, and its last column says which. A win uses the existing paired gate: nine pairs on the release machine from clean launches, a win in at least eight, and a median beyond the validated A/A margin. No regression means the candidate is not slower than its reference beyond the A/A margin in the same paired runs. Each row also reports the capped p99 frame interval and the cost of the first frame in which the feature appears, compared with warmed repeats.
 
+### Rules as amended on 12 December 2026
+
+The owner changed these rules after the first qualification attempts. Where they differ from the text and table around them, they decide.
+
+- **Three outcomes for each comparator.**
+  - **Win:** nine clean pairs, a win in at least eight, and a median beyond the validated A/A margin, as before. Only a win lets the release notes say faster.
+  - **Hold:** a loss in at least eight of nine pairs whose median is beyond the A/A margin and material. A loss is material when it is more than 5% of the reference's time and more than 0.05 ms a frame.
+  - **Tie:** everything else with nine valid pairs and a validated margin. That covers a difference inside the margin, pairs that disagree in sign, and a loss of at most 5% or at most 0.05 ms. A tie passes and is reported as a tie.
+- **A row passes when each of its comparators is a win or a tie.** Its other conditions still hold it when broken: target bytes, zero allocations, no late compile, and the first-frame and surrounding-frame guards. Missing pairs or an unvalidated margin leave a row undecided.
+- **A held feature stays in the package.** Its API pages say it is not qualified in 0.7.0, and it may change in a later minor release. A held 2D feature loads only for a page that declares it, so it costs other games nothing. Features built on a held one are held with it, as before.
+- **The quiet-machine limit is 1.0 foreign CPU core**, up from 0.5, which an idle desktop session alone exceeded. The A/A pairs judge the noise. The idle-GPU limit stays 10%.
+- **The ship set decides 0.7.0:** the 2D feature rows, the paired stock 2D rows, safe-area framing and the stepper. Milestone 1's 3D comparison against three.js, Babylon.js and PlayCanvas runs after the release and gates nothing in it, so the notes quote no new 3D comparison.
+- **Volumetric media and their four extensions are held, and diffuse GI ships as experimental.** The base volume rows are still measured once for the record.
+- **No new scope before the tag.**
+
+The volume gate needs a different workload before it is run again. A thin cloud deck is the case where a slice stack is cheapest, and three.js's godrays pass can't draw the bounded-density scene. A later plan should measure what volumes exist for, a camera inside the medium and lit or shadowed media, at matched error.
+
 `render2d` has no paired gate and compares only against Canvas2D today. Milestone 1 gives it the gate of the 3D suite and adds PixiJS as the 2D comparator, pinned in `bench/.vendor/` like the 3D engines and run on its WebGL and WebGPU renderers. Milestone 1 also confirms which workloads the comparator can run. Where it offers no path, the report says so and the row is judged on its other alternatives. Quote no comparator figure before it is measured. [Performance gate](../../bench/render.md#performance-gate) · [2D renderer suite](../../bench/render2d/README.md)
 
 | Feature | Workload | Measured against | Passes when |
