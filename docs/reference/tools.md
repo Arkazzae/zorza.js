@@ -27,7 +27,7 @@ Screenshots and benchmarks share the DevTools client in `tools/cdp.ts` and the b
 ```sh
 npx zorzajs pack <a.glb...> --out <file.bin> [--stats]
 npx zorzajs inspect <file.bin>
-npx zorzajs audio <sprite|manifest|envelopes|loudness> ...
+npx zorzajs audio <sprite|manifest|envelope|loudness> ...
 ```
 
 Entry point for the `zorzajs` binary shipped in the npm package. Delegates to `pack.ts` and `tools/audio/`.

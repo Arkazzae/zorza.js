@@ -59,12 +59,12 @@ From your game project, pack the model into a file the browser can stream.
 npx zorzajs pack level.glb --out public/level.bin --stats
 ```
 
-In the game, load the pack and use its scene descriptions.
+In Vite, `public/level.bin` is served as `level.bin` beside the game's `index.html`. If you deploy under `/game/`, set Vite's `base` to `'/game/'` or use `'./'` for a build you can move between directories. Resolve the pack URL from the game page, then use its scene descriptions.
 
 ```ts
 import { fetchPackStream, placeModel } from 'zorzajs';
 
-const pack = await fetchPackStream(new URL('./level.bin', import.meta.url).href);
+const pack = await fetchPackStream(new URL('level.bin', document.baseURI).href);
 const content = await pack.content();
 const scene = await engine.createScene({
   meshes: content.meshes,
