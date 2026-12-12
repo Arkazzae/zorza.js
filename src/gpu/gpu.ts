@@ -79,7 +79,7 @@ const PROBE_WGSL = /* wgsl */ `
 const rgba = (p: ArrayLike<number>): string => `rgba(${Array.from(p).join(', ')})`;
 
 /**
- * The start-up probe (docs/development/plan-0.6.0.md, "Starting the engine"): on a new device, before the caller's
+ * The start-up probe: on a new device, before the caller's
  * canvas is touched, draws PROBE_RGBA8 over a clear of PROBE_CLEAR_RGBA8 into a 1×1 target of its own and reads the
  * pixel back. Returns null when the pixel is right (±1 per channel), else the stage that failed and why: 'draw' for
  * an exception or an error the device reported meanwhile, 'readback' for a map that failed or took longer than
@@ -125,7 +125,7 @@ export async function probeDevice(device: GPUDevice, timeoutMs = PROBE_TIMEOUT_M
     mapped.catch(() => {}); // a timed-out map rejects once the scope destroys the buffer
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await Promise.race([mapped, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`no result within ${timeoutMs} ms`)), timeoutMs); })]);
+      await Promise.race([mapped, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new EngineError(`no result within ${timeoutMs} ms`)), timeoutMs); })]);
     } catch (error) {
       return { stage: 'readback', message: `The device did not return a test draw: ${error instanceof Error ? error.message : String(error)}` };
     } finally {

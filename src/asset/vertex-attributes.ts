@@ -5,7 +5,7 @@
 //
 // The field is the renderer's MeshDesc.attributes (VertexAttributeDesc, src/render/content-types.ts).
 
-import type { MeshDesc, VertexAttributeDesc } from '../render/content-types.ts';
+import type { MeshDesc, VertexAttributeDesc } from '../scene-contract/content-types.ts';
 
 /** One attribute as a game gives it to buildMesh: `size` finite numbers a vertex, in vertex order. */
 export interface VertexAttributeInput {

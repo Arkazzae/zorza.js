@@ -29,7 +29,7 @@ import {
 } from '../../src/render/materials.ts';
 import { LAYOUT_SKINNED, LAYOUT_STATIC, type MeshArena } from '../../src/render/meshes.ts';
 import { createMeshArena } from '../../src/render/meshes-webgpu.ts';
-import type { MeshDesc, SceneContent } from '../../src/render/content-types.ts';
+import type { MeshDesc, SceneContent } from '../../src/scene-contract/content-types.ts';
 import type { ResolvedStatic } from '../../src/render/content-defaults.ts';
 import {
   createDynamicSet, despawnDynamic, markDirty, markDirtyRange, markStretchedRange, prepareDynamic, setDynamicScale, spawnDynamic, writeUniformScale, type DynamicSet, type WebGpuDynamicStores,
@@ -45,7 +45,7 @@ import type { StaticWorld } from '../../src/render/static-world.ts';
 import { FRAME_FLOATS } from '../../src/render/frame-uniforms.ts';
 import { TIERS } from '../../src/render/quality.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
-import { createCamera, lookAt, updateCamera } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import { createAttachments } from '../../src/scene/attachments.ts';
 import { flushRemovals } from '../../src/scene/lifecycle.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';

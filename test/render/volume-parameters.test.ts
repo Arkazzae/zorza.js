@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { VolumeField, type VolumeDesc } from '../../src/render/volume-fields.ts';
+import type { LightList } from '../../src/render/lights.ts';
+import { volumeMarchRect, writeVolumeParameters, VOLUME_UNIFORM_FLOATS, type VolumeFrame } from '../../src/render/volume-parameters.ts';
+
+import { volumeMarchGlsl } from '../../shaders/gl/volume.glsl.ts';
+import { volumeMarchWgsl } from '../../shaders/volume.wgsl.ts';
+
+test('the transport steps follow the grid texels a ray crosses, the tier count on the diagonal', () => {
+  const writer = { write: () => 0 };
+  const desc: VolumeDesc = {
+    size: { width: 52, height: 26, depth: 13 }, position: [0, 0, 0], halfSize: [5, 2, 3],
+    medium: { scattering: [0, 0, 0], extinction: 0.5, emission: [1, 1, 1] },
+  };
+  const frame: VolumeFrame = {
+    uniform: new Float32Array(1024), fullWidth: 64, fullHeight: 64, marchWidth: 32, marchHeight: 32,
+    ambient: false, ditherSeed: 0, steps: 40, lightSteps: 4, near: 0.1,
+  };
+  const lighting = { lights: { directionalCount: 0 } as LightList, layers: new Float32Array(4), fog: null };
+  const out = new Float32Array(VOLUME_UNIFORM_FLOATS);
+  writeVolumeParameters(out, new VolumeField(desc, writer), frame, lighting);
+  // What the march computes: length(box-space segment * chord.xyz) steps, the box spanning 2 units per axis.
+  const steps = (x: number, y: number, z: number): number => Math.hypot(x * out[72], y * out[73], z * out[74]);
+  assert.ok(Math.abs(steps(2, 2, 2) - 40) < 1e-4);
+  const diagonal = Math.hypot(52, 26, 13);
+  assert.ok(Math.abs(steps(2, 0, 0) - 40 * 52 / diagonal) < 1e-4);
+  assert.ok(Math.abs(steps(0, 0, 2) - 40 * 13 / diagonal) < 1e-4);
+  assert.equal(out[75], 8);
+  // The full ray crosses one texel of a flat grid. A texel-based estimate alone would take one step.
+  const flat = new VolumeField({ ...desc, size: { width: 52, height: 26, depth: 1 } }, writer);
+  writeVolumeParameters(out, flat, frame, lighting);
+  assert.ok(steps(0, 0, 2) < 1);
+  assert.equal(out[75], 8);
+  writeVolumeParameters(out, flat, { ...frame, steps: 4 }, lighting);
+  assert.equal(out[75], 4, 'the floor never exceeds the tier budget');
+  writeVolumeParameters(out, flat, { ...frame, lightSteps: 12 }, lighting);
+  assert.equal(out[75], 12, 'the floor preserves a larger local-light budget');
+  for (const shader of [volumeMarchGlsl(false, true, true), volumeMarchWgsl(false, true, true)]) {
+    assert.match(shader, /\(hit\.y - entry\)\), volume\.chord\.w, volume\.march\.x/);
+  }
+  // Detail noise is finer than the grid: such a field keeps the tier's count.
+  const detailed = new VolumeField({ ...desc, detail: { size: { width: 4, height: 4, depth: 4 }, density: new Uint8Array(64), scale: 2 } }, writer, writer);
+  writeVolumeParameters(out, detailed, frame, lighting);
+  assert.equal(out[75], 0);
+});
+
+test('volume march scissor covers composite and history taps at odd render sizes', () => {
+  for (const divisor of [2, 4]) {
+    const frame: VolumeFrame = {
+      uniform: new Float32Array(0), fullWidth: 449, fullHeight: 253,
+      marchWidth: Math.ceil(449 / divisor), marchHeight: Math.ceil(253 / divisor),
+      ambient: false, ditherSeed: 0, steps: 40, lightSteps: 4, near: 0.1,
+    };
+    for (const [left, top, width, height] of [[0, 0, 13, 30], [11, 33, 115, 121], [391, 210, 58, 43]]) {
+      const out = new Int32Array(4);
+      volumeMarchRect(out, Int32Array.of(left, top, width, height), frame);
+      for (const [start, count, full, coarse, axis] of [
+        [left, width, frame.fullWidth, frame.marchWidth, 0],
+        [top, height, frame.fullHeight, frame.marchHeight, 1],
+      ]) {
+        assert.ok(out[axis] >= 0);
+        assert.ok(out[axis] + out[axis + 2] <= coarse);
+        for (let i = start; i < start + count; i++) {
+          const p = (i + 0.5) * coarse / full - 0.5;
+          const tent = Math.floor(p), center = Math.floor(p + 0.5);
+          for (const tap of [tent, tent + 1, center - 1, center, center + 1]) {
+            const target = Math.max(0, Math.min(coarse - 1, tap));
+            assert.ok(target >= out[axis] && target < out[axis] + out[axis + 2]);
+          }
+        }
+      }
+    }
+  }
+});

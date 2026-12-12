@@ -13,7 +13,7 @@ Guide: [Animation](../../guides/animation.md).
 | World & instances | `world.add`, `world.remove`, `world.get`, `world.update`, `world.setParam`, `world.trigger`, `world.crossfade`, `world.setVisible`, `world.setWorldTransform`, `world.rootMotionWorld`, `world.bindMorph`, `world.events`, `world.stats` |
 | Low-level events | `AnimEventQueue`, `createEventQueue`, `clearEvents`, `pushAnimEvent` |
 | Procedural rigs | `addTwoBoneIK`, `addLookAt`, `addSpringChain`, `shortestArc`, `rotateJointModel`, `refreshJoint`, `chainPath`, `worldToModel`, `modelToWorld` |
-| Offline compression | `compressClip` (`src/anim/compress.ts`) |
+| Animation data | Use baked clips in the pack. The offline compressor is internal to the toolchain. |
 | Material tracks | `createMaterialTracks(clip, materials, offset?)` and `sampleMaterialTracks(tracks, time, scene)` (`src/anim/material-tracks.ts`): a clip's `KHR_animation_pointer` texture-transform tracks, written through `Scene.setTextureTransform` without allocating ([animating a material](../../guides/materials-and-textures.md#animating-a-material)) |
 
 ## Audio (`zorzajs/audio`, `src/audio/index.ts`)
@@ -48,4 +48,12 @@ Math functions that take `out` reuse the supplied storage. Constructors such as 
 | Area | Exports |
 | --- | --- |
 | Namespaces | `vec2`, `vec3`, `vec4`, `quat` (incl. `quat.fromEuler(out, x, y, z, order = 'XYZ')`), `mat4` (incl. `mat4.perspectiveReverseZ`), `mat34`, `aabb`, `ray`, `color` (incl. `color.rgbaFromHex(hex, alpha = 1)`, `color.fromHex(out, 0xRRGGBB)`, `color.srgbToLinear`, `color.linearToSrgb`), `scalar` |
-| Errors & clock | `EngineError`, `type Clock` |
+| Errors, clock and stepping | `EngineError`, `Clock`, `Stepper`, `StepperOptions` |
+
+### Fixed-rate stepping
+
+Construct a `Stepper` with options and a callback that accepts the duration of one step in seconds. Use `rate` for steps per second and `maxSteps` for the limit per call. If another simulation supplies a fixed timestep in seconds, use its reciprocal as the rate. The default `tempo` is 1.
+
+Pass elapsed real seconds to `advance`. It returns the number of steps performed. Read `steps`, `droppedTime` in simulation seconds and `fraction` in the range from zero up to, but excluding, one. With a time budget, supply `budgetMs` and a monotonic `now` function returning milliseconds. A running callback may finish after the deadline.
+
+Set `paused` to stop advancing. Pausing inside a callback preserves the pending simulation time and stops the remaining callbacks in that call. Time passed to `advance` while paused is ignored. Use `singleStep` while paused to run one callback without spending the backlog. See [two simulations sharing a fixed step](../../guides/2d.md#sharing-a-fixed-step-with-another-simulation).

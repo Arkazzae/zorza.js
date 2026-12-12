@@ -226,7 +226,7 @@ Engine order rotates every repetition. Use the median of the per-launch `gpu.spa
 
 ## Clean and dirty launches
 
-The harness marks a launch dirty when foreign CPU use exceeds `0.5` cores, pre-launch GPU utilization exceeds `10%`, or macOS reports a power or thermal limit. CPU and GPU reference times can exceed the reference by up to `10%` and `15%` respectively. The GPU calibration first spends at least `500 ms` on the device and then times bursts of at least `2 ms` each. Each timed burst follows an untimed lead-in of twice as many dispatches in the same submission, so it starts at the GPU's working clock: without it, a fast GPU that idles between readbacks (AMD RDNA 4) spent about 2 ms of clock ramp inside every sample, and its per-dispatch time depended on which burst size the launch picked. `gpuReference.leadIn` records the ratio. Strict mode waits up to `--quiet-wait` seconds (default 300) before initial calibration and each dirty-cell retry. `--quiet-wait 0` checks once. If the machine becomes busy during reference calibration, the driver discards that sample, waits for idle and retries within the original startup window. The first clean calibration fixes the reference for every timed cell. Other runs use the fastest calibration. In uncapped cells, neutral `update` may be up to `30%` slower than the fastest matching cell when that cell took at least `0.2 ms`.
+The harness marks a launch dirty when foreign CPU use exceeds `1.0` core, pre-launch GPU utilization exceeds `10%`, or macOS reports a power or thermal limit. CPU and GPU reference times can exceed the reference by up to `10%` and `15%` respectively. The GPU calibration first spends at least `500 ms` on the device and then times bursts of at least `2 ms` each. Each timed burst follows an untimed lead-in of twice as many dispatches in the same submission, so it starts at the GPU's working clock: without it, a fast GPU that idles between readbacks (AMD RDNA 4) spent about 2 ms of clock ramp inside every sample, and its per-dispatch time depended on which burst size the launch picked. `gpuReference.leadIn` records the ratio. Strict mode waits up to `--quiet-wait` seconds (default 300) before initial calibration and each dirty-cell retry. `--quiet-wait 0` checks once. If the machine becomes busy during reference calibration, the driver discards that sample, waits for idle and retries within the original startup window. The first clean calibration fixes the reference for every timed cell. Other runs use the fastest calibration. In uncapped cells, neutral `update` may be up to `30%` slower than the fastest matching cell when that cell took at least `0.2 ms`.
 
 On Linux, `machine.linux` in each raw record includes the `/proc/pressure/cpu` increase in time with at least one runnable task stalled. It also includes NVIDIA SM clock and utilization samples every `100 ms` if the NVIDIA driver is loaded, and otherwise each DRM card's `gpu_busy_percent` (amdgpu) every `100 ms`, without clocks. The pre-launch GPU utilization is the busiest GPU's median. The phase labels identify the reference and the CPU, GPU, heap and cold-load windows. For each GPU, the harness compares the median SM frequency at `50%` utilization or above with the working frequency from the loaded reference. It marks the launch dirty below `90%` of that frequency. An active Gamescope process outside the benchmark's process tree also marks the launch dirty. Foreign CPU leaves out the launch's own processes: the driver and every process whose command line names the launch's Chrome profile, which includes the Xvfb server `tools/chrome-xvfb.sh` starts for it. The Gamescope probe samples before launch, once a second during the run, and at its end.
 
@@ -237,7 +237,7 @@ Missing telemetry appears as `null` values or a probe error in the raw record. P
 
 ## Performance gate
 
-**December 3, 2026 publication decision.** The one-hour 0.5.0 publication window uses an installed npm `next` candidate and a representative Chrome smoke test. Full R1/R2/F2, G6 timings and optimizations that depend on those measurements move to follow-up work. Keep the manifest, tools, screenshots and recorded results available. Keep noisy timings marked as diagnostic and scope comparisons to the workload and conditions measured. [Publication checks](../docs/development/plan-0.5.0.md#publication-checks-for-050) · [S9 low-tier diagnostic](results/release-050-s9-low.md)
+For 0.7.0 use the [amended gates](../docs/development/plan-0.7.0.md#rules-as-amended-on-12-december-2026) and [qualification queue](qualification-070.md). The full 3D comparison described here runs separately after this release.
 
 A calibration run adds `zorza-aa1` and `zorza-aa2`, both using the same build and parameters as `zorza`. The first control fixes the margin at the greater of 5% or the p90 absolute paired deviation for each scene and metric. The second control must tie in at least 95% of its cells before the margin file can qualify a later run.
 
@@ -250,17 +250,19 @@ The development gate uses five pairs, and the release gate uses nine. Measuremen
 
 The macOS profile uses 1080p and 2560×1664. WebGL gates engine CPU, uncapped frame time and cold load. The report also shows its other measurements. WebGPU gates GPU busy when either row's median GPU-to-frame-time ratio is at least 85%. The Linux profile is available for other runs at 1080p, 4K and 720p. Required measurements with missing pairs or a missing validated margin report `incomplete`.
 
-Bundle sizes are deterministic. Each compressor compares one pair of byte counts at a fixed 5% margin. Both A/A controls must match exactly. The default calibration and release profiles include both cold scenes and bundle sizes. For cold load, the Linux profile expects 1080p and macOS expects 1080p and 2560×1664, including WebGL. The visual, physics, and first-use checks live in the release plan. [Zorza.js 0.5.0 release gate](../docs/development/plan-0.5.0.md#release-gate)
+Bundle sizes are deterministic. Each compressor compares one pair of byte counts at a fixed 5% margin. Both A/A controls must match exactly. The default calibration and release profiles include both cold scenes and bundle sizes. For cold load, the Linux profile expects 1080p and macOS expects 1080p and 2560×1664, including WebGL. The visual, physics, and first-use checks live in the release plan. [Zorza.js 0.5.0 release gate](../docs/archive/plan-0.5.0.md#release-gate)
 
 ### Collecting the macOS release data
+
+For 0.7.0, use the [resumable M5 qualification queue](qualification-070.md) to keep clean scene groups and their evidence together across sessions.
 
 R1, R2 and F2 use the same [20-entry macOS render manifest](../tools/bench/gate.ts). It includes the standard frame scenes, the qualified additions, both cold-load scenes and the bundle measurement. `--macos-release` selects the manifest for capture. The macOS release gate selects it by default. Physics timing uses the [separate physics suite](physics/README.md).
 
 Three.js WebGL is included in `lights500`. Its standard material reads the 500 moving point lights from data textures and passed all three 1080p frames against both references. The timed row still needs both release resolutions. [Lights and fog recheck](results/release-050-gl-fog-lights-look-parity.json)
 
-S5 `particles` enters the manifest after 36/36 comparisons using rendered opaque depth. S1 `shadows` and native S6 `post` still have reference image differences above tolerance. Shared S6 passes its separate WebGPU image check. S9 is a separate 720p low-tier diagnostic. S13 `glass` has a separate G6 cost run and unresolved full-scene reference images. S14 `aurora` depends on the analytic sky. [Scene status and capture records](../docs/development/plan-0.5.0.md#s-new-benchmark-scenes-s1s15)
+S5 `particles` enters the manifest after 36/36 comparisons using rendered opaque depth. S1 `shadows` and native S6 `post` still have reference image differences above tolerance. Shared S6 passes its separate WebGPU image check. S9 is a separate 720p low-tier diagnostic. S13 `glass` has a separate G6 cost run and unresolved full-scene reference images. S14 `aurora` depends on the analytic sky. [Scene status and capture records](../docs/archive/plan-0.5.0.md#s-new-benchmark-scenes-s1s15)
 
-For the full comparison, run the phases in order on the release Mac. Prepare the vendor packages and KTX2 tool as described under [cold load](#gpu-heap-and-load-measurements). R1 adds `zorza-aa1` and `zorza-aa2` to `zorza` and writes `bench/.runs/r1/render/gate-margins.json`. R2 uses the default comparison rows, including `null` and Babylon WebGPU FAST. F2 adds `zorza-aa2` to the comparison rows and reads the validated R1 margins.
+For the full comparison, run the phases in order on the release Mac. Prepare the vendor packages and KTX2 tool as described under [cold load](#gpu-heap-and-load-measurements). R1 adds `zorza-aa1`, `zorza-aa2` and `zorza-aa3` to `zorza`. It calibrates with `zorza` versus `zorza-aa1`, validates with the independent `zorza-aa2` versus `zorza-aa3` pair, and writes `bench/.runs/r1/render/gate-margins.json`. R2 uses the default comparison rows, including `null` and Babylon WebGPU FAST. F2 adds `zorza-aa2` to the comparison rows and reads the validated R1 margins. Every judged Mac F2 cell checks its live candidate A/A replay at the same scene, resolution and phase. Timed replay needs nine clean pairs, identical candidate build and browser settings, and a tie with the median inside the calibrated margin. Bundle replay must match exactly. A missing or failed replay leaves the comparison incomplete even if the underlying performance looks like a win or a floor tie.
 
 ```sh
 node tools/bench.ts --suite render --macos-release \
@@ -284,7 +286,9 @@ The release report marks missing mandatory scene, backend or resolution combinat
 
 ### Splitting a long run by scene
 
-The driver writes `bench/.runs/<name>/render/raw/runs.json` after each attempted launch. A strict capture records its fixed CPU and GPU reference on every timed row. The CLI has no checkpoint resume or option to reload that reference into a new capture. A fresh strict capture acquires its own reference. Keep interrupted raw files for diagnosis and repeat the affected group with a new name.
+The driver writes `bench/.runs/<name>/render/raw/runs.json` after each attempted launch. For a strict Apple M5 release capture, the [0.7.0 qualification queue](qualification-070.md) saves each complete counterbalanced repetition for eligible scene rows. Restart the queue with the same name and pinned inputs to reuse those repetitions. The driver checks the new calibration against the original reference and revalidates the saved runs. An interrupted repetition starts over in full.
+
+The manual commands below use `--skip-build` and run each part without a checkpoint. Each fresh strict capture acquires its own reference. Keep interrupted raw files for diagnosis and repeat the affected part with a new name.
 
 Build once per phase and keep the checkout, `bench/.out`, vendor packages, Chrome version and flags fixed across its parts. Archive `git rev-parse HEAD` and `bench/.out/build-info.json` with the raw data. `--skip-build` reuses the saved output and build metadata. For the main checkout it trusts the saved metadata, so keep other builds out of that worktree and check the recorded `engineHash` and `builtAt` in the parts.
 
@@ -311,9 +315,9 @@ f2_engines=$(node --input-type=module -e '
 For each phase, run complete scene groups with its engine list. Keep the two resolutions, both frame modes, all repetitions and all required control rows together for each scene. The parts use plain render captures with the same census settings as the full commands. Bundle can be its own part and runs without Chrome. For example, split R1 into frame, cold and bundle parts, then grade them together.
 
 ```sh
-run_render_part r1-frames "$mac_frames" 5 --engines zorza,zorza-aa1,zorza-aa2
-run_render_part r1-cold load,load:ktx2 5 --engines zorza,zorza-aa1,zorza-aa2
-run_render_part r1-bundle bundle 5 --engines zorza,zorza-aa1,zorza-aa2
+run_render_part r1-frames "$mac_frames" 5 --engines zorza,zorza-aa1,zorza-aa2,zorza-aa3
+run_render_part r1-cold load,load:ktx2 5 --engines zorza,zorza-aa1,zorza-aa2,zorza-aa3
+run_render_part r1-bundle bundle 5 --engines zorza,zorza-aa1,zorza-aa2,zorza-aa3
 
 node tools/bench.ts --merge r1-frames,r1-cold,r1-bundle \
   --strict --gate calibrate --gate-platform darwin --out r1

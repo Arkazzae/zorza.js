@@ -5,6 +5,11 @@
 // the two backends' runs can be compared value for value (they must agree within 1 step).
 
 import { createEngine2D, type BackendPreference } from '../../src/2d/index.ts';
+import {
+  A_X, A_Y, addWorldAnchor, anchorOffset, applyAnchorElements, bindAnchorElement, createAnchorElements,
+  createAnchors, projectAnchors2D, setAnchorPosition,
+} from '../../src/ui/anchors.ts';
+import { timeCameras } from './camera-timing.ts';
 import { check, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
 const W = 320, H = 200;
@@ -21,7 +26,14 @@ function blend(layers: [number, number, number, number][]): number[] {
 }
 
 async function main(): Promise<void> {
-  const engine = await createEngine2D(canvas, { backend, onError: (m) => { throw new Error(m); } });
+  const engine = await createEngine2D(canvas, { backend, renderTargets: true, onError: (m) => { throw new Error(m); } });
+  const timing = new URLSearchParams(location.search).get('timings');
+  if (timing === 'engine' || timing === 'canvas2d') {
+    harness.stats.cameraTiming = await timeCameras(engine, canvas, timing);
+    finishChecks();
+    requestAnimationFrame(tick);
+    return;
+  }
   check('backend', engine.backend === backend, { asked: backend, started: engine.backend });
   const probes: Record<string, number[]> = {};
   const scene = engine.createScene({ spriteCapacity: 16, lineCapacity: 2, clearColor: [0, 0, 0] });
@@ -48,9 +60,9 @@ async function main(): Promise<void> {
     engine.writeTexture(live, pixels);
     engine.render(scene, camera);
   }
-  const at = (px: Uint8ClampedArray, x: number, y: number, w: number): number[] => { const o = (y * w + x) * 4; return [px[o], px[o + 1], px[o + 2]]; };
+  const at = (px: Uint8ClampedArray | Uint8Array, x: number, y: number, w: number): number[] => { const o = (y * w + x) * 4; return [px[o], px[o + 1], px[o + 2]]; };
   const near = (a: number[], b: number[], tol = 1): boolean => a.every((v, k) => Math.abs(v - b[k]) <= tol);
-  let px = readCanvas(canvas);
+  const px = await engine.capture(scene, camera, { width: W, height: H });
   const one = {
     stackA: [at(px, 40, 40, W), blend([[0, 255, 0, 1], [255, 0, 0, 0.5]])],
     stackB: [at(px, 100, 40, W), blend([[255, 0, 0, 1], [0, 255, 0, 0.5], [255, 0, 0, 0.5]])],
@@ -68,10 +80,10 @@ async function main(): Promise<void> {
   const mark = { x: 130, y: 80 };
   scene.addSprite({ texture: green, x: mark.x - 4, y: mark.y - 4, width: 8, height: 8, layer: 4 });
   for (let k = 0; k < 3; k++, f++) engine.render(scene, snapped);
-  px = readCanvas(canvas);
+  const snappedPixels = readCanvas(canvas);
   check('dpr 1.5: backing size', canvas.width === Math.round(W * 1.5) && canvas.height === Math.round(H * 1.5), { width: canvas.width, height: canvas.height });
   const s = engine.worldToScreen(snapped, mark.x, mark.y, { x: 0, y: 0 });
-  const hit = at(px, Math.floor(s.x * 1.5), Math.floor(s.y * 1.5), canvas.width);
+  const hit = at(snappedPixels, Math.floor(s.x * 1.5), Math.floor(s.y * 1.5), canvas.width);
   probes['dpr1.5 mark'] = hit;
   check('dpr 1.5: the sprite at a world point draws where worldToScreen puts it', near(hit, [0, 255, 0]), { screen: `${s.x},${s.y}`, hit: hit.join() });
   const w = engine.screenToWorld(snapped, s.x, s.y, { x: 0, y: 0 });
@@ -79,15 +91,68 @@ async function main(): Promise<void> {
   // The snap: the world origin lands on a physical pixel.
   const o = engine.worldToScreen(snapped, 0, 0, { x: 0, y: 0 });
   check('dpr 1.5: the snapped origin is on the pixel grid', Math.abs(o.x * 1.5 - Math.round(o.x * 1.5)) < 1e-6 && Math.abs(o.y * 1.5 - Math.round(o.y * 1.5)) < 1e-6, { origin: `${o.x},${o.y}` });
-  const stackA = at(px, Math.floor(engine.worldToScreen(snapped, 40, 40, { x: 0, y: 0 }).x * 1.5), Math.floor(engine.worldToScreen(snapped, 40, 40, { x: 0, y: 0 }).y * 1.5), canvas.width);
+  const stackA = at(snappedPixels, Math.floor(engine.worldToScreen(snapped, 40, 40, { x: 0, y: 0 }).x * 1.5), Math.floor(engine.worldToScreen(snapped, 40, 40, { x: 0, y: 0 }).y * 1.5), canvas.width);
   probes['dpr1.5 stackA'] = stackA;
   check('dpr 1.5: the blend holds when zoomed', near(stackA, one.stackA[1]), { got: stackA.join() });
+  // The sandbox homes in landscape and fills the height in portrait; a marker is its cell inspector.
+  const sandbox = { x: 0, y: 0, width: 448, height: 252 };
+  const labels = createAnchors(500);
+  const elements = createAnchorElements(labels, 1);
+  const inspector = document.createElement('span');
+  const selected = addWorldAnchor(labels, 128, 132, 0), selectedOffset = anchorOffset(labels, selected);
+  bindAnchorElement(elements, selected, inspector);
+  for (let i = 1; i < 500; i++) addWorldAnchor(labels, i * 19 % 448, i * 17 % 252, 0);
+  const view = engine.createCamera({ pixelSnap: true });
+  const point = { x: 0, y: 0 }, world = { x: 0, y: 0 };
+  const board = engine.createScene({ spriteCapacity: 2 });
+  const marker = board.addSprite({ texture: green, x: 0, y: 0, width: 4, height: 4 });
+  let maximumZoomError = 0, maximumAnchorError = 0, flags = true;
+  for (const [width, height, dpr] of [[329, 221, 1.25], [187, 309, 1.35], [187, 309, 1.6]]) {
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+    engine.resize(width, height, dpr);
+    const portrait = height > width;
+    engine.fitCamera(view, sandbox, { mode: portrait ? 'cover' : 'contain', padding: portrait ? 0 : 12 });
+    view.setView(view.x + 14.37, view.y - 2.71);
+    engine.clampCamera(view, sandbox);
+    engine.screenToWorld(view, 0, 0, point);
+    flags &&= portrait ? point.x >= 0 && point.x < sandbox.width : point.x <= 0;
+    for (const snap of [false, true]) {
+      view.pixelSnap = snap;
+      const x = width * 0.63, y = height * 0.71;
+      engine.screenToWorld(view, x, y, world);
+      setAnchorPosition(labels, selected, world.x, world.y, 0);
+      // The strategy map runs a 60-step pinch sweep about the cursor.
+      for (let step = 0; step < 60; step++) {
+        engine.zoomCameraAt(view, x, y, 0.8 + step * 0.075);
+        engine.worldToScreen(view, world.x, world.y, point);
+        maximumZoomError = Math.max(maximumZoomError, Math.abs(point.x - x), Math.abs(point.y - y));
+        projectAnchors2D(labels, view, width, height, canvas.width, canvas.height);
+        maximumAnchorError = Math.max(maximumAnchorError, Math.abs(point.x - labels.out[selectedOffset + A_X]), Math.abs(point.y - labels.out[selectedOffset + A_Y]));
+      }
+      applyAnchorElements(elements);
+      flags &&= inspector.style.visibility === 'visible';
+      board.setSpritePose(marker, world.x - 2, world.y - 2);
+      engine.render(board, view);
+      const hitX = Math.floor(x * canvas.width / width), hitY = Math.floor(y * canvas.height / height);
+      flags &&= near(at(readCanvas(canvas), hitX, hitY, canvas.width), [0, 255, 0]);
+    }
+  }
+  check('sandbox camera fit and clamp, DOM visibility and both snapped and unsnapped raster hits', flags, {});
+  check('strategy zoom sweep and anchor subpixel accuracy', maximumZoomError <= 0.25 && maximumAnchorError <= 0.25, { maximumZoomError, maximumAnchorError });
+  harness.stats.maximumZoomError = maximumZoomError;
+  harness.stats.maximumAnchorError = maximumAnchorError;
   check('nothing compiled late, no GPU error', engine.stats.lateCompiles === 0 && engine.stats.gpuErrors === 0, { late: engine.stats.lateCompiles, gpu: engine.stats.gpuErrors });
   harness.stats.probes = JSON.stringify(probes);
   harness.stats.backend = engine.backend;
+  if (timing === '1') harness.stats.cameraTiming = JSON.stringify(await timeCameras(engine, canvas));
   finishChecks();
-  const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;
-  const tick = (): void => { h.frame++; requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
 }
+
+function tick(): void {
+  harness.frame++;
+  requestAnimationFrame(tick);
+}
+
 main().catch((e: unknown) => { (globalThis as unknown as { __zorza: { error: string | null } }).__zorza.error = e instanceof Error ? `${e.message}\n${e.stack}` : String(e); });

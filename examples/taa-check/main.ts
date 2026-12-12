@@ -74,10 +74,10 @@ import { box as boxGeometry } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { compileGraph, createAnimWorld, createClip, createSkeleton } from '../../src/anim/index.ts';
 import { createEngine, type Camera, type Engine, type MeshDesc, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
-import type { TextureDesc } from '../../src/render/content-types.ts';
+import type { TextureDesc } from '../../src/scene-contract/content-types.ts';
 import { rayFromCss } from '../../src/input/picking.ts';
 import { TAA_ALPHA, TAA_JITTER_LENGTH, taaJitter } from '../../src/render/taa-math.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
 import { check, diffImages, harness, readCanvas } from '../lifecycle/harness.ts';
 import { box, builder, finish } from '../shared/mesh-gen.ts';
@@ -418,14 +418,16 @@ async function historyAndCompiles(): Promise<void> {
       check('compiles: none late, TAA adds its own pipelines once', e.stats.lateCompiles === 0 && pipelinesOn > pipelinesStock
         && pipelinesOff === pipelinesOn && e.stats.pipelines === pipelinesOn && errorsOf(e).gpu === 0,
         { late: e.stats.lateCompiles, lateAtFirstEnable: late1, pipelinesStock, pipelinesOff, pipelinesOn, added: pipelinesOn - pipelinesStock, pipelinesAfter: e.stats.pipelines, gpu: errorsOf(e).gpu });
-      // Off again, TAA's own targets go; the resolved single-sample scene depth stays (targets.ts ensureSceneDepth: made
-      // by the first depth consumer and kept until a resize, as after depth of field), 4 bytes a pixel with MSAA.
-      const sceneDepth = 4 * W * H;
+      // Off again, TAA's own targets go; on WebGPU the resolved single-sample scene depth stays (targets.ts
+      // ensureSceneDepth: made by the first depth consumer and kept until a resize, as after depth of field), 4 bytes a
+      // pixel with MSAA. WebGL 2's depth copy is TAA's own (gl/taa.ts) and goes with it.
+      const sceneDepth = BACKEND === 'webgl2' ? 0 : 4 * W * H;
       check('memory (HDR way): targetBytes', bytesOn > bytesOff + sceneDepth && bytesAfter === bytesOff + sceneDepth,
         { off: bytesOff, on: bytesOn, after: bytesAfter, sceneDepth, taaPerPixel: fix((bytesOn - bytesOff - sceneDepth) / (W * H), 2) });
     } finally { closeRun(r); }
   });
-  await runCase('memory (direct way)', async () => {
+  if (BACKEND === 'webgl2') skipped.push('memory (direct way): WebGPU only (a WebGL 2 frame never draws straight into the canvas)');
+  else await runCase('memory (direct way)', async () => {
     // Engines allowed to draw straight into the canvas, the same frames two ways: a direct frame, an HDR frame (both
     // paths' targets, sharing one depth once the direct path draws again: 619cd8c), four HDR frames, then a direct
     // frame. In one run the four HDR frames are TAA's (TAA forces the HDR way); in the control run they are HDR frames
@@ -914,24 +916,21 @@ async function views(): Promise<void> {
 }
 
 /**
- * Cases that wait for 55's TAA slice 3 on WebGPU (reported in __zorza.stats.pending, not failing the page): invalid
- * velocity for vertex hooks and changed morph weights, morph meshes' rigid velocity, and per-view history.
+ * Cases that wait for 55's TAA slice 3 (reported in __zorza.stats.pending, not failing the page): per-view history.
  */
-const SLICE3 = 'TAA slice 3 (55)';
+const SLICE3 = 'TAA slice 3 (55)', BOTH: ('webgpu' | 'webgl2')[] = ['webgpu', 'webgl2'];
 pending(
-  { match: 'hook: ', reason: 'TAA slice 3b, 0.7.0 (55): vertex-hooked draws write no invalid velocity yet', backends: ['webgpu'] },
-  { match: 'views', reason: `${SLICE3}: per-view history (camera views draw without TAA so far)`, backends: ['webgpu'] },
-  { match: 'view cut', reason: `${SLICE3}: per-view history (camera views draw without TAA so far)`, backends: ['webgpu'] },
-  { match: 'view target', reason: `${SLICE3}: per-view history; passes until then only because no view runs TAA`, backends: ['webgpu'] },
+  { match: 'views', reason: `${SLICE3}: per-view history (camera views draw without TAA so far)`, backends: BOTH },
+  { match: 'view cut', reason: `${SLICE3}: per-view history (camera views draw without TAA so far)`, backends: BOTH },
+  { match: 'view target', reason: `${SLICE3}: per-view history; passes until then only because no view runs TAA`, backends: BOTH },
 );
-pending({ match: 'trail', reason: 'known 0.6.0 limitation: thin silhouettes can trail up to 8 steps for 1–3 frames; see release notes', backends: ['webgpu'] });
-pending({ match: 'morph: no trail', reason: 'known 0.6.0 limitation: the area beside a morphing shape can trail 1–3 steps for 1–3 frames; see release notes', backends: ['webgpu'] });
+pending({ match: 'trail', reason: 'known limitation: beside thin silhouettes a few pixels can trail up to 13 steps for a frame (the clip toward the current colour took 0.6.0\'s 29 px down to 4); see release notes', backends: BOTH });
 /** Cases that fail for an engine finding 55 has taken (they fail the page; the reason is in their numbers). */
 known();
 
 async function main(): Promise<void> {
   harness.stats.backend = BACKEND;
-  // A backend that does not draw TAA yet (WebGL 2 at 7aab43e) still judges what holds without it.
+  // A backend that does not draw TAA (WebGL 2 without float colour targets) still judges what holds without it.
   await pendUnlessSupported('taa', ['SDR path', 'off costs nothing', 'notice']);
   await capsAndSupport();
   await noticeIsNoGpuError();

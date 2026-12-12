@@ -6,7 +6,7 @@
 import {
   InputScript, LOCK_ERR_BLOCKED, Key, createInput, createRecorder, recordingBytes, type Input,
 } from '../../src/input/index.ts';
-import { createCamera, lookAt, updateCamera } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import { BOX_HEIGHT, createDemo, type Demo } from './demo.ts';
 
 export interface Check {

@@ -19,10 +19,10 @@ Bind-group layouts and WGSL declarations come from one table:
 
 | Group | Frequency | Contents |
 | --- | --- | --- |
-| 0 (frame) | Once per frame | Frame uniforms (camera, time, light-layer intensities, optional fog; `time.w` is 1 when the ambient cube holds light), light storage buffer, shadow `texture_depth_2d_array` and comparison sampler, env cube, lightmap array, reserved probe slot, cluster grid and light-index storage, and binding 10, the scene's ambient cube (`texture_cube`, 16², made by the ambient pass, never replaced) |
-| 1 (material) | Per unique texture set, sampler, and features | Material parameter storage array, 1 sampler (anisotropy set only when mag, min, and mip filters are all `'linear'`), baseColor, normal, ORM, emissive. `forward.material.specular` adds bindings 6 (weight A) and 7 (color RGB), both `rgba8unorm-srgb`; glass adds bindings 8 (transmission R) and 9 (thickness G), both linear. Depth passes use the plain layout (`MaterialSet.shadowBindGroups`) |
+| 0 (frame) | Once per frame | Frame uniforms (camera, time, light-layer intensities, optional fog; `time.w` is 1 when the ambient cube holds light), light storage buffer, shadow `texture_depth_2d_array` and comparison sampler, env cube and its sampler, lightmap array, the irradiance grid's probes (binding 7; a dummy in a scene without a grid), cluster grid and light-index storage, binding 10, the scene's ambient cube (`texture_cube`, 16², made by the ambient pass, never replaced), and binding 11, the GGX albedo table that custom environments read |
+| 1 (material) | Per unique texture set, sampler, and features | Material parameter storage array, 1 sampler (anisotropy set only when mag, min, and mip filters are all `'linear'`), baseColor, normal, ORM, emissive. `forward.material.specular` adds bindings 6 (weight A) and 7 (color RGB), both `rgba8unorm-srgb`; glass adds bindings 8 (transmission R) and 9 (thickness G), both linear; hooks add their textures at 10–17 and their sampler at 18; clear coat adds 19–21. Depth passes use the plain layout (`MaterialSet.shadowBindGroups`) |
 | 2 (draw) | Per draw list | Instance records, transforms (plus optional trailing stretch region), joint matrices, draw order. `MORPH_DRAW_GROUP` adds bindings 4 (scene morph deltas) and 5 (per-instance morph blocks), using 7 vertex-stage storage buffers (≤ WebGPU default 8) |
-| 3 (targets) | Part B only | `opaqueColor` texture (all mip levels) and clamping sampler (`TARGETS_GROUP`); never bound inside static render bundles |
+| 3 (targets) | Part B only | `opaqueColor` texture (all mip levels) and clamping sampler (`TARGETS_GROUP`); never bound inside static render bundles. In a scene with volumes, blended `volumeFade` materials and glass also take the volume coverage and interval at bindings 2–3 (`VOLUME_FADE_GROUP`, `VOLUME_GLASS_GROUP`) |
 
 Per-draw lookup reads `drawOrder[instance_index]`, then the instance record, then its transform slot. There are no per-object uniform buffers.
 
@@ -36,7 +36,7 @@ Morph target deltas (`src/render/morph.ts`, `shaders/morph.wgsl.ts`) live in sto
 
 ## Instance data, stretch twins, and UV transforms
 
-`src/render/instance-layout.ts` is the single source for three GPU arrays: `instances` (112 B per submesh item: position dequant scale/offset with morph block pointer in `posScale.w`, composed uv0 scale/offset, lightmap scale/offset, tint, transform slot, joint offset, material slot, flags, light channel mask), `transforms` (32 B per slot: `(px, py, pz, scale)` plus `(qx, qy, qz, qw)`, with slot 0 reserved as the null slot), and `drawOrder` (4 B per visible item, uploaded each frame).
+`src/render/instance-layout.ts` is the single source for three GPU arrays: `instances` (112 B per submesh item: position dequant scale/offset with morph block pointer in `posScale.w`, composed uv0 scale/offset, lightmap scale/offset, tint, transform slot, joint offset, material slot, flags, light channel mask, and three user values that hooks read, `setUser`), `transforms` (32 B per slot: `(px, py, pz, scale)` plus `(qx, qy, qz, qw)`, with slot 0 reserved as the null slot), and `drawOrder` (4 B per visible item, uploaded each frame).
 
 Per-axis scale and mirrors opt in per mesh via `SceneOptions.stretch`. Word 3 of `transforms` holds `u = max(|sx|, |sy|, |sz|)`, and a trailing `N × 16 B` stretch region in the same buffer (total `N × 48 B`) stores `vec4(rx, ry, rz, 0)` where `r = s / u ∈ [-1, 1]`, read at `arrayLength(&transforms) / 3 * 2 + slot` without adding a binding. Vertex pre-scaling runs after morphing and skinning: position `r ⊙ p`, cofactor normal `n ⊙ (ry*rz, rx*rz, rx*ry) * m` (division-free, safe at 0, `m = -1` for odd negative axes), tangent `r ⊙ t`, and bitangent sign `× m` (+12 multiplies and 1 load per vertex). Mirrored instances use CW twin pipelines (`frontFace: 'cw'`), and cull radius `cullRadius * u` stays conservative. Unlisted scenes remain byte-identical. On a desktop GPU (1080p, `stretch=1` on all meshes), `instances100k` measured `0.813–0.817` vs. `0.815–0.820 ms` GPU span, and `CompareNormalStretch` agrees (`1.64/6.67` vs. three.js, `2.57/6.17` vs. Babylon).
 
@@ -57,7 +57,9 @@ Every WGSL file (`shaders/*.wgsl.ts`) exports explicitly typed `: string` values
 | `13–15` | Glass options | Transmission map, thickness map, blended stand-in |
 | `16` | `FEATURE_DISPERSION` | Exact volumetric glass uses one refraction tap per colour channel. |
 | `17–20` | `FEATURE_CLEARCOAT*` | `KHR_materials_clearcoat`: the coat, and its strength, roughness and normal maps (`FORWARD_CLEARCOAT_EDITS`, `MODULE_CLEARCOAT`, `.clearcoat` modules and `.cc` pipelines; group 1 binds the coat textures at 19–21) |
-| `21–23` | Reserved | |
+| `21` | `FEATURE_IMPOSTOR` | Baked impostor: a camera-facing quad reading the colour and normal atlases (`MODULE_IMPOSTOR`) |
+| `22` | `FEATURE_VOLUME_FADE` | A blended or additive material with `volumeFade` (no hooks, no glass), faded by volumetric media (`SceneOptions.volumes`) |
+| `23` | Free | |
 | `24` | `FEATURE_BASE_UV` | Animated base-color placement: `FORWARD_BASE_UV_EDITS` (one edit of the base-color sampling line, `MODULE_BASE_UV`, `.baseuv` in module and pipeline names); part of the bind-group key only when set |
 | `25` | `FEATURE_MORPH` | `vs_static_morph` / `vs_skinned_morph`, `shadow.depth.morph` |
 | `26` | `FEATURE_FOG` | `FORWARD_FOG_EDITS` (scene fog minus opt-outs) |

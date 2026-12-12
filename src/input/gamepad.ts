@@ -263,9 +263,3 @@ export function rumble(st: PadState, i: number, strong: number, weak: number, ms
   }
   return false;
 }
-
-export function stopRumble(st: PadState, i: number): void {
-  const gp = i >= 0 && i < MAX_PADS ? st.objects[i] : null;
-  const act = gp?.vibrationActuator as (HapticLike & { reset?(): Promise<unknown> }) | null | undefined;
-  if (act && typeof act.reset === 'function') { try { act.reset().catch(ignore); } catch { /* ignore */ } }
-}

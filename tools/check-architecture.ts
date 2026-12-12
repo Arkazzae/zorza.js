@@ -11,6 +11,7 @@
 //                imports (§3: the WebGPU renderers and their shaders arrive by dynamic import once chosen)
 //   erasable     TypeScript that type stripping cannot erase (enum, namespace, parameter properties, …), or a decorator (§1)
 //   extension    a relative import that does not end in `.ts`, or names no file (§1)
+//   shader-edit  a string replacement in shader or render variant code outside the counted shader edits helper
 //   determinism  in code listed as deterministic: a Math function other than the allowed ones, `**`,
 //                Math.random, Date, performance.now or crypto randomness (§12)
 //
@@ -38,7 +39,7 @@ process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
 
 /**
  * One permitted dependency of a module. `to` is a module (`src/render`, `shaders`, `src/*` for every
- * module of src/) or one file (`src/scene/camera.ts`). `from` limits it to some files of the
+ * module of src/) or one file (`src/scene-contract/camera.ts`). `from` limits it to some files of the
  * importing module; `typeOnly` permits `import type` only. `exception` marks an edge §3 does not
  * state (or states the other way), with the reason it is accepted; `back` marks one that runs
  * against the stated direction, so the table's own cycle check passes over it.
@@ -55,37 +56,27 @@ export interface Edge {
 /** Which module may import which (ARCHITECTURE §3). Imports inside one module are always allowed. */
 export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/core': [],
+  'src/gi': [
+    { to: 'src/core', why: 'the standalone diffuse-light producer uses core triangle geometry' },
+  ],
   'src/gpu': [
     { to: 'src/core', why: '§3: core ← gpu' },
     { to: 'shaders/mipmap.wgsl.ts', why: 'the mip generator (load-time uploads) compiles its own shader; §3 places no shader below render', exception: true },
+  ],
+  'src/scene-contract': [
+    { to: 'src/core', why: 'camera and view math and validation' },
+    { to: 'src/gpu/texture-levels.ts', typeOnly: true, why: 'scene texture descriptors can carry compressed levels' },
   ],
   'src/render': [
     { to: 'src/core', why: '§3: core ← gpu ← render' },
     { to: 'src/gpu', why: '§3: gpu ← render' },
     { to: 'shaders', why: '§6: the renderer compiles the shaders' },
-    { to: 'src/scene/camera.ts', why: 'the renderer reads the camera record and updates it for the canvas aspect; §3 puts scene above render, camera.ts depends on core only', exception: true, back: true },
-    {
-      to: 'src/scene/views.ts', from: [
-        'src/render/backend.ts', 'src/render/dynamic-draws.ts', 'src/render/renderer.ts', 'src/render/static-plan.ts', 'src/render/views-webgpu.ts',
-        'src/render/view-targets.ts', 'src/render/view-plan.ts', 'src/render/gl/renderer.ts', 'src/render/gl/views-gl.ts',
-      ],
-      why: 'the renderer draws the camera views views.ts plans and filters draws by their visibility bits; §3 puts scene above render, views.ts depends on core only', exception: true, back: true,
-    },
-    {
-      to: 'src/scene/edit-plan.ts', from: ['src/render/backend.ts', 'src/render/edit-apply.ts', 'src/render/edit-webgpu.ts', 'src/render/edit-statics.ts', 'src/render/edit-updates.ts', 'src/render/edit-writes.ts', 'src/render/gl/edit-gl.ts', 'src/render/impostor-checks.ts'], typeOnly: true,
-      why: 'the backend seam takes the plans scene edits make (RFC 22); not named in §3', exception: true, back: true,
-    },
+    { to: 'src/scene-contract', why: 'camera, view, content and edit records shared with the scene layer' },
   ],
   'src/scene': [
     { to: 'src/core', why: '§3' },
-    { to: 'src/render/dynamic-draws.ts', why: '§3: attachments.ts and lifecycle.ts work on the renderer\'s dynamic set' },
-    { to: 'src/render/instance-layout.ts', from: ['src/scene/attachments.ts'], why: 'the transform layout of the slots the resolver writes; not named in §3', exception: true },
-    { to: 'src/render/meshes.ts', from: ['src/scene/lifecycle.ts'], typeOnly: true, why: 'the flush reads the mesh arena through its type; not named in §3', exception: true },
-    { to: 'src/render/instance-layout.ts', from: ['src/scene/edit-references.ts'], why: 'scene edits count the materials dynamic items hold, from their records; not named in §3', exception: true },
-    {
-      to: 'src/render/content-types.ts', from: ['src/scene/edit-plan.ts', 'src/scene/edit-ledger.ts', 'src/scene/edits.ts', 'src/scene/stream-edits.ts'], typeOnly: true,
-      why: 'scene edits (RFC 22) and the world streamer\'s scene target (RFC 24) stage and plan the scene\'s content descriptions; not named in §3', exception: true,
-    },
+    { to: 'src/scene-contract', why: 'camera, view, content and edit records shared with the renderer' },
+    { to: 'src/render/dynamic-draws.ts', why: '§3: attachments and lifecycle work on the renderer’s dynamic set' },
   ],
   'src/anim': [
     { to: 'src/core', why: '§3: anim depends on core only' },
@@ -96,11 +87,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/asset': [
     { to: 'src/core', why: '§3: asset depends on core only' },
     { to: 'src/gpu', why: '§3: plus gpu for uploads' },
-    {
-      to: 'src/render/content-types.ts', from: ['src/asset/pack-reader.ts', 'src/asset/mesh-builder.ts', 'src/asset/model.ts', 'src/asset/geometry.ts', 'src/asset/vertex-attributes.ts'],
-      typeOnly: true,
-      why: '§3: pack-reader.ts, mesh-builder.ts and model.ts return the renderer\'s content records (geometry.ts re-exports their types; vertex-attributes.ts extends MeshDesc until the renderer takes the field)',
-    },
+    { to: 'src/scene-contract/content-types.ts', typeOnly: true, why: 'asset builders and readers return shared content records' },
   ],
   'src/physics': [
     { to: 'src/core', why: '§12: the module depends on src/core/ only' },
@@ -111,6 +98,8 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/2d': [
     { to: 'src/core', why: '§3: 2D handles and math' },
     { to: 'src/gpu', why: '§3: the 2D renderer uses the shared GPU layer' },
+    { to: 'shaders/edit-text.ts', from: ['src/2d/quad-webgpu-variants.ts', 'src/2d/quad-gl-variants.ts'], why: '§3: optional 2D quad variants use counted shader edits' },
+    { to: 'shaders', from: ['src/2d/bloom-webgpu-shaders.ts', 'src/2d/bloom-gl-shaders.ts'], why: '§3: opt-in 2D bloom uses the shared bloom filters' },
   ],
   'src/audio': [
     { to: 'src/core', why: '§3: audio depends on core only' },
@@ -119,14 +108,14 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/input': [
     { to: 'src/core', why: '§3: input depends on core only' },
     { to: 'src/gpu', why: '§3: plus gpu for uploads' },
-    { to: 'src/scene/camera.ts', from: ['src/input/picking.ts'], typeOnly: true, why: 'picking reads the camera through its type; not in §3', exception: true },
+    { to: 'src/scene-contract/camera.ts', from: ['src/input/picking.ts'], typeOnly: true, why: 'picking reads the camera through its type' },
   ],
   'src/fx': [
     { to: 'src/core', why: '§3: fx depends on core' },
     { to: 'src/gpu', why: '§3, §18: the particle buffers and pipelines are made through the GPU layer' },
     { to: 'src/render', why: '§3, §18: particles draw in the main pass with the renderer\'s bindings, targets and stats; render reaches them only through its structural hook (SceneEffects)' },
     { to: 'shaders', why: '§6, §18: the particle module and the tables generated with it' },
-    { to: 'src/scene/camera.ts', typeOnly: true, why: 'the particle prepare reads the camera through its type; not in §3', exception: true },
+    { to: 'src/scene-contract/camera.ts', typeOnly: true, why: 'particles read the camera through its type' },
   ],
   'src/ui': [
     { to: 'src/core', why: '§3: anchors.ts depends on core only and reads the scene through structural types' },
@@ -137,10 +126,17 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/engine-edits.ts': [
     { to: 'src/*', why: '§3: engine.ts\'s scene edits (RFC 22), which it loads by dynamic import once a scene is editable' },
   ],
+  'src/engine-views.ts': [
+    { to: 'src/*', why: '§3: the engine loads the view-list lifecycle on first prepareViews' },
+  ],
+  'src/engine-scene.ts': [
+    { to: 'src/*', why: '§3: the engine loads the public scene methods on first createScene' },
+  ],
   'src/index.ts': [
     { to: 'src/*', why: '§3, §10: the package entry (package.json "exports" ".") re-exports engine.ts and the public parts of the modules' },
   ],
   shaders: [
+    { to: 'src/core/assert.ts', why: 'shader construction uses the same load-time error class as the engine' },
     {
       to: 'src/render', why: '§5, §6: WGSL declarations are generated from the binding, struct and constant tables; §3 does not place shaders',
       exception: true, back: true,
@@ -168,21 +164,32 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
 export const SHADER_TABLES: readonly string[] = [
   'src/render/bindings.ts', 'src/render/output-bindings.ts', 'src/render/frame-uniforms.ts', 'src/render/instance-layout.ts',
   'src/render/lights.ts', 'src/render/material-layout.ts', 'src/render/post-settings.ts', 'src/render/post-tonemap.ts',
-  'src/render/struct-layout.ts', 'src/render/brdf.ts', 'src/render/taa-math.ts', 'src/render/ssr-math.ts', 'src/render/particle-layout.ts',
+  'src/render/lighting-layout.ts',
+  'src/render/struct-layout.ts', 'src/render/brdf.ts', 'src/render/taa-math.ts', 'src/render/particle-layout.ts',
+  'src/render/volume-layout.ts',
 ];
 
 /** Code that runs in the browser: no `node:` imports. */
 export const BROWSER_CODE: readonly string[] = ['src/', 'shaders/', 'examples/'];
 /** The WebGL 2 renderers and their shaders (§3): they load no WGSL module. */
 export const GL_CODE: readonly string[] = [
-  'src/render/gl/', 'shaders/gl/', 'src/2d/webgl2.ts',
+  'src/render/gl/', 'shaders/gl/', 'src/2d/webgl2.ts', 'src/2d/quad-gl-shaders.ts', 'src/2d/quad-gl-variants.ts', 'src/2d/variants-gl.ts',
+  'src/2d/bloom-gl.ts', 'src/2d/bloom-gl-shaders.ts',
   // WebGL 2's particles and the CPU side they share with WebGPU's.
   'src/fx/particles-gl.ts', 'src/fx/particle-system.ts', 'src/fx/particle-kinds.ts', 'src/fx/particle-motion.ts',
 ];
-const WGSL_MODULE = /^shaders\/.*\.wgsl\.ts$/;
+/** WGSL modules: the shared shaders, and the 2D renderer's own WebGPU shader modules. */
+const WGSL_MODULE = /^shaders\/.*\.wgsl\.ts$|^src\/2d\/.*-webgpu-shaders\.ts$/;
+/** The 2D WebGPU renderer (§3): it loads no GLSL module, as its WebGL 2 twin loads no WGSL. */
+export const WEBGPU_2D_CODE: readonly string[] = ['src/2d/webgpu.ts', 'src/2d/quad.ts', 'src/2d/variants-webgpu.ts', 'src/2d/bloom-webgpu.ts'];
+/** GLSL modules: the shared WebGL 2 shaders, the 2D renderer's own GLSL modules and its hook translation. */
+const GLSL_MODULE = /^shaders\/gl\/.*\.glsl\.ts$|^src\/2d\/.*(-gl-shaders|-glsl)\.ts$/;
 
-/** Where a WebGPU start begins: the engine, and the WebGPU backend it imports once chosen. */
-export const START: readonly string[] = ['src/engine.ts', 'src/render/webgpu-backend.ts', 'src/render/gl/renderer.ts'];
+/** Entry points and the backends each engine may load without optional features. */
+export const START: readonly string[] = [
+  'src/engine.ts', 'src/render/webgpu-backend.ts', 'src/render/gl/renderer.ts',
+  'src/2d/index.ts', 'src/2d/webgpu.ts', 'src/2d/webgl2.ts',
+];
 /** An opt-in subsystem's module; `pending` names who is moving it behind a dynamic import, while a static path remains. */
 export interface LazyModule {
   readonly path: string;
@@ -198,14 +205,47 @@ export interface LazyModule {
  * reported once nothing loads it statically any more, so the move and the list change together.
  */
 export const LAZY: readonly LazyModule[] = [
-  { path: 'src/render/wgsl-subset.ts', why: 'portable hooks (RFC 20): the WGSL subset check' },
+  // A 2D engine starts with the stock canvas pipeline; the variants arrive with the engine or scene that declares one.
+  { path: 'src/2d/variants-webgpu.ts', why: 'WebGPU 2D variants (render targets, bloom, sprite hooks and a scene\'s blend modes, emission, shapes and colour maps)' },
+  { path: 'src/2d/quad-webgpu-variants.ts', why: 'optional WebGPU quad shader composition' },
+  { path: 'src/2d/shape-webgpu-shaders.ts', why: 'WebGPU 2D shapes, compiled once a scene declares them' },
+  { path: 'src/2d/color-map-webgpu-shaders.ts', why: 'WebGPU 2D colour map reads, compiled once a scene declares them' },
+  { path: 'src/2d/color-map-webgpu.ts', why: 'WebGPU 2D colour map bindings, made once a scene that declares colour maps loads the variants' },
+  { path: 'src/2d/variants-gl.ts', why: 'WebGL 2 2D variants (render targets, bloom, sprite hooks and a scene\'s emission, shapes and colour maps)' },
+  { path: 'src/2d/quad-gl-variants.ts', why: 'optional WebGL 2 quad shader composition' },
+  { path: 'src/2d/shape-gl-shaders.ts', why: 'WebGL 2 2D shapes, compiled once a scene declares them' },
+  { path: 'src/2d/color-map-gl-shaders.ts', why: 'WebGL 2 2D colour map reads, compiled once a scene declares them' },
+  { path: 'src/2d/bloom-webgpu.ts', why: 'WebGPU 2D bloom, loaded at engine creation when requested' },
+  { path: 'src/2d/bloom-gl.ts', why: 'WebGL 2 2D bloom, loaded at engine creation when requested' },
+  { path: 'src/2d/sprite-hooks.ts', why: 'portable sprite hook registration (RFC 20)' },
+  { path: 'src/2d/sprite-hook-record.ts', why: 'portable sprite hook records and parameters (RFC 20)' },
+  { path: 'src/2d/sprite-hook-glsl.ts', why: 'portable sprite hook translation on WebGL 2' },
+  { path: 'src/2d/sprite-hook-webgpu.ts', why: 'portable sprite hook bindings on WebGPU' },
+  // The 3D renderers time every frame they are asked to; a 2D engine loads its timer only when it samples GPU time.
+  { path: 'src/gpu/timestamps.ts', why: '2D GPU timing on WebGPU (EngineOptions2D.timestamps)', from: ['src/2d/index.ts', 'src/2d/webgpu.ts', 'src/2d/webgl2.ts'] },
+  { path: 'src/gpu/gl-timer.ts', why: '2D GPU timing on WebGL 2 (EngineOptions2D.timestamps)' },
+  { path: 'src/gpu/hooks/wgsl-subset.ts', why: 'portable hooks (RFC 20): the WGSL subset check' },
   { path: 'src/render/hooks.ts', why: 'portable hooks (RFC 20)' },
   { path: 'src/render/screen-hooks.ts', why: 'screen hooks (RFC 20)' },
   { path: 'src/render/line-hooks.ts', why: 'vertex hooks on points and lines (RFC 20)' },
+  { path: 'src/render/texture-decode.ts', why: '3D texture decoding, fetched with the first scene runtime' },
   { path: 'src/render/material-shaders.ts', why: 'custom material definitions (RFC 20 rung 2)' },
   { path: 'src/engine-edits.ts', why: 'scene edits (RFC 22): the editor and its queue' },
+  { path: 'src/engine-views.ts', why: 'camera view lists and their lifecycle' },
+  { path: 'src/engine-scene.ts', why: 'public scene methods, loaded on first createScene' },
+  { path: 'src/render/irradiance-grid.ts', why: 'Diffuse GI data is copied only in a scene with an irradiance grid' },
+  { path: 'src/render/forward-direct-text.ts', why: 'Direct canvas shaders are composed only when building an eligible scene' },
+  { path: 'src/render/irradiance-grid-webgpu.ts', why: 'WebGPU diffuse GI receiver storage' },
+  { path: 'src/render/gl/irradiance-grid.ts', why: 'WebGL 2 diffuse GI receiver storage' },
+  { path: 'shaders/irradiance-grid.wgsl.ts', why: 'WebGPU diffuse GI fragment sampling' },
+  { path: 'shaders/gl/irradiance-grid.glsl.ts', why: 'WebGL 2 diffuse GI fragment sampling' },
+  { path: 'src/render/volume-pass.ts', why: 'WebGPU volumetric media, loaded only when a scene declares a volume' },
+  { path: 'src/render/gl/volume-pass.ts', why: 'WebGL 2 volumetric media, loaded only when a scene declares a volume' },
+  { path: 'shaders/volume-glass.wgsl.ts', why: 'WebGPU volumetric transport through glass' },
+  { path: 'shaders/gl/volume-glass.glsl.ts', why: 'WebGL 2 volumetric transport through glass' },
   { path: 'src/scene/edits.ts', why: 'scene edits (RFC 22)' },
   { path: 'src/scene/edit-ledger.ts', why: 'scene edits (RFC 22): what an editable scene owns' },
+  { path: 'src/render/edit-build.ts', why: 'construction state only for editable WebGPU scenes' },
   { path: 'src/render/edit-webgpu.ts', why: 'scene edits (RFC 22) on WebGPU' },
   { path: 'src/render/edit-statics.ts', why: 'scene edits (RFC 22): statics' },
   { path: 'src/render/edit-arena.ts', why: 'scene edits (RFC 22): the mesh arena' },
@@ -230,10 +270,11 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/fx/particles.ts', why: 'particles on WebGPU (SceneContent.particles)' },
   { path: 'src/render/gl/edit-gl.ts', why: 'scene edits (RFC 22) on WebGL 2' },
   { path: 'src/render/gl/hooks.ts', why: 'portable hooks on WebGL 2 (RFC 20)' },
+  { path: 'src/render/hook-engine-names.ts', why: 'portable hooks (RFC 20): the engine names a hook may not declare, written out for WebGL 2' },
   { path: 'src/render/gl/screen-hooks.ts', why: 'screen hooks on WebGL 2 (RFC 20)' },
-  { path: 'src/render/gl/wgsl-glsl.ts', why: 'portable hooks on WebGL 2: the WGSL to GLSL translator' },
+  { path: 'src/gpu/hooks/wgsl-glsl.ts', why: 'portable hooks on WebGL 2: the WGSL to GLSL translator' },
+  { path: 'src/gpu/hooks/glsl-reserved.ts', why: 'the words GLSL reserves, which hook names and instance fields (SceneOptions.instanceFields) may not be' },
   { path: 'shaders/gl/taa.glsl.ts', why: 'TAA on WebGL 2' },
-  { path: 'shaders/gl/ssr.glsl.ts', why: 'SSR on WebGL 2' },
   { path: 'shaders/gl/impostor-draw.glsl.ts', why: 'baked impostors drawn in a scene on WebGL 2 (MaterialDesc.impostor)' },
   { path: 'shaders/gl/impostor-view.glsl.ts', why: 'baked impostors on WebGL 2: the view math their text composes' },
   { path: 'src/render/view-plan.ts', why: 'camera views (Engine.prepareViews): the plan of a view list' },
@@ -362,11 +403,20 @@ function loadFile(root: string, abs: string, deterministic: CheckOptions['determ
   const det = deterministic?.find(d => path === d.path || (d.path.endsWith('/') && path.startsWith(d.path)));
   const declared = new Set<string>();
   const globals: [string, number][] = [];
+  const shaderCode = path !== 'shaders/edit-text.ts' && (path.startsWith('shaders/') || path.startsWith('src/render/'));
   walkSource(runtime, node => {
     if (ts.isDecorator(node)) violations.push({ file: path, line: lineOf(node), rule: 'erasable', message: 'a decorator (§1: erasable TypeScript only)' });
     if (det) {
       const message = determinismIssue(node);
       if (message) violations.push({ file: path, line: lineOf(node), rule: 'determinism', message: `${message}; ${det.why}` });
+    }
+    if (shaderCode && ts.isCallExpression(node)) {
+      const access = node.expression;
+      const name = ts.isPropertyAccessExpression(access) ? access.name.text
+        : ts.isElementAccessExpression(access) && ts.isStringLiteral(access.argumentExpression) ? access.argumentExpression.text : null;
+      if (name === 'replace' || name === 'replaceAll') {
+        violations.push({ file: path, line: lineOf(node), rule: 'shader-edit', message: 'use editText from shaders/edit-text.ts with an expected anchor count' });
+      }
     }
     if (!ts.isIdentifier(node)) return;
     if (isDeclaredName(node)) declared.add(node.text);
@@ -565,29 +615,41 @@ export function checkArchitecture(root: string, options: CheckOptions = {}): Che
     }
   }
 
-  // A package entry, or WebGL 2 code, that loads a WGSL module through static imports. Dynamic imports are where a
-  // backend's renderer is loaded once chosen, and import type loads nothing; `import { type A }` still loads A's module.
-  const entries = Object.values(pkg.exports ?? {}).filter((p): p is string => typeof p === 'string' && p.startsWith('./src/')).map(p => p.slice(2));
-  for (const start of new Set([...entries, ...files.filter(f => GL_CODE.some(p => f.path.startsWith(p))).map(f => f.path)])) {
-    if (!byPath.has(start)) continue;
+  // A package entry, or WebGL 2 code, that loads a WGSL module through static imports, and 2D WebGPU code that loads
+  // a GLSL module. Dynamic imports are where a backend's renderer is loaded once chosen, and import type loads nothing;
+  // `import { type A }` still loads A's module.
+  function staticChain(start: string, target: RegExp): { chain: string[]; line: number } | null {
     // Breadth-first, so the chain reported is a shortest one; `line` is the start's import that begins it.
     const seen = new Set<string>([start]);
     const queue: { chain: string[]; line: number }[] = [{ chain: [start], line: 1 }];
-    let found: { chain: string[]; line: number } | null = null;
-    while (queue.length > 0 && found === null) {
+    while (queue.length > 0) {
       const { chain, line } = queue.shift()!;
       const here = chain[chain.length - 1];
-      if (WGSL_MODULE.test(here)) { found = { chain, line }; break; }
+      if (target.test(here)) return { chain, line };
       for (const next of byPath.get(here)?.imports ?? []) {
         if (next.typeOnly || next.target === null || (next.form !== 'import' && next.form !== 'export') || seen.has(next.target)) continue;
         seen.add(next.target);
         queue.push({ chain: [...chain, next.target], line: chain.length === 1 ? next.line : line });
       }
     }
+    return null;
+  }
+  const entries = Object.values(pkg.exports ?? {}).filter((p): p is string => typeof p === 'string' && p.startsWith('./src/')).map(p => p.slice(2));
+  for (const start of new Set([...entries, ...files.filter(f => GL_CODE.some(p => f.path.startsWith(p))).map(f => f.path)])) {
+    const found = byPath.has(start) ? staticChain(start, WGSL_MODULE) : null;
     if (found) {
       violations.push({
         file: start, line: found.line, rule: 'backend',
         message: `loads ${found.chain.slice(1).join(' → ')} through static imports (§3: package entries and WebGL 2 code load no WGSL; the WebGPU renderers arrive by dynamic import)`,
+      });
+    }
+  }
+  for (const start of WEBGPU_2D_CODE) {
+    const found = byPath.has(start) ? staticChain(start, GLSL_MODULE) : null;
+    if (found) {
+      violations.push({
+        file: start, line: found.line, rule: 'backend',
+        message: `loads ${found.chain.slice(1).join(' → ')} through static imports (§3: the 2D WebGPU renderer loads no GLSL; WebGL 2 code arrives by dynamic import)`,
       });
     }
   }

@@ -8,13 +8,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { checkHookDesc, engineModuleNames } from '../../src/render/hooks.ts';
 import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
+import type { GlRenderScene } from '../../src/render/gl/scene.ts';
 import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
 import { F_SHADOW_ATLAS } from '../../src/render/frame-uniforms.ts';
 import { forwardFragmentGlsl, forwardFragmentSamplers, forwardVertexGlsl, UNIT_HOOK_TEXTURES } from '../../shaders/gl/forward.glsl.ts';
@@ -320,4 +321,45 @@ test('the fragment sampler count matches what each program\'s text declares', ()
       assert.equal(forwardFragmentSamplers(o), samplersOf(preprocess(forwardFragmentGlsl(o))).length, `word ${word}, custom ${custom}`);
     }
   }
+});
+
+test('webgl2 temporal antialiasing: a vertex-hooked static draws the invalid velocity with its hook, linked with the scene; a plain static does not', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  engine.post.taa = true;
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 2, 5, 0, 0, 0);
+  const lift = 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, v.params.k * v.time, 0.0), v.normal, v.tangent); }';
+  const c = content('lift');
+  const scene = await engine.createScene({ ...c, materials: [c.materials![0], { name: 'hooked', hook: 'lift', hookParams: { k: 0.5 } }] },
+    { hooks: [{ name: 'lift', wgsl: lift, maxDisplacement: 2, params: { k: 'f32' } }] });
+  const sources = fake.named('shaderSource').map(x => x[2] as string);
+  const movers = sources.find(t => t.includes('uniform MoversView') && t.includes('vertex(VertexHookIn(local, hn, ht, a_uv.xy, mv.hook.x,'));
+  assert.ok(movers !== undefined, 'the hooked movers program linked as the scene loads');
+  assert.ok(movers.includes('hookParamsOf(f.inst.material, uint(mv.hook.y))') && movers.includes('invalid = true;'), 'its parameters, and the invalid velocity');
+  assert.ok(movers.indexOf('invalid = true;') < movers.indexOf('vec4 world = vec4(f.ps.xyz + quatRotate(f.q, local * f.ps.w), 1.0);'), 'before the world position');
+  const draws = (t: number): number => {
+    fake.calls.length = 0;
+    engine.frame(scene, camera, t);
+    return fake.calls.filter(x => x[0] === 'drawElementsInstanced').length;
+  };
+  draws(16);
+  const pipelines = engine.stats.pipelines;
+  draws(32);
+  const on = draws(48);
+  assert.equal(engine.stats.pipelines, pipelines, 'no program linked as the frames draw');
+  // The movers' block carries the hook's time and material stride, the stride as the float of the scene's material
+  // count (the shader takes uint(mv.hook.y)), not the bits of the frame uniform's u32 word read as a float.
+  const block = fake.named('bufferSubData').map(x => x[3]).filter((x): x is Float32Array => x instanceof Float32Array && x.length === 64).at(-1)!;
+  const materials = (scene.internal as unknown as GlRenderScene).materials.count;
+  assert.ok(block[60] > 0, `time ${block[60]}`);
+  assert.ok(materials >= 2 && Number.isInteger(materials));
+  assert.equal(block[61], materials, `stride ${block[61]}`);
+  engine.post.taa = false;
+  const off = draws(64);
+  assert.equal(on, off + 1, `the hooked static drawn again, the plain one not: ${on} against ${off}`);
+  assert.equal(engine.stats.gpuErrors, 0);
+  scene.destroy();
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
 });

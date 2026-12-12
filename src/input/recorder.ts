@@ -15,6 +15,7 @@
 // A prelude (written when recording starts) resets state and restores held keys,
 // live pointers, focus, size and pads without edges.
 
+import { EngineError } from '../core/assert.ts';
 import {
   MAX_PADS, PAD_AXIS_SLOTS, PAD_BUTTON_SLOTS, POINTER_MOUSE, POINTER_PEN, POINTER_TOUCH, buttonsToMask, keyIndexOrRegister,
 } from './codes.ts';
@@ -154,8 +155,8 @@ export interface Replayer {
 
 export function createReplayer(bytes: Uint8Array): Replayer {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (bytes.byteLength < HEADER || view.getUint32(0, true) !== MAGIC) throw new Error('input recording: bad magic');
-  if (view.getUint32(4, true) !== VERSION) throw new Error('input recording: unsupported version');
+  if (bytes.byteLength < HEADER || view.getUint32(0, true) !== MAGIC) throw new EngineError('input recording: bad magic');
+  if (view.getUint32(4, true) !== VERSION) throw new EngineError('input recording: unsupported version');
   const blocks = view.getUint32(8, true);
   return { bytes, view, blocks, offset: HEADER, index: 0, tag: 0, now: 0, hash: 0, done: blocks === 0 };
 }

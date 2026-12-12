@@ -16,7 +16,7 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { installFakeWebGpu, type FakeResource, type FakeWebGpu } from './fakes.ts';
 import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
-import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { ENVIRONMENT_BRDF_SIZE } from '../../src/render/brdf.ts';
 import { createBuffer, createMemory, release, releaseScope, replaceBuffer } from '../../src/gpu/resources.ts';
 import { createTexture } from '../../src/gpu/resources-webgpu.ts';
@@ -376,6 +376,13 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
       anchors: [[], { check: (v) => !isAnchorAlive(v as Scene['anchors'], anchor) }],
       internal: [[], { throws: true }], attachments: [[], { throws: true }],
       clearColor: [[], { check: (v) => (v as Float64Array).length === 3 }], fog: [[], { returns: null }], particles: [[], { returns: null }], maxInstances: [[], { check: (v) => typeof v === 'number' }],
+      writeVolume: [[0, new Uint8Array(1)], { returns: undefined }],
+      volumeCaps: [[], { returns: null }],
+      irradianceGridCaps: [[], { returns: null }],
+      updateIrradianceGrid: [[{ irradiance: new Float32Array(18) }], { throws: true }],
+      writeVolumeRegion: [[0, new Uint8Array(1), { x: 0, y: 0, z: 0, width: 1, height: 1, depth: 1 }], { returns: undefined }],
+      setVolumePose: [[0, { position: [1, 0, 0], halfSize: [1, 1, 1] }], { returns: undefined }],
+      setVolumeMedium: [[0, { scattering: [1, 1, 1], extinction: 1 }], { returns: undefined }],
       // The record stays readable and writable; nothing reads it any more.
       ambient: [[], { check: (v) => (v as Scene['ambient']).sky.length === 3 && (v as Scene['ambient']).intensity === 0 }],
       generationLimit: [[], { check: (v) => typeof v === 'number' }], exposure: [[], { returns: 1 }], envIntensity: [[], { returns: 1 }],
@@ -633,12 +640,13 @@ for (const lostDeviceNoOps of [false, true]) {
         if (when !== 'at once') for (let k = 0; k < 100 && r.fake.created.texture === textures; k++) await Promise.resolve();
         assert.ok(when === 'at once' ? r.fake.created.texture === textures : r.fake.created.texture > textures, when);
         r.engine.destroy();
-        const buffers = r.fake.created.buffer;
+        const created = { ...r.fake.created };
         await assert.rejects(loading, (e: unknown) => e instanceof EngineError && /destroyed while the scene was loading/.test(e.message));
         assert.equal(r.fake.live.size, 0, [...r.fake.live].map((x) => `${x.kind} ${x.label}`).join(', '));
         assert.deepEqual(memory(r.engine), [0, 0, 0]);
-        // With a no-op device the build ran to its end on it, creating buffers after the destroy, and was released after it.
-        if (lostDeviceNoOps) assert.ok(r.fake.created.buffer > buffers, `${r.fake.created.buffer} > ${buffers}`);
+        // The build stops even on a browser-like device that keeps returning objects after destroy.
+        assert.deepEqual(r.fake.created, created, 'no GPU resources created after destroy');
+        assert.deepEqual(r.fake.misuse, []);
       } finally {
         r.fake.restore();
       }

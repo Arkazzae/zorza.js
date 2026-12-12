@@ -133,3 +133,33 @@ if (o >= 0 && scene.anchors.out[o + A_VISIBLE] > 0) {
   const depth = scene.anchors.out[o + A_DEPTH];
 }
 ```
+
+## Framing a selection beside a panel
+
+Suppose a 3D canvas is 960 × 540 CSS pixels and its output is 1920 × 1080. A 240 CSS pixel panel covers the left side. The visible rectangle starts at output x = 480 and has width 1440. Its centre sits at x = 1200. Set that rectangle as `camera.safeArea` so the target projects there. Pass the full output size to [`frameBounds`](../reference/api/engine-and-scene.md#camera-and-orbit-camera) when fitting a box or a sphere inside it.
+
+Recompute the rectangle when the canvas or panel changes. Use the actual ratio between output and CSS dimensions on each axis. A 12 CSS pixel inset in this example is 24 output pixels. Update the camera with the view dimensions before picking or projecting labels outside the render loop.
+
+For a 2D camera, `fitCamera` takes the world rectangle and CSS padding directly. Use 12 for that same inset. See [mapping pointer input](2d.md#drawing-sprites-and-lines-zorzajs2d).
+
+## 2D world anchors
+
+Use `createAnchors` to keep 2D world points in a reusable table. Set their z coordinate to zero. Call `projectAnchors2D` after updating the camera, with the same CSS dimensions you passed to `engine.resize` and the canvas's current backing dimensions. The optional last argument expands visibility by a margin in CSS pixels.
+
+```ts
+import {
+  addWorldAnchor, applyAnchorElements, bindAnchorElement, createAnchorElements,
+  createAnchors, projectAnchors2D,
+} from 'zorzajs';
+
+const anchors = createAnchors(1);
+const cell = addWorldAnchor(anchors, 42.5, 68.5, 0);
+const labels = createAnchorElements(anchors, 1);
+bindAnchorElement(labels, cell, document.getElementById('inspector')!);
+
+// Each frame, after updating the 2D camera:
+projectAnchors2D(anchors, camera, cssWidth, cssHeight, canvas.width, canvas.height, 12);
+applyAnchorElements(labels);
+```
+
+`setAnchorPosition(anchors, cell, x, y, 0)` moves the point. `removeAnchor(anchors, cell)` releases its slot and hides its bound element on the next apply. The projection uses the same CSS coordinates as `engine.worldToScreen`. It fills the existing anchor fields with a depth of zero and hides instance anchors. It needs no per-frame allocation or DOM reads. The DOM helper writes a new transform string when a visible label moves beyond its threshold.

@@ -87,7 +87,7 @@ export interface Stats {
    * GPU time from timestamp queries (0 when unavailable), a few frames late.
    * main/output: begin→end of each pass; total: first begin → last end (passes overlap on tile GPUs).
    * On a frame that splits the main pass, main spans part A's beginning to part B's end and glass the gap
-   * between them (timer slot 6, ARCHITECTURE §20, Frame slots); glass is 0 on other frames. ambient: the six
+   * between them (timer slot 6, docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass); glass is 0 on other frames. ambient: the six
    * passes that make the scene's ambient cube (timer slot 7, ARCHITECTURE §23), on the frames that make it; 0 on
    * other frames.
    */
@@ -186,11 +186,11 @@ export interface Stats {
   /** Anchors registered and visible after this frame's projection. */
   anchors: number;
   anchorsVisible: number;
-  /** 1 on frames that split the main pass (ARCHITECTURE §20, Frame slots; never under knobs.opaqueColor 'previous'). */
+  /** 1 on frames that split the main pass (docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass; never under knobs.opaqueColor 'previous'). */
   opaqueColor: number;
   /** 1 on frames that made part A's depth single-sampled between the parts for a part-B reader. */
   opaqueDepth: number;
-  /** Bytes of the opaqueColor target, every level (0 until a frame splits; also in targetBytes). */
+  /** Bytes of the opaqueColor target, every level (0 until an opaque colour capture; also in targetBytes). */
   opaqueColorBytes: number;
   /** Particles (ARCHITECTURE §18). Their draws, triangles and bytes are also in drawCalls, triangles and uploadBytes. */
   particles: ParticleStats;

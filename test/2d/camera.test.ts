@@ -1,0 +1,147 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createEngine2D } from '../../src/2d/index.ts';
+import { A_DEPTH, A_VISIBLE, A_X, A_Y, addInstanceAnchor, addWorldAnchor, anchorOffset, createAnchors, projectAnchors2D, removeAnchor, setAnchorPosition } from '../../src/ui/anchors.ts';
+import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+
+async function rig(width: number, height: number, dpr: number) {
+  const { gl } = createFakeGl();
+  const { canvas } = new FakeCanvas(gl, width, height);
+  const engine = await createEngine2D(canvas, { backend: 'webgl2' });
+  engine.resize(width, height, dpr);
+  return { engine, canvas };
+}
+
+const close = (actual: number, expected: number, tolerance = 1e-8): void => {
+  assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} ≠ ${expected}`);
+};
+
+test('fit contains or covers a bounded rectangle, accounts for CSS padding and uses backing pixels for integer zoom', async () => {
+  const { engine } = await rig(320, 200, 1.5);
+  const camera = engine.createCamera({ pixelSnap: true });
+  const point = { x: 0, y: 0 };
+  const bounds = { x: -0.13, y: 4.12, width: 110, height: 80 };
+  engine.fitCamera(camera, bounds, { padding: 10 });
+  close(camera.zoom, 2.25);
+  close(engine.worldToScreen(camera, bounds.x, bounds.y, point).y, 10);
+  close(engine.worldToScreen(camera, bounds.x + bounds.width, bounds.y + bounds.height, point).y, 190);
+  engine.fitCamera(camera, bounds, { mode: 'cover', padding: 10 });
+  close(engine.worldToScreen(camera, bounds.x, bounds.y, point).x, 10);
+  close(engine.worldToScreen(camera, bounds.x + bounds.width, bounds.y + bounds.height, point).x, 310);
+  engine.fitCamera(camera, bounds, { padding: 10, integerZoom: true });
+  close(camera.zoom * 1.5, 3);
+  assert.throws(() => engine.fitCamera(camera, bounds, { padding: 100 }), /viewport/);
+  assert.throws(() => engine.fitCamera(camera, { ...bounds, width: 0 }), /bounds/);
+  engine.resize(120, 330, 1.35);
+  engine.fitCamera(camera, { ...bounds, width: 1000 }, { integerZoom: true });
+  close(camera.zoom, 0.12);
+  engine.destroy();
+});
+
+test('clamp respects exact world edges and centers a smaller axis with pixel snapping', async () => {
+  const { engine } = await rig(101, 240, 1.375);
+  const camera = engine.createCamera({ x: 300, y: -300, zoom: 2, pixelSnap: true });
+  const bounds = { x: 6.123, y: -3.4, width: 110, height: 20 };
+  const point = { x: 0, y: 0 };
+  engine.clampCamera(camera, bounds);
+  const edge = engine.worldToScreen(camera, bounds.x + bounds.width, bounds.y + bounds.height * 0.5, point);
+  assert.ok(edge.x >= 101 && edge.x < 102);
+  close(edge.y, 120);
+  const x = camera.x, y = camera.y;
+  engine.clampCamera(camera, bounds);
+  close(camera.x, x);
+  close(camera.y, y);
+  engine.clampCamera(camera, { ...bounds, width: 50.5 });
+  close(engine.worldToScreen(camera, bounds.x, 0, point).x, 0);
+  engine.destroy();
+});
+
+test('anchored zoom, picking and anchor projection agree through pan, zoom and fractional backing sizes', async () => {
+  const { engine, canvas } = await rig(741, 395, 1.35);
+  const camera = engine.createCamera();
+  const a = createAnchors();
+  const anchor = addWorldAnchor(a, 0, 0, 0);
+  const o = anchorOffset(a, anchor);
+  const point = { x: 0, y: 0 }, world = { x: 0, y: 0 };
+  for (const snap of [false, true]) {
+    camera.pixelSnap = snap;
+    for (const [width, height, dpr] of [[741, 395, 1.35], [391, 739, 1.2], [391, 739, 1.75]]) {
+      engine.resize(width, height, dpr);
+      camera.setView(102.26, 61.35);
+      const x = width * 0.73, y = height * 0.38;
+      engine.screenToWorld(camera, x, y, world);
+      setAnchorPosition(a, anchor, world.x, world.y, 0);
+      for (let i = 0; i < 80; i++) {
+        engine.zoomCameraAt(camera, x, y, 0.5 + i * 0.057);
+        engine.worldToScreen(camera, world.x, world.y, point);
+        close(point.x, x, 0.25);
+        close(point.y, y, 0.25);
+        assert.equal(projectAnchors2D(a, camera, width, height, canvas.width, canvas.height), 1);
+        close(a.out[o + A_X], point.x, 0.25);
+        close(a.out[o + A_Y], point.y, 0.25);
+      }
+    }
+  }
+  const phaseX = camera.snapPhaseX, phaseY = camera.snapPhaseY;
+  engine.resize(403, 721, 1.4);
+  engine.worldToScreen(camera, world.x, world.y, point);
+  projectAnchors2D(a, camera, 403, 721, canvas.width, canvas.height);
+  close(a.out[o + A_X], point.x, 0.25);
+  close(a.out[o + A_Y], point.y, 0.25);
+  close(camera.snapPhaseX, phaseX);
+  close(camera.snapPhaseY, phaseY);
+  camera.setView(camera.x, camera.y);
+  assert.equal(camera.snapPhaseX, 0);
+  assert.equal(camera.snapPhaseY, 0);
+  assert.throws(() => engine.zoomCameraAt(camera, 100, 100, -1), /positive zoom/);
+  engine.destroy();
+});
+
+test('structural 2D cameras, margins, dead slots and instance anchors', () => {
+  const a = createAnchors();
+  const outside = addWorldAnchor(a, -0.2, 0, 9);
+  const dead = addWorldAnchor(a, 0, 0, 0);
+  const instance = addInstanceAnchor(a, 1, 0, 0, 0);
+  const o = anchorOffset(a, outside), removed = anchorOffset(a, dead);
+  removeAnchor(a, dead);
+  const camera = { x: 10, y: 10, zoom: 1, pixelSnap: true };
+  assert.equal(projectAnchors2D(a, camera, 20, 20, 25, 25), 0);
+  assert.equal(projectAnchors2D(a, camera, 20, 20, 25, 25, 0.25), 1);
+  close(a.out[o + A_X], -0.2);
+  assert.equal(a.out[o + A_DEPTH], 0);
+  assert.equal(a.out[o + A_VISIBLE], 1);
+  assert.equal(a.out[removed + A_VISIBLE], 0);
+  assert.equal(a.out[anchorOffset(a, instance) + A_VISIBLE], 0);
+});
+
+test('numeric origin placement and nested output setters keep camera coordinates', async () => {
+  const { engine } = await rig(320, 200, 1.5);
+  const camera = engine.createCamera({ pixelSnap: true });
+  const other = engine.createCamera({ x: 2, y: 1 });
+  const origin = camera.setScreenOrigin;
+  let received: number[] = [];
+  camera.setScreenOrigin = (...args) => { received = args; origin.call(camera, ...args); };
+  engine.fitCamera(camera, { x: 0, y: 0, width: 160, height: 100 });
+  assert.deepEqual(received, [0, 0, 2, 320, 200, 480, 300]);
+
+  const ordinary = engine.worldToScreen(camera, 13.5, 7.25, { x: 0, y: 0 });
+  const out = { set x(value: number) {
+    close(value, ordinary.x);
+    engine.worldToScreen(other, 24.5, 11.5, { x: 0, y: 0 });
+  }, y: 0 };
+  engine.worldToScreen(camera, 13.5, 7.25, out);
+  close(out.y, ordinary.y);
+  engine.destroy();
+});
+
+test('fractional camera transforms have no sampled steady-state allocations', () => {
+  const script = fileURLToPath(new URL('./camera-alloc-probe.ts', import.meta.url));
+  const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
+  for (const extra of [[], ['--max-inlined-bytecode-size=100'], ['--max-inlined-bytecode-size-cumulative=0']]) {
+    const run = spawnSync(process.execPath, [...flags, ...extra, script], { encoding: 'utf8', timeout: 60_000 });
+    assert.ifError(run.error);
+    assert.equal(run.status, 0, `${extra.join(' ') || 'default flags'}: ${run.stderr || run.signal || 'camera allocation probe failed'}`);
+  }
+});

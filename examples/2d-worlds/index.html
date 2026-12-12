@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2D sandbox and artillery</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; font: 15px system-ui, sans-serif; }
+  body { margin: 0; display: grid; grid-template-rows: auto 1fr; min-height: 100dvh; background: #10141a; }
+  nav { padding: .65rem; display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+  button { font: inherit; padding: .35rem .7rem; }
+  #stage { position: relative; min-height: 0; }
+  .anchor { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none;
+    color: #fff6db; background: #10141a; padding: 2px 6px; white-space: nowrap; }
+  canvas { display: block; width: 100%; height: 100%; min-height: 0; touch-action: none; }
+  body.fixture { display: block; }
+  body.fixture nav { display: none; }
+  body.fixture canvas { width: 100vw; height: 100vh; }
+</style>
+<nav aria-label="World controls">
+  <button type="button" id="sandbox" aria-pressed="true">Sandbox</button>
+  <button type="button" id="artillery" aria-pressed="false">Artillery</button>
+  <button type="button" id="glow" aria-pressed="true">Lava glow</button>
+  <label id="view-control">View
+    <select id="view"><option value="matter">Matter</option><option value="temperature">Temperature</option><option value="flow">Flow</option></select>
+  </label>
+  <button type="button" id="capture">Save PNG</button>
+  <button type="button" id="pause" aria-pressed="false">Pause</button>
+  <button type="button" id="fit">Fit view</button>
+  <span id="status" role="status">Drag sand onto the bedrock. Scroll to zoom.</span>
+</nav>
+<main id="stage">
+  <canvas aria-label="Sandbox or artillery world"></canvas>
+  <span class="anchor" id="mark-lava">Lava</span>
+  <span class="anchor" id="mark-ember">Ember</span>
+  <span class="anchor" id="mark-slate">Slate</span>
+</main>
+<script type="module" src="./main.js"></script>
+</html>

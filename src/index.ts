@@ -16,10 +16,10 @@
 export * from './engine.ts';
 export { EngineError } from './core/assert.ts';
 export { parseRgbe, type RgbeImage } from './asset/rgbe.ts';
-export type { MaterialGlass, MaterialImpostor, MaterialSpecular, SecondaryUvSlot } from './render/content-types.ts';
+export type { MaterialGlass, MaterialImpostor, MaterialSpecular, SecondaryUvSlot } from './scene-contract/content-types.ts';
 export {
   Pack, PackError, fetchPackStream, openPack, openPackStream, packLevel, placeModel,
-  type ClipData, type ClipTarget, type OpenPackOptions, type PackContent, type PackContentOptions, type PackLevel, type PackLines, type PackPlacement, type ReducedClipData,
+  type ClipData, type ClipTarget, type OpenPackOptions, type PackContent, type PackContentOptions, type PackedVolumeDensity, type PackLevel, type PackLines, type PackPlacement, type ReducedClipData,
   type SkeletonData, type StreamPackOptions, type TextureCompression,
 } from './asset/pack-reader.ts';
 export {
@@ -39,10 +39,28 @@ export type { ScreenHookDesc } from './render/screen-hooks.ts';
 export type { InstanceFieldDesc, InstanceFieldsDesc } from './render/instance-fields.ts';
 export { nodeWorldPose, type NodePlacementSource, type NodePoseSource } from './scene/model-nodes.ts';
 export type { CommitOptions, EditAddOptions, EditReport, EditState, SceneEdit } from './scene/edits.ts';
-export type { EditIndices, EditStaticDesc } from './scene/edit-plan.ts';
+export type { EditIndices, EditStaticDesc } from './scene-contract/edit-plan.ts';
 export {
   createWorldStreamer, distancePolicy, heightPolicy, type HeightThresholds, type StreamOptions, type StreamPolicy, type StreamRegionDesc,
   type StreamRegionView, type StreamSource, type StreamStats, type StreamTarget, type WorldStreamer,
 } from './scene/streaming.ts';
 export { createSceneStreamTarget } from './scene/stream-scene.ts';
 export type { EditStreamTarget, EditStreamTargetOptions, StreamLevelContent, StreamPlacement } from './scene/stream-edits.ts';
+export {
+  addWorldAnchor, createAnchors, projectAnchors2D, removeAnchor, setAnchorPosition, type AnchorCamera2D,
+} from './ui/anchors.ts';
+export {
+  checkBackendSupport, type Backend, type BackendFailure, type BackendPreference, type BackendSupport,
+  type WebGL2Status, type WebGL2Support,
+} from './gpu/backend.ts';
+export type { Caps } from './gpu/caps.ts';
+export type { GpuOptions } from './gpu/gpu.ts';
+export type {
+  AlphaMode, DirectionalShadow, IndexFormat, LightmapPlacement, LightOptions, LocalLight, MaterialClearcoat,
+  TextureOptions, VertexAttributeDesc, VertexLayoutName, ViewTargetSize,
+} from './scene-contract/content-types.ts';
+export type { ViewDesc, ViewPlan } from './scene-contract/views.ts';
+export type { TextureRegion, TextureSourceLayout } from './scene/edit-ledger.ts';
+export type { MeshRanges } from './asset/mesh-builder.ts';
+export type { VertexAttributeInput } from './asset/vertex-attributes.ts';
+export type { ParticleStats } from './render/stats.ts';

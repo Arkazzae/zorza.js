@@ -364,10 +364,11 @@ function rayRounded(w: World, c: number, o: Float64Array, d: Float64Array): bool
       rayOut[0] = t; rayOut[1] = nx; rayOut[2] = ny; rayOut[3] = nz;
       return true;
     }
-    // Moving away from the closest point and already past it: miss.
+    // Advance to the separating plane, using the ray speed along its normal.
+    // The inflated shape is wholly beyond that plane, so this cannot step over a hit.
     const closing = -(gr.n[0] * d[0] + gr.n[1] * d[1] + gr.n[2] * d[2]);
-    if (closing <= 1e-9 && it > 0) return false;
-    t += dist;
+    if (!(closing > 0)) return false;
+    t += dist / closing;
     if (t > maxT) return false;
   }
   return false;
@@ -601,8 +602,13 @@ export function shapeCast(w: World, cand: Int32Array, s: Shape, position: ArrayL
         if (gap <= 0) { t = 0; found = true; startIn = true; }
         else if (den < 0) { t = -gap / den; found = t <= best; }
         nx = pnx; ny = pny; nz = pnz;
-        T[3] = T[0] + ux * t; T[4] = T[1] + uy * t; T[5] = T[2] + uz * t;
-        if (found) { hit.point[0] = T[3]; hit.point[1] = T[4]; hit.point[2] = T[5]; }
+        if (found) {
+          // Project the translated core support onto the plane, including for a cast that starts inside.
+          const height = gap + probe.radius + den * t;
+          hit.point[0] = T[0] + ux * t - nx * height;
+          hit.point[1] = T[1] + uy * t - ny * height;
+          hit.point[2] = T[2] + uz * t - nz * height;
+        }
       } else if (cs.type === SHAPE_MESH || cs.type === SHAPE_HEIGHTFIELD) {
         continue; // Shape casts against meshes are not implemented (ARCHITECTURE §12, limits).
       } else {

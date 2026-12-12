@@ -14,6 +14,7 @@
 //   'interrupted' or 'suspended') re-arms the gesture listeners.
 // - OfflineAudioContext: unlocked from the start, never suspended by the engine.
 
+import { EngineError } from '../core/assert.ts';
 import type { AudioDocumentLike } from './types.ts';
 
 const GESTURES = ['pointerdown', 'pointerup', 'mousedown', 'touchstart', 'touchend', 'keydown', 'click'] as const;
@@ -68,7 +69,7 @@ export class Lifecycle {
   /** The context, created on first use. */
   ensure(): BaseAudioContext {
     if (this.ctx) return this.ctx;
-    if (this.disposed) throw new Error('audio: disposed');
+    if (this.disposed) throw new EngineError('audio: disposed');
     const make = this.options.createContext ?? defaultContext;
     this.adopt(make());
     return this.ctx!;
@@ -203,6 +204,6 @@ export class Lifecycle {
 function defaultContext(): BaseAudioContext {
   const C = (globalThis as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext
     ?? (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!C) throw new Error('audio: Web Audio API is not available');
+  if (!C) throw new EngineError('audio: Web Audio API is not available');
   return new C({ latencyHint: 'interactive' });
 }

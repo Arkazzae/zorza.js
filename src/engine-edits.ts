@@ -4,7 +4,7 @@
 // appliers (tools/check-architecture.ts LAZY).
 
 import type { PreparedEdit, RenderBackend, SceneCore } from './render/backend.ts';
-import type { SceneContent } from './render/content-types.ts';
+import type { SceneContent } from './scene-contract/content-types.ts';
 import { forgetReleasedItems } from './render/dynamic-draws.ts';
 import { EDIT_DESC_CHECKS } from './render/edit-checks.ts';
 import { ledgerFromContent } from './scene/edit-ledger.ts';
@@ -29,6 +29,7 @@ export function createEditor(backend: RenderBackend, internal: SceneCore, conten
     },
     discard: (prepared) => backend.discardEdit(prepared),
     uploadBytes: (prepared) => prepared.uploadBytes,
+    slices: (prepared) => ({ count: prepared.slices ?? 1, longestMs: prepared.longestSliceMs ?? 0 }),
   };
   return createSceneEditor(queue, ledgerFromContent(content), applier, {
     // createScene's checks of each description, at the call that stages it.

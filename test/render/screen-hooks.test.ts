@@ -7,8 +7,8 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
-import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
-import { hookGlsl } from '../../src/render/gl/wgsl-glsl.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
+import { hookGlsl } from '../../src/gpu/hooks/wgsl-glsl.ts';
 import { engineModuleNames } from '../../src/render/hooks.ts';
 import {
   checkScreenHookDesc, composeScreenHook, MAX_SCREEN_HOOKS, OUTPUT_BLOOM_TAP, OUTPUT_DOF_TAP, SCREEN_ENGINE_NAMES, screenHookOf, screenParamValues, setScreenParam,

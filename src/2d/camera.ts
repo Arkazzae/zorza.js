@@ -1,3 +1,4 @@
+import { screenOffset } from '../core/screen-offset.ts';
 import { fail } from '../core/assert.ts';
 
 export interface CameraOptions2D {
@@ -10,10 +11,22 @@ export interface CameraOptions2D {
 
 export interface Point2D { x: number; y: number }
 
+export interface CameraBounds2D extends Point2D { width: number; height: number }
+
+export interface CameraFitOptions2D {
+  mode?: 'contain' | 'cover';
+  /** Inset from each edge of the viewport, in CSS pixels. */
+  padding?: number;
+  /** Round down to a whole physical-pixel scale when at least one pixel per world unit fits. */
+  integerZoom?: boolean;
+}
+
 export class Camera2D {
   #x = 0;
   #y = 0;
   #zoom = 1;
+  #snapPhaseX = 0;
+  #snapPhaseY = 0;
   pixelSnap: boolean;
 
   constructor(options: CameraOptions2D = {}) {
@@ -26,7 +39,44 @@ export class Camera2D {
   /** CSS pixels per world unit. */
   get zoom(): number { return this.#zoom; }
 
+  /** @internal Horizontal origin snap phase, in physical pixels. */
+  get snapPhaseX(): number { return this.#snapPhaseX; }
+  /** @internal Vertical origin snap phase, in physical pixels. */
+  get snapPhaseY(): number { return this.#snapPhaseY; }
+
   setView(x: number, y: number, zoom = this.#zoom): void {
+    const v = viewScratch;
+    v[0] = x; v[1] = y; v[2] = zoom;
+    this.#place(v);
+  }
+
+  /** @internal Sets the origin while preserving its pixel phase across zoom or a viewport constraint. */
+  setScreenOrigin(x: number, y: number, zoom: number, width: number, height: number, pixelsX: number, pixelsY: number): void;
+  setScreenOrigin(x: number | Float64Array, y: number, zoom: number, width: number, height: number, pixelsX: number, pixelsY?: number): void {
+    // The engine supplies scratch [origin x, origin y, zoom] and four viewport dimensions.
+    const v = typeof x === 'number' ? viewScratch : x;
+    if (typeof x === 'number') {
+      v[0] = x; v[1] = y; v[2] = zoom;
+    } else {
+      pixelsY = height; pixelsX = width; width = y; height = zoom;
+    }
+    const px = v[0], py = v[1], z = v[2];
+    const setView = this.setView;
+    const centerX = (width * 0.5 - px) / z, centerY = (height * 0.5 - py) / z;
+    if (setView === stockSetView) {
+      v[0] = centerX; v[1] = centerY; v[2] = z;
+      this.#place(v);
+    } else setView.call(this, centerX, centerY, z);
+    if (!this.pixelSnap) return;
+    const physicalX = width && pixelsX ? px * (pixelsX / width) : 0;
+    const physicalY = height && pixelsY ? py * (pixelsY / height) : 0;
+    this.#snapPhaseX = physicalX - Math.round(physicalX);
+    this.#snapPhaseY = physicalY - Math.round(physicalY);
+  }
+
+  /** The view v[0], v[1] at zoom v[2], validated. */
+  #place(v: Float64Array): void {
+    const x = v[0], y = v[1], zoom = v[2];
     if (!finite32(x) || !finite32(y) || !finite32(zoom) || Math.fround(zoom) <= 0 ||
       !finite32(x * zoom) || !finite32(y * zoom)) {
       fail('2D camera: expected a finite center and positive zoom');
@@ -34,17 +84,36 @@ export class Camera2D {
     this.#x = x;
     this.#y = y;
     this.#zoom = zoom;
+    this.#snapPhaseX = this.#snapPhaseY = 0;
   }
+}
+
+// The camera code hands its numbers on in arrays, never as arguments or return values: a double passed to or returned
+// from a call V8 does not inline is boxed, a fresh heap number every frame. setView's own numbers go through this one.
+const viewScratch = new Float64Array(3);
+const stockSetView = Camera2D.prototype.setView;
+const stockSetOrigin = Camera2D.prototype.setScreenOrigin;
+type SetPackedScreenOrigin = (this: Camera2D, origin: Float64Array, width: number, height: number, pixelsX: number, pixelsY: number) => void;
+
+export function placeCameraOrigin(camera: Camera2D, origin: Float64Array, width: number, height: number, pixelsX: number, pixelsY: number): void {
+  const x = origin[0], y = origin[1], zoom = origin[2], setOrigin = camera.setScreenOrigin;
+  if (setOrigin === stockSetOrigin) {
+    origin[0] = x; origin[1] = y; origin[2] = zoom;
+    (setOrigin as unknown as SetPackedScreenOrigin)
+      .call(camera, origin, width, height, pixelsX, pixelsY);
+  } else setOrigin.call(camera, x, y, zoom, width, height, pixelsX, pixelsY);
 }
 
 export function finite32(n: number): boolean {
   return Number.isFinite(Math.fround(n));
 }
 
-/** CSS position of the world origin on an axis. Rendering and picking share the snap. */
-export function screenOffset(center: number, zoom: number, cssSize: number, pixels: number, snap: boolean): number {
-  const offset = cssSize * 0.5 - center * zoom;
-  if (!snap || pixels === 0 || cssSize === 0) return offset;
-  const ratio = pixels / cssSize;
-  return Math.round(offset * ratio) / ratio;
+export function checkBounds(bounds: CameraBounds2D): void {
+  if (!finite32(bounds.x) || !finite32(bounds.y) || !finite32(bounds.x + bounds.width) ||
+    !finite32(bounds.y + bounds.height) || !finite32(bounds.width) || !finite32(bounds.height) ||
+    !(bounds.width > 0) || !(bounds.height > 0)) {
+    fail('2D camera: expected finite bounds and positive dimensions');
+  }
 }
+
+export { screenOffset };

@@ -1,0 +1,190 @@
+import { fail } from '../core/assert.ts';
+import * as mat4 from '../core/math/mat4.ts';
+import type { Camera } from '../scene-contract/camera.ts';
+import type { VolumeDensityRegion, VolumeGridSize } from './volume-density.ts';
+
+/** @experimental */
+export interface VolumeMedium {
+  /** Linear RGB scattering albedo in [0, 1]. */
+  scattering: ArrayLike<number>;
+  /** Extinction in inverse metres at full grid density. */
+  extinction: number;
+  /** Henyey–Greenstein asymmetry, strictly between -1 and 1. */
+  anisotropy?: number;
+  /** Linear RGB emission per metre at full grid density. */
+  emission?: ArrayLike<number>;
+}
+
+/** @experimental */
+export interface VolumePose {
+  position: ArrayLike<number>;
+  /** Positive half-width, half-height and half-depth in metres. */
+  halfSize: ArrayLike<number>;
+  /** Quaternion in [x, y, z, w] order. The default is identity. */
+  rotation?: ArrayLike<number>;
+}
+
+/** @experimental Volumetric media are unqualified in 0.7.0. */
+export interface VolumeDesc extends VolumePose {
+  size: VolumeGridSize;
+  medium: VolumeMedium;
+  density?: Uint8Array;
+  detail?: VolumeDetail;
+  /** Apply the first directional light's shadow cascades where the quality tier provides them. */
+  receiveShadows?: boolean;
+  /** Illuminate the medium with the scene's point and spot lights. */
+  localLights?: boolean;
+  /** Enable volume transport through refracting glass in this scene. */
+  glass?: boolean;
+}
+
+/** @experimental */
+export interface VolumeDetail {
+  readonly size: VolumeGridSize;
+  readonly density: Uint8Array;
+  /** Detail repetitions per metre. Zero disables detail. */
+  scale: number;
+  /** Tile offsets, expressed as fractions of a repeat. */
+  scroll?: ArrayLike<number>;
+}
+
+export interface DensityWriter {
+  write(bytes: Uint8Array, region?: VolumeDensityRegion): number;
+}
+
+export interface VolumeStorage {
+  readonly fields: readonly VolumeField<DensityWriter>[];
+  readonly caps: VolumeCapabilities;
+  uploadBytes: number;
+}
+
+/** @experimental */
+export interface VolumeCapabilities {
+  /** The composite and low-resolution targets can represent HDR radiance. */
+  readonly hdr: boolean;
+  /** This quality tier can sample the first directional light's shadow cascades. */
+  readonly receiveShadows: boolean;
+  /** Refracting glass in this scene includes volume transport. */
+  readonly glass: boolean;
+  /** Blended items can opt in to transport between the viewer and each fragment. */
+  readonly fade: boolean;
+  /** The volume pass runs before blended surfaces. */
+  readonly beforeBlended: boolean;
+}
+
+const ZERO = [0, 0, 0];
+
+function check3(a: ArrayLike<number> | undefined, lo: number, hi: number, strictLo = false): boolean {
+  if (a?.length !== 3) return false;
+  for (let i = 0; i < 3; i++) {
+    if (!(Number.isFinite(Math.fround(a[i])) && a[i] <= hi && (strictLo ? Math.fround(a[i]) > lo : a[i] >= lo))) return false;
+  }
+  return true;
+}
+
+/** One box, its medium and its backend density storage. */
+export class VolumeField<Texture extends DensityWriter> {
+  readonly density: Texture;
+  readonly detail: Texture | null;
+  /** The caller-owned detail controls, live between frames. */
+  readonly detailSettings: VolumeDetail | null;
+  readonly receiveShadows: boolean;
+  readonly localLights: boolean;
+  /** Box-to-world includes half extents. Its columns give the three world half axes. */
+  readonly box = mat4.create();
+  /** World-to-grid, where the box runs from -1 to 1 on each axis. */
+  readonly worldToBox = mat4.create();
+  /** Two vec4s: scattering | extinction, emission | anisotropy. */
+  readonly medium = new Float32Array(8);
+  /** Grid texels per box unit on each axis over the texels along the grid's diagonal (writeVolumeParameters). */
+  readonly chord = new Float32Array(3);
+  readonly #rotation = new Float64Array(4);
+
+  constructor(desc: VolumeDesc, density: Texture, detail: Texture | null = null) {
+    this.density = density;
+    this.detail = detail;
+    const { width, height, depth } = desc.size, diagonal = Math.hypot(width, height, depth);
+    this.chord[0] = width * 0.5 / diagonal; this.chord[1] = height * 0.5 / diagonal; this.chord[2] = depth * 0.5 / diagonal;
+    this.detailSettings = desc.detail ?? null;
+    this.receiveShadows = desc.receiveShadows === true;
+    this.localLights = desc.localLights === true;
+    this.setPose(desc);
+    this.setMedium(desc.medium);
+  }
+
+  setPose(pose: VolumePose): void {
+    const { position, halfSize, rotation } = pose;
+    if (!check3(position, -Infinity, Infinity) || !check3(halfSize, 0, Infinity, true)) {
+      fail('volume pose requires a finite position and positive finite half size');
+    }
+    const q = this.#rotation;
+    if (rotation !== undefined) {
+      const length = Math.hypot(rotation[0], rotation[1], rotation[2], rotation[3]);
+      if (!(rotation.length === 4 && length > 0 && Number.isFinite(length))) fail('volume rotation must be a nonzero finite quaternion');
+      for (let i = 0; i < 4; i++) q[i] = rotation[i] / length;
+    } else {
+      q[0] = 0; q[1] = 0; q[2] = 0; q[3] = 1;
+    }
+    // Keep the new transforms in scratch until both matrices are representable.
+    const box = trialBox, inverse = trialInverse;
+    mat4.fromTRS(box, position, q, 1);
+    for (let axis = 0; axis < 3; axis++) {
+      const column = 4 * axis, scale = halfSize[axis];
+      box[column] *= scale; box[column + 1] *= scale; box[column + 2] *= scale;
+    }
+    if (!mat4.invert(inverse, box) || !inverse.every(Number.isFinite)) fail('volume pose cannot be represented by an invertible matrix');
+    this.box.set(box);
+    this.worldToBox.set(inverse);
+  }
+
+  setMedium(value: VolumeMedium): void {
+    if (value == null) fail('volume medium is required');
+    const { scattering, extinction, anisotropy = 0, emission = ZERO } = value;
+    if (!(check3(scattering, 0, 1) && check3(emission, 0, Infinity) && extinction >= 0
+      && Number.isFinite(Math.fround(extinction)) && Math.abs(Math.fround(anisotropy)) < 1)) {
+      fail('volume medium requires finite scattering, extinction, emission and anisotropy');
+    }
+    const out = this.medium;
+    out[0] = scattering[0]; out[1] = scattering[1]; out[2] = scattering[2]; out[3] = extinction;
+    out[4] = emission[0]; out[5] = emission[1]; out[6] = emission[2]; out[7] = anisotropy;
+  }
+}
+const trialBox = mat4.create(), trialInverse = mat4.create();
+
+export interface VolumeVisibility {
+  readonly indices: Uint32Array;
+  readonly depths: Float64Array;
+  count: number;
+}
+
+export function createVolumeVisibility(capacity: number): VolumeVisibility {
+  return { indices: new Uint32Array(capacity), depths: new Float64Array(capacity), count: 0 };
+}
+
+/** Cull boxes against the actual projection, then sort their centres far to near. */
+export function prepareVolumes(out: VolumeVisibility, fields: readonly VolumeField<DensityWriter>[], camera: Camera): void {
+  const view = camera.view, planes = camera.planes;
+  const { indices, depths } = out;
+  let count = 0;
+  volume: for (let i = 0; i < fields.length; i++) {
+    const field = fields[i], b = field.box, x = b[12], y = b[13], z = b[14];
+    for (let p = 0; p < planes.length; p += 4) {
+      const nx = planes[p], ny = planes[p + 1], nz = planes[p + 2];
+      const radius = Math.abs(nx * b[0] + ny * b[1] + nz * b[2])
+        + Math.abs(nx * b[4] + ny * b[5] + nz * b[6])
+        + Math.abs(nx * b[8] + ny * b[9] + nz * b[10]);
+      if (nx * x + ny * y + nz * z + planes[p + 3] < -radius) continue volume;
+    }
+    const depth = -(view[2] * x + view[6] * y + view[10] * z + view[14]);
+    let j = count;
+    while (j > 0 && depths[j - 1] < depth) {
+      indices[j] = indices[j - 1];
+      depths[j] = depths[j - 1];
+      j--;
+    }
+    indices[j] = i;
+    depths[j] = depth;
+    count++;
+  }
+  out.count = count;
+}

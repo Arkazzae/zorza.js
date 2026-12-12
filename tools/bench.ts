@@ -30,12 +30,13 @@
 // (bench/quality/suite.ts: pictures of reference glTF models against three.js
 // and Babylon.js, no timings; not part of the default `all`).
 // See bench/README.md for the methodology and every fairness decision.
+import { acquireTimingLock } from './bench/timing-lock.ts';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
-import { cpus, loadavg, tmpdir, totalmem } from 'node:os';
+import { cpus, hostname, loadavg, release, tmpdir, totalmem } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -49,9 +50,15 @@ import {
   FRAME_METRICS, LOAD_METRIC, LOAD_SCENES, MAC_RELEASE_MANIFEST, metricsFor, releaseMetrics, RENDER_COMPARISONS,
   STANDARD_FRAME_SCENES, isLoadScene, type LoadScene, type GateMargins, type GateReport, type GateRun,
 } from './bench/gate.ts';
-import { linuxDirtyReasons, startLinuxProbe, workingSmClocks, type LinuxTelemetry, type ProbePhase, type SmClocks } from './bench/machine.ts';
+import {
+  hasMacLoadTelemetry, linuxDirtyReasons, measureQuietMachine, powerLimits, QUIET_LIMITS, startLinuxProbe, trackMachine, workingSmClocks,
+  type LaunchMachine, type ProbePhase, type SmClocks,
+} from './bench/machine.ts';
+import { completeFrameMetrics, hashArtifact, hashServedTree, openRenderCheckpoint, type RenderCell } from './bench/render-checkpoint.ts';
+import { measuredInputs } from './bench/measured-inputs.ts';
+import { verifyReleaseVendors } from './bench/release-070-vendors.ts';
 import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench/trees.ts';
-import { chromeFlagsFor, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, zorzaBackendParams } from './bench/engines.ts';
+import { chromeFlagsFor, isGlEngine, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, zorzaBackendParams } from './bench/engines.ts';
 import { build } from './build.ts';
 import { connectToChrome, type Cdp } from './cdp.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
@@ -79,7 +86,7 @@ const PHYSICS_BUNDLES = ['rapier', 'rapier-simd', 'havok', 'jolt', 'cannon', 'en
  */
 const QUALITY_BUNDLES = ['three-webgpu', 'babylon-webgpu', 'three-webgl'];
 const isStreamScene = (value: string): boolean => value.split(':')[0] === 'stream';
-const AA_ENGINES = ['zorza-aa1', 'zorza-aa2'];
+const AA_ENGINES = ['zorza-aa1', 'zorza-aa2', 'zorza-aa3'];
 
 let engineTrees = new Map<string, BenchTree>();
 const treeOf = (engine: string): BenchTree | undefined => engineTrees.get(engine.split(':')[0]);
@@ -143,132 +150,13 @@ function backgroundLoad(): { loadavg: number[]; top: { cpu: number; command: str
 // ---------------------------------------------------------------------------
 // machine state: is anything else using the CPU or the GPU while we measure?
 
-interface ProcTimes { at: number; procs: Map<number, { sec: number; command: string }> }
-
-/** CPU seconds used so far by every process (ps time: [[dd-]hh:]mm:ss.ss). */
-function procTimes(): ProcTimes {
-  const ps = spawnSync('ps', ['-A', '-o', 'pid=,time=,command='], { encoding: 'utf8' });
-  const procs = new Map<number, { sec: number; command: string }>();
-  for (const line of (ps.stdout ?? '').split('\n')) {
-    const m = /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line);
-    if (!m) continue;
-    const [days, rest] = m[2].includes('-') ? m[2].split('-') : ['0', m[2]];
-    const parts = rest.split(':').map(Number);
-    const sec = Number(days) * 86400 + parts.reduce((a, v) => a * 60 + v, 0);
-    if (Number.isFinite(sec)) procs.set(Number(m[1]), { sec, command: m[3] });
-  }
-  return { at: performance.now(), procs };
-}
-
-/** A readable name: the app bundle's executable (e.g. "Google Chrome Helper (Renderer)") or the command without option flags. */
-function processName(command: string): string {
-  const exe = command.split(' --')[0];
-  const name = /\.app\/Contents\/MacOS\//.test(exe) ? exe.slice(exe.lastIndexOf('/') + 1) : exe.split(' ').map((t, i) => (i === 0 ? t.slice(t.lastIndexOf('/') + 1) : t)).join(' ');
-  return name.slice(0, 60);
-}
-
-/**
- * Our own processes: this driver and the Chrome instance of this launch (its profile path is in every helper's command
- * line), with the display server a wrapper starts for it (tools/chrome-xvfb.sh keeps its authority file in the profile).
- */
-const isOurs = (pid: number, command: string, profile: string): boolean => pid === process.pid || command.includes(profile);
-
-/** Average CPU cores other processes used between two snapshots, with the busiest of them. */
-function foreignCpu(a: ProcTimes, b: ProcTimes, profile: string): { cores: number; top: { command: string; cores: number }[] } {
-  const wall = (b.at - a.at) / 1000;
-  const list: { command: string; cores: number }[] = [];
-  let total = 0;
-  for (const [pid, p] of b.procs) {
-    const q = a.procs.get(pid);
-    if (!q || isOurs(pid, p.command, profile)) continue;
-    const cores = (p.sec - q.sec) / wall;
-    if (cores <= 0) continue;
-    total += cores;
-    list.push({ command: processName(p.command), cores: round(cores, 2) });
-  }
-  list.sort((x, y) => y.cores - x.cores);
-  return { cores: round(total, 2), top: list.slice(0, 5) };
-}
-
-/** GPU utilisation (%) reported by the GPU driver (macOS IOAccelerator statistics), or null where unavailable. */
-function gpuUtilization(): number | null {
-  if (process.platform !== 'darwin') return null;
-  const r = spawnSync('ioreg', ['-r', '-d', '1', '-w', '0', '-c', 'IOAccelerator'], { encoding: 'utf8' });
-  const m = /"Device Utilization %"=(\d+)/.exec(r.stdout ?? '');
-  return m ? Number(m[1]) : null;
-}
-
-/** GPU utilisation while none of our browsers runs: median of a few samples, so any of it is someone else's. */
-async function idleGpuSample(): Promise<number | null> {
-  const v: number[] = [];
-  for (let i = 0; i < 4; i++) { const u = gpuUtilization(); if (u !== null) v.push(u); await sleep(120); }
-  return v.length ? median(v) : null;
-}
-
-/** Thermal or power limits the OS reports (macOS pmset), or null when none. */
-function powerLimits(): string | null {
-  if (process.platform !== 'darwin') return null;
-  const t = spawnSync('pmset', ['-g', 'therm'], { encoding: 'utf8' }).stdout ?? '';
-  const b = spawnSync('pmset', ['-g', 'batt'], { encoding: 'utf8' }).stdout ?? '';
-  const g = spawnSync('pmset', ['-g'], { encoding: 'utf8' }).stdout ?? '';
-  const out: string[] = [];
-  const speed = /CPU_Speed_Limit\s*=\s*(\d+)/.exec(t);
-  if (speed && Number(speed[1]) < 100) out.push(`CPU speed limited to ${speed[1]} %`);
-  if (/thermal warning level\s*[:=]\s*[1-9]/i.test(t)) out.push('thermal warning');
-  if (/Battery Power/.test(b)) out.push('on battery');
-  if (/lowpowermode\s+1/.test(g)) out.push('low power mode');
-  return out.length ? out.join(', ') : null;
-}
-
-interface LaunchMachine {
-  idleGpuPercent: number | null;
-  limits: string | null;
-  foreignCpu?: ReturnType<typeof foreignCpu>;
-  linux?: LinuxTelemetry;
-}
-
-/** Start after the launch gate, and stop sampling before shutting down Chrome. */
-function trackMachine(referenceSmMHz?: SmClocks): {
-  data: LaunchMachine;
-  start(): Promise<void>;
-  mark(phase: ProbePhase): void;
-  finish(profile?: string): Promise<void>;
-} {
-  const data: LaunchMachine = { idleGpuPercent: null, limits: null };
-  let t0: ProcTimes | undefined;
-  let linux: ReturnType<typeof startLinuxProbe> | undefined;
-  return {
-    data,
-    async start() {
-      t0 = procTimes();
-      data.limits = powerLimits();
-      if (process.platform === 'linux') {
-        linux = startLinuxProbe();
-        await sleep(480);
-        data.idleGpuPercent = linux.idleGpuPercent();
-        linux.mark('setup');
-      } else {
-        data.idleGpuPercent = await idleGpuSample();
-      }
-    },
-    mark(phase) { linux?.mark(phase); },
-    async finish(profile) {
-      if (t0) data.foreignCpu = foreignCpu(t0, procTimes(), profile ?? '\0no-profile');
-      if (linux) {
-        data.linux = await linux.finish();
-        if (referenceSmMHz) data.linux.referenceSmMHz = referenceSmMHz;
-      }
-    },
-  };
-}
-
 /**
  * A launch is clean when, during it, other processes used at most `foreignCores` CPU cores on
- * average, the GPU was at most `idleGpu` % busy before our browser started, the OS reported no
- * power or thermal limit, and the reference workloads in the page (bench/harness/calibrate.ts)
+ * average, the GPU was at most `idleGpu` % busy before our browser started (both QUIET_LIMITS), the OS
+ * reported no power or thermal limit, and the reference workloads in the page (bench/harness/calibrate.ts)
  * ran within `cpu` / `gpu` of the best this run has seen (or of the quiet reference --strict takes).
  */
-const CLEAN = { foreignCores: 0.5, idleGpu: 10, cpu: 0.10, gpu: 0.15, update: 0.30, updateMinMs: 0.2 };
+const CLEAN = { ...QUIET_LIMITS, cpu: 0.10, gpu: 0.15, update: 0.30, updateMinMs: 0.2 };
 
 /**
  * Best (lowest) reference times seen: the calibration workloads, and per engine, scene and resolution the
@@ -296,11 +184,16 @@ function updateBest(best: Best, r: Run, includeCalibration = true): void {
 }
 
 /** Why a launch is not clean (empty: clean). */
-function dirtyReasons(r: Run, best: Best): string[] {
+function dirtyReasons(r: Run, best: Best, strict = Boolean(r.strictReference), macGate = false): string[] {
   const out: string[] = [];
   const m = r.machine ?? {};
   if (m.foreignCpu && m.foreignCpu.cores > CLEAN.foreignCores) out.push(`other processes used ${m.foreignCpu.cores} CPU cores (${m.foreignCpu.top.slice(0, 3).map((t: { command: string; cores: number }) => `${t.command} ${t.cores}`).join(', ')})`);
   if (m.idleGpuPercent !== null && m.idleGpuPercent !== undefined && m.idleGpuPercent > CLEAN.idleGpu) out.push(`GPU ${m.idleGpuPercent} % busy before the launch`);
+  const platform = m.platform ?? (m.linux ? 'linux' : process.platform);
+  if (strict && (macGate || platform === 'darwin') && !hasMacLoadTelemetry(m.idleGpuPercent, m.foreignCpu?.cores)) {
+    out.push('missing Mac idle GPU or foreign CPU telemetry');
+  }
+  if (strict && macGate && (m.linux || (m.platform && m.platform !== 'darwin'))) out.push('launch was captured outside macOS');
   if (m.limits) out.push(`power: ${m.limits}`);
   if (m.linux) out.push(...linuxDirtyReasons(m.linux));
   const streamWindow = r.streaming?.window;
@@ -316,33 +209,30 @@ function dirtyReasons(r: Run, best: Best): string[] {
   return out;
 }
 
-/** The machine right now, over `seconds`: every process except this one counts. */
-async function machineNow(seconds: number): Promise<{ quiet: boolean; reasons: string[]; foreignCores: number; top: { command: string; cores: number }[]; idleGpu: number | null; limits: string | null }> {
-  const t0 = procTimes();
-  const linux = process.platform === 'linux' ? startLinuxProbe() : null;
-  await sleep(seconds * 1000);
-  const f = foreignCpu(t0, procTimes(), '\0no-profile');
-  const idleGpu = linux ? linux.idleGpuPercent() : await idleGpuSample();
-  const telemetry = await linux?.finish();
-  const limits = powerLimits();
-  const reasons: string[] = [];
-  if (f.cores > CLEAN.foreignCores) reasons.push(`other processes use ${f.cores} CPU cores (${f.top.slice(0, 3).map(t => `${t.command} ${t.cores}`).join(', ')})`);
-  if (idleGpu !== null && idleGpu > CLEAN.idleGpu) reasons.push(`the GPU is ${idleGpu} % busy`);
-  if (limits) reasons.push(`power: ${limits}`);
-  if (telemetry) reasons.push(...linuxDirtyReasons(telemetry));
-  return { quiet: reasons.length === 0, reasons, foreignCores: f.cores, top: f.top, idleGpu, limits };
-}
-
 /** Wait with Chrome closed so background work can finish before calibration or retry. */
-async function waitForQuiet(seconds: number, sampleSeconds: number, note: (message: string) => void): Promise<Awaited<ReturnType<typeof machineNow>>> {
+async function waitForQuiet(seconds: number, sampleSeconds: number, note: (message: string) => void,
+  checkStop?: () => void, sample = measureQuietMachine,
+): Promise<Awaited<ReturnType<typeof measureQuietMachine>>> {
   const deadline = performance.now() + seconds * 1000;
   for (;;) {
-    const state = await machineNow(sampleSeconds);
+    checkStop?.();
+    const state = await sample(sampleSeconds, CLEAN);
+    checkStop?.();
     if (state.quiet) return state;
     const reason = state.reasons.join('; ');
     if (performance.now() >= deadline) throw new StopRun(`--strict: the machine did not become quiet within ${seconds} s: ${reason}`);
     note(`waiting for quiet: ${reason}`);
   }
+}
+
+/** Leave a rejected cell in the raw record if stopped before its replacement can run. */
+export async function waitForDirtyRetry(run: Run, seconds: number, note: (message: string) => void,
+  stopFile?: string, sample = measureQuietMachine,
+): Promise<void> {
+  await waitForQuiet(seconds, 5, note, stopFile ? () => {
+    if (existsSync(stopFile)) throw new StopRun('Stopped while waiting to retry a dirty launch');
+  } : undefined, sample);
+  run.superseded = true;
 }
 
 // ---------------------------------------------------------------------------
@@ -629,13 +519,8 @@ async function waitForLaunch(command: string | undefined): Promise<void> {
   }
 }
 
-/** `engine`: the row this browser runs, whose Chrome flags may differ (bench/engines.ts chromeFlagsFor). */
-async function launchChrome(width: number, height: number, uncapped: boolean, beforeSpawn?: () => Promise<void>, engine?: string): Promise<Browser> {
-  await waitForLaunch(launchOptions.when);
-  await beforeSpawn?.();
-  const profile = await mkdtemp(join(tmpdir(), 'zorza-bench-'));
-  ourProfiles.add(profile);
-  const flags = [
+function browserFlags(width: number, height: number, uncapped: boolean, engine?: string): string[] {
+  return [
     ...(CHROME_HEADLESS ? ['--headless=new'] : []), `--window-size=${width},${height}`, '--force-device-scale-factor=1', '--hide-scrollbars', '--mute-audio',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
     // Unquantised WebGPU timestamps (otherwise rounded to 100 µs); no other effect on rendering.
@@ -643,6 +528,15 @@ async function launchChrome(width: number, height: number, uncapped: boolean, be
     ...(uncapped ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []),
     ...chromeFlagsFor(engine, CHROME_FLAGS, process.platform),
   ];
+}
+
+/** `engine`: the row this browser runs, whose Chrome flags may differ (bench/engines.ts chromeFlagsFor). */
+async function launchChrome(width: number, height: number, uncapped: boolean, beforeSpawn?: () => Promise<void>, engine?: string): Promise<Browser> {
+  await waitForLaunch(launchOptions.when);
+  await beforeSpawn?.();
+  const profile = await mkdtemp(join(tmpdir(), 'zorza-bench-'));
+  ourProfiles.add(profile);
+  const flags = browserFlags(width, height, uncapped, engine);
   const args = [
     '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions',
     '--disable-background-networking', '--disable-sync', '--disable-component-update', '--metrics-recording-only', '--password-store=basic',
@@ -1087,7 +981,8 @@ async function runCell(spec: RunSpec, port: number, frames: Frames, retries: num
 }
 
 /** Quiet reference for the calibration workloads (--strict): the empty page, three calibrations, the best of them. */
-type QuietReference = { best: Best; smMHz?: SmClocks };
+type QuietReference = { best: Best; smMHz?: SmClocks;
+  chrome?: { version: string; flags: string[]; cpuList?: string }; machine?: LaunchMachine };
 async function referenceCalibration(port: number): Promise<QuietReference | { reason: string }> {
   const probe = trackMachine();
   const best = newBest();
@@ -1102,10 +997,10 @@ async function referenceCalibration(port: number): Promise<QuietReference | { re
     await probe.finish(b?.profile);
     if (b) await closeChrome(b);
   }
-  const dirty = dirtyReasons({ machine: probe.data }, best);
+  const dirty = dirtyReasons({ machine: probe.data }, best, true);
   if (dirty.length) return { reason: `--strict: quiet reference was dirty: ${dirty.join('; ')}` };
   const smMHz = probe.data.linux ? workingSmClocks(probe.data.linux.gpu.samples) : undefined;
-  return { best, smMHz };
+  return { best, smMHz, chrome: b && { version: b.version, flags: b.flags, cpuList: b.cpuList }, machine: probe.data };
 }
 
 /** A dirty reference never supplies a timing. Retry only before the first measured launch. */
@@ -1311,6 +1206,7 @@ async function main(): Promise<void> {
       'look-engine': { type: 'string' },
       gate: { type: 'string' }, 'gate-margins': { type: 'string' }, 'gate-columns': { type: 'string' }, 'gate-platform': { type: 'string' },
       'gate-rerun': { type: 'string' },
+      'checkpoint': { type: 'string' }, 'checkpoint-queue-pin': { type: 'string' }, 'stop-file': { type: 'string' },
     },
   });
   if (values.help) {
@@ -1406,6 +1302,14 @@ async function main(): Promise<void> {
   const renderDir = runDirectory(BENCH, name, 'render');
   const shotsDir = join(renderDir, 'shots');
 
+  const checkpointPath = values.checkpoint;
+  if (checkpointPath && (!values.strict || process.platform !== 'darwin' || cpus()[0]?.model !== 'Apple M5' ||
+    values.suite !== 'render' || !macReleasePlan || doBundles || values.merge || values.probe || values['look-parity'] ||
+    values['skip-build'] || values['build-only'] || values['inject-fault'] || values.quick || values['launch-when'] ||
+    (!frameScenes.length && !doLoad))) {
+    throw new Error('--checkpoint requires a measured strict Mac M5 release render capture with a fresh build');
+  }
+  if (!checkpointPath && (values['checkpoint-queue-pin'] || values['stop-file'])) throw new Error('Checkpoint controls require --checkpoint');
   if (values['look-parity'] && values.merge) throw new Error('--look-parity captures fresh frames');
   if (values.merge) {
     // One report from earlier raw runs, without building. For each (engine, scene) the last listed
@@ -1434,6 +1338,7 @@ async function main(): Promise<void> {
   if (gate && suite !== 'render' && suite !== 'all') throw new Error('--gate requires the render suite');
   if (values['look-parity'] && (suite !== 'render' || gate)) throw new Error('--look-parity runs the render suite in a separate invocation from --gate');
   if (doBundles && (values['look-parity'] || (suite !== 'render' && suite !== 'all'))) throw new Error('the bundle scene requires render measurements');
+  if (values.strict && !values['build-only']) acquireTimingLock();
   // Each suite prints its own plan: the physics and quality suites print theirs when they start.
   if (suite !== 'physics' && suite !== 'quality' && !values['look-parity']) {
     console.log(`bench: engines ${engines.join(', ')}; scenes ${scenes.join(', ')}; ${resolutions.map(r => `${r.width}x${r.height}`).join(', ')}; ${reps} rep(s)${quick ? ' (quick)' : ''}`);
@@ -1606,16 +1511,100 @@ async function main(): Promise<void> {
     console.log(`bench: load data ${Object.entries(loadData.bytes).map(([k, v]) => `${k} ${bytesFmt(v)}`).join(', ')}`);
     console.log(`bench: ${loadReps} cold launch(es) per engine, scene and resolution`);
   }
+  const frameGroups = Array.from({ length: reps }, (_, rep) => {
+    const cells: RunSpec[] = [];
+    for (const scene of frameScenes) {
+      const rows = selectedFrames(scene);
+      const order = rows.map((_, i) => rows[(i + rep) % rows.length]);
+      for (const [ri, res] of frameResolutions(scene).entries()) {
+        const modes: ('capped' | 'uncapped')[] = values['capped-only'] ? ['capped']
+          : values['uncapped-only'] || (ri > 0 && !everyResolution) ? ['uncapped'] : ['capped', 'uncapped'];
+        for (const mode of modes) for (const engine of order) {
+          const shotFile = rep === 0 && (mode === 'capped' || ri > 0)
+            ? join(shotsDir, `${scene}-${res.width}x${res.height}-${engine}.png`.replace(/[:=&]/g, '_')) : null;
+          const heap = mode === 'capped' && !values['no-heap'] && (ri === 0 || everyResolution || fullGate === true);
+          cells.push({ engine, scene, ...res, mode, rep, heap, censusEnabled: values.census || (mode === 'capped' && gateCensus), shotFile });
+        }
+      }
+    }
+    return { phase: 'frame' as const, rep, cells };
+  }).filter(group => group.cells.length);
+  const coldGroups = Array.from({ length: doLoad ? loadReps : 0 }, (_, rep) => {
+    const cells: LoadSpec[] = [];
+    const order = loadEngines.map((_, i) => loadEngines[(i + rep) % loadEngines.length]);
+    for (const [scene, files] of loadCells) for (const { width, height } of loadResolutions) {
+      for (const engine of order) {
+        const shotFile = join(shotsDir, `${scene}-${width}x${height}-${engine}-rep${rep}.png`.replace(/[:=&]/g, '_'));
+        cells.push({ ...files.get(engine)!, scene, engine, rep, width, height, shotFile });
+      }
+    }
+    return { phase: 'cold' as const, rep, cells };
+  });
+  const plan = [...frameGroups, ...coldGroups];
+  const checkpoint = checkpointPath ? await openRenderCheckpoint(checkpointPath, await checkpointPins(), plan) : null;
+
+  async function checkpointPins() {
+    function command(exe: string, args: string[], cwd = ENGINE_ROOT): string {
+      const result = spawnSync(exe, args, { cwd, encoding: 'utf8' });
+      if (result.status !== 0) throw new Error(result.error?.message ?? result.stderr.trim());
+      return result.stdout.trim();
+    }
+    function revision(root: string): string {
+      if (command('git', ['status', '--porcelain', '--', 'src', 'shaders', 'bench', 'tools', 'test', 'examples', 'package.json',
+        'package-lock.json', ':(exclude)bench/.models', ':(exclude)bench/.vendor', ':(exclude)bench/.runs', ':(exclude)bench/.out'], root)) throw new Error(`Checkpoint requires a clean checkout: ${root}`);
+      return command('git', ['rev-parse', 'HEAD'], root);
+    }
+    verifyReleaseVendors(VENDOR);
+    const files = [...new Set(coldGroups.flatMap(group => group.cells.flatMap(cell => cell.file.split(','))))].sort();
+    const sky = '/data/quality/environment-sky.hdr';
+    return {
+      // The candidate is pinned by its measured trees, not HEAD, so a documentation commit keeps the completed repetitions.
+      queue: values['checkpoint-queue-pin'], candidate: measuredInputs(ENGINE_ROOT), engineHash,
+      trees: [...engineTrees.values()].map(tree => ({ name: tree.name, revision: revision(tree.root), engineHash: tree.build?.engineHash })),
+      host: hostname(), platform: process.platform, os: release(), node: process.version, arch: process.arch, cpu: cpus()[0]?.model,
+      frames, retries, requeue: values.requeue, headless: CHROME_HEADLESS, chromeFlags: CHROME_FLAGS, cpuList: values.cpus,
+      chrome: { path: CHROME, version: command(CHROME, ['--version']),
+        binary: await hashArtifact(CHROME.includes(sep) ? CHROME : command('which', [CHROME])) },
+      vendorLock: await hashArtifact(join(VENDOR, 'package-lock.json')),
+      vendorVersions: await hashArtifact(join(VENDOR, 'versions.json')),
+      output: await hashServedTree(OUT),
+      assets: await Promise.all([...files, sky].map(async url => {
+        const path = join(DATA, url.slice('/data/'.length));
+        return [url, url === sky && !existsSync(path) ? null : await hashArtifact(path)];
+      })),
+    };
+  }
+  function checkpointLaunch(run: Run, cell: RenderCell, ref: { chrome: { version: string } }, clean: boolean): boolean {
+    const board = treeOf(cell.engine)?.build ?? currentBuild;
+    const m = run.machine;
+    if (run.engineHash !== board.engineHash || run.chrome?.version !== ref.chrome.version || run.chrome.cpuList !== values.cpus ||
+      JSON.stringify(run.chrome.flags) !== JSON.stringify(browserFlags(cell.width, cell.height, cell.mode === 'uncapped', cell.engine)) ||
+      m?.platform !== 'darwin' || m.linux) return false;
+    // Superseded attempts can still seed visual repeatability and the update floor, so pin their identity too.
+    if (!clean) return true;
+    if (m.limits !== null || !hasMacLoadTelemetry(m.idleGpuPercent, m.foreignCpu?.cores) ||
+      m.idleGpuPercent > CLEAN.idleGpu || m.foreignCpu.cores > CLEAN.foreignCores) return false;
+    if (isLoadScene(cell.scene)) {
+      return Number.isFinite(run.firstFrameMs) && run.firstFrameMs > 0 && run.load != null && run.heapAfterLoad != null;
+    }
+    const gpu = cell.engine !== 'null' && !isGlEngine(cell.engine);
+    const calibrationPresent = [run.calibrationStart, run.calibrationEnd].every(sample =>
+      Number.isFinite(calMedian(sample, 'cpuMs')) && calMedian(sample, 'cpuMs') > 0 &&
+      (!gpu || Number.isFinite(calMedian(sample, 'gpuMs')) && calMedian(sample, 'gpuMs') > 0));
+    return calibrationPresent && completeFrameMetrics(run, gpu, (cell as RunSpec).heap, Boolean((cell as RunSpec).censusEnabled));
+  }
+
   // Strict: refuse to start on a machine that is not quiet, and take the quiet calibration reference.
   const best: Best = newBest();
   const server = await startBenchServer();
   let referenceSmMHz: SmClocks | undefined;
+  let resume: Awaited<ReturnType<NonNullable<typeof checkpoint>['begin']>> | undefined;
   try {
     let referenceDeadline = 0;
     const note = (message: string): void => console.log(`bench: ${message}`);
     const gpu = runGpu = await gpuAdapter(server.port, values.strict ? async () => {
       referenceDeadline = performance.now() + quietWait * 1000;
-      const m = await waitForQuiet(quietWait, 3, note);
+      const m = await waitForQuiet(quietWait, 3, note, values['stop-file'] ? checkStop : undefined);
       console.log(`bench: strict mode: quiet (other processes ${m.foreignCores} cores, GPU ${m.idleGpu ?? '?'} % busy)`);
     } : undefined);
     if (!gpu) console.log('bench: no WebGPU adapter: only WebGL engines can run');
@@ -1624,9 +1613,27 @@ async function main(): Promise<void> {
     if (values.strict) {
       const ref = await collectQuietReference(() => referenceCalibration(server.port), referenceDeadline, async (reason, remaining) => {
         note(`${reason}. Discarded before the first measured launch.`);
-        await waitForQuiet(remaining, 3, note);
+        await waitForQuiet(remaining, 3, note, values['stop-file'] ? checkStop : undefined);
       });
+      checkStop();
       best.cpu = ref.best.cpu; best.gpu = ref.best.gpu; referenceSmMHz = ref.smMHz;
+      if (checkpoint) {
+        if (!ref.chrome || !ref.machine || !gpu) throw new Error('Missing checkpoint calibration metadata');
+        resume = await checkpoint.begin({ cpu: best.cpu, gpu: best.gpu, chrome: ref.chrome, machine: ref.machine, adapter: gpu },
+          checkpointLaunch, CLEAN);
+        best.cpu = resume.anchor.cpu; best.gpu = resume.anchor.gpu;
+        for (const group of resume.groups) for (const run of group) {
+          if (run.ok) updateBest(best, run, false);
+          if (run.ok && run.mode && run.engine !== 'null' && Array.isArray(run.shot?.thumb)) {
+            const key = `${run.engine}|${run.scene}|${run.width}x${run.height}`;
+            if (!referenceThumbs.has(key)) referenceThumbs.set(key, run.shot.thumb);
+          }
+          runs.push(run);
+        }
+        await writeRawRuns();
+        await checkCheckpointPrefix();
+        console.log(`bench: reused ${resume.groups.length}/${plan.length} complete checkpoint groups`);
+      }
       console.log(`bench: quiet reference: CPU ${round(best.cpu, 3)} ms, GPU ${round(best.gpu, 3)} ms`);
     }
   } catch (error) {
@@ -1634,12 +1641,8 @@ async function main(): Promise<void> {
     throw error;
   }
   const requeueBudget = Number(values.requeue);
-  let perRep = 0;
-  for (const scene of frameScenes) for (const [ri] of frameResolutions(scene).entries()) {
-    perRep += selectedFrames(scene).length * (values['capped-only'] || values['uncapped-only'] ? 1 : ri > 0 && !everyResolution ? 1 : 2);
-  }
-  let total = reps * perRep + loadReps * loadEngines.length * loadScenes.length * loadResolutions.length;
-  let done = 0;
+  let total = plan.reduce((count, group) => count + group.cells.length, 0);
+  let done = resume ? runs.filter(run => !run.superseded).length : 0;
   const log = (r: Run): void => {
     done++;
     const gpuBusy = get(r, 'gpu.busy.p50');
@@ -1681,8 +1684,7 @@ async function main(): Promise<void> {
       if (values.strict) {
         // Strict: never keep a dirty figure. Wait for quiet, then measure the cell again.
         if (tries >= requeueBudget + 1) throw new StopRun(`--strict: ${label} stayed dirty in ${tries + 1} launches: ${dirty.join('; ')}`);
-        await waitForQuiet(quietWait, 5, note);
-        r.superseded = true;
+        await waitForDirtyRetry(r, quietWait, note, values['stop-file']);
         total++;
         continue;
       }
@@ -1695,54 +1697,68 @@ async function main(): Promise<void> {
     note => runCell(spec, server.port, frames, retries, note, referenceSmMHz),
     mayRequeue ? r => { requeue.push(r); } : undefined,
   );
-  try {
-    for (let rep = 0; rep < reps; rep++) {
-      for (const scene of frameScenes) {
-        const rows = selectedFrames(scene);
-        // Rotate the engine order every repetition so no engine always runs first or last.
-        const order = rows.map((_, i) => rows[(i + rep) % rows.length]);
-        for (const [ri, res] of frameResolutions(scene).entries()) {
-          // The macOS gate collects capped and uncapped launches at both resolutions, including variants.
-          const modes: ('capped' | 'uncapped')[] = values['capped-only'] ? ['capped'] : values['uncapped-only'] || (ri > 0 && !everyResolution) ? ['uncapped'] : ['capped', 'uncapped'];
-          for (const mode of modes) {
-            for (const engine of order) {
-              const shotFile = rep === 0 && (mode === 'capped' || ri > 0) ? join(shotsDir, `${scene}-${res.width}x${res.height}-${engine}.png`.replace(/[:=&]/g, '_')) : null;
-              const heap = mode === 'capped' && !values['no-heap'] && (ri === 0 || everyResolution || fullGate === true);
-              const censusEnabled = values.census || (mode === 'capped' && gateCensus);
-              const spec: RunSpec = { engine, scene, width: res.width, height: res.height, mode, rep, heap, censusEnabled, shotFile };
-              await measure(spec);
-            }
-          }
-        }
+  const savedGroups = resume?.groups.length ?? 0;
+  let groupIndex = 0;
+  async function checkCheckpointPrefix(): Promise<void> {
+    if (!resume) return;
+    for (const [index, group] of resume.groups.entries()) {
+      for (const run of group) {
+        if (run.superseded) continue;
+        const dirty = dirtyReasons(run, best, true, true);
+        if (!dirty.length) continue;
+        run.dirty = dirty;
+        await resume.truncate(index);
+        await writeRawRuns();
+        throw new StopRun(`Benchmark checkpoint group ${index + 1} failed revalidation: ${dirty.join('; ')}`);
       }
-      // Dirty cells of this repetition run once more at its end (--requeue): the clean result replaces the dirty one.
+    }
+  }
+  async function finishGroup(index: number, from: number): Promise<void> {
+    if (!resume) return;
+    await checkCheckpointPrefix();
+    const group = runs.slice(from);
+    for (const run of group) if (run.ok && !run.superseded) run.dirty = dirtyReasons(run, best, true, true);
+    if (!await resume.commit(index, group)) {
+      throw new StopRun(`Benchmark checkpoint group ${index + 1} is incomplete or ineligible; the preceding groups were retained`);
+    }
+  }
+  function checkStop(): void {
+    if (values['stop-file'] && existsSync(values['stop-file'])) throw new StopRun('Stopped at a benchmark repetition boundary');
+  }
+  try {
+    for (const group of frameGroups) {
+      const index = groupIndex++;
+      if (index < savedGroups) continue;
+      checkStop();
+      const from = runs.length;
+      for (const spec of group.cells) await measure(spec);
+      // Dirty cells of this repetition run once more at its end (--requeue).
       const again = requeue.splice(0);
       for (const old of again) {
         console.log(`bench:   re-running dirty ${old.engine} ${old.scene} ${old.width}x${old.height} ${old.mode} rep ${old.rep}`);
         const r = await measure({ engine: old.engine, scene: old.scene, width: old.width, height: old.height, mode: old.mode, rep: old.rep, heap: old.heap === true || typeof old.heap === 'object', censusEnabled: old.censusEnabled, shotFile: null }, false);
         if (r.ok && !(r.dirty as string[]).length) old.superseded = true;
       }
+      await finishGroup(index, from);
     }
-    if (doLoad) {
-      for (let rep = 0; rep < loadReps; rep++) {
-        const order = loadEngines.map((_, i) => loadEngines[(i + rep) % loadEngines.length]);
-        const again: { old: Run; label: string; launch: () => Promise<Run> }[] = [];
-        for (const [scene, cells] of loadCells) for (const { width, height } of loadResolutions) {
-          for (const engine of order) {
-            const label = `${engine} ${scene} ${width}x${height} rep ${rep}`;
-            const launch = (suffix = ''): Promise<Run> => {
-              const shotFile = join(shotsDir, `${scene}-${width}x${height}-${engine}-rep${rep}${suffix}.png`.replace(/[:=&]/g, '_'));
-              return runLoadCell({ ...cells.get(engine)!, scene, engine, rep, width, height, shotFile }, server.port, retries, referenceSmMHz);
-            };
-            await measureLaunch(label, () => launch(), old => { again.push({ old, label, launch: () => launch('-retry') }); });
-          }
-        }
-        for (const { old, label, launch } of again) {
-          console.log(`bench:   re-running dirty ${label}`);
-          const r = await measureLaunch(label, launch);
-          if (r.ok && !isDirty(r)) old.superseded = true;
-        }
+    for (const group of coldGroups) {
+      const index = groupIndex++;
+      if (index < savedGroups) continue;
+      checkStop();
+      const from = runs.length;
+      const again: { old: Run; label: string; launch: () => Promise<Run> }[] = [];
+      for (const cell of group.cells) {
+        const label = `${cell.engine} ${cell.scene} ${cell.width}x${cell.height} rep ${cell.rep}`;
+        const launch = (retry = false): Promise<Run> => runLoadCell(retry ?
+          { ...cell, shotFile: cell.shotFile.replace(/\.png$/, '-retry.png') } : cell, server.port, retries, referenceSmMHz);
+        await measureLaunch(label, () => launch(), old => { again.push({ old, label, launch: () => launch(true) }); });
       }
+      for (const { old, label, launch } of again) {
+        console.log(`bench:   re-running dirty ${label}`);
+        const r = await measureLaunch(label, launch);
+        if (r.ok && !isDirty(r)) old.superseded = true;
+      }
+      await finishGroup(index, from);
     }
   } finally {
     await server.close();
@@ -1755,7 +1771,7 @@ async function main(): Promise<void> {
   if (suite === 'all') await physics();
 }
 
-function assessLaunches(runs: Run[], quietCalibration?: Pick<Best, 'cpu' | 'gpu'>, requireStrict = false): Best {
+function assessLaunches(runs: Run[], quietCalibration?: Pick<Best, 'cpu' | 'gpu'>, requireStrict = false, macGate = false): Best {
   const best: Best = { ...newBest(), ...quietCalibration };
   for (const r of runs) if (r.ok && !isLoadScene(r.scene)) updateBest(best, r, !quietCalibration);
   for (const r of runs) {
@@ -1765,15 +1781,15 @@ function assessLaunches(runs: Run[], quietCalibration?: Pick<Best, 'cpu' | 'gpu'
       && (ref.gpu === null || (Number.isFinite(ref.gpu) && ref.gpu > 0)))) {
       throw new StopRun(`--strict: missing quiet calibration in ${r.source} for ${r.engine} ${r.scene}`);
     }
-    if (r.ok && (r.calibrationStart || r.machine)) {
-      r.dirty = dirtyReasons(r, ref ? { cpu: ref.cpu, gpu: ref.gpu ?? Infinity, update: best.update } : best);
+    if (r.ok && (ref || r.calibrationStart || r.machine)) {
+      r.dirty = dirtyReasons(r, ref ? { cpu: ref.cpu, gpu: ref.gpu ?? Infinity, update: best.update } : best, Boolean(ref), macGate);
     }
   }
   return best;
 }
 
 async function writeReport(name: string, runs: Run[], extra: { quick: boolean; reps: number; sources: string[]; quietCalibration?: Pick<Best, 'cpu' | 'gpu'>; strictMerge?: boolean; gate?: GateOptions }): Promise<void> {
-  const best = assessLaunches(runs, extra.quietCalibration, extra.strictMerge);
+  const best = assessLaunches(runs, extra.quietCalibration, extra.strictMerge, extra.gate?.platform === 'darwin');
   const resultsDir = runDirectory(BENCH, name, 'render');
   await mkdir(resultsDir, { recursive: true });
   const referenceEngine = runs.some(run => run.engine === 'zorza') ? 'zorza' : runs.find(run => run.engineTree)?.engine ?? 'zorza';
@@ -1869,7 +1885,7 @@ async function performanceReport(options: GateOptions, name: string, resultsDir:
       .map(run => ({ ...run, source: options.rerun }))
     : [];
   if (options.strict && reruns.length) {
-    assessLaunches(reruns, undefined, true);
+    assessLaunches(reruns, undefined, true, options.platform === 'darwin');
     invalidLaunches ||= reruns.some(r => !r.superseded && (!r.ok || isDirty(r)));
   }
   const report = options.mode === 'release' ? evaluateReleaseGate(sourceRuns, margins, options.platform, reruns)

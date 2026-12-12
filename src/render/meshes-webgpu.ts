@@ -4,15 +4,13 @@
 
 import type { GpuMemory } from '../gpu/resources.ts';
 import { createBufferWithData } from '../gpu/resources-webgpu.ts';
-import type { MeshDesc } from './content-types.ts';
+import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { buildMeshArena, type MeshArena } from './meshes.ts';
 
 /**
  * Uploads an arena on WebGPU. `skip[i] = 1` keeps mesh i out of the GPU buffers (its geometry rows still exist
  * for bookkeeping). `twins[i] = 1` gives mesh i stretch and mirror twin rows (MeshArena.twinGeometry).
- */
-/**
- * The arena on the GPU. `editable` (SceneOptions.editable) gives its buffers COPY_DST, so that scene edits write meshes
+ * `editable` (SceneOptions.editable) gives its buffers COPY_DST, so that scene edits write meshes
  * into their free ranges (RFC 22): they are page 0 of the arena's pages (arena-pages.ts).
  */
 export function createMeshArena(

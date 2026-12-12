@@ -56,6 +56,30 @@ test('incline: a box slides only above atan(μ)', () => {
   }
 });
 
+test('an explicit friction rule takes precedence over an implicit default', () => {
+  for (const [boxRule, slides] of [[undefined, true], ['geometric', false]] as const) {
+    const w = new World();
+    const angle = 5 * Math.PI / 180, q = axisAngle(0, 0, 1, angle);
+    w.createBody({ type: 'static', shape: S.boxShape(20, 1, 4), rotation: q, friction: 0.02, frictionCombine: 'min' });
+    const x = -0.75 * Math.sin(angle), y = 0.75 * Math.cos(angle) + 0.001;
+    const b = w.createBody({ shape: S.boxShape(0.5, 0.5, 0.5), position: [x, y, 0], rotation: q, frictionCombine: boxRule });
+    run(w, 120);
+    const travel = x - pos(w, b)[0];
+    assert.equal(travel > 0.3, slides, `travelled ${travel} m with box rule ${boxRule}`);
+  }
+});
+
+test('an explicit restitution rule takes precedence over an implicit default', () => {
+  for (const [ballRule, bounces] of [[undefined, false], ['max', true]] as const) {
+    const w = new World();
+    w.createBody({ type: 'static', shape: S.boxShape(20, 1, 20), position: [0, -0.5, 0], restitutionCombine: 'min' });
+    const b = w.createBody({ shape: S.sphereShape(0.1), position: [0, 1, 0], restitution: 0.9, restitutionCombine: ballRule });
+    let rise = 0;
+    run(w, 120, () => { rise = Math.max(rise, w.bodies.vel[6 * slot(w, b) + 1]); });
+    assert.equal(rise > 0.5, bounces, `upward speed ${rise} m/s with ball rule ${ballRule}`);
+  }
+});
+
 test('collision conserves linear and angular momentum', () => {
   const w = new World({ gravity: [0, 0, 0], enableSleep: false });
   const a = w.createBody({ shape: S.sphereShape(0.1), position: [-1, 0, 0], linearVelocity: [3, 0, 0], density: 1000, friction: 0.4 });

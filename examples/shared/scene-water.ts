@@ -16,7 +16,7 @@
 //   static=1      the same materials without animatedUv, placed statically at the transforms of time `at`
 //   tile=0        no tiling (uvScaleOffset absent): with track=still and static=1 at=0 every placement is the identity
 
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { MaterialDesc, Scene } from '../../src/engine.ts';
 import * as uvAffine from '../../src/core/math/uv-affine.ts';
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';

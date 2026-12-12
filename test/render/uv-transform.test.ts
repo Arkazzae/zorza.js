@@ -10,7 +10,7 @@ import { runInNewContext } from 'node:vm';
 import * as uvAffine from '../../src/core/math/uv-affine.ts';
 import { affineOfTransform, bakeFor, placeMaterialUv, slotRefs, type UvSlot } from '../../src/asset/texture-transform.ts';
 import type { TocMaterial, TocTextureRef, TocTextureTransform } from '../../src/asset/pack-format.ts';
-import type { MaterialDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import {
   createDynamicSet, despawnDynamic, prepareDynamic, rewriteDynamic, setDynamicTint, setDynamicUvTransform, spawnDynamic,

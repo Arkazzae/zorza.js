@@ -23,7 +23,7 @@
 import { box, sphere } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { check, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 
 const RW = 1024, RH = 192, SW = 320, SH = 240, FRAMES = 3;

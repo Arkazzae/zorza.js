@@ -1,7 +1,11 @@
 // PNG without dependencies, for the benchmark driver: it reads Chrome screenshots, writes difference images
 // and encodes the textures of the load benchmark.
 // Only what those two need: 8-bit RGB and RGBA, non-interlaced, in; 8-bit RGB or RGBA out.
-import { crc32, deflateSync, inflateSync } from 'node:zlib';
+import * as zlib from 'node:zlib';
+import { crc32 as portableCrc32 } from '../../src/asset/pack-format.ts';
+
+// The installed packer also uses this encoder on Node releases without native CRC-32.
+const { deflateSync, inflateSync, crc32 = portableCrc32 } = zlib;
 
 export interface Rgb8 {
   width: number;
@@ -50,13 +54,21 @@ function chunk(name: string, data: Uint8Array): Buffer {
   return out;
 }
 
-/** Use the Up filter for the load benchmark's smooth textures. */
-export function encodePng(image: Rgb8 | { width: number; height: number; rgba: Uint8Array }, filter: 'none' | 'up' = 'none'): Buffer {
+function paeth(left: number, above: number, diagonal: number): number {
+  const predicted = left + above - diagonal;
+  const dl = Math.abs(predicted - left), da = Math.abs(predicted - above), dd = Math.abs(predicted - diagonal);
+  return dl <= da && dl <= dd ? left : da <= dd ? above : diagonal;
+}
+
+/** Adaptive chooses the standard filter with the smallest signed residual sum for each row. */
+export function encodePng(image: Rgb8 | { width: number; height: number; rgba: Uint8Array } | { width: number; height: number; gray: Uint8Array }, filter: 'none' | 'up' | 'adaptive' = 'none', level = -1): Buffer {
   const { width, height } = image;
-  const pixels = 'rgba' in image ? image.rgba : image.rgb;
-  const stride = width * ('rgba' in image ? 4 : 3);
+  const pixels = 'gray' in image ? image.gray : 'rgba' in image ? image.rgba : image.rgb;
+  const bpp = 'gray' in image ? 1 : 'rgba' in image ? 4 : 3;
+  const stride = width * bpp;
   if (pixels.length !== stride * height) throw new Error(`png: ${pixels.length} bytes for ${width}x${height}`);
   const raw = new Uint8Array((stride + 1) * height);
+  const row = new Uint8Array(stride);
   for (let y = 0; y < height; y++) {
     const start = y * stride;
     const offset = y * (stride + 1);
@@ -64,15 +76,35 @@ export function encodePng(image: Rgb8 | { width: number; height: number; rgba: U
     if (filter === 'up') {
       raw[offset] = 2;
       if (y > 0) for (let x = 0; x < stride; x++) raw[offset + 1 + x] -= pixels[start - stride + x];
+    } else if (filter === 'adaptive') {
+      let lowest = Infinity;
+      for (let kind = 0; kind < 5; kind++) {
+        let score = 0;
+        for (let x = 0; x < stride; x++) {
+          const left = x >= bpp ? pixels[start + x - bpp] : 0;
+          const above = y > 0 ? pixels[start + x - stride] : 0;
+          const diagonal = y > 0 && x >= bpp ? pixels[start + x - stride - bpp] : 0;
+          const prediction = kind === 0 ? 0 : kind === 1 ? left : kind === 2 ? above
+            : kind === 3 ? (left + above) >> 1 : paeth(left, above, diagonal);
+          const residual = (pixels[start + x] - prediction) & 255;
+          row[x] = residual;
+          score += Math.min(residual, 256 - residual);
+        }
+        if (score < lowest) {
+          lowest = score;
+          raw[offset] = kind;
+          raw.set(row, offset + 1);
+        }
+      }
     }
   }
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
   header[8] = 8; // bit depth
-  header[9] = 'rgba' in image ? 6 : 2;
+  header[9] = 'gray' in image ? 0 : 'rgba' in image ? 6 : 2;
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', new Uint8Array(0)),
+    chunk('IHDR', header), chunk('IDAT', deflateSync(raw, { level })), chunk('IEND', new Uint8Array(0)),
   ]);
 }

@@ -1,7 +1,7 @@
 // A patterned opaque background makes the difference between tint and volume refraction apparent.
 // The animated transmission and thickness slots share one image and move in different directions.
 import type { Scene } from '../../src/engine.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, srgb, type DemoScene } from './content.ts';
 import { builder, finish, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille } from './texture-gen.ts';

@@ -15,7 +15,7 @@
 //               never towards the fog colour
 // URL: fog=1 builds it with the viewer's fog (density 0.03).
 
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { builder, capsule, finish, plane, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, type Pixel } from './texture-gen.ts';

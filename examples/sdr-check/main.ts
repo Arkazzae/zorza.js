@@ -16,7 +16,7 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type SceneContent } from '../../src/engine.ts';
 import { toneMapperId } from '../../src/render/post-settings.ts';
 import { sceneToDisplay } from '../../src/render/post-tonemap.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { check, diffImages, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
 const W = 320, H = 240, FRAMES = 3;

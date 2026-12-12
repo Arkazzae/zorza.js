@@ -7,10 +7,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { F_FOG, FrameFogStruct, FrameStruct } from '../../src/render/frame-uniforms.ts';
 import { FEATURE_ADDITIVE, FEATURE_DISPLAY_COLOR, FEATURE_FOG, UNLIT } from '../../src/render/materials.ts';
-import { FLAG_BLOOM, FLAG_DISPLAY_COLOR, POST_FLOATS, PostStruct } from '../../src/render/post-settings.ts';
+import { FLAG_BLOOM, FLAG_DISPLAY_COLOR, POST_FLOATS, PostStruct, toneMapperId } from '../../src/render/post-settings.ts';
+import { sceneToDisplay } from '../../src/render/post-tonemap.ts';
 import { f32Index } from '../../src/render/struct-layout.ts';
 import { forwardKey, optionsOf } from '../../src/render/gl/programs.ts';
 import { forwardFragmentGlsl, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
@@ -104,6 +105,22 @@ test('webgl2 display-space fog: display RGB in the forward and line programs, th
     const flags = new Uint32Array(post.buffer)[P_MODE + 1];
     assert.equal(flags & FLAG_DISPLAY_COLOR, FLAG_DISPLAY_COLOR);
     assert.equal(flags & FLAG_BLOOM, 0, 'bloom needs scene-linear colour');
+    function assertClear(now: number): void {
+      fake.calls.length = 0;
+      engine.frame(scene, camera, now);
+      const upload = fake.named('clearBufferfv').find(c => c[1] === fake.gl.COLOR)![3];
+      const rgb = scene.clearColor;
+      const expected = sceneToDisplay(new Float64Array(3), toneMapperId(engine.post.toneMapper), scene.exposure, rgb[0], rgb[1], rgb[2]);
+      assert.deepEqual(upload, Float32Array.of(expected[0], expected[1], expected[2], 1));
+    }
+    assertClear(16);
+    scene.exposure = 1.5;
+    assertClear(32);
+    engine.post.toneMapper = 'aces';
+    assertClear(48);
+    scene.clearColor.set([0.1, 0.2, 0.3]);
+    assertClear(64);
+    assertClear(80);
     scene.destroy();
     engine.destroy();
     assert.deepEqual(fake.misuse, []);

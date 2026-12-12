@@ -1,0 +1,321 @@
+import { FRAME_WGSL } from '../src/render/frame-uniforms.ts';
+import { LIGHTS_WGSL } from '../src/render/lights.ts';
+import { CompositeStruct, HistoryStruct, VolumeStruct } from '../src/render/volume-layout.ts';
+import shadowSample from './shadow-sample.wgsl.ts';
+
+// Beer-Lambert transport in steps that follow the grid texels a ray crosses. Distances along the normalised world
+// ray are in metres even after transforming the ray into the density box.
+export function volumeMarchWgsl(multisampled: boolean, shadows = false, localLights = false, coverage = false): string {
+  const opaque = multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d';
+  const lighting = shadows || localLights ? FRAME_WGSL + LIGHTS_WGSL + '@group(0) @binding(7) var<uniform> frame: Frame;\n' : '';
+  const cascadeCode = shadows ? /* wgsl */ `
+@group(0) @binding(8) var shadowAtlas: texture_depth_2d_array;
+@group(0) @binding(9) var shadowSampler: sampler_comparison;
+` + shadowSample : '';
+  const updateShadow = shadows ? /* wgsl */ `
+    if (volume.sunColor.w > 0.0 && i % shadowInterval == 0u) {
+      let depth = volume.march.w + t * dot(rayDirection, volume.cameraForward.xyz);
+      let view = u32(volume.sunColor.w) - 1u;
+      sceneShadow = cascadeShadow(view, worldPoint, volume.sunDirection.xyz, volume.sunDirection.xyz, depth);
+    }
+` : '';
+  const localCode = localLights ? /* wgsl */ `
+@group(0) @binding(10) var<storage, read> localLightRecords: array<Light>;
+@group(0) @binding(11) var<storage, read> clusterGrid: array<vec2u>;
+@group(0) @binding(12) var<storage, read> clusterLights: array<u32>;
+
+fn localRange(pixel: vec2f, depth: f32) -> vec2u {
+  if (frame.clusterDims.w == 0u) { return vec2u(0u, frame.counts.x); }
+  let dims = frame.clusterDims.xyz;
+  let tile = min(vec2u(pixel * vec2f(dims.xy) * frame.viewport.zw), dims.xy - 1u);
+  let slice = u32(clamp(floor(log2(depth) * frame.clusterDepth.y + frame.clusterDepth.z), 0.0, f32(dims.z - 1u)));
+  return clusterGrid[(slice * dims.y + tile.y) * dims.x + tile.x];
+}
+
+fn volumeLocalLights(world: vec3f, viewRay: vec3f, pixel: vec2f, depth: f32, g: f32) -> vec3f {
+  let range = localRange(pixel, depth);
+  var sum = vec3f(0.0);
+  for (var i = 0u; i < range.y; i++) {
+    var index = range.x + i;
+    if (frame.clusterDims.w != 0u) { index = clusterLights[index]; }
+    let light = localLightRecords[index];
+    let delta = light.posRange.xyz - world;
+    let d2 = max(dot(delta, delta), 1e-4);
+    let r2 = light.posRange.w * light.posRange.w;
+    if (d2 >= r2) { continue; }
+    let L = delta * inverseSqrt(d2);
+    let spot = clamp(dot(-L, light.dir.xyz) * light.dir.w + light.color.w, 0.0, 1.0);
+    if (spot <= 0.0) { continue; }
+    let attenuation = 1.0 - (d2 / r2) * (d2 / r2);
+    let phase = (1.0 - g * g) * 0.0795774715 / pow(max(1e-6, 1.0 + g * g - 2.0 * g * dot(viewRay, L)), 1.5);
+    let layer = frame.layers[light.info.y >> 2u][light.info.y & 3u];
+    sum += light.color.rgb * (phase * attenuation * attenuation * spot * spot * layer / d2);
+  }
+  return sum;
+}
+` : '';
+  const updateLocal = localLights ? /* wgsl */ `
+    if (i % lightInterval == 0u) {
+      let depth = volume.march.w + t * dot(rayDirection, volume.cameraForward.xyz);
+      local = volumeLocalLights(worldPoint, rayDirection, vec2f(fullPixel) + 0.5, depth, g);
+    }
+` : '';
+  return /* wgsl */ `
+${lighting}${cascadeCode}${localCode}
+${VolumeStruct.wgsl}
+@group(0) @binding(0) var<uniform> volume: Volume;
+@group(0) @binding(1) var density: texture_3d<f32>;
+@group(0) @binding(2) var linearClamp: sampler;
+@group(0) @binding(3) var opaqueDepth: ${opaque};
+@group(0) @binding(4) var ambientCube: texture_cube<f32>;
+@group(0) @binding(5) var detailDensity: texture_3d<f32>;
+@group(0) @binding(6) var detailSampler: sampler;
+
+@vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  let x = f32((i << 1) & 2u);
+  let y = f32(i & 2u);
+  return vec4f(2.0 * x - 1.0, 1.0 - 2.0 * y, 0.0, 1.0);
+}
+
+// The first sample's depth, as the composite reads it (and as WebGL 2 reads the one sample its depth blit keeps).
+fn sceneDepth(pixel: vec2i) -> f32 {
+  return textureLoad(opaqueDepth, pixel, 0);
+}
+fn unproject(uv: vec2f, depth: f32) -> vec3f {
+  let p = volume.inverseViewProjection * vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), depth, 1.0);
+  return p.xyz / p.w;
+}
+
+// Slab clipping with an explicit parallel-axis test. The box spans [-1, 1].
+fn interval(origin: vec3f, direction: vec3f) -> vec2f {
+  var bounds = vec2f(-1.0e30, 1.0e30);
+  for (var axis = 0; axis < 3; axis++) {
+    let v = direction[axis];
+    let p = origin[axis];
+    if (abs(v) < 1e-12) {
+      if (abs(p) > 1.0) { return vec2f(1.0, -1.0); }
+    } else {
+      let a = (-1.0 - p) / v;
+      let b = (1.0 - p) / v;
+      bounds = vec2f(max(bounds.x, min(a, b)), min(bounds.y, max(a, b)));
+    }
+  }
+  return bounds;
+}
+
+fn sampleDensity(p: vec3f, world: vec3f) -> f32 {
+  var d = textureSampleLevel(density, linearClamp, p * 0.5 + 0.5, 0.0).r;
+  if (volume.detail.w > 0.0) {
+    d *= textureSampleLevel(detailDensity, detailSampler, world * volume.detail.w + volume.detail.xyz, 0.0).r;
+  }
+  return d;
+}
+
+fn sunTransmission(p: vec3f, direction: vec3f, world: vec3f) -> f32 {
+  let count = u32(volume.march.y);
+  if (count == 0u) { return 1.0; }
+  let ds = max(0.0, interval(p, direction).y) / f32(count);
+  var sum = 0.0;
+  for (var j = 0u; j < count; j++) {
+    let t = ds * (f32(j) + 0.5);
+    sum += sampleDensity(p + direction * t, world + volume.sunDirection.xyz * t);
+  }
+  return exp(-sum * ds * volume.scattering.w);
+}
+
+struct Result {
+  @location(0) color: vec4f,
+  // Device depth, entry and exit metres along the view ray, populated flag.
+  @location(1) depth: vec4f,
+  ${coverage ? '@location(2) total: vec4f, @location(3) interval: vec4f,' : ''}
+}
+
+@fragment fn march(@builtin(position) pixel: vec4f) -> Result {
+  let uv = pixel.xy / volume.size.zw;
+  let fullPixel = vec2i(uv * volume.size.xy);
+  let stopDepth = sceneDepth(fullPixel);
+  let origin = unproject(uv, 1.0);
+  let rayDirection = normalize(unproject(uv, 0.5) - origin);
+  let boxOrigin = (volume.worldToBox * vec4f(origin, 1.0)).xyz;
+  let boxDirection = (volume.worldToBox * vec4f(rayDirection, 0.0)).xyz;
+  let hit = interval(boxOrigin, boxDirection);
+  let entry = max(0.0, hit.x);
+  var exit = hit.y;
+  if (stopDepth > 0.0) {
+    exit = min(exit, dot(unproject(uv, stopDepth) - origin, rayDirection));
+  }
+  if (exit <= entry) {
+    return Result(vec4f(0.0), vec4f(stopDepth, 0.0, 0.0, 0.0)${coverage ? ", vec4f(0.0), vec4f(-65504.0, 0.0, 0.0, 0.0)" : ""});
+  }
+  // The tier's count marches the grid's diagonal: a ray crossing fewer texels takes proportionally fewer steps. Its
+  // chord through the box, not the part an opaque surface leaves, so the count does not change across a silhouette.
+  var count = u32(volume.march.x);
+  if (volume.chord.w > 0.0) {
+    count = u32(clamp(ceil(length(boxDirection * volume.chord.xyz) * (hit.y - entry)), volume.chord.w, volume.march.x));
+  }
+  let ds = (exit - entry) / f32(count);
+  let dither = fract(52.9829189 * fract(dot(pixel.xy, vec2f(0.06711056, 0.00583715)) + volume.march.z));
+  var scatter = vec3f(0.0);
+  var transmittance = 1.0;
+  // With constant emission-to-extinction ratio, Beer–Lambert contributions telescope.
+  // Retain the same jittered samples and opacity cutoff as the general transport loop.
+  // Small nonzero extinction keeps the general loop’s near-transparent step approximation.
+  if (all(volume.scattering.xyz == vec3f(0.0)) && volume.fog.w == 0.0
+      && (volume.scattering.w == 0.0 || volume.scattering.w >= 0.01)) {
+    var densityDistance = 0.0;
+    for (var i = 0u; i < count; i++) {
+      let t = entry + ds * (f32(i) + dither);
+      densityDistance += sampleDensity(boxOrigin + boxDirection * t, origin + rayDirection * t) * ds;
+      if (densityDistance * volume.scattering.w > 6.907755) { break; }
+    }
+    transmittance = exp(-densityDistance * volume.scattering.w);
+    if (volume.scattering.w > 0.0) {
+      scatter = volume.emission.xyz * ((1.0 - transmittance) / volume.scattering.w);
+    } else {
+      scatter = volume.emission.xyz * densityDistance;
+    }
+  } else {
+    let g = volume.emission.w;
+    let mu = dot(rayDirection, volume.sunDirection.xyz);
+    let phase = (1.0 - g * g) * 0.0795774715 / pow(max(1e-6, 1.0 + g * g - 2.0 * g * mu), 1.5);
+    let sun = volume.sunColor.xyz * phase;
+    let sunBox = (volume.worldToBox * vec4f(volume.sunDirection.xyz, 0.0)).xyz;
+    var ambient = vec3f(0.0);
+    if (volume.ambient.w > 0.0) { ambient = textureSampleLevel(ambientCube, linearClamp, -rayDirection, 0.0).rgb; }
+    ${shadows ? 'var sceneShadow = 1.0; let shadowInterval = max(1u, count / 8u);' : ''}
+    ${localLights ? 'var local = vec3f(0.0); let lightInterval = max(1u, count / max(1u, u32(volume.march.y)));' : ''}
+    for (var i = 0u; i < count; i++) {
+      let t = entry + ds * (f32(i) + dither);
+      let boxPoint = boxOrigin + boxDirection * t;
+      let worldPoint = origin + rayDirection * t;
+      ${updateShadow}${updateLocal}
+      let densitySample = sampleDensity(boxPoint, worldPoint);
+      if (densitySample <= 0.0) { continue; }
+      let sigma = densitySample * volume.scattering.w;
+      let stepTransmittance = exp(-sigma * ds);
+      var illumination = ambient${localLights ? ' + local' : ''};
+      if (volume.sunDirection.w > 0.0) {
+        illumination += sun * sunTransmission(boxPoint, sunBox, worldPoint)${shadows ? " * sceneShadow" : ""};
+      }
+      let source = volume.scattering.xyz * illumination * sigma + volume.emission.xyz * densitySample;
+      var integral = ds;
+      if (sigma > 1e-5) { integral = (1.0 - stepTransmittance) / sigma; }
+      let viewDepth = volume.march.w + t * dot(rayDirection, volume.cameraForward.xyz);
+      let fogDepth = viewDepth * volume.fog.w;
+      let fogWeight = 1.0 - exp(-fogDepth * fogDepth);
+      scatter += transmittance * mix(source * integral, volume.fog.xyz * (1.0 - stepTransmittance), fogWeight);
+      transmittance *= stepTransmittance;
+      if (transmittance < 0.001) { break; }
+    }
+  }
+  let color = vec4f(scatter, 1.0 - transmittance);
+  // Metres along the ray to view depth: view depth = near + metres * scale. Never 0 here, so w also marks the texel
+  // as one whose ray meets the medium (the composite's fallback reads the entry's view depth from it).
+  let scale = dot(rayDirection, volume.cameraForward.xyz);
+  ${coverage ? `let nearest = -(volume.march.w + entry * scale);
+  let farthest = volume.march.w + exit * scale;` : ''}
+  return Result(color, vec4f(stopDepth, entry, exit, scale)${coverage ? ', color, vec4f(nearest, farthest, 0.0, 0.0)' : ''});
+}
+`;
+}
+
+export function volumeCompositeWgsl(multisampled: boolean, temporal = false): string {
+  const opaque = multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d';
+  const historyBlock = temporal ? /* wgsl */ `
+${HistoryStruct.wgsl}@group(0) @binding(4) var<uniform> history: History;
+@group(0) @binding(5) var lastVolume: texture_2d<f32>;
+@group(0) @binding(6) var historySampler: sampler;
+
+fn volumeWorld(uv: vec2f, d: f32) -> vec3f {
+  let p = history.inverse * vec4f(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y, d, 1.0);
+  return p.xyz / p.w;
+}
+
+fn stabilize(current: vec4f, pixel: vec2f, center: vec2i, high: vec2i) -> vec4f {
+  if (history.options.x == 0.0) { return current; }
+  let metadata = textureLoad(depths, center, 0);
+  if (metadata.w == 0.0) { return current; }
+  let uv = pixel / composite.size.xy;
+  let begin = volumeWorld(uv, 1.0);
+  let rayDirection = normalize(volumeWorld(uv, 0.5) - begin);
+  let world = begin + rayDirection * ((metadata.y + metadata.z) * 0.5);
+  let projected = history.previous * vec4f(world, 1.0);
+  if (projected.w <= 0.0) { return current; }
+  let lastUv = (projected.xy / projected.w) * vec2f(0.5, -0.5) + 0.5;
+  if (any(lastUv < vec2f(0.0)) || any(lastUv > vec2f(1.0))) { return current; }
+  var lo = current;
+  var hi = current;
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      let value = textureLoad(scattered, clamp(center + vec2i(x, y), vec2i(0), high), 0);
+      lo = min(lo, value);
+      hi = max(hi, value);
+    }
+  }
+  let extent = vec2f(textureDimensions(lastVolume));
+  let sampleUv = clamp(lastUv * composite.size.zw, vec2f(0.5), composite.size.zw - 0.5) / extent;
+  return mix(current, clamp(textureSampleLevel(lastVolume, historySampler, sampleUv, 0.0), lo, hi), 0.8);
+}
+` : '';
+  return /* wgsl */ `
+${CompositeStruct.wgsl}
+@group(0) @binding(0) var<uniform> composite: Composite;
+@group(0) @binding(1) var scattered: texture_2d<f32>;
+@group(0) @binding(2) var depths: texture_2d<f32>;
+@group(0) @binding(3) var opaqueDepth: ${opaque};
+${historyBlock}
+@vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  let x = f32((i << 1) & 2u);
+  let y = f32(i & 2u);
+  return vec4f(2.0 * x - 1.0, 1.0 - 2.0 * y, 0.0, 1.0);
+}
+
+// The first sample's depth (as the WebGL 2 composite reads the one sample its depth blit keeps): one fragment covers
+// every sample of the pixel, which the samples' nearest depth fits no better, and each further sample is a load.
+fn sceneDepth(pixel: vec2i) -> f32 {
+  return textureLoad(opaqueDepth, pixel, 0);
+}
+fn viewDepth(z: f32) -> f32 {
+  let p = composite.projectionDepth;
+  return (p.x - z * p.y) / max(p.z - z * p.w, 1e-6);
+}
+
+@fragment fn blend(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
+  let p = pixel.xy * composite.size.zw / composite.size.xy - 0.5;
+  let origin = vec2i(floor(p));
+  let fraction = fract(p);
+  let depth = viewDepth(sceneDepth(vec2i(pixel.xy)));
+  let high = vec2i(composite.size.zw) - 1;
+  var sum = vec4f(0.0);
+  var normalization = 0.0;
+  // A pixel no tap shares a surface with (an opaque feature thinner than the march spacing) takes the tap nearest it
+  // in depth: the depth weights alone would drop the medium in front of it. A pixel in front of that tap's entry
+  // into the medium has none in front of it.
+  var nearest = vec4f(0.0);
+  var nearestDistance = 1.0e30;
+  var nearestEntry = 0.0;
+  let near = viewDepth(1.0);
+  for (var y = 0; y < 2; y++) {
+    for (var x = 0; x < 2; x++) {
+      let coord = clamp(origin + vec2i(x, y), vec2i(0), high);
+      let metadata = textureLoad(depths, coord, 0);
+      let coarseDepth = viewDepth(metadata.r);
+      let distance = abs(coarseDepth - depth);
+      let rel = max(0.005 * min(depth, coarseDepth), 0.02);
+      let weight = (1.0 - abs(f32(x) - fraction.x)) * (1.0 - abs(f32(y) - fraction.y)) * exp(-distance / rel);
+      let tap = textureLoad(scattered, coord, 0);
+      sum += tap * weight;
+      normalization += weight;
+      if (distance < nearestDistance) {
+        nearest = tap;
+        nearestDistance = distance;
+        nearestEntry = near + metadata.g * metadata.w;
+      }
+    }
+  }
+  let fallback = select(nearest, vec4f(0.0), depth < nearestEntry);
+  let current = select(fallback, sum / max(normalization, 1e-5), normalization >= 1e-5);
+  return ${temporal ? 'stabilize(current, pixel.xy, clamp(vec2i(p + 0.5), vec2i(0), high), high)' : 'current'};
+}
+`;
+}

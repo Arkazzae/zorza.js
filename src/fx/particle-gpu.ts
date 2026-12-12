@@ -4,13 +4,14 @@
 // scope (src/gpu/resources.ts), so a frame creates nothing but the soft particles' depth bind group, the first frame
 // part A's depth exists and after a resize. The draw is encoded at the end of the main pass (forward-pass.ts LateDraws).
 
+import { checkSceneOpen } from '../render/backend.ts';
 import particlesWgsl, {
   PARTICLE_DEPTH_GROUP, PARTICLE_FRAGMENT_CONSTANTS, PARTICLE_GROUP, PARTICLE_RECORD_FLOATS, PARTICLE_VERTEX_CONSTANTS, ParticleFrameStruct,
 } from '../../shaders/particles.wgsl.ts';
 import { bindGroupLayout, beginLoad, endLoad, pipelineLayout, renderPipeline, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
 import { createBuffer } from '../gpu/resources.ts';
 import { createBufferWithData } from '../gpu/resources-webgpu.ts';
-import { layoutEntries } from '../render/bindings.ts';
+import { VOLUME_FADE_GROUP, layoutEntries } from '../render/bindings.ts';
 import { DEPTH_FORMAT } from '../render/forward-pipelines.ts';
 import type { Renderer, RenderScene } from '../render/renderer.ts';
 import type { Kind } from './particle-kinds.ts';
@@ -29,6 +30,7 @@ export interface KindGpu {
   readonly order: GPUBuffer | null;
   readonly group: GPUBindGroup;
   readonly pipeline: GPURenderPipeline;
+  readonly volumeFade: boolean;
   /** On tiers with scene depth, for a kind with `soft`: the pipeline that reads part A's depth. */
   readonly softPipeline: GPURenderPipeline | null;
 }
@@ -71,6 +73,7 @@ function constants(names: readonly string[], k: Kind): Record<string, number> {
  */
 export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: readonly Kind[]): Promise<ParticleGpu> {
   const device = r.device, cache = r.cache, mem = rs.mem;
+  checkSceneOpen(mem, 'particles');
   const displayColor = rs.fog?.space === 'srgb';
   beginLoad(cache);
   try {
@@ -80,16 +83,26 @@ export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: rea
     const anySoft = kinds.some(k => k.features.soft);
     const depthLayout = anySoft ? bindGroupLayout(cache, 'particles.depth', layoutEntries(PARTICLE_DEPTH_GROUP)) : null;
     const softLayout = depthLayout !== null ? pipelineLayout(cache, 'particles.soft', [r.forward.frameLayout, kindLayout, depthLayout]) : null;
+    const anyFade = rs.volumes?.fadeGroup !== undefined && kinds.some(k => k.volumeFade);
+    const fadeModule = anyFade ? shaderModule(cache, 'particles.volume-fade', r.forward.volumeText!.volumeParticleWgsl(particlesWgsl)) : null;
+    const fadeBind = anyFade ? bindGroupLayout(cache, 'forward.volume-fade', layoutEntries(VOLUME_FADE_GROUP)) : null;
+    const fadeLayout = fadeBind !== null ? pipelineLayout(cache, 'particles.volume-fade',
+      [r.forward.frameLayout, kindLayout, bindGroupLayout(cache, 'particles.empty', []), fadeBind]) : null;
+    const softFadeLayout = fadeBind !== null && depthLayout !== null ? pipelineLayout(cache, 'particles.soft.volume-fade',
+      [r.forward.frameLayout, kindLayout, depthLayout, fadeBind]) : null;
     const names: string[] = [];
     const pipeline = (k: Kind, soft: boolean): Promise<GPURenderPipeline> => {
-      const name = `particles${k.pipelineKey}${soft ? '.soft' : ''}.${rs.colorFormat}.x${r.knobs.msaa}${displayColor ? '.srgb' : ''}`;
+      const fade = anyFade && k.volumeFade;
+      const kindModule = fade ? fadeModule! : module;
+      const name = `particles${k.pipelineKey}${fade ? '.volume-fade' : ''}${soft ? '.soft' : ''}.${rs.colorFormat}.x${r.knobs.msaa}${displayColor ? '.srgb' : ''}`;
       names.push(name);
       return renderPipeline(cache, name, {
-        layout: soft ? softLayout! : layout,
-        vertex: { module, entryPoint: 'vs_particle', constants: constants(PARTICLE_VERTEX_CONSTANTS, k) },
+        layout: fade ? (soft ? softFadeLayout! : fadeLayout!) : soft ? softLayout! : layout,
+        vertex: { module: kindModule, entryPoint: 'vs_particle', constants: constants(PARTICLE_VERTEX_CONSTANTS, k) },
         fragment: {
-          module, entryPoint: soft ? 'fs_particle_soft' : 'fs_particle',
-          constants: { ...constants(PARTICLE_FRAGMENT_CONSTANTS, k), DISPLAY_COLOR: displayColor ? 1 : 0 },
+          module: kindModule, entryPoint: soft ? 'fs_particle_soft' : 'fs_particle',
+          constants: { ...constants(PARTICLE_FRAGMENT_CONSTANTS, k), DISPLAY_COLOR: displayColor ? 1 : 0,
+            ...(fade ? { VOLUME_DIVISOR: r.knobs.msaa === 1 ? 4 : 2 } : {}) },
           targets: [{ format: rs.colorFormat, blend: PREMULTIPLIED }],
         },
         // Four vertices per particle; billboards face the camera, so neither side is culled.
@@ -102,6 +115,7 @@ export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: rea
     compiling.catch(() => {}); // awaited below, after the compilation report
     await shaderChecks(cache);
     const pipelines = await compiling;
+    checkSceneOpen(mem, 'particles');
 
     const clock = createBuffer(device, mem, 'particles.clock', ParticleFrameStruct.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     const standIn = kinds.some(k => !k.features.sorted) ? createBuffer(device, mem, 'particles.order (none)', 16, GPUBufferUsage.STORAGE) : null;
@@ -125,7 +139,7 @@ export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: rea
           { binding: 5, resource: { buffer: order ?? standIn! } },
         ],
       });
-      return { records, params, order, group, pipeline: pipelines[i][0], softPipeline: pipelines[i][1] };
+      return { records, params, order, group, volumeFade: anyFade && k.volumeFade, pipeline: pipelines[i][0], softPipeline: pipelines[i][1] };
     });
     return {
       device, kinds: gpuKinds, clock, frameGroup: rs.frameBindGroup, depthLayout, depthGroup: null, depthView: null, pipelineNames: names,

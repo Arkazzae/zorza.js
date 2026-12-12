@@ -4,7 +4,7 @@ Technical contracts, measured baselines, and known limits for `src/physics/` and
 
 ## Physics (`src/physics/`, §12)
 
-A pure TypeScript 3D rigid-body engine (~10k lines, zero WASM, zero dependencies) that runs identically in browsers and Node.
+A pure TypeScript 3D rigid-body engine (~10k lines, zero WASM, zero dependencies) that runs in browsers and Node; [Determinism](#determinism-determinism) says what is verified about running identically in both.
 
 ### Simulation and solver
 
@@ -25,7 +25,11 @@ Unlike scene instances (FIFO), physics reuses free slots **LIFO** to keep iterat
 > [!IMPORTANT]
 > `tools/check-architecture.ts` enforces strict determinism on every file in `src/physics/` with zero exceptions: only `+ - * /`, `Math.sqrt`, and exact ECMA-262 Math operations are allowed (native trig functions, `**`, `Math.random`, `Date`, `performance`, and `crypto` are rejected).
 
-`src/physics/math.ts` supplies double-precision Taylor/Horner `sin`/`cos` (within 1 ULP on `±2π`, 2 ULP to 20k rad) and arithmetic `atan2`. `hash()` (32-bit FNV-1a), `snapshot()`, and `restore()` verified bit-identical between Node 26.11.1 and Chrome 158 across all 11 benchmark scenes. Piece P3 ([below](#toward-piles-that-come-to-rest-piece-p3)) has changed the step since, within these rules (`check-architecture`: 0 violations); its runs repeat bit for bit in Node and a snapshot taken mid-pour restores bit for bit (`test/physics/determinism.test.ts`), but the Node–Chrome comparison hasn't been rerun.
+`src/physics/math.ts` supplies double-precision Taylor/Horner `sin`/`cos` (within 1 ULP on `±2π`, 2 ULP to 20k rad) and arithmetic `atan2`. `test/physics/determinism.test.ts` checks repeated runs and a restore mid-pour in Node.
+
+On 12 December 2026 Linux replays on h3 compared the trees at `e06f34ca` and `38e18926` separately under Node 26.13.0 and Chrome 158.0.8127.107. The earlier Apple M5 run used `383c7f38` and Chrome 158.0.8127.36. The 11 [benchmark scenes](../../bench/physics/scenes.ts) used the default engine settings and their full step counts. Node generated the seed-1 inputs once, including all ray directions and signed zeros, so both runtimes started with identical numbers. This isolates differences in the solver from native trigonometry in the scene generator.
+
+All 6,431 initial and per-step `hash()` values (32-bit FNV-1a) matched. The initial, midpoint and final snapshots in each scene matched byte for byte across runtimes (33 comparisons, 119,777,968 bytes). Each runtime also restored each midpoint in the same world, checked the restored bytes, repeated the remaining 3,210 steps across the scenes and reproduced every hash and the final snapshots. Each run covers one seed on one machine.
 
 ### Measured baseline and known limits (`#limits`)
 
@@ -43,7 +47,7 @@ Measured on desktop Linux (Node 26.11.1, mean ms/step at defaults):
 
 Measured before piece P3, which leaves every final pose in this table unchanged except `rays1000`'s (274 bodies awake at the end instead of 280). Bundle size is `179.6 KiB` minified / `68.2 KiB` gzip (compared to Rapier `1,624 KiB`, Havok `656 KiB`, Jolt `933 KiB`).
 
-Current limits: dense poured piles don't settle yet ([P3](#toward-piles-that-come-to-rest-piece-p3)); `pile1000` mean step time trails Havok/Rapier by 2.4–3.6× (`solver.ts#solve` is ~40% of V8 self-time, tracked in [Plan 0.5.0](../development/plan-0.5.0.md)); `shapeCast` and `closestPoint` skip triangle meshes and heightfields; and world capacities are fixed at construction (`maxBodies` default 4,096, max `2²⁴`).
+Current limits: dense poured piles don't settle yet ([P3](#toward-piles-that-come-to-rest-piece-p3)); `pile1000` mean step time trails Havok/Rapier by 2.4–3.6× (`solver.ts#solve` is ~40% of V8 self-time, tracked in [Plan 0.5.0](../archive/plan-0.5.0.md)); `shapeCast` and `closestPoint` skip triangle meshes and heightfields; and world capacities are fixed at construction (`maxBodies` default 4,096, max `2²⁴`).
 
 In the benchmark suite's own scenes, `pour` has 186/200 discs awake at 20 s (≈ `9 ms/step`; deepest overlap 0.98 mm, 63 pairs > 0.1 mm) and `bin` 258/1,000 boxes (≈ `12.5 ms/step`; 1.63 mm, 29 pairs, 14 boxes over the wall as before). Before P3 these scenes left 0.71 mm and 47 pairs, 1.44 mm and 22 (piece 1 alone: `pour` 1.15 mm and 30 pairs, `bin` unchanged), single-run differences that the 12-seed medians don't show. Over 12 gate seeds, `pour` never sleeps (on 2 its heap sleeps and 1–3 discs rocking in place on their rims stay awake) and `bin` stays awake on 3.
 

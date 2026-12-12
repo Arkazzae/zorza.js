@@ -11,9 +11,12 @@
 //   3. history is sampled bilinearly where that velocity says the pixel was last frame; a velocity marked invalid
 //      (custom deformation without a previous position), a position outside last frame's rectangle, or a reset
 //      takes the current colour as it is;
-//   4. the history colour is clipped toward the mean into the box mean ± TAA_GAMMA · deviation, widened to hold the
-//      pixel's own current colour, so what the current neighbourhood cannot show (a trail over newly uncovered
-//      pixels) is cut away while history that agrees with the pixel (stationary detail, a one-pixel checker) is not;
+//   4. the history colour is clipped toward the pixel's own current colour into the box mean ± TAA_GAMMA ·
+//      deviation, widened to hold that colour, so what the current neighbourhood cannot show (a trail over newly
+//      uncovered pixels) is cut away while history that agrees with the pixel (stationary detail, a one-pixel
+//      checker) is not. The clip moves along the segment from the current colour, which the box holds, so the result
+//      never lies beyond both (clipped toward the mean, a history off the box in chroma alone was pulled toward a
+//      mean that thin dark detail beside the pixel had darkened, and came out darker than both after an object passed);
 //   5. history and current are blended with weight TAA_ALPHA on the current colour, each weighted by 1 / (1 + luma)
 //      so a lone bright sample cannot dominate (no fireflies).
 // Alpha (a transparent canvas's coverage, the colour premultiplied by it) is reprojected with the colour, clamped to
@@ -21,7 +24,68 @@
 // Velocities are in pixels of the scene target, current minus previous (previous = position − velocity), y down;
 // jitter is not in them.
 
-import { defineStruct } from './struct-layout.ts';
+import * as mat4 from '../core/math/mat4.ts';
+import { defineStruct, f32Index } from './struct-layout.ts';
+
+/**
+ * The camera velocity pass's uniform (shaders/taa-velocity.wgsl.ts, shaders/gl/taa-velocity.glsl.ts), written by
+ * src/render/taa-frame.ts and src/render/gl/taa.ts.
+ */
+export const TAA_VELOCITY_PARAMS = defineStruct('VelocityParams', [
+  // Render rectangle (width, height), this frame's jitter in NDC (x, y).
+  ['rect', 'vec4f'],
+  // This frame's unjittered inverse view-projection, then last frame's unjittered view-projection.
+  ['invViewProj', 'mat4x4f'],
+  ['prevViewProj', 'mat4x4f'],
+]);
+export const VEL_RECT = f32Index(TAA_VELOCITY_PARAMS, 'rect');
+export const VEL_INV_VIEW_PROJ = f32Index(TAA_VELOCITY_PARAMS, 'invViewProj');
+export const VEL_PREV_VIEW_PROJ = f32Index(TAA_VELOCITY_PARAMS, 'prevViewProj');
+
+/** The WebGPU movers' view (shaders/taa-velocity-draw.wgsl.ts), written by src/render/taa-frame.ts. */
+export const TAA_VELOCITY_VIEW = defineStruct('VelocityView', [
+  // The frame's jittered view-projection (where the forward pass drew), and this and last frame's unjittered ones.
+  ['jittered', 'mat4x4f'],
+  ['current', 'mat4x4f'],
+  ['previous', 'mat4x4f'],
+  // Render rectangle (width, height).
+  ['rect', 'vec4f'],
+  // Last frame's copies in prev, in vec4s: transform slots [0, x), joint rows [x, y), morph blocks [y, z).
+  ['regions', 'vec4u'],
+  // A vertex hook's frame time, material stride and instance fields' stride (the forward's frame.time.x, counts.w, shadowAtlas.z).
+  ['hook', 'vec4f'],
+]);
+export const VV_JITTERED = f32Index(TAA_VELOCITY_VIEW, 'jittered');
+export const VV_CURRENT = f32Index(TAA_VELOCITY_VIEW, 'current');
+export const VV_PREVIOUS = f32Index(TAA_VELOCITY_VIEW, 'previous');
+export const VV_RECT = f32Index(TAA_VELOCITY_VIEW, 'rect');
+export const VV_REGIONS = f32Index(TAA_VELOCITY_VIEW, 'regions');
+export const VV_HOOK = f32Index(TAA_VELOCITY_VIEW, 'hook');
+
+/**
+ * The WebGL 2 movers' view (shaders/gl/taa-movers.glsl.ts), written by src/render/gl/taa.ts: VelocityView's matrices
+ * and rectangle, then the copies' extents as texel counts (floats) where WebGPU has its regions.
+ */
+export const TAA_MOVERS_VIEW = defineStruct('MoversView', [
+  ['jittered', 'mat4x4f'],
+  ['current', 'mat4x4f'],
+  ['previous', 'mat4x4f'],
+  // Render rectangle (width, height).
+  ['rect', 'vec4f'],
+  // Texels of the previous transforms and joints copies; the stretch region's first texel now and in the copy.
+  ['counts', 'vec4f'],
+  // Texels of the previous morph blocks copy.
+  ['blocks', 'vec4f'],
+  // A vertex hook's frame time, material stride and instance fields' stride.
+  ['hook', 'vec4f'],
+]);
+export const MV_JITTERED = f32Index(TAA_MOVERS_VIEW, 'jittered');
+export const MV_CURRENT = f32Index(TAA_MOVERS_VIEW, 'current');
+export const MV_PREVIOUS = f32Index(TAA_MOVERS_VIEW, 'previous');
+export const MV_RECT = f32Index(TAA_MOVERS_VIEW, 'rect');
+export const MV_COUNTS = f32Index(TAA_MOVERS_VIEW, 'counts');
+export const MV_BLOCKS = f32Index(TAA_MOVERS_VIEW, 'blocks');
+export const MV_HOOK = f32Index(TAA_MOVERS_VIEW, 'hook');
 
 /** The resolve's uniform (shaders/taa.wgsl.ts, shaders/gl/taa.glsl.ts), written by src/render/taa.ts. */
 export const TAA_PARAMS = defineStruct('TaaParams', [
@@ -32,6 +96,9 @@ export const TAA_PARAMS = defineStruct('TaaParams', [
   // Last frame's view-projection times this frame's inverse, both unjittered: background reprojection.
   ['reproject', 'mat4x4f'],
 ]);
+export const TP_RECT = f32Index(TAA_PARAMS, 'rect');
+export const TP_PREV = f32Index(TAA_PARAMS, 'prev');
+export const TP_REPROJECT = f32Index(TAA_PARAMS, 'reproject');
 
 /** Weight of the current frame in the blend. */
 export const TAA_ALPHA = 0.1;
@@ -56,6 +123,76 @@ export function taaJitter(frame: number, out: Float32Array | Float64Array): void
   const i = (frame % TAA_JITTER_LENGTH) + 1;
   out[0] = halton(i, 2) - 0.5;
   out[1] = halton(i, 3) - 0.5;
+}
+
+/**
+ * What a frame's start keeps for temporal antialiasing on either backend (taa-frame.ts on WebGPU, gl/taa.ts on WebGL 2):
+ * frames since the history started afresh, what the history was made of, the jitter, the jittered matrices and the
+ * reprojection.
+ */
+export interface TaaClock {
+  /** Frames since the history started afresh (0 on a reset frame); indexes the jitter. */
+  frames: number;
+  /** Start afresh at this frame (Engine.cut, TAA turned back on). */
+  reset: boolean;
+  /** What the history was made of: a different scene, camera or projection starts afresh. */
+  scene: object | null;
+  camera: object | null;
+  ortho: boolean;
+  /** Last frame's render rectangle: another size (render scale, dynamic resolution, resize) starts afresh. */
+  renderWidth: number;
+  renderHeight: number;
+  readonly jitter: Float32Array;
+  /** This frame's jitter in pixels. */
+  jitterX: number;
+  jitterY: number;
+  /** This frame's jittered projection, view-projection and inverse. */
+  readonly proj: Float32Array;
+  readonly viewProj: Float32Array;
+  readonly invViewProj: Float32Array;
+  /** The inverse of this frame's unjittered view-projection. */
+  readonly scratch: Float32Array;
+  /** Last frame's unjittered view-projection (taaEndFrame moves this frame's in). */
+  readonly prevViewProj: Float32Array;
+  /** Last frame's unjittered view-projection × this frame's inverse: the resolve's and the velocity's reprojection. */
+  readonly reproject: Float32Array;
+}
+
+/** The camera fields a frame's start reads. */
+export interface TaaCamera {
+  readonly proj: Float32Array;
+  readonly view: Float32Array;
+  readonly viewProj: Float32Array;
+}
+
+/**
+ * A frame's start: the history starts afresh for another scene, camera, projection or render rectangle (and on
+ * `reset`), this frame's jitter, the jittered projection, view-projection and inverse (a translation of NDC by the
+ * jitter after the projection), and the reprojection from this frame's unjittered NDC to last frame's. The Camera is
+ * not changed. prevViewProj stays last frame's until taaEndFrame. Allocation-free.
+ */
+export function taaBeginFrame(c: TaaClock, scene: object, camera: TaaCamera, rw: number, rh: number): void {
+  const proj = camera.proj, viewProj = camera.viewProj, ortho = proj[15] !== 0;
+  if (c.scene !== scene || c.camera !== camera || c.ortho !== ortho || c.renderWidth !== rw || c.renderHeight !== rh) {
+    c.reset = true; c.scene = scene; c.camera = camera; c.ortho = ortho; c.renderWidth = rw; c.renderHeight = rh;
+  }
+  if (c.reset) c.frames = 0;
+  taaJitter(c.frames % TAA_JITTER_LENGTH, c.jitter);
+  c.jitterX = c.jitter[0]; c.jitterY = c.jitter[1];
+  // Row 0 += jx · row 3, row 1 += jy · row 3, with the jitter in NDC (y up).
+  const jx = 2 * c.jitterX / rw, jy = -2 * c.jitterY / rh, out = c.proj;
+  out.set(proj);
+  for (let k = 0; k < 4; k++) { out[k * 4] += jx * proj[k * 4 + 3]; out[k * 4 + 1] += jy * proj[k * 4 + 3]; }
+  mat4.mul(c.viewProj, out, camera.view);
+  mat4.invert(c.invViewProj, c.viewProj);
+  mat4.invert(c.scratch, viewProj);
+  if (c.reset) c.prevViewProj.set(viewProj);
+  mat4.mul(c.reproject, c.prevViewProj, c.scratch);
+}
+
+/** The frame's end of the start: this frame's unjittered view-projection becomes next frame's previous one. */
+export function taaEndFrame(c: TaaClock, camera: TaaCamera): void {
+  c.prevViewProj.set(camera.viewProj);
 }
 
 /** One frame's images for the CPU resolve: RGBA floats, depth, velocity (xy) per pixel of a `width` × `height` target. */
@@ -122,7 +259,7 @@ export function taaResolve(frame: TaaFrame, history: TaaHistory | null, reset: b
         continue;
       }
       const h = bilinear(history.color, width, history.renderWidth, history.renderHeight, px, py);
-      // 4: clip toward the mean.
+      // 4: clip toward the current colour.
       const mean = m1.map((s) => s / 9), dev = m2.map((s, k) => Math.sqrt(Math.max(s / 9 - mean[k] * mean[k], 0)));
       const hy = clipToBox(toYCoCg(h[0], h[1], h[2]), mean, dev, toYCoCg(cr, cg, cb));
       const hc = fromYCoCg(hy[0], hy[1], hy[2]);
@@ -147,18 +284,18 @@ function fromYCoCg(y: number, co: number, cg: number): [number, number, number] 
 }
 
 /**
- * `h` moved along the line to the mean until it is inside the box mean ± TAA_GAMMA · dev widened to hold `c` (per
- * channel, the box need not be centred on the mean then).
+ * `h` moved along the segment to the current colour `c` until it is inside the box mean ± TAA_GAMMA · dev widened to
+ * hold `c` (per channel; `c` is inside by construction, so the segment always meets the box).
  */
 function clipToBox(h: number[], mean: number[], dev: number[], c: number[]): number[] {
   let t = 1;
   for (let k = 0; k < 3; k++) {
     const lo = Math.min(mean[k] - TAA_GAMMA * dev[k], c[k]) - 1e-6, hi = Math.max(mean[k] + TAA_GAMMA * dev[k], c[k]) + 1e-6;
-    const d = h[k] - mean[k];
-    if (d > 0 && h[k] > hi) t = Math.min(t, (hi - mean[k]) / d);
-    else if (d < 0 && h[k] < lo) t = Math.min(t, (lo - mean[k]) / d);
+    const d = h[k] - c[k];
+    if (d > 0 && h[k] > hi) t = Math.min(t, (hi - c[k]) / d);
+    else if (d < 0 && h[k] < lo) t = Math.min(t, (lo - c[k]) / d);
   }
-  return [mean[0] + (h[0] - mean[0]) * t, mean[1] + (h[1] - mean[1]) * t, mean[2] + (h[2] - mean[2]) * t];
+  return [c[0] + (h[0] - c[0]) * t, c[1] + (h[1] - c[1]) * t, c[2] + (h[2] - c[2]) * t];
 }
 
 /** Bilinear RGBA at pixel position (px, py) (centres at +0.5), clamped to the rectangle, as a sampler with clamp does. */

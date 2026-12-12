@@ -1,14 +1,16 @@
 // The start ratchet in tools/check-package.ts: which files a backend's start loads
 // in a Vite build manifest, how a measured start compares with its ceiling, and
-// how --write-ceiling lowers the committed ceiling without raising it.
+// how --write-ceiling lowers the committed ceiling without raising it, for the
+// createEngine page and the createEngine2D page.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  BROTLI_SLACK, compareStart, lowerCeiling, ROLLDOWN_VERSION, START_BACKENDS, START_CEILING_FILE, startFiles, VITE_VERSION,
-  type StartCeiling, type ViteManifest,
+  BROTLI_SLACK, compareStart, lowerCeiling, ROLLDOWN_VERSION, START_BACKENDS, START_BACKENDS_2D, START_CEILING_FILE, START_PAGES,
+  startFiles, VITE_VERSION, type StartCeiling, type ViteManifest,
 } from '../../tools/check-package.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -38,6 +40,36 @@ describe('the files of each start', () => {
 
   test('the backends the check measures are the two createEngine imports', () => {
     assert.deepEqual(START_BACKENDS, BACKENDS);
+  });
+
+  test('the 2D page measures the two backends createEngine2D imports, each from its own source', async () => {
+    assert.deepEqual(START_BACKENDS_2D, { webgpu: 'zorzajs/dist/src/2d/webgpu.js', webgl2: 'zorzajs/dist/src/2d/webgl2.js' });
+    const engine = await readFile(join(ROOT, 'src/2d/engine.ts'), 'utf8');
+    for (const path of Object.values(START_BACKENDS_2D)) {
+      const source = path.replace('zorzajs/dist/', '').replace(/\.js$/, '.ts');
+      assert.ok(existsSync(join(ROOT, source)), `${source} exists`);
+      assert.match(engine, new RegExp(`await import\\('\\./${source.slice('src/2d/'.length).replace('.', '\\.')}'\\)`), `createEngine2D imports ${source} dynamically`);
+    }
+    assert.deepEqual(Object.fromEntries(Object.entries(START_PAGES).map(([page, { field, backends }]) => [page, [field, backends]])), {
+      engine: ['starts', START_BACKENDS], '2d': ['starts2d', START_BACKENDS_2D],
+    });
+  });
+
+  test('a 2D manifest yields the 2D starts, and the engine backends are not in it', () => {
+    const gpu2d = '../node_modules/zorzajs/dist/src/2d/webgpu.js', gl2d = '../node_modules/zorzajs/dist/src/2d/webgl2.js';
+    const twoD: ViteManifest = {
+      'index.html': { file: 'assets/index.js', isEntry: true, imports: ['_scene.js'] },
+      '_scene.js': { file: 'assets/scene.js' },
+      [gpu2d]: { file: 'assets/webgpu.js', isDynamicEntry: true, imports: ['_scene.js', '_gpu.js'] },
+      '_gpu.js': { file: 'assets/gpu.js' },
+      [gl2d]: { file: 'assets/webgl2.js', isDynamicEntry: true, imports: ['_scene.js'] },
+      '../node_modules/zorzajs/dist/src/2d/shapes-webgpu.js': { file: 'assets/shapes.js', isDynamicEntry: true, imports: ['_gpu.js'] },
+    };
+    assert.deepEqual(startFiles(twoD, START_BACKENDS_2D), {
+      webgpu: ['assets/gpu.js', 'assets/index.js', 'assets/scene.js', 'assets/webgpu.js'],
+      webgl2: ['assets/index.js', 'assets/scene.js', 'assets/webgl2.js'],
+    });
+    assert.throws(() => startFiles(twoD, START_BACKENDS), /no dynamic entry for zorzajs\/dist\/src\/render\/webgpu-backend\.js/);
   });
 
   test('a manifest without exactly one entry is refused', () => {
@@ -98,32 +130,69 @@ describe('the ceiling', () => {
     assert.match(r.detail, new RegExp(`grew by ${slack + 1} B brotli`));
   });
 
-  test('a backend without a ceiling fails', () => {
+  test('a backend without a ceiling fails and still reports what it measured', () => {
     const r = compareStart('webgl2', ceiling, undefined);
     assert.equal(r.ok, false);
     assert.match(r.detail, /has no ceiling for webgl2/);
+    assert.ok(r.detail.startsWith(`${ceiling.minified.toLocaleString('en-US')} B minified, ${ceiling.brotli.toLocaleString('en-US')} B brotli; `));
   });
 
-  test('--write-ceiling lowers each figure and never raises one', () => {
-    const previous: StartCeiling = { vite: '8.4.0', rolldown: '1.3.4', starts: { webgpu: { minified: 100, brotli: 50 }, webgl2: { minified: 90, brotli: 40 } } };
-    const measured: StartCeiling = { vite: '8.4.0', rolldown: '1.3.4', starts: { webgpu: { minified: 99, brotli: 51 }, webgl2: { minified: 95, brotli: 30 } } };
-    assert.deepEqual(lowerCeiling(previous, measured).starts, { webgpu: { minified: 99, brotli: 50 }, webgl2: { minified: 90, brotli: 30 } });
+  test('a 2D backend without a ceiling names its record', () => {
+    const r = compareStart('starts2d.webgpu', ceiling, undefined);
+    assert.equal(r.ok, false);
+    assert.match(r.detail, /has no ceiling for starts2d\.webgpu: add it with --write-ceiling/);
+  });
+
+  test('--write-ceiling lowers each figure of each page and never raises one', () => {
+    const previous: StartCeiling = {
+      vite: '8.4.0', rolldown: '1.3.4',
+      starts: { webgpu: { minified: 100, brotli: 50 }, webgl2: { minified: 90, brotli: 40 } },
+      starts2d: { webgpu: { minified: 30, brotli: 12 }, webgl2: { minified: 25, brotli: 10 } },
+    };
+    const measured: StartCeiling = {
+      vite: '8.4.0', rolldown: '1.3.4',
+      starts: { webgpu: { minified: 99, brotli: 51 }, webgl2: { minified: 95, brotli: 30 } },
+      starts2d: { webgpu: { minified: 31, brotli: 11 }, webgl2: { minified: 24, brotli: 10 } },
+    };
+    const lowered = lowerCeiling(previous, measured);
+    assert.deepEqual(lowered.starts, { webgpu: { minified: 99, brotli: 50 }, webgl2: { minified: 90, brotli: 30 } });
+    assert.deepEqual(lowered.starts2d, { webgpu: { minified: 30, brotli: 11 }, webgl2: { minified: 24, brotli: 10 } });
   });
 
   test('--write-ceiling takes the measurement whole when there is no ceiling or the toolchain changed', () => {
-    const measured: StartCeiling = { vite: '8.5.0', rolldown: '1.4.0', starts: { webgpu: { minified: 120, brotli: 60 } } };
+    const measured: StartCeiling = {
+      vite: '8.5.0', rolldown: '1.4.0', starts: { webgpu: { minified: 120, brotli: 60 } }, starts2d: { webgpu: { minified: 40, brotli: 15 } },
+    };
     assert.deepEqual(lowerCeiling(null, measured), measured);
-    const previous: StartCeiling = { vite: '8.4.0', rolldown: '1.3.4', starts: { webgpu: { minified: 100, brotli: 50 } } };
+    const previous: StartCeiling = {
+      vite: '8.4.0', rolldown: '1.3.4', starts: { webgpu: { minified: 100, brotli: 50 } }, starts2d: { webgpu: { minified: 30, brotli: 12 } },
+    };
     assert.deepEqual(lowerCeiling(previous, measured), measured);
   });
 
-  test('the committed ceiling was measured with the pinned toolchain and covers both backends', async () => {
+  test('--write-ceiling adds the 2D starts to a ceiling written before the 2D page had one', () => {
+    const previous = { vite: '8.4.0', rolldown: '1.3.4', starts: { webgpu: { minified: 100, brotli: 50 } } } as unknown as StartCeiling;
+    const measured: StartCeiling = {
+      vite: '8.4.0', rolldown: '1.3.4', starts: { webgpu: { minified: 101, brotli: 49 } }, starts2d: { webgpu: { minified: 30, brotli: 12 } },
+    };
+    assert.deepEqual(lowerCeiling(previous, measured), {
+      vite: '8.4.0', rolldown: '1.3.4', starts: { webgpu: { minified: 100, brotli: 49 } }, starts2d: { webgpu: { minified: 30, brotli: 12 } },
+    });
+  });
+
+  test('the committed ceiling was measured with the pinned toolchain and covers both backends of both pages', async () => {
     const committed = JSON.parse(await readFile(join(ROOT, START_CEILING_FILE), 'utf8')) as StartCeiling;
     assert.equal(committed.vite, VITE_VERSION);
     assert.equal(committed.rolldown, ROLLDOWN_VERSION);
-    assert.deepEqual(Object.keys(committed.starts).sort(), Object.keys(START_BACKENDS).sort());
-    for (const size of Object.values(committed.starts)) {
-      assert.ok(Number.isSafeInteger(size.minified) && Number.isSafeInteger(size.brotli) && size.brotli > 0 && size.brotli < size.minified);
+    assert.deepEqual(Object.keys(committed).sort(), ['rolldown', 'starts', 'starts2d', 'vite']);
+    for (const { field, backends } of Object.values(START_PAGES)) {
+      assert.deepEqual(Object.keys(committed[field]).sort(), Object.keys(backends).sort(), field);
+      for (const size of Object.values(committed[field])) {
+        assert.ok(Number.isSafeInteger(size.minified) && Number.isSafeInteger(size.brotli) && size.brotli > 0 && size.brotli < size.minified);
+      }
+    }
+    for (const backend of Object.keys(START_BACKENDS_2D)) {
+      assert.ok(committed.starts2d[backend]!.minified < committed.starts[backend]!.minified, `the 2D start of ${backend} is smaller than the 3D one`);
     }
   });
 });

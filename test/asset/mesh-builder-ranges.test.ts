@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildMesh, buildMeshes, type MeshInput } from '../../src/asset/mesh-builder.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 
 /** An n × n grid of heights (a terrain patch), smooth normals and tangents generated, uv0 over [0, 1]. */
 function terrain(n: number, height: (x: number, z: number) => number, extra: Partial<MeshInput> = {}): MeshInput {

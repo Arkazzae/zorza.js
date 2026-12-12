@@ -23,7 +23,7 @@ import { createMipGenerator, type MipGenerator } from '../../src/gpu/mipmaps.ts'
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import { createGlCompressedTexture, createGlTexture, createMemory, mipCount, releaseScope, type GpuMemory } from '../../src/gpu/resources.ts';
 import { resolveTexture, type ResolvedTexture } from '../../src/render/content-defaults.ts';
-import { decodeTextures } from '../../src/render/materials.ts';
+import { decodeTextures } from '../../src/render/texture-decode.ts';
 import { isCompressed, isPixels, texelBytes } from '../../src/render/texture-sources.ts';
 import { uploadTextures } from '../../src/render/texture-upload.ts';
 

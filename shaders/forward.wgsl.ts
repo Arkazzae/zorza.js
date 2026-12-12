@@ -33,6 +33,8 @@
 // samples the base colour texture at the material's animated placement
 // (FORWARD_BASE_UV_EDITS, on the text with every other feature but additive).
 
+import { EngineError } from '../src/core/assert.ts';
+import { editText, type ShaderEdit } from './edit-text.ts';
 import { CLEARCOAT_TEXTURES, GLASS_TEXTURES, SPECULAR_TEXTURES, TARGETS_GROUP, bindingsWgsl } from '../src/render/bindings.ts';
 import {
   MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME,
@@ -525,18 +527,6 @@ export const FORWARD_SPECULAR_EDITS: readonly (readonly [string, string, number]
   ['envBRDFApprox(f0, s.roughness, NoV)', 'envBRDFApproxSpecular(f0, f90, s.roughness, NoV)', 1],
 ];
 
-/** `text` with each [anchor, replacement, occurrences] of `edits` made; fails unless every anchor occurs as listed. */
-function editText(text: string, edits: readonly (readonly [string, string, number])[], what: string): string {
-  for (const [anchor, replacement, count] of edits) {
-    const parts = text.split(anchor);
-    if (parts.length !== count + 1) {
-      throw new Error(`forward.wgsl.ts: the ${what} edit expects ${count} of ${JSON.stringify(anchor)}, the text has ${parts.length - 1}`);
-    }
-    text = parts.join(replacement);
-  }
-  return text;
-}
-
 /**
  * The forward module for KHR_materials_specular materials: the default, placed, extended, placed extended, morph
  * or placed morph text (morph implies extended) with FORWARD_SPECULAR_EDITS.
@@ -781,9 +771,7 @@ export const FORWARD_CLEARCOAT_EDITS: readonly (readonly [string, string, number
 /** The text of the module with `features` (MODULE_*, MODULE_CLEARCOAT among them): the coat edits on the text without it. */
 function forwardClearcoatWgsl(features: number): string {
   const text = editText(forwardModuleWgsl(features & ~MODULE_CLEARCOAT), FORWARD_CLEARCOAT_EDITS, 'clear coat');
-  const lines = text.match(DIRECT_LINE)?.length ?? 0;
-  if (lines !== 3) throw new Error(`forward.wgsl.ts: the clear coat edit expects 3 light loop lines adding to direct (flat, clustered, directional), the text has ${lines}`);
-  return text.replace(DIRECT_LINE, '$1\n    coatDirect += coatSpecular(s.coatN, V, L, coatNoV, coatA, s.footprint) * radiance;');
+  return editText(text, [[DIRECT_LINE, '$1\n    coatDirect += coatSpecular(s.coatN, V, L, coatNoV, coatA, s.footprint) * radiance;', 3]], 'clear coat lights');
 }
 
 // Fog (ARCHITECTURE §17; shaders/fog.wgsl.ts). The fog module of a text is that text with the edits below, made by
@@ -877,7 +865,7 @@ fn fs_additive(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) ve
 /** The piece the additive module appends: [without fog, with fog]. */
 export const FORWARD_ADDITIVE_PIECE: readonly [string, string] = [
   ADDITIVE_PIECE,
-  ADDITIVE_PIECE.replace('  return vec4f(shadeSurface(in, s) * s.alpha, 0.0);', '  return applyFog(vec4f(shadeSurface(in, s) * s.alpha, 0.0), in.clip);'),
+  editText(ADDITIVE_PIECE, [['  return vec4f(shadeSurface(in, s) * s.alpha, 0.0);', '  return applyFog(vec4f(shadeSurface(in, s) * s.alpha, 0.0), in.clip);', 1]], 'additive fog'),
 ];
 
 function forwardDisplayWgsl(features: number): string {
@@ -909,29 +897,33 @@ fn composeDisplayGlass(in: VsOut, s: Surface, surface: vec3f) -> vec3f {
 
 function forwardSecondaryUvWgsl(features: number): string {
   const placed = (features & MODULE_PLACED) !== 0;
-  let text = forwardModuleWgsl(features & ~MODULE_SECONDARY_UV);
-  text = text.replace(/(struct (?:StaticIn|SkinnedIn) \{)/g, '$1\n  @location(5) secondaryUv: vec2f,');
-  text = text.replace('struct VsOut {', 'struct VsOut {\n  @location(7) secondaryUv: vec2f,');
-  text = text.replace('bitangentSign: f32, uv: vec4f) -> VsOut', 'bitangentSign: f32, uv: vec4f, secondaryUv: vec2f) -> VsOut');
-  text = text.replace('  o.tint = inst.tint;', '  o.secondaryUv = secondaryUv;\n  o.tint = inst.tint;');
-  text = text.replace(/(finishVertex\([^\n]*), v\.uv\)/g, '$1, v.uv, v.secondaryUv)');
-  text = text.replace('  let uv = in.uv.xy;', /* wgsl */ `  let uv = in.uv.xy;
+  const geometryCalls = 2 << (Number((features & MODULE_MORPH) !== 0) + Number((features & MODULE_STRETCH) !== 0));
+  const edits: ShaderEdit[] = [
+    [/(struct (?:StaticIn|SkinnedIn) \{)/g, '$1\n  @location(5) secondaryUv: vec2f,', 2],
+    ['struct VsOut {', 'struct VsOut {\n  @location(7) secondaryUv: vec2f,', 1],
+    ['bitangentSign: f32, uv: vec4f) -> VsOut', 'bitangentSign: f32, uv: vec4f, secondaryUv: vec2f) -> VsOut', 1],
+    ['  o.tint = inst.tint;', '  o.secondaryUv = secondaryUv;\n  o.tint = inst.tint;', 1],
+    [/(finishVertex\([^\n]*), v\.uv\)/g, '$1, v.uv, v.secondaryUv)', geometryCalls],
+    ['  let uv = in.uv.xy;', /* wgsl */ `  let uv = in.uv.xy;
   let alt = materials[${REGION_SECONDARY_UV}u * frame.counts.w + in.ids.x];
   let uvSlots = u32(${materialFloatsWgsl('alt', M_SECONDARY_SLOTS, 1)});
   let normalInput = select(uv, in.secondaryUv, (uvSlots & ${UV1_NORMAL}u) != 0u);
   let ormInput = select(uv, in.secondaryUv, (uvSlots & ${UV1_ORM}u) != 0u);
-  let emissiveInput = select(uv, in.secondaryUv, (uvSlots & ${UV1_EMISSIVE}u) != 0u);`);
+  let emissiveInput = select(uv, in.secondaryUv, (uvSlots & ${UV1_EMISSIVE}u) != 0u);`, 1],
+  ];
   if (placed) {
     for (const [slot, input] of [['Normal', 'normalInput'], ['Orm', 'ormInput'], ['Emissive', 'emissiveInput']]) {
-      text = text.replace(new RegExp(`var uv${slot} = uv;`), `var uv${slot} = ${input};`);
-      text = text.replace(new RegExp(`(uv${slot} = placeUv[^\n]*), uv\\);`), `$1, ${input});`);
+      edits.push([`var uv${slot} = uv;`, `var uv${slot} = ${input};`, 1]);
+      edits.push([new RegExp(`(uv${slot} = placeUv[^\n]*), uv\\);`), `$1, ${input});`, 1]);
     }
   } else {
-    text = text.replace('normalTex, materialSampler, uv)', 'normalTex, materialSampler, normalInput)');
-    text = text.replace('ormTex, materialSampler, uv)', 'ormTex, materialSampler, ormInput)');
-    text = text.replace('emissiveTex, materialSampler, uv)', 'emissiveTex, materialSampler, emissiveInput)');
+    edits.push(
+      ['normalTex, materialSampler, uv)', 'normalTex, materialSampler, normalInput)', 1],
+      ['ormTex, materialSampler, uv)', 'ormTex, materialSampler, ormInput)', 1],
+      ['emissiveTex, materialSampler, uv)', 'emissiveTex, materialSampler, emissiveInput)', 1],
+    );
   }
-  text = text.replace('    // Two-channel normal map', /* wgsl */ `    // The packed tangent frame belongs to the primary UVs. Recover the alternate frame from its own gradients.
+  edits.push(['    // Two-channel normal map', /* wgsl */ `    // The packed tangent frame belongs to the primary UVs. Recover the alternate frame from its own gradients.
     let dpX = dpdx(in.world);
     let dpY = dpdy(in.world);
     let duvX = dpdx(${placed ? 'uvNormal' : 'normalInput'});
@@ -947,19 +939,23 @@ function forwardSecondaryUvWgsl(features: number): string {
         b = select(side, -side, dot(side, v) < 0.0);
       }
     }
-    // Two-channel normal map`);
-  text = text.replace('  let specularUv =', /* wgsl */ `  let specularInput = select(uv, in.secondaryUv, (uvSlots & ${UV1_SPECULAR}u) != 0u);
+    // Two-channel normal map`, 1]);
+  if ((features & (MODULE_SPECULAR | MODULE_GLASS)) !== 0) edits.push(
+    ['  let specularUv =', /* wgsl */ `  let specularInput = select(uv, in.secondaryUv, (uvSlots & ${UV1_SPECULAR}u) != 0u);
   let colorInput = select(uv, in.secondaryUv, (uvSlots & ${UV1_SPECULAR_COLOR}u) != 0u);
   let colorUv = vec2f(dot(${materialFloatsWgsl('alt', MS_COLOR_UV_LINEAR, 4)}.xy, colorInput),
     dot(${materialFloatsWgsl('alt', MS_COLOR_UV_LINEAR, 4)}.zw, colorInput)) + ${materialFloatsWgsl('alt', MS_COLOR_UV_OFFSET, 2)};
-  let specularUv =`);
-  text = text.replace(/(let specularUv = [^;]*);/, line => line.replace(/, uv\)/g, ', specularInput)'));
-  text = text.replace('specularColorTex, materialSampler, specularUv)', 'specularColorTex, materialSampler, colorUv)');
-  for (const [texture, bit] of [['transmissionTex', UV1_TRANSMISSION], ['thicknessTex', UV1_THICKNESS]] as const) {
-    text = text.replace(new RegExp(String.raw`(let coord = vec2f[^\n]*;\n      s\.glass\.[xy] \*= textureSample\(${texture})`), line =>
-      line.replaceAll(', uv)', `, select(uv, in.secondaryUv, (uvSlots & ${bit}u) != 0u))`));
+  let specularUv =`, 1],
+    [/let specularUv = [^;]*;/, line => editText(line, [[', uv)', ', specularInput)', 2]], 'specular UV inputs'), 1],
+    ['specularColorTex, materialSampler, specularUv)', 'specularColorTex, materialSampler, colorUv)', 1],
+  );
+  if (features & MODULE_GLASS) {
+    for (const [texture, bit] of [['transmissionTex', UV1_TRANSMISSION], ['thicknessTex', UV1_THICKNESS]] as const) {
+      edits.push([new RegExp(String.raw`(let coord = vec2f[^\n]*;\n      s\.glass\.[xy] \*= textureSample\(${texture})`), line =>
+        editText(line, [[', uv)', `, select(uv, in.secondaryUv, (uvSlots & ${bit}u) != 0u))`, 2]], `${texture} UV inputs`), 1]);
+    }
   }
-  return text;
+  return editText(forwardModuleWgsl(features & ~MODULE_SECONDARY_UV), edits, 'secondary UV');
 }
 
 /**
@@ -981,7 +977,7 @@ export async function loadImpostorText(): Promise<void> {
 export function forwardModuleWgsl(features: number): string {
   // An impostor is composed onto the text with every other feature it can have (fog and display colour included).
   if (features & MODULE_IMPOSTOR) {
-    if (impostorCompose === null) throw new Error('forward.wgsl.ts: the impostor text is not loaded (await loadImpostorText first)');
+    if (impostorCompose === null) throw new EngineError('forward.wgsl.ts: the impostor text is not loaded (await loadImpostorText first)');
     return impostorCompose(forwardModuleWgsl(features & ~MODULE_IMPOSTOR));
   }
   if (features & MODULE_SECONDARY_UV) return forwardSecondaryUvWgsl(features);

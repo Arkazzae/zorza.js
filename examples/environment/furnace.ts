@@ -5,7 +5,7 @@ import { createBuffer, release } from '../../src/gpu/resources.ts';
 import { MIN_ROUGHNESS } from '../../src/render/brdf.ts';
 import { knobsFor } from '../../src/render/quality.ts';
 import { createRenderer, createRenderScene, renderFrame } from '../../src/render/renderer.ts';
-import { createCamera } from '../../src/scene/camera.ts';
+import { createCamera } from '../../src/scene-contract/camera.ts';
 import { addMaterial, addMesh, addStatic, contentBuilder, finishContent } from '../shared/content.ts';
 import { halfToNumber } from './half-float.ts';
 

@@ -8,6 +8,7 @@
 // tools/audio/sprite.ts writes the Howler form (plus sampleRate and gap), so
 // existing Howler tooling can read the same files.
 
+import { EngineError } from '../core/assert.ts';
 import type { Alternatives } from './types.ts';
 
 export interface SpriteRegion {
@@ -37,12 +38,12 @@ export interface SpriteJson {
 /** Parses either sprite format; throws on invalid regions (load time). */
 export function parseSprite(json: SpriteJson, srcOverride?: Alternatives): SpriteDef {
   const src = srcOverride ?? json.src ?? json.urls;
-  if (src === undefined) throw new Error('sprite: no src');
+  if (src === undefined) throw new EngineError('sprite: no src');
   const regions: SpriteRegion[] = [];
   if (json.sprite) {
     for (const name of Object.keys(json.sprite)) {
       const r = json.sprite[name];
-      if (!Array.isArray(r) || r.length < 2) throw new Error(`sprite: region '${name}' must be [offsetMs, durationMs, loop?]`);
+      if (!Array.isArray(r) || r.length < 2) throw new EngineError(`sprite: region '${name}' must be [offsetMs, durationMs, loop?]`);
       const offset = r[0] / 1000, duration = r[1] / 1000;
       regions.push(checkRegion({ name, offset, duration, loop: r[2] === true, loopStart: 0, loopEnd: duration }));
     }
@@ -56,14 +57,14 @@ export function parseSprite(json: SpriteJson, srcOverride?: Alternatives): Sprit
       }));
     }
   }
-  if (regions.length === 0) throw new Error('sprite: no regions');
+  if (regions.length === 0) throw new EngineError('sprite: no regions');
   return { src, regions };
 }
 
 function checkRegion(r: SpriteRegion): SpriteRegion {
-  if (!(r.offset >= 0) || !(r.duration > 0)) throw new Error(`sprite: region '${r.name}' needs offset ≥ 0 and duration > 0`);
+  if (!(r.offset >= 0) || !(r.duration > 0)) throw new EngineError(`sprite: region '${r.name}' needs offset ≥ 0 and duration > 0`);
   if (!(r.loopStart >= 0) || !(r.loopEnd > r.loopStart) || r.loopEnd > r.duration + 1e-9) {
-    throw new Error(`sprite: region '${r.name}' loop points must satisfy 0 ≤ loopStart < loopEnd ≤ duration`);
+    throw new EngineError(`sprite: region '${r.name}' loop points must satisfy 0 ≤ loopStart < loopEnd ≤ duration`);
   }
   return r;
 }

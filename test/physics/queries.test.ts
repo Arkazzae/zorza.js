@@ -9,6 +9,41 @@ import { World, S, rng, axisAngle } from './helpers.ts';
 import { PointHit, QueryFilter, RayHit, ShapeHit, rayCastCollider } from '../../src/physics/queries.ts';
 import type { Shape } from '../../src/physics/shapes.ts';
 
+test('a rounded shape cast reports a point on the half-space surface', () => {
+  const w = new World();
+  w.createBody({ type: 'static', shape: S.halfSpace(0.6, 0.8, 0, 0.4) });
+  for (const shape of [S.sphereShape(0.5), S.capsuleShape(0.3, 1)]) {
+    const from = [0, 3, 0], to = [0, -3, 0];
+    const hit = w.shapeCast({ shape, from, to });
+    assert.ok(hit && !hit.startsOverlapping, 'sweep strikes the face from outside');
+    const onPlane = (p: Float64Array): boolean => Math.abs(0.6 * p[0] + 0.8 * p[1] - 0.4) < 1e-12;
+    assert.ok(onPlane(hit.point), `point ${hit.point} lies on the face`);
+    const inside = w.shapeCast({ shape, from: [0, 0, 0], to });
+    assert.ok(inside?.startsOverlapping);
+    assert.ok(onPlane(inside.point));
+  }
+});
+
+test('shallow rays reach the flat surfaces of rounded convex shapes', () => {
+  const vertices: number[] = [];
+  for (const x of [-0.5, 0.5]) for (const y of [-0.5, 0.5]) for (const z of [-0.5, 0.5]) vertices.push(x, y, z);
+  for (const [shape, top] of [[S.boxShape(1, 1, 1, 0.05), 0.5], [S.cylinderShape(0.5, 1, 0.05), 0.5],
+    [S.convexHull(vertices, 0.05), 0.55]] as const) {
+    const w = new World();
+    w.createBody({ type: 'static', shape });
+    for (const angle of [1, 5, 15]) {
+      const dx = Math.cos(angle * Math.PI / 180), dy = -Math.sin(angle * Math.PI / 180);
+      const hit = w.rayCast({ from: [-20 * dx, top - 20 * dy, 0], to: [dx, top + dy, 0] });
+      assert.ok(hit, `${shape.kind}, ${angle}°`);
+      assert.ok(Math.abs(hit.distance - 20) < 1e-5, `${shape.kind}, ${angle}°: ${hit.distance}`);
+      assert.ok(hit.normal[1] > 0.99999);
+      assert.equal(w.rayCast({ from: [-20 * dx, top - 20 * dy, 0], to: [-0.01 * dx, top - 0.01 * dy, 0] }), null);
+    }
+    assert.equal(w.rayCast({ from: [-2, top + 0.001, 0], to: [2, top + 0.001, 0] }), null);
+    assert.equal(w.rayCast({ from: [0, 0, 0], to: [2, 0, 0] })?.distance, 0);
+  }
+});
+
 test('named queries use world-space endpoints and owned or reusable results', () => {
   const w = new World();
   const body = w.createBody({ type: 'static', shape: S.sphereShape(1), position: [0, 3, 0] });

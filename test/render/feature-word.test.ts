@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EngineError } from '../../src/core/assert.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
-import type { MaterialDesc, MeshDesc, SceneContent } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MeshDesc, SceneContent } from '../../src/scene-contract/content-types.ts';
 import {
   BASE_VARIANTS, baseVariant, createFeatureTable, createForwardPipelines, CUSTOM_VARIANT_FIRST, CUSTOM_VARIANTS, ensureForwardVariants,
   FEATURE_INDEX_FIRST, FEATURE_INDICES, featureIndex, featureIndexOf, featureWord, moduleFeatures, pipelineVariant, PIPELINE_VARIANTS,

@@ -1,12 +1,12 @@
-// Portable hooks (RFC 20 rung 1) on the CPU: what src/render/wgsl-subset.ts refuses, naming the hook, the line and the
-// column, and what src/render/gl/wgsl-glsl.ts writes for the cases GLSL ES 3.00 treats otherwise. examples/hook-check
+// Portable hooks (RFC 20 rung 1) on the CPU: what src/gpu/hooks/wgsl-subset.ts refuses, naming the hook, the line and the
+// column, and what src/gpu/hooks/wgsl-glsl.ts writes for the cases GLSL ES 3.00 treats otherwise. examples/hook-check
 // runs each translation against WebGPU on a GPU.
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
-import { hookGlsl } from '../../src/render/gl/wgsl-glsl.ts';
-import { checkHook } from '../../src/render/wgsl-subset.ts';
+import { hookGlsl } from '../../src/gpu/hooks/wgsl-glsl.ts';
+import { checkHook } from '../../src/gpu/hooks/wgsl-subset.ts';
 
 const ENV = `
 struct Params { scale: vec4f }

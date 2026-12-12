@@ -6,13 +6,13 @@
 
 import { fail } from '../core/assert.ts';
 import { compose as composeUv, invert as invertUv, isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
-import { fitCompressedLevels, type BlockFormat, type CompressedLevels } from '../gpu/texture-levels.ts';
+import type { BlockFormat } from '../gpu/texture-levels.ts';
+import type { MaterialClearcoat, MaterialDesc, MaterialSampler, MaterialSpecular, TextureSlot } from '../scene-contract/content-types.ts';
+import { FEATURE_SECONDARY_UV } from '../scene-contract/geometry-features.ts';
 import { DIELECTRIC_F0 } from './brdf.ts';
-import { resolveMaterial, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
-import type { MaterialClearcoat, MaterialDesc, MaterialSampler, MaterialSpecular, MeshDesc, TextureDesc, TexturePixels, TextureSlot } from './content-types.ts';
+import { resolveMaterial, type ResolvedMaterial } from './content-defaults.ts';
 import type { FogSpace } from './fog.ts';
 import type { HookParam } from './hooks.ts';
-import { fitSize, textureSourceKind } from './texture-sources.ts';
 import {
   MATERIAL_FLOATS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET,
   MB_NORMAL_FRAME, MB_NORMAL_HANDED, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, M_BASE_COLOR, M_EMISSIVE, M_PBR,
@@ -21,6 +21,8 @@ import {
   REGION_BASE_PLACEMENT, REGION_GLASS, REGION_GLASS_PLACEMENT, REGION_PLACEMENT_A, REGION_PLACEMENT_B, REGION_SPECULAR, materialRegions,
   MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT,
 } from './material-layout.ts';
+
+export { FEATURE_COLORS, FEATURE_MORPH, FEATURE_SECONDARY_UV, geometryFeatures } from '../scene-contract/geometry-features.ts';
 
 export const ALPHA_OPAQUE = 0;
 export const ALPHA_MASK = 1;
@@ -85,7 +87,9 @@ export function materialSpecular(m: MaterialDesc): number {
  *   bits 12–15  glass, transmission map, thickness map, blended stand-in      material
  *   bit 16      channel-dependent refraction for exact glass                   material
  *   bits 17–20  KHR_materials_clearcoat: the coat, its strength, roughness and normal maps (FEATURE_CLEARCOAT*) material
- *   bits 21–23  reserved
+ *   bit 21      baked impostor (FEATURE_IMPOSTOR)                           material
+ *   bit 22      volume attenuation (FEATURE_VOLUME_FADE)                     material
+ *   bit 23      unassigned
  *   bit 24      an animated base-colour placement (FEATURE_BASE_UV)               material
  *   bit 25      morph targets (MeshDesc.morph)                                    geometry
  *   bit 26      fog (SceneOptions.fog, unless MaterialDesc.fog is false)          scene and material
@@ -94,14 +98,11 @@ export function materialSpecular(m: MaterialDesc): number {
  *   bit 29      independent secondary material UVs                             geometry
  *   bit 30      per-axis instance scale: the stretch twin rows (FEATURE_STRETCH)  geometry
  *   bit 31      a mirrored stretch, front faces clockwise (FEATURE_MIRROR)        geometry
- * Bits 0–11 are the fields the variant number was the product of before the word, so a word with nothing above
- * them is its own index and its variant keeps the number it had. Bit 31 makes the word negative as a JavaScript
+ * Words with no bits above bit 11 use the word itself as the feature table index. Bit 31 makes the word negative as a JavaScript
  * int32; the table (forward-variants.ts) stores words as int32 and only masks them, never compares them.
  */
 /** The texture set's bits. */
 export const FEATURE_TEXTURES = 0xff;
-/** The geometry has vertex colours. */
-export const FEATURE_COLORS = 1 << 8;
 /** The specular state's field: (word & FEATURE_SPECULAR) >> FEATURE_SPECULAR_SHIFT. */
 export const FEATURE_SPECULAR_SHIFT = 9;
 export const FEATURE_SPECULAR = 7 << FEATURE_SPECULAR_SHIFT;
@@ -134,6 +135,8 @@ export const FEATURE_CLEARCOAT_ALL = FEATURE_CLEARCOAT | FEATURE_CLEARCOAT_MAP |
  * pbr.w (an impostor has no normal scale or occlusion of its own). A material without one keeps its word.
  */
 export const FEATURE_IMPOSTOR = 1 << 21;
+export const FEATURE_VOLUME_FADE = 1 << 22;
+// Bit 23 is available. Widen the feature word before adding more than one flag.
 
 /** The impostor bit of a material's word. */
 export function impostorFeatures(m: MaterialDesc): number {
@@ -169,18 +172,16 @@ function glassFeatures(m: MaterialDesc, fallback: boolean): number {
 }
 
 /**
- * An animated base-colour placement (ARCHITECTURE §8, Material animation): MaterialDesc.animatedUv lists 'baseColor',
+ * An animated base-colour placement (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23): MaterialDesc.animatedUv lists 'baseColor',
  * so the base colour texture is sampled at the placement in the material's block of region 6 (material-layout.ts
  * REGION_BASE_PLACEMENT), which Scene.setTextureTransform writes. Its variants draw with the base placement text of
  * their module (shaders/forward.wgsl.ts MODULE_BASE_UV); a material without it keeps its word and its pipeline.
  */
 export const FEATURE_BASE_UV = 1 << 24;
-/** The geometry has morph targets. */
-export const FEATURE_MORPH = 1 << 25;
 /**
  * The material is drawn with fog: the scene was built with fog (SceneOptions.fog) and the material does not opt out
  * (MaterialDesc.fog false). Decided at scene build and kept in the material's half of the word, so a scene without
- * fog has no word with this bit and draws exactly what it drew before fog existed (ARCHITECTURE §17).
+ * fog uses the ordinary forward variants (ARCHITECTURE §17).
  */
 export const FEATURE_FOG = 1 << 26;
 /**
@@ -192,8 +193,6 @@ export const FEATURE_FOG = 1 << 26;
 export const FEATURE_ADDITIVE = 1 << 27;
 /** Every material in a display-fog scene writes sRGB, including materials with fog disabled. */
 export const FEATURE_DISPLAY_COLOR = 1 << 28;
-/** Geometry carries a second material UV vertex stream. */
-export const FEATURE_SECONDARY_UV = 1 << 29;
 /**
  * A stretch twin row (ARCHITECTURE §5, Instance data): the geometry is drawn by instances with a per-axis scale, whose
  * ratios the vertex stage reads from the region behind the transform slots (the stretch entry points).
@@ -217,12 +216,8 @@ function featuresOfPlacement(m: MaterialDesc, p: MaterialPlacement, fog: FogSpac
   return texturesOfPlacement(m, p) | (materialSpecular(m) << FEATURE_SPECULAR_SHIFT)
     | (fog !== null && m.fog !== false ? FEATURE_FOG : 0) | (fog === 'srgb' ? FEATURE_DISPLAY_COLOR : 0)
     | (m.alphaMode === 'additive' ? FEATURE_ADDITIVE : 0) | (p.base !== null ? FEATURE_BASE_UV : 0)
-    | glassFeatures(m, glassFallback) | clearcoatFeatures(m) | impostorFeatures(m);
-}
-
-/** The geometry's half of the feature words of the materials drawn on a mesh: vertex colours and morph targets. */
-export function geometryFeatures(mesh: Pick<MeshDesc, 'vertexColors' | 'morph' | 'secondaryUv'>): number {
-  return (mesh.vertexColors === true ? FEATURE_COLORS : 0) | (mesh.morph ? FEATURE_MORPH : 0) | (mesh.secondaryUv ? FEATURE_SECONDARY_UV : 0);
+    | glassFeatures(m, glassFallback) | clearcoatFeatures(m) | impostorFeatures(m)
+    | (m.volumeFade && m.shader === undefined && (m.alphaMode === 'blend' || m.alphaMode === 'additive') && !hasGlass(m) ? FEATURE_VOLUME_FADE : 0);
 }
 
 /** The specular state (SPECULAR_*) in a feature word. */
@@ -284,7 +279,7 @@ function texturesOfPlacement(m: MaterialDesc, p: MaterialPlacement): number {
 const has = (t: number | undefined | null): boolean => t !== undefined && t !== null;
 
 /*
- * Material animation (ARCHITECTURE §8, Material animation; owner decision 23). MaterialDesc.animatedUv lists the slots
+ * Material animation (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23; owner decision 23). MaterialDesc.animatedUv lists the slots
  * whose placement Scene.setTextureTransform may move; it is known at scene build, where their variants compile. An
  * animated slot is always placed in the fragment stage, from its block of the parameter array (the base colour from
  * region 6, FEATURE_BASE_UV; normal, ORM and emissive from the placement regions, UVX_*; the specular textures from
@@ -459,142 +454,14 @@ export function samplerKey(s: SamplerState): string {
   return `${s.addressModeU}|${s.addressModeV}|${s.magFilter}|${s.minFilter}|${s.mipmapFilter}`;
 }
 
-export function formatFor(t: ResolvedTexture): GPUTextureFormat {
-  switch (t.usage) {
-    case 'baseColor':
-    case 'emissive':
-    case 'specular':
-      if (t.colorSpace !== 'srgb') fail(`texture ${t.name}: ${t.usage} must be srgb`);
-      return 'rgba8unorm-srgb';
-    case 'normal':
-      if (t.colorSpace !== 'linear') fail(`texture ${t.name}: normal must be linear`);
-      return 'rg8unorm';
-    case 'transmission':
-    case 'thickness':
-    case 'orm':
-      if (t.colorSpace !== 'linear') fail(`texture ${t.name}: ${t.usage} must be linear`);
-      return 'rgba8unorm';
-    default:
-      return fail(`texture ${(t as TextureDesc).name}: unknown usage ${(t as TextureDesc).usage}`);
-  }
-}
-
-/**
- * The block format of a compressed texture (TextureDesc.compressed): checked against its usage, which must sample it as
- * formatFor's format, and against what the device offers. Load time.
- */
-export function blockFormatFor(t: ResolvedTexture, blocks: BlockSupport): GPUTextureFormat {
-  const block = t.compressed!.format, wanted = formatFor(t);
-  if (BLOCK_SAMPLES_AS[block] !== wanted) {
-    fail(`texture ${t.name}: ${t.usage} (${t.colorSpace}) needs ${blockFor(wanted)} blocks, got ${block}`);
-  }
-  const missing = blocks(block);
-  if (missing !== null) {
-    fail(`texture ${t.name}: ${block} needs ${missing}, which this device does not offer; give the image instead (a pack reader picks it when told engine.caps)`);
-  }
-  return block;
-}
-
-/** The block format that samples as `format`, for messages. */
-function blockFor(format: GPUTextureFormat): string {
-  return (Object.keys(BLOCK_SAMPLES_AS) as BlockFormat[]).find(b => BLOCK_SAMPLES_AS[b] === format) ?? format;
-}
-
 /** The uncompressed format each block format samples as: what a slot of that format accepts (createMaterialSet). */
-const BLOCK_SAMPLES_AS: Readonly<Record<BlockFormat, GPUTextureFormat>> = {
+export const BLOCK_SAMPLES_AS: Readonly<Record<BlockFormat, GPUTextureFormat>> = {
   'bc7-rgba-unorm-srgb': 'rgba8unorm-srgb', 'bc7-rgba-unorm': 'rgba8unorm', 'bc5-rg-unorm': 'rg8unorm',
 };
 
 /** The format a texture of `format` is sampled as: itself, or a block format's uncompressed equivalent. */
 export function sampledFormat(format: GPUTextureFormat): GPUTextureFormat {
   return BLOCK_SAMPLES_AS[format as BlockFormat] ?? format;
-}
-
-/**
- * A texture's pixels as uploadTextures (texture-upload.ts) receives them from decodeTextures, and the WebGPU format of
- * its usage: for block-compressed levels (fitted to the size, one level without mipmaps) their block format.
- */
-export interface DecodedTextures {
-  readonly sources: (ImageBitmap | TexturePixels | CompressedLevels)[];
-  readonly formats: GPUTextureFormat[];
-}
-
-/**
- * What the device lacks to sample `format` (a feature or extension name, for the error), or null when it can. Given by
- * the renderer: WebGPU's texture-compression-bc, WebGL 2's EXT_texture_compression_bptc and _rgtc.
- */
-export type BlockSupport = (format: BlockFormat) => string | null;
-
-/**
- * The backend-neutral half of uploadTextures (texture-upload.ts; both renderers upload the result): checks every
- * description, then decodes and downsizes as uploadTextures describes. The bitmaps it makes are the caller's to close once uploaded
- * (those that are not the description's own image). `deviceMax` is the device's texture side (WebGPU's
- * maxTextureDimension2D, WebGL 2's MAX_TEXTURE_SIZE): block-compressed levels that cannot start within it fail here,
- * naming the texture, before anything is decoded.
- */
-export async function decodeTextures(
-  descs: readonly ResolvedTexture[], maxSize: number, deviceMax: number, blocks: BlockSupport,
-): Promise<DecodedTextures> {
-  const kinds = descs.map(textureSourceKind);
-  // An editable texture (a scene edit writes rectangles to it, RFC 22) is RGBA8 at its image's size on every tier: the
-  // rectangles are in its image's texels.
-  const editable = descs.map((t) => (t as { readonly editable?: boolean }).editable === true);
-  descs.forEach((t, i) => {
-    if (editable[i] && kinds[i] === 'compressed') fail(`texture ${t.name}: an editable texture is written as RGBA8; give it its image, not block-compressed levels`);
-  });
-  const formats = descs.map((t, i) => kinds[i] === 'compressed' ? blockFormatFor(t, blocks) : formatFor(t));
-  const fitted = descs.map((t, i) => kinds[i] === 'compressed' ? fitBlocks(t, maxSize, deviceMax) : null);
-  const decode: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
-  const sources = await Promise.all(descs.map(async (t, i): Promise<ImageBitmap | TexturePixels | CompressedLevels> => {
-    const kind = kinds[i];
-    if (kind === 'compressed') {
-      const fit = fitted[i]!;
-      return t.mipmaps === false && fit.levels.length > 1 ? { ...fit, levels: fit.levels.slice(0, 1) } : fit;
-    }
-    let bmp: ImageBitmap;
-    // An editable one is not shrunk to the tier's size, only refused past the device's.
-    const cap = editable[i] ? deviceMax : maxSize;
-    if (kind === 'pixels') {
-      const p = t.image as TexturePixels;
-      if (fitSize(p.width, p.height, cap) === null) return p;
-      if (editable[i]) fail(`texture ${t.name}: an editable texture keeps its ${p.width} × ${p.height} texels, past the device's ${deviceMax}`);
-      // Too large for the tier: made the bitmap a caller would have made, and shrunk below as every bitmap is.
-      const data = p.data instanceof Uint8ClampedArray ? p.data : new Uint8ClampedArray(p.data.buffer, p.data.byteOffset, p.data.byteLength);
-      bmp = await createImageBitmap(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, p.width, p.height), decode);
-    } else if (kind === 'bitmap') bmp = t.image as ImageBitmap;
-    else {
-      const source = kind === 'canvas' ? t.image as HTMLCanvasElement | OffscreenCanvas : new Blob([t.bytes as Uint8Array<ArrayBuffer>], { type: t.mime });
-      try {
-        bmp = await createImageBitmap(source, decode);
-      } catch (e) {
-        return fail(`texture ${t.name}: the browser could not read its ${kind === 'canvas' ? 'canvas' : `${t.mime} bytes`} (${(e as Error).message})`);
-      }
-    }
-    const fit = fitSize(bmp.width, bmp.height, cap);
-    if (fit !== null && editable[i]) fail(`texture ${t.name}: an editable texture keeps its ${bmp.width} × ${bmp.height} texels, past the device's ${deviceMax}`);
-    if (fit !== null) {
-      const source = bmp;
-      bmp = await createImageBitmap(bmp, { ...decode, resizeWidth: fit[0], resizeHeight: fit[1], resizeQuality: 'high' });
-      if (source !== t.image) source.close();
-    }
-    return bmp;
-  }));
-  return { sources, formats };
-}
-
-/**
- * A texture's block-compressed levels from the first that fits both sizes (fitCompressedLevels). The chain stops early
- * when it runs out of levels or the next one is not whole blocks: past the tier's size it uploads as it is, but past
- * the device's limit it fails here, where a decoded image would have shrunk, rather than leave a texture the device
- * refuses (an error after the fact on WebGPU, none at all on WebGL 2).
- */
-function fitBlocks(t: ResolvedTexture, maxSize: number, deviceMax: number): CompressedLevels {
-  const src = t.compressed!, fit = fitCompressedLevels(src, Math.min(maxSize, deviceMax));
-  if (Math.max(fit.width, fit.height) > deviceMax) {
-    fail(`texture ${t.name}: its ${src.format} levels cannot start below ${fit.width} × ${fit.height} (the next level is missing or not `
-      + `whole 4 × 4 blocks), and this device's textures are at most ${deviceMax} texels a side`);
-  }
-  return fit;
 }
 
 /**
@@ -1113,8 +980,7 @@ function placeAnimated(m: MaterialDesc, i: number, fold: ArrayLike<number> | nul
 }
 
 /**
- * uv-affine.ts tangentFrame with its length from Math.sqrt: Math.hypot allocates a number on every call from optimised
- * code (measured on Node 26: 16 bytes a call), and setTextureTransform must not. The same frame within a rounding.
+ * The allocation-free per-frame version of uv-affine.ts tangentFrame, with length computed using Math.sqrt.
  */
 function animatedFrame(out: { [i: number]: number }, m: ArrayLike<number>): void {
   const sign = m[0] * m[3] - m[1] * m[2] < 0 ? -1 : 1;
@@ -1325,12 +1191,6 @@ export function overrideFits(t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf' |
 }
 
 /**
- * Uploads the parameter blocks and creates the group-1 bind groups. `featureLayout` gives the group-1 layout of a
- * set of group features (GROUP_*; forward-pipelines.ts materialLayoutFor), the plain one being `layout`; it is asked
- * only for the sets the scene's materials have, so other scenes never create those layouts. `fog`: the scene was built
- * with fog (buildMaterialTables).
- */
-/**
  * The keys of material i's texture set (MaterialSet.bindGroupOf numbers the distinct full keys in material order, on
  * either backend): [the plain key, which the shadow pass's group shares, and the full key].
  */
@@ -1353,11 +1213,10 @@ export function materialGroupKeys(
   const dispersionKey = word & FEATURE_DISPERSION ? '|dispersion' : '';
   const glassKey = glass === null ? '' : `|g${alphaOf[i]}:${doubleSidedOf[i]}|${transmission ?? -1}|${thickness ?? -1}`;
   // And the fog bit, which picks the fog module: in a scene with fog, a material that opts out on the same textures
-  // as one that does not draws with its own group and pipeline. Only a word with the bit adds to the key, so a scene
-  // without fog keys its groups as before. The shadow pass ignores fog: the plain group is shared through `key`.
+  // as one that does not draws with its own group and pipeline. Only a word with the bit adds to the key, so the flag adds no suffix when unset. The shadow pass uses the plain group through `key`.
   const fogKey = featuresOf[i] & FEATURE_FOG ? '|fog' : '';
   // The additive bit likewise (it picks the additive module and entry point): an additive and a blended material on
-  // the same textures draw with groups of their own, and content without additive materials keys its groups as before.
+  // the same textures receive distinct groups.
   const addKey = featuresOf[i] & FEATURE_ADDITIVE ? '|add' : '';
   // And the animated base placement bit (it picks the base placement text), likewise only when set.
   const baseKey = featuresOf[i] & FEATURE_BASE_UV ? '|buv' : '';
@@ -1369,7 +1228,7 @@ export function materialGroupKeys(
   // And the hook: the sort key holds no feature index, so a hooked material whose group would match a plain one's (a
   // hook without textures or vertex parameters) needs a group of its own, or both draw in one run with one pipeline.
   const hookKey = m.hook !== undefined ? `|h:${m.hook}` : '';
-  const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey + coatKey + impostorKey + hookKey;
+  const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey + coatKey + impostorKey + hookKey + (word & FEATURE_VOLUME_FADE ? '|vf' : '');
   return [key, fullKey];
 }
 

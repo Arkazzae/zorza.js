@@ -21,7 +21,7 @@
 
 import { createEngine, lookAt, type Camera, type Engine, type Scene } from '../../src/engine.ts';
 import type { Tier } from '../../src/render/quality.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { fetchPackStream, type ClipData, type ReducedClipData, type SkeletonData } from '../../src/asset/pack-reader.ts';
 import { applyOrbit, attachOrbit, createOrbit } from '../../src/scene/orbit.ts';
 import { hash01 } from '../../src/core/math/scalar.ts';

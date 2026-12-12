@@ -1,7 +1,7 @@
 // Picking against analytic references with the reverse-Z infinite camera.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createCamera, lookAt, updateCamera } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import * as ray from '../../src/core/math/ray.ts';
 import {
   createGestures, Key, PICK_SHAPE_BOX, PICK_SHAPE_OBB, PICK_SHAPE_PLANE, PICK_SHAPE_SPHERE, addBox, addObb, addPlane, addSphere, createDrag, createHit, createHover,

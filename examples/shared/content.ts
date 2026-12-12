@@ -2,9 +2,9 @@
 
 import type {
   LightDesc, MaterialDesc, MeshDesc, SceneContent, StaticInstanceDesc, TextureDesc,
-} from '../../src/render/content-types.ts';
+} from '../../src/scene-contract/content-types.ts';
 import { srgbToLinear } from '../../src/core/math/color.ts';
-import type { Camera } from '../../src/scene/camera.ts';
+import type { Camera } from '../../src/scene-contract/camera.ts';
 import type { PostSettings, Scene, SceneOptions } from '../../src/engine.ts';
 
 export interface ContentBuilder {

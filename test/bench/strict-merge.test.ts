@@ -4,7 +4,8 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { collectQuietReference } from '../../tools/bench.ts';
+import { foreignCpu, hasMacLoadTelemetry } from '../../tools/bench/machine.ts';
+import { collectQuietReference, waitForDirtyRetry } from '../../tools/bench.ts';
 
 test('strict initialization discards noisy reference windows before fixing the baseline', async () => {
   const clean = { best: { cpu: 3, gpu: 5, update: {} } };
@@ -26,10 +27,49 @@ test('strict initialization discards noisy reference windows before fixing the b
     performance.now() + 30_000, unexpectedWait), /lost browser/);
 });
 
+test('a stop marker during a dirty retry wait leaves the rejected record unsuperseded', async t => {
+  const temp = await mkdtemp(join(tmpdir(), 'zorza-dirty-retry-'));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const marker = join(temp, 'stop');
+  const rejected = { ok: true, dirty: ['foreign CPU'], superseded: false };
+  const clean = { quiet: true, reasons: [], foreignCores: 0, top: [], idleGpu: 0, limits: null };
+  let samples = 0;
+  const messages: string[] = [];
+  const note = (message: string): void => { messages.push(message); };
+  await assert.rejects(waitForDirtyRetry(rejected, 10800, note, marker, async seconds => {
+    assert.equal(seconds, 5);
+    samples++;
+    await writeFile(marker, '');
+    return clean;
+  }), /Stopped while waiting to retry a dirty launch/);
+  assert.deepEqual(rejected, { ok: true, dirty: ['foreign CPU'], superseded: false });
+  await assert.rejects(waitForDirtyRetry(rejected, 10800, note, marker, async () => {
+    assert.fail('an existing stop marker must prevent another idle sample');
+  }), /Stopped while waiting to retry a dirty launch/);
+  assert.equal(samples, 1);
+
+  await waitForDirtyRetry(rejected, 10800, note, undefined, async () =>
+    ++samples === 2 ? { ...clean, quiet: false, reasons: ['foreign CPU'] } : clean);
+  assert.deepEqual(messages, ['waiting for quiet: foreign CPU']);
+  assert.equal(samples, 3);
+  assert.equal(rejected.superseded, true);
+});
+
+test('unreadable process snapshots are missing CPU telemetry, while measured zero is valid', () => {
+  const absent = foreignCpu({ at: 0, procs: new Map() }, { at: 1000, procs: new Map() }, 'test');
+  assert.equal(hasMacLoadTelemetry(0, absent.cores), false);
+  assert.equal(hasMacLoadTelemetry(0, 0), true);
+  assert.equal(hasMacLoadTelemetry(-1, 0), false);
+});
+
 test('merging benchmarks preserves the fixed calibration of each strict source', async t => {
   const cwd = await mkdtemp(join(tmpdir(), 'zorza-strict-merge-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
   await cp(new URL('../../tools', import.meta.url), join(cwd, 'tools'), { recursive: true });
+  // The PNG encoder shares the pack's portable CRC-32. Keep its source imports at their usual paths.
+  for (const file of ['src/asset/pack-format.ts', 'src/core/math/round-step.ts']) {
+    await cp(new URL(`../../${file}`, import.meta.url), join(cwd, file));
+  }
   for (const name of ['three', '@babylonjs/core', '@babylonjs/loaders', 'playcanvas', 'esbuild']) {
     const dir = join(cwd, 'bench/.vendor/node_modules', name);
     await mkdir(dir, { recursive: true });
@@ -46,7 +86,7 @@ test('merging benchmarks preserves the fixed calibration of each strict source',
     engine: 'zorza', scene, mode: 'capped', width: 1920, height: 1080, ok: true, rep: 0,
     strictReference: { cpu: reference, gpu: reference },
     calibrationStart: { cpuMs: [measured], gpuMs: [measured] }, calibrationEnd: { cpuMs: [measured], gpuMs: [measured] },
-    cpu: { engine: { mean: 1 } }, machine: {}, background: { loadavg: [1] },
+    cpu: { engine: { mean: 1 } }, machine: { platform: 'darwin', foreignCpu: { cores: 0.1, top: [] }, idleGpuPercent: 0 }, background: { loadavg: [1] },
   });
   const merge = (sources: string, ...args: string[]) =>
     spawnSync(process.execPath, ['tools/bench.ts', '--merge', sources, '--out', 'merged', ...args], { cwd, encoding: 'utf8' });
@@ -75,6 +115,23 @@ test('merging benchmarks preserves the fixed calibration of each strict source',
   const streamReport = JSON.parse(await readFile(join(merged, 'report.json'), 'utf8'));
   assert.deepEqual(streamReport.runs[0].dirty, ['stream displayed 2/16 tiles during the measured windows']);
   assert.equal(merge('stream-tail', '--strict').status, 2);
+
+  const mac = row('static10k', 1, 1);
+  await save('missing-telemetry', [
+    { ...mac, machine: { ...mac.machine, idleGpuPercent: null } },
+    { ...mac, scene: 'lights500', machine: { ...mac.machine, foreignCpu: undefined } },
+    { ...mac, scene: 'stream', machine: undefined, calibrationStart: undefined, calibrationEnd: undefined },
+  ]);
+  const missing = merge('missing-telemetry', '--strict', '--gate', 'calibrate', '--gate-platform', 'darwin');
+  assert.equal(missing.status, 2, missing.stderr);
+  assert.match(missing.stderr, /3 failed or dirty launches/);
+  const missingReport = JSON.parse(await readFile(join(merged, 'report.json'), 'utf8'));
+  for (const launch of missingReport.runs) {
+    assert.ok(launch.dirty.includes('missing Mac idle GPU or foreign CPU telemetry'));
+  }
+
+  await save('foreign-platform', [{ ...mac, machine: { ...mac.machine, platform: 'linux' } }]);
+  assert.equal(merge('foreign-platform', '--strict', '--gate', 'calibrate', '--gate-platform', 'darwin').status, 2);
 
   const { strictReference: _reference, ...oldRow } = row('static10k', 1, 1);
   await save('legacy', [oldRow]);

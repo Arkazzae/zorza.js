@@ -16,6 +16,7 @@
 // depth modules plus entry points for stretched casters (shaders/stretch.wgsl.ts),
 // created only by a scene that has stretched instances.
 
+import { ShadowViewStruct } from '../src/render/lighting-layout.ts';
 import { MATERIAL_DRAW_WGSL, VERTEX_FETCH_WGSL } from './common.wgsl.ts';
 import { MORPH_DECLARATIONS_WGSL, MORPH_POSITION_WGSL } from './morph.wgsl.ts';
 import { depthStretchPiece } from './stretch.wgsl.ts';
@@ -23,10 +24,7 @@ import { depthStretchPiece } from './stretch.wgsl.ts';
 export const shadowDepthWgsl: string = /* wgsl */ `
 ${MATERIAL_DRAW_WGSL}
 
-struct ShadowView {
-  viewProj: mat4x4f,
-}
-@group(0) @binding(0) var<uniform> shadowView: ShadowView;
+${ShadowViewStruct.wgsl}@group(0) @binding(0) var<uniform> shadowView: ShadowView;
 
 ${VERTEX_FETCH_WGSL}
 

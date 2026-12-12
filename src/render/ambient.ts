@@ -10,6 +10,7 @@
 // irradiance at its centre direction plus the hemisphere's E/π. The forward text samples that cube by the shading
 // normal in place of the environment cube's last level, so it has no hemisphere code, branch, uniform or feature bit.
 
+import { AMBIENT_GROUND, AMBIENT_SKY, AMBIENT_UP, AmbientStruct } from './lighting-layout.ts';
 import { fail } from '../core/assert.ts';
 
 /** The hemisphere a scene is built with (SceneOptions.ambient). */
@@ -93,7 +94,7 @@ export function checkAmbient(a: Ambient, where: string): void {
 }
 
 /** Floats of the ambient parameters: sky × intensity / π and envIntensity, ground × intensity / π, the unit direction. */
-export const AMBIENT_UNIFORM_FLOATS = 12;
+export const AMBIENT_UNIFORM_FLOATS = AmbientStruct.size / 4;
 /** What updateAmbient compares: envIntensity, sky, ground, intensity, direction. */
 const SEEN = 11;
 
@@ -203,9 +204,9 @@ export function updateAmbient(
   state.lit = e > 0 || hemisphere;
   if (!state.lit) return;
   const f = state.data, l = Math.sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
-  f[0] = sky[0] * k; f[1] = sky[1] * k; f[2] = sky[2] * k; f[3] = e;
-  f[4] = ground[0] * k; f[5] = ground[1] * k; f[6] = ground[2] * k; f[7] = 0;
-  f[8] = dir[0] / l; f[9] = dir[1] / l; f[10] = dir[2] / l; f[11] = 0;
+  f[AMBIENT_SKY] = sky[0] * k; f[AMBIENT_SKY + 1] = sky[1] * k; f[AMBIENT_SKY + 2] = sky[2] * k; f[AMBIENT_SKY + 3] = e;
+  f[AMBIENT_GROUND] = ground[0] * k; f[AMBIENT_GROUND + 1] = ground[1] * k; f[AMBIENT_GROUND + 2] = ground[2] * k; f[AMBIENT_GROUND + 3] = 0;
+  f[AMBIENT_UP] = dir[0] / l; f[AMBIENT_UP + 1] = dir[1] / l; f[AMBIENT_UP + 2] = dir[2] / l; f[AMBIENT_UP + 3] = 0;
   state.dirty = true;
 }
 
@@ -217,9 +218,9 @@ export function ambientTexel(
   out: Float32Array, o: number, data: Float32Array, dx: number, dy: number, dz: number, er: number, eg: number, eb: number,
 ): void {
   const fr = Math.fround;
-  const w = fr(fr(0.5 * fr(fr(fr(dx * data[8]) + fr(dy * data[9])) + fr(dz * data[10]))) + 0.5);
-  const e = data[3];
-  out[o] = fr(fr(fr(er * e) + data[4]) + fr(fr(data[0] - data[4]) * w));
-  out[o + 1] = fr(fr(fr(eg * e) + data[5]) + fr(fr(data[1] - data[5]) * w));
-  out[o + 2] = fr(fr(fr(eb * e) + data[6]) + fr(fr(data[2] - data[6]) * w));
+  const w = fr(fr(0.5 * fr(fr(fr(dx * data[AMBIENT_UP]) + fr(dy * data[AMBIENT_UP + 1])) + fr(dz * data[AMBIENT_UP + 2]))) + 0.5);
+  const e = data[AMBIENT_SKY + 3];
+  out[o] = fr(fr(fr(er * e) + data[AMBIENT_GROUND]) + fr(fr(data[AMBIENT_SKY] - data[AMBIENT_GROUND]) * w));
+  out[o + 1] = fr(fr(fr(eg * e) + data[AMBIENT_GROUND + 1]) + fr(fr(data[AMBIENT_SKY + 1] - data[AMBIENT_GROUND + 1]) * w));
+  out[o + 2] = fr(fr(fr(eb * e) + data[AMBIENT_GROUND + 2]) + fr(fr(data[AMBIENT_SKY + 2] - data[AMBIENT_GROUND + 2]) * w));
 }

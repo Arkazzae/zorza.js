@@ -5,11 +5,10 @@
 // them fetches none of that code.
 
 import { fail } from '../core/assert.ts';
-import { glslReserves } from './glsl-reserved.ts';
 import type { ShaderDef } from './material-shaders.ts';
-import type { MaterialDesc } from './content-types.ts';
-import { WGSL_RESERVED } from './struct-layout.ts';
-import type { HookModule } from './wgsl-subset.ts';
+import type { MaterialDesc } from '../scene-contract/content-types.ts';
+import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
+import type { HookModule } from '../gpu/hooks/wgsl-subset.ts';
 
 /** A hook parameter's type: one to four floats. */
 export type HookParamType = 'f32' | 'vec2f' | 'vec3f' | 'vec4f';
@@ -154,9 +153,13 @@ const VEC4_WORDS = ['no', 'one', 'two', 'three', 'four'];
 /**
  * Named floats (hook parameters, instance fields) packed in declaration order: each at the next float that keeps it
  * within one vec4f, `max` floats at most. Names are a lower-case letter and up to 31 letters or digits, and neither
- * WGSL nor GLSL may reserve them, as the engine declares them as spelled.
+ * WGSL nor GLSL may reserve them, as the engine declares them as spelled. `glslReserves` is glsl-reserved.ts's, passed
+ * in so that its list loads with the code that declares names (the hook modules, or a scene's instance fields) and not
+ * with every start.
  */
-export function packNamedFloats(where: string, noun: string, decl: Readonly<Record<string, unknown>>, max: number): HookParam[] {
+export function packNamedFloats(
+  where: string, noun: string, decl: Readonly<Record<string, unknown>>, max: number, glslReserves: (name: string) => boolean,
+): HookParam[] {
   const out: HookParam[] = [];
   let at = 0;
   for (const [name, type] of Object.entries(decl)) {

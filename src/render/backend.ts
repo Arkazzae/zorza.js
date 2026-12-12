@@ -1,20 +1,21 @@
-// The engine's view of a 3D renderer (docs/development/plan-0.6.0.md, milestone 2): what src/engine.ts calls on
+// The engine's view of a 3D renderer: what src/engine.ts calls on
 // WebGPU (webgpu-backend.ts) or WebGL 2 (gl/renderer.ts). The engine opens one backend at creation, loads only that
 // renderer's module and drives it through RenderBackend. What a frame shares between backends (the dynamic set
 // with its culling and sorting, attachments, lifecycles, the joint allocator) works on SceneCore, the part of a
-// scene both renderers build alike. Type imports only, besides the benchmark's output handoff, so the engine can
-// import this module without loading either renderer.
+// scene both renderers build alike. It shares guards and the benchmark's output handoff without loading either renderer.
 
+import type { TextureDecoder } from './texture-decode.ts';
+import { fail } from '../core/assert.ts';
 import type { PipelineLookup } from './pipeline-table.ts';
 import type { Backend } from '../gpu/backend.ts';
 import type { Caps } from '../gpu/caps.ts';
-import type { GpuMemory } from '../gpu/resources.ts';
-import type { Camera } from '../scene/camera.ts';
-import type { EditPlan } from '../scene/edit-plan.ts';
-import type { ViewDesc, ViewRect } from '../scene/views.ts';
+import { checkOpen, type GpuMemory } from '../gpu/resources.ts';
+import type { Camera } from '../scene-contract/camera.ts';
+import type { EditPlan } from '../scene-contract/edit-plan.ts';
+import type { ViewDesc, ViewRect } from '../scene-contract/views.ts';
 import type { Ambient } from './ambient.ts';
 import type { LightCulling } from './cluster-lights.ts';
-import type { SceneContent } from './content-types.ts';
+import type { SceneContent } from '../scene-contract/content-types.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
 import type { Environment, EnvironmentOptions, EnvironmentSource } from './environments.ts';
 import type { Fog } from './fog.ts';
@@ -30,6 +31,17 @@ import type { ScreenParamValues } from './screen-hooks.ts';
 import type { SceneOptions } from './renderer.ts';
 import type { SplitRequest } from './split-request.ts';
 import type { Stats } from './stats.ts';
+import type { IrradianceGridResource } from './irradiance-grid.ts';
+import type { VolumeStorage } from './volume-fields.ts';
+
+export function checkLightCulling(mode: LightCulling): void {
+  if (mode !== 'auto' && mode !== 'flat' && mode !== 'clustered') fail('lightCulling must be auto, flat or clustered');
+}
+
+/** A pending scene or edit can outlive the parent scope while a driver or decoder finishes. */
+export function checkSceneOpen(mem: GpuMemory, what: string): void {
+  for (let m: GpuMemory | null = mem; m !== null; m = m.parent) checkOpen(m, what);
+}
 
 /** The part of a scene both renderers build alike: what the engine and its scene methods reach. */
 export interface SceneCore extends JointState {
@@ -45,6 +57,8 @@ export interface SceneCore extends JointState {
   readonly layers: Float32Array;
   readonly clearColor: Float64Array;
   readonly fog: Fog | null;
+  readonly volumes?: VolumeStorage;
+  readonly irradianceGrid?: IrradianceGridResource;
   readonly ambient: Ambient;
   /** Its points and lines (SceneOptions.lines): the live sets, in creation order, as picking walks them; else null. */
   readonly lines: { readonly sets: readonly LineSet[] } | null;
@@ -89,6 +103,12 @@ export function materialSlot(scene: Pick<SceneCore, 'materialSlot'>, index: numb
 export interface PreparedEdit {
   /** Bytes the prepare wrote to the GPU: buffers, texture levels, staged region texels (EditReport.uploadBytes). */
   readonly uploadBytes: number;
+  /**
+   * The slices of plan.budgetMs its CPU work ran in, and the longest of them in ms (edit-slice.ts; EditReport), timed
+   * from the end of its loading (textures, pipelines, materials, added meshes), which is not counted.
+   */
+  readonly slices?: number;
+  readonly longestSliceMs?: number;
 }
 
 export interface FrameTime {
@@ -108,7 +128,7 @@ export interface RenderBackend<S extends SceneCore = SceneCore, E extends Prepar
   readonly defaultEnvironment: Environment;
   createEnvironment(source: EnvironmentSource, options?: EnvironmentOptions): Promise<Environment>;
   setColorLut(lut: ColorLut | null): void;
-  createScene(content: SceneContent, options?: SceneOptions): Promise<S>;
+  createScene(content: SceneContent, options: SceneOptions | undefined, decoder: Promise<TextureDecoder>): Promise<S>;
   /** Scene.allocateJoints: hands out `count` joints, growing the scene's palette on the GPU when needed. */
   allocateJoints(scene: S, count: number): number;
   /** Scene.createLines, on a scene created with SceneOptions.lines (the engine checks that first). */

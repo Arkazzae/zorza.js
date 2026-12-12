@@ -12,6 +12,7 @@
 import downsample13 from './downsample13.wgsl.ts';
 import { editText } from './edit-text.ts';
 import fullscreen from './fullscreen.wgsl.ts';
+import upsample9 from './upsample9.wgsl.ts';
 import { POST_WGSL } from '../src/render/post-settings.ts';
 
 const BLOOM_WGSL: string = /* wgsl */ `
@@ -22,6 +23,7 @@ ${fullscreen}
 @group(0) @binding(1) var srcSampler: sampler;
 @group(0) @binding(2) var<uniform> post: Post;
 ${downsample13}
+${upsample9}
 // Scene (rendered sub-rectangle) → bloom mip 0.
 @fragment
 fn fs_bloom_first(v: FullscreenOut) -> @location(0) vec4f {
@@ -42,12 +44,7 @@ fn fs_bloom_down(v: FullscreenOut) -> @location(0) vec4f {
 @fragment
 fn fs_bloom_up(v: FullscreenOut) -> @location(0) vec4f {
   let o = 1.0 / vec2f(textureDimensions(src));
-  let one = vec2f(1.0);
-  var s = tap(v.uv, one) * 4.0;
-  s += (tap(v.uv + vec2f(-o.x, 0.0), one) + tap(v.uv + vec2f(o.x, 0.0), one)
-      + tap(v.uv + vec2f(0.0, -o.y), one) + tap(v.uv + vec2f(0.0, o.y), one)) * 2.0;
-  s += tap(v.uv - o, one) + tap(v.uv + o, one) + tap(v.uv + vec2f(o.x, -o.y), one) + tap(v.uv + vec2f(-o.x, o.y), one);
-  return vec4f(s * (1.0 / 16.0), 1.0);
+  return vec4f(up9(v.uv, o), 1.0);
 }
 `;
 export default BLOOM_WGSL;

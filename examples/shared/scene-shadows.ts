@@ -15,7 +15,7 @@
 // plus one unshadowed fill.
 
 import * as mat34 from '../../src/core/math/mat34.ts';
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, capsule, cylinder, finish, plane, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille, planks } from './texture-gen.ts';

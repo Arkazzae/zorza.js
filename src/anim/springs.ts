@@ -13,6 +13,7 @@
 // two substeps. Finally each joint is rotated (shortest arc) so its segment
 // points at its particle.
 
+import { EngineError } from '../core/assert.ts';
 import { jointIndex, type Skeleton } from './skeleton.ts';
 import type { Pose } from './pose.ts';
 import { chainPath, modelDirToWorld, modelToWorld, refreshPath, rotateJointModel, rotateVec, shortestArc, worldToModel } from './rig.ts';
@@ -96,7 +97,7 @@ function localOffset(skel: Skeleton, j: number, v: readonly number[] | undefined
 export function createSpringChain(skel: Skeleton, desc: SpringChainDesc): SpringChain {
   const joints = Int32Array.from(desc.joints.map((j) => jointIndex(skel, j)));
   const n = joints.length;
-  if (n === 0) throw new Error('spring chain: no joints');
+  if (n === 0) throw new EngineError('spring chain: no joints');
   const m = skel.restModel;
   const pos = (j: number, a: number): number => m[j * 12 + 3 + a * 4];
   const tailLocal = new Float64Array(3 * n), length = new Float64Array(n);
@@ -124,7 +125,7 @@ export function createSpringChain(skel: Skeleton, desc: SpringChainDesc): Spring
     // Tail into the joint's rest frame.
     localOffset(skel, j, [tx - pos(j, 0), ty - pos(j, 1), tz - pos(j, 2)], tailLocal, i * 3);
     length[i] = Math.sqrt((tx - pos(j, 0)) ** 2 + (ty - pos(j, 1)) ** 2 + (tz - pos(j, 2)) ** 2);
-    if (!(length[i] > 1e-6)) throw new Error(`spring chain: segment at '${skel.names[j]}' has zero length`);
+    if (!(length[i] > 1e-6)) throw new EngineError(`spring chain: segment at '${skel.names[j]}' has zero length`);
   }
   const cols = desc.colliders ?? [];
   const colliderJoint = Int32Array.from(cols.map((c) => jointIndex(skel, c.joint)));

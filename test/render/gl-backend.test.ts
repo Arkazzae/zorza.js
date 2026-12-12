@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type SceneContent } from '../../src/engine.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
 import { blockBytes, mipCount } from '../../src/gpu/resources.ts';
 import { EngineError } from '../../src/core/assert.ts';

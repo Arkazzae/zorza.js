@@ -2,21 +2,25 @@
 
 Module-by-module signatures, types, options, and default values for `zorzajs`.
 
-For a single-screen cheat sheet, see [API digest](api-digest.md). For task-oriented walkthroughs, see [Guides](../README.md#guides).
+See the [API digest](api-digest.md) for common calls and the [guides](../README.md#guides) for worked examples.
+
+For the export names available from each package entry, see the [runtime export index](runtime-exports.md).
 
 ## Modules
 
 | Reference page | Package entry | Covers |
 | --- | --- | --- |
 | [Engine, Scene, Camera, Post, Anchors](api/engine-and-scene.md) | `zorzajs` | `createEngine`, `checkSupport`, `Engine`, `SceneOptions`, `Scene`, `SpawnOptions`, `AttachOptions`, `Camera`, `Orbit`, `Post`, `Anchors` |
-| [2D renderer](api/2d.md) | `zorzajs/2d` | `createEngine2D`, camera, atlas sprites, runtime RGBA8 textures, and line overlays |
+| [2D renderer](api/2d.md) | `zorzajs/2d` | `createEngine2D`, cameras, sprites, data textures, palettes, shape batches, tiled surfaces, hooks, bloom, targets and capture |
 | [Content, Geometry, Models, Normal Maps](api/content-and-geometry.md) | `zorzajs`, `zorzajs/geometry` | `SceneContent`, `MaterialDesc`, `TextureDesc`, `LightDesc`, `buildMesh`, `buildMeshes`, `geometry.*`, `createModel`, `normalMapFromHeight` |
+| [Diffuse GI](api/gi.md) | `zorzajs/gi`, `zorzajs` | **Experimental.** `createDiffuseGi` and irradiance grids |
+| [Volumetric media](api/engine-and-scene.md#volumetric-media) | `zorzajs` | **Experimental. Unqualified in 0.7.0.** Density fields, shadows, local lights, glass and volume packs |
 | [Particles](api/particles.md) | `zorzajs` | `Particles`, `EmitterOptions`, `ParticleKindDesc` |
 | [World streaming](api/streaming.md) | `zorzajs` | `createWorldStreamer`, `distancePolicy`, `heightPolicy`, `createSceneStreamTarget`, `WorldStreamer`, `EditStreamTarget` |
 | [Pack Reader](api/packs.md) | `zorzajs`, `zorzajs/asset` | `fetchPackStream`, `openPack`, `openPackStream`, `placeModel`, `packLevel`, `Pack`, `PackContent`, `PackLevel`, `PackError` |
 | [Physics](api/physics.md) | `zorzajs/physics` | `World`, bodies, colliders, shapes, joints, queries, events, `CharacterController`, builders, `debugDraw` |
 | [Physics 2D](api/physics2d.md) | `zorzajs/physics2d` | `World2D`, XY rigid bodies, shapes, sensors, queries, circle CCD, and replay snapshots |
-| [Animation, Audio, Input, Core](api/modules.md) | `zorzajs/anim`, `/audio`, `/input`, `/core` | Entry points and primary exports for standalone subsystems |
+| [Animation, Audio, Input, Core](api/modules.md) | `zorzajs/anim`, `/audio`, `/input`, `/core` | Standalone subsystems and the [fixed-rate Stepper](api/modules.md#fixed-rate-stepping) |
 
 ## Importing
 

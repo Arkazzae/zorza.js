@@ -8,7 +8,7 @@
 //
 // Reference: the Khronos KTX File Format Specification, version 2.0.
 
-import { inflateSync, zstdDecompressSync } from 'node:zlib';
+import * as zlib from 'node:zlib';
 import { textureLevelBytes, textureLevelCount, type TextureBlockFormat } from '../../src/asset/pack-format.ts';
 
 export interface Ktx2Texture {
@@ -89,8 +89,10 @@ export function readKtx2(bytes: Uint8Array, file: string): Ktx2Texture {
     let level: Uint8Array;
     if (scheme === 0) level = stored;
     else {
+      const decompress = scheme === 2 ? zlib.zstdDecompressSync : zlib.inflateSync;
+      if (!decompress) return fail('uses Zstandard supercompression, which this Node.js version cannot decode. Use a Node.js release with Zstandard support or re-export the KTX2 with zlib or no supercompression.');
       try {
-        level = new Uint8Array(scheme === 2 ? zstdDecompressSync(stored) : inflateSync(stored));
+        level = new Uint8Array(decompress(stored));
       } catch (e) {
         return fail(`level ${k} does not decompress (${SCHEMES[scheme]}: ${(e as Error).message})`);
       }

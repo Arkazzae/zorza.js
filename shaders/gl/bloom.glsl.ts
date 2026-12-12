@@ -8,7 +8,9 @@
 // The 13 taps, the tent and the metering grid are symmetric top to bottom, so the turned rows change nothing else.
 
 import { editText } from '../edit-text.ts';
-import { DOWN13_GLSL, POST_PASS_PREFIX as PREFIX } from './down13.glsl.ts';
+import { POST_PASS_PREFIX as PREFIX } from './down13.glsl.ts';
+import { DOWN13_GLSL } from './down13-kernel.glsl.ts';
+import { UP9_GLSL } from './up9.glsl.ts';
 
 export type BloomStage = 'first' | 'down' | 'up';
 
@@ -36,12 +38,7 @@ void main() {
 void main() {
   vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);
   vec2 o = 1.0 / vec2(textureSize(src, 0));
-  vec2 one = vec2(1.0);
-  vec3 s = tap(uv, one) * 4.0;
-  s += (tap(uv + vec2(-o.x, 0.0), one) + tap(uv + vec2(o.x, 0.0), one)
-      + tap(uv + vec2(0.0, -o.y), one) + tap(uv + vec2(0.0, o.y), one)) * 2.0;
-  s += tap(uv - o, one) + tap(uv + o, one) + tap(uv + vec2(o.x, -o.y), one) + tap(uv + vec2(-o.x, o.y), one);
-  fragColor = vec4(s * (1.0 / 16.0), 1.0);
+  fragColor = vec4(up9(uv, o), 1.0);
 }
 `,
 };
@@ -51,7 +48,7 @@ void main() {
  * in alpha (bloom.wgsl.ts BLOOM_TRANSPARENT_WGSL); its upsample is the opaque one.
  */
 export function bloomFragmentGlsl(stage: BloomStage, transparent = false): string {
-  const text = `${PREFIX}${DOWN13_GLSL}${MAIN[stage]}`;
+  const text = `${PREFIX}${DOWN13_GLSL}${stage === 'up' ? UP9_GLSL : ''}${MAIN[stage]}`;
   if (!transparent || stage === 'up') return text;
   return editText(text, [...TRANSPARENT_BLOOM_EDITS[stage]], `bloom.glsl.ts transparent ${stage}`);
 }

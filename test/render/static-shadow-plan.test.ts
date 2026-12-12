@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { planStatics } from '../../src/render/static-world.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import type { ResolvedStatic } from '../../src/render/content-defaults.ts';
 
 const mesh = { aabbMin: [-0.5, -0.5, -0.5], aabbMax: [0.5, 0.5, 0.5] } as unknown as MeshDesc;

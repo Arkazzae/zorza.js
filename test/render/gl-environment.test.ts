@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import { createEngine } from '../../src/engine.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { F_EXPOSURE, F_POST, FrameStruct } from '../../src/render/frame-uniforms.ts';
 import { ENV_GRID_SIZE as WGSL_GRID } from '../../shaders/environment.wgsl.ts';
 import { ENV_GRID_SIZE, ENVIRONMENT_PREFILTER_GLSL, ENVIRONMENT_VERTEX_GLSL } from '../../shaders/gl/environment.glsl.ts';

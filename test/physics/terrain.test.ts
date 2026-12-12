@@ -43,6 +43,24 @@ test('a box rests and sleeps on a two-triangle mesh floor', () => {
   assert.ok(Math.abs(pos(w, b)[1] - 0.2) < 1e-3, `rests at ${pos(w, b)[1]}`);
 });
 
+for (const terrain of ['heightfield', 'mesh'] as const) {
+  test(`a wide box stays supported across a finely tessellated ${terrain}`, () => {
+    const w = new World();
+    const cells = 96, cell = 0.25, size = cells * cell;
+    if (terrain === 'heightfield') {
+      const field = heightfield(cells + 1, cells + 1, new Float64Array((cells + 1) ** 2), cell, cell);
+      w.createBody({ type: 'static', shape: field, position: [-size / 2, 0, -size / 2] });
+    } else {
+      const g = grid(cells, size);
+      w.createBody({ type: 'static', shape: triangleMesh(g.v, g.i) });
+    }
+    const b = w.createBody({ shape: S.boxShape(3, 0.4, 3), position: [0.013, 0.2005, 0.017] });
+    let maxError = 0;
+    run(w, 600, () => { maxError = Math.max(maxError, Math.abs(pos(w, b)[1] - 0.2)); });
+    assert.ok(maxError < 0.01, `vertical drift reached ${maxError} m`);
+  });
+}
+
 test('a box slides across a finely tessellated mesh without catching on internal edges', () => {
   const w = new World({ enableSleep: false });
   const g = grid(40, 8);
@@ -138,6 +156,29 @@ test('heightfield: bodies rest on the surface and rays match brute force', () =>
     if (hit.hit && hit.body === box) continue;
     assert.equal(hit.hit, best < Infinity, `ray ${k}`);
     if (hit.hit) assert.ok(Math.abs(hit.distance - best) < 1e-9, `ray ${k}: ${hit.distance} vs ${best}`);
+  }
+});
+
+test('oblique rays through grid vertices hit the mesh and the heightfield from either side', () => {
+  const r = rng(2), n = 7, cell = 0.83, height: number[] = [];
+  for (let i = 0; i < (n + 1) ** 2; i++) height.push(0.4 * (r() - 0.5));
+  const size = cell * n;
+  const g = grid(n, size, (x, z) => height[Math.round((z + size / 2) / cell) * (n + 1) + Math.round((x + size / 2) / cell)]);
+  const mesh = triangleMesh(g.v, g.i), field = heightfield(n + 1, n + 1, height, cell, cell);
+  for (const shape of [mesh, field]) {
+    const w = new World();
+    w.createBody({ type: 'static', shape });
+    for (let z = 1; z < n; z++) for (let x = 1; x < n; x++) {
+      const o = 3 * (z * (n + 1) + x), y = height[o / 3];
+      const px = shape === mesh ? g.v[o] : x * cell, pz = shape === mesh ? g.v[o + 2] : z * cell;
+      const dx = (r() - 0.5) * 0.8, dz = (r() - 0.5) * 0.8;
+      for (const sign of [-1, 1]) {
+        const hit = w.rayCast({ from: [px - dx, y - sign, pz - dz], to: [px + dx, y + sign, pz + dz] });
+        assert.ok(hit, `${shape.kind} vertex ${x},${z} with direction ${sign}`);
+        assert.ok(Math.abs(hit.distance - Math.hypot(dx, 1, dz)) < 1e-10);
+        assert.ok(hit.normal[1] * sign < 0);
+      }
+    }
   }
 });
 

@@ -34,6 +34,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './asset': 'src/asset/pack-reader.ts',
   './geometry': 'src/asset/geometry.ts',
   './core': 'src/core/index.ts',
+  './gi': 'src/gi/index.ts',
 };
 
 const specifier = (subpath: string): string => subpath === '.' ? pkg.name : pkg.name + subpath.slice(1);
@@ -116,6 +117,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'Geometry', 'GeometryGroup', 'OutlineOptions', 'ExtrudeOptions', 'Curve', 'CatmullRomCurve', 'CurveType', 'Model', 'GeometryInput', 'PartOptions', 'BuildOptions', 'Transform',
       'ColorLike', 'EulerOrder', 'MeshInput', 'SubmeshInput', 'MeshDesc',
     ],
+  },
+  './gi': {
+    values: ['createDiffuseGi'],
+    types: ['DiffuseGi', 'DiffuseGiGrid', 'DiffuseGiLight', 'DiffuseGiMesh', 'DiffuseGiOptions', 'DiffuseGiUpdate', 'DiffuseGiVec3'],
   },
   './core': {
     values: ['vec2', 'vec3', 'vec4', 'quat', 'mat4', 'mat34', 'aabb', 'ray', 'color', 'scalar', 'EngineError'],
@@ -268,6 +273,15 @@ test('the 2D and 3D package entry graphs stay independent', () => {
   assert.ok(three.every(file => !file.startsWith('src/2d/')));
   const solver = [...reach(join(ROOT, ENTRIES['./physics2d']))].map(rel);
   assert.ok(solver.every(file => file.startsWith('src/physics2d/') || file.startsWith('src/core/')));
+});
+
+test('the GI producer is independent of the renderer and both renderer entries', () => {
+  const producer = [...reach(join(ROOT, ENTRIES['./gi']))].map(rel);
+  assert.ok(producer.every(file => file.startsWith('src/gi/') || file.startsWith('src/core/')));
+  for (const entry of ['.', './2d']) {
+    assert.ok([...reach(join(ROOT, ENTRIES[entry]))].map(rel).every(file =>
+      !/^src\/gi\/(index|geometry)\.ts$/.test(file)));
+  }
 });
 
 test('the WebGPU flag globals the sources use are declared, on every path that uses them', () => {

@@ -44,6 +44,16 @@ export interface AnchorCamera {
   readonly near: number;
 }
 
+/** Structural camera for 2D world anchors. Snap phases default to the physical pixel grid. */
+export interface AnchorCamera2D {
+  readonly x: number;
+  readonly y: number;
+  readonly zoom: number;
+  readonly pixelSnap: boolean;
+  readonly snapPhaseX?: number;
+  readonly snapPhaseY?: number;
+}
+
 export interface Anchors {
   capacity: number;
   /** Slots ever used; projection loops over [0, count). */
@@ -204,6 +214,46 @@ export function projectAnchors(a: Anchors, camera: AnchorCamera, inst: AnchorIns
     const px = (nx + 1) * hw, py = (1 - ny) * hh;
     out[o] = px; out[o + 1] = py;
     if (px >= 0 && px <= cssWidth && py >= 0 && py <= cssHeight) { out[o + 3] = 1; visible++; } else out[o + 3] = 0;
+  }
+  a.visible = visible;
+  return visible;
+}
+
+/**
+ * Projects 2D world anchors into canvas CSS pixels without allocating or reading the DOM.
+ * Depth is zero. Instance anchors are hidden. The visibility margin is in CSS pixels.
+ */
+export function projectAnchors2D(
+  a: Anchors, camera: AnchorCamera2D, cssWidth: number, cssHeight: number, pixelWidth: number, pixelHeight: number, margin = 0,
+): number {
+  const zoom = camera.zoom;
+  // Keep the offsets local. Returning fractional coordinates from a call that V8 did not inline boxes each result.
+  let x = cssWidth * 0.5 - camera.x * zoom;
+  let y = cssHeight * 0.5 - camera.y * zoom;
+  if (camera.pixelSnap) {
+    if (pixelWidth !== 0 && cssWidth !== 0) {
+      const ratio = pixelWidth / cssWidth, phase = camera.snapPhaseX ?? 0;
+      x = (Math.round(x * ratio - phase) + phase) / ratio;
+    }
+    if (pixelHeight !== 0 && cssHeight !== 0) {
+      const ratio = pixelHeight / cssHeight, phase = camera.snapPhaseY ?? 0;
+      y = (Math.round(y * ratio - phase) + phase) / ratio;
+    }
+  }
+  const right = cssWidth + margin, bottom = cssHeight + margin;
+  const handles = a.handles, instance = a.instance, pos = a.position, out = a.out, count = a.count;
+  let visible = 0;
+  for (let s = 1; s < count; s++) {
+    const o = s * ANCHOR_FIELDS;
+    if (handles[s] === 0 || instance[s] !== 0) { out[o + A_VISIBLE] = 0; continue; }
+    const px = pos[s * 3] * zoom + x;
+    const py = pos[s * 3 + 1] * zoom + y;
+    out[o + A_X] = px;
+    out[o + A_Y] = py;
+    out[o + A_DEPTH] = 0;
+    const inside = px >= -margin && px <= right && py >= -margin && py <= bottom ? 1 : 0;
+    out[o + A_VISIBLE] = inside;
+    visible += inside;
   }
   a.visible = visible;
   return visible;

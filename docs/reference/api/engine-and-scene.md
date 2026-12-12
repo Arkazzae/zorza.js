@@ -6,9 +6,13 @@ Exported from `zorzajs` (`src/index.ts` / `src/engine.ts`).
 
 ```ts
 createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, options?: EngineOptions): Promise<Engine>
+checkBackendSupport(options?: { powerPreference?: GPUPowerPreference }): Promise<BackendSupport>
 checkSupport(options?: { powerPreference?: GPUPowerPreference }): Promise<WebGPUSupport>
 isWebGPUAvailable(): Promise<boolean>
 ```
+
+`checkBackendSupport()` reports both backends and the choice that `backend: 'auto'` would make. Import it and the
+`Backend`, `BackendPreference` and `BackendSupport` types from `zorzajs` or `zorzajs/2d`.
 
 `checkSupport()` tests adapter availability without throwing and returns `{ supported, status, message }` (`status` is `'ok' | 'fallback-adapter' | 'insecure-context' | 'no-webgpu' | 'no-adapter'`). `isWebGPUAvailable()` returns `(await checkSupport()).supported`.
 
@@ -18,7 +22,7 @@ isWebGPUAvailable(): Promise<boolean>
 | --- | --- | --- | --- |
 | `backend` | `'webgpu' \| 'webgl2' \| 'auto'` | `'auto'` | The renderer to start. See [Backends](#backends) |
 | `tier` | `'low' \| 'medium' \| 'high' \| 'ultra'` | `'high'` | Selects [quality knobs](../../guides/post-processing-and-quality.md#quality-tiers) |
-| `fixedDt` | `number` | `0` | If `> 0`, advances clock by exact `fixedDt` seconds per frame |
+| `fixedDt` | `number` | `0` | Finite and nonnegative. Positive values advance the clock by exactly that many seconds per frame |
 | `timestamps` | `boolean` | auto (`caps.timestampQuery`) | Set `false` to disable GPU timestamp queries |
 | `transparent` | `boolean` | `false` | Shows the page through the canvas where nothing is drawn. See [Transparent canvas](#transparent-canvas) |
 | `onError` | `(message: string) => void` | `console.error` | Uncaptured GPU errors and device loss; bad values found in a live record during a frame (`scene.ambient`), once per bad value, without throwing |
@@ -43,7 +47,7 @@ The output pass divides each scene sample by its coverage, applies exposure, ton
 | `createScene(content, options?)` | `Promise<Scene>` | Uploads scene resources and compiles all needed pipelines |
 | `createCamera({ position?, target?, projection?, fovY?, height?, near?, far? })`, `createCamera(fovY?, near?)` | `Camera` | Default `projection` = `'perspective'`, `fovY` = `50°` in radians, `near` = `0.05` m; orthographic `height` = `10` m, `far` = `1000` m. See [Orthographic projection](#orthographic-projection) |
 | `resize(cssW, cssH, dpr)` | `void` | Updates canvas backing store (capped by `knobs.maxDpr`) and anchor CSS viewport |
-| `frame(scene, camera, nowMs, update?)` | `void` | Advances clock and renders one frame (manual loop) |
+| `frame(scene, camera, nowMs, update?)` | `void` | Advances the clock and renders one frame. A stale or invalid timestamp contributes zero wall-clock time and preserves the last valid timestamp |
 | `start(scene, camera, update?, after?)` | `void` | Runs `requestAnimationFrame` loop; stops if scene is destroyed |
 | `stop()`, `destroy()` | `void` | Stops loop; `destroy()` frees all live scenes, engine resources, and `GPUDevice` (idempotent) |
 
@@ -76,6 +80,8 @@ The WebGL 2 renderer is incomplete. It draws metallic-roughness and unlit materi
 | `screenParams` | none | Values of the screen hook's parameters by name: a number for an `f32`, 2–4 numbers for a vector; 0 where unset. Change them with `setScreenParam` |
 | `editable` | `false` | `true` keeps what scene edits need and enables `scene.edit()`. See [Scene edits](#scene-edits). A scene that is never edited draws as it would without the option |
 | `instanceFields` | none | Named floats every instance carries beyond `user`, in order: `{ name: 'f32' \| 'vec2f' \| 'vec3f' \| 'vec4f' \| { type, default? } }`, 16 floats at most, each field inside one `vec4f`. Spawns, statics and `setField` set them, and [hooks](#portable-shader-hooks) read them, on both backends. Not yet with `stretch` |
+
+Capacity options accept whole numbers. `maxInstances` must be positive, and the initial capacities may be zero. Unknown quality tiers and light-culling modes throw an `EngineError`.
 
 ### Fog
 
@@ -129,6 +135,8 @@ The scene's fog space is set at creation. Write `scene.fog.color` and `scene.fog
 | `meshIndex(name)`, `destroy()`, `destroyed` | utilities | Look up mesh index; release scene scope |
 
 `SpawnOptions` accepts the same pose fields as `setTransform`. For example, `scene.spawn('crate', { position: [0, 2, 0], euler: [0, 1, 0] })` creates an oriented crate two units above the origin. Appearance and rendering options are `{ materials?, tint?, user?, fields?, lightMask?, jointOffset?, visible?, castShadows?, morphWeights? }`, where `user` gives the three values hooks read (default 0, 0, 0) and `fields` the instance fields by name (the others take their defaults; a reused slot starts from them too). `AttachOptions` accepts `{ offset?, keepWorld?, joint?: { source, index }, onParentRemoved?: 'remove' | 'detach' }`. Two bulk helpers ship alongside `Scene`: `writeScale(transforms, stretch, slot, sx, sy, sz)` returns the mirror parity (`0 | 1`), and `spriteCell(out, cols, rows, frame)` writes UV scale/offset for a sprite sheet frame and returns `out`.
+
+Instance setters reject components that cannot be stored as finite float32 values. Writes through the bulk arrays are unchecked.
 
 ### Mesh picking
 
@@ -197,7 +205,9 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'leaf',
 A definition is a whole vertex and fragment program (RFC 20, rung 2). It keeps the engine's instancing, batching, draw order, culling, lights, shadows and fog. A scene registers definitions in `SceneOptions.shaders`. A material names one in `MaterialDesc.shader`, with its values in `hookParams` and its textures in `hookTextures`:
 
 ```ts
-const glow = {
+import type { ShaderDesc } from 'zorzajs';
+
+const glow: ShaderDesc = {
   name: 'glow', maxDisplacement: 0, castShadows: true, compat: 'omit',
   params: { tint: 'vec3f' }, varyings: { height: 'f32' },
   wgsl: `fn vertex(v: MaterialVertexIn) -> MaterialVertexOut {
@@ -258,7 +268,9 @@ const dissolve = {
 A screen hook is WGSL the output pass runs for one scene, to distort, grade or recolour the frame (RFC 20, rung 1). It runs inside the pass's one full-screen draw, so it adds no pass. A scene enables it in `SceneOptions.screen`:
 
 ```ts
-const haze = {
+import type { ScreenHookDesc } from 'zorzajs';
+
+const haze: ScreenHookDesc = {
   name: 'haze',
   params: { strength: 'f32' },
   wgsl: `fn distort(c: ScreenHookIn) -> vec2f {
@@ -286,7 +298,7 @@ scene.setScreenParam('strength', 4);
 
 ### Scene edits
 
-A scene created with `SceneOptions.editable` changes while it draws. `scene.edit()` opens a `SceneEdit`. You stage changes on it, and `commit()` queues the edit. The edit's uploads and program compiles run while frames go on, and the edit publishes whole between two frames. `commit()` resolves then, with an `EditReport` (`revision`, `removedStatics`, `released`, `retained`, `uploadBytes`). Edits of a scene publish one after another, in the order committed. Both backends apply every field, and an edit not yet published leaves every frame drawing the scene as it was.
+A scene created with `SceneOptions.editable` changes while it draws. `scene.edit()` opens a `SceneEdit`. You stage changes on it, and `commit()` queues the edit. The edit's uploads and program compiles run while frames go on, and the edit publishes whole between two frames. `commit()` resolves then, with an `EditReport` (`revision`, `removedStatics`, `released`, `retained`, `uploadBytes`, `slices`, `longestSliceMs`). Edits of a scene publish one after another, in the order committed. Both backends apply every field, and an edit not yet published leaves every frame drawing the scene as it was.
 
 ```ts
 const scene = await engine.createScene(content, { editable: true });
@@ -311,7 +323,7 @@ await out.commit();
 | `updateMesh(index, desc)` | New vertices for a mesh built with `buildMesh`'s `mutable: true`, built again with the mesh as its `ranges`: only the vertices whose bytes changed go up. Refused while a merged static places the mesh |
 | `writeTextureRegion(index, region, data, layout?)` | Writes a rectangle of RGBA8 texels to an editable texture (`editable: true` on its description: RGBA8 at its image's size on every tier). The texels are copied when staged; writes apply in staging order |
 | `claim(group, refs)`, `release(refs)`, `releaseGroup(group)` | Ownership: `claim` makes a group one more owner of existing assets (a texture two levels share); `release` frees assets nothing refers to; `releaseGroup` removes the group's statics and frees what only it owned and nothing uses (the rest becomes the scene's: `EditReport.retained`) |
-| `commit(options?)`, `abort()`, `state` | `commit({ budgetMs? })` queues the edit or retries a failed one with the same indices; `abort()` gives it up unless it has published |
+| `commit(options?)`, `abort()`, `state` | `commit({ budgetMs? })` queues the edit or retries a failed one with the same indices; `abort()` gives it up unless it has published. On WebGPU the prepare's CPU work (the static chunks it plans and records, and those it records again when the material set grows) runs in slices of `budgetMs` (default 4), the task yielding between them so frames go on; a chunk is never cut, so one longer than the budget makes a longer slice. The report gives `slices` and `longestSliceMs`, timed from the end of the prepare's loading: decoding and uploading textures, compiling pipelines and writing materials and added meshes await the GPU and are not counted. On WebGL 2 statics are instances spawned at the publish point, so the prepare runs as one slice |
 
 Indices are never reused: a released index stays dead, so a handle a game holds always names what it named. Assets a dynamic instance uses cannot be released until it is despawned. The release is refused, naming the instance count. The backend's limits are listed in [RFC 22](../../design/22-scene-editing.md#open-items), and every limit is refused by name when the edit is prepared.
 
@@ -363,6 +375,17 @@ if (scene.pickLines(camera, view, x, y, hit, 2)) select(hit.handle, hit.kind, hi
 - Only visible sets created pickable take part, as they are drawn now: an `update` or `setWorld` is picked at once, a destroyed set never. The hit gives the set's `handle`, `kind` (`'point'` or `'segment'`), the `ordinal` of the point or segment in the draw range, the world `point` and its `depth` and pixel `distance`. Picking allocates nothing while no set changes.
 - `pickLines` throws in a scene created without `SceneOptions.lines` and returns false once the scene is destroyed.
 
+## Volumetric media
+
+> [!WARNING]
+> Volumetric media are experimental and unqualified in 0.7.0. In measurements on the release machine the volume pass did not beat the slice stack it replaces, so by the release plan's rule volumes and their shadows, local lights, glass variant and packed density are held outside 0.7.0's supported features. The API draws on both backends and passes its checks, and it may change in a later minor release. A scene without `volumes` is unaffected. [Release status](../../development/status-0.7.0.md)
+
+Declare oriented density boxes in `SceneOptions.volumes`. Each has a fixed `size` in texels, a `position`, a `halfSize` in metres, an optional `rotation` quaternion, and a `medium` with linear `scattering` albedo, `extinction` per metre and optional `anisotropy` and linear `emission`. Box indices follow declaration order. The initial `density` is optional and defaults to zero. A `detail` grid multiplies the box density with a tile whose `scale` and `scroll` can change between frames.
+
+`scene.writeVolume(i, bytes)` replaces the full density. `scene.writeVolumeRegion(i, bytes, region)` writes a box of texels from a `Uint8Array`. The region has `x`, `y`, `z`, `width`, `height` and `depth`, and can specify `byteOffset`, `bytesPerRow` and `bytesPerSlice`. Extents and strides are checked before uploading. `setVolumePose(i, pose)` and `setVolumeMedium(i, medium)` update the box between frames.
+
+The pass clips the march at opaque scene depth, lights it with the scene's ambient cube and the first directional light, and applies HDR scene fog as it accumulates scattering. When temporal antialiasing runs, each visible box blends with a clamped, reprojected sample from the previous frame. Set `receiveShadows: true` to sample cascaded shadows from the directional light. Set `localLights: true` to scatter light from the scene’s point and spot lights. This uses the light clusters on clustered WebGPU tiers and the flat light list elsewhere. Set `glass: true` on a volume to enable transport through refracting glass across the scene. The pass estimates how much smoke is in front of the pane and how much is behind it from the eye-depth interval. Rough glass blurs the opaque capture and samples the low-resolution volume at the refracted point. Set `volumeFade: true` on a blended scene material or a particle kind to sample transport between the viewer and each fragment. Alpha blending also contributes the light scattered in front of the fragment, while additive blending attenuates only the added light. `scene.volumeCaps` reports HDR compositing, shadow-map support, glass and fade support, and whether volumes composite before blended surfaces. Glass transport is available with exact glass and an HDR target, subject to the backend’s sampler budget. The [weather-map example](../../../examples/weather-map/index.html) combines cloud cover, ground mist and a docked control panel.
+
 ## Camera and Orbit camera
 
 ### `Camera`
@@ -370,6 +393,12 @@ if (scene.pickLines(camera, view, x, y, hit, 2)) select(hit.handle, hit.kind, hi
 Readonly arrays: `position`, `target`, `up` (`Float32Array(3)`), `view`, `proj`, `viewProj`, `invViewProj` (`Float32Array(16)`), and `planes` (`Float32Array(24)`). Writable fields: `projection` (`'perspective' | 'orthographic'`, type `CameraProjection`), `fovY` (rad), `height` (m), `near` (m), `far` (m), and `aspect`. Perspective reads `fovY` and `near`, and ignores `height` and `far`.
 
 Call `lookAt(camera, ex, ey, ez, tx, ty, tz)` to set the eye and target, and `updateCamera(camera, aspect)` if you need recomputed matrices before the next render (for example, for picking).
+
+Set `camera.safeArea` to a `{ x, y, width, height }` rectangle in output pixels measured from the top left of this camera's view. The camera target projects to the rectangle's centre, keeping the view direction and scale. Update the rectangle with the layout when the view changes size. For picking or anchor projection before rendering, pass the output dimensions to `updateCamera(camera, width, height)`. Set `camera.safeArea = undefined` to restore the full view's centre.
+
+`createCamera` and `frameBounds` reject a safe area whose `x`, `y`, `width` or `height` is negative or not finite. Neither the update nor `engine.frame` throws for it: each update clamps the rectangle into the view instead. A rectangle that ends a fraction past the view, as one computed from CSS pixels × `devicePixelRatio` can against a rounded canvas size, is cut at the view's edge. A rectangle left narrower or lower than one pixel, such as a zero width or one placed entirely outside the view, becomes one pixel at its near edge (its left or top edge, kept inside the view). The optical centre so stays inside the view and moves continuously as a panel closes. `updateCamera(camera, aspect)` has no output size to place the rectangle in and keeps the view centred.
+
+`frameBounds(camera, bounds, { width, height, padding })` frames a box (`{ min, max }`) or a sphere (`{ center, radius }`) inside the padded safe area. Supply the view dimensions in output pixels. Padding defaults to zero. The function aims at the bounds centre along the existing view direction, adjusts perspective distance or orthographic height, and updates the matrices. For an orbit, copy `camera.target` into `orbit.target` and assign the returned value to `orbit.distance`.
 
 ### Orthographic projection
 
@@ -393,7 +422,7 @@ Exported from `zorzajs` (`src/scene/orbit.ts`).
 | `createOrbit` | `(yaw = 0.6, pitch = 0.35, distance = 6, options?: OrbitOptions) => Orbit` |
 | `attachOrbit` | `(orbit, element, keyTarget?) => () => void` (returns detach cleanup) |
 | `updateOrbit` | `(orbit, dt) => boolean` (advances damping, inertia, and `focusOrbit`; returns `true` while moving) |
-| `applyOrbit` | `(orbit, camera) => void` (writes pose into camera and syncs `fovY`; sets an orthographic camera's `height` and places it halfway through its depth range) |
+| `applyOrbit` | `(orbit, camera) => void` (writes pose into camera and syncs `fovY`; sets an orthographic camera's `height` and places it halfway through its depth range; remembers the camera, so `zoomToCursor` measures the cursor from where its last update showed the target, the safe area's centre) |
 | `focusOrbit` | `(orbit, x, y, z, distance?, time?) => void` (frames target with easing time constant) |
 | `stopOrbit` | `(orbit) => void` (cancels active momentum) |
 

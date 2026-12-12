@@ -5,7 +5,7 @@
 
 import * as mat34 from '../../src/core/math/mat34.ts';
 import { createRng } from '../../src/core/math/scalar.ts';
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, capsule, cylinder, finish, roundedPanel, plane, sphere, torus } from './mesh-gen.ts';
 import { bitmapTexture, checker, panelBack, panelFace, ormRamp, planks, rivetNormal, uvGrid } from './texture-gen.ts';

@@ -24,8 +24,11 @@ export function createClock(fixedDt = 0, maxDt = 0.1): Clock {
 
 /** Advance by one frame; `now` is a DOMHighResTimeStamp in ms. */
 export function tick(c: Clock, now: number): void {
-  c.frameMs = c.lastNow < 0 ? 0 : now - c.lastNow;
-  c.lastNow = now;
+  c.frameMs = 0;
+  if (Number.isFinite(now) && now >= 0 && now >= c.lastNow) {
+    if (c.lastNow >= 0) c.frameMs = now - c.lastNow;
+    c.lastNow = now;
+  }
   if (c.fixedDt > 0) {
     c.dt = c.fixedDt;
     c.time = (c.frame + 1) * c.fixedDt;

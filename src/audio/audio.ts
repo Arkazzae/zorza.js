@@ -12,6 +12,7 @@
 // sources are single-use) and nothing else; streamed voices reuse pooled
 // media elements.
 
+import { EngineError } from '../core/assert.ts';
 import { ParamTrack, dbToGain, type Curve } from './automation.ts';
 import { Lifecycle } from './context.ts';
 import { envelopeFromBuffer, envelopeFromData, sampleEnvelope, type Envelope } from './envelope.ts';
@@ -342,13 +343,13 @@ export class AudioEngine {
 
   /** Defines a sound. Load time; throws on invalid definitions. */
   define(name: string, def: SoundDef): number {
-    if (this.byName.has(name)) throw new Error(`audio: sound '${name}' already defined`);
+    if (this.byName.has(name)) throw new EngineError(`audio: sound '${name}' already defined`);
     const toVariants = (list: Alternatives[]): VariantSrc[] => list.map(a => this.variantFrom(a, name, def.envelope));
     let langs: string[];
     let variants: VariantSrc[][];
     if (def.languages) {
       langs = Object.keys(def.languages);
-      if (langs.length === 0) throw new Error(`audio: sound '${name}' has an empty languages map`);
+      if (langs.length === 0) throw new EngineError(`audio: sound '${name}' has an empty languages map`);
       variants = langs.map(l => {
         // A language maps to its takes: 'a.mp3' is one take, ['a_01.mp3', 'a_02.mp3']
         // two, [['a.ogg', 'a.mp3']] one take in two formats.
@@ -357,15 +358,15 @@ export class AudioEngine {
         return list.map(a => this.variantFrom(a, name, envelopeFor(def.envelope, l)));
       });
     } else if (def.variants) {
-      if (def.variants.length === 0) throw new Error(`audio: sound '${name}' has no variants`);
+      if (def.variants.length === 0) throw new EngineError(`audio: sound '${name}' has no variants`);
       langs = ['']; variants = [toVariants(def.variants)];
     } else if (def.src !== undefined) {
       langs = ['']; variants = [toVariants([def.src])];
     } else {
-      throw new Error(`audio: sound '${name}' needs src, variants or languages`);
+      throw new EngineError(`audio: sound '${name}' needs src, variants or languages`);
     }
     if (def.stream) {
-      for (const l of variants) for (const v of l) if (!v.sources || v.sources.some(s => !s.url)) throw new Error(`audio: stream '${name}' needs URL sources (no bytes or sprites)`);
+      for (const l of variants) for (const v of l) if (!v.sources || v.sources.some(s => !s.url)) throw new EngineError(`audio: stream '${name}' needs URL sources (no bytes or sprites)`);
     }
     const rec = new SoundRecord(name, this.sounds.length, def, variants, langs);
     if (this.mixerRef) rec.bus = this.mixerRef.require(rec.busName);
@@ -381,18 +382,18 @@ export class AudioEngine {
     if (list.length === 1 && typeof list[0] === 'object' && 'sprite' in list[0]) {
       const ref = list[0] as { sprite: string; region: string };
       const sprite = this.sprites.get(ref.sprite);
-      if (!sprite) throw new Error(`audio: sound '${name}' references unknown sprite '${ref.sprite}'`);
+      if (!sprite) throw new EngineError(`audio: sound '${name}' references unknown sprite '${ref.sprite}'`);
       const region = sprite.regions.get(ref.region);
-      if (!region) throw new Error(`audio: sprite '${ref.sprite}' has no region '${ref.region}'`);
+      if (!region) throw new EngineError(`audio: sprite '${ref.sprite}' has no region '${ref.region}'`);
       return { sources: null, sprite, region, envelope: env };
     }
     const sources: ResolvedSource[] = [];
     for (const s of list) {
       const r = resolveSpec(s);
-      if (!r) throw new Error(`audio: sound '${name}': sprite references cannot be mixed with files`);
+      if (!r) throw new EngineError(`audio: sound '${name}': sprite references cannot be mixed with files`);
       sources.push(r);
     }
-    if (sources.length === 0) throw new Error(`audio: sound '${name}' has an empty source list`);
+    if (sources.length === 0) throw new EngineError(`audio: sound '${name}' has an empty source list`);
     return { sources, sprite: null, region: null, envelope: env };
   }
 
@@ -403,7 +404,7 @@ export class AudioEngine {
   defineSprite(name: string, json: SpriteJson, def: Omit<SoundDef, 'src' | 'variants' | 'languages'> = {}, src?: Alternatives): string[] {
     const parsed = parseSprite(json, src);
     const list: SourceSpec[] = Array.isArray(parsed.src) ? parsed.src : [parsed.src];
-    const sources = list.map(s => { const r = resolveSpec(s); if (!r) throw new Error(`audio: sprite '${name}' src must be files`); return r; });
+    const sources = list.map(s => { const r = resolveSpec(s); if (!r) throw new EngineError(`audio: sprite '${name}' src must be files`); return r; });
     const regions = new Map<string, SpriteRegion>();
     for (const r of parsed.regions) regions.set(r.name, r);
     this.sprites.set(name, { name, sources, regions });
@@ -487,7 +488,7 @@ export class AudioEngine {
     const recs: SoundRecord[] = [];
     for (const n of list) {
       const rec = this.byName.get(n);
-      if (!rec) throw new Error(`audio: load: unknown sound '${n}'`);
+      if (!rec) throw new EngineError(`audio: load: unknown sound '${n}'`);
       rec.loadRefs++;
       recs.push(rec);
     }
@@ -585,7 +586,7 @@ export class AudioEngine {
    */
   registerBuffer(name: string, buffer: AudioBuffer, def: Omit<SoundDef, 'src' | 'variants' | 'languages' | 'stream'> = {}): number {
     const key = `buffer:${name}`;
-    if (this.cache.entries.has(key)) throw new Error(`audio: buffer '${name}' already registered`);
+    if (this.cache.entries.has(key)) throw new EngineError(`audio: buffer '${name}' already registered`);
     const e = new CacheEntry(key, []);
     e.state = ENTRY_READY;
     e.buffer = buffer;
@@ -1525,7 +1526,7 @@ export class AudioEngine {
 
   setReverb(preset: string | ReverbParams): void {
     this.graph();
-    if (!this.reverbRef) throw new Error('audio: reverb disabled (options.reverb = null)');
+    if (!this.reverbRef) throw new EngineError('audio: reverb disabled (options.reverb = null)');
     this.reverbRef.configure(resolveReverb(preset));
   }
 

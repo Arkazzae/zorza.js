@@ -2,7 +2,10 @@
 set -eu
 message=$(sed '/^#/d' "$1")
 subject=$(printf '%s\n' "$message" | head -n 1)
-if printf '%s\n' "$message" | grep -Eiq '(^|[^[:alnum:]])(AI|A\.I\.|artificial intelligence|sztuczn[aąej]+ inteligencj[a-ząćęłńóśźż]*|chatgpt|openai|claude|anthropic|copilot|codex|gemini|cursor[ -]?(agent|bot)|dependabot-ai)([^[:alnum:]]|$)'; then
+# An automatically generated merge subject may contain any branch name. Its body still follows the attribution rule.
+attribution="$message"
+case "$subject" in "Merge "*) attribution=$(printf '%s\n' "$message" | sed '1d') ;; esac
+if printf '%s\n' "$attribution" | grep -Eiq '(^|[^[:alnum:]])(AI|A\.I\.|artificial intelligence|sztuczn[aąej]+ inteligencj[a-ząćęłńóśźż]*|chatgpt|openai|claude|anthropic|copilot|codex|gemini|cursor[ -]?(agent|bot)|dependabot-ai)([^[:alnum:]]|$)'; then
   echo 'Remove assistant names, signatures and attribution from the commit or pull request title.' >&2
   exit 1
 fi

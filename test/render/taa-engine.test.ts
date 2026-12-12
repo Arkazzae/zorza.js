@@ -12,11 +12,12 @@ import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { buildPack } from '../../tools/pack/build.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import taaVelocityWgsl from '../../shaders/taa-velocity.wgsl.ts';
 
 const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
 const content = (): SceneContent => ({ meshes: [panel], materials: [{ name: 'grey' }], statics: [{ mesh: 0, position: [0, 0, 0] }] });
@@ -347,6 +348,116 @@ test('taa with camera views: their frames neither load nor draw it; the canvas f
     }
     assert.ok(engine.stats.taa.historyFrames >= 2, 'the canvas frame loads and draws it');
     assert.equal(labels.filter((l) => l === 'taa history 0').length, 1, 'one history, the canvas frame\'s');
+    scene.destroy();
+  } finally {
+    restore();
+  }
+});
+
+test('taa: the copy into rg11b10ufloat rounds to the nearest value the format holds; into rgba16float it copies', async () => {
+  for (const transparent of [false, true]) {
+    const fake = installFakeWebGpu();
+    const engine = await createEngine(fake.canvas, { tier: 'high', fixedDt: 1 / 60, transparent });
+    const dev = fake.device() as unknown as Record<string, (d: { label?: string; fragment?: { entryPoint: string } }) => unknown>;
+    const copies: string[] = [];
+    const f = dev.createRenderPipelineAsync.bind(dev);
+    dev.createRenderPipelineAsync = (d) => { if (String(d.label).startsWith('post.taa.copy.')) copies.push(`${d.label}:${d.fragment?.entryPoint}`); return f(d); };
+    try {
+      engine.post.taa = true;
+      const scene = await engine.createScene(content());
+      // A transparent canvas keeps its coverage in rgba16float (renderer.ts colorFormat).
+      assert.deepEqual(copies, [transparent ? 'post.taa.copy.rgba16float:fs_copy' : 'post.taa.copy.rg11b10ufloat:fs_copy_rg11b10']);
+      scene.destroy();
+    } finally {
+      engine.destroy();
+      fake.restore();
+    }
+  }
+  // The WGSL's bits: red and green keep 6 mantissa bits (17 of the f32's dropped), blue 5 (18). The same bit operation
+  // here gives the nearest value of an unsigned float with that mantissa, as Math computes it, ties away from zero.
+  const drops = [...taaVelocityWgsl.matchAll(/roundMantissa\(c\.([rgb]), (\d+)u\)/g)].map((m) => [m[1], Number(m[2])]);
+  assert.deepEqual(drops, [['r', 17], ['g', 17], ['b', 18]]);
+  const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
+  const bits = (x: number, drop: number): number => {
+    f32[0] = Math.max(x, 0);
+    u32[0] = ((u32[0] + (1 << (drop - 1))) & ~((1 << drop) - 1)) >>> 0;
+    return f32[0];
+  };
+  const nearest = (x: number, mantissa: number): number => {
+    const e = Math.floor(Math.log2(x)), step = 2 ** (e - mantissa);
+    const lo = Math.floor(x / step) * step;
+    return x - lo >= step / 2 ? lo + step : lo;
+  };
+  let seed = 11;
+  const rnd = (): number => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  for (let i = 0; i < 2000; i++) {
+    const x = Math.fround(2 ** (rnd() * 20 - 12) * (1 + rnd()));
+    for (const [drop, mantissa] of [[17, 6], [18, 5]]) {
+      assert.equal(bits(x, drop), Math.fround(nearest(x, mantissa)), `${x} with ${mantissa} mantissa bits`);
+    }
+  }
+});
+
+test('taa: a vertex-hooked instance draws the invalid velocity with its hook\'s pipeline, its material\'s group, made as the scene loads', async () => {
+  const { engine, labels, fake, restore } = await start();
+  try {
+    engine.post.taa = true;
+    const lift = 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, v.params.k * v.time, 0.0), v.normal, v.tangent); }';
+    const scene = await engine.createScene(
+      { ...content(), meshes: [panel, panel], materials: [{ name: 'grey' }, { name: 'lifted', hook: 'lift', hookParams: { k: 0.5 } }] },
+      { hooks: [{ name: 'lift', wgsl: lift, maxDisplacement: 2, params: { k: 'f32' } }] },
+    );
+    const hooked = labels.filter((l) => l.startsWith('post.taa.movers.hook'));
+    assert.ok(hooked.some((l) => l.endsWith('.static')) && hooked.some((l) => l.endsWith('.skinned')), `made as the scene loads: ${hooked.join()}`);
+    const h = scene.spawn(1, { materials: [1] });
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    const dev = fake.device() as unknown as {
+      createCommandEncoder(...a: unknown[]): { beginRenderPass(p: { label?: string }): Pass & { setPipeline(p: { label?: string }): void; setBindGroup(i: number, g: { label?: string }): void } };
+      queue: { writeBuffer(b: { label?: string }, offset: number, data: ArrayBuffer, dataOffset?: number, size?: number): void };
+    };
+    // The movers' view uniform as written: the hook's material stride is float 57 (taa-frame.ts MOVER_HOOK + 1).
+    let stride = -1;
+    const write = dev.queue.writeBuffer.bind(dev.queue);
+    dev.queue.writeBuffer = (b, offset, data, dataOffset, size) => {
+      if (b.label === 'taa movers view') stride = new Float32Array(data, dataOffset ?? 0, (size ?? data.byteLength) / 4)[57];
+      write(b, offset, data, dataOffset, size);
+    };
+    const seen: string[] = [];
+    let draws = 0;
+    const encoder = dev.createCommandEncoder.bind(dev);
+    dev.createCommandEncoder = (...a) => {
+      const e = encoder(...a), begin = e.beginRenderPass.bind(e);
+      e.beginRenderPass = (p) => {
+        const pass = begin(p);
+        if (p.label === 'taa movers') {
+          const draw = pass.drawIndexed.bind(pass), set = pass.setPipeline.bind(pass), group = pass.setBindGroup.bind(pass);
+          pass.drawIndexed = (...x) => { draws++; draw(...x); };
+          pass.setPipeline = (q) => { seen.push(`pipeline ${q.label}`); set(q); };
+          pass.setBindGroup = (i, g) => { if (i === 1) seen.push(`group 1 ${g.label}`); group(i, g); };
+        }
+        return pass;
+      };
+      return e;
+    };
+    // Still in place: the hook moves it with time, so it draws (invalid) every frame.
+    for (let f = 0; f < 3; f++) {
+      seen.length = 0;
+      draws = 0;
+      engine.frame(scene, camera, f * 16);
+      if (f === 0) continue;
+      assert.equal(draws, 1, `frame ${f}: the hooked panel drawn into the velocity`);
+      assert.ok(seen.some((s) => s.startsWith('pipeline post.taa.movers.hook') && s.endsWith('.static')), seen.join());
+      assert.ok(seen.some((s) => s.startsWith('group 1 material set')), `its material's group: ${seen.join()}`);
+      // The stride as the float of the scene's material count (the shader takes u32(velView.hook.y)), not the bits of
+      // the frame uniform's u32 word read as a float.
+      const materials = scene.internal.materials.count;
+      assert.ok(materials >= 2 && Number.isInteger(materials));
+      assert.equal(stride, materials, `stride ${stride}`);
+    }
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.deepEqual(fake.misuse, []);
+    scene.despawn(h);
     scene.destroy();
   } finally {
     restore();

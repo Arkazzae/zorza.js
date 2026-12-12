@@ -178,6 +178,9 @@ export async function inspectPack(bytes: Uint8Array, file: string): Promise<stri
       );
     }
   }
+  for (const v of toc.volumes ?? []) {
+    out.push(`volume '${v.name}': ${v.width} × ${v.height} × ${v.depth} R8, model ${v.model}, section ${v.section}${v.predictor === undefined ? '' : `, predictor ${v.predictor}`}`);
+  }
   let triangles = 0;
   for (let i = 0; i < toc.meshes.length; i++) {
     const m = toc.meshes[i];

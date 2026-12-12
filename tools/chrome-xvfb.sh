@@ -15,6 +15,9 @@
 # removes it with them. CHROME_BIN names the real browser (default google-chrome-stable); XVFB_SIZE=WxH (default
 # 2560x1664, so both benchmark resolutions fit) the screen.
 set -eu
+if [ "$#" -eq 1 ] && [ "$1" = --version ]; then
+  exec "${CHROME_BIN:-google-chrome-stable}" --version
+fi
 size="${XVFB_SIZE:-2560x1664}"
 profile=""
 for arg in "$@"; do

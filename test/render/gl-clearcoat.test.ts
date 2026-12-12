@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type MaterialDesc, type SceneContent } from '../../src/engine.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { forwardFragmentGlsl, forwardFragmentSamplers, forwardVertexGlsl, UNIT_CLEARCOAT, UNIT_CLEARCOAT_NORMAL, UNIT_CLEARCOAT_ROUGHNESS } from '../../shaders/gl/forward.glsl.ts';
 import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
 import { forwardKey, optionsOf, unsupportedFeatures } from '../../src/render/gl/programs.ts';

@@ -1,0 +1,379 @@
+import { fail } from '../core/assert.ts';
+import { DIELECTRIC_F0, IRRADIANCE_GRID_MAX_PROBES as MAX_PROBES } from '../core/shading-constants.ts';
+import { crossesMeshBox, DiffuseMesh, DiffuseRayQuery, FLOAT32_LIMIT, hypotInto, vector } from './geometry.ts';
+import type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiOptions, DiffuseGiUpdate, DiffuseGiUpdateTarget, DiffuseGiVec3 } from './types.ts';
+export type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiMesh, DiffuseGiOptions, DiffuseGiUpdate, DiffuseGiUpdateTarget, DiffuseGiVec3 } from './types.ts';
+
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+const MAX_TRIANGLES = 32_768, MAX_VERTICES = MAX_TRIANGLES * 3;
+const MAX_MESHES = 64, MAX_LIGHTS = 32, MAX_RADIANCE = 3.402823466e38;
+const WHITE: DiffuseGiVec3 = [1, 1, 1];
+// Primary-hit cache codes: (triangle << 8) | (mesh << 2) | rounded << 1 | front for a hit, or one of these.
+const MISS = -1, STALE = -2;
+// Poses kept per mesh for checking cached hits of probes solved before the mesh last moved. A probe solved more moves
+// ago than this retraces all its rays.
+const POSE_HISTORY = 16;
+
+interface Light {
+  point: boolean;
+  readonly vector: [number, number, number];
+  readonly color: [number, number, number];
+  intensity: number;
+  range: number;
+}
+
+// Scratch for a directional light's length. setLight runs per frame for a moving light, and writeLight checks with
+// inline comparisons against FLOAT32_LIMIT: see geometry.ts for what boxes doubles.
+const unit = new Float64Array(4);
+
+function writeLight(target: Light, input: DiffuseGiLight): void {
+  const intensity = input.intensity;
+  if (!(intensity >= 0 && intensity < FLOAT32_LIMIT)) fail('GI light intensity must be finite and nonnegative');
+  const color = input.color ?? WHITE;
+  if (color.length !== 3) fail('GI light color must have three components');
+  const red = color[0], green = color[1], blue = color[2];
+  if (!(red >= 0 && red < FLOAT32_LIMIT && green >= 0 && green < FLOAT32_LIMIT && blue >= 0 && blue < FLOAT32_LIMIT)) {
+    fail('GI light color contains an invalid component');
+  }
+
+  const point = input.kind === 'point';
+  if (!point && input.kind !== 'directional') fail('GI light must be point or directional');
+  const range = input.kind === 'point' ? (input.range ?? Infinity) : Infinity;
+  if (input.kind === 'point' && input.range !== undefined && !(range > 0 && range < FLOAT32_LIMIT)) {
+    fail('GI point-light range must be finite and positive');
+  }
+  const direction = input.kind === 'point' ? input.position : input.direction, label = point ? 'light position' : 'light direction';
+  if (direction.length !== 3) fail(`GI ${label} must have three components`);
+  let x = direction[0], y = direction[1], z = direction[2];
+  if (!(x > -FLOAT32_LIMIT && x < FLOAT32_LIMIT && y > -FLOAT32_LIMIT && y < FLOAT32_LIMIT && z > -FLOAT32_LIMIT && z < FLOAT32_LIMIT)) {
+    fail(`GI ${label} contains an invalid component`);
+  }
+  if (!point) {
+    unit[0] = x; unit[1] = y; unit[2] = z;
+    hypotInto(unit, 3);
+    const length = unit[3];
+    if (length === 0) fail('GI light direction must be nonzero');
+    x = -x / length; y = -y / length; z = -z / length;
+  }
+
+  // Commit only after every input has been checked and copied to locals.
+  target.point = point;
+  target.intensity = intensity;
+  target.range = range;
+  target.vector[0] = x; target.vector[1] = y; target.vector[2] = z;
+  target.color[0] = red; target.color[1] = green; target.color[2] = blue;
+}
+
+function checkMeshes(inputs: DiffuseGiOptions['meshes']): void {
+  if (inputs.length > MAX_MESHES) fail('GI supports up to 64 bounce meshes');
+  let triangles = 0, vertices = 0;
+  for (const mesh of inputs) {
+    const v = mesh.positions.length, i = mesh.indices.length;
+    if (!Number.isSafeInteger(v) || !Number.isSafeInteger(i) || v < 9 || i < 3 || v % 3 || i % 3) {
+      fail('GI mesh requires complete xyz vertices and indexed triangles');
+    }
+    triangles += i / 3; vertices += v / 3;
+    if (triangles > MAX_TRIANGLES || vertices > MAX_VERTICES) fail('GI scene exceeds the bounded triangle or vertex count');
+  }
+}
+
+function directions(rays: number): Float64Array {
+  const values = new Float64Array(rays * 3);
+  for (let i = 0; i < rays; i++) {
+    const y = 1 - 2 * (i + 0.5) / rays, radial = Math.sqrt(1 - y * y), angle = i * GOLDEN_ANGLE;
+    values[i * 3] = radial * Math.cos(angle); values[i * 3 + 1] = y; values[i * 3 + 2] = radial * Math.sin(angle);
+  }
+  return values;
+}
+
+/** Sample the authored endpoints exactly, before the receiver rounds its grid to float32. */
+function probeCoordinates(min: number, max: number, count: number): Float64Array {
+  const values = new Float64Array(count);
+  values[0] = min;
+  for (let i = 1; i < count - 1; i++) values[i] = min + i / (count - 1) * (max - min);
+  values[count - 1] = max;
+  return values;
+}
+
+/**
+ * One bounce of engine-free diffuse transport over a bounded rigid scene.
+ * @experimental
+ */
+export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
+  const lower = vector(options.bounds.min, 'grid minimum'), upper = vector(options.bounds.max, 'grid maximum');
+  const min = [Math.fround(lower[0]), Math.fround(lower[1]), Math.fround(lower[2])] as const;
+  const max = [Math.fround(upper[0]), Math.fround(upper[1]), Math.fround(upper[2])] as const;
+  const size = vector(options.size, 'grid size', 2, 32);
+  if (!size.every(Number.isInteger) || min.some((lo, i) => {
+    const inverse = Math.fround((size[i] - 1) / (max[i] - lo));
+    return !(inverse > 0) || !Number.isFinite(inverse);
+  })) fail('GI requires increasing float32 grid bounds and integral sizes of at least two');
+  const [nx, ny, nz] = size, probes = nx * ny * nz, raysPerProbe = options.raysPerProbe ?? 64;
+  if (probes > MAX_PROBES) fail(`GI supports up to ${MAX_PROBES} probes`);
+  if (!Number.isInteger(raysPerProbe) || raysPerProbe < 16 || raysPerProbe > 1024) fail('GI rays per probe must be an integer from 16 to 1024');
+  const maxRayDistance = Math.fround(options.maxRayDistance), inverseDistance = Math.fround(1 / maxRayDistance);
+  if (!(inverseDistance > 0) || !Number.isFinite(inverseDistance)) fail('GI maximum ray distance must be finite and positive');
+  checkMeshes(options.meshes);
+  if (options.lights.length > MAX_LIGHTS) fail('GI supports up to 32 lights');
+  const meshes = options.meshes.map(mesh => new DiffuseMesh(mesh));
+  const lights = options.lights.map(input => {
+    const light: Light = { point: false, vector: [0, 0, 0], color: [0, 0, 0], intensity: 0, range: Infinity };
+    writeLight(light, input);
+    return light;
+  });
+  const grid: DiffuseGiGrid = {
+    bounds: { min, max }, size, irradiance: new Float32Array(probes * 18), visibility: new Float32Array(probes * 12).fill(1), maxRayDistance,
+  };
+  // Rounding a probe before tracing can move it across an opaque face. Keep the CPU trace at its authored
+  // position, while the published bounds describe the float32 grid used by the receiver.
+  const probeX = probeCoordinates(lower[0], upper[0], nx), probeY = probeCoordinates(lower[1], upper[1], ny);
+  const probeZ = probeCoordinates(lower[2], upper[2], nz);
+  const rays = directions(raysPerProbe);
+  const primary = new DiffuseRayQuery(meshes.length), shadow = new DiffuseRayQuery();
+  const totals = new Float64Array(36);
+  // Keep the RGB and normalized hit distance unboxed across the ray solve.
+  const sample = new Float64Array(4);
+  const bias = Math.min(maxRayDistance, 1) * 1e-6;
+  const ray = new Float64Array(8), lightRay = new Float64Array(8);
+  ray[6] = maxRayDistance;
+  lightRay[7] = bias;
+  let cursor = 0, remaining = probes, rayCount = 0;
+
+  // Primary-hit cache, allocated once: 4 bytes per primary ray. A light change then re-runs only the lighting of each
+  // cached hit, and a moved mesh retraces only the rays it can affect. Every cached hit that survives the checks below
+  // is the hit an uncached trace of the current scene finds, so the grid keeps the bits of a fresh solve.
+  const meshCount = meshes.length;
+  const hits = new Int32Array(probes * raysPerProbe).fill(STALE);
+  // Mutation epochs: a probe's solve epoch, a mesh's last move, and the epoch from which each kept pose applied.
+  // Doubles count exactly to 2^53 mutations.
+  let epoch = 0, primed = false;
+  const solvedAt = new Float64Array(probes).fill(-1), movedAt = new Float64Array(meshCount);
+  // prime() keeps movedAt here, so the first update allocates nothing either.
+  const movedBefore = new Float64Array(meshCount);
+  const poses = new Float64Array(meshCount * POSE_HISTORY * 12), poseEpoch = new Float64Array(meshCount * POSE_HISTORY);
+  const poseRotated = new Uint8Array(meshCount * POSE_HISTORY);
+  const poseHead = new Int32Array(meshCount), poseCount = new Int32Array(meshCount).fill(1);
+  // The meshes moved since the probe being solved was last solved, and their pose slots at that time.
+  const movedMesh = new Int32Array(meshCount), movedSlot = new Int32Array(meshCount), bound = new Float64Array(1);
+  for (let m = 0; m < meshCount; m++) storePose(m, 0);
+
+  function storePose(m: number, slot: number): void {
+    const mesh = meshes[m], o = (m * POSE_HISTORY + slot) * 12;
+    for (let k = 0; k < 3; k++) poses[o + k] = mesh.position[k];
+    for (let k = 0; k < 9; k++) poses[o + 3 + k] = mesh.rotation[k];
+    poseRotated[m * POSE_HISTORY + slot] = mesh.rotated ? 1 : 0;
+  }
+
+  function samePose(m: number): boolean {
+    const mesh = meshes[m], o = (m * POSE_HISTORY + poseHead[m]) * 12;
+    if ((poseRotated[m * POSE_HISTORY + poseHead[m]] === 1) !== mesh.rotated) return false;
+    for (let k = 0; k < 12; k++) {
+      const value = k < 3 ? mesh.position[k] : mesh.rotation[k - 3], kept = poses[o + k];
+      // Signed zeros differ in trace's arithmetic, so equal also means the same sign of zero.
+      if (value !== kept || (value === 0 && 1 / value !== 1 / kept)) return false;
+    }
+    return true;
+  }
+
+  /** The slot of mesh m's pose at epoch `since`, or -1 when it is no longer kept. */
+  function poseAt(m: number, since: number): number {
+    let slot = poseHead[m];
+    for (let k = 0; k < poseCount[m]; k++) {
+      if (poseEpoch[m * POSE_HISTORY + slot] <= since) return slot;
+      slot = (slot + POSE_HISTORY - 1) % POSE_HISTORY;
+    }
+    return -1;
+  }
+
+  /**
+   * Whether a moved mesh can change the cached result of the current ray, given its hit mesh (-1 for a miss) and exact
+   * distance. Trace visits meshes in order with its closest distance so far as the far bound of each root box test.
+   * A mesh after the hit mesh is reached with the final distance, so it matters only if its new pose's box meets the
+   * ray before that distance. A mesh before the hit mesh, or any mesh on a miss, is reached with an unknown distance
+   * up to the maximum, and a hit of its own at either pose could change the bound later meshes are culled with; it
+   * cannot matter only if neither pose's box meets the ray up to the maximum distance.
+   */
+  function affected(hitMesh: number, moved: number): boolean {
+    for (let k = 0; k < moved; k++) {
+      const m = movedMesh[k], mesh = meshes[m];
+      if (m === hitMesh) return true;
+      const current = m * POSE_HISTORY + poseHead[m], old = m * POSE_HISTORY + movedSlot[k];
+      const final = hitMesh >= 0 && hitMesh < m;
+      bound[0] = final ? primary.distance : maxRayDistance;
+      if (crossesMeshBox(mesh, poses, current * 12, poseRotated[current] === 1, ray, bound)) return true;
+      if (!final && crossesMeshBox(mesh, poses, old * 12, poseRotated[old] === 1, ray, bound)) return true;
+    }
+    return false;
+  }
+
+  /** Puts the current ray's closest hit in `primary`, from the cache when it is still valid, and returns its code. */
+  function primaryHit(index: number, full: boolean, moved: number): number {
+    let code = full ? STALE : hits[index];
+    if (code >= 0) {
+      const mesh = (code >> 2) & 63;
+      primary.replay(meshes, ray, mesh, code >> 8, (code & 1) === 1, (code & 2) !== 0);
+      if (moved > 0 && affected(mesh, moved)) code = STALE;
+    } else if (code === MISS && moved > 0 && affected(-1, moved)) {
+      code = STALE;
+    }
+    if (code === STALE) {
+      rayCount++;
+      code = primary.trace(meshes, ray, false) ? (primary.triangle << 8) | (primary.mesh << 2) | (primary.rounded ? 2 : 0) | (primary.front ? 1 : 0) : MISS;
+      hits[index] = code;
+    }
+    return code;
+  }
+
+  function bounce(index: number, full: boolean, moved: number): void {
+    sample[0] = sample[1] = sample[2] = 0;
+    if (primaryHit(index, full, moved) === MISS) {
+      sample[3] = 1;
+      return;
+    }
+    const distance = Math.max(primary.distance, 0), mesh = meshes[primary.mesh];
+    sample[3] = distance / maxRayDistance;
+    if (!primary.front && !mesh.doubleSided) return;
+    const k = primary.triangle * 3, n = mesh.normals, r = mesh.rotation, side = primary.front ? 1 : -1;
+    const normalX = side * (r[0] * n[k] + r[1] * n[k + 1] + r[2] * n[k + 2]);
+    const normalY = side * (r[3] * n[k] + r[4] * n[k + 1] + r[5] * n[k + 2]);
+    const normalZ = side * (r[6] * n[k] + r[7] * n[k + 1] + r[8] * n[k + 2]);
+    let x = ray[0] + ray[3] * distance, y = ray[1] + ray[4] * distance, z = ray[2] + ray[5] * distance;
+    if (primary.rounded) {
+      const shifted = primary.originOffset;
+      x += shifted[0]; y += shifted[1]; z += shifted[2];
+    }
+    sample[0] = mesh.emission[0]; sample[1] = mesh.emission[1]; sample[2] = mesh.emission[2];
+    if (mesh.albedo[0] === 0 && mesh.albedo[1] === 0 && mesh.albedo[2] === 0) return;
+    const offset = Math.max(bias, 1e-12 * Math.max(Math.abs(x), Math.abs(y), Math.abs(z)));
+    for (const light of lights) {
+      if (light.intensity === 0) continue;
+      let lx = light.vector[0], ly = light.vector[1], lz = light.vector[2], d = Infinity, attenuation = 1;
+      if (light.point) {
+        lx -= x; ly -= y; lz -= z;
+        const d2 = lx * lx + ly * ly + lz * lz;
+        d = Math.sqrt(d2);
+        if (d <= bias || d >= light.range) continue;
+        lx /= d; ly /= d; lz /= d;
+        const stabilized = Math.max(d2, 1e-4);
+        const ratio = stabilized / (light.range * light.range);
+        const cutoff = Math.max(0, 1 - ratio * ratio);
+        attenuation = cutoff * cutoff / stabilized;
+      }
+      const cosine = normalX * lx + normalY * ly + normalZ * lz;
+      if (cosine <= 0) continue;
+      rayCount++;
+      lightRay[0] = x + offset * normalX; lightRay[1] = y + offset * normalY; lightRay[2] = z + offset * normalZ;
+      lightRay[3] = lx; lightRay[4] = ly; lightRay[5] = lz; lightRay[6] = d - offset;
+      if (shadow.trace(meshes, lightRay, true)) continue;
+      // The engine's dielectric diffuse lobe as the probe sees it (brdfTerms in shaders/pbr.wgsl.ts):
+      // (1 − F0)(1 − (1 − V·H)⁵) albedo / π with V = −ray direction, where V·H = √((1 + V·L) / 2).
+      const m = 1 - Math.sqrt(Math.min(1, Math.max(0, 0.5 - 0.5 * (ray[3] * lx + ray[4] * ly + ray[5] * lz))));
+      const m2 = m * m;
+      const outgoing = light.intensity * cosine * attenuation * (1 - DIELECTRIC_F0) * (1 - m2 * m2 * m) / Math.PI;
+      sample[0] += outgoing * light.color[0] * mesh.albedo[0];
+      sample[1] += outgoing * light.color[1] * mesh.albedo[1];
+      sample[2] += outgoing * light.color[2] * mesh.albedo[2];
+    }
+  }
+
+  function solve(probe: number): void {
+    ray[0] = probeX[probe % nx];
+    ray[1] = probeY[Math.floor(probe / nx) % ny];
+    ray[2] = probeZ[Math.floor(probe / (nx * ny))];
+    primary.preparePrimary(meshes, ray);
+    const phase = probe * GOLDEN_ANGLE, cos = Math.cos(phase), sin = Math.sin(phase);
+    const since = solvedAt[probe];
+    let full = since < 0, moved = 0;
+    for (let m = 0; m < meshCount && !full; m++) {
+      if (movedAt[m] <= since) continue;
+      const slot = poseAt(m, since);
+      full = slot < 0;
+      movedMesh[moved] = m; movedSlot[moved] = slot; moved++;
+    }
+    totals.fill(0);
+    for (let i = 0, index = probe * raysPerProbe; i < rays.length; i += 3, index++) {
+      ray[3] = cos * rays[i] - sin * rays[i + 2];
+      ray[4] = rays[i + 1];
+      ray[5] = sin * rays[i] + cos * rays[i + 2];
+      bounce(index, full, moved);
+      const red = sample[0], green = sample[1], blue = sample[2], distance = sample[3];
+      for (let axis = 0; axis < 3; axis++) {
+        const direction = ray[3 + axis], weight = Math.abs(direction);
+        const start = (axis * 2 + (direction >= 0 ? 0 : 1)) * 6;
+        totals[start] += red * weight; totals[start + 1] += green * weight; totals[start + 2] += blue * weight;
+        totals[start + 3] += distance * weight; totals[start + 4] += distance * distance * weight; totals[start + 5] += weight;
+      }
+    }
+    // Normalizing by the finite quadrature's weight preserves constant incident radiance exactly.
+    for (let i = 0; i < 6; i++) {
+      const o = i * 6, norm = 1 / totals[o + 5], color = probe * 18 + i * 3, distance = probe * 12 + i * 2;
+      for (let c = 0; c < 3; c++) grid.irradiance[color + c] = Math.min(MAX_RADIANCE, totals[o + c] * norm);
+      grid.visibility[distance] = totals[o + 3] * norm;
+      grid.visibility[distance + 1] = totals[o + 4] * norm;
+    }
+    solvedAt[probe] = epoch;
+  }
+
+  /**
+   * V8 optimizes solve, bounce and primaryHit during the first solve of the grid, when every ray is traced. The first
+   * update after a change would then run the cache paths (replaying hits, checking moved meshes) for the first time,
+   * discard the optimized code and need to optimize again. Solving probe 0 through those paths once, before the first
+   * update, gives them type feedback first. Every mesh is presented as moved from its current pose, so the extra
+   * solves find the hits a plain solve finds. The first update always starts at probe 0 and solves it again, so no
+   * update returns a different grid.
+   */
+  function prime(): void {
+    primed = true;
+    movedBefore.set(movedAt);
+    solve(0);
+    movedAt.fill(epoch + 0.5);
+    solve(0);
+    movedAt.set(movedBefore);
+    solve(0);
+    // The first real solve of probe 0 traces every ray, as for every other probe.
+    solvedAt[0] = -1;
+  }
+
+  function update(maxProbes = 8, out?: DiffuseGiUpdateTarget): DiffuseGiUpdate {
+    if (!Number.isInteger(maxProbes) || maxProbes < 0) fail('GI update budget must be a nonnegative integer');
+    const start = cursor, count = Math.min(maxProbes, remaining, probes - cursor);
+    if (!primed && count > 0) prime();
+    rayCount = 0;
+    for (let i = start; i < start + count; i++) solve(i);
+    cursor = (start + count) % probes;
+    remaining -= count;
+    const complete = remaining === 0;
+    if (out === undefined) return { start, count, complete, rays: rayCount };
+    out.start = start; out.count = count; out.complete = complete; out.rays = rayCount;
+    return out;
+  }
+
+  return {
+    grid, raysPerProbe, get pendingProbes() { return remaining; },
+    setMeshTransform(index, position, rotation) {
+      if (!Number.isInteger(index) || index < 0 || index >= meshes.length) fail('GI mesh index is outside the scene');
+      meshes[index].setTransform(position, rotation);
+      // Keep the cursor moving so frequent invalidation does not starve probes later in the grid.
+      remaining = probes;
+      if (samePose(index)) return;
+      const slot = (poseHead[index] + 1) % POSE_HISTORY;
+      poseHead[index] = slot;
+      poseCount[index] = Math.min(POSE_HISTORY, poseCount[index] + 1);
+      storePose(index, slot);
+      poseEpoch[index * POSE_HISTORY + slot] = movedAt[index] = ++epoch;
+    },
+    setLight(index, light) {
+      if (!Number.isInteger(index) || index < 0 || index >= lights.length) fail('GI light index is outside the scene');
+      writeLight(lights[index], light);
+      // Lighting is re-run for every cached hit, so a light change needs no epoch.
+      remaining = probes;
+    },
+    update,
+    bake() {
+      cursor = 0;
+      remaining = probes;
+      update(probes);
+      return grid;
+    },
+  };
+}

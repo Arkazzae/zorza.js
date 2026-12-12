@@ -13,6 +13,7 @@
 // the time the listener hears, for jaw animation.
 // Subtitle events are delivered from update(), never from inside say().
 
+import { EngineError } from '../core/assert.ts';
 import { mouthOpen } from './envelope.ts';
 import { EV_ENDED, EV_ERROR, EV_EXPIRED, EV_REFUSED, EV_STOLEN, EV_STOPPED } from './events.ts';
 import type { AudioEngine } from './audio.ts';
@@ -150,17 +151,17 @@ export class DialogueSystem {
 
   /** Defines a line (load time). */
   define(id: string, def: LineDef): void {
-    if (this.lines.has(id)) throw new Error(`dialogue: line '${id}' already defined`);
+    if (this.lines.has(id)) throw new EngineError(`dialogue: line '${id}' already defined`);
     let sound: number;
     if (def.sound) {
       sound = this.engine.soundIndex(def.sound);
-      if (sound < 0) throw new Error(`dialogue: line '${id}' references unknown sound '${def.sound}'`);
+      if (sound < 0) throw new EngineError(`dialogue: line '${id}' references unknown sound '${def.sound}'`);
     } else if (def.src) {
       sound = this.engine.define(`line:${id}`, {
         languages: def.src, bus: this.opts.bus, envelope: def.envelope ?? true, priority: 200, maxInstances: 2,
         whenLocked: 'queue', queueTimeout: 4, spatial: this.opts.spatial, distance: { model: 'inverse', ref: 1.5, rolloff: 0.6 },
       });
-    } else throw new Error(`dialogue: line '${id}' needs src or sound`);
+    } else throw new EngineError(`dialogue: line '${id}' needs src or sound`);
     this.lines.set(id, { id, speaker: this.speaker(def.speaker), sound, text: def.text ?? {}, priority: def.priority ?? 50, volume: def.volume ?? 1 });
   }
 
@@ -178,7 +179,7 @@ export class DialogueSystem {
   /** Queues or plays a line. Returns a ticket (> 0), or 0 when dropped at once. */
   say(id: string, o: SayOptions = {}): number {
     const line = this.lines.get(id);
-    if (!line) throw new Error(`dialogue: unknown line '${id}'`);
+    if (!line) throw new EngineError(`dialogue: unknown line '${id}'`);
     const priority = o.priority ?? line.priority;
     const ticket = ++this.ticketSerial;
     const language = o.language ?? '';

@@ -10,12 +10,13 @@
 // device goes through the backend's hooks (ShadowHooks): the order ranges, the view matrices and the static casters
 // of a view.
 
+import { SHADOW_VIEW_HOOK, SHADOW_VIEW_PROJECTION } from './lighting-layout.ts';
 import * as aabb from '../core/math/aabb.ts';
 import * as mat34 from '../core/math/mat34.ts';
 import * as mat4 from '../core/math/mat4.ts';
 import { fail } from '../core/assert.ts';
-import type { Camera } from '../scene/camera.ts';
-import type { LightDesc } from './content-types.ts';
+import type { Camera } from '../scene-contract/camera.ts';
+import type { LightDesc } from '../scene-contract/content-types.ts';
 import { createDrawList, pushDraw, type DrawList } from './draw-list.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
 import {
@@ -238,7 +239,8 @@ export function createShadowViews(knobs: QualityKnobs, lights: LightList, enable
   const viewData = new Float32Array(Math.max(1, V) * (VIEW_STRIDE >> 2)), sampleMatrix = new Float32Array(Math.max(1, V) * 16);
   for (let v = 0; v < V; v++) {
     planes.push(planeData.subarray(v * 24, v * 24 + 24));
-    viewProjOf.push(viewData.subarray(v * (VIEW_STRIDE >> 2), v * (VIEW_STRIDE >> 2) + 16));
+    const viewProjection = v * (VIEW_STRIDE >> 2) + SHADOW_VIEW_PROJECTION;
+    viewProjOf.push(viewData.subarray(viewProjection, viewProjection + 16));
     sampleOf.push(sampleMatrix.subarray(v * 16, v * 16 + 16));
     // Until its first fit a view samples as lit: every point to depth 1 (nearest, reverse-Z) at w 1. A light idle
     // from the start (layer intensity or colour 0) is never fitted, yet the shader still looks its shadow up for the
@@ -339,6 +341,9 @@ function updateLocalPose(sys: ShadowViews, e: LightEntry, lf: Float32Array): voi
   const dx = lf[o + L_DIR], dy = lf[o + L_DIR + 1], dz = lf[o + L_DIR + 2];
   const cosOuter = e.kind === SHADOW_SPOT ? -lf[o + L_COLOR + 3] / lf[o + L_DIR + 3] : 0;
   const v0 = e.first, p = sys.pose, b = v0 * POSE, thr = sys.threshold[v0];
+  // An unchanged light needs no threshold tests or boxed scalar arguments.
+  if (p[b + 9] !== 0 && px === p[b] && py === p[b + 1] && pz === p[b + 2]
+    && dx === p[b + 3] && dy === p[b + 4] && dz === p[b + 5] && cosOuter === p[b + 6] && range === p[b + 7]) return;
   // Direction changes move the far end of the cone by |Δdir| · range.
   const moved = sys.staticValid[v0] === 0 && p[b + 9] === 0
     || differs(px, p[b], thr) || differs(py, p[b + 1], thr) || differs(pz, p[b + 2], thr)
@@ -362,11 +367,12 @@ function updateLocalPose(sys: ShadowViews, e: LightEntry, lf: Float32Array): voi
  * slice has the same cross-section and the distance from the camera position says nothing about what is in view, so
  * they cover the camera's own [near, far], narrowed to the depths where the static bounds can be in view
  * (orthoBoxDepths). There the last split moves out until its fade starts where that range ends, cascadeInfo.z
- * holds where the first cascade starts (0 under perspective: its fade as before), and each fit reaches back over
+ * holds where the first cascade starts (0 under perspective), and each fit reaches back over
  * what the shader reads from it: the previous cascade's fade, and for the first, receivers up to half the view
  * height nearer than the range (things above the static bounds).
  */
 const boxDepths = new Float64Array(2);
+const cascadeInput = new Float64Array(15);
 function updateCascades(sys: ShadowViews, e: LightEntry, lf: Float32Array, camera: Camera, f: Float32Array): void {
   const o = e.light * LIGHT_FLOATS;
   const lx = lf[o + L_DIR], ly = lf[o + L_DIR + 1], lz = lf[o + L_DIR + 2];
@@ -377,11 +383,24 @@ function updateCascades(sys: ShadowViews, e: LightEntry, lf: Float32Array, camer
   const cp = camera.position;
   const ortho = camera.proj[15] !== 0;
   const halfHeight = ortho ? camera.height * 0.5 : 0;
+  const args = cascadeInput;
   let start = camera.near, end = sys.cascadeDistance;
   if (ortho) {
     end = camera.far;
     if (w[0] <= w[3]) {
-      orthoBoxDepths(boxDepths, w, cp[0], cp[1], cp[2], fx, fy, fz, view[0], view[4], view[8], view[1], view[5], view[9], halfHeight * camera.aspect, halfHeight);
+      let x = cp[0], y = cp[1], z = cp[2];
+      if (camera.safeArea !== undefined) {
+        const p = camera.proj, sx = -p[12] / p[0], sy = -p[13] / p[5];
+        x += view[0] * sx + view[1] * sy;
+        y += view[4] * sx + view[5] * sy;
+        z += view[8] * sx + view[9] * sy;
+      }
+      args[0] = x; args[1] = y; args[2] = z;
+      args[3] = fx; args[4] = fy; args[5] = fz;
+      args[6] = view[0]; args[7] = view[4]; args[8] = view[8];
+      args[9] = view[1]; args[10] = view[5]; args[11] = view[9];
+      args[12] = halfHeight * camera.aspect; args[13] = halfHeight;
+      orthoBoxDepths(boxDepths, w, args);
       const a = Math.max(start, boxDepths[0]), b = Math.min(end, boxDepths[1]);
       if (b > a) { start = a; end = b; }
     }
@@ -403,20 +422,25 @@ function updateCascades(sys: ShadowViews, e: LightEntry, lf: Float32Array, camer
   if (w[0] <= w[3]) {
     sceneNear = (lx >= 0 ? w[0] : w[3]) * lx + (ly >= 0 ? w[1] : w[4]) * ly + (lz >= 0 ? w[2] : w[5]) * lz - CASCADE_BACK_MARGIN;
   }
-  const tanHalf = ortho ? 0 : Math.tan(camera.fovY * 0.5);
+  const fo = sys.fitOffset;
+  args[0] = cp[0] + fo[0]; args[1] = cp[1] + fo[1]; args[2] = cp[2] + fo[2];
+  args[3] = fx; args[4] = fy; args[5] = fz;
+  args[6] = ortho ? 0 : Math.tan(camera.fovY * 0.5); args[7] = camera.aspect;
+  args[10] = lx; args[11] = ly; args[12] = lz; args[13] = sceneNear; args[14] = halfHeight;
+  const shifted = camera.safeArea === undefined ? undefined : camera;
   let d0 = start, from = ortho ? Math.max(camera.near, start - halfHeight) : start;
   for (let c = 0; c < n; c++) {
     const v = e.first + c, fit = sys.fits[c];
     const d1 = splits[c];
-    const fo = sys.fitOffset;
-    fitCascade(fit, cp[0] + fo[0], cp[1] + fo[1], cp[2] + fo[2], fx, fy, fz, tanHalf, camera.aspect, from, d1, lx, ly, lz, sys.size[v], sceneNear, sys.snapCascades, halfHeight);
+    args[8] = from; args[9] = d1;
+    fitCascade(fit, args, sys.size[v], sys.snapCascades, shifted);
     from = ortho ? d1 - (d1 - d0) * fade : d1;
     d0 = d1;
     const p = sys.pose, b = v * POSE, k = fit.key;
     if (p[b + 9] === 1 && k[0] === p[b] && k[1] === p[b + 1] && k[2] === p[b + 2] && k[3] === p[b + 3] && k[4] === p[b + 4]
       && lx === p[b + 5] && ly === p[b + 6] && lz === p[b + 7]) continue;
     p[b] = k[0]; p[b + 1] = k[1]; p[b + 2] = k[2]; p[b + 3] = k[3]; p[b + 4] = k[4]; p[b + 5] = lx; p[b + 6] = ly; p[b + 7] = lz; p[b + 9] = 1;
-    sys.viewData.set(fit.viewProj, v * (VIEW_STRIDE >> 2));
+    sys.viewProjOf[v].set(fit.viewProj);
     finishView(sys, v, fit.texel);
   }
 }
@@ -551,7 +575,7 @@ export function prepareShadowViews(sys: ShadowViews, lights: LightList, camera: 
     // The frame's time and the material stride after each view's viewProj (VIEW_STRIDE leaves room), uploaded with every view.
     const t = f[F_TIME], stride = sys.materialStride, fields = sys.fieldStride;
     for (let v = 0; v < sys.viewCount; v++) {
-      const o = v * (VIEW_STRIDE >> 2) + 16;
+      const o = v * (VIEW_STRIDE >> 2) + SHADOW_VIEW_HOOK;
       sys.viewData[o] = t;
       sys.viewData[o + 1] = stride;
       sys.viewData[o + 2] = fields;

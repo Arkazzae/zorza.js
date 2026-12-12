@@ -65,6 +65,18 @@ describe('stripFile', () => {
     assert.match(out, /export const n {9}= 1;/);
   });
 
+  test('preserves JavaScript token positions when erasing Unicode types', () => {
+    const src = 'type T = { /* ±→💨 */ x: number }; export const ok = 1;\nexport const same: T | null = null;\n';
+    const out = stripFile(src, 'src/gain.ts');
+    const before = src.split('\n');
+    const after = out.split('\n');
+    assert.deepEqual(after.map(line => line.length), before.map(line => line.length));
+    assert.equal(after[0].indexOf('export'), before[0].indexOf('export'));
+    assert.equal(after[1].indexOf('= null'), before[1].indexOf('= null'));
+    assert.doesNotMatch(out, /type T|number|: T/);
+    assert.deepEqual(checkModuleSyntax([{ file: 'src/gain.ts', code: out }]), []);
+  });
+
   const nonErasable: [string, string, number][] = [
     ['enum', `const a = 1;\nexport enum Mode { A, B }\n`, 2],
     ['const enum', `export const enum Mode { A }\n`, 1],
@@ -97,15 +109,11 @@ describe('checkModuleSyntax', () => {
     assert.match(error.message, /decorators are not allowed/);
   });
 
-  test('decodes its input whole, so a character split between two pipe reads fails no module', () => {
-    // Strip mode keeps byte offsets by erasing each non-ASCII character of a
-    // type with a space of the same UTF-8 length (U+00A0 for ±, U+2002 for →),
-    // in code, outside any comment or string. 2.5 MB of them cross dozens of
-    // pipe reads and 3 of every 5 byte offsets fall inside a character, so a
-    // checker that decoded each read on its own would find U+FFFD in code.
-    const code = stripFile(`interface Gain {\n  /** ${'±→'.repeat(500_000)} */\n  db: number;\n}\nexport const ok = 1;\n`, 'src/gain.ts');
-    assert.equal(code.match(/ /g)?.length, 500_000);
-    assert.equal(code.match(/ /g)?.length, 500_000);
+  test('decodes Unicode whitespace across pipe reads', () => {
+    // These are valid JavaScript whitespace outside a string or comment. The
+    // 2.5 MB run crosses many reads, including inside UTF-8 code points. A
+    // replacement character in this position makes the module invalid.
+    const code = `export const ok = ${'\u00a0\u2002'.repeat(500_000)}1;\n`;
     assert.deepEqual(checkModuleSyntax([{ file: 'src/gain.ts', code }, { file: 'src/ok.ts', code: 'export const a = 1;\n' }]), []);
   });
 });

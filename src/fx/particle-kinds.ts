@@ -79,6 +79,11 @@ export interface ParticleKindDesc {
   readonly stretch?: number;
   /** 'additive' (default) adds light and hides nothing; 'premultiplied' hides what is behind by its alpha. */
   readonly blend?: 'additive' | 'premultiplied';
+  /**
+   * Attenuate this kind through the volume in front of each particle.
+   * @experimental
+   */
+  readonly volumeFade?: boolean;
   /** Premultiplied kinds: draw each emitter's particles far to near, sorted on the CPU every frame (its cost is in the stats). */
   readonly sort?: boolean;
   /** Index into the scene's textures (straight alpha, sRGB colour); without one a round soft dot. */
@@ -150,6 +155,7 @@ export interface Kind {
   readonly stretch: number;
   readonly texture: number;
   readonly additive: boolean;
+  readonly volumeFade: boolean;
   readonly features: KindFeatures;
   /** The shader's parameter block (ParticleKindStruct). */
   readonly params: Float32Array;
@@ -357,7 +363,7 @@ export function compileKind(desc: ParticleKindDesc, index: number, textures: num
     index, name, capacity, maxEmitters, rate, lifeMin, lifeMax,
     shape, shapeA, shapeB, shapeC, surface, dir, across1, across2, spreadSpan: 1 - Math.cos(spread), radial: desc.radial === true,
     speedMin, speedMax, inherit, motion,
-    halfSizeMax: 0.5 * sizeMax * sizeCurveMax * Math.SQRT2, stretch, texture, additive: blend === 'additive',
+    halfSizeMax: 0.5 * sizeMax * sizeCurveMax * Math.SQRT2, stretch, texture, additive: blend === 'additive', volumeFade: desc.volumeFade === true,
     features, params, pipelineKey,
   };
 }

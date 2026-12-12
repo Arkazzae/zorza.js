@@ -14,10 +14,13 @@
 // instance from its controller → updateFollowCamera → streamer.update. The engine draws after the update returns.
 
 import {
-  buildMesh, createBodyBindings, createFollowCamera, createSceneStreamTarget, createWorldStreamer, distancePolicy, resetFollowCamera,
+  buildMesh, createBodyBindings, createFollowCamera, createSceneStreamTarget, createWorldStreamer, distancePolicy, nodeWorldPose, resetFollowCamera,
   updateFollowCamera, type BodyBindings, type Camera, type FollowCamera, type HookDesc, type MeshDesc, type MaterialDesc, type Scene,
   type SceneContent, type SceneOptions, type StaticInstanceDesc, type StreamLevelContent, type TextureDesc, type WorldStreamer,
 } from '../../src/index.ts';
+import type { PackContent } from '../../src/asset/pack-reader.ts';
+import { createAnimWorld, type AnimInstance, type AnimWorld, type Skeleton } from '../../src/anim/index.ts';
+import { quat } from '../../src/core/index.ts';
 import { boxShape, cameraObstruction, CharacterController, World } from '../../src/physics/index.ts';
 import { InputScript, Key, type Input } from '../../src/input/index.ts';
 import { box, createModel, extrude, plane } from '../../src/asset/geometry.ts';
@@ -28,6 +31,8 @@ export const ROOM = 12, HALF = 5;
 export const WALL_Z = -ROOM, WALL_T = 0.4, WALL_H = 4, DOOR_HALF = 0.6, DOOR_H = 2.4;
 /** The hero's capsule: radius and half the height of its straight part (CharacterOptions). */
 export const HERO_R = 0.3, HERO_HALF = 0.5;
+/** The hero's top above its capsule centre (its box is the capsule's height). */
+export const HERO_TOP = HERO_R + HERO_HALF;
 /** Where the hero starts (capsule centre), where the crate hangs, and the z past which the hero lets it fall. */
 export const START: readonly [number, number, number] = [0, HERO_R + HERO_HALF + 0.02, -3];
 export const CRATE_AT: readonly [number, number, number] = [1.6, 3.2, -9];
@@ -57,6 +62,10 @@ export const CLOTH_HOOK: HookDesc = {
 export const SCENE_OPTIONS: SceneOptions = { editable: true, hooks: [CLOTH_HOOK] };
 /** Material indices in the base content. */
 export const MATERIAL_CLOTH = 2, MATERIAL_PLATFORM = 3;
+/** The door's leaf: its thickness (m), how far it opens (rad, into the second room), and the z past which the hero opens it. */
+export const LEAF_T = 0.08, DOOR_OPEN = 1.5, OPEN_Z = -7.5;
+/** How near the camera a room's region streams in (m; it stays until 1.25 × this). */
+export const ROOM_RANGE = 9;
 /** Walk speed (m/s), gravity (m/s²). */
 const SPEED = 3.2, GRAVITY = 9.81;
 /** The follow camera: behind and above the hero, its arm pulled in front of walls. */
@@ -107,8 +116,12 @@ function platformTexture(): TextureDesc {
   return { name: 'platform', usage: 'baseColor', image: { width: n, height: n, data }, editable: true } as TextureDesc;
 }
 
-/** What the scene holds from the start: the hero and the crate (spawned), the cloth and the platform (statics). */
-export function baseContent(): SceneContent {
+/**
+ * What the scene holds from the start: the hero and the crate (spawned), the cloth and the platform (statics), and,
+ * given the door's pack content (bench/gen/platformer-door.ts), the door's mesh and material after them: its mesh is
+ * skinned (the pack made its hinge a joint), so it is spawned with the door's AnimInstance, never placed as a static.
+ */
+export function baseContent(door?: PackContent): SceneContent {
   const materials: MaterialDesc[] = [
     { name: 'hero', baseColorFactor: [0.2, 0.45, 0.85, 1], roughnessFactor: 0.5 },
     { name: 'crate', baseColorFactor: [0.75, 0.5, 0.25, 1], roughnessFactor: 0.7 },
@@ -116,9 +129,12 @@ export function baseContent(): SceneContent {
     { name: 'platform', baseColorTexture: 0, roughnessFactor: 0.8 },
   ];
   const hero = createModel().add(box(2 * HERO_R, 2 * (HERO_R + HERO_HALF), 2 * HERO_R), { material: 0 }).build('hero');
+  // The door's content after the room's: its materials take no texture, so only its meshes' materials move.
+  const doorMeshes = (door?.meshes ?? []).map((m) => ({ ...m, submeshes: m.submeshes.map((sm) => ({ ...sm, material: sm.material + materials.length })) }));
+  materials.push(...(door?.materials ?? []));
   return {
     textures: [platformTexture()],
-    materials, meshes: [hero, box3(0.6, 0.6, 0.6, 'crate', 1), clothMesh(), platformMesh()],
+    materials, meshes: [hero, box3(0.6, 0.6, 0.6, 'crate', 1), clothMesh(), platformMesh(), ...doorMeshes],
     statics: [{ mesh: 2, position: [...CLOTH_AT] }, { mesh: 3, position: [...PLATFORM_AT] }],
     lights: [{ kind: 'directional', direction: [-0.4, -1, -0.3], color: [1, 0.96, 0.9], intensity: 3, castShadows: true }],
   };
@@ -169,12 +185,22 @@ export interface Room {
   dropped: boolean;
   /** The landing mark once painted: its texel corner, the bytes its write sent, and whether it published. */
   mark: { readonly x: number; readonly y: number; bytes: number; published: boolean } | null;
+  /** The world as built, before its first step (World.snapshot): resetRoom restores it, so a replay meets the same physics. */
+  readonly start: Uint8Array;
+  /**
+   * The door, when the scene holds its pack: its leaf's body on a hinge joint to the world (a motor opens it once the
+   * hero passes OPEN_Z), its instance, and its AnimInstance, whose hinge joint (the pack's selected node) takes the
+   * joint's angle after every step. `opening` once the motor runs.
+   */
+  readonly door: { readonly body: number; readonly joint: number; readonly instance: number; readonly anim: AnimInstance; readonly hinge: number; opening: boolean } | null;
   /** The update to pass to engine.frame / engine.start. */
   readonly update: (dt: number) => void;
 }
 
 /** Builds the game on an editable scene and its camera; `input` drives the hero (live or replaying). */
-export function createRoom(scene: Scene, camera: Camera, input: Input, outputHeight: () => number): Room {
+export function createRoom(
+  scene: Scene, camera: Camera, input: Input, outputHeight: () => number, door?: { readonly skeleton: Skeleton; readonly hinge: number },
+): Room {
   const world = new World();
   for (const [w, h, d, x, y, z] of [...roomSolids(), ...platformSolids()]) world.createBody({ type: 'static', shape: boxShape(w, h, d), position: [x, y, z] });
   const hero = new CharacterController(world, { radius: HERO_R, halfHeight: HERO_HALF, position: START });
@@ -184,6 +210,20 @@ export function createRoom(scene: Scene, camera: Camera, input: Input, outputHei
   const crateInstance = scene.spawn('crate', { position: CRATE_AT });
   const bindings = createBodyBindings();
   bindings.bind(crateInstance, crateBody);
+  // The door: a leaf on a hinge at the doorway's left jamb. It collides with nothing (mask 0): the hinge, its limits and
+  // its motor give the angle the leaf's node is posed by. Held shut (motor speed 0) until the hero passes OPEN_Z.
+  let doorState: Room['door'] = null, anim: AnimWorld | null = null;
+  if (door !== undefined) {
+    const body = world.createBody({ shape: boxShape(2 * DOOR_HALF, DOOR_H, LEAF_T), position: [0, DOOR_H / 2, WALL_Z], allowSleep: false, mask: 0 });
+    const joint = world.createJoint({
+      type: 'hinge', bodyA: world.staticBody(), bodyB: body, anchor: [-DOOR_HALF, DOOR_H / 2, WALL_Z], axis: [0, 1, 0],
+      lower: 0, upper: DOOR_OPEN, enableLimit: true, motorSpeed: 0, maxMotorForce: 500, enableMotor: true,
+    });
+    anim = createAnimWorld();
+    const inst = anim.add(door.skeleton, { sink: scene });
+    const instance = scene.spawn('door', { jointOffset: inst.jointOffset });
+    doorState = { body, joint, instance, anim: inst, hinge: door.hinge, opening: false };
+  }
   const rig = createFollowCamera({ anchor: ANCHOR, offset: OFFSET, margin: 0.2 });
   const obstruction = cameraObstruction(world, { radius: 0.2, filter: { excludeBody: hero.body } });
   const fullArm = Math.hypot(OFFSET[0], OFFSET[1], OFFSET[2]);
@@ -191,25 +231,35 @@ export function createRoom(scene: Scene, camera: Camera, input: Input, outputHei
   const target = createSceneStreamTarget(scene);
   const streamer = createWorldStreamer<StreamLevelContent>({
     regions: [0, 1].map((r) => ({ name: `room.${r}`, min: [-HALF - 1, -1, -ROOM * (r + 1) - 1], max: [HALF + 1, WALL_H + 1, -ROOM * r + 1] })),
-    policy: distancePolicy([14]),
+    policy: distancePolicy([ROOM_RANGE]),
     target,
     source: { load: async (region) => roomLevel(region), uploadBytes: (content) => target.uploadBytes(content) },
   });
   const pose = new Float64Array(7), crateVelocity = new Float64Array(3), cratePosition = new Float64Array(3);
-  let vy = 0;
   const room: Room = {
-    world, hero, heroInstance, crateBody, crateInstance, bindings, rig, streamer, arm: fullArm, fullArm, vy, dropped: false, mark: null,
+    world, hero, heroInstance, crateBody, crateInstance, bindings, rig, streamer, arm: fullArm, fullArm, vy: 0, dropped: false, mark: null,
+    start: world.snapshot(), door: doorState,
     update(dt: number): void {
       input.beginFrame();
       const k = input.keyboard;
       const x = (k.held(Key.KeyD) ? 1 : 0) - (k.held(Key.KeyA) ? 1 : 0), z = (k.held(Key.KeyS) ? 1 : 0) - (k.held(Key.KeyW) ? 1 : 0);
       // Gravity is the caller's (CharacterController.move takes a displacement): kept at a small push while grounded.
-      vy = hero.grounded ? -0.5 : vy - GRAVITY * dt;
-      hero.move(SPEED * x * dt, vy * dt, SPEED * z * dt, dt);
-      // The crate falls once the hero passes DROP_Z (read before the step, so the same frame of a replay drops it).
+      room.vy = hero.grounded ? -0.5 : room.vy - GRAVITY * dt;
+      hero.move(SPEED * x * dt, room.vy * dt, SPEED * z * dt, dt);
+      // The crate falls once the hero passes DROP_Z, and the door opens once it passes OPEN_Z (both read before the step,
+      // so the same frame of a replay starts them).
       if (!room.dropped && hero.position[2] < DROP_Z) { world.setGravityScale(crateBody, 1); room.dropped = true; }
+      const d = room.door;
+      if (d !== null && !d.opening && hero.position[2] < OPEN_Z) { world.setJointMotor(d.joint, 2, 500); d.opening = true; }
       world.step(dt);
       bindings.sync(scene, world);
+      // The leaf's node: its rest rotation turned about its own y by the hinge joint's angle, then the pose updated.
+      if (d !== null && anim !== null) {
+        const j = d.hinge * 4;
+        quat.rotateY(d.anim.input.r.subarray(j, j + 4), door!.skeleton.restR.subarray(j, j + 4), world.getJointValue(d.joint));
+        d.anim.dirty = true;
+        anim.update(dt);
+      }
       // Once the crate rests on the platform, a dark ring is written to the platform's texture under it.
       if (room.dropped && room.mark === null) {
         world.getLinearVelocity(crateBody, crateVelocity);
@@ -222,7 +272,6 @@ export function createRoom(scene: Scene, camera: Camera, input: Input, outputHei
       pose[0] = p[0]; pose[1] = p[1] - (HERO_R + HERO_HALF); pose[2] = p[2]; pose[3] = 0; pose[4] = 0; pose[5] = 0; pose[6] = 1;
       updateFollowCamera(rig, camera, pose, dt, obstruction);
       room.arm = rig.distance;
-      room.vy = vy;
       streamer.update(camera, outputHeight(), dt);
     },
   };
@@ -256,19 +305,37 @@ function paintMark(scene: Scene, at: ArrayLike<number>): NonNullable<Room['mark'
   return mark;
 }
 
-/** Puts the hero back at the start and the crate on its ledge, and cuts the camera (a teleport). */
+/** The door's hinge node as the scene draws it: px, py, pz, scale, qx, qy, qz, qw (nodeWorldPose), or null without a door. */
+export function hingePose(room: Room, scene: Scene): Float64Array | null {
+  const d = room.door, out = new Float64Array(8);
+  return d !== null && nodeWorldPose(scene, d.instance, d.anim, d.hinge, out) ? out : null;
+}
+
+/**
+ * Puts the room back as it was built, for a replay of the same input: the world from its snapshot, the hero's
+ * controller and instance at the start, the crate hanging again, the camera cut. What a run streamed or painted stays.
+ */
 export function resetRoom(room: Room, scene: Scene): void {
-  room.hero.setPosition(START[0], START[1], START[2]);
-  room.world.setTransform(room.crateBody, CRATE_AT, [0, 0, 0, 1]);
-  room.world.setLinearVelocity(room.crateBody, 0, 0, 0);
-  room.world.setGravityScale(room.crateBody, 0);
+  room.world.restore(room.start);
+  room.hero.position.set(START);
+  room.hero.velocity.fill(0);
+  room.hero.grounded = false;
+  room.hero.groundNormal.set([0, 1, 0]);
+  room.vy = 0;
   room.dropped = false;
+  if (room.door !== null) room.door.opening = false;
+  room.arm = room.fullArm;
   scene.setPosition(room.heroInstance, START[0], START[1], START[2]);
   resetFollowCamera(room.rig);
 }
 
-/** The reference walk's keys: [down at s, up at s, DOM code]. Forward through the doorway, then a step aside behind the wall. */
-export const WALK: readonly (readonly [number, number, string])[] = [[0.5, 3.9, 'KeyW'], [3.9, 4.6, 'KeyD']];
+/**
+ * The reference walk's keys: [down at s, up at s, DOM code]. Forward through the doorway, a step aside behind the wall,
+ * back in line with the doorway, and out of the second room to where the walk began, so its region is evicted.
+ */
+export const WALK: readonly (readonly [number, number, string])[] = [[0.5, 3.9, 'KeyW'], [3.9, 4.6, 'KeyD'], [4.9, 5.6, 'KeyA'], [5.8, 9.5, 'KeyS']];
+/** When the hero stands aside behind the wall (s), and how long the walk runs with the return (s). */
+export const ASIDE_AT = 4.75, WALK_SECONDS = 11;
 
 /** The reference walk as a recording for Input.replay, `total` seconds at `fps`. */
 export function scriptedWalk(total: number, fps: number): Uint8Array {

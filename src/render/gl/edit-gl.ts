@@ -24,15 +24,16 @@
 
 import { fail } from '../../core/assert.ts';
 import { adoptScope, createGlBuffer, createMemory, release, releaseScope, type GlBuffer, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
-import type { EditPlan } from '../../scene/edit-plan.ts';
+import type { EditPlan } from '../../scene-contract/edit-plan.ts';
 import type { ArenaFree } from '../arena-pages.ts';
 import { resolveMaterial, resolveTexture, type ResolvedContent, type ResolvedMaterial, type ResolvedStatic, type ResolvedTexture } from '../content-defaults.ts';
-import type { MeshDesc } from '../content-types.ts';
+import type { MeshDesc } from '../../scene-contract/content-types.ts';
 import { despawnDynamic, forgetMesh, refreshMeshRecords, spawnStatics } from '../dynamic-draws.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } from '../edit-apply.ts';
 import { freeArenaMesh, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
 import { forwardVariantsFor, variantWord } from '../forward-variants.ts';
 import { checkImpostorEdit } from '../impostor-checks.ts';
+import { checkViewTargetEdit } from '../view-edits.ts';
 import { hookMeshProblem } from '../hook-streams.ts';
 import type { FogSpace } from '../fog.ts';
 import {
@@ -245,8 +246,14 @@ interface GlPreparedMeshes {
   readonly arena: MeshArena<GlBuffer>;
   readonly indices: readonly number[];
   readonly ranges: readonly { readonly vertex: { offset: number; size: number }; readonly index: { offset: number; size: number } }[];
+  /** Copies of the scene's pools with this edit's ranges taken. */
   readonly vertexPools: GlPool[];
   readonly indexPools: GlPool[];
+  /**
+   * The ranges of the meshes it releases and replaces (by layout or format), freed at the publish point: until then the
+   * draws read them, and an edit discarded after its prepare (aborted, or a release taken up) leaves them as they were.
+   */
+  readonly held: { readonly vertex: boolean; readonly pool: number; readonly offset: number; readonly size: number }[];
   readonly free: ArenaFree;
   /** Buffers this edit made to hold more than the old ones (by layout, by format), or null where the old one is kept. */
   readonly vertexBuffers: (GlBuffer | null)[];
@@ -255,12 +262,30 @@ interface GlPreparedMeshes {
 
 const editsOf = (scene: GlRenderScene): GlEdits => sceneEdits.get(scene) ?? fail('scene edit: the scene keeps no build state (not created with SceneOptions.editable)');
 
-/** The load phase: uploads and compiles what `plan` adds. Rejects after freeing what it made. */
-export async function prepareGlEdit(scene: GlRenderScene, plan: EditPlan): Promise<GlPreparedEdit> {
+/** Each scene's last prepare, settled to nothing: the next one waits for it (prepareGlEdit). */
+const lastPrepare = new WeakMap<GlRenderScene, Promise<void>>();
+
+/**
+ * The load phase: uploads and compiles what `plan` adds. Rejects after freeing what it made. One prepare of a scene
+ * runs at a time: an edit aborted while it prepares is discarded only when its prepare settles, and the queue moves on
+ * at once, so the next prepare waits for it here; both write into free ranges of the same buffers.
+ */
+export function prepareGlEdit(scene: GlRenderScene, plan: EditPlan): Promise<GlPreparedEdit> {
+  const before = lastPrepare.get(scene);
+  const now = before === undefined ? prepareGlNow(scene, plan) : before.then(() => prepareGlNow(scene, plan));
+  lastPrepare.set(scene, now.then(() => {}, () => {}));
+  return now;
+}
+
+async function prepareGlNow(scene: GlRenderScene, plan: EditPlan): Promise<GlPreparedEdit> {
+  const { signal } = plan.cancellation;
+  signal.throwIfAborted();
   checkApplied(plan, GL_EDIT_FIELDS, 'WebGL 2');
   const edits = editsOf(scene), host = edits.host;
   // An impostor it adds draws only on an impostor quad, as at createScene (impostor-checks.ts).
   checkImpostorEdit(plan, edits.meshes, edits.materials);
+  // It keeps the scene's view targets as its build recorded them (view-edits.ts).
+  checkViewTargetEdit(plan, new Set(scene.viewTargets.map((t) => t.index)), edits.meshes, edits.materials);
   const mem = createMemory(scene.mem);
   try {
     // The vertex updates' runs, checked first: one this backend cannot apply fails before any GPU work.
@@ -272,6 +297,7 @@ export async function prepareGlEdit(scene: GlRenderScene, plan: EditPlan): Promi
       descs: [...fresh.descs, ...plan.replaceTextures.map((t) => resolveTexture(t.desc, t.index))],
     };
     const up = added.descs.length > 0 ? await uploadGlTextureList(host, mem, added.descs) : { textures: [], formats: [] };
+    signal.throwIfAborted();
     let uploadBytes = updates.bytes;
     const textures = up.textures.map((texture, k) => {
       uploadBytes += uploadedTextureBytes(up.formats[k], texture.width, texture.height, 1);
@@ -293,6 +319,7 @@ export async function prepareGlEdit(scene: GlRenderScene, plan: EditPlan): Promi
     }
     writeGlRectangles(host.record.gl, early);
     const materials = await prepareGlMaterials(scene, edits, plan, textures);
+    signal.throwIfAborted();
     // A replaced texture: every texture set a live material draws with, made again on the textures as the edit leaves them.
     const regroups: { index: number; group: GlMaterialGroup }[] = [];
     if (plan.replaceTextures.length > 0) {
@@ -312,6 +339,7 @@ export async function prepareGlEdit(scene: GlRenderScene, plan: EditPlan): Promi
     }
     const slot = slotOf(edits, plan, materials);
     const meshes = await prepareGlMeshes(scene, edits, plan, mem, materials, slot);
+    signal.throwIfAborted();
     if (meshes !== null) for (const m of meshes.descs) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
     const statics = prepareGlStatics(scene, edits, plan, meshes, slot);
     if (meshes !== null) for (const p of meshes.replaced) uploadBytes += p.desc.vertices.byteLength + p.desc.indices.byteLength;
@@ -368,7 +396,8 @@ async function prepareGlMaterials(
   // The programs the added materials draw with on the live meshes, compiled as load work (programs.ts).
   const meshes = edits.meshes.filter((m): m is MeshDesc => m !== undefined);
   const variants = [...forwardVariantsFor({ meshes, materials: resolved }, host, edits.fogSpace, undefined, edits.glassFallback)];
-  await compileVariants(scene, host, variants, `scene edit: materials ${first} to ${first + descs.length - 1}`);
+  await compileVariants(scene, host, plan.cancellation.signal, variants, `scene edit: materials ${first} to ${first + descs.length - 1}`);
+  plan.cancellation.signal.throwIfAborted();
   // Texture sets for full keys the set lacks, at free indices first.
   const textures: (GlTexture | undefined)[] = [...scene.textures], formats: (GPUTextureFormat | undefined)[] = [...scene.textureFormats];
   const textureDescs = [...edits.textures];
@@ -389,18 +418,20 @@ async function prepareGlMaterials(
 }
 
 /** Compiles `variants` the scene's table lacks, as load work; a failure drops what it started. */
-async function compileVariants(scene: GlRenderScene, host: GlSceneHost, variants: readonly number[], where: string): Promise<void> {
-  const ggx = scene.environment.ggx, table = ggx ? host.programs.customVariants : host.programs.variants;
+async function compileVariants(scene: GlRenderScene, host: GlSceneHost, signal: AbortSignal, variants: readonly number[], where: string): Promise<void> {
+  const ggx = scene.environment.ggx, table = scene.variants;
   const missing = variants.filter((v) => table[v] === undefined);
   if (missing.length === 0) return;
   // An impostor's text loads with the first one an edit adds, as at createScene (gl/scene.ts, GlPrograms.impostorText).
   if (missing.some((v) => (variantWord(host.features, v) & FEATURE_IMPOSTOR) !== 0)) {
     host.programs.impostorText ??= (await import('../../../shaders/gl/impostor-draw.glsl.ts')).impostorForwardGlsl;
+    signal.throwIfAborted();
   }
-  const batch = startVariants(host.programs, host.features, missing, where, ggx, scene.roughGlass !== null);
+  const batch = startVariants(host.programs, host.features, missing, where, ggx, scene.roughGlass !== null, scene.forwardMode);
   try {
-    await finishVariants(host.programs, batch);
-    for (const v of missing) ensureVariant(host.programs, host.features, v, where, ggx);
+    await finishVariants(host.programs, batch, host.mem, signal);
+    signal.throwIfAborted();
+    for (const v of missing) ensureVariant(host.programs, host.features, v, where, ggx, scene.forwardMode);
     batch.othersDone = true;
   } catch (e) {
     dropVariants(host.programs, batch);
@@ -444,12 +475,15 @@ async function prepareGlMeshes(
   const copyPool = (p: GlPool): GlPool => ({ used: p.used, free: p.free.map((f) => ({ ...f })) });
   const vertexPools = edits.vertexPools.map(copyPool), indexPools = edits.indexPools.map(copyPool);
   const free: ArenaFree = { meshes: [...edits.arenaFree.meshes], rows: edits.arenaFree.rows.map((r) => ({ ...r })) };
-  // The released meshes an edit placed give their ranges back (a mesh of the build keeps its bytes).
+  // The released and replaced meshes an edit placed give their ranges back at the publish point (a mesh of the build
+  // keeps its bytes). Not here: a range freed now could take this edit's bytes, written below, while draws still read
+  // the old mesh there, and an edit discarded after its prepare would leave them so.
+  const held: GlPreparedMeshes['held'][number][] = [];
   const giveBack = (index: number): void => {
     const at = edits.meshRanges[index], a = edits.meshArena[index];
     if (at === undefined || a < 0) return;
-    freeRegion(vertexPools[arena.meshLayout[a]], at.vertex.offset, at.vertex.size);
-    freeRegion(indexPools[arena.geometry.indexFormat[arena.firstGeometry[a]]], at.index.offset, at.index.size);
+    held.push({ vertex: true, pool: arena.meshLayout[a], offset: at.vertex.offset, size: at.vertex.size },
+      { vertex: false, pool: arena.geometry.indexFormat[arena.firstGeometry[a]], offset: at.index.offset, size: at.index.size });
   };
   for (const index of plan.release.meshes) giveBack(index);
   // Submeshes' materials as slots; what an edit cannot add or replace yet, refused by name.
@@ -482,9 +516,10 @@ async function prepareGlMeshes(
     // The programs the scene's materials, and this edit's, draw the added meshes with (a kind the scene had none of).
     const all = Array.from({ length: materials?.n ?? edits.materials.length }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
     materials?.descs.forEach((m, k) => { all[materials.indices[k]] = m; });
-    await compileVariants(scene, host, [...forwardVariantsFor({ meshes: descs, materials: all }, host, edits.fogSpace, undefined, edits.glassFallback)],
+    await compileVariants(scene, host, plan.cancellation.signal, [...forwardVariantsFor({ meshes: descs, materials: all }, host, edits.fogSpace, undefined, edits.glassFallback)],
       `scene edit: meshes ${first} to ${first + descs.length - 1}`);
   }
+  plan.cancellation.signal.throwIfAborted();
   // Ranges for every mesh the edit places, replacements first; then the buffers that must grow to hold them.
   const place = (m: MeshDesc, layout: number, format: number) => ({
     vertex: { offset: allocate(vertexPools[layout], m.vertices.byteLength, strideOf(m.layout)), size: m.vertices.byteLength },
@@ -533,7 +568,7 @@ async function prepareGlMeshes(
   return {
     first, descs, arena: after, indices: placed.indices, ranges: ranges.map((r) => ({ vertex: r.vertex, index: r.index })),
     replaced: replacing.map((p, k) => ({ ...p, ranges: { vertex: replacedRanges[k].vertex, index: replacedRanges[k].index } })),
-    vertexPools, indexPools, free, vertexBuffers, indexBuffers,
+    vertexPools, indexPools, held, free, vertexBuffers, indexBuffers,
   };
 }
 
@@ -675,6 +710,8 @@ function publishGlMaterials(scene: GlRenderScene, edits: GlEdits, m: GlPreparedM
 function publishGlMeshes(scene: GlRenderScene, edits: GlEdits, m: GlPreparedMeshes, gl: WebGL2RenderingContext): void {
   edits.vertexPools.splice(0, 2, ...m.vertexPools);
   edits.indexPools.splice(0, 2, ...m.indexPools);
+  // The ranges it gave back, free from now on: no draw after this point reads them.
+  for (const h of m.held) freeRegion((h.vertex ? edits.vertexPools : edits.indexPools)[h.pool], h.offset, h.size);
   edits.arenaFree.meshes.splice(0, edits.arenaFree.meshes.length, ...m.free.meshes);
   edits.arenaFree.rows.splice(0, edits.arenaFree.rows.length, ...m.free.rows);
   const a = scene.arena as { -readonly [K in keyof MeshArena<GlBuffer>]: MeshArena<GlBuffer>[K] }, base = a.submeshCount.length;

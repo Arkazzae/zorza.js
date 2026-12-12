@@ -16,9 +16,9 @@
 import taaWgsl from '../../shaders/taa.wgsl.ts';
 import { fail } from '../core/assert.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { createBuffer, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import { checkOpen, createBuffer, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
-import { TAA_ALPHA, TAA_PARAMS } from './taa-math.ts';
+import { TAA_ALPHA, TAA_PARAMS, TP_PREV, TP_RECT, TP_REPROJECT } from './taa-math.ts';
 
 export { taaJitter, TAA_INVALID_VELOCITY, TAA_JITTER_LENGTH } from './taa-math.ts';
 
@@ -95,7 +95,8 @@ export async function initTaaPass(cache: PipelineCache, mem: GpuMemory, options:
   const alpha = options.alpha ?? TAA_ALPHA;
   if (!(alpha > 0 && alpha <= 1)) fail(`initTaaPass: alpha ${alpha} is not in (0, 1]`);
   const data = new Float32Array(PARAM_FLOATS);
-  data[6] = alpha;
+  data[TP_PREV + 2] = alpha;
+  checkOpen(mem, 'taa params');
   return {
     device, pipeline, layout, data,
     sampler: device.createSampler({ label: 'taa history', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' }),
@@ -143,10 +144,10 @@ export function encodeTaaPass(pass: TaaPass, encoder: GPUCommandEncoder, inputs:
   const rw = inputs.renderWidth, rh = inputs.renderHeight;
   const fresh = inputs.reset || !pass.valid || rw !== pass.prevWidth || rh !== pass.prevHeight;
   const d = pass.data;
-  d[0] = rw; d[1] = rh; d[2] = pass.width; d[3] = pass.height;
-  d[4] = pass.prevWidth; d[5] = pass.prevHeight; d[7] = fresh ? 1 : 0;
+  d[TP_RECT] = rw; d[TP_RECT + 1] = rh; d[TP_RECT + 2] = pass.width; d[TP_RECT + 3] = pass.height;
+  d[TP_PREV] = pass.prevWidth; d[TP_PREV + 1] = pass.prevHeight; d[TP_PREV + 3] = fresh ? 1 : 0;
   const m = inputs.reproject;
-  for (let k = 0; k < 16; k++) d[8 + k] = m[k];
+  for (let k = 0; k < 16; k++) d[TP_REPROJECT + k] = m[k];
   pass.device.queue.writeBuffer(pass.params, 0, d.buffer, d.byteOffset, d.byteLength);
   const group = groupFor(pass, w, inputs);
   const p = encoder.beginRenderPass(desc);

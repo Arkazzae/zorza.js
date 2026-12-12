@@ -19,6 +19,7 @@
 //   1d(KeyQ,KeyE)                            composite 1D axis from negative, positive
 //   None                                     an unbound composite part
 
+import { EngineError } from '../core/assert.ts';
 import {
   CTRL_MOUSE_BASE, CTRL_MOUSE_X, CTRL_MOUSE_Y, CTRL_POINTER, CTRL_WHEEL_DOWN, CTRL_WHEEL_LEFT, CTRL_WHEEL_RIGHT, CTRL_WHEEL_UP,
   CTRL_WHEEL_X, CTRL_WHEEL_Y, MAX_PADS, PAD_AXIS_NAMES, PAD_AXIS_SLOTS, PAD_BUTTON_NAMES, PAD_BUTTON_SLOTS, keyIndex, keyName,
@@ -147,11 +148,11 @@ export function parseBinding(specText: string, resolve: NamedResolver | null, di
   if (comp) {
     const n = comp[1] === '2' ? 4 : 2;
     const names = splitTop(comp[2], ',').map(s => s.trim());
-    if (names.length !== n) throw new Error(`binding '${specText}': ${comp[1]}d() takes ${n} controls`);
+    if (names.length !== n) throw new EngineError(`binding '${specText}': ${comp[1]}d() takes ${n} controls`);
     const parts = names.map(nm => {
       const ref = parseControl(nm, resolve);
-      if (!ref) throw new Error(`binding '${specText}': unknown control '${nm}'`);
-      if (ref.read === READ_VECTOR) throw new Error(`binding '${specText}': '${nm}' is 2D and cannot be a composite part`);
+      if (!ref) throw new EngineError(`binding '${specText}': unknown control '${nm}'`);
+      if (ref.read === READ_VECTOR) throw new EngineError(`binding '${specText}': '${nm}' is 2D and cannot be a composite part`);
       return ref;
     });
     return { spec: `${comp[1]}d(${parts.map(p => p.name).join(',')})`, composite: n === 4 ? 2 : 1, dims: n === 4 ? 2 : 1, parts, mods: [] };
@@ -159,16 +160,16 @@ export function parseBinding(specText: string, resolve: NamedResolver | null, di
   const names = splitTop(text, '+').map(s => s.trim());
   // "PadLY+" splits into ["PadLY", ""]: re-join a trailing empty piece as a half-axis sign.
   if (names.length >= 2 && names[names.length - 1] === '') { names.pop(); names[names.length - 1] += '+'; }
-  if (names.some(n => n === '')) throw new Error(`binding '${specText}': empty control name`);
+  if (names.some(n => n === '')) throw new EngineError(`binding '${specText}': empty control name`);
   const refs = names.map(nm => {
     const ref = parseControl(nm, resolve);
-    if (!ref) throw new Error(`binding '${specText}': unknown control '${nm}'`);
+    if (!ref) throw new EngineError(`binding '${specText}': unknown control '${nm}'`);
     return ref;
   });
   const main = refs[refs.length - 1];
   const mods = refs.slice(0, -1);
-  for (const m of mods) if (m.read === READ_VECTOR) throw new Error(`binding '${specText}': '${m.name}' cannot be a modifier`);
-  if (main.ctrl === -1 && main.name === 'None') throw new Error(`binding '${specText}': None is only valid as a composite part`);
+  for (const m of mods) if (m.read === READ_VECTOR) throw new EngineError(`binding '${specText}': '${m.name}' cannot be a modifier`);
+  if (main.ctrl === -1 && main.name === 'None') throw new EngineError(`binding '${specText}': None is only valid as a composite part`);
   let dims: 1 | 2 = main.read === READ_VECTOR ? 2 : 1;
   if (main.pending === undefined && main.name.startsWith('Touch:') && !/\.[xy]$/.test(main.name) && dimsOf) {
     if (dimsOf(main.name.slice(6)) === 2) { main.read = READ_VECTOR; main.ctrl2 = main.ctrl + 1; dims = 2; }

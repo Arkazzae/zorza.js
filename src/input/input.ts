@@ -20,6 +20,7 @@
 // hands them (events, getCoalescedEvents() arrays); getGamepads() allocates its
 // array, so it is called only after a gamepad has been seen.
 
+import { EngineError } from '../core/assert.ts';
 import {
   CONTROL_COUNT, CONTROL_PRESSED, CONTROL_RELEASED, CTRL_MOUSE_BASE, CTRL_MOUSE_X, CTRL_MOUSE_Y, CTRL_POINTER, CTRL_TOUCH_BASE,
   CTRL_WHEEL_DOWN, CTRL_WHEEL_LEFT, CTRL_WHEEL_RIGHT, CTRL_WHEEL_UP, CTRL_WHEEL_X, CTRL_WHEEL_Y, KEY_CAPACITY, MAX_PADS,
@@ -1026,8 +1027,8 @@ export function createInput(options: InputOptions = {}): Input {
       if (i >= 0) processors.splice(i, 1);
     },
     defineControl(name, count) {
-      if (named.has(name)) throw new Error(`input: control '${name}' is already defined`);
-      if (nextControl + count > CTRL_TOUCH_BASE + TOUCH_CONTROL_SLOTS) throw new Error('input: no room for more named controls');
+      if (named.has(name)) throw new EngineError(`input: control '${name}' is already defined`);
+      if (nextControl + count > CTRL_TOUCH_BASE + TOUCH_CONTROL_SLOTS) throw new EngineError('input: no room for more named controls');
       const id = nextControl;
       nextControl += count;
       named.set(name, id);

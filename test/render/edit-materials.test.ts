@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
-import type { MaterialDesc, TextureDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc, TextureDesc } from '../../src/scene-contract/content-types.ts';
 import type { HookDesc } from '../../src/render/hooks.ts';
 import { MATERIAL_FLOATS, REGION_HOOK } from '../../src/render/material-layout.ts';
 import { EDITABLE_MATERIALS, type RenderScene } from '../../src/render/renderer.ts';

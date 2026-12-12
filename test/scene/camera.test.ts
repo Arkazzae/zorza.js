@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createCamera, lookAt, updateCamera, updateCameraSize, type Camera, type CameraProjection } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera, updateCameraSize, type Camera, type CameraProjection } from '../../src/scene-contract/camera.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import * as ray from '../../src/core/math/ray.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';

@@ -14,25 +14,28 @@
 // profile, and the material features unsupportedFeatures lists. Particles are made after the scene, by the engine
 // (src/fx/particles-gl.ts), and set as its effects.
 
+import type { TextureDecoder } from '../texture-decode.ts';
+import { checkSceneOpen } from '../backend.ts';
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import {
   createGlBuffer, createGlCompressedTexture, createGlTexture, mipCount, type GlBuffer, type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
 import { createAmbient, type Ambient } from '../ambient.ts';
+import type { GlIrradianceGrid } from './irradiance-grid.ts';
 import { createGlAmbientCube, type GlAmbientCube } from './environment.ts';
 import type { LightCulling } from '../cluster-lights.ts';
 import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture } from '../content-defaults.ts';
 import { checkLightmapSet } from '../environment.ts';
 import { createFog, type Fog, type FogSpace } from '../fog.ts';
-import type { LightmapSetDesc, SceneContent } from '../content-types.ts';
+import type { LightmapSetDesc, SceneContent } from '../../scene-contract/content-types.ts';
 import { createDynamicSetOn, enableDynamicMorphOn, spawnMergedStatics, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
 import { planGlStatics } from './static-plan.ts';
 import { loadMorph, morph as morphCode } from '../morph-load.ts';
 import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
 import {
-  ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, decodeTextures, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP,
+  ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP,
   FEATURE_CLEARCOAT_ROUGHNESS_MAP, FEATURE_GLASS, FEATURE_THICKNESS_MAP,
   FEATURE_TRANSMISSION_MAP, geometryFeatures, impostorFeatures, materialFeatures, materialGroupKeys, materialHookGroup, materialHookIds, materialHookTextures, materialSamplerState, sampledFormat, samplerKey, type MaterialHook, type MaterialSet,
   type MaterialTables, type SamplerState,
@@ -42,7 +45,7 @@ import { IDENTITY_JOINTS, JOINT_FLOATS } from '../joints.ts';
 import { forwardVariantsFor, type FeatureTable } from '../forward-variants.ts';
 import type { QualityKnobs } from '../quality.ts';
 import type { FrameTime, SceneOptions } from '../renderer.ts';
-import type { Camera } from '../../scene/camera.ts';
+import type { Camera } from '../../scene-contract/camera.ts';
 import { createSplitRequest, type SplitRequest } from '../split-request.ts';
 import { staticAxes } from '../static-merge.ts';
 import { checkStaticScale, stretchMeshes } from '../stretch-plan.ts';
@@ -50,10 +53,10 @@ import { isCompressed, isPixels, texelBytes } from '../texture-sources.ts';
 import { DEFAULT_MAX_INSTANCES } from '../../core/handle.ts';
 import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts';
 import {
-  dropVariants, ensureVariant, finishVariants, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
+  dropVariants, ensureVariant, finishVariants, GL_IRRADIANCE_GRID, glVariantTable, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
 } from './programs.ts';
 import type { GlEnvironmentBinding } from './environments.ts';
-import { HOOK_ENGINE_NAMES } from '../hook-engine-names.ts';
+import type { GlVolumes } from './volume-pass.ts';
 import type { HookDef } from '../hook-core.ts';
 import { hookTools, loadGlHookTools, usesHooks } from '../hook-tools.ts';
 import { checkHookFields, packInstanceFields, type InstanceFieldLayout } from '../instance-fields.ts';
@@ -62,9 +65,7 @@ import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
 import { createGlTable, growGlTable, writeGlTable, type GlTable } from './tables.ts';
 import { checkViewContent, noteViewTargets, viewTargetIndices } from '../view-targets.ts';
 import { createGlViewTarget } from './view-target.ts';
-import { enableAttributes, pointAttributes } from './vertex.ts';
-import { forwardFragmentSamplers, SECONDARY_UV_LOCATION } from '../../../shaders/gl/forward.glsl.ts';
-import { SECONDARY_UV_STRIDE } from '../vertex-layout.ts';
+import { forwardFragmentSamplers } from '../../../shaders/gl/forward.glsl.ts';
 
 /** A texture set: what a WebGPU material bind group binds, for the textures the GL programs sample. */
 export interface GlMaterialGroup {
@@ -139,6 +140,7 @@ export interface GlSceneEffects {
 
 export interface GlRenderScene {
   readonly backend: 'webgl2';
+  volumes?: GlVolumes;
   /** The scene's memory scope: everything the scene created, released with it. */
   readonly mem: GpuMemory;
   readonly arena: MeshArena<GlBuffer>;
@@ -157,7 +159,7 @@ export interface GlRenderScene {
   readonly hookSlot: Uint8Array;
   readonly materials: MaterialSet<GlTable, GlMaterialGroup>;
   readonly textures: GlTexture[];
-  /** The format each texture was uploaded as (materials.ts decodeTextures), by index: a scene edit's texture sets check it. */
+  /** The format each texture was uploaded as (texture-decode.ts decodeTextures), by index: a scene edit's texture sets check it. */
   readonly textureFormats: GPUTextureFormat[];
   /** SceneCore.meshArena, meshNames and materialSlot: an editable scene's, set by gl/edit-gl.ts initGlEdits. */
   readonly meshArena?: readonly number[];
@@ -189,6 +191,7 @@ export interface GlRenderScene {
   readonly fog: Fog | null;
   readonly ambient: Ambient;
   readonly ambientCube: GlAmbientCube;
+  readonly irradianceGrid?: GlIrradianceGrid;
   /** Its particles (SceneOptions.particles; src/fx/particles-gl.ts), set by the engine once they are made, else null. */
   effects: GlSceneEffects | null;
   /**
@@ -212,6 +215,7 @@ export interface GlRenderScene {
   readonly hasBlendedGlass: boolean;
   /** By material, 1 for rough glass: a frame with one in view builds opaqueColor's mip chain. Null without any. */
   readonly roughGlass: Uint8Array | null;
+  readonly forwardMode: number;
   /** What asks its frames to split the main pass (gl/renderer.ts renderFrame; test switches for now). */
   readonly split: SplitRequest;
   /** Its variant table (GlPrograms.variants, or customVariants with a custom environment), what its draws name. */
@@ -227,7 +231,7 @@ export interface GlRenderScene {
 const GL_REFUSES = 'which the WebGL 2 renderer does not draw yet; use the WebGPU backend for it';
 
 /** Content and options the renderer cannot draw yet: fails naming the first one found. */
-function checkContent(content: ResolvedContent, opts: SceneOptions & { particles?: unknown }, rangeCompressed: boolean, glassFallback: boolean): void {
+function checkContent(content: ResolvedContent, opts: SceneOptions, rangeCompressed: boolean, glassFallback: boolean): void {
   // Display-space fog writes display RGB into the scene target, which only the float one holds as such.
   if (opts.fog !== undefined && opts.fog !== null && (opts.fog as { space?: unknown }).space === 'srgb' && rangeCompressed) {
     fail("createScene: SceneOptions.fog.space 'srgb' (display-space fog) needs float colour targets, which WebGL 2 renders only with EXT_color_buffer_float");
@@ -345,52 +349,52 @@ const GL_FORMATS: Readonly<Record<string, readonly [internal: 'SRGB8_ALPHA8' | '
   'rgba8unorm': ['RGBA8', 'RGBA', 4],
 };
 
-/** Decodes and uploads the content's textures (materials.ts decodeTextures: the same checks, decode and downsizing). */
-function uploadGlTextures(host: GlSceneHost, mem: GpuMemory, content: ResolvedContent): Promise<{ textures: GlTexture[]; formats: readonly GPUTextureFormat[] }> {
-  return uploadGlTextureList(host, mem, content.textures);
-}
-
-/** Decodes and uploads `descs` (materials.ts decodeTextures), as a build does its content's and a scene edit its own. */
+/** Decodes and uploads `descs` (texture-decode.ts decodeTextures), as a build does its content's and a scene edit its own. */
 export async function uploadGlTextureList(
-  host: GlSceneHost, mem: GpuMemory, descs: readonly ResolvedTexture[],
+  host: GlSceneHost, mem: GpuMemory, descs: readonly ResolvedTexture[], decoder?: Promise<TextureDecoder>,
 ): Promise<{ textures: GlTexture[]; formats: readonly GPUTextureFormat[] }> {
   const caps = host.record.caps;
   // View targets (TextureDesc.target) have no pixels: a float texture camera views copy their colour into (gl/views-gl.ts).
   const isTarget = (t: ResolvedTexture): boolean => t.target !== undefined;
   const plain = descs.some(isTarget) ? descs.filter((t) => !isTarget(t)) : descs;
-  const decoded = await decodeTextures(plain, host.textureMaxSize, caps.maxTextureSize, format => format === 'bc5-rg-unorm'
-    ? (caps.rgtc ? null : 'EXT_texture_compression_rgtc') : (caps.bptc ? null : 'EXT_texture_compression_bptc'));
-  let next = 0;
-  const sources = descs.map((t) => (isTarget(t) ? null : decoded.sources[next++]));
-  next = 0;
-  const formats = descs.map((t): GPUTextureFormat => (isTarget(t) ? 'rgba16float' : decoded.formats[next++]));
-  const gl = host.record.gl;
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-  const textures = descs.map((t, i) => {
-    if (isTarget(t)) return createGlViewTarget(host.record, mem, t, !host.programs.rangeCompressed);
-    const source = sources[i]!, format = formats[i];
-    // Block-compressed levels arrive with their mips: written as they are (createGlCompressedTexture binds it).
-    if (isCompressed(source)) return createGlCompressedTexture(host.record, mem, t.name, source);
-    const [internal, upload, bytes] = GL_FORMATS[format] ?? fail(`texture ${t.name}: format ${format} has no WebGL 2 upload`);
-    const { width, height } = source;
-    const levels = t.mipmaps === false ? 1 : mipCount(width, height);
-    const texture = createGlTexture(host.record, mem, { label: t.name, width, height, internalFormat: gl[internal], bytesPerTexel: bytes, levels });
-    if (isPixels(source)) {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl[upload], gl.UNSIGNED_BYTE, texelBytes(source, format));
-    } else {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl[upload], gl.UNSIGNED_BYTE, source);
+  const decoded = plain.length === 0 ? { sources: [], formats: [] }
+    : await (await (decoder ?? import('../texture-decode.ts'))).decodeTextures(plain, host.textureMaxSize, caps.maxTextureSize, format => format === 'bc5-rg-unorm'
+      ? (caps.rgtc ? null : 'EXT_texture_compression_rgtc') : (caps.bptc ? null : 'EXT_texture_compression_bptc'));
+  try {
+    checkSceneOpen(mem, 'scene textures');
+    let next = 0;
+    const sources = descs.map((t) => (isTarget(t) ? null : decoded.sources[next++]));
+    next = 0;
+    const formats = descs.map((t): GPUTextureFormat => (isTarget(t) ? 'rgba16float' : decoded.formats[next++]));
+    const gl = host.record.gl;
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    const textures = descs.map((t, i) => {
+      if (isTarget(t)) return createGlViewTarget(host.record, mem, t, !host.programs.rangeCompressed);
+      const source = sources[i]!, format = formats[i];
+      // Block-compressed levels arrive with their mips: written as they are (createGlCompressedTexture binds it).
+      if (isCompressed(source)) return createGlCompressedTexture(host.record, mem, t.name, source);
+      const [internal, upload, bytes] = GL_FORMATS[format] ?? fail(`texture ${t.name}: format ${format} has no WebGL 2 upload`);
+      const { width, height } = source;
+      const levels = t.mipmaps === false ? 1 : mipCount(width, height);
+      const texture = createGlTexture(host.record, mem, { label: t.name, width, height, internalFormat: gl[internal], bytesPerTexel: bytes, levels });
+      if (isPixels(source)) {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl[upload], gl.UNSIGNED_BYTE, texelBytes(source, format));
+      } else {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl[upload], gl.UNSIGNED_BYTE, source);
+      }
+      if (levels > 1) gl.generateMipmap(gl.TEXTURE_2D);
+      return texture;
+    });
+    return { textures, formats };
+  } finally {
+    for (let i = 0; i < plain.length; i++) {
+      const source = decoded.sources[i];
+      if (source !== plain[i].image && !isPixels(source) && !isCompressed(source)) source.close();
     }
-    if (levels > 1) gl.generateMipmap(gl.TEXTURE_2D);
-    return texture;
-  });
-  for (let i = 0; i < descs.length; i++) {
-    const source = sources[i];
-    if (source !== null && source !== descs[i].image && !isPixels(source) && !isCompressed(source)) source.close();
   }
-  return { textures, formats };
 }
 
 /**
@@ -469,59 +473,16 @@ export function samplerFor(host: GlSceneHost, s: SamplerState): WebGLSampler {
   return sampler;
 }
 
-/** The vertex array of layout × index format, made on first use; leaves it bound. */
-/**
- * Points the bound vertex array's attributes at `baseVertex` of the layout's vertex buffer, and its secondary UV
- * attribute at the same vertex of the layout's secondary stream when there is one (WebGL 2 has no base vertex).
- */
-export function pointVao(scene: GlRenderScene, gl: WebGL2RenderingContext, layouts: GlPrograms['layouts'], layout: number, baseVertex: number, stream = 0): void {
-  gl.bindBuffer(gl.ARRAY_BUFFER, scene.arena.vertexBuffers[layout]!.handle);
-  pointAttributes(gl, layouts[layout], baseVertex);
-  const secondary = scene.arena.vertexBuffers[2 + layout];
-  if (secondary) {
-    gl.bindBuffer(gl.ARRAY_BUFFER, secondary.handle);
-    gl.vertexAttribPointer(SECONDARY_UV_LOCATION, 2, gl.FLOAT, false, SECONDARY_UV_STRIDE, baseVertex * SECONDARY_UV_STRIDE);
-  }
-  // A hook's attributes, from its stream (hook-streams.ts), at the same base vertex as the mesh's.
-  const hook = stream > 0 ? scene.hookStreams[stream - 1] : null;
-  const buffer = hook?.buffers[layout] ?? null;
-  if (hook !== null && buffer !== null) {
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer.handle);
-    const stride = hook.def.attributeStride;
-    for (const a of hook.def.attributes) gl.vertexAttribPointer(a.location, a.width, gl.FLOAT, false, stride, baseVertex * stride + a.offset * 4);
-  }
-}
-
-/** Binds the vertex array of `layout` × index `format`, with hook stream `stream` (0: none); returns its index. */
-export function bindVao(scene: GlRenderScene, gl: WebGL2RenderingContext, layouts: GlPrograms['layouts'], layout: number, format: number, stream = 0): number {
-  const k = (stream * 2 + layout) * 2 + format;
-  let vao = scene.vaos[k];
-  if (vao === null) {
-    vao = gl.createVertexArray() ?? fail('WebGL could not create a vertex array (context lost?)');
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, scene.arena.vertexBuffers[layout]!.handle);
-    enableAttributes(gl, layouts[layout]);
-    if (scene.arena.vertexBuffers[2 + layout]) gl.enableVertexAttribArray(SECONDARY_UV_LOCATION);
-    const hook = stream > 0 ? scene.hookStreams[stream - 1] : null;
-    if (hook !== null && hook.buffers[layout] !== null) for (const a of hook.def.attributes) gl.enableVertexAttribArray(a.location);
-    pointVao(scene, gl, layouts, layout, 0, stream);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, scene.arena.indexBuffers[format]!.handle);
-    scene.vaos[k] = vao;
-    scene.vaoBase[k] = 0;
-  } else gl.bindVertexArray(vao);
-  return k;
-}
-
 export async function buildGlScene(
-  host: GlSceneHost, mem: GpuMemory, source: SceneContent, opts: SceneOptions & { particles?: unknown }, environment: GlEnvironmentBinding,
+  host: GlSceneHost, mem: GpuMemory, source: SceneContent, opts: SceneOptions, environment: GlEnvironmentBinding, decoder: Promise<TextureDecoder>,
 ): Promise<GlRenderScene> {
   const t0 = performance.now();
   let content = resolveContent(source);
   const glassFallback = host.glassFallback();
   checkContent(content, opts, host.programs.rangeCompressed, glassFallback);
   checkStatics(content);
-  // Visibility bits and view targets (camera views, view-targets.ts): checked, and not yet in editable scenes.
-  checkViewContent(content, opts.editable === true);
+  // Visibility bits and view targets (camera views, view-targets.ts): checked; an edit keeps them (view-edits.ts).
+  checkViewContent(content);
   // Baked impostors: on impostor quads only (impostor-checks.ts), as on WebGPU; the check loads only for a scene with one.
   if (content.materials.some(m => impostorFeatures(m) !== 0)) {
     (await import('../impostor-checks.ts')).checkImpostorContent(content.meshes, content.statics, content.materials);
@@ -546,7 +507,8 @@ export async function buildGlScene(
   const tools = usesHooks(opts, content.materials) ? await loadGlHookTools() : null;
   let hookMap = new Map<string, HookDef>(), lineHooks: HookDef[] = [];
   if (tools !== null) {
-    const engineNames = new Set(HOOK_ENGINE_NAMES);
+    // The engine's names arrive with the hook modules (gl/hooks.ts), so a start without hooks does not carry the list.
+    const engineNames = new Set(tools.gl.HOOK_ENGINE_NAMES);
     for (const d of hookDescs) {
       const def = tools.hooks.checkHookDesc(d, engineNames), problem = tools.gl.glHookProblem(def);
       if (problem !== null) fail(`createScene: hook '${def.name}' has ${problem}, ${GL_REFUSES}`);
@@ -567,8 +529,9 @@ export async function buildGlScene(
   // Morph targets' code, likewise only for a scene whose meshes have them (createGlMorph reads it).
   if (content.meshes.some((m) => m.morph !== undefined)) await loadMorph();
   // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones,
-  // as on WebGPU (renderer.ts).
-  const fieldLayout = packInstanceFields(opts.instanceFields);
+  // as on WebGPU (renderer.ts), with the words GLSL reserves loaded only for a scene that declares fields.
+  const fieldLayout = opts.instanceFields === undefined ? null
+    : packInstanceFields(opts.instanceFields, (await import('../../gpu/hooks/glsl-reserved.ts')).glslReserves);
   const hookUsedIds = new Set(materialHookIds(content.materials, hookMap, fog?.space ?? null, glassFallback));
   for (const h of hookMap.values()) if (hookUsedIds.has(h.id)) checkHookFields(h, fieldLayout);
   if (fieldLayout !== null && stretched) {
@@ -580,10 +543,18 @@ export async function buildGlScene(
   checkHookTextureBudget(host.record.gl, content, hookOf, host.programs.hooks.list, fog?.space ?? null, glassFallback, environment.ggx);
   const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, glassFallback, hookOf)];
   const roughGlass = glassFallback ? null : roughGlassOf(content);
-  const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null);
+  const volumeMode = opts.volumes?.length && !glassFallback && fog?.space !== 'srgb'
+    ? (await import('./volume-pass.ts')).glVolumeMode(host, content.materials, opts, hookOf, environment.ggx) : 0;
+  if (volumeMode !== 0) host.programs.volumeGlass ??= await import('../../../shaders/gl/volume-glass.glsl.ts');
+  const irradianceGrid = opts.irradianceGrid === undefined ? undefined
+    : (await import('./irradiance-grid.ts')).prepareGlIrradianceGrid(host.record, mem, opts.irradianceGrid,
+      host.programs, host.features, variants, environment.ggx, volumeMode);
+  checkSceneOpen(mem, 'createScene');
+  const forwardMode = volumeMode | (irradianceGrid?.caps.supported ? GL_IRRADIANCE_GRID : 0);
+  const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null, forwardMode);
   try {
     if (lineDraw !== null) batch.others.push(...lineDraw.startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', lineHooks));
-    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw });
+    return await fillGlScene(host, mem, content, opts, decoder, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw });
   } catch (error) {
     dropVariants(host.programs, batch);
     throw error;
@@ -601,6 +572,8 @@ interface GlScenePlan {
   readonly fog: Fog | null;
   readonly environment: GlEnvironmentBinding;
   readonly roughGlass: Uint8Array | null;
+  readonly forwardMode: number;
+  readonly irradianceGrid?: GlIrradianceGrid;
   readonly glassFallback: boolean;
   /** The scene's hooks by name (SceneOptions.hooks), for the material tables. */
   readonly hookMap: ReadonlyMap<string, HookDef>;
@@ -614,11 +587,12 @@ interface GlScenePlan {
 
 /** The rest of buildGlScene, while its programs compile; a failure leaves the batch to buildGlScene to drop. */
 async function fillGlScene(
-  host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, plan: GlScenePlan,
+  host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, decoder: Promise<TextureDecoder>, plan: GlScenePlan,
 ): Promise<GlRenderScene> {
-  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw } = plan;
+  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw } = plan;
   const gl = host.record.gl;
-  const { textures, formats } = await uploadGlTextures(host, mem, content);
+  const { textures, formats } = await uploadGlTextureList(host, mem, content.textures, decoder);
+  checkSceneOpen(mem, 'createScene');
   const lightmaps = content.lightmaps ? uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
   // The secondary UV region when a mesh has a secondary stream, as on WebGPU (materials-webgpu.ts createMaterialSet).
   const needsSecondary = content.meshes.some(m => m.secondaryUv !== undefined);
@@ -753,8 +727,9 @@ async function fillGlScene(
   }
   const ambientCube = createGlAmbientCube(host.record, mem);
   // The programs, waited for last, so the work above overlapped their compiling; every variant then finds its own.
-  await finishVariants(host.programs, batch);
-  for (const v of variants) ensureVariant(host.programs, host.features, v, 'createScene: the content', environment.ggx);
+  await finishVariants(host.programs, batch, host.mem);
+  checkSceneOpen(mem, 'createScene');
+  for (const v of variants) ensureVariant(host.programs, host.features, v, 'createScene: the content', environment.ggx, forwardMode);
   // Last: nothing after it can fail, so a failed load leaves no programs behind (the scope holds only buffers).
   batch.othersDone = true;
   const lines = lineDraw !== null
@@ -767,12 +742,12 @@ async function fillGlScene(
     joints, jointTable, jointHigh: IDENTITY_JOINTS, jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0,
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient: createAmbient(opts.ambient),
-    ambientCube, effects: null, lines, split: createSplitRequest(), morph, environment, boundsPad, fieldLayout, viewStaticBits,
+    ambientCube, irradianceGrid, effects: null, lines, split: createSplitRequest(), morph, environment, boundsPad, fieldLayout, viewStaticBits,
     viewTargets: targetIndices.map((index) => ({ index, texture: textures[index], width: content.textures[index].target!.width, height: content.textures[index].target!.height })),
     hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && (materials.featuresOf[i] & FEATURE_GLASS) !== 0),
-    roughGlass,
-    variants: environment.ggx ? host.programs.customVariants : host.programs.variants,
-    dynamicResources: { pipelines: environment.ggx ? host.programs.customVariants : host.programs.variants },
+    roughGlass, forwardMode,
+    variants: glVariantTable(host.programs, environment.ggx, forwardMode),
+    dynamicResources: { pipelines: glVariantTable(host.programs, environment.ggx, forwardMode) },
     meshCount: content.meshes.length, staticInstanceCount: content.statics.length, lightmaps,
     lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
     buildMs: performance.now() - t0,

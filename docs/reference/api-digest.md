@@ -1,8 +1,23 @@
 # API digest
 
-The full public API on one screen: signatures and defaults only. Keep it open beside your editor or paste it into an LLM context. For full parameter tables, see [API reference](api-reference.md).
+Frequently used calls and their defaults. For parameter tables and the full module list, see the [API reference](api-reference.md). The [runtime export index](runtime-exports.md) lists the values available from each package entry.
 
 All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/physics`, etc.) is noted.
+
+## Working with 0.7.0
+
+| Task | Entry point and contract |
+| --- | --- |
+| [Draw a changing grid](api/2d.md#data-textures-and-colour-maps) | Use `createEngine2D` from `zorzajs/2d`. Declare `colorMaps` on the scene. For a single texture use `writeTextureRegion`. For a tiled world use `createChunkedSurface`, `markDirty` and `flush`. |
+| [Draw overlays and light](api/2d.md#shapes-blend-modes-and-emission) | Declare `bloom`, `spriteHooks` and `renderTargets` on the 2D engine as needed. Declare `blendModes`, `emission` and `shapeBatches` on each scene that uses them. Await `scene.ready` before drawing or capturing. |
+| [Render offscreen](api/2d.md#render-targets-and-capture) | `createRenderTarget` returns a texture. Pass it to `render` as the destination and sample it in a later pass. Use `resizeRenderTarget` to replace its storage and `capture` to read pixels. |
+| [Frame the world](api/engine-and-scene.md#camera-and-orbit-camera) | `frameBounds` uses output pixels for the 3D view and padding. In 2D, `fitCamera` and `zoomCameraAt` take CSS pixels. `clampCamera` confines the 2D view to a world rectangle. |
+| [Follow a world point](../guides/attachments-and-anchors.md#2d-world-anchors) | Import `createAnchors`, `addWorldAnchor`, `setAnchorPosition`, `projectAnchors2D` and `removeAnchor` from `zorzajs`. Use a zero z coordinate for 2D. |
+| [Advance a simulation](api/modules.md#fixed-rate-stepping) | `Stepper` from `zorzajs/core` takes `rate` in Hz and `maxSteps` per call. Pass seconds to `advance`. Read `fraction` for interpolation. |
+| [Diffuse GI](api/gi.md) | **Experimental.** `createDiffuseGi` from `zorzajs/gi` computes an irradiance grid. Upload it with `scene.updateIrradianceGrid`. |
+| [Volumetric media](api/engine-and-scene.md#volumetric-media) | **Experimental. Unqualified in 0.7.0.** Declare `volumes` when creating a scene. Update density with `writeVolume` or `writeVolumeRegion`. Shadows, local lights, glass and volume packs share this status. |
+
+## Common signatures
 
 ```ts
 // Conventions: meters, seconds, radians; right-handed (+Y up, -Z forward); CCW front faces;

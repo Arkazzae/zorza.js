@@ -32,66 +32,57 @@ import type { GpuOptions } from './gpu/gpu.ts';
 import { openBackend, type Backend, type BackendFailure, type BackendPreference } from './gpu/backend.ts';
 import { destroyGl } from './gpu/gl.ts';
 import type { Caps } from './gpu/caps.ts';
+import { MAX_HANDLE_SLOTS } from './core/handle.ts';
 import { createClock, tick, type Clock } from './core/clock.ts';
 import { fail } from './core/assert.ts';
-import { readTransformRotation, type InstanceTransform } from './scene/instance-transform.ts';
-import { createCamera, type Camera, type CameraOptions } from './scene/camera.ts';
+import type { InstanceTransform } from './scene/instance-transform.ts';
+import { createCamera, type Camera, type CameraOptions } from './scene-contract/camera.ts';
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
-import { arenaMesh, materialSlot, takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
-import { ALL_VISIBILITY, CANVAS, type ViewRect } from './scene/views.ts';
-import type { ViewListCore } from './render/backend.ts';
+import { checkLightCulling, takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
+import type { ViewRect } from './scene-contract/views.ts';
+import type { EngineViews } from './engine-views.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
-import { freeJoints, markJoints } from './render/joints.ts';
 import type { ParticleKindDesc, Particles } from './fx/particles.ts';
 import type { ParticleSystemCore } from './fx/particle-system.ts';
 import type { GlBackend } from './render/gl/renderer.ts';
 import type { GlRenderScene } from './render/gl/scene.ts';
-import {
-  checkUniformMeshScale, despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, markFieldsRange, markStretchedRange, setDynamicField,
-  setDynamicMorphWeights, setDynamicScale,
-  setDynamicMaterial, setDynamicTint, setDynamicUser, setDynamicUvTransform, setDynamicVisible, spawnDynamic, viewVisibleOf, writeUniformScale, type DynamicSet, type SpawnOptions as DrawSpawnOptions,
-} from './render/dynamic-draws.ts';
-import {
-  attach, createAttachments, detach, ensureSlots, parentOf, resolveAttachments, setOffset, type AttachOptions, type Attachments,
-} from './scene/attachments.ts';
+import type { SpawnOptions as DrawSpawnOptions } from './render/dynamic-draws.ts';
+import { resolveAttachments, type AttachOptions, type Attachments } from './scene/attachments.ts';
 import { flushRemovals } from './scene/lifecycle.ts';
-import type { EditQueue, SceneEdit, SceneEditor } from './scene/edits.ts';
+import type { EditQueue, SceneEdit } from './scene/edits.ts';
 import { sceneEditors } from './scene/scene-editors.ts';
-import type { MeshHit, MeshPicker, PickInstances, PickOptions } from './scene/mesh-picking.ts';
-import type { LinePicker } from './scene/line-picking.ts';
+import type { MeshHit, PickOptions } from './scene/mesh-picking.ts';
 import type { PickViewport, PrimitiveHit } from './scene/primitive-picking.ts';
-import { resetPrimitiveHit } from './scene/pick-hits.ts';
-import {
-  addInstanceAnchor, addWorldAnchor, createAnchors, projectAnchors, removeAnchor, setAnchorPosition, type Anchors,
-} from './ui/anchors.ts';
-import { setLightDirection, setLightPosition, writeLight } from './render/lights.ts';
+import { projectAnchors, type Anchors } from './ui/anchors.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
 import { knobsFor, type QualityKnobs, type Tier } from './render/quality.ts';
-import type { LightDesc, SceneContent, TextureSlot } from './render/content-types.ts';
-import { setHookParam, setTextureTransform } from './render/materials.ts';
-import { hookTools } from './render/hook-tools.ts';
+import type { LightDesc, SceneContent, TextureSlot } from './scene-contract/content-types.ts';
 import type { Stats } from './render/stats.ts';
-import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
 import type { PostSettings } from './render/post-settings.ts';
 import type { ColorLut } from './render/post-lut.ts';
 import type { Fog } from './render/fog.ts';
+import type { IrradianceGridCaps, IrradianceGridUpdate } from './render/irradiance-grid.ts';
 import type { Ambient } from './render/ambient.ts';
 import type { Environment, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
 import type { BodyPoseSource } from './scene/body-bindings.ts';
 import type { LineSet, LineSetOptions } from './render/line-pass.ts';
 import type { LinesDesc } from './render/lines.ts';
+import type { VolumeDensityRegion } from './render/volume-density.ts';
+import type { VolumeCapabilities, VolumeMedium, VolumePose } from './render/volume-fields.ts';
 
 export type {
   SceneContent, MeshDesc, MorphDesc, SubmeshDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
   TextureSlot,
-} from './render/content-types.ts';
+} from './scene-contract/content-types.ts';
 export { buildMesh, buildMeshes } from './asset/mesh-builder.ts';
 export { impostorQuad } from './asset/impostor-mesh.ts';
-export { ALL_VISIBILITY, CANVAS, DEFAULT_VISIBILITY, viewAt, toOutputPixels, type ViewRect } from './scene/views.ts';
+export { ALL_VISIBILITY, CANVAS, DEFAULT_VISIBILITY, viewAt, toOutputPixels, type ViewRect } from './scene-contract/views.ts';
 export type { MeshInput, SubmeshInput } from './asset/mesh-builder.ts';
-export type { TextureImage, TexturePixels } from './render/content-types.ts';
+export type { TextureImage, TexturePixels } from './scene-contract/content-types.ts';
 export type { BlockFormat, CompressedLevels } from './gpu/texture-levels.ts';
 export type { LinesDesc, PrimitiveKind } from './render/lines.ts';
+export type { VolumeDensityRegion, VolumeGridSize } from './render/volume-density.ts';
+export type { VolumeCapabilities, VolumeDesc, VolumeDetail, VolumeMedium, VolumePose } from './render/volume-fields.ts';
 export type { LineSet, LineSetHook, LineSetOptions } from './render/line-pass.ts';
 export { normalMapFromHeight } from './render/normal-map.ts';
 export type { HeightPixels, HeightSource, NormalMapOptions } from './render/normal-map.ts';
@@ -101,7 +92,8 @@ export * as geometry from './asset/geometry.ts';
 export { createModel } from './asset/model.ts';
 export type { BuildOptions, GeometryInput, Model, PartOptions, Transform } from './asset/model.ts';
 export type { Geometry } from './asset/primitives.ts';
-export type { Camera, CameraOptions, CameraProjection } from './scene/camera.ts';
+export type { Camera, CameraOptions, CameraProjection, CameraSafeArea } from './scene-contract/camera.ts';
+export { frameBounds, type CameraBounds, type CameraFrameOptions } from './scene/camera-framing.ts';
 export type { Stats, CpuSplit } from './render/stats.ts';
 export type { Tier, QualityKnobs } from './render/quality.ts';
 export type { EmitterOptions, Particles, ParticleKindDesc, ParticleRange, ParticleShape, ParticleColorKey, ParticleSizeKey } from './fx/particles.ts';
@@ -122,13 +114,14 @@ export interface SceneOptions extends RenderSceneOptions {
   pick?: PickOptions;
 }
 export type { Fog, FogDesc, FogSpace } from './render/fog.ts';
+export type { IrradianceGridCaps, IrradianceGridDesc, IrradianceGridUpdate } from './render/irradiance-grid.ts';
 export type { Ambient, AmbientDesc } from './render/ambient.ts';
 export type { Environment, EnvironmentCube, EnvironmentImage, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
 /** Initial pose and appearance of a dynamic instance. Omitted pose components use identity. */
 export interface SpawnOptions extends DrawSpawnOptions, InstanceTransform {}
-export type { LightKind, ShadowDesc } from './render/content-types.ts';
+export type { LightKind, ShadowDesc } from './scene-contract/content-types.ts';
 export type { LightCulling } from './render/cluster-lights.ts';
-export { lookAt, updateCamera } from './scene/camera.ts';
+export { lookAt, updateCamera } from './scene-contract/camera.ts';
 export type { AttachOptions, Attachments, JointSource } from './scene/attachments.ts';
 export { MAX_ATTACH_DEPTH } from './scene/attachments.ts';
 export type { Anchors, AnchorElement, AnchorElements } from './ui/anchors.ts';
@@ -177,7 +170,7 @@ export interface EngineOptions {
    */
   backend?: BackendPreference;
   tier?: Tier;
-  /** Every simulation step advances exactly this many seconds (deterministic runs). */
+  /** Finite and nonnegative. When positive, each frame advances the simulation by this many seconds. */
   fixedDt?: number;
   /** Disable timestamp queries even when available. */
   timestamps?: boolean;
@@ -328,7 +321,7 @@ export interface Scene {
    */
   setUvTransform(handle: number, scaleU: number, scaleV: number, offsetU: number, offsetV: number): void;
   /**
-   * Moves the placement of a material's texture slot (ARCHITECTURE §8, Material animation): the slot's whole texture
+   * Moves the placement of a material's texture slot (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23): the slot's whole texture
    * transform from the mesh's UVs becomes KHR_texture_transform's T(offset) · R(rotation) · S(scale), u' = scaleU·cos·u +
    * scaleV·sin·v + offsetU, v' = −scaleU·sin·u + scaleV·cos·v + offsetV, rotation in radians (counter-clockwise on the
    * UVs, so the image turns clockwise). `material` is an index into SceneContent.materials; the slot must be listed in
@@ -468,6 +461,29 @@ export interface Scene {
    * and its density at any time to update the next frame. The space is fixed at scene build.
    */
   readonly fog: Fog | null;
+  /** @experimental Volumetric media are unqualified in 0.7.0. */
+  readonly volumeCaps: VolumeCapabilities | null;
+  /**
+   * Diffuse GI grid support and uploaded bytes. Null when the scene has no grid or has been destroyed.
+   * @experimental
+   */
+  readonly irradianceGridCaps: IrradianceGridCaps | null;
+  /**
+   * Copy and upload a complete consecutive range of probes into an existing scene-owned grid.
+   * @experimental
+   */
+  updateIrradianceGrid(update: IrradianceGridUpdate): void;
+  /**
+   * Write R8 density bytes to a volume declared in SceneOptions.volumes, in declaration order.
+   * @experimental
+   */
+  writeVolume(volume: number, density: Uint8Array): void;
+  /** @experimental */
+  writeVolumeRegion(volume: number, density: Uint8Array, region: VolumeDensityRegion): void;
+  /** @experimental */
+  setVolumePose(volume: number, pose: VolumePose): void;
+  /** @experimental */
+  setVolumeMedium(volume: number, medium: VolumeMedium): void;
   /**
    * The hemisphere ambient light (ARCHITECTURE §23), three.js's HemisphereLight: irradiance intensity × mix(ground,
    * sky, ½·(n·direction) + ½), diffuse only, no shadows, added to the environment's. A plain record, always present
@@ -494,8 +510,8 @@ export interface Scene {
    * Opens an edit of the scene's content (RFC 22, docs/design/22-scene-editing.md): stage additions, replacements,
    * vertex updates, texture region writes and releases, then commit() it. The engine prepares a committed edit during
    * play and publishes it between frames, one edit a frame, in commit order across the engine's scenes. One edit of a
-   * scene is open at a time. Throws unless the scene was created with SceneOptions.editable. Neither renderer applies
-   * edits yet: a commit rejects, naming the backend.
+   * scene is open at a time. Throws unless the scene was created with SceneOptions.editable. A commit rejects if
+   * its operations are incompatible with the scene or backend.
    */
   edit(): SceneEdit;
   /**
@@ -503,8 +519,7 @@ export interface Scene {
    * included), so the memory counters in engine.stats are back to what they were before
    * createScene, to the byte, unless the engine allocated objects of its own in between (frames
    * allocate render targets on the first frame and on resize, the bloom and depth-of-field
-   * chains when they are switched on, and opaqueColor on the first frame that splits the main
-   * pass); its instances, lights, joints, line sets, attachments and anchors. What the engine shares
+   * chains when they are switched on, and opaqueColor on its first capture); its instances, lights, joints, line sets, attachments and anchors. What the engine shares
    * between scenes (pipelines, layouts, the environment) stays. Afterwards every handle of the scene
    * is dead: calls that query or write are no-ops with the dead-handle answer (isAlive false, slotOf
    * −1, despawn false, joints and transforms empty), calls that create something (spawn,
@@ -585,354 +600,8 @@ export interface Engine {
   readonly destroyed: boolean;
 }
 
-/** What a live scene's methods reach; destroy() sets it to null, so a destroyed Scene object holds none of it. */
-interface SceneState {
-  readonly renderer: RenderBackend;
-  readonly internal: SceneCore;
-  readonly dyn: DynamicSet;
-  readonly att: Attachments;
-  readonly anchors: Anchors;
-  readonly poseScratch: Float64Array;
-}
-
-/** The joints and transforms of a destroyed scene: writes land nowhere. */
-const NO_FLOATS = new Float32Array(0);
-/** Scene.pick's view of the dynamic slots, refilled on each call (their arrays are replaced when storage grows). */
-const pickInstances: { -readonly [K in keyof PickInstances]: PickInstances[K] } = {
-  count: 0, handles: new Int32Array(0), mesh: new Int32Array(0), visible: new Uint8Array(0), transforms: NO_FLOATS, stretch: NO_FLOATS,
-};
-/** The anchors of a destroyed scene: none alive (shared, never written). */
-let noAnchors: Anchors | null = null;
-
 function destroyedScene(what: string): never {
   return fail(`${what}: the scene was destroyed`);
-}
-
-function writeNamedTransform(st: SceneState, slot: number, transform: InstanceTransform, rotation: ArrayLike<number> | undefined): void {
-  const dyn = st.dyn, t = dyn.transforms, o = slot * 8;
-  const { position, scale } = transform;
-  if (position === undefined && rotation === undefined && scale === undefined) return;
-  if (typeof scale === 'number') {
-    if (dyn.st === null) t[o + 3] = scale;
-    else writeUniformScale(dyn, slot, scale);
-  } else if (scale !== undefined) {
-    setDynamicScale(dyn, slot, scale[0], scale[1], scale[2], st.internal.arena.names);
-  }
-  if (position !== undefined) {
-    t[o] = position[0]; t[o + 1] = position[1]; t[o + 2] = position[2];
-  }
-  if (rotation !== undefined) {
-    t[o + 4] = rotation[0]; t[o + 5] = rotation[1]; t[o + 6] = rotation[2]; t[o + 7] = rotation[3];
-  }
-  markDirty(dyn, slot);
-}
-
-/** `release` is the engine's part of destroy(): it frees the GPU side and forgets the scene. */
-function wrapScene(
-  renderer: RenderBackend, internal: SceneCore, release: (scene: Scene, internal: SceneCore) => void, fx: ParticleSystemCore | null = null,
-  picker: MeshPicker | null = null, editor: SceneEditor | null = null,
-  // Picking's code, loaded by createScene once SceneOptions.pick or SceneOptions.lines asks for it.
-  meshPicking: typeof import('./scene/mesh-picking.ts') | null = null, linePicking: typeof import('./scene/line-picking.ts') | null = null,
-): Scene {
-  const att = createAttachments();
-  ensureSlots(att, internal.dynamic.capacity);
-  let st: SceneState | null = { renderer, internal, dyn: internal.dynamic, att, anchors: createAnchors(), poseScratch: new Float64Array(7) };
-  let lightCulling: LightCulling = internal.clusters.mode;
-  let linePicker: LinePicker | null = null;
-  const scene: Scene = {
-    get destroyed() { return st === null; },
-    // The WebGPU record, or the WebGL 2 one in its place (the getter's documentation says to check `backend`).
-    get internal() { return (st ?? destroyedScene('internal')).internal as RenderScene; },
-    get attachments() { return (st ?? destroyedScene('attachments')).att; },
-    get anchors() { return st !== null ? st.anchors : (noAnchors ??= createAnchors(0)); },
-    get joints() { return st !== null ? st.internal.joints : NO_FLOATS; },
-    get transforms() { return st !== null ? st.dyn.transforms : NO_FLOATS; },
-    get stretch() { return st !== null && st.dyn.st !== null ? st.dyn.st.ratios : NO_FLOATS; },
-    get fields() { return st !== null && st.dyn.fields !== null ? st.dyn.fields.values : NO_FLOATS; },
-    get fieldStride() { return st !== null && st.dyn.fields !== null ? st.dyn.fields.layout.floats : 0; },
-    fieldOffset(name) {
-      const fl = st === null ? null : st.dyn.fields;
-      if (fl === null) return -1;
-      for (const f of fl.layout.fields) if (f.name === name) return f.offset;
-      return -1;
-    },
-    markFields(first, count) {
-      if (st !== null) markFieldsRange(st.dyn, first, count);
-    },
-    clearColor: internal.clearColor,
-    fog: internal.fog,
-    ambient: internal.ambient,
-    particles: fx !== null ? fx.api : null,
-    get instancesAlive() { return st !== null ? st.dyn.alive - st.dyn.reserved : 0; },
-    // The statics a renderer spawned are not the game's instances (DynamicSet.reserved).
-    maxInstances: internal.dynamic.maxSlots - 1 - internal.dynamic.reserved,
-    generationLimit: internal.dynamic.genLimit,
-    exposure: 1,
-    envIntensity: 1,
-    spawn(mesh, options) {
-      const s = st ?? destroyedScene('spawn');
-      const content = typeof mesh === 'string' ? scene.meshIndex(mesh) : mesh;
-      // An editable scene's arena has indices of its own for the meshes edits added (SceneCore.meshArena).
-      const index = arenaMesh(s.internal, content);
-      if (index < 0) fail(`spawn: mesh ${content} is not in the scene (not published yet, or released)`);
-      const hasPose = options !== undefined && (options.position !== undefined || options.quaternion !== undefined || options.euler !== undefined || options.scale !== undefined);
-      const rotation = hasPose ? readTransformRotation(options, s.poseScratch) : undefined;
-      const scale = options?.scale;
-      if (scale !== undefined && typeof scale !== 'number' && s.dyn.st?.listed[index] !== 1) {
-        checkUniformMeshScale(index, s.internal.arena.names, scale[0], scale[1], scale[2]);
-      }
-      // An editable scene's material set has slots of its own for the materials edits added (SceneCore.materialSlot).
-      const opts = options?.materials === undefined || s.internal.materialSlot === undefined ? options : inMaterialSlots(s.internal, options, options.materials);
-      // Validate before allocating a slot. Storage growth may replace both transforms and handles.
-      const slot = spawnDynamic(s.dyn, s.internal.arena, s.internal.materials, index, opts);
-      if (hasPose) writeNamedTransform(s, slot, options, rotation);
-      return s.dyn.handles[slot];
-    },
-    despawn(h) {
-      return st !== null && despawnDynamic(st.dyn, h);
-    },
-    isAlive(h) {
-      return st !== null && liveSlot(st.dyn, h) >= 0;
-    },
-    handleEpoch(h) {
-      return st !== null ? handleEpoch(st.dyn, h) : -1;
-    },
-    isAliveSince(h, epoch) {
-      return st !== null && isAliveSince(st.dyn, h, epoch);
-    },
-    slotOf(h) {
-      return st !== null ? liveSlot(st.dyn, h) : -1;
-    },
-    setTransform(h, transform: InstanceTransform | number, py: number = 0, pz: number = 0,
-      qx: number = 0, qy: number = 0, qz: number = 0, qw: number = 1, scale: number = 1) {
-      if (st === null) return;
-      const dyn = st.dyn, slot = liveSlot(dyn, h);
-      if (slot < 0) return;
-      const t = dyn.transforms, o = slot * 8;
-      if (typeof transform === 'number') {
-        t[o] = transform; t[o + 1] = py; t[o + 2] = pz;
-        t[o + 4] = qx; t[o + 5] = qy; t[o + 6] = qz; t[o + 7] = qw;
-        if (dyn.st === null) t[o + 3] = scale;
-        else writeUniformScale(dyn, slot, scale);
-      } else {
-        writeNamedTransform(st, slot, transform, readTransformRotation(transform, st.poseScratch));
-        return;
-      }
-      markDirty(dyn, slot);
-    },
-    setPosition(h, px, py, pz) {
-      if (st === null) return;
-      const dyn = st.dyn, slot = liveSlot(dyn, h);
-      if (slot < 0) return;
-      const t = dyn.transforms, o = slot * 8;
-      t[o] = px; t[o + 1] = py; t[o + 2] = pz;
-      markDirty(dyn, slot);
-    },
-    setRotation(h, axis, radians) {
-      if (st === null) return;
-      const dyn = st.dyn, slot = liveSlot(dyn, h);
-      if (slot < 0) return;
-      if (axis !== 'x' && axis !== 'y' && axis !== 'z') fail('setRotation: axis must be x, y or z');
-      if (!Number.isFinite(radians)) fail('setRotation: radians must be finite');
-      const t = dyn.transforms, o = slot * 8;
-      const half = radians * 0.5, sin = Math.sin(half);
-      t[o + 4] = axis === 'x' ? sin : 0;
-      t[o + 5] = axis === 'y' ? sin : 0;
-      t[o + 6] = axis === 'z' ? sin : 0;
-      t[o + 7] = Math.cos(half);
-      markDirty(dyn, slot);
-    },
-    syncBody(h, world, body, interpolate = true) {
-      if (st === null) return false;
-      const dyn = st.dyn, slot = liveSlot(dyn, h), pose = st.poseScratch;
-      if (slot < 0 || !world.writePose(body, pose, interpolate)) return false;
-      const t = dyn.transforms, o = slot * 8;
-      t[o] = pose[0]; t[o + 1] = pose[1]; t[o + 2] = pose[2];
-      t[o + 4] = pose[3]; t[o + 5] = pose[4]; t[o + 6] = pose[5]; t[o + 7] = pose[6];
-      markDirty(dyn, slot);
-      return true;
-    },
-    markMoved(first, count) {
-      if (st !== null) markDirtyRange(st.dyn, first, count);
-    },
-    setScale(h, sx, sy, sz) {
-      if (st === null) return;
-      const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicScale(st.dyn, slot, sx, sy, sz, st.internal.arena.names);
-    },
-    setTransformAxes(h, px, py, pz, qx, qy, qz, qw, sx, sy, sz) {
-      if (st === null) return;
-      const dyn = st.dyn, slot = liveSlot(dyn, h);
-      if (slot < 0) return;
-      const t = dyn.transforms, o = slot * 8;
-      t[o] = px; t[o + 1] = py; t[o + 2] = pz;
-      t[o + 4] = qx; t[o + 5] = qy; t[o + 6] = qz; t[o + 7] = qw;
-      setDynamicScale(dyn, slot, sx, sy, sz, st.internal.arena.names);
-    },
-    markStretched(first, count) {
-      if (st !== null) markStretchedRange(st.dyn, first, count);
-    },
-    setTint(h, r, g, b, a) {
-      if (st === null) return;
-      const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicTint(st.dyn, slot, r, g, b, a);
-    },
-    setField(h, name, x, y, z, w) {
-      if (st === null) return;
-      const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicField(st.dyn, slot, name, x, y, z, w);
-    },
-    setUser(h, a, b, c) {
-      if (st === null) return;
-      const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicUser(st.dyn, slot, a, b, c);
-    },
-    setUvTransform(h, su, sv, ou, ov) {
-      if (st === null) return;
-      const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicUvTransform(st.dyn, st.internal.arena, st.internal.materials, slot, su, sv, ou, ov);
-    },
-    setTextureTransform(material, slot, ou, ov, rotation, su, sv) {
-      if (st !== null) setTextureTransform(st.internal.materials, liveMaterial(st.internal, material, 'setTextureTransform'), slot, ou, ov, rotation, su, sv);
-    },
-    setHookParam(material, name, x, y, z, w) {
-      if (st !== null) setHookParam(st.internal.materials, liveMaterial(st.internal, material, 'setHookParam'), name, x, y, z, w);
-    },
-    setScreenParam(name, x, y, z, w) {
-      if (st === null) return;
-      const screen = st.internal.screen ?? null;
-      if (screen === null) fail('setScreenParam: the scene has no screen hook (SceneOptions.screen)');
-      // A scene with a screen hook loaded the hook modules while it loaded (hook-tools.ts).
-      hookTools().screen.setScreenParam(screen.values, name, x, y, z, w);
-    },
-    setMaterial(h, material, submesh) {
-      if (st === null) return;
-      const slot = liveSlot(st.dyn, h);
-      if (slot < 0) return;
-      setDynamicMaterial(st.dyn, st.internal.arena, st.internal.materials, slot, liveMaterial(st.internal, material, 'setMaterial'), submesh, st.internal.dynamicResources.pipelines);
-    },
-    setVisible(h, v) {
-      if (st === null) return;
-      const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicVisible(st.dyn, st.internal.arena, slot, v);
-    },
-    setMorphWeights(h, weights, offset = 0) {
-      if (st === null) return;
-      const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicMorphWeights(st.dyn, slot, weights, offset);
-    },
-    setLayerIntensity(layer, value) {
-      if (st !== null && layer >= 0 && layer < LIGHT_LAYERS) st.internal.layers[layer] = value;
-    },
-    setLight(index, light) {
-      if (st !== null) writeLight(st.internal.lights, index, light);
-    },
-    setLightPosition(light, x, y, z) {
-      if (st !== null) setLightPosition(st.internal.lights, light, x, y, z);
-    },
-    setLightDirection(light, x, y, z) {
-      if (st !== null) setLightDirection(st.internal.lights, light, x, y, z);
-    },
-    get lightCulling() { return st !== null ? st.internal.clusters.mode : lightCulling; },
-    set lightCulling(mode: LightCulling) { if (st !== null) st.internal.clusters.mode = mode; },
-    allocateJoints(count) {
-      const s = st ?? destroyedScene('allocateJoints');
-      return s.renderer.allocateJoints(s.internal, count);
-    },
-    freeJoints(first, count) {
-      if (st !== null) freeJoints(st.internal, first, count);
-    },
-    markJoints(first, count) {
-      if (st !== null) markJoints(st.internal, first, count);
-    },
-    attach(child, parent, options) {
-      return st !== null && attach(st.att, st.dyn, child, parent, options);
-    },
-    detach(child) {
-      return st !== null && detach(st.att, st.dyn, child);
-    },
-    setAttachmentOffset(child, offset) {
-      return st !== null && setOffset(st.att, st.dyn, child, offset);
-    },
-    parentOf(child) {
-      return st !== null ? parentOf(st.att, st.dyn, child) : 0;
-    },
-    addAnchor(x, y, z) {
-      return addWorldAnchor((st ?? destroyedScene('addAnchor')).anchors, x, y, z);
-    },
-    addInstanceAnchor(instance, x, y, z) {
-      return addInstanceAnchor((st ?? destroyedScene('addInstanceAnchor')).anchors, instance, x, y, z);
-    },
-    setAnchorPosition(anchor, x, y, z) {
-      if (st !== null) setAnchorPosition(st.anchors, anchor, x, y, z);
-    },
-    removeAnchor(anchor) {
-      if (st !== null) removeAnchor(st.anchors, anchor);
-    },
-    pick(ray, hit, mask = ALL_VISIBILITY) {
-      if (st === null) return false;
-      if (picker === null) fail('pick: the scene was created without SceneOptions.pick');
-      const dyn = st.dyn;
-      // Through a camera view's mask (CameraView.mask), the placements whose visibility bits it admits.
-      pickInstances.count = dyn.count; pickInstances.handles = dyn.handles; pickInstances.mesh = dyn.mesh; pickInstances.visible = viewVisibleOf(dyn, mask);
-      pickInstances.transforms = dyn.transforms; pickInstances.stretch = dyn.st !== null ? dyn.st.ratios : NO_FLOATS;
-      return meshPicking!.pickMeshes(picker, ray, pickInstances, hit, mask);
-    },
-    get pickBytes() { return picker !== null && st !== null ? picker.bytes : 0; },
-    createLines(desc, options) {
-      const s = st ?? destroyedScene('createLines');
-      if (s.internal.lines === null) fail('createLines: the scene was created without SceneOptions.lines');
-      return s.renderer.createLines(s.internal, desc, options);
-    },
-    pickLines(camera, viewport, cx, cy, hit, slop = 0) {
-      if (st === null) { resetPrimitiveHit(hit); return false; }
-      const lines = st.internal.lines;
-      if (lines === null) fail('pickLines: the scene was created without SceneOptions.lines');
-      return linePicking!.pickLineSets(linePicker ??= linePicking!.createLinePicker(), lines, camera, viewport, cx, cy, hit, slop);
-    },
-    meshIndex(name) {
-      const internal = (st ?? destroyedScene('meshIndex')).internal;
-      const i = internal.meshNames?.get(name) ?? internal.arena.names.get(name);
-      if (i === undefined) fail(`no mesh named ${name}`);
-      return i;
-    },
-    edit() {
-      if (st === null) destroyedScene('edit');
-      if (editor === null) fail('edit: the scene was created without SceneOptions.editable');
-      return editor.edit();
-    },
-    destroy() {
-      const s = st;
-      if (s === null) return;
-      lightCulling = s.internal.clusters.mode;
-      st = null;
-      // Its queued edits fail and a prepared one is discarded before the scene's GPU side goes.
-      editor?.destroy();
-      if (fx !== null) fx.release();
-      release(scene, s.internal);
-    },
-  };
-  return scene;
-}
-
-/**
- * The slot of content material `material` in the scene's set (SceneCore.materialSlot): the index itself on a scene
- * without edits, whose calls check the range; on an editable one a material not in the scene throws, naming `call`.
- */
-function liveMaterial(core: SceneCore, material: number, call: string): number {
-  if (core.materialSlot === undefined) return material;
-  const slot = materialSlot(core, material);
-  return slot >= 0 ? slot : fail(`${call}: material ${material} is not in the scene (not published yet, or released)`);
-}
-
-/**
- * `options` with `materials` (its SpawnOptions.materials) as slots of an editable scene's set: itself when every one
- * is its own slot, as the build's materials are, else a copy (a spawn naming a material an edit added allocates it).
- */
-function inMaterialSlots<O extends { readonly materials?: readonly number[] }>(core: SceneCore, options: O, materials: readonly number[]): O {
-  let same = true;
-  for (let k = 0; k < materials.length; k++) if (liveMaterial(core, materials[k], 'spawn') !== materials[k]) same = false;
-  return same ? options : { ...options, materials: materials.map((m) => liveMaterial(core, m, 'spawn')) };
 }
 
 /** What a live engine's methods reach; destroy() sets it to null. */
@@ -945,7 +614,15 @@ function destroyedEngine(what: string): never {
   return fail(`${what}: the engine was destroyed`);
 }
 
+function checkOptions(options: object, what: string): void {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) fail(`${what}: expected an options object`);
+}
+
 export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions = {}): Promise<Engine> {
+  checkOptions(options, 'createEngine');
+  if (options.onError !== undefined && typeof options.onError !== 'function') fail('createEngine: onError must be a function');
+  const fixedDt = options.fixedDt === undefined ? 0 : options.fixedDt;
+  if (!Number.isFinite(fixedDt) || fixedDt < 0) fail('createEngine: fixedDt must be finite and nonnegative');
   const output = takeRenderOutput(options);
   const knobs = knobsFor(options.tier);
   const transparent = options.transparent ?? false;
@@ -980,7 +657,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   }
   const stats = backend.stats;
   stats.tier = options.tier ?? 'high';
-  const clock = createClock(options.fixedDt ?? 0);
+  const clock = createClock(fixedDt);
   const time = { time: 0, dt: 0, frame: 0 };
   let st: EngineState | null = { backend, canvas };
   /** Scenes created and not destroyed: the engine releases them with itself. */
@@ -1003,11 +680,12 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
 
   syncMemory(backend);
 
+  let cameraViews: EngineViews | null = null;
   const releaseScene = (scene: Scene, internal: SceneCore): void => {
     scenes.delete(scene);
     if (st === null) return;
     // Its view lists go with it.
-    for (const [core, owner] of viewLists) if (owner === scene) { viewLists.delete(core); st.backend.views?.release(core); }
+    cameraViews?.releaseScene(scene, st.backend);
     st.backend.releaseScene(internal);
     syncMemory(st.backend);
   };
@@ -1040,6 +718,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     rs.envIntensity = scene.envIntensity;
     time.time = clock.time; time.dt = clock.dt; time.frame = clock.frame;
     r.renderFrame(rs, camera, time, output);
+    if (rs.mem.released) return;
     const t3 = performance.now();
     // The camera is final now (renderFrame updated it for the canvas aspect).
     const anchors = scene.anchors;
@@ -1060,72 +739,22 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     r.finishFrameStats(clock);
   };
 
-  // Prepared view lists, so a released scene or engine releases what its lists made.
-  const viewLists = new Map<ViewListCore, Scene>();
-
   const prepareViews = async (scene: Scene, views: readonly CameraView[]): Promise<ViewList> => {
-    const e = st ?? destroyedEngine('prepareViews');
+    if (st === null) destroyedEngine('prepareViews');
     if (scene.destroyed) destroyedScene('prepareViews');
-    const vb = e.backend.views;
-    if (vb === undefined) fail('prepareViews: this backend draws no camera views');
-    if (!Array.isArray(views)) fail('prepareViews: expected an array of views');
-    const specs = views.map((v) => ({ camera: v?.camera, destination: v?.destination ?? CANVAS, rect: v?.rect ?? null, mask: v?.mask ?? ALL_VISIBILITY }));
-    const core = await vb.prepare(scene.internal, specs as Parameters<typeof vb.prepare>[1]);
-    if (st === null || scene.destroyed) { vb.release(core); fail('prepareViews: the engine or the scene was destroyed while the views were prepared'); }
-    viewLists.set(core, scene);
-    const history = (core as unknown as { slots: readonly { history: { frames: number } }[] }).slots;
-    const list: ViewList = {
-      views: Object.freeze(views.slice()),
-      get rects() { return core.plan.rects; },
-      framesSince: (i) => history[i]?.history.frames ?? fail(`framesSince: view ${i} out of range`),
-      cut: (i) => {
-        if (!(Number.isInteger(i) && i >= 0 && i < history.length)) fail(`cut: view ${i} out of range (the list has ${history.length})`);
-        history[i].history.frames = 0;
-      },
-      release: () => {
-        if (core.released) return;
-        viewLists.delete(core);
-        if (st !== null) { vb.release(core); syncMemory(st.backend); }
-      },
-      get released() { return core.released || st === null; },
-    };
-    viewListCores.set(list, core);
-    syncMemory(e.backend);
-    return list;
+    const { createEngineViews } = await import('./engine-views.ts');
+    if (st === null || scene.destroyed) fail('prepareViews: the engine or the scene was destroyed while the views were prepared');
+    cameraViews ??= createEngineViews(() => st?.backend ?? null, clock, time, syncMemory, () => {
+      if (editing !== null && editing.queue.head !== null) editing.edits.publishEdits(editing.queue);
+    });
+    return cameraViews.prepareViews(scene, views);
   };
-  const viewListCores = new WeakMap<ViewList, ViewListCore>();
 
   const frameViews = (scene: Scene, list: ViewList, now: number, update?: (dt: number, time: number) => void): void => {
     if (st === null) destroyedEngine('frameViews');
     if (scene.destroyed) destroyedScene('frameViews');
-    const core = viewListCores.get(list);
-    if (core === undefined || core.released) fail('frameViews: the view list was released, or is not this engine\'s');
-    if (viewLists.get(core) !== scene) fail('frameViews: the view list was prepared for another scene');
-    const r = st.backend;
-    tick(clock, now);
-    const t0 = performance.now();
-    if (update) {
-      update(clock.dt, clock.time);
-      if (st === null || scene.destroyed) return;
-    }
-    const t1 = performance.now();
-    // One edit publication and one lifecycle pass for every view.
-    if (editing !== null && editing.queue.head !== null) editing.edits.publishEdits(editing.queue);
-    const rs = scene.internal, dyn = rs.dynamic, att = scene.attachments;
-    if (dyn.pendingCount > 0 || att.count > 0 || att.visited !== 0 || dyn.parentMoves !== 0) {
-      flushRemovals(dyn, rs.arena, att);
-      resolveAttachments(att, dyn);
-    }
-    rs.exposure = scene.exposure;
-    rs.envIntensity = scene.envIntensity;
-    time.time = clock.time; time.dt = clock.dt; time.frame = clock.frame;
-    r.views!.render(core, time);
-    const t2 = performance.now();
-    // Anchors project through one camera: a view list leaves them unprojected (Scene.anchors.visible 0).
-    scene.anchors.visible = 0;
-    stats.cpuMs.update = t1 - t0;
-    stats.cpuMs.total = t2 - t0;
-    r.finishFrameStats(clock);
+    if (cameraViews === null) fail('frameViews: the view list was released, or is not this engine\'s');
+    cameraViews.frameViews(scene, list, now, update);
   };
 
   const stopLoop = (): void => {
@@ -1166,8 +795,20 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     },
     async createScene(content, sceneOptions) {
       const e = st ?? destroyedEngine('createScene');
+      if (sceneOptions !== undefined) {
+        checkOptions(sceneOptions, 'createScene');
+        for (const name of ['dynamicCapacity', 'maxInstances', 'jointCapacity', 'maxLights'] as const) {
+          const value = sceneOptions[name];
+          const handles = name === 'maxInstances' || name === 'dynamicCapacity';
+          if (value !== undefined && (!Number.isSafeInteger(value) || value < (name === 'maxInstances' ? 1 : 0)
+            || (handles && value > MAX_HANDLE_SLOTS))) {
+            fail(`createScene: ${name} must be a valid whole number of slots`);
+          }
+        }
+        if (sceneOptions.lightCulling !== undefined) checkLightCulling(sceneOptions.lightCulling);
+      }
       // Picking's code and copy, before any GPU work: its option errors throw with nothing to release, and a scene that
-      // picks nothing loads no picker. Without pick or lines the build starts in this call, as before picking was lazy.
+      // picks nothing loads no picker. Without pick or lines the build starts in this call.
       const wantsPicking = sceneOptions?.pick !== undefined || sceneOptions?.lines === true;
       const [meshPicking, linePicking] = wantsPicking ? await Promise.all([
         sceneOptions?.pick !== undefined ? import('./scene/mesh-picking.ts') : null,
@@ -1179,11 +820,17 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
         const edits = await import('./engine-edits.ts');
         editing ??= { edits, queue: edits.createEditQueue() };
       }
-      let internal: SceneCore;
+      // Fetch the scene methods and texture decoder alongside the build. The backend must still begin now so it
+      // retains any shared environment before returning control to the caller.
+      const runtime = import('./engine-scene.ts');
+      void runtime.catch(() => {}); // handled below even when the backend takes longer to build
+      let internal: SceneCore | undefined, wrapScene: typeof import('./engine-scene.ts').wrapScene;
       try {
-        internal = await e.backend.createScene(content, sceneOptions);
+        internal = await e.backend.createScene(content, sceneOptions, runtime);
+        ({ wrapScene } = await runtime);
       } catch (err) {
-        // The build released its own objects; the counters engine.destroy() synced may have included them.
+        // A failed build released itself. If the scene methods failed to load, release the completed build.
+        if (internal !== undefined) { e.backend.releaseScene(internal); syncMemory(e.backend); }
         if (st === null) { syncMemory(e.backend); fail('createScene: the engine was destroyed while the scene was loading'); }
         throw err;
       }
@@ -1267,6 +914,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       // Scenes first: their release needs the renderer.
       for (const scene of [...scenes]) scene.destroy();
       st = null;
+      cameraViews = null;
       e.backend.release();
       syncMemory(e.backend);
     },

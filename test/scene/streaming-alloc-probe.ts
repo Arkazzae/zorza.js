@@ -3,7 +3,7 @@
 // loads and swaps, a collection does not cost update its optimised code (which would leave it unoptimised, allocating,
 // for a while).
 
-import { createCamera, lookAt, updateCamera } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import { createWorldStreamer, distancePolicy, type StreamRegionDesc } from '../../src/scene/streaming.ts';
 import { checkFrameAllocations } from '../support/frame-allocations.ts';
 

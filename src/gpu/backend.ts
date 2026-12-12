@@ -1,4 +1,4 @@
-// Backend selection (docs/development/plan-0.6.0.md, "Starting the engine"): a factory opens WebGPU or WebGL 2 on
+// Backend selection: a factory opens WebGPU or WebGL 2 on
 // the caller's canvas once, at creation. 'auto' tries WebGPU first, its software adapter included, and falls
 // through to WebGL 2 only while the canvas is still unbound; a forced backend starts or names why it did not.
 // WebGPU's device draws a test pixel and reads it back before the caller's canvas is touched (gpu.ts probeDevice),
@@ -129,11 +129,6 @@ const GL_MESSAGES: Readonly<Record<WebGL2Status, string>> = {
   'no-webgl2': 'This browser gives no WebGL 2 context: it may not support WebGL 2, have it switched off, or have the GPU or its driver blocklisted. Turn hardware acceleration on and update the browser.',
   'no-canvas': 'There is no canvas here to ask for a WebGL 2 context (no document and no OffscreenCanvas).',
 };
-
-/** The text of a WebGL 2 support status: what is missing and what to do. */
-export function webgl2SupportMessage(status: WebGL2Status): string {
-  return GL_MESSAGES[status];
-}
 
 /** Classifies WebGL 2 on a canvas that a caller made and will throw away (the testable core). */
 export function checkWebGL2On(canvas: HTMLCanvasElement | OffscreenCanvas | null): WebGL2Support {

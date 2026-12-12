@@ -8,8 +8,8 @@ import { test } from 'node:test';
 
 import { comparePictures } from '../../bench/quality/metrics.ts';
 import { TAA_ALPHA, taaResolve, type TaaFrame } from '../../src/render/taa-math.ts';
-import { SSR_MAX_ROUGHNESS } from '../../src/render/ssr-math.ts';
-import { createCamera, lookAt, updateCamera } from '../../src/scene/camera.ts';
+import { SSR_MAX_ROUGHNESS } from '../../examples/support/ssr/ssr-math.ts';
+import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import { castFrame, expectedReflection, mul4, reflectionMask, type ExpectedScene } from '../../examples/ssr-check/expected.ts';
 import { MIRROR_EYE, MIRROR_HEIGHTS, MIRROR_TARGET, mapScene, mapTarget, MAP_HEIGHT, MAP_OFFSET, MAP_PAN_FRAMES, mirrorProps, mirrorScene, MIRROR_PROP_HALF } from '../../examples/ssr-check/layout.ts';
 import {

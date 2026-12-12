@@ -4,7 +4,7 @@
 // list a scene prepares.
 
 import { fail } from '../core/assert.ts';
-import { admits, ALL_VISIBILITY, CANVAS, type ViewDesc, type ViewPlan, type ViewRect, type ViewTargetSize } from '../scene/views.ts';
+import { admits, ALL_VISIBILITY, CANVAS, type ViewDesc, type ViewPlan, type ViewRect, type ViewTargetSize } from '../scene-contract/views.ts';
 
 /**
  * Checks the ordered views against the canvas and the targets, and plans them. `samplers[t]`: the union of the

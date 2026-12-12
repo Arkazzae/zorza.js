@@ -13,7 +13,7 @@
 // Every transform is a function of the simulation time (no accumulated dt), so shots repeat.
 
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import { spriteCell, type Scene } from '../../src/engine.ts';
 import { builder, finish, plane, quad } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille, rivetNormal, uvGrid, type Pixel } from './texture-gen.ts';

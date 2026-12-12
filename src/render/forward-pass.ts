@@ -1,21 +1,16 @@
+import type { DrawTargets } from './draw-list.ts';
 // Main scene pass: opaque + mask (visible static chunks' bundles, then dynamic
 // draws), then blend (visible chunks' blend bundles far to near, then
 // back-to-front dynamic draws), all in one MSAA pass that resolves into the
 // HDR scene colour. The descriptor is built once; only views change on resize.
 //
-// The split (ARCHITECTURE §20, Frame slots; knobs.opaqueColor 'exact'): on a
-// frame that needs the colour of the opaque scene behind what it draws, the
-// main pass is two passes. Part A draws the solids but the glass, stores its
-// MSAA colour and depth and resolves into opaqueColor's level 0 (without MSAA
-// it draws into the scene colour, which is then copied there over the rendered
-// sub-rectangle); part B loads colour and depth, binds group 3 (opaqueColor)
-// and draws the glass (the dynamic draws from DynamicSet.glassStart to
-// opaqueEnd: the engine's glass sorts last among the solids, sort.ts) and then
-// the blended items, resolving into the scene colour. Part A's
-// depth is made single-sampled between the parts only for a part-B reader
-// that asks for it. Other frames encode the one pass exactly as before. No
-// frame splits on its own yet: the engine's glass (piece G3) will ask for it
-// from the cull; until then only the scene's test switches (SplitRequest) do.
+// The split (docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass; knobs.opaqueColor 'exact') separates
+// opaque draws from glass, blended items and readers of the opaque depth.
+// Part A stores scene colour and depth. When opaque colour is requested, it
+// also resolves into opaqueColor under MSAA or copies there after part A
+// without MSAA. The depth resolve runs between the passes for a depth reader.
+// Part B loads colour and depth, binds opaqueColor when captured, then draws
+// glass and blended items before resolving the complete scene colour.
 //
 // A scene's points and lines (line-pass.ts) draw after the solids and before the blended items: in the one pass, or
 // the opaque sets at the end of part A (so the glass shows them) and the translucent ones in part B after the glass.
@@ -32,6 +27,7 @@ import { layoutEntries, TARGETS_GROUP } from './bindings.ts';
 import { bindDepthResolve, executeDepthResolve, type DepthResolvePass } from './post-depth-pass.ts';
 import { PASS_GLASS, type PostChain } from './post-chain.ts';
 import type { QualityKnobs } from './quality.ts';
+import type { GpuVolumes } from './volume-pass.ts';
 import { bindGlassMipChain, executeGlassMipChain, type GlassMipChain, type GlassMipPipeline } from './glass-mip-pass.ts';
 import type { LineRenderer } from './line-pass.ts';
 
@@ -53,7 +49,7 @@ export interface ForwardPass {
   readonly color: GPURenderPassColorAttachment;
   readonly depth: GPURenderPassDepthStencilAttachment;
   readonly desc: GPURenderPassDescriptor;
-  /** Part A of a split frame: clears, stores colour and depth, resolves into opaqueColor's level 0 under MSAA. */
+  /** Part A clears and stores colour and depth; MSAA resolves into opaqueColor when requested. */
   readonly colorA: GPURenderPassColorAttachment;
   readonly depthA: GPURenderPassDepthStencilAttachment;
   readonly descA: GPURenderPassDescriptor;
@@ -74,6 +70,7 @@ export interface ForwardPass {
   pending: GPURenderBundle[];
   /** This frame (prepareSplit): the main pass splits; part A's depth is made for part B; blended items are skipped. */
   split: boolean;
+  captureOpaque: boolean;
   opaqueDepth: boolean;
   /** The frame builds mips only when it draws rough glass. */
   glassMips: GlassMipChain | null;
@@ -84,6 +81,7 @@ export interface ForwardPass {
   targetsLayout: GPUBindGroupLayout | null;
   targetsSampler: GPUSampler | null;
   targetsGroup: GPUBindGroup | null;
+  drawTargets: DrawTargets;
   targetsView: GPUTextureView | null;
   /** The depth resolve run between the parts (the post chain's), on frames with opaqueDepth. */
   depthResolve: DepthResolvePass | null;
@@ -91,6 +89,14 @@ export interface ForwardPass {
   shown: GPUTextureView | null;
   /** Drawn after the blended items this frame (the scene's particles), set by the renderer; null: nothing. */
   late: LateDraws | null;
+  volumes: GpuVolumes | null;
+  /**
+   * The volume pass's temporal input, set with `volumes`: -1 on a frame without the temporal resolve (a camera
+   * view's, whose renderer has a post chain of its own), else the TAA history frames (0: history starts afresh).
+   */
+  volumeHistoryFrames: number;
+  /** Where the volume pass makes its targets for this pass's targets: a camera view's list scope, null for the canvas. */
+  volumeMemory: GpuMemory | null;
   /** The scene's points and lines (SceneOptions.lines), set by the renderer each frame; null: none. */
   lines: LineRenderer | null;
   /** The line draws the last executeForwardPass encoded. */
@@ -134,9 +140,9 @@ export function initForwardPass(timestampWrites: GPURenderPassTimestampWrites | 
     copyDst: { texture: undefined as unknown as GPUTexture, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } },
     copySize: { width: 1, height: 1, depthOrArrayLayers: 1 },
     batches: [], pending: [],
-    split: false, opaqueDepth: false, glassMips: null, skipBlended: false, timerMask: 0,
-    targetsLayout: null, targetsSampler: null, targetsGroup: null, targetsView: null, depthResolve: null, shown: null, late: null,
-    lines: null, lineDraws: 0,
+    split: false, captureOpaque: false, opaqueDepth: false, glassMips: null, skipBlended: false, timerMask: 0,
+    targetsLayout: null, targetsSampler: null, targetsGroup: null, drawTargets: { opaque: null, glass: null, fade: null }, targetsView: null, depthResolve: null, shown: null, late: null,
+    lines: null, volumes: null, volumeHistoryFrames: -1, volumeMemory: null, lineDraws: 0,
   };
 }
 
@@ -152,7 +158,7 @@ export function prepareBundleBatches(pass: ForwardPass, chunks: number, filler: 
 /**
  * Drops the bundles the batch arrays still hold (fillers and last frame's), so a released scene's
  * bundles are not reachable from the pass. The arrays keep their lengths: every frame writes the
- * entries it runs before running them, so a scene that is still alive draws as before.
+ * entries it will execute with the active scene's bundles.
  */
 export function releaseBundleBatches(pass: ForwardPass): void {
   const none = null as unknown as GPURenderBundle;
@@ -189,26 +195,33 @@ export function resizeForwardPass(pass: ForwardPass, t: RenderTargets): void {
 /**
  * Per frame, after preparePost (which sets the render size and whether the scene depth is read) and
  * before the output pass is rebound: decides whether this frame splits the main pass and points the
- * two parts at the targets. The first frame that splits allocates opaqueColor (the engine's, like the
- * other targets) and makes group 3; a resize remakes them; a steady frame allocates nothing. A change of
+ * two parts at the targets. The first opaque colour capture allocates opaqueColor and makes group 3;
+ * a resize remakes allocated targets. A steady frame allocates nothing. A change of
  * what the output pass reads sets post.outputDirty. Never splits under knobs.opaqueColor 'previous'. `readerDepth`: an
  * item in view this frame reads part A's depth (a soft particle, ARCHITECTURE §18), as SplitRequest.depth asks.
+ * `overVolume`: something may draw over the volumes this frame (part B's items or a coverage reader). Without it the
+ * volumes do not split the pass: they composite onto the resolved colour after it (volume-pass.ts draw), as one
+ * fragment blended over every sample and then resolved equals that fragment blended over the resolve.
  */
 export function prepareSplit(
   device: GPUDevice, cache: PipelineCache, mem: GpuMemory, pass: ForwardPass, t: RenderTargets, post: PostChain,
   req: SplitRequest, knobs: QualityKnobs, readerDepth = false, glassInView = false, glassMipPipeline: GlassMipPipeline | null = null,
+  overVolume = true,
 ): void {
   const wantsDepth = req.depth || readerDepth;
-  const split = knobs.opaqueColor === 'exact' && (req.force || wantsDepth || req.show || (glassInView && !req.skipBlended));
+  // Soft particles sample part A's depth. Only a colour reader or an explicit split request needs its colour resolve.
+  const capture = req.force || req.depth || req.show || (glassInView && !req.skipBlended);
+  const split = knobs.opaqueColor === 'exact' && (capture || readerDepth || (pass.volumes !== null && overVolume));
   pass.split = split;
+  pass.captureOpaque = split && capture;
   pass.skipBlended = req.skipBlended;
   pass.timerMask = 0;
   pass.opaqueDepth = false;
   pass.glassMips = null;
   let shown: GPUTextureView | null = null;
   if (split) {
-    ensureOpaqueColor(device, mem, t);
-    if (pass.targetsView !== t.opaqueColorView) {
+    if (capture) ensureOpaqueColor(device, mem, t);
+    if (capture && pass.targetsView !== t.opaqueColorView) {
       pass.targetsLayout ??= bindGroupLayout(cache, 'forward.targets', layoutEntries(TARGETS_GROUP));
       pass.targetsSampler ??= device.createSampler({
         label: 'opaque colour', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge',
@@ -227,13 +240,13 @@ export function prepareSplit(
     const a = pass.colorA, b = pass.colorB;
     if (t.msaaView) {
       // Part A keeps its samples for part B and resolves the opaque picture; part B resolves the frame.
-      a.view = t.msaaView; a.resolveTarget = t.opaqueColorLevel0!;
+      a.view = t.msaaView; a.resolveTarget = capture ? t.opaqueColorLevel0! : undefined;
       b.view = t.msaaView; b.resolveTarget = t.sceneView!; b.storeOp = 'discard';
     } else {
       a.view = t.sceneView!; a.resolveTarget = undefined;
       b.view = t.sceneView!; b.resolveTarget = undefined; b.storeOp = 'store';
       pass.copySrc.texture = t.scene!;
-      pass.copyDst.texture = t.opaqueColor!;
+      if (capture) pass.copyDst.texture = t.opaqueColor!;
       pass.copySize.width = t.renderWidth; pass.copySize.height = t.renderHeight;
     }
     pass.depthA.view = t.depthView!;
@@ -291,6 +304,7 @@ export function executeForwardPass(
     if (pass.late !== null) pass.late.encode(p, t, false);
   }
   p.end();
+  pass.volumes?.draw(encoder, t, false, pass.volumeHistoryFrames, pass.volumeMemory);
   return triangles;
 }
 
@@ -322,27 +336,32 @@ function executeSplit(
   let triangles = encodeSolids(a, pass, world, vis, dyn, dynResources, dyn.glassStart);
   if (pass.lines !== null) pass.lineDraws += pass.lines.ops.encodeLines(pass.lines, a, 'opaque');
   a.end();
-  if (t.sampleCount === 1) encoder.copyTextureToTexture(pass.copySrc, pass.copyDst, pass.copySize);
+  if (pass.captureOpaque && t.sampleCount === 1) encoder.copyTextureToTexture(pass.copySrc, pass.copyDst, pass.copySize);
   if (pass.glassMips !== null) executeGlassMipChain(pass.glassMips, encoder);
   if (pass.opaqueDepth) {
     const resolve = pass.depthResolve!;
     resolve.desc.timestampWrites = undefined; // timed with the gap (PASS_GLASS); the post chain times its own run
     executeDepthResolve(resolve, encoder, t);
   }
+  pass.volumes?.draw(encoder, t, true, pass.volumeHistoryFrames, pass.volumeMemory);
   const b = encoder.beginRenderPass(pass.descB);
   setSceneViewport(b, t);
-  const group = pass.targetsGroup!;
-  b.setBindGroup(3, group);
+  const bindings = pass.drawTargets;
+  bindings.opaque = pass.captureOpaque ? pass.targetsGroup : null;
+  bindings.glass = pass.captureOpaque ? pass.volumes?.glassGroup?.(pass.targetsView!, pass.targetsSampler!) ?? null : null;
+  bindings.fade = pass.volumes?.fadeGroup?.() ?? null;
+  const group = bindings.glass ?? bindings.opaque;
+  if (group !== null) b.setBindGroup(3, group);
   if (!pass.skipBlended) {
     // The glass first: solids that read opaqueColor and write depth, so a blended item behind a pane is hidden.
-    triangles += encodeDraws(b, dyn.list, dyn.glassStart, dyn.opaqueEnd, dynResources);
+    triangles += encodeDraws(b, dyn.list, dyn.glassStart, dyn.opaqueEnd, dynResources, bindings);
     if (pass.lines !== null) pass.lineDraws += pass.lines.ops.encodeLines(pass.lines, b, 'translucent');
     const pending = pass.pending;
     for (let i = 0; i < vis.blendCount; i++) pending[i] = world.blendBundles[vis.blend[i]]![0];
     executeBatched(b, pass, vis.blendCount);
     // Executing bundles clears the pass's bindings.
-    if (vis.blendCount > 0) b.setBindGroup(3, group);
-    triangles += encodeDraws(b, dyn.list, dyn.opaqueEnd, dyn.list.count, dynResources);
+    if (vis.blendCount > 0 && group !== null) b.setBindGroup(3, group);
+    triangles += encodeDraws(b, dyn.list, dyn.opaqueEnd, dyn.list.count, dynResources, bindings);
     if (pass.late !== null) pass.late.encode(b, t, pass.opaqueDepth);
   }
   b.end();

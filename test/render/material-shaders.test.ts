@@ -15,7 +15,7 @@ import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { resolveMaterial, type ResolvedContent } from '../../src/render/content-defaults.ts';
 import { EDIT_DESC_CHECKS } from '../../src/render/edit-checks.ts';
 import { CUSTOM_VARIANT_FIRST } from '../../src/render/forward-variants.ts';
-import { hookGlsl } from '../../src/render/gl/wgsl-glsl.ts';
+import { hookGlsl } from '../../src/gpu/hooks/wgsl-glsl.ts';
 import { checkHookDesc, createHookRegistry, type HookDef, type HookDesc } from '../../src/render/hooks.ts';
 import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import {
@@ -48,7 +48,7 @@ test('a definition needs both programs with their signatures, maxDisplacement an
   assert.deepEqual([def.shader.blend, def.shader.cull, def.shader.fog], ['opaque', 'back', true]);
   const bad = (d: Partial<ShaderDesc> & Record<string, unknown>, re: RegExp): void => { assert.throws(() => checkShaderDesc({ ...PLAIN, ...d } as ShaderDesc, NAMES), re); };
   bad({ wgsl: PLAIN.wgsl.replace(/fn fragment[^]*$/, '') }, /declares no fn fragment/);
-  bad({ wgsl: PLAIN.wgsl.replace('fn vertex(v: MaterialVertexIn)', 'fn vertex(v: VertexHookIn)').replace(/toWorld\(v\.position\)/, 'v.position').replace('MaterialVaryings(v.uv)', 'MaterialVaryings(v.uv)') }, /vertex must be fn vertex\(v: MaterialVertexIn\) -> MaterialVertexOut/);
+  bad({ wgsl: PLAIN.wgsl.replace('fn vertex(v: MaterialVertexIn)', 'fn vertex(v: VertexHookIn)').replace(/toWorld\(v\.position\)/, 'v.position') }, /vertex must be fn vertex\(v: MaterialVertexIn\) -> MaterialVertexOut/);
   bad({ wgsl: PLAIN.wgsl.replace('-> vec4f {\n  let p', '-> vec3f {\n  let p').replace(/vec4f\(shade\(([^]*)\), 1\.0\);/, 'shade($1);') }, /fragment must be fn fragment\(f: MaterialFragmentIn\) -> vec4f/);
   bad({ maxDisplacement: undefined as unknown as number }, /maxDisplacement[^]*is required/);
   bad({ compat: undefined as unknown as string }, /compat is required/);

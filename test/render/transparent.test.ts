@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { editText } from '../../shaders/edit-text.ts';
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
 import exposureWgsl, { EXPOSURE_TRANSPARENT_WGSL } from '../../shaders/post-exposure.wgsl.ts';
@@ -172,7 +172,8 @@ test('bloom chains: a transparent canvas carries the coverage in the downsamples
   assert.doesNotMatch(bloomWgsl, /down13Alpha/);
   assert.match(BLOOM_TRANSPARENT_WGSL, /return vec4f\(safe, down13Alpha\(v\.uv \* post\.sceneUv\.xy, post\.bloom\.zw, post\.sceneUv\.zw\)\);/);
   assert.match(BLOOM_TRANSPARENT_WGSL, /return vec4f\(down13\(v\.uv, o, vec2f\(1\.0\), false\), down13Alpha\(v\.uv, o, vec2f\(1\.0\)\)\);/);
-  assert.match(BLOOM_TRANSPARENT_WGSL, /return vec4f\(s \* \(1\.0 \/ 16\.0\), 1\.0\);/);
+  assert.match(BLOOM_TRANSPARENT_WGSL, /return vec4f\(up9\(v\.uv, o\), 1\.0\);/);
+  assert.match(BLOOM_TRANSPARENT_WGSL, /return s \* \(1\.0 \/ 16\.0\);/);
   assert.equal(bloomFragmentGlsl('up', true), bloomFragmentGlsl('up'));
   assert.match(bloomFragmentGlsl('first', true), /finite\(c\.b, m\.b\), down13Alpha\(uv \* post\.sceneUv\.xy, post\.bloom\.zw, post\.sceneUv\.zw\)\);/);
   assert.match(bloomFragmentGlsl('down', true), /fragColor = vec4\(down13\(uv, o, vec2\(1\.0\), false\), down13Alpha\(uv, o, vec2\(1\.0\)\)\);/);

@@ -8,7 +8,7 @@
 // uploaded is refused here.
 
 import { fail } from '../core/assert.ts';
-import type { EditPlan } from '../scene/edit-plan.ts';
+import type { EditPlan } from '../scene-contract/edit-plan.ts';
 import { hookMeshProblem } from './hook-streams.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import { SECONDARY_UV_STRIDE, strideOf } from './vertex-layout.ts';

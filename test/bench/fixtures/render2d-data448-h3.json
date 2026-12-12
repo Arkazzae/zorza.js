@@ -1,0 +1,301 @@
+{
+  "case": "data448",
+  "backend": "webgpu",
+  "revision": "444581e0ab9bb89c8e18acde2e62771c8bf67f2f",
+  "baselineRevision": "ec9611e1ec3318190520be7695f78928c723dbff",
+  "harnessRevision": "444581e0ab9bb89c8e18acde2e62771c8bf67f2f",
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=448,252",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "hardware": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "glRenderer": null,
+  "pixi": "8.22.0",
+  "pixiSha256": "66257bc46776898bf8c54daaed402ed8f9ac109379c47b2dfa8aa048544d2953",
+  "pixiFilters": null,
+  "stopped": null,
+  "platform": "linux",
+  "cpu": "AMD Ryzen 9 9900X 12-Core Processor",
+  "reps": 9,
+  "comparison": [
+    {
+      "metric": "cpuMeanMs",
+      "variants": [
+        {
+          "variant": "a"
+        },
+        {
+          "variant": "b"
+        },
+        {
+          "variant": "c"
+        },
+        {
+          "variant": "rgba060",
+          "verdict": {
+            "verdict": "win",
+            "pairs": 9,
+            "higher": 9,
+            "lower": 0,
+            "medianRatio": 2.6355141936165847,
+            "winP": 0.001953125,
+            "lossP": 1
+          }
+        },
+        {
+          "variant": "pixi",
+          "verdict": {
+            "verdict": "win",
+            "pairs": 9,
+            "higher": 9,
+            "lower": 0,
+            "medianRatio": 2.7636364156549624,
+            "winP": 0.001953125,
+            "lossP": 1
+          }
+        },
+        {
+          "variant": "canvas2d",
+          "verdict": {
+            "verdict": "win",
+            "pairs": 9,
+            "higher": 9,
+            "lower": 0,
+            "medianRatio": 1.6548677443413133,
+            "winP": 0.001953125,
+            "lossP": 1
+          }
+        }
+      ]
+    },
+    {},
+    {}
+  ],
+  "samples": {
+    "a": [
+      {
+        "firstFrameMs": 9.600000381469727,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.3000001907348633
+      },
+      {
+        "firstFrameMs": 0.6999998092651367,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.3000001907348633
+      },
+      {
+        "firstFrameMs": 0.6999998092651367,
+        "frameP99Ms": 16.700000000000273,
+        "cpuP99Ms": 0.3000001907348633
+      },
+      {
+        "firstFrameMs": 12.699999809265137,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.3000001907348633
+      },
+      {
+        "firstFrameMs": 8.300000190734863,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.3000001907348633
+      },
+      {
+        "firstFrameMs": 0.7999992370605469,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.40000057220458984
+      },
+      {
+        "firstFrameMs": 12.5,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.3000001907348633
+      },
+      {
+        "firstFrameMs": 1.0999994277954102,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.3000001907348633
+      },
+      {
+        "firstFrameMs": 4.200000762939453,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.3000001907348633
+      }
+    ],
+    "b": [
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {}
+    ],
+    "c": [
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {}
+    ],
+    "rgba060": [
+      {
+        "firstFrameMs": 6.699999809265137,
+        "frameP99Ms": 16.799999999999727,
+        "cpuP99Ms": 0.6000003814697266
+      },
+      {
+        "firstFrameMs": 1.4000005722045898,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.6999998092651367
+      },
+      {
+        "firstFrameMs": 1.2999992370605469,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.6999998092651367
+      },
+      {
+        "firstFrameMs": 1.4000005722045898,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.6000003814697266
+      },
+      {
+        "firstFrameMs": 7.800000190734863,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.6999998092651367
+      },
+      {
+        "firstFrameMs": 1.7000007629394531,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.6999998092651367
+      },
+      {
+        "firstFrameMs": 10.199999809265137,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.6999998092651367
+      },
+      {
+        "firstFrameMs": 15.399999618530273,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.6000003814697266
+      },
+      {
+        "firstFrameMs": 4.09999942779541,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.6999998092651367
+      }
+    ],
+    "pixi": [
+      {
+        "firstFrameMs": 6.899999618530273,
+        "frameP99Ms": 16.700000000000273,
+        "cpuP99Ms": 0.7000007629394531
+      },
+      {
+        "firstFrameMs": 5.40000057220459,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.7000007629394531
+      },
+      {
+        "firstFrameMs": 7.899999618530273,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.6000003814697266
+      },
+      {
+        "firstFrameMs": 5.5,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.8000001907348633
+      },
+      {
+        "firstFrameMs": 9.399999618530273,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.5999994277954102
+      },
+      {
+        "firstFrameMs": 6.40000057220459,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.9000005722045898
+      },
+      {
+        "firstFrameMs": 14.100000381469727,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.6000003814697266
+      },
+      {
+        "firstFrameMs": 10.90000057220459,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.6000003814697266
+      },
+      {
+        "firstFrameMs": 5,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 1.8000001907348633
+      }
+    ],
+    "canvas2d": [
+      {
+        "firstFrameMs": 1.6000003814697266,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.40000057220458984
+      },
+      {
+        "firstFrameMs": 1.6999998092651367,
+        "frameP99Ms": 16.700000000000273,
+        "cpuP99Ms": 0.5
+      },
+      {
+        "firstFrameMs": 6.199999809265137,
+        "frameP99Ms": 16.799999999999727,
+        "cpuP99Ms": 0.40000057220458984
+      },
+      {
+        "firstFrameMs": 1.6000003814697266,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.40000057220458984
+      },
+      {
+        "firstFrameMs": 2.299999237060547,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.40000057220458984
+      },
+      {
+        "firstFrameMs": 4.59999942779541,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.5
+      },
+      {
+        "firstFrameMs": 1.6999998092651367,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.39999961853027344
+      },
+      {
+        "firstFrameMs": 2.8000001907348633,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.40000057220458984
+      },
+      {
+        "firstFrameMs": 7.699999809265137,
+        "frameP99Ms": 16.800000000000182,
+        "cpuP99Ms": 0.40000057220458984
+      }
+    ]
+  }
+}

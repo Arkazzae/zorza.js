@@ -4,6 +4,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineStruct, type StructLayout } from '../../src/render/struct-layout.ts';
 import {
   InstanceStruct, INSTANCE_BYTES, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHTMAP, I_LIGHT_MASK, I_MATERIAL, I_POS_OFFSET,
@@ -16,6 +19,10 @@ import forward from '../../shaders/forward.wgsl.ts';
 import output from '../../shaders/output.wgsl.ts';
 import { DRAW_GROUP, FRAME_GROUP, MATERIAL_GROUP, layoutEntries } from '../../src/render/bindings.ts';
 import { OUTPUT_GROUP } from '../../src/render/output-bindings.ts';
+
+import ambient from '../../shaders/ambient.wgsl.ts';
+import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
+import { HookShadowViewStruct } from '../../src/render/lighting-layout.ts';
 
 const WGSL_TYPES: Record<string, { align: number; size: number }> = {
   f32: { align: 4, size: 4 }, u32: { align: 4, size: 4 }, i32: { align: 4, size: 4 },
@@ -48,6 +55,16 @@ function check(layout: StructLayout, source: string): void {
   assert.equal(layout.size, w.size, `${layout.name} size`);
   assert.deepEqual({ ...layout.offset }, w.offsets, `${layout.name} offsets`);
 }
+
+test('ambient and shadow shader records keep their host byte layouts', () => {
+  assert.deepEqual(wgslLayout(ambient, 'AmbientParams'), {
+    size: 48, offsets: { sky: 0, ground: 16, up: 32 },
+  });
+  assert.deepEqual(wgslLayout(shadowDepthWgsl, 'ShadowView'), { size: 64, offsets: { viewProj: 0 } });
+  assert.deepEqual(wgslLayout(HookShadowViewStruct.wgsl, 'ShadowView'), {
+    size: 80, offsets: { viewProj: 0, hook: 64 },
+  });
+});
 
 test('struct layout follows WGSL alignment (vec3 padding, arrays, matrices)', () => {
   const s = defineStruct('T', [['a', 'f32'], ['b', 'vec3f'], ['c', 'f32'], ['d', 'vec2f'], ['e', 'vec4f', 2], ['m', 'mat4x4f'], ['z', 'u32']]);
@@ -125,4 +142,59 @@ test('bind group tables: every binding is declared in the shader and the layout 
 test('forward shader exposes the closed variant list', () => {
   for (const entry of ['fn vs_static', 'fn vs_skinned', 'fn fs_opaque', 'fn fs_mask', 'fn fs_blend']) assert.ok(forward.includes(entry), entry);
   assert.ok(output.includes('fn fs_output') && output.includes('fn pbrNeutral'));
+});
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** Every .ts file under src/ and shaders/, by repository path. */
+function sources(): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const dir of ['src', 'shaders']) {
+    for (const file of readdirSync(join(ROOT, dir), { recursive: true }) as string[]) {
+      if (file.endsWith('.ts')) out.set(`${dir}/${file}`, readFileSync(join(ROOT, dir, file), 'utf8'));
+    }
+  }
+  return out;
+}
+
+test('every table (each defineStruct in src) follows the WGSL alignment rules', async () => {
+  let tables = 0;
+  for (const [path, text] of sources()) {
+    for (const m of text.matchAll(/export const (\w+) = defineStruct\(/g)) {
+      const layout = (await import(join(ROOT, path)) as Record<string, StructLayout>)[m[1]];
+      check(layout, layout.wgsl);
+      assert.equal(layout.size % layout.align, 0, layout.name);
+      tables++;
+    }
+  }
+  assert.ok(tables >= 14, `${tables} tables found`);
+});
+
+/**
+ * Host-shared structs (a WGSL struct a var<uniform> or var<storage> holds) and std140 blocks whose declaration is
+ * shader text written by hand rather than a table's (struct-layout.ts), keyed `path:Name` where the text stands, with
+ * why each is not a table yet. A new one fails this test: declare it with defineStruct. One that moved onto a table
+ * must leave the list.
+ */
+const HAND_LAID: Record<string, string> = {
+  'src/render/line-hooks.ts:LineHook': 'line hook block (64 B): user values, then parameters laid out from the hook declaration',
+  'src/render/gl/hooks.ts:${GL_LINE_HOOK_BLOCK}': 'the GLSL copy of LineHook',
+  'src/render/gl/screen-hooks.ts:${SCREEN_PARAMS_BLOCK}': 'a screen hook\'s parameters, laid out from its own declaration list',
+  'src/2d/shape-webgpu-shaders.ts:Frame': '2D shape camera (32 B); src/2d may not import the render tables (ARCHITECTURE §3)',
+  'src/2d/bloom-webgpu-shaders.ts:Glow': '2D bloom strength (16 B bound); src/2d may not import the render tables (ARCHITECTURE §3)',
+};
+
+test('no host-shared struct or uniform block is declared by hand outside the listed ones', () => {
+  const texts = sources();
+  const all = [...texts.values()].join('\n');
+  const found: string[] = [];
+  for (const [path, text] of texts) {
+    // The tables' own generator, and the portable hook translator, which declares what a game's hook declares.
+    if (path === 'src/render/struct-layout.ts' || path === 'src/gpu/hooks/wgsl-glsl.ts') continue;
+    for (const m of text.matchAll(/\bstruct (\w+) \{/g)) {
+      if (new RegExp(`var<(uniform|storage[^>]*)> \\w+: (array<)?${m[1]}\\b`).test(all)) found.push(`${path}:${m[1]}`);
+    }
+    for (const m of text.matchAll(/layout\(std140\) uniform (\$\{\w+\}|\w+)/g)) found.push(`${path}:${m[1]}`);
+  }
+  assert.deepEqual([...new Set(found)].sort(), Object.keys(HAND_LAID).sort());
 });

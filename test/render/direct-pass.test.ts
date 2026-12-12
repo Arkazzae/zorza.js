@@ -15,12 +15,13 @@ import {
   MODULE_SPECULAR, MODULE_STRETCH,
 } from '../../shaders/forward.wgsl.ts';
 import { createEngine, lookAt, type SceneContent, type SceneOptions } from '../../src/engine.ts';
-import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { createDrawList } from '../../src/render/draw-list.ts';
 import type { DynamicSet } from '../../src/render/dynamic-draws.ts';
 import { directSettingsOk, executeDirectPass, initDirectPass, type DirectScene } from '../../src/render/direct-pass.ts';
 import type { ChunkVisibility, ForwardPass } from '../../src/render/forward-pass.ts';
-import { DIRECT_NAMES, directReady, FRAME_DIRECT, FRAME_NO_SHADOWS, FRAME_TYPICAL, frameSpecializedWgsl } from '../../src/render/forward-frame.ts';
+import { FRAME_DIRECT, FRAME_NO_SHADOWS, FRAME_TYPICAL, frameSpecializedWgsl as specializeFrame } from '../../src/render/forward-frame.ts';
+import { DIRECT_NAMES, directReady, directWgsl } from '../../src/render/forward-direct-text.ts';
 import { checkHookDesc, engineModuleNames, hookForwardWgsl, type HookDef } from '../../src/render/hooks.ts';
 import type { PostChain } from '../../src/render/post-chain.ts';
 import { createPostSettings, type PostSettings } from '../../src/render/post-settings.ts';
@@ -34,6 +35,11 @@ const SOLID_KINDS = [
   0, MODULE_PLACED, MODULE_EXTENDED, MODULE_MORPH, MODULE_SPECULAR, MODULE_FOG, MODULE_STRETCH, MODULE_CLEARCOAT,
   MODULE_PLACED | MODULE_EXTENDED | MODULE_SPECULAR | MODULE_FOG,
 ];
+
+function frameSpecializedWgsl(text: string, frame: number, name: string): string {
+  const specialized = specializeFrame(text, frame, name);
+  return (frame & FRAME_DIRECT) !== 0 ? directWgsl(specialized, name) : specialized;
+}
 
 function assertDirect(text: string, what: string): void {
   const direct = frameSpecializedWgsl(text, FRAME_TYPICAL | FRAME_DIRECT, what);
@@ -63,7 +69,14 @@ test('the direct text wraps the solid entry points once, in every solid module k
   assertDirect(hookForwardWgsl(forwardModuleWgsl(0), def), 'hooked');
   assertDirect(frameSpecializedWgsl(hookForwardWgsl(forwardModuleWgsl(0), def), 0, 'hooked'), 'hooked, set 0');
   assert.ok(frameSpecializedWgsl(forwardModuleWgsl(0), FRAME_NO_SHADOWS | FRAME_DIRECT, 'lean').includes('if (false) {'));
-  assert.throws(() => frameSpecializedWgsl('fn f() {}', FRAME_DIRECT, 'bare'), /bare: drawing straight into the canvas expects one fs_opaque, the text has 0/);
+  const anchor = ENTRY('fs_opaque');
+  for (const [invalid, count] of [['fn f() {}', 0], [`${anchor}\n${anchor}`, 2]] as const) {
+    assert.equal(directReady(invalid), false);
+    assert.throws(() => frameSpecializedWgsl(invalid, FRAME_DIRECT, 'bare'), {
+      name: 'EngineError',
+      message: `bare: drawing straight into the canvas: an edit expects 1 of ${JSON.stringify(anchor)}, the text has ${count}`,
+    });
+  }
 });
 
 test('the dither and the colour path are the output pass\'s: exposure, tone mapper and dither come from the frame uniform', () => {

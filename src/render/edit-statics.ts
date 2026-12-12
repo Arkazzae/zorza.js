@@ -10,14 +10,16 @@
 // shadow system when a cell is new, frees what the chunk had before, and marks every shadow view's static depth for
 // redrawing. Untouched chunks keep their bundles and buffers.
 
+import { DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
+import type { EditSlicer } from './edit-slice.ts';
 import { fail } from '../core/assert.ts';
 import { release, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
-import type { EditPlan } from '../scene/edit-plan.ts';
-import { freeRange, type ArenaRange } from './arena-pages.ts';
+import type { EditPlan } from '../scene-contract/edit-plan.ts';
+import type { ArenaRange } from './arena-pages.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
-import type { MeshDesc } from './content-types.ts';
+import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { prepareBundleBatches } from './forward-pass.ts';
-import { FEATURE_GLASS, type MaterialSet } from './materials.ts';
+import { FEATURE_GLASS, FEATURE_VOLUME_FADE, type MaterialSet } from './materials.ts';
 import { hookMeshProblem } from './hook-streams.ts';
 import { buildMeshArena, type GeometryTable } from './meshes.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
@@ -50,10 +52,10 @@ const resolveStatic = (s: EditPlan['addStatics']['descs'][number]): ResolvedStat
  * extending: merged meshes and late uploads are written into its pools and joined onto its arena) and `materials`.
  * Null when the plan adds and removes no statics.
  */
-export function prepareStatics(
+export async function prepareStatics(
   r: Renderer, scene: RenderScene, plan: EditPlan, mem: GpuMemory, meshes: PreparedMeshes, materials: MaterialSet<GPUBuffer, GPUBindGroup>,
-  contentOf: (slot: number) => number = (slot) => slot,
-): PreparedStatics | null {
+  contentOf: (slot: number) => number = (slot) => slot, slicer: EditSlicer | null = null,
+): Promise<PreparedStatics | null> {
   const { first, descs } = plan.addStatics;
   const edits = scene.edits ?? fail('scene edit: the scene keeps no build state (not created with SceneOptions.editable)');
   const st = edits.statics;
@@ -73,7 +75,7 @@ export function prepareStatics(
   const added = descs.map((d, k) => {
     const s = resolveStatic(d), i = first + k;
     const why = staticAxes(s.scale) !== null ? 'has a per-axis scale'
-        : content[s.mesh]?.submeshes.some((sm, j) => (materials.featuresOf[s.materials?.[j] ?? sm.material] & FEATURE_GLASS) !== 0) ? 'has a glass material'
+        : content[s.mesh]?.submeshes.some((sm, j) => (materials.featuresOf[s.materials?.[j] ?? sm.material] & (FEATURE_GLASS | FEATURE_VOLUME_FADE)) !== 0) ? 'has a glass or volume-faded material'
           : null;
     if (why !== null) fail(`scene edit: static ${i} ${why}, which an edit does not place yet; place it at createScene`);
     // A hooked material on a mesh without the vertex attributes its hook reads, as createScene refuses it.
@@ -86,7 +88,7 @@ export function prepareStatics(
     return s;
   });
   for (const i of plan.removeStatics) {
-    if (st.chunks.spawned.has(i)) fail(`scene edit: static ${i} is drawn as a dynamic instance (glass), which an edit does not remove yet`);
+    if (st.chunks.spawned.has(i)) fail(`scene edit: static ${i} is drawn as a dynamic instance (glass or volume fade), which an edit does not remove yet`);
   }
   // Read from the set as the edit leaves it: a slot it gives a material, or one past a grown set's old room.
   const noCast = st.noCast === null ? null : (m: number): boolean => st.noCast!(materials, m);
@@ -94,10 +96,13 @@ export function prepareStatics(
   const mergeable = (m: number): boolean => st.mergeable(materials, m);
   const recorded: PreparedStatics['recorded'][number][] = [];
   for (const c of touched) {
-    // The merged meshes this chunk had from an earlier edit: given back.
+    // A chunk is a unit of work: past the slice's budget the task yields first, so a frame can run (edit-slice.ts).
+    const due = slicer?.next();
+    if (due !== undefined) await due;
+    // The merged meshes this chunk had from an earlier edit: given back at the publish point. The chunk draws them in
+    // every frame until then, frames this prepare's slices let run among them, so no write of this edit may land there.
     for (const old of st.chunkMerged[c] ?? []) {
-      if (freeRange(meshes.vertexPools[old.layout], old.vertex)) meshes.emptied.push({ vertex: true, slot: old.vertex.page * 2 + old.layout });
-      if (freeRange(meshes.indexPools[old.format], old.index)) meshes.emptied.push({ vertex: false, slot: old.index.page * 2 + old.format });
+      meshes.held.push({ vertex: true, pool: old.layout, range: old.vertex }, { vertex: false, pool: old.format, range: old.index });
     }
     const { statics, plan: alone } = planChunk(chunks, c, content, st.chunkSize, st.merge, mergeable, noCast);
     if (statics.length === 0) { recorded.push({ chunk: c, world: null, objects: [], merged: [] }); continue; }
@@ -153,12 +158,14 @@ function uploadLate(r: Renderer, scene: RenderScene, meshes: PreparedMeshes, mem
   // Its rows, as an arena of the one mesh would have them, moved to its ranges.
   const t = buildMeshArena([m], scene.materials.count).tables;
   moveMeshRows(t, 0, m, at);
-  const g = { ...arena.geometry } as Mutable<GeometryTable>;
-  for (const key of ['firstIndex', 'baseVertex', 'vertexSlot', 'indexSlot'] as const) {
-    const copy = (g[key] as Typed).slice() as Typed;
-    for (let s = 0; s < subs; s++) copy[first + s] = (t.geometry[key] as Typed)[s];
-    (g as unknown as Record<string, Typed>)[key] = copy;
-  }
+  const g: Mutable<GeometryTable> = { ...arena.geometry };
+  const columns = ['firstIndex', 'baseVertex', 'vertexSlot', 'indexSlot'] as const satisfies readonly (keyof GeometryTable)[];
+  const moveColumn = <K extends typeof columns[number]>(key: K): void => {
+    const copy = g[key].slice() as GeometryTable[K];
+    for (let s = 0; s < subs; s++) copy[first + s] = t.geometry[key][s];
+    g[key] = copy;
+  };
+  for (const key of columns) moveColumn(key);
   const uploaded = arena.uploaded.slice(), firstVertex = arena.firstVertex.slice();
   uploaded[a] = 1;
   firstVertex[a] = t.firstVertex[0];
@@ -182,6 +189,7 @@ export function publishStatics(r: Renderer, scene: RenderScene, p: PreparedStati
       w.chunkAabb.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], c * 6);
       w.opaqueBundles[c] = null; w.blendBundles[c] = null; w.shadowBundles[c] = null;
       w.chunkDraws[c] = 0; w.shadowDraws[c] = 0; w.chunkCasts[c] = 0; w.chunkTriangles[c] = 0;
+      if (w.chunkVisibility !== null) w.chunkVisibility[c] = DEFAULT_VISIBILITY;
       (w.casterLists as unknown as ReturnType<typeof createDrawList>[])[c] = createDrawList(0);
       (w.blendLists as unknown as ReturnType<typeof createDrawList>[])[c] = createDrawList(0);
       continue;
@@ -190,6 +198,10 @@ export function publishStatics(r: Renderer, scene: RenderScene, p: PreparedStati
     w.opaqueBundles[c] = world.opaqueBundles[0]; w.blendBundles[c] = world.blendBundles[0]; w.shadowBundles[c] = world.shadowBundles[0];
     w.chunkDraws[c] = world.chunkDraws[0]; w.shadowDraws[c] = world.shadowDraws[0]; w.chunkCasts[c] = world.chunkCasts[0];
     w.chunkTriangles[c] = world.chunkTriangles[0];
+    // The chunk's visibility bits (its statics share them: staticCell keys cells by them), which a view's mask filters.
+    const bits = world.chunkVisibility?.[0] ?? DEFAULT_VISIBILITY;
+    if (w.chunkVisibility === null && bits !== DEFAULT_VISIBILITY) w.chunkVisibility = new Uint32Array(w.chunkCount).fill(DEFAULT_VISIBILITY);
+    if (w.chunkVisibility !== null) w.chunkVisibility[c] = bits;
     (w.casterLists as unknown as ReturnType<typeof createDrawList>[])[c] = world.casterLists[0];
     (w.blendLists as unknown as ReturnType<typeof createDrawList>[])[c] = world.blendLists[0];
     filler ??= world.opaqueBundles[0]?.[0] ?? world.blendBundles[0]?.[0] ?? null;
@@ -227,6 +239,7 @@ function growChunks(scene: RenderScene, count: number): void {
   w.chunkAabb = aabb;
   w.chunkDraws = grow(w.chunkDraws, 1); w.shadowDraws = grow(w.shadowDraws, 1); w.chunkCasts = grow(w.chunkCasts, 1);
   w.chunkTriangles = grow(w.chunkTriangles, 1);
+  if (w.chunkVisibility !== null) w.chunkVisibility = grow(w.chunkVisibility, 1, DEFAULT_VISIBILITY);
   for (let c = n; c < count; c++) {
     w.opaqueBundles.push(null); w.blendBundles.push(null); w.shadowBundles.push(null);
     (w.casterLists as unknown as ReturnType<typeof createDrawList>[]).push(createDrawList(0));

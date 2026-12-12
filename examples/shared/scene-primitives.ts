@@ -15,7 +15,7 @@
 // The primitives are statics (merged); the robot is a dynamic instance.
 
 import { createModel, geometry, buildMesh, type Scene } from '../../src/engine.ts';
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import { bitmapTexture, checker, rivetNormal, uvGrid } from './texture-gen.ts';
 import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, type DemoScene } from './content.ts';
 

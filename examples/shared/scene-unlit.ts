@@ -17,7 +17,7 @@
 
 import * as mat34 from '../../src/core/math/mat34.ts';
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { MeshDesc, Scene } from '../../src/engine.ts';
 import { box, builder, capsule, finish, plane, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille, rivetNormal, uvGrid } from './texture-gen.ts';

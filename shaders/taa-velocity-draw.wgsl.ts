@@ -10,31 +10,23 @@
 // current sample there. An instance that did not move, whose weights and ratios did not change and which is not
 // skinned is moved out of the view, so only moving ones are shaded; their pixels keep the camera's motion, which is
 // theirs. A slot or joint row past last frame's copy (the buffers grew this frame) counts as not moved. Mask
-// materials' cut-outs are drawn whole for now.
+// materials' cut-outs are drawn whole for now. A material's vertex hook gets entry points of its own (hooks.ts
+// hookMoversWgsl): the hook's position, at the frame's time (hook), and TAA_INVALID_VELOCITY, having no position of
+// last frame.
 //
 // One module serves every variant: an entry point uses only the bindings of its pipeline's layout (the morph ones are
 // group 2's under the morph draw layout).
 
 import { MATERIAL_DRAW_WGSL, VERTEX_FETCH_WGSL } from './common.wgsl.ts';
 import { MORPH_DECLARATIONS_WGSL, MORPH_POSITION_WGSL } from './morph.wgsl.ts';
-import { TAA_INVALID_VELOCITY } from '../src/render/taa-math.ts';
+import { TAA_INVALID_VELOCITY, TAA_VELOCITY_VIEW } from '../src/render/taa-math.ts';
 
 const float = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 
 export default /* wgsl */ `
 ${MATERIAL_DRAW_WGSL}
 
-struct VelocityView {
-  // The frame's jittered view-projection (where the forward pass drew), and this and last frame's unjittered ones.
-  jittered: mat4x4f,
-  current: mat4x4f,
-  previous: mat4x4f,
-  // Render rectangle (width, height).
-  rect: vec4f,
-  // Last frame's copies in prev, in vec4s: transform slots [0, x), joint rows [x, y), morph blocks [y, z).
-  regions: vec4u,
-}
-@group(0) @binding(0) var<uniform> velView: VelocityView;
+${TAA_VELOCITY_VIEW.wgsl}@group(0) @binding(0) var<uniform> velView: VelocityView;
 @group(3) @binding(0) var<storage, read> prev: array<vec4f>;
 
 ${VERTEX_FETCH_WGSL}

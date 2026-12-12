@@ -19,7 +19,7 @@
 // ramp stays exact up to the border, where repeating the edge texel (what a clamping sampler would show) halves it.
 
 import { fail } from '../core/assert.ts';
-import type { TexturePixels } from './content-types.ts';
+import type { TexturePixels } from '../scene-contract/content-types.ts';
 
 /**
  * A height map in memory: `width` × `height` values, rows top to bottom. One value per texel (`data.length` =

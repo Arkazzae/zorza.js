@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene-contract/camera.ts';
 import { createPrimitiveHit, pickPrimitives, pickSetOfLines, type PickPrimitiveSet, type PickViewport, type PrimitiveKind } from '../../src/scene/primitive-picking.ts';
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];

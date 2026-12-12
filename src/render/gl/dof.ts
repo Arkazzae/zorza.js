@@ -8,6 +8,7 @@
 // the depth samples as the context chooses, where WebGPU's depth resolve keeps the nearest, so the CoC of an
 // antialiased edge may differ between the backends; elsewhere every sample of a pixel holds the same depth.
 
+import { EngineError } from '../../core/assert.ts';
 import { linkProgram } from '../../gpu/gl.ts';
 import { createGlTexture, release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import { dofFragmentGlsl } from '../../../shaders/gl/dof.glsl.ts';
@@ -95,7 +96,7 @@ export function fitGlDof(
 
 function framebufferOf(gl: WebGL2RenderingContext, attachment: GLenum, texture: WebGLTexture): WebGLFramebuffer {
   const fbo = gl.createFramebuffer();
-  if (fbo === null) throw new Error('WebGL could not create a depth of field framebuffer (context lost?)');
+  if (fbo === null) throw new EngineError('WebGL could not create a depth of field framebuffer (context lost?)');
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, attachment, gl.TEXTURE_2D, texture, 0);
   return fbo;

@@ -1,4 +1,4 @@
-// The WebGL 2 renderer (docs/development/plan-0.6.0.md, milestones 3 and 4) behind the engine's RenderBackend
+// The WebGL 2 renderer behind the engine's RenderBackend
 // interface. A frame does on GL what renderer.ts renderFrame does on WebGPU for the content gl/scene.ts accepts:
 // the same camera update and frame uniform, the same dynamic set prepare (cull, sort, draw list, uploads through
 // the set's GL stores), then one pass over the draw list into a scene-linear target, with the scene's points and
@@ -28,24 +28,24 @@ import { fail } from '../../core/assert.ts';
 import type { Caps } from '../../gpu/caps.ts';
 import { checkGlError, destroyGl, linkProgram, type Gl } from '../../gpu/gl.ts';
 import {
-  createGlBuffer, createGlRenderbuffer, createGlTexture, createMemory, release, releaseScope, type GlBuffer, type GlRenderbuffer,
+  checkOpen, createGlBuffer, createGlRenderbuffer, createGlTexture, createMemory, release, releaseScope, type GlBuffer,
   type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
-import { ALL_VISIBILITY } from '../../scene/views.ts';
-import type { GlViewDestination, GlViewHost } from './views-gl.ts';
-import { updateCameraSize, type Camera } from '../../scene/camera.ts';
+import { ALL_VISIBILITY } from '../../scene-contract/views.ts';
+import type { GlViewDestination, GlViewHost, GlViewState, Targets } from './views-gl.ts';
+import { updateCameraSize, type Camera } from '../../scene-contract/camera.ts';
 import { OUTPUT_VERTEX_GLSL, outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
 import {
   FORWARD_UNITS, FRAGMENT_SAMPLERS, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_ENVIRONMENT, UNIT_INSTANCES, UNIT_JOINTS, UNIT_LIGHTS, UNIT_MATERIALS,
   UNIT_ENV_BRDF, UNIT_LIGHTMAPS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS, UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_SHADOW, UNIT_SPECULAR, UNIT_SPECULAR_COLOR,
-  UNIT_CLEARCOAT, UNIT_CLEARCOAT_NORMAL, UNIT_CLEARCOAT_ROUGHNESS, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, UNIT_THICKNESS, UNIT_TRANSMISSION,
+  UNIT_CLEARCOAT, UNIT_CLEARCOAT_NORMAL, UNIT_CLEARCOAT_ROUGHNESS, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, UNIT_VOLUME_COLOR, UNIT_VOLUME_INTERVAL, UNIT_THICKNESS, UNIT_TRANSMISSION,
   UNIT_TRANSFORMS,
 } from '../../../shaders/gl/forward.glsl.ts';
 import { PARTICLE_UNITS } from '../../../shaders/gl/particle-units.glsl.ts';
 import type { ParticleStats } from '../stats.ts';
 import { lazyViews, type FrameTime, type RenderBackend } from '../backend.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
-import { prepareDynamic, roughGlassVisible, STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.ts';
+import { prepareDynamicAt, roughGlassVisible, STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.ts';
 import { mipCount } from '../../gpu/texture-levels.ts';
 import type { Environment } from '../environments.ts';
 import { createFeatureTable } from '../forward-variants.ts';
@@ -64,7 +64,7 @@ import {
   settingsFlags,
   toneMapperId, writePostUniforms, type PostSettings,
 } from '../post-settings.ts';
-import { sceneToDisplay } from '../post-tonemap.ts';
+import { displayClearAt } from '../post-tonemap.ts';
 import type { QualityKnobs } from '../quality.ts';
 import type { SceneOptions } from '../renderer.ts';
 import type { ScreenHookDef } from '../screen-hooks.ts';
@@ -79,11 +79,12 @@ import { createGlEnvironmentStore, type GlEnvironmentStore } from './environment
 import type { GlBloom } from './bloom.ts';
 import type { GlDof } from './dof.ts';
 import { createGlLineSet, destroyGlLineRenderer, encodeGlLines } from './lines.ts';
-import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, POST_BINDING, type GlDepthProgram, type GlForwardProgram, type GlPrograms } from './programs.ts';
-import { bindVao, buildGlScene, pointVao, type GlRenderScene, type GlSceneHost } from './scene.ts';
+import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, GL_VOLUME_FADE, GL_VOLUME_GLASS, GL_VOLUME_MASK, POST_BINDING, type GlDepthProgram, type GlForwardProgram, type GlPrograms } from './programs.ts';
+import type { GlRenderScene, GlSceneHost } from './scene.ts';
+import { bindVao, pointVao } from './vertex.ts';
 import type { GlPreparedEdit } from './edit-gl.ts';
 import { resolveContent } from '../content-defaults.ts';
-import { createDepthArray, createShadowSampler, deleteGlShadows, prepareGlShadows } from './shadows.ts';
+import { createDepthArray, createShadowSampler, prepareGlShadows } from './shadows.ts';
 import { growGlTable, writeGlTable } from './tables.ts';
 
 export interface GlBackend extends RenderBackend<GlRenderScene> {
@@ -133,45 +134,6 @@ const UNIT_DOF = FORWARD_UNITS + 3;
  * allocatedSize), multisampled through renderbuffers. A frame draws into its bottom-left render size, the
  * sub-rectangle of the scale chosen for it, so a scale change allocates nothing.
  */
-interface Targets {
-  width: number;
-  height: number;
-  /** Single-sample scene colour, read by the output pass (the resolve target with MSAA). */
-  color: GlTexture | null;
-  /** Multisampled colour (null without MSAA). */
-  colorMs: GlRenderbuffer | null;
-  depth: GlRenderbuffer | null;
-  /**
-   * opaqueColor (ARCHITECTURE §20, Frame slots): part A's colour on a frame that splits the main pass, resolved under
-   * MSAA. Made by the first frame that splits, at the targets' size; a resize drops it and the next split remakes it.
-   */
-  opaque: GlTexture | null;
-  /** A framebuffer on each of opaqueColor's levels past 0, which the glass mip chain draws (index level − 1). */
-  opaqueLevels: WebGLFramebuffer[];
-  /** opaqueColor's bytes, every level (0 while it is not allocated). */
-  opaqueBytes: number;
-  /** Part A's depth, single-sampled, for a part-B reader (a soft particle): made by the first frame one is in view. */
-  opaqueDepth: GlTexture | null;
-}
-
-/**
- * What a camera view draws with of its own (gl/views-gl.ts): the frame's targets, framebuffers, post textures and
- * exposure state, and the scope they are allocated in; renderView swaps them with the engine's for the view's frame.
- */
-interface GlViewState {
-  mem: GpuMemory;
-  targets: Targets;
-  drawFbo: WebGLFramebuffer;
-  resolveFbo: WebGLFramebuffer;
-  opaqueFbo: WebGLFramebuffer;
-  opaqueDepthFbo: WebGLFramebuffer;
-  /** The framebuffer on the view target a view into a texture copies its colour to (made by gl/views-gl.ts). */
-  targetFbo: WebGLFramebuffer | null;
-  bloom: GlBloom | null;
-  dof: GlDof | null;
-  exposureWasOn: boolean;
-}
-
 /**
  * Fails, naming the limit, when the context cannot run the forward programs: their samplers per stage and units in all
  * (FORWARD_UNITS), and the frame uniform block. WebGL 2 promises all of these (16 per stage, 32 in all, 16 KiB), so
@@ -209,7 +171,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
   // the scene colour is sRGB 8-bit, linear values encoded on write and decoded on read, and the forward programs keep
   // the range above 1 by writing c / (1 + max(c)), which the output pass inverts (forward.glsl.ts RANGE_COMPRESSED).
   const floatColor = caps.floatColor && gl.getExtension('EXT_color_buffer_float') !== null;
-  const programs: GlPrograms = createGlPrograms(gl, !floatColor, knobs.shadowMapSize > 0, caps.parallelCompile);
+  const programs: GlPrograms = createGlPrograms(gl, !floatColor, knobs.shadowMapSize > 0, caps.parallelCompile, knobs.msaa === 1 ? 4 : 2);
   const samplers = new Map<string, WebGLSampler>();
   let drawFbo: WebGLFramebuffer | null = null, resolveFbo: WebGLFramebuffer | null = null, emptyVao: WebGLVertexArrayObject | null = null;
   let opaqueFbo: WebGLFramebuffer | null = null;
@@ -222,6 +184,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
   let dof: GlDof | null = null, environments: GlEnvironmentStore | null = null;
   // Their modules (gl/bloom.ts, gl/dof.ts), once loaded: a start that never turns them on fetches neither.
   let bloomModule: typeof import('./bloom.ts') | null = null, dofModule: typeof import('./dof.ts') | null = null;
+  // Temporal antialiasing (gl/taa.ts), once loaded (loadPost).
+  let taa: import('./taa.ts').GlTaa | null = null;
   let released = false;
   // Screen hooks (gl/screen-hooks.ts): the engine's by name, and the output program each was composed into.
   const screenHooks = new Map<string, ScreenHookDef>(), screenPrograms = new Map<string, WebGLProgram>();
@@ -254,6 +218,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     deleteGlPrograms(programs, record.lost);
     if (bloom !== null) bloomModule!.deleteGlBloom(bloom, record.lost);
     if (dof !== null) dofModule!.deleteGlDof(dof, record.lost);
+    taa?.destroy(record.lost);
+    taa = null;
     samplers.clear();
     screenPrograms.clear();
     opaqueLevels.length = 0;
@@ -369,24 +335,38 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     // (loadPost); the chain is allocated the first frame either is on.
     const canBloom = floatColor && knobs.bloomMips > 0, canDof = floatColor && knobs.depthOfField;
     const postFlags = GL_POST_FLAGS | (canBloom ? FLAG_BLOOM | FLAG_AUTO_EXPOSURE : 0) | (canDof ? FLAG_DOF : 0);
+    const LOAD_BLOOM = 1, LOAD_DOF = 2, LOAD_TAA = 4;
     let postLoading: Promise<void> = Promise.resolve();
-    let postFailed = false;
+    let postFailed = false, postQueued = 0;
     /**
      * Loads bloom (with auto exposure) and depth of field where asked for and drawable, and links their programs; one
      * load at a time, each once. A failure is reported once and leaves the effect off.
      */
-    function loadPost(wantBloom: boolean, wantDof: boolean): Promise<void> {
-      const needBloom = wantBloom && canBloom && bloom === null, needDof = wantDof && canDof && dof === null;
-      if ((!needBloom && !needDof) || postFailed) return postLoading;
+    function loadPost(wantBloom: boolean, wantDof: boolean, wantTaa = false): Promise<void> {
+      const needBloom = wantBloom && canBloom && (postQueued & LOAD_BLOOM) === 0;
+      const needDof = wantDof && canDof && (postQueued & LOAD_DOF) === 0;
+      const needTaa = wantTaa && floatColor && (postQueued & LOAD_TAA) === 0;
+      if ((!needBloom && !needDof && !needTaa) || postFailed) return postLoading;
+      postQueued |= (needBloom ? LOAD_BLOOM : 0) | (needDof ? LOAD_DOF : 0) | (needTaa ? LOAD_TAA : 0);
       postLoading = postLoading.then(async () => {
+        if (postFailed) return;
         if (needBloom && bloomModule === null) bloomModule = await import('./bloom.ts');
         if (needDof && dofModule === null) dofModule = await import('./dof.ts');
+        const taaModule = needTaa ? await import('./taa.ts') : null;
         if (released || record.lost) return;
         if (needBloom && bloom === null) bloom = bloomModule!.createGlBloom(gl, knobs.bloomMips, knobs.bloomDivisor, transparent);
         if (needDof && dof === null) dof = dofModule!.createGlDof(gl);
+        if (taaModule !== null && taa === null) {
+          // Its programs settle between tasks (gpu/gl.ts programsSettled): the renderer may be gone by then, and then
+          // nothing is made (null).
+          const made = await taaModule.createGlTaa(record, frameMem, post, programs, notify, () => released || record.lost);
+          if (released || record.lost) made?.destroy(record.lost);
+          else taa = made;
+        }
       }).catch((error: unknown) => {
+        if (released || record.lost) return;
         postFailed = true;
-        notify(`engine.post: bloom or depth of field could not load (${error instanceof Error ? error.message : String(error)})`);
+        notify(`engine.post: bloom, depth of field or TAA could not load (${error instanceof Error ? error.message : String(error)})`);
       });
       return postLoading;
     }
@@ -397,18 +377,40 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       if (record.onError !== null) record.onError(message);
       else console.error('[zorza gl]', message);
     };
+    const frameStopped = {};
+    let drawingScene: GlRenderScene | null = null, activeView: GlViewState | null = null;
+    // A view lends the renderer its targets while it draws. Put both sets back before user code can release them.
+    const reportFrame = (message: string, report = record.report): void => {
+      const current = drawingScene, state = activeView, dest = view;
+      if (state !== null) {
+        swapViewState(state);
+        activeView = view = null;
+      }
+      try {
+        report(message);
+      } finally {
+        if (state !== null && !state.mem.released) {
+          swapViewState(state);
+          activeView = state;
+          view = dest;
+        }
+      }
+      if (current?.mem.released || state?.mem.released) throw frameStopped;
+    };
     const unusedPost: UnusedPost[] = [];
     if (!floatColor) {
       unusedPost.push([p => p.bloom > 0, `bloom ${NEEDS_FLOAT}`], [p => p.autoExposure, `auto exposure ${NEEDS_FLOAT}`]);
       if (knobs.depthOfField) unusedPost.push([p => p.depthOfField, `depth of field ${NEEDS_FLOAT}`]);
+      unusedPost.push([p => p.taa, `temporal antialiasing ${NEEDS_FLOAT}`]);
     }
-    // Temporal antialiasing is WebGPU's so far (Caps.taa).
-    unusedPost.push([p => p.taa, 'temporal antialiasing is drawn on WebGPU only so far; the setting has no effect']);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // forward-pipelines.ts PREMULTIPLIED, the only blend state
     gl.cullFace(gl.BACK);
     checkGlError(gl, 'WebGL 2 renderer setup');
 
     const stats = createStats(), history = createStatsHistory();
+    // Programs linked inside frames, which stall the frame that links them (stats.lateCompiles, WebGPU's late pipeline
+    // creations): what programs.linked grew by over each renderFrame. Load work links between frames.
+    let lateLinks = 0;
     stats.msaa = samples;
     stats.colorFormat = floatColor ? 'rgba16float' : 'rgba8unorm-srgb';
     const post = createPostSettings();
@@ -425,14 +427,15 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // BC7 and BC5, the block formats packs carry (gpu/resources.ts BlockFormat), need both extensions.
       bc: caps.bptc && caps.rgtc, astc: false, etc2: false, timestampQuery: false, hdrCompact: false, floatFilter: caps.floatLinear,
       vendor: caps.vendor, architecture: caps.renderer, isFallbackAdapter: caps.isSoftware,
-      // Temporal antialiasing is WebGPU's so far.
-      taa: false,
+      // Temporal antialiasing with float colour targets (gl/taa.ts).
+      taa: floatColor,
     };
     let targets: Targets = { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels, opaqueBytes: 0, opaqueDepth: null };
     // Where the frame's targets and post textures are allocated: the engine's scope, or a camera view's while it draws.
     let frameMem: GpuMemory = mem;
     let mipsProbed = false;
     const clear = new Float32Array(4), clearDepth = new Float32Array(1), displayClear = new Float64Array(3);
+    const displayClearSeen = new Float64Array(5).fill(NaN), dynamicEyeAxis = new Float64Array(6);
     let postReported = 0;
 
     /** The scene target at the drawing buffer's size: on the first frame and after a resize, never in between. */
@@ -538,7 +541,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         // Once: WebGL refuses a draw it takes for a feedback loop (INVALID_OPERATION) instead of drawing it.
         mipsProbed = true;
         const error = gl.getError();
-        if (error !== gl.NO_ERROR) record.report(`glass mip chain: WebGL error 0x${error.toString(16)}; rough glass may look sharp`);
+        if (error !== gl.NO_ERROR) reportFrame(`glass mip chain: WebGL error 0x${error.toString(16)}; rough glass may look sharp`);
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
       gl.viewport(0, 0, rw, rh);
@@ -548,7 +551,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     function checkTarget(what: string, width: number, height: number): void {
       const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
       if (status !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) {
-        record.report(`WebGL 2 ${what} ${width}×${height} is incomplete (0x${status.toString(16)})`);
+        reportFrame(`WebGL 2 ${what} ${width}×${height} is incomplete (0x${status.toString(16)})`);
       }
     }
 
@@ -565,7 +568,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       for (let i = 0; i < unusedPost.length; i++) {
         if ((postReported & (1 << i)) !== 0 || !unusedPost[i][0](p)) continue;
         postReported |= 1 << i;
-        notify(`engine.post: ${unusedPost[i][1]}`);
+        reportFrame(`engine.post: ${unusedPost[i][1]}`, notify);
       }
     }
 
@@ -601,11 +604,26 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (p !== pipeline) {
           pipeline = p;
           const v = variants[p];
-          // A hook that reads vertex attributes draws with its stream beside the mesh's (gl/scene.ts bindVao).
+          // A hook that reads vertex attributes draws with its stream beside the mesh's (gl/vertex.ts bindVao).
           stream = v.hook !== null ? scene.hookSlot[v.hook.id] : 0;
           if (v.program !== program) {
             program = v.program;
             gl.useProgram(program.program);
+            if ((scene.forwardMode & GL_VOLUME_FADE) !== 0 && v.exactGlass) {
+              gl.activeTexture(gl.TEXTURE0 + UNIT_OPAQUE_COLOR);
+              gl.bindTexture(gl.TEXTURE_2D, targets.opaque!.handle);
+              gl.bindSampler(UNIT_OPAQUE_COLOR, opaqueSampler);
+            }
+            if (v.volumeCoverage) {
+              const coverage = scene.volumes!.coverage!;
+              const colorUnit = v.volumeCoverage === 1 ? UNIT_VOLUME_COLOR : UNIT_OPAQUE_COLOR;
+              gl.activeTexture(gl.TEXTURE0 + colorUnit);
+              gl.bindTexture(gl.TEXTURE_2D, coverage[0]);
+              gl.bindSampler(colorUnit, null);
+              gl.activeTexture(gl.TEXTURE0 + UNIT_VOLUME_INTERVAL);
+              gl.bindTexture(gl.TEXTURE_2D, coverage[1]);
+              gl.bindSampler(UNIT_VOLUME_INTERVAL, null);
+            }
             first = -1;
             programBase = -1;
             if (program.stretchBase !== null) gl.uniform1ui(program.stretchBase, stretchBase);
@@ -755,64 +773,30 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     let view: GlViewDestination | null = null;
     const outputOrigins = new Map<WebGLProgram, { origin: WebGLUniformLocation | null; top: WebGLUniformLocation | null }>();
 
-    /** A view's bloom and depth of field: the engine's programs with a chain of the view's own, made at its first frame. */
-    const viewBloom = (b: GlBloom): GlBloom => ({ ...b, levels: [], framebuffers: [], width: 0, height: 0, canvasWidth: 0, canvasHeight: 0, state: [], stateFramebuffers: [], current: 0 });
-    const viewDof = (d: GlDof): GlDof => ({ ...d, textures: [], framebuffers: [], canvasWidth: 0, canvasHeight: 0, depth: null, depthFramebuffer: null });
-
-    /** A view's own targets, framebuffers and post state; the programs are the engine's. */
-    function createViewState(viewMem: GpuMemory): GlViewState {
-      const fbo = (): WebGLFramebuffer => gl.createFramebuffer() ?? fail('WebGL could not create a view framebuffer (context lost?)');
-      return {
-        mem: viewMem, drawFbo: fbo(), resolveFbo: fbo(), opaqueFbo: fbo(), opaqueDepthFbo: fbo(), targetFbo: null, exposureWasOn: false,
-        targets: { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels: [], opaqueBytes: 0, opaqueDepth: null },
-        bloom: bloom === null ? null : viewBloom(bloom),
-        dof: dof === null ? null : viewDof(dof),
-      };
-    }
-
     /** Exchanges the frame's targets and post state with `v`'s (a view's going in, the engine's coming back). */
     function swapViewState(v: GlViewState): void {
-      [targets, v.targets] = [v.targets, targets];
-      [frameMem, v.mem] = [v.mem, frameMem];
-      [drawFbo, v.drawFbo] = [v.drawFbo, drawFbo!];
-      [resolveFbo, v.resolveFbo] = [v.resolveFbo, resolveFbo!];
-      [opaqueFbo, v.opaqueFbo] = [v.opaqueFbo, opaqueFbo!];
-      [opaqueDepthFbo, v.opaqueDepthFbo] = [v.opaqueDepthFbo, opaqueDepthFbo!];
-      [bloom, v.bloom] = [v.bloom, bloom];
-      [dof, v.dof] = [v.dof, dof];
-      [exposureWasOn, v.exposureWasOn] = [v.exposureWasOn, exposureWasOn];
+      const oldTargets = targets; targets = v.targets; v.targets = oldTargets;
+      const oldMemory = frameMem; frameMem = v.mem; v.mem = oldMemory;
+      const oldDrawFbo = drawFbo; drawFbo = v.drawFbo; v.drawFbo = oldDrawFbo!;
+      const oldResolveFbo = resolveFbo; resolveFbo = v.resolveFbo; v.resolveFbo = oldResolveFbo!;
+      const oldOpaqueFbo = opaqueFbo; opaqueFbo = v.opaqueFbo; v.opaqueFbo = oldOpaqueFbo!;
+      const oldOpaqueDepthFbo = opaqueDepthFbo; opaqueDepthFbo = v.opaqueDepthFbo; v.opaqueDepthFbo = oldOpaqueDepthFbo!;
+      const oldBloom = bloom; bloom = v.bloom; v.bloom = oldBloom;
+      const oldDof = dof; dof = v.dof; v.dof = oldDof;
+      const oldExposureWasOn = exposureWasOn; exposureWasOn = v.exposureWasOn; v.exposureWasOn = oldExposureWasOn;
     }
 
     /** One view's frame: renderFrame with the view's state and destination. */
     function renderView(scene: GlRenderScene, camera: Camera, t: FrameTime, dest: GlViewDestination, state: GlViewState): void {
-      // A view into a texture copies through a framebuffer on its target, made the first time it draws.
-      if (dest.texture !== null && state.targetFbo === null) {
-        state.targetFbo = gl.createFramebuffer() ?? fail('WebGL could not create a view target framebuffer (context lost?)');
-        gl.bindFramebuffer(gl.FRAMEBUFFER, state.targetFbo);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, dest.texture.handle, 0);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      }
-      dest.targetFbo = state.targetFbo;
-      // Bloom or depth of field loaded after the view was made (loadPost): the view takes them now.
-      if (state.bloom === null && bloom !== null) state.bloom = viewBloom(bloom);
-      if (state.dof === null && dof !== null) state.dof = viewDof(dof);
       swapViewState(state);
       view = dest;
+      activeView = state;
       try {
         renderFrame(scene, camera, t);
       } finally {
-        view = null;
-        swapViewState(state);
+        if (activeView !== null) swapViewState(state);
+        activeView = view = null;
       }
-    }
-
-    /** Deletes a view's framebuffers; its textures and renderbuffers go with its memory scope (gl/views-gl.ts). */
-    function deleteViewState(v: GlViewState): void {
-      if (record.lost) return;
-      for (const f of [v.drawFbo, v.resolveFbo, v.opaqueFbo, v.opaqueDepthFbo, v.targetFbo, ...v.targets.opaqueLevels]) gl.deleteFramebuffer(f);
-      if (v.bloom !== null) for (const f of [...v.bloom.framebuffers, ...v.bloom.stateFramebuffers]) gl.deleteFramebuffer(f);
-      if (v.dof !== null) for (const f of [...v.dof.framebuffers, v.dof.depthFramebuffer]) gl.deleteFramebuffer(f);
-      v.targets.opaqueLevels.length = 0;
     }
 
     /** A view into a texture: the resolved scene colour into its rectangle, the rows turned over. */
@@ -859,10 +843,23 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     }
 
     function renderFrame(scene: GlRenderScene, camera: Camera, t: FrameTime): void {
+      const before = drawingScene;
+      drawingScene = scene;
+      try {
+        drawFrame(scene, camera, t);
+      } catch (error) {
+        if (error !== frameStopped) throw error;
+      } finally {
+        drawingScene = before;
+      }
+    }
+
+    function drawFrame(scene: GlRenderScene, camera: Camera, t: FrameTime): void {
       const c0 = performance.now();
       stats.gpuErrors = record.errorCount;
       // After a loss nothing reaches the context: the game destroys the engine and starts a new one once it is restored.
       if (record.lost) return;
+      const linkedBefore = programs.linked;
       // The drawing buffer, not the canvas attributes: a browser may give a smaller buffer than asked for. A camera view
       // (gl/views-gl.ts) draws at its rectangle's size; one into a texture at full scale, its colour copied out as it is.
       const w = view === null ? gl.drawingBufferWidth : view.width, h = view === null ? gl.drawingBufferHeight : view.height;
@@ -885,8 +882,11 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const canvas = record.canvas;
       updateCameraSize(camera, view === null ? canvas.width : w, view === null ? canvas.height : h);
       reportPost(ps);
+      // Temporal antialiasing turned on: its code loads (loadPost), and the canvas frames after draw it.
+      const taaOn = ps.taa && view === null && taa !== null;
+      if (ps.taa && view === null && taa === null) void loadPost(false, false, true);
       // The ambient cube, on the frames its light changed (before the frame word that says whether it holds any).
-      prepareGlAmbient(gl, scene.ambientCube, scene.ambient, scene.envIntensity, record.report, scene.environment.basis);
+      prepareGlAmbient(gl, scene.ambientCube, scene.ambient, scene.envIntensity, reportFrame, scene.environment.basis);
 
       const f = frame, u = frameU32;
       f.set(camera.viewProj, F_VIEW_PROJ);
@@ -898,6 +898,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // Instance fields' stride V for the hooks that read them (instance-fields.ts; a word no other text reads).
       if (scene.fieldLayout !== null) f[F_SHADOW_ATLAS + 2] = scene.fieldLayout.vec4s;
       f[F_VIEWPORT] = rw; f[F_VIEWPORT + 1] = rh; f[F_VIEWPORT + 2] = 1 / rw; f[F_VIEWPORT + 3] = 1 / rh;
+      // Temporal antialiasing jitters what the shaders read only, over the camera's: the Camera stays unjittered.
+      if (view === null) taa?.begin(scene, camera, rw, rh, f, stats.taa, taaOn);
+      const volumeHistoryFrames = taaOn ? stats.taa.historyFrames : -1;
       f[F_OUTPUT] = w; f[F_OUTPUT + 1] = h; f[F_OUTPUT + 2] = 1 / w; f[F_OUTPUT + 3] = 1 / h;
       for (let i = 0; i < LIGHT_LAYERS; i++) f[F_LAYERS + i] = scene.layers[i];
       f[F_EXPOSURE] = scene.exposure; f[F_EXPOSURE + 1] = scene.envIntensity; f[F_EXPOSURE + 2] = scene.environment.maxMip; f[F_EXPOSURE + 3] = scale;
@@ -912,16 +915,18 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
 
       const dyn = scene.dynamic;
       // Blended draws sort by distance from the eye, or along the view axis under the orthographic projection.
-      const v = camera.view, ortho = camera.proj[15] !== 0;
-      prepareDynamic(
-        dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2], scene.hasBlendedGlass,
-        ortho ? -v[2] : 0, ortho ? -v[6] : 0, ortho ? -v[10] : 0, view === null ? ALL_VISIBILITY : view.mask,
-      );
+      const v = camera.view, eye = camera.position, ortho = camera.proj[15] !== 0, ea = dynamicEyeAxis;
+      ea[0] = eye[0]; ea[1] = eye[1]; ea[2] = eye[2];
+      ea[3] = ortho ? -v[2] : 0; ea[4] = ortho ? -v[6] : 0; ea[5] = ortho ? -v[10] : 0;
+      prepareDynamicAt(dyn, scene.arena, camera.planes, ea, scene.hasBlendedGlass, view === null ? ALL_VISIBILITY : view.mask | 0);
       // Particles (gl/particles.ts) with the final camera, after the instances their emitters may follow.
       const fx = scene.effects;
+      const volumes = scene.volumes;
+      const drawVolumes = volumes?.prepare(camera) === true;
       if (fx !== null) fx.prepare(camera, t);
       const jointsDirty = scene.jointDirtyEnd > scene.jointDirtyFirst;
       let uploadBytes = dyn.uploadBytes + (fx !== null ? fx.uploadBytes : 0);
+      if (volumes !== undefined) { uploadBytes += volumes.uploadBytes; volumes.uploadBytes = 0; }
       if (scene.jointDirtyEnd > scene.jointDirtyFirst) {
         const first = scene.jointDirtyFirst * JOINT_FLOATS * 4, bytes = (scene.jointDirtyEnd - scene.jointDirtyFirst) * JOINT_FLOATS * 4;
         writeGlTable(gl, scene.jointTable, first, scene.joints.buffer, first, bytes);
@@ -989,8 +994,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const glassInView = dyn.glassStart < dyn.opaqueEnd || dyn.blendedGlassVisible;
       // Part A's depth for a part-B reader (a soft particle in view, or the request), where the tier keeps scene depth.
       const wantsDepth = (req.depth || (fx !== null && fx.wantsDepth)) && softCapable();
-      const split = knobs.opaqueColor === 'exact' && (req.force || req.depth || req.show || wantsDepth || (glassInView && !req.skipBlended));
-      const opaque = split ? fitOpaque() : null, shown = req.show ? opaque : null;
+      const capture = req.force || req.depth || req.show || wantsDepth || (glassInView && !req.skipBlended);
+      // Volumes split the pass only for what would draw over them (forward-pass.ts prepareSplit overVolume); else they
+      // composite onto the resolved colour after it.
+      const overVolume = (scene.forwardMode & GL_VOLUME_MASK) !== 0 || dyn.glassStart < dyn.list.count || fx !== null || scene.lines !== null;
+      const split = knobs.opaqueColor === 'exact' && (capture || (drawVolumes && overVolume) || (scene.forwardMode & GL_VOLUME_FADE) !== 0);
+      const opaque = split && capture ? fitOpaque() : null, shown = req.show ? opaque : null;
 
       // The main pass: every dynamic draw, opaque then blended (the list's order), into the render size's sub-rectangle.
       gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
@@ -1006,7 +1015,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       if (transparent) clear.fill(0);
       else if (display) {
         // The target holds display RGB: so does its clear colour (renderer.ts renderFrame).
-        sceneToDisplay(displayClear, toneMapper, scene.exposure, cc[0], cc[1], cc[2]);
+        displayClearAt(displayClear, displayClearSeen, toneMapper, scene);
         clear[0] = displayClear[0]; clear[1] = displayClear[1]; clear[2] = displayClear[2]; clear[3] = 1;
       } else { clear[0] = cc[0] * k; clear[1] = cc[1] * k; clear[2] = cc[2] * k; clear[3] = 1; }
       gl.clearBufferfv(gl.COLOR, 0, clear);
@@ -1036,6 +1045,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.activeTexture(gl.TEXTURE0 + UNIT_LIGHTMAPS);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, (scene.lightmaps ?? emptyLightmaps).handle);
       gl.bindSampler(UNIT_LIGHTMAPS, studio.sampler);
+      scene.irradianceGrid?.bind?.();
       // Opaque and masked surfaces, the scene's points and lines (opaque sets, then translucent ones), blended surfaces.
       // A frame that skips the blended items (SplitRequest.skipBlended) skips the glass and the translucent sets too.
       const skip = req.skipBlended, lines = scene.lines;
@@ -1047,13 +1057,16 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       if (split) {
         // Part A ends where the glass begins, with the opaque sets (the glass shows them): its colour over the rendered
         // rectangle into opaqueColor, resolved under MSAA. Part B goes on in the same framebuffer, its samples kept.
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, opaqueFbo);
-        gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-        if (wantsDepth) {
+        if (opaque !== null) {
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, opaqueFbo);
+          gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        }
+        if (wantsDepth || drawVolumes) {
           // The depth samples as the context resolves them (gl/dof.ts: WebGPU keeps the nearest), so a soft particle's
           // fade may differ at an antialiased edge.
           fitOpaqueDepth();
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
           gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, opaqueDepthFbo);
           gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
           opaqueDepth = targets.opaqueDepth;
@@ -1063,10 +1076,16 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (!skip && scene.roughGlass !== null && programs.glassMip !== null && roughGlassVisible(dyn, scene.roughGlass)) {
           drawGlassMips(opaque!, rw, rh);
         }
+        if (drawVolumes || ((scene.forwardMode & GL_VOLUME_FADE) !== 0 || (glassInView && (scene.forwardMode & GL_VOLUME_GLASS) !== 0))) {
+          volumes!.draw(targets, rw, rh, drawFbo!, emptyVao!, opaqueDepth?.handle ?? null, scene.ambientCube.lit, volumeHistoryFrames,
+            view !== null ? frameMem : null);
+        }
         // What the glass refracts (forward.glsl.ts refractedColor), bound before part B.
-        gl.activeTexture(gl.TEXTURE0 + UNIT_OPAQUE_COLOR);
-        gl.bindTexture(gl.TEXTURE_2D, opaque!.handle);
-        gl.bindSampler(UNIT_OPAQUE_COLOR, opaqueSampler);
+        if (opaque !== null) {
+          gl.activeTexture(gl.TEXTURE0 + UNIT_OPAQUE_COLOR);
+          gl.bindTexture(gl.TEXTURE_2D, opaque.handle);
+          gl.bindSampler(UNIT_OPAQUE_COLOR, opaqueSampler);
+        }
         if (!skip) {
           triangles += drawList(scene, dyn.glassStart, dyn.opaqueEnd);
           gl.disable(gl.CULL_FACE);
@@ -1076,17 +1095,34 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       if (!skip) triangles += drawList(scene, dyn.opaqueEnd, dyn.list.count);
       // The particles after the blended items, as WebGPU's late draws (forward-pass.ts LateDraws).
       if (!skip && fx !== null) fx.draw(emptyVao!, opaqueDepth);
+      // Under MSAA the samples resolve first and the volumes composite onto the resolved colour.
+      const resolvedFirst = !split && drawVolumes && samples > 1;
+      if (resolvedFirst) {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolveFbo);
+        gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      }
+      if (!split && drawVolumes) {
+        const depth = fitOpaqueDepth();
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, opaqueDepthFbo);
+        gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+        volumes!.draw(targets, rw, rh, resolvedFirst ? resolveFbo! : drawFbo!, emptyVao!, depth.handle, scene.ambientCube.lit, volumeHistoryFrames,
+          view !== null ? frameMem : null);
+      }
       gl.disable(gl.CULL_FACE);
       gl.disable(gl.BLEND);
       gl.disable(gl.DEPTH_TEST);
       gl.depthMask(true);
       gl.frontFace(gl.CCW);
-      if (samples > 1) {
+      if (samples > 1 && !resolvedFirst) {
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolveFbo);
         gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       }
       gl.bindVertexArray(emptyVao);
+      // The temporal resolve, into the scene colour that depth of field, bloom and the output pass read (gl/taa.ts).
+      if (taaOn) taa!.encode(drawFbo!, samples > 1 ? resolveFbo! : drawFbo!, targets, rw, rh);
       const reps = Math.max(1, Math.min(64, ps.passRepeat | 0));
       if (dofOn && !intoTexture) dofModule!.drawGlDof(dof!, drawFbo!, targets.color!.handle, sceneSampler!, rw, rh, reps);
       if ((bloomOn || exposureOn) && !intoTexture) {
@@ -1190,6 +1226,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       stats.opaqueDepth = opaqueDepth !== null ? 1 : 0;
       stats.opaqueColorBytes = targets.opaqueBytes;
       stats.pipelines = programs.linked;
+      lateLinks += programs.linked - linkedBefore;
+      stats.lateCompiles = lateLinks;
       stats.renderScale = scale;
       stats.renderWidth = rw; stats.renderHeight = rh;
       stats.renderScaleMin = dynres.minSeen;
@@ -1199,10 +1237,17 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     // Camera views (views-gl.ts), made when a scene first prepares a list (backend.ts lazyViews).
     const viewHost: GlViewHost = {
       record, stats, mem, floatColor,
-      createViewState: (viewMem) => createViewState(viewMem),
-      renderView: (scene, camera, t, dest, state) => renderView(scene, camera, t, dest, state as GlViewState),
-      deleteViewState: (state) => deleteViewState(state as GlViewState),
+      bloom: () => bloom, dof: () => dof, renderView,
     };
+
+    function releaseScene(scene: GlRenderScene): void {
+      if (scene.mem.released) return;
+      if (!record.lost) for (const vao of scene.vaos) if (vao !== null) gl.deleteVertexArray(vao);
+      scene.vaos.fill(null);
+      if (scene.lines !== null) destroyGlLineRenderer(scene.lines);
+      scene.environment.users--;
+      releaseScope(scene.mem);
+    }
 
     return {
       backend: 'webgl2', gl: record, stats, mem, caps: gpuCaps, post, defaultEnvironment: studioHandle,
@@ -1225,15 +1270,18 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         }
         lutNeutral = next === null;
       },
-      async createScene(content, options: SceneOptions = {}) {
+      async createScene(content, options: SceneOptions = {}, decoder) {
         // Effects engine.post has on when the scene loads are ready for its first frame.
-        await loadPost(post.bloom > 0 || post.autoExposure, post.depthOfField);
+        const [{ buildGlScene }] = await Promise.all([
+          import('./scene.ts'), loadPost(post.bloom > 0 || post.autoExposure, post.depthOfField, post.taa),
+        ]);
         // Scene edits' applier, for an editable scene (see glEdits).
         if (options.editable === true) glEdits ??= await import('./edit-gl.ts');
         // A screen hook (screen-hooks.ts, gl/screen-hooks.ts): checked as WebGPU checks it, its program linked the first
         // time its name is seen and kept for the engine's life; before the scene, so a refusal leaves nothing to free.
         // The hook modules load only for a scene with a screen hook or its parameters (hook-tools.ts).
         const tools = options.screen !== undefined || options.screenParams !== undefined ? await loadGlHookTools() : null;
+        checkOpen(mem, 'createScene');
         if (tools !== null) tools.screen.checkScreenParamsHook(options);
         let screenProgram: WebGLProgram | null = null, screenDef: ScreenHookDef | null = null;
         if (tools !== null && options.screen !== undefined) {
@@ -1244,18 +1292,30 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           screenProgram = screenPrograms.get(screenDef.name)!;
         }
         const screenValues = screenDef === null ? null : tools!.screen.screenParamValues(screenDef, options.screenParams);
+        checkOpen(mem, 'createScene');
         const environment = environments!.acquire(options.environment);
         const sceneMem = createMemory(mem);
+        let scene: GlRenderScene | undefined;
         try {
-          const scene = await buildGlScene(host, sceneMem, content, options, environment);
+          scene = await buildGlScene(host, sceneMem, content, options, environment, decoder);
+          if (options.volumes?.length) {
+            const { createGlVolumePass } = await import('./volume-pass.ts');
+            checkOpen(mem, 'createScene');
+            scene.volumes = createGlVolumePass(record, sceneMem, knobs, floatColor, frame, scene, options.volumes, scene.forwardMode & GL_VOLUME_MASK);
+            programs.linked += scene.volumes.programCount;
+          }
+          // The temporal antialiasing movers' programs the scene's instances need (gl/taa.ts), linked with it.
+          checkOpen(mem, 'createScene');
+          await taa?.forScene(scene);
+          checkOpen(mem, 'createScene');
           // An editable scene keeps what its edits need (edit-gl.ts), from the content it was built from.
           if (options.editable === true) glEdits!.initGlEdits(scene, host, resolveContent(content), host.glassFallback());
           // SceneCore.screen, which Scene.setScreenParam writes and the output pass reads (the scene's own fields are gl/scene.ts's).
           (scene as { screen?: GlScreen | null }).screen = screenProgram === null ? null : glHookTools().glScreen.createGlScreen(record, sceneMem, screenProgram, screenValues!);
           return scene;
         } catch (error) {
-          environment.users--;
-          releaseScope(sceneMem);
+          if (scene !== undefined) releaseScene(scene);
+          else { environment.users--; releaseScope(sceneMem); }
           throw error;
         }
       },
@@ -1267,6 +1327,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       },
       createLines: (scene, desc, options) => createGlLineSet(scene.lines!, desc, options),
       renderFrame,
+      cut: () => taa?.cut(),
       views: lazyViews(() => import('./views-gl.ts'), (m) => m.createGlViews(viewHost)),
       finishFrameStats(clock) {
         stats.frame = clock.frame;
@@ -1282,15 +1343,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         const t = scene.textures[index];
         return t === undefined ? null : [t.width, t.height];
       },
-      releaseScene(scene) {
-        if (scene.mem.released) return;
-        if (!record.lost) for (const vao of scene.vaos) if (vao !== null) gl.deleteVertexArray(vao);
-        scene.vaos.fill(null);
-        deleteGlShadows(scene.shadows, record.lost);
-        if (scene.lines !== null) destroyGlLineRenderer(scene.lines);
-        scene.environment.users--;
-        releaseScope(scene.mem);
-      },
+      releaseScene,
       release() {
         released = true;
         releaseScope(mem);

@@ -1,4 +1,4 @@
-// Material tracks (ARCHITECTURE §8, Material animation; owner decision 23): the material channels of a sampled clip
+// Material tracks (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23; owner decision 23): the material channels of a sampled clip
 // (KHR_animation_pointer on the offset, rotation or scale of a texture slot's KHR_texture_transform; pack-format
 // CLIP_PATH_TEXTURE_*), bound to a scene's materials and written through Scene.setTextureTransform. The scene is
 // reached through a structural type (TextureTransformSink), as attachments reach joints (§3), so this module imports

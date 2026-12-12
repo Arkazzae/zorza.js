@@ -136,7 +136,7 @@ export const MORPH_BINDINGS: readonly BindingDef[] = [
 export const MORPH_DRAW_GROUP: readonly BindingDef[] = [...DRAW_GROUP, ...MORPH_BINDINGS];
 
 /**
- * Group 3 — targets (ARCHITECTURE §20, Bindings and Frame slots): what part B of a split main pass
+ * Group 3 — targets (docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass): what part B of a split main pass
  * samples. The engine's exact glass variants bind it. The
  * renderer makes the bind group the first frame that splits and again on resize, binds it at the start
  * of part B and after the static blend bundles (executing bundles clears a pass's bindings), and never
@@ -148,6 +148,14 @@ export const TARGETS_GROUP: readonly BindingDef[] = [
   // Clamping, linear between texels and between levels.
   { binding: 1, wgsl: 'var opaqueSampler: sampler', visibility: FRAGMENT, entry: { sampler: { type: 'filtering' } } },
 ];
+
+/** Transport sampled by blended materials and glass. */
+export const VOLUME_FADE_GROUP: readonly BindingDef[] = [
+  { binding: 2, wgsl: 'var volumeCoverage: texture_2d<f32>', visibility: FRAGMENT, entry: { texture: { sampleType: 'unfilterable-float' } } },
+  { binding: 3, wgsl: 'var volumeInterval: texture_2d<f32>', visibility: FRAGMENT, entry: { texture: { sampleType: 'unfilterable-float' } } },
+];
+
+export const VOLUME_GLASS_GROUP: readonly BindingDef[] = [...TARGETS_GROUP, ...VOLUME_FADE_GROUP];
 
 export function layoutEntries(defs: readonly BindingDef[]): GPUBindGroupLayoutEntry[] {
   return defs.map(d => ({ binding: d.binding, visibility: d.visibility, ...d.entry }) as GPUBindGroupLayoutEntry);

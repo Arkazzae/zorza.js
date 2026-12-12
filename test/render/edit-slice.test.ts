@@ -1,0 +1,227 @@
+// Slicing a scene edit's CPU work between frames (RFC 22 E1; src/render/edit-slice.ts): the slicer on a controlled
+// clock, and an edit of many statics over many chunks on the fake WebGPU device, prepared in slices of a tiny budget
+// (a task each chunk, frames drawn between them) and of a huge one (one slice), publishing the same chunks; the report
+// counts the slices and the longest.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { createEngine, type Scene } from '../../src/engine.ts';
+import type { MeshDesc, StaticInstanceDesc } from '../../src/scene-contract/content-types.ts';
+import type { RenderScene } from '../../src/render/renderer.ts';
+import { createEditSlicer } from '../../src/render/edit-slice.ts';
+import { poolBytes } from '../../src/render/arena-pages.ts';
+import { installFakeWebGpu } from './fakes.ts';
+
+test('the slicer: a slice ends once it has run its budget, the task yields, and the next unit starts a new one', async () => {
+  let t = 0, yields = 0;
+  const s = createEditSlicer(2, () => t, async () => { yields++; });
+  t = 1;
+  assert.equal(s.next(), undefined, 'under the budget: keep going');
+  t = 2.5;
+  const due = s.next();
+  assert.ok(due !== undefined, 'past it: a promise to await');
+  await due;
+  assert.equal(yields, 1);
+  t = 3;
+  assert.equal(s.next(), undefined, 'the new slice started at 2.5');
+  t = 9;
+  // One unit ran 6 ms alone: it is not cut, and the slice it ends is the longest.
+  await s.next();
+  s.end();
+  assert.deepEqual([s.slices, s.longestMs], [3, 6.5]);
+});
+
+const quad = (name: string): MeshDesc =>
+  buildMesh({ name, positions: [0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 0, 1, 0, 1, 1, 0, 1] });
+const MESHES = [quad('tile'), quad('slab')];
+const MATERIALS = [{ name: 'a' }, { name: 'b', baseColorFactor: [0.5, 0.6, 0.7, 1] }];
+/** 600 statics over a 10 × 10 grid of 16 m chunks, two meshes and both materials: an edit that touches 100 chunks. */
+const STATICS: StaticInstanceDesc[] = Array.from({ length: 600 }, (_, k) => ({
+  mesh: k % 2, position: [(k % 10) * 16 + (k % 7), 0, (Math.floor(k / 10) % 10) * 16 + (k % 5)], ...(k % 3 === 0 ? { materials: [1] } : {}),
+}));
+
+/** By cell: each chunk's draws and triangles. */
+function byCell(gpu: RenderScene): Map<string, string> {
+  const w = gpu.world, out = new Map<string, string>();
+  gpu.edits!.statics.chunks.cells.forEach((cell, c) => {
+    if (w.chunkDraws[c] !== 0) out.set(cell, `${w.chunkDraws[c]}/${w.chunkTriangles[c]}`);
+  });
+  return out;
+}
+
+/** Adds STATICS to a scene of one static in one edit with `budgetMs`, drawing frames until it publishes. */
+async function addAll(budgetMs: number): Promise<{ report: { slices: number; longestSliceMs: number }; frames: number; cells: Map<string, string> }> {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const scene: Scene = await engine.createScene({ meshes: MESHES, materials: MATERIALS, statics: [{ mesh: 0 }] }, { editable: true });
+    const edit = scene.edit();
+    edit.addStatics(STATICS);
+    const done = edit.commit({ budgetMs });
+    let frames = 0, published = false;
+    void done.then(() => { published = true; });
+    for (let t = 16; !published && frames < 2000; t += 16) {
+      await new Promise((r) => setImmediate(r));
+      engine.frame(scene, engine.createCamera(), t);
+      frames++;
+    }
+    const report = await done;
+    const cells = byCell(scene.internal);
+    assert.equal(engine.stats.lateCompiles, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+    return { report, frames, cells };
+  } finally {
+    fake.restore();
+  }
+}
+
+/** 200 meshes of their own, each placed once (so merged), two to a chunk over the same 100 chunks, one of group 1 and one of 2. */
+const OWN_MESHES = Array.from({ length: 200 }, (_, k) => quad(`own${k}`));
+const ownStatics = (first: number): StaticInstanceDesc[] => OWN_MESHES.map((_, k) => ({
+  mesh: first + k, position: [(k % 10) * 16 + (k < 100 ? 1 : 4), 0, (Math.floor(k / 10) % 10) * 16 + 1], group: k < 100 ? 1 : 2,
+}));
+
+type Write = { buffer: object; offset: number; bytes: number; gap: number };
+type Live = { buffer: object; start: number; end: number };
+
+/**
+ * The byte ranges the scene's chunks draw from the arena's pages (the merged meshes an edit wrote for them) and those
+ * of the meshes edits placed, with the buffer each is in.
+ */
+function liveRanges(gpu: RenderScene): Live[] {
+  const edits = gpu.edits!, out: Live[] = [];
+  const page = (vertex: boolean, slot: number): object =>
+    (slot < 2 ? (vertex ? gpu.arena.vertexBuffers : gpu.arena.indexBuffers)[slot] : (vertex ? edits.vertexPages : edits.indexPages)[slot]) as object;
+  const add = (vertex: boolean, slot: number, r: { offset: number; size: number }): void => { out.push({ buffer: page(vertex, slot), start: r.offset, end: r.offset + r.size }); };
+  for (const merged of edits.statics.chunkMerged) {
+    for (const m of merged ?? []) { add(true, m.vertex.page * 2 + m.layout, m.vertex); add(false, m.index.page * 2 + m.format, m.index); }
+  }
+  edits.meshRanges.forEach((r, content) => {
+    if (r === undefined) return;
+    const a = edits.meshArena[content], row = gpu.arena.firstGeometry[a];
+    add(true, gpu.arena.geometry.vertexSlot[row], r.vertex); add(false, gpu.arena.geometry.indexSlot[row], r.index);
+  });
+  return out;
+}
+
+/** Records every queue.writeBuffer of the fake device into `writes`: buffer, offset, bytes and the gap between frames it fell in. */
+function trackWrites(fake: ReturnType<typeof installFakeWebGpu>, writes: Write[], gap: () => number): void {
+  const queue = fake.device()!.queue as unknown as { writeBuffer(...a: unknown[]): void };
+  const write = queue.writeBuffer.bind(queue);
+  queue.writeBuffer = (buffer, offset, data, _dataOffset, size) => {
+    const d = data as ArrayBufferView | ArrayBuffer;
+    const bytes = size !== undefined ? (size as number) * (ArrayBuffer.isView(d) ? (d as Uint8Array).BYTES_PER_ELEMENT : 1) : d.byteLength;
+    writes.push({ buffer: buffer as object, offset: offset as number, bytes, gap: gap() });
+    write(buffer, offset, data, _dataOffset, size);
+  };
+}
+
+/** Bytes in use in the scene's vertex and index pools. */
+const used = (gpu: RenderScene): number => [...gpu.edits!.vertexPools, ...gpu.edits!.indexPools].reduce((n, p) => n + poolBytes(p).used, 0);
+
+test('webgpu: a second sliced edit writes no byte a live chunk still draws, and frees the chunks\' old ranges when it publishes', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const scene: Scene = await engine.createScene({ meshes: MESHES, materials: MATERIALS, statics: [{ mesh: 0 }] }, { editable: true });
+    const gpu = scene.internal, camera = engine.createCamera();
+    let t = 0, gaps = 0;
+    /** Commits an edit and draws a frame a task until it settles; `abortAfter` frames in, it is aborted. */
+    const run = async (stage: (e: ReturnType<Scene['edit']>) => void, budgetMs: number, abortAfter = Infinity) => {
+      const edit = scene.edit();
+      stage(edit);
+      const done = edit.commit({ budgetMs });
+      let settled = false, frames = 0;
+      done.then(() => { settled = true; }, () => { settled = true; });
+      for (; !settled && frames < 4000; frames++) {
+        if (frames === abortAfter) edit.abort();
+        await new Promise((r) => setImmediate(r));
+        engine.frame(scene, camera, t += 16);
+        gaps++;
+      }
+      return { done, frames };
+    };
+    // Edit 1: 200 statics of their own meshes, merged two to a chunk into the pages.
+    const first = MESHES.length;
+    await (await run((e) => { e.addMeshes(OWN_MESHES); e.addStatics(ownStatics(first)); }, 1e6)).done;
+    const live = liveRanges(gpu);
+    assert.ok(gpu.edits!.statics.chunkMerged.filter((m) => (m?.length ?? 0) > 0).length >= 100, 'every chunk draws a merged mesh from the pages');
+    const pools = JSON.stringify([gpu.edits!.vertexPools, gpu.edits!.indexPools]);
+    const writes: Write[] = [];
+    trackWrites(fake, writes, () => gaps);
+    const hits = (): Write[] => writes.filter((w) => live.some((l) => l.buffer === w.buffer && w.offset < l.end && w.offset + w.bytes > l.start));
+    // Edit 2, abandoned: it removes group 2 in slices of a tiny budget, and is aborted while frames draw among them.
+    const aborted = await run((e) => e.removeStatics(2), 1e-3, 10);
+    await assert.rejects(aborted.done);
+    assert.ok(writes.length > 0, 'the prepare wrote merged meshes before it was discarded');
+    assert.deepEqual(hits(), [], 'into ranges no live chunk draws');
+    assert.equal(JSON.stringify([gpu.edits!.vertexPools, gpu.edits!.indexPools]), pools, 'the scene\'s pools as they were: the chunks\' ranges still taken');
+    // Edit 2 again: every chunk planned and recorded again with the static left, frames drawn among its slices.
+    writes.length = 0;
+    const again = await run((e) => e.removeStatics(2), 1e-3);
+    const report = await again.done;
+    assert.ok(report.slices > 50 && again.frames > 50, `${report.slices} slices, ${again.frames} frames`);
+    assert.ok(writes.length > 0);
+    assert.deepEqual(hits(), [], 'no byte a live chunk draws was written before the edit published');
+    // The aborted prepare went on until it settled, and the next waited for it: one chunk's bytes between two frames,
+    // never two prepares' (which would write into the same free ranges, one of them for a chunk about to publish).
+    const pageWrites = new Map<number, number>();
+    for (const w of writes) if (/^(vertices|indices)\.page/.test((w.buffer as { label: string }).label)) pageWrites.set(w.gap, (pageWrites.get(w.gap) ?? 0) + 1);
+    assert.ok(Math.max(...pageWrites.values()) <= 2, `page writes between two frames: ${[...pageWrites.values()].join()}`);
+    // At the publish point the old merged meshes were freed: what the pools hold in use is what draws now, besides page 0.
+    const page0 = [...gpu.edits!.vertexPools, ...gpu.edits!.indexPools].reduce((n, p) => n + (p.pages[0]?.size ?? 0), 0);
+    assert.equal(used(gpu), page0 + liveRanges(gpu).reduce((n, l) => n + l.end - l.start, 0));
+    engine.frame(scene, camera, t += 16);
+    assert.equal(engine.stats.lateCompiles, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+test('webgpu: an edit of statics over 100 chunks prepares in slices of its budget, frames drawn between them, and publishes the same chunks', async () => {
+  const whole = await addAll(1e6), sliced = await addAll(1e-3);
+  assert.equal(whole.report.slices, 1, 'a huge budget: one slice');
+  // A tiny budget: a slice a chunk at most (every chunk is a unit past it), so about as many slices as chunks touched.
+  assert.ok(sliced.report.slices > 50, `slices: ${sliced.report.slices}`);
+  assert.ok(sliced.frames > whole.frames, `frames drawn while it prepared: ${sliced.frames} against ${whole.frames}`);
+  assert.deepEqual(sliced.cells, whole.cells, 'the same chunks, draws and triangles');
+  assert.ok(sliced.cells.size >= 100, `chunks drawing: ${sliced.cells.size}`);
+});
+
+test('webgpu: the report times the prepare from the end of its loading, so a slow texture upload is no slice', async () => {
+  const fake = installFakeWebGpu();
+  // The clock the slicer reads: each texture level the prepare writes reads as a second of decode and upload.
+  const real = performance.now.bind(performance);
+  let skew = 0;
+  performance.now = (): number => real() + skew;
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const scene: Scene = await engine.createScene({ meshes: MESHES, materials: MATERIALS, statics: [{ mesh: 0 }] }, { editable: true });
+    const queue = fake.device()!.queue as unknown as { writeTexture(...a: unknown[]): void };
+    const write = queue.writeTexture.bind(queue);
+    queue.writeTexture = (...a: unknown[]): void => { skew += 1000; write(...a); };
+    const edit = scene.edit();
+    const texture = edit.addTextures([{ name: 'slow', usage: 'baseColor', image: { width: 4, height: 4, data: new Uint8Array(64).fill(90) } }]);
+    const material = edit.addMaterials([{ name: 'textured', baseColorTexture: texture }]);
+    edit.addStatics(STATICS.slice(0, 60).map((s) => ({ ...s, materials: [material] })));
+    const done = edit.commit({ budgetMs: 4 });
+    let published = false;
+    void done.then(() => { published = true; });
+    for (let t = 16, frames = 0; !published && frames < 2000; t += 16, frames++) {
+      await new Promise((r) => setImmediate(r));
+      engine.frame(scene, engine.createCamera(), t);
+    }
+    const report = await done;
+    assert.ok(skew >= 1000, 'the edit uploaded its texture');
+    assert.ok(report.longestSliceMs < 1000, `the longest slice ${report.longestSliceMs} ms holds none of the ${skew} ms loading`);
+    assert.equal(engine.stats.lateCompiles, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    delete (performance as { now?: unknown }).now;
+    fake.restore();
+  }
+});

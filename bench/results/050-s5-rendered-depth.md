@@ -1,6 +1,6 @@
 # 0.5.0 S5 rendered-depth parity on Metal
 
-Source revision `ad06bcb`, Apple M5, macOS 27.0, Chrome 158.0.8127.36, 1920 × 1080. The comparison ran with the real opaque depth path in all eight configurations. Every capture verified the expected 100,000 plume particles, one control particle and the same frame clock. [Scene and reproduction command](../render.md#shared-closed-form-particles)
+The source was a revision that is no longer in this branch's history. Apple M5, macOS 27.0, Chrome 158.0.8127.36, 1920 × 1080. The comparison ran with the real opaque depth path in all eight configurations. Every capture verified the expected 100,000 plume particles, one control particle and the same frame clock. [Scene and reproduction command](../render.md#shared-closed-form-particles)
 
 All 36 candidate-frame comparisons passed, including the depth-off controls and depth probes. Each configuration reproduced frame 60 exactly in both soft modes and both layouts, for 32 byte-identical PNG replays. In the shifted layout the nearer panel reduced display luma by 28.55–66.17 levels across frames 60, 180 and 420. The corresponding change in the other half was exactly zero in all 24 engine-frame probes.
 

@@ -10,6 +10,7 @@
 // the frames the renderer made it (GlParticleHost.soft; its hard twin otherwise). The renderer reaches
 // them through GlRenderScene.effects (gl/scene.ts GlSceneEffects); this module loads no WGSL.
 
+import { checkSceneOpen } from '../render/backend.ts';
 import { fail } from '../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../gpu/gl.ts';
 import { createGlBuffer, type GlBuffer, type GlTexture, type GpuMemory } from '../gpu/resources.ts';
@@ -23,7 +24,7 @@ import {
   PARTICLE_CLOCK_BINDING, PARTICLE_KIND_BINDING, PARTICLE_SAMPLERS, particleFragmentGlsl, particleKey, particleVertexGlsl,
   UNIT_PARTICLE_DEPTH, UNIT_PARTICLE_ORDER, UNIT_PARTICLE_RECORDS, UNIT_PARTICLE_SPRITE, type ParticleGlslOptions,
 } from '../../shaders/gl/particles.glsl.ts';
-import { UNIT_AMBIENT, UNIT_LIGHTS } from '../../shaders/gl/forward.glsl.ts';
+import { UNIT_AMBIENT, UNIT_LIGHTS, UNIT_OPAQUE_COLOR, UNIT_VOLUME_INTERVAL } from '../../shaders/gl/forward.glsl.ts';
 import type { Kind, ParticleKindDesc } from './particle-kinds.ts';
 import { compileKinds, createParticleSystem, type ParticleSystemCore, type ParticleWriter } from './particle-system.ts';
 
@@ -36,6 +37,7 @@ interface KindGl {
   readonly params: GlBuffer;
   readonly sprite: GlTexture | null;
   readonly program: GlParticleProgram;
+  readonly volumeFade: boolean;
   /** A soft kind's twin that fades against part A's depth; null for the others. */
   readonly softProgram: GlParticleProgram | null;
 }
@@ -48,7 +50,7 @@ function optionsOf(k: Kind, scene: GlRenderScene, rangeCompressed: boolean): Par
   return {
     sorted: f.sorted, velocity: f.velocity, sheet: f.sheet, ground: f.ground, drag: f.drag, turbulence: f.turbulence, lit: f.lit,
     // Display colour is the scene's target, every kind's (particle-gpu.ts), fogged or not.
-    textured: f.textured, fog: f.fog, displayColor: scene.fog?.space === 'srgb', soft: false, rangeCompressed,
+    textured: f.textured, fog: f.fog, displayColor: scene.fog?.space === 'srgb', soft: false, rangeCompressed, volumeFade: scene.volumes?.caps.fade === true && k.volumeFade,
   };
 }
 
@@ -61,6 +63,7 @@ export async function createGlParticles(
   host: GlParticleHost, scene: GlRenderScene, descs: readonly ParticleKindDesc[],
 ): Promise<GlParticleSystem> {
   const mem: GpuMemory = scene.mem;
+  checkSceneOpen(mem, 'particles');
   const gl = host.record.gl, programs = host.programs;
   const kinds = compileKinds(descs, scene.textures.length, scene.fog !== null, host.soft());
   const options = kinds.map(k => optionsOf(k, scene, programs.rangeCompressed));
@@ -70,11 +73,15 @@ export async function createGlParticles(
     if (o === null) continue;
     const key = particleKey(o);
     if (programs.particles.has(key) || started.has(key)) continue;
-    started.set(key, startProgram(gl, `particles ${key}`, particleVertexGlsl(o), particleFragmentGlsl(o)));
+    const fragment = particleFragmentGlsl(o);
+    started.set(key, startProgram(gl, `particles ${key}`, particleVertexGlsl(o),
+      o.volumeFade ? programs.volumeGlass!.volumeParticleGlsl(fragment) : fragment));
+
   }
   const pending = [...started];
   try {
-    await programsSettled(gl, programs.parallel, [...started.values()]);
+    await programsSettled(gl, programs.parallel, [...started.values()], () => mem.parent!.released);
+    checkSceneOpen(mem, 'particles');
     while (pending.length > 0) {
       const [key, s] = pending.shift()!;
       // A load that overlapped this one may have finished the same key first.
@@ -95,7 +102,7 @@ export async function createGlParticles(
     const sprite = k.features.textured ? scene.textures[k.texture] ?? fail(`particles: kind ${k.name}'s texture ${k.texture} is not in the scene`) : null;
     const soft = softOptions[i];
     return {
-      records, order, params, sprite, program: programs.particles.get(particleKey(options[i]))!,
+      records, order, params, sprite, volumeFade: options[i].volumeFade === true, program: programs.particles.get(particleKey(options[i]))!,
       softProgram: soft !== null ? programs.particles.get(particleKey(soft))! : null,
     };
   });
@@ -132,10 +139,21 @@ export async function createGlParticles(
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, PARTICLE_CLOCK_BINDING, clock.handle);
+    let volumeBound = false;
     let lastKind = -1, lastProgram: GlParticleProgram | null = null;
     for (let i = 0; i < st.drawN; i++) {
       const k = st.kindOf[st.drawSlot[i]], kg = kindGl[k];
       const program = depth !== null && kg.softProgram !== null ? kg.softProgram : kg.program;
+      if (kg.volumeFade && !volumeBound) {
+        const coverage = scene.volumes!.coverage!;
+        gl.activeTexture(gl.TEXTURE0 + UNIT_OPAQUE_COLOR);
+        gl.bindTexture(gl.TEXTURE_2D, coverage[0]);
+        gl.bindSampler(UNIT_OPAQUE_COLOR, null);
+        gl.activeTexture(gl.TEXTURE0 + UNIT_VOLUME_INTERVAL);
+        gl.bindTexture(gl.TEXTURE_2D, coverage[1]);
+        gl.bindSampler(UNIT_VOLUME_INTERVAL, null);
+        volumeBound = true;
+      }
       if (k !== lastKind) {
         lastKind = k;
         if (program !== lastProgram) { lastProgram = program; gl.useProgram(program.program); }
@@ -174,6 +192,7 @@ function finishParticleProgram(p: GlPrograms, s: StartedProgram): GlParticleProg
     const at = gl.getUniformLocation(program, name);
     if (at !== null) gl.uniform1i(at, unit);
   }
+  p.volumeGlass?.bindGlVolumeGlass(gl, program, p.volumeDivisor);
   const firstInstance = gl.getUniformLocation(program, 'firstInstance') ?? fail(`${s.label}: the program has no firstInstance uniform`);
   return { program, firstInstance };
 }

@@ -19,7 +19,7 @@ The package has no dependencies and no install scripts. It ships compiled ES mod
 | Command | Writes to `package.json` | Behavior |
 | --- | --- | --- |
 | `npm install zorzajs` | `"^<latest>"` | Tracks compatible releases. Before 1.0, a new minor release needs an explicit upgrade. |
-| `npm install --save-exact zorzajs@0.6.0` | `"0.6.0"` | Pins an exact version; `npm update` leaves it alone. |
+| `npm install --save-exact zorzajs@0.7.0` | `"0.7.0"` | Pins 0.7.0 once it is published on npm. `npm update` leaves the pin in place. |
 | `npm install zorzajs@latest` | `"^<latest>"` | Moves to the latest release. |
 | `npm install zorzajs@next` | `"^<prerelease>"` | Installs the pre-release published to `next`, when available. |
 
@@ -36,6 +36,7 @@ The package has no dependencies and no install scripts. It ships compiled ES mod
 | `zorzajs/physics2d` | `World2D`, circles and convex polygons, contacts, sensors, queries and snapshots. [2D physics](../reference/api/physics2d.md) | No |
 | `zorzajs/asset` | Streaming and buffer `.bin` pack reader alone | No |
 | `zorzajs/geometry` | Primitives (`box`, `sphere`, ...), curves, `createModel`, `buildMesh`, `buildMeshes` | No |
+| `zorzajs/gi` | CPU diffuse-light producer for world-space irradiance grids. [Diffuse GI](../guides/global-illumination.md) | No |
 | `zorzajs/core` | Allocation-free math (`vec2`, `vec3`, `vec4`, `quat`, `mat4`, `mat34`, `aabb`, `ray`, `color`, `scalar`) and `EngineError` | No |
 
 ```ts
@@ -54,7 +55,15 @@ Internal paths (`zorzajs/src/...`) aren't exported.
 
 The npm package passes strict mode, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, `isolatedModules`, and `"skipLibCheck": false` under both `"bundler"` and `"nodenext"` module resolution. Projects that use only `zorzajs/core`, `zorzajs/physics` or `zorzajs/physics2d` can type-check with `"lib": ["ES2023"]` for Node servers and tests.
 
-Vite and other bundlers work with their default settings. For a game hosted in a portal's sandboxed iframe, build with a relative base (Vite `base: './'`). See [Restrictive embeds](../guides/restrictive-embeds.md). On the release Mac, the installed-package check with Vite 8.4.0 measured what a page importing `createEngine` downloads at start: 116.7 kB with brotli on WebGPU and 98.6 kB on WebGL 2 (a page loads only its own backend, and features such as hooks, scene edits and picking load on first use). All of `createEngine`'s files together, every optional feature included, are 301.5 kB with gzip; `createEngine2D` is 17.4 kB, and `createOrbit`, `EngineError` and `vec3` 0.9 kB. Each entry also imports in plain Node. Pure modules such as `zorzajs/physics`, `zorzajs/physics2d`, `zorzajs/core`, `zorzajs/geometry` and `zorzajs/asset` run directly on servers and in tests.
+Vite and other bundlers work with their default settings. For a game hosted in a portal's sandboxed iframe, build with a relative base (Vite `base: './'`). See [Restrictive embeds](../guides/restrictive-embeds.md).
+
+The installed-package check with Vite 8.4.0 measured [startup downloads for 0.7.0](../development/status-0.7.0.md#startup-downloads). With Brotli compression a page using `createEngine` downloaded 115.7 kB on WebGPU and 90.7 kB on WebGL 2. A page using `createEngine2D` downloaded 20.0 kB and 17.6 kB respectively. These figures assume the requested backend starts successfully. Automatic fallback can load both backends. Features such as hooks, scene edits and picking load on first use.
+
+Including optional features, the gzip totals were 347.3 kB for `createEngine` and 65.1 kB for `createEngine2D`. The app importing only `createOrbit`, `EngineError` and `vec3` used 0.9 kB. Each entry also imports in plain Node. Pure modules such as `zorzajs/physics`, `zorzajs/physics2d`, `zorzajs/core`, `zorzajs/geometry` and `zorzajs/asset` run directly on servers and in tests.
+
+## Error messages
+
+Installed packages report a short error code, any values and a link to the matching version's message. Look up a code in the [error reference](../reference/errors.md).
 
 ## Packing glTF assets
 
@@ -67,7 +76,7 @@ npx zorzajs inspect public/level.bin
 
 Run `npx zorzajs audio --help` for sprite, library manifest, dialogue envelope, and loudness tools. Sprite, envelope, and loudness commands require `ffmpeg` on `PATH`. See [Audio tools](../reference/tools.md#audio-tools) for flags and the `FFMPEG` override.
 
-The installed commands are tested on Node 20.12.0, 22.0.0, and 26.13.0. Node 20.12.0 is the first 20.x release that can inspect a pack with compressed sections.
+The installed commands are tested on Node 20.12.0, 22.0.0, and 26.13.0. Node 20.12.0 is the first 20.x release that can inspect a pack with compressed sections. Importing a Zstandard-supercompressed KTX2 texture variant requires a Node release with Zstandard support. On other releases, export the KTX2 levels whole or with zlib supercompression.
 
 Use Node 24+ to run `node tools/pack.ts level.glb --out public/level.bin` or the audio tools in a source checkout. When using the packer from a checkout, use the tag that matches the installed engine.
 

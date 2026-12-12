@@ -54,7 +54,7 @@ import type {
   TextureDesc,
   TextureUsage,
   VertexAttributeDesc,
-} from '../render/content-types.ts';
+} from '../scene-contract/content-types.ts';
 
 export { PackError } from './pack-format.ts';
 
@@ -105,6 +105,25 @@ async function decodeSection(s: TocSection, stored: Uint8Array, verify: boolean)
   return inflate(stored, s.rawLength, `section '${s.name}'`);
 }
 
+/** Restore adjacent-slice R8 differences, reusing the input only when the caller owns it. */
+function restoreDensity(source: Uint8Array, slice: number, owned: boolean): Uint8Array {
+  const density = owned ? source : new Uint8Array(source.length);
+  if (!owned) density.set(source.subarray(0, slice));
+  if (slice % 4 === 0 && source.byteOffset % 4 === 0 && source.length % 4 === 0) {
+    const words = new Uint32Array(density.buffer, density.byteOffset, density.length / 4);
+    const deltas = owned ? words : new Uint32Array(source.buffer, source.byteOffset, words.length);
+    const step = slice / 4, low = 0x7f7f7f7f, high = 0x80808080;
+    for (let i = step; i < words.length; i++) {
+      const delta = deltas[i], previous = words[i - step];
+      // The low seven bits can only carry into their own byte's high bit.
+      words[i] = ((delta & low) + (previous & low)) ^ ((delta ^ previous) & high);
+    }
+  } else {
+    for (let i = slice; i < density.length; i++) density[i] = source[i] + density[i - slice];
+  }
+  return density;
+}
+
 interface Deferred<T> {
   promise: Promise<T>;
   resolve: (v: T) => void;
@@ -146,7 +165,7 @@ export async function openPack(buffer: ArrayBuffer | Uint8Array, options: OpenPa
   assertLittleEndian();
   let bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   // Sections are 8-aligned in the file; keep that true in memory for typed-array views.
-  if (bytes.byteOffset % 8 !== 0) bytes = bytes.slice();
+  if (bytes.byteOffset % 8 !== 0) bytes = Uint8Array.from(bytes);
   const header = decodePackHeader(bytes);
   if (bytes.length < tocEndOf(header)) {
     throw new PackError(`pack: file is ${bytes.length} bytes but its TOC ends at ${tocEndOf(header)} (truncated)`);
@@ -161,7 +180,14 @@ export async function openPack(buffer: ArrayBuffer | Uint8Array, options: OpenPa
     const s = toc.sections[i];
     return decodeSection(s, bytes.subarray(s.offset, s.offset + s.length), verify);
   };
-  return new Pack(header, toc, load, () => {}, Promise.resolve(), verify);
+  // A predicted section is always compressed. In buffer mode this decode owns
+  // its inflated allocation, so it can reverse the predictor without a copy.
+  return new Pack(header, toc, load, () => {}, Promise.resolve(), verify,
+    async (index, slice) => {
+      const owned = toc.sections[index].codec === 'deflate-raw';
+      const data = await load(index);
+      return restoreDensity(data, slice, owned);
+    });
 }
 
 /**
@@ -590,6 +616,12 @@ function f32View(bytes: Uint8Array, byteOffset: number, count: number): Float32A
   return new Float32Array(bytes.buffer, bytes.byteOffset + byteOffset, count);
 }
 
+/** @experimental */
+export interface PackedVolumeDensity {
+  readonly size: { width: number; height: number; depth: number };
+  readonly density: Uint8Array;
+}
+
 export class Pack {
   readonly header: PackHeader;
   readonly toc: PackToc;
@@ -601,6 +633,7 @@ export class Pack {
   readonly verify: boolean;
   private readonly load: (index: number) => Promise<Uint8Array>;
   private readonly drop: (index: number) => void;
+  private readonly loadPredictedVolume?: (index: number, slice: number) => Promise<Uint8Array>;
 
   constructor(
     header: PackHeader,
@@ -609,12 +642,14 @@ export class Pack {
     drop: (index: number) => void,
     done: Promise<void>,
     verify: boolean,
+    loadPredictedVolume?: (index: number, slice: number) => Promise<Uint8Array>,
   ) {
     this.header = header;
     this.toc = toc;
     this.byteLength = packFileLength(header, toc);
     this.load = load;
     this.drop = drop;
+    this.loadPredictedVolume = loadPredictedVolume;
     this.done = done;
     this.verify = verify;
   }
@@ -640,6 +675,25 @@ export class Pack {
     const i = this.toc.meshes.findIndex((m) => m.name === name);
     if (i < 0) throw new PackError(`pack: no mesh '${name}'`);
     return i;
+  }
+
+  /**
+   * Load a named grid as the size and R8 bytes accepted by SceneOptions.volumes.
+   * @experimental Volumetric media are unqualified in 0.7.0.
+   */
+  async volume(name: string): Promise<PackedVolumeDensity> {
+    const v = this.toc.volumes?.find((entry) => entry.name === name);
+    if (v === undefined) throw new PackError(`pack: no volume '${name}'`);
+    let density: Uint8Array;
+    if (v.predictor === 'z-delta') {
+      const slice = v.width * v.height;
+      // Streaming holds a shared decoded copy for section(); preserve its predicted bytes.
+      density = this.loadPredictedVolume ? await this.loadPredictedVolume(v.section, slice)
+        : restoreDensity(await this.section(v.section), slice, false);
+    } else {
+      density = await this.section(v.section);
+    }
+    return { size: { width: v.width, height: v.height, depth: v.depth }, density };
   }
 
   /**
@@ -1264,3 +1318,4 @@ export function placeModel(
     .filter((i) => content.meshes[i].layout === 'static')
     .map((mesh) => ({ mesh, position, rotation, scale }));
 }
+export type { PackHeader, PackToc, ReducedClipFields, TocModelNode, TocTexture, TocTextureVariant } from './pack-format.ts';

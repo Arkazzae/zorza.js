@@ -73,9 +73,9 @@ function cleanLaunches(runs: readonly GateRun[], phase: GatePhase): Map<number, 
 }
 
 export function collectPairedRatios(
-  group: GateGroup, comparison: string, phase: GatePhase, read: ReadMeasurement, repetitions: GateRepetitions | 1,
+  group: GateGroup, comparison: string, phase: GatePhase, read: ReadMeasurement, repetitions: GateRepetitions | 1, baseline = 'zorza',
 ): number[] {
-  const zorza = cleanLaunches(group.rows.get('zorza') ?? [], phase);
+  const zorza = cleanLaunches(group.rows.get(baseline) ?? [], phase);
   const other = cleanLaunches(group.rows.get(comparison) ?? [], phase);
   const ratios: number[] = [];
   for (let rep = 0; rep < repetitions; rep++) {
@@ -165,12 +165,14 @@ export interface GateCell extends PairedVerdict {
   margin: number | null;
   floor: boolean;
   passed: boolean;
+  aaReplay?: { verdict: PairedVerdict; valid: boolean; original: GateVerdict };
   rerun?: { cause: 'dirty launch' | 'A/A failure'; source: string; original: GateVerdict };
 }
 
 export interface GateMargins {
   version: 1;
   calibrationRun: string;
+  aaProtocol?: 'independent-cd' | 'shared-a';
   validated: boolean;
   margins: { scene: string; metric: string; margin: number }[];
 }
@@ -186,7 +188,7 @@ export interface GateReport {
 export type SelectMetrics = (group: GateGroup, comparison: string) => readonly GateMetric[];
 // zorza-webgl2 is Zorza on forced WebGL 2, not a competitor: the WebGPU gate leaves it out (its own comparison is
 // against the parity-passing WebGL rows, plan-0.6.0's release checks).
-const CONTROL_ENGINES = new Set(['null', 'zorza', 'zorza-aa1', 'zorza-aa2', 'zorza-webgl2']);
+const CONTROL_ENGINES = new Set(['null', 'zorza', 'zorza-aa1', 'zorza-aa2', 'zorza-aa3', 'zorza-webgl2']);
 
 export function metricsFor(group: GateGroup, comparison: string): readonly GateMetric[] {
   if (group.scene === 'load' || group.scene.startsWith('load:')) return [LOAD_METRIC];
@@ -283,6 +285,7 @@ export function calibrateGateMargins(runs: readonly GateRun[], calibrationRun: s
   report: GateReport; margins: GateMargins;
 } {
   const groups = groupGateRuns(runs);
+  const usesIndependentControls = groups.some(group => group.rows.has('zorza-aa3'));
   const required = new Map<string, { scene: string; metric: string; ratios: number[] }>();
   const fixed = new Map<string, GateMargins['margins'][number]>();
   const controls: { group: GateGroup; metric: GateMetric }[] = [];
@@ -310,14 +313,21 @@ export function calibrateGateMargins(runs: readonly GateRun[], calibrationRun: s
     fixed.set(key, { scene, metric, margin });
   }
   const cells = controls.map(({ group, metric }) => {
-    const cell = judgeCell(group, 'zorza-aa2', metric, fixed.get(marginKey(group.scene, metric.id))?.margin ?? null, 5);
-    return { ...cell, passed: metric.phase === 'bundle' ? cell.medianRatio === 1 : cell.verdict === 'tie' };
+    const margin = fixed.get(marginKey(group.scene, metric.id))?.margin ?? null;
+    const cell = judgeCell(group, 'zorza-aa2', metric, margin, 5);
+    if (!usesIndependentControls) {
+      return { ...cell, passed: metric.phase === 'bundle' ? cell.medianRatio === 1 : cell.verdict === 'tie' };
+    }
+    const ratios = collectPairedRatios(group, 'zorza-aa3', metric.phase, metric.read, metric.phase === 'bundle' ? 1 : 5, 'zorza-aa2');
+    const verdict = metric.phase === 'bundle' ? judgeBundle(ratios, margin) : judgePairedRatios(ratios, margin, 5);
+    return { ...cell, ...verdict, engine: 'zorza-aa3',
+      passed: metric.phase === 'bundle' ? verdict.medianRatio === 1 : validatedControlMargin(margin, verdict) !== null };
   });
   const total = cells.length, ties = cells.filter(cell => cell.passed).length;
   const validation = { ties, total, tieRate: total === 0 ? 0 : ties / total };
   incomplete ||= total === 0 || cells.some(cell => cell.verdict === 'incomplete');
   const validated = !incomplete && validation.tieRate >= 0.95 && cells.every(cell => cell.scene !== 'bundle' || cell.passed);
-  const margins: GateMargins = { version: 1, calibrationRun, validated, margins: [...fixed.values()] };
+  const margins: GateMargins = { version: 1, calibrationRun, aaProtocol: usesIndependentControls ? 'independent-cd' : 'shared-a', validated, margins: [...fixed.values()] };
   return { margins, report: { mode: 'calibrate', status: incomplete ? 'incomplete' : margins.validated ? 'pass' : 'fail', cells, validation } };
 }
 
@@ -333,14 +343,35 @@ function causeForRerun(group: GateGroup, engine: string, metric: GateMetric, fir
   return control.verdict === 'win' || control.verdict === 'loss' ? 'A/A failure' : null;
 }
 
+function launchConfiguration(run: GateRun, phase: GatePhase): string | null {
+  const { engineHash: hash, chrome } = run;
+  if (!hash || hash === '?' || hash.startsWith('unknown')) return null;
+  if (phase === 'bundle') return hash;
+  if (!chrome?.version || !chrome.flags) return null;
+  return JSON.stringify([hash, chrome.version, chrome.flags, chrome.cpuList ?? null]);
+}
+
+function withReplay(group: GateGroup, metric: GateMetric, cell: GateCell): GateCell {
+  const phase = metric.phase;
+  const baseline = [...cleanLaunches(group.rows.get('zorza') ?? [], phase).values()];
+  const control = [...cleanLaunches(group.rows.get('zorza-aa2') ?? [], phase).values()];
+  const configurations = [...baseline, ...control].map(run => run === null ? null : launchConfiguration(run, phase));
+  const identical = configurations.length > 0 && configurations[0] !== null &&
+    configurations.every(config => config === configurations[0]);
+  const ratios = collectPairedRatios(group, 'zorza-aa2', phase, metric.read, phase === 'bundle' ? 1 : 9);
+  const replay = phase === 'bundle' ? judgeBundle(ratios, cell.margin) : judgePairedRatios(ratios, cell.margin, 9);
+  const valid = identical && (phase === 'bundle' ? replay.medianRatio === 1 : validatedControlMargin(cell.margin, replay) !== null);
+  const aaReplay = { verdict: replay, valid, original: cell.verdict };
+  return valid ? { ...cell, aaReplay } : { ...cell, verdict: 'incomplete', passed: false, aaReplay };
+}
+
 function sameConfiguration(original: GateGroup, rerun: GateGroup, engine: string, phase: GatePhase): boolean {
   const configurationIds = (group: GateGroup, id: string): Set<string> => {
     const configurations = new Set<string>();
     for (const run of group.rows.get(id) ?? []) {
       if (!run.ok || phaseOf(run) !== phase) continue;
-      const { engineHash: hash, chrome } = run;
-      if (!hash || hash === '?' || hash.startsWith('unknown') || !chrome?.version || !chrome.flags) continue;
-      configurations.add(JSON.stringify([hash, chrome.version, chrome.flags, chrome.cpuList ?? null]));
+      const config = launchConfiguration(run, phase);
+      if (config !== null) configurations.add(config);
     }
     return configurations;
   };
@@ -353,7 +384,7 @@ function sameConfiguration(original: GateGroup, rerun: GateGroup, engine: string
 
 export function evaluatePerformanceGate(
   runs: readonly GateRun[], margins: GateMargins, repetitions: GateRepetitions, mode: 'dev' | 'release', selectMetrics: SelectMetrics = metricsFor,
-  reruns: readonly GateRun[] = [],
+  reruns: readonly GateRun[] = [], requireReplay = false,
 ): GateReport {
   const byKey = new Map(margins.validated ? margins.margins.map(row => [marginKey(row.scene, row.metric), row.margin]) : []);
   const rerunGroups = mode === 'release' && repetitions === 9 ? groupGateRuns(reruns) : [];
@@ -370,10 +401,13 @@ export function evaluatePerformanceGate(
       const repeatFloor = repeat && tiesAtFloor(readFloorSamples(repeat, 'null', 9), readFloorSamples(repeat, 'zorza', 9), readFloorSamples(repeat, engine, 9), 9);
       for (const metric of selectMetrics(group, engine)) {
         const margin = byKey.get(marginKey(group.scene, metric.id)) ?? null;
-        const first = judgeCell(group, engine, metric, margin, repetitions, floor);
-        const cause = metric.phase !== 'bundle' && !first.passed && repeat && causeForRerun(group, engine, metric, first);
+        const judged = judgeCell(group, engine, metric, margin, repetitions, floor);
+        const first = requireReplay ? withReplay(group, metric, judged) : judged;
+        const cause = metric.phase !== 'bundle' && !first.passed && repeat &&
+          (causeForRerun(group, engine, metric, judged) ?? (first.aaReplay && !first.aaReplay.valid ? 'A/A failure' : null));
         if (cause && repeat && sameConfiguration(group, repeat, engine, metric.phase)) {
-          const second = judgeCell(repeat, engine, metric, margin, 9, repeatFloor === true);
+          const replacement = judgeCell(repeat, engine, metric, margin, 9, repeatFloor === true);
+          const second = requireReplay ? withReplay(repeat, metric, replacement) : replacement;
           if (second.verdict !== 'incomplete') {
             cells.push({ ...second, rerun: { cause, source: repeat.source, original: first.verdict } });
             continue;
@@ -388,7 +422,7 @@ export function evaluatePerformanceGate(
 }
 
 export function evaluateReleaseGate(runs: readonly GateRun[], margins: GateMargins, platform: 'linux' | 'darwin', reruns: readonly GateRun[] = []): GateReport {
-  const report = evaluatePerformanceGate(runs, margins, 9, 'release', releaseMetrics(platform, 9), reruns);
+  const report = evaluatePerformanceGate(runs, margins, 9, 'release', releaseMetrics(platform, 9), reruns, platform === 'darwin');
   report.missing = releaseCoverage(runs, platform);
   if (report.missing.length) report.status = 'incomplete';
   return report;
@@ -442,6 +476,13 @@ export function judgePairedRatios(ratios: readonly number[], margin: number | nu
     verdict, pairs, higher, lower, medianRatio: Number.isFinite(middle) ? middle : 'Infinity',
     winP: signProbability(higher, repetitions), lossP: signProbability(lower, repetitions),
   };
+}
+
+/** A validation control must tie and its median must lie within the calibrated band. */
+export function validatedControlMargin(calibrated: number | null, replay: PairedVerdict): number | null {
+  const centre = Number(replay.medianRatio);
+  return calibrated !== null && replay.verdict === 'tie'
+    && centre >= 1 / (1 + calibrated) && centre <= 1 + calibrated ? calibrated : null;
 }
 
 /** A build artifact has one exact size per compressor and no sampling noise. */

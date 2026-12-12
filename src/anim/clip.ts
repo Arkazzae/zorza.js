@@ -96,8 +96,8 @@ export interface AnimClip {
   readonly scratch: Float64Array;
   /**
    * Morph weights (sampled clips of skeletons with weights; Skeleton.weightCount): the rest weights with every
-   * constant weights channel folded in, and the animated weights channels, kept apart from the joint channels
-   * so that a clip without them samples exactly as before. A channel drives wCount consecutive weights from
+   * constant weights channel folded in, and the animated weights channels. Weights and joint transforms use separate
+   * channels. A weight channel drives wCount consecutive weights from
    * wWeight, with wCount values per key (×3 for cubicspline) from data[wFirst], on time track wTrack.
    */
   readonly baseW: Float32Array;

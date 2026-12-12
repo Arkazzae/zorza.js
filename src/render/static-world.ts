@@ -113,8 +113,7 @@ interface Item {
  * Where a variant's draws go inside a chunk: its number, except that a fog word (materials.ts FEATURE_FOG) sorts where
  * the same word without fog would. Variant numbers of words above bit 11 follow the order scene builds met them, not
  * the word, so a scene with fog would otherwise draw its statics in another order than the same scene without fog,
- * with other overdraw: on the viewer's `stress` at 3840×2160 that cost 0.2–0.4 ms of 4.3, as much as the fog
- * (ARCHITECTURE §17). A scene without fog sorts by the variant number, as it always did, and so does a fog word with
+ * with different early-depth rejection (ARCHITECTURE §17). A scene without fog sorts by the variant number, as does a fog word with
  * other bits above bit 11 (morph targets, a stretch or mirror twin row), whose word without fog is numbered by build
  * order too.
  */

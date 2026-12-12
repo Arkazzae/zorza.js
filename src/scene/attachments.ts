@@ -43,8 +43,7 @@
 
 import { fail } from '../core/assert.ts';
 import { readTransformRotation, type InstanceTransform } from './instance-transform.ts';
-import { despawnDynamic, liveSlot, markDirty, setSlotRatios, type DynamicSet } from '../render/dynamic-draws.ts';
-import { STRETCH_FLOATS, TRANSFORM_FLOATS } from '../render/instance-layout.ts';
+import { despawnDynamic, liveSlot, markDirty, setSlotRatios, STRETCH_FLOATS, TRANSFORM_FLOATS, type DynamicSet } from '../render/dynamic-draws.ts';
 
 /** Ratios of a parent without a per-axis scale. */
 const ONE_RATIOS = new Float64Array([1, 1, 1, 0]);

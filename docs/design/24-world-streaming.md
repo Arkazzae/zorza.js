@@ -1,6 +1,6 @@
 # RFC 24: World streaming (`src/scene/streaming.ts`, `src/scene/stream-edits.ts`)
 
-Plan row ["World streaming"](../development/plan-0.6.0.md) and milestone 9. A game describes regions of its world, each with detail levels it can load. Each frame the streamer decides which level each region should draw and loads it, within budgets. Each new level is swapped in between frames, so a region never shows a gap or two levels at once. Three pieces:
+Plan row ["World streaming"](../archive/plan-0.6.0.md) and milestone 9. A game describes regions of its world, each with detail levels it can load. Each frame the streamer decides which level each region should draw and loads it, within budgets. Each new level is swapped in between frames, so a region never shows a gap or two levels at once. Three pieces:
 
 | Piece | Where | State |
 | --- | --- | --- |
@@ -73,11 +73,10 @@ RFC 22 could instead pipeline the queue, preparing the next edit while the previ
 
 ## Pack levels
 
-`packLevel(pack, placements)` loads the models of `placements` through `content()`, places their static meshes as `placeModel` does, and keys every texture as described above. With row 46's loading of variants it passes through `content()`'s `compression` and `editable` options, so a level loads the block-compressed variants the device samples. Skinned meshes are not placed; the game spawns them itself.
+`packLevel(pack, placements)` loads the models of `placements` through `content()`, places their static meshes as `placeModel` does, and keys every texture as described above. With row 46's loading of variants it passes through `content()`'s `compression` and `editable` options, so a level loads the block-compressed variants the device samples. Skinned meshes are not placed; the game spawns them itself. A model with selected nodes (plan row 47) is one of them: the game spawns its placement in `onShown`, with an `AnimInstance`, and despawns it and removes the instance in `beforeRelease`, so an eviction leaves that placement's node handles reading nothing (`nodeWorldPose` false) and a return makes a new placement. `test/scene/stream-nodes.test.ts` and `examples/stream-nodes-check` check it on both backends.
 
 ## Open items
 
 - **Upload bytes.** Report the bytes each edit's prepare actually wrote (`EditReport.uploadBytes`, promised by the backend) next to the target's estimate (`uploadBytes`). Budget on the measured figure when it is available.
 - **Fixtures on hardware.** The outdoor grid runs on WebGPU (`examples/stream-check`, measured in `docs/development/gpu-testing.md`). The camera flies across a 6 × 6 grid of packed tiles, back and away. The check covers every frame and keeps the BC7 border texture every tile shares once. It records peak memory, the largest upload, the p99 frame interval and the resident counts on the way out and back, and the scene returns to its build once the camera leaves. Still to run:
-  - the node handles of row 47 through an eviction, once a streamed level carries selected nodes.
   With `levels=2` the grid check swaps every tile between a fine and a coarse level by distance, and checks coverage through every swap and the shared border's index and texture object through every eviction. It runs on WebGL 2 too (`backend=webgl2`), where the scene keeps the capacity its vertex, index and table buffers grew to: the check then holds the bytes after a second round to those after the first. The rooms check (`examples/rooms-check`) walks a corridor of two-level rooms on both backends: it delays the fine levels, cancels one on turning back, fails one load and has it tried again, and teleports out during loads whose late results it drops, with a door texture shared across every room boundary.

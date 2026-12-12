@@ -15,18 +15,18 @@
 // A failed edit (its prepare rejected, its replay found a dependency gone, or a release was taken up) keeps its
 // reservations: `commit` again retries it with the same indices, `abort` gives them up for good. `abort` also cancels
 // a committed edit until it publishes (a request streaming no longer wants): its commit rejects, a prepared edit is
-// discarded at once and a prepare still running when it settles, and the queue moves on. Destroying the scene fails
-// its queued edits the same way.
+// discarded at once. A running prepare stops at its next checkpoint, and the queue moves on. Destroying the scene
+// fails its queued edits the same way.
 
 import { EngineError, fail } from '../core/assert.ts';
-import type { MaterialDesc, MeshDesc, TextureDesc } from '../render/content-types.ts';
+import type { MaterialDesc, MeshDesc, TextureDesc } from '../scene-contract/content-types.ts';
 import {
   addMaterials, addMeshes, addStatics, addTextures, captureTextureWrite, checkGroup, checkWriteTarget, claim, cloneLedger, release,
   releaseGroup, removeStatics, replaceMesh, replaceTexture, SCENE_OWNER, updateMesh,
   type EditDescChecks, type EditKind, type EditLedger, type LedgerContext, type LiveCounts, type TextureRegion, type TextureSourceLayout,
 } from './edit-ledger.ts';
-import { meshAttributes } from './edit-plan.ts';
-import type { EditIndices, EditMeshUpdate, EditPlan, EditReplace, EditStaticDesc, EditTextureWrite } from './edit-plan.ts';
+import { meshAttributes } from '../scene-contract/edit-plan.ts';
+import type { EditIndices, EditMeshUpdate, EditPlan, EditReplace, EditStaticDesc, EditTextureWrite } from '../scene-contract/edit-plan.ts';
 
 /** How the renderer backend applies a plan to its scene (RenderBackend's prepareEdit, publishEdit, discardEdit). */
 export interface EditApplier<P = unknown> {
@@ -38,6 +38,8 @@ export interface EditApplier<P = unknown> {
   discard(prepared: P): void;
   /** The bytes a prepared edit wrote to the GPU (EditReport.uploadBytes); 0 when left out. */
   uploadBytes?(prepared: P): number;
+  /** The slices its prepare ran in and the longest (EditReport.slices, longestSliceMs); one slice of 0 ms when left out. */
+  slices?(prepared: P): { readonly count: number; readonly longestMs: number };
 }
 
 /**
@@ -56,6 +58,14 @@ export interface EditReport {
   readonly retained: EditIndices;
   /** Bytes the backend's prepare wrote to the GPU for this edit: buffers, texture levels, region texels. */
   readonly uploadBytes: number;
+  /**
+   * The slices of CommitOptions.budgetMs the prepare's CPU work ran in, a frame able to run between two of them, and
+   * the longest slice in ms: a unit of work (a chunk planned and recorded) is never cut, so one past the budget shows here.
+   * Timing starts once the prepare has loaded what the edit adds (textures decoded and uploaded, pipelines compiled,
+   * materials and added meshes written): that load awaits the GPU and is neither sliced nor counted.
+   */
+  readonly slices: number;
+  readonly longestSliceMs: number;
 }
 
 export type EditState = 'open' | 'queued' | 'preparing' | 'ready' | 'published' | 'failed' | 'aborted';
@@ -198,7 +208,10 @@ export function publishEdits(q: EditQueue): void {
   }
   ed.published = r.next!;
   ed.revision = plan.revision;
-  const resolve = r.resolve!, report: EditReport = { ...r.report!, uploadBytes: ed.applier.uploadBytes?.(prepared) ?? 0 };
+  const sliced = ed.applier.slices?.(prepared);
+  const resolve = r.resolve!, report: EditReport = {
+    ...r.report!, uploadBytes: ed.applier.uploadBytes?.(prepared) ?? 0, slices: sliced?.count ?? 1, longestSliceMs: sliced?.longestMs ?? 0,
+  };
   r.state = 'published';
   r.ops.length = 0;
   r.plan = null; r.next = null; r.prepared = undefined; r.resolve = null; r.reject = null; r.report = null;
@@ -516,6 +529,7 @@ function abort(r: EditRecord): void {
   unreserve(ed, r);
   ed.aborted.push({ id: r.id, base: r.base, end: r.end! });
   r.state = 'aborted';
+  r.plan?.cancellation.abort();
   r.ops.length = 0;
   r.grown.clear();
   r.plan = null; r.next = null; r.report = null; r.prepared = undefined; r.resolve = null; r.reject = null;
@@ -581,6 +595,7 @@ function plan(ed: EditorState, r: EditRecord): void {
     [...map].filter(([i]) => !isReleased(kind, i)).sort((a, b) => a[0] - b[0]).map(([index, desc]) => ({ index, desc }));
   const released: EditIndices = { meshes: sorted(acc.released.meshes), textures: sorted(acc.released.textures), materials: sorted(acc.released.materials) };
   r.plan = {
+    cancellation: new AbortController(),
     revision: ed.revision + 1,
     budgetMs: r.budgetMs,
     addMeshes: { first: r.base.mesh, descs: acc.meshes },
@@ -597,8 +612,8 @@ function plan(ed: EditorState, r: EditRecord): void {
   r.next = next;
   r.report = {
     revision: ed.revision + 1,
-    // Known once the edit is prepared; publishEdits fills it in.
-    uploadBytes: 0,
+    // Known once the edit is prepared; publishEdits fills them in.
+    uploadBytes: 0, slices: 1, longestSliceMs: 0,
     removedStatics: acc.removedStatics.size,
     released,
     retained: {
@@ -782,7 +797,8 @@ function destroyEditor(ed: EditorState): void {
   if (head !== null && head.editor === ed) {
     q.head = null;
     const ready = head.state === 'ready', prepared = head.prepared;
-    // A prepare still running is discarded when it settles (start()).
+    // The running prepare stops at its next checkpoint and cleans up its own resources.
+    head.plan?.cancellation.abort();
     failEdit(head, gone(head));
     schedule(q);
     if (ready) ed.applier.discard(prepared);

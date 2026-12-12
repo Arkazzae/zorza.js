@@ -5,15 +5,15 @@
 // for what they miss, typically thin bodies that rotate fast: after the step,
 // each such body is swept from its start pose to its end pose against static
 // and kinematic geometry by conservative advancement on GJK distances
-// (motion bound |Δp| + Δθ·reach). If it would have hit something it is put
+// (closing speed bound along the separating normal). If it would have hit something it is put
 // back at the time of impact, keeping its velocity, and the next step's
 // speculative contact resolves the collision.
 
 import { Convex, support } from './convex.ts';
 import { gjk, GjkResult } from './gjk.ts';
-import { acos, quatNormalize, quatToMat3 } from './math.ts';
+import { acos, clamp, quatNormalize, quatToMat3 } from './math.ts';
 import { collectTriangles, triangleWorld } from './mesh-collide.ts';
-import { SHAPE_HEIGHTFIELD, SHAPE_MESH, SHAPE_PLANE } from './shapes.ts';
+import { SHAPE_BOX, SHAPE_HEIGHTFIELD, SHAPE_MESH, SHAPE_PLANE } from './shapes.ts';
 import { BF_AWAKE, BF_CCD, BODY_DYNAMIC, BODY_KINEMATIC, CF_SENSOR } from './store.ts';
 import type { World } from './world.ts';
 
@@ -22,6 +22,7 @@ const tris = new Int32Array(2048);
 const triV = new Float64Array(9);
 const moving = new Convex();
 const other = new Convex();
+const point = new Convex();
 const gr = new GjkResult();
 const seed = new Float64Array(3);
 const q = new Float64Array(4);
@@ -29,8 +30,8 @@ const wq = new Float64Array(4);
 const m9 = new Float64Array(9);
 const wp = new Float64Array(3);
 const sweptBox = new Float64Array(6);
-/** [current best fraction, |Δp|, Δθ, target gap, collider reach] */
-const S = new Float64Array(5);
+/** [current best fraction, |Δp|, maximum angular speed, target gap, collider reach, Δpx, Δpy, Δpz] */
+const S = new Float64Array(8);
 
 /** Collider c of body b at fraction t of the step's motion, into `moving`. */
 function poseAt(w: World, b: number, c: number, t: number): void {
@@ -62,15 +63,32 @@ function poseAt(w: World, b: number, c: number, t: number): void {
   moving.setTransform(wp, 0, m9, 0);
 }
 
+/** Whether the body moves inward along the direction from the shape origin to the box core. */
+function approachesBoxCore(): boolean {
+  const m = other.m;
+  // The GJK seed points from the moving origin to the box origin.
+  const x = -seed[0], y = -seed[1], z = -seed[2];
+  const px = m[0] * x + m[3] * y + m[6] * z;
+  const py = m[1] * x + m[4] * y + m[7] * z;
+  const pz = m[2] * x + m[5] * y + m[8] * z;
+  const nx = clamp(px, -other.hx, other.hx) - px;
+  const ny = clamp(py, -other.hy, other.hy) - py;
+  const nz = clamp(pz, -other.hz, other.hz) - pz;
+  const dx = S[5], dy = S[6], dz = S[7];
+  const approach = nx * (m[0] * dx + m[3] * dy + m[6] * dz)
+    + ny * (m[1] * dx + m[4] * dy + m[7] * dz)
+    + nz * (m[2] * dx + m[5] * dy + m[8] * dz);
+  return approach > S[3] * Math.sqrt(nx * nx + ny * ny + nz * nz);
+}
+
 /**
  * Conservative advancement of collider c (body b) against `other` from 0 to
- * S[0]; returns the first fraction with a gap below the target, or S[0].
+ * S[0]; returns the first blocking fraction, or S[0].
  * S[4] is the largest distance of the collider's surface from the body's centre.
  */
 function advance(w: World, b: number, c: number, plane: boolean): number {
-  const limit = S[0], dp = S[1], dth = S[2], target = S[3], reach = S[4];
-  const bound = dp + dth * reach;
-  if (!(bound > 0)) return limit;
+  const limit = S[0], dp = S[1], rotationBound = S[2] * S[4], target = S[3];
+  if (!(dp + rotationBound > 0)) return limit;
   let t = 0;
   for (let it = 0; it < 32; it++) {
     poseAt(w, b, c, t);
@@ -86,8 +104,33 @@ function advance(w: World, b: number, c: number, plane: boolean): number {
       gjk(moving, other, seed, 0, gr);
       gap = gr.distance - moving.radius - other.radius;
     }
-    if (gap <= target) return t;
-    t += (gap - 0.5 * target) / bound;
+    if (gap <= target) {
+      if (it !== 0) return t;
+      // The solver handles initial contacts. Only rewind when the body still
+      // travels into the surface after the solve by more than the target gap.
+      if (dp <= target) return limit;
+      if (plane) {
+        const n = other.triN;
+        return -(S[5] * n[0] + S[6] * n[1] + S[7] * n[2]) > target ? 0 : limit;
+      }
+      if (gr.distance === 0) {
+        // Overlapping cores have no GJK normal. Find the direction from the
+        // moving shape's origin instead, if it is outside the other core.
+        if (other.type === SHAPE_BOX) return approachesBoxCore() ? 0 : limit;
+        point.p[0] = moving.p[0]; point.p[1] = moving.p[1]; point.p[2] = moving.p[2];
+        gjk(point, other, seed, 0, gr);
+        if (gr.distance === 0) return limit;
+      }
+      const n = gr.n;
+      return S[5] * n[0] + S[6] * n[1] + S[7] * n[2] > target ? 0 : limit;
+    }
+    // A separating plane can only close by the translation along its normal and the maximum
+    // rotational motion. Tangential translation does not reduce this gap.
+    const n = plane ? other.triN : gr.n;
+    const projected = S[5] * n[0] + S[6] * n[1] + S[7] * n[2];
+    const closing = (plane ? -projected : projected) + rotationBound;
+    if (!(closing > 0)) return limit;
+    t += (gap - 0.5 * target) / closing;
     if (t >= limit) return limit;
   }
   return limit;
@@ -104,10 +147,14 @@ export function continuousCollision(w: World): void {
     const dp = Math.sqrt(dx * dx + dy * dy + dz * dz);
     let dot = B.prevRot[r0] * B.rot[r0] + B.prevRot[r0 + 1] * B.rot[r0 + 1] + B.prevRot[r0 + 2] * B.rot[r0 + 2] + B.prevRot[r0 + 3] * B.rot[r0 + 3];
     if (dot < 0) dot = -dot;
-    const dth = 2 * acos(dot > 1 ? 1 : dot);
+    dot = Math.min(1, dot);
+    const dth = 2 * acos(dot);
     // Small motions are covered by the speculative margin.
     if (dp + dth * B.extent[b] < 0.5 * cfg.speculativeDistance) continue;
-    S[0] = 1; S[1] = dp; S[2] = dth; S[3] = 0.25 * cfg.speculativeDistance;
+    // Nlerp rotates fastest at the midpoint. For unit endpoints, the squared chord length
+    // there is (1 + dot) / 2, and the rotation speed is 2 * sqrt(1 - dot²) divided by it.
+    S[0] = 1; S[1] = dp; S[2] = 4 * Math.sqrt((1 - dot) * (1 + dot)) / (1 + dot); S[3] = 0.25 * cfg.speculativeDistance;
+    S[5] = dx; S[6] = dy; S[7] = dz;
     for (let c = B.colliderHead[b]; c >= 0; c = C.next[c]) {
       if (C.flags[c] & CF_SENSOR) continue;
       const shape = w.shapes[C.shape[c]];

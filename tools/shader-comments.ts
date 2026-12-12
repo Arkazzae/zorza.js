@@ -30,7 +30,8 @@ function literalParts(sf: ts.SourceFile): { start: number; end: number }[] {
     ts.forEachChild(n, visit);
   };
   visit(sf);
-  return out;
+  // A nested template lies between outer template parts visited above. Strip in source order.
+  return out.sort((a, b) => a.start - b.start);
 }
 
 /** The comments of `code`'s strings and templates whose line ends inside their part. */

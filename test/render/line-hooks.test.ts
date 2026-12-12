@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import linesWgsl from '../../shaders/lines.wgsl.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
-import { hookGlsl } from '../../src/render/gl/wgsl-glsl.ts';
+import { hookGlsl } from '../../src/gpu/hooks/wgsl-glsl.ts';
 import { checkHookDesc, engineModuleNames, type HookDef, type HookDesc } from '../../src/render/hooks.ts';
 import {
   checkLineHook, composeLineHook, LINE_HOOK_FLOATS, LINE_POINT_ANCHOR, LINE_SEGMENT_A_ANCHOR, LINE_SEGMENT_B_ANCHOR, lineHookBlock,
@@ -16,7 +16,7 @@ import {
 import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
 import { LINE_HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 

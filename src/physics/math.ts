@@ -1,9 +1,8 @@
 // Double-precision math for the physics module. It uses only + − × ÷ and
 // Math.sqrt (plus the exactly specified Math.abs, min, max, floor and round),
 // never Math.sin, cos, atan2, hypot, pow, exp or log: those are not required
-// to round identically across JavaScript engines (ARCHITECTURE §12), and they
-// do not: Node 26 and Chrome 158 return different last bits for about 3 % of
-// the sines and cosines compared. The step uses atan2 and acos below; the
+// to round identically across JavaScript engines (ARCHITECTURE §12).
+// The step uses atan2 and acos below. The
 // set-up helpers that need angles (builders, the character controller, the
 // mesh builder, debug lines) use sin and cos below, so what they hand the
 // world is the same in every engine too.
@@ -17,29 +16,8 @@
 import { PI, HALF_PI } from '../core/math/deterministic-angle.ts';
 export { PI, TWO_PI, HALF_PI, sin, cos, sinCosInto, wrapAngle } from '../core/math/deterministic-angle.ts';
 
-/** Squared length of (x, y, z). */
-export function lenSq(x: number, y: number, z: number): number {
-  return x * x + y * y + z * z;
-}
-
-export function len(x: number, y: number, z: number): number {
-  return Math.sqrt(x * x + y * y + z * z);
-}
-
 export function clamp(x: number, lo: number, hi: number): number {
   return x < lo ? lo : x > hi ? hi : x;
-}
-
-/** out[o..o+3) = normalized (x, y, z); zero input gives (0, 0, 0). Returns the length. */
-export function normalizeInto(out: Float64Array, o: number, x: number, y: number, z: number): number {
-  const l2 = x * x + y * y + z * z;
-  if (l2 > 0) {
-    const l = Math.sqrt(l2), s = 1 / l;
-    out[o] = x * s; out[o + 1] = y * s; out[o + 2] = z * s;
-    return l;
-  }
-  out[o] = 0; out[o + 1] = 0; out[o + 2] = 0;
-  return 0;
 }
 
 /** Row-major rotation matrix from quaternion q at qo, written to m at mo. */

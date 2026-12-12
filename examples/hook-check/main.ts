@@ -1,6 +1,6 @@
 // GPU check of portable hooks (RFC 20 rung 1): each corpus row is a WGSL function `f(x: vec4f) -> vec4f` that runs as
 // WGSL on WebGPU and as the GLSL src/render/gl/wgsl-glsl.ts makes of it on WebGL 2, over the same grid of inputs, and
-// the two results must agree (exactly, or within a row's tolerance where WGSL lets the GPU round). Some rows also say
+// the results must agree where both languages prescribe the same value. Some rows also say
 // what WGSL defines (integer division by zero, a round's tie), checked on both. The inputs include negatives, zeros,
 // ties at .5 and large values. As a GL renderer holds its targets, the GL side keeps the grid bottom-up (rows from the
 // bottom), so screen-space derivatives are compared as a hook sees them; the corpus texture is uploaded top first on
@@ -10,8 +10,8 @@
 //   node tools/build.ts && node tools/shot.ts --page examples/hook-check/index.html --frames 5
 // A failed row sets __zorza.error, so tools/shot.ts exits non-zero.
 
-import { hookGlsl } from '../../src/render/gl/wgsl-glsl.ts';
-import { checkHook } from '../../src/render/wgsl-subset.ts';
+import { hookGlsl } from '../../src/gpu/hooks/wgsl-glsl.ts';
+import { checkHook } from '../../src/gpu/hooks/wgsl-subset.ts';
 
 const harness = { ready: false, error: null as string | null, frame: 0, stats: {} as Record<string, unknown>, backend: 'webgpu+webgl2' };
 Object.assign(globalThis, { __zorza: harness });
@@ -41,6 +41,8 @@ interface Row {
   readonly wgsl: string;
   /** Largest difference allowed, relative to max(1, |value|); 0: equal. */
   readonly tolerance?: number;
+  /** Use a controlled field; validate permitted derivative values per API. */
+  readonly derivative?: 'affine' | 'bilinear';
   /** What WGSL defines, for rows about semantics: the expected output for an input. */
   readonly expect?: (x: number[]) => number[];
 }
@@ -86,7 +88,10 @@ const ROWS: Row[] = [
   },
   { name: 'round takes a tie to even', wgsl: 'fn f(x: vec4f) -> vec4f { return round(x); }', expect: (x) => x.map((v) => (Math.abs(v) > 1e5 ? v : roundEven(v))) },
   { name: 'fma', wgsl: 'fn f(x: vec4f) -> vec4f { return fma(x, params.scale, params.offset); }', tolerance: 1e-6 },
-  { name: 'dpdx, dpdy and fwidth as a hook sees them', wgsl: 'fn f(x: vec4f) -> vec4f { return vec4f(dpdx(x.x), dpdy(x.y), fwidth(x.z), dpdyFine(x.w)); }' },
+  { name: 'dpdx, dpdy, fwidth and dpdyFine on a constant gradient', derivative: 'affine',
+    wgsl: 'fn f(x: vec4f) -> vec4f { return vec4f(dpdx(x.x), dpdy(x.y), fwidth(x.z), dpdyFine(x.w)); }' },
+  { name: 'local derivatives on a varying gradient', derivative: 'bilinear',
+    wgsl: 'fn f(x: vec4f) -> vec4f { return vec4f(dpdx(x.x), dpdy(x.y), fwidth(x.z), dpdyFine(x.w)); }' },
   {
     name: 'vector comparisons are component-wise',
     wgsl: `fn f(x: vec4f) -> vec4f {
@@ -322,6 +327,36 @@ function toHalf(v: number): number {
   return sign | ((e << 10) + Math.round(m / 8192));
 }
 
+// WGSL §17.6 permits fine or coarse for unqualified derivatives. GLSL ES 3.00 §8.13 only exposes
+// local differencing and may use piecewise linear approximations. The affine case checks both signs
+// and magnitudes on both APIs. The bilinear case accepts the neighboring row or column for coarse
+// differences. WGSL's explicit dpdyFine must use the current column.
+function gradientGrid(varying: boolean): Float32Array {
+  const values = new Float32Array(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const varied = varying ? x * y : 0;
+    const i = (y * W + x) * 4;
+    values[i] = 2 * x + varied;
+    values[i + 1] = -32 * y + varied;
+    values[i + 2] = 3 * x - 32 * y + varied;
+    values[i + 3] = 4 * y + varied;
+  }
+  return values;
+}
+
+function derivativeReadings(mode: NonNullable<Row['derivative']>, pixel: number, fineY: boolean): number[][] {
+  if (mode === 'affine') return [[2], [-32], [35], [4]];
+  const x = pixel % W, y = Math.floor(pixel / W);
+  const localColumns = [x - 1, x, x + 1].filter(column => column >= 0 && column < W);
+  const localRows = [y - 1, y, y + 1].filter(row => row >= 0 && row < H);
+  return [
+    localRows.map(row => 2 + row),
+    localColumns.map(column => -32 + column),
+    localRows.flatMap(row => localColumns.map(column => 35 + row - column)),
+    (fineY ? [x] : localColumns).map(column => 4 + column),
+  ];
+}
+
 const close = (a: number, b: number, tol: number): boolean =>
   (Number.isNaN(a) && Number.isNaN(b)) || a === b || Math.abs(a - b) <= tol * Math.max(1, Math.abs(a), Math.abs(b));
 
@@ -335,10 +370,11 @@ async function main(): Promise<void> {
   if (!gl) throw new Error('no WebGL 2');
   if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('no EXT_color_buffer_float');
   gl.getExtension('OES_texture_float_linear');
-  const input = grid();
+  const corpus = grid(), affine = gradientGrid(false), varying = gradientGrid(true);
   const texData = new Float32Array(TEX * TEX * 4).map((_, i) => ((i * 37) % 23) / 22);
   const rows: { name: string; pass: boolean; mismatches: number; worst: string; spec: number }[] = [];
   for (const row of ROWS) {
+    const input = row.derivative === 'affine' ? affine : row.derivative === 'bilinear' ? varying : corpus;
     const before = errors.length;
     const gpu = await runWebGpu(device, row, input, texData, errors);
     const glOut = runWebGl(gl, row, input, texData, errors);
@@ -346,6 +382,16 @@ async function main(): Promise<void> {
     if (glOut !== null && gpu !== null) {
       for (let i = 0; i < W * H; i++) {
         const x = [...input.subarray(i * 4, i * 4 + 4)], a = [...gpu.subarray(i * 4, i * 4 + 4)], b = [...glOut.subarray(i * 4, i * 4 + 4)];
+        if (row.derivative) {
+          const wgsl = derivativeReadings(row.derivative, i, true), glsl = derivativeReadings(row.derivative, i, false);
+          const matches = (out: number[], allowed: number[][]): boolean =>
+            out.every((value, k) => allowed[k].some(candidate => close(value, candidate, 1e-6)));
+          if (!matches(a, wgsl) || !matches(b, glsl)) {
+            spec++;
+            if (worst === '') worst = `pixel ${i} wgsl [${a}] in ${JSON.stringify(wgsl)}, glsl [${b}] in ${JSON.stringify(glsl)}`;
+          }
+          continue;
+        }
         const ok = a.every((v, k) => close(v, b[k], row.tolerance ?? 0));
         if (!ok) { mismatches++; if (worst === '') worst = `x [${x}] wgsl [${a}] glsl [${b}]`; }
         if (row.expect !== undefined) {
@@ -357,7 +403,7 @@ async function main(): Promise<void> {
     rows.push({ name: row.name, pass: glOut !== null && gpu !== null && mismatches === 0 && spec === 0 && errors.length === before, mismatches, worst, spec });
   }
   harness.stats = { rows, errors };
-  const failed = rows.filter((r) => !r.pass).map((r) => `${r.name} (${r.mismatches} mismatched, ${r.spec} off WGSL's rule: ${r.worst})`);
+  const failed = rows.filter((r) => !r.pass).map((r) => `${r.name} (${r.mismatches} mismatched, ${r.spec} outside the expected rule: ${r.worst})`);
   if (errors.length > 0) failed.push(`errors: ${errors.join(' | ')}`);
   if (failed.length > 0) harness.error = `hook checks failed: ${failed.join('; ')}`;
   harness.ready = true;

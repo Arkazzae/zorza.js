@@ -57,11 +57,20 @@ Run `build-package.ts` and `check-package.ts` whenever you touch `package.json` 
 
 ### `.github/workflows/contributions.yml`
 
-Runs on pushes and pull requests to `main` and `dev` (Ubuntu, Node 26) in two jobs. Job 1 checks `.githooks/commit-msg` against the PR title and every commit, then runs `npm test`, `node tools/check-architecture.ts`, `npm run typecheck` with the locked compiler, and `node tools/build.ts`. Job 2 (`package`) builds the npm package via `tools/build-package.ts` and runs the consumer checks in `tools/check-package.ts`, which also fail when either backend's start in the Vite build of a `createEngine` page grows past `tools/start-ceiling.json`. A start is the page's entry and the backend's dynamic entry with every chunk they import statically, minified and with brotli per file. The ceiling only moves down: `check-package.ts --write-ceiling` lowers it to what the build measured. Its figures come from Vite, which merges chunks, so they differ from an esbuild metafile's and from what `tools/size.ts` reports.
+The workflow runs four jobs on Ubuntu with Node 26 for pushes and pull requests targeting `main`, `dev` and `release/**`.
+
+| Job | Checks |
+| --- | --- |
+| `commits` | Validates the PR title and each commit with `.githooks/commit-msg`. Runs the Node tests, architecture checker, both type checks and the example build. |
+| `package` | Builds the npm package and checks installed consumers and the startup limits for both backends in 2D and 3D. |
+| `shaders` | Validates WGSL and links GLSL ES programs with CPU tools. |
+| `browser-smoke` | Runs the [software GPU fixtures](gpu-testing.md) in Chrome and Firefox. Firefox runs the WebGPU suite even when Chrome's independent canvas preflight reports a blank readback. |
+
+A startup measurement counts the page entry, the selected backend's dynamic entry and their static imports. The package check measures minified bytes and per-file Brotli bytes under Vite. Run `node tools/check-package.ts --write-ceiling` to lower the limits in `tools/start-ceiling.json` after a size reduction. Vite merges chunks, so its counts can differ from the esbuild results in `tools/size.ts`.
 
 ### `.github/workflows/publish.yml`
 
-Triggered by `v*` tags or manual dispatch on `main`. The build job checks that the tag matches `package.json` (rejecting `-dev`), runs tests, architecture checks, `build-package.ts`, and `check-package.ts --out`, then uploads the verified tarball. A start over its ceiling stops the release there. A separate publish job (`id-token: write`) verifies the tarball digest and manifest before running `npm publish --provenance`, targeting the `next` dist-tag for pre-releases containing `-` and `latest` otherwise.
+Triggered by `v*` tags or manual dispatch on `main`. The build job checks that the tag matches `package.json` (rejecting `-dev`), runs tests, architecture and type checks, `build-package.ts`, and `check-package.ts --out`, then uploads the verified tarball. A start over its ceiling stops the release there. A separate publish job (`id-token: write`) verifies the tarball digest and manifest before running `npm publish --provenance`, targeting the `next` dist-tag for pre-releases containing `-` and `latest` otherwise.
 
 After publishing a release candidate to `next`, run `node tools/check-package.ts --from-npm next`. The output names the downloaded version and reports the consumer checks against that tarball.
 
@@ -70,4 +79,4 @@ After publishing a release candidate to `next`, run `node tools/check-package.ts
 Publishing a stable GitHub Release builds the browser examples from that tag and deploys them to GitHub Pages. Select **GitHub Actions** as the Pages source in repository settings. The site opens the viewer by default. Each example is also available under its own `examples/<name>/` path.
 
 > [!NOTE]
-> CI doesn't run GPU browser tests, benchmarks, or the quality suite. Run those locally on real hardware before merging rendering or physics changes.
+> Before merging renderer or physics changes, run the full hardware checks, benchmarks and image quality suite on the release host. CI covers a smaller set of browser fixtures on software renderers.

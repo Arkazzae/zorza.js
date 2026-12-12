@@ -3,6 +3,7 @@
 // and its maps and an uncoated one's does not, the coat block sits in region 9, a coated material's group has the coat
 // textures at 19–21 and its shadow group the plain layout, the coat reaches the pipeline as a module, a layout and
 // override constants of its own, and content without a coat compiles, binds and lays out what it did before.
+import { hasName } from './forward-names.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -13,7 +14,7 @@ import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
 import { resolveMaterial, type ResolvedTexture } from '../../src/render/content-defaults.ts';
-import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { createForwardPipelines, ensureForwardVariants, materialLayoutFor, pipelineVariant } from '../../src/render/forward-pipelines.ts';
 import { BASE_VARIANTS, featureIndex, variantWord } from '../../src/render/forward-variants.ts';
 import { MATERIAL_FLOATS, MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT } from '../../src/render/material-layout.ts';
@@ -28,8 +29,6 @@ import { FRAME_TYPICAL, frameSetName } from '../../src/render/forward-frame.ts';
 /** The forward module the engine makes at start-up: the base text in the typical frame set (forward-frame.ts). */
 const START = `forward${frameSetName(FRAME_TYPICAL)}`;
 
-/** Whether `names` has `name`, or `name` with a frame set's suffix (forward-frame.ts frameSetName). */
-const hasName = (names: readonly string[], name: string): boolean => names.some((m) => m === name || new RegExp(`^${name.replace(/\./g, '\\.')}\\.f\\d+$`).test(m));
 
 const MATERIAL: MaterialDesc = { name: 'm', baseColorFactor: [0.8, 0.7, 0.6, 1], roughnessFactor: 0.4 };
 const COATED: MaterialDesc = { ...MATERIAL, name: 'coated', clearcoat: { factor: 1, roughnessFactor: 0.2 } };

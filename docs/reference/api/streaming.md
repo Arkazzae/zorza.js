@@ -3,7 +3,7 @@
 A world streamer loads the levels of a game's regions as the camera nears them and releases them as it leaves. It swaps a region to a coarser or finer level by a policy. While a region's next level loads, the level it has keeps drawing. Each change publishes between frames, as an edit of an editable scene ([Scene edits](engine-and-scene.md#scene-edits)). The design is [RFC 24](../../design/24-world-streaming.md).
 
 ```ts
-import { createEngine, createSceneStreamTarget, createWorldStreamer, distancePolicy, openPack, packLevel } from 'zorzajs';
+import { createSceneStreamTarget, createWorldStreamer, distancePolicy, openPack, packLevel, updateCamera } from 'zorzajs';
 
 const scene = await engine.createScene(base, { editable: true });
 const target = createSceneStreamTarget(scene);
@@ -12,15 +12,18 @@ const streamer = createWorldStreamer({
   policy: distancePolicy([30, 80]),
   target,
   source: {
-    load: async (region, level) => {
-      const pack = await openPack(await (await fetch(tiles[region].files[level])).arrayBuffer());
-      return packLevel(pack, [{ model: tiles[region].models[level], position: tiles[region].min }], { compression: engine.caps });
+    load: async (region, level, signal) => {
+      const tile = tiles[region]!;
+      const response = await fetch(tile.files[level]!, { signal });
+      if (!response.ok) throw new Error(`Could not load ${tile.name} level ${level}: HTTP ${response.status}`);
+      const pack = await openPack(await response.arrayBuffer());
+      return packLevel(pack, [{ model: tile.models[level]!, position: tile.min }], { compression: engine.caps });
     },
     uploadBytes: (content) => target.uploadBytes(content),
   },
 });
 engine.start(scene, camera, (dt) => {
-  updateCamera(camera);
+  updateCamera(camera, canvas.width, canvas.height);
   streamer.update(camera, canvas.height, dt);
 });
 ```

@@ -26,7 +26,7 @@ import { liveSlot, type DynamicSet } from '../render/dynamic-draws.ts';
 import type { FrameTime, SceneEffects } from '../render/renderer.ts';
 import type { ParticleStats } from '../render/stats.ts';
 import { createKeySorter, sortKeys, type KeySorter } from '../render/sort.ts';
-import type { Camera } from '../scene/camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 import { compileKind, MAX_LIFE, PARTICLE_PERIOD, SHAPE_BOX, SHAPE_CONE, SHAPE_DISC, SHAPE_SPHERE, type Kind, type ParticleKindDesc } from './particle-kinds.ts';
 import { MOTION_IO, particleMotionIo, pcg, unit } from './particle-motion.ts';
 
@@ -105,7 +105,6 @@ const POSE = 7;
 const BOX = 14;
 const EMPTY_MIN = 3e38;
 
-/** The state of a scene's particles (ParticleSystem.debug: tools and tests). */
 /**
  * Where the CPU side's writes go (the renderer's buffers or tables), allocation-free. `first` and `count` count
  * records (PARTICLE_RECORD_FLOATS floats each) or order entries (one u32 each) from the start of the kind's whole

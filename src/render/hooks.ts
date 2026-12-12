@@ -16,11 +16,13 @@
 // and it composes the hook at fixed anchors in that text (each must occur as often as expected, or composing throws,
 // so a change to the forward or depth shader cannot drop a hook silently).
 
+import { editText } from '../../shaders/edit-text.ts';
+import { HookShadowViewStruct, ShadowViewStruct } from './lighting-layout.ts';
 import { fail } from '../core/assert.ts';
-import { glslReserves } from './glsl-reserved.ts';
+import { glslReserves } from '../gpu/hooks/glsl-reserved.ts';
 import { REGION_HOOK } from './material-layout.ts';
-import { WGSL_RESERVED } from './struct-layout.ts';
-import { checkHook, sameType, typeName, type FnDecl, type WType } from './wgsl-subset.ts';
+import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
+import { checkHook, sameType, typeName, type FnDecl, type WType } from '../gpu/hooks/wgsl-subset.ts';
 import {
   HOOK_PARAM_FLOATS, MAX_HOOK_ATTRIBUTES, HOOK_ATTRIBUTE_LOCATION, HOOK_ATTRIBUTE_VARYING, MAX_HOOK_VARYINGS, INSTANCE_FIELD_FLOATS, MAX_HOOK_TEXTURES, HOOK_TEXTURE_BINDING, HOOK_SAMPLER_BINDING, MAX_HOOKS, packNamedFloats, PARAM_NAME, PARAM_WIDTH,
   type HookParamType, type HookParam, type HookAttribute, type HookDesc, type HookDef, type HookRegistry,
@@ -106,7 +108,7 @@ const COMPOSED_NAMES = [
 export function packHookParams(hook: string, params: unknown): HookParam[] {
   if (params === undefined) return [];
   if (params === null || typeof params !== 'object' || Array.isArray(params)) fail(`hook ${hook}: params must be an object of name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f'`);
-  return packNamedFloats(`hook ${hook}`, 'parameter', params as Record<string, unknown>, HOOK_PARAM_FLOATS);
+  return packNamedFloats(`hook ${hook}`, 'parameter', params as Record<string, unknown>, HOOK_PARAM_FLOATS, glslReserves);
 }
 
 
@@ -165,7 +167,7 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
   if (d.instance !== undefined && (d.instance === null || typeof d.instance !== 'object' || Array.isArray(d.instance))) {
     fail(`hook ${d.name}: instance must be an object of field name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f'`);
   }
-  const instance = d.instance === undefined ? [] : packNamedFloats(`hook ${d.name}`, 'instance field', d.instance, INSTANCE_FIELD_FLOATS);
+  const instance = d.instance === undefined ? [] : packNamedFloats(`hook ${d.name}`, 'instance field', d.instance, INSTANCE_FIELD_FLOATS, glslReserves);
   const textures = checkTextureNames(d.name, d.textures, engineNames);
   const light = declaresLight(d.wgsl);
   const module = checkHook({ name: d.name, source: d.wgsl, environment: hookEnvironment(params, attributes, instance, textures, light) });
@@ -270,7 +272,7 @@ export const FORWARD_VERTEX_ANCHOR: string = 'return finishVertex(f, local, n, t
 export const FORWARD_SURFACE_ANCHOR: string = 'let s = sampleSurface(in, front);';
 export const DEPTH_STATIC_ANCHOR: string = 'return depthVertex(f, f.inst.posOffset.xyz + v.position.xyz * f.inst.posScale.xyz, v.uv);';
 export const DEPTH_SKINNED_ANCHOR: string = 'return depthVertex(f, vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind)), v.uv);';
-export const DEPTH_VIEW_ANCHOR: string = 'struct ShadowView {\n  viewProj: mat4x4f,\n}';
+export const DEPTH_VIEW_ANCHOR: string = ShadowViewStruct.wgsl.trimEnd();
 /** The forward varyings' last field and finishVertex's line that fills it: a surface hook's user values follow. */
 export const FORWARD_VARYING_ANCHOR: string = '  @location(5) @interpolate(flat) ids: vec4u, // x material slot, y flags, z light mask';
 export const FORWARD_IDS_ANCHOR: string = '  o.ids = vec4u(inst.material, inst.flags, inst.lightMask, 0u);';
@@ -283,13 +285,11 @@ export const DEPTH_SKINNED_ENTRY: string = 'fn vs_depth_skinned(v: SkinnedIn, @b
 
 /** Adds the hook's vertex inputs to an entry point's signature. */
 function withAttributeInputs(text: string, entry: string, what: string): string {
-  return replaceAll(text, entry, entry.replace(', @builtin(instance_index) ii: u32)', ', @builtin(instance_index) ii: u32, ha: HookAttrIn)'), 1, what);
+  return replaceAll(text, entry, editText(entry, [[', @builtin(instance_index) ii: u32)', ', @builtin(instance_index) ii: u32, ha: HookAttrIn)', 1]], what), 1, what);
 }
 
 function replaceAll(text: string, anchor: string, by: string, expected: number, what: string): string {
-  const n = text.split(anchor).length - 1;
-  if (n !== expected) fail(`hooks: ${what}: the engine's shader has the anchor ${n} times, not ${expected}; hooks.ts and the shader disagree`);
-  return text.split(anchor).join(by);
+  return editText(text, [[anchor, by, expected]], `hooks: ${what}`);
 }
 
 /** The MaterialParams field (material-layout.ts MaterialStruct) holding floats 4k…4k+3 of a hook block. */
@@ -400,14 +400,12 @@ export const FORWARD_LIGHT_TERM: RegExp = /    if \(light\.info\.z != 0u\) \{ ra
 
 /** The forward text with every light loop (local lights flat and clustered, then directional) calling the light hook. */
 function withLightHook(text: string): string {
-  const n = text.match(FORWARD_LIGHT_TERM)?.length ?? 0;
-  if (n !== 3) fail(`hooks: the light loops: the engine's shader has the light term ${n} times, not 3 (flat, clustered, directional); hooks.ts and the shader disagree`);
   // radiance carries its shadow again after the call, as in the engine's own text: what follows the light term (the
   // clear coat's lobe, forward-wgsl clearcoat edits) reads it.
-  text = text.replace(FORWARD_LIGHT_TERM, `    var hookShadow = 1.0;
+  text = editText(text, [[FORWARD_LIGHT_TERM, `    var hookShadow = 1.0;
     if (light.info.z != 0u) { hookShadow = $1; }
     direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, $2));
-    radiance *= hookShadow;`);
+    radiance *= hookShadow;`, 3]], 'hooks: the light loops');
   return replaceAll(text, FORWARD_LIGHTS_ANCHOR, `  let hookSurf = hookLightSurface(in, s);\n${FORWARD_LIGHTS_ANCHOR}`, 1, 'shadeSurface');
 }
 
@@ -458,6 +456,46 @@ export function hookForwardWgsl(module: string, def: HookDef): string {
 }
 
 /**
+ * The temporal antialiasing movers' module (shaders/taa-velocity-draw.wgsl.ts) with entry points for a vertex hook's
+ * draws, vs_velocity_static_hook and vs_velocity_skinned_hook: the normal frame decoded and skinned as the depth
+ * module hands it over, the hook's position taken, and the vertex marked invalid (no position of last frame), so the
+ * resolve takes the current sample where the hooked surface is. The time and strides come in the view's hook.
+ */
+export function hookMoversWgsl(module: string, def: HookDef): string {
+  if (!def.vertex) return module;
+  const params = (def.params.length > 0 ? ', hookParamsOf(f.inst.material, u32(velView.hook.y))' : '')
+    + (def.attributes.length > 0 ? ', hookAttributesOf(ha)' : '')
+    + (def.instance.length > 0 ? ', hookInstanceAt(f.inst.transform, u32(velView.hook.z))' : '');
+  const inputs = def.attributes.length > 0 ? ', ha: HookAttrIn' : '';
+  return `${module}
+@vertex
+fn vs_velocity_static_hook(v: StaticIn, @builtin(instance_index) ii: u32${inputs}) -> VelocityOut {
+  let f = fetchInstance(ii);
+  let hooked = hookVertexApply(bindPosition(f, v.position), hookOctDecode(v.normalTangent.xy), hookOctDecode(v.normalTangent.zw), v.uv, hookUserOf(f.inst)${params});
+  return velocityVertex(f, hooked.position, hooked.position, v.uv, true, true);
+}
+
+@vertex
+fn vs_velocity_skinned_hook(v: SkinnedIn, @builtin(instance_index) ii: u32${inputs}) -> VelocityOut {
+  let f = fetchInstance(ii);
+  let s = skinRows(f, v.joints, v.weights);
+  let bind = vec4f(bindPosition(f, v.position), 1.0);
+  let s3 = mat3x3f(s.r0.xyz, s.r1.xyz, s.r2.xyz);
+  let hooked = hookVertexApply(vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind)), hookOctDecode(v.normalTangent.xy) * s3, hookOctDecode(v.normalTangent.zw) * s3, v.uv, hookUserOf(f.inst)${params});
+  return velocityVertex(f, hooked.position, hooked.position, v.uv, true, true);
+}
+
+fn hookOctDecode(e: vec2f) -> vec3f {
+  var n = vec3f(e.x, e.y, 1.0 - abs(e.x) - abs(e.y));
+  let t = max(-n.z, 0.0);
+  n.x += select(t, -t, n.x >= 0.0);
+  n.y += select(t, -t, n.y >= 0.0);
+  return normalize(n);
+}
+${hookText(def, 'velView.hook.x', false)}`;
+}
+
+/**
  * The shadow depth module (shaders/shadow.wgsl.ts shadowDepthWgsl) with a vertex hook composed, for the casters of
  * hooked materials: the vertex entry points decode the normal frame as the forward ones do and hand it to the hook,
  * and the view's uniform carries the frame's time and the material stride (shadow-views.ts writes them after viewProj
@@ -467,7 +505,7 @@ export function hookForwardWgsl(module: string, def: HookDef): string {
 export function hookDepthWgsl(module: string, def: HookDef): string {
   if (!def.vertex) return module;
   // x the frame's time, y the material stride N, z the instance fields' stride (shadow-views.ts writes them after viewProj).
-  let text = replaceAll(module, DEPTH_VIEW_ANCHOR, 'struct ShadowView {\n  viewProj: mat4x4f,\n  hook: vec4f,\n}', 1, 'the shadow view');
+  let text = replaceAll(module, DEPTH_VIEW_ANCHOR, HookShadowViewStruct.wgsl.trimEnd(), 1, 'the shadow view');
   const params = (def.params.length > 0 ? ', hookParamsOf(f.inst.material, u32(shadowView.hook.y))' : '')
     + (def.attributes.length > 0 ? ', hookAttributesOf(ha)' : '')
     + (def.instance.length > 0 ? ', hookInstanceAt(f.inst.transform, u32(shadowView.hook.z))' : '');

@@ -7,12 +7,12 @@ Run `npm run bench` to list the suites. Run `npm run bench -- <suite> [options]`
 | `render` | 3D frame CPU and GPU time, frame rate, heap, GPU memory and cold load against three.js, Babylon.js and PlayCanvas | [Scenes and timing](render.md) |
 | `physics` | Step time, settling, overlap and determinism across 11 scenes against Rapier, Havok, Jolt and cannon-es | [3D physics](physics/README.md) |
 | `quality` | Pixel agreement with three.js and Babylon.js across 51 glTF and lighting cases | [Visual comparisons](quality/README.md) |
-| `render2d` | Canvas2D and WebGPU pixel agreement, CPU paint time, frame intervals and uploads | [2D renderer](render2d/README.md) |
+| `render2d` | Zorza WebGPU and WebGL 2 against Canvas2D and PixiJS, including pixel agreement, CPU paint time, frame intervals and uploads | [2D renderer](render2d/README.md) |
 | `physics2d` | Matched-quality rigid-body workloads against Rapier in Node and Chrome | [2D physics](physics2d/README.md) |
 
 ## Quick start
 
-Use Node.js 24+. For hardware Chrome on Linux, first follow [platform setup](#platform-setup) and use the [2D renderer flags](render2d/README.md) for Canvas2D comparisons. Fetch the pinned engines for `render`, `physics`, `quality` and `physics2d`. The quality suite also needs the Khronos sample models. The 2D renderer uses the browser's built-in Canvas2D.
+Use Node.js 24+. For hardware Chrome on Linux, first follow [platform setup](#platform-setup) and use the [2D renderer flags](render2d/README.md) for Canvas2D comparisons. Fetch the pinned engines for the 3D suites, physics2d and PixiJS comparisons. The quality suite also needs the Khronos sample models. The 0.7.0 volume workloads have a standalone runner for matched-error GPU comparisons and cold pack loading. [Volume benchmark commands](volume/README.md)
 
 ```sh
 sh bench/fetch-vendors.sh

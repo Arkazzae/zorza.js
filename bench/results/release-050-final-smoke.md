@@ -1,6 +1,6 @@
 # Benchmark results 2026-12-03T20-17-41
 
-Apple M5 and Chrome 158.0.8127.36 completed all 14 Zorza.js launches on revision `6fbfd3e`. Static geometry, soft particles and a refractive sphere rendered and replayed the reference frame in both frame modes at 1920×1080 and 2560×1664. Each rendering launch recorded zero GPU errors and retained its device and context. Both fresh load profiles produced a visible first frame without page errors. Background activity marked all timing rows dirty. The release uses these runs to verify functionality. [Raw launches](raw/release-050-final-smoke/runs.json)
+Apple M5 and Chrome 158.0.8127.36 completed all 14 Zorza.js launches on revision `6fbfd3e`. Static geometry, soft particles and a refractive sphere rendered and replayed the reference frame in both frame modes at 1920×1080 and 2560×1664. Each rendering launch recorded zero GPU errors and retained its device and context. Both fresh load profiles produced a visible first frame without page errors. Background activity marked all timing rows dirty. The release uses these runs to verify functionality.
 
 Machine: Apple M5 (10 cores, 16384.0 MiB), Chrome/158.0.8127.36. Engine tree hash 6158c0351af6f2ae (src/ + shaders/). Mode: quick, 1 repetition(s), engines interleaved.
 
@@ -113,3 +113,5 @@ Cold loads use a local server with no network shaping or HTTP cache.
 - glass:count=1|2560x1664|zorza: `bench/.shots/release-050-final-smoke/glass_count_1-2560x1664-zorza.png` (mean luma 103.37, lit 100.0 %)
 - load|1920x1080|zorza: `bench/.shots/release-050-final-smoke/load-1920x1080-zorza-rep0.png` (mean luma 17.05, lit 13.3 %)
 - load|2560x1664|zorza: `bench/.shots/release-050-final-smoke/load-2560x1664-zorza-rep0.png` (mean luma 18.69, lit 15.3 %)
+
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/raw/release-050-final-smoke/`.

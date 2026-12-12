@@ -48,7 +48,7 @@ export function capsFromDevice(device: GPUDevice, adapter: GPUAdapter): Caps {
     vendor: info?.vendor ?? '',
     architecture: info?.architecture ?? '',
     isFallbackAdapter: !!(info as { isFallbackAdapter?: boolean } | undefined)?.isFallbackAdapter,
-    // WebGPU draws temporal antialiasing; screen-space reflections come next (plan-0.6.0).
+    // The WebGPU renderer supports temporal antialiasing.
     taa: true,
   };
 }

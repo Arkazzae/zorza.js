@@ -5,7 +5,7 @@
 
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MATERIALS } from './content-defaults.ts';
-import type { SceneContent } from './content-types.ts';
+import type { SceneContent } from '../scene-contract/content-types.ts';
 import type { FogSpace } from './fog.ts';
 import {
   alphaClass, FEATURE_COLORS, FEATURE_LOW, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_SECONDARY_UV, FEATURE_SPECULAR_SHIFT, FEATURE_STRETCH, FEATURE_TEXTURES,

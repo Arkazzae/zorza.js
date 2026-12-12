@@ -9,7 +9,7 @@
 // buildParticlesScene(false) builds every kind without soft fading (viewer `soft=0`), so the pictures can be compared.
 // The particle clock follows the simulation time: in shot mode it stops with it at `hold`, so the picture repeats.
 
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Particles, ParticleKindDesc, Scene } from '../../src/engine.ts';
 import { box, builder, cylinder, finish, plane } from './mesh-gen.ts';
 import { bitmapTexture, checker, type Pixel } from './texture-gen.ts';

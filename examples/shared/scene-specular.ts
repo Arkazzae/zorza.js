@@ -16,7 +16,7 @@
 //              on the right and spawned with a moving one on the left (the morph specular module, its shadow)
 
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, finish, plane, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille, rivetNormal, type Pixel } from './texture-gen.ts';

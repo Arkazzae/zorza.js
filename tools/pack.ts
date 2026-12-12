@@ -38,6 +38,7 @@ import { buildPack } from './pack/build.ts';
 import type { PackResult, SectionOrder } from './pack/build.ts';
 import { formatBytes, formatStats, inspectPack } from './pack/report.ts';
 import { TEXTURE_COMPRESSION_NAMES, type TextureCompressionName } from './pack/texture-variants.ts';
+import type { VolumeSidecarInput } from './pack/volume-sidecar.ts';
 
 const PACK_BUDGET_BYTES = 16 * 1024 * 1024;
 
@@ -51,6 +52,7 @@ export function packUsage(pack: string, inspect: string): string {
   --node selects a node of the input before it, by unique name or #<glTF node index>
   --attribute keeps the glTF vertex attribute _<name> of the input before it, as the mesh attribute <name>
   --impostor bakes the input before it as an impostor: <grid>x<tile> directions and texels, :hemisphere for above only
+  --volume <name>:<width>x<height>x<depth>[:raw|deflate-raw]=<file> attaches an R8 grid to the input before it
   --compress bc stores BC7 and BC5 copies of PNG textures; --texture-variant gives one pre-encoded (KTX2) for an image
       of the input before it, by name or #<glTF image index>; --no-image-fallback leaves out images they fully replace`;
 }
@@ -65,6 +67,7 @@ interface InputFile {
   attributes: string[];
   impostor?: { grid: number; tile: number; kind: 'sphere' | 'hemisphere' };
   variants: { image: string | number; path: string }[];
+  volumes: (Omit<VolumeSidecarInput, 'bytes' | 'file'> & { path: string })[];
 }
 
 interface Group {
@@ -127,6 +130,13 @@ async function main(argv: string[], help: string): Promise<number> {
       if (v === undefined || eq <= 0 || eq === v.length - 1) return usage(`--texture-variant needs <image>=<file.ktx2>, got ${v}`);
       if (lastInput === null) return usage(`--texture-variant ${v} comes before any input; put it after the .glb whose image it is`);
       lastInput.variants.push({ image: nodeSelector(v.slice(0, eq)), path: v.slice(eq + 1) });
+    } else if (a === '--volume') {
+      const v = argv[++i];
+      const m = v === undefined ? null : /^([\w.-]+):(\d+)x(\d+)x(\d+)(?::(raw|deflate-raw))?=(.+)$/.exec(v);
+      if (m === null) return usage(`--volume needs <name>:<width>x<height>x<depth>[:raw|deflate-raw]=<file>, got ${v}`);
+      if (lastInput === null) return usage('--volume goes after the .glb to which it is attached');
+      lastInput.volumes.push({ name: m[1], width: Number(m[2]), height: Number(m[3]), depth: Number(m[4]),
+        codec: m[5] as VolumeSidecarInput['codec'], path: m[6] });
     } else if (a === '--order') {
       const v = argv[++i];
       if (v !== 'priority' && v !== 'input') return usage(`--order must be priority or input, got ${v}`);
@@ -143,7 +153,7 @@ async function main(argv: string[], help: string): Promise<number> {
       return 0;
     } else if (a.startsWith('--')) return usage(`unknown option ${a}`);
     else {
-      lastInput = { path: a, nodes: [], attributes: [], variants: [] };
+      lastInput = { path: a, nodes: [], attributes: [], variants: [], volumes: [] };
       if (groups.length > 0) groups[groups.length - 1].files.push(lastInput);
       else loose.push(lastInput);
     }
@@ -183,6 +193,7 @@ async function main(argv: string[], help: string): Promise<number> {
         ...(f.variants.length > 0
           ? { textureVariants: f.variants.map((v) => ({ image: v.image, file: basename(v.path), bytes: new Uint8Array(readFileSync(v.path)) })) }
           : {}),
+        ...(f.volumes.length > 0 ? { volumes: f.volumes.map(({ path, ...v }) => ({ ...v, file: basename(path), bytes: new Uint8Array(readFileSync(path)) })) } : {}),
       })),
       { order, nodeAnimation, ...(compress.length > 0 ? { compress } : {}), ...(imageFallback ? {} : { imageFallback }) },
     );

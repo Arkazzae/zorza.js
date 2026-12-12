@@ -11,6 +11,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Quick start](start/quick-start.md) | Run the viewer locally, render a spinning crate, and load a `.bin` pack |
 | [Your first game](start/first-game.md) | Walkthrough combining rendering, input, physics, and contact events |
 | [Installing](start/installing.md) | npm vs. git installs, subpath exports, TypeScript 5.7.2+, Vite, and Node |
+| [0.7.0 release notes](development/release-notes-0.7.0.md) | Changes since 0.6.0, upgrade instructions and feature status |
 | [Conventions](start/conventions.md) | Coordinate system, units, colors, UVs, handles, and frame order |
 | [Requirements](start/requirements.md) | Browser WebGPU support, tested environments, and reference budgets |
 
@@ -25,6 +26,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Materials and textures](guides/materials-and-textures.md) | PBR shading, `MaterialDesc`, alpha and additive modes, specular, unlit, samplers, texture transforms, glTF packing |
 | [Procedural textures](guides/procedural-textures.md) | Canvas, `ImageData`, raw pixel uploads, and `normalMapFromHeight` |
 | [Lights and shadows](guides/lights-and-shadows.md) | Point, spot, and directional lights, layers, channels, shadow cascades and cache, clustered lighting |
+| [Diffuse global illumination](guides/global-illumination.md) | Experimental single-bounce indirect light, probe updates and scene integration |
 | [Fog](guides/fog.md) | Exponential squared fog, density math, sky opt-out, tone mapping, porting from three.js or Babylon.js |
 | [Particles](guides/particles.md) | GPU billboard kinds, emitters, shapes, ground bounce, soft particles, sorting |
 | [Post-processing and quality tiers](guides/post-processing-and-quality.md) | Tone mapping, bloom, DoF, auto exposure, LUTs, dynamic resolution, tier knobs |
@@ -56,9 +58,12 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 
 | Document | Covers |
 | --- | --- |
-| [API digest](reference/api-digest.md) | The entire public API on one screen |
+| [API digest](reference/api-digest.md) | Frequently used signatures and defaults |
+| [Error codes](reference/errors.md) | Find the message and source location for an error from the installed package |
 | [API reference](reference/api-reference.md) | Per-module signature tables under [`reference/api/`](reference/api/engine-and-scene.md) |
-| [2D renderer API](reference/api/2d.md) | `zorzajs/2d` orthographic camera, atlas sprites, RGBA textures, and line overlays |
+| [2D renderer API](reference/api/2d.md) | Cameras, sprites, data textures, palettes, shape batches, tiled updates, bloom and capture |
+| [Diffuse GI API](reference/api/gi.md) | Experimental `zorzajs/gi` producer and irradiance grid |
+| [Volumetric media](reference/api/engine-and-scene.md#volumetric-media) | Experimental density fields, shadows, local lights, glass and packs, unqualified in 0.7.0 |
 | [Physics 2D API](reference/api/physics2d.md) | `zorzajs/physics2d` XY rigid bodies, sensors, queries, CCD, and snapshots |
 | [CLI tools](reference/tools.md) | Flags, defaults, and exit codes for scripts in `tools/` |
 | [Stats](reference/stats.md) | Every field of `engine.stats` and the `__zorza` test record |
@@ -73,9 +78,9 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Setup and testing](development/setup-and-testing.md) | Repo layout, coding rules, local checks, and CI workflows |
 | [GPU testing](development/gpu-testing.md) | Driving Chrome with `tools/shot.ts`, Linux gamescope setup, testable pages, example suite |
 | [Benchmarks and quality](development/benchmarks-and-quality.md) | What to run after a change, plus links into [`bench/`](../bench/README.md) |
-| [Plan 0.5.0: performance and first use](development/plan-0.5.0.md) | Release gate, tracks and order of work, with the [baseline and findings](development/plan-0.5.0-baseline.md) and the [physics reading pass](development/physics-reading-pass.md) |
-| [Plan 0.6.0 — programmable rendering, editable worlds and WebGL 2](development/plan-0.6.0.md) | Custom shaders, TAA and SSR, scene edits and streaming, physics bindings, cameras, mesh picking, asset preparation and backend qualification |
+| [0.7.0 status](development/status-0.7.0.md) | [Audit](development/audit-0.7.0.md), verification and remaining release checks |
+| [Release archive](archive/README.md) | Original plans and research for 0.5.0 and 0.6.0 |
 | [Plan 0.7.0 — worlds as data on the GPU](development/plan-0.7.0.md) | Data textures and colour maps, 2D hooks, blend modes and bloom, shape batches, render targets and capture, fixed-rate stepping, camera fitting, 2D anchors and chunked surfaces. Volumetric media and safe-area framing in 3D. Performance gates against named alternatives, two non-blocking tracks and conditional work |
-| [Native 2D plan](development/plan-2d.md) | 0.5.0 WebGPU 2D renderer and standalone rigid-body solver |
+| [Qualification](../bench/qualification-070.md) | Run and interpret the 0.7.0 measurements on Linux |
 | [Architecture internals](architecture/gpu-and-shaders.md) | Deep-dive technical contracts extracted from `ARCHITECTURE.md` |
-| [Design RFCs](design/README.md) | Upcoming module designs (§§16–23) and decision ledger |
+| [Design RFCs](design/README.md) | Module designs (§§16–24) and decision ledger |

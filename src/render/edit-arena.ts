@@ -1,10 +1,10 @@
 // The arena state a WebGPU scene edit prepares (edit-webgpu.ts, edit-statics.ts): its pools of pages, page arrays and
 // arena as the edit leaves them, and how a mesh's bytes are written into the pools and its rows moved there.
 
-import { fail } from '../core/assert.ts';
+import { EngineError, fail } from '../core/assert.ts';
 import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
 import { allocateRange, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
-import type { MeshDesc } from './content-types.ts';
+import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { INDEX_U32, type GeometryTable, type MeshArena } from './meshes.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import { strideOf } from './vertex-layout.ts';
@@ -15,17 +15,22 @@ export interface PreparedMeshes {
   /** The arena tables of the added meshes alone (buildMeshArena), their rows moved to where their ranges are. */
   readonly tables: MeshArena<never> | null;
   readonly ranges: readonly { readonly vertex: ArenaRange; readonly index: ArenaRange }[];
-  /** The pools with this edit's ranges taken and released ones given back; the scene's until the edit publishes. */
+  /** Copies of the scene's pools with this edit's ranges taken; the scene's until the edit publishes. */
   readonly vertexPools: ArenaPool[];
   readonly indexPools: ArenaPool[];
   /** Pages this edit opened, by slot. */
   readonly opened: { readonly vertex: boolean; readonly slot: number; readonly buffer: GPUBuffer }[];
-  /** Pages the released meshes left empty, by slot. */
-  readonly emptied: { readonly vertex: boolean; readonly slot: number }[];
+  /**
+   * Ranges the edit gives back: the bytes of the meshes it releases and replaces, and the merged meshes of the chunks it
+   * records again. Frames go on drawing them until the edit publishes, so they stay taken in the prepare's pools (no
+   * write of this edit can land in them) and publishMeshes frees them, and releases a page they leave empty. A failed
+   * or discarded edit drops its copies of the pools, so the scene's keep them taken.
+   */
+  readonly held: { readonly vertex: boolean; readonly pool: number; readonly range: ArenaRange }[];
   /**
    * The arena as this edit leaves it: the scene's tables with the added meshes' joined on, and the page arrays with this
-   * edit's pages opened and emptied ones gone. What the rest of the prepare reads (a static of an added mesh), and what
-   * publish installs in the scene's arena and DrawResources.
+   * edit's pages opened. What the rest of the prepare reads (a static of an added mesh), and what publish installs in
+   * the scene's arena and DrawResources.
    */
   arena: MeshArena<GPUBuffer>;
   vertexPages: (GPUBuffer | null)[];
@@ -40,7 +45,8 @@ export interface PreparedMeshes {
 
 /**
  * Writes a mesh's vertices and indices into a vertex range and an index range of `state`'s pools, opening a page in
- * `mem` when none fits (listed in `state.opened`). The ranges are ones no frame draws from. Returns them.
+ * `mem` when none fits (listed in `state.opened`). The ranges are ones no frame draws from: the pools free a range a
+ * frame may still draw only at the publish point (PreparedMeshes.held). Returns them.
  */
 export function placeMeshBytes(
   r: Renderer, scene: RenderScene, state: Pick<PreparedMeshes, 'vertexPools' | 'indexPools' | 'opened' | 'vertexPages' | 'indexPages'>,
@@ -108,10 +114,28 @@ export function freeArenaMesh(free: ArenaFree, arena: MeshArena<unknown>, mesh: 
 }
 
 type Typed = Uint8Array | Uint16Array | Uint32Array | Int32Array | Float32Array;
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+type NoMissingTables<T extends never> = T;
+
 /** The geometry table's per-row arrays. */
-const ROW_TABLES = ['layout', 'indexFormat', 'firstIndex', 'indexCount', 'baseVertex', 'material', 'features', 'morph', 'vertexSlot', 'indexSlot', 'mesh'] as const;
-/** The arena's per-mesh arrays besides firstGeometry and twinGeometry. */
-const MESH_TABLES = ['submeshCount', 'meshInfo', 'bounds', 'aabbs', 'firstVertex', 'uploaded', 'cullRadius', 'meshLayout'] as const;
+const ROW_TABLES = [
+  'layout', 'indexFormat', 'firstIndex', 'indexCount', 'baseVertex', 'material', 'features', 'morph', 'vertexSlot', 'indexSlot', 'mesh',
+] as const satisfies readonly (Exclude<keyof GeometryTable, 'count'>)[];
+type RowTable = typeof ROW_TABLES[number] | NoMissingTables<Exclude<keyof GeometryTable, typeof ROW_TABLES[number] | 'count'>>;
+
+/** The arena's per-mesh arrays besides firstGeometry and twinGeometry, whose rows are assigned separately. */
+export const MESH_TABLES = [
+  'submeshCount', 'meshInfo', 'bounds', 'aabbs', 'firstVertex', 'uploaded', 'cullRadius', 'meshLayout',
+] as const satisfies readonly (keyof MeshArena)[];
+// Buffer slots, per-hook row masks and mesh name lookups are handled by the scene, outside per-mesh copies.
+type OtherArenaFields = 'vertexBuffers' | 'indexBuffers' | 'geometry' | 'hookRows' | 'names' | 'firstGeometry' | 'twinGeometry';
+type MeshTable = typeof MESH_TABLES[number] | NoMissingTables<Exclude<keyof MeshArena, typeof MESH_TABLES[number] | OtherArenaFields>>;
+
+function copyTable<T extends Typed>(table: T, used: number, length: number): T {
+  const out = new (table.constructor as new (n: number) => T)(length);
+  out.set(table.subarray(0, Math.min(used, length)));
+  return out;
+}
 
 /**
  * `arena` with the meshes of `t` (an arena of their own, rows from 0, already moved to their ranges) placed in it, in
@@ -133,37 +157,32 @@ export function placeInArena<B>(arena: MeshArena<B>, t: MeshArena<never>, free: 
     if (first === null) nextRow += subs;
   }
   // Copies of the scene's arrays, as long as what is appended needs.
-  const copy = <T extends Typed>(a: T, used: number, length: number): T => {
-    const out = new (a.constructor as new (n: number) => T)(length);
-    out.set(a.subarray(0, Math.min(used, length)) as unknown as ArrayLike<number>);
-    return out;
+  const tg = t.geometry, geometry = { ...arena.geometry, count: nextRow };
+  const out = { ...arena, geometry };
+  const resizeRow = <K extends RowTable>(key: K): void => {
+    geometry[key] = copyTable(geometry[key], rows, nextRow);
   };
-  const tg = t.geometry, geometry = { ...arena.geometry, count: nextRow } as Mutable<GeometryTable>;
-  const gr = geometry as unknown as Record<string, Typed>, tr = tg as unknown as Record<string, Typed>;
-  for (const key of ROW_TABLES) gr[key] = copy(gr[key], rows, nextRow);
-  const out = { ...arena, geometry } as Mutable<MeshArena<B>>;
-  const or = out as unknown as Record<string, Typed>, tt = t as unknown as Record<string, Typed>;
-  const per: Record<string, number> = {};
-  for (const key of MESH_TABLES) {
-    per[key] = tt[key].length / n;
-    or[key] = copy(or[key], meshes * per[key], nextMesh * per[key]);
-  }
-  out.firstGeometry = copy(arena.firstGeometry, meshes, nextMesh);
-  out.twinGeometry = copy(arena.twinGeometry, meshes, nextMesh);
+  const per = {} as Record<MeshTable, number>;
+  const resizeMesh = <K extends MeshTable>(key: K): void => {
+    const stride = per[key] = t[key].length / n;
+    out[key] = copyTable(out[key], meshes * stride, nextMesh * stride);
+  };
+  for (const key of ROW_TABLES) resizeRow(key);
+  for (const key of MESH_TABLES) resizeMesh(key);
+  out.firstGeometry = copyTable(arena.firstGeometry, meshes, nextMesh);
+  out.twinGeometry = copyTable(arena.twinGeometry, meshes, nextMesh);
   for (let k = 0; k < n; k++) {
     const a = indices[k], f = firsts[k], from = t.firstGeometry[k];
-    for (const key of MESH_TABLES) or[key].set(tt[key].subarray(k * per[key], (k + 1) * per[key]), a * per[key]);
+    for (const key of MESH_TABLES) out[key].set(t[key].subarray(k * per[key], (k + 1) * per[key]), a * per[key]);
     out.firstGeometry[a] = f;
     out.twinGeometry[a] = t.twinGeometry[k];
     for (let s = 0; s < t.submeshCount[k]; s++) {
-      for (const key of ROW_TABLES) if (key !== 'mesh') gr[key][f + s] = tr[key][from + s];
+      for (const key of ROW_TABLES) if (key !== 'mesh') geometry[key][f + s] = tg[key][from + s];
       geometry.mesh[f + s] = a;
     }
   }
   return { arena: out, indices };
 }
-
-type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 /**
  * `arena` with arena mesh `a` replaced by mesh 0 of `t` (an arena of one mesh, rows already moved to its ranges), in
@@ -172,21 +191,20 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
  */
 export function replaceInArena<B>(arena: MeshArena<B>, t: MeshArena<never>, a: number): MeshArena<B> {
   const first = arena.firstGeometry[a], subs = arena.submeshCount[a];
-  if (t.submeshCount[0] !== subs) throw new Error(`replaceInArena: mesh ${a} has ${subs} submeshes, the replacement ${t.submeshCount[0]}`);
-  const tg = t.geometry, geometry = { ...arena.geometry } as Mutable<GeometryTable>;
-  const gr = geometry as unknown as Record<string, Typed>, tr = tg as unknown as Record<string, Typed>;
-  for (const key of ROW_TABLES) {
-    if (key === 'mesh') continue;
-    const copy = gr[key].slice() as Typed;
-    for (let s = 0; s < subs; s++) copy[first + s] = tr[key][t.firstGeometry[0] + s];
-    gr[key] = copy;
-  }
-  const out = { ...arena, geometry } as Mutable<MeshArena<B>>;
-  const or = out as unknown as Record<string, Typed>, tt = t as unknown as Record<string, Typed>;
-  for (const key of MESH_TABLES) {
-    const per = tt[key].length, copy = or[key].slice() as Typed;
-    copy.set(tt[key].subarray(0, per), a * per);
-    or[key] = copy;
-  }
+  if (t.submeshCount[0] !== subs) throw new EngineError(`replaceInArena: mesh ${a} has ${subs} submeshes, the replacement ${t.submeshCount[0]}`);
+  const tg = t.geometry, geometry: Mutable<GeometryTable> = { ...arena.geometry };
+  const out: Mutable<MeshArena<B>> = { ...arena, geometry };
+  const replaceRow = <K extends RowTable>(key: K): void => {
+    const copy = geometry[key].slice() as GeometryTable[K];
+    for (let s = 0; s < subs; s++) copy[first + s] = tg[key][t.firstGeometry[0] + s];
+    geometry[key] = copy;
+  };
+  const replaceMesh = <K extends MeshTable>(key: K): void => {
+    const per = t[key].length, copy = out[key].slice() as MeshArena<B>[K];
+    copy.set(t[key].subarray(0, per), a * per);
+    out[key] = copy;
+  };
+  for (const key of ROW_TABLES) if (key !== 'mesh') replaceRow(key);
+  for (const key of MESH_TABLES) replaceMesh(key);
   return out;
 }
