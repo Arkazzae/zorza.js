@@ -45,13 +45,33 @@ test('WebGPU 2D keeps the stock canvas pipeline and compiles a scene\'s variants
     assert.equal(r.mem.targetBytes, 0);
     const pending = r.prepareStyles(styles);
     assert.ok(pending instanceof Promise);
-    assert.deepEqual(built, ['bgra8unorm-srgb', 'bgra8unorm-srgb', 'bgra8unorm-srgb'], 'the add quads and the alpha shapes');
+    assert.deepEqual(built, ['bgra8unorm-srgb'], 'the first scene that declares a variant loads them before they compile');
     await pending;
-    assert.equal(r.prepareStyles(styles), null, 'a second scene with the same declarations is ready at once');
-    assert.equal(built.length, 3);
+    assert.deepEqual(built, ['bgra8unorm-srgb', 'bgra8unorm-srgb', 'bgra8unorm-srgb'], 'the add quads and the alpha shapes');
+    const multiply = r.prepareStyles({ ...styles, blends: 5 });
+    assert.ok(multiply instanceof Promise);
+    assert.equal(built.length, 4, 'once they are loaded, a scene\'s new variant starts compiling as the scene is created');
+    await multiply;
+    assert.equal(r.prepareStyles(styles), null, 'a later scene with the same declarations is ready at once');
+    assert.equal(built.length, 4);
     assert.equal(r.lateCompiles, 0);
   } finally {
     r.destroy();
+  }
+});
+
+test('WebGPU 2D: a scene whose variants are still loading when the engine is destroyed rejects its ready', async () => {
+  const fake = installFakeWebGpu({ timestamps: false });
+  try {
+    const engine = await createEngine2D(fake.canvas, { backend: 'webgpu' });
+    const scene = engine.createScene({ emission: true });
+    const pipelines = fake.created.pipeline;
+    engine.destroy();
+    await assert.rejects(scene.ready, /2D engine was destroyed/);
+    assert.equal(fake.created.pipeline, pipelines, 'nothing compiled on the destroyed device');
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
   }
 });
 

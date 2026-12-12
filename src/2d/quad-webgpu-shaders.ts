@@ -1,18 +1,32 @@
-// The WGSL of the 2D quad pipeline (quad.ts): the stock, colour-mapped and hooked sprite shaders, with or without the
-// emission stream. webgl2.ts writes their GLSL twins; each backend loads only its own shading language.
-import { colorMapWgsl } from './color-map-webgpu-shaders.ts';
-import { spriteHookArguments, type SpriteHookDef2D } from './sprite-hook-record.ts';
+// The WGSL of the 2D quad pipeline (quad.ts): the stock sprite shader, with or without the emission stream, around
+// how a variant reads its colour. The colour-mapped and hooked reads come with the variants (variants-webgpu.ts), so
+// the stock renderer loads neither. webgl2.ts writes their GLSL twins; each backend loads only its own shading language.
 
-export type MapSample2D = 'float' | 'uint';
+/** How a quad shader reads an item's colour. */
+export interface QuadRead2D {
+  /** Group 1 bindings and the functions `color` calls. */
+  readonly source: string;
+  /** Declares `color`: linear colour with straight alpha, tinted. */
+  readonly color: string;
+  /** Whether it samples through group 0's nearest sampler. */
+  readonly sampler: boolean;
+  /** What scales the item's emission strength besides `in.emission`. */
+  readonly glow: string;
+}
 
-export function quadShader(emission: boolean, map?: MapSample2D, hook?: SpriteHookDef2D): string {
-  const color = hook ? `let color = sprite(${spriteHookArguments(hook, 'in.uv', 'in.tint', emission ? 'in.emission' : '0.0')}) * in.tint;`
-    : map ? 'let sample = samplePalette(in.uv);\n  let color = sample.color * in.tint;'
-      : 'let color = textureSample(source, nearest, in.uv) * in.tint;';
+/** The stock read: the item's texture through the nearest sampler. */
+const TEXTURE_READ: QuadRead2D = {
+  source: '@group(1) @binding(0) var source: texture_2d<f32>;',
+  color: 'let color = textureSample(source, nearest, in.uv) * in.tint;',
+  sampler: true,
+  glow: '',
+};
+
+export function quadShader(emission: boolean, read: QuadRead2D = TEXTURE_READ): string {
   return /* wgsl */ `
 @group(0) @binding(0) var<uniform> camera: vec4f;
-${hook ? '' : '@group(0) @binding(1) var nearest: sampler;'}
-${hook?.wgsl ?? (map ? colorMapWgsl(map === 'uint') : '@group(1) @binding(0) var source: texture_2d<f32>;')}
+${read.sampler ? '@group(0) @binding(1) var nearest: sampler;' : ''}
+${read.source}
 
 const corners = array<vec2f, 6>(
   vec2f(0, 0), vec2f(1, 0), vec2f(0, 1),
@@ -40,8 +54,8 @@ fn vertex(
 
 @fragment
 fn fragment(in: Vertex) -> @location(0) vec4f {
-  ${color}
-  return vec4f(color.rgb * color.a${emission ? ` * (1.0 + in.emission${map ? ' * sample.emission' : ''})` : ''}, color.a);
+  ${read.color}
+  return vec4f(color.rgb * color.a${emission ? ` * (1.0 + in.emission${read.glow})` : ''}, color.a);
 }
 `;
 }
