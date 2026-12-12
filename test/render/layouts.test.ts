@@ -4,6 +4,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineStruct, type StructLayout } from '../../src/render/struct-layout.ts';
 import {
   InstanceStruct, INSTANCE_BYTES, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHTMAP, I_LIGHT_MASK, I_MATERIAL, I_POS_OFFSET,
@@ -125,4 +128,67 @@ test('bind group tables: every binding is declared in the shader and the layout 
 test('forward shader exposes the closed variant list', () => {
   for (const entry of ['fn vs_static', 'fn vs_skinned', 'fn fs_opaque', 'fn fs_mask', 'fn fs_blend']) assert.ok(forward.includes(entry), entry);
   assert.ok(output.includes('fn fs_output') && output.includes('fn pbrNeutral'));
+});
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** Every .ts file under src/ and shaders/, by repository path. */
+function sources(): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const dir of ['src', 'shaders']) {
+    for (const file of readdirSync(join(ROOT, dir), { recursive: true }) as string[]) {
+      if (file.endsWith('.ts')) out.set(`${dir}/${file}`, readFileSync(join(ROOT, dir, file), 'utf8'));
+    }
+  }
+  return out;
+}
+
+test('every table (each defineStruct in src) follows the WGSL alignment rules', async () => {
+  let tables = 0;
+  for (const [path, text] of sources()) {
+    for (const m of text.matchAll(/export const (\w+) = defineStruct\(/g)) {
+      const layout = (await import(join(ROOT, path)) as Record<string, StructLayout>)[m[1]];
+      check(layout, layout.wgsl);
+      assert.equal(layout.size % layout.align, 0, layout.name);
+      tables++;
+    }
+  }
+  assert.ok(tables >= 14, `${tables} tables found`);
+});
+
+/**
+ * Host-shared structs (a WGSL struct a var<uniform> or var<storage> holds) and std140 blocks whose declaration is
+ * shader text written by hand rather than a table's (struct-layout.ts), keyed `path:Name` where the text stands, with
+ * why each is not a table yet. A new one fails this test: declare it with defineStruct. One that moved onto a table
+ * must leave the list.
+ */
+const HAND_LAID: Record<string, string> = {
+  'shaders/ambient.wgsl.ts:AmbientParams': 'ambient cube pass block (48 B), filled at literal offsets in ambient.ts',
+  'shaders/taa-velocity.wgsl.ts:VelocityParams': 'TAA camera velocity block (144 B); its GLSL copy below',
+  'shaders/gl/taa-velocity.glsl.ts:VelocityParams': 'the GLSL copy of VelocityParams',
+  'shaders/taa-velocity-draw.wgsl.ts:VelocityView': 'TAA movers view on WebGPU (240 B); a different layout from MoversView',
+  'shaders/gl/taa-movers.glsl.ts:MoversView': 'TAA movers view on WebGL 2 (256 B); a different layout from VelocityView',
+  'shaders/shadow.wgsl.ts:ShadowView': 'shadow depth view (64 B, 80 B with a hook); also edit anchors in hooks.ts and material-shaders.ts',
+  'src/render/hooks.ts:ShadowView': 'ShadowView as the anchor and the replacement of the hooked depth text',
+  'src/render/material-shaders.ts:ShadowView': 'ShadowView with the hook word, in the custom material depth text',
+  'src/render/line-hooks.ts:LineHook': 'line hook block (64 B): user values, then parameters laid out from the hook declaration',
+  'src/render/gl/hooks.ts:${GL_LINE_HOOK_BLOCK}': 'the GLSL copy of LineHook',
+  'src/render/gl/screen-hooks.ts:${SCREEN_PARAMS_BLOCK}': 'a screen hook\'s parameters, laid out from its own declaration list',
+  'src/2d/shape-webgpu-shaders.ts:Frame': '2D shape camera (32 B); src/2d may not import the render tables (ARCHITECTURE §3)',
+  'src/2d/bloom-webgpu-shaders.ts:Glow': '2D bloom strength (16 B bound); src/2d may not import the render tables (ARCHITECTURE §3)',
+};
+
+test('no host-shared struct or uniform block is declared by hand outside the listed ones', () => {
+  const texts = sources();
+  const all = [...texts.values()].join('\n');
+  const found: string[] = [];
+  for (const [path, text] of texts) {
+    // The tables' own generator, and the portable hook translator, which declares what a game's hook declares.
+    if (path === 'src/render/struct-layout.ts' || path === 'src/gpu/hooks/wgsl-glsl.ts') continue;
+    for (const m of text.matchAll(/\bstruct (\w+) \{/g)) {
+      if (new RegExp(`var<(uniform|storage[^>]*)> \\w+: (array<)?${m[1]}\\b`).test(all)) found.push(`${path}:${m[1]}`);
+    }
+    for (const m of text.matchAll(/layout\(std140\) uniform (\$\{\w+\}|\w+)/g)) found.push(`${path}:${m[1]}`);
+  }
+  assert.deepEqual([...new Set(found)].sort(), Object.keys(HAND_LAID).sort());
 });
