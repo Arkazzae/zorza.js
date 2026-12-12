@@ -9,7 +9,8 @@ import { featureCases, featureRequirements, type FeatureCase } from '../../bench
 const digest = '0'.repeat(64);
 const pixiSha256 = '66257bc46776898bf8c54daaed402ed8f9ac109379c47b2dfa8aa048544d2953';
 const baselineRevision = 'ec9611e1ec3318190520be7695f78928c723dbff';
-const file = (name: string) => new URL(`../../bench/results/${name}`, import.meta.url);
+// Saved h3 feature reports, trimmed to the fields the decisions read.
+const file = (name: string) => new URL(`fixtures/${name}`, import.meta.url);
 
 function build(name: FeatureCase): FeatureReport {
   const fixture = featureRequirements(name);
@@ -104,13 +105,13 @@ test('M5 health is checked even from Linux, and supplemental observations keep t
 });
 
 test('saved h3 reports preserve legacy observations and cannot qualify absent independent controls', () => {
-  const legacy = JSON.parse(readFileSync(file('070-2d-data448-h3.json'), 'utf8')) as FeatureReport;
+  const legacy = JSON.parse(readFileSync(file('render2d-data448-h3.json'), 'utf8')) as FeatureReport;
   const row = evaluateFeature('data448', 'webgpu', legacy);
   assert.equal(row.timingStatus, 'incomplete');
   assert.equal(row.scope, 'supplementary');
   assert.match(row.decisions[0].reason ?? '', /independent C\/D/);
   assert.match(JSON.stringify(row.decisions[0].evidence), /"verdict":"win"/);
-  const packed = file('070-2d-feature-diagnostics/packed-flow-h3-webgl2.json');
+  const packed = file('render2d-packed-flow-h3-webgl2.json');
   const result = spawnSync(process.execPath, ['bench/render2d/decide-features.ts', fileURLToPath(packed)], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   const replay = spawnSync(process.execPath, ['bench/render2d/decide-features.ts', fileURLToPath(packed)], { encoding: 'utf8' });
