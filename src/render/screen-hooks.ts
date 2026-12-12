@@ -19,6 +19,7 @@
 // canvas. A scene whose forward pass writes display colour (display-space fog) has no radiance to grade, so it takes
 // no `grade`.
 
+import { editText } from '../../shaders/edit-text.ts';
 import { fail } from '../core/assert.ts';
 import { glslReserves } from '../gpu/hooks/glsl-reserved.ts';
 import { packNamedFloats, SCREEN_PARAMS_GROUP, type HookParam, type HookParamType } from './hook-core.ts';
@@ -234,17 +235,12 @@ ${def.wgsl}
     [OUTPUT_UV_ANCHOR, `  let hc = screenHookIn(v);\n${def.distort ? '  let tapUv = distort(hc);\n  let uv = tapUv * post.sceneUv.xy;\n' : OUTPUT_UV_ANCHOR}`, 1],
   ];
   if (def.distort) {
-    edits.push([OUTPUT_DOF_TAP, OUTPUT_DOF_TAP.replace('v.uv', 'tapUv'), 4]);
-    edits.push([OUTPUT_BLOOM_TAP, OUTPUT_BLOOM_TAP.replace('v.uv', 'tapUv'), 1]);
+    edits.push([OUTPUT_DOF_TAP, editText(OUTPUT_DOF_TAP, [['v.uv', 'tapUv', 1]], 'screen DoF tap'), 4]);
+    edits.push([OUTPUT_BLOOM_TAP, editText(OUTPUT_BLOOM_TAP, [['v.uv', 'tapUv', 1]], 'screen bloom tap'), 1]);
   }
   if (def.grade) edits.push([OUTPUT_GRADE_ANCHOR, `  hdr = grade(hc, hdr);\n${OUTPUT_GRADE_ANCHOR}`, 1]);
   if (def.display) edits.push([OUTPUT_DISPLAY_ANCHOR, `  srgb = display(hc, srgb);\n${OUTPUT_DISPLAY_ANCHOR}`, 1]);
-  for (const [anchor, by, count] of edits) {
-    const parts = base.split(anchor);
-    if (parts.length !== count + 1) fail(`screen hook ${def.name}: the output shader has ${JSON.stringify(anchor)} ${parts.length - 1} times, not ${count}; screen-hooks.ts and the shader disagree`);
-    base = parts.join(by);
-  }
-  return base;
+  return editText(base, edits, `screen hook ${def.name}`);
 }
 
 // ---------------------------------------------------------------------------

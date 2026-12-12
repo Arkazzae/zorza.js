@@ -12,6 +12,7 @@
 // The set's hook values live in a block of their own (LINE_HOOK_FLOATS), bound at group 1 binding 1 by the hooked
 // pipelines only: a scene or set without a hook keeps the line module, its pipelines and its group 1 layout.
 
+import { editText } from '../../shaders/edit-text.ts';
 import { fail } from '../core/assert.ts';
 import { LINE_HOOK_ENGINE_NAMES } from './hook-engine-names.ts';
 import { hookEnvironment, type HookDef, type HookParam } from './hooks.ts';
@@ -97,18 +98,17 @@ fn lineHookMove(p: vec3f) -> vec3f {
 }
 
 `;
-  const edits: [string, string][] = [
-    [LINE_ENTRY_ANCHOR, `${text}${LINE_ENTRY_ANCHOR}`],
-    [LINE_POINT_ANCHOR, LINE_POINT_ANCHOR.replace('vec4f(position.xyz, 1.0)', 'vec4f(lineHookMove(position.xyz), 1.0)')],
-    [LINE_SEGMENT_A_ANCHOR, LINE_SEGMENT_A_ANCHOR.replace('vec4f(a.xyz, 1.0)', 'vec4f(lineHookMove(a.xyz), 1.0)')],
-    [LINE_SEGMENT_B_ANCHOR, LINE_SEGMENT_B_ANCHOR.replace('vec4f(b.xyz, 1.0)', 'vec4f(lineHookMove(b.xyz), 1.0)')],
-  ];
-  for (const [anchor, by] of edits) {
-    const parts = base.split(anchor);
-    if (parts.length !== 2) fail(`line hook ${def.name}: the line shader has ${JSON.stringify(anchor)} ${parts.length - 1} times, not once; line-hooks.ts and the shader disagree`);
-    base = parts.join(by);
-  }
-  return base;
+  const what = `line hook ${def.name}`;
+  return editText(base, [
+    [LINE_ENTRY_ANCHOR, `${text}${LINE_ENTRY_ANCHOR}`, 1],
+    ...([
+      [LINE_POINT_ANCHOR, 'position.xyz'],
+      [LINE_SEGMENT_A_ANCHOR, 'a.xyz'],
+      [LINE_SEGMENT_B_ANCHOR, 'b.xyz'],
+    ] as const).map(([anchor, expr]) => [
+      anchor, editText(anchor, [[`vec4f(${expr}, 1.0)`, `vec4f(lineHookMove(${expr}), 1.0)`, 1]], what), 1,
+    ] as const),
+  ], what);
 }
 
 /** A set's hook block from LineSetOptions.user and hookParams: user 0, 0, 0 and parameters 0 where not given. */

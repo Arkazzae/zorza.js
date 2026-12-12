@@ -241,7 +241,7 @@ async function makeMover(tf: TaaFrame, m: TaaMovers, kind: number): Promise<void
   m.pipelines.set(kind, await renderPipeline(cache, `post.taa.movers.${name}`, {
     layout,
     vertex: {
-      module: m.module, entryPoint: `vs_velocity_${name.replaceAll('.', '_')}`,
+      module: m.module, entryPoint: `vs_velocity_${name.split('.').join('_')}`,
       buffers: [vertexBufferLayout(skinned ? 'skinned' : 'static')],
     },
     fragment: { module: m.module, entryPoint: 'fs_velocity', targets: [{ format: TAA_VELOCITY_FORMAT }] },

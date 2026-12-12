@@ -1,4 +1,4 @@
-import { EngineError } from '../../src/core/assert.ts';
+import { editText } from '../edit-text.ts';
 export const UNIT_IRRADIANCE_GRID = 31;
 
 export function bindGlIrradianceGrid(gl: WebGL2RenderingContext, program: WebGLProgram): void {
@@ -69,9 +69,10 @@ export function irradianceGridGlsl(text: string): string {
   const branch = '  if (!lightmapped && frame.time.w == 0.0)';
   const ambient = 'indirectDiffuse = textureLod(ambientCube, N, 0.0).rgb;';
   const shade = 'vec3 shadeSurface(';
-  if (!text.includes(branch) || !text.includes(ambient) || !text.includes(shade)) throw new EngineError('irradianceGrid: forward diffuse shader anchor missing');
-  return text.replace(shade, GRID + shade)
-    .replace(branch, `  vec3 gridLight = lightmapped ? vec3(0) : gridDiffuse(P, N, s.ng);
-  if (!lightmapped && frame.time.w == 0.0 && all(equal(gridLight, vec3(0))))`)
-    .replace(ambient, ambient.replace('.rgb;', '.rgb + gridLight;'));
+  return editText(text, [
+    [shade, GRID + shade, 1],
+    [branch, `  vec3 gridLight = lightmapped ? vec3(0) : gridDiffuse(P, N, s.ng);
+  if (!lightmapped && frame.time.w == 0.0 && all(equal(gridLight, vec3(0))))`, 1],
+    [ambient, editText(ambient, [['.rgb;', '.rgb + gridLight;', 1]], 'irradiance ambient'), 1],
+  ], 'irradiance grid');
 }

@@ -1,4 +1,4 @@
-import { editText } from './forward.wgsl.ts';
+import { editText } from './edit-text.ts';
 
 const GRID = /* wgsl */`
 fn gridLobes(d: vec3f) -> vec3u {
@@ -62,6 +62,6 @@ export function irradianceGridWgsl(text: string): string {
     [branch, `  var gridLight = vec3f(0.0);
   if (!lightmapped) { gridLight = gridDiffuse(P, N, s.ng); }
   if (!lightmapped && frame.time.w == 0.0 && all(gridLight == vec3f(0.0)))`, 1],
-    [ambient, ambient.replace('.rgb;', '.rgb + gridLight;'), 1],
+    [ambient, editText(ambient, [['.rgb;', '.rgb + gridLight;', 1]], 'irradiance ambient'), 1],
   ], 'irradiance grid');
 }

@@ -16,6 +16,7 @@
 // and it composes the hook at fixed anchors in that text (each must occur as often as expected, or composing throws,
 // so a change to the forward or depth shader cannot drop a hook silently).
 
+import { editText } from '../../shaders/edit-text.ts';
 import { HookShadowViewStruct, ShadowViewStruct } from './lighting-layout.ts';
 import { fail } from '../core/assert.ts';
 import { glslReserves } from '../gpu/hooks/glsl-reserved.ts';
@@ -284,13 +285,11 @@ export const DEPTH_SKINNED_ENTRY: string = 'fn vs_depth_skinned(v: SkinnedIn, @b
 
 /** Adds the hook's vertex inputs to an entry point's signature. */
 function withAttributeInputs(text: string, entry: string, what: string): string {
-  return replaceAll(text, entry, entry.replace(', @builtin(instance_index) ii: u32)', ', @builtin(instance_index) ii: u32, ha: HookAttrIn)'), 1, what);
+  return replaceAll(text, entry, editText(entry, [[', @builtin(instance_index) ii: u32)', ', @builtin(instance_index) ii: u32, ha: HookAttrIn)', 1]], what), 1, what);
 }
 
 function replaceAll(text: string, anchor: string, by: string, expected: number, what: string): string {
-  const n = text.split(anchor).length - 1;
-  if (n !== expected) fail(`hooks: ${what}: the engine's shader has the anchor ${n} times, not ${expected}; hooks.ts and the shader disagree`);
-  return text.split(anchor).join(by);
+  return editText(text, [[anchor, by, expected]], `hooks: ${what}`);
 }
 
 /** The MaterialParams field (material-layout.ts MaterialStruct) holding floats 4k…4k+3 of a hook block. */
@@ -401,14 +400,12 @@ export const FORWARD_LIGHT_TERM: RegExp = /    if \(light\.info\.z != 0u\) \{ ra
 
 /** The forward text with every light loop (local lights flat and clustered, then directional) calling the light hook. */
 function withLightHook(text: string): string {
-  const n = text.match(FORWARD_LIGHT_TERM)?.length ?? 0;
-  if (n !== 3) fail(`hooks: the light loops: the engine's shader has the light term ${n} times, not 3 (flat, clustered, directional); hooks.ts and the shader disagree`);
   // radiance carries its shadow again after the call, as in the engine's own text: what follows the light term (the
   // clear coat's lobe, forward-wgsl clearcoat edits) reads it.
-  text = text.replace(FORWARD_LIGHT_TERM, `    var hookShadow = 1.0;
+  text = editText(text, [[FORWARD_LIGHT_TERM, `    var hookShadow = 1.0;
     if (light.info.z != 0u) { hookShadow = $1; }
     direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, $2));
-    radiance *= hookShadow;`);
+    radiance *= hookShadow;`, 3]], 'hooks: the light loops');
   return replaceAll(text, FORWARD_LIGHTS_ANCHOR, `  let hookSurf = hookLightSurface(in, s);\n${FORWARD_LIGHTS_ANCHOR}`, 1, 'shadeSurface');
 }
 

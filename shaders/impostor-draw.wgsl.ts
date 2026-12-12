@@ -14,7 +14,6 @@
 //             instance's rotation; the pixel lit where the ray meets the surface (the blended depth), not on the quad.
 // The quad's depth is the sphere centre's plane: an impostor sorts and occludes as a card through its centre.
 
-import { EngineError } from '../src/core/assert.ts';
 import { editText } from './edit-text.ts';
 import impostorView from './impostor-view.wgsl.ts';
 
@@ -167,10 +166,8 @@ const FRAGMENT_ANCHOR = /(\nfn fs_(?:opaque|mask|blend)\()in: VsOut(, @builtin\(
 
 /** `text` (a forward module without additive, glass, coat, stretch, morph or a second UV set) drawing an impostor. */
 export function impostorForwardWgsl(text: string): string {
-  const entries = text.match(FRAGMENT_ANCHOR)?.length ?? 0;
-  if (entries !== 3) throw new EngineError(`impostor-draw.wgsl.ts: the forward text has ${entries} solid entry points, not 3`);
-  text = text.replace(FRAGMENT_ANCHOR, '$1raw: VsOut$2  let ip = impostorSample(raw);\n  let in = ip.v;\n  let s = ip.s;\n');
   return editText(text, [
+    [FRAGMENT_ANCHOR, '$1raw: VsOut$2  let ip = impostorSample(raw);\n  let in = ip.v;\n  let s = ip.s;\n', 3],
     ['struct VsOut {', `struct VsOut {${VARYINGS}`, 1],
     [IMPOSTOR_VERTEX_ANCHOR, `fn vs_static(v: StaticIn, @builtin(instance_index) ii: u32) -> VsOut {\n  return impostorVertex(fetchInstance(ii), v);\n}`, 1],
   ], 'impostor-draw.wgsl.ts') + PIECE;

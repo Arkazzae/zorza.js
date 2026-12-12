@@ -6,7 +6,7 @@
 // names, anchors and composition (hooks.ts, rung-2 definitions, clear coat edits): only the conditions change, after
 // every other edit, so frame set 0, the engine's text, is the text of before.
 
-import { fail } from '../core/assert.ts';
+import { editText } from '../../shaders/edit-text.ts';
 
 /** The scene has no cluster grid (cluster-lights.ts: lightCulling 'flat', or 'auto' under CLUSTER_THRESHOLD lights). */
 export const FRAME_NO_CLUSTERS = 1;
@@ -78,10 +78,7 @@ export function frameSpecializedWgsl(text: string, frame: number, name: string):
   if (frame === 0) return text;
   for (const [bit, written, constant, min, max] of CONDITIONS) {
     if ((frame & bit) === 0) continue;
-    const parts = text.split(written);
-    const n = parts.length - 1;
-    if (n < min || n > max) fail(`${name}: frame set ${frame} expects ${min === max ? min : `${min}–${max}`} of ${JSON.stringify(written)}, the text has ${n}`);
-    text = parts.join(constant);
+    text = editText(text, [[written, constant, [min, max]]], `${name}: frame set ${frame}`);
   }
   return text;
 }

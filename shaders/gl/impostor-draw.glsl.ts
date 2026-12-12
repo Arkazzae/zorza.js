@@ -177,7 +177,7 @@ export function impostorForwardGlsl(vertex: string, fragment: string): { vertex:
       // The varying becomes the quad's point; v_world, which the shading reads, is set where the ray meets the surface.
       ['in vec3 v_world;\n', 'in vec3 v_worldQuad;\nvec3 v_world;\n', 1],
       [GL_VARYING_ANCHOR('in'), `${GL_VARYING_ANCHOR('in')}${VARYINGS('in')}`, 1],
-      [GL_SURFACE_ANCHOR, `${FRAGMENT_PIECE}${GL_SURFACE_ANCHOR.replace('sampleSurface(gl_FrontFacing)', 'impostorSurface()')}`, 1],
+      [GL_SURFACE_ANCHOR, `${FRAGMENT_PIECE}${editText(GL_SURFACE_ANCHOR, [['sampleSurface(gl_FrontFacing)', 'impostorSurface()', 1]], 'impostor surface')}`, 1],
     ], 'impostor-draw.glsl.ts'),
   };
 }

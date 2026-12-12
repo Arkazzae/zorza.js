@@ -11,6 +11,7 @@
 //                imports (§3: the WebGPU renderers and their shaders arrive by dynamic import once chosen)
 //   erasable     TypeScript that type stripping cannot erase (enum, namespace, parameter properties, …), or a decorator (§1)
 //   extension    a relative import that does not end in `.ts`, or names no file (§1)
+//   shader-edit  a string replacement in shader or render variant code outside the counted shader edits helper
 //   determinism  in code listed as deterministic: a Math function other than the allowed ones, `**`,
 //                Math.random, Date, performance.now or crypto randomness (§12)
 //
@@ -399,11 +400,20 @@ function loadFile(root: string, abs: string, deterministic: CheckOptions['determ
   const det = deterministic?.find(d => path === d.path || (d.path.endsWith('/') && path.startsWith(d.path)));
   const declared = new Set<string>();
   const globals: [string, number][] = [];
+  const shaderCode = path !== 'shaders/edit-text.ts' && (path.startsWith('shaders/') || path.startsWith('src/render/'));
   walkSource(runtime, node => {
     if (ts.isDecorator(node)) violations.push({ file: path, line: lineOf(node), rule: 'erasable', message: 'a decorator (§1: erasable TypeScript only)' });
     if (det) {
       const message = determinismIssue(node);
       if (message) violations.push({ file: path, line: lineOf(node), rule: 'determinism', message: `${message}; ${det.why}` });
+    }
+    if (shaderCode && ts.isCallExpression(node)) {
+      const access = node.expression;
+      const name = ts.isPropertyAccessExpression(access) ? access.name.text
+        : ts.isElementAccessExpression(access) && ts.isStringLiteral(access.argumentExpression) ? access.argumentExpression.text : null;
+      if (name === 'replace' || name === 'replaceAll') {
+        violations.push({ file: path, line: lineOf(node), rule: 'shader-edit', message: 'use editText from shaders/edit-text.ts with an expected anchor count' });
+      }
     }
     if (!ts.isIdentifier(node)) return;
     if (isDeclaredName(node)) declared.add(node.text);

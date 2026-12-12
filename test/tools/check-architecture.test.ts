@@ -38,6 +38,16 @@ function check(files: Record<string, string>, options?: Parameters<typeof checkA
 const brief = (v: readonly Violation[]): string[] => v.map(x => `${x.file}:${x.line} ${x.rule}`);
 
 describe('source analysis', () => {
+  test('shader variants may only replace text through the counted edit helper', () => {
+    const v = check({
+      'shaders/edit-text.ts': "export const edit = (s: string) => s.replace('a', 'b');",
+      'shaders/fog.wgsl.ts': "export const text = 'a'.replace('a', 'b');",
+      'src/render/gl/hooks.ts': "export const text = 'a'['replaceAll']('a', 'b');",
+      'src/core/strings.ts': "export const text = 'a'.replace('a', 'b');",
+    });
+    assert.deepEqual(brief(v), ['shaders/fog.wgsl.ts:1 shader-edit', 'src/render/gl/hooks.ts:1 shader-edit']);
+  });
+
   test('checks expressions inside templates and ignores text, comments and regular expressions', () => {
     const v = check({ 'src/physics/p.ts': [
       "const s = 'Math.random()'; /* Math.cos(0) */ const re = /Math.sin/;",

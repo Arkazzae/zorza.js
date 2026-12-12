@@ -42,7 +42,7 @@ test('set 0 is the text as written; each set makes its conditions constant, in e
   }
   // The engine's base text, as forward-pipelines.ts compiles it at start-up, keeps its module-scope names.
   assert.deepEqual([...engineModuleNames(frameSpecializedWgsl(forwardWgsl, FRAME_TYPICAL, 'forward'))], [...engineModuleNames(forwardWgsl)]);
-  assert.throws(() => frameSpecializedWgsl('fn f() {}', FRAME_NO_SHADOWS, 'bare'), /bare: frame set 2 expects 3 of/);
+  assert.throws(() => frameSpecializedWgsl('fn f() {}', FRAME_NO_SHADOWS, 'bare'), /bare: frame set 2: an edit expects 3 of/);
 });
 
 test('a light hook\'s composed loops keep the shadow conditions, so a set without shadows drops them there too', () => {

@@ -14,6 +14,7 @@
 // (before a mask's alpha test or a blend's premultiply), roughness and metallic kept in range as sampleSurface keeps
 // them. The hook's names the engine's text uses too take a suffix in the translation (hookGlslNames `reserved`).
 
+import { editText } from '../../../shaders/edit-text.ts';
 import { fail } from '../../core/assert.ts';
 import { MIN_ROUGHNESS } from '../brdf.ts';
 import type { HookDef } from '../hooks.ts';
@@ -27,7 +28,7 @@ import {
   GL_LINE_ENTRY_ANCHOR, GL_LINE_POINT_ANCHOR, GL_LINE_SEGMENT_A_ANCHOR, GL_LINE_SEGMENT_B_ANCHOR, type GlLineShape,
 } from '../../../shaders/gl/lines.glsl.ts';
 import { LINE_HOOK_FLOATS, LINE_HOOK_PARAMS_AT } from '../line-hooks.ts';
-import { hookGlslNames } from '../../gpu/hooks/wgsl-glsl.ts';
+import { hookGlslNames, stripGlslLineComments } from '../../gpu/hooks/wgsl-glsl.ts';
 
 // The names a hook may not declare, which gl/scene.ts registers hooks against: given with this module, which only a
 // scene with hooks loads (hook-tools.ts loadGlHookTools), so the WebGL 2 start does not carry the list.
@@ -48,7 +49,7 @@ export function glHookProblem(_def: Pick<HookDef, 'vertex' | 'params' | 'attribu
  */
 export function glslIdentifiers(text: string): Set<string> {
   const out = new Set<string>();
-  for (const m of text.replace(/\/\/[^\n]*/g, '').matchAll(/(?<![.\w])[A-Za-z_]\w*/g)) out.add(m[0]);
+  for (const m of stripGlslLineComments(text).matchAll(/(?<![.\w])[A-Za-z_]\w*/g)) out.add(m[0]);
   return out;
 }
 
@@ -58,7 +59,7 @@ export function glslIdentifiers(text: string): Set<string> {
  */
 export function glslGlobalNames(text: string): Set<string> {
   const out = new Set<string>();
-  const code = text.replace(/\/\/[^\n]*/g, '');
+  const code = stripGlslLineComments(text);
   for (const m of code.matchAll(/^(?![\s#}])[^\n]*?\b([A-Za-z_]\w*)\s*(?:\(|;|=|\[|\{)/gm)) out.add(m[1]);
   for (const m of code.matchAll(/^struct\s+([A-Za-z_]\w*)/gm)) out.add(m[1]);
   for (const m of code.matchAll(/^}\s*([A-Za-z_]\w*)\s*;/gm)) out.add(m[1]);
@@ -80,9 +81,7 @@ function checkTextureNames(def: HookDef, text: string, names: Set<string>): Set<
 }
 
 function replaceOnce(text: string, anchor: string, by: string, what: string): string {
-  const n = text.split(anchor).length - 1;
-  if (n !== 1) fail(`hooks: ${what}: the engine's GLSL has the anchor ${n} times, not once; gl/hooks.ts and forward.glsl.ts disagree`);
-  return text.replace(anchor, () => by);
+  return editText(text, [[anchor, by, 1]], `hooks: ${what}`);
 }
 
 const f = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
@@ -243,12 +242,10 @@ const SHADE_SURFACE = '\nvec3 shadeSurface(Surface s) {\n';
  * what follows in the loop (a coat's highlight). Count-checked as the anchors are.
  */
 function withLightHook(text: string, glue: string): string {
-  const n = text.match(GL_LIGHT_TERM)?.length ?? 0;
-  if (n !== 2) fail(`hooks: the light loops: the engine's GLSL has the light term ${n} times, not 2; gl/hooks.ts and forward.glsl.ts disagree`);
-  let t = text.replace(GL_LIGHT_TERM, `    float hookShadow = 1.0;
+  let t = editText(text, [[GL_LIGHT_TERM, `    float hookShadow = 1.0;
     if (light.info.z != 0u) { hookShadow = $1; }
     direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, LIGHT_BRDF(L, NoL)));
-    radiance *= hookShadow;`);
+    radiance *= hookShadow;`, 2]], 'hooks: the light loops');
   t = replaceOnce(t, GL_LIGHTS_ANCHOR, `  SurfaceHookIn hookSurf = hookLightSurface(s);\n${GL_LIGHTS_ANCHOR}`, 'shadeSurface');
   return replaceOnce(t, SHADE_SURFACE, `${glue}${SHADE_SURFACE}`, 'shadeSurface');
 }
@@ -271,7 +268,7 @@ export function hookDepthGlsl(vertex: string, fragment: string, def: HookDef): {
   }
 `, 'shadowHook.x', 'uint(shadowHook.y)', 'uint(shadowHook.z)', 'the depth vertex stage');
   // x the frame's time, y the material stride, z the instance fields' stride (shadow-views.ts writes them into WebGPU's view uniform).
-  return { vertex: v.replace('uniform mat4 shadowViewProj;', 'uniform mat4 shadowViewProj;\nuniform vec4 shadowHook;'), fragment };
+  return { vertex: replaceOnce(v, 'uniform mat4 shadowViewProj;', 'uniform mat4 shadowViewProj;\nuniform vec4 shadowHook;', 'the shadow view'), fragment };
 }
 
 /**
@@ -322,7 +319,7 @@ vec3 lineHookMove(vec3 p) {
 `;
   const what = `line hook ${def.name}`;
   let v = replaceOnce(vertex, GL_LINE_ENTRY_ANCHOR, `${glue}${GL_LINE_ENTRY_ANCHOR}`, `${what}: the line entry`);
-  const moved = (anchor: string, input: string): string => anchor.replace(`vec4(${input}, 1.0)`, `vec4(lineHookMove(${input}), 1.0)`);
+  const moved = (anchor: string, input: string): string => editText(anchor, [[`vec4(${input}, 1.0)`, `vec4(lineHookMove(${input}), 1.0)`, 1]], what);
   if (shape === 'segment') {
     v = replaceOnce(v, GL_LINE_SEGMENT_A_ANCHOR, moved(GL_LINE_SEGMENT_A_ANCHOR, 'a0.xyz'), `${what}: a segment's first end`);
     v = replaceOnce(v, GL_LINE_SEGMENT_B_ANCHOR, moved(GL_LINE_SEGMENT_B_ANCHOR, 'a1.xyz'), `${what}: a segment's second end`);

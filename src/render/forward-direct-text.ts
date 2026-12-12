@@ -1,5 +1,5 @@
 // Forward shader composition for scenes that can draw straight into an opaque canvas.
-import { fail } from '../core/assert.ts';
+import { countShaderAnchor, editText } from '../../shaders/edit-text.ts';
 import { DISPLAY_SURFACE_WGSL } from '../../shaders/post-tonemap.wgsl.ts';
 import { moduleFeatures, type ForwardPipelines } from './forward-pipelines.ts';
 import { baseVariant, variantHook, variantWord } from './forward-variants.ts';
@@ -45,16 +45,14 @@ export const DIRECT_NAMES: readonly string[] = [
 /** A forward text drawing straight into the canvas: its solid entry points become functions the wrappers call. */
 export function directWgsl(text: string, name: string): string {
   for (const [entry, inner] of DIRECT_ENTRIES) {
-    const parts = text.split(entryOf(entry));
-    if (parts.length !== 2) fail(`${name}: drawing straight into the canvas expects one ${entry}, the text has ${parts.length - 1}`);
-    text = parts.join(`fn ${inner}(in: VsOut, front: bool) -> vec4f {`);
+    text = editText(text, [[entryOf(entry), `fn ${inner}(in: VsOut, front: bool) -> vec4f {`, 1]], `${name}: drawing straight into the canvas`);
   }
   return `${text}\n${DIRECT_WGSL}`;
 }
 
 /** Whether a forward text can be drawn straight into the canvas (it has the solid entry points FRAME_DIRECT wraps). */
 export function directReady(text: string): boolean {
-  return DIRECT_ENTRIES.every(([entry]) => text.split(entryOf(entry)).length === 2);
+  return DIRECT_ENTRIES.every(([entry]) => countShaderAnchor(text, entryOf(entry)) === 1);
 }
 
 /**
