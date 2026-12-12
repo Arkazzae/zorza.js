@@ -25,6 +25,8 @@ export class Stepper {
   #backlog = 0;
   #steps = 0;
   #droppedTime = 0;
+  // Keep the getter a field read so observing interpolation does not box a computed result.
+  #fraction = 0;
 
   paused = false;
 
@@ -53,6 +55,7 @@ export class Stepper {
     assert(Number.isFinite(backlog), 'stepper tempo gives a nonfinite backlog');
     this.#backlog = backlog;
     this.#tempo = value;
+    this.#updateFraction();
   }
 
   /** Steps run by the last advance or singleStep. */
@@ -60,7 +63,11 @@ export class Stepper {
   /** Simulation seconds discarded by the last advance or singleStep. */
   get droppedTime(): number { return this.#droppedTime; }
   /** Fraction of a step available for interpolation, in [0, 1). */
-  get fraction(): number { return Math.min(this.#backlog / this.stepSeconds, 1 - Number.EPSILON / 2); }
+  get fraction(): number { return this.#fraction; }
+
+  #updateFraction(): void {
+    this.#fraction = Math.min(this.#backlog / this.stepSeconds, 1 - Number.EPSILON / 2);
+  }
 
   /** Advance by elapsed real seconds and return the number of steps run. */
   advance(elapsedSeconds: number): number {
@@ -75,11 +82,13 @@ export class Stepper {
     const now = this.#now;
     const start = now === undefined ? 0 : now();
     this.#backlog = Math.min(this.#maxTime, total);
+    this.#updateFraction();
     this.#droppedTime = Math.max(0, total - this.#maxTime);
 
     while (!this.paused && this.#backlog + h * 1e-12 >= h && this.#steps < this.#maxSteps) {
       if (now !== undefined && now() - start >= this.#budgetMs) break;
       this.#backlog = Math.max(0, this.#backlog - h);
+      this.#updateFraction();
       this.#step(h);
       this.#steps++;
     }
@@ -90,6 +99,7 @@ export class Stepper {
       const retained = h * (1 - Number.EPSILON);
       this.#droppedTime += this.#backlog - retained;
       this.#backlog = retained;
+      this.#updateFraction();
     }
     return this.#steps;
   }
