@@ -1,6 +1,6 @@
 # Diffuse GI live-update allocations
 
-The h3 hardware fixture used Chrome 158.0.8127.107 and a forced WebGPU or WebGL 2 backend on RDNA 4. With timestamps off, it drew the same room in direct-only mode, with a baked irradiance grid, and with an eight-probe solve and upload on every frame. The grid contained 64 probes and each probe traced 64 directions. The live path invalidated the same point light each frame and reused the input light, upload descriptors and typed-array views. The two renderer snapshots were `cb7df3c` and `6f78958`, both with the visible receiver fixture at `400c433`.
+The h3 hardware fixture used Chrome 158.0.8127.107 and a forced WebGPU or WebGL 2 backend on RDNA 4. With timestamps off, it drew the same room in direct-only mode, with a baked irradiance grid, and with an eight-probe solve and upload on every frame. The grid contained 64 probes and each probe traced 64 directions. The live path invalidated the same point light each frame and reused the input light, upload descriptors and typed-array views. The two renderer snapshots were `38bf140` and `eb9a7f2`, both with the visible receiver fixture at `c4b6281`.
 
 | Workload | WebGPU sampled bytes | WebGL 2 sampled bytes |
 | --- | ---: | ---: |
@@ -27,7 +27,7 @@ node tools/shot.ts --root site --mode plain --size 256x192 \
 
 ## Installed 0.7.0-dev follow-up
 
-The h3 follow-up installed a production tarball of `3b0c44ee` in a clean consumer directory. Chrome 158.0.8127.107 ran with Vulkan on the RDNA 4 host, forcing WebGPU or WebGL 2 for each launch. The fixture imports the package's emitted modules. A distinct Chrome process warmed each mode for at least 300 frames. Heap sampling then covered exactly 200 rendered frames, one seed frame and 199 recorded intervals. The fixture pauses rendering while the recorder is installed and after those 200 frames, so the positive control and screenshot add zero workload frames to the denominator. The first order runs the table top to bottom on WebGPU and bottom to top on WebGL 2. The second order reverses each backend's mode order.
+The h3 follow-up installed a production tarball of `07e7f046` in a clean consumer directory. Chrome 158.0.8127.107 ran with Vulkan on the RDNA 4 host, forcing WebGPU or WebGL 2 for each launch. The fixture imports the package's emitted modules. A distinct Chrome process warmed each mode for at least 300 frames. Heap sampling then covered exactly 200 rendered frames, one seed frame and 199 recorded intervals. The fixture pauses rendering while the recorder is installed and after those 200 frames, so the positive control and screenshot add zero workload frames to the denominator. The first order runs the table top to bottom on WebGPU and bottom to top on WebGL 2. The second order reverses each backend's mode order.
 
 | Mode | Baked receiver | CPU solve | Range upload |
 | --- | --- | --- | --- |

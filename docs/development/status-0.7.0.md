@@ -59,11 +59,11 @@ Only bloom, sprite hooks and the backend load lazily. Colour maps, data formats,
 
 - The [API digest](../reference/api-digest.md) has none of the 0.7.0 names. The 2D guide changed by 39 lines for eight features, and safe areas, render targets, capture and chunked surfaces have reference text only. `examples/2d-worlds` has no README, which the plan asks for.
 - The package gained eight runtime exports and lost none (measured against the published 0.6.0): `Stepper`, `frameBounds`, `createAnchors`, `addWorldAnchor`, `removeAnchor`, `setAnchorPosition`, `projectAnchors2D` and `createDiffuseGi`. The new 2D options and scene methods have had no naming review, and a label can't change core 2D names later.
-- A release notes draft exists on an agent branch (`cabf25bf`). It is unreviewed, and its sizes and feature list will change.
+- A release notes draft exists on an agent branch, at a revision that is not in this branch's history. It is unreviewed, and its sizes and feature list will change.
 
 ### Left unfinished by the previous coordination
 
-All of its engine code is on this branch, except the glass prepass prototype (`297fe783` on local `codex/glass-prepass-review`), which has a WebGL 2 lifecycle fault and stays on hold. What it left is evidence and decisions:
+All of its engine code is on this branch, except the glass prepass prototype (on local `codex/glass-prepass-review`, at a revision that is not in this branch's history), which has a WebGL 2 lifecycle fault and stays on hold. What it left is evidence and decisions:
 
 - The bloom timing run on h3 stopped after three of nine groups.
 - The two GI allocation patches were adopted here and verified in Node. Their comparison in Chrome on both backends never ran. A first-frame prototype saved about 0.1 ms and was kept as evidence only.

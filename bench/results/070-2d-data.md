@@ -103,7 +103,7 @@ src.with_name('shot-data-gl-scratch.ts').write_text(text[:start] + text[end:])
 PY
 ```
 
-A clean npm consumer installed the tarball built from `253ed9d5` and resolved the example's `zorzajs/2d` import through that package's export. The only test overlay was the expanded fixture at `e21d1bf`. The two hardware backends each passed 28/28 checks, with zero GPU errors and late compiles. The CPU reference matched all four formats exactly, including the nearest range lookup. The separate linear-light range interpolation fits the one-code-value tolerance.
+A clean npm consumer installed the tarball built from `4a826e1d` and resolved the example's `zorzajs/2d` import through that package's export. The only test overlay was the expanded fixture at `24fb90b`. The two hardware backends each passed 28/28 checks, with zero GPU errors and late compiles. The CPU reference matched all four formats exactly, including the nearest range lookup. The separate linear-light range interpolation fits the one-code-value tolerance.
 
 For cost, the same Chromium 158.0.8127.107 process configuration forced WebGL 2 with ANGLE Vulkan on the Radeon AI Pro R9700 (RDNA 4). Each row summarizes three independent launches with 24 warm-up frames and 72 measured frames per launch. The groups rotate renderer order. Zorza's CPU-coloured RGBA path uses the tagged 0.6.0 renderer (`ec9611e1`). PixiJS uses the pinned 8.22.0 minified artifact. Canvas2D includes colouring plus `putImageData`. The SHA-256 of every final image agreed across all four renderers within each size. The native map transferred 225,792 and 903,168 data bytes per frame at the two sizes. The RGBA paths transferred 451,584 and 1,806,336 bytes.
 

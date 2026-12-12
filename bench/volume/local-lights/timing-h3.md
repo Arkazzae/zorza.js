@@ -1,6 +1,6 @@
 # Corridor smoke GPU timing on h3
 
-One diagnostic group per light count used the same medium-tier 1920 × 1080 fixture and corrected light placement as the [parity probe](README.md). The runner used clean revision `1a9d7635439b69676a755ba146d3dd7d9ecc887b`, with the engine, shaders and workload inputs identical to `559cfe3e`. Chrome 158.0.8127.107 used AMD RDNA 4 hardware through Vulkan. Each launch reports the median of 24 full-frame GPU busy samples. The four native controls each use clustered lighting. Their spread and sample variance describe the variation between these four launch medians.
+One diagnostic group per light count used the same medium-tier 1920 × 1080 fixture and corrected light placement as the [parity probe](README.md). The runner used clean revision `d2ddd4877c641f75adaab815f6178a87f037cb81`, with the engine, shaders and workload inputs identical to `b2f6f344`. Chrome 158.0.8127.107 used AMD RDNA 4 hardware through Vulkan. Each launch reports the median of 24 full-frame GPU busy samples. The four native controls each use clustered lighting. Their spread and sample variance describe the variation between these four launch medians.
 
 Each case acquired and released the shared GPU lock independently. Run the existing harness on h3 with its hardware Chrome configuration and scratch environment on `/srv/storage`.
 

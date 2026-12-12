@@ -1,6 +1,6 @@
 # 0.5.0 native 2D qualification
 
-The engine benchmarks ran on the release Mac on December 3, 2026. Apple M5, macOS 27.0, Node 26.13.0 and headless Chrome 158.0.8127.36. The Chrome renderer used the hardware Metal adapter. The benchmarks ran in sequence after the S7 and 3D physics correctness checks released the Mac. The engine revision was `d2637fe`. These measurements describe this host and these fixtures.
+The engine benchmarks ran on the release Mac on December 3, 2026. Apple M5, macOS 27.0, Node 26.13.0 and headless Chrome 158.0.8127.36. The Chrome renderer used the hardware Metal adapter. The benchmarks ran in sequence after the S7 and 3D physics correctness checks released the Mac. The engine revision was a revision that is no longer in this branch's history. These measurements describe this host and these fixtures.
 
 ## Physics against Rapier 2D 0.21.0
 
@@ -30,7 +30,7 @@ The solver exits early after two sweeps in which every impulse correction stays 
 
 The warm-start diagnostic reused cached impulse features for 49,369 of 49,669 contact points in the warmed 64-crate pile. Broad-phase order had 11,338 downward jumps of at least 5 cm among 24,702 neighboring contact pairs. The pile averaged 7.34 dynamic contact islands per tick. Sorting by depth removed those jumps while using the entire sweep budget and increasing overlap at several lower limits. Independent island stopping reduced contact visits from 802,752 to 736,512 in the same 384 ticks.
 
-The candidate on `81832ed` uses projected over-relaxation with weight 1.6 for normal impulses when a dynamic contact island has at least eight active, two-point supports aligned with gravity and with zero restitution. It preserves warm-start matching and manifold order. The 32-sweep cap, friction solve and convergence tolerance stay the same. In the warmed pile, the solver used 1,564 sweeps over 384 ticks, an average of 4.07, with 17 ticks at the cap. The base used 12,288 sweeps and reached the cap at every tick.
+The candidate, at a revision that is no longer in this branch's history, uses projected over-relaxation with weight 1.6 for normal impulses when a dynamic contact island has at least eight active, two-point supports aligned with gravity and with zero restitution. It preserves warm-start matching and manifold order. The 32-sweep cap, friction solve and convergence tolerance stay the same. In the warmed pile, the solver used 1,564 sweeps over 384 ticks, an average of 4.07, with 17 ticks at the cap. The base used 12,288 sweeps and reached the cap at every tick.
 
 The active pile peaked at 0.50 mm overlap with the default cap, and 2.65 mm at a cap of 10. Screening at six gravity directions and scales, with and without sleep, kept every crate inside the floor bounds and peaked at 1.67 mm overlap. The rotated pile test restores a live snapshot and checks the continuation alongside the source world.
 
@@ -41,10 +41,10 @@ The repeated gate used the same Apple M5, Node 26.13.0, Chrome 158.0.8127.36, fi
 | Engine revision and run | Node ms | Node A/A | Node verdict | Chrome ms | Chrome A/A | Chrome verdict |
 | --- | ---: | ---: | --- | ---: | ---: | --- |
 | `2f74b43` baseline | 0.11974 / 0.03694 | 5/5 | Loss | 0.12995 / 0.03932 | 5/5 | Loss |
-| `81832ed` run 1 | 0.03475 / 0.04092 | 4/5 | Incomplete | 0.03724 / 0.04375 | 4/5 | Incomplete |
-| `81832ed` run 2 | 0.04323 / 0.05692 | 2/5 | Incomplete | 0.03073 / 0.03568 | 5/5 | Win |
-| `81832ed` run 3 | 0.03158 / 0.03584 | 5/5 | Tie | 0.03151 / 0.03698 | 5/5 | Win |
-| `81832ed` run 4 | 0.05295 / 0.06556 | 5/5 | Tie | 0.04870 / 0.05859 | 5/5 | Tie |
+| Candidate run 1 | 0.03475 / 0.04092 | 4/5 | Incomplete | 0.03724 / 0.04375 | 4/5 | Incomplete |
+| Candidate run 2 | 0.04323 / 0.05692 | 2/5 | Incomplete | 0.03073 / 0.03568 | 5/5 | Win |
+| Candidate run 3 | 0.03158 / 0.03584 | 5/5 | Tie | 0.03151 / 0.03698 | 5/5 | Win |
+| Candidate run 4 | 0.05295 / 0.06556 | 5/5 | Tie | 0.04870 / 0.05859 | 5/5 | Tie |
 
 Runs 2 and 3 gave Zorza the shorter Chrome step in all nine pairs, with median paired ratios of 1.16 in both runs. The Node median favored Zorza in each run, with two qualified ties and two incomplete controls. Timed overlap was 0.50 mm for the candidate and 4.83 mm for Rapier. All five original fixtures passed the shared quality checks in Node and Chrome on the candidate.
 
@@ -52,7 +52,7 @@ The 900-tick dense horizontal-gravity replay matched in both runtimes. Its diges
 
 ### Other 2D workloads
 
-The two consecutive runs used the same five fixtures and seven repetitions per engine at revisions `2f74b43` and `1c7ef18`. The table shows Zorza step times in milliseconds, using the median of the seven means. Quality values are the worse of Node and Chrome for each revision. Both engines passed the common limits in both runs. These rows report measured medians.
+The two consecutive runs used the same five fixtures and seven repetitions per engine at `2f74b43` and at a revision that is no longer in this branch's history. The table shows Zorza step times in milliseconds, using the median of the seven means. Quality values are the worse of Node and Chrome for each revision. Both engines passed the common limits in both runs. These rows report measured medians.
 
 | Fixture | Quality, previous → candidate | Node ms | Chrome ms |
 | --- | --- | ---: | ---: |
@@ -77,9 +77,9 @@ All five fixtures matched pixel for pixel in every launch. The atlas fixtures us
 
 Canvas2D used less CPU time for the pixel-surface fixtures. The 1,000-sprite fixture used less CPU time in Zorza. The 10,000-sprite difference is smaller than the maximum variation between identical Zorza launches. For the patch, `writeTextureRegion` cut submitted texture data over the 72 measured frames from 86,704,128 to 239,616 bytes. The separately measured median render pass stayed at 0.066 ms with either upload path.
 
-## Packaged Pyre pilot
+## Packaged Demo pilot
 
-The `codex/pyre-zorza-2d` pilot uses the compiled `zorzajs@0.5.0-dev` package. Three paired Chrome launches of the 448 × 252 volcano fixture reached tick 96 and state hash `4039481430`. The board pixels matched in all six launches. A separate pair also matched the minimap hash `3895194223`. The test advances a fixed tick on each frame and measures the volcano board and minimap. The local Stellarr voice simulator tested the application shell and shared room separately.
+The `codex/demo-zorza-2d` pilot uses the compiled `zorzajs@0.5.0-dev` package. Three paired Chrome launches of the 448 × 252 volcano fixture reached tick 96 and state hash `4039481430`. The board pixels matched in all six launches. A separate pair also matched the minimap hash `3895194223`. The test advances a fixed tick on each frame and measures the volcano board and minimap. The local Stellarr voice simulator tested the application shell and shared room separately.
 
 | Metric | Canvas2D ms | WebGPU ms |
 | --- | ---: | ---: |
@@ -95,4 +95,4 @@ A WebGPU host and a Canvas2D guest in the local Stellarr host had the same pause
 
 ## Release checks
 
-The 900-tick physics replay and the continuations from snapshots agreed in Node and Chrome. The final stream digest was `3350023366`, with 183 events and 201 CCD hits. The 3D materials viewer matched the pre-2D `e45b3ca` frame pixel for pixel at 640 × 360. Zorza passed 1,150 tests, with 3 skipped, and all 19 tarball checks. Architecture and TypeScript checks passed. Pyre passed 368 tests and its TypeScript checks.
+The 900-tick physics replay and the continuations from snapshots agreed in Node and Chrome. The final stream digest was `3350023366`, with 183 events and 201 CCD hits. The 3D materials viewer matched the pre-2D `e45b3ca` frame pixel for pixel at 640 × 360. Zorza passed 1,150 tests, with 3 skipped, and all 19 tarball checks. Architecture and TypeScript checks passed. Demo passed 368 tests and its TypeScript checks.

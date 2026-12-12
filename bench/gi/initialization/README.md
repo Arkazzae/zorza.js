@@ -13,8 +13,8 @@ fixture="$PWD/bench/gi/initialization"
 work=$(mktemp -d)
 for version in candidate predecessor; do
   case "$version" in
-    candidate) revision=1cc968eb89c58256e9cc120cbb87384629618b68 ;;
-    predecessor) revision=ae90de89fe81a3d3c617fbdb5f5342f5231b75b0 ;;
+    candidate) revision=c7d7074ff2d003a034b953f3c76751c5e0b4147d ;;
+    predecessor) revision=a22f1b91d34b545b6694a4d269d2a887f3f09ade ;;
   esac
   directory="$work/$version"
   mkdir -p "$directory/source" "$directory/site"
@@ -37,11 +37,11 @@ Inspect `globalThis.__zorza` in DevTools after `ready` becomes true. Check `stat
 
 | Package revision | Backend | Passed |
 | --- | --- | ---: |
-| `1cc968eb` | WebGPU | 12 / 12 |
-| `1cc968eb` | WebGPU, float filtering disabled | 13 / 13 |
-| `1cc968eb` | WebGL 2 | 11 / 11 |
-| `1cc968eb` | WebGL 2, float colour disabled | 12 / 12 |
-| `ae90de89` | WebGPU | 8 / 12 |
+| `c7d7074f` | WebGPU | 12 / 12 |
+| `c7d7074f` | WebGPU, float filtering disabled | 13 / 13 |
+| `c7d7074f` | WebGL 2 | 11 / 11 |
+| `c7d7074f` | WebGL 2, float colour disabled | 12 / 12 |
+| `a22f1b91` | WebGPU | 8 / 12 |
 
 On the predecessor, creating blend first left opaque and mask black at RGB (0, 0, 0) in HDR. Creating opaque first instead raised the blended receiver from its stock RGB (8, 6, 6) to (124, 124, 123). Its opaque direct canvas receiver already produced (137, 137, 137). The candidate kept the blend at stock RGB and lit both eligible receivers in either order. The hardware runs recorded zero GPU errors and late compilations.
 

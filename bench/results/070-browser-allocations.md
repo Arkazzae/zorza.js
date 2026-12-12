@@ -1,6 +1,6 @@
 # Warmed browser allocation sampling
 
-Chrome 158.0.8127.107 ran on h3's Radeon AI Pro R9700 with WebGPU (RADV) and WebGL 2 (ANGLE on Vulkan). The baseline was `62c1cd4` with the allocation harness from `f614c8c`. Both fixtures drew on their explicitly requested backend. The WebGL 2 bloom change was tested independently as `ca59931`.
+Chrome 158.0.8127.107 ran on h3's Radeon AI Pro R9700 with WebGPU (RADV) and WebGL 2 (ANGLE on Vulkan). The baseline was `f532adf` with the allocation harness from `3d0a22a`. Both fixtures drew on their explicitly requested backend. The WebGL 2 bloom change was tested independently as `b3ecfe9`.
 
 The 2D fixture drew the active bloom chain, retained sprites, an emissive palette, and a circle rebuilt from a reused style. It uploaded the same byte to its data texture each frame. The 3D fixture drew an emissive volume behind an opaque pillar with a shifted safe area, then rewrote the volume using a reused 105-byte density buffer every frame. Fixture readbacks and target switches happened before profiling.
 
@@ -26,15 +26,15 @@ node tools/shot.ts --root dist --mode plain --size 448x336 \
 
 ## Stock controls and timer-disabled follow-up
 
-Chrome repeated the profiles with GPU timestamps disabled on h3. Each launch warmed for at least 300 frames and requested 300 sampled intervals at the same 512-byte mean interval. The stock page was built from the same fixture source against `v0.6.0` (`ec9611e`) and the candidate `6f6cdac`. It draws the eight sprites from the 2D fixture without bloom, shapes or a colour map and draws the same 3D pillar without the shifted projection or volume. The enabled fixtures retain the additional work described above. All four tag/candidate stock screenshot pairs match byte for byte on the same backend.
+Chrome repeated the profiles with GPU timestamps disabled on h3. Each launch warmed for at least 300 frames and requested 300 sampled intervals at the same 512-byte mean interval. The stock page was built from the same fixture source against `v0.6.0` (`ec9611e`) and the candidate `75a8661`. It draws the eight sprites from the 2D fixture without bloom, shapes or a colour map and draws the same 3D pillar without the shifted projection or volume. The enabled fixtures retain the additional work described above. All four tag/candidate stock screenshot pairs match byte for byte on the same backend.
 
 | Workload | WebGPU sampled bytes | WebGL 2 sampled bytes |
 | --- | ---: | ---: |
 | 2D stock at v0.6.0 | 84,036 | 60,096 |
-| 2D stock at 6f6cdac | 77,848 | 56,472 |
+| 2D stock at 75a8661 | 77,848 | 56,472 |
 | 2D bloom, rebuilt circle and palette upload, timers disabled | 186,224 | 70,980 |
 | 3D stock at v0.6.0 | 830,104 | 707,100 |
-| 3D stock at 6f6cdac | 829,020 | 711,276 |
+| 3D stock at 75a8661 | 829,020 | 711,276 |
 | 3D volume, shifted projection and density upload, timers disabled | 846,140 | 699,404 |
 
 All 12 follow-up runs detected the positive control and reported zero GPU errors. None sampled a timer stack. In the timer-enabled run, the WebGPU timestamp callback constructs a `Uint32Array` around mapped query results. The mapping and promise work sit outside the renderer's default timer-disabled lane. [Timestamp readback](../../src/gpu/timestamps.ts)

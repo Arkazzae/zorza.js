@@ -4,7 +4,7 @@ At 1920 × 1080 with 4× MSAA, `particles` draws 20 plumes of 5,000 live particl
 
 ## Screen against the pinned engines
 
-Zorza.js `2f65acec`, Three.js 0.187.0, Babylon.js 9.38.0, PlayCanvas 2.24.3. h3 used Chrome 158.0.8127.107, AMD Ryzen 9 9900X, Radeon AI Pro R9700 (RADV), and a private Xvfb per launch. The fixed quiet calibration returned 2.985 ms CPU and 0.049 ms GPU. We ended the screen after its first complete repetition to let other work use the host lock. All 12 launches in that repetition were clean. None of the engine rows dropped a capped frame.
+Zorza.js `1b249e1a`, Three.js 0.187.0, Babylon.js 9.38.0, PlayCanvas 2.24.3. h3 used Chrome 158.0.8127.107, AMD Ryzen 9 9900X, Radeon AI Pro R9700 (RADV), and a private Xvfb per launch. The fixed quiet calibration returned 2.985 ms CPU and 0.049 ms GPU. We ended the screen after its first complete repetition to let other work use the host lock. All 12 launches in that repetition were clean. None of the engine rows dropped a capped frame.
 
 | Engine | Capped CPU mean (ms) | Uncapped CPU mean (ms) | Uncapped CPU excluding WebGPU API time (ms) | Capped GPU busy p50 (ms) | Uncapped GPU busy p50 (ms) | Uncapped FPS |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -50,7 +50,7 @@ The regular wall passes the S5 look judge against Three.js and Babylon.js at fra
 
 The shifted wall also passes at frames 60, 180 and 420 against both references. All eight baseline/candidate RGB hashes match again. On the half facing the near panel the candidate reduces display luma by 28.73, 39.78 and 66.05 levels. The far half matches the hard control on all three frames.
 
-The local full test suite on `27c19c71` with the candidate passed 2,047 tests with four skipped. The focused run passed 58 particle, split, direct, view, transmissive and volume tests. The particle regression test checks the depth resolve and absence of an opaque colour allocation before and after resize, and verifies that explicit colour capture still allocates its target. Type checking passed.
+The local full test suite on `32aff55c` with the candidate passed 2,047 tests with four skipped. The focused run passed 58 particle, split, direct, view, transmissive and volume tests. The particle regression test checks the depth resolve and absence of an opaque colour allocation before and after resize, and verifies that explicit colour capture still allocates its target. Type checking passed.
 
 These are 1080p h3 WebGPU diagnostics. F2 still requires the M5, both planned resolutions, the full backend matrix and the independent nine-pair A/A replay against the validated margins. [F2 protocol](../render.md#collecting-the-macos-release-data)
 

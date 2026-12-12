@@ -1,6 +1,6 @@
 # macOS render comparisons for 0.5.0
 
-Chrome 158.0.8127.36 on Apple M5 captured frames 60, 180 and 420 at 1920×1080. Each candidate shared the same three.js WebGPU and Babylon.js WebGPU reference captures. The first run used commit `ec07613` and engine hash `6ba788e870dadf47`. The Three.js WebGL fog and lighting recheck used `214d6ee`. Every frame must meet both the 6.17 mean and 18.46 local display-RGB error limits.
+Chrome 158.0.8127.36 on Apple M5 captured frames 60, 180 and 420 at 1920×1080. Each candidate shared the same three.js WebGPU and Babylon.js WebGPU reference captures. The first run used a revision that is no longer in this branch's history, with engine hash `6ba788e870dadf47`. The Three.js WebGL fog and lighting recheck used another revision that is no longer in this branch's history. Every frame must meet both the 6.17 mean and 18.46 local display-RGB error limits.
 
 | Candidate | 500 HTML anchors | Live 1,000-box pile | Static field with fog |
 | --- | ---: | ---: | ---: |
@@ -18,7 +18,7 @@ Three.js WebGL also rendered all 500 moving point lights using the standard mate
 
 ## Materials and instance replacement
 
-Commit `a4aa1f2` passed all 36 candidate-frame comparisons for S3 and S8 at 1920×1080. The columns give the largest tile error against either reference over frames 60, 180 and 420. The limit was 18.46.
+A revision that is no longer in this branch's history passed all 36 candidate-frame comparisons for S3 and S8 at 1920×1080. The columns give the largest tile error against either reference over frames 60, 180 and 420. The limit was 18.46.
 
 | Candidate and capture record | S3 material changes | S8 instance replacement |
 | --- | ---: | ---: |
@@ -35,6 +35,6 @@ S3 changes the material of 256 live drawables every frame across 256 uploaded 10
 
 The original S4 reference images disagreed on all three frames. Babylon.js applied tone mapping before alpha compositing. Using a linear HDR target for compositing and applying Neutral tone mapping to the result reduced the worst reference tile error from 28.00 to 10.61. The scene uses the same 5,000 translucent panes and 2,000 alpha-masked leaves in both runs.
 
-All 18 candidate-frame comparisons passed on commit `ce5611e`. The worst tile error against either reference was 11.79.
+All 18 candidate-frame comparisons passed on a revision that is no longer in this branch's history. The worst tile error against either reference was 11.79.
 
 The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, as the `release-050-mac-scenes-*`, `release-050-materials-churn-*` and `release-050-linear-blend-*` look-parity JSON files and `release-050-gl-fog-lights-look-parity.json` in `bench/results/`.

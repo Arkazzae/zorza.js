@@ -9,12 +9,12 @@ The comparison pins the baseline to `v0.6.0` (`ec9611e1ec3318190520be7695f78928c
 | M1 Mac baseline | All five stock 2D cases ran on both backends on the tag and matched Canvas2D and PixiJS. The separate seven-draw 2D example also matched across the tagged backends. The strict 3D preflights stopped before timing. [Baseline](070-baseline.md) |
 | 0.6.0 historical baseline | The archived h3 matrix covers 0.5.2 → 0.6.0, including three-frame images, shadow masks and viewer controls. The 0.6.0 M5 parity matrix compares WebGL 2 and WebGPU at that release. [h3 report](060-m1-baseline-h3.md) · [M5 report](060-gl-parity-m5.md) |
 | Stock materials | Six Khronos fixtures per backend matched the tag's RGB hashes on the M5 at `bbcd9c9` and `93ee731`. These fixtures cover alpha, transmission, attenuation and material volume without a scene density volume. [Coverage](070-m11-volumes.md) |
-| Stock parts of opt-in feature fixtures | h3 observed exact images for eight ordinary sprites and one 3D pillar on both backends at `6f6cdac`. These runs measured sampled JS allocation. The M3 disabled path separately matched the tag's stock image. [Allocation controls](070-browser-allocations.md#stock-controls-and-timer-disabled-follow-up) · [Shape controls](070-m3-shapes.md) |
-| Stock controls in the installed room | Six room states per backend at `5351772` matched the tag in image hashes, draw calls, pipeline counts and warmed byte snapshots. The fixture establishes these counts for its room workload. [Installed room report](../gi/README.md) |
+| Stock parts of opt-in feature fixtures | h3 observed exact images for eight ordinary sprites and one 3D pillar on both backends at `75a8661`. These runs measured sampled JS allocation. The M3 disabled path separately matched the tag's stock image. [Allocation controls](070-browser-allocations.md#stock-controls-and-timer-disabled-follow-up) · [Shape controls](070-m3-shapes.md) |
+| Stock controls in the installed room | Six room states per backend at `77644de` matched the tag in image hashes, draw calls, pipeline counts and warmed byte snapshots. The fixture establishes these counts for its room workload. [Installed room report](../gi/README.md) |
 
 ## h3 diagnostic
 
-The six frame-180 pairs at 960 × 540 matched decoded RGB byte for byte. The candidate was `65fe0df1`, before the direct-shader change in `1cc968eb`. Chrome 158.0.8127.107 used forced WebGPU on the Radeon AI Pro R9700 with RADV. All 12 launches completed.
+The six frame-180 pairs at 960 × 540 matched decoded RGB byte for byte. The candidate was `69152428`, before the direct-shader change in `c7d7074f`. Chrome 158.0.8127.107 used forced WebGPU on the Radeon AI Pro R9700 with RADV. All 12 launches completed.
 
 Each pair encoded two render passes and zero compute passes. Draw and pipeline counts and warmed GPU resource counts and bytes were identical in every pair. Both revisions recorded zero late compiles and zero GPU errors. The census estimates allocated sizes from WebGPU descriptors. [Census implementation](../harness/census.ts)
 
@@ -42,7 +42,7 @@ On WebGPU the probe counts `beginRenderPass` calls. On WebGL 2 it counts draws g
 
 ## h3 stock 2D browser captures
 
-All five stock cases matched `v0.6.0` byte for byte at `65fe0df1` on both backends. The two backends also matched each other in each case. Each of the 80 stock Zorza launches reported one sprite batch, zero late compiles and zero GPU errors. Texture and instance uploads and allocated target bytes matched the tag in every case. The WebGL 2 targets used 451,584 bytes at 448 × 252 and 1,806,336 bytes at 896 × 504. WebGPU drew directly to the canvas.
+All five stock cases matched `v0.6.0` byte for byte at `69152428` on both backends. The two backends also matched each other in each case. Each of the 80 stock Zorza launches reported one sprite batch, zero late compiles and zero GPU errors. Texture and instance uploads and allocated target bytes matched the tag in every case. The WebGL 2 targets used 451,584 bytes at 448 × 252 and 1,806,336 bytes at 896 × 504. WebGPU drew directly to the canvas.
 
 The ANGLE GL attempt stopped because Chrome did not expose a hardware renderer on h3. With ANGLE Vulkan, the forced WebGL 2 canvas reported Radeon AI Pro R9700 (RADV GFX1201) for both revisions in all five pairs. WebGPU used the same hardware adapter. Both lanes ran under the h3 lock with Chromium profiles, temporary directories and caches on `/srv/storage`. Free space on the system partition fell by 168 KiB during the successful WebGL 2 batch, and neither batch recorded a disk-full error.
 

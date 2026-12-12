@@ -6,7 +6,7 @@ The [earlier installed weather-map profile](../070-m13-weather-allocations/READM
 
 ## Focused browser probe
 
-Use the installed weather stage (`070-m13-weather-allocations/stage.mjs`) with package revision `253ed9d5` and weather revision `639084d`. Apply `instrument.mjs` to the staged `site/src/weather-map/main.js`. This replaces the scheduled application selection action with a ray cast against the same animated camera and the same glasshouse meshes, omitting the post-hit camera fit and cut. It uses the same ray and output record across calls and checks all submitted hits have a positive finite distance.
+Use the installed weather stage (`070-m13-weather-allocations/stage.mjs`) with package revision `4a826e1d` and weather revision `10d7b69`. Apply `instrument.mjs` to the staged `site/src/weather-map/main.js`. This replaces the scheduled application selection action with a ray cast against the same animated camera and the same glasshouse meshes, omitting the post-hit camera fit and cut. It uses the same ray and output record across calls and checks all submitted hits have a positive finite distance.
 
 - Control builds the same projected ray every 60 frames. It skips submitting it to the scene.
 - Sparse also submits that ray to the installed mesh picker every 60 frames.

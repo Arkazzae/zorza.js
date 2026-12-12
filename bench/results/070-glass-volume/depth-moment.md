@@ -1,6 +1,6 @@
 # M12 depth-resolved glass transport experiment
 
-The first-moment prototype stays on the h3 scratch branch `codex/glass-depth-moment` at `05bde857a3f568e044b6ddbe119e6900738f1ca2`. It reduced error for linear depth profiles on both backends and increased it for two nonlinear profiles. The current runtime remains unchanged and axial glass transport remains held. This experiment supplies diagnostic data only. [Original physical hold](report.md#spatial-density-and-rough-mip-reference)
+The first-moment prototype stays on the h3 scratch branch `codex/glass-depth-moment`, at a revision that is not in this branch's history. It reduced error for linear depth profiles on both backends and increased it for two nonlinear profiles. The current runtime remains unchanged and axial glass transport remains held. This experiment supplies diagnostic data only. [Original physical hold](report.md#spatial-density-and-rough-mip-reference)
 
 ## Prototype and image evidence
 
@@ -8,7 +8,7 @@ The prototype accumulates the density-weighted first moment alongside the curren
 
 The prototype stores the slope in an unused coverage-interval channel. WebGL 2 HDR transfers the slope through the existing march metadata and reconstructs the ray's eye-depth scale in the coverage pass. The tested implementation adds no texture or pass. Fade-only consumers still read the original depth bounds and transport. Multiple volumes, even if they do not overlap in the image, retain the existing per-pixel length split. A MAX blend of coverage intervals cannot aggregate the per-field moments.
 
-Both installed packages used the same reference pages and thresholds. The runtime baseline was `41e12714`. Its package SHA-256 was `abd2748a71369bbc9b896a0543d1a0628646fb53c508e95122bc50dcac353381`. The prototype package SHA-256 was `64fe9532221b45e38eab5e3d6f716bb4ffb10c9f6d01800ae7a70ee27f5a229f`. Both ran on h3 with Chrome 158.0.8127.107 on the Radeon AI Pro R9700. The independent physical limit stayed at 3 display codes RGB RMSE and 5 codes maximum channel error.
+Both installed packages used the same reference pages and thresholds. The runtime baseline was `5ec67141`. Its package SHA-256 was `abd2748a71369bbc9b896a0543d1a0628646fb53c508e95122bc50dcac353381`. The prototype package SHA-256 was `64fe9532221b45e38eab5e3d6f716bb4ffb10c9f6d01800ae7a70ee27f5a229f`. Both ran on h3 with Chrome 158.0.8127.107 on the Radeon AI Pro R9700. The independent physical limit stayed at 3 display codes RGB RMSE and 5 codes maximum channel error.
 
 | Clear pane centre | WebGPU RMSE before → moment | WebGL 2 HDR RMSE before → moment |
 | --- | ---: | ---: |

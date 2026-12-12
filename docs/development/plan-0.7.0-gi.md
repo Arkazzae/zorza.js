@@ -48,7 +48,7 @@ Red restored reproduced red open and red shutter stayed at zero. At 256 rays, al
 
 ### M5 comparison at 512 rays
 
-On 11 December 2026, Chrome 158.0.8127.36 ran the installed candidate at `4010dfaf` and pmndrs/DDGI at `fd25b5a5` on the AC-powered Apple M5. Both engines met the image checks in all six room states and in the timed motion observations. The separate strict collection rejected three candidate launches for background CPU use and accepted zero pairs. The table records one additional diagnostic pair in candidate-first order.
+On 11 December 2026, Chrome 158.0.8127.36 ran the installed candidate at `e2fe20c6` and pmndrs/DDGI at `fd25b5a5` on the AC-powered Apple M5. Both engines met the image checks in all six room states and in the timed motion observations. The separate strict collection rejected three candidate launches for background CPU use and accepted zero pairs. The table records one additional diagnostic pair in candidate-first order.
 
 | Five transitions over 300 frames | Zorza | pmndrs/DDGI |
 | --- | ---: | ---: |

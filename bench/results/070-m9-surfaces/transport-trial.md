@@ -8,7 +8,7 @@ The original 24 warm-up and 72 frame timings are unchanged. The separate 72-fram
 
 ## h3 results
 
-Pin `1e86e2098571e59f4b6db3ad98f99f63b8d1c9ce`, Chrome 158.0.8127.107 under Xvfb, Ryzen 9 9900X and hardware Radeon AI PRO R9700 with RADV. The following entries are milliseconds per frame, shown as group 1 / group 2. Each lane started in a fresh Chrome profile. The second group used the first group’s reverse launch order.
+Pin `da32f470c1a731d452f04ee764ccf7b9a1e2515c`, Chrome 158.0.8127.107 under Xvfb, Ryzen 9 9900X and hardware Radeon AI PRO R9700 with RADV. The following entries are milliseconds per frame, shown as group 1 / group 2. Each lane started in a fresh Chrome profile. The second group used the first group’s reverse launch order.
 
 | WebGPU lane | Cell stores | Mark dirty | Coalesce and bookkeeping | Upload submission | Total flush | Draw | CPU frame |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

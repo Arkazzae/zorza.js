@@ -1,6 +1,6 @@
 # Diffuse irradiance receiver checks
 
-The controlled fixture exercised the public scene API from the installed tarball built at `5351772` on h3, Linux x86-64, a Ryzen 9 9900X and a hardware RDNA 4 adapter in Chrome 158.0.8127.107. The fixture rendered a white opaque receiver at the centre of a 2×2×2 grid, with direct, hemisphere and environment light off. This is a correctness diagnostic. The tarball SHA-256 is `9c0e220f4ab7a7ad2df7e1b4a7c015f0f89ac790e63e1d09eaba395cbf34e8eb`.
+The controlled fixture exercised the public scene API from the installed tarball built at `77644de` on h3, Linux x86-64, a Ryzen 9 9900X and a hardware RDNA 4 adapter in Chrome 158.0.8127.107. The fixture rendered a white opaque receiver at the centre of a 2×2×2 grid, with direct, hemisphere and environment light off. This is a correctness diagnostic. The tarball SHA-256 is `9c0e220f4ab7a7ad2df7e1b4a7c015f0f89ac790e63e1d09eaba395cbf34e8eb`.
 
 | Backend | Direct-only and all blocked, RGB8 | All clear and one visible corner, RGB8 | Resident grid bytes | Checks |
 | --- | --- | --- | ---: | ---: |
@@ -12,7 +12,7 @@ The clear field used linear RGB irradiance divided by π of `[0.25, 0.5, 0.125]`
 
 ## Installed package
 
-All 22 package checks passed at `5351772` on macOS with Node 26.13.0 and Vite 8.4.0, including the supported TypeScript consumer configurations and both backend startup budgets. The WebGPU start was 375,434 bytes minified and 116,962 bytes Brotli. The WebGL 2 start was 306,298 bytes minified and 98,805 bytes Brotli. Both compressed sizes pass with the existing 0.2% tolerance.
+All 22 package checks passed at `77644de` on macOS with Node 26.13.0 and Vite 8.4.0, including the supported TypeScript consumer configurations and both backend startup budgets. The WebGPU start was 375,434 bytes minified and 116,962 bytes Brotli. The WebGL 2 start was 306,298 bytes minified and 98,805 bytes Brotli. Both compressed sizes pass with the existing 0.2% tolerance.
 
 This fixture isolates interpolation, energy and resource ownership. The dynamic room and matched-quality performance gates are tracked separately. [GI plan](../../docs/development/plan-0.7.0-gi.md)
 

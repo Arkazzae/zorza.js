@@ -19,7 +19,7 @@ The animation scene evaluates the same sampled clips and blend graph for all ada
 
 ## Additional macOS backends
 
-Revision `ba28423` captured frames 60, 180 and 420 at 1920×1080 with the same Three WebGPU and Babylon WebGPU reference images for all four candidates. The RGB limits were 6.17 mean and 18.46 local. The table shows the largest error across the two candidate comparisons and the reference comparison.
+A revision that is no longer in this branch's history captured frames 60, 180 and 420 at 1920×1080 with the same Three WebGPU and Babylon WebGPU reference images for all four candidates. The RGB limits were 6.17 mean and 18.46 local. The table shows the largest error across the two candidate comparisons and the reference comparison.
 
 | Scene | Candidate | Frames agreed | Highest mean | Worst tile |
 | --- | --- | ---: | ---: | ---: |

@@ -38,7 +38,7 @@ The report includes the browser, hardware adapter and each setting tried. `opaqu
 
 ## Corrected h3 sweep
 
-All three runs used revision `a70ad2db56d6b4a8eb14b12e54e9eb3fddc6e60d` on h3 with Chrome 158.0.8127.107, Vulkan and the AMD RDNA 4 hardware adapter. On each tier, each of the four scale, step and falloff settings produced 13 different error triples across 14 densities, with duplicate samples only at saturation.
+All three runs used revision `765b8cc9032a510e7b9de577e21d53f2059ff11e` on h3 with Chrome 158.0.8127.107, Vulkan and the AMD RDNA 4 hardware adapter. On each tier, each of the four scale, step and falloff settings produced 13 different error triples across 14 densities, with duplicate samples only at saturation.
 
 | Tier | Native RMSE | Match limits | Lowest positive-density RMSE per metric |
 | --- | --- | --- | --- |

@@ -20,7 +20,7 @@ The h3 results used engine and harness revision `23f36b0ac2ac96092170870c3d1838b
 
 ## Full flow diagnostic on h3
 
-The packed flow comparison ran on a Ryzen 9 9900X with a hardware Radeon AI PRO R9700, Linux 6.8.0-142-generic and Chrome 158.0.8127.107. The engine and clean benchmark harness used `befff6ae9fac7a7154048a04b5edc2a79464b47a`. The retained baseline was `v0.6.0` at `ec9611e1ec3318190520be7695f78928c723dbff` and the immediate comparator was PixiJS 8.22.0.
+The packed flow comparison ran on a Ryzen 9 9900X with a hardware Radeon AI PRO R9700, Linux 6.8.0-142-generic and Chrome 158.0.8127.107. The engine and clean benchmark harness used `ed0811ad59e32d8e83b2184269631e1f5e3e4b2b`. The retained baseline was `v0.6.0` at `ec9611e1ec3318190520be7695f78928c723dbff` and the immediate comparator was PixiJS 8.22.0.
 
 Each backend group gives four fresh native launches and one launch per comparator, with 24 warm-up and 72 timed frames per launch. All native samples reported 111,888 arrows, 5,370,624 instance upload bytes, zero late compiles and zero GPU errors. The retained baseline reported 18,797,184 instance upload bytes.
 
@@ -33,7 +33,7 @@ All seven launches per backend passed the image probes. The native, retained and
 
 ## Allocation checks
 
-At `befff6ae9fac7a7154048a04b5edc2a79464b47a`, all six focused [Node tests](../../test/2d/shapes.test.ts) passed on h3 with Node 26.13.0. The debug test rebuilt 2,000 packed segments and one scalar arrow per frame for 600 frames and saw 5.840 bytes per frame of heap growth before collection, below its existing 8-byte tolerance. The packed flow test warmed 1,000 frames, then sampled 600 rebuilds of the entire 111,888-arrow field, including objects collected by the garbage collector. It attributed 0 sampled bytes to the rebuild and 1,115,736 bytes to its deliberate allocation control. The sampled path covers filling the reusable coordinate array and submitting the packed records to the shape batch. Browser engine and driver allocations during drawing are outside that probe.
+At `ed0811ad59e32d8e83b2184269631e1f5e3e4b2b`, all six focused [Node tests](../../test/2d/shapes.test.ts) passed on h3 with Node 26.13.0. The debug test rebuilt 2,000 packed segments and one scalar arrow per frame for 600 frames and saw 5.840 bytes per frame of heap growth before collection, below its existing 8-byte tolerance. The packed flow test warmed 1,000 frames, then sampled 600 rebuilds of the entire 111,888-arrow field, including objects collected by the garbage collector. It attributed 0 sampled bytes to the rebuild and 1,115,736 bytes to its deliberate allocation control. The sampled path covers filling the reusable coordinate array and submitting the packed records to the shape batch. Browser engine and driver allocations during drawing are outside that probe.
 
 The older scalar-flow control attributed roughly 3.231 GB to 600 rebuilds, about 48 bytes per arrow. That run motivated the packed path. Packed and scalar GPU fixtures shared their exact flow hash and uploaded 5,370,624 instance bytes. [Scalar control and prior packed result](070-2d-feature-diagnostics.md#packed-flow-allocation)
 

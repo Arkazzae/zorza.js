@@ -32,7 +32,7 @@ Firefox 161.0.1 also ran the forced WebGL 2 pages at `3bdc8f8` under Xvfb. It us
 
 ## Firefox WebGL 2 volume coverage
 
-Firefox 161.0.1 on h3 forced WebGL 2 at `c45ed05`. The browser ran in a private Xvfb display with Mesa software rendering requested, and reported `llvmpipe, or similar`. WebDriver BiDi read the volume fixture after its final checks. These are functional software-renderer results.
+Firefox 161.0.1 on h3 forced WebGL 2 at `988d02c`. The browser ran in a private Xvfb display with Mesa software rendering requested, and reported `llvmpipe, or similar`. WebDriver BiDi read the volume fixture after its final checks. These are functional software-renderer results.
 
 | Fixture | Result |
 | --- | --- |

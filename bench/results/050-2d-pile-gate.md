@@ -8,7 +8,7 @@ The 2D profile attributed 84% of physics samples to the contact solve. It hit th
 
 ## Wall-clock result
 
-The dense pile passes the quality checks. It fails the performance gate at both 32 and 11 Zorza sweeps. Rapier won all nine pairs in every validated cell. Both settings were timed from clean revision `e99d70a`.
+The dense pile passes the quality checks. It fails the performance gate at both 32 and 11 Zorza sweeps. Rapier won all nine pairs in every validated cell. Both settings were timed from a clean revision that is no longer in this branch's history.
 
 | Zorza sweeps | Runtime | Zorza ms/step | Rapier ms/step | Paired Rapier/Zorza | Zorza wins | A/A margin | A/A validation |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -30,12 +30,12 @@ node bench/physics2d/run.ts --pile-gate --zorza-iterations 11 --out /tmp/physics
 
 The Node quality screen tried every fixed cap from 1 to 14 and also 16, 20, 24 and 32. Eleven was the first cap to satisfy both quality runs. Twelve reached 5.50 mm with sleep disabled. Fourteen reached 4.12 mm. The lower cap is a benchmark option through `--zorza-iterations`, and `World2D` keeps its default cap of 32.
 
-A separate trial prepared the two-point normal matrix once per contact in `35221cb`. It preserved the same 600-tick traces. In a separate nine-pair diagnostic using Node's thread CPU time, the combined change without the matrix was 1.026× the speed of `6172151` at 32 sweeps, and the matrix trial was 1.029×. The matrix adds three `Float64` values per contact slot. It remains on its experimental branch. The diagnostic was run with other processes on the host and provides no release timing evidence.
+A separate trial prepared the two-point normal matrix once per contact in a revision that is no longer in this branch's history. It preserved the same 600-tick traces. In a separate nine-pair diagnostic using Node's thread CPU time, the combined change without the matrix was 1.026× the speed of `6172151` at 32 sweeps, and the matrix trial was 1.029×. The matrix adds three `Float64` values per contact slot. It remains on its experimental branch. The diagnostic was run with other processes on the host and provides no release timing evidence.
 
 The first 14-sweep and matrix 11-sweep wall-clock series coincided with unrelated tests on the host and had Node A/A margins of 173% and 211%. Their wall-clock times are excluded from the qualification table.
 
 ## Verification
 
-The full suite on `e99d70a` passed 1,161 tests with one skip. The suite includes 17 focused physics2d tests, one of which checks steady-state allocation. Architecture reported zero violations. On the matrix trial, TypeScript 6.0.3 with the contribution workflow's `@types/node@26.6.11` passed both projects. The replay on that trial matched the native 2D qualification. Node and Chrome produced digest `3350023366` over 900 replay ticks, including both snapshot continuations, 183 events and 201 CCD hits.
+The full suite on the same timed revision passed 1,161 tests with one skip. The suite includes 17 focused physics2d tests, one of which checks steady-state allocation. Architecture reported zero violations. On the matrix trial, TypeScript 6.0.3 with the contribution workflow's `@types/node@26.6.11` passed both projects. The replay on that trial matched the native 2D qualification. Node and Chrome produced digest `3350023366` over 900 replay ticks, including both snapshot continuations, 183 events and 201 CCD hits.
 
 The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/raw/050-pile/`.

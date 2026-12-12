@@ -5,7 +5,7 @@ The miss: S1 `shadows`, zorza-webgl2 against Babylon.js, judged by the spread ru
 Inputs:
 - the captures of that run;
 - the h3 run `fpm1-look` at 5ccb397, with WebGPU HDR path rows (`zorza:direct=0`);
-- the stored M5 run `gl-look-shadows` at 3dcbf92;
+- the stored M5 run `gl-look-shadows` at a revision that is no longer in this branch's history;
 - local viewer shots on the M5 at 23ad0ac.
 
 ## Finding: not a shadow difference

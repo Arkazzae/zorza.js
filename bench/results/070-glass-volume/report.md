@@ -56,10 +56,10 @@ controls.
 ## Installed-package image reference
 
 In h3 Chrome 158.0.8127.107 on the Radeon AI Pro R9700, the
-`zorzajs@0.7.0-dev` tarball from `4010dfaf` passed all nine checks on both WebGPU
+`zorzajs@0.7.0-dev` tarball from `e2fe20c6` passed all nine checks on both WebGPU
 and WebGL 2 HDR. Each run was forced to medium tier and had no GPU errors or
 late compiles. The packaged engine sources, shaders, package manifest and
-package build scripts match the checked candidate `b1b98caa`.
+package build scripts match the checked candidate `4a9865b3`.
 
 The fixture compares measured RGB in each 21 × 21 region with the analytic
 emission and absorption solution at normal incidence. The limits chosen for
@@ -81,7 +81,7 @@ and the rough mip's treatment of nonuniform smoke remain unqualified.
 
 ## Spatial density and rough mip reference
 
-On h3, the installed tarball from `41e12714` ran both the original uniform
+On h3, the installed tarball from `5ec67141` ran both the original uniform
 fixture (9/9) and the spatial fixture (17/17 checks for its declared scope)
 on hardware WebGPU and WebGL 2 HDR. Both used Chrome 158.0.8127.107 on the
 Radeon AI Pro R9700 with zero GPU errors and late compiles. The tarball

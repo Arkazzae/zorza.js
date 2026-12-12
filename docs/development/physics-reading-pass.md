@@ -400,7 +400,7 @@ Report what holds the island minimum after "at rest". Change nothing until that 
 
 **What Zorza does.** `moveProxy` removes and reinserts with a SAH descent, AVL rotations and a refit to the root (`broadphase.ts:87–92, 127–201`), triggered from `updateProxy` (`world.ts:687–707`) on each collision substep a body leaves its fat box.
 
-An unmerged branch (the water volumes of plan step C5, commit `140250e`, not on `dev`) measured about 96 bytes allocated per non-inlined `moveProxy` call, because its six double arguments are boxed.
+An unmerged branch (the water volumes of plan step C5, at a revision that is not in this branch's history, not on `dev`) measured about 96 bytes allocated per non-inlined `moveProxy` call, because its six double arguments are boxed.
 
 **Scenes moved.** `rays1000` (500 falling and rolling spheres) and the falling phase of `pile1000` and `bin`. **Guess:** small outside `rays1000`; no broad-phase function appears in `pile1000`'s top profile entries.
 
@@ -679,7 +679,7 @@ The question to answer: **at Rapier's or Havok's overlap and chain gap, how many
 
 ### Repeated without a primary source
 
-- **"V8 boxes a double passed as an argument to, or returned from, a non-inlined call"** (the repository's own comments: `solver.ts:83–84`, `manifold.ts:336–338`). No v8.dev page was found that states it. The only support is the in-repository measurement on commit `140250e` (another branch) and the V8 pointer-compression post, which is about double *fields*.
+- **"V8 boxes a double passed as an argument to, or returned from, a non-inlined call"** (the repository's own comments: `solver.ts:83–84`, `manifold.ts:336–338`). No v8.dev page was found that states it. The only support is the in-repository measurement on another branch, at a revision that is not in this branch's history, and the V8 pointer-compression post, which is about double *fields*.
 - **"One kernel per constraint type keeps call sites monomorphic, and that is what V8 rewards"** (the plan's starting point): no source read.
 - **"Float32 typed arrays are faster or slower than Float64 in V8"** and **"V8 removes typed-array bounds checks in loops"**: no primary source found. Measure instead (K5).
 - **"WebAssembly float arithmetic is bit-exact across engines"** (used in K14): my understanding, no source read.

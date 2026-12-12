@@ -1,6 +1,6 @@
 # 0.5.0 physics 3D release follow-up
 
-The [O9.2 development comparison](050-o92-physics.md) recorded lower mean step time for Zorza in the six scenes with configurations meeting the common accuracy limits in Node and Chrome. Its three repetitions establish development evidence for those six scenes. The original `bin` lacked a comparable row, so this follow-up measures the centred, non-overlapping fixture from `9cbf2a0` on top of shared `dev` at `17e0d6e`.
+The [O9.2 development comparison](050-o92-physics.md) recorded lower mean step time for Zorza in the six scenes with configurations meeting the common accuracy limits in Node and Chrome. Its three repetitions establish development evidence for those six scenes. The original `bin` lacked a comparable row, so this follow-up measures the centred, non-overlapping fixture from a revision that is no longer in this branch's history on top of shared `dev` at `17e0d6e`.
 
 The physics gate compares mean step time after the two stacks and CCD qualify. The `rays1000` query-only measurement is a separate diagnostic. It favoured Jolt. The median step-plus-query time was 0.817/1.846 ms for Zorza/Jolt in Node and 0.795/1.911 ms in Chrome. Defaults that miss the accuracy checks remain in the comparison alongside qualified settings.
 
@@ -38,7 +38,7 @@ node tools/bench.ts --suite physics --physics-phases match-time --physics-scenes
 
 ## Nine paired repetitions on the six other scenes
 
-The Apple M5 ran on AC power with Node 26.13.0 and headless Chrome 158.0.8127.36. The measured source was `ad06bcb`. Jolt 1.1.2 used four collision steps, 20 velocity steps, two position steps and 1 mm penetration slop. Both engines passed the two stack controls and CCD under the settings shown, then passed the scene-specific accuracy checks. Timing rechecked the final pose hash against the separate analysis. The data also include each engine's defaults and their qualification results.
+The Apple M5 ran on AC power with Node 26.13.0 and headless Chrome 158.0.8127.36. The measured source was a revision that is no longer in this branch's history. Jolt 1.1.2 used four collision steps, 20 velocity steps, two position steps and 1 mm penetration slop. Both engines passed the two stack controls and CCD under the settings shown, then passed the scene-specific accuracy checks. Timing rechecked the final pose hash against the separate analysis. The data also include each engine's defaults and their qualification results.
 
 The times are medians of nine whole-scene mean steps. Ratios are the medians of the nine paired Jolt/Zorza step ratios. Wins count pairs in which Zorza took less time.
 

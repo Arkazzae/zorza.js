@@ -2,7 +2,7 @@
 
 The workload is the installed 384 × 288 diffuse GI room at DPR 1. It closes the 8 cm partition and then the shutter, moves the source, reopens the room, and restores the original arrangement. Each engine traces 512 primary rays per probe and visits up to 72 probes per frame in a 13 × 6 × 9 grid. The service metric is the sum of 300 complete frames fenced on each engine's own GPU queue. The same 61–120 observation window checks reference error, leakage and convergence.
 
-The current candidate is `2f65acec`, whose installed package reproduces SHA-256 `73cbff85842c8d0e58163d81c67fe5d52337e91201f96808364a4f46a30ef6a6`. The DDGI site uses `pmndrs/gi@fd25b5a5f33990a3d883a68f2299e880760134a0` and Three.js 0.187.0 with the fixture inputs verified unchanged since the site was built. h3 used Chrome 158.0.8127.107 under Xvfb with Vulkan/ANGLE flags on the AMD RDNA 4 hardware adapter. Each launch used a fresh Chrome profile. The shared h3 lock covered each measurement group.
+The current candidate is `1b249e1a`, whose installed package reproduces SHA-256 `73cbff85842c8d0e58163d81c67fe5d52337e91201f96808364a4f46a30ef6a6`. The DDGI site uses `pmndrs/gi@fd25b5a5f33990a3d883a68f2299e880760134a0` and Three.js 0.187.0 with the fixture inputs verified unchanged since the site was built. h3 used Chrome 158.0.8127.107 under Xvfb with Vulkan/ANGLE flags on the AMD RDNA 4 hardware adapter. Each launch used a fresh Chrome profile. The shared h3 lock covered each measurement group.
 
 ## Baseline and bottleneck
 

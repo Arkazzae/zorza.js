@@ -1,6 +1,6 @@
 # First serviced frame in the 512-ray GI room
 
-These h3 runs use the existing diffuse GI fixture, installed Zorza at `3b0c44ee`, and the separately built pmndrs/gi `fd25b5a5f33990a3d883a68f2299e880760134a0` with Three.js `0.187.0`. Each state uses 702 probes, 512 rays per probe and a cap of 72 probe updates per animation frame. A newly launched Chromium process runs each sample. The clean WebGPU pairs use the production tarball and alternate launch order. This diagnostic leaves the formal Apple M5 gate open.
+These h3 runs use the existing diffuse GI fixture, installed Zorza at `07e7f046`, and the separately built pmndrs/gi `fd25b5a5f33990a3d883a68f2299e880760134a0` with Three.js `0.187.0`. Each state uses 702 probes, 512 rays per probe and a cap of 72 probe updates per animation frame. A newly launched Chromium process runs each sample. The clean WebGPU pairs use the production tarball and alternate launch order. This diagnostic leaves the formal Apple M5 gate open.
 
 The timer starts just before applying the state change and includes the frame submission and queue fence. The first frame table retains all five state changes per launch. The 300-frame total counts 60 fenced frames for each change. The scene separately runs the untimed response and observation windows and checks the same receiver patches. Cold producer time includes construction and the initial bake for Zorza and starting and warming the GPU volume for DDGI.
 
@@ -52,7 +52,7 @@ Both screens preserve the number and order of probes and rays. The better result
 
 ## Reproduction and raw reports
 
-Follow the [installed fixture and pinned build instructions](../../gi/README.md) at `3b0c44ee`. The installed tarball SHA-256 was `8a4e134067629293516bae96390d51f06000aa822969564e30aba71ccd670ba0`. The clean comparator entry bundle SHA-256 was `06aef3ab3d31f26c249aa34b3f25b1b028a899a065c95685ace33a99551ee549`. The clean Zorza URL parameters were `backend=webgpu&mode=gi&timings=1&formal=1&rays=512`. The clean DDGI parameters were `response-frames=60&formal=1&rays=512`.
+Follow the [installed fixture and pinned build instructions](../../gi/README.md) at `07e7f046`. The installed tarball SHA-256 was `8a4e134067629293516bae96390d51f06000aa822969564e30aba71ccd670ba0`. The clean comparator entry bundle SHA-256 was `06aef3ab3d31f26c249aa34b3f25b1b028a899a065c95685ace33a99551ee549`. The clean Zorza URL parameters were `backend=webgpu&mode=gi&timings=1&formal=1&rays=512`. The clean DDGI parameters were `response-frames=60&formal=1&rays=512`.
 
 For the profile, apply `stage-probe.patch` from the archive in a scratch source checkout and rebuild the fixture against the same installed package. Add `stage-profile=1` to both URLs when rebuilding both sites from source. The profiled h3 DDGI launch applied the equivalent timestamp patch to a copy of the clean bundle. The archive includes the script and the uninstrumented hash. For the WebGL 2 profile, pass `backend=webgl2&mode=gi&timings=1&formal=1&rays=512&stage-profile=1&gl-finish=1`. Run each launch or paired group under the shared h3 `flock --close ~/zorza-bench/bench.lock` with its workspace, browser profile and caches on `/srv/storage`.
 

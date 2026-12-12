@@ -1,6 +1,6 @@
 # M3 debug CPU diagnosis on h3
 
-The workload renders 2,000 moving packed segments at 896 × 504. The baseline uses `8323a9f5e804cd1ee5e7b2dca4d180e6aacdde3e`. The isolated trial writes records directly in `ShapeBatch.pushSegments` and resolves the shared style once per push. The trial leaves `pushArrows` as it was. Debug calls `pushSegments` without a style. All ten phase captures match the exact expected debug image and share pixel hash `c86930fe95be988a39232adab1f8874997c57f43157ac443a1c53b910d058358`.
+The workload renders 2,000 moving packed segments at 896 × 504. The baseline uses `db4c3ba69e8a26f8c404eebc5de1b6ed469ba2b3`. The isolated trial writes records directly in `ShapeBatch.pushSegments` and resolves the shared style once per push. The trial leaves `pushArrows` as it was. Debug calls `pushSegments` without a style. All ten phase captures match the exact expected debug image and share pixel hash `c86930fe95be988a39232adab1f8874997c57f43157ac443a1c53b910d058358`.
 
 Phase timings separate coordinate generation, record or path preparation, and the engine submission call or Canvas fill. The timed launch averages each phase over the same 72 warmed frames. The independently timed full draw includes the diagnostic clock reads.
 

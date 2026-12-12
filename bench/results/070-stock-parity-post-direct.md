@@ -1,8 +1,8 @@
 # Stock WebGPU after direct shader initialization moved
 
-This diagnostic compares `e8dee01c07ab255c63b38f54d3497c8f56e16b9d` with `v0.6.0` at `ec9611e1ec3318190520be7695f78928c723dbff`. It covers four 960 × 540 cells at frame 180. The launches used Chrome 158.0.8127.107 on h3 with a Ryzen 9 9900X, Radeon AI Pro R9700 (RADV GFX1201) and Linux 6.8.0-142-generic. The earlier six h3 cells used `65fe0df1` with direct output disabled and fall before this change. [Earlier h3 evidence](070-stock-parity.md#h3-diagnostic)
+This diagnostic compares `f34a724a0de0aa9bd6ab9ef662669f5736cef841` with `v0.6.0` at `ec9611e1ec3318190520be7695f78928c723dbff`. It covers four 960 × 540 cells at frame 180. The launches used Chrome 158.0.8127.107 on h3 with a Ryzen 9 9900X, Radeon AI Pro R9700 (RADV GFX1201) and Linux 6.8.0-142-generic. The earlier six h3 cells used `69152428` with direct output disabled and fall before this change. [Earlier h3 evidence](070-stock-parity.md#h3-diagnostic)
 
-Commit `1cc968eb89c58256e9cc120cbb87384629618b68` moved the direct WGSL composition to a module imported during eligible scene creation. The scene first checks renderer settings, then checks every material variant before preparing direct pipelines alongside the ordinary ones. The commit also keys GI module variants by applied shader text. This diagnostic uses stock scenes with GI disabled. Four cells stress different routes.
+Commit `c7d7074ff2d003a034b953f3c76751c5e0b4147d` moved the direct WGSL composition to a module imported during eligible scene creation. The scene first checks renderer settings, then checks every material variant before preparing direct pipelines alongside the ordinary ones. The commit also keys GI module variants by applied shader text. This diagnostic uses stock scenes with GI disabled. Four cells stress different routes.
 
 | Cell | Settings under test |
 | --- | --- |
