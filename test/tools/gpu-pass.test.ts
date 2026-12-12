@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { outcomeOf } from '../../tools/gpu-pass.ts';
+import { chromeReadbackStatus, outcomeOf } from '../../tools/gpu-pass.ts';
 import { GPU_CASES, planGpuPass } from '../../tools/gpu-pass-cases.ts';
 
 test('GPU case ids are unique and refer to existing pages and typed prepare scripts', () => {
@@ -77,4 +77,13 @@ test('Firefox waits for a verified fixture backend and rejects page errors', asy
   assert.throws(() => checkedFirefoxFrame({ ready: false, error: 'Compile failed' }, 'webgl2'), /Compile failed/);
   assert.throws(() => checkedFirefoxFrame({ ready: true, backend: 'webgl2' }, 'webgl2'), /did not report a frame/);
   assert.equal(checkedFirefoxFrame({ ready: true, backend: 'webgpu', frame: 3 }, 'webgpu'), 3);
+});
+
+test('only an independent blank canvas result with a valid GPU copy permits the Chrome WebGPU omission', () => {
+  const valid = { ok: true, stats: { readback: 'ok' } };
+  const blank = JSON.stringify({ ...valid, stats: { readback: 'blank-with-valid-gpu-copy' } });
+  assert.equal(chromeReadbackStatus(0, JSON.stringify(valid)), 'ok');
+  assert.equal(chromeReadbackStatus(0, blank), 'blank-with-valid-gpu-copy');
+  assert.throws(() => chromeReadbackStatus(1, blank), /preflight failed/);
+  assert.throws(() => chromeReadbackStatus(0, JSON.stringify({ ok: true, stats: {} })), /preflight failed/);
 });

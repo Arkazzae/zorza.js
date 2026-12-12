@@ -33,16 +33,33 @@ export function outcomeOf(run: PlannedRun, reportPath: string, exitCode: number 
   };
 }
 
+export function chromeReadbackStatus(exitCode: number | null, stdout: string): 'ok' | 'blank-with-valid-gpu-copy' {
+  const report = JSON.parse(stdout);
+  const state = report.stats?.readback;
+  if (exitCode !== 0 || report.ok !== true || (state !== 'ok' && state !== 'blank-with-valid-gpu-copy')) {
+    throw new Error(`Chrome WebGPU canvas preflight failed: ${report.error ?? 'missing readback evidence'}`);
+  }
+  return state;
+}
+
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: {
     out: { type: 'string', default: join(ROOT, '.shots', 'gpu-pass') }, only: { type: 'string' }, frames: { type: 'string' },
+    browser: { type: 'string', default: 'chrome' }, backend: { type: 'string' }, 'chrome-ci': { type: 'boolean' },
     mode: { type: 'string', default: 'opaque' }, smoke: { type: 'boolean' }, 'dry-run': { type: 'boolean' },
   } });
   const frames = values.frames ?? (values.smoke ? '2' : '300');
   if (!/^\d+$/.test(frames) || !Number.isSafeInteger(Number(frames)) || Number(frames) < 1) throw new Error('--frames expects a positive integer');
   if (!['opaque', 'plain', 'origin'].includes(values.mode)) throw new Error('--mode expects opaque, plain or origin');
   const only = values.only?.split(',').map(s => s.trim()).filter(Boolean);
-  const plan = planGpuPass(only, values.smoke);
+  const plan = planGpuPass(only, values.smoke).filter(run => !values.backend || run.backend === values.backend);
+  if (!['chrome', 'firefox'].includes(values.browser) || plan.length === 0) throw new Error('Invalid browser or empty backend selection');
+  if (values.browser === 'firefox' && (values.mode !== 'plain' || plan.some(run => run.backend === 'auto'))) {
+    throw new Error('Firefox requires plain mode and explicit backends');
+  }
+  if (values['chrome-ci'] && (!values.smoke || values.browser !== 'chrome' || values.mode !== 'plain' || values.backend)) {
+    throw new Error('--chrome-ci requires an unfiltered Chrome backend smoke in plain mode');
+  }
   if (values['dry-run']) {
     for (const r of plan) console.log(`${r.id} ${r.page} ${r.backend} ${r.params ? `"${r.params}"` : '(none)'} timeout ${r.timeout}${r.prepare ? ` prepare node ${r.prepare.join(' ')}` : ''}`);
     return;
@@ -50,12 +67,31 @@ async function main(): Promise<void> {
   mkdirSync(values.out, { recursive: true });
   if (plan.some(run => !run.gi) && !existsSync(join(ROOT, 'dist', 'examples'))) throw new Error('gpu-pass: run node tools/build.ts first (no dist/examples)');
   const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
+  let skipChromeWebGpu = false;
+  if (values['chrome-ci']) {
+    const probe = spawnSync(process.execPath, [join(ROOT, 'tools/shot.ts'), '--page', 'examples/webgpu-readback-check/index.html',
+      '--mode', 'plain', '--frames', '2', '--out', join(values.out, 'chrome-webgpu-preflight.png')], { cwd: ROOT, encoding: 'utf8' });
+    writeFileSync(join(values.out, 'chrome-webgpu-preflight.json'), probe.stdout ?? '');
+    try {
+      skipChromeWebGpu = chromeReadbackStatus(probe.status, probe.stdout ?? '') === 'blank-with-valid-gpu-copy';
+    } catch (error) {
+      if (probe.stderr) console.error(probe.stderr.trimEnd());
+      throw error;
+    }
+    if (skipChromeWebGpu) console.log('Chrome WebGPU preflight: the GPU copy passed, but the canvas snapshot was blank. See mandatory Firefox WebGPU smoke.');
+  }
+  const skipped: PlannedRun[] = [];
   const prepared = new Map<string, string>();
   const outcomes: Outcome[] = [];
   const giRoot = plan.some(run => run.gi) ? mkdtempSync(join(tmpdir(), 'zorza-gpu-pass-gi-')) : undefined;
   try {
     if (giRoot) await build({ root: ROOT, outDir: giRoot, dirs: ['src', 'shaders', 'bench/gi', 'examples/lifecycle'] });
     for (const run of plan) {
+      if (skipChromeWebGpu && run.backend === 'webgpu') {
+        skipped.push(run);
+        console.log(`SKIP ${run.id} webgpu in Chrome after independent canvas preflight`);
+        continue;
+      }
       let failure = '';
       if (run.prepare) {
         const key = JSON.stringify(run.prepare);
@@ -68,10 +104,13 @@ async function main(): Promise<void> {
       }
       const name = `${run.id}-${run.backend}`;
       const reportPath = join(values.out, `${name}.json`);
-      const args = [join(ROOT, 'tools', 'shot.ts'), '--page', run.page, '--frames', frames, '--mode', values.mode,
-        '--timeout', String(run.timeout), '--out', join(values.out, `${name}.png`)];
-      if (run.params) args.push('--url-params', run.params);
-      if (run.gi) args.push('--root', giRoot!, '--size', '384x288');
+      const args = values.browser === 'firefox'
+        ? [join(ROOT, 'tools', 'firefox-smoke.ts'), '--page', run.page, '--backend', run.backend, '--frames', frames, '--timeout', String(run.timeout)]
+        : [join(ROOT, 'tools', 'shot.ts'), '--page', run.page, '--frames', frames, '--mode', values.mode,
+          '--timeout', String(run.timeout), '--out', join(values.out, `${name}.png`)];
+      if (run.params) args.push(values.browser === 'firefox' ? '--params' : '--url-params', run.params);
+      if (run.gi) args.push('--root', giRoot!);
+      if (run.gi && values.browser === 'chrome') args.push('--size', '384x288');
       const webglFlags = process.env.GPU_PASS_CHROME_WEBGL_FLAGS;
       const env = webglFlags !== undefined && run.backend === 'webgl2'
         ? { ...process.env, CHROME_FLAGS: webglFlags }
@@ -87,10 +126,10 @@ async function main(): Promise<void> {
     if (giRoot) rmSync(giRoot, { recursive: true, force: true });
   }
   const failed = outcomes.filter((o) => !o.ok).length;
-  writeFileSync(join(values.out!, 'summary.json'), JSON.stringify({ commit, outcomes }, null, 1));
+  writeFileSync(join(values.out!, 'summary.json'), JSON.stringify({ commit, browser: values.browser, outcomes, skipped }, null, 1));
   const tableCell = (value: string): string => value.replace(/[&\\|<>]/g, c => `&#${c.charCodeAt(0)};`);
   const md = [
-    `GPU page pass at ${commit}: ${outcomes.length - failed}/${outcomes.length} runs passed.`, '',
+    `${values.browser} GPU page pass at ${commit}: ${outcomes.length - failed}/${outcomes.length} runs passed. ${skipped.length} skipped after canvas preflight.`, '',
     '| Page | Backend | Result | Started | Checks | Adapter | Query |', '|---|---|---|---|---|---|---|',
     ...outcomes.map((o) => `| \`${o.page}\` | ${o.backend} | ${o.ok ? 'pass' : `**fail**: ${tableCell(o.error)}`} | ${o.started ?? '–'} | ${o.checks || '–'} | ${o.adapter || '–'} | ${tableCell(o.params)} |`),
   ].join('\n');

@@ -1,4 +1,4 @@
-// Runs the existing 2D fixture through GeckoDriver. No screenshots or performance measurements.
+// Runs functional fixtures through GeckoDriver. No screenshots or performance measurements.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -27,6 +27,7 @@ interface FirefoxState {
   error?: string | null;
   frame?: number;
   backend?: string;
+  stats?: Record<string, unknown>;
 }
 
 export function checkedFirefoxFrame(state: FirefoxState | null, backend: string): number | undefined {
@@ -39,8 +40,14 @@ export function checkedFirefoxFrame(state: FirefoxState | null, backend: string)
 }
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: { 'require-webgpu': { type: 'boolean' } } });
-  const root = fileURLToPath(new URL('../dist', import.meta.url));
+  const { values } = parseArgs({ options: {
+    'require-webgpu': { type: 'boolean' }, page: { type: 'string' }, root: { type: 'string' }, backend: { type: 'string' },
+    params: { type: 'string' }, timeout: { type: 'string' }, frames: { type: 'string' },
+  } });
+  if (values.page && values.backend !== 'webgpu' && values.backend !== 'webgl2') throw new Error('Provide --backend webgpu or webgl2 with --page');
+  const root = values.root ?? fileURLToPath(new URL('../dist', import.meta.url));
+  const timeout = Number(values.timeout ?? 60), frames = Number(values.frames ?? 1);
+  if (!(timeout > 0) || !Number.isSafeInteger(frames) || frames < 1) throw new Error('Invalid timeout or frame count');
   const driver = spawn(process.env.GECKODRIVER ?? 'geckodriver', ['--host', '127.0.0.1', '--port', '0'],
     { stdio: ['ignore', 'pipe', 'pipe'] });
   const address = await driverAddress(driver).catch(error => { driver.kill(); throw error; });
@@ -82,8 +89,8 @@ async function main(): Promise<void> {
       logs.addEventListener('error', () => { clearTimeout(timeout); reject(new Error('Firefox BiDi connection failed')); });
     });
 
-    let webgpu = false;
-    const runs = planGpuPass(['2d-check']).reverse(); // WebGL 2 first, then probe WebGPU on the same localhost origin.
+    let webgpu = Boolean(values.page); // Individual fixtures initialize and report the requested backend themselves.
+    const runs = values.page ? [{ page: values.page, backend: values.backend!, params: values.params }] : planGpuPass(['2d-check']).reverse(); // WebGL 2 first, then probe WebGPU on the same localhost origin.
     for (const run of runs) {
       if (run.backend === 'webgpu' && !webgpu) {
         if (values['require-webgpu']) throw new Error('Firefox WebGPU probe did not provide an adapter and device');
@@ -92,24 +99,29 @@ async function main(): Promise<void> {
       }
       errors.length = 0;
       await command('/url', { url: server.pageUrl(run.page, run.params) });
-      const until = performance.now() + 60000;
-      let firstFrame: number | undefined, finished = false;
+      const until = performance.now() + timeout * 1000;
+      let firstFrame: number | undefined, finished = false, stats: Record<string, unknown> | undefined;
       while (performance.now() < until) {
         const state = await command<FirefoxState | null>('/execute/sync', {
-          script: 'const s = globalThis.__zorza; return s && { ready: s.ready, error: s.error, frame: s.frame, backend: s.stats.backend };',
+          script: `const s = globalThis.__zorza;
+            const backend = s?.backend ?? s?.stats?.backend ?? s?.stats?.gi?.backend;
+            return s && { ready: s.ready, error: s.error, frame: s.frame,
+              backend: typeof backend === 'string' ? backend : backend?.selected, stats: s.stats };`,
           args: [],
         });
         if (errors.length) throw new Error(errors.join('\n'));
         const frame = checkedFirefoxFrame(state, run.backend);
         if (frame !== undefined) {
           firstFrame ??= frame;
-          if (frame > firstFrame) { finished = true; break; }
+          if (frame - firstFrame >= frames) { stats = state?.stats; finished = true; break; }
         }
         await sleep(100);
       }
       if (!finished) throw new Error(`Firefox ${run.backend} fixture did not advance after readiness`);
-      console.log(`PASS Firefox ${browser.capabilities.browserVersion} ${run.backend} 2d-check`);
-      if (run.backend === 'webgl2') {
+      if (values.page) console.log(JSON.stringify({ ok: true, backend: run.backend, stats,
+        browser: `Firefox/${browser.capabilities.browserVersion}` }));
+      else console.log(`PASS Firefox ${browser.capabilities.browserVersion} ${run.backend} 2d-check`);
+      if (run.backend === 'webgl2' && !values.page) {
         webgpu = await command<boolean>('/execute/async', {
           script: `const done = arguments[arguments.length - 1];
             (async () => {

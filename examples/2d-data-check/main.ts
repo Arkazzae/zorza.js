@@ -120,6 +120,7 @@ async function main(): Promise<void> {
   check('a range change reaches the existing sprite', shifted[0] === 255 && shifted[1] === 0 && shifted[2] === 0,
     { r: shifted[0], g: shifted[1], b: shifted[2] });
   check('no GPU errors or late compiles', engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0, { errors: engine.stats.gpuErrors });
+  harness.stats.backend = engine.backend;
   harness.stats.maxDiffs = JSON.stringify(maxDiffs);
   const gl = backend === 'webgl2' ? canvas.getContext('webgl2') : null;
   const rendererInfo = gl?.getExtension('WEBGL_debug_renderer_info');

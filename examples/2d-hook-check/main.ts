@@ -156,6 +156,7 @@ async function main(): Promise<void> {
   check('an item cannot select an unregistered hook', late, {});
   check('hook draws emit no GPU errors or late compiles', engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0,
     { errors: engine.stats.gpuErrors, late: engine.stats.lateCompiles });
+  harness.stats.backend = engine.backend;
   finish();
 }
 
