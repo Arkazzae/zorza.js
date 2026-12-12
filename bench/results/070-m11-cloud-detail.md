@@ -56,4 +56,4 @@ flock --close ~/zorza-bench/bench.lock node tools/shot.ts --page bench/volume/in
 
 Append `&quality` for reference-image error. Use `lane=slices` and the selected slice count for the matched comparator. Use `lane=backdrop` for the volume-disabled probe. For the larger case use 2560 × 1664. The combined browser fixture uses `examples/volume-check/index.html` at 400 × 320 with `backend=webgpu&tier=medium&taa=1&glass=1&locals=1&shadow=1&fade=1`.
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-m11-cloud-detail/`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-m11-cloud-detail/`.

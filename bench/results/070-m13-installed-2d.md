@@ -37,4 +37,4 @@ CHROME_FLAGS=--use-webgpu-adapter=d3d11 node tools/check-package-examples.ts \
   --tarball /path/to/zorzajs.tgz --out /path/to/reports --opaque-fallback
 ```
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-m13-installed-2d/`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-m13-installed-2d/`.

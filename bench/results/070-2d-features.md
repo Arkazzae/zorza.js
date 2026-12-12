@@ -66,4 +66,4 @@ The split confirmed one contour draw and one sRGB presentation draw for Zorza. T
 
 The stock WebGL 2 fixture passed 14 checks on both builds and its screenshots had the same SHA-256. The hook fixture passed eight checks on each hardware backend, including texture parameters, derivatives and capture. Fourteen focused renderer and hook tests passed.
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, as `bench/results/070-2d-hooks-h3-partial.json`, `bench/results/070-2d-mac-diagnostics.json`, `bench/results/070-2d-webgl-contour-phases-h3.json` and `bench/results/070-2d-webgl-srgb-profile.json`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), as `bench/results/070-2d-hooks-h3-partial.json`, `bench/results/070-2d-mac-diagnostics.json`, `bench/results/070-2d-webgl-contour-phases-h3.json` and `bench/results/070-2d-webgl-srgb-profile.json`.

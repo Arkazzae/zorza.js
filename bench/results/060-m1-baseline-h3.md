@@ -71,4 +71,4 @@ Engine CPU, GPU busy, frame time and cold load tie with v0.5.2: engine CPU stati
 
 These are reported to the release coordinator as regressions to triage.
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, as `bench/results/060-m1-baseline-h3-images.json`, `bench/results/060-m1-baseline-h3-timing.json` and `bench/results/060-m1-baseline-h3-viewer.json`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), as `bench/results/060-m1-baseline-h3-images.json`, `bench/results/060-m1-baseline-h3-timing.json` and `bench/results/060-m1-baseline-h3-viewer.json`.

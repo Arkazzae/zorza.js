@@ -37,4 +37,4 @@ The original S4 reference images disagreed on all three frames. Babylon.js appli
 
 All 18 candidate-frame comparisons passed on a revision that is no longer in this branch's history. The worst tile error against either reference was 11.79.
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, as the `release-050-mac-scenes-*`, `release-050-materials-churn-*` and `release-050-linear-blend-*` look-parity JSON files and `release-050-gl-fog-lights-look-parity.json` in `bench/results/`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), as the `release-050-mac-scenes-*`, `release-050-materials-churn-*` and `release-050-linear-blend-*` look-parity JSON files and `release-050-gl-fog-lights-look-parity.json` in `bench/results/`.

@@ -79,4 +79,4 @@ The isolated h3 workspace is `<benchmark-workspace>`. `results/` holds all origi
 
 For reproduction use two isolated checkouts of the clean equivalent. Apply the trial patch only to the candidate and the fixture patch to both checkouts. Use the existing volume page for the cloud and the isolated fixture for rendering and upload checks. The archived h3 scripts `run.sh`, `pair.sh` and `check.sh` take the checkout names and launch parameters used here. Every build, density test, sparsity profile, browser group and final validation ran on h3 through `flock --close ~/zorza-bench/bench.lock`. Temporary profiles, workspaces and caches were on `/srv/storage`.
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-m11-brick-skip/`, including `h3.json`, both patches and `profile.mjs`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-m11-brick-skip/`, including `h3.json`, both patches and `profile.mjs`.

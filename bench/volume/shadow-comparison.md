@@ -50,4 +50,4 @@ Values are display codes in the order whole frame, shafts, clear terrain. The Th
 
 The Godrays rows remain `quality-blocked` for medium, high and ultra. The h3 sweeps measured image quality only. Release timing for shadowed versus unshadowed Zorza uses the existing cost lane.
 
-The raw files behind this page are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-volume-diagnostics/`.
+The raw files behind this page are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-volume-diagnostics/`.

@@ -37,4 +37,4 @@ At `ed0811ad59e32d8e83b2184269631e1f5e3e4b2b`, all six focused [Node tests](../.
 
 The older scalar-flow control attributed roughly 3.231 GB to 600 rebuilds, about 48 bytes per arrow. That run motivated the packed path. Packed and scalar GPU fixtures shared their exact flow hash and uploaded 5,370,624 instance bytes. [Scalar control and prior packed result](070-2d-feature-diagnostics.md#packed-flow-allocation)
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-2d-feature-diagnostics/` and `bench/results/070-m3-shapes/`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-2d-feature-diagnostics/` and `bench/results/070-m3-shapes/`.

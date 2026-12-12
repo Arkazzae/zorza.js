@@ -22,4 +22,4 @@ At four lights the 0.00330 ms difference favoring clustered fits inside the 0.00
 
 These three groups give no timing-based reason to change the light paths ahead of the M5 run. Each row has one flat launch, so flat-side variance is unknown. The diagnostic carries no release verdict.
 
-The raw files behind this page are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-volume-diagnostics/`.
+The raw files behind this page are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-volume-diagnostics/`.

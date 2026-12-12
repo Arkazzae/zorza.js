@@ -14,4 +14,4 @@ Safari 27.0 on macOS 27.0 (build 26A428, Apple M5) ran seven repository fixtures
 
 With the later `93ee731` candidate, the same browser passed 26 checks in the combined medium-tier fixture. Clear and rough glass, cascaded shadows, local lights and fading of alpha-blended and additive meshes and particles ran together. The fixture reported zero GPU errors and late compiles.
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-safari/`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-safari/`.

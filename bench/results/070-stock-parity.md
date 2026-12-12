@@ -87,4 +87,4 @@ The [comparison reader](../quality/stock-parity-070.ts) accepts repeated `--rend
 
 For timing, use the [M5 qualification queue](../qualification-070.md) and its calibrated controls. The 960 × 540 launch diagnostic uses one repetition and does not add coverage at the two final sizes.
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, as `bench/results/070-stock-parity-h3-2d.json` and `bench/results/070-stock-parity-h3-render.json`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), as `bench/results/070-stock-parity-h3-2d.json` and `bench/results/070-stock-parity-h3-render.json`.

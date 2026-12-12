@@ -136,4 +136,4 @@ These runs establish installed-package correctness. Both exceeded the strict tim
 
 The same installed package and the pinned DDGI site completed one h3 `formal.ts --smoke` pair at 512 rays per probe. The runner accepted the pair with empty quality and telemetry issue lists. The largest paired linear RGB reference-error difference was 0.00187 in the diagnostic window and 0.00162 in the timed scene's validation window, both within the 0.005 limit. The Linux smoke covers one pair.
 
-The raw files behind this page are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-gi-formal-smoke/` and `bench/results/070-gi-room/`.
+The raw files behind this page are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-gi-formal-smoke/` and `bench/results/070-gi-room/`.

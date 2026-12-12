@@ -52,4 +52,4 @@ The native call accounted for 98.9–99.8% of the warm mean update. The measured
 
 The small interval available to tune in the JavaScript upload wrapper gives no basis for a production trial. The native write path stays in place. The fixture adds the opt-in `upload-phases=1` parameter to the existing WebGPU `audit=1&timings=engine` lane. The scoped type check passed.
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-m6-sprite-hooks/`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-m6-sprite-hooks/`.

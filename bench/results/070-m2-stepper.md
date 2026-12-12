@@ -57,4 +57,4 @@ done
 
 The warmed h3 profile also covers the public stepper with caller-owned snapshots and reads of all three per-frame results. [Allocation profiles and source attribution](070-m2-m8-allocations.md)
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, as `bench/results/070-m2-artillery-h3.json` and `bench/results/070-m2-stepper-gate.json`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), as `bench/results/070-m2-artillery-h3.json` and `bench/results/070-m2-stepper-gate.json`.

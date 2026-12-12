@@ -27,4 +27,4 @@ The original failure's SHA-256 is `692833f11ad6280f978f92ad9e6422192ad045fcee894
 
 The corrected quality lane reported 32,768 bytes and zero wrong-byte frames on both backends. All four WebGL 2 error vectors matched the original run exactly. The clustered WebGPU `lights4` lane reported the same 32,768 bytes. The fixed-density WebGL 2 glass lane reported zero live density bytes. The extension observations verify the counter scope. All four checks reported zero GPU errors and late compiles.
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-volume-diagnostics/`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-volume-diagnostics/`.

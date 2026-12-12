@@ -96,4 +96,4 @@
 
 [Initial 3D comparison with Jolt](050-o92-physics.md) · [2D support-island trials and replay data](raw/050-pile-support-islands/README.md)
 
-Each report identifies the revision, workload and conditions for its measurements. The raw captures behind these reports are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/`. To reproduce a suite, see the [benchmark commands](../README.md).
+Each report identifies the revision, workload and conditions for its measurements. The raw captures behind these reports are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/`. To reproduce a suite, see the [benchmark commands](../README.md).

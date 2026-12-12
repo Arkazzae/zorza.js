@@ -90,4 +90,4 @@ The combined candidate passed all 29 browser fixture checks on each h3 backend, 
 
 The weather-style streaming load also passed all four pack launches against the same PNG digest and display sample. Streaming reached the display in 50.5–51.3 ms, with 4.1–4.2 ms from parsed TOC to completed density. The PNG launch took 59.8 ms. The stream retains the predicted section for ordinary section readers and reconstructs each volume directly into a separate result.
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-volume-diagnostics/`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-volume-diagnostics/`.

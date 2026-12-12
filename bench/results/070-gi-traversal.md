@@ -67,4 +67,4 @@ The runner validates host, power, browser, adapter, source revision and build pi
 
 The M5 image-matched diagnostic at the preceding producer reported foreign CPU use above the strict threshold. [Earlier diagnostic and raw reports](../../docs/development/plan-0.7.0-gi.md#m5-comparison-at-512-rays)
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-gi-traversal/`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-gi-traversal/`.

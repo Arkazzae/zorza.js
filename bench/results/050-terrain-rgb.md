@@ -15,4 +15,4 @@ The table gives the largest mean absolute channel error among the four probes. D
 
 All full-fog probes reached exactly RGB `(205, 230, 245)` in both engines. In the partial-fog frame the covered-pixel mean was 42.057 with HDR fog and 0.226 with sRGB fog. These values record the two fog-space comparisons against the Three WebGL reference.
 
-The original reports and the 36 image checksums are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/raw/050-terrain-rgb/`.
+The original reports and the 36 image checksums are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/raw/050-terrain-rgb/`.

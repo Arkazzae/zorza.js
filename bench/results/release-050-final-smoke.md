@@ -114,4 +114,4 @@ Cold loads use a local server with no network shaping or HTTP cache.
 - load|1920x1080|zorza: `bench/.shots/release-050-final-smoke/load-1920x1080-zorza-rep0.png` (mean luma 17.05, lit 13.3 %)
 - load|2560x1664|zorza: `bench/.shots/release-050-final-smoke/load-2560x1664-zorza-rep0.png` (mean luma 18.69, lit 15.3 %)
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/raw/release-050-final-smoke/`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/raw/release-050-final-smoke/`.

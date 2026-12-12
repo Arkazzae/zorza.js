@@ -31,4 +31,4 @@ Both WebGPU launches and the WebGL 2 launch passed 13 checks with zero late comp
 
 The complete M5 gate uses a new package and both pinned sites prepared from the approved integrated revision. [M5 qualification and reproduction](070-gi-traversal.md#m5-qualification)
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-gi-traversal-incident/`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-gi-traversal-incident/`.

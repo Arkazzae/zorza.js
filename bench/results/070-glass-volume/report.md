@@ -132,4 +132,4 @@ The isolated full-resolution prepass used revision `c6348fbb` as its baseline. I
 
 The prototype remains on hold. At a 2× march, its depth lookups can miss a fully covered single-column pane. Refraction can also use a depth from another surface. The hardware single-column check and the full cost comparison were interrupted. The isolated runtime remains available on the local review branch identified in the [development handoff](../../../docs/development/status-0.7.0.md).
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-glass-volume/` and `bench/results/070-volume-diagnostics/`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-glass-volume/` and `bench/results/070-volume-diagnostics/`.

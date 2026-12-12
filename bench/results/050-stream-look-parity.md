@@ -26,4 +26,4 @@ Both launches were marked DIRTY due to background load. The uncapped record also
 
 [Streaming workload](../render.md#streaming-a-camera-route)
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, as `bench/results/050-stream-look-parity.json`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), as `bench/results/050-stream-look-parity.json`.

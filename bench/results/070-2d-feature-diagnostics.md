@@ -66,4 +66,4 @@ Fewer submissions did not improve the median frame cost in these pairs. Cell upd
 
 The public world fixture now edits a rectangle across both page axes before comparing a fractional-view capture with a full texture. Stock and trial passed all 5,000 output pixels on both hardware backends, with 576 bytes for the edited seams, 114,688 for the board and 65,536 for the terrain crater. The sandbox exercise captured its world after drawing 80,381 flow arrows on both backends.
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-2d-feature-diagnostics/`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-2d-feature-diagnostics/`.

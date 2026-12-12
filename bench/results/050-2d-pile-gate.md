@@ -38,4 +38,4 @@ The first 14-sweep and matrix 11-sweep wall-clock series coincided with unrelate
 
 The full suite on the same timed revision passed 1,161 tests with one skip. The suite includes 17 focused physics2d tests, one of which checks steady-state allocation. Architecture reported zero violations. On the matrix trial, TypeScript 6.0.3 with the contribution workflow's `@types/node@26.6.11` passed both projects. The replay on that trial matched the native 2D qualification. Node and Chrome produced digest `3350023366` over 900 replay ticks, including both snapshot continuations, 183 events and 201 CCD hits.
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/raw/050-pile/`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/raw/050-pile/`.

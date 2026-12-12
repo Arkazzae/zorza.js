@@ -39,4 +39,4 @@ After the change, engine stacks reached from selection accounted for 501,960 byt
 
 The tarball SHA-256 was `73cbff85842c8d0e58163d81c67fe5d52337e91201f96808364a4f46a30ef6a6`. Both installed sites used the same cloud pack, SHA-256 `93fb64aae48fc1901d09a124bbea8aab54951bba31eb137ff074f00f00f81743`.
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-m13-weather-allocations/`, including `stage.mjs` and `summarize.mjs`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-m13-weather-allocations/`, including `stage.mjs` and `summarize.mjs`.

@@ -51,4 +51,4 @@ Three h3 groups completed with PixiJS 8.22.0 and RDNA 4 hardware. Each group con
 
 At 448 × 252 on WebGPU the 0.64 µs difference is smaller than the 6.68 µs range of the native controls. All three comparisons require more repetitions for a verdict. Separate WebGL 2 draw traces completed for both renderers at both sizes.
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-m7-bloom/`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-m7-bloom/`.

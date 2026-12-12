@@ -64,4 +64,4 @@ node tools/shot.ts --page bench/render2d/workloads/index.html --mode plain --siz
 
 The alternate COPY_SRC transport kept the same cell writes and image. It beat full RG8 on WebGPU and took longer than dirty Canvas2D in both groups. The standalone report records the phase split and the unchanged WebGL 2 controls. [Transport trial](070-m9-surfaces/transport-trial.md)
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-2d-feature-diagnostics/` and `bench/results/070-m9-surfaces/`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-2d-feature-diagnostics/` and `bench/results/070-m9-surfaces/`.

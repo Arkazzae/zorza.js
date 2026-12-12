@@ -59,4 +59,4 @@ On 11 December 2026, Chrome 158.0.8127.36 ran the installed candidate at `e2fe20
 
 Both timings exceeded the 0.5-core background limit. The spread between total service and first-frame cost identifies transition latency as a target for profiling. The M5 timing verdict remains open.
 
-The raw files behind this page are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-gi-room/`.
+The raw files behind this page are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-gi-room/`.

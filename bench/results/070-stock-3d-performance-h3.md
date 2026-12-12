@@ -54,4 +54,4 @@ The local full test suite on `32aff55c` with the candidate passed 2,047 tests wi
 
 These are 1080p h3 WebGPU diagnostics. F2 still requires the M5, both planned resolutions, the full backend matrix and the independent nine-pair A/A replay against the validated margins. [F2 protocol](../render.md#collecting-the-macos-release-data)
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-stock-3d-performance-h3/`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-stock-3d-performance-h3/`.

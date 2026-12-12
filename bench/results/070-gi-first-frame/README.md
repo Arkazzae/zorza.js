@@ -58,4 +58,4 @@ For the profile, apply `stage-probe.patch` from the archive in a scratch source 
 
 The raw archive `h3-evidence.tar.gz` contains independent browser reports and PNGs, timed image and launch-health results, and the engine-free timing samples and test results. For the CPU screens, extract `screen.mjs`, place it next to three scratch checkout directories named `repo`, `candidate` and `origins`, and apply the `incident-light.patch` and `origin-reuse.patch` changes to their corresponding checkouts. Run each sequence with `node screen.mjs <checkout-name> 3` in the orders described above. Use `node --test test/gi/*.test.ts test/bench/gi-reference.test.ts` in each prototype checkout.
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-gi-first-frame/`, including `h3-evidence.tar.gz`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-gi-first-frame/`, including `h3-evidence.tar.gz`.

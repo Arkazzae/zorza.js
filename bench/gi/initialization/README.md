@@ -45,4 +45,4 @@ Inspect `globalThis.__zorza` in DevTools after `ready` becomes true. Check `stat
 
 On the predecessor, creating blend first left opaque and mask black at RGB (0, 0, 0) in HDR. Creating opaque first instead raised the blended receiver from its stock RGB (8, 6, 6) to (124, 124, 123). Its opaque direct canvas receiver already produced (137, 137, 137). The candidate kept the blend at stock RGB and lit both eligible receivers in either order. The hardware runs recorded zero GPU errors and late compilations.
 
-The raw files behind this page are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-gi-room/`.
+The raw files behind this page are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-gi-room/`.

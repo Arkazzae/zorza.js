@@ -27,4 +27,4 @@ Cells give the min–max fenced service sum for 60 frames, then the min–max fi
 
 All three installed Zorza runs passed 13 checks with zero late compiles and GPU errors. Receiver observations and ordered ray counts were identical within each backend. Both WebGPU and WebGL 2 full snapshots matched the scalar traversal byte for byte. All five transitions still responded and settled by frame two. WebGL 2 median solve was 6.55 → 6.10 ms, with 16.8 ms steady GI frame p99 in both launches.
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-gi-traversal-away/`.
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-gi-traversal-away/`.

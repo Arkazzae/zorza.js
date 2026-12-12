@@ -42,4 +42,4 @@ For A/A and engine comparisons, use the [2D benchmark commands](../render2d/READ
 
 The legacy opaque-origin runner also reproduced the exact `surface448` hash on both hardware backends. Its native output matches the loopback runner used to host PixiJS, with RGB SHA-256 `7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696`.
 
-The other raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-baseline/`.
+The other raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-baseline/`.

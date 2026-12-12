@@ -41,4 +41,4 @@ The probe passed 9 checks on Chrome 158.0.8127.107 and a hardware AMD RDNA 4 Vul
 
 Across all 84 probes, the smallest per-light maximum was 23 codes on spot 48 in the 64-light scene, with 4,900 affected pixels. The run used the production tarball from `4a9865b3119e9584dd2fbde76225ca9d928826b4` and the light placement at `b2f6f34`. The tarball SHA-256 was `73cbff85842c8d0e58163d81c67fe5d52337e91201f96808364a4f46a30ef6a6`. The corrected scenes need a fresh performance run on the release machine.
 
-The raw files behind this page are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-volume-diagnostics/`.
+The raw files behind this page are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-volume-diagnostics/`.
