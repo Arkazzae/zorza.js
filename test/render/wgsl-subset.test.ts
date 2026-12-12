@@ -45,6 +45,10 @@ test('each construct outside the RFC\'s subset is refused at its line and column
     ['fn f() -> f32 { return modf(1.5).fract; }', /modf returns a struct, which is not portable yet/],
     ['@vertex fn f() {}', /a hook function takes no @vertex/],
     ['enable f16;', /'enable' directives are not portable/],
+    ['fn f() -> i32 { let a: i32 = 2147483648; return a; }', /1:30: 2147483648 does not fit i32/],
+    ['fn f() -> i32 { let a = 2147483648; return a; }', /does not fit i32/],
+    ['fn f() -> i32 { return 3000000000; }', /does not fit i32/],
+    ['fn f() -> u32 { let a: u32 = 4294967296; return a; }', /1:30: 4294967296 does not fit u32/],
   ];
   for (const [src, want] of refused) assert.throws(() => check(src), want, src);
 });
@@ -201,4 +205,24 @@ test('random hook names: distinct, valid and stable in one module', () => {
     assert.deepEqual(declared(text), out, 'each local is declared once, as mapped');
   }
   assert.ok(hooks > 150 && names2 > 500, `${hooks} hooks, ${names2} names`);
+});
+
+test('an abstract integer literal must fit the type it ends up as', () => {
+  for (const [src, want] of [
+    ['let a: i32 = -2147483648;', /int a = \(-2147483647 - 1\);/],
+    ['let a = -2147483648;', /int a = \(-2147483647 - 1\);/],
+    ['let a: i32 = -0x80000000;', /int a = \(-2147483647 - 1\);/],
+    ['let a: i32 = 2147483647;', /int a = 2147483647;/],
+    ['let a = -2147483647;', /int a = \(-2147483647\);/],
+    ['let a = 2147483647;', /int a = 2147483647;/],
+    ['let a: u32 = 4294967295;', /uint a = 4294967295u;/],
+    ['let a = 4294967295u;', /uint a = 4294967295u;/],
+  ] as [string, RegExp][]) {
+    const out = glsl(`fn f() { ${src} }`);
+    assert.match(out, want, src);
+    assert.doesNotMatch(out, /\(-\(-/, src);
+  }
+  for (const src of ['let a = 2147483648u; let b: i32 = 2147483648;', 'let a = 2147483648;', 'let a: i32 = 4294967296;'])
+    assert.throws(() => check(`fn f() { ${src} }`), /does not fit i32/, src);
+  assert.throws(() => check('fn f() { let a: u32 = 4294967296; }'), /does not fit u32/);
 });

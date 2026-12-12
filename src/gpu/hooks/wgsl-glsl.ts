@@ -18,7 +18,7 @@
 // A name GLSL reserves (a keyword, a built-in function, gl_…, a double underscore) gets a suffix.
 
 import { fail } from '../../core/assert.ts';
-import { scalarOf, sameType, type Expr, type FnDecl, type GlobalDecl, type HookModule, type ScalarKind, type Stmt, type StructDecl, type WType } from './wgsl-subset.ts';
+import { constInt, scalarOf, sameType, type Expr, type FnDecl, type GlobalDecl, type HookModule, type ScalarKind, type Stmt, type StructDecl, type WType } from './wgsl-subset.ts';
 import { GLSL_RESERVED, glslReserves } from './glsl-reserved.ts';
 
 export interface HookGlslOptions {
@@ -112,7 +112,6 @@ class Emitter {
       return /[.eE]/.test(t) ? (t.endsWith('.') ? `${t}0` : t) : `${t}.0`;
     }
     if (s === 'u32') return `${n}u`;
-    if (n === 2147483648) return MIN_I32;
     return String(n);
   }
 
@@ -180,7 +179,7 @@ class Emitter {
         const env = 'env' in d && d.env === true;
         return this.name(e.name, env);
       }
-      case 'unary': return `(${e.op}${this.expr(e.e)})`;
+      case 'unary': return e.op === '-' && e.e.kind === 'lit' && scalarOf(e.type) === 'i32' && constInt(e.e) === 2147483648 ? MIN_I32 : `(${e.op}${this.expr(e.e)})`;
       case 'binary': return this.binary(e);
       case 'index': {
         const t = e.e.type, size = t.k === 'vec' ? t.n : t.k === 'mat' ? t.c : t.k === 'array' ? t.n : 0;

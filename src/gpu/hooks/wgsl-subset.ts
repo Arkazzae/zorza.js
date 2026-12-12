@@ -1078,7 +1078,14 @@ class Parser {
     if (ts === null || shapeOf(e.type) !== shapeOf(to)) return;
     e.type = to;
     switch (e.kind) {
-      case 'unary': this.settle(e.e, to); break;
+      case 'lit':
+        // WGSL refuses an abstract integer its concrete type cannot hold; only a literal negated at once may be i32's minimum.
+        if (s === 'aint' && ((ts === 'i32' && constInt(e)! > 2147483647) || (ts === 'u32' && constInt(e)! > 4294967295))) this.where.at(e.pos, `${e.text} does not fit ${ts}`);
+        break;
+      case 'unary':
+        if (e.op === '-' && ts === 'i32' && e.e.kind === 'lit' && scalarOf(e.e.type) === 'aint' && constInt(e.e) === 2147483648) e.e.type = to;
+        else this.settle(e.e, to);
+        break;
       case 'binary':
         if (e.op === '<<' || e.op === '>>') this.settle(e.l, to);
         else if (scalarOf(e.l.type) !== 'bool') { this.settle(e.l, withScalar(e.l.type, ts)); this.settle(e.r, withScalar(e.r.type, ts)); }
