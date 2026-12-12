@@ -169,7 +169,7 @@ export interface EngineOptions {
    */
   backend?: BackendPreference;
   tier?: Tier;
-  /** Every simulation step advances exactly this many seconds (deterministic runs). */
+  /** Finite and nonnegative. When positive, each frame advances the simulation by this many seconds. */
   fixedDt?: number;
   /** Disable timestamp queries even when available. */
   timestamps?: boolean;

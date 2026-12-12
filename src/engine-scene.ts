@@ -51,6 +51,14 @@ function destroyedScene(what: string): never {
   return fail(`${what}: the scene was destroyed`);
 }
 
+function finiteFloat(value: number): boolean {
+  return typeof value === 'number' && Number.isFinite(Math.fround(value));
+}
+
+function checkFloats(what: string, a: number, b: number, c: number, d: number): void {
+  if (!finiteFloat(a) || !finiteFloat(b) || !finiteFloat(c) || !finiteFloat(d)) fail(`${what}: expected finite float32 values`);
+}
+
 function writeNamedTransform(st: SceneState, slot: number, transform: InstanceTransform, rotation: ArrayLike<number> | undefined): void {
   const dyn = st.dyn, t = dyn.transforms, o = slot * 8;
   const { position, scale } = transform;
@@ -174,6 +182,8 @@ export function wrapScene(
       if (slot < 0) return;
       const t = dyn.transforms, o = slot * 8;
       if (typeof transform === 'number') {
+        checkFloats('setTransform', transform, py, pz, scale);
+        checkFloats('setTransform', qx, qy, qz, qw);
         t[o] = transform; t[o + 1] = py; t[o + 2] = pz;
         t[o + 4] = qx; t[o + 5] = qy; t[o + 6] = qz; t[o + 7] = qw;
         if (dyn.st === null) t[o + 3] = scale;
@@ -188,6 +198,7 @@ export function wrapScene(
       if (st === null) return;
       const dyn = st.dyn, slot = liveSlot(dyn, h);
       if (slot < 0) return;
+      checkFloats('setPosition', px, py, pz, 0);
       const t = dyn.transforms, o = slot * 8;
       t[o] = px; t[o + 1] = py; t[o + 2] = pz;
       markDirty(dyn, slot);
@@ -222,16 +233,21 @@ export function wrapScene(
     setScale(h, sx, sy, sz) {
       if (st === null) return;
       const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicScale(st.dyn, slot, sx, sy, sz, st.internal.arena.names);
+      if (slot < 0) return;
+      checkFloats('setScale', sx, sy, sz, 0);
+      setDynamicScale(st.dyn, slot, sx, sy, sz, st.internal.arena.names);
     },
     setTransformAxes(h, px, py, pz, qx, qy, qz, qw, sx, sy, sz) {
       if (st === null) return;
       const dyn = st.dyn, slot = liveSlot(dyn, h);
       if (slot < 0) return;
+      checkFloats('setTransformAxes', px, py, pz, 0);
+      checkFloats('setTransformAxes', qx, qy, qz, qw);
+      checkFloats('setTransformAxes', sx, sy, sz, 0);
+      setDynamicScale(dyn, slot, sx, sy, sz, st.internal.arena.names);
       const t = dyn.transforms, o = slot * 8;
       t[o] = px; t[o + 1] = py; t[o + 2] = pz;
       t[o + 4] = qx; t[o + 5] = qy; t[o + 6] = qz; t[o + 7] = qw;
-      setDynamicScale(dyn, slot, sx, sy, sz, st.internal.arena.names);
     },
     markStretched(first, count) {
       if (st !== null) markStretchedRange(st.dyn, first, count);
@@ -239,7 +255,9 @@ export function wrapScene(
     setTint(h, r, g, b, a) {
       if (st === null) return;
       const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicTint(st.dyn, slot, r, g, b, a);
+      if (slot < 0) return;
+      checkFloats('setTint', r, g, b, a);
+      setDynamicTint(st.dyn, slot, r, g, b, a);
     },
     setField(h, name, x, y, z, w) {
       if (st === null) return;
@@ -249,12 +267,16 @@ export function wrapScene(
     setUser(h, a, b, c) {
       if (st === null) return;
       const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicUser(st.dyn, slot, a, b, c);
+      if (slot < 0) return;
+      checkFloats('setUser', a, b, c, 0);
+      setDynamicUser(st.dyn, slot, a, b, c);
     },
     setUvTransform(h, su, sv, ou, ov) {
       if (st === null) return;
       const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicUvTransform(st.dyn, st.internal.arena, st.internal.materials, slot, su, sv, ou, ov);
+      if (slot < 0) return;
+      checkFloats('setUvTransform', su, sv, ou, ov);
+      setDynamicUvTransform(st.dyn, st.internal.arena, st.internal.materials, slot, su, sv, ou, ov);
     },
     setTextureTransform(material, slot, ou, ov, rotation, su, sv) {
       if (st !== null) setTextureTransform(st.internal.materials, liveMaterial(st.internal, material, 'setTextureTransform'), slot, ou, ov, rotation, su, sv);
