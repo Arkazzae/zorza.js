@@ -328,6 +328,70 @@ test('rebinding: conflicts reported, reject / swap / replace policies, composite
   assert.equal(map.conflicts(use).length, 0);
 });
 
+test('rebinding: replace edits by identity, so earlier removals never shift later slots', () => {
+  const { map } = setup();
+  const move = map.action('move', { kind: 'axis2' });
+  const act = map.action('act');
+  const specs = (a: number): string[] => Array.from({ length: map.bindingCount(a) }, (_, s) => map.bindingSpec(a, s));
+  map.bind(act, 'KeyW'); map.bind(act, 'KeyA'); map.bind(act, 'KeyX');
+  const res = map.setBinding(move, 0, '2d(KeyW,KeyS,KeyA,KeyD)', { policy: 'replace' });
+  assert.equal(res.ok, true);
+  assert.deepEqual(specs(act), ['KeyX']);
+  assert.deepEqual(specs(move), ['2d(KeyW,KeyS,KeyA,KeyD)']);
+  assert.deepEqual(res.conflicts.map(c => [c.actionName, c.slot, c.control]), [['act', 0, 'KeyW'], ['act', 1, 'KeyA']]);
+  assert.deepEqual(res.removed, res.conflicts, 'both plain bindings were deleted');
+});
+
+test('rebinding: replace can empty an action and leaves the target slot where it was', () => {
+  const { map } = setup();
+  const move = map.action('move', { kind: 'axis2' });
+  const act = map.action('act');
+  map.bind(act, 'KeyW'); map.bind(act, 'KeyA');
+  map.setBinding(move, 0, '2d(KeyW,KeyS,KeyA,KeyD)', { policy: 'replace' });
+  assert.equal(map.bindingCount(act), 0);
+
+  const act2 = map.action('act2');
+  map.bind(act2, 'KeyW'); map.bind(act2, 'KeyX');
+  const res = map.setBinding(act2, 1, 'KeyW', { policy: 'replace' });
+  assert.equal(res.ok, true);
+  assert.equal(map.bindingCount(act2), 1, 'the removed slot below does not leave a stale write position');
+  assert.equal(map.bindingSpec(act2, 0), 'KeyW');
+  assert.equal(res.removed.length, 1);
+  assert.equal(res.removed[0].spec, 'KeyW');
+});
+
+test('rebinding: removed lists deleted conflicts, not rewritten composite parts', () => {
+  const { map } = setup();
+  const move = map.action('move', { kind: 'axis2' });
+  const act = map.action('act');
+  map.bind(move, '2d(KeyW,KeyS,KeyA,KeyD)');
+  map.bind(act, 'KeyX');
+  let res = map.setBinding(act, 0, 'KeyA', { policy: 'replace' });
+  assert.equal(res.conflicts.length, 1);
+  assert.deepEqual(res.removed, [], 'the composite lost a part but was not deleted');
+  assert.equal(map.bindingSpec(move, 0), '2d(KeyW,KeyS,None,KeyD)');
+  assert.deepEqual(map.setBinding(act, 0, 'KeyQ').removed, [], 'no conflicts, nothing removed');
+  res = map.setBinding(act, 0, 'KeyS', { policy: 'reject' });
+  assert.equal(res.ok, false);
+  assert.deepEqual(res.removed, [], 'a rejected rebind removes nothing');
+  assert.deepEqual(map.setBinding(act, 0, 'NoSuchKey').removed, [], 'nor does a failed parse');
+});
+
+test('rebinding: swap removes a conflicting binding that cannot take the old source', () => {
+  const { map } = setup();
+  const move = map.action('move', { kind: 'axis2' });
+  const act = map.action('act');
+  map.bind(move, '2d(KeyI,KeyK,KeyJ,KeyL)');
+  map.bind(act, 'KeyW');
+  const res = map.setBinding(move, 0, '2d(KeyW,KeyS,KeyA,KeyD)', { policy: 'swap' });
+  assert.equal(res.ok, true);
+  assert.equal(map.bindingSpec(move, 0), '2d(KeyW,KeyS,KeyA,KeyD)');
+  assert.equal(map.bindingCount(act), 0, 'a 2D source does not fit a 1D binding, so it is deleted');
+  assert.deepEqual(res.removed, res.conflicts);
+  assert.equal(res.removed.length, 1);
+  assert.equal(res.removed[0].actionName, 'act');
+});
+
 test('serialisation: only overrides are saved, round-trips through JSON, bad entries are reported', () => {
   const { map } = setup();
   const move = map.action('move', { kind: 'axis2' });
