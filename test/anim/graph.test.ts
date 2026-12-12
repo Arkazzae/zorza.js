@@ -94,6 +94,33 @@ test('exit time fires automatically; conditions and any-state transitions are ho
   assert.equal(L.state, 1);
 });
 
+test('transition conditions accept padded flags, decimals and signed exponents', () => {
+  const { gi, step } = run({
+    params: { 'move.x-1': 'float', paused: 'bool' },
+    layers: [{
+      states: { a: 'A', b: 'B' },
+      transitions: [{
+        from: 'a', to: 'b', duration: 0,
+        when: ['\t!paused\n', ' move.x-1 >= -.5e+2 ', 'move.x-1<+1.', 'move.x-1 == 25E-2'],
+      }],
+    }],
+  });
+  gi.params[0] = 0.25;
+  step(0.1);
+  assert.equal(gi.layers[0].state, 1);
+});
+
+test('transition conditions reject malformed comparisons and long invalid suffixes', () => {
+  const compile = (condition: string) => compileGraph({
+    params: { x: 'float' },
+    layers: [{ states: { a: 'A', b: 'B' }, transitions: [{ from: 'a', to: 'b', when: [condition] }] }],
+  }, skel, clips);
+  for (const condition of ['x > .', 'x == 1e+', 'x' + ' '.repeat(16384) + '?', 'x < ' + '1'.repeat(16384) + 'x']) {
+    assert.throws(() => compile(condition), /cannot parse condition/);
+  }
+  assert.throws(() => compile('!x >= 1'), /cannot combine with a comparison/);
+});
+
 test('exit times on looping states fire even when a frame steps over them, including exitTime 1', () => {
   for (const [exitTime, dt] of [[1, 1 / 60], [0.99, 0.015], [0.5, 1 / 60]] as const) {
     const { gi, step } = run({
