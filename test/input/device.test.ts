@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CLAIM_KEYBOARD, CLAIM_POINTER, CONTROL_PRESSED, CTRL_POINTER, CTRL_WHEEL_DOWN, CTRL_WHEEL_UP, CTRL_WHEEL_Y, Key, MOUSE_LEFT,
+  CLAIM_KEYBOARD, CLAIM_POINTER, CONTROL_PRESSED, CONTROL_RELEASED, CTRL_POINTER, CTRL_TOUCH_BASE, CTRL_WHEEL_DOWN, CTRL_WHEEL_UP, CTRL_WHEEL_Y, Key, MOUSE_LEFT,
   MOUSE_RIGHT, PAD_A, PAD_LT, PAD_LX, PAD_LY, POINTER_TOUCH, axialDeadZone, keyIndex, padAxisControl, padButtonControl, radialDeadZone,
 } from '../../src/input/index.ts';
 import { FakeControl, FakeGamepad, rig } from './fake-dom.ts';
@@ -305,6 +305,61 @@ test('gamepad: polling after connect, standard mapping, stick y up, trigger thre
   assert.equal(pads.disconnectedNow(0), true);
   assert.equal(pads.released(0, PAD_A), true);
   assert.equal(pads.count, 0);
+});
+
+test('gamepad: pressed and released only read a real pad block or the any-pad block', () => {
+  const r = rig();
+  const input = r.input as any;
+  const pads = r.input.pads;
+  r.input.beginFrame();
+  input.controlEdges[CTRL_TOUCH_BASE] |= CONTROL_PRESSED | CONTROL_RELEASED;
+  assert.equal(pads.pressed(5, 0), false, 'pad 5 is not the touch block');
+  assert.equal(pads.released(5, 0), false);
+  input.controlEdges[CTRL_TOUCH_BASE] = 0;
+  input.controlEdges[padButtonControl(-1, 0)] |= CONTROL_PRESSED | CONTROL_RELEASED;
+  assert.equal(pads.pressed(4, 0), false, 'pad 4 is not the any-pad block');
+  assert.equal(pads.released(4, 0), false);
+  assert.equal(pads.pressed(-1, 0), true);
+  assert.equal(pads.released(-1, 0), true);
+  input.controlEdges[padButtonControl(-1, 0)] = 0;
+  input.controlEdges[padButtonControl(0, 0)] |= CONTROL_PRESSED;
+  for (const i of [NaN, 1.5, 8, 100]) {
+    assert.equal(pads.pressed(i, 0), false, `pressed(${i})`);
+    assert.equal(pads.released(i, 0), false, `released(${i})`);
+  }
+  input.controlEdges[padButtonControl(0, 0)] = 0;
+  input.controlEdges[padButtonControl(2, 3)] |= CONTROL_PRESSED;
+  input.controlEdges[padButtonControl(3, 1)] |= CONTROL_RELEASED;
+  assert.equal(pads.pressed(2, 3), true, 'a real pad keeps its own edge');
+  assert.equal(pads.released(3, 1), true);
+  assert.equal(pads.pressed(2, 2), false);
+});
+
+test('gamepad: sticks 0..3 read the pad\'s own axes; sticks outside them read nothing, not the next pad', () => {
+  const r = rig();
+  const a = new FakeGamepad(0), b = new FakeGamepad(1);
+  a.axes = [0, 0, 0, 0, 0.9, -0.8, 0.7, -0.6];
+  b.axes = [0.9, -0.9, 0.9, -0.9];
+  r.nav.pads[0] = a; r.nav.pads[1] = b;
+  r.win.dispatch('gamepadconnected', { gamepad: a });
+  r.win.dispatch('gamepadconnected', { gamepad: b });
+  r.frame();
+  const pads = r.input.pads;
+  assert.notEqual(pads.stickX(1, 0), 0);
+  assert.notEqual(pads.stickY(1, 1), 0);
+  assert.notEqual(pads.axis(0, 4), 0);
+  assert.equal(pads.stickX(0, 2), pads.axis(0, 4));
+  assert.equal(pads.stickY(0, 2), -pads.axis(0, 5));
+  assert.equal(pads.stickX(0, 3), pads.axis(0, 6));
+  assert.equal(pads.stickY(0, 3), -pads.axis(0, 7));
+  assert.notEqual(pads.stickX(0, 2), 0);
+  assert.notEqual(pads.stickY(0, 3), 0);
+  for (const st of [4, 5, -1, NaN, 0.5]) {
+    for (const i of [0, -1]) {
+      assert.equal(pads.stickX(i, st), 0, `stickX(${i}, ${st})`);
+      assert.equal(pads.stickY(i, st), 0, `stickY(${i}, ${st})`);
+    }
+  }
 });
 
 test('UI coexistence: text fields own the keyboard; claims block devices; UI presses never reach gameplay', () => {

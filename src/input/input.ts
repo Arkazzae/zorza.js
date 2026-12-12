@@ -364,16 +364,21 @@ export function createInput(options: InputOptions = {}): Input {
     return best;
   };
   const padOk = (i: number): boolean => i >= 0 && i < MAX_PADS && pads.connected[i] === 1;
+  // Edges outlive the connection (the release on the frame a pad leaves), so no connected check; the index must stay
+  // inside the pad blocks or `padButtonControl` lands in the "any pad" block or the touch controls.
+  const padEdgeOk = (i: number): boolean => i < 0 || (i < MAX_PADS && (i | 0) === i);
+  // A stick is an axis pair inside the pad's own block; beyond it the offset lands in the next pad's axes.
+  const stickOk = (s: number): boolean => s >= 0 && s < PAD_AXIS_SLOTS / 2 && (s | 0) === s;
   const padView: PadView = {
     state: pads, settings: pads.settings, count: 0,
     connected: i => padOk(i),
     axis: (i, a) => padOk(i) && a >= 0 && a < PAD_AXIS_SLOTS ? pads.axes[i * PAD_AXIS_SLOTS + a] : 0,
-    stickX: (i, s) => { const p = i < 0 ? anyStick(s) : i; return padOk(p) ? pads.axes[p * PAD_AXIS_SLOTS + s * 2] : 0; },
-    stickY: (i, s) => { const p = i < 0 ? anyStick(s) : i; return padOk(p) ? -pads.axes[p * PAD_AXIS_SLOTS + s * 2 + 1] : 0; },
+    stickX: (i, s) => { if (!stickOk(s)) return 0; const p = i < 0 ? anyStick(s) : i; return padOk(p) ? pads.axes[p * PAD_AXIS_SLOTS + s * 2] : 0; },
+    stickY: (i, s) => { if (!stickOk(s)) return 0; const p = i < 0 ? anyStick(s) : i; return padOk(p) ? -pads.axes[p * PAD_AXIS_SLOTS + s * 2 + 1] : 0; },
     button: (i, b) => padOk(i) && b >= 0 && b < PAD_BUTTON_SLOTS ? pads.buttons[i * PAD_BUTTON_SLOTS + b] : 0,
     held: (i, b) => b >= 0 && b < PAD_BUTTON_SLOTS && !input.padBlocked && (i < 0 ? anyHeld(b) : padOk(i) && ((pads.held[i] >>> b) & 1) === 1),
-    pressed: (i, b) => b >= 0 && b < PAD_BUTTON_SLOTS && (controlEdges[padButtonControl(i, b)] & CONTROL_PRESSED) !== 0,
-    released: (i, b) => b >= 0 && b < PAD_BUTTON_SLOTS && (controlEdges[padButtonControl(i, b)] & CONTROL_RELEASED) !== 0,
+    pressed: (i, b) => b >= 0 && b < PAD_BUTTON_SLOTS && padEdgeOk(i) && (controlEdges[padButtonControl(i, b)] & CONTROL_PRESSED) !== 0,
+    released: (i, b) => b >= 0 && b < PAD_BUTTON_SLOTS && padEdgeOk(i) && (controlEdges[padButtonControl(i, b)] & CONTROL_RELEASED) !== 0,
     connectedNow: i => i >= 0 && i < MAX_PADS && pads.connectedEdge[i] === 1,
     disconnectedNow: i => i >= 0 && i < MAX_PADS && pads.connectedEdge[i] === 2,
     id: i => i >= 0 && i < MAX_PADS ? pads.ids[i] : '',
