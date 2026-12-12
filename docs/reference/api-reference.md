@@ -4,6 +4,8 @@ Module-by-module signatures, types, options, and default values for `zorzajs`.
 
 See the [API digest](api-digest.md) for common calls and the [guides](../README.md#guides) for worked examples.
 
+For the export names available from each package entry, see the [runtime export index](runtime-exports.md).
+
 ## Modules
 
 | Reference page | Package entry | Covers |
