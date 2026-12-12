@@ -68,3 +68,13 @@ test('a successful report still fails when the process failed or a different bac
     assert.equal(outcomeOf(run, path + '.missing', 0).ok, false);
   } finally { rmSync(temp, { recursive: true, force: true }); }
 });
+
+test('Firefox waits for a verified fixture backend and rejects page errors', async () => {
+  const { checkedFirefoxFrame } = await import('../../tools/firefox-smoke.ts');
+  assert.equal(checkedFirefoxFrame(null, 'webgpu'), undefined);
+  assert.equal(checkedFirefoxFrame({ ready: false }, 'webgpu'), undefined);
+  assert.throws(() => checkedFirefoxFrame({ ready: true, backend: 'webgl2', frame: 2 }, 'webgpu'), /requested webgpu, started webgl2/);
+  assert.throws(() => checkedFirefoxFrame({ ready: false, error: 'Compile failed' }, 'webgl2'), /Compile failed/);
+  assert.throws(() => checkedFirefoxFrame({ ready: true, backend: 'webgl2' }, 'webgl2'), /did not report a frame/);
+  assert.equal(checkedFirefoxFrame({ ready: true, backend: 'webgpu', frame: 3 }, 'webgpu'), 3);
+});

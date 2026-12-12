@@ -84,3 +84,26 @@ jobs:
           cargo install naga-cli --locked --version 28.0.0
       - name: Validate WGSL and link GLSL ES programs
         run: node tools/validate-shaders.ts
+  browser-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 26
+      - run: npm ci --ignore-scripts
+      - name: Build browser fixtures
+        run: node tools/build.ts
+      - name: Chrome software WebGPU and WebGL 2
+        env:
+          CHROME_HEADLESS: '0'
+          CHROME_FLAGS: --enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader
+        run: xvfb-run -a node tools/gpu-pass.ts --smoke --mode plain
+      - name: Firefox WebGL 2 and available WebGPU
+        if: ${{ !cancelled() }}
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: xvfb-run -a node tools/firefox-smoke.ts
