@@ -27,7 +27,7 @@ Allowed types are `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `ci`, `cho
 | `npm run typecheck` | Checks browser and Node code with the repository compiler. |
 | `node tools/build.ts [--watch]` | Strips types from `src/`, `shaders/`, and `examples/` into `dist/`. |
 | `node tools/build-package.ts` | Builds the publishable npm package into `package/` (git-ignored). |
-| `node tools/check-package.ts` | Packs `package/` and tests the tarball against supported TypeScript versions, Node, and Vite in a temp folder (needs network). Fails when a backend's start in the Vite build grows past `tools/start-ceiling.json`; `--write-ceiling` lowers that ceiling and never raises it. |
+| `node tools/check-package.ts` | Packs `package/` and tests the tarball against supported TypeScript versions, Node, and Vite in a temp folder (needs network). Fails when a backend's start grows past `tools/start-ceiling.json`, in the Vite build of a page that imports only `createEngine` or only `createEngine2D`; `--write-ceiling` lowers that ceiling and never raises it. |
 | `node tools/serve.ts [--mode opaque\|origin\|plain]` | Serves `dist/` on `http://localhost:4180/` (defaults to an `opaque` sandbox iframe). |
 | `node tools/shot.ts --page examples/<name>/index.html` | Runs a page in Chrome via CDP, saves a screenshot, and prints JSON stats. Exits non-zero on any error. |
 | `node tools/pack.ts <model.glb> --out <pack.bin>` | Packs GLB files into a `.bin` asset pack (`--inspect <pack.bin>` verifies one). |

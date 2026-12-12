@@ -10,5 +10,15 @@
       "minified": 303172,
       "brotli": 97664
     }
+  },
+  "starts2d": {
+    "webgpu": {
+      "minified": 55465,
+      "brotli": 20017
+    },
+    "webgl2": {
+      "minified": 49949,
+      "brotli": 17728
+    }
   }
 }
