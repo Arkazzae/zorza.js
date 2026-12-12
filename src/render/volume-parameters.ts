@@ -118,9 +118,10 @@ export function writeVolumeParameters(
   out[V_DETAIL + 2] = scroll ? scroll[2] % 1 || 0 : 0;
   out[V_DETAIL + 3] = Number.isFinite(Math.fround(scale)) && scale > 0 ? scale : 0;
   // The steps follow the grid texels a ray crosses, the tier's count on the diagonal; detail noise, finer than the
-  // grid, keeps the count.
+  // grid, keeps the count. Otherwise allow at least eight samples on a thin chord, enough for the
+  // shadow cadence, and preserve the local-light budget even when the grid has only one texel across.
   out[V_CHORD] = field.chord[0] * frame.steps; out[V_CHORD + 1] = field.chord[1] * frame.steps; out[V_CHORD + 2] = field.chord[2] * frame.steps;
-  out[V_CHORD + 3] = out[V_DETAIL + 3] > 0 ? 0 : 1;
+  out[V_CHORD + 3] = out[V_DETAIL + 3] > 0 ? 0 : Math.min(frame.steps, Math.max(8, frame.lightSteps));
 }
 
 /** The composite's block (volume-layout.ts CompositeStruct). */

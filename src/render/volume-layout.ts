@@ -31,7 +31,7 @@ export const VolumeStruct = defineStruct('Volume', [
   ['march', 'vec4f'],
   // xyz detail scroll (fraction of a repeat), w detail repeats per metre (0: no detail)
   ['detail', 'vec4f'],
-  // grid texels per box unit over the diagonal's, times the transport steps; w 1 where the steps follow them
+  // grid texels per box unit over the diagonal's, times the transport steps; w minimum steps (0 keeps the tier count)
   ['chord', 'vec4f'],
 ]);
 

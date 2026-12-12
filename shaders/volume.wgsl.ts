@@ -151,7 +151,7 @@ struct Result {
   // chord through the box, not the part an opaque surface leaves, so the count does not change across a silhouette.
   var count = u32(volume.march.x);
   if (volume.chord.w > 0.0) {
-    count = u32(clamp(ceil(length(boxDirection * volume.chord.xyz) * (hit.y - entry)), 1.0, volume.march.x));
+    count = u32(clamp(ceil(length(boxDirection * volume.chord.xyz) * (hit.y - entry)), volume.chord.w, volume.march.x));
   }
   let ds = (exit - entry) / f32(count);
   let dither = fract(52.9829189 * fract(dot(pixel.xy, vec2f(0.06711056, 0.00583715)) + volume.march.z));

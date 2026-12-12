@@ -109,7 +109,7 @@ void main() {
   }
   // As the WGSL march: the tier's count on the grid's diagonal, fewer steps on a box chord crossing fewer texels.
   int count = int(volume.march.x);
-  if (volume.chord.w > 0.0) count = int(clamp(ceil(length(boxDirection * volume.chord.xyz) * (hit.y - entry)), 1.0, volume.march.x));
+  if (volume.chord.w > 0.0) count = int(clamp(ceil(length(boxDirection * volume.chord.xyz) * (hit.y - entry)), volume.chord.w, volume.march.x));
   float ds = (exit - entry) / float(count);
   vec2 noisePixel = vec2(gl_FragCoord.x, volume.size.w - gl_FragCoord.y);
   float dither = fract(52.9829189 * fract(dot(noisePixel, vec2(0.06711056, 0.00583715)) + volume.march.z));

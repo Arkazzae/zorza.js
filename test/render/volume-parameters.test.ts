@@ -4,6 +4,9 @@ import { VolumeField, type VolumeDesc } from '../../src/render/volume-fields.ts'
 import type { LightList } from '../../src/render/lights.ts';
 import { volumeMarchRect, writeVolumeParameters, VOLUME_UNIFORM_FLOATS, type VolumeFrame } from '../../src/render/volume-parameters.ts';
 
+import { volumeMarchGlsl } from '../../shaders/gl/volume.glsl.ts';
+import { volumeMarchWgsl } from '../../shaders/volume.wgsl.ts';
+
 test('the transport steps follow the grid texels a ray crosses, the tier count on the diagonal', () => {
   const writer = { write: () => 0 };
   const desc: VolumeDesc = {
@@ -23,7 +26,19 @@ test('the transport steps follow the grid texels a ray crosses, the tier count o
   const diagonal = Math.hypot(52, 26, 13);
   assert.ok(Math.abs(steps(2, 0, 0) - 40 * 52 / diagonal) < 1e-4);
   assert.ok(Math.abs(steps(0, 0, 2) - 40 * 13 / diagonal) < 1e-4);
-  assert.equal(out[75], 1);
+  assert.equal(out[75], 8);
+  // The full ray crosses one texel of a flat grid. A texel-based estimate alone would take one step.
+  const flat = new VolumeField({ ...desc, size: { width: 52, height: 26, depth: 1 } }, writer);
+  writeVolumeParameters(out, flat, frame, lighting);
+  assert.ok(steps(0, 0, 2) < 1);
+  assert.equal(out[75], 8);
+  writeVolumeParameters(out, flat, { ...frame, steps: 4 }, lighting);
+  assert.equal(out[75], 4, 'the floor never exceeds the tier budget');
+  writeVolumeParameters(out, flat, { ...frame, lightSteps: 12 }, lighting);
+  assert.equal(out[75], 12, 'the floor preserves a larger local-light budget');
+  for (const shader of [volumeMarchGlsl(false, true, true), volumeMarchWgsl(false, true, true)]) {
+    assert.match(shader, /\(hit\.y - entry\)\), volume\.chord\.w, volume\.march\.x/);
+  }
   // Detail noise is finer than the grid: such a field keeps the tier's count.
   const detailed = new VolumeField({ ...desc, detail: { size: { width: 4, height: 4, depth: 4 }, density: new Uint8Array(64), scale: 2 } }, writer, writer);
   writeVolumeParameters(out, detailed, frame, lighting);
