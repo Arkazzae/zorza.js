@@ -84,7 +84,6 @@ import type { GlDepthProgram, GlForwardProgram, GlPrograms } from './programs.ts
 import type { GlRenderScene, GlSceneHost } from './scene.ts';
 import { bindVao, pointVao } from './vertex.ts';
 import type { GlPreparedEdit } from './edit-gl.ts';
-import { resolveContent } from '../content-defaults.ts';
 import { createDepthArray, createShadowSampler, prepareGlShadows } from './shadows.ts';
 import { growGlTable, writeGlTable } from './tables.ts';
 
@@ -1274,7 +1273,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       },
       async createScene(content, options: SceneOptions = {}, decoder) {
         // Effects engine.post has on when the scene loads are ready for its first frame.
-        const [{ buildGlScene }] = await Promise.all([
+        const [{ buildGlScene, resolveContent }] = await Promise.all([
           import('./scene.ts'), loadPost(post.bloom > 0 || post.autoExposure, post.depthOfField, post.taa),
         ]);
         // Scene edits' applier, for an editable scene (see glEdits).
@@ -1299,7 +1298,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         const sceneMem = createMemory(mem);
         let scene: GlRenderScene | undefined;
         try {
-          scene = await buildGlScene(host, sceneMem, content, options, environment, decoder);
+          const resolved = resolveContent(content);
+          scene = await buildGlScene(host, sceneMem, resolved, options, environment, decoder);
           if (options.volumes?.length) {
             const { createGlVolumePass } = await import('./volume-pass.ts');
             checkOpen(mem, 'createScene');
@@ -1311,7 +1311,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           await taa?.forScene(scene);
           checkOpen(mem, 'createScene');
           // An editable scene keeps what its edits need (edit-gl.ts), from the content it was built from.
-          if (options.editable === true) glEdits!.initGlEdits(scene, host, resolveContent(content), host.glassFallback());
+          if (options.editable === true) glEdits!.initGlEdits(scene, host, resolved, host.glassFallback());
           // SceneCore.screen, which Scene.setScreenParam writes and the output pass reads (the scene's own fields are gl/scene.ts's).
           (scene as { screen?: GlScreen | null }).screen = screenProgram === null ? null : glHookTools().glScreen.createGlScreen(record, sceneMem, screenProgram, screenValues!);
           return scene;

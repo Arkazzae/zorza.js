@@ -92,7 +92,7 @@ The WebGL 2 renderer is incomplete. It draws metallic-roughness and unlit materi
 | `ambient` | off | `{ sky?, ground?, intensity?, direction? }` (`AmbientDesc`): first values of `scene.ambient` (defaults `[1, 1, 1]`, `[1, 1, 1]`, `0`, `[0, 1, 0]`); a negative or non-finite value or a zero direction fails naming the field |
 | `environment` | `engine.defaultEnvironment` | A live `Environment` from this engine. `scene.envIntensity` scales diffuse and specular light from it |
 | `particles` | none | `readonly ParticleKindDesc[]` enables `scene.particles` |
-| `stretch` | none | `true` or mesh names/indices enabled for per-axis scale & mirrors |
+| `stretch` | none | `true` or mesh names/indices enable per-axis scale and mirrors on dynamic instances. Use `'static'` for per-axis placement at load time with uniform-scale spawns. This lets fixed scenes skip unused variants on both backends. Editable scenes retain the full variant set. |
 | `pick` | none | `{ meshes: (string \| number)[] }` (`PickOptions`): meshes `scene.pick` can hit. See [Mesh picking](#mesh-picking) |
 | `lines` | `false` | `true` makes what points and lines draw with (WebGPU pipelines, WebGL 2 programs) while the scene loads and enables `scene.createLines`. See [Points and lines](#points-and-lines) |
 | `hooks` | none | `HookDesc[]`: portable shader hooks the scene's materials may name (`MaterialDesc.hook`). See [Portable shader hooks](#portable-shader-hooks) |

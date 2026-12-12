@@ -5,6 +5,8 @@ import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import type { BakedEnvironment } from './environment-bake.ts';
 import { ENV_MIPS, ENV_SIZE, type FrameResources } from './environment.ts';
 
+import { environmentHandle, type EnvironmentLifetime } from './environment-handle.ts';
+
 export interface EnvironmentImage {
   readonly width: number;
   readonly height: number;
@@ -52,17 +54,6 @@ interface EnvironmentAsset {
   readonly lifetime: EnvironmentLifetime;
 }
 
-interface EnvironmentLifetime { dispose: (() => void) | null }
-
-/** A released handle retains only this small record, never the engine or its device. */
-function makeHandle(size: number, lifetime: EnvironmentLifetime): Environment {
-  return Object.freeze({
-    size,
-    get destroyed() { return lifetime.dispose === null; },
-    destroy(): void { lifetime.dispose?.(); },
-  });
-}
-
 function denyStudioDestroy(): never { return fail('destroy environment: the default studio belongs to the engine'); }
 
 export interface EnvironmentStore {
@@ -80,7 +71,7 @@ export function createEnvironmentStore(
     specular: frame.envView, irradiance: frame.irradianceView, brdf: frame.black.createView(), maxMip: ENV_MIPS - 1, ggx: false, users: 0,
   };
   const studioLifetime: EnvironmentLifetime = { dispose: denyStudioDestroy };
-  const studio = makeHandle(ENV_SIZE, studioLifetime);
+  const studio = environmentHandle(ENV_SIZE, studioLifetime);
   let pipelines: ReturnType<typeof import('./environment-bake.ts').initEnvironmentBake> | undefined;
   let brdf: Promise<GPUTextureView> | undefined;
 
@@ -108,7 +99,7 @@ export function createEnvironmentStore(
           maxMip: maps.specular.mipLevelCount - 1, ggx: true, users: 0,
         };
         const lifetime: EnvironmentLifetime = { dispose: null };
-        const env = makeHandle(size, lifetime);
+        const env = environmentHandle(size, lifetime);
         lifetime.dispose = (): void => {
           if (binding.users > 0) fail('destroy environment: a live or loading scene uses it');
           live.delete(env);

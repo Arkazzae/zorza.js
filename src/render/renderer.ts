@@ -44,10 +44,9 @@ import type { ArenaFree, ArenaPool, ArenaRange } from './arena-pages.ts';
 import type { FrameResources } from './environment.ts';
 import { createFrameResources, uploadLightmaps, writeEnvironment } from './environment-webgpu.ts';
 import { createEnvironmentStore, type Environment, type EnvironmentBinding, type EnvironmentStore } from './environments.ts';
-import { buildStaticWorld, cullChunks, planStatics, staticReadsTargets, type StaticWorld, type StaticWorldInput } from './static-world.ts';
+import { buildStaticWorld, cullChunks, planStatics, type StaticWorld, type StaticWorldInput } from './static-world.ts';
 import type { StaticChunks } from './static-edits.ts';
-import { checkStaticScale, stretchMeshes } from './stretch-plan.ts';
-import { staticAxes } from './static-merge.ts';
+import { planStretch } from './stretch.ts';
 import { createDynamicSet, enableDynamicMorph, prepareDynamicAt, roughGlassVisible, setDynamicJointBuffer, spawnStatics, type DynamicSet, type WebGpuDynamicStores } from './dynamic-draws.ts';
 import { loadMorph } from './morph-load.ts';
 import type { DrawResources, HookDrawStreams } from './draw-list.ts';
@@ -306,9 +305,10 @@ export interface SceneOptions {
    * and one load more per vertex than an instance of an unlisted mesh); the stretch and mirror twin pipelines (every
    * material on each layout of them) are compiled while the scene loads, and the dynamic set gets the stretch region
    * (16 B per slot). Instances of unlisted meshes use uniform scale. The default is no listed meshes. Statics placed
-   * with three scales get their twins independently of this option.
+   * with three scales get their twins independently of this option. Use 'static' for fixed placements with
+   * uniform-only spawns. Editable worlds keep all variants.
    */
-  stretch?: boolean | readonly (number | string)[];
+  stretch?: boolean | 'static' | readonly (number | string)[];
   /**
    * The scene draws points and lines (Scene.createLines): their pipelines (WebGPU) or programs (WebGL 2) are made while
    * it loads. Default false: a scene without it makes nothing for them, and Scene.createLines throws.
@@ -560,26 +560,19 @@ async function buildRenderScene(
   const device = r.device;
   // Validate statics up front so planning and upload never see bad references.
   checkStatics(content);
-  for (const [i, s] of content.statics.entries()) checkStaticScale(s.scale, i);
   // Visibility bits (camera views, src/scene/views.ts) and view targets (TextureDesc.target); an edit keeps them (view-edits.ts).
   const viewTargetIndices = checkViewContent(content);
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
   const fogSpace = fog?.space ?? null;
   const colorFormat = fogSpace === 'srgb' ? DISPLAY_COLOR_FORMAT : r.colorFormat;
   const ambient = createAmbient(opts.ambient);
-  // Meshes whose instances may take a per-axis scale: the listed ones, and those of instanced statics placed with one.
-  const { listed, twins } = stretchMeshes(content, opts.stretch, opts.mergeStatics !== false);
-  // Statics with a material that reads group 3 (the engine's glass) are spawned into the dynamic set (static-world.ts);
-  // one placed with a per-axis or negative scale lists its mesh there, so its slot has ratios (its twins included).
   const glassFallback = r.knobs.opaqueColor === 'previous';
   const readers = Uint8Array.from(content.materials, m => materialFeatures(m) & FEATURE_GLASS ? 1 : 0);
   const volumeMode = !glassFallback && fogSpace !== 'srgb' && opts.volumes?.length
     ? (await import('./volume-pass.ts')).gpuVolumeMode(readers, content.materials, opts) : 0;
   const volumeFade = (volumeMode & FRAME_VOLUME_FADE) !== 0;
   const readsTargets = (m: number): boolean => readers[m] !== 0;
-  for (const s of content.statics) {
-    if (staticAxes(s.scale) !== null && staticReadsTargets(content.meshes, s, readsTargets)) { listed[s.mesh] = 1; twins[s.mesh] = 1; }
-  }
+  const { listed, twins, stretchMaterials } = await planStretch(content, opts, readsTargets);
   // Forward variants for every feature word the content can draw with (any of its materials on any of
   // its meshes' layouts and geometry features), compiled while the textures decode and upload.
   const roughMaterials = glassFallback || !readers.includes(1) ? null : Uint8Array.from(content.materials, (m, i) =>
@@ -631,7 +624,7 @@ async function buildRenderScene(
       + ((word & FEATURE_CLEARCOAT) !== 0 ? fragmentTextures(CLEARCOAT_TEXTURES) : 0)
       + (volumeFade && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
   });
-  const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback, hookOf);
+  const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback, hookOf, stretchMaterials);
   // Meshes with morph targets add the morph group 2 layout and the morph depth pipelines (made once, by the
   // first such scene); content without them creates nothing more.
   const morphed = content.meshes.some(m => m.morph !== undefined);
@@ -673,7 +666,10 @@ async function buildRenderScene(
   if (stretched && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, false));
   if (stretchedMorph && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, true));
   // Hooked casters: the depth pipelines with the vertex hook composed (once per hook), so shadows follow the deformation.
-  if (r.shadowPipelines !== null) for (const h of usedHooks) if (h.castShadows) jobs.push(ensureShadowHook(r.shadowPipelines, h, stretched));
+  if (r.shadowPipelines !== null) for (const h of usedHooks) if (h.castShadows) {
+    const castsStretched = stretchMaterials ? stretchMaterials.some((bits, i) => bits !== 0 && hookOf[i] === h.id) : stretched;
+    jobs.push(ensureShadowHook(r.shadowPipelines, h, castsStretched));
+  }
   const roughGlassReady = roughMaterials?.includes(1)
     ? initGlassMipPipeline(r.cache, colorFormat).then(mipPipeline => ({ materials: roughMaterials, mipPipeline })) : null;
   // A screen hook's output pipeline, made once per hook and shared (output-pass.ts screenOutputPipeline).
@@ -843,6 +839,7 @@ async function buildRenderScene(
   if (shadows.viewCount > 0) recordShadowBundles(world, device, r.shadowPipelines!.depth, shadows.currentGroup!, materials.shadowBindGroups);
   bindShadowScene(shadows, world, dynamic, arena, materials.shadowBindGroups, r.forward.drawLayout, hookStreams);
   if (spawned > 0) spawnStatics(dynamic, arena, materials, content.statics, plan.spawned);
+  if (opts.stretch === 'static') listed.fill(0);
   const layers = new Float32Array(LIGHT_LAYERS).fill(1);
   const edits = initEdits === undefined ? null : initEdits({
     content, materials, arena, twins, fogSpace, glassFallback, hookMap, plan, chunkSize, noCast,

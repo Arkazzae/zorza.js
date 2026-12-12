@@ -6,6 +6,23 @@ import { fail } from '../core/assert.ts';
 import type { ResolvedContent } from './content-defaults.ts';
 import { ALPHA_BLEND, alphaClass } from './materials.ts';
 import { staticAxes, staysInstanced } from './static-merge.ts';
+import { staticReadsTargets } from './static-plan.ts';
+import type { StretchOptions, StretchPlan } from './stretch.ts';
+
+/** GL spawns every static. WebGPU only spawns statics that read render targets, such as glass. */
+export function buildStretchPlan(content: ResolvedContent, opts: StretchOptions, readsTargets: ((m: number) => boolean) | null): StretchPlan {
+  for (const [i, s] of content.statics.entries()) checkStaticScale(s.scale, i);
+  const { listed, twins } = stretchMeshes(content, opts.stretch, readsTargets !== null && opts.mergeStatics !== false);
+  if (readsTargets === null) listed.set(twins);
+  else for (const s of content.statics) {
+    if (staticAxes(s.scale) && staticReadsTargets(content.meshes, s, readsTargets)) listed[s.mesh] = twins[s.mesh] = 1;
+  }
+  // Keep the established GL batch for user spawns of the same mesh unless the caller chose static-only stretch.
+  const fixed = readsTargets === null ? opts.stretch === 'static' : !listed.includes(1);
+  const stretchMaterials = fixed && !opts.editable && twins.includes(1)
+    ? staticStretchMaterials(content, twins, readsTargets === null) : undefined;
+  return { listed, twins, stretchMaterials };
+}
 
 /** A static's scale: a number, or three numbers (a per-axis scale, negative for a mirrored axis); none 0. */
 export function checkStaticScale(scale: number | ArrayLike<number>, i: number): void {
@@ -25,8 +42,8 @@ export function checkStaticScale(scale: number | ArrayLike<number>, i: number): 
  * scale that stay instanced (merged ones bake theirs; `merge` is SceneOptions.mergeStatics). Fails, naming it, on a
  * listed mesh that does not exist.
  */
-export function stretchMeshes(
-  content: ResolvedContent, stretch: boolean | readonly (number | string)[] | undefined, merge: boolean,
+function stretchMeshes(
+  content: ResolvedContent, stretch: StretchOptions['stretch'], merge: boolean,
 ): { listed: Uint8Array; twins: Uint8Array } {
   const n = content.meshes.length, listed = new Uint8Array(n), twins = new Uint8Array(n);
   if (stretch === true) listed.fill(1);
@@ -50,4 +67,24 @@ export function stretchMeshes(
     }
   }
   return { listed, twins };
+}
+
+/**
+ * In a fixed world with no dynamic stretch list, only materials assigned to stretch twins need their extra
+ * variants. Bit 0 allows the regular winding and bit 1 the mirror. WebGL spawns all placements of a twin mesh
+ * through its regular stretch variant before applying scale. It needs both steps even for a mirrored placement.
+ * An absent mask preserves every combination for later edits, dynamic overrides and spawned glass.
+ */
+function staticStretchMaterials(content: ResolvedContent, twins: Uint8Array, spawned: boolean): Uint8Array {
+  const mask = new Uint8Array(content.materials.length);
+  for (const s of content.statics) {
+    if (!twins[s.mesh]) continue;
+    const a = staticAxes(s.scale);
+    if (!a && !spawned) continue;
+    const mirror = a && (Number(a[0] < 0) ^ Number(a[1] < 0) ^ Number(a[2] < 0));
+    const bits = mirror ? (spawned ? 3 : 2) : 1;
+    const subs = content.meshes[s.mesh].submeshes;
+    for (let i = 0; i < subs.length; i++) mask[s.materials?.[i] ?? subs[i].material] |= bits;
+  }
+  return mask;
 }

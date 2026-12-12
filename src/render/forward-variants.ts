@@ -202,7 +202,7 @@ export function variantSpecular(variant: number): number {
  */
 export function forwardVariantsFor(
   content: SceneContent, fp: { readonly features: FeatureTable } | null = null, fog: FogSpace | null = null, twins?: ArrayLike<number>, glassFallback = false,
-  hookOf?: ArrayLike<number>,
+  hookOf?: ArrayLike<number>, stretchMaterials?: Uint8Array,
 ): Set<number> {
   // The geometry's half of the word with the layout in bit 0, which no geometry feature uses (bit 0 is TEX_BASE).
   const kinds = new Set<number>();
@@ -219,6 +219,7 @@ export function forwardVariantsFor(
   for (const [i, m] of (content.materials ?? DEFAULT_MATERIALS).entries()) {
     const features = materialFeatures(m, fog, glassFallback), hook = hookOf?.[i] ?? 0;
     for (const k of kinds) {
+      if (stretchMaterials && (k & FEATURE_STRETCH) && !(stretchMaterials[i] & (k & FEATURE_MIRROR ? 2 : 1))) continue;
       const word = features | (k & ~1);
       if (hook !== 0) {
         // A hooked material on geometry a hook cannot take yet is refused where it is placed (hooks.ts); its words get

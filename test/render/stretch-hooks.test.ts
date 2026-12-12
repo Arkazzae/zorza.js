@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine } from '../../src/engine.ts';
-import { variantHook, variantWord } from '../../src/render/forward-variants.ts';
+import { resolveContent } from '../../src/render/content-defaults.ts';
+import { planStretch } from '../../src/render/stretch.ts';
+import { createFeatureTable, forwardVariantsFor, variantHook, variantWord } from '../../src/render/forward-variants.ts';
 import type { HookDesc } from '../../src/render/hook-core.ts';
 import { FEATURE_MIRROR, FEATURE_STRETCH } from '../../src/render/materials.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
@@ -19,6 +21,72 @@ const lift: HookDesc = {
   wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, v.attributes.amount * 0.25, 0.0), v.normal, v.tangent); }',
 };
 const materials = [{ name: 'plain' }, { name: 'lifted', hook: 'lift' }];
+
+test('fixed placements prune unreachable variants and retain submesh overrides and both winding signs', async () => {
+  const mesh = { ...panel, submeshes: [panel.submeshes[0], { ...panel.submeshes[0], material: 2 }] };
+  const content = resolveContent({
+    meshes: [mesh], materials: [...materials, { name: 'other' }, { name: 'unused' }],
+    statics: [
+      { mesh: 0, scale: [-2, 1, 1], materials: [1, 2] },
+      { mesh: 0, scale: [2, -1, -1] },
+    ],
+  });
+  const gpu = () => false;
+  const fixed = await planStretch(content, { mergeStatics: false }, gpu);
+  assert.deepEqual([...fixed.stretchMaterials!], [1, 2, 3, 0]);
+  const gl = await planStretch(content, { stretch: 'static' }, null);
+  assert.deepEqual([...gl.stretchMaterials!], [1, 3, 3, 0], 'GL initializes the regular row before applying a mirror');
+  const fp = { features: createFeatureTable() };
+  const variants = forwardVariantsFor(content, fp, null, fixed.twins, false, [0, 1, 0, 2], fixed.stretchMaterials);
+  const hooked = [...variants].filter(v => variantHook(fp.features, v) !== 0);
+  assert.equal(hooked.length, 3, 'two ordinary hook variants plus the one reachable mirrored variant');
+  assert.equal(hooked.filter(v => (variantWord(fp.features, v) & FEATURE_MIRROR) !== 0).length, 1);
+  assert.equal((await planStretch(content, {}, null)).stretchMaterials, undefined, 'legacy GL batching');
+  assert.equal((await planStretch(content, { mergeStatics: false, editable: true }, gpu)).stretchMaterials, undefined);
+  assert.equal((await planStretch(content, { stretch: ['panel'] }, gpu)).stretchMaterials, undefined);
+  assert.equal((await planStretch(content, { mergeStatics: false }, () => true)).stretchMaterials, undefined, 'spawned glass');
+});
+
+test('the uniform scale fast path cannot bypass validation', async () => {
+  for (const scale of [0, NaN, Infinity, -Infinity, [1, 0, 1]]) {
+    const content = resolveContent({ meshes: [panel], statics: [{ mesh: 0, scale }] });
+    await assert.rejects(planStretch(content, {}, null), /static 0: scale/);
+  }
+});
+
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(backend + ': a fixed mirrored placement leaves ordinary spawns free to change material', async () => {
+    const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const canvas = gpu?.canvas ?? new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 64, 48).canvas;
+    const engine = await createEngine(canvas, { backend, tier: 'medium' });
+    try {
+      const camera = engine.createCamera();
+      lookAt(camera, 0, 0, 5, 0, 0, 0);
+      const content = {
+        meshes: [panel], materials,
+        statics: [{ mesh: 0, scale: [-1, 2, 1] }, { mesh: 0, scale: 1 }],
+        lights: [{ kind: 'directional' as const, direction: [0, -1, -1], intensity: 1, castShadows: true }],
+      };
+      const scene = await engine.createScene(content, { hooks: [lift], stretch: 'static', mergeStatics: false });
+      const h = scene.spawn(0, { materials: [1] });
+      const d = scene.internal.dynamic;
+      const item = d.firstItem[h & d.slotMask];
+      assert.equal(variantWord(d.features!, d.itemVariant[item]) & FEATURE_STRETCH, 0);
+      engine.frame(scene, camera, 0);
+      scene.setMaterial(h, 0);
+      engine.frame(scene, camera, 16);
+      assert.equal(engine.stats.lateCompiles, 0);
+      assert.throws(() => scene.setScale(h, 1, -2, 1), /SceneOptions.stretch/);
+      // The next scene on the same engine can still request the previously omitted hook variants.
+      const dynamic = await engine.createScene(content, { hooks: [lift], stretch: true, mergeStatics: false });
+      dynamic.spawn(0, { materials: [1], scale: [-1, 1, 2] });
+      engine.frame(dynamic, camera, 32);
+      assert.equal(engine.stats.lateCompiles, 0);
+      engine.frame(scene, camera, 48);
+      assert.equal(engine.stats.lateCompiles, 0);
+    } finally { engine.destroy(); gpu?.restore(); }
+  });
+}
 
 for (const backend of ['webgpu', 'webgl2'] as const) {
   test(backend + ': changing winding preserves the override on a stretched mesh and vice versa', async () => {

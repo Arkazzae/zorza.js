@@ -25,13 +25,13 @@ import { createAmbient, type Ambient } from '../ambient.ts';
 import type { GlIrradianceGrid } from './irradiance-grid.ts';
 import { createGlAmbientCube, type GlAmbientCube } from './environment.ts';
 import type { LightCulling } from '../cluster-lights.ts';
-import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture } from '../content-defaults.ts';
+import { checkStatics, DEFAULT_CLEAR_COLOR, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture } from '../content-defaults.ts';
 import { checkLightmapSet } from '../environment.ts';
 import { createFog, type Fog } from '../fog.ts';
-import type { SceneContent } from '../../scene-contract/content-types.ts';
-import { createDynamicSetOn, enableDynamicMorphOn, spawnMergedStatics, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
+export { resolveContent } from '../content-defaults.ts';
+import { createDynamicSetOn, spawnMergedStatics, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
 import { fitGlStaticBounds, planGlStatics } from './static-plan.ts';
-import { loadMorph, morph as morphCode } from '../morph-load.ts';
+import { loadMorph } from '../morph-load.ts';
 import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
 import {
@@ -48,7 +48,7 @@ import type { FrameTime, SceneOptions } from '../renderer.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
 import { createSplitRequest, type SplitRequest } from '../split-request.ts';
 import { staticAxes } from '../static-merge.ts';
-import { checkStaticScale, stretchMeshes } from '../stretch-plan.ts';
+import { planStretch } from '../stretch.ts';
 import { DEFAULT_MAX_INSTANCES } from '../../core/handle.ts';
 import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts';
 import {
@@ -61,7 +61,7 @@ import { hookTools, loadGlHookTools, usesHooks } from '../hook-tools.ts';
 import { packInstanceFields, type InstanceFieldLayout } from '../instance-fields.ts';
 import type { GlLineRenderer } from './lines.ts';
 import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
-import { createGlTable, growGlTable, writeGlTable, type GlTable } from './tables.ts';
+import { createGlTable, writeGlTable, type GlTable } from './tables.ts';
 import { checkViewContent, noteViewTargets, viewTargetIndices } from '../view-targets.ts';
 
 /** A texture set: what a WebGPU material bind group binds, for the textures the GL programs sample. */
@@ -249,37 +249,6 @@ function roughGlassOf(content: ResolvedContent): Uint8Array | null {
 }
 
 /**
- * The morph target tables of a scene with morphed meshes, and the dynamic set's blocks on a table of its own
- * (morph.ts MorphBlockStore), or null. The static instances' weights are checked as on WebGPU. Load time.
- */
-function createGlMorph(
-  host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, arena: MeshArena<GlBuffer>, dynamic: DynamicSet<GlDynamicStores>,
-): { deltas: GlTable; blocks: GlTable } | null {
-  // morph.ts is loaded when a mesh has targets (buildGlScene), so without it there are none.
-  const m = morphCode === null ? null : morphCode.morphTables(content.meshes, arena);
-  if (m === null) return null;
-  for (const [i, s] of content.statics.entries()) morphCode!.checkMorphWeights(m.tables, s.mesh, s.morphWeights, `static ${i}`);
-  const gl = host.record.gl, owner = host.record, rows = host.maxTableRows;
-  // Whole texels: the last one padded with zero words.
-  const words = new Uint32Array(Math.max(4, Math.ceil(m.deltas.byteLength / 16) * 4));
-  words.set(new Uint32Array(m.deltas.buffer, m.deltas.byteOffset, m.deltas.byteLength >> 2));
-  const deltas = createGlTable(owner, mem, 'morph deltas', 'uint', words.length / 4, rows);
-  writeGlTable(gl, deltas, 0, words.buffer, 0, words.byteLength);
-  let blocks: GlTable | null = null;
-  enableDynamicMorphOn(dynamic, m.tables, bytes => {
-    const table = blocks = createGlTable(owner, mem, 'morph blocks', 'uint', bytes / 16, rows);
-    // Block 0, which no instance owns, reads as no active target: the table starts as zeros, as a new buffer does.
-    writeGlTable(gl, table, 0, new Uint32Array(bytes / 4).buffer, 0, bytes);
-    return {
-      grow(size, data, keep) { growGlTable(owner, mem, table, size / 16, rows); writeGlTable(gl, table, 0, data.buffer, 0, keep); },
-      write(offset, data, size) { writeGlTable(gl, table, offset, data.buffer, offset, size); },
-    };
-  });
-  gl.bindTexture(gl.TEXTURE_2D, null);
-  return { deltas, blocks: blocks! };
-}
-
-/**
  * The texture set of material `m` (its feature word `word`) over the scene's textures, their formats and descriptions
  * by index, as a build makes it and a scene edit makes one for a key the set lacks. A texture fits a slot when its
  * sampled format does, as on WebGPU (materials-webgpu.ts createMaterialSet): base colour and emissive share rgba8unorm-srgb,
@@ -356,10 +325,9 @@ export function samplerFor(host: GlSceneHost, s: SamplerState): WebGLSampler {
 }
 
 export async function buildGlScene(
-  host: GlSceneHost, mem: GpuMemory, source: SceneContent, opts: SceneOptions, environment: GlEnvironmentBinding, decoder: Promise<TextureDecoder>,
+  host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, environment: GlEnvironmentBinding, decoder: Promise<TextureDecoder>,
 ): Promise<GlRenderScene> {
   const t0 = performance.now();
-  let content = resolveContent(source);
   const glassFallback = host.glassFallback();
   checkContent(content, opts, host.programs.rangeCompressed, glassFallback);
   checkStatics(content);
@@ -371,13 +339,8 @@ export async function buildGlScene(
   }
   // Lightmaps are checked before anything is made (their counts, data and the context's limits).
   if (content.lightmaps) checkLightmapSet(content.lightmaps, host.record.caps.maxTextureSize, host.record.caps.maxArrayLayers);
-  for (const [i, s] of content.statics.entries()) {
-    checkStaticScale(s.scale, i);
-  }
-  // Every static is spawned (above): one placed with a per-axis or negative scale lists its mesh for stretching.
-  const { listed, twins } = stretchMeshes(content, opts.stretch, false);
-  for (const s of content.statics) if (staticAxes(s.scale) !== null) { listed[s.mesh] = 1; twins[s.mesh] = 1; }
-  const stretched = twins.some(t => t !== 0);
+  const { listed, twins, stretchMaterials } = await planStretch(content, opts, null);
+  const stretched = twins.includes(1);
   // Every program the content can draw with (the engine's feature table numbers the words), and the line programs,
   // go to the driver at once and compile while the textures decode and the tables fill (programs.ts startVariants).
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
@@ -398,8 +361,9 @@ export async function buildGlScene(
   if (content.materials.some(m => impostorFeatures(m) !== 0)) {
     host.programs.impostorText ??= (await import('../../../shaders/gl/impostor-draw.glsl.ts')).impostorForwardGlsl;
   }
-  // Morph targets' code, likewise only for a scene whose meshes have them (createGlMorph reads it).
-  if (content.meshes.some((m) => m.morph !== undefined)) await loadMorph();
+  // Load both the common slot updates and GL storage before any morph blocks are created.
+  const morphStorage = content.meshes.some(m => m.morph !== undefined)
+    ? (await Promise.all([loadMorph(), import('./morph-tables.ts')]))[1] : null;
   // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones,
   // as on WebGPU (renderer.ts), with the words GLSL reserves loaded only for a scene that declares fields.
   const fieldLayout = opts.instanceFields === undefined ? null
@@ -413,7 +377,7 @@ export async function buildGlScene(
   const gl = host.record.gl;
   tools?.streams.checkHookTextureBudget(content, hookOf, host.programs.hooks.list, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS),
     m => tools.gl.forwardFragmentSamplers(optionsOf(materialFeatures(m, fog?.space ?? null, glassFallback), 0, 0, environment.ggx)));
-  const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, glassFallback, hookOf)];
+  const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, glassFallback, hookOf, stretchMaterials)];
   const roughGlass = glassFallback ? null : roughGlassOf(content);
   const volumeMode = opts.volumes?.length && !glassFallback && fog?.space !== 'srgb'
     ? (await import('./volume-pass.ts')).glVolumeMode(host, content.materials, opts, hookOf, environment.ggx) : 0;
@@ -426,7 +390,7 @@ export async function buildGlScene(
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null, forwardMode);
   try {
     if (lineDraw !== null) batch.others.push(...lineDraw.startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', lineHooks));
-    return await fillGlScene(host, mem, content, opts, decoder, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw });
+    return await fillGlScene(host, mem, content, opts, decoder, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage });
   } catch (error) {
     dropVariants(host.programs, batch);
     throw error;
@@ -455,13 +419,14 @@ interface GlScenePlan {
   readonly lineHooks: readonly HookDef[];
   /** The line code, loaded for a scene with SceneOptions.lines, else null. */
   readonly lineDraw: typeof import('./line-draw.ts') | null;
+  readonly morphStorage: typeof import('./morph-tables.ts') | null;
 }
 
 /** The rest of buildGlScene, while its programs compile; a failure leaves the batch to buildGlScene to drop. */
 async function fillGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, decoder: Promise<TextureDecoder>, plan: GlScenePlan,
 ): Promise<GlRenderScene> {
-  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw } = plan;
+  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage } = plan;
   const gl = host.record.gl;
   const upload = content.textures.length || content.lightmaps ? await import('./texture-upload.ts') : null;
   const { textures, formats } = upload ? await upload.uploadGlTextureList(host, mem, content.textures, decoder) : { textures: [], formats: [] };
@@ -578,13 +543,15 @@ async function fillGlScene(
   const dynamic = createDynamicSetOn(
     (records, transforms, order) => createGlDynamicStores(host.record, mem, host.maxTableRows, records, transforms, order),
     capacity + spawned, capacity + spawnedItems, opts.maxInstances ?? Math.max(DEFAULT_MAX_INSTANCES, capacity), host.features,
-    listed.some(l => l !== 0) ? { arena, listed } : null, spawned, fieldLayout,
+    stretched ? { arena, listed } : null, spawned, fieldLayout,
   );
   // Morph targets: the deltas in a table, the blocks in another that grows with them (before the statics spawn, so
   // theirs are written with their weights).
-  const morph = createGlMorph(host, mem, content, arena, dynamic);
+  const morph = morphStorage?.createGlMorph(host, mem, content, arena, dynamic) ?? null;
   if (instancedStatics.length > 0) spawnStatics(dynamic, arena, materials, content.statics, instancedStatics);
   if (merged.length > 0) spawnMergedStatics(dynamic, arena, materials, merged, content.meshes.length, placing.plan!.chunkCasts, placing.plan!.chunkVisibility, placing.mergedAt);
+  // Spawned statics retain their per-slot ratios. Future user spawns use ordinary rows, including overrides.
+  if (opts.stretch === 'static') listed.fill(0);
   const targetIndices = viewTargetIndices(content);
   const viewStaticBits = noteViewTargets(content, targetIndices, dynamic);
   // After the lights (it writes their shadow words) and the statics (their box fits the cascades).

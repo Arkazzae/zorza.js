@@ -21,12 +21,51 @@ import {
 } from '../../../shaders/gl/environment.glsl.ts';
 import { ENVIRONMENT_BRDF_SIZE } from '../brdf.ts';
 import { IRRADIANCE_SIZE } from '../environment.ts';
-import { checkEnvironmentSource, gridDirections, halfPixels } from '../environment-source.ts';
+import { checkEnvironmentOptions, checkEnvironmentSource, gridDirections, halfPixels } from '../environment-source.ts';
 
-import type { EnvironmentSource } from '../environments.ts';
+import type { Environment, EnvironmentOptions, EnvironmentSource } from '../environments.ts';
+import { ambientBasisOf } from './environment.ts';
+import type { GlEnvironmentBinding } from './environments.ts';
+import { environmentHandle, type EnvironmentLifetime } from '../environment-handle.ts';
 
-// What gl/environments.ts checks createEnvironment's options with, through this module: it loads with the first bake.
-export { checkEnvironmentOptions } from '../environment-source.ts';
+/** Engine-local kernels and handles. The studio needs neither, so the first custom bake creates them. */
+export function createCustomEnvironments(record: Gl, mem: GpuMemory, defaultSize: number, floatColor: boolean) {
+  const live = new Map<Environment, { binding: GlEnvironmentBinding; lifetime: EnvironmentLifetime }>();
+  let kernels: GlEnvironmentKernels | null = null, brdf: GlTexture | null = null;
+  return {
+    create(source: EnvironmentSource, options: EnvironmentOptions): Environment {
+      const { size, rotation, maxRadiance } = checkEnvironmentOptions(options, defaultSize);
+      if (mem.released) fail('createEnvironment: the engine was destroyed');
+      if (!floatColor) {
+        fail('createEnvironment: a custom environment is baked into float cube maps, which WebGL 2 renders only with EXT_color_buffer_float');
+      }
+      kernels ??= createGlEnvironmentKernels(record, mem);
+      brdf ??= bakeGlEnvironmentBrdf(record, mem, kernels);
+      const baked = bakeGlEnvironment(record, mem, kernels, source, size, rotation, maxRadiance);
+      const binding: GlEnvironmentBinding = {
+        cube: baked.specular, maxMip: baked.maxMip, ggx: true, brdf, basis: ambientBasisOf(baked.irradianceTexels), users: 0,
+      };
+      const lifetime: EnvironmentLifetime = { dispose: null };
+      const env = environmentHandle(size, lifetime);
+      lifetime.dispose = (): void => {
+        if (binding.users > 0) fail('destroy environment: a live or loading scene uses it');
+        live.delete(env);
+        lifetime.dispose = null;
+        release(mem, baked.specular);
+        release(mem, baked.irradiance);
+      };
+      live.set(env, { binding, lifetime });
+      return env;
+    },
+    lookup(environment: Environment) { return live.get(environment)?.binding; },
+    close(lost: boolean) {
+      for (const asset of live.values()) asset.lifetime.dispose = null;
+      live.clear();
+      if (kernels !== null) deleteGlEnvironmentKernels(record.gl, kernels, lost);
+      kernels = null;
+    },
+  };
+}
 
 interface FaceProgram {
   readonly program: WebGLProgram;

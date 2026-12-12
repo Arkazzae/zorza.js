@@ -4,10 +4,10 @@
 
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
-import { release, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import type { GlTexture, GpuMemory } from '../../gpu/resources.ts';
 import type { Environment, EnvironmentOptions, EnvironmentSource } from '../environments.ts';
-import type { GlEnvironmentKernels } from './environment-bake.ts';
-import { ambientBasisOf, type GlStudio } from './environment.ts';
+import { environmentHandle, type EnvironmentLifetime } from '../environment-handle.ts';
+import type { GlStudio } from './environment.ts';
 
 /** What a scene draws with: the specular cube, its last level, and for a custom one the BRDF table and ambient basis. */
 export interface GlEnvironmentBinding {
@@ -31,70 +31,35 @@ export interface GlEnvironmentStore {
   close(lost: boolean): void;
 }
 
-interface Lifetime { dispose: (() => void) | null }
-
-function handle(size: number, lifetime: Lifetime): Environment {
-  return Object.freeze({
-    size,
-    get destroyed() { return lifetime.dispose === null; },
-    destroy(): void { lifetime.dispose?.(); },
-  });
-}
-
 /**
  * The store of an engine on `record`. `floatColor`: EXT_color_buffer_float is enabled, without which nothing can be
  * baked (createEnvironment fails naming it). `defaultSize` is the tier's environmentSize.
  */
 export function createGlEnvironmentStore(record: Gl, mem: GpuMemory, studio: GlStudio, defaultSize: number, floatColor: boolean): GlEnvironmentStore {
-  const studioLifetime: Lifetime = { dispose: () => fail('destroy environment: the default studio belongs to the engine') };
-  const studioHandle = handle(studio.cube.width, studioLifetime);
+  const studioLifetime: EnvironmentLifetime = { dispose: () => fail('destroy environment: the default studio belongs to the engine') };
+  const studioHandle = environmentHandle(studio.cube.width, studioLifetime);
   const studioBinding: GlEnvironmentBinding = { cube: studio.cube, maxMip: studio.maxMip, ggx: false, brdf: null, basis: null, users: 0 };
-  const live = new Map<Environment, { binding: GlEnvironmentBinding; lifetime: Lifetime }>();
-  let kernels: GlEnvironmentKernels | null = null, brdf: GlTexture | null = null;
-  // The bake and its GLSL: an engine that bakes no environment never loads them.
-  let baker: typeof import('./environment-bake.ts') | null = null;
-
+  let custom: ReturnType<typeof import('./environment-bake.ts').createCustomEnvironments> | undefined;
   return {
     studio: studioHandle,
     async create(source, options = {}) {
-      // The bake brings the checks of what it is given (environment-source.ts): neither loads before the first one.
-      baker ??= await import('./environment-bake.ts');
-      const { size, rotation, maxRadiance } = baker.checkEnvironmentOptions(options, defaultSize);
-      if (mem.released) fail('createEnvironment: the engine was destroyed');
-      if (!floatColor) {
-        fail('createEnvironment: a custom environment is baked into float cube maps, which WebGL 2 renders only with EXT_color_buffer_float');
+      if (!custom) {
+        const { createCustomEnvironments } = await import('./environment-bake.ts');
+        // Concurrent first requests must share one handle registry and BRDF table.
+        custom ??= createCustomEnvironments(record, mem, defaultSize, floatColor);
       }
-      kernels ??= baker.createGlEnvironmentKernels(record, mem);
-      brdf ??= baker.bakeGlEnvironmentBrdf(record, mem, kernels);
-      const baked = baker.bakeGlEnvironment(record, mem, kernels, source, size, rotation, maxRadiance);
-      const binding: GlEnvironmentBinding = {
-        cube: baked.specular, maxMip: baked.maxMip, ggx: true, brdf, basis: ambientBasisOf(baked.irradianceTexels), users: 0,
-      };
-      const lifetime: Lifetime = { dispose: null };
-      const env = handle(size, lifetime);
-      lifetime.dispose = (): void => {
-        if (binding.users > 0) fail('destroy environment: a live or loading scene uses it');
-        live.delete(env);
-        lifetime.dispose = null;
-        release(mem, baked.specular);
-        release(mem, baked.irradiance);
-      };
-      live.set(env, { binding, lifetime });
-      return env;
+      return custom.create(source, options);
     },
     acquire(environment = studioHandle) {
       if (mem.released) fail('createScene: the engine was destroyed');
-      const binding = environment === studioHandle ? studioBinding : live.get(environment)?.binding;
+      const binding = environment === studioHandle ? studioBinding : custom?.lookup(environment);
       if (binding === undefined) fail('createScene: environment must be live and belong to this engine');
       binding.users++;
       return binding;
     },
     close(lost) {
       studioLifetime.dispose = null;
-      for (const asset of live.values()) asset.lifetime.dispose = null;
-      live.clear();
-      if (kernels !== null) baker!.deleteGlEnvironmentKernels(record.gl, kernels, lost);
-      kernels = null;
+      custom?.close(lost);
     },
   };
 }
