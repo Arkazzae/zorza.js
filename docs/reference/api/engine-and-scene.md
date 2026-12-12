@@ -400,6 +400,8 @@ Set `camera.safeArea` to a `{ x, y, width, height }` rectangle in output pixels 
 
 `frameBounds(camera, bounds, { width, height, padding })` frames a box (`{ min, max }`) or a sphere (`{ center, radius }`) inside the padded safe area. Supply the view dimensions in output pixels. Padding defaults to zero. The function aims at the bounds centre along the existing view direction, adjusts perspective distance or orthographic height, and updates the matrices. For an orbit, copy `camera.target` into `orbit.target` and assign the returned value to `orbit.distance`.
 
+`camera.safeArea` and `frameBounds` are available in 0.7.0. The limited measurement series covers only part of their planned performance comparisons. [0.7.0 performance qualification](../../development/release-notes-0.7.0.md#performance-qualification).
+
 ### Orthographic projection
 
 `createCamera({ projection: 'orthographic', height: 20, near: 1, far: 200 })` shows a box `height` meters tall and `height × aspect` wide, from `near` to `far` along the view axis. The matrix is reverse-Z like the perspective one: `near` maps to depth 1 and `far` to 0, linearly. `projection` can change between frames. An orthographic camera needs `height > 0`, `near > 0` and a finite `far > near`. Other values throw `EngineError` from `createCamera` and from `updateCamera`.

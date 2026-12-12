@@ -52,6 +52,8 @@ Math functions that take `out` reuse the supplied storage. Constructors such as 
 
 ### Fixed-rate stepping
 
+`Stepper` is available in 0.7.0. The limited measurement series covers only part of its planned performance comparisons. [0.7.0 performance qualification](../../development/release-notes-0.7.0.md#performance-qualification).
+
 Construct a `Stepper` with options and a callback that accepts the duration of one step in seconds. Use `rate` for steps per second and `maxSteps` for the limit per call. If another simulation supplies a fixed timestep in seconds, use its reciprocal as the rate. The default `tempo` is 1.
 
 Pass elapsed real seconds to `advance`. It returns the number of steps performed. Read `steps`, `droppedTime` in simulation seconds and `fraction` in the range from zero up to, but excluding, one. With a time budget, supply `budgetMs` and a monotonic `now` function returning milliseconds. A running callback may finish after the deadline.
