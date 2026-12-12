@@ -72,7 +72,7 @@ const quotes = {
   auditLegacyCapture: { file: AUDIT, quote: 'Published legacy Canvas2D capture figures are historical context, while the timed lane uses the current fixture.' },
   runnerFirstFrame: { file: 'bench/render2d/features.ts', quote: 'a.every(sample => sample.firstDrawMs <= sample.cpuP99Ms)' },
   hookLateGuard: { file: 'bench/render2d/sprite-hook/page.ts', quote: 'if (nativeValidation.gpuErrors || nativeValidation.lateCompiles) throw new Error' },
-  capturedFrames: { file: 'examples/2d-target-check/timing.ts', quote: 'frameP99Ms: percentile(intervals, 0.99)' },
+  capturedFrames: { file: 'examples/2d-target-check/timing.ts', quote: 'const captureFrameIntervals = captureTicks.map' },
   safeAreaInvariants: { file: 'test/tools/gate-safe-area.ts', quote: 'assert.equal(stats.drawCalls, reference.drawCalls);' },
 } as const satisfies Record<string, Omit<Source, 'line'>>;
 export type SourceKey = keyof typeof quotes;
@@ -248,7 +248,7 @@ function conditionPart(condition: Condition): Part {
 // ---------------------------------------------------------------------------------------------------------------
 // The 28 feature rows (bench/render2d/features.ts).
 
-type Metric = 'cpuMeanMs' | 'cpuP99Ms' | 'gpuMs' | 'captureMs' | 'frameP99Ms' | 'firstFrameMs';
+type Metric = 'cpuMeanMs' | 'cpuP99Ms' | 'gpuMs' | 'captureMs' | 'captureSurroundingP99Ms' | 'frameP99Ms' | 'firstFrameMs';
 interface Rule { feature: FeatureId; metric: Metric; reference: string; role: ComparatorReading['role']; source: SourceKey }
 interface FeatureCase { rules: Rule[]; outside?: string[] }
 const ZERO_ALLOCATIONS = 'zero allocations: no queue report carries allocation evidence; attach it separately';
@@ -279,6 +279,7 @@ export function featureCase(name: string): FeatureCase | undefined {
       return { rules: each('bloom', 'gpuMs', ['pixi'], 'bloom') };
     case 'targets':
       return { rules: [...each('render-targets', 'cpuMeanMs', ['pixi'], 'targets'), ...each('capture', 'captureMs', ['pixi', 'canvas2d'], 'capture'),
+        ...each('capture', 'captureSurroundingP99Ms', ['pixi', 'canvas2d'], 'capturedFrames'),
         ...each('capture', 'frameP99Ms', ['pixi', 'canvas2d'], 'capture', 'reading')] };
     case 'hooks':
       return { rules: [...each('hooks', 'gpuMs', ['pixi'], 'hooks'), ...each('hooks', 'cpuMeanMs', ['canvas2d'], 'hooks')] };
@@ -301,6 +302,13 @@ function metricValue(sample: Sample, metric: Metric): number {
   if (metric === 'captureMs') {
     if (finite(sample.captureMs)) return sample.captureMs;
     return Array.isArray(sample.captures) && sample.captures.length === 4 && sample.captures.every(finite) ? median(sample.captures) : NaN;
+  }
+  if (metric === 'captureSurroundingP99Ms') {
+    const windows = sample.captureFrameIntervals;
+    if (!Array.isArray(windows) || windows.length !== 4 ||
+      !windows.every(window => Array.isArray(window) && window.length === 3 && window.every(value => finite(value) && value >= 0))) return NaN;
+    // The nearest-rank p99 of twelve intervals is their maximum.
+    return Math.max(...windows.flat());
   }
   return finite(sample[metric]) ? sample[metric] : NaN;
 }
@@ -363,6 +371,9 @@ function featureComparator(report: FeatureReport, rule: Rule): ComparatorReading
   const controlNoise = fullControlNoise(candidate, control('b'), control('c'), control('d'));
   const judged = judgeComparator(candidate, reference, margin, { perFrame: rule.metric !== 'captureMs', controlNoise });
   if (missing) return { ...base, ...judged, outcome: 'undecided', reason: `no ${rule.reference} lane in the report` };
+  if (rule.metric === 'captureSurroundingP99Ms' && [...candidate, ...reference].some(value => !finite(value))) {
+    return { ...base, ...judged, outcome: 'undecided', reason: 'missing one or more measured windows around each capture' };
+  }
   if (recorded?.margin != null && recomputed !== null && Math.abs(recorded.margin - recomputed) > 1e-12) {
     return { ...base, ...judged, outcome: 'undecided', reason: 'the recorded and recomputed margins differ' };
   }
@@ -408,13 +419,7 @@ function featureConditions(report: FeatureReport, name: string): Condition[] {
       reason: counted ? 'a launch counted late compiles' : 'the page throws on a late compile, so only complete runs count',
       detail: counted ? a.map(run => run.lateCompiles) : 'enforced by the hook page, which stops the row on a late compile' });
   }
-  if (name === 'targets') {
-    // The page's frameP99Ms is the p99 (with 72 intervals, the slowest) of every timed frame of the capture run. It
-    // includes the frames around the four captures but does not isolate them, and the plan names no reference for them.
-    out.push({ feature: 'capture', name: 'no regression in the p99 of the frames around a capture', status: 'unknown',
-      source: cite('capture', 'auditCapture', 'capturedFrames'),
-      reason: 'the reports time the whole capture run, not the frames around each capture; the owner must say whether the run p99 against each reference stands in for the guard' });
-  }
+
   return out;
 }
 

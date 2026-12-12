@@ -15,12 +15,14 @@ import { build } from '../../tools/build.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 type Backend = 'webgpu' | 'webgl2';
-type Metric = 'cpuP99Ms' | 'cpuMeanMs' | 'firstDrawMs' | 'firstFrameMs' | 'frameP99Ms' | 'captureMs' | 'gpuMs';
+type Metric = 'cpuP99Ms' | 'cpuMeanMs' | 'firstDrawMs' | 'firstFrameMs' | 'frameP99Ms' | 'captureMs' | 'captureSurroundingP99Ms' | 'gpuMs';
 interface Timing {
   mode: string;
   backend: string;
   hash: string;
   captures?: number[];
+  captureFrameIntervals?: readonly (readonly number[])[];
+  captureSurroundingP99Ms?: number;
   cpuMeanMs: number;
   firstDrawMs: number;
   firstFrameMs: number;
@@ -70,7 +72,7 @@ const fixtures: Record<string, Fixture> = {
   hooks: { page: 'bench/render2d/sprite-hook', stats: 'hookTiming', native: 'engine', alternatives: ['pixi', 'canvas2d'],
     width: 896, height: 504, metrics: ['cpuMeanMs', 'gpuMs', 'frameP99Ms', 'firstFrameMs'] },
   targets: { page: 'examples/2d-target-check', stats: 'targetTiming', native: 'engine', alternatives: ['pixi', 'canvas2d'],
-    width: 448, height: 252, metrics: ['cpuMeanMs', 'captureMs', 'frameP99Ms', 'firstFrameMs'] },
+    width: 448, height: 252, metrics: ['cpuMeanMs', 'captureMs', 'captureSurroundingP99Ms', 'frameP99Ms', 'firstFrameMs'] },
   data448: { page: 'examples/2d-data-check', stats: 'dataTiming', native: 'map', alternatives: ['rgba060', 'pixi', 'canvas2d'],
     width: 448, height: 252, metrics: ['cpuMeanMs', 'frameP99Ms', 'firstFrameMs'] },
   data896: { page: 'examples/2d-data-check', stats: 'dataTiming', native: 'map', alternatives: ['rgba060', 'pixi', 'canvas2d'],
@@ -291,7 +293,8 @@ try {
             if (JSON.stringify(hardware) !== JSON.stringify(report.adapter)) throw new Error('Adapter changed during comparison');
           }
           return { ...timing, health: readTimingHealth(report.machine, before), browserAdapter: releaseHost ? report.adapter : undefined,
-            captureMs: timing.captures?.length ? median(timing.captures) : undefined };
+            captureMs: timing.captures?.length ? median(timing.captures) : undefined,
+            captureSurroundingP99Ms: timing.captureFrameIntervals ? Math.max(...timing.captureFrameIntervals.flat()) : undefined };
         }, quietWait, h3Cards);
         maxPower ??= sample.health.power;
         samples.get(variant)!.push(sample);

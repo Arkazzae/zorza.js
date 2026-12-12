@@ -180,11 +180,19 @@ test('extra constraints hold a row that wins, and a blend p99 loss under a passi
   assert.equal(hooks((lane, i) => (lane === 'a' && i === 0 ? { firstDrawMs: 2.5 } : {})).verdict, 'hold');
   assert.equal(hooks((lane, i) => (lane === 'a' && i === 0 ? { lateCompiles: 1 } : {})).verdict, 'hold');
 
-  // The capture runs time whole runs, so the surrounding-frame guard waits for the owner even when every comparator wins.
+  // Old reports measured the whole run and cannot qualify the surrounding-frame guard.
   const targets = featureRow('webgpu', 'targets', featureReport('targets', { pixi: 1.5, canvas2d: 1.5 }));
   assert.equal(targets.features['render-targets']!.verdict, 'pass');
   assert.equal(targets.features.capture!.verdict, 'undecided');
-  assert.match(targets.features.capture!.reasons[0], /frames around a capture/);
+  assert.match(targets.features.capture!.reasons[0], /windows around each capture/);
+
+  const withWindows = (candidate: number) => featureRow('webgpu', 'targets', featureReport('targets', { pixi: 1.5, canvas2d: 1.5 }, {
+    sample: lane => ({ captureFrameIntervals: Array.from({ length: 4 }, () =>
+      Array<number>(3).fill(lane === 'pixi' || lane === 'canvas2d' ? 16.8 : candidate)) }),
+  }));
+  assert.equal(withWindows(16.8).features.capture!.verdict, 'pass');
+  assert.equal(withWindows(25).features.capture!.verdict, 'hold');
+  assert.match(withWindows(25).features.capture!.reasons[0], /captureSurroundingP99Ms: material loss/);
 
   // A short run cannot judge the counts yet, and says so with the values it has.
   const short = featureReport('bloom448', { pixi: 1.5 }, { sample: lane => ({ targetBytes: lane === 'a' ? 1202656 : 1806336 }), report: { reps: 3 } });

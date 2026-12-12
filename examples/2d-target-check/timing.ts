@@ -210,6 +210,8 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
   const firstStarted = performance.now();
   draw();
   const firstDrawMs = performance.now() - firstStarted;
+  const firstTimedTick = 24;
+  const captureTicks = [firstTimedTick, 42, 60, 78];
   let previous = 0, tick = 0;
   let pending: Promise<Uint8Array | Uint8ClampedArray> | undefined;
   let frameCaptures = 0;
@@ -223,14 +225,14 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
       const start = performance.now();
       if (tick === 0) firstFrameMs = start - firstStarted;
       draw();
-      if (tick >= 24) {
+      if (tick >= firstTimedTick) {
         cpu.push(performance.now() - start);
         intervals.push(now - previous);
       }
-      const take = [12, 24, 42, 60, 78].includes(tick);
+      const take = tick === 12 || captureTicks.includes(tick);
       if (take && !pending) {
         const started = performance.now();
-        const measured = tick >= 24;
+        const measured = tick >= firstTimedTick;
         const phase: CapturePhases | undefined = profile && measured ? {} : undefined;
         activePhase = phase;
         pending = capture();
@@ -269,13 +271,15 @@ export async function timeTargets(canvas: HTMLCanvasElement, backend: BackendPre
   const info = gl?.getExtension('WEBGL_debug_renderer_info');
   const glRenderer = gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null;
   dispose();
+  // Keep the interval ending at each capture's submission frame and the next two intervals.
+  const captureFrameIntervals = captureTicks.map(tick => intervals.slice(tick - firstTimedTick, tick - firstTimedTick + 3));
   const percentile = (values: number[], value: number): number => {
     values.sort((a, b) => a - b);
     return values[Math.ceil(values.length * value) - 1];
   };
   return {
     mode, backend: observedBackend, glRenderer, width, height, outputWidth, outputHeight, ...(profile ? { capturePhases } : {}), firstDrawMs, firstFrameMs, captures, captureSubmitMs, hash: Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join(''),
-    frameP99Ms: percentile(intervals, 0.99), cpuMeanMs: cpu.reduce((sum, item) => sum + item, 0) / cpu.length,
+    captureFrameIntervals, frameP99Ms: percentile(intervals, 0.99), cpuMeanMs: cpu.reduce((sum, item) => sum + item, 0) / cpu.length,
     cpuP99Ms: percentile(cpu, 0.99),
   };
 }
