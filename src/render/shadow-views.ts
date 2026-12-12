@@ -341,6 +341,9 @@ function updateLocalPose(sys: ShadowViews, e: LightEntry, lf: Float32Array): voi
   const dx = lf[o + L_DIR], dy = lf[o + L_DIR + 1], dz = lf[o + L_DIR + 2];
   const cosOuter = e.kind === SHADOW_SPOT ? -lf[o + L_COLOR + 3] / lf[o + L_DIR + 3] : 0;
   const v0 = e.first, p = sys.pose, b = v0 * POSE, thr = sys.threshold[v0];
+  // An unchanged light needs no threshold tests or boxed scalar arguments.
+  if (p[b + 9] !== 0 && px === p[b] && py === p[b + 1] && pz === p[b + 2]
+    && dx === p[b + 3] && dy === p[b + 4] && dz === p[b + 5] && cosOuter === p[b + 6] && range === p[b + 7]) return;
   // Direction changes move the far end of the cone by |Δdir| · range.
   const moved = sys.staticValid[v0] === 0 && p[b + 9] === 0
     || differs(px, p[b], thr) || differs(py, p[b + 1], thr) || differs(pz, p[b + 2], thr)

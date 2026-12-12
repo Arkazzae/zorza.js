@@ -57,6 +57,9 @@ function finiteFloat(value: number): boolean {
   return typeof value === 'number' && Number.isFinite(Math.fround(value));
 }
 
+// The midpoint from the largest finite float32 to 2**128 rounds to infinity.
+const F32_OVERFLOW = 2 ** 128 - 2 ** 103;
+
 function checkFloats(what: string, a: number, b: number, c: number, d: number): void {
   if (!finiteFloat(a) || !finiteFloat(b) || !finiteFloat(c) || !finiteFloat(d)) fail(`${what}: expected finite float32 values`);
 }
@@ -200,7 +203,11 @@ export function wrapScene(
       if (st === null) return;
       const dyn = st.dyn, slot = liveSlot(dyn, h);
       if (slot < 0) return;
-      checkFloats('setPosition', px, py, pz, 0);
+      // Validate before writing any lane. The hot setter's doubles stay in this call.
+      if (typeof px !== 'number' || typeof py !== 'number' || typeof pz !== 'number'
+        || !(px > -F32_OVERFLOW && px < F32_OVERFLOW && py > -F32_OVERFLOW && py < F32_OVERFLOW && pz > -F32_OVERFLOW && pz < F32_OVERFLOW)) {
+        fail('setPosition: expected finite float32 values');
+      }
       const t = dyn.transforms, o = slot * 8;
       t[o] = px; t[o + 1] = py; t[o + 2] = pz;
       markDirty(dyn, slot);

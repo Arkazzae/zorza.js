@@ -34,12 +34,21 @@ const proj = new Float32Array(16);
 const view = new Float32Array(16);
 const tmp = new Float32Array(16);
 
+const orthoBounds = new Float64Array(6);
+
 /**
  * Reverse-Z orthographic projection for a view looking down −Z (WebGPU clip
  * space): view depth `near` (view z = −near) maps to 1, `far` to 0. `near`
  * may be negative (the box may extend behind the view origin).
  */
 export function orthoReverseZ(out: Float32Array, left: number, right: number, bottom: number, top: number, near: number, far: number): Float32Array {
+  const bounds = orthoBounds;
+  bounds[0] = left; bounds[1] = right; bounds[2] = bottom; bounds[3] = top; bounds[4] = near; bounds[5] = far;
+  return orthoReverseZAt(out, bounds);
+}
+
+function orthoReverseZAt(out: Float32Array, bounds: Float64Array): Float32Array {
+  const left = bounds[0], right = bounds[1], bottom = bounds[2], top = bounds[3], near = bounds[4], far = bounds[5];
   out.fill(0);
   out[0] = 2 / (right - left);
   out[5] = 2 / (top - bottom);
@@ -164,28 +173,23 @@ export function cascadeSplits(out: Float32Array, near: number, far: number, coun
  * [enter, leave] to out; enter > leave when the axis misses the widened box.
  */
 export function orthoBoxDepths(out: Float64Array, b: ArrayLike<number>, input: Float64Array): Float64Array {
-  const px = input[0], py = input[1], pz = input[2];
-  const fx = input[3], fy = input[4], fz = input[5];
-  const rx = input[6], ry = input[7], rz = input[8], ux = input[9], uy = input[10], uz = input[11];
   const halfW = input[12], halfH = input[13];
   out[0] = -Infinity; out[1] = Infinity;
-  slab(out, b[0], b[3], halfW * Math.abs(rx) + halfH * Math.abs(ux), px, fx);
-  slab(out, b[1], b[4], halfW * Math.abs(ry) + halfH * Math.abs(uy), py, fy);
-  slab(out, b[2], b[5], halfW * Math.abs(rz) + halfH * Math.abs(uz), pz, fz);
-  return out;
-}
-
-/** Narrows out to the depths where p + t·d lies in [lo − e, hi + e] on one axis. */
-function slab(out: Float64Array, lo: number, hi: number, e: number, p: number, d: number): void {
-  lo -= e; hi += e;
-  if (d === 0) {
-    if (p < lo || p > hi) { out[0] = Infinity; out[1] = -Infinity; }
-    return;
+  // Keep the slab arithmetic in this loop so doubles do not cross a call per axis.
+  for (let i = 0; i < 3; i++) {
+    const p = input[i], d = input[3 + i];
+    const e = halfW * Math.abs(input[6 + i]) + halfH * Math.abs(input[9 + i]);
+    const lo = b[i] - e, hi = b[3 + i] + e;
+    if (d === 0) {
+      if (p < lo || p > hi) { out[0] = Infinity; out[1] = -Infinity; }
+      continue;
+    }
+    let t0 = (lo - p) / d, t1 = (hi - p) / d;
+    if (t0 > t1) { const t = t0; t0 = t1; t1 = t; }
+    if (t0 > out[0]) out[0] = t0;
+    if (t1 < out[1]) out[1] = t1;
   }
-  let t0 = (lo - p) / d, t1 = (hi - p) / d;
-  if (t0 > t1) { const t = t0; t0 = t1; t1 = t; }
-  if (t0 > out[0]) out[0] = t0;
-  if (t1 < out[1]) out[1] = t1;
+  return out;
 }
 
 /** Result of fitCascade (preallocate one per cascade). */
@@ -204,6 +208,9 @@ export interface CascadeFit {
 export function createCascadeFit(): CascadeFit {
   return { viewProj: new Float32Array(16), key: new Float64Array(5), width: 0, texel: 0, radius: 0 };
 }
+
+const cascadeView = new Float32Array(16);
+const cascadeDirection = new Float64Array(3).fill(NaN);
 
 /**
  * Fits one cascade to the camera slice [d0, d1] (view depths) for a
@@ -259,10 +266,14 @@ export function fitCascade(
       r = Math.sqrt(Math.max(nearX ** 2 + nearY ** 2 + (d0 - c) ** 2, farX ** 2 + farY ** 2 + (d1 - c) ** 2));
     }
   }
-  lightRotation(view, lx, ly, lz);
+  const last = cascadeDirection, rotation = cascadeView;
+  if (lx !== last[0] || ly !== last[1] || lz !== last[2]) {
+    lightRotation(rotation, lx, ly, lz);
+    last[0] = lx; last[1] = ly; last[2] = lz;
+  }
   // Light-space coordinates: x = dot(p, right), y = dot(p, up), depth = dot(p, l).
-  const sx0 = view[0] * wx + view[4] * wy + view[8] * wz;
-  const sy0 = view[1] * wx + view[5] * wy + view[9] * wz;
+  const sx0 = rotation[0] * wx + rotation[4] * wy + rotation[8] * wz;
+  const sy0 = rotation[1] * wx + rotation[5] * wy + rotation[9] * wz;
   const sd0 = lx * wx + ly * wy + lz * wz;
   // snap = false (a debug comparison only) fits the sphere exactly and lets the texel grid swim.
   const width = snap ? (2 * r * SNAP_CELLS) / (SNAP_CELLS - 1) : 2 * r;
@@ -271,8 +282,11 @@ export function fitCascade(
   const half = width * 0.5;
   const near = Math.floor(Math.min(sd - half, sceneNear) / g) * g;
   const far = sd + half;
-  orthoReverseZ(proj, sx - half, sx + half, sy - half, sy + half, near, far);
-  mat4.mul(fit.viewProj, proj, view);
+  const bounds = orthoBounds;
+  bounds[0] = sx - half; bounds[1] = sx + half; bounds[2] = sy - half; bounds[3] = sy + half;
+  bounds[4] = near; bounds[5] = far;
+  orthoReverseZAt(proj, bounds);
+  mat4.mul(fit.viewProj, proj, rotation);
   fit.key[0] = sx; fit.key[1] = sy; fit.key[2] = sd; fit.key[3] = near; fit.key[4] = width;
   fit.width = width;
   fit.texel = width / res;
