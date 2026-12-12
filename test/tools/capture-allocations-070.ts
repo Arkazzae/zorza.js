@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { measuredInputs } from '../../tools/bench/measured-inputs.ts';
 import { ALLOCATION_PROFILES, readAllocationEvidence, type AllocationRun } from '../../tools/bench/allocation-evidence-070.ts';
 
 const [out, ...selection] = process.argv.slice(2);
@@ -25,6 +26,7 @@ const requireClean = (): void => {
   }
 };
 requireClean();
+const inputs = measuredInputs(root);
 const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
 const runs: AllocationRun[] = [];
 for (const [, script, variants] of scripts) {
@@ -37,6 +39,6 @@ for (const [, script, variants] of scripts) {
   }
 }
 requireClean();
-const evidence = readAllocationEvidence({ scheme: 'node-inspector-070-v1', revision, runtime: process.version,
+const evidence = readAllocationEvidence({ scheme: 'node-inspector-070-v1', revision, inputs, runtime: process.version,
   sampledFrames: 1000, samplingInterval: 1, includesCollected: true, runs });
 writeFileSync(output, JSON.stringify(evidence, null, 2) + '\n');

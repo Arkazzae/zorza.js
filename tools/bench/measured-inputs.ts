@@ -11,7 +11,7 @@ export const MEASURED_TREES = {
   engine: { label: 'engine tree', scope: 'src, shaders, package.json, package-lock.json',
     paths: ['src', 'shaders', 'package.json', 'package-lock.json'] },
   harness: { label: 'harness tree', scope: 'bench without results, tools, the browser gate scripts and the examples the pages load',
-    paths: ['bench', ':(exclude)bench/results', 'tools', ':(exclude)tools/bench/verdict-070.ts', 'test/support', 'test/tools/gate-safe-area.ts',
+    paths: ['bench', ':(exclude)bench/results', 'tools', ':(exclude)tools/bench/verdict-070.ts', ':(exclude)tools/bench/allocation-evidence-070.ts', 'test/support', 'test/tools/gate-safe-area.ts',
       'test/tools/gate-stepper.ts', 'examples/2d-check', 'examples/2d-data-check', 'examples/2d-target-check', 'examples/lifecycle',
       'examples/safe-area-check', 'examples/shared'] },
 } as const;

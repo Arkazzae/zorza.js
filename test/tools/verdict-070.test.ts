@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { evidenceMatches, readAllocationEvidence } from '../../tools/bench/allocation-evidence-070.ts';
 import { MEASURED_TREES } from '../../tools/bench/measured-inputs.ts';
 import { h3BrowserConfigured, isH3ReleaseHost, type H3ReleaseHost } from '../../tools/bench/release-070-host.ts';
 import type { TimingHealth } from '../../tools/bench/browser-gate-health.ts';
@@ -514,6 +515,11 @@ test('allocation evidence is scoped to the workload, revision and complete posit
     observerInclusiveBPerFrame: 0.6 };
   const manifest = { scheme: 'node-inspector-070-v1', revision, runtime: 'v26.13.0', sampledFrames: 1000,
     samplingInterval: 1, includesCollected: true, runs: [base] };
+  const inputs = { engine: 'e'.repeat(64), harness: 'c'.repeat(64) };
+  const reread = readAllocationEvidence({ ...manifest, inputs });
+  assert.equal(evidenceMatches(reread, 'b'.repeat(40), inputs), true);
+  assert.equal(evidenceMatches(reread, 'b'.repeat(40), { ...inputs, harness: 'd'.repeat(64) }), false);
+  assert.equal(evidenceMatches(reread, 'b'.repeat(40)), false);
   await writeFile(report, JSON.stringify(featureReport('shapes-debug', { pixi: 2, canvas2d: 2, retained060: 2 })));
   const read = () => judgeQueue({ reports: [report], allocations }).rows.find(row => row.id === id)!;
   try {

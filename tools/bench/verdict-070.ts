@@ -1,4 +1,5 @@
-import { allocationRunsFor, readAllocationEvidence } from './allocation-evidence-070.ts';
+import { allocationRunsFor, evidenceMatches, readAllocationEvidence } from './allocation-evidence-070.ts';
+import type { MeasuredInputs } from './measured-inputs.ts';
 import { isolatedClockSample } from './isolated-clock.ts';
 // Judges the reports of a 0.7.0 qualification queue against the plan's performance gates, as amended on 12 December
 // 2026, and prints pass, hold or undecided for each row and each milestoned feature with the numbers that decide it.
@@ -721,7 +722,7 @@ export function reportRowIds(report: any): string[] {
 }
 
 interface Progress {
-  pins?: { chromeFlags?: unknown; chromeHeadless?: unknown };
+  pins?: { chromeFlags?: unknown; chromeHeadless?: unknown; inputs?: Partial<MeasuredInputs> };
   completed?: Record<string, { verdict?: string; collection?: string; files?: Record<string, string> }>;
   blocked?: Record<string, { reason?: string }>;
   errored?: Record<string, { code?: number | null; message?: string }>;
@@ -809,7 +810,8 @@ export function judgeQueue(options: { directory?: string; reports?: string[]; al
     if (!blockers.length) {
       const rowJudgement: RowJudgement = { ...judged, group, queue, report: source };
       if (!allocationEvidence || !rowJudgement.outside.includes(ZERO_ALLOCATIONS)) return rowJudgement;
-      const runs = allocationEvidence.revision === report.revision ? allocationRunsFor(row.id, allocationEvidence) : undefined;
+      const pinned = recordedHash === source?.sha256 ? progress?.pins?.inputs : undefined;
+      const runs = evidenceMatches(allocationEvidence, report.revision, pinned) ? allocationRunsFor(row.id, allocationEvidence) : undefined;
       if (!runs) {
         if (rowJudgement.timing === 'pass') rowJudgement.reasons.push('attached allocation evidence is incomplete or from a different revision');
         return rowJudgement;

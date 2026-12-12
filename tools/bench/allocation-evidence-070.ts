@@ -1,3 +1,5 @@
+import type { MeasuredInputs } from './measured-inputs.ts';
+
 const cameraNames = ['snapped', 'smooth'].flatMap(kind => [
   `fitCamera, ${kind}`, `zoomCameraAt and clampCamera, ${kind}`,
   `screenToWorld and worldToScreen, ${kind}`, `projectAnchors2D of 500 anchors, ${kind}`,
@@ -24,6 +26,7 @@ export interface AllocationEvidence {
   scheme: 'node-inspector-070-v1';
   revision: string;
   runtime: string;
+  inputs?: MeasuredInputs;
   sampledFrames: 1000;
   samplingInterval: 1;
   includesCollected: true;
@@ -36,6 +39,9 @@ export function readAllocationEvidence(value: unknown): AllocationEvidence {
     || !/^v\d+\.\d+\.\d+$/.test(evidence.runtime) || evidence.sampledFrames !== 1000
     || evidence.samplingInterval !== 1 || evidence.includesCollected !== true || !Array.isArray(evidence.runs)) {
     throw new Error('Invalid 0.7.0 allocation evidence header');
+  }
+  if (evidence.inputs !== undefined && (!evidence.inputs || !validPin(evidence.inputs.engine) || !validPin(evidence.inputs.harness))) {
+    throw new Error('Invalid 0.7.0 allocation evidence tree pins');
   }
   const keys = new Set<string>();
   for (const run of evidence.runs) {
@@ -50,6 +56,15 @@ export function readAllocationEvidence(value: unknown): AllocationEvidence {
     keys.add(key);
   }
   return evidence;
+}
+
+function validPin(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+}
+
+export function evidenceMatches(evidence: AllocationEvidence, revision: unknown, pins?: Partial<MeasuredInputs>): boolean {
+  return evidence.revision === revision || Boolean(pins && evidence.inputs
+    && evidence.inputs.engine === pins.engine && evidence.inputs.harness === pins.harness);
 }
 
 /** Only RT-independent CPU work enters these allocation probes, with observers enabled at one sampled byte. */

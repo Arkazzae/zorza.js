@@ -53,7 +53,7 @@ The Linux browser job requires the WebGL 2 smoke suite in Chrome with SwiftShade
 
 From the same committed checkout as the timing rows, run `node test/tools/capture-allocations-070.ts <output.json> [stepper] [shapes] [safe-area]`. Supplying no selection runs all three. The shapes probe rebuilds the packed 2,000-segment debug batch and the full 111,888-arrow flow batch. The safe-area probe runs the moving camera projection under both projection modes. These probes cover the shared JavaScript workload. The browser rows check the respective renderers.
 
-Pass the output to `node test/tools/verdict-070.ts <queue> --allocations <output.json>`. The evaluator checks the workload, revision, 1,000 sampled frames and positive control. It reports attachment provenance alongside the timing report.
+Pass the output to `node test/tools/verdict-070.ts <queue> --allocations <output.json>`. The evaluator checks the workload, 1,000 sampled frames, positive control and measured revision. A hashed queue report can also use an attachment with identical measured tree pins after a documentation commit. It reports attachment provenance alongside the timing report.
 
 ## Making your own page testable
 
