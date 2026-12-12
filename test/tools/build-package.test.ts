@@ -1,17 +1,18 @@
 // The npm package build (tools/build-package.ts): the file map from sources to
 // dist/, the published package.json, the specifier rewrite in JavaScript and in
-// declarations, and a complete build of the real entries under Node.
+// declarations, a complete build of the real entries under Node, and the
+// development copy beside it (dist/dev, the "development" condition).
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { rewriteSpecifiers } from '../../tools/build.ts';
+import { build, rewriteSpecifiers } from '../../tools/build.ts';
 import { CODE_PATTERN, errorTable } from '../../tools/error-codes.ts';
 import { commentIndex, productionModule } from '../../tools/production.ts';
 import {
-  buildPackage, declarationPathOf, DIST, entriesOf, jsPathOf, leftoverTsSpecifiers, multilineLiteralTypes,
+  buildPackage, copyCrossing, declarationPathOf, DEV_DIST, devJsPathOf, DIST, entriesOf, jsPathOf, leftoverTsSpecifiers, multilineLiteralTypes,
   publishedManifest, reachedFiles, referenceDirectives, rewriteReadmeForNpm, type PackageResult, type RepoManifest,
 } from '../../tools/build-package.ts';
 import { allowedInTarball, tarballProblems } from '../../tools/check-package.ts';
@@ -54,6 +55,22 @@ describe('the file map', () => {
     assert.throws(() => jsPathOf('src/gpu/webgpu-constants.d.ts'));
   });
 
+  test('the development copy mirrors the same tree under dist/dev/, for library modules only', () => {
+    assert.equal(DEV_DIST, `${DIST}/dev`);
+    assert.equal(devJsPathOf('src/index.ts'), `${DIST}/dev/src/index.js`);
+    assert.equal(devJsPathOf('shaders/pbr.wgsl.ts'), `${DIST}/dev/shaders/pbr.wgsl.js`);
+    for (const source of ['tools/cli.ts', 'src/gpu/webgpu-constants.d.ts']) assert.throws(() => devJsPathOf(source), source);
+  });
+
+  test('an import that crosses between the development copy and the rest is refused, either way', () => {
+    assert.equal(copyCrossing('dist/dev/src/index.js', 'dist/dev/shaders/pbr.wgsl.js'), null);
+    assert.equal(copyCrossing('dist/src/index.js', 'dist/shaders/pbr.wgsl.js'), null);
+    assert.equal(copyCrossing('dist/tools/cli.js', 'dist/src/asset/pack-format.js'), null);
+    assert.equal(copyCrossing('dist/dev/src/index.js', 'dist/src/core/assert.js'), 'leaves the development copy for dist/src/core/assert.js');
+    assert.equal(copyCrossing('dist/src/index.js', 'dist/dev/src/core/assert.js'), 'names dist/dev/src/core/assert.js of the development copy');
+    assert.equal(copyCrossing('dist/tools/cli.js', 'dist/dev/src/asset/pack-format.js'), 'names dist/dev/src/asset/pack-format.js of the development copy');
+  });
+
   test('the entries reach the WebGPU flag declarations and the shaders, and nothing outside src/ and shaders/', () => {
     const reached = reachedFiles(ROOT, Object.values(ENTRIES));
     assert.ok(reached.includes('src/gpu/webgpu-constants.d.ts'));
@@ -79,14 +96,15 @@ describe('the published package.json', () => {
     assert.equal(published.type, 'module');
   });
 
-  test('maps each entry to its declarations and its JavaScript, "types" first', () => {
+  test('maps each entry to its declarations, its development copy and its JavaScript, "types" first and "default" last', () => {
     const expected: Record<string, unknown> = {};
     for (const [subpath, source] of Object.entries(ENTRIES)) {
-      expected[subpath] = { types: `./${DIST}/${source.slice(0, -3)}.d.ts`, default: `./${DIST}/${source.slice(0, -3)}.js` };
+      const stem = source.slice(0, -3);
+      expected[subpath] = { types: `./${DIST}/${stem}.d.ts`, development: `./${DIST}/dev/${stem}.js`, default: `./${DIST}/${stem}.js` };
     }
     expected['./package.json'] = './package.json';
     assert.deepEqual(published.exports, expected);
-    for (const subpath of Object.keys(ENTRIES)) assert.deepEqual(Object.keys(published.exports[subpath] as object), ['types', 'default']);
+    for (const subpath of Object.keys(ENTRIES)) assert.deepEqual(Object.keys(published.exports[subpath] as object), ['types', 'development', 'default']);
     assert.equal(published.types, (published.exports['.'] as { types: string }).types);
   });
 
@@ -99,18 +117,21 @@ describe('the published package.json', () => {
     }
   });
 
-  test('the tarball filter accepts the manifest, readme, licence and dist/ only', () => {
-    for (const p of ['package.json', 'README.md', 'LICENSE', 'dist/src/index.js', 'dist/src/index.d.ts']) {
+  test('the tarball filter accepts the manifest, readme, licence and dist/ only, and no declarations in the development copy', () => {
+    for (const p of ['package.json', 'README.md', 'LICENSE', 'dist/src/index.js', 'dist/src/index.d.ts', 'dist/dev/src/index.js', 'dist/dev/shaders/pbr.wgsl.js']) {
       assert.ok(allowedInTarball(p), p);
     }
-    for (const p of ['src/index.ts', 'test/package/entry.test.ts', 'tools/build.ts', 'examples/viewer/main.ts', 'dist/src/index.ts', 'dist/x.map']) {
+    for (const p of ['src/index.ts', 'test/package/entry.test.ts', 'tools/build.ts', 'examples/viewer/main.ts', 'dist/src/index.ts', 'dist/x.map',
+      'dist/dev/src/index.d.ts', 'dist/dev/tools/cli.js', 'dist/dev/index.js', 'dist/dev/src/index.ts']) {
       assert.ok(!allowedInTarball(p), p);
     }
   });
 
   test('the contents check fails a tarball without the licence or the readme', () => {
-    const exportsMap = { '.': { types: './dist/src/index.d.ts', default: './dist/src/index.js' }, './package.json': './package.json' };
-    const full = ['package.json', 'README.md', 'LICENSE', 'dist/src/index.js', 'dist/src/index.d.ts', 'dist/tools/cli.js'];
+    const exportsMap = {
+      '.': { types: './dist/src/index.d.ts', development: './dist/dev/src/index.js', default: './dist/src/index.js' }, './package.json': './package.json',
+    };
+    const full = ['package.json', 'README.md', 'LICENSE', 'dist/src/index.js', 'dist/src/index.d.ts', 'dist/dev/src/index.js', 'dist/tools/cli.js'];
     assert.deepEqual(tarballProblems(full, exportsMap), []);
     for (const file of ['LICENSE', 'README.md']) {
       assert.deepEqual(tarballProblems(full.filter(p => p !== file), exportsMap), [`missing ${file}`], file);
@@ -118,6 +139,32 @@ describe('the published package.json', () => {
     assert.deepEqual(tarballProblems([...full, 'src/index.ts'], exportsMap), ['unexpected src/index.ts']);
     assert.deepEqual(tarballProblems(full.filter(p => p !== 'dist/src/index.d.ts'), exportsMap), [
       'exports["."] names ./dist/src/index.d.ts, which the tarball lacks', 'dist/src/index.js has no .d.ts',
+    ]);
+  });
+
+  test('the contents check fails an entry without the development condition, in another order, or on another module', () => {
+    const full = ['package.json', 'README.md', 'LICENSE', 'dist/src/index.js', 'dist/src/index.d.ts', 'dist/src/a.js', 'dist/src/a.d.ts',
+      'dist/dev/src/index.js', 'dist/dev/src/a.js'];
+    const entry = (conditions: Record<string, string>): Record<string, Record<string, string> | string> => ({ '.': conditions, './package.json': './package.json' });
+    assert.deepEqual(tarballProblems(full, entry({ types: './dist/src/index.d.ts', default: './dist/src/index.js' })), [
+      'exports["."] has the conditions types, default, not types, development, default',
+    ]);
+    assert.deepEqual(tarballProblems(full, { '.': './dist/src/index.js' }), ['exports["."] has no conditions, not types, development, default']);
+    assert.deepEqual(tarballProblems(full, entry({ types: './dist/src/index.d.ts', default: './dist/src/index.js', development: './dist/dev/src/index.js' })), [
+      'exports["."] has the conditions types, default, development, not types, development, default',
+    ]);
+    for (const development of ['./dist/dev/src/a.js', './dist/src/index.js']) {
+      assert.deepEqual(tarballProblems(full, entry({ types: './dist/src/index.d.ts', development, default: './dist/src/index.js' })), [
+        `exports["."] "development" names ${development}, not the development copy of ./dist/src/index.js`,
+      ], development);
+    }
+    assert.deepEqual(tarballProblems(full.filter(p => p !== 'dist/dev/src/index.js'), entry({ types: './dist/src/index.d.ts', development: './dist/dev/src/index.js', default: './dist/src/index.js' })), [
+      'exports["."] names ./dist/dev/src/index.js, which the tarball lacks',
+    ]);
+    // A module of the development copy copies a production module, whose declarations it shares.
+    const lone = [...full, 'dist/dev/src/b.js'];
+    assert.deepEqual(tarballProblems(lone, entry({ types: './dist/src/index.d.ts', development: './dist/dev/src/index.js', default: './dist/src/index.js' })), [
+      'dist/dev/src/b.js copies no production module (dist/src/b.js)',
     ]);
   });
 });
@@ -173,11 +220,15 @@ describe('the published build of the entries', () => {
   });
   after(async () => { await rm(dir, { recursive: true, force: true }); });
 
-  test('writes JavaScript, library declarations, and package metadata', () => {
+  test('writes JavaScript, library declarations, the development copy of what the entries reach, and package metadata', () => {
+    const reached = reachedFiles(ROOT, Object.values(ENTRIES)).filter(s => !s.endsWith('.d.ts'));
     const expected = ['LICENSE', 'README.md', 'package.json', ...result.sources.filter(s => !s.endsWith('.d.ts')).map(jsPathOf),
-      ...result.sources.filter(s => !s.startsWith('tools/')).map(declarationPathOf)].sort();
+      ...result.sources.filter(s => !s.startsWith('tools/')).map(declarationPathOf), ...reached.map(devJsPathOf)].sort();
     assert.deepEqual(result.files, expected);
     assert.deepEqual(JSON.parse(JSON.stringify(result.manifest)), publishedManifest(repo));
+    // The CLI alone reaches some library modules: they ship in production form only.
+    assert.ok(result.sources.some(s => /^(src|shaders)\//.test(s) && !s.endsWith('.d.ts') && !reached.includes(s)));
+    assert.deepEqual(tarballProblems(result.files, result.manifest.exports as Record<string, Record<string, string> | string>), []);
   });
 
   test('every .js keeps the line and column of its production form (tools/production.ts), and no relative .ts specifier is left', async () => {
@@ -320,6 +371,52 @@ describe('the published build of the entries', () => {
     }
     assert.ok(codes.size > 1000, `${codes.size} codes`);
     for (const c of codes) assert.ok(table.has(c), `${c} is not in the table`);
+  });
+
+  test('the development copy is each module as tools/build.ts writes it: no code, no link, shader comments kept', async () => {
+    const devBuild = join(dir, 'dev-build');
+    await build({ root: ROOT, outDir: devBuild, dirs: ['src', 'shaders'] });
+    const developed = result.files.filter(f => f.startsWith(`${DEV_DIST}/`));
+    assert.equal(developed.length, reachedFiles(ROOT, Object.values(ENTRIES)).filter(s => !s.endsWith('.d.ts')).length);
+    let shaderComments = 0;
+    for (const file of developed) {
+      const js = await readFile(join(result.outDir, file), 'utf8');
+      assert.equal(js, await readFile(join(devBuild, file.slice(DEV_DIST.length + 1)), 'utf8'), `${file} is the dev build of its source`);
+      assert.deepEqual(js.match(CODE_PATTERN), null, `${file} holds an error code`);
+      assert.ok(!js.includes('errors.md'), `${file} links to the error table`);
+      if (file.startsWith(`${DEV_DIST}/shaders/`) && js !== await readFile(join(result.outDir, file.replace(`${DEV_DIST}/`, `${DIST}/`)), 'utf8')) shaderComments++;
+    }
+    assert.ok(shaderComments > 0, 'the shader text of the development copy keeps its comments');
+  });
+
+  test('the development entries throw EngineErrors with the text as written, of their own class', async () => {
+    const manifest = JSON.parse(await readFile(join(result.outDir, 'package.json'), 'utf8')) as { exports: Record<string, Record<string, string> | string> };
+    const load = async (subpath: string, condition: 'development' | 'default'): Promise<Record<string, unknown>> => {
+      const target = manifest.exports[subpath] as Record<string, string>;
+      return await import(pathToFileURL(join(result.outDir, target[condition]!)).href) as Record<string, unknown>;
+    };
+    const main = await load('.', 'development') as { EngineError: new (m: string) => Error };
+    const core = await load('./core', 'development') as { EngineError: unknown };
+    const shipped = await load('.', 'default') as { EngineError: new (m: string) => Error };
+    assert.equal(core.EngineError, main.EngineError, 'zorzajs and zorzajs/core export one class');
+    assert.notEqual(shipped.EngineError, main.EngineError, 'the production files have a class of their own');
+    type Model = { add(g: unknown): Model; build(name: string): unknown };
+    const geometry = await load('./geometry', 'development') as { sphere(...a: number[]): unknown; box(...a: number[]): unknown; createModel(): Model };
+    const caught = (f: () => unknown): Error => { try { f(); } catch (e) { return e as Error; } throw new Error('expected a throw'); };
+    const e = caught(() => geometry.sphere(Number.NaN));
+    assert.equal(e instanceof main.EngineError, true, 'an EngineError of the development copy');
+    assert.equal(e instanceof shipped.EngineError, false, 'not one of the production files');
+    assert.equal(e.name, 'EngineError');
+    assert.equal(e.message, 'sphere: radius is NaN, not a finite number');
+    assert.equal(caught(() => geometry.createModel().add(geometry.box(1, 1, 1)).build('')).message, 'model.build: the mesh needs a name (a non-empty string)');
+    const physics = await load('./physics', 'development') as { boxShape(x: number, y: number, z: number): unknown };
+    assert.equal(caught(() => physics.boxShape(0, 4, 6)).message, 'physics: box width must be a positive number, got 0');
+    const pack = await load('./asset', 'development') as { PackError: new (m: string) => Error; openPack(data: Uint8Array): Promise<unknown> };
+    await assert.rejects(pack.openPack(new Uint8Array(0)), e => {
+      assert.ok(e instanceof pack.PackError);
+      assert.match((e as Error).message, /^pack: file is 0 bytes, shorter than /);
+      return true;
+    });
   });
 
   test('a second build replaces the first', async () => {

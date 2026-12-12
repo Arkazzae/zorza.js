@@ -14,7 +14,7 @@ Or with pnpm:
 pnpm add zorzajs
 ```
 
-The package has no dependencies and no install scripts. It ships compiled ES modules (`dist/`) and `.d.ts` declarations with `"sideEffects": false`, so bundlers drop whatever you don't import.
+The package has no dependencies and no install scripts. It ships compiled ES modules (`dist/`) and `.d.ts` declarations with `"sideEffects": false`, so bundlers drop whatever you don't import. The modules come in two copies that share the declarations: the production files and a development copy (`dist/dev/`) with full error messages. See [Error messages](#error-messages).
 
 | Command | Writes to `package.json` | Behavior |
 | --- | --- | --- |
@@ -63,7 +63,36 @@ Including optional features, the gzip totals were 347.3 kB for `createEngine` an
 
 ## Error messages
 
-Installed packages report a short error code, any values and a link to the matching version's message. Look up a code in the [error reference](../reference/errors.md).
+Each package entry has a `development` export condition. It selects the development copy, whose errors carry the message as written in the engine's source:
+
+```
+EngineError: no mesh named crate
+```
+
+Without the condition you get the production files, which production builds use. They report a short error code, any values and a link to the matching version's message:
+
+```
+EngineError: ZEW5LEC crate https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/reference/errors.md#zew5lec
+```
+
+Look up a code in the [error reference](../reference/errors.md). Apart from error messages and shader comments, the two copies are the same code with the same declarations.
+
+| Tool | Copy it loads |
+| --- | --- |
+| Vite dev server (`vite`) | Development. Vite sets the `development` condition when it pre-bundles `zorzajs`. |
+| `vite build` | Production. A `NODE_ENV` other than `production` in the build's environment, such as `development` or `test`, selects the development copy. |
+| Node | Production. `node --conditions=development app.js` loads the development copy. |
+| esbuild | Production. `--conditions=development` loads the development copy. |
+| TypeScript | Neither. The declarations come first in every entry, so `tsc` reads the same `.d.ts` files with any conditions. |
+
+For the development copy in another bundler, or in a Vite build, add `development` to the bundler's export conditions, in development builds only. In a Vite config that is `resolve: { conditions: ['module', 'browser', 'development'] }`.
+
+Load one copy per program. Each copy has its own `EngineError` class and its own module state, so an error from one copy fails `instanceof EngineError` against the class imported from the other, and neither copy sees the state of the other. Two copies end up in one program in two ways:
+
+- Tests or server-side rendering that load `zorzajs` through Node next to code that the Vite dev server resolved. Node loads the production copy unless it runs with `--conditions=development`, and the dev server loads the development copy. Give both the same conditions.
+- A dependency that bundled `zorzajs` into its own files instead of importing it. It brings its own copy, whichever condition it was built with.
+
+To see which copy Node loads, print `import.meta.resolve('zorzajs')`. A path under `dist/dev/` is the development copy.
 
 ## Packing glTF assets
 

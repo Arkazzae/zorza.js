@@ -139,7 +139,7 @@ The pinned compiler checks `src/`, `shaders/` and `examples/` with the browser c
 node tools/build-package.ts [--out <dir>]
 ```
 
-Builds the publishable npm package into `package/` (or `--out`): type-stripped `.js`, `tsc` `.d.ts` declarations with `.ts` to `.js` rewrites, `webgpu-constants.d.ts`, `package.json`, `README.md`, and `LICENSE`. Verifies every export target and fails if any declaration embeds a multiline WGSL string. Requires TypeScript 6.0+.
+Builds the publishable npm package into `package/` (or `--out`): type-stripped `.js` in production form (error codes, shader text without comments), `tsc` `.d.ts` declarations with `.ts` to `.js` rewrites, `webgpu-constants.d.ts`, `package.json`, `README.md`, and `LICENSE`. A development copy of the library modules goes to `dist/dev/` as `build.ts` writes them, with messages as written, and every entry names it under the `development` export condition, between `types` and `default`. Verifies every export target, fails if any declaration embeds a multiline WGSL string, and fails if an import crosses between the development copy and the other files. Requires TypeScript 6.0+.
 
 ## `check-package.ts`
 

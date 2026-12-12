@@ -1,6 +1,6 @@
 // The production form of the engine's modules: what the package ships (tools/build-package.ts) and what the
-// benchmarks' production bundles hold (tools/bench.ts, tools/size.ts). The sources, the dev build (tools/build.ts) and
-// the tests keep every module as written.
+// benchmarks' production bundles hold (tools/bench.ts, tools/size.ts). The sources, the dev build (tools/build.ts), the
+// package's development copy and the tests keep every module as written.
 //
 //   - Error messages become a code and their values (tools/error-codes.ts; docs/reference/errors.md).
 //   - The shader text of shaders/ loses its comments (tools/shader-comments.ts).

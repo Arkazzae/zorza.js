@@ -3,8 +3,11 @@
 // temporary directory and checks
 //
 //   contents   the tarball holds package.json, README.md, LICENSE
-//              and dist/ only, every export target is
-//              in it, every library .js has its .d.ts, and the CLI is in it;
+//              and dist/ only, every entry has the conditions types,
+//              development and default in that order, every export target is
+//              in it, every library .js has its .d.ts, every module of the
+//              development copy (dist/dev) has its production module, and the
+//              CLI is in it;
 //   types      tsc --noEmit on a file that imports every entry, with a strict
 //              consumer tsconfig (strict, noUncheckedIndexedAccess,
 //              exactOptionalPropertyTypes, noPropertyAccessFromIndexSignature,
@@ -54,7 +57,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
-import { DIST, PACKAGE_DIR, ROOT_FILES } from './build-package.ts';
+import { DEV_DIST, DEVELOPMENT_CONDITION, DIST, PACKAGE_DIR, ROOT_FILES } from './build-package.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** The versions CI checks with; --typescript and --vite override them. */
@@ -92,15 +95,28 @@ export const BROTLI_SLACK = 0.002;
 /** Paths a published tarball must hold besides the built files: manifest, readme and licence. */
 export const REQUIRED_IN_TARBALL: readonly string[] = ['package.json', ...ROOT_FILES];
 
-/** Paths a published tarball may hold: those it must hold and the built files. */
+/** The conditions of every package entry, in this order: the shared declarations, the development copy, the production files. */
+export const ENTRY_CONDITIONS: readonly string[] = ['types', DEVELOPMENT_CONDITION, 'default'];
+
+const inDevelopmentCopy = (path: string): boolean => path.startsWith(`${DEV_DIST}/`);
+/** The production module a module of the development copy copies: `dist/dev/src/a.js` → `dist/src/a.js`. */
+const productionTwin = (path: string): string => `${DIST}/${path.slice(DEV_DIST.length + 1)}`;
+
+/**
+ * Paths a published tarball may hold: those it must hold and the built files. The development copy holds library
+ * JavaScript alone: its declarations are those of the production files.
+ */
 export function allowedInTarball(path: string): boolean {
-  return REQUIRED_IN_TARBALL.includes(path)
-    || (path.startsWith('dist/') && (path.endsWith('.js') || path.endsWith('.d.ts')));
+  if (REQUIRED_IN_TARBALL.includes(path)) return true;
+  if (inDevelopmentCopy(path)) return /^(src|shaders)\/.+\.js$/.test(path.slice(DEV_DIST.length + 1));
+  return path.startsWith(`${DIST}/`) && (path.endsWith('.js') || path.endsWith('.d.ts'));
 }
 
 /**
  * What is wrong with a tarball's file list (paths as `npm pack --json` gives them) for its manifest's "exports":
- * a disallowed or missing path, an export target missing, or a library .js without its .d.ts.
+ * a disallowed or missing path, an entry without the conditions of ENTRY_CONDITIONS or whose development target is not
+ * the development copy of its default one, an export target missing, a library .js without its .d.ts, or a module of
+ * the development copy without its production module.
  */
 export function tarballProblems(
   paths: readonly string[], exportsMap: Readonly<Record<string, string | Readonly<Record<string, string>>>>,
@@ -111,9 +127,22 @@ export function tarballProblems(
   for (const [subpath, target] of Object.entries(exportsMap)) {
     const targets = typeof target === 'string' ? [target] : Object.values(target);
     for (const t of targets) if (!paths.includes(t.slice(2))) problems.push(`exports["${subpath}"] names ${t}, which the tarball lacks`);
+    if (subpath === './package.json') continue;
+    const conditions = typeof target === 'string' ? [] : Object.keys(target);
+    if (typeof target === 'string' || conditions.join() !== ENTRY_CONDITIONS.join()) {
+      problems.push(`exports["${subpath}"] has ${conditions.length ? `the conditions ${conditions.join(', ')}` : 'no conditions'}, not ${ENTRY_CONDITIONS.join(', ')}`);
+      continue;
+    }
+    const development = target[DEVELOPMENT_CONDITION]!, production = target.default!;
+    if (!inDevelopmentCopy(development.slice(2)) || productionTwin(development.slice(2)) !== production.slice(2)) {
+      problems.push(`exports["${subpath}"] "${DEVELOPMENT_CONDITION}" names ${development}, not the development copy of ${production}`);
+    }
   }
   for (const p of paths) {
-    if (p.endsWith('.js') && !p.startsWith(`${DIST}/tools/`) && !paths.includes(`${p.slice(0, -3)}.d.ts`)) {
+    if (!p.endsWith('.js') || p.startsWith(`${DIST}/tools/`)) continue;
+    if (inDevelopmentCopy(p)) {
+      if (!paths.includes(productionTwin(p))) problems.push(`${p} copies no production module (${productionTwin(p)})`);
+    } else if (!paths.includes(`${p.slice(0, -3)}.d.ts`)) {
       problems.push(`${p} has no .d.ts`);
     }
   }

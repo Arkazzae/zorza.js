@@ -2,7 +2,7 @@
 
 Quick fixes for the most common setup, rendering, asset, and sandbox errors.
 
-If the installed package prints a short code such as `ZEK65WU`, look up the code in the [error table](../reference/errors.md) for your package version. Read the values after the code in order, starting at `{0}`. For an older package, open its [release tag](https://github.com/Arkazzae/zorza.js/tags) and navigate to `docs/reference/errors.md`.
+If the installed package prints a short code such as `ZEK65WU`, look up the code in the [error table](../reference/errors.md) for your package version. Read the values after the code in order, starting at `{0}`. For an older package, open its [release tag](https://github.com/Arkazzae/zorza.js/tags) and navigate to `docs/reference/errors.md`. Production builds print codes. The Vite dev server and `node --conditions=development` load the package's development copy, which prints the full message ([Error messages](../start/installing.md#error-messages)).
 
 ## WebGPU & startup errors
 
