@@ -118,6 +118,7 @@ async function main(): Promise<void> {
     gpuSampleMs: measureGpu ? timings : undefined, gpuPasses,
     gpuWithoutBloomMs, gpuWithoutBloomSamplesMs: measureGpu ? unfiltered : undefined,
     gpuBloomDeltaMs: gpuMs !== undefined && gpuWithoutBloomMs !== undefined ? gpuMs - gpuWithoutBloomMs : undefined,
+    ...(params.has('isolated-clock') ? { cpuSamplesMs: Array.from(cpu), frameIntervalsMs: Array.from(intervals) } : {}),
     ...metrics,
   };
   if (measureGpu && (timings.length !== 24 || unfiltered.length !== 24 || !Number.isFinite(lumaGain))) {

@@ -1,3 +1,4 @@
+import { isolatedClockSample } from './isolated-clock.ts';
 // Judges the reports of a 0.7.0 qualification queue against the plan's performance gates, as amended on 12 December
 // 2026, and prints pass, hold or undecided for each row and each milestoned feature with the numbers that decide it.
 //
@@ -291,6 +292,7 @@ export function featureCase(name: string): FeatureCase | undefined {
 
 type Sample = Record<string, unknown> & { captures?: unknown; gpuSamples?: unknown; health?: TimingHealth; browserAdapter?: BrowserAdapter | null };
 interface FeatureReport {
+  clockProtocol?: string;
   case?: string; backend?: string; strict?: boolean; stopped?: string | null; aaProtocol?: string; releaseMachine?: boolean;
   platform?: string; cpu?: string; releaseHost?: H3ReleaseHost; reps?: number; harnessDirty?: boolean; powerLimit?: string | null; revision?: string;
   harnessRevision?: string; baselineRevision?: string; pixi?: string | null; chrome?: { version?: string; flags?: string[] };
@@ -346,6 +348,10 @@ function featureValidity(report: FeatureReport, name: string, backend: string): 
       !sample.health || timingHealthReasons(sample.health, 'linux', cards).length > 0 ||
       !h3HardwareMatches(sample.backend === 'canvas2d' ? 'canvas2d' : backend, sample.browserAdapter,
         typeof sample.glRenderer === 'string' ? sample.glRenderer : null)))) out.push('a launch missed the h3 hardware or timing checks');
+  }
+  if (report.clockProtocol !== undefined && (report.clockProtocol !== 'isolated-v1' || !name.startsWith('blend-') ||
+    Object.values(report.samples ?? {}).some(lanes => lanes.some(sample => !isolatedClockSample(sample))))) {
+    out.push('isolated clock evidence is incomplete or inconsistent');
   }
   if (report.aaProtocol !== 'independent-cd') out.push('no independent C/D A/A controls');
   if (report.reps !== PAIRS) out.push(`${report.reps ?? 'no'} groups instead of ${PAIRS}`);

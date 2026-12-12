@@ -202,6 +202,7 @@ export function qualificationDisposition(row: QualificationRow, code: number, re
       return judgedEvidence(judgeStockReport(row.id, report, { ...queuePins, pixi: withPixi }));
     }
     case 'feature':
+      if (report.clockProtocol !== queuePins?.clockProtocol) return null;
       return code === 0 && report.strict && report.aaProtocol === 'independent-cd'
         ? judgedEvidence(judgeFeatureReport(row.id, report)) : null;
   }
@@ -210,7 +211,7 @@ export function qualificationDisposition(row: QualificationRow, code: number, re
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: {
     name: { type: 'string' }, profile: { type: 'string' }, preflight: { type: 'boolean' }, 'baseline-root': { type: 'string' },
-    plan: { type: 'boolean' }, 'stop-file': { type: 'string' }, 'quiet-wait': { type: 'string' }, limit: { type: 'string', default: 'Infinity' },
+    'isolated-clock': { type: 'boolean' }, plan: { type: 'boolean' }, 'stop-file': { type: 'string' }, 'quiet-wait': { type: 'string' }, limit: { type: 'string', default: 'Infinity' },
     rows: { type: 'string' }, kinds: { type: 'string' }, 'ship-set': { type: 'boolean' }, 'keep-going': { type: 'boolean' },
   } });
   if (values.profile !== undefined && values.profile !== 'h3') throw new Error('--profile expects h3.');
@@ -223,7 +224,12 @@ async function main(): Promise<void> {
   // Filters apply before --limit, and the queue pins the selection with its progress.
   const all = qualificationRows(root, name, baseline);
   const selection = parseRowSelection(all, { rows: values.rows, kinds: values.kinds, shipSet: h3 || values['ship-set'] });
-  const rows = selectQualificationRows(all, selection);
+  const selected = selectQualificationRows(all, selection);
+  const clockProtocol = values['isolated-clock'] ? 'isolated-v1' : undefined;
+  if (clockProtocol && selected.some(row => row.kind !== 'feature' || !row.id.includes('-blend-'))) {
+    throw new Error('--isolated-clock requires a selection containing only blend feature rows');
+  }
+  const rows = clockProtocol ? selected.map(row => ({ ...row, args: [...row.args, '--isolated-clock'] })) : selected;
   const quietWait = parseQuietWait(values['quiet-wait']);
   const limit = Number(values.limit);
   if (limit !== Infinity && (!Number.isSafeInteger(limit) || limit < 1)) throw new Error('--limit must be a positive number of rows.');
@@ -256,7 +262,7 @@ async function main(): Promise<void> {
   const vendorLock = join(vendor, 'package-lock.json'), vendorVersions = join(vendor, 'versions.json');
   const ktx = process.env.KTX ?? 'ktx';
   const pins = {
-    inputs, baselineRevision, node: process.version, arch: process.arch, os: release(), host: hostname(),
+    ...(clockProtocol ? { clockProtocol } : {}), inputs, baselineRevision, node: process.version, arch: process.arch, os: release(), host: hostname(),
     chrome: CHROME, chromeVersion: command(CHROME, ['--version']), chromeFlags: CHROME_FLAGS, chromeHeadless: CHROME_HEADLESS,
     vendorLock: sha(vendorLock), vendors: sha(vendorVersions),
     ...(releaseHost ? { releaseHost, vulkanDriver: process.env.VK_DRIVER_FILES ?? null } : { ktx, ktxVersion: command(ktx, ['--version']) }), selection, rows,

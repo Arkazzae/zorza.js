@@ -92,6 +92,7 @@ async function main(): Promise<number> {
       root: { type: 'string', default: join(ENGINE_ROOT, 'dist') },
       ranges: { type: 'string', default: 'media' },
       headful: { type: 'boolean', default: false },
+      'isolated-clock': { type: 'boolean' },
       'timing-health': { type: 'boolean', default: false },
       'heap-sampling': { type: 'string' },
       'allocation-warmup': { type: 'string', default: '120' },
@@ -149,7 +150,7 @@ async function main(): Promise<number> {
     if (!(await stat(join(root, page)).catch(() => null))?.isFile()) throw new Error(`${join(root, page)} does not exist (run node tools/build.ts first?)`);
     const width = Number(size[1]), height = Number(size[2]);
 
-    server = await startServer({ root, mode, port: 0, ranges: values.ranges });
+    server = await startServer({ root, mode, port: 0, ranges: values.ranges, isolatedClock: values['isolated-clock'] });
     const url = server.pageUrl(page, values['url-params']);
     result.url = url;
 
@@ -280,6 +281,21 @@ async function main(): Promise<number> {
       await sleep(100);
     }
     result.readyMs = Date.now() - navigated;
+    if (values['isolated-clock']) {
+      const clock = await evaluate(`(() => {
+        let previous = performance.now(), minimum = Infinity, increments = 0;
+        for (let i = 0; i < 10000; i++) {
+          const now = performance.now();
+          if (now > previous) { minimum = Math.min(minimum, now - previous); increments++; }
+          previous = now;
+        }
+        return { isolated: crossOriginIsolated, minimumStepMs: increments ? minimum : null, increments };
+      })()`);
+      result.clock = clock;
+      if (clock?.isolated !== true || !(clock.minimumStepMs > 0) || !(clock.minimumStepMs < 0.1)) {
+        throw new Error('Expected an isolated clock with observed increments smaller than 0.1 ms');
+      }
+    }
     result.devicePixelRatio = await evaluate('devicePixelRatio');
     result.adapter = await evaluate(ADAPTER_PROBE).catch(() => null);
 

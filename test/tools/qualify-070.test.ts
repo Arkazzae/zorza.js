@@ -581,3 +581,11 @@ test('3D row checkpoint survives archived partial rows and a later failed prefli
     assert.equal(typeof recorded.completed[row.id].files[stable], 'string');
   } finally { await rm(temp, { recursive: true, force: true }); }
 });
+
+test('feature rows cannot switch clock protocol within a pinned queue', () => {
+  const row: QualificationRow = { id: '2d-webgpu-blend-alpha1000', kind: 'feature', args: [], report: '' };
+  const report = { strict: true, aaProtocol: 'independent-cd', case: 'blend-alpha1000', backend: 'webgpu' };
+  const pins = { clockProtocol: 'isolated-v1' };
+  assert.equal(qualificationDisposition(row, 0, report, pins), null);
+  assert.equal(qualificationDisposition(row, 0, { ...report, ...pins }, {}), null);
+});
