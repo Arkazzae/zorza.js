@@ -750,18 +750,24 @@ function writeDynamicField(set: DynamicSet, h: number, name: string): void {
   if (changed) markFieldsDirty(fl, h);
 }
 
-/**
- * Slots [first, first + count) of the bulk field view (Scene.fields) were written: they go up with the next prepare.
- * O(1), allocation-free.
- */
-export function markFieldsRange(set: DynamicSet, first: number, count: number): void {
-  const fl = set.fields;
-  if (fl === null) return;
-  const end = Math.min(set.count, first + count);
+/** Marks the intersection with the slot range. Returns the clipped end, or 0 for an empty or invalid range. */
+function markRange(range: { rangeFirst: number; rangeEnd: number }, first: number, count: number, limit: number): number {
+  const end = Math.min(limit, first + count);
   first = Math.max(0, first);
-  if (!(end > first) || !Number.isInteger(first) || !Number.isInteger(end)) return;
-  if (fl.rangeEnd <= fl.rangeFirst) { fl.rangeFirst = first; fl.rangeEnd = end; }
-  else { if (first < fl.rangeFirst) fl.rangeFirst = first; if (end > fl.rangeEnd) fl.rangeEnd = end; }
+  if (!(end > first) || !Number.isInteger(first) || !Number.isInteger(end)) return 0;
+  if (range.rangeEnd <= range.rangeFirst) {
+    range.rangeFirst = first;
+    range.rangeEnd = end;
+  } else {
+    range.rangeFirst = Math.min(range.rangeFirst, first);
+    range.rangeEnd = Math.max(range.rangeEnd, end);
+  }
+  return end;
+}
+
+/** Queues written slots of the bulk field view for the next prepare. O(1), allocation-free. */
+export function markFieldsRange(set: DynamicSet, first: number, count: number): void {
+  if (set.fields !== null) markRange(set.fields, first, count, set.count);
 }
 
 /** Uploads the dirty field blocks and the bulk range, with the transforms' run rule, behind the slots. Allocation-free. */
@@ -929,12 +935,7 @@ export function markDirty(set: DynamicSet, h: number): void {
 
 /** Marks instances [first, first + count) as changed: for callers that move many at once. */
 export function markDirtyRange(set: DynamicSet, first: number, count: number): void {
-  const end = Math.min(set.count, first + count);
-  first = Math.max(0, first);
-  if (!(end > first) || !Number.isInteger(first) || !Number.isInteger(end)) return;
-  if (set.rangeEnd <= set.rangeFirst) { set.rangeFirst = first; set.rangeEnd = end; return; }
-  if (first < set.rangeFirst) set.rangeFirst = first;
-  if (end > set.rangeEnd) set.rangeEnd = end;
+  markRange(set, first, count, set.count);
 }
 
 /** The slot of a live handle, or −1. */
@@ -2019,13 +2020,10 @@ export function setSlotRatios(set: DynamicSet, h: number, rx: number, ry: number
 export function markStretchedRange(set: DynamicSet, first: number, count: number): void {
   const st = set.st;
   if (st === null) return;
-  const end = Math.min(set.count, first + count);
-  first = Math.max(0, first);
-  if (!(end > first) || !Number.isInteger(first) || !Number.isInteger(end)) return;
-  if (st.rangeEnd <= st.rangeFirst) { st.rangeFirst = first; st.rangeEnd = end; }
-  else { if (first < st.rangeFirst) st.rangeFirst = first; if (end > st.rangeEnd) st.rangeEnd = end; }
+  const end = markRange(st, first, count, set.count);
+  if (end === 0) return;
   const r = st.ratios, capable = st.capable, mirrored = st.mirrored;
-  for (let h = first; h < end; h++) {
+  for (let h = Math.max(0, first); h < end; h++) {
     if (capable[h] === 0 || set.handles[h] === 0) continue;
     const m = mirrorOf(r, h);
     if (m !== mirrored[h]) setMirrored(set, h, m);
