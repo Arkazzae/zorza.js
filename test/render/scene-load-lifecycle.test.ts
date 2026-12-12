@@ -63,16 +63,17 @@ test('WebGL 2: destruction stops a scene compilation without waiting for driver 
   const engine = await createEngine(canvas, { backend: 'webgl2' });
   t.after(() => engine.destroy());
   const get = fake.gl.getProgramParameter.bind(fake.gl);
-  const started = Promise.withResolvers<void>();
+  let started!: () => void;
+  const ready = new Promise<void>(resolve => { started = resolve; });
   let complete = false;
   fake.gl.getProgramParameter = (program, name) => {
     if (name !== 0x91b1) return get(program, name);
-    started.resolve();
+    started();
     return complete;
   };
   const load = engine.createScene(content, { lines: true });
   const result = assert.rejects(load, /engine was destroyed/);
-  await started.promise;
+  await ready;
   engine.destroy();
   // Fall back to a normal driver completion so a broken implementation can finish the test.
   const fallback = setTimeout(() => { complete = true; }, 25);
@@ -90,7 +91,7 @@ test('WebGL 2: a volume validation error after building the scene frees its shad
   t.after(() => engine.destroy());
   await assert.rejects(engine.createScene(content, {
     lines: true,
-    volumes: [{ size: { width: 0, height: 8, depth: 8 }, halfSize: [1, 1, 1], position: [0, 0, 0], medium: {} }],
+    volumes: [{ size: { width: 0, height: 8, depth: 8 }, halfSize: [1, 1, 1], position: [0, 0, 0], medium: { scattering: [1, 1, 1], extinction: 1 } }],
   }), EngineError);
   engine.destroy();
   assert.deepEqual([...fake.live].map(o => o.kind), []);

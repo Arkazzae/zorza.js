@@ -20,15 +20,16 @@ test('WebGL 2: TAA links once and reports a link failure once across the compile
 
   const get = fake.gl.getProgramParameter.bind(fake.gl);
   let hold = true;
-  const polling = Promise.withResolvers<void>();
+  let polling!: () => void;
+  const ready = new Promise<void>(resolve => { polling = resolve; });
   fake.gl.getProgramParameter = (program, name) => {
-    if (name === COMPLETION_STATUS) { polling.resolve(); return !hold; }
+    if (name === COMPLETION_STATUS) { polling(); return !hold; }
     return name === fake.gl.LINK_STATUS ? false : get(program, name);
   };
   const links = fake.named('linkProgram').length;
   engine.post.taa = true;
   engine.frame(scene, camera, 16);
-  await polling.promise;
+  await ready;
   for (let i = 2; i < 10; i++) engine.frame(scene, camera, i * 16);
   hold = false;
   await new Promise(resolve => setTimeout(resolve, 5));
