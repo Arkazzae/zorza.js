@@ -19,6 +19,15 @@ Separately, `examples/volume-check` passed nine checks on each backend. These in
 
 The installed package at `6ed8917d` passed twelve runs, one per backend for the sandbox, artillery, tiled surfaces, shapes, bloom and weather examples. The package check forces each backend and the scripted examples exercise their controls.
 
+## Full hardware rerun
+
+The full Chrome matrix at `38e18926` passed 114 of 114 runs on the same host with no skips. It requested WebGPU in 54 runs, WebGL 2 in 53 and automatic selection in seven. The reports recorded zero GPU errors, console errors and uncaught exceptions. These include the three cases above. The renderer and shaders are identical at `5bcba056`.
+
+```sh
+node tools/build.ts
+node tools/gpu-pass.ts --out .shots/gpu-070
+```
+
 ## Installed lighting and Firefox
 
 The package built at `38e18926` had SHA-256 `1c411951640a9abc55809dbb5ce0fc807138174126bd70d5bdcb8ac1bdc784ef`. The [installed diffuse GI room](../gi/README.md#installed-candidate) in Chrome passed all 13 checks on each backend, with no GPU errors or late compiles. The two independent reference tests passed in Node. This measures correctness. GI remains experimental.
