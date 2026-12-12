@@ -88,7 +88,7 @@ test('untyped updates reject coercible values without changing the last upload',
   const packed = packIrradianceGrid(source);
   const baseline = packed.data.slice();
   const previousRange = [packed.first, packed.end];
-  for (const value of [null, true, '0.5']) {
+  for (const value of [null, true, '0.5', 2 ** 128 - 2 ** 103]) {
     const irradiance = Array.from<unknown>(source.irradiance);
     const visibility = Array.from<unknown>(source.visibility!);
     irradiance[0] = value;

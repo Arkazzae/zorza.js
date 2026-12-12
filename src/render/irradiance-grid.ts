@@ -43,6 +43,7 @@ export interface IrradianceGridResource {
 }
 
 const MAX_AXIS = 32;
+const FLOAT32_OVERFLOW = 2 ** 128 - 2 ** 103;
 const HEADER_FLOATS = 16;
 const LOBES = 6;
 const PROBE_FLOATS = 32;
@@ -102,10 +103,10 @@ export function packIrradianceGrid(desc: IrradianceGridDesc): PackedIrradianceGr
     if ((visibility && moments?.length !== sourceProbes * VIS_PER_PROBE) || (!visibility && moments !== undefined)) {
       fail('irradianceGrid.update: visibility must match the grid and probe range');
     }
-    // Ordered bounds reject NaN and infinities without passing each Float32 value to Number.isFinite.
+    // The packed value must stay finite after conversion, including numbers supplied by untyped callers.
     for (let i = source * RGB_PER_PROBE; i < (source + count) * RGB_PER_PROBE; i++) {
       const value = irradiance[i];
-      if (typeof value !== 'number' || !(value >= 0 && value < Infinity)) fail('irradianceGrid.irradiance: expected finite nonnegative radiance');
+      if (typeof value !== 'number' || !(value >= 0 && value < FLOAT32_OVERFLOW)) fail('irradianceGrid.irradiance: expected finite nonnegative radiance');
     }
     if (moments !== undefined) {
       for (let i = source * VIS_PER_PROBE; i < (source + count) * VIS_PER_PROBE; i += 2) {
