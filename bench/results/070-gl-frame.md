@@ -2,7 +2,7 @@
 
 Chrome 158.0.8127.107 ran on h3's Radeon AI Pro R9700 with WebGL 2 through ANGLE on Vulkan. The 320 × 200 high-tier [fixture](../../examples/gl-frame-alloc/scene.ts) moves eight instances every frame, uses display-space fog and casts directional and spot shadows. The one-view run uses a perspective camera. The two-view run draws the same scene through perspective and orthographic cameras side by side. GPU timestamps were disabled. Each case checked for forward and shadow draws and rejected GPU errors or late compiles.
 
-The initial profiles used `6ed8917d`. The two follow-ups use the renderer optimization represented by `cbbcea4c` in the release PR. The fixture, recorder and measured 3D source are unchanged between the tested optimization and that PR commit.
+The initial profiles used `6ed8917d`. The 300-frame follow-up measured the optimization in `cbbcea4c`. The 3,000-frame follow-up used `38e18926`, which includes that optimization. The renderer and fixture were unchanged. The additional recorder option for opaque iframe tests was off.
 
 ## Method and results
 
@@ -14,8 +14,8 @@ The recorder requested 300 frame intervals after either 300 or 3,000 warm-up fra
 | `6ed8917d` | Two | 300 | 302 | 908,592 | 3,009 | 1,519,876 | 39,428 B |
 | `cbbcea4c` | One | 300 | 303 | 716,424 | 2,364 | 1,503,712 | 117,692 B |
 | `cbbcea4c` | Two | 300 | 303 | 555,484 | 1,833 | 1,533,812 | 29,096 B |
-| `cbbcea4c` | One | 3,000 | 302 | 51,816 | 172 | 1,512,260 | 1,352 B |
-| `cbbcea4c` | Two | 3,000 | 303 | 83,916 | 277 | 1,512,584 | 872 B |
+| `38e18926` | One | 3,000 | 302 | 51,816 | 172 | 1,512,260 | 1,352 B |
+| `38e18926` | Two | 3,000 | 303 | 83,916 | 277 | 1,512,584 | 872 B |
 
 ArrayBuffer backing-store growth was 24 B in every run. The median `requestAnimationFrame` interval was 16.7 ms and p99 was 16.8 ms in all six runs. Those intervals show that the workload kept pace with refresh during these captures. They do not measure render time or GC pause cost.
 

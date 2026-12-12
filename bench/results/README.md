@@ -6,7 +6,7 @@
 
 | Workload | Result |
 | --- | --- |
-| [0.6.0 renderer baselines](070-baseline.md) | Stock 2D and physics2d captures. The Mac timing gates are pending. |
+| [0.6.0 renderer baselines](070-baseline.md) | Stock 2D and physics2d captures. The deciding 0.7.0 timings use Linux h3. |
 | [Linux baseline and browser checks](070-linux.md) | Strict 50-launch 3D baseline on R9700, dual-backend candidate fixtures and Firefox WebGL 2 smoke coverage. |
 | [R9700 hardware checks](070-gpu-preflight.md) | Comparison with the 0.6.0 tag, corrected image fixtures and installed-package checks on h3. |
 | [Safari WebGL 2](070-safari.md) | Seven candidate smoke fixtures on macOS, including HDR bloom, targets, volumes and framing. |
@@ -35,6 +35,7 @@
 | Workload | Result |
 | --- | --- |
 | [Warmed browser allocations](070-browser-allocations.md) | Heap sampling of a 2D bloom fixture and a 3D volume fixture on both backends on h3. |
+| [3D WebGL 2 frame profiles](070-gl-frame.md) | Chrome heap samples for one and two views after 300 and 3,000 warm-up frames. |
 | [Stepper and 2D camera allocations](070-m2-m8-allocations.md) | Warmed profiles of the 40 Hz stepper and the 500-anchor camera sweep on h3. |
 | [Weather-map allocations](070-m13-weather-allocations/README.md) · [Picking follow-up](070-m13-weather-pick/README.md) | The installed weather-map app before and after its panel change, then the allocations under its pick path. |
 | [Diffuse GI live updates](070-gi-allocations.md) | Direct-only, baked and live-updating rooms on both backends, before and after the uploader changes. |
