@@ -8,7 +8,7 @@ The vendor preflight compares the tracked package versions with the installed pa
 node --input-type=module -e "import { verifyReleaseVendors } from './tools/bench/release-070-vendors.ts'; verifyReleaseVendors('bench/.vendor')"
 ```
 
-If these records differ, run `sh bench/fetch-vendors.sh` in the candidate checkout with its own vendor directory. Keep an active run's pinned inputs available for replay. [Tracked versions](vendor-package.json)
+If these records differ, run `sh bench/fetch-vendors.sh` in the candidate checkout with its own vendor directory. The script stages and verifies the npm pins before replacing the managed entries and preserves the KTX encoder. For a shared vendor directory reached via a symlink, perform the sync in the checkout that owns it before measuring. Keep an active run's pinned inputs available for replay. [Tracked versions](vendor-package.json)
 
 ```sh
 node tools/qualify-070.ts --plan --name m5-070 --baseline-root /path/to/0.6.0
