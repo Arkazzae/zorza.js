@@ -4,7 +4,11 @@ The [opaque fallback fixture](../../examples/2d-opaque-fallback/main.ts) uses th
 
 The restrictive server sets the iframe sandbox and sends the sandbox directive in CSP, with no same-origin permission. The fixture verifies `self.origin` is `null`, the parent document throws `SecurityError` on access, and cross-origin isolation is off. It checks WebGPU availability directly before creating the engine. The renderer is created without a backend preference or an SDR override. [Restrictive server](../../tools/serve.ts) · [Earlier installed macOS run](070-m13-installed-2d.md#automatic-webgl-2-fallback-in-an-opaque-sandbox)
 
-## Hardware pass
+## Release candidate
+
+On 12 December 2026 Chrome 158.0.8127.107 on h3 passed all ten checks using the installed `zorzajs-0.7.0.tgz` built at `38e18926`. The package SHA-256 was `1c411951640a9abc55809dbb5ce0fc807138174126bd70d5bdcb8ac1bdc784ef`. The frame reported an opaque origin, no WebGPU adapter and no float colour attachment. Automatic selection chose hardware WebGL 2 and SDR. The fixture reported zero late compiles and zero GPU errors.
+
+## Earlier hardware pass
 
 Chrome 158.0.8127.107 on h3 ran the fixture at 224 × 112 in the opaque iframe under `http://opaque.test`. Chrome mapped the test hostname to the server's loopback listener. The frame reported `isSecureContext=false` and `navigator.gpu === undefined`. With its normal automatic backend preference, Zorza recorded WebGPU's adapter-stage failure and started hardware WebGL 2 on AMD Radeon AI PRO R9700 (ANGLE Vulkan with RADV). Chromium's `--disable-gl-extensions=GL_EXT_color_buffer_float` removed the extension from the WebGL context, and Zorza selected SDR bloom.
 
