@@ -138,8 +138,8 @@ export class CharacterController {
       rem[0] = ux * left; rem[1] = uy * left; rem[2] = uz * left;
       let nx = h.normal[0], ny = h.normal[1], nz = h.normal[2];
       if (ny >= this.cosSlope) this.setGround(h.normal);
-      else if (ny > 0 && uy <= 0) {
-        // Too steep to walk: treat as a wall (no climbing along it).
+      else if (ny > 0 && uy === 0) {
+        // Block uphill walking. A falling capsule needs the true slope normal to slide downhill.
         const l = Math.sqrt(nx * nx + nz * nz) || 1;
         nx /= l; ny = 0; nz /= l;
       }

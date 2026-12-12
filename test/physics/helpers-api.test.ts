@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, S, ground, run, pos, slot } from './helpers.ts';
+import { World, S, axisAngle, ground, run, pos, slot } from './helpers.ts';
 import { stack, pyramid, chain, ragdoll } from '../../src/physics/builders.ts';
 import { CharacterController } from '../../src/physics/character.ts';
 import { debugDraw, DEBUG_AABBS, DEBUG_CONTACTS, DEBUG_JOINTS, DEBUG_SHAPES } from '../../src/physics/debug-draw.ts';
@@ -67,6 +67,21 @@ test('character controller walks, slides along walls, climbs steps and slopes', 
   const box = w.createBody({ shape: S.boxShape(0.4, 0.4, 0.4), position: [0.8, 0.2, -1.5], density: 100 });
   walk(1.5, 0, 90);
   assert.ok(pos(w, box)[0] > 1.0, `box pushed to ${pos(w, box)[0]}`);
+});
+
+test('a falling character slides down an unwalkable slope instead of hovering', () => {
+  const w = new World();
+  ground(w);
+  w.createBody({ type: 'static', shape: S.boxShape(8, 0.2, 4), position: [0, 2, 0], rotation: axisAngle(0, 0, 1, Math.PI / 3) });
+  const ch = new CharacterController(w, { radius: 0.3, halfHeight: 0.6, position: [-0.8, 4.5, 0], maxSlope: 0.8 });
+  const dt = 1 / 60;
+  let vy = 0;
+  run(w, 120, () => {
+    vy = ch.grounded ? 0 : vy - 9.81 * dt;
+    ch.move(0, vy * dt, 0, dt);
+  });
+  assert.ok(ch.position[0] < -1, `slid downhill to x=${ch.position[0]}`);
+  assert.ok(ch.grounded && Math.abs(ch.position[1] - 0.91) < 0.02, `grounded at y=${ch.position[1]}`);
 });
 
 test('debug draw writes lines for every shape kind and respects the buffer', () => {
