@@ -1,6 +1,6 @@
 # 0.7.0 release status
 
-Updated 12 December 2026. [PR #38](https://github.com/Arkazzae/zorza.js/pull/38) targets `main` at the 0.6.0 tag. The [public history](https://github.com/Arkazzae/zorza.js/commits/codex/release-0.7.0/) keeps 345 changes from `dev` as separate commits. Seven commits affected only the external game pilot and disappeared when its files were removed. The remaining release work follows in individual commits. Short revisions from the internal reviews identify the original integration commits. The package version is `0.7.0`. The 41 deciding rows still require a frozen build on Linux h3. [Release plan](plan-0.7.0.md) · [Amended gate rules](plan-0.7.0.md#rules-as-amended-on-12-december-2026)
+Updated 12 December 2026. [PR #38](https://github.com/Arkazzae/zorza.js/pull/38) targets `main` at the 0.6.0 tag. The [public history](https://github.com/Arkazzae/zorza.js/commits/codex/release-0.7.0/) keeps 345 changes from `dev` as separate commits. Seven commits affected only the external game pilot and disappeared when its files were removed. The remaining release work follows in individual commits. Commit IDs here and in the plan and audit refer to the public history. Preflight reports retain the exact checkout IDs recorded during collection. The package version is `0.7.0`. The 41 deciding rows still require a frozen build on Linux h3. [Release plan](plan-0.7.0.md) · [Amended gate rules](plan-0.7.0.md#rules-as-amended-on-12-december-2026)
 
 ## Checks since the audit
 
@@ -16,30 +16,30 @@ Four audits and three independent reviews of the fix commits fed into the [list 
 
 The latest work covers the following issues beyond the first integration checks below.
 
-- **Renderer lifetime.** `b23f914b`, `9a868de7`, `6b821ea0` and `28581b6f` coalesce pending TAA loads, release partially built scenes, stop frames after a teardown inside an error handler and make volume writes consistent with scene lifetime.
-- **GI.** `26149498` and `5e23b809` reject invalid updates before writing probes. `181e0945` traces the original grid coordinates and resolves coincident faces at vertex precision. The room passed 13 checks on each backend. A diagnostic CPU comparison with 128 rays showed roughly 13% more time for a full bake and 1% more for incremental updates.
-- **Clock.** `218ab0af` keeps a backwards or invalid timestamp from producing a negative frame interval and checks the configured fixed timestep.
-- **Qualification.** The release queue uses a common evaluator. Control noise above 10% leaves a comparison undecided. The vendor sync keeps the texture encoder, and timing runs share a machine lock. The external pilot and its patches were removed in `4e2641ba`. Its files were compared with an external copy first. All 41 synthetic rows remained identical.
+- **Renderer lifetime.** `51c9064b`, `440b2d92`, `201d0650` and `6df8ab3e` coalesce pending TAA loads, release partially built scenes, stop frames after a teardown inside an error handler and make volume writes consistent with scene lifetime.
+- **GI.** `49d23cdc` and `1d650bb7` reject invalid updates before writing probes. `167d71bb` traces the original grid coordinates and resolves coincident faces at vertex precision. The room passed 13 checks on each backend. A diagnostic CPU comparison with 128 rays showed roughly 13% more time for a full bake and 1% more for incremental updates.
+- **Clock.** `3fcb2642` keeps a backwards or invalid timestamp from producing a negative frame interval and checks the configured fixed timestep.
+- **Qualification.** The release queue uses a common evaluator. Control noise above 10% leaves a comparison undecided. The vendor sync keeps the texture encoder, and timing runs share a machine lock. The external pilot and its patches were removed in `f299df0d`. Its files were compared with an external copy first. All 41 synthetic rows remained identical.
 
-- **2D.** `9f46a42e` through `94149240` defer optional variants and GPU timers, add a separate 2D start ceiling, and align scene readiness across backends. New declarations wait on both backends. A pending compile rejects if the engine is destroyed or the device or context is lost. A stock scene is still ready immediately.
-- **Scenes.** `66cdb907` and `754cb992` clip bulk marks to valid storage. `407a23f1` cancels edit preparation at the next checkpoint after abort or destruction. Already-issued loads and compilation can still take time to settle.
-- **Physics.** `c8fcbd40` preserves contacts across a dense patch of terrain. `c0a8fbe3` lets bodies using CCD move along existing contacts. `05304faf` avoids a second GJK search for box cores. All 11 scenes in the [Node and Chrome replay](../architecture/physics-and-audio.md) matched, including 33 byte-for-byte snapshot comparisons. P12 tracks one extreme-speed case that crossed thin geometry on both the old and new builds.
-- **Installed package.** `414e36ce` restores CLI startup on Node 20.12.0 and 22.0.0. `505fe5d8` fixes the asset URL in the Vite instructions. Chrome loaded one mesh from the production build at both the original and relocated base paths. `7b401e3d` includes the shared CRC dependencies in the isolated benchmark merge test. See C1–C3 in the [audit](audit-0.7.0.md#installed-package-and-examples).
+- **2D.** `9816cfcd` through `74f1bd34` defer optional variants and GPU timers, add a separate 2D start ceiling, and align scene readiness across backends. New declarations wait on both backends. A pending compile rejects if the engine is destroyed or the device or context is lost. A stock scene is still ready immediately.
+- **Scenes.** `a7fcf609` and `dd1b40ed` clip bulk marks to valid storage. `7e09077e` cancels edit preparation at the next checkpoint after abort or destruction. Already-issued loads and compilation can still take time to settle.
+- **Physics.** `cd3417f0` preserves contacts across a dense patch of terrain. `65b774f1` lets bodies using CCD move along existing contacts. `383c7f38` avoids a second GJK search for box cores. All 11 scenes in the [Node and Chrome replay](../architecture/physics-and-audio.md) matched, including 33 byte-for-byte snapshot comparisons. P12 tracks one extreme-speed case that crossed thin geometry on both the old and new builds.
+- **Installed package.** `e7d62ed2` restores CLI startup on Node 20.12.0 and 22.0.0. `b99d31c5` fixes the asset URL in the Vite instructions. Chrome loaded one mesh from the production build at both the original and relocated base paths. `e0aab5fd` includes the shared CRC dependencies in the isolated benchmark merge test. See C1–C3 in the [audit](audit-0.7.0.md#installed-package-and-examples).
 
-At `7b401e3d` both typechecks and the error table passed. The architecture check found 11 recorded exceptions and zero violations. The suite passed 2,153 tests with one skipped (`ZORZA_TEST_PACK` unset). The engine and tools built at `05304faf` passed all 24 package checks. Only the size limits and a test fixture changed in the next two commits. Vite 8.4.0 produced the following start sizes in Brotli bytes for a selected backend.
+At `e0aab5fd` both typechecks and the error table passed. The architecture check found 11 recorded exceptions and zero violations. The suite passed 2,153 tests with one skipped (`ZORZA_TEST_PACK` unset). The engine and tools built at `383c7f38` passed all 24 package checks. Only the size limits and a test fixture changed in the next two commits. Vite 8.4.0 produced the following start sizes in Brotli bytes for a selected backend.
 
 | Entry | WebGPU | WebGL 2 |
 | --- | ---: | ---: |
 | 2D | 20,007 | 17,722 |
 | 3D | 116,194 | 97,724 |
 
-The 2D start is still above 0.6.0 on both backends. `f01db026` lowered the minified 3D limits by 44 and 22 bytes respectively. Brotli output is 68 and 60 bytes above the recorded values, within the existing 0.2% compression tolerance. Automatic fallback may also fetch WebGPU probe code before starting WebGL 2.
+The 2D start is still above 0.6.0 on both backends. `025de12f` lowered the minified 3D limits by 44 and 22 bytes respectively. Brotli output is 68 and 60 bytes above the recorded values, within the existing 0.2% compression tolerance. Automatic fallback may also fetch WebGPU probe code before starting WebGL 2.
 
-The first diagnostic attempt completed 31 of 41 rows. The stock runner rejected untracked directory symlinks in the baseline checkout. A separate single-group run at `94149240` against a clean detached `v0.6.0` completed all ten stock rows. Pixel hashes matched within each scene across 72 launches. These runs do not establish timing verdicts.
+The first diagnostic attempt completed 31 of 41 rows. The stock runner rejected untracked directory symlinks in the baseline checkout. A separate single-group run at `74f1bd34` against a clean detached `v0.6.0` completed all ten stock rows. Pixel hashes matched within each scene across 72 launches. These runs do not establish timing verdicts.
 
-The targeted Chrome 158 pass recorded at `505fe5d8` passed 25 of 25 runs covering 2D, scene edits, streaming and lifecycle. It used the build at `c0a8fbe3` with identical engine and shader sources. The only subsequent engine change was the box projection in physics. A full pass on the final candidate is still due.
+The targeted Chrome 158 pass recorded at `b99d31c5` passed 25 of 25 runs covering 2D, scene edits, streaming and lifecycle. It used the build at `65b774f1` with identical engine and shader sources. The only subsequent engine change was the box projection in physics. A full pass on the final candidate is still due.
 
-## Verified at `0d875ff3`
+## Verified at `346f2e49`
 
 All on the M5 with Chrome 158.
 
@@ -47,7 +47,7 @@ All on the M5 with Chrome 158.
 - The installed package passes all 22 checks. A page importing `createEngine` downloads 116,126 B with brotli at start on WebGPU and 97,664 B on WebGL 2 (Vite 8.4.0), against the ceilings of 116,745 and 98,664 B recorded at `v0.6.0`. `tools/start-ceiling.json` holds the new figures.
 - `tools/gpu-pass.ts` passed 77 of 77 runs over every page in the [GPU testing table](gpu-testing.md#example-test-pages-examples), which now lists the 0.7.0 check pages. `2d-opaque-fallback` runs only under [its own procedure](../../bench/results/070-2d-opaque-fallback.md) and was not repeated; its WebGL 2 SDR path passed `2d-bloom-check` with `sdr`.
 - Parameter variants passed on both backends: `volume-check` at each tier, with TAA, `thin`, `shadow`, `locals`, `fade`, `glass`, `churn` and `allocations`, and with `sdr` on WebGL 2; `weather-map` with `exercise=1` in both projections and with `allocations=1`; `2d-worlds` with `fixture=1` and `exercise=1` in both worlds.
-- Twelve viewer frames without volumes (`glass`, `particles`, `compat`, `materials`, `post`, `fog`; both backends) were byte-identical to `b8b46c91`, the tree before the volume performance commits.
+- Twelve viewer frames without volumes (`glass`, `particles`, `compat`, `materials`, `post`, `fog`; both backends) were byte-identical to `ca86703b`, the tree before the volume performance commits.
 - The installed diffuse GI room passed 13 of 13 checks on WebGPU, WebGL 2 and WebGL 2 without float colour targets.
 - No release-machine timing row has passed yet.
 
@@ -64,7 +64,7 @@ Each finding names its evidence. "Measured" means on this tree on 12 December. "
   - Sprite hooks on CPU time against Canvas2D (0.619 against 0.428 ms, h3 WebGPU), and 2,000 debug segments on WebGL 2.
   - Bloom is unresolved, and the 11 December fix changed its fixture (emission 1.2 → 4, an HDR threshold), so every earlier bloom figure describes a different effect.
 - **Volumes can't pass on both backends in this release.** WebGPU is at 3.47 against 3.15 ms. WebGL 2 measured about 6.3 ms after the first optimisation against 3.3 ms for ten slices (diagnostic), and two of the four optimisations are WebGPU-only.
-- **A finished queue isn't a set of verdicts.** The queue marks all 28 feature rows `review`. `test/tools/verdict-070.ts` (`70e04d24`) now applies the amended rules to a queue's reports, and with `--keep-going` a row that crashes or fails a check is recorded as errored and passed over (`73a297ff`). The runners themselves still decide by the old rules; see the audit page, item M1. [Audit](../../bench/qualification-070-audit.md)
+- **A finished queue isn't a set of verdicts.** The queue marks all 28 feature rows `review`. `test/tools/verdict-070.ts` (`78b5d0b3`) now applies the amended rules to a queue's reports, and with `--keep-going` a row that crashes or fails a check is recorded as errored and passed over (`ab6d3e99`). The runners themselves still decide by the old rules; see the audit page, item M1. [Audit](../../bench/qualification-070-audit.md)
 - **Zero allocations for the stepper and cameras isn't shown.** Heap samples land in `clampCamera` and the `fraction` getter, which fits number boxing, but the probe can't tell. [Allocation profiles](../../bench/results/070-m2-m8-allocations.md)
 - **Milestone 1's 3D comparison** (63 rows, about 11,900 launches) has not run.
 
@@ -82,7 +82,7 @@ Only bloom, sprite hooks and the backend load lazily. Colour maps, data formats,
 ### Confidence in the code
 
 - The 11 December fixes added 1,937 lines under `src` and `shaders` in 56 files, written by agents in one day. Each had one supervising read of its diff. Nobody has reviewed them independently.
-- Two volume performance commits (`c0397231`, `a94d4f3d`) exist on WebGPU only, so the two backends now sample depth differently in the march and the composite.
+- Two volume performance commits (`965545ae`, `448b9540`) exist on WebGPU only, so the two backends now sample depth differently in the march and the composite.
 - Still open from the first review: hand-written volume uniform layouts, and the `performance.now()` allocation exception.
 - The GI warm-up that primes the hit cache depends on how V8 optimises it.
 
@@ -96,7 +96,7 @@ Only bloom, sprite hooks and the backend load lazily. Colour maps, data formats,
 
 - The [API digest](../reference/api-digest.md) has none of the 0.7.0 names. The 2D guide changed by 39 lines for eight features, and safe areas, render targets, capture and chunked surfaces have reference text only. `examples/2d-worlds` has no README, which the plan asks for.
 - The package gained eight runtime exports and lost none (measured against the published 0.6.0): `Stepper`, `frameBounds`, `createAnchors`, `addWorldAnchor`, `removeAnchor`, `setAnchorPosition`, `projectAnchors2D` and `createDiffuseGi`. The new 2D options and scene methods have had no naming review, and a label can't change core 2D names later.
-- A release notes draft exists on the local branch `worktree-agent-ae6ba15887a4bb859`, outside this branch's history. It is unreviewed, and its sizes and feature list will change.
+- See the [release notes](release-notes-0.7.0.md) for the current upgrade instructions and provisional feature status.
 
 ### Left unfinished by the previous coordination
 
@@ -145,7 +145,7 @@ On 12 December the owner approved the local clean-up. After saving uncommitted c
 | Sprite hooks | Win on GPU time against PixiJS and on CPU time against Canvas2D | h3 WebGPU: GPU time tied, CPU time 0.619 against 0.428 ms. M5 diagnostic on WebGL 2: lost on GPU time to direct PixiJS. [Hooks](../../bench/results/070-m6-sprite-hooks.md) | At risk |
 | Stepper, cameras, anchors | No regression, with zero allocations | The stepper tied in nine pairs, but against a 44.41% A/A margin. [Stepper](../../bench/results/070-m2-stepper.md) | Likely pass; the margin is too wide to resolve much |
 | Safe-area framing | No regression, with no added pass, draw or allocation | The strict run accepted no launches | Open |
-| Volumetric media | Win on GPU time against a matched slice stack | Lost on both machines. M5 at 1080p: 5.1–7.0 against 3.1 ms. Corridor smoke: 4.9–6.7 against 2.7 ms. [Diagnostics](../../bench/results/070-volume-diagnostics.md) After `067ea7c0` to `a94d4f3d` (no main-pass split when nothing draws over the volume, steps that follow the texels crossed, one depth sample in the WebGPU march and composite), an M5 diagnostic on battery at medium measured the cloud at 3.473 against 3.146 ms and the smoke at 3.015 against 2.687 ms, with the image error almost unchanged (cloud RMSE 0.515 → 0.548). At 20 steps the cloud would win and the smoke would still lose. | Fails; held with the four volume extensions |
+| Volumetric media | Win on GPU time against a matched slice stack | Lost on both machines. M5 at 1080p: 5.1–7.0 against 3.1 ms. Corridor smoke: 4.9–6.7 against 2.7 ms. [Diagnostics](../../bench/results/070-volume-diagnostics.md) After `a351e66e` to `448b9540` (no main-pass split when nothing draws over the volume, steps that follow the texels crossed, one depth sample in the WebGPU march and composite), an M5 diagnostic on battery at medium measured the cloud at 3.473 against 3.146 ms and the smoke at 3.015 against 2.687 ms, with the image error almost unchanged (cloud RMSE 0.515 → 0.548). At 20 steps the cloud would win and the smoke would still lose. | Fails; held with the four volume extensions |
 | Shadows in volumes | Win against three.js Godrays | Godrays can't match the bounded-density scene: its RMSE was 18.85, against 1.13 for Zorza | No valid comparator; held for quality |
 | Local lights in volumes | Clustered wins at 16 and 64 lights, with no regression at 4 | M5 diagnostic: 5.0–5.7 against 6.7 ms at 16 lights, and 5.3–5.8 against 12.1 ms at 64 | Likely pass, if the base row ships |
 | Volumes and glass | The combined frame costs no more than the two halves | Passes in the diagnostic. Quality is on hold for refracted depth and thin geometry. | Held |
@@ -159,21 +159,21 @@ Five independent reviews read the 0.7.0 source against the plan's contract. The 
 
 | Area | Defect | Status |
 | --- | --- | --- |
-| Scene edits | A sliced WebGPU edit frees a chunk's merged ranges and lets frames run before publish. The allocator can then reuse those ranges, so frames draw chunks whose bytes were overwritten (`edit-statics.ts`, regression from slicing). | Fixed in `62e1e2e5`: freed ranges are held until the edit publishes. Peak memory during an edit rises by the held ranges. `a72ae984` times slices from the end of the prepare's loading. |
-| TAA | Hooked movers read the material count through the f32 view of a u32 word, so the material stride is 0 on both backends. | Fixed in `1af91dc7` |
-| TAA | WebGL 2 links mover programs inside a frame, without counting them as late compiles, and builds an array every frame. | Fixed in `23e47ec2`: programs link between frames, and a link that still happens in a frame counts as a late compile |
-| Camera | The safe area is validated on every update, so a fractional-DPR rounding or a zero-width area throws out of `engine.frame`. Orbit zoom-to-cursor ignores the lens shift. | Fixed in `b19cfef5` (an area is clamped into the view, and a degenerate one becomes one pixel at its near edge) and `1471f7c8` |
-| Volumes | On tiers without depth of field, a `volumeFade` scene binds unreadable depth while no volume is in view (WebGPU validation errors). Camera views read the creating renderer's TAA flag. The depth-aware upsample returns zero when every tap is rejected. | Fixed in `e3975cac`, `445d1f56` and `aee39bd9`, with a GPU check in `7f2f94c6`. `fc12483d` also counts the WebGL 2 transport shader edits. |
-| Volumes | With camera views, the per-scene pass state rebuilt targets and bind groups every frame, and a view's draw dropped the canvas's volume history. | Fixed in `55d9fa63`: each target set keeps its own slot |
+| Scene edits | A sliced WebGPU edit frees a chunk's merged ranges and lets frames run before publish. The allocator can then reuse those ranges, so frames draw chunks whose bytes were overwritten (`edit-statics.ts`, regression from slicing). | Fixed in `2fe393bf`: freed ranges are held until the edit publishes. Peak memory during an edit rises by the held ranges. `d3e42e17` times slices from the end of the prepare's loading. |
+| TAA | Hooked movers read the material count through the f32 view of a u32 word, so the material stride is 0 on both backends. | Fixed in `47ffc2da` |
+| TAA | WebGL 2 links mover programs inside a frame, without counting them as late compiles, and builds an array every frame. | Fixed in `d154ca48`: programs link between frames, and a link that still happens in a frame counts as a late compile |
+| Camera | The safe area is validated on every update, so a fractional-DPR rounding or a zero-width area throws out of `engine.frame`. Orbit zoom-to-cursor ignores the lens shift. | Fixed in `3b54d7b8` (an area is clamped into the view, and a degenerate one becomes one pixel at its near edge) and `d092fae2` |
+| Volumes | On tiers without depth of field, a `volumeFade` scene binds unreadable depth while no volume is in view (WebGPU validation errors). Camera views read the creating renderer's TAA flag. The depth-aware upsample returns zero when every tap is rejected. | Fixed in `48d8ba76`, `b66f04b3` and `85244de1`, with a GPU check in `fe04152d`. `6512bb36` also counts the WebGL 2 transport shader edits. |
+| Volumes | With camera views, the per-scene pass state rebuilt targets and bind groups every frame, and a view's draw dropped the canvas's volume history. | Fixed in `af339212`: each target set keeps its own slot |
 | Volumes | Uniform layouts are hand-written in WGSL and GLSL and filled from literal offsets. | Paused for review before the tag, see R4 |
-| 2D | Colour-map, hook and render-target variants compile synchronously on first use without counting as late compiles, and WebGL 2 always reports 0. Animating a hook parameter or colour-map range creates GPU objects on every change. HDR bloom brightens all content, while SDR blooms emission only. | Fixed in `78f8a204`, `d500d975`, `8e7510b9` and `25fd7ef2`. Variants compile at engine or scene creation from declarations, and HDR bloom takes only light above display white. |
-| 2D | Each backend loads the other backend's shader text. | Fixed in `59a10833` |
-| GI | A probe lying on a zero-thickness face sees through it. The bounce is at least 4% too bright compared with the engine’s diffuse term. The update path allocates about 42 bytes per ray. | The original test passed after `67d4870f`. D1 and D2 track failures near a face found in review. `25c8f35d` corrected the diffuse weight. `cc1df335` through `5c7a6c25` reduced allocations and enabled reuse of primary hits. |
+| 2D | Colour-map, hook and render-target variants compile synchronously on first use without counting as late compiles, and WebGL 2 always reports 0. Animating a hook parameter or colour-map range creates GPU objects on every change. HDR bloom brightens all content, while SDR blooms emission only. | Fixed in `5d7e5a52`, `255aeb64`, `ac222323` and `db205a49`. Variants compile at engine or scene creation from declarations, and HDR bloom takes only light above display white. |
+| 2D | Each backend loads the other backend's shader text. | Fixed in `60216c5d` |
+| GI | A probe lying on a zero-thickness face sees through it. The bounce is at least 4% too bright compared with the engine’s diffuse term. The update path allocates about 42 bytes per ray. | The original test passed after `a2fee4f7`. D1 and D2 track failures near a face found in review. `d75c81ed` corrected the diffuse weight. `21b12d05` through `5f2b6165` reduced allocations and enabled reuse of primary hits. |
 | Contract | The `performance.now()` allocation exception that ARCHITECTURE §1 tracks for 0.7.0 is unchanged and has no plan row. | Open |
 
 ## Changes the release notes must state
 
-These fixes change public API, output or error codes since `1cdbbf09`. [Error table](../reference/errors.md) lists the new codes.
+These fixes change public API, output or error codes since `30991bf7`. [Error table](../reference/errors.md) lists the new codes.
 
 - **2D declarations.** `createEngine2D(canvas, { renderTargets: true })` is required before `createRenderTarget` and `capture`. `createScene({ colorMaps: [...] })` declares the data formats a scene colour-maps. `scene.ready` resolves when the scene's declared variants have compiled; a scene that declares nothing new is ready at once, so 0.6.0 games are unaffected. `scene.setSpriteColorMapRange` and `scene.setSpriteHookParam` animate in place without creating GPU objects. Drawing a scene before it is ready fails with `ZEK65WU`. On WebGL 2, a sprite hook may no longer name a texture or declaration `bloomEmission`.
 - **2D bloom on HDR targets** now takes only light above display white, through a soft knee, as SDR already did for emission. Scenes that bloomed ordinary content get less bloom. The bloom gate's workload moved its emission from 1.2 to 4, so its row is measured again.
@@ -183,14 +183,14 @@ These fixes change public API, output or error codes since `1cdbbf09`. [Error ta
 
 ## Scope
 
-- **Diffuse GI** has a public `zorzajs/gi` entry outside the 13 milestones. The release plan classifies it as experimental in 0.7.0 (`332241ce`).
-- **Volumes** and their four extensions stay in the package with the label “not qualified in 0.7.0” (`b5a516b6`). The separate diagnostic suite measures the base rows once for the record. The current media only emit light, so changing sun transmittance cannot speed up those scenes. Potential savings come from the depth-aware upsample (about 0.7 ms), fixed march cost (about 0.6 ms) and readable depth store (about 0.2 ms). [Skipping empty space](../../bench/results/070-m11-brick-skip/README.md) slowed this cloud down.
+- **Diffuse GI** has a public `zorzajs/gi` entry outside the 13 milestones. The release plan classifies it as experimental in 0.7.0 (`2f951959`).
+- **Volumes** and their four extensions stay in the package with the label “not qualified in 0.7.0” (`82c1d273`). The separate diagnostic suite measures the base rows once for the record. The current media only emit light, so changing sun transmittance cannot speed up those scenes. Potential savings come from the depth-aware upsample (about 0.7 ms), fixed march cost (about 0.6 ms) and readable depth store (about 0.2 ms). [Skipping empty space](../../bench/results/070-m11-brick-skip/README.md) slowed this cloud down.
 - **Design-only deliverables:** [Prism](plan-0.7.0-cluster-lod.md), [volumetric simulation](plan-0.7.0-fluids.md) and [geospatial scenes](plan-0.7.0-geospatial.md). Tracks G and P have not started.
 - **Not in the 0.7.0 plan:** several items deferred from 0.6.0. They are shadow-side culling for single-sided materials, trimming the instance fetch, the direct-to-canvas regression on Apple, and the character controller skipping mesh colliders.
 
 ## Housekeeping after the release
 
-- Done on 12 December (`a3f959da` to `b38fc17b`): raw result files left the tree, 619 files down to 83, with every report kept and the raw files reachable in history at `12ae0d53`. The two tests that read committed results have fixtures of their own. The index lists every report.
+- Done on 12 December (`1b941bc3` to `f34721f2`): raw result files left the tree, 619 files down to 83, with every report kept and the raw files reachable in history at `734cc9fe`. The two tests that read committed results have fixtures of their own. The index lists every report.
 - The A/A margin protocol exists in eight copies, launching and parsing pages in eight, and checkpoint and resume in five. One paired-lane runner would replace them.
 - Separate the 33 check fixtures in `examples/` from the 13 demos. See A7.
-- Done on 12 December (`b8d64a82`): 41 cited revisions that were not in this branch's history now name the equal change under its hash here, and the rest say that the revision is no longer in history.
+- Done on 12 December (`4627cd25`): 41 cited revisions that were not in this branch's history now name the equal change under its hash here, and the rest say that the revision is no longer in history.
