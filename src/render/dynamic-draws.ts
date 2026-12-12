@@ -758,7 +758,8 @@ export function markFieldsRange(set: DynamicSet, first: number, count: number): 
   const fl = set.fields;
   if (fl === null) return;
   const end = Math.min(set.count, first + count);
-  if (end <= first) return;
+  first = Math.max(0, first);
+  if (!(end > first) || !Number.isInteger(first) || !Number.isInteger(end)) return;
   if (fl.rangeEnd <= fl.rangeFirst) { fl.rangeFirst = first; fl.rangeEnd = end; }
   else { if (first < fl.rangeFirst) fl.rangeFirst = first; if (end > fl.rangeEnd) fl.rangeEnd = end; }
 }
@@ -929,7 +930,8 @@ export function markDirty(set: DynamicSet, h: number): void {
 /** Marks instances [first, first + count) as changed: for callers that move many at once. */
 export function markDirtyRange(set: DynamicSet, first: number, count: number): void {
   const end = Math.min(set.count, first + count);
-  if (end <= first) return;
+  first = Math.max(0, first);
+  if (!(end > first) || !Number.isInteger(first) || !Number.isInteger(end)) return;
   if (set.rangeEnd <= set.rangeFirst) { set.rangeFirst = first; set.rangeEnd = end; return; }
   if (first < set.rangeFirst) set.rangeFirst = first;
   if (end > set.rangeEnd) set.rangeEnd = end;
@@ -2018,7 +2020,8 @@ export function markStretchedRange(set: DynamicSet, first: number, count: number
   const st = set.st;
   if (st === null) return;
   const end = Math.min(set.count, first + count);
-  if (end <= first) return;
+  first = Math.max(0, first);
+  if (!(end > first) || !Number.isInteger(first) || !Number.isInteger(end)) return;
   if (st.rangeEnd <= st.rangeFirst) { st.rangeFirst = first; st.rangeEnd = end; }
   else { if (first < st.rangeFirst) st.rangeFirst = first; if (end > st.rangeEnd) st.rangeEnd = end; }
   const r = st.ratios, capable = st.capable, mirrored = st.mirrored;
