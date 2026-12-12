@@ -164,8 +164,6 @@ test('every table (each defineStruct in src) follows the WGSL alignment rules', 
  */
 const HAND_LAID: Record<string, string> = {
   'shaders/ambient.wgsl.ts:AmbientParams': 'ambient cube pass block (48 B), filled at literal offsets in ambient.ts',
-  'shaders/taa-velocity.wgsl.ts:VelocityParams': 'TAA camera velocity block (144 B); its GLSL copy below',
-  'shaders/gl/taa-velocity.glsl.ts:VelocityParams': 'the GLSL copy of VelocityParams',
   'shaders/taa-velocity-draw.wgsl.ts:VelocityView': 'TAA movers view on WebGPU (240 B); a different layout from MoversView',
   'shaders/gl/taa-movers.glsl.ts:MoversView': 'TAA movers view on WebGL 2 (256 B); a different layout from VelocityView',
   'shaders/shadow.wgsl.ts:ShadowView': 'shadow depth view (64 B, 80 B with a hook); also edit anchors in hooks.ts and material-shaders.ts',

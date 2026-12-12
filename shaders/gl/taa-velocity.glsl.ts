@@ -9,27 +9,20 @@
 // fragment's own row. Every value is WebGPU's (velocities y down, depth reverse-Z z / w, NDC y up), so the resolve and
 // the CPU twin (src/render/taa-math.ts) serve both backends. Drawn with OUTPUT_VERTEX_GLSL over the render rectangle.
 //
-// Inputs: the VelocityParams block (rect: width, height, this frame's jitter in NDC; this frame's unjittered inverse
-// view-projection; last frame's unjittered view-projection), sceneDepth (texelFetch .r). Output: RG velocity.
+// Inputs: the VelocityParams block (TAA_VELOCITY_PARAMS, the bytes WebGPU's uniform holds), sceneDepth (texelFetch
+// .r). Output: RG velocity.
 
-import { TAA_INVALID_VELOCITY } from '../../src/render/taa-math.ts';
+import { TAA_INVALID_VELOCITY, TAA_VELOCITY_PARAMS } from '../../src/render/taa-math.ts';
+import { glslBlock } from '../../src/render/struct-layout.ts';
 import { GLSL_HEADER } from './common.glsl.ts';
 
 const float = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
-
-/** Floats of the VelocityParams block: rect, then two column-major matrices (std140: no padding). */
-export const TAA_VELOCITY_FLOATS = 4 + 16 + 16;
 
 /** The samplers the velocity pass reads, by uniform name. */
 export const TAA_VELOCITY_GL_SAMPLERS = ['sceneDepth'] as const;
 
 export const TAA_VELOCITY_FRAGMENT_GLSL: string = `${GLSL_HEADER}
-layout(std140) uniform VelocityParams {
-  vec4 rect;
-  mat4 invViewProj;
-  mat4 prevViewProj;
-} vel;
-uniform highp sampler2D sceneDepth;
+${glslBlock(TAA_VELOCITY_PARAMS, 'vel')}uniform highp sampler2D sceneDepth;
 layout(location = 0) out vec4 fragColor;
 
 void main() {

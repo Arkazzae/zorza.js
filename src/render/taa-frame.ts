@@ -32,14 +32,12 @@ import type { Renderer, RenderScene } from './renderer.ts';
 import type { Stats } from './stats.ts';
 import type { RenderTargets } from './targets.ts';
 import { encodeTaaPass, initTaaPass, releaseTaaPass, resizeTaaPass, type TaaPass } from './taa.ts';
-import { taaBeginFrame, taaEndFrame } from './taa-math.ts';
+import { TAA_VELOCITY_PARAMS, taaBeginFrame, taaEndFrame, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT } from './taa-math.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
 
 const FRAGMENT = 2;
 /** Velocity: pixels of the scene target, current minus previous, y down (taa-math.ts). */
 export const TAA_VELOCITY_FORMAT: GPUTextureFormat = 'rg16float';
-/** Floats of the velocity uniform: rect, inverse view-projection, previous view-projection. */
-const VELOCITY_FLOATS = 4 + 16 + 16;
 
 export interface TaaFrame {
   readonly device: GPUDevice;
@@ -128,8 +126,8 @@ export async function createTaaFrame(cache: PipelineCache, mem: GpuMemory, alpha
   ]);
   const tf: TaaFrame = {
     device, mem, settings: null, pass, velocityPipeline, velocityLayout, copyLayout, copyModule: module, cache, copyPipelines: new Map(), copyLoading: new Set(),
-    velocityParams: createBuffer(device, mem, 'taa velocity params', VELOCITY_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
-    velocityData: new Float32Array(VELOCITY_FLOATS),
+    velocityParams: createBuffer(device, mem, 'taa velocity params', TAA_VELOCITY_PARAMS.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
+    velocityData: new Float32Array(TAA_VELOCITY_PARAMS.size >> 2),
     velocity: null, velocityView: null, velocityDesc: null, velocityGroup: null, velocityDepth: null,
     copyGroups: [null, null], copyFrom: [null, null], copyDesc: null, copyTarget: null,
     width: 0, height: 0, frames: 0, reset: true, scene: null, camera: null, ortho: false, renderWidth: 0, renderHeight: 0,
@@ -537,9 +535,9 @@ export function beginTaaFrame(
   st.historyFrames = tf.frames; st.jitterX = tf.jitterX; st.jitterY = tf.jitterY;
   // The velocity pass: the rectangle, the jitter in NDC, this frame's unjittered inverse and last frame's view-projection.
   const d = tf.velocityData;
-  d[0] = rw; d[1] = rh; d[2] = jx; d[3] = jy;
-  d.set(tf.scratch, 4);
-  d.set(tf.prevViewProj, 20);
+  d[VEL_RECT] = rw; d[VEL_RECT + 1] = rh; d[VEL_RECT + 2] = jx; d[VEL_RECT + 3] = jy;
+  d.set(tf.scratch, VEL_INV_VIEW_PROJ);
+  d.set(tf.prevViewProj, VEL_PREV_VIEW_PROJ);
   // The movers' pass: where the frame drew (jittered), and where each instance is and was (unjittered); last frame's
   // transforms and joints copied before this frame's upload, which comes after this in the frame.
   const m = tf.movers;

@@ -25,7 +25,22 @@
 // jitter is not in them.
 
 import * as mat4 from '../core/math/mat4.ts';
-import { defineStruct } from './struct-layout.ts';
+import { defineStruct, f32Index } from './struct-layout.ts';
+
+/**
+ * The camera velocity pass's uniform (shaders/taa-velocity.wgsl.ts, shaders/gl/taa-velocity.glsl.ts), written by
+ * src/render/taa-frame.ts and src/render/gl/taa.ts.
+ */
+export const TAA_VELOCITY_PARAMS = defineStruct('VelocityParams', [
+  // Render rectangle (width, height), this frame's jitter in NDC (x, y).
+  ['rect', 'vec4f'],
+  // This frame's unjittered inverse view-projection, then last frame's unjittered view-projection.
+  ['invViewProj', 'mat4x4f'],
+  ['prevViewProj', 'mat4x4f'],
+]);
+export const VEL_RECT = f32Index(TAA_VELOCITY_PARAMS, 'rect');
+export const VEL_INV_VIEW_PROJ = f32Index(TAA_VELOCITY_PARAMS, 'invViewProj');
+export const VEL_PREV_VIEW_PROJ = f32Index(TAA_VELOCITY_PARAMS, 'prevViewProj');
 
 /** The resolve's uniform (shaders/taa.wgsl.ts, shaders/gl/taa.glsl.ts), written by src/render/taa.ts. */
 export const TAA_PARAMS = defineStruct('TaaParams', [

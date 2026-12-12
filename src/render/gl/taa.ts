@@ -23,7 +23,7 @@ import { dropProgram, finishProgram, programsSettled, startProgram, type Started
 import { createGlBuffer, createGlTexture, release, type GlBuffer, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { TAA_FRAGMENT_GLSL, TAA_GL_SAMPLERS } from '../../../shaders/gl/taa.glsl.ts';
-import { TAA_VELOCITY_FLOATS, TAA_VELOCITY_FRAGMENT_GLSL, TAA_VELOCITY_GL_SAMPLERS } from '../../../shaders/gl/taa-velocity.glsl.ts';
+import { TAA_VELOCITY_FRAGMENT_GLSL, TAA_VELOCITY_GL_SAMPLERS } from '../../../shaders/gl/taa-velocity.glsl.ts';
 import {
   MOVER_MORPH, MOVER_SKINNED, MOVER_STRETCH, TAA_MOVERS_FLOATS, TAA_MOVERS_FRAGMENT_GLSL, TAA_MOVERS_HOOK_ANCHOR, TAA_MOVERS_MAIN_ANCHOR,
   taaMoversVertexGlsl, UNIT_PREV_BLOCKS, UNIT_PREV_JOINTS, UNIT_PREV_TRANSFORMS,
@@ -41,7 +41,9 @@ import type { Camera } from '../../scene/camera.ts';
 import { F_COUNTS, F_INV_VIEW_PROJ, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW_PROJ } from '../frame-uniforms.ts';
 import type { PostSettings } from '../post-settings.ts';
 import type { Stats } from '../stats.ts';
-import { TAA_PARAMS, taaBeginFrame, taaEndFrame, type TaaClock } from '../taa-math.ts';
+import {
+  TAA_PARAMS, TAA_VELOCITY_PARAMS, taaBeginFrame, taaEndFrame, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, type TaaClock,
+} from '../taa-math.ts';
 
 /** What encode reads of the renderer's scene targets (gl/renderer.ts Targets). */
 export interface GlSceneTargets {
@@ -133,8 +135,8 @@ export async function createGlTaa(
       gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, block), GL_TAA_BINDING);
       return program;
     };
-    const velocityProgram = ready('VelocityParams', TAA_VELOCITY_GL_SAMPLERS);
-    const resolveProgram = ready('TaaParams', TAA_GL_SAMPLERS);
+    const velocityProgram = ready(TAA_VELOCITY_PARAMS.name, TAA_VELOCITY_GL_SAMPLERS);
+    const resolveProgram = ready(TAA_PARAMS.name, TAA_GL_SAMPLERS);
     const moverPrograms: (MoverProgram | null)[] = [null, null, null, null, null, null, null, null];
     for (const kind of [0, MOVER_SKINNED]) {
       const p = finishMover(gl, started.shift()!, kind, null);
@@ -150,7 +152,7 @@ export async function createGlTaa(
     gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    const velocityParams = createGlBuffer(owner, mem, 'taa velocity params', TAA_VELOCITY_FLOATS * 4, gl.UNIFORM_BUFFER);
+    const velocityParams = createGlBuffer(owner, mem, 'taa velocity params', TAA_VELOCITY_PARAMS.size, gl.UNIFORM_BUFFER);
     const resolveParams = createGlBuffer(owner, mem, 'taa params', TAA_PARAMS.size, gl.UNIFORM_BUFFER);
     const moversParams = createGlBuffer(owner, mem, 'taa movers view', TAA_MOVERS_FLOATS * 4, gl.UNIFORM_BUFFER);
     return buildGlTaa(owner, mem, settings, programs, velocityProgram, resolveProgram, moverPrograms, sampler, velocityParams, resolveParams, moversParams, report);
@@ -213,7 +215,7 @@ function buildGlTaa(
   report: (message: string) => void,
 ): GlTaa {
   const gl = owner.gl;
-  const velocityData = new Float32Array(TAA_VELOCITY_FLOATS), resolveData = new Float32Array(TAA_PARAMS.size >> 2);
+  const velocityData = new Float32Array(TAA_VELOCITY_PARAMS.size >> 2), resolveData = new Float32Array(TAA_PARAMS.size >> 2);
   const moversData = new Float32Array(TAA_MOVERS_FLOATS);
   // Last frame's transform, joint and morph block tables (copies taken before this frame's upload), where the transforms
   // copy's stretch region starts (-1: unknown), and the framebuffers the copy reads and writes through.
@@ -472,9 +474,9 @@ function buildGlTaa(
       st.historyFrames = taa.frames; st.jitterX = taa.jitterX; st.jitterY = taa.jitterY;
       // The velocity pass: the rectangle, the jitter in NDC, this frame's unjittered inverse and last frame's view-projection.
       const d = velocityData;
-      d[0] = rw; d[1] = rh; d[2] = 2 * taa.jitterX / rw; d[3] = -2 * taa.jitterY / rh;
-      d.set(taa.scratch, 4);
-      d.set(taa.prevViewProj, 20);
+      d[VEL_RECT] = rw; d[VEL_RECT + 1] = rh; d[VEL_RECT + 2] = 2 * taa.jitterX / rw; d[VEL_RECT + 3] = -2 * taa.jitterY / rh;
+      d.set(taa.scratch, VEL_INV_VIEW_PROJ);
+      d.set(taa.prevViewProj, VEL_PREV_VIEW_PROJ);
       // The movers: where the frame drew (jittered), where each instance is and was (unjittered); last frame's tables
       // copied now, before this frame's upload (the renderer calls this before prepareDynamic).
       const glScene = scene as GlRenderScene, m = moversData;

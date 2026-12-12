@@ -11,21 +11,14 @@
 // zero turned into one whole step (up to 3 of 255 in blue) for as long as it took the history to cross the step.
 
 import fullscreen from './fullscreen.wgsl.ts';
-import { TAA_INVALID_VELOCITY } from '../src/render/taa-math.ts';
+import { TAA_INVALID_VELOCITY, TAA_VELOCITY_PARAMS } from '../src/render/taa-math.ts';
 
 const float = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 
 export default /* wgsl */ `
 ${fullscreen}
 
-struct VelocityParams {
-  // Render rectangle (width, height), this frame's jitter in NDC (x, y).
-  rect: vec4f,
-  // This frame's unjittered inverse view-projection, then last frame's unjittered view-projection.
-  invViewProj: mat4x4f,
-  prevViewProj: mat4x4f,
-}
-@group(0) @binding(0) var<uniform> vel: VelocityParams;
+${TAA_VELOCITY_PARAMS.wgsl}@group(0) @binding(0) var<uniform> vel: VelocityParams;
 @group(0) @binding(1) var depthTex: texture_depth_2d;
 
 @fragment
