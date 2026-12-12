@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { ambientTexel, createAmbientState, updateAmbient, type Ambient } from '../../src/render/ambient.ts';
 import { AMBIENT_TEXEL_WGSL, FACE_BASIS } from '../../shaders/ambient.wgsl.ts';
 import { ENV_MIPS, IRRADIANCE_SIZE, studioIrradianceTexels } from '../../src/render/environment.ts';

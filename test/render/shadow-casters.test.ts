@@ -27,7 +27,7 @@ import { ALPHA_MASK, FEATURE_GLASS, type MaterialSet } from '../../src/render/ma
 import { LAYOUT_SKINNED, type MeshArena } from '../../src/render/meshes.ts';
 import { TIERS } from '../../src/render/quality.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
-import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene-contract/camera.ts';
 import { createAttachments } from '../../src/scene/attachments.ts';
 import { flushRemovals } from '../../src/scene/lifecycle.ts';
 import { keyClass } from '../../src/render/sort.ts';

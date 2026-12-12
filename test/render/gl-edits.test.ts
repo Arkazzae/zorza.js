@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Scene, type SceneContent } from '../../src/engine.ts';
-import type { MeshDesc, TextureDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc, TextureDesc } from '../../src/scene-contract/content-types.ts';
 import type { GlRenderScene } from '../../src/render/gl/scene.ts';
 import { GL_EDIT_FIELDS } from '../../src/render/gl/edit-gl.ts';
 import { WEBGPU_EDIT_FIELDS } from '../../src/render/edit-webgpu.ts';

@@ -13,7 +13,7 @@
 // under both projections, and places it halfway through its depth range, where zoom moves no geometry
 // across the near or far plane.
 
-import { lookAt, type Camera } from './camera.ts';
+import { lookAt, type Camera } from '../scene-contract/camera.ts';
 import { clamp } from '../core/math/scalar.ts';
 
 // Layout of Orbit.motion: three blocks of six channels (yaw, pitch, log distance, target x, y, z).

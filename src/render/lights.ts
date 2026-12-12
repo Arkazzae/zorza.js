@@ -18,7 +18,7 @@
 
 import { defineStruct, f32Index } from './struct-layout.ts';
 import { LIGHT_LAYERS } from './frame-uniforms.ts';
-import type { LightDesc } from './content-types.ts';
+import type { LightDesc } from '../scene-contract/content-types.ts';
 import { fail } from '../core/assert.ts';
 
 export const LightStruct = defineStruct('Light', [

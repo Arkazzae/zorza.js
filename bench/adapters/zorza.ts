@@ -14,7 +14,7 @@ import { bindSway, swayContent } from './zorza-sway.ts';
 import { A_VISIBLE, A_X, A_Y, anchorOffset, createEngine, lookAt, type Engine, type EngineOptions, type Scene as EngineScene, type Camera } from '../../src/engine.ts';
 import { createAnimWorld, createSkeleton, type AnimWorld, type Skeleton } from '../../src/anim/index.ts';
 import { TIERS, type QualityKnobs, type Tier } from '../../src/render/quality.ts';
-import type { MaterialDesc, MeshDesc, SceneContent, StaticInstanceDesc, TextureDesc, LightDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MeshDesc, SceneContent, StaticInstanceDesc, TextureDesc, LightDesc } from '../../src/scene-contract/content-types.ts';
 import { encodeVertices } from '../../src/render/vertex-layout.ts';
 import { fetchPackStream, placeModel } from '../../src/asset/pack-reader.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';

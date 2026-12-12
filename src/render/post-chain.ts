@@ -11,7 +11,7 @@ import type { PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createBuffer, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import type { GpuTimer } from '../gpu/timestamps.ts';
-import type { Camera } from '../scene/camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 import type { QualityKnobs } from './quality.ts';
 import { ensureSceneDepth, setRenderSize, type RenderTargets } from './targets.ts';
 import type { OutputInputs } from './output-pass.ts';

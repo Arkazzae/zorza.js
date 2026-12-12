@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { installFakeWebGpu } from '../render/fakes.ts';
 import { createEngine, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 
 function mesh(name: string): MeshDesc {
   return {

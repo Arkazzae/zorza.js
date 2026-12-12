@@ -38,7 +38,7 @@ process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
 
 /**
  * One permitted dependency of a module. `to` is a module (`src/render`, `shaders`, `src/*` for every
- * module of src/) or one file (`src/scene/camera.ts`). `from` limits it to some files of the
+ * module of src/) or one file (`src/scene-contract/camera.ts`). `from` limits it to some files of the
  * importing module; `typeOnly` permits `import type` only. `exception` marks an edge §3 does not
  * state (or states the other way), with the reason it is accepted; `back` marks one that runs
  * against the stated direction, so the table's own cycle check passes over it.
@@ -62,33 +62,20 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/core', why: '§3: core ← gpu' },
     { to: 'shaders/mipmap.wgsl.ts', why: 'the mip generator (load-time uploads) compiles its own shader; §3 places no shader below render', exception: true },
   ],
+  'src/scene-contract': [
+    { to: 'src/core', why: 'camera and view math and validation' },
+    { to: 'src/gpu/texture-levels.ts', typeOnly: true, why: 'scene texture descriptors can carry compressed levels' },
+  ],
   'src/render': [
     { to: 'src/core', why: '§3: core ← gpu ← render' },
     { to: 'src/gpu', why: '§3: gpu ← render' },
     { to: 'shaders', why: '§6: the renderer compiles the shaders' },
-    { to: 'src/scene/camera.ts', why: 'the renderer reads the camera record and updates it for the canvas aspect; §3 puts scene above render, camera.ts depends on core only', exception: true, back: true },
-    {
-      to: 'src/scene/views.ts', from: [
-        'src/render/backend.ts', 'src/render/dynamic-draws.ts', 'src/render/renderer.ts', 'src/render/static-plan.ts', 'src/render/edit-statics.ts', 'src/render/edit-checks.ts', 'src/render/views-webgpu.ts',
-        'src/render/view-targets.ts', 'src/render/view-plan.ts', 'src/render/gl/renderer.ts', 'src/render/gl/views-gl.ts',
-      ],
-      why: 'the renderer draws the camera views views.ts plans and filters draws by their visibility bits; §3 puts scene above render, views.ts depends on core only', exception: true, back: true,
-    },
-    {
-      to: 'src/scene/edit-plan.ts', from: ['src/render/backend.ts', 'src/render/edit-apply.ts', 'src/render/edit-webgpu.ts', 'src/render/edit-statics.ts', 'src/render/edit-updates.ts', 'src/render/edit-writes.ts', 'src/render/gl/edit-gl.ts', 'src/render/impostor-checks.ts', 'src/render/view-edits.ts'], typeOnly: true,
-      why: 'the backend seam takes the plans scene edits make (RFC 22); not named in §3', exception: true, back: true,
-    },
+    { to: 'src/scene-contract', why: 'camera, view, content and edit records shared with the scene layer' },
   ],
   'src/scene': [
     { to: 'src/core', why: '§3' },
-    { to: 'src/render/dynamic-draws.ts', why: '§3: attachments.ts and lifecycle.ts work on the renderer\'s dynamic set' },
-    { to: 'src/render/instance-layout.ts', from: ['src/scene/attachments.ts'], why: 'the transform layout of the slots the resolver writes; not named in §3', exception: true },
-    { to: 'src/render/meshes.ts', from: ['src/scene/lifecycle.ts'], typeOnly: true, why: 'the flush reads the mesh arena through its type; not named in §3', exception: true },
-    { to: 'src/render/instance-layout.ts', from: ['src/scene/edit-references.ts'], why: 'scene edits count the materials dynamic items hold, from their records; not named in §3', exception: true },
-    {
-      to: 'src/render/content-types.ts', from: ['src/scene/edit-plan.ts', 'src/scene/edit-ledger.ts', 'src/scene/edits.ts', 'src/scene/stream-edits.ts'], typeOnly: true,
-      why: 'scene edits (RFC 22) and the world streamer\'s scene target (RFC 24) stage and plan the scene\'s content descriptions; not named in §3', exception: true,
-    },
+    { to: 'src/scene-contract', why: 'camera, view, content and edit records shared with the renderer' },
+    { to: 'src/render/dynamic-draws.ts', why: '§3: attachments and lifecycle work on the renderer’s dynamic set' },
   ],
   'src/anim': [
     { to: 'src/core', why: '§3: anim depends on core only' },
@@ -99,11 +86,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/asset': [
     { to: 'src/core', why: '§3: asset depends on core only' },
     { to: 'src/gpu', why: '§3: plus gpu for uploads' },
-    {
-      to: 'src/render/content-types.ts', from: ['src/asset/pack-reader.ts', 'src/asset/mesh-builder.ts', 'src/asset/model.ts', 'src/asset/geometry.ts', 'src/asset/vertex-attributes.ts'],
-      typeOnly: true,
-      why: '§3: pack-reader.ts, mesh-builder.ts and model.ts return the renderer\'s content records (geometry.ts re-exports their types; vertex-attributes.ts extends MeshDesc until the renderer takes the field)',
-    },
+    { to: 'src/scene-contract/content-types.ts', typeOnly: true, why: 'asset builders and readers return shared content records' },
   ],
   'src/physics': [
     { to: 'src/core', why: '§12: the module depends on src/core/ only' },
@@ -123,14 +106,14 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/input': [
     { to: 'src/core', why: '§3: input depends on core only' },
     { to: 'src/gpu', why: '§3: plus gpu for uploads' },
-    { to: 'src/scene/camera.ts', from: ['src/input/picking.ts'], typeOnly: true, why: 'picking reads the camera through its type; not in §3', exception: true },
+    { to: 'src/scene-contract/camera.ts', from: ['src/input/picking.ts'], typeOnly: true, why: 'picking reads the camera through its type' },
   ],
   'src/fx': [
     { to: 'src/core', why: '§3: fx depends on core' },
     { to: 'src/gpu', why: '§3, §18: the particle buffers and pipelines are made through the GPU layer' },
     { to: 'src/render', why: '§3, §18: particles draw in the main pass with the renderer\'s bindings, targets and stats; render reaches them only through its structural hook (SceneEffects)' },
     { to: 'shaders', why: '§6, §18: the particle module and the tables generated with it' },
-    { to: 'src/scene/camera.ts', typeOnly: true, why: 'the particle prepare reads the camera through its type; not in §3', exception: true },
+    { to: 'src/scene-contract/camera.ts', typeOnly: true, why: 'particles read the camera through its type' },
   ],
   'src/ui': [
     { to: 'src/core', why: '§3: anchors.ts depends on core only and reads the scene through structural types' },

@@ -7,7 +7,7 @@ import { installFakeWebGpu } from '../render/fakes.ts';
 import { measureFrameAllocations } from '../support/frame-allocations.ts';
 import { createEngine, lookAt, type ParticleKindDesc } from '../../src/engine.ts';
 import type { ParticleSystem } from '../../src/fx/particles.ts';
-import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import type { RenderTargets } from '../../src/render/targets.ts';
 
 const gc = (globalThis as { gc?: () => void }).gc!;

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type SceneContent } from '../../src/engine.ts';
 import { createPrimitiveHit } from '../../src/index.ts';
-import { lookAt, updateCamera, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, updateCamera, type Camera } from '../../src/scene-contract/camera.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 

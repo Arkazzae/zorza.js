@@ -22,4 +22,4 @@ export {
   type BakedMeshInput, type BuildOptions, type ColorLike, type EulerOrder, type GeometryInput, type Model, type PartOptions, type Transform,
 } from './model.ts';
 export { buildMesh, buildMeshes, type MeshInput, type SubmeshInput } from './mesh-builder.ts';
-export type { MeshDesc, SubmeshDesc } from '../render/content-types.ts';
+export type { MeshDesc, SubmeshDesc } from '../scene-contract/content-types.ts';

@@ -54,7 +54,7 @@ import type {
   TextureDesc,
   TextureUsage,
   VertexAttributeDesc,
-} from '../render/content-types.ts';
+} from '../scene-contract/content-types.ts';
 
 export { PackError } from './pack-format.ts';
 

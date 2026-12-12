@@ -4,10 +4,10 @@
 // What depends on the device (a texture's size against the tier, a block format the device lacks) is the backend's
 // prepare to refuse.
 
-import { checkVisibilityBits } from '../scene/views.ts';
+import { checkVisibilityBits } from '../scene-contract/views.ts';
 import { fail } from '../core/assert.ts';
 import { resolveMaterial, resolveTexture } from './content-defaults.ts';
-import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from './content-types.ts';
+import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '../scene-contract/content-types.ts';
 import { validateMaterial } from './materials.ts';
 import { blockFormatFor, formatFor } from './texture-decode.ts';
 import { validateMesh } from './meshes.ts';

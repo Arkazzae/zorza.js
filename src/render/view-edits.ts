@@ -6,8 +6,8 @@
 // or release or replace a target. Both appliers run the check when they prepare an edit.
 
 import { fail } from '../core/assert.ts';
-import type { EditPlan } from '../scene/edit-plan.ts';
-import type { MaterialDesc, MeshDesc } from './content-types.ts';
+import type { EditPlan } from '../scene-contract/edit-plan.ts';
+import type { MaterialDesc, MeshDesc } from '../scene-contract/content-types.ts';
 
 /** Whether material `m` samples one of `targets` (content indices of view targets) in its base colour or emissive slot. */
 function samples(m: MaterialDesc | undefined, targets: ReadonlySet<number>): boolean {

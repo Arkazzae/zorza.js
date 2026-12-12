@@ -19,14 +19,14 @@
 // fails its queued edits the same way.
 
 import { EngineError, fail } from '../core/assert.ts';
-import type { MaterialDesc, MeshDesc, TextureDesc } from '../render/content-types.ts';
+import type { MaterialDesc, MeshDesc, TextureDesc } from '../scene-contract/content-types.ts';
 import {
   addMaterials, addMeshes, addStatics, addTextures, captureTextureWrite, checkGroup, checkWriteTarget, claim, cloneLedger, release,
   releaseGroup, removeStatics, replaceMesh, replaceTexture, SCENE_OWNER, updateMesh,
   type EditDescChecks, type EditKind, type EditLedger, type LedgerContext, type LiveCounts, type TextureRegion, type TextureSourceLayout,
 } from './edit-ledger.ts';
-import { meshAttributes } from './edit-plan.ts';
-import type { EditIndices, EditMeshUpdate, EditPlan, EditReplace, EditStaticDesc, EditTextureWrite } from './edit-plan.ts';
+import { meshAttributes } from '../scene-contract/edit-plan.ts';
+import type { EditIndices, EditMeshUpdate, EditPlan, EditReplace, EditStaticDesc, EditTextureWrite } from '../scene-contract/edit-plan.ts';
 
 /** How the renderer backend applies a plan to its scene (RenderBackend's prepareEdit, publishEdit, discardEdit). */
 export interface EditApplier<P = unknown> {

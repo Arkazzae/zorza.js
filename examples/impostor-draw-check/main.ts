@@ -23,7 +23,7 @@ import { sphere } from '../../src/asset/primitives.ts';
 import { impostorTileBasis, impostorTileDirection, selectImpostorTiles } from '../../src/core/math/impostor-grid.ts';
 import { createEngine, type Engine, type SceneContent } from '../../src/engine.ts';
 import { createLodPolicy, projectedHeight, selectLevel, LOD_UNSET } from '../../src/scene/lod.ts';
-import { createCamera, lookAt } from '../../src/scene/camera.ts';
+import { createCamera, lookAt } from '../../src/scene-contract/camera.ts';
 import { check as harnessCheck, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 
 /** Every check's measurements also go to __zorza.stats.measured, passing or not (the tolerances are stated from them). */

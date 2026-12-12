@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { EngineError } from '../../src/core/assert.ts';
 import { blockBytes, createMemory, mipCount, type BlockFormat, type CompressedLevels } from '../../src/gpu/resources.ts';
 import type { MipGenerator } from '../../src/gpu/mipmaps.ts';
-import type { MaterialDesc, MeshDesc, SceneContent, TextureDesc, TextureImage, TexturePixels, TextureUsage } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MeshDesc, SceneContent, TextureDesc, TextureImage, TexturePixels, TextureUsage } from '../../src/scene-contract/content-types.ts';
 import type { ResolvedTexture } from '../../src/render/content-defaults.ts';
 import { uploadTextures } from '../../src/render/texture-upload.ts';
 import { fitSize, texelBytes, textureSourceKind } from '../../src/render/texture-sources.ts';

@@ -24,10 +24,10 @@
 
 import { fail } from '../../core/assert.ts';
 import { adoptScope, createGlBuffer, createMemory, release, releaseScope, type GlBuffer, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
-import type { EditPlan } from '../../scene/edit-plan.ts';
+import type { EditPlan } from '../../scene-contract/edit-plan.ts';
 import type { ArenaFree } from '../arena-pages.ts';
 import { resolveMaterial, resolveTexture, type ResolvedContent, type ResolvedMaterial, type ResolvedStatic, type ResolvedTexture } from '../content-defaults.ts';
-import type { MeshDesc } from '../content-types.ts';
+import type { MeshDesc } from '../../scene-contract/content-types.ts';
 import { despawnDynamic, forgetMesh, refreshMeshRecords, spawnStatics } from '../dynamic-draws.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } from '../edit-apply.ts';
 import { freeArenaMesh, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';

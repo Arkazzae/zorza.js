@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { MESH_FLOATS } from '../../src/render/meshes.ts';
 import { liveSlot } from '../../src/render/dynamic-draws.ts';
 import { INSTANCE_FLOATS, I_POS_SCALE, I_TINT } from '../../src/render/instance-layout.ts';

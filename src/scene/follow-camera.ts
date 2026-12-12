@@ -8,7 +8,7 @@
 // Allocation-free after creation.
 
 import { fail } from '../core/assert.ts';
-import type { Camera } from './camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 
 /**
  * Shortens the camera's arm to the first obstruction. `arm` holds the anchor x, y, z, the unit direction from the

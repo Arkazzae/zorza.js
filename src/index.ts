@@ -16,7 +16,7 @@
 export * from './engine.ts';
 export { EngineError } from './core/assert.ts';
 export { parseRgbe, type RgbeImage } from './asset/rgbe.ts';
-export type { MaterialGlass, MaterialImpostor, MaterialSpecular, SecondaryUvSlot } from './render/content-types.ts';
+export type { MaterialGlass, MaterialImpostor, MaterialSpecular, SecondaryUvSlot } from './scene-contract/content-types.ts';
 export {
   Pack, PackError, fetchPackStream, openPack, openPackStream, packLevel, placeModel,
   type ClipData, type ClipTarget, type OpenPackOptions, type PackContent, type PackContentOptions, type PackedVolumeDensity, type PackLevel, type PackLines, type PackPlacement, type ReducedClipData,
@@ -39,7 +39,7 @@ export type { ScreenHookDesc } from './render/screen-hooks.ts';
 export type { InstanceFieldDesc, InstanceFieldsDesc } from './render/instance-fields.ts';
 export { nodeWorldPose, type NodePlacementSource, type NodePoseSource } from './scene/model-nodes.ts';
 export type { CommitOptions, EditAddOptions, EditReport, EditState, SceneEdit } from './scene/edits.ts';
-export type { EditIndices, EditStaticDesc } from './scene/edit-plan.ts';
+export type { EditIndices, EditStaticDesc } from './scene-contract/edit-plan.ts';
 export {
   createWorldStreamer, distancePolicy, heightPolicy, type HeightThresholds, type StreamOptions, type StreamPolicy, type StreamRegionDesc,
   type StreamRegionView, type StreamSource, type StreamStats, type StreamTarget, type WorldStreamer,

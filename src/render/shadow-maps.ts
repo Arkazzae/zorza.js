@@ -45,7 +45,7 @@
 import { HookShadowViewStruct } from './lighting-layout.ts';
 import { createBuffer, replaceBuffer, textureBytes, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
-import type { Camera } from '../scene/camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 import type { DrawResources, HookDrawStreams } from './draw-list.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';
 import type { DynamicSet, WebGpuDynamicStores } from './dynamic-draws.ts';

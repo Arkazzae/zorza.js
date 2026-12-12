@@ -13,7 +13,7 @@ import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
 import { resolveMaterial, type ResolvedTexture } from '../../src/render/content-defaults.ts';
-import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { createForwardPipelines, ensureForwardVariants, materialLayoutFor, pipelineVariant } from '../../src/render/forward-pipelines.ts';
 import { BASE_VARIANTS, featureIndex, variantWord } from '../../src/render/forward-variants.ts';
 import { MATERIAL_FLOATS, MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT } from '../../src/render/material-layout.ts';

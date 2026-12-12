@@ -5,7 +5,7 @@ import { fail } from './core/assert.ts';
 import { readTransformRotation, type InstanceTransform } from './scene/instance-transform.ts';
 import type { RenderScene } from './render/renderer.ts';
 import { arenaMesh, checkLightCulling, materialSlot, type RenderBackend, type SceneCore } from './render/backend.ts';
-import { ALL_VISIBILITY } from './scene/views.ts';
+import { ALL_VISIBILITY } from './scene-contract/views.ts';
 import { freeJoints, markJoints } from './render/joints.ts';
 import type { ParticleSystemCore } from './fx/particle-system.ts';
 import {

@@ -11,7 +11,7 @@
 import { fail } from '../core/assert.ts';
 import { refreshMipRegion } from '../gpu/mipmaps.ts';
 import { mipRegions } from '../gpu/mip-regions.ts';
-import type { EditPlan } from '../scene/edit-plan.ts';
+import type { EditPlan } from '../scene-contract/edit-plan.ts';
 import type { ResolvedTexture } from './content-defaults.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 

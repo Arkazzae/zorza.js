@@ -6,9 +6,9 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
 import { createHit, raycastSpheres, rayFromCss } from '../../src/input/picking.ts';
-import { createCamera, lookAt, updateCamera } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import { planViews } from '../../src/render/view-plan.ts';
-import { admits, ALL_VISIBILITY, CANVAS, DEFAULT_VISIBILITY, toOutputPixels, viewAt, type ViewDesc } from '../../src/scene/views.ts';
+import { admits, ALL_VISIBILITY, CANVAS, DEFAULT_VISIBILITY, toOutputPixels, viewAt, type ViewDesc } from '../../src/scene-contract/views.ts';
 
 const CANVAS_SIZE = { width: 1280, height: 720 };
 const MAP = { width: 512, height: 512 };

@@ -6,7 +6,7 @@ import type { CameraView, Scene, ViewList } from './engine.ts';
 import type { FrameTime, RenderBackend, ViewListCore } from './render/backend.ts';
 import { resolveAttachments } from './scene/attachments.ts';
 import { flushRemovals } from './scene/lifecycle.ts';
-import { ALL_VISIBILITY, CANVAS } from './scene/views.ts';
+import { ALL_VISIBILITY, CANVAS } from './scene-contract/views.ts';
 
 export interface EngineViews {
   prepareViews(scene: Scene, views: readonly CameraView[]): Promise<ViewList>;

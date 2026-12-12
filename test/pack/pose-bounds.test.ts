@@ -13,7 +13,7 @@ import { createSkeleton } from '../../src/anim/skeleton.ts';
 import { computeModel, writeSkin } from '../../src/anim/skinning.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { D_INSTANCE_COUNT } from '../../src/render/draw-list.ts';
 import { createDynamicSet, markDirty, prepareDynamic, spawnDynamic } from '../../src/render/dynamic-draws.ts';
 import { FRAME_FLOATS } from '../../src/render/frame-uniforms.ts';
@@ -27,7 +27,7 @@ import { bindShadowScene, createShadowSystem, prepareShadows } from '../../src/r
 import type { ShadowPipelines } from '../../src/render/shadow-pipelines.ts';
 import type { StaticWorld } from '../../src/render/static-world.ts';
 import { decodeVertices } from '../../src/render/vertex-layout.ts';
-import { createCamera, lookAt, updateCamera } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import { buildPack } from '../../tools/pack/build.ts';
 import type { BuildOptions, PackResult } from '../../tools/pack/build.ts';
 import { parseGlb, readNodes } from '../../tools/pack/glb.ts';

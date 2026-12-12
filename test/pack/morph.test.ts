@@ -8,7 +8,7 @@ import {
 } from '../../src/asset/pack-format.ts';
 import type { PackToc, TocMesh } from '../../src/asset/pack-format.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { buildPack } from '../../tools/pack/build.ts';
 import { GltfBuilder, mulberry32, randomUnit } from './fixtures.ts';
 

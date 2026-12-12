@@ -9,7 +9,7 @@ import forwardWgsl, {
   MODULE_MORPH, MODULE_PLACED, MODULE_SPECULAR, MODULE_STRETCH, loadImpostorText,
 } from '../../shaders/forward.wgsl.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
-import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import {
   FRAME_ENV_GGX, FRAME_ENV_LEGACY, FRAME_NO_CLUSTERS, FRAME_NO_LIGHTMAPS, FRAME_NO_SHADOWS, FRAME_TYPICAL, frameSetName, frameSpecializedWgsl,
   sceneFrameSet,

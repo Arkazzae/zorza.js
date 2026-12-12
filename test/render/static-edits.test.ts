@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import type { ResolvedStatic } from '../../src/render/content-defaults.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { editStaticChunks, planChunk, staticChunksOfBuild, type StaticChunks } from '../../src/render/static-edits.ts';
 import { planStatics, staticCell, type StaticPlan } from '../../src/render/static-world.ts';
 

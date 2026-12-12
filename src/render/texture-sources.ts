@@ -4,7 +4,7 @@
 
 import { fail } from '../core/assert.ts';
 import { checkCompressedLevels, type CompressedLevels } from '../gpu/texture-levels.ts';
-import type { TextureDesc, TexturePixels } from './content-types.ts';
+import type { TextureDesc, TexturePixels } from '../scene-contract/content-types.ts';
 
 /**
  * How a texture reaches the GPU. 'pixels' (ImageData or TexturePixels): writeTexture, byte for byte. 'canvas':

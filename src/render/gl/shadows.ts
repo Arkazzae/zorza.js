@@ -17,7 +17,7 @@
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import { COUNT_NONE, createGlTexture, record as own, type GlBuffer, type GlTexture, type GlTextureCounter, type GpuMemory } from '../../gpu/resources.ts';
-import type { Camera } from '../../scene/camera.ts';
+import type { Camera } from '../../scene-contract/camera.ts';
 import type { DynamicSet } from '../dynamic-draws.ts';
 import type { LightList } from '../lights.ts';
 import type { MeshArena } from '../meshes.ts';

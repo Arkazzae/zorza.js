@@ -14,7 +14,7 @@
 // variant N more times and its cost rises above the noise.
 
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { builder, finish, plane, quad } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille, ormRamp, rivetNormal, runes, uvGrid } from './texture-gen.ts';

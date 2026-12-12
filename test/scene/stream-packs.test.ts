@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openPack, packLevel, type Pack } from '../../src/asset/pack-reader.ts';
-import type { EditPlan } from '../../src/scene/edit-plan.ts';
+import type { EditPlan } from '../../src/scene-contract/edit-plan.ts';
 import { countReferences, ledgerFromContent } from '../../src/scene/edit-ledger.ts';
 import { createEditQueue, createSceneEditor, publishEdits, type EditApplier } from '../../src/scene/edits.ts';
 import { createEditStreamTarget, type StreamLevelContent } from '../../src/scene/stream-edits.ts';

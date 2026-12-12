@@ -10,14 +10,14 @@
 // shadow system when a cell is new, frees what the chunk had before, and marks every shadow view's static depth for
 // redrawing. Untouched chunks keep their bundles and buffers.
 
-import { DEFAULT_VISIBILITY } from '../scene/views.ts';
+import { DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
 import type { EditSlicer } from './edit-slice.ts';
 import { fail } from '../core/assert.ts';
 import { release, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
-import type { EditPlan } from '../scene/edit-plan.ts';
+import type { EditPlan } from '../scene-contract/edit-plan.ts';
 import type { ArenaRange } from './arena-pages.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
-import type { MeshDesc } from './content-types.ts';
+import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { prepareBundleBatches } from './forward-pass.ts';
 import { FEATURE_GLASS, FEATURE_VOLUME_FADE, type MaterialSet } from './materials.ts';
 import { hookMeshProblem } from './hook-streams.ts';

@@ -23,7 +23,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { octDecodeSnorm16 } from '../../src/asset/pack-format.ts';
-import type { MeshDesc, VertexLayoutName } from '../../src/render/content-types.ts';
+import type { MeshDesc, VertexLayoutName } from '../../src/scene-contract/content-types.ts';
 import { encodeVertices } from '../../src/render/vertex-layout.ts';
 import * as g from '../../examples/shared/mesh-gen.ts';
 import { proceduralCharacter } from '../../examples/shared/procedural-character.ts';

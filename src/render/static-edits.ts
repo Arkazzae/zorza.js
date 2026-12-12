@@ -11,7 +11,7 @@
 
 import { EngineError } from '../core/assert.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
-import type { MeshDesc } from './content-types.ts';
+import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { planStatics, staticCell, type StaticPlan } from './static-world.ts';
 
 export interface StaticChunks {

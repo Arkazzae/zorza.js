@@ -9,7 +9,7 @@ import { UNORM16_MAX, octDecodeSnorm16 } from '../../src/asset/pack-format.ts';
 import {
   emptyErrors, fixNormals, generateTangents, packInfluences, quantRangesOf, quantizeStreams, type VertexStreams,
 } from '../../src/asset/vertex-streams.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { decodeVertices } from '../../src/render/vertex-layout.ts';
 import { mulberry32 } from '../pack/fixtures.ts';
 

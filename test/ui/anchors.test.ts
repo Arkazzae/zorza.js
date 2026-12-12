@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createCamera, lookAt, updateCamera } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import {
   addInstanceAnchor, addWorldAnchor, anchorOffset, applyAnchorElements, bindAnchorElement, createAnchorElements, createAnchors,
   isAnchorAlive, projectAnchors, removeAnchor, setAnchorPosition, ANCHOR_FIELDS, A_DEPTH, A_VISIBLE, A_X, A_Y, type AnchorInstances,

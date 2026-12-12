@@ -1,6 +1,6 @@
 import { fail } from '../core/assert.ts';
 import * as mat4 from '../core/math/mat4.ts';
-import type { Camera } from '../scene/camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 import type { VolumeDensityRegion, VolumeGridSize } from './volume-density.ts';
 
 export interface VolumeMedium {

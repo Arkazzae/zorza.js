@@ -16,7 +16,7 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { installFakeWebGpu, type FakeResource, type FakeWebGpu } from './fakes.ts';
 import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
-import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { ENVIRONMENT_BRDF_SIZE } from '../../src/render/brdf.ts';
 import { createBuffer, createMemory, release, releaseScope, replaceBuffer } from '../../src/gpu/resources.ts';
 import { createTexture } from '../../src/gpu/resources-webgpu.ts';

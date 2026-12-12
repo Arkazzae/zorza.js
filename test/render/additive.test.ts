@@ -20,7 +20,7 @@ import {
 } from '../../shaders/shadow.wgsl.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
-import type { LightDesc, MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import type { LightDesc, MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { D_PIPELINE, DRAW_FIELDS } from '../../src/render/draw-list.ts';
 import { fogFactor } from '../../src/render/fog.ts';
 import {

@@ -4,7 +4,7 @@
 import { EngineError, fail } from '../core/assert.ts';
 import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
 import { allocateRange, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
-import type { MeshDesc } from './content-types.ts';
+import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { INDEX_U32, type GeometryTable, type MeshArena } from './meshes.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import { strideOf } from './vertex-layout.ts';

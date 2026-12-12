@@ -2,7 +2,7 @@ import { volumeCompositeWgsl, volumeMarchWgsl } from '../../shaders/volume.wgsl.
 import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
 import { createBuffer, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
-import type { Camera } from '../scene/camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 import { VOLUME_GLASS_GROUP, VOLUME_FADE_GROUP, layoutEntries } from './bindings.ts';
 import type { ResolvedMaterial } from './content-defaults.ts';
 import { FRAME_VOLUME_FADE, FRAME_VOLUME_GLASS } from './forward-frame.ts';

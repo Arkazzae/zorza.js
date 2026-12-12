@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkFrameAllocations } from '../support/frame-allocations.ts';
 import { applyOrbit, attachOrbit, createOrbit, focusOrbit, stopOrbit, updateOrbit, type Orbit } from '../../src/scene/orbit.ts';
-import { createCamera, updateCamera } from '../../src/scene/camera.ts';
+import { createCamera, updateCamera } from '../../src/scene-contract/camera.ts';
 import { clamp } from '../../src/core/math/scalar.ts';
 
 // --- A fake element: listeners, pointer capture, size and style, and plain-object events --------------

@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
 import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneContent, type Tier } from '../../src/engine.ts';
-import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { FEATURE_DISPERSION, materialFeatures } from '../../src/render/materials.ts';
 import { createSplitRequest, initForwardPass, prepareSplit } from '../../src/render/forward-pass.ts';
 import { allocatedSize, createTargets } from '../../src/render/targets.ts';

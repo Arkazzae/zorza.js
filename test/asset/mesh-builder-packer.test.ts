@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildMesh, type MeshInput } from '../../src/asset/mesh-builder.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { buildPack } from '../../tools/pack/build.ts';
 import { GltfBuilder, fakePng, mulberry32 } from '../pack/fixtures.ts';
 

@@ -6,7 +6,7 @@
 
 import { fail } from '../core/assert.ts';
 import { blockBytes } from '../gpu/texture-levels.ts';
-import type { EditPlan } from '../scene/edit-plan.ts';
+import type { EditPlan } from '../scene-contract/edit-plan.ts';
 import { resolveTexture, type ResolvedTexture } from './content-defaults.ts';
 import { texelSize } from './texture-sources.ts';
 

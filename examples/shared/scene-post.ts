@@ -8,7 +8,7 @@
 //   - a pillar close to the camera and a far wall: depth-of-field near and far fields.
 // Bloom is on by default here (PostSettings.bloom 0.04); every effect has a viewer URL switch.
 
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { srgbToLinear } from '../../src/core/math/color.ts';
 import { box, builder, cylinder, finish, plane, quad, sphere } from './mesh-gen.ts';

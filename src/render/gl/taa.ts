@@ -39,7 +39,7 @@ import { FEATURE_STRETCH } from '../materials.ts';
 import type { GlPrograms } from './programs.ts';
 import type { GlRenderScene } from './scene.ts';
 import { bindVao, pointVao } from './vertex.ts';
-import type { Camera } from '../../scene/camera.ts';
+import type { Camera } from '../../scene-contract/camera.ts';
 import { F_COUNTS, F_INV_VIEW_PROJ, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW_PROJ } from '../frame-uniforms.ts';
 import type { PostSettings } from '../post-settings.ts';
 import type { Stats } from '../stats.ts';

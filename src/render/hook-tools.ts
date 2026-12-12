@@ -7,7 +7,7 @@
 // imports any of it.
 
 import { EngineError } from '../core/assert.ts';
-import type { MaterialDesc } from './content-types.ts';
+import type { MaterialDesc } from '../scene-contract/content-types.ts';
 
 /** The modules hookTools() gives, once loaded. */
 export interface HookTools {

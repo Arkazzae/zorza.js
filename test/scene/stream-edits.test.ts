@@ -3,10 +3,10 @@
 // engine would. Every frame each region that draws a level has exactly that level's statics in the published scene.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { MaterialDesc, MeshDesc, TextureDesc } from '../../src/render/content-types.ts';
-import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene/camera.ts';
+import type { MaterialDesc, MeshDesc, TextureDesc } from '../../src/scene-contract/content-types.ts';
+import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene-contract/camera.ts';
 import { countReferences, ledgerFromContent } from '../../src/scene/edit-ledger.ts';
-import type { EditPlan } from '../../src/scene/edit-plan.ts';
+import type { EditPlan } from '../../src/scene-contract/edit-plan.ts';
 import { createEditQueue, createSceneEditor, publishEdits, type EditApplier } from '../../src/scene/edits.ts';
 import { createEditStreamTarget, type EditStreamTarget, type StreamLevelContent } from '../../src/scene/stream-edits.ts';
 import { createWorldStreamer, distancePolicy, heightPolicy, type StreamPolicy, type StreamRegionDesc, type WorldStreamer } from '../../src/scene/streaming.ts';

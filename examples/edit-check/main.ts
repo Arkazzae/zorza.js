@@ -24,8 +24,8 @@
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, impostorQuad, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
-import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '../../src/render/content-types.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '../../src/scene-contract/content-types.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
 import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 

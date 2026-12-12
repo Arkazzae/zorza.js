@@ -13,7 +13,7 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { resolveMaterial } from '../../src/render/content-defaults.ts';
-import type { MaterialDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
 import {
   checkHookDesc, createHookRegistry, engineModuleNames, hookDepthWgsl, hookEnvironment, hookForwardWgsl, registerHooks, type HookDef, type HookDesc,
 } from '../../src/render/hooks.ts';

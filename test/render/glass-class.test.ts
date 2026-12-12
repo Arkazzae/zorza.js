@@ -24,7 +24,7 @@ import {
   blendKey, CLASS_NO_CAST, CODE_GLASS, createKeySorter, GLASS_KEY, itemKey, keyClass, NO_CAST_KEY, sortKeys, stateKey,
 } from '../../src/render/sort.ts';
 import { planStatics, staticReadsTargets } from '../../src/render/static-world.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import type { ResolvedStatic } from '../../src/render/content-defaults.ts';
 import { createAttachments } from '../../src/scene/attachments.ts';
 import { flushRemovals } from '../../src/scene/lifecycle.ts';

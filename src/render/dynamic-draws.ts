@@ -100,12 +100,15 @@ import {
 } from './instance-layout.ts';
 import { ALPHA_BLEND, ALPHA_MASK, FEATURE_GLASS, FEATURE_LOW, FEATURE_MIRROR, checkMaterialOverride, overrideFits, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, MI_UV0, type GeometryTable, type MeshArena } from './meshes.ts';
+// Scene lifecycle and attachment code access these parts of the dynamic-set layout through this module.
+export { INSTANCE_FLOATS, I_MATERIAL, STRETCH_FLOATS, TRANSFORM_FLOATS } from './instance-layout.ts';
+export type { MeshArena } from './meshes.ts';
 import { writeGivenFields, type InstanceFieldLayout } from './instance-fields.ts';
 import type { DynamicMorph, MorphBlockStore, MorphMeshes, MorphTables, WebGpuMorphStore } from './morph.ts';
 // morph.ts's functions: a set has blocks (set.morph) only in a scene that loaded it.
 import { morph } from './morph-load.ts';
 import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
-import { ALL_VISIBILITY, checkVisibilityBits, DEFAULT_VISIBILITY } from '../scene/views.ts';
+import { ALL_VISIBILITY, checkVisibilityBits, DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
 import { staticAxes, staticUniform, type MergedStatic } from './static-merge.ts';
 import {
   blendKey, CLASS_NO_CAST, createKeySorter, GLASS_KEY, itemKey, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, NO_CAST_KEY, sortKeys, stateKey,

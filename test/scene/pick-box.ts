@@ -1,7 +1,7 @@
 // The box mesh of the picking tests (mesh-picking.test.ts, its allocation probe, and the engine test).
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 
 /**
  * A 2 m box centred on the origin. Submesh 0 holds the four sides and the bottom, submesh 1 the top face (y = 1),

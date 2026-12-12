@@ -9,10 +9,10 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import { blockBytes } from '../../src/gpu/texture-levels.ts';
 import type { SceneCore } from '../../src/render/backend.ts';
-import type { TextureDesc } from '../../src/render/content-types.ts';
+import type { TextureDesc } from '../../src/scene-contract/content-types.ts';
 import { checkApplied } from '../../src/render/edit-apply.ts';
 import { WEBGPU_EDIT_FIELDS } from '../../src/render/edit-webgpu.ts';
-import type { EditPlan } from '../../src/scene/edit-plan.ts';
+import type { EditPlan } from '../../src/scene-contract/edit-plan.ts';
 
 /** A plan with nothing in it. */
 const emptyPlan = (): EditPlan => ({

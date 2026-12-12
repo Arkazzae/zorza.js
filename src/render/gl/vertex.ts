@@ -6,7 +6,7 @@
 // baseVertex × stride (pointAttributes); rows of one mesh share it, so a list of one mesh's draws sets them once.
 
 import { fail } from '../../core/assert.ts';
-import type { VertexLayoutName } from '../content-types.ts';
+import type { VertexLayoutName } from '../../scene-contract/content-types.ts';
 import { SECONDARY_UV_STRIDE, vertexBufferLayout } from '../vertex-layout.ts';
 import { SECONDARY_UV_LOCATION } from '../../../shaders/gl/forward.glsl.ts';
 import type { GlRenderScene } from './scene.ts';

@@ -8,7 +8,7 @@
 // identity joint rotations, so bind space equals model space.
 
 import type { ClipData, SkeletonData } from '../../src/asset/pack-reader.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { beginSubmesh, builder, finish, grid, type MeshBuilder } from './mesh-gen.ts';
 
 type V3 = [number, number, number];

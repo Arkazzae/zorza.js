@@ -21,7 +21,7 @@
 // Pure: no GPU access, so it is tested in Node.
 
 import { bakeFrame, linearTRS } from '../core/math/bake-frame.ts';
-import type { MeshDesc } from './content-types.ts';
+import type { MeshDesc } from '../scene-contract/content-types.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import { decodeVertices, encodeVertices, type VertexStreams } from './vertex-layout.ts';
 

@@ -14,7 +14,7 @@ import {
 } from '../../src/render/dynamic-draws.ts';
 import { attach, createAttachments, detach, ensureSlots, resolveAttachments, type AttachOptions } from '../../src/scene/attachments.ts';
 import { addInstanceAnchor, addWorldAnchor, createAnchors, projectAnchors } from '../../src/ui/anchors.ts';
-import { createCamera, lookAt, updateCamera } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import { flushRemovals } from '../../src/scene/lifecycle.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { D_GEOMETRY, D_INSTANCE_COUNT, DRAW_FIELDS, D_FIRST_INSTANCE } from '../../src/render/draw-list.ts';

@@ -20,8 +20,8 @@ import { createMipGenerator, type MipGenerator } from '../gpu/mipmaps.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer, type GpuTimer } from '../gpu/timestamps.ts';
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES } from '../core/handle.ts';
-import { updateCameraSize, type Camera } from '../scene/camera.ts';
-import type { MeshDesc, SceneContent } from './content-types.ts';
+import { updateCameraSize, type Camera } from '../scene-contract/camera.ts';
+import type { MeshDesc, SceneContent } from '../scene-contract/content-types.ts';
 import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
 import {
   createForwardPipelines, DISPLAY_COLOR_FORMAT, ensureForwardVariants, ensureMorphLayouts, materialLayoutFor, pipelinesFor, type ForwardPipelines,
@@ -57,7 +57,7 @@ import { checkHookFields, packInstanceFields, type InstanceFieldLayout, type Ins
 import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts';
 import type { LineRenderer } from './line-pass.ts';
 import { createTargets, resizeTargets, setRenderSize, type RenderTargets } from './targets.ts';
-import { ALL_VISIBILITY, DEFAULT_VISIBILITY } from '../scene/views.ts';
+import { ALL_VISIBILITY, DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
 import { checkViewContent, noteViewTargets } from './view-targets.ts';
 import {
   createPostChain, executePost, initPostPipelines, preparePost, PASS_AMBIENT, PASS_BLOOM, PASS_COUNT, PASS_DEPTH, PASS_DOF, PASS_GLASS,

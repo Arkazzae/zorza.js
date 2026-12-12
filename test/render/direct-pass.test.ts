@@ -15,7 +15,7 @@ import {
   MODULE_SPECULAR, MODULE_STRETCH,
 } from '../../shaders/forward.wgsl.ts';
 import { createEngine, lookAt, type SceneContent, type SceneOptions } from '../../src/engine.ts';
-import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { createDrawList } from '../../src/render/draw-list.ts';
 import type { DynamicSet } from '../../src/render/dynamic-draws.ts';
 import { directSettingsOk, executeDirectPass, initDirectPass, type DirectScene } from '../../src/render/direct-pass.ts';

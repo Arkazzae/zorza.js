@@ -50,7 +50,7 @@ Across 200 churn cycles, fragmentation peaked at `4.00 MiB` against `2.57 MiB` l
 
 ## Ownership, release and the backend seam (0.6.0)
 
-Plan row 41 extends v1 with explicit release. The CPU side lives in `src/scene/edits.ts` (staging and the engine queue), `src/scene/edit-ledger.ts` (references and ownership) and `src/scene/edit-plan.ts` (what the backend receives), with no documented public surface until a backend applies edits.
+Plan row 41 extends v1 with explicit release. The CPU side lives in `src/scene/edits.ts` (staging and the engine queue), `src/scene/edit-ledger.ts` (references and ownership) and `src/scene-contract/edit-plan.ts` (what the backend receives), with no documented public surface until a backend applies edits.
 
 - **Ownership.** The initial content, the default material 0 included, belongs to the scene, and so does anything an edit adds without a group. An asset added with `{ group }` belongs to that group. `claim(group, refs)` adds the group as one more owner, and the scene stays an owner of what it owned, so no group release frees the scene's content. `removeStatics(group)` removes statics only.
 - **Releasing a group.** `releaseGroup(group)` removes the group's statics and takes the group off every owner list. It frees each asset that the change leaves without an owner and without a reference. An asset that another group's static, a remaining mesh or material, or a dynamic instance still uses is retained, belongs to the scene from then on, and is listed in the commit's report.

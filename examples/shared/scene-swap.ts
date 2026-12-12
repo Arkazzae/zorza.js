@@ -13,7 +13,7 @@
 // `freshAt` (viewer fresh=1): spawn every instance with the materials it has at that time and never swap, the scene a
 // swapping one must equal at that time (the viewer passes its hold time).
 
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
 import { beginSubmesh, box, builder, finish, plane } from './mesh-gen.ts';

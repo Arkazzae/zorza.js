@@ -31,9 +31,9 @@ import {
   checkOpen, createGlBuffer, createGlRenderbuffer, createGlTexture, createMemory, release, releaseScope, type GlBuffer,
   type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
-import { ALL_VISIBILITY } from '../../scene/views.ts';
+import { ALL_VISIBILITY } from '../../scene-contract/views.ts';
 import type { GlViewDestination, GlViewHost, GlViewState, Targets } from './views-gl.ts';
-import { updateCameraSize, type Camera } from '../../scene/camera.ts';
+import { updateCameraSize, type Camera } from '../../scene-contract/camera.ts';
 import { OUTPUT_VERTEX_GLSL, outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
 import {
   FORWARD_UNITS, FRAGMENT_SAMPLERS, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_ENVIRONMENT, UNIT_INSTANCES, UNIT_JOINTS, UNIT_LIGHTS, UNIT_MATERIALS,

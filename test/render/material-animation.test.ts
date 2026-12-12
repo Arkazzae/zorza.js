@@ -14,7 +14,7 @@ import { EngineError } from '../../src/core/assert.ts';
 import { checkFrameAllocations } from '../support/frame-allocations.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
-import type { MaterialDesc, TextureSlot } from '../../src/render/content-types.ts';
+import type { MaterialDesc, TextureSlot } from '../../src/scene-contract/content-types.ts';
 import {
   ALPHA_BLEND, ANIM_BASE, ANIM_NORMAL, FEATURE_BASE_UV, TEX_BASE, UNLIT, UVX_EMISSIVE, UVX_NORMAL, UVX_ORM, buildMaterialTables, materialFeatures, setTextureTransform, type MaterialSet,
 } from '../../src/render/materials.ts';

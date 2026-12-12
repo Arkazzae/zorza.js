@@ -28,8 +28,8 @@ import { adoptScope, createMemory, release, releaseScope, type GpuMemory } from 
 import { copyArenaFree, freeRange, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
 import { buildMeshArena, type MeshArena } from './meshes.ts';
 import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from './sort.ts';
-import type { EditPlan } from '../scene/edit-plan.ts';
-import type { MeshDesc } from './content-types.ts';
+import type { EditPlan } from '../scene-contract/edit-plan.ts';
+import type { MeshDesc } from '../scene-contract/content-types.ts';
 import type { PreparedEdit } from './backend.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } from './edit-apply.ts';
 import { fail } from '../core/assert.ts';

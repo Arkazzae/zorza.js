@@ -13,7 +13,7 @@
 // uv.xy is uv0 quantised to the mesh UV range, uv.zw is the lightmap UV.
 
 import { encodeSnorm16, decode as octDecode, fromSnorm16 } from '../core/math/octahedral.ts';
-import type { VertexLayoutName } from './content-types.ts';
+import type { VertexLayoutName } from '../scene-contract/content-types.ts';
 import { roundStep } from '../core/math/round-step.ts';
 
 export const STATIC_STRIDE = 24;

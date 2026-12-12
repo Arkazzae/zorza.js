@@ -7,7 +7,7 @@
 
 import { toHalf } from '../gpu/resources.ts';
 import { fail } from '../core/assert.ts';
-import type { LightmapSetDesc } from './content-types.ts';
+import type { LightmapSetDesc } from '../scene-contract/content-types.ts';
 import { LIGHT_LAYERS } from './frame-uniforms.ts';
 
 export const ENV_SIZE = 32;

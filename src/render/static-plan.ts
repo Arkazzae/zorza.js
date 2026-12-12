@@ -6,10 +6,10 @@
 
 import * as mat34 from '../core/math/mat34.ts';
 import * as aabb from '../core/math/aabb.ts';
-import type { MeshDesc } from './content-types.ts';
+import type { MeshDesc } from '../scene-contract/content-types.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import { mergeStatics, staticAxes, staticUniform, type MergedStatic } from './static-merge.ts';
-import { DEFAULT_VISIBILITY } from '../scene/views.ts';
+import { DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
 
 /** Load-time planning, pure: chunk assignment and merge (tested in Node). */
 export interface StaticPlan {

@@ -3,7 +3,7 @@
 import { fail } from '../core/assert.ts';
 import { fitCompressedLevels, type BlockFormat, type CompressedLevels } from '../gpu/texture-levels.ts';
 import type { ResolvedTexture } from './content-defaults.ts';
-import type { TextureDesc, TexturePixels } from './content-types.ts';
+import type { TextureDesc, TexturePixels } from '../scene-contract/content-types.ts';
 import { BLOCK_SAMPLES_AS, sampledFormat } from './materials.ts';
 import { fitSize, textureSourceKind } from './texture-sources.ts';
 

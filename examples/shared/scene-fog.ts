@@ -8,7 +8,7 @@
 // the fog, and the fully fogged far ground meets it at the horizon in the same colour. The clear colour is the fog
 // colour too. URL: fogdensity=, fogcolor=r,g,b (linear); fog=0 builds it without fog.
 
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, finish, plane, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille } from './texture-gen.ts';

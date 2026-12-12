@@ -3,7 +3,7 @@ import { volumeCompositeGlsl, volumeMarchGlsl, VOLUME_VERTEX_GLSL, VOLUME_COVERA
 import { fail } from '../../core/assert.ts';
 import { linkProgram } from '../../gpu/gl.ts';
 import { COUNT_NONE, createGlBuffer, createGlTexture, record, release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
-import type { Camera } from '../../scene/camera.ts';
+import type { Camera } from '../../scene-contract/camera.ts';
 import { F_CAMERA, F_TIME } from '../frame-uniforms.ts';
 import type { QualityKnobs } from '../quality.ts';
 import { createVolumeVisibility, prepareVolumes, VolumeField, type VolumeCapabilities, type VolumeDesc } from '../volume-fields.ts';

@@ -8,7 +8,7 @@
 
 import { EngineError } from '../core/assert.ts';
 import * as ray from '../core/math/ray.ts';
-import type { Camera } from '../scene/camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 import { Key, MASK_ALL_POINTERS, MASK_MOUSE, MASK_PEN, MASK_TOUCH, OWNER_DRAG, POINTER_MOUSE, POINTER_PEN } from './codes.ts';
 import type { Input } from './input.ts';
 

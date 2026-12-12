@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
-import type { MeshDesc, StaticInstanceDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc, StaticInstanceDesc } from '../../src/scene-contract/content-types.ts';
 import type { RenderScene } from '../../src/render/renderer.ts';
 import { installFakeWebGpu } from './fakes.ts';
 

@@ -7,9 +7,10 @@
 import { fail } from '../core/assert.ts';
 import { compose as composeUv, invert as invertUv, isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
 import type { BlockFormat } from '../gpu/texture-levels.ts';
+import type { MaterialClearcoat, MaterialDesc, MaterialSampler, MaterialSpecular, TextureSlot } from '../scene-contract/content-types.ts';
+import { FEATURE_SECONDARY_UV } from '../scene-contract/geometry-features.ts';
 import { DIELECTRIC_F0 } from './brdf.ts';
 import { resolveMaterial, type ResolvedMaterial } from './content-defaults.ts';
-import type { MaterialClearcoat, MaterialDesc, MaterialSampler, MaterialSpecular, MeshDesc, TextureSlot } from './content-types.ts';
 import type { FogSpace } from './fog.ts';
 import type { HookParam } from './hooks.ts';
 import {
@@ -20,6 +21,8 @@ import {
   REGION_BASE_PLACEMENT, REGION_GLASS, REGION_GLASS_PLACEMENT, REGION_PLACEMENT_A, REGION_PLACEMENT_B, REGION_SPECULAR, materialRegions,
   MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT,
 } from './material-layout.ts';
+
+export { FEATURE_COLORS, FEATURE_MORPH, FEATURE_SECONDARY_UV, geometryFeatures } from '../scene-contract/geometry-features.ts';
 
 export const ALPHA_OPAQUE = 0;
 export const ALPHA_MASK = 1;
@@ -99,8 +102,6 @@ export function materialSpecular(m: MaterialDesc): number {
  */
 /** The texture set's bits. */
 export const FEATURE_TEXTURES = 0xff;
-/** The geometry has vertex colours. */
-export const FEATURE_COLORS = 1 << 8;
 /** The specular state's field: (word & FEATURE_SPECULAR) >> FEATURE_SPECULAR_SHIFT. */
 export const FEATURE_SPECULAR_SHIFT = 9;
 export const FEATURE_SPECULAR = 7 << FEATURE_SPECULAR_SHIFT;
@@ -175,8 +176,6 @@ function glassFeatures(m: MaterialDesc, fallback: boolean): number {
  * their module (shaders/forward.wgsl.ts MODULE_BASE_UV); a material without it keeps its word and its pipeline.
  */
 export const FEATURE_BASE_UV = 1 << 24;
-/** The geometry has morph targets. */
-export const FEATURE_MORPH = 1 << 25;
 /**
  * The material is drawn with fog: the scene was built with fog (SceneOptions.fog) and the material does not opt out
  * (MaterialDesc.fog false). Decided at scene build and kept in the material's half of the word, so a scene without
@@ -192,8 +191,6 @@ export const FEATURE_FOG = 1 << 26;
 export const FEATURE_ADDITIVE = 1 << 27;
 /** Every material in a display-fog scene writes sRGB, including materials with fog disabled. */
 export const FEATURE_DISPLAY_COLOR = 1 << 28;
-/** Geometry carries a second material UV vertex stream. */
-export const FEATURE_SECONDARY_UV = 1 << 29;
 /**
  * A stretch twin row (ARCHITECTURE §5, Instance data): the geometry is drawn by instances with a per-axis scale, whose
  * ratios the vertex stage reads from the region behind the transform slots (the stretch entry points).
@@ -219,11 +216,6 @@ function featuresOfPlacement(m: MaterialDesc, p: MaterialPlacement, fog: FogSpac
     | (m.alphaMode === 'additive' ? FEATURE_ADDITIVE : 0) | (p.base !== null ? FEATURE_BASE_UV : 0)
     | glassFeatures(m, glassFallback) | clearcoatFeatures(m) | impostorFeatures(m)
     | (m.volumeFade && m.shader === undefined && (m.alphaMode === 'blend' || m.alphaMode === 'additive') && !hasGlass(m) ? FEATURE_VOLUME_FADE : 0);
-}
-
-/** The geometry's half of the feature words of the materials drawn on a mesh: vertex colours and morph targets. */
-export function geometryFeatures(mesh: Pick<MeshDesc, 'vertexColors' | 'morph' | 'secondaryUv'>): number {
-  return (mesh.vertexColors === true ? FEATURE_COLORS : 0) | (mesh.morph ? FEATURE_MORPH : 0) | (mesh.secondaryUv ? FEATURE_SECONDARY_UV : 0);
 }
 
 /** The specular state (SPECULAR_*) in a feature word. */

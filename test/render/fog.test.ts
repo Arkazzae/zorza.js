@@ -15,7 +15,7 @@ import { shadowDepthMorphWgsl, shadowDepthWgsl, shadowTileWgsl } from '../../sha
 import outputWgsl from '../../shaders/output.wgsl.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
-import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { createFog, fogFactor, fogPremultiplied, writeFogUniforms } from '../../src/render/fog.ts';
 import {
   BASE_VARIANTS, createForwardPipelines, ensureForwardVariants, FEATURE_INDEX_FIRST, featureIndex, moduleFeatures, variantOf, variantWord,

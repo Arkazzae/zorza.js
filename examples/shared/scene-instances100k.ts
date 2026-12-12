@@ -7,7 +7,7 @@
 // so it is deterministic in shot mode.
 
 import { createRng } from '../../src/core/math/scalar.ts';
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, cylinder, finish, plane, sphere, torus } from './mesh-gen.ts';
 import { bitmapTexture, checker } from './texture-gen.ts';

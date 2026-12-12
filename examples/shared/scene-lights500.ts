@@ -6,7 +6,7 @@
 // the light walk (SceneOptions.lightCulling); lights=N keeps only N lights.
 
 import { createRng } from '../../src/core/math/scalar.ts';
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, cylinder, finish, plane, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker } from './texture-gen.ts';

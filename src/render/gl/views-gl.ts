@@ -22,9 +22,9 @@
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import { createMemory, releaseScope, type GlRenderbuffer, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
-import type { Camera } from '../../scene/camera.ts';
+import type { Camera } from '../../scene-contract/camera.ts';
 import { planViews } from '../view-plan.ts';
-import { ALL_VISIBILITY, CANVAS, type ViewPlan } from '../../scene/views.ts';
+import { ALL_VISIBILITY, CANVAS, type ViewPlan } from '../../scene-contract/views.ts';
 import type { ViewBackend, ViewListCore, ViewSpec } from '../backend.ts';
 import type { FrameTime } from '../renderer.ts';
 import type { Stats } from '../stats.ts';

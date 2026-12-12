@@ -12,7 +12,7 @@
 // Everything writes into caller-owned arrays and allocates nothing.
 
 import * as mat4 from '../core/math/mat4.ts';
-import type { Camera } from '../scene/camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 
 /**
  * Extra texels on each side of a perspective shadow tile, so a PCF kernel

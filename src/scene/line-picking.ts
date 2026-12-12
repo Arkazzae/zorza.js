@@ -10,7 +10,7 @@
 // The input types are structural (the fields of LineRenderer and LineSet that picking reads), so this module needs
 // nothing of the renderer.
 
-import type { Camera } from './camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 import { pickPrimitives, pickSetOfLines, type PickLinesSource, type PickPrimitiveSet, type PickViewport, type PrimitiveHit } from './primitive-picking.ts';
 
 /** The fields of a drawn line set (LineSet) that picking reads. */

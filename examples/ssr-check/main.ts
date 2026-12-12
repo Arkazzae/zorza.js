@@ -50,7 +50,7 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import type { Camera, Engine, Scene, SceneContent } from '../../src/engine.ts';
 import { TAA_ALPHA } from '../../src/render/taa-math.ts';
 import { SSR_MAX_ROUGHNESS, ssrTraceSize } from '../../src/render/ssr-math.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { check, diffImages, harness } from '../lifecycle/harness.ts';
 import {
   BACKEND, POST_DEFAULTS, capsOf, errorsOf, finish, isDirect, MissingApi, pendUnlessSupported, need, open, postOf, read, reportError, runCase, skipped, ssrStats, taaStats,

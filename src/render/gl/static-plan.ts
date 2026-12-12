@@ -12,7 +12,7 @@
 // as instances, and does not plan chunks again.
 
 import type { ResolvedContent } from '../content-defaults.ts';
-import type { MeshDesc } from '../content-types.ts';
+import type { MeshDesc } from '../../scene-contract/content-types.ts';
 import type { HookDef } from '../hooks.ts';
 import { ALPHA_BLEND, FEATURE_GLASS, FEATURE_IMPOSTOR, type MaterialTables } from '../materials.ts';
 import { planStatics, type StaticPlan } from '../static-plan.ts';

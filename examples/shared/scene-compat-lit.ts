@@ -16,7 +16,7 @@
 
 import * as mat34 from '../../src/core/math/mat34.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, capsule, finish, plane, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille, ormRamp, rivetNormal, runes, uvGrid } from './texture-gen.ts';

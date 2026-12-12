@@ -17,7 +17,7 @@
 import { fail } from '../core/assert.ts';
 import { createBuffer, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
 import { createBufferWithData } from '../gpu/resources-webgpu.ts';
-import type { MeshDesc } from './content-types.ts';
+import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { MORPH_WORDS, type MeshArena } from './meshes.ts';
 
 export { MORPH_WORDS };

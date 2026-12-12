@@ -23,7 +23,7 @@
 import { fail } from '../core/assert.ts';
 import { srgbToLinear } from '../core/math/color.ts';
 import { fromEuler, type EulerOrder } from '../core/math/quat.ts';
-import type { MeshDesc } from '../render/content-types.ts';
+import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { buildMesh, type MeshInput, type SubmeshInput } from './mesh-builder.ts';
 import type { GeometryGroup } from './primitives.ts';
 

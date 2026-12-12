@@ -19,14 +19,10 @@
 // here for good.
 
 import { fail } from '../core/assert.ts';
-import type { MaterialDesc, MeshDesc, SceneContent, TextureDesc } from '../render/content-types.ts';
-import { meshAttributes } from './edit-plan.ts';
-import type { EditIndices, EditMeshDesc, EditStaticDesc, EditTextureDesc, EditTextureWrite } from './edit-plan.ts';
-
-/** Bits of the geometry features a mesh replacement must keep (materials.ts geometryFeatures). */
-const FEATURE_COLORS = 1;
-const FEATURE_MORPH = 2;
-const FEATURE_SECONDARY_UV = 4;
+import { FEATURE_COLORS, FEATURE_SECONDARY_UV, geometryFeatures } from '../scene-contract/geometry-features.ts';
+import type { MaterialDesc, MeshDesc, SceneContent, TextureDesc } from '../scene-contract/content-types.ts';
+import { meshAttributes } from '../scene-contract/edit-plan.ts';
+import type { EditIndices, EditMeshDesc, EditStaticDesc, EditTextureDesc, EditTextureWrite } from '../scene-contract/edit-plan.ts';
 
 /** Texture format families: a material's base slots take a texture of their family only (texture-decode.ts formatFor). */
 const FAMILY_COLOR = 0;
@@ -277,7 +273,7 @@ function checkKeeps(old: MeshEntry, desc: MeshDesc, where: string): void {
   for (const [s, sm] of desc.submeshes.entries()) {
     if (sm?.material !== old.materials[s]) fail(`${where}: submesh ${s} has material ${sm?.material}, the mesh ${old.materials[s]}; a replacement keeps the materials`);
   }
-  const features = featuresOf(desc);
+  const features = geometryFeatures(desc);
   if (features !== old.features) {
     fail(`${where}: the replacement ${describeFeatures(features)}, the mesh ${describeFeatures(old.features)}; a replacement keeps vertex colours and the secondary UV set as they are`);
   }
@@ -534,10 +530,6 @@ function groupOf(s: EditStaticDesc): number {
   return s.group ?? 0;
 }
 
-function featuresOf(m: MeshDesc): number {
-  return (m.vertexColors === true ? FEATURE_COLORS : 0) | (m.morph ? FEATURE_MORPH : 0) | (m.secondaryUv ? FEATURE_SECONDARY_UV : 0);
-}
-
 function describeFeatures(f: number): string {
   const parts = [(f & FEATURE_COLORS) !== 0 ? 'has vertex colours' : 'has no vertex colours', (f & FEATURE_SECONDARY_UV) !== 0 ? 'a secondary UV set' : 'no secondary UV set'];
   return parts.join(' and ');
@@ -609,7 +601,7 @@ function place<T>(list: (T | null)[], refs: number[], i: number, entry: T): void
 function placeMesh(l: EditLedger, i: number, d: MeshDesc, owners: readonly number[]): void {
   const materials = d.submeshes.map(s => s.material);
   for (const k of materials) l.materialRefs[k]++;
-  place(l.meshes, l.meshRefs, i, { desc: d, materials, features: featuresOf(d), attributes: attributeSignature(d), mutable: (d as EditMeshDesc).mutable === true, owners });
+  place(l.meshes, l.meshRefs, i, { desc: d, materials, features: geometryFeatures(d), attributes: attributeSignature(d), mutable: (d as EditMeshDesc).mutable === true, owners });
 }
 
 function placeTexture(l: EditLedger, i: number, d: TextureDesc, owners: readonly number[]): void {

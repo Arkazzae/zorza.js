@@ -6,7 +6,7 @@
 
 import { fail } from '../core/assert.ts';
 import type { ShaderDef } from './material-shaders.ts';
-import type { MaterialDesc } from './content-types.ts';
+import type { MaterialDesc } from '../scene-contract/content-types.ts';
 import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
 import type { HookModule } from '../gpu/hooks/wgsl-subset.ts';
 

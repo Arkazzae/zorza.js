@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createCamera, updateCamera, type CameraProjection } from '../../src/scene/camera.ts';
+import { createCamera, updateCamera, type CameraProjection } from '../../src/scene-contract/camera.ts';
 import { frameBounds } from '../../src/scene/camera-framing.ts';
 import { createOrbit, applyOrbit } from '../../src/scene/orbit.ts';
 import { A_X, A_Y, addWorldAnchor, anchorOffset, createAnchors, projectAnchors } from '../../src/ui/anchors.ts';

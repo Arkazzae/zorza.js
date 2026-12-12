@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installFakeWebGpu, type FakeWebGpu } from '../render/fakes.ts';
 import { createEngine, lookAt, type Camera, type Engine, type ParticleKindDesc, type Scene, type SceneContent, type Tier } from '../../src/engine.ts';
-import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import type { ParticleSystem } from '../../src/fx/particles.ts';
 import { compileKind, PARTICLE_PERIOD } from '../../src/fx/particle-kinds.ts';
 import { CURVE_SAMPLES, PARTICLE_RECORD_FLOATS, ParticleKindStruct } from '../../shaders/particles.wgsl.ts';

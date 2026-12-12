@@ -24,7 +24,7 @@
 // stay the same; starting a load or a swap creates its promise.
 
 import { EngineError, fail } from '../core/assert.ts';
-import type { Camera } from './camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 import { createLodPolicy, LOD_UNSET, selectLevel } from './lod.ts';
 
 export interface StreamRegionDesc {

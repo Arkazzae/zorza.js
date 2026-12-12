@@ -1,6 +1,6 @@
 import { EngineError } from '../core/assert.ts';
 import * as mat4 from '../core/math/mat4.ts';
-import { checkProjection, checkSafeArea, clampSafeArea, lookAt, updateCameraSize, type Camera } from './camera.ts';
+import { checkProjection, checkSafeArea, clampSafeArea, lookAt, updateCameraSize, type Camera } from '../scene-contract/camera.ts';
 
 export type CameraBounds = { min: ArrayLike<number>; max: ArrayLike<number> }
   | { center: ArrayLike<number>; radius: number };

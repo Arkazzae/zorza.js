@@ -36,10 +36,10 @@ import { MAX_HANDLE_SLOTS } from './core/handle.ts';
 import { createClock, tick, type Clock } from './core/clock.ts';
 import { fail } from './core/assert.ts';
 import type { InstanceTransform } from './scene/instance-transform.ts';
-import { createCamera, type Camera, type CameraOptions } from './scene/camera.ts';
+import { createCamera, type Camera, type CameraOptions } from './scene-contract/camera.ts';
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
 import { checkLightCulling, takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
-import type { ViewRect } from './scene/views.ts';
+import type { ViewRect } from './scene-contract/views.ts';
 import type { EngineViews } from './engine-views.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import type { ParticleKindDesc, Particles } from './fx/particles.ts';
@@ -56,7 +56,7 @@ import type { PickViewport, PrimitiveHit } from './scene/primitive-picking.ts';
 import { projectAnchors, type Anchors } from './ui/anchors.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
 import { knobsFor, type QualityKnobs, type Tier } from './render/quality.ts';
-import type { LightDesc, SceneContent, TextureSlot } from './render/content-types.ts';
+import type { LightDesc, SceneContent, TextureSlot } from './scene-contract/content-types.ts';
 import type { Stats } from './render/stats.ts';
 import type { PostSettings } from './render/post-settings.ts';
 import type { ColorLut } from './render/post-lut.ts';
@@ -73,12 +73,12 @@ import type { VolumeCapabilities, VolumeMedium, VolumePose } from './render/volu
 export type {
   SceneContent, MeshDesc, MorphDesc, SubmeshDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
   TextureSlot,
-} from './render/content-types.ts';
+} from './scene-contract/content-types.ts';
 export { buildMesh, buildMeshes } from './asset/mesh-builder.ts';
 export { impostorQuad } from './asset/impostor-mesh.ts';
-export { ALL_VISIBILITY, CANVAS, DEFAULT_VISIBILITY, viewAt, toOutputPixels, type ViewRect } from './scene/views.ts';
+export { ALL_VISIBILITY, CANVAS, DEFAULT_VISIBILITY, viewAt, toOutputPixels, type ViewRect } from './scene-contract/views.ts';
 export type { MeshInput, SubmeshInput } from './asset/mesh-builder.ts';
-export type { TextureImage, TexturePixels } from './render/content-types.ts';
+export type { TextureImage, TexturePixels } from './scene-contract/content-types.ts';
 export type { BlockFormat, CompressedLevels } from './gpu/texture-levels.ts';
 export type { LinesDesc, PrimitiveKind } from './render/lines.ts';
 export type { VolumeDensityRegion, VolumeGridSize } from './render/volume-density.ts';
@@ -92,7 +92,7 @@ export * as geometry from './asset/geometry.ts';
 export { createModel } from './asset/model.ts';
 export type { BuildOptions, GeometryInput, Model, PartOptions, Transform } from './asset/model.ts';
 export type { Geometry } from './asset/primitives.ts';
-export type { Camera, CameraOptions, CameraProjection, CameraSafeArea } from './scene/camera.ts';
+export type { Camera, CameraOptions, CameraProjection, CameraSafeArea } from './scene-contract/camera.ts';
 export { frameBounds, type CameraBounds, type CameraFrameOptions } from './scene/camera-framing.ts';
 export type { Stats, CpuSplit } from './render/stats.ts';
 export type { Tier, QualityKnobs } from './render/quality.ts';
@@ -119,9 +119,9 @@ export type { Ambient, AmbientDesc } from './render/ambient.ts';
 export type { Environment, EnvironmentCube, EnvironmentImage, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
 /** Initial pose and appearance of a dynamic instance. Omitted pose components use identity. */
 export interface SpawnOptions extends DrawSpawnOptions, InstanceTransform {}
-export type { LightKind, ShadowDesc } from './render/content-types.ts';
+export type { LightKind, ShadowDesc } from './scene-contract/content-types.ts';
 export type { LightCulling } from './render/cluster-lights.ts';
-export { lookAt, updateCamera } from './scene/camera.ts';
+export { lookAt, updateCamera } from './scene-contract/camera.ts';
 export type { AttachOptions, Attachments, JointSource } from './scene/attachments.ts';
 export { MAX_ATTACH_DEPTH } from './scene/attachments.ts';
 export type { Anchors, AnchorElement, AnchorElements } from './ui/anchors.ts';

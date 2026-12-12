@@ -15,8 +15,8 @@ import * as aabb from '../core/math/aabb.ts';
 import * as mat34 from '../core/math/mat34.ts';
 import * as mat4 from '../core/math/mat4.ts';
 import { fail } from '../core/assert.ts';
-import type { Camera } from '../scene/camera.ts';
-import type { LightDesc } from './content-types.ts';
+import type { Camera } from '../scene-contract/camera.ts';
+import type { LightDesc } from '../scene-contract/content-types.ts';
 import { createDrawList, pushDraw, type DrawList } from './draw-list.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
 import {

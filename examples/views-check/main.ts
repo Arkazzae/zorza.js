@@ -22,7 +22,7 @@ import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, toOutputPixels, viewAt, type Camera, type Engine, type SceneContent } from '../../src/engine.ts';
 import { rayFromCss } from '../../src/input/picking.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
 import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 

@@ -8,7 +8,7 @@
 // branch in lightRange()/lightIndex(), so no extra pipelines exist.
 
 import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
-import type { Camera } from '../scene/camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 import { buildClusters, changedRange, createClusterGrid, CLUSTER_CELLS, type ClusterGrid } from './cluster-grid.ts';
 import { F_CLUSTER_DEPTH, F_CLUSTER_DIMS } from './frame-uniforms.ts';
 import type { LightList } from './lights.ts';

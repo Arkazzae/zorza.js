@@ -3,8 +3,7 @@
 // record (which is how a material override is seen). Slots the engine spawned for statics (DynamicSet.staticSlot) are
 // left out: the edit ledger counts statics from the content. Run when an edit is planned and just before it publishes.
 
-import type { DynamicSet } from '../render/dynamic-draws.ts';
-import { INSTANCE_FLOATS, I_MATERIAL } from '../render/instance-layout.ts';
+import { INSTANCE_FLOATS, I_MATERIAL, type DynamicSet } from '../render/dynamic-draws.ts';
 
 /** What the count reads of a dynamic set. */
 export type ReferenceSource = Pick<DynamicSet, 'count' | 'handles' | 'mesh' | 'firstItem' | 'itemCount' | 'itemNext' | 'recordsU32'>;
