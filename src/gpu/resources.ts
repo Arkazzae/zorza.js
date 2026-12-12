@@ -112,7 +112,9 @@ export function record<T extends OwnedGpuObject>(mem: GpuMemory, object: T, coun
 }
 
 export function checkOpen(mem: GpuMemory, what: string): void {
-  if (mem.released) throw new EngineError(`${what}: its scene or engine was destroyed`);
+  for (let m: GpuMemory | null = mem; m !== null; m = m.parent) {
+    if (m.released) throw new EngineError(`${what}: its scene or engine was destroyed`);
+  }
 }
 
 /** Destroys one object of the scope and takes its bytes out of the counters. Not recorded here: ignored. */

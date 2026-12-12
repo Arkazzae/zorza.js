@@ -12,7 +12,7 @@
 
 import { fail } from '../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../gpu/gl.ts';
-import { createGlBuffer, type GlBuffer, type GlTexture, type GpuMemory } from '../gpu/resources.ts';
+import { checkOpen, createGlBuffer, type GlBuffer, type GlTexture, type GpuMemory } from '../gpu/resources.ts';
 import { FrameStruct } from '../render/frame-uniforms.ts';
 import { PARTICLE_RECORD_FLOATS, ParticleFrameStruct, ParticleKindStruct } from '../render/particle-layout.ts';
 import type { GlParticleHost } from '../render/gl/renderer.ts';
@@ -62,6 +62,7 @@ export async function createGlParticles(
   host: GlParticleHost, scene: GlRenderScene, descs: readonly ParticleKindDesc[],
 ): Promise<GlParticleSystem> {
   const mem: GpuMemory = scene.mem;
+  checkOpen(mem, 'particles');
   const gl = host.record.gl, programs = host.programs;
   const kinds = compileKinds(descs, scene.textures.length, scene.fog !== null, host.soft());
   const options = kinds.map(k => optionsOf(k, scene, programs.rangeCompressed));
@@ -78,7 +79,8 @@ export async function createGlParticles(
   }
   const pending = [...started];
   try {
-    await programsSettled(gl, programs.parallel, [...started.values()]);
+    await programsSettled(gl, programs.parallel, [...started.values()], () => mem.parent!.released);
+    checkOpen(mem, 'particles');
     while (pending.length > 0) {
       const [key, s] = pending.shift()!;
       // A load that overlapped this one may have finished the same key first.

@@ -12,6 +12,7 @@
 // the engine's glass (with its maps and dispersion), per-axis scale and mirrors so far. A scene whose content needs anything else is refused at load, naming the material
 // and the feature (unsupportedFeatures), instead of drawing it wrongly.
 
+import { checkOpen, type GpuMemory } from '../../gpu/resources.ts';
 import { fail } from '../../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../../gpu/gl.ts';
 import {
@@ -424,10 +425,11 @@ export function startVariants(
  * then checks the forward and depth ones and keeps them for ensureVariant. A failure deletes the forward and depth
  * programs not yet finished and throws naming the program; the others stay for dropVariants.
  */
-export async function finishVariants(p: GlPrograms, batch: GlProgramBatch, signal?: AbortSignal): Promise<void> {
+export async function finishVariants(p: GlPrograms, batch: GlProgramBatch, mem: GpuMemory, signal?: AbortSignal): Promise<void> {
   const own = [...batch.forward.map(f => f.started), ...batch.depth.map(d => d.started), ...(batch.glassMip !== null ? [batch.glassMip] : [])];
-  await programsSettled(p.gl, p.parallel, [...own, ...batch.others]);
+  await programsSettled(p.gl, p.parallel, [...own, ...batch.others], () => mem.released || signal?.aborted === true);
   signal?.throwIfAborted();
+  checkOpen(mem, 'scene programs');
   let at = 0;
   try {
     // A load that overlapped this one may have finished the same key first: its program is kept, this copy deleted.

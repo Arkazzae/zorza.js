@@ -10,7 +10,7 @@
 
 import type { Gpu } from '../gpu/gpu.ts';
 import { beginLoad, createPipelineCache, endLoad, freeze, shaderChecks, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { createMemory, releaseScope, replaceBuffer, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
+import { checkOpen, createMemory, releaseScope, replaceBuffer, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
 import type { GpuIrradianceGrid } from './irradiance-grid-webgpu.ts';
 import type { IrradianceGridDesc } from './irradiance-grid.ts';
 import { createBufferWithData } from '../gpu/resources-webgpu.ts';
@@ -537,16 +537,19 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
   // Temporal antialiasing on when the scene loads is ready for its first frame (loadTaa).
   if (r.post.settings.taa) await loadTaa(r, r.colorFormat);
   // A build that fails part-way releases what it created.
+  checkOpen(r.mem, 'createScene');
   const environment = r.environments.acquire(opts.environment);
   const mem = createMemory(r.mem);
   try {
     const scene = await buildRenderScene(r, resolveContent(content), opts, mem, environment);
     if (opts.volumes?.length) {
       const { createGpuVolumePass, volumeDrawBinding } = await import('./volume-pass.ts');
+      checkOpen(mem, 'createScene');
       scene.volumes = await createGpuVolumePass(r, mem, scene.colorFormat, scene, scene.ambientCube.view, scene.shadows.atlasView, opts.volumes, (scene.frameSet & FRAME_VOLUME_GLASS) !== 0, (scene.frameSet & FRAME_VOLUME_FADE) !== 0);
       if (scene.volumes.caps.fade) scene.dynamicResources.bindCoverage = volumeDrawBinding(r.forward.features);
     }
     // Temporal antialiasing's movers of the scene's kinds (morph targets, stretched instances), as load work.
+    checkOpen(mem, 'createScene');
     await r.post.taa?.forScene(scene);
     return scene;
   } catch (e) {
@@ -598,8 +601,10 @@ async function buildRenderScene(
   const sceneHooks: HookDef[] = [];
   let lineHooks: HookDef[] = [];
   if (tools !== null) {
+    checkOpen(mem, 'createScene');
     const checkedHooks = hookDescs.map(d => tools.hooks.checkHookDesc(d, hookEngineNames()));
     await Promise.all(checkedHooks.filter(d => !r.forward.hooks.byName.has(d.name)).map(d => tools.hooks.checkHookCompiles(device, d)));
+    checkOpen(mem, 'createScene');
     sceneHooks.push(...tools.hooks.registerHooks(r.forward.hooks, hookDescs, hookEngineNames()));
     // Rung-2 definitions (material-shaders.ts): ids in the same registry, after the scene's hooks (a compat names one);
     // a material naming one becomes a hooked material of it, with its blend and cull.
@@ -655,6 +660,7 @@ async function buildRenderScene(
     directOk = direct.directVariantsOk(r.forward, variants);
     if (directOk) r.forward.directText = direct.directWgsl;
   }
+  checkOpen(mem, 'createScene');
   beginLoad(r.cache);
   if (morphed) ensureMorphLayouts(r.forward);
   const scenePipelines = pipelinesFor(r.forward, frameSet);
@@ -704,6 +710,7 @@ async function buildRenderScene(
   // A shader module this scene's variants were the first to need reports its errors here, with line numbers.
   await shaderChecks(r.cache);
   const [roughGlass, screenPipeline] = await compiling;
+  checkOpen(mem, 'createScene');
   // The depth pipelines of every variant whose word the engine's table numbered so far (this scene's among them).
   if (r.shadowPipelines !== null) fillShadowDepth(r.shadowPipelines);
 
@@ -806,6 +813,7 @@ async function buildRenderScene(
     device, cache: r.cache, mem, frameLayout: r.forward.frameLayout, frameGroup: frameBindGroup, colorFormat, sampleCount: r.targets.sampleCount,
     fog: fogSpace === null ? 'none' : fogSpace === 'srgb' ? 'display' : 'linear', hooks: lineHooks,
   }) : null;
+  checkOpen(mem, 'createScene');
   const filler = world.opaqueBundles.find(b => b !== null) ?? world.blendBundles.find(b => b !== null);
   if (filler) prepareBundleBatches(r.fpass, world.chunkCount, filler[0]);
   // The static chunks' bundles for frames straight into the canvas: the same draws with the FRAME_DIRECT pipelines.

@@ -2,7 +2,7 @@
 // textures with every mip level, made by the mip generator (gpu/mipmaps.ts), whose shaders only this renderer loads.
 
 import { fail } from '../core/assert.ts';
-import { mipCount, type GpuMemory } from '../gpu/resources.ts';
+import { checkOpen, mipCount, type GpuMemory } from '../gpu/resources.ts';
 import { createCompressedTexture, createTexture } from '../gpu/resources-webgpu.ts';
 import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import type { ResolvedTexture } from './content-defaults.ts';
@@ -34,35 +34,39 @@ export async function uploadTextures(
   const isTarget = (t: ResolvedTexture): boolean => t.target !== undefined;
   const plain = descs.some(isTarget) ? descs.filter((t) => !isTarget(t)) : descs;
   const { sources, formats } = await decodeTextures(plain, maxSize, device.limits.maxTextureDimension2D, () => bc ? null : 'texture-compression-bc');
-  const encoder = device.createCommandEncoder({ label: 'texture mips' });
-  let next = 0;
-  const textures = descs.map((t) => {
-    if (isTarget(t)) return createViewTarget(device, mem, t, targetFormat);
-    const i = next++;
-    const source = sources[i], format = formats[i];
-    // Block-compressed levels arrive with their mips and cannot be rendered to: written as they are.
-    if (isCompressed(source)) return createCompressedTexture(device, mem, t.name, source);
-    const { width, height } = source;
-    const levels = t.mipmaps === false ? 1 : mipCount(width, height);
-    const texture = createTexture(device, mem, {
-      label: t.name, size: [width, height], format, mipLevelCount: levels,
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+  try {
+    checkOpen(mem, 'scene textures');
+    const encoder = device.createCommandEncoder({ label: 'texture mips' });
+    let next = 0;
+    const textures = descs.map((t) => {
+      if (isTarget(t)) return createViewTarget(device, mem, t, targetFormat);
+      const i = next++;
+      const source = sources[i], format = formats[i];
+      // Block-compressed levels arrive with their mips and cannot be rendered to: written as they are.
+      if (isCompressed(source)) return createCompressedTexture(device, mem, t.name, source);
+      const { width, height } = source;
+      const levels = t.mipmaps === false ? 1 : mipCount(width, height);
+      const texture = createTexture(device, mem, {
+        label: t.name, size: [width, height], format, mipLevelCount: levels,
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+      if (isPixels(source)) {
+        device.queue.writeTexture({ texture }, texelBytes(source, format) as Uint8Array<ArrayBuffer>, { bytesPerRow: width * texelSize(format) }, [width, height]);
+      } else {
+        device.queue.copyExternalImageToTexture({ source }, { texture, premultipliedAlpha: false }, [width, height]);
+      }
+      if (levels > 1) generateMips(mips, texture, encoder);
+      return texture;
     });
-    if (isPixels(source)) {
-      device.queue.writeTexture({ texture }, texelBytes(source, format) as Uint8Array<ArrayBuffer>, { bytesPerRow: width * texelSize(format) }, [width, height]);
-    } else {
-      device.queue.copyExternalImageToTexture({ source }, { texture, premultipliedAlpha: false }, [width, height]);
+    device.queue.submit([encoder.finish()]);
+    return textures;
+  } finally {
+    // Bitmaps decoded, read from a canvas or resized here are this upload's: their pixels go now, not whenever the JS heap is collected.
+    for (let i = 0; i < plain.length; i++) {
+      const source = sources[i];
+      if (source !== plain[i].image && !isPixels(source) && !isCompressed(source)) source.close();
     }
-    if (levels > 1) generateMips(mips, texture, encoder);
-    return texture;
-  });
-  device.queue.submit([encoder.finish()]);
-  // Bitmaps decoded, read from a canvas or resized here are this upload's: their pixels go now, not whenever the JS heap is collected.
-  for (let i = 0; i < plain.length; i++) {
-    const source = sources[i];
-    if (source !== plain[i].image && !isPixels(source) && !isCompressed(source)) source.close();
   }
-  return textures;
 }
 
 /** A view target's texture (TextureDesc.target): sampled by materials, written by copies of a view's scene colour. */

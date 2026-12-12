@@ -16,7 +16,7 @@
 import taaWgsl from '../../shaders/taa.wgsl.ts';
 import { fail } from '../core/assert.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { createBuffer, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import { checkOpen, createBuffer, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import { TAA_ALPHA, TAA_PARAMS } from './taa-math.ts';
 
@@ -96,6 +96,7 @@ export async function initTaaPass(cache: PipelineCache, mem: GpuMemory, options:
   if (!(alpha > 0 && alpha <= 1)) fail(`initTaaPass: alpha ${alpha} is not in (0, 1]`);
   const data = new Float32Array(PARAM_FLOATS);
   data[6] = alpha;
+  checkOpen(mem, 'taa params');
   return {
     device, pipeline, layout, data,
     sampler: device.createSampler({ label: 'taa history', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' }),

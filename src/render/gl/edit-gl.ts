@@ -429,7 +429,7 @@ async function compileVariants(scene: GlRenderScene, host: GlSceneHost, signal: 
   }
   const batch = startVariants(host.programs, host.features, missing, where, ggx, scene.roughGlass !== null, scene.forwardMode);
   try {
-    await finishVariants(host.programs, batch, signal);
+    await finishVariants(host.programs, batch, host.mem, signal);
     signal.throwIfAborted();
     for (const v of missing) ensureVariant(host.programs, host.features, v, where, ggx, scene.forwardMode);
     batch.othersDone = true;

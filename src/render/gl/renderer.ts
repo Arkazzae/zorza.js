@@ -28,7 +28,7 @@ import { fail } from '../../core/assert.ts';
 import type { Caps } from '../../gpu/caps.ts';
 import { checkGlError, destroyGl, linkProgram, type Gl } from '../../gpu/gl.ts';
 import {
-  createGlBuffer, createGlRenderbuffer, createGlTexture, createMemory, release, releaseScope, type GlBuffer, type GlRenderbuffer,
+  checkOpen, createGlBuffer, createGlRenderbuffer, createGlTexture, createMemory, release, releaseScope, type GlBuffer, type GlRenderbuffer,
   type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
 import { ALL_VISIBILITY } from '../../scene/views.ts';
@@ -83,7 +83,7 @@ import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, POST_BINDING, type G
 import { bindVao, buildGlScene, pointVao, type GlRenderScene, type GlSceneHost } from './scene.ts';
 import type { GlPreparedEdit } from './edit-gl.ts';
 import { resolveContent } from '../content-defaults.ts';
-import { createDepthArray, createShadowSampler, deleteGlShadows, prepareGlShadows } from './shadows.ts';
+import { createDepthArray, createShadowSampler, prepareGlShadows } from './shadows.ts';
 import { growGlTable, writeGlTable } from './tables.ts';
 
 export interface GlBackend extends RenderBackend<GlRenderScene> {
@@ -1282,6 +1282,15 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       deleteViewState: (state) => deleteViewState(state as GlViewState),
     };
 
+    function releaseScene(scene: GlRenderScene): void {
+      if (scene.mem.released) return;
+      if (!record.lost) for (const vao of scene.vaos) if (vao !== null) gl.deleteVertexArray(vao);
+      scene.vaos.fill(null);
+      if (scene.lines !== null) destroyGlLineRenderer(scene.lines);
+      scene.environment.users--;
+      releaseScope(scene.mem);
+    }
+
     return {
       backend: 'webgl2', gl: record, stats, mem, caps: gpuCaps, post, defaultEnvironment: studioHandle,
       particleHost: { record, programs, maxTableRows: caps.maxTextureSize, stats: stats.particles, sampler: particleSampler!, soft: softCapable },
@@ -1312,6 +1321,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         // time its name is seen and kept for the engine's life; before the scene, so a refusal leaves nothing to free.
         // The hook modules load only for a scene with a screen hook or its parameters (hook-tools.ts).
         const tools = options.screen !== undefined || options.screenParams !== undefined ? await loadGlHookTools() : null;
+        checkOpen(mem, 'createScene');
         if (tools !== null) tools.screen.checkScreenParamsHook(options);
         let screenProgram: WebGLProgram | null = null, screenDef: ScreenHookDef | null = null;
         if (tools !== null && options.screen !== undefined) {
@@ -1322,25 +1332,30 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           screenProgram = screenPrograms.get(screenDef.name)!;
         }
         const screenValues = screenDef === null ? null : tools!.screen.screenParamValues(screenDef, options.screenParams);
+        checkOpen(mem, 'createScene');
         const environment = environments!.acquire(options.environment);
         const sceneMem = createMemory(mem);
+        let scene: GlRenderScene | undefined;
         try {
-          const scene = await buildGlScene(host, sceneMem, content, options, environment);
+          scene = await buildGlScene(host, sceneMem, content, options, environment);
           if (options.volumes?.length) {
             const { createGlVolumePass } = await import('./volume-pass.ts');
+            checkOpen(mem, 'createScene');
             scene.volumes = createGlVolumePass(record, sceneMem, knobs, floatColor, frame, scene, options.volumes, scene.forwardMode & 3);
             programs.linked += scene.volumes.programCount;
           }
           // The temporal antialiasing movers' programs the scene's instances need (gl/taa.ts), linked with it.
+          checkOpen(mem, 'createScene');
           await taa?.forScene(scene);
+          checkOpen(mem, 'createScene');
           // An editable scene keeps what its edits need (edit-gl.ts), from the content it was built from.
           if (options.editable === true) glEdits!.initGlEdits(scene, host, resolveContent(content), host.glassFallback());
           // SceneCore.screen, which Scene.setScreenParam writes and the output pass reads (the scene's own fields are gl/scene.ts's).
           (scene as { screen?: GlScreen | null }).screen = screenProgram === null ? null : glHookTools().glScreen.createGlScreen(record, sceneMem, screenProgram, screenValues!);
           return scene;
         } catch (error) {
-          environment.users--;
-          releaseScope(sceneMem);
+          if (scene !== undefined) releaseScene(scene);
+          else { environment.users--; releaseScope(sceneMem); }
           throw error;
         }
       },
@@ -1368,15 +1383,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         const t = scene.textures[index];
         return t === undefined ? null : [t.width, t.height];
       },
-      releaseScene(scene) {
-        if (scene.mem.released) return;
-        if (!record.lost) for (const vao of scene.vaos) if (vao !== null) gl.deleteVertexArray(vao);
-        scene.vaos.fill(null);
-        deleteGlShadows(scene.shadows, record.lost);
-        if (scene.lines !== null) destroyGlLineRenderer(scene.lines);
-        scene.environment.users--;
-        releaseScope(scene.mem);
-      },
+      releaseScene,
       release() {
         released = true;
         releaseScope(mem);

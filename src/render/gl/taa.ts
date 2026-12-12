@@ -118,7 +118,7 @@ export async function createGlTaa(
     started.push(startProgram(gl, 'taa velocity', OUTPUT_VERTEX_GLSL, TAA_VELOCITY_FRAGMENT_GLSL));
     started.push(startProgram(gl, 'taa resolve', OUTPUT_VERTEX_GLSL, TAA_FRAGMENT_GLSL));
     started.push(startMover(gl, programs, 0), startMover(gl, programs, MOVER_SKINNED));
-    await programsSettled(gl, programs.parallel, started);
+    await programsSettled(gl, programs.parallel, started, cancelled);
     if (cancelled()) {
       // A lost context's objects are gone with it.
       if (!owner.lost) for (const s of started) dropProgram(gl, s);
@@ -242,7 +242,7 @@ function buildGlTaa(
       if (deferred) await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
       if (destroyed || owner.lost) return;
       const s = startMover(gl, programs, kind, hook);
-      await programsSettled(gl, programs.parallel, [s]);
+      await programsSettled(gl, programs.parallel, [s], () => destroyed || owner.lost);
       if (destroyed || owner.lost) { if (!owner.lost) dropProgram(gl, s); return; }
       const q = finishMover(gl, s, kind, hook);
       gl.useProgram(null);

@@ -18,6 +18,7 @@ import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import {
   createGlBuffer, createGlCompressedTexture, createGlTexture, mipCount, type GlBuffer, type GlTexture, type GpuMemory,
+  checkOpen,
 } from '../../gpu/resources.ts';
 import { createAmbient, type Ambient } from '../ambient.ts';
 import type { GlIrradianceGrid } from './irradiance-grid.ts';
@@ -364,37 +365,41 @@ export async function uploadGlTextureList(
   const plain = descs.some(isTarget) ? descs.filter((t) => !isTarget(t)) : descs;
   const decoded = await decodeTextures(plain, host.textureMaxSize, caps.maxTextureSize, format => format === 'bc5-rg-unorm'
     ? (caps.rgtc ? null : 'EXT_texture_compression_rgtc') : (caps.bptc ? null : 'EXT_texture_compression_bptc'));
-  let next = 0;
-  const sources = descs.map((t) => (isTarget(t) ? null : decoded.sources[next++]));
-  next = 0;
-  const formats = descs.map((t): GPUTextureFormat => (isTarget(t) ? 'rgba16float' : decoded.formats[next++]));
-  const gl = host.record.gl;
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-  const textures = descs.map((t, i) => {
-    if (isTarget(t)) return createGlViewTarget(host.record, mem, t, !host.programs.rangeCompressed);
-    const source = sources[i]!, format = formats[i];
-    // Block-compressed levels arrive with their mips: written as they are (createGlCompressedTexture binds it).
-    if (isCompressed(source)) return createGlCompressedTexture(host.record, mem, t.name, source);
-    const [internal, upload, bytes] = GL_FORMATS[format] ?? fail(`texture ${t.name}: format ${format} has no WebGL 2 upload`);
-    const { width, height } = source;
-    const levels = t.mipmaps === false ? 1 : mipCount(width, height);
-    const texture = createGlTexture(host.record, mem, { label: t.name, width, height, internalFormat: gl[internal], bytesPerTexel: bytes, levels });
-    if (isPixels(source)) {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl[upload], gl.UNSIGNED_BYTE, texelBytes(source, format));
-    } else {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl[upload], gl.UNSIGNED_BYTE, source);
+  try {
+    checkOpen(mem, 'scene textures');
+    let next = 0;
+    const sources = descs.map((t) => (isTarget(t) ? null : decoded.sources[next++]));
+    next = 0;
+    const formats = descs.map((t): GPUTextureFormat => (isTarget(t) ? 'rgba16float' : decoded.formats[next++]));
+    const gl = host.record.gl;
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    const textures = descs.map((t, i) => {
+      if (isTarget(t)) return createGlViewTarget(host.record, mem, t, !host.programs.rangeCompressed);
+      const source = sources[i]!, format = formats[i];
+      // Block-compressed levels arrive with their mips: written as they are (createGlCompressedTexture binds it).
+      if (isCompressed(source)) return createGlCompressedTexture(host.record, mem, t.name, source);
+      const [internal, upload, bytes] = GL_FORMATS[format] ?? fail(`texture ${t.name}: format ${format} has no WebGL 2 upload`);
+      const { width, height } = source;
+      const levels = t.mipmaps === false ? 1 : mipCount(width, height);
+      const texture = createGlTexture(host.record, mem, { label: t.name, width, height, internalFormat: gl[internal], bytesPerTexel: bytes, levels });
+      if (isPixels(source)) {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl[upload], gl.UNSIGNED_BYTE, texelBytes(source, format));
+      } else {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl[upload], gl.UNSIGNED_BYTE, source);
+      }
+      if (levels > 1) gl.generateMipmap(gl.TEXTURE_2D);
+      return texture;
+    });
+    return { textures, formats };
+  } finally {
+    for (let i = 0; i < plain.length; i++) {
+      const source = decoded.sources[i];
+      if (source !== plain[i].image && !isPixels(source) && !isCompressed(source)) source.close();
     }
-    if (levels > 1) gl.generateMipmap(gl.TEXTURE_2D);
-    return texture;
-  });
-  for (let i = 0; i < descs.length; i++) {
-    const source = sources[i];
-    if (source !== null && source !== descs[i].image && !isPixels(source) && !isCompressed(source)) source.close();
   }
-  return { textures, formats };
 }
 
 /**
@@ -592,6 +597,7 @@ export async function buildGlScene(
   const irradianceGrid = opts.irradianceGrid === undefined ? undefined
     : (await import('./irradiance-grid.ts')).prepareGlIrradianceGrid(host.record, mem, opts.irradianceGrid,
       host.programs, host.features, variants, environment.ggx, volumeMode);
+  checkOpen(mem, 'createScene');
   const forwardMode = volumeMode | (irradianceGrid?.caps.supported ? GL_IRRADIANCE_GRID : 0);
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null, forwardMode);
   try {
@@ -634,6 +640,7 @@ async function fillGlScene(
   const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw } = plan;
   const gl = host.record.gl;
   const { textures, formats } = await uploadGlTextures(host, mem, content);
+  checkOpen(mem, 'createScene');
   const lightmaps = content.lightmaps ? uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
   // The secondary UV region when a mesh has a secondary stream, as on WebGPU (materials-webgpu.ts createMaterialSet).
   const needsSecondary = content.meshes.some(m => m.secondaryUv !== undefined);
@@ -768,7 +775,8 @@ async function fillGlScene(
   }
   const ambientCube = createGlAmbientCube(host.record, mem);
   // The programs, waited for last, so the work above overlapped their compiling; every variant then finds its own.
-  await finishVariants(host.programs, batch);
+  await finishVariants(host.programs, batch, host.mem);
+  checkOpen(mem, 'createScene');
   for (const v of variants) ensureVariant(host.programs, host.features, v, 'createScene: the content', environment.ggx, forwardMode);
   // Last: nothing after it can fail, so a failed load leaves no programs behind (the scope holds only buffers).
   batch.othersDone = true;
