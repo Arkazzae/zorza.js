@@ -1,6 +1,6 @@
 # 0.7.0 release status
 
-Updated 12 December 2026. Release work continues on branch `release/0.7.0`, which starts at `1cdbbf09` (equal to `dev` and `origin/dev` at that point). The package version is `0.7.0`. The branch is open for audit fixes. The engine has changed since the full GPU pass at `0d875ff3`. None of the 41 ship-set rows has qualified on the release machine. The Apple M5 on AC power decides the performance gates. The h3 results are supplementary. [Release plan](plan-0.7.0.md) · [Amended gate rules](plan-0.7.0.md#rules-as-amended-on-12-december-2026)
+Updated 12 December 2026. Release work continues on branch `release/0.7.0`, which starts at `1cdbbf09` (equal to `dev` and `origin/dev` at that point). The package version is `0.7.0`. The engine has changed since the full GPU pass at `0d875ff3`. None of the 41 deciding rows has qualified on the current candidate. The owner selected Linux h3 with the Radeon AI PRO R9700 for this run. Earlier measurements on the Apple M5 and h3 remain diagnostic. [Release plan](plan-0.7.0.md) · [Amended gate rules](plan-0.7.0.md#rules-as-amended-on-12-december-2026)
 
 Four audits and three independent reviews of the fix commits fed into the [list of open defects](audit-0.7.0.md). The [low-end performance programme](plan-low-end.md) starts after the tag.
 
@@ -113,9 +113,9 @@ The quiet-machine limit was 0.5 foreign CPU cores, which WindowServer and an ope
 
 Decided by the owner on 12 December and written into the [plan's amended rules](plan-0.7.0.md#rules-as-amended-on-12-december-2026): quality before date; ties inside the noise pass and only a material loss holds a feature; a held feature keeps its code and gets a label; the quiet-machine limit is 1.0 core; the ship set decides the release and the 3D comparison follows it; raw results leave the tree.
 
-On 12 December the owner approved the local clean-up, and it was done: 162 of 171 worktrees and 111 of 121 local branches were removed after their uncommitted changes, measurement runs and branch tips were saved outside the repository. Still the owner's to approve: pushing `release/0.7.0` with its pull request, the tag and the publish.
+On 12 December the owner approved the local clean-up. After saving uncommitted changes, measurement runs and branch tips outside the repository, the team removed 162 of 171 worktrees and 111 of 121 local branches. The owner has since authorised the branch push and pull request. Merge requires a further decision. Pushing the stable tag starts publication to npm.
 
-## Gate status before M5 qualification
+## Historical evidence before h3 qualification
 
 "Diagnostic" means one or a few launches without validated A/A controls, on battery or on h3. None of these figures decides a gate.
 

@@ -133,7 +133,7 @@ A row passes in one of two ways, and its last column says which. A win uses the 
 
 ### Rules as amended on 12 December 2026
 
-The owner changed these rules after the first qualification attempts. Where they differ from the text and table around them, they decide.
+These amended rules take precedence. **Run the release timings on h3.** On 12 December the owner moved the 41 deciding rows to the Linux host with a Ryzen 9 9900X and a Radeon AI PRO R9700. Record the CPU, GPU, driver, browser and launch configuration. Use hardware acceleration for both backends and verify access to host load telemetry. A container must expose the same GPU and host-level measurements. Keep all pairs and controls on one configuration. Earlier Mac and Linux measurements remain diagnostic.
 
 - **Three outcomes for each comparator.**
   - **Win:** nine clean pairs, a win in at least eight, and a median beyond the validated A/A margin, as before. Only a win lets the release notes say faster.
@@ -176,7 +176,7 @@ Four positions need a decision in this plan, and each has one:
 
 ## Integration status
 
-Development started at `5e0e247` on top of the published `v0.6.0` baseline (`ec9611e`). The owner confirmed on 11 December 2026 that the Apple M5 on AC power under the project's quiet-machine limits decides the performance gates. The Linux h3 results provide supplementary evidence for individual workloads.
+Development started at `5e0e247` on top of the published `v0.6.0` baseline (`ec9611e`). The table records the evidence collected before the 12 December change of release host. The amended rules above govern the new run.
 
 | Milestone | Verified so far | Remaining release evidence |
 | --- | --- | --- |
