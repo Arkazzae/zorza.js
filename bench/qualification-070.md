@@ -47,8 +47,10 @@ The queue records collection, eligibility and verdict independently. Its final l
 
 ```sh
 node test/tools/capture-allocations-070.ts bench/.runs/<name>/allocations.json
-node test/tools/verdict-070.ts bench/.runs/<name>/qualification --allocations bench/.runs/<name>/allocations.json --json verdict.json --markdown verdict.md
+node test/tools/verdict-070.ts bench/.runs/<name>/qualification --allocations bench/.runs/<name>/allocations.json --json bench/.runs/<name>/verdict.json --markdown bench/.runs/<name>/verdict.md
 ```
+
+Keep generated evidence under `bench/.runs/<name>/` or outside the checkout. The paired stock runner requires a clean working tree on every launch.
 
 The verdict tool judges a finished or partial queue against the plan's gates, under the rules as amended on 12 December 2026. It also takes a bare run name, and `--report <file>` adds a standalone report. It only reads reports. Each comparator wins, ties, holds or stays undecided, and the tool prints the pairs won, the median ratio, the median difference in milliseconds and the A/A margin. A loss holds only when it is confirmed and material, meaning more than 5% of the reference's time and more than 0.05 ms. A tie passes, and the output never calls it faster. A margin or full A/A control above 10% leaves the comparison undecided. Target bytes, draw counts, the hook's first frame and late compiles hold a row when broken. The tool combines rows into features and holds any feature built on a held one. It lists the ship set first, then the held volume rows for the record, then the 3D rows, which run after the release.
 
