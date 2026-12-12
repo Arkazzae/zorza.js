@@ -42,6 +42,7 @@
 // the WebGL 2 renderer; this module adds the atlases, the static cache and
 // its bundles, and the passes.
 
+import { HookShadowViewStruct } from './lighting-layout.ts';
 import { createBuffer, replaceBuffer, textureBytes, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import type { Camera } from '../scene/camera.ts';
@@ -56,7 +57,7 @@ import type { ShadowPipelines } from './shadow-pipelines.ts';
 import { createShadowViews, fitCasterLists, prepareShadowViews, VIEW_STRIDE, type ShadowViews } from './shadow-views.ts';
 
 /** A view's uniform: viewProj, then the frame's time and the material stride for hooked casters (ShadowViews.animated; hooks.ts hookDepthWgsl). */
-const VIEW_BYTES = 80;
+const VIEW_BYTES = HookShadowViewStruct.size;
 import { cullChunks, type StaticWorld } from './static-world.ts';
 
 export { SHADOW_CASCADE, SHADOW_DEFAULTS, SHADOW_POINT, SHADOW_SPOT } from './shadow-views.ts';

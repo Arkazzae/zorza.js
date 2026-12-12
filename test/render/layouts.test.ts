@@ -20,6 +20,10 @@ import output from '../../shaders/output.wgsl.ts';
 import { DRAW_GROUP, FRAME_GROUP, MATERIAL_GROUP, layoutEntries } from '../../src/render/bindings.ts';
 import { OUTPUT_GROUP } from '../../src/render/output-bindings.ts';
 
+import ambient from '../../shaders/ambient.wgsl.ts';
+import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
+import { HookShadowViewStruct } from '../../src/render/lighting-layout.ts';
+
 const WGSL_TYPES: Record<string, { align: number; size: number }> = {
   f32: { align: 4, size: 4 }, u32: { align: 4, size: 4 }, i32: { align: 4, size: 4 },
   vec2f: { align: 8, size: 8 }, vec3f: { align: 16, size: 12 }, vec4f: { align: 16, size: 16 },
@@ -51,6 +55,16 @@ function check(layout: StructLayout, source: string): void {
   assert.equal(layout.size, w.size, `${layout.name} size`);
   assert.deepEqual({ ...layout.offset }, w.offsets, `${layout.name} offsets`);
 }
+
+test('ambient and shadow shader records keep their host byte layouts', () => {
+  assert.deepEqual(wgslLayout(ambient, 'AmbientParams'), {
+    size: 48, offsets: { sky: 0, ground: 16, up: 32 },
+  });
+  assert.deepEqual(wgslLayout(shadowDepthWgsl, 'ShadowView'), { size: 64, offsets: { viewProj: 0 } });
+  assert.deepEqual(wgslLayout(HookShadowViewStruct.wgsl, 'ShadowView'), {
+    size: 80, offsets: { viewProj: 0, hook: 64 },
+  });
+});
 
 test('struct layout follows WGSL alignment (vec3 padding, arrays, matrices)', () => {
   const s = defineStruct('T', [['a', 'f32'], ['b', 'vec3f'], ['c', 'f32'], ['d', 'vec2f'], ['e', 'vec4f', 2], ['m', 'mat4x4f'], ['z', 'u32']]);
@@ -163,10 +177,6 @@ test('every table (each defineStruct in src) follows the WGSL alignment rules', 
  * must leave the list.
  */
 const HAND_LAID: Record<string, string> = {
-  'shaders/ambient.wgsl.ts:AmbientParams': 'ambient cube pass block (48 B), filled at literal offsets in ambient.ts',
-  'shaders/shadow.wgsl.ts:ShadowView': 'shadow depth view (64 B, 80 B with a hook); also edit anchors in hooks.ts and material-shaders.ts',
-  'src/render/hooks.ts:ShadowView': 'ShadowView as the anchor and the replacement of the hooked depth text',
-  'src/render/material-shaders.ts:ShadowView': 'ShadowView with the hook word, in the custom material depth text',
   'src/render/line-hooks.ts:LineHook': 'line hook block (64 B): user values, then parameters laid out from the hook declaration',
   'src/render/gl/hooks.ts:${GL_LINE_HOOK_BLOCK}': 'the GLSL copy of LineHook',
   'src/render/gl/screen-hooks.ts:${SCREEN_PARAMS_BLOCK}': 'a screen hook\'s parameters, laid out from its own declaration list',

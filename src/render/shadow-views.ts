@@ -10,6 +10,7 @@
 // device goes through the backend's hooks (ShadowHooks): the order ranges, the view matrices and the static casters
 // of a view.
 
+import { SHADOW_VIEW_HOOK, SHADOW_VIEW_PROJECTION } from './lighting-layout.ts';
 import * as aabb from '../core/math/aabb.ts';
 import * as mat34 from '../core/math/mat34.ts';
 import * as mat4 from '../core/math/mat4.ts';
@@ -238,7 +239,8 @@ export function createShadowViews(knobs: QualityKnobs, lights: LightList, enable
   const viewData = new Float32Array(Math.max(1, V) * (VIEW_STRIDE >> 2)), sampleMatrix = new Float32Array(Math.max(1, V) * 16);
   for (let v = 0; v < V; v++) {
     planes.push(planeData.subarray(v * 24, v * 24 + 24));
-    viewProjOf.push(viewData.subarray(v * (VIEW_STRIDE >> 2), v * (VIEW_STRIDE >> 2) + 16));
+    const viewProjection = v * (VIEW_STRIDE >> 2) + SHADOW_VIEW_PROJECTION;
+    viewProjOf.push(viewData.subarray(viewProjection, viewProjection + 16));
     sampleOf.push(sampleMatrix.subarray(v * 16, v * 16 + 16));
     // Until its first fit a view samples as lit: every point to depth 1 (nearest, reverse-Z) at w 1. A light idle
     // from the start (layer intensity or colour 0) is never fitted, yet the shader still looks its shadow up for the
@@ -424,7 +426,7 @@ function updateCascades(sys: ShadowViews, e: LightEntry, lf: Float32Array, camer
     if (p[b + 9] === 1 && k[0] === p[b] && k[1] === p[b + 1] && k[2] === p[b + 2] && k[3] === p[b + 3] && k[4] === p[b + 4]
       && lx === p[b + 5] && ly === p[b + 6] && lz === p[b + 7]) continue;
     p[b] = k[0]; p[b + 1] = k[1]; p[b + 2] = k[2]; p[b + 3] = k[3]; p[b + 4] = k[4]; p[b + 5] = lx; p[b + 6] = ly; p[b + 7] = lz; p[b + 9] = 1;
-    sys.viewData.set(fit.viewProj, v * (VIEW_STRIDE >> 2));
+    sys.viewProjOf[v].set(fit.viewProj);
     finishView(sys, v, fit.texel);
   }
 }
@@ -559,7 +561,7 @@ export function prepareShadowViews(sys: ShadowViews, lights: LightList, camera: 
     // The frame's time and the material stride after each view's viewProj (VIEW_STRIDE leaves room), uploaded with every view.
     const t = f[F_TIME], stride = sys.materialStride, fields = sys.fieldStride;
     for (let v = 0; v < sys.viewCount; v++) {
-      const o = v * (VIEW_STRIDE >> 2) + 16;
+      const o = v * (VIEW_STRIDE >> 2) + SHADOW_VIEW_HOOK;
       sys.viewData[o] = t;
       sys.viewData[o + 1] = stride;
       sys.viewData[o + 2] = fields;

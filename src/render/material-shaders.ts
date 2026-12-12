@@ -36,6 +36,7 @@
 // stand-in there. `compat`, required, is 'omit' or the name of a material hook (rung 1) that stands in
 // for the definition where it cannot run; it is checked at registration.
 
+import { HookShadowViewStruct } from './lighting-layout.ts';
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MATERIALS, type ResolvedContent, type ResolvedMaterial } from './content-defaults.ts';
 import type { FogSpace } from './fog.ts';
@@ -593,7 +594,7 @@ export function shaderDepthWgsl(module: string, def: ShaderDef): string {
   if (parts.length !== 2) fail(`shader ${def.name}: the shadow depth module has its view struct ${parts.length - 1} times, not once; material-shaders.ts and the shader disagree`);
   const masked = def.shader.blend === 'mask', v = def.shader.varyings;
   const out = masked ? 'ShaderDepthOut' : 'DepthOut';
-  return `${parts.join('struct ShadowView {\n  viewProj: mat4x4f,\n  hook: vec4f,\n}')}
+  return `${parts.join(HookShadowViewStruct.wgsl.trimEnd())}
 // ---- shader ${def.name} (material-shaders.ts)
 ${shaderStructs(def.params, def.textures, def.shader.varyings)}${def.wgsl}
 

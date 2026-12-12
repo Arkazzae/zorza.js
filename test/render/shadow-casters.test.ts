@@ -168,6 +168,20 @@ function checkViews(fx: Fixture, jointsDirty: boolean, label: string): Kept[] {
 
 const updatedViews = (sys: ShadowSystem): number[] => Array.from(sys.updateList.subarray(0, sys.updateCount)).sort((a, b) => a - b);
 
+test('shadow views keep the hook words directly after their projection matrix', () => {
+  const { sys, render } = fixture();
+  sys.animated = true;
+  sys.materialStride = 17;
+  sys.fieldStride = 3;
+  render();
+  assert.ok(sys.viewCount > 1);
+  for (let view = 0; view < sys.viewCount; view++) {
+    const start = view * 64;
+    assert.deepEqual(sys.viewData.slice(start, start + 16), sys.viewProjOf[view]);
+    assert.deepEqual([...sys.viewData.slice(start + 16, start + 20)], [0, 17, 3, 0]);
+  }
+});
+
 test('shadow views: the caster cull keeps exactly the casters the plain comparisons keep, one draw per state segment', () => {
   const fx = fixture(), { sys, set } = fx;
   assert.equal(sys.viewCount, 3);

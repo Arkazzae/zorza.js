@@ -16,6 +16,7 @@
 // and it composes the hook at fixed anchors in that text (each must occur as often as expected, or composing throws,
 // so a change to the forward or depth shader cannot drop a hook silently).
 
+import { HookShadowViewStruct, ShadowViewStruct } from './lighting-layout.ts';
 import { fail } from '../core/assert.ts';
 import { glslReserves } from '../gpu/hooks/glsl-reserved.ts';
 import { REGION_HOOK } from './material-layout.ts';
@@ -270,7 +271,7 @@ export const FORWARD_VERTEX_ANCHOR: string = 'return finishVertex(f, local, n, t
 export const FORWARD_SURFACE_ANCHOR: string = 'let s = sampleSurface(in, front);';
 export const DEPTH_STATIC_ANCHOR: string = 'return depthVertex(f, f.inst.posOffset.xyz + v.position.xyz * f.inst.posScale.xyz, v.uv);';
 export const DEPTH_SKINNED_ANCHOR: string = 'return depthVertex(f, vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind)), v.uv);';
-export const DEPTH_VIEW_ANCHOR: string = 'struct ShadowView {\n  viewProj: mat4x4f,\n}';
+export const DEPTH_VIEW_ANCHOR: string = ShadowViewStruct.wgsl.trimEnd();
 /** The forward varyings' last field and finishVertex's line that fills it: a surface hook's user values follow. */
 export const FORWARD_VARYING_ANCHOR: string = '  @location(5) @interpolate(flat) ids: vec4u, // x material slot, y flags, z light mask';
 export const FORWARD_IDS_ANCHOR: string = '  o.ids = vec4u(inst.material, inst.flags, inst.lightMask, 0u);';
@@ -507,7 +508,7 @@ ${hookText(def, 'velView.hook.x', false)}`;
 export function hookDepthWgsl(module: string, def: HookDef): string {
   if (!def.vertex) return module;
   // x the frame's time, y the material stride N, z the instance fields' stride (shadow-views.ts writes them after viewProj).
-  let text = replaceAll(module, DEPTH_VIEW_ANCHOR, 'struct ShadowView {\n  viewProj: mat4x4f,\n  hook: vec4f,\n}', 1, 'the shadow view');
+  let text = replaceAll(module, DEPTH_VIEW_ANCHOR, HookShadowViewStruct.wgsl.trimEnd(), 1, 'the shadow view');
   const params = (def.params.length > 0 ? ', hookParamsOf(f.inst.material, u32(shadowView.hook.y))' : '')
     + (def.attributes.length > 0 ? ', hookAttributesOf(ha)' : '')
     + (def.instance.length > 0 ? ', hookInstanceAt(f.inst.transform, u32(shadowView.hook.z))' : '');
