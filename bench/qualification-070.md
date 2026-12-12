@@ -46,7 +46,8 @@ The queue records collection, eligibility and verdict independently. Its final l
 ## Verdicts
 
 ```sh
-node test/tools/verdict-070.ts bench/.runs/<name>/qualification --json verdict.json --markdown verdict.md
+node test/tools/capture-allocations-070.ts bench/.runs/<name>/allocations.json
+node test/tools/verdict-070.ts bench/.runs/<name>/qualification --allocations bench/.runs/<name>/allocations.json --json verdict.json --markdown verdict.md
 ```
 
 The verdict tool judges a finished or partial queue against the plan's gates, under the rules as amended on 12 December 2026. It also takes a bare run name, and `--report <file>` adds a standalone report. It only reads reports. Each comparator wins, ties, holds or stays undecided, and the tool prints the pairs won, the median ratio, the median difference in milliseconds and the A/A margin. A loss holds only when it is confirmed and material, meaning more than 5% of the reference's time and more than 0.05 ms. A tie passes, and the output never calls it faster. A margin or full A/A control above 10% leaves the comparison undecided. Target bytes, draw counts, the hook's first frame and late compiles hold a row when broken. The tool combines rows into features and holds any feature built on a held one. It lists the ship set first, then the held volume rows for the record, then the 3D rows, which run after the release.
@@ -58,9 +59,9 @@ A row stays undecided in these cases:
 - it lacks a lane or a validated margin;
 - `progress.json` does not record it as completed with the same bytes.
 
-These positions stay undecided until the owner decides or the evidence is attached:
+Some rows need evidence or a decision beyond the time measurements.
 
-- Zero allocations for shapes, stepping, cameras and safe area. No queue report carries them, so these rows print `undecided (timing pass)` at best.
+- Shapes, stepping, cameras, anchors and safe-area framing require [allocation evidence](../docs/development/gpu-testing.md#attaching-allocation-evidence-to-qualification). Collect it on the frozen inputs outside the timing window. A positive sample holds the row. Missing or unmatched evidence leaves an otherwise passing row undecided.
 - Historical capture reports lack the intervals surrounding each readback. The current runner records three intervals around each of four captures and evaluates their p99 against both references.
 - A blend row whose CPU p99 holds while its CPU mean passes. The plan names no metric for that row.
 - Blend modes and emission while data textures are held. Emission palettes build on colour maps, but the blend rows time blend modes alone.
