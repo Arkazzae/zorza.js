@@ -57,11 +57,11 @@ A hunt over the logic outside rendering (physics, physics2d, animation, input, a
 | P3 | The character controller hangs in mid-air on a slope steeper than `maxSlope`: the slope is turned into a wall for downward motion, so the fall is never deflected. | `src/physics/character.ts:141` | Before | fixed `a1f5de98` |
 | P4 | `stepHeight` is not a limit: ledges up to about 1.7 times it are climbed. | `src/physics/character.ts:172` | Before | fixed `53148db5` |
 | P5 | A collider's `frictionCombine` or `restitutionCombine` cannot take effect against a default collider, because the default rules rank highest. Ice with friction 0.02 and `'min'` gets 0.11. No behavioural test covers the rules. | `src/physics/world.ts:117-129`, `:452-453` | Before | fixed `858d6258` |
-| P6 | 2D `rayCast` misses a polygon when the ray enters exactly through a vertex (38 of 360 rotations of a box). | `src/physics2d/collision.ts:189` | Before | open |
+| P6 | 2D `rayCast` misses a polygon when the ray enters exactly through a vertex (38 of 360 rotations of a box). | `src/physics2d/collision.ts:189` | Before | fixed `4bcf824e` |
 | P7 | Rays miss rounded boxes, cylinders and hulls at shallow angles: the march steps by distance with a 64-step cap. | `src/physics/queries.ts:347-373` | Before | open |
 | P8 | `shapeCast` against a half-space reports the probe core's support point as the hit point (off by the radius). | `src/physics/queries.ts:597-605` | Before | fixed `a00efcfa` |
 | P9 | A ray through an exact interior vertex of a mesh or heightfield falls through the crack between triangles. | `src/physics/mesh-collide.ts:169` | Before | open |
-| P10 | A `createBody` that throws leaves an orphan body: the body is allocated before its colliders are checked. A spawner that catches capacity errors loses slots. | `src/physics/world.ts:272`, `:435-436` | Before | open |
+| P10 | A `createBody` that throws leaves an orphan body: the body is allocated before its colliders are checked. A spawner that catches capacity errors loses slots. | `src/physics/world.ts:272`, `:435-436` | Before | fixed `9c1fa5ce` |
 | P11 | Setting `paused = true` inside a `Stepper` step does not stop the remaining steps of that advance. | `src/core/stepper.ts:79` | Before | open |
 | P12 | Extreme-speed CCD still lets a rotating rod cross a 1 cm wall at 1,500 m/s. Case 58 of the 300-case, seed-1 run crossed on step 3 on both `755da126` and `05304faf`. This is separate from the initial-contact freeze in P2. | `src/physics/ccd.ts` | Before | open |
 

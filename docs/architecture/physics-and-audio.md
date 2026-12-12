@@ -4,7 +4,7 @@ Technical contracts, measured baselines, and known limits for `src/physics/` and
 
 ## Physics (`src/physics/`, §12)
 
-A pure TypeScript 3D rigid-body engine (~10k lines, zero WASM, zero dependencies) that runs identically in browsers and Node.
+A pure TypeScript 3D rigid-body engine (~10k lines, zero WASM, zero dependencies) that runs in browsers and Node; [Determinism](#determinism-determinism) says what is verified about running identically in both.
 
 ### Simulation and solver
 

@@ -46,11 +46,11 @@ Directional cascades use a practical split (`split` default `0.75`), bounding-sp
 
 A fixed `16 × 9 × 24` screen-space × logarithmic-depth froxel grid spans `0.5 m` to the farthest light (last slice open-ended). The index list allocates at scene build to `max(64 * maxLights, 16 * 3456)` (at least `55,296` entries / `216 KiB`).
 
-Assignment runs allocation-free on the CPU with stable counting sort so fragment light order matches the flat loop bit for bit (spot lights use Wronski's minimal cone sphere). Clustering switches on at `≥ 12` local lights (`CLUSTER_THRESHOLD = 12`). On overflow, `stats.clusterOverflow` increments, the frame shades flat, and clustering pauses for 30 frames. On 500 moving lights at 1080p, clustering measured `3.7 ms` vs. `33.4 ms` flat (CPU build `0.21–0.26 ms`).
+Assignment runs allocation-free on the CPU with stable counting sort, so each cluster lists its lights in the flat loop's ascending order (`test/render/cluster-grid.test.ts`; spot lights use Wronski's minimal cone sphere). Clustering switches on at `≥ 12` local lights (`CLUSTER_THRESHOLD = 12`). On overflow, `stats.clusterOverflow` increments, the frame shades flat, and clustering pauses for 30 frames. On 500 moving lights at 1080p, clustering measured `3.7 ms` vs. `33.4 ms` flat (CPU build `0.21–0.26 ms`).
 
 ## Post-processing and dynamic resolution
 
-Every effect toggles through `PostStruct` uniform bits (never pipeline variants), so turning everything off runs zero extra passes and matches the plain output pass bit for bit.
+Every effect toggles through `PostStruct` uniform bits (never pipeline variants), so turning everything off runs zero extra passes and the output pass skips their stages.
 
 1. Depth resolve (`post-depth-pass.ts`): under MSAA, resolves `sceneDepthView` keeping the nearest sample (runs only on frames needing depth for DoF or soft particles).
 2. Depth of field (`high` and `ultra` only): half-resolution prefilter (nearest 2×2 depth to signed CoC), 16×16 foreground-reach tiles, and golden-angle gather capped at `knobs.dofSamples` (`32` or `64`).
