@@ -346,7 +346,7 @@ export interface MaterialDesc {
   /**
    * KHR_materials_clearcoat. A material with a coat (factor above 0) is drawn with pipeline variants of its own and
    * three more textures in its group (ARCHITECTURE §6); ignored on an unlit material, which the extension excludes.
-   * Not yet with transmission (`glass`), nor on WebGL 2, which refuses a coated material.
+   * Supported on both backends. Cannot be combined with transmission (`glass`).
    */
   readonly clearcoat?: MaterialClearcoat;
   /**

@@ -496,8 +496,8 @@ export interface Scene {
    * Opens an edit of the scene's content (RFC 22, docs/design/22-scene-editing.md): stage additions, replacements,
    * vertex updates, texture region writes and releases, then commit() it. The engine prepares a committed edit during
    * play and publishes it between frames, one edit a frame, in commit order across the engine's scenes. One edit of a
-   * scene is open at a time. Throws unless the scene was created with SceneOptions.editable. Neither renderer applies
-   * edits yet: a commit rejects, naming the backend.
+   * scene is open at a time. Throws unless the scene was created with SceneOptions.editable. A commit rejects if
+   * its operations are incompatible with the scene or backend.
    */
   edit(): SceneEdit;
   /**
