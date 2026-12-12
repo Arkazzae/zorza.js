@@ -35,6 +35,32 @@ Blocked and errored rows are never evidence. The next run of the same command re
 
 The queue records collection, eligibility and verdict independently. Its final line counts passed, held and review rows, then blocked and errored rows, and the lines after it name each errored and blocked row. A queue that reaches its end with any errored or blocked row exits with status 2; a stop exits with status 1. A completed timing group can still hold a feature, and a collected feature report marked for review needs its per-metric decision applied. Inspect the individual feature verdicts, reference quality results, percentile tables and loading measurements before declaring a release gate passed. Previously collected Linux or three-control reports remain supplementary. Package, installed-example, Safari and pilot checks have their own acceptance evidence. [3D commands and margins](render.md#collecting-the-macos-release-data) · [2D feature workloads](render2d/README.md#070-feature-workloads) · [Release plan](../docs/development/plan-0.7.0.md#performance-gates)
 
+## Verdicts
+
+```sh
+node test/tools/verdict-070.ts bench/.runs/<name>/qualification --json verdict.json --markdown verdict.md
+```
+
+The verdict tool judges a finished or partial queue against the plan's gates, under the rules as amended on 12 December 2026. It also takes a bare run name, and `--report <file>` adds a standalone report. It only reads reports. Each comparator wins, ties, holds or stays undecided, and the tool prints the pairs won, the median ratio, the median difference in milliseconds and the A/A margin. A loss holds only when it is confirmed and material, meaning more than 5% of the reference's time and more than 0.05 ms. A tie passes, and the output never calls it faster. Target bytes, draw counts, the hook's first frame and late compiles hold a row when broken. The tool combines rows into features and holds any feature built on a held one. It lists the ship set first, then the held volume rows for the record, then the 3D rows, which run after the release.
+
+A row stays undecided in these cases:
+
+- its report is not strict release evidence from the M5;
+- it has fewer than nine pairs;
+- it lacks a lane or a validated margin;
+- `progress.json` does not record it as completed with the same bytes.
+
+These positions stay undecided until the owner decides or the evidence is attached:
+
+- Zero allocations for shapes, stepping, cameras and safe area. No queue report carries them, so these rows print `undecided (timing pass)` at best.
+- The surrounding-frame guard of capture. The reports time the whole capture run.
+- A blend row whose CPU p99 holds while its CPU mean passes. The plan names no metric for that row.
+- Blend modes and emission while data textures are held. Emission palettes build on colour maps, but the blend rows time blend modes alone.
+- A capture or load time that loses by more than 5% but by no more than 0.05 ms. The plan states that floor per frame.
+- A stepper loss beyond 0.05 ms in a fixture frame of 2048 steps that is no more than 0.05 ms a step. The plan names no number of steps per frame.
+
+The tool lives in `test/tools`, outside the measured trees, so changing it voids no collected row. [Amended rules](../docs/development/plan-0.7.0.md#rules-as-amended-on-12-december-2026)
+
 ## Unattended overnight run
 
 `bench/qualify-unattended.sh` wraps the queue for an unattended window on the M5. It refuses to start unless `pmset -g batt` reports AC power. Next it samples foreign load for 10 s with the harness's own quiet check and prints the busiest processes. It then runs the queue under `caffeinate -dimsu` and passes every argument through. The queue gets a stop file, `bench/.runs/qualify-unattended.stop` unless `QUALIFY_STOP_FILE` names another, and the script prints its path. Create the file to pause at the next 3D repetition or row boundary. Remove it and repeat the command to continue.
