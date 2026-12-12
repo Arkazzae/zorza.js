@@ -87,3 +87,22 @@ test('only an independent blank canvas result with a valid GPU copy permits the 
   assert.throws(() => chromeReadbackStatus(1, blank), /preflight failed/);
   assert.throws(() => chromeReadbackStatus(0, JSON.stringify({ ok: true, stats: {} })), /preflight failed/);
 });
+
+test('numeric and named fixture checks report counts and any failure prevents a pass', () => {
+  const temp = mkdtempSync(join(tmpdir(), 'zorza-gpu-check-counts-'));
+  try {
+    const path = join(temp, 'report.json');
+    for (const run of planGpuPass(['2d-shape-check'])) {
+      for (const [passed, failed] of [[2, 1], [['first', 'second'], ['third']]]) {
+        writeFileSync(path, JSON.stringify({ ok: true, backend: run.backend, stats: { passed, failed } }));
+        const outcome = outcomeOf(run, path, 0);
+        assert.equal(outcome.ok, false);
+        assert.equal(outcome.checks, '2/3');
+        assert.equal(outcome.error, '1 fixture check failed');
+      }
+      writeFileSync(path, JSON.stringify({ ok: true, backend: run.backend, stats: { passed: ['first', 'second'], failed: [] } }));
+      assert.equal(outcomeOf(run, path, 0).checks, '2/2');
+      assert.equal(outcomeOf(run, path, 0).ok, true);
+    }
+  } finally { rmSync(temp, { recursive: true, force: true }); }
+});

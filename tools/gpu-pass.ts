@@ -14,6 +14,11 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 interface Outcome extends PlannedRun { ok: boolean; started: string | null; adapter: string; checks: string; error: string; report: string }
 
+function resultCount(value: unknown): number | undefined {
+  if (Array.isArray(value)) return value.length;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
 export function outcomeOf(run: PlannedRun, reportPath: string, exitCode: number | null): Outcome {
   let j: Record<string, unknown> = {};
   try { j = JSON.parse(readFileSync(reportPath, 'utf8')) as Record<string, unknown>; } catch { /* no valid report */ }
@@ -22,12 +27,14 @@ export function outcomeOf(run: PlannedRun, reportPath: string, exitCode: number 
   const started = typeof backend === 'string' ? backend : backend?.selected ?? null;
   const adapter = j.adapter as { vendor?: string; architecture?: string; fallback?: boolean } | null | undefined;
   const mismatch = run.backend !== 'auto' && started !== null && started !== run.backend;
+  const passed = resultCount(stats.passed), failed = resultCount(stats.failed) ?? 0;
   const error = j.error ?? (mismatch ? `requested ${run.backend}, started ${started}`
-    : exitCode !== 0 ? `shot exited with status ${exitCode}` : j.ok !== true ? 'no successful shot report' : '');
+    : exitCode !== 0 ? `shot exited with status ${exitCode}` : j.ok !== true ? 'no successful shot report'
+      : failed > 0 ? `${failed} fixture check${failed === 1 ? '' : 's'} failed` : '');
   return {
-    ...run, ok: exitCode === 0 && j.ok === true && !mismatch, started,
+    ...run, ok: exitCode === 0 && j.ok === true && !mismatch && failed === 0, started,
     adapter: adapter ? `${adapter.vendor ?? ''} ${adapter.architecture ?? ''}${adapter.fallback ? ' (fallback)' : ''}`.trim() : '',
-    checks: stats.passed !== undefined ? `${String(stats.passed)}/${String(Number(stats.passed) + Number(stats.failed ?? 0))}` : '',
+    checks: passed !== undefined ? `${passed}/${passed + failed}` : '',
     error: String(error).split('\n')[0].slice(0, 200),
     report: reportPath,
   };
