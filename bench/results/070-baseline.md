@@ -12,7 +12,7 @@ The 640 × 360 2D fixture showed seven draw calls, zero GPU errors and zero late
 
 The 640 × 360 physics2d playground passed its replay and snapshot continuation with digest `2616328434`, 182 events and 143 CCD hits on both backends. Its screenshot shows the live playground. The frames took different numbers of physics steps because the playground advances against the browser clock. The report's `timing` values describe the bundled solver workload, separate from the playground render.
 
-Demo was built from external-app revision `5a78c3ae770a831eb35e968fb5a93581744ab22e` with its frozen lockfile. Its packaged renderer uses npm `zorzajs@0.6.0`. The fixture ran the same 448 × 252 volcano and painted matter in 24 warm-up frames and 72 measured frames, stepping the simulation once each frame. It captured after frame 96 using Demo's three-times-upscaled Canvas2D composition and PNG encode. Both on-screen RGB hashes matched.
+Demo was built from external-app revision `5a78c3ae770a831eb35e968fb5a93581744ab22e` with its frozen lockfile. Its packaged renderer uses npm `zorzajs@0.6.0`. The fixture ran the same 448 × 252 volcano and painted matter in 24 warm-up frames and 72 measured frames, stepping the simulation once each frame. It captured after frame 96 using Demo's three-times-upscaled Canvas2D composition and PNG encode. Both on-screen RGB hashes matched. [WebGPU report](070-baseline/demo-webgpu.json) · [WebGL 2 report](070-baseline/demo-webgl2.json) · [Frame](070-baseline/demo-webgpu.png)
 
 | Diagnostic measurement | WebGPU | WebGL 2 |
 | --- | ---: | ---: |
@@ -58,4 +58,4 @@ For A/A and engine comparisons, use the [2D benchmark commands](../render2d/READ
 
 The legacy opaque-origin runner also reproduced the exact `surface448` hash on both hardware backends. Its native output matches the loopback runner used to host PixiJS, with RGB SHA-256 `7ca39f4242c8529f3934005e7d93ecf9fb21004e33f05ef319625eee3302a696`.
 
-The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-baseline/`.
+The other raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-baseline/`.
