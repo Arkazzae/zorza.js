@@ -8,7 +8,6 @@ import {
 } from '../gpu/pipeline-cache.ts';
 import { createBuffer, createMemory, release, releaseScope, releaseTexture } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
-import { afterSubmitTimer, createGpuTimer, resolveTimer } from '../gpu/timestamps.ts';
 import type { SpriteHookDef2D } from './sprite-hook-record.ts';
 import { MAP_FLOAT, MAP_UINT } from './color-map.ts';
 import { createGpuColorMaps } from './color-map-webgpu.ts';
@@ -49,7 +48,9 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
       bloomModule.makeBloomGpu2D(cache, mem, format, options.bloom!)) : null;
     const bloomFormat = bloomModule?.BLOOM_FORMAT_2D;
     let passCount = 0;
-    const timer = options.timestamps && gpu.caps.timestampQuery ? createGpuTimer(device, mem, true, 1) : null;
+    // Only an engine that samples GPU time loads the timer.
+    const timers = options.timestamps && gpu.caps.timestampQuery ? await import('../gpu/timestamps.ts') : null;
+    const timer = timers ? timers.createGpuTimer(device, mem, true, 1) : null;
     const timing = timer?.writes[0];
     if (timing) passDesc.timestampWrites = timing;
     const beginBloomTiming = bloom && timing ? {
@@ -327,11 +328,11 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
         passCount = 1 + (glowFrame ? bloom!.encode(glowFrame, encoder, outputView, !!target, target ? undefined : endBloomTiming) : 0);
         if (timer && !target) {
           timer.frameTag = frame;
-          resolveTimer(timer, encoder);
+          timers!.resolveTimer(timer, encoder);
         }
         commands[0] = encoder.finish();
         queue.submit(commands);
-        if (timer && !target) afterSubmitTimer(timer);
+        if (timer && !target) timers!.afterSubmitTimer(timer);
         commands[0] = null!;
         attachment.view = null!;
         return extraUpload;

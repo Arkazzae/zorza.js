@@ -13,7 +13,6 @@ import { EngineError, fail } from '../core/assert.ts';
 import {
   checkGlError, destroyGl, dropProgram, finishProgram, programsSettled, startProgram, type Gl, type StartedProgram,
 } from '../gpu/gl.ts';
-import { createGlTimer } from '../gpu/gl-timer.ts';
 import { createGlBuffer, createGlTexture, createMemory, release, releaseScope, type GlBuffer, type GlTexture } from '../gpu/resources.ts';
 import type { Renderer2D, RendererOptions2D } from './renderer.ts';
 import { spriteHookArguments, type SpriteHookDef2D } from './sprite-hook-record.ts';
@@ -121,7 +120,7 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
   const clear = new Float32Array(4);
   let passCount = 0;
   let bloom: Awaited<ReturnType<typeof import('./bloom-gl.ts')['makeBloomGl2D']>> | undefined;
-  let timer: ReturnType<typeof createGlTimer> = null;
+  let timer: ReturnType<typeof import('../gpu/gl-timer.ts')['createGlTimer']> = null;
   // Programs handed to the driver and not yet checked, which a destroy drops; and the late-compile ledger: every
   // program starts at engine creation or in a scene's creation (loading), and one started otherwise counts as late.
   const pending = new Set<StartedProgram>();
@@ -175,7 +174,8 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
   try {
     if (options.bloom) bloom = await (await import('./bloom-gl.ts')).makeBloomGl2D(record, mem, options.bloom);
     const sdr = bloom?.hdr === false;
-    timer = options.timestamps ? createGlTimer(record) : null;
+    // Only an engine that samples GPU time loads the timer.
+    timer = options.timestamps ? (await import('../gpu/gl-timer.ts')).createGlTimer(record) : null;
     const startup: Promise<void>[] = [];
     let quad: WebGLProgram = null!, present: WebGLProgram = null!, quadSdr: WebGLProgram | null = null;
     let camera: WebGLUniformLocation | null = null, cameraSdr: WebGLUniformLocation | null = null;

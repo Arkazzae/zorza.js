@@ -222,6 +222,9 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/2d/sprite-hooks.ts', why: 'portable sprite hook registration (RFC 20)' },
   { path: 'src/2d/sprite-hook-glsl.ts', why: 'portable sprite hook translation on WebGL 2' },
   { path: 'src/2d/sprite-hook-webgpu.ts', why: 'portable sprite hook bindings on WebGPU' },
+  // The 3D renderers time every frame they are asked to; a 2D engine loads its timer only when it samples GPU time.
+  { path: 'src/gpu/timestamps.ts', why: '2D GPU timing on WebGPU (EngineOptions2D.timestamps)', from: ['src/2d/index.ts', 'src/2d/webgpu.ts', 'src/2d/webgl2.ts'] },
+  { path: 'src/gpu/gl-timer.ts', why: '2D GPU timing on WebGL 2 (EngineOptions2D.timestamps)' },
   { path: 'src/gpu/hooks/wgsl-subset.ts', why: 'portable hooks (RFC 20): the WGSL subset check' },
   { path: 'src/render/hooks.ts', why: 'portable hooks (RFC 20)' },
   { path: 'src/render/screen-hooks.ts', why: 'screen hooks (RFC 20)' },
