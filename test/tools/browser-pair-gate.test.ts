@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { controls, pairedBrowserGate } from './browser-pair-gate.ts';
+import { controls, pairedBrowserGate } from '../../tools/bench/browser-pair-gate.ts';
 
 function row(values: number[]) {
   return values.map(meanCpuMs => ({ meanCpuMs, firstFrameMs: 1, warmedCpuP99Ms: 1, cappedP99FrameIntervalMs: 16.7 }));

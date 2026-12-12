@@ -17,10 +17,10 @@ function fixture() {
 
 test('2D camera snaps the origin at fractional DPR and preserves the previous view on invalid input', () => {
   const camera = new Camera2D({ x: 10, y: 12, zoom: 2, pixelSnap: true });
-  assert.equal(screenOffset(camera.x, camera.zoom, 201, 251, false), 80.5);
-  const snapped = screenOffset(camera.x, camera.zoom, 201, 251, camera.pixelSnap);
+  assert.equal(screenOffset({ x: camera.x, y: camera.y, zoom: camera.zoom, pixelSnap: false }, 201, 201, 251, 251)[0], 80.5);
+  const snapped = screenOffset(camera, 201, 201, 251, 251)[0];
   assert.equal(snapped * 251 / 201, 101);
-  assert.equal(screenOffset(10, 2, 0, 0, true), -20);
+  assert.equal(screenOffset(camera, 0, 0, 0, 0)[0], -20);
   assert.throws(() => camera.setView(0, 0, 0), /positive zoom/);
   assert.equal(camera.x, 10);
   assert.equal(camera.zoom, 2);

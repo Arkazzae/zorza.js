@@ -186,7 +186,16 @@ export function castCollider2D(
       if (t <= out.fraction) {
         const tx = -ny, ty = nx, projection = (x + dx * t - v[p]) * tx + (y + dy * t - v[p + 1]) * ty;
         const length = (v[q] - v[p]) * tx + (v[q + 1] - v[p + 1]) * ty;
-        if (projection >= 0 && projection <= length) {
+        let onEdge = projection >= 0 && projection <= length;
+        if (!onEdge && radius === 0) {
+          // Point rays have no vertex circle to catch an entry at a shared endpoint. Recheck in
+          // coordinates relative to the edge, allowing only the error of the multiply/adds.
+          const rx = x - v[p], ry = y - v[p + 1], mx = dx * t, my = dy * t;
+          const local = (rx + mx) * tx + (ry + my) * ty;
+          const error = 8 * Number.EPSILON * (Math.abs(rx) + Math.abs(ry) + Math.abs(mx) + Math.abs(my) + length);
+          onEdge = local >= -error && local <= length + error;
+        }
+        if (onEdge) {
           out.fraction = t; out.nx = nx; out.ny = ny;
           hit = true;
         }

@@ -5,6 +5,7 @@
 // (a set of a scene with fog) declares the fog frame block in both stages and mixes the colour as lines.wgsl.ts does
 // with applyFog over its premultiplied colour.
 
+import { editText } from '../edit-text.ts';
 import { glslBlock } from '../../src/render/struct-layout.ts';
 import { LineSetStruct } from '../../src/render/bindings.ts';
 import { CLIP_GLSL, FOG_GLSL, FRAME_FOG_GLSL, FRAME_GLSL, GLSL_HEADER, VIEW_GLSL } from './common.glsl.ts';
@@ -147,7 +148,7 @@ void main() {
 export function linesGlsl(shape: GlLineShape, rangeCompressed = false, fog = false, display = false): { vertex: string; fragment: string } {
   const vertex = shape === 'segment' ? SEGMENT_VERTEX : POINT_VERTEX;
   return {
-    vertex: fog || display ? vertex.replace(FRAME_GLSL, FRAME_FOG_GLSL) : vertex,
+    vertex: fog || display ? editText(vertex, [[FRAME_GLSL, FRAME_FOG_GLSL, 1]], 'line fog') : vertex,
     fragment: fragment(shape === 'round', rangeCompressed, fog, display),
   };
 }

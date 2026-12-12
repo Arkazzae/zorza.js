@@ -4,7 +4,7 @@
 // appliers (tools/check-architecture.ts LAZY).
 
 import type { PreparedEdit, RenderBackend, SceneCore } from './render/backend.ts';
-import type { SceneContent } from './render/content-types.ts';
+import type { SceneContent } from './scene-contract/content-types.ts';
 import { forgetReleasedItems } from './render/dynamic-draws.ts';
 import { EDIT_DESC_CHECKS } from './render/edit-checks.ts';
 import { ledgerFromContent } from './scene/edit-ledger.ts';

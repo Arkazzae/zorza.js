@@ -1,5 +1,4 @@
-// 3D points and lines (plan-0.6.0, "3D points and lines"; docs/development/plan-0.6.0.md, vertex streams and 3D
-// primitives): world-space points, independent segments and connected strips, drawn with a size or width in output
+// 3D points and lines: world-space points, independent segments and connected strips, drawn with a size or width in output
 // pixels whatever the internal render scale. This is the CPU side: it checks a description and expands it into the
 // instance records the line shader draws (shaders/lines.wgsl.ts), each a quad facing the screen:
 //

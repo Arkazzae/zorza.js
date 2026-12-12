@@ -5,7 +5,7 @@
 // facing the active light on all three quads; any sign or axis error shows as
 // one quad lit from the opposite side.
 
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { builder, finish, grid } from './mesh-gen.ts';
 import { bitmapTexture, rivetNormal, solid } from './texture-gen.ts';

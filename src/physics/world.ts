@@ -107,18 +107,19 @@ function gMag(g: Float64Array): number {
   return Math.max(Math.sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]), 1);
 }
 
+const COMBINE_EXPLICIT = 0x80;
 const COMBINE_RULES: Record<CombineRule, number> = { average: COMBINE_AVERAGE, min: COMBINE_MIN, max: COMBINE_MAX, multiply: COMBINE_MULTIPLY, geometric: COMBINE_GEOMETRIC };
 
 /**
- * Combines two colliders' material values (src[a], src[b]) by the stricter of
- * their rules into out[o]. Arrays and indices only: doubles passed to or
+ * Combines two colliders' material values into out[o]. Explicit rules outrank
+ * defaults. Two explicit rules keep their existing precedence. Doubles passed to or
  * returned from a call V8 does not inline are boxed.
  */
 function combineInto(out: Float64Array, o: number, src: Float64Array, rules: Uint8Array, a: number, b: number): void {
   const x = src[a], y = src[b];
   const r = rules[a] > rules[b] ? rules[a] : rules[b];
   let v: number;
-  switch (r) {
+  switch (r & (COMBINE_EXPLICIT - 1)) {
     case COMBINE_MIN: v = x < y ? x : y; break;
     case COMBINE_MAX: v = x > y ? x : y; break;
     case COMBINE_MULTIPLY: v = x * y; break;
@@ -126,6 +127,10 @@ function combineInto(out: Float64Array, o: number, src: Float64Array, rules: Uin
     default: v = 0.5 * (x + y);
   }
   out[o] = v;
+}
+
+function checkColliderShape(type: number, shape: Shape): void {
+  if (shape.isStaticOnly && type === BODY_DYNAMIC) fail(`physics: ${shape.kind} shapes can only be used on static or kinematic bodies`);
 }
 
 // Scalar state kept in a registered array so snapshots capture it.
@@ -269,9 +274,18 @@ export class World {
     const slices = def.buoyancySlices ?? 1;
     if (!Number.isInteger(slices) || slices < 1 || slices > 4) fail('physics: buoyancySlices must be an integer from 1 to 4');
     const B = this.bodies;
+    const type = def.type === 'static' ? BODY_STATIC : def.type === 'kinematic' ? BODY_KINEMATIC : BODY_DYNAMIC;
+    const shape = def.shape, children = shape?.children;
+    // Check the whole compound before consuming either kind of slot.
+    if (shape && B.count < B.capacity) {
+      const C = this.colliders, available = C.capacity - C.count, count = children?.length ?? 1;
+      for (let i = 0; i < count; i++) {
+        checkColliderShape(type, children?.[i].shape ?? shape);
+        if (i >= available) fail(`physics: collider capacity ${C.capacity} reached; raise maxColliders`);
+      }
+    }
     const b = B.alloc();
     this.waters.setSlices(b, slices);
-    const type = def.type === 'static' ? BODY_STATIC : def.type === 'kinematic' ? BODY_KINEMATIC : BODY_DYNAMIC;
     B.type[b] = type;
     let flags = 0;
     if (def.allowSleep !== false) flags |= BF_ALLOW_SLEEP;
@@ -310,15 +324,9 @@ export class World {
     B.massOverride[2 * b] = def.mass !== undefined && def.mass > 0 ? def.mass : 0;
     B.massOverride[2 * b + 1] = def.centerOfMass ? 1 : 0;
     if (def.centerOfMass) { B.comOverride[3 * b] = def.centerOfMass[0]; B.comOverride[3 * b + 1] = def.centerOfMass[1]; B.comOverride[3 * b + 2] = def.centerOfMass[2]; }
-    if (def.shape) {
-      if (def.shape.type === SHAPE_COMPOUND) {
-        for (const child of def.shape.children!) {
-          this.addColliderInternal(b, child.shape, { ...def, ...child }, child.position, child.rotation);
-        }
-      } else {
-        this.addColliderInternal(b, def.shape, def, def.shapePosition, def.shapeRotation);
-      }
-    }
+    if (children) {
+      for (const child of children) this.addColliderInternal(b, child.shape, { ...def, ...child }, child.position, child.rotation);
+    } else if (shape) this.addColliderInternal(b, shape, def, def.shapePosition, def.shapeRotation);
     this.updateMass(b);
     this.applyLockVelocity(b);
     B.prevPos[3 * b] = B.pos[3 * b]; B.prevPos[3 * b + 1] = B.pos[3 * b + 1]; B.prevPos[3 * b + 2] = B.pos[3 * b + 2];
@@ -423,6 +431,7 @@ export class World {
     if (shape.type === SHAPE_COMPOUND) fail('physics: add compound children one by one or pass the compound to createBody');
     const b = this.slotOf(body);
     if (b < 0) fail('physics: addCollider needs a live body');
+    checkColliderShape(this.bodies.type[b], shape);
     const c = this.addColliderInternal(b, shape, def, def.position, def.rotation);
     this.updateMass(b);
     this.syncBodyColliders(b, true);
@@ -432,7 +441,6 @@ export class World {
 
   private addColliderInternal(b: number, shape: Shape, def: ColliderMaterial & { events?: ColliderDef['events'] }, position: ArrayLike<number> | undefined, rotation: ArrayLike<number> | undefined): number {
     const B = this.bodies, C = this.colliders;
-    if (shape.isStaticOnly && B.type[b] === BODY_DYNAMIC) fail(`physics: ${shape.kind} shapes can only be used on static or kinematic bodies`);
     const c = C.alloc();
     C.body[c] = b;
     C.shape[c] = this.shapeId(shape);
@@ -449,8 +457,9 @@ export class World {
     C.rolling[c] = def.rollingResistance ?? 0;
     C.spinning[c] = def.spinningResistance ?? 0;
     C.density[c] = def.density ?? 1000;
-    C.frictionRule[c] = COMBINE_RULES[def.frictionCombine ?? 'geometric'];
-    C.restitutionRule[c] = COMBINE_RULES[def.restitutionCombine ?? 'max'];
+    const friction = def.frictionCombine, restitution = def.restitutionCombine;
+    C.frictionRule[c] = friction === undefined ? COMBINE_GEOMETRIC : COMBINE_RULES[friction] | COMBINE_EXPLICIT;
+    C.restitutionRule[c] = restitution === undefined ? COMBINE_MAX : COMBINE_RULES[restitution] | COMBINE_EXPLICIT;
     C.category[c] = (def.category ?? 1) >>> 0;
     C.mask[c] = (def.mask ?? 0xffffffff) >>> 0;
     C.group[c] = def.group ?? 0;
@@ -1584,7 +1593,6 @@ export class World {
     this.lastSteps = n;
   }
 
-  /** Runs exactly one fixed step, ignoring the accumulator. */
   /**
    * Optional clock for per-phase timings (for example `() => performance.now()`).
    * When set, each fixed step adds the time spent in every phase to `timings`
@@ -1943,7 +1951,6 @@ export class World {
     }
   }
 
-  /** Substep length for the integrators (array slot: doubles passed as arguments get boxed). */
   /** Solver dt, collision dt and water time at the beginning of a solver substep. */
   private readonly sp = new Float64Array(3);
   private readonly gyroM = new Float64Array(9);

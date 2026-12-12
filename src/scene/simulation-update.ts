@@ -8,7 +8,7 @@
 
 import { fail } from '../core/assert.ts';
 import type { BodyBindings, BodyPoseSource, BodyPoseTarget } from './body-bindings.ts';
-import type { Camera } from './camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 import { updateFollowCamera, type FollowCamera, type ObstructionQuery } from './follow-camera.ts';
 
 /** A world the sequence steps and reads poses from: zorzajs/physics World. */

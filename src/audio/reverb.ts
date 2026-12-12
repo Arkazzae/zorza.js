@@ -11,6 +11,7 @@
 // Bus sends feed `input`; the wet signal leaves through `output` into the
 // 'reverb' bus, so snapshots and the master fader act on it too.
 
+import { EngineError } from '../core/assert.ts';
 import { Rng } from './variants.ts';
 import type { ReverbParams } from './types.ts';
 
@@ -70,7 +71,7 @@ export function impulseLength(sampleRate: number, p: ReverbParams): number {
 export function resolveReverb(r: string | ReverbParams): ReverbParams {
   if (typeof r === 'string') {
     const p = REVERB_PRESETS[r];
-    if (!p) throw new Error(`reverb: unknown preset '${r}' (known: ${Object.keys(REVERB_PRESETS).join(', ')})`);
+    if (!p) throw new EngineError(`reverb: unknown preset '${r}' (known: ${Object.keys(REVERB_PRESETS).join(', ')})`);
     return p;
   }
   return r;

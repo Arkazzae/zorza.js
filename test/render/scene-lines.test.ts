@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 

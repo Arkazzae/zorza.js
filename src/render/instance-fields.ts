@@ -38,8 +38,11 @@ export interface InstanceFieldLayout {
   readonly defaults: Float32Array;
 }
 
-/** The scene's field layout, or null for a scene without fields. */
-export function packInstanceFields(desc: unknown): InstanceFieldLayout | null {
+/**
+ * The scene's field layout, or null for a scene without fields. `glslReserves` is glsl-reserved.ts's, which a scene
+ * loads only when it declares fields (renderer.ts, gl/scene.ts), so a start without them fetches no word list.
+ */
+export function packInstanceFields(desc: unknown, glslReserves: (name: string) => boolean): InstanceFieldLayout | null {
   if (desc === undefined) return null;
   if (desc === null || typeof desc !== 'object' || Array.isArray(desc)) {
     fail("instanceFields: expected an object of field name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f' or { type, default? }");
@@ -51,7 +54,7 @@ export function packInstanceFields(desc: unknown): InstanceFieldLayout | null {
       if ((d as InstanceFieldDesc).default !== undefined) given.set(name, (d as InstanceFieldDesc).default);
     } else types[name] = d;
   }
-  const fields = packNamedFloats('instanceFields', 'field', types, INSTANCE_FIELD_FLOATS);
+  const fields = packNamedFloats('instanceFields', 'field', types, INSTANCE_FIELD_FLOATS, glslReserves);
   if (fields.length === 0) return null;
   const last = fields[fields.length - 1], vec4s = (last.offset + last.width + 3) >> 2;
   const defaults = new Float32Array(vec4s * 4);

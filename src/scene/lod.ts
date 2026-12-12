@@ -11,7 +11,7 @@
 // Allocation-free per frame; createLodPolicy and createLodState allocate once.
 
 import { fail } from '../core/assert.ts';
-import type { Camera } from './camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 
 export interface LodThresholds {
   /** Heights in output pixels, one per transition, strictly descending: below switchDown[k], level k becomes k + 1. */

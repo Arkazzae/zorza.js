@@ -49,3 +49,19 @@ test("the repository's index names the comment lines its shader edits anchor on"
   assert.ok(index.anchors.includes("// The pixel's centre counted from the top row, as WebGPU's position is."));
   assert.ok(index.outside.length > 0 && index.outside.every((t) => t.includes('//')));
 });
+
+test('comments in nested shader templates are stripped in source order', async () => {
+  const source = [
+    'export const shader = `// outer head',
+    '${true ? `// nested branch',
+    'vec2 packDepth(float depth) { return vec2(depth); }',
+    "` : ''}",
+    '// outer tail',
+    'void main() {}',
+    '`;',
+  ].join('\n');
+  const stripped = stripShaderComments(source, 'shaders/volume.glsl.ts', NONE);
+  assert.equal(stripped, source.replace(/\/\/ (?:outer head|nested branch|outer tail)/g, ''));
+  const { shader } = await import(`data:text/javascript,${encodeURIComponent(stripped)}`) as { shader: string };
+  assert.match(shader, /vec2 packDepth.*\n\n\nvoid main\(\)/);
+});

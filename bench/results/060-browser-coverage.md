@@ -1,6 +1,6 @@
 # 0.6.0 release check: browser and embed coverage
 
-The check (docs/development/plan-0.6.0.md, Release checks) asks for:
+The check (docs/archive/plan-0.6.0.md, Release checks) asks for:
 - hardware-backed Chrome on Linux and macOS with each backend forced, with separate Linux launches for Vulkan
   WebGPU and GL-backed ANGLE;
 - forced-WebGL 2 smoke tests on Firefox and Safari;

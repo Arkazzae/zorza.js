@@ -105,10 +105,11 @@ async function fixture(engine: Engine2D): Promise<void> {
   whole.destroy();
   engine.destroyTexture(linear);
 
-  const sandbox = engine.createScene({ spriteCapacity: 1, lineCapacity: 0, emission: true });
+  const sandbox = engine.createScene({ spriteCapacity: 1, lineCapacity: 0, emission: true, colorMaps: ['rg8'] });
   const board = sandboxSurface(engine, sandbox);
-  const terrain = engine.createScene({ spriteCapacity: 16, lineCapacity: 0 });
+  const terrain = engine.createScene({ spriteCapacity: 16, lineCapacity: 0, colorMaps: ['r8'] });
   const field = terrainSurface(engine, terrain);
+  await Promise.all([sandbox.ready, terrain.ready]);
   engine.resize(640, 360, 1);
   const landscape = engine.createCamera({ x: 4096, y: 1024, zoom: 0.94 });
   engine.render(terrain, landscape);
@@ -142,7 +143,7 @@ async function fixture(engine: Engine2D): Promise<void> {
 async function main(): Promise<void> {
   const backend = (params.get('backend') ?? 'auto') as BackendPreference;
   const engine = await createEngine2D(canvas, {
-    backend, bloom: params.has('fixture') ? undefined : { strength: 0.4, radius: 0.7 },
+    backend, bloom: params.has('fixture') ? undefined : { strength: 0.4, radius: 0.7 }, renderTargets: true,
     onError: message => { harness.error = message; },
   });
   harness.backend = { selected: engine.backend };
@@ -153,11 +154,11 @@ async function main(): Promise<void> {
   }
 
   const sandbox = engine.createScene({
-    spriteCapacity: 1, lineCapacity: 0, emission: true,
+    spriteCapacity: 1, lineCapacity: 0, emission: true, colorMaps: ['rg8'],
     shapeBatches: [{ capacity: BOARD_WIDTH * BOARD_HEIGHT, layer: 1, crisp: true }],
   });
   const board = sandboxSurface(engine, sandbox);
-  const heatView = engine.createScene({ spriteCapacity: 1, lineCapacity: 0 });
+  const heatView = engine.createScene({ spriteCapacity: 1, lineCapacity: 0, colorMaps: ['r32float'] });
   const heatPalette = engine.createTexture({ width: 5, height: 1,
     data: Uint8Array.of(19, 26, 34, 255, 43, 82, 124, 255, 138, 69, 83, 255, 231, 122, 57, 255, 255, 239, 157, 255) });
   const heat = engine.createChunkedSurface(heatView, {
@@ -165,10 +166,11 @@ async function main(): Promise<void> {
     colorMap: { palette: heatPalette, mode: 'range', min: 0, max: 1, filter: 'linear' },
   });
   const terrain = engine.createScene({
-    spriteCapacity: 16, lineCapacity: 0, emission: true,
+    spriteCapacity: 16, lineCapacity: 0, emission: true, colorMaps: ['r8'],
     shapeBatches: [{ capacity: 9, layer: 1 }, { capacity: 2, layer: 2, blend: 'add' }],
   });
   const field = terrainSurface(engine, terrain);
+  await Promise.all([sandbox.ready, heatView.ready, terrain.ready]);
   const [aim, blasts] = terrain.shapeBatches;
   const flow = sandbox.shapeBatches[0], flowCoordinates = new Float32Array(BOARD_WIDTH * BOARD_HEIGHT * 4);
   const camera = engine.createCamera(), mainView = engine.createCamera(), outputCamera = engine.createCamera();

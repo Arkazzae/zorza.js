@@ -14,7 +14,7 @@
 // palette that far into the joint table; the image must not change.
 
 import * as mat34 from '../../src/core/math/mat34.ts';
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, capsule, finish, grid, plane, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille } from './texture-gen.ts';

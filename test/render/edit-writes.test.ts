@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
-import type { TextureDesc } from '../../src/render/content-types.ts';
+import type { TextureDesc } from '../../src/scene-contract/content-types.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
 const panel = buildMesh({

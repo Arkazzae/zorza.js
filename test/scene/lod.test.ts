@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { createCamera, lookAt, type Camera } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import { createLodPolicy, createLodState, LOD_UNSET, projectedHeight, selectLevel, selectLevels } from '../../src/scene/lod.ts';
 
 /** Three levels: below 200 px level 0 gives way to 1 (back above 240), below 60 px level 1 to 2 (back above 72). */

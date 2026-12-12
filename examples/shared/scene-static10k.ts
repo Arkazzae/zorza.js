@@ -4,7 +4,7 @@
 // and per-frame chunk culling at scale.
 
 import { createRng } from '../../src/core/math/scalar.ts';
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, capsule, cylinder, finish, plane, sphere, torus } from './mesh-gen.ts';
 import { bitmapTexture, checker, planks, rivetNormal, uvGrid } from './texture-gen.ts';

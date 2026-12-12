@@ -5,8 +5,8 @@
 // format turned off): away from edges the two ways agree to 1 step with rgba16float. With rg11b10ufloat (GPUs with
 // compact HDR targets) the HDR way's own target rounds the radiance to 6- and 5-bit mantissas before it is tone-mapped,
 // so there the check allows 3 steps (the accepted bound: there the direct way is the more accurate of the two) and
-// reports how many interior pixels are off by more than 1 (stats.cases). The
-// cases cover the tone mappers, the dither, a manual exposure, a mask material and merged statics. A hooked material
+// reports how many interior pixels are off by more than 1 (stats.cases). The edge mask includes the projected creases
+// of the fixture’s boxes, where adjoining faces can have too little contrast for the image-based mask. The cases cover the tone mappers, the dither, a manual exposure, a mask material and merged statics. A hooked material
 // draws straight into the canvas too, against the same material without the hook. The switch cases flip a setting
 // mid-run: the frame goes the HDR way while it is on and comes back to the same picture, with nothing compiled late.
 // Drawing straight into the canvas is WebGPU's: every engine here is asked for WebGPU, and the page fails if one starts
@@ -14,38 +14,14 @@
 // Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/direct-check/index.html --frames 3
 
-import { box, sphere } from '../../src/asset/primitives.ts';
-import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type PostSettings, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import type { Camera } from '../../src/scene-contract/camera.ts';
+import { aimCamera, CONTENT, W, H } from './scene.ts';
+import { edgeMask, compare } from './comparison.ts';
 import { check, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 
-const W = 320, H = 240, FIXED_DT = 0.5, FRAMES = 4;
+const FIXED_DT = 0.5, FRAMES = 4;
 type Tier = 'low' | 'medium' | 'high';
-
-const geometryMesh = (name: string, g: ReturnType<typeof box>, material: number): ReturnType<typeof buildMesh> =>
-  buildMesh({ name, positions: g.positions, normals: g.normals, uvs: g.uvs, indices: g.indices, material });
-
-const CONTENT = {
-  textures: [],
-  meshes: [
-    buildMesh({ name: 'ground', positions: [-6, 0, -6, 6, 0, -6, 6, 0, 6, -6, 0, 6], indices: [0, 2, 1, 0, 3, 2] }),
-    geometryMesh('box', box(1, 1, 1), 1), geometryMesh('ball', sphere(0.6, 24, 16), 2), geometryMesh('lamp', box(0.4, 0.4, 0.4), 3),
-    geometryMesh('cutout', box(0.8, 0.8, 0.8), 4),
-  ],
-  materials: [
-    { name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 },
-    { name: 'red', baseColorFactor: [0.8, 0.2, 0.15, 1], roughnessFactor: 0.5 },
-    { name: 'blue', baseColorFactor: [0.15, 0.3, 0.85, 1], roughnessFactor: 0.3, metallicFactor: 0.5 },
-    { name: 'lamp', baseColorFactor: [1, 1, 1, 1], emissiveFactor: [1, 0.8, 0.4], emissiveStrength: 8 },
-    { name: 'cutout', baseColorFactor: [0.2, 0.75, 0.3, 0.8], alphaMode: 'mask', alphaCutoff: 0.5, roughnessFactor: 0.6 },
-  ],
-  statics: [
-    { mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-1.2, 0.5, 0] }, { mesh: 2, position: [0.9, 0.6, -0.5] },
-    { mesh: 3, position: [0.2, 1.6, 0.6] }, { mesh: 1, position: [2.4, 0.5, -2.5] }, { mesh: 4, position: [-2.6, 0.4, -1.2] },
-  ],
-  lights: [{ kind: 'directional', direction: [-0.5, -1, -0.4], color: [1, 0.95, 0.9], intensity: 3, castShadows: true }],
-} as unknown as SceneContent;
 
 interface Shot {
   readonly tier: Tier;
@@ -61,6 +37,7 @@ interface Shot {
 }
 
 let late = 0, lastDirect: boolean[] = [], lastFormat = '';
+let lastCamera: Camera;
 
 async function shot(s: Shot): Promise<Uint8ClampedArray> {
   const canvas = document.createElement('canvas');
@@ -76,7 +53,7 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
     const scene = await engine.createScene(s.content ?? CONTENT, { mergeStatics: false, ...s.options });
     s.setup?.(scene);
     const camera = engine.createCamera();
-    lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
+    aimCamera(camera);
     let pixels: Uint8ClampedArray | null = null;
     lastDirect = [];
     for (let f = 0; f < FRAMES; f++) {
@@ -87,38 +64,13 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
     }
     late = engine.stats.lateCompiles;
     lastFormat = engine.stats.colorFormat;
+    lastCamera = camera;
     scene.destroy();
     return pixels!;
   } finally {
     engine.destroy();
     canvas.remove();
   }
-}
-
-/** Pixels whose 3×3 neighbourhood in `ref` spans more than `edge` in any channel: where MSAA edges may fall. */
-function edgeMask(ref: Uint8ClampedArray, edge = 24): Uint8Array {
-  const m = new Uint8Array(W * H);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    let lo = [255, 255, 255], hi = [0, 0, 0];
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const xx = Math.min(W - 1, Math.max(0, x + dx)), yy = Math.min(H - 1, Math.max(0, y + dy)), i = (yy * W + xx) * 4;
-      for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], ref[i + k]); hi[k] = Math.max(hi[k], ref[i + k]); }
-    }
-    if (hi[0] - lo[0] > edge || hi[1] - lo[1] > edge || hi[2] - lo[2] > edge) m[y * W + x] = 1;
-  }
-  return m;
-}
-
-function compare(a: Uint8ClampedArray, b: Uint8ClampedArray, edges: Uint8Array, tolerance = 1) {
-  let interior = 0, interiorMax = 0, edgePx = 0, edgeMax = 0, at = '';
-  for (let p = 0; p < W * H; p++) {
-    const i = p * 4;
-    const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
-    if (edges[p]) { if (d > tolerance) edgePx++; edgeMax = Math.max(edgeMax, d); continue; }
-    if (d > tolerance) { interior++; if (at.length < 160) at += `${p % W},${(p / W) | 0}:${a[i]},${a[i + 1]},${a[i + 2]}/${b[i]},${b[i + 1]},${b[i + 2]} `; }
-    interiorMax = Math.max(interiorMax, d);
-  }
-  return { interior, interiorMax, edgePx, edgeMax, at };
 }
 
 interface CaseResult { name: string; format: string; interiorPx: number; over1: number; max: number; edgePx: number; edgeMax: number }
@@ -137,7 +89,7 @@ async function main(): Promise<void> {
       const hdrUsed = lastDirect.some((d) => d), format = lastFormat;
       const direct = await shot({ tier, direct: true, disable, ...extra });
       const directUsed = lastDirect.every((d) => d);
-      const edges = edgeMask(hdr);
+      const edges = edgeMask(hdr, lastCamera);
       const strict = compare(direct, hdr, edges, 1);
       const tolerance = format === 'rg11b10ufloat' ? 3 : 1;
       const c = compare(direct, hdr, edges, tolerance);
@@ -186,7 +138,7 @@ async function main(): Promise<void> {
       if (engine.backend !== 'webgpu') throw new Error(`direct-check: drawing straight into the canvas is WebGPU's; the engine started ${engine.backend}`);
       const scene = await engine.createScene(CONTENT, { mergeStatics: false });
       const camera = engine.createCamera();
-      lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
+      aimCamera(camera);
       const ways: boolean[] = [];
       let f = 0;
       const frame = (): void => { engine.frame(scene, camera, (f++ % FRAMES) * 1000 * FIXED_DT); ways.push(engine.stats.direct); };

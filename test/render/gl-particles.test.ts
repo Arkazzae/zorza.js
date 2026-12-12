@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import type { ParticleKindDesc } from '../../src/fx/particles.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { checkHook } from '../../src/gpu/hooks/wgsl-subset.ts';
 import { hookGlsl } from '../../src/gpu/hooks/wgsl-glsl.ts';
 import { PARTICLE_RECORD_FLOATS, ParticleKindStruct } from '../../src/render/particle-layout.ts';

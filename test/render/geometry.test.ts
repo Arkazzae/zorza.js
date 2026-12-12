@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeVertices, encodeVertices, SKINNED_STRIDE, STATIC_STRIDE, vertexBufferLayout } from '../../src/render/vertex-layout.ts';
 import { mergeStatics, MERGE_MAX_VERTICES } from '../../src/render/static-merge.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import * as pack from '../../src/asset/pack-format.ts';
 import { box, builder, capsule, cylinder, finish, plane, roundedPanel, sphere, torus, type MeshBuilder } from '../../examples/shared/mesh-gen.ts';
 import { planStatics } from '../../src/render/static-world.ts';

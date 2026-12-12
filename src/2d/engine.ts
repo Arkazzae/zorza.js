@@ -4,16 +4,17 @@ import { openBackend, type Backend, type BackendFailure, type BackendPreference 
 import { destroyGl } from '../gpu/gl.ts';
 import type { GpuOptions } from '../gpu/gpu.ts';
 import { createMemory, releaseScope } from '../gpu/resources.ts';
-import { Camera2D, checkBounds, clampOrigin, constrainOrigin, finite32, screenOffset,
+import { Camera2D, checkBounds, finite32, placeCameraOrigin, screenOffset,
   type CameraBounds2D, type CameraFitOptions2D, type CameraOptions2D, type Point2D } from './camera.ts';
 import {
   checkTexturePixelLayout, checkTexturePixels, textureFormatInfo, textureFormats2D, type TextureFormat2D,
 } from './texture-formats.ts';
-import type { SpriteHookDef2D, SpriteHookDesc2D } from './sprite-hook-record.ts';
+import type { SceneHooks2D, SpriteHookDesc2D } from './sprite-hook-record.ts';
 import type { Renderer2D, RendererOptions2D } from './renderer.ts';
 import { bloomConfig, checkBloomControls, type BloomMode2D, type BloomOptions2D } from './bloom-options.ts';
 import { buildChunkedSurface, type ChunkedSurface2D, type ChunkedSurfaceOptions2D } from './chunked-surface.ts';
 import { blendCode, SHAPE_BYTES, ShapeBatch } from './shapes.ts';
+import { colorMapSamples, MAP_FLOAT, MAP_UINT } from './color-map.ts';
 import { DrawScene, QUAD_BYTES, validColor, type Pixels2D, type Scene2D, type SceneOptions2D, type Texture2D,
   type Region2D, type TextureOptions2D, type TextureRecord } from './scene.ts';
 
@@ -31,6 +32,8 @@ export interface EngineOptions2D {
   bloom?: BloomOptions2D;
   /** Portable sprite hook declarations, compiled at engine creation. */
   spriteHooks?: readonly SpriteHookDesc2D[];
+  /** Opt into render targets and capture, whose pipelines then compile at engine creation. */
+  renderTargets?: boolean;
 }
 
 export interface PixelLayout2D {
@@ -120,10 +123,14 @@ function checkPixelRegion(texture: Texture2D, x: number, y: number, width: numbe
 
 export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions2D = {}): Promise<Engine2D> {
   const declarations = options.spriteHooks;
-  const definitions = declarations === undefined || (Array.isArray(declarations) && declarations.length === 0)
-    ? undefined : (await import('./sprite-hooks.ts')).checkSpriteHooks(declarations);
+  const hookChecks = declarations === undefined || (Array.isArray(declarations) && declarations.length === 0)
+    ? undefined : await import('./sprite-hooks.ts');
+  const definitions = hookChecks?.checkSpriteHooks(declarations!);
+  const hooks = definitions && hookChecks!.sceneHooks(definitions);
+  const renderTargets = options.renderTargets ?? false;
+  if (typeof renderTargets !== 'boolean') fail('2D engine: renderTargets must be a boolean');
   const rendererOptions: RendererOptions2D = {
-    timestamps: options.timestamps, spriteHookDefinitions: definitions,
+    timestamps: options.timestamps, spriteHookDefinitions: definitions, renderTargets,
     bloom: options.bloom === undefined ? undefined : bloomConfig(options.bloom),
   };
   const opened = await openBackend(canvas, 'createEngine2D', {
@@ -132,8 +139,12 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
   });
   // Only the selected renderer is loaded.
   try {
-    if (opened.gpu) return engineOn(canvas, await (await import('./webgpu.ts')).createWebGPURenderer2D(opened.gpu, rendererOptions), opened.skipped, definitions);
-    return engineOn(canvas, await (await import('./webgl2.ts')).createWebGL2Renderer2D(opened.gl, rendererOptions), opened.skipped, definitions);
+    if (opened.gpu) {
+      return engineOn(canvas, await (await import('./webgpu.ts')).createWebGPURenderer2D(opened.gpu, rendererOptions), opened.skipped,
+        renderTargets, hooks);
+    }
+    return engineOn(canvas, await (await import('./webgl2.ts')).createWebGL2Renderer2D(opened.gl, rendererOptions), opened.skipped,
+      renderTargets, hooks);
   } catch (error) {
     // gpu.ts is loaded: it started the device.
     if (opened.gpu) (await import('../gpu/gpu.ts')).destroyGpu(opened.gpu);
@@ -142,9 +153,18 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
   }
 }
 
+/**
+ * One bit per blend mode for plain quads, float maps, uint maps (with or without emission), and shapes.
+ * All registered hooks follow the plain quad declaration, so they share its bits.
+ */
+function variantKeys(blends: number, emission: boolean, shapeBlends: number, maps: number): number {
+  const quads = blends << (emission ? 3 : 0);
+  return quads | (maps & MAP_FLOAT ? quads << 6 : 0) | (maps & MAP_UINT ? quads << 12 : 0) | shapeBlends << 18;
+}
+
 function engineOn<R extends TextureRecord, B>(
   canvas: HTMLCanvasElement | OffscreenCanvas, renderer: Renderer2D<R, B>, skipped: readonly BackendFailure[],
-  definitions?: ReadonlyMap<string, SpriteHookDef2D>,
+  renderTargets: boolean, hooks?: SceneHooks2D,
 ): Engine2D {
   const mem = renderer.mem, limit = renderer.maxTextureSize, canvasLimit = renderer.maxCanvasSize;
   const scenes = new Set<DrawScene<R, B>>();
@@ -154,18 +174,86 @@ function engineOn<R extends TextureRecord, B>(
   let textureUploadBytes = 0, destroyed = false;
   let cssWidth = canvas.width, cssHeight = canvas.height;
   let idleCapture: R | undefined;
+  // The variants that engine creation compiled (alpha quads; each hook's alpha quads) or a scene declared, and the
+  // readiness of scenes whose declarations are still compiling, by the keys each declared first.
+  let declared = 1;
+  const declaring = new Map<Promise<void>, number>();
 
   function checkOpen(): void {
     if (destroyed) fail('2D engine was destroyed');
     if (renderer.lost) fail(`2D engine lost its ${renderer.lostWhat}`);
   }
 
-  function offsetX(camera: Camera2D): number {
-    return screenOffset(camera.x, camera.zoom, cssWidth, canvas.width, camera.pixelSnap, camera.snapPhaseX);
+  // Three doubles (origin x, origin y, zoom) shared with the camera without boxing them across calls.
+  const place = new Float64Array(3);
+
+  function offsets(camera: Camera2D): Float64Array {
+    return screenOffset(camera, cssWidth, cssHeight, canvas.width, canvas.height);
   }
 
-  function offsetY(camera: Camera2D): number {
-    return screenOffset(camera.y, camera.zoom, cssHeight, canvas.height, camera.pixelSnap, camera.snapPhaseY);
+  function constrainCamera(camera: Camera2D, bounds: CameraBounds2D, options: CameraFitOptions2D | undefined, fit: boolean): void {
+    checkOpen();
+    checkBounds(bounds);
+    let zoom = camera.zoom;
+    const padding = options?.padding ?? 0;
+    const mode = options?.mode ?? 'contain';
+    const pixelsX = canvas.width, pixelsY = canvas.height, snap = camera.pixelSnap;
+    if (fit) {
+      if (!(padding >= 0) || 2 * padding >= cssWidth || 2 * padding >= cssHeight ||
+        (mode !== 'contain' && mode !== 'cover')) {
+        fail('2D camera: fit needs a positive viewport after padding and a valid fit mode');
+      }
+      const scaleX = (cssWidth - 2 * padding) / bounds.width;
+      const scaleY = (cssHeight - 2 * padding) / bounds.height;
+      zoom = mode === 'cover' ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY);
+      if (options?.integerZoom && pixelsX > 0 && pixelsY > 0) {
+        const ratio = Math.min(pixelsX / cssWidth, pixelsY / cssHeight);
+        const integer = Math.floor(zoom * ratio);
+        if (integer >= 1) zoom = integer / ratio;
+      }
+    }
+    const bx = bounds.x, by = bounds.y, right = bx + bounds.width, bottom = by + bounds.height;
+    const origin = fit ? place : offsets(camera);
+    const v = place;
+    for (let axis = 0; axis < 2; axis++) {
+      const css = axis ? cssHeight : cssWidth, pixels = axis ? pixelsY : pixelsX;
+      const near = padding - (axis ? by : bx) * zoom;
+      const far = css - padding - (axis ? bottom : right) * zoom;
+      if (!fit && near <= far) {
+        v[axis] = (near + far) * 0.5;
+        continue;
+      }
+      const low = Math.min(near, far), high = Math.max(near, far);
+      const offset = fit ? (near + far) * 0.5 : origin[axis];
+      if (!fit && offset >= low && offset <= high) {
+        v[axis] = offset;
+        continue;
+      }
+      if (snap && css > 0 && pixels > 0) {
+        const ratio = pixels / css;
+        const min = Math.ceil(low * ratio), max = Math.floor(high * ratio);
+        if (min <= max) {
+          v[axis] = Math.max(min, Math.min(max, Math.round(offset * ratio))) / ratio;
+          continue;
+        }
+      }
+      v[axis] = Math.max(low, Math.min(high, offset));
+    }
+    v[2] = zoom;
+    placeCameraOrigin(camera, v, cssWidth, cssHeight, pixelsX, pixelsY);
+  }
+
+  function mapPoint(camera: Camera2D, x: number, y: number, out: Point2D, inverse: boolean): Point2D {
+    checkOpen();
+    const zoom = camera.zoom, origin = offsets(camera), ox = origin[0], oy = origin[1];
+    out.x = inverse ? (x - ox) / zoom : x * zoom + ox;
+    out.y = inverse ? (y - oy) / zoom : y * zoom + oy;
+    return out;
+  }
+
+  function checkTargets(): void {
+    // On both backends, so a game that runs on one runs on the other: only WebGPU compiles target pipelines.
+    if (!renderTargets) fail('2D render targets and capture were not declared at engine creation');
   }
 
   function onDestroy(scene: DrawScene<R, B>): void { scenes.delete(scene); }
@@ -205,8 +293,8 @@ function engineOn<R extends TextureRecord, B>(
     scene: DrawScene<R, B>, camera: Camera2D, width: number, height: number, pixelsX: number, pixelsY: number, target?: R,
   ): number {
     const zoom = camera.zoom;
-    const x = screenOffset(camera.x, zoom, width, pixelsX, camera.pixelSnap, camera.snapPhaseX);
-    const y = screenOffset(camera.y, zoom, height, pixelsY, camera.pixelSnap, camera.snapPhaseY);
+    const origin = screenOffset(camera, width, height, pixelsX, pixelsY);
+    const x = origin[0], y = origin[1];
     projection[0] = 2 * zoom / width; projection[1] = -2 * zoom / height;
     projection[2] = 2 * x / width - 1; projection[3] = 1 - 2 * y / height;
     const changed = scene.prepare(-x / zoom, -y / zoom, (width - x) / zoom, (height - y) / zoom);
@@ -251,9 +339,10 @@ function engineOn<R extends TextureRecord, B>(
       return new Camera2D(cameraOptions);
     },
     createScene({
-      spriteCapacity = 1024, lineCapacity = 128, clearColor = [0, 0, 0], blendModes, emission = false, shapeBatches,
+      spriteCapacity = 1024, lineCapacity = 128, clearColor = [0, 0, 0], blendModes, emission = false, shapeBatches, colorMaps,
     } = {}) {
       checkOpen();
+      const maps = colorMapSamples(colorMaps);
       const capacity = spriteCapacity + lineCapacity;
       if (!Number.isInteger(spriteCapacity) || !Number.isInteger(lineCapacity) || spriteCapacity < 0 ||
         lineCapacity < 0 || (capacity < 1 && !shapeBatches?.length) ||
@@ -283,13 +372,28 @@ function engineOn<R extends TextureRecord, B>(
             shapeBlendMask |= 1 << batches[i].code;
           }
         }
-        if (blendMask !== 1 || emission || shapeBlendMask) renderer.prepareStyles(blendMask, emission, shapeBlendMask);
         const shapeStream = batches && offsets
           ? { batches, offsets, buffer: renderer.createQuadBuffer(sceneMem, Math.max(4, shapeBytes)) } : null;
         const buffer = renderer.createQuadBuffer(sceneMem, Math.max(4, capacity * QUAD_BYTES));
         const emissionBuffer = emission && capacity ? renderer.createQuadBuffer(sceneMem, capacity * 4) : null;
         const scene = new DrawScene(sceneMem, buffer, { r, g, b, a: 1 }, spriteCapacity, lineCapacity, textures, renderer.white, onDestroy,
-          blendMask, emissionBuffer, shapeStream, renderer, definitions);
+          blendMask, emissionBuffer, shapeStream, renderer, hooks, maps ? Object.freeze(colorMaps!.slice()) : undefined);
+        // Last, so a failed check above leaves no compilation behind. A scene whose variants were all declared by the
+        // engine or by scenes that are ready is ready now; any other waits for them, on either backend, even where
+        // the backend has nothing to compile (WebGL 2 blends by GL state).
+        const keys = variantKeys(blendMask, emission, shapeBlendMask, maps), fresh = keys & ~declared;
+        const waits: Promise<void>[] = [];
+        declaring.forEach((first, done) => { if (first & keys) waits.push(done); });
+        if (fresh) {
+          // A driver can finish a pipeline after its engine was destroyed or its device was lost.
+          const done = Promise.resolve(renderer.prepareStyles({ blends: blendMask, emission, shapeBlends: shapeBlendMask, maps })).then(checkOpen);
+          declared |= fresh;
+          declaring.set(done, fresh);
+          // A failed compilation leaves its variants undeclared, for the next scene that needs them to try again.
+          done.then(() => declaring.delete(done), () => { declaring.delete(done); declared &= ~fresh; });
+          waits.push(done);
+        }
+        if (waits.length) scene.compileWith(waits.length === 1 ? waits[0] : Promise.all(waits).then(() => undefined));
         scenes.add(scene);
         return scene;
       } catch (error) {
@@ -299,7 +403,10 @@ function engineOn<R extends TextureRecord, B>(
     },
     createChunkedSurface(scene, options) {
       checkOpen();
-      return buildChunkedSurface(engine, ownedScene(scene), options, limit, () => destroyed || renderer.lost);
+      const drawScene = ownedScene(scene);
+      // Before any page texture exists; addSprite would fail too, after the surface had made its pages.
+      if (options?.colorMap !== undefined) drawScene.checkColorMap(options.format ?? 'rgba8');
+      return buildChunkedSurface(engine, drawScene, options, limit, () => destroyed || renderer.lost);
     },
     createTexture({ width, height, data, format = 'rgba8' }) {
       checkOpen();
@@ -319,6 +426,7 @@ function engineOn<R extends TextureRecord, B>(
     },
     createRenderTarget(width, height) {
       checkOpen();
+      checkTargets();
       checkSize(width, height, canvasLimit);
       const record = renderer.makeTexture(width, height, true);
       const handle = Object.freeze({ get width() { return record.width; }, get height() { return record.height; }, format: 'rgba8' as const });
@@ -368,65 +476,25 @@ function engineOn<R extends TextureRecord, B>(
       if (canvas.width !== w) canvas.width = w;
       if (canvas.height !== h) canvas.height = h;
     },
-    fitCamera(camera, bounds, options) {
-      checkOpen();
-      checkBounds(bounds);
-      const padding = options?.padding ?? 0;
-      const mode = options?.mode ?? 'contain';
-      if (!(padding >= 0) || 2 * padding >= cssWidth || 2 * padding >= cssHeight ||
-        (mode !== 'contain' && mode !== 'cover')) {
-        fail('2D camera: fit needs a positive viewport after padding and a valid fit mode');
-      }
-      const scaleX = (cssWidth - 2 * padding) / bounds.width;
-      const scaleY = (cssHeight - 2 * padding) / bounds.height;
-      let zoom = mode === 'cover' ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY);
-      if (options?.integerZoom && canvas.width > 0 && canvas.height > 0) {
-        const ratio = Math.min(canvas.width / cssWidth, canvas.height / cssHeight);
-        const integer = Math.floor(zoom * ratio);
-        if (integer >= 1) zoom = integer / ratio;
-      }
-      const left = padding - bounds.x * zoom;
-      const top = padding - bounds.y * zoom;
-      const right = cssWidth - padding - (bounds.x + bounds.width) * zoom;
-      const bottom = cssHeight - padding - (bounds.y + bounds.height) * zoom;
-      const x = constrainOrigin((left + right) * 0.5, Math.min(left, right), Math.max(left, right), cssWidth, canvas.width, camera.pixelSnap);
-      const y = constrainOrigin((top + bottom) * 0.5, Math.min(top, bottom), Math.max(top, bottom), cssHeight, canvas.height, camera.pixelSnap);
-      camera.setScreenOrigin(x, y, zoom, cssWidth, cssHeight, canvas.width, canvas.height);
-    },
-    clampCamera(camera, bounds) {
-      checkOpen();
-      checkBounds(bounds);
-      const zoom = camera.zoom;
-      const left = -bounds.x * zoom, right = cssWidth - (bounds.x + bounds.width) * zoom;
-      const top = -bounds.y * zoom, bottom = cssHeight - (bounds.y + bounds.height) * zoom;
-      const x = clampOrigin(offsetX(camera), left, right, cssWidth, canvas.width, camera.pixelSnap);
-      const y = clampOrigin(offsetY(camera), top, bottom, cssHeight, canvas.height, camera.pixelSnap);
-      camera.setScreenOrigin(x, y, zoom, cssWidth, cssHeight, canvas.width, canvas.height);
-    },
+    fitCamera(camera, bounds, options) { constrainCamera(camera, bounds, options, true); },
+    clampCamera(camera, bounds) { constrainCamera(camera, bounds, undefined, false); },
     zoomCameraAt(camera, x, y, zoom) {
       checkOpen();
       if (zoom === camera.zoom) return;
       const scale = zoom / camera.zoom;
-      camera.setScreenOrigin(x - (x - offsetX(camera)) * scale, y - (y - offsetY(camera)) * scale,
-        zoom, cssWidth, cssHeight, canvas.width, canvas.height);
+      const pixelsX = canvas.width, pixelsY = canvas.height;
+      const origin = screenOffset(camera, cssWidth, cssHeight, pixelsX, pixelsY), v = place;
+      v[0] = x - (x - origin[0]) * scale;
+      v[1] = y - (y - origin[1]) * scale;
+      v[2] = zoom;
+      placeCameraOrigin(camera, v, cssWidth, cssHeight, pixelsX, pixelsY);
     },
-    screenToWorld(camera, x, y, out) {
-      checkOpen();
-      const zoom = camera.zoom;
-      out.x = (x - offsetX(camera)) / zoom;
-      out.y = (y - offsetY(camera)) / zoom;
-      return out;
-    },
-    worldToScreen(camera, x, y, out) {
-      checkOpen();
-      const zoom = camera.zoom;
-      out.x = x * zoom + offsetX(camera);
-      out.y = y * zoom + offsetY(camera);
-      return out;
-    },
+    screenToWorld(camera, x, y, out) { return mapPoint(camera, x, y, out, true); },
+    worldToScreen(camera, x, y, out) { return mapPoint(camera, x, y, out, false); },
     render(scene, camera, target) {
       checkOpen();
       const drawScene = ownedScene(scene), destination = target ? ownedTarget(target) : undefined;
+      drawScene.checkCompiled();
       if (destination && drawScene.referencesTexture(destination)) fail('2D render: the scene samples its destination');
       const pixelsX = destination?.width ?? canvas.width, pixelsY = destination?.height ?? canvas.height;
       if (pixelsX === 0 || pixelsY === 0) return;
@@ -443,7 +511,9 @@ function engineOn<R extends TextureRecord, B>(
     },
     async capture(scene, camera, { width, height, out }) {
       checkOpen();
+      checkTargets();
       const drawScene = ownedScene(scene);
+      drawScene.checkCompiled();
       checkSize(width, height, canvasLimit);
       if (Math.ceil(width / 64) * 256 * height > renderer.maxBufferBytes) fail('2D capture: readback exceeds the GPU buffer limit');
       const bytes = width * height * 4;

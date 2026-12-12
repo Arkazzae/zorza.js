@@ -5,7 +5,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
-import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';

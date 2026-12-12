@@ -7,7 +7,7 @@
 // at createScene, spawn and setMaterial, through the rows table. Only a layout one of whose uploaded meshes has every
 // attribute gets a stream, and a scene without such hooks none.
 
-import type { MeshDesc } from './content-types.ts';
+import type { MeshDesc } from '../scene-contract/content-types.ts';
 import type { HookDef } from './hooks.ts';
 import type { MeshArena } from './meshes.ts';
 

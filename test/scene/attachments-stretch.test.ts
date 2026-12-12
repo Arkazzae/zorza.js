@@ -16,7 +16,7 @@ import { createMeshArena } from '../../src/render/meshes-webgpu.ts';
 import { createForwardPipelines, featureIndex } from '../../src/render/forward-pipelines.ts';
 import { FEATURE_MIRROR, FEATURE_STRETCH, type MaterialSet } from '../../src/render/materials.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { createAnchors, addInstanceAnchor, projectAnchors, ANCHOR_FIELDS } from '../../src/ui/anchors.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import { createRng } from '../../src/core/math/scalar.ts';

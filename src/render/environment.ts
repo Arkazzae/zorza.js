@@ -7,7 +7,7 @@
 
 import { toHalf } from '../gpu/resources.ts';
 import { fail } from '../core/assert.ts';
-import type { LightmapSetDesc } from './content-types.ts';
+import type { LightmapSetDesc } from '../scene-contract/content-types.ts';
 import { LIGHT_LAYERS } from './frame-uniforms.ts';
 
 export const ENV_SIZE = 32;
@@ -204,8 +204,7 @@ export function halfTexels(rgb: Float64Array): Uint16Array {
 
 /**
  * The studio's irradiance cube as rgba16float texels: a constant of the engine, so it is computed once per page
- * (1 536 texels × 6 144 source texels: 20 ms warm, 40–70 ms on a first, cold call, on an i7-12700K) and reused by every
- * engine created after, on either renderer (the WebGL 2 one fills its scenes' ambient cubes from it on the CPU).
+ * and reused by both renderers. WebGL 2 uses these texels to fill each scene's ambient cube on the CPU.
  */
 let studioIrradiance: Uint16Array | null = null;
 

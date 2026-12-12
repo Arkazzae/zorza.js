@@ -35,6 +35,7 @@
 // Anchors and animation instances keep plain handles.
 
 /** Bits for slot and generation together: handles stay below 2^30. */
+import { EngineError } from './assert.ts';
 export const HANDLE_BITS = 30;
 /** Default for the most scene instances alive at once (SceneOptions.maxInstances). */
 export const DEFAULT_MAX_INSTANCES = 65535;
@@ -57,7 +58,7 @@ export const MAX_HANDLE_SLOTS = 0xffffff;
  * Integer arithmetic only: the slot bits are the bit length of ⌈maxSlots⌉, which is ⌈log2(maxSlots + 1)⌉.
  */
 export function handleSplit(maxSlots: number): HandleSplit {
-  if (!(maxSlots >= 1 && maxSlots <= MAX_HANDLE_SLOTS)) throw new Error(`handles: ${maxSlots} slots is outside 1 … 16 777 215`);
+  if (!(maxSlots >= 1 && maxSlots <= MAX_HANDLE_SLOTS)) throw new EngineError(`handles: ${maxSlots} slots is outside 1 … 16 777 215`);
   const slotBits = 32 - Math.clz32(Math.ceil(maxSlots));
   return { slotBits, genLimit: (1 << (HANDLE_BITS - slotBits)) - 1 };
 }

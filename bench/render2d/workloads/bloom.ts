@@ -2,7 +2,8 @@ import { createEngine2D } from '../../../src/2d/index.ts';
 import { readCanvas } from '../../../examples/lifecycle/harness.ts';
 import { pixi, type Fixture, type Inputs } from './setup.ts';
 
-const EMISSION = 1.2;
+// HDR bloom takes only light above display white, so the hot tiles (linear red 0.2 to 0.54) are lifted past it.
+const EMISSION = 4;
 
 function linear(srgb: number): number {
   const x = srgb / 255;
@@ -101,6 +102,7 @@ export async function bloom(inputs: Inputs): Promise<Fixture> {
   const engine = await createEngine2D(canvas, { backend, bloom: { strength: 0 }, onError: message => { throw new Error(message); } });
   engine.resize(width, height);
   const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 1, emission: true });
+  await scene.ready;
   const camera = engine.createCamera({ x: width / 2, y: height / 2 });
   const texture = engine.createTexture({ width, height, data: pixels });
   scene.addSprite({ texture, emission: EMISSION });

@@ -16,8 +16,8 @@
 
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
-import { createGlTexture, type GlBuffer, type GlTexture, type GlTextureCounter, type GpuMemory } from '../../gpu/resources.ts';
-import type { Camera } from '../../scene/camera.ts';
+import { COUNT_NONE, createGlTexture, record as own, type GlBuffer, type GlTexture, type GlTextureCounter, type GpuMemory } from '../../gpu/resources.ts';
+import type { Camera } from '../../scene-contract/camera.ts';
 import type { DynamicSet } from '../dynamic-draws.ts';
 import type { LightList } from '../lights.ts';
 import type { MeshArena } from '../meshes.ts';
@@ -80,6 +80,7 @@ export function createGlShadows(record: Gl, mem: GpuMemory, knobs: QualityKnobs,
       const fb = gl.createFramebuffer();
       if (fb === null) break;
       framebuffers.push(fb);
+      own(mem, { gl, label: 'shadow framebuffer', destroy: () => { if (!record.lost) gl.deleteFramebuffer(fb); } }, COUNT_NONE, 0);
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
       gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, atlas.handle, 0, p);
       const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
@@ -139,10 +140,4 @@ export function prepareGlShadows(
   sh.uploadBytes = 0;
   if (sh.viewCount > 0) fitOrder(record, mem, sh, maxTableRows);
   prepareShadowViews(sh, lights, camera, layers, jointsDirty, f);
-}
-
-/** Deletes the framebuffers (the atlas and the table go with the scene's memory scope). */
-export function deleteGlShadows(sh: GlShadows, lost: boolean): void {
-  if (!lost) for (const fb of sh.framebuffers) sh.gl.deleteFramebuffer(fb);
-  sh.framebuffers.length = 0;
 }

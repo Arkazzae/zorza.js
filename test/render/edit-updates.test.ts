@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { buildMesh, type MeshRanges } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import type { HookDesc } from '../../src/render/hooks.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
 import { installFakeWebGpu } from './fakes.ts';
 

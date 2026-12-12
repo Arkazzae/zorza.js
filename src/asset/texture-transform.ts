@@ -14,7 +14,7 @@
 // then normal, ORM, emissive, the specular weight and colour): shadow depth samples base colour
 // alpha with it, so a transformed alpha-tested texture casts the shadow it shows without a shader
 // of its own. A slot whose transform a clip moves (KHR_animation_pointer; `animated` below,
-// ARCHITECTURE §8, Material animation) is never baked; when it is the first textured slot nothing is
+// docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23) is never baked; when it is the first textured slot nothing is
 // folded either, and every slot is placed in the fragment stage from the stored UVs.
 
 import * as uvAffine from '../core/math/uv-affine.ts';
@@ -42,8 +42,7 @@ export function affineOfTransform(t: TocTextureTransform | null): UvAffine {
 
 /**
  * The texture slots of a pack material, in the order the first textured one is chosen in; the two specular ones are
- * KHR_materials_specular's, the three clearcoat ones KHR_materials_clearcoat's. The coat's come last, so a material
- * places its other textures as it did before the pack kept a coat.
+ * KHR_materials_specular's, the three clearcoat ones KHR_materials_clearcoat's. Clearcoat slots have the lowest priority.
  */
 export type UvSlot =
   | 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'specularColor' | 'transmission' | 'thickness'

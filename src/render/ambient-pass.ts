@@ -6,7 +6,7 @@
 // field; the live record cannot check its own writes, and a frame never throws (ARCHITECTURE §1), so a frame that finds
 // it bad keeps the cube's last valid light and reports the problem once through the engine's onError. A scene whose cube would be black (envIntensity 0 and a hemisphere of
 // intensity 0 or black colours) makes no pass at all, and the frame word time.w = 0 tells the forward text to skip
-// both environment lookups, as it did before the cube existed.
+// both environment lookups.
 
 import ambientWgsl from '../../shaders/ambient.wgsl.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';

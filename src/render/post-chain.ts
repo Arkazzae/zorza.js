@@ -11,10 +11,9 @@ import type { PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createBuffer, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import type { GpuTimer } from '../gpu/timestamps.ts';
-import type { Camera } from '../scene/camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 import type { QualityKnobs } from './quality.ts';
 import { ensureSceneDepth, setRenderSize, type RenderTargets } from './targets.ts';
-import type { OutputInputs } from './output-pass.ts';
 import {
   createPostFrame, createPostSettings, settingsFlags, writePostUniforms, FLAG_AUTO_EXPOSURE, FLAG_BLOOM, FLAG_DISPLAY_COLOR, FLAG_DOF, FLAG_LUT,
   PostStruct, POST_FLOATS, type PostFrame, type PostSettings,
@@ -38,7 +37,7 @@ export const PASS_BLOOM = 3;
 export const PASS_DOF = 4;
 export const PASS_DEPTH = 5;
 /**
- * The gap of a split main pass (ARCHITECTURE §20, Frame slots; forward-pass.ts): from the end of part A,
+ * The gap of a split main pass (docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass; forward-pass.ts): from the end of part A,
  * whose resolve into opaqueColor is part of it under MSAA, to the beginning of part B. It holds the copy
  * into opaqueColor without MSAA, part A's depth for a part-B reader and the rough glass's mip chain.
  * Its bit is set only on frames that split.
@@ -264,11 +263,6 @@ export function preparePost(
   chain.exposureOn = exposureOn;
   writePostUniforms(chain.f32, chain.u32, s, p);
   device.queue.writeBuffer(chain.buffer, 0, chain.f32.buffer, 0, PostStruct.size);
-}
-
-/** The output pass's inputs (for resizeOutputPass). */
-export function outputInputs(chain: PostChain): OutputInputs {
-  return chain.inputs;
 }
 
 /**

@@ -1,6 +1,10 @@
-/** Six directional lobes per probe in +X, -X, +Y, -Y, +Z, -Z order. */
+/**
+ * A world-space vector or RGB triplet for the diffuse GI producer.
+ * @experimental
+ */
 export type DiffuseGiVec3 = readonly [number, number, number];
 
+/** @experimental */
 export interface DiffuseGiGrid {
   readonly bounds: { readonly min: DiffuseGiVec3; readonly max: DiffuseGiVec3 };
   readonly size: DiffuseGiVec3;
@@ -11,6 +15,7 @@ export interface DiffuseGiGrid {
   readonly maxRayDistance: number;
 }
 
+/** @experimental */
 export interface DiffuseGiMesh {
   /** Indexed opaque, consistently wound triangles in local space. */
   readonly positions: ArrayLike<number>;
@@ -27,6 +32,7 @@ export interface DiffuseGiMesh {
 
 interface LightCommon { readonly intensity: number; readonly color?: ArrayLike<number> }
 
+/** @experimental */
 export type DiffuseGiLight = (LightCommon & {
   readonly kind: 'point';
   readonly position: ArrayLike<number>;
@@ -38,6 +44,7 @@ export type DiffuseGiLight = (LightCommon & {
   readonly direction: ArrayLike<number>;
 });
 
+/** @experimental */
 export interface DiffuseGiOptions {
   readonly bounds: DiffuseGiGrid['bounds'];
   readonly size: ArrayLike<number>;
@@ -47,16 +54,22 @@ export interface DiffuseGiOptions {
   readonly lights: readonly DiffuseGiLight[];
 }
 
+/** @experimental */
 export interface DiffuseGiUpdate {
   readonly start: number;
   readonly count: number;
   readonly complete: boolean;
+  /** Ray queries traced: primary rays whose cached hit could not be reused, plus shadow rays. */
   readonly rays: number;
 }
 
-/** Caller-owned storage for an update result. Omit it to receive an independent snapshot. */
+/**
+ * Caller-owned storage for an update result. Omit it to receive an independent snapshot, which allocates.
+ * @experimental
+ */
 export type DiffuseGiUpdateTarget = { -readonly [K in keyof DiffuseGiUpdate]: DiffuseGiUpdate[K] };
 
+/** @experimental */
 export interface DiffuseGi {
   readonly grid: DiffuseGiGrid;
   readonly pendingProbes: number;
@@ -64,7 +77,10 @@ export interface DiffuseGi {
   /** Replace the rigid pose and invalidate the grid. Omitted rotation retains the current orientation. */
   setMeshTransform(index: number, position: ArrayLike<number>, rotation?: ArrayLike<number>): void;
   setLight(index: number, light: DiffuseGiLight): void;
-  /** Solve one contiguous range, up to 8 probes by default. Cursor wraps between calls. */
+  /**
+   * Solve one contiguous range, up to 8 probes by default. Cursor wraps between calls. Without `out` the result is a
+   * new object, a convenience for occasional calls; a frame loop passes a record made once and allocates nothing.
+   */
   update(maxProbes?: number, out?: DiffuseGiUpdateTarget): DiffuseGiUpdate;
   /** Recompute the whole grid for the latest scene and return its stable payload. */
   bake(): DiffuseGiGrid;

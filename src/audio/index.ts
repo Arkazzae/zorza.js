@@ -35,15 +35,15 @@ export function createAudio(options: CreateAudioOptions = {}): ZorzaAudio {
 
 export { AudioEngine } from './audio.ts';
 export { MusicPlayer, type MusicTrackDef, type MusicPlayOptions } from './music.ts';
-export { DialogueSystem, type LineDef, type SayOptions, type SubtitleEvent, type DialogueOptions } from './dialogue.ts';
+export { DialogueSystem, type LineDef, type SayOptions, type SubtitleEvent, type DialogueOptions, type SubtitlePhase } from './dialogue.ts';
 export {
   AudioEvents, EVENT_NAMES, EV_ENDED, EV_STOPPED, EV_STOLEN, EV_VIRTUAL, EV_REAL, EV_REFUSED, EV_EXPIRED, EV_STALLED, EV_ERROR, EV_UNLOCKED, EV_STATE,
 } from './events.ts';
 export { dbToGain, gainToDb, type Curve as AutomationCurve } from './automation.ts';
 export { REVERB_PRESETS, generateImpulse } from './reverb.ts';
 export { computeRms, envelopeFromData, sampleEnvelope, mouthOpen, type Envelope } from './envelope.ts';
-export { scanLibrary, entryToDef, parseClipName, type LibraryEntry, type LibraryRule } from './library.ts';
-export { parseSprite, type SpriteJson } from './sprite.ts';
-export { sniffFormat, formatFromUrl, FORMAT_MIME } from './formats.ts';
+export { scanLibrary, entryToDef, parseClipName, type LibraryEntry, type LibraryRule, type ParsedClipName, type ScanOptions } from './library.ts';
+export { parseSprite, type SpriteDef, type SpriteJson } from './sprite.ts';
+export { sniffFormat, formatFromUrl, FORMAT_MIME, type Format } from './formats.ts';
 export type { AudioStats } from './stats.ts';
 export type * from './types.ts';

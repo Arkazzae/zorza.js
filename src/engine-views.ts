@@ -6,7 +6,7 @@ import type { CameraView, Scene, ViewList } from './engine.ts';
 import type { FrameTime, RenderBackend, ViewListCore } from './render/backend.ts';
 import { resolveAttachments } from './scene/attachments.ts';
 import { flushRemovals } from './scene/lifecycle.ts';
-import { ALL_VISIBILITY, CANVAS } from './scene/views.ts';
+import { ALL_VISIBILITY, CANVAS } from './scene-contract/views.ts';
 
 export interface EngineViews {
   prepareViews(scene: Scene, views: readonly CameraView[]): Promise<ViewList>;
@@ -77,6 +77,7 @@ export function createEngineViews(
     rs.envIntensity = scene.envIntensity;
     time.time = clock.time; time.dt = clock.dt; time.frame = clock.frame;
     r.views!.render(core, time);
+    if (core.released) return;
     const t2 = performance.now();
     // Anchors project through one camera: a view list leaves them unprojected (Scene.anchors.visible 0).
     scene.anchors.visible = 0;

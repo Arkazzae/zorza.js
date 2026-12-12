@@ -6,7 +6,7 @@ import { fail } from '../core/assert.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
 import { createBufferWithData, createTexture } from '../gpu/resources-webgpu.ts';
 import type { ResolvedMaterial, ResolvedTexture } from './content-defaults.ts';
-import type { TextureDesc } from './content-types.ts';
+import type { TextureDesc } from '../scene-contract/content-types.ts';
 import type { FogSpace } from './fog.ts';
 import {
   CLAMP_SAMPLER_KEY, DEFAULT_SAMPLER_KEY, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_THICKNESS_MAP,

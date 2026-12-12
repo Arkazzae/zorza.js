@@ -5,7 +5,7 @@ export async function checkResourceChurn(backend: BackendPreference): Promise<vo
   const hidden = document.createElement('canvas');
   const width = 32, height = 16, size = { width, height };
   const engine = await createEngine2D(hidden, {
-    backend,
+    backend, renderTargets: true,
     onError: message => { throw new Error(message); },
     spriteHooks: [{
       name: 'mask', textures: { mask: 'rgba8' }, params: { gain: 'f32' },
@@ -28,7 +28,8 @@ export async function checkResourceChurn(backend: BackendPreference): Promise<vo
     const warmed = resources();
     const out = new Uint8Array(width * height * 4);
     for (let cycle = 0; cycle < 3; cycle++) {
-      const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 3 });
+      const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 3, colorMaps: ['r8'] });
+      await scene.ready;
       const palette = engine.createTexture({ width: 2, height: 1, data: Uint8Array.of(0, 0, 0, 255, 0, 255, 0, 255) });
       const surface = engine.createChunkedSurface(scene, {
         width, height, tileSize: 4, pageLimit: 16, format: 'r8', colorMap: { palette, mode: 'index' },

@@ -1,7 +1,7 @@
 // Run by primitive-picking.test.ts in a process of its own: picking points, segments and a strip allocates nothing,
 // as the cursor moves and hits change, in both projections.
 
-import { createCamera, lookAt, updateCamera } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import { createPrimitiveHit, pickPrimitives, type PickPrimitiveSet } from '../../src/scene/primitive-picking.ts';
 import { checkFrameAllocations } from '../support/frame-allocations.ts';
 

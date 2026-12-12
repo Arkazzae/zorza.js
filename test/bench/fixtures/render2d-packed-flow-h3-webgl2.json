@@ -1,0 +1,133 @@
+{
+  "aaProtocol": "independent-cd",
+  "releaseMachine": false,
+  "case": "shapes-flow",
+  "backend": "webgl2",
+  "revision": "c17628cf21c5b073648958f011c68e8bedff768f",
+  "baselineRevision": "ec9611e1ec3318190520be7695f78928c723dbff",
+  "harnessRevision": "c17628cf21c5b073648958f011c68e8bedff768f",
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=448,252",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "hardware": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "description": "",
+    "fallback": false
+  },
+  "glRenderer": "ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)",
+  "pixi": "8.22.0",
+  "pixiSha256": "66257bc46776898bf8c54daaed402ed8f9ac109379c47b2dfa8aa048544d2953",
+  "pixiFilters": null,
+  "stopped": null,
+  "platform": "linux",
+  "cpu": "AMD Ryzen 9 9900X 12-Core Processor",
+  "reps": 1,
+  "comparison": [
+    {
+      "metric": "cpuMeanMs",
+      "variants": [
+        {
+          "variant": "a"
+        },
+        {
+          "variant": "b"
+        },
+        {
+          "variant": "c"
+        },
+        {
+          "variant": "d"
+        },
+        {
+          "variant": "retained060",
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "pixi",
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        },
+        {
+          "variant": "canvas2d",
+          "verdict": {
+            "verdict": "incomplete",
+            "pairs": 1,
+            "higher": 1,
+            "lower": 0,
+            "medianRatio": null,
+            "winP": null,
+            "lossP": null
+          }
+        }
+      ]
+    },
+    {},
+    {}
+  ],
+  "samples": {
+    "a": [
+      {
+        "cpuP99Ms": 2.3000001907348633,
+        "frameP99Ms": 16.800000000000182,
+        "firstFrameMs": 21.399999618530273
+      }
+    ],
+    "b": [
+      {}
+    ],
+    "c": [
+      {}
+    ],
+    "d": [
+      {}
+    ],
+    "retained060": [
+      {
+        "cpuP99Ms": 19.700000762939453,
+        "frameP99Ms": 33.40000000000009,
+        "firstFrameMs": 75.80000019073486
+      }
+    ],
+    "pixi": [
+      {
+        "cpuP99Ms": 139.0999994277954,
+        "frameP99Ms": 133.40000000000055,
+        "firstFrameMs": 269.5
+      }
+    ],
+    "canvas2d": [
+      {
+        "cpuP99Ms": 246.89999961853027,
+        "frameP99Ms": 250.10000000000218,
+        "firstFrameMs": 249.80000019073486
+      }
+    ]
+  }
+}

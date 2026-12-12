@@ -12,10 +12,10 @@ import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { buildPack } from '../../tools/pack/build.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { installFakeWebGpu } from './fakes.ts';
 import taaVelocityWgsl from '../../shaders/taa-velocity.wgsl.ts';
 
@@ -412,7 +412,17 @@ test('taa: a vertex-hooked instance draws the invalid velocity with its hook\'s 
     const h = scene.spawn(1, { materials: [1] });
     const camera = engine.createCamera();
     lookAt(camera, 0, 0, 5, 0, 0, 0);
-    const dev = fake.device() as unknown as { createCommandEncoder(...a: unknown[]): { beginRenderPass(p: { label?: string }): Pass & { setPipeline(p: { label?: string }): void; setBindGroup(i: number, g: { label?: string }): void } } };
+    const dev = fake.device() as unknown as {
+      createCommandEncoder(...a: unknown[]): { beginRenderPass(p: { label?: string }): Pass & { setPipeline(p: { label?: string }): void; setBindGroup(i: number, g: { label?: string }): void } };
+      queue: { writeBuffer(b: { label?: string }, offset: number, data: ArrayBuffer, dataOffset?: number, size?: number): void };
+    };
+    // The movers' view uniform as written: the hook's material stride is float 57 (taa-frame.ts MOVER_HOOK + 1).
+    let stride = -1;
+    const write = dev.queue.writeBuffer.bind(dev.queue);
+    dev.queue.writeBuffer = (b, offset, data, dataOffset, size) => {
+      if (b.label === 'taa movers view') stride = new Float32Array(data, dataOffset ?? 0, (size ?? data.byteLength) / 4)[57];
+      write(b, offset, data, dataOffset, size);
+    };
     const seen: string[] = [];
     let draws = 0;
     const encoder = dev.createCommandEncoder.bind(dev);
@@ -439,6 +449,11 @@ test('taa: a vertex-hooked instance draws the invalid velocity with its hook\'s 
       assert.equal(draws, 1, `frame ${f}: the hooked panel drawn into the velocity`);
       assert.ok(seen.some((s) => s.startsWith('pipeline post.taa.movers.hook') && s.endsWith('.static')), seen.join());
       assert.ok(seen.some((s) => s.startsWith('group 1 material set')), `its material's group: ${seen.join()}`);
+      // The stride as the float of the scene's material count (the shader takes u32(velView.hook.y)), not the bits of
+      // the frame uniform's u32 word read as a float.
+      const materials = scene.internal.materials.count;
+      assert.ok(materials >= 2 && Number.isInteger(materials));
+      assert.equal(stride, materials, `stride ${stride}`);
     }
     assert.equal(engine.stats.lateCompiles, 0);
     assert.deepEqual(fake.misuse, []);

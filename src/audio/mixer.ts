@@ -20,6 +20,7 @@
 // the level below threshold is unchanged, then the host gain (a volume
 // multiplier the host application sets) and the destination.
 
+import { EngineError } from '../core/assert.ts';
 import { ParamTrack, dbToGain, type Curve } from './automation.ts';
 import type { BusOptions, CompressorParams, DuckingRule, SnapshotBus, SnapshotDef } from './types.ts';
 
@@ -212,7 +213,7 @@ export class Mixer {
   }
 
   add(name: string, parent: Bus | null, options: BusOptions = {}): Bus {
-    if (this.byName.has(name)) throw new Error(`audio: bus '${name}' already exists`);
+    if (this.byName.has(name)) throw new EngineError(`audio: bus '${name}' already exists`);
     const bus = new Bus(this.ctx, name, this.buses.length, parent);
     this.buses.push(bus);
     this.byName.set(name, bus);
@@ -231,7 +232,7 @@ export class Mixer {
 
   require(name: string): Bus {
     const b = this.byName.get(name);
-    if (!b) throw new Error(`audio: unknown bus '${name}' (known: ${[...this.byName.keys()].join(', ')})`);
+    if (!b) throw new EngineError(`audio: unknown bus '${name}' (known: ${[...this.byName.keys()].join(', ')})`);
     return b;
   }
 
@@ -335,7 +336,7 @@ export class Mixer {
   // ---- snapshots ----
 
   defineSnapshot(name: string, def: SnapshotDef): void {
-    for (const key of Object.keys(def)) if (key !== '*' && !this.byName.has(key)) throw new Error(`audio: snapshot '${name}' names unknown bus '${key}'`);
+    for (const key of Object.keys(def)) if (key !== '*' && !this.byName.has(key)) throw new EngineError(`audio: snapshot '${name}' names unknown bus '${key}'`);
     this.snapshots.set(name, def);
   }
 
@@ -351,7 +352,7 @@ export class Mixer {
   /** Moves every bus to the snapshot's settings over `time` seconds ('' = neutral). */
   applySnapshot(name: string, time = 0.3): void {
     const def = name ? this.snapshots.get(name) : undefined;
-    if (name && !def) throw new Error(`audio: unknown snapshot '${name}'`);
+    if (name && !def) throw new EngineError(`audio: unknown snapshot '${name}'`);
     this.activeSnapshot = name;
     const now = this.ctx.currentTime;
     for (const b of this.buses) {
@@ -374,7 +375,7 @@ export class Mixer {
 
   addDucking(r: DuckingRule): number {
     const source = this.require(r.source), target = this.require(r.target);
-    if (this.isWithin(target.index, source.index)) throw new Error(`audio: ducking '${r.source}' → '${r.target}' would duck the source itself`);
+    if (this.isWithin(target.index, source.index)) throw new EngineError(`audio: ducking '${r.source}' → '${r.target}' would duck the source itself`);
     const rule: Required<DuckingRule> = { attack: 0.15, hold: 0.25, release: 0.6, ...r };
     const node = this.ctx.createGain();
     const track = new ParamTrack(1);

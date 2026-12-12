@@ -18,7 +18,7 @@
 // between its functions through that scratch: a double given to or returned from a call V8 does not inline is boxed.
 
 import { fail } from '../core/assert.ts';
-import type { Camera } from './camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 import { createPrimitiveHit, resetPrimitiveHit } from './pick-hits.ts';
 
 /** 'points': each vertex of the range; 'segments': pairs of them; 'strip': each vertex joined to the next. */

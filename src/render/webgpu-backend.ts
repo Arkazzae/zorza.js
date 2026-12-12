@@ -31,9 +31,9 @@ export async function createWebGpuBackend(gpu: Gpu, knobs: QualityKnobs, opts: R
     defaultEnvironment: r.environments.studio,
     createEnvironment: (source, options) => r.environments.create(source, options),
     setColorLut: (lut) => setColorLut(r.device, r.mem, r.post, lut),
-    createScene: async (content, options) => {
+    createScene: async (content, options, decoder) => {
       if (options?.editable === true) edits ??= await import('./edit-webgpu.ts');
-      return createRenderScene(r, content, options);
+      return createRenderScene(r, content, options, decoder, options?.editable === true ? edits!.initSceneEdits : undefined);
     },
     allocateJoints: (scene, count) => allocateJoints(r, scene, count),
     createLines: (scene, desc, options) => scene.lines!.ops.createLineSet(scene.lines!, desc, options),

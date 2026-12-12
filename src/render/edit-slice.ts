@@ -27,7 +27,7 @@ function macrotask(): Promise<void> {
 }
 
 /** A slicer for `budgetMs` of work a slice, starting its first slice now. `now` and `yieldTask` are for tests. */
-export function createEditSlicer(budgetMs: number, now: () => number = () => performance.now(), yieldTask: () => Promise<void> = macrotask): EditSlicer {
+export function createEditSlicer(budgetMs: number, now: () => number = () => performance.now(), yieldTask: () => Promise<void> = macrotask, signal?: AbortSignal): EditSlicer {
   let start = now();
   const close = (): void => {
     const ms = now() - start;
@@ -39,7 +39,7 @@ export function createEditSlicer(budgetMs: number, now: () => number = () => per
     next() {
       if (now() - start < budgetMs) return undefined;
       close();
-      return yieldTask().then(() => { start = now(); });
+      return yieldTask().then(() => { signal?.throwIfAborted(); start = now(); });
     },
     end() { close(); },
   };

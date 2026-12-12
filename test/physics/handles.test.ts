@@ -29,6 +29,37 @@ function writeThrough(w: World, h: number): void {
   w.sleepBody(h);
 }
 
+test('a failed body creation leaves available slots and the snapshot intact', () => {
+  const shape = S.sphereShape(0.1);
+  const two = S.compound([{ shape, position: [-0.5, 0, 0] }, { shape, position: [0.5, 0, 0] }]);
+  const w = new World({ maxBodies: 4, maxColliders: 2 });
+  w.createBody({ shape });
+  const expected = w.snapshot();
+  for (let i = 0; i < 4; i++) {
+    assert.throws(() => w.createBody({ shape: two }), /collider capacity 2/);
+    assert.deepEqual(w.snapshot(), expected);
+  }
+  assert.ok(w.createBody({ shape }));
+  assert.throws(() => w.createBody({ shape }), /collider capacity 2/);
+  assert.ok(w.createBody());
+  assert.ok(w.createBody());
+  assert.throws(() => w.createBody({ shape }), /body capacity 4/);
+});
+
+test('rejecting a static-only child on a dynamic body creates no partial collider', () => {
+  const w = new World({ maxBodies: 4, maxColliders: 2 });
+  const plane = S.halfSpace(0, 1, 0, 0), sphere = S.sphereShape(0.1);
+  const mixed = S.compound([{ shape: sphere, position: [0, 1, 0] }, { shape: plane, position: [0, 0, 0] }]);
+  const expected = w.snapshot();
+  for (const shape of [mixed, plane]) {
+    assert.throws(() => w.createBody({ shape }), /can only be used on static or kinematic bodies/);
+    assert.deepEqual(w.snapshot(), expected);
+  }
+  assert.ok(w.createBody({ type: 'kinematic', shape: mixed }));
+  assert.equal(w.stats.bodies, 1);
+  assert.equal(w.stats.colliders, 2);
+});
+
 test('handles: slot and generation, 0 never live, one split for bodies, colliders and joints', () => {
   const w = new World();
   // Default capacities: 4 096 bodies, 8 192 colliders, 1 024 joints; slots 0 … 8 191 take 13 bits.

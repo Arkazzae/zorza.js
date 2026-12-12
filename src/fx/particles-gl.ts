@@ -10,6 +10,7 @@
 // the frames the renderer made it (GlParticleHost.soft; its hard twin otherwise). The renderer reaches
 // them through GlRenderScene.effects (gl/scene.ts GlSceneEffects); this module loads no WGSL.
 
+import { checkSceneOpen } from '../render/backend.ts';
 import { fail } from '../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../gpu/gl.ts';
 import { createGlBuffer, type GlBuffer, type GlTexture, type GpuMemory } from '../gpu/resources.ts';
@@ -62,6 +63,7 @@ export async function createGlParticles(
   host: GlParticleHost, scene: GlRenderScene, descs: readonly ParticleKindDesc[],
 ): Promise<GlParticleSystem> {
   const mem: GpuMemory = scene.mem;
+  checkSceneOpen(mem, 'particles');
   const gl = host.record.gl, programs = host.programs;
   const kinds = compileKinds(descs, scene.textures.length, scene.fog !== null, host.soft());
   const options = kinds.map(k => optionsOf(k, scene, programs.rangeCompressed));
@@ -78,7 +80,8 @@ export async function createGlParticles(
   }
   const pending = [...started];
   try {
-    await programsSettled(gl, programs.parallel, [...started.values()]);
+    await programsSettled(gl, programs.parallel, [...started.values()], () => mem.parent!.released);
+    checkSceneOpen(mem, 'particles');
     while (pending.length > 0) {
       const [key, s] = pending.shift()!;
       // A load that overlapped this one may have finished the same key first.

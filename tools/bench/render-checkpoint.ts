@@ -53,6 +53,7 @@ export async function hashServedTree(root: string): Promise<string> {
       const file = join(path, entry.name);
       const key = relative(root, file);
       if (key === 'build-info.json' || /^\.engine-trees[/\\][^/\\]+[/\\]build-info\.json$/.test(key)) continue; // Contains a new build timestamp.
+      if (key.endsWith('.md')) continue; // The build copies documentation that no page loads.
       if (entry.isDirectory()) await walk(file);
       else if (entry.isFile()) entries.push([key, await hashArtifact(file)]);
       else throw new Error(`Cannot pin non-regular benchmark asset ${file}`);

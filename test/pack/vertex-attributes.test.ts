@@ -9,7 +9,7 @@ import { buildMesh as buildMeshInCode } from '../../src/asset/mesh-builder.ts';
 import { VERTEX_OFFSET_POSITION, dequantizeUnorm16, validatePackToc, vertexStrideOf } from '../../src/asset/pack-format.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { attributeValues, attributesOf } from '../../src/asset/vertex-attributes.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { buildPack } from '../../tools/pack/build.ts';
 import type { PackResult } from '../../tools/pack/build.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';

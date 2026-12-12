@@ -42,6 +42,10 @@ export function createGpuSpriteHooks<R extends TextureRecord & { readonly view: 
         throw error;
       }
     },
+    write(hook: SpriteHookRecord<R>): void {
+      const buffer = bindings.get(hook)?.buffer;
+      if (buffer) device.queue.writeBuffer(buffer, 0, hook.words);
+    },
     release(scope: GpuMemory, hook: SpriteHookRecord<R>): void {
       const binding = bindings.get(hook);
       if (binding) release(scope, binding.buffer);

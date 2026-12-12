@@ -9,14 +9,14 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import { blockBytes } from '../../src/gpu/texture-levels.ts';
 import type { SceneCore } from '../../src/render/backend.ts';
-import type { TextureDesc } from '../../src/render/content-types.ts';
+import type { TextureDesc } from '../../src/scene-contract/content-types.ts';
 import { checkApplied } from '../../src/render/edit-apply.ts';
 import { WEBGPU_EDIT_FIELDS } from '../../src/render/edit-webgpu.ts';
-import type { EditPlan } from '../../src/scene/edit-plan.ts';
+import type { EditPlan } from '../../src/scene-contract/edit-plan.ts';
 
 /** A plan with nothing in it. */
 const emptyPlan = (): EditPlan => ({
-  revision: 1, budgetMs: 4, addMeshes: { first: 0, descs: [] }, replaceMeshes: [], updateMeshes: [], addTextures: { first: 0, descs: [] },
+  cancellation: new AbortController(), revision: 1, budgetMs: 4, addMeshes: { first: 0, descs: [] }, replaceMeshes: [], updateMeshes: [], addTextures: { first: 0, descs: [] },
   replaceTextures: [], addMaterials: { first: 0, descs: [] }, writeTextures: [], addStatics: { first: 0, descs: [] }, removeStatics: [],
   release: { meshes: [], textures: [], materials: [] },
 });

@@ -22,6 +22,24 @@ function eventTypes(world: World2D): number[] {
   return Array.from(world.events.type.subarray(0, world.events.count));
 }
 
+test('a ray entering a box vertex reaches the polygon at every rotation', () => {
+  const hit = new RayHit2D();
+  for (let deg = 0; deg < 360; deg++) {
+    const w = new World2D({ gravity: [0, 0] });
+    const angle = deg * Math.PI / 180;
+    const body = w.createBody({ type: 'static', position: [0.3, 0.7], angle });
+    w.createCollider(body, { shape: boxShape2D(1, 1) });
+    const vx = 0.5 * (Math.cos(angle) - Math.sin(angle)), vy = 0.5 * (Math.sin(angle) + Math.cos(angle));
+    const scale = 1 + 2 / Math.hypot(vx, vy);
+    assert.ok(w.rayCast(0.3 + scale * vx, 0.7 + scale * vy, 0.3, 0.7, hit), `box at ${deg}°`);
+    assert.ok(Math.abs(hit.fraction - 2 / (2 + Math.SQRT1_2)) < 1e-12);
+  }
+  const w = new World2D();
+  const body = w.createBody({ type: 'static' });
+  w.createCollider(body, { shape: boxShape2D(1, 1) });
+  assert.equal(w.rayCast(-2, 0.50000001, 2, 0.50000001, hit), false, 'a ray outside the box stays a miss');
+});
+
 test('2D geometry canonicalizes winding and validates degenerate or concave input', () => {
   const polygon = convexShape2D([0, 0, 0, 2, 4, 2, 4, 0]);
   assert.deepEqual(polygon.vertices, [0, 0, 4, 0, 4, 2, 0, 2]);

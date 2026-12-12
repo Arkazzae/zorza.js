@@ -50,7 +50,7 @@ async function disabled(): Promise<void> {
     async function stock(surface: HTMLCanvasElement, hooks?: SpriteHookDesc2D[]) {
       pipelines = 0;
       const engine = await createEngine2D(surface, {
-        backend, ...(hooks && { spriteHooks: hooks }), onError: message => { throw new Error(message); },
+        backend, renderTargets: true, ...(hooks && { spriteHooks: hooks }), onError: message => { throw new Error(message); },
       });
       try {
         const startupPipelines = pipelines;
@@ -98,9 +98,10 @@ async function main(): Promise<void> {
     finish();
     return;
   }
-  const engine = await createEngine2D(canvas, { backend, spriteHooks, onError: message => { throw new Error(message); } });
+  const engine = await createEngine2D(canvas, { backend, spriteHooks, renderTargets: true, onError: message => { throw new Error(message); } });
   engine.resize(16, 8);
   const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 2, blendModes: ['add'], emission: true });
+  await scene.ready;
   const camera = engine.createCamera({ x: 8, y: 4 });
   const texture = engine.createTexture({ width: 2, height: 2, data: new Uint8Array([
     221, 12, 72, 220, 4, 140, 161, 255, 24, 200, 190, 160, 177, 80, 12, 112,
@@ -132,7 +133,7 @@ async function main(): Promise<void> {
     name: 'water', params: { phase: 0, dark: [0, 0, 1], light: [0, 1, 1] },
   } });
   const one = await engine.capture(scene, camera, out);
-  scene.setSpriteHook(water, { name: 'water', params: { phase: 0.5, dark: [0, 0, 1], light: [0, 1, 1] } });
+  scene.setSpriteHookParam(water, 'phase', 0.5);
   const two = await engine.capture(scene, camera, out);
   check('strategy water animates with packed parameters and optional blend state', one[1] === 0 && two[1] === 255 && two[2] === 255,
     { start: one[1], end: two[1] });
@@ -155,6 +156,7 @@ async function main(): Promise<void> {
   check('an item cannot select an unregistered hook', late, {});
   check('hook draws emit no GPU errors or late compiles', engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0,
     { errors: engine.stats.gpuErrors, late: engine.stats.lateCompiles });
+  harness.stats.backend = engine.backend;
   finish();
 }
 

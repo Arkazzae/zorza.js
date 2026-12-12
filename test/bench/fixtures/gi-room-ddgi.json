@@ -1,0 +1,212 @@
+{
+  "ok": true,
+  "chrome": {
+    "version": "Chrome/158.0.8127.107",
+    "flags": [
+      "--autoplay-policy=document-user-activation-required",
+      "--window-size=384,288",
+      "--force-device-scale-factor=1",
+      "--hide-scrollbars",
+      "--mute-audio",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "adapter": {
+    "vendor": "amd",
+    "architecture": "rdna-4",
+    "fallback": false
+  },
+  "size": {
+    "width": 384,
+    "height": 288
+  },
+  "devicePixelRatio": 1,
+  "stats": {
+    "gi": {
+      "engine": "pmndrs/gi",
+      "three": "187",
+      "size": [
+        13,
+        6,
+        9
+      ],
+      "raysPerProbe": 128,
+      "updateBudget": 72,
+      "direct": [
+        [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ]
+      ],
+      "outcomes": [
+        {
+          "name": "red open",
+          "rgb": [
+            [
+              63.56,
+              11.96,
+              8
+            ],
+            [
+              35.48,
+              4,
+              2.92
+            ]
+          ],
+          "error": 0.0028838888458999337
+        },
+        {
+          "name": "red partition",
+          "rgb": [
+            [
+              69.64,
+              14.68,
+              10.6
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "error": 0.0015127535160221108
+        },
+        {
+          "name": "red shutter",
+          "rgb": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "error": 0
+        },
+        {
+          "name": "blue partition",
+          "rgb": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              11.08,
+              20.32,
+              79.04
+            ]
+          ],
+          "error": 0.008545845100747282
+        },
+        {
+          "name": "blue open",
+          "rgb": [
+            [
+              3,
+              7.16,
+              46.36
+            ],
+            [
+              12.88,
+              18.88,
+              65.28
+            ]
+          ],
+          "error": 0.004599227865964615
+        },
+        {
+          "name": "red restored",
+          "rgb": [
+            [
+              69,
+              13.8,
+              9.64
+            ],
+            [
+              34.16,
+              6.08,
+              5
+            ]
+          ],
+          "error": 0.001343696852002804
+        }
+      ]
+    }
+  }
+}

@@ -3,7 +3,7 @@ import { createGpu } from '../../src/gpu/gpu.ts';
 import { createBuffer, release } from '../../src/gpu/resources.ts';
 import { knobsFor } from '../../src/render/quality.ts';
 import { createRenderer, createRenderScene, renderFrame } from '../../src/render/renderer.ts';
-import { createCamera } from '../../src/scene/camera.ts';
+import { createCamera } from '../../src/scene-contract/camera.ts';
 import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, srgb } from '../shared/content.ts';
 import {
   caseFrom, ENV_INTENSITY, EXPOSURE, EYE, fogDensity, FOG_COLOR, FOV, HEMISPHERE, NEAR, sampleLinear, TARGET,

@@ -1,6 +1,5 @@
-import { hasIdleGpuTelemetry, linuxDirtyReasons, measureQuietMachine, powerLimits, type LaunchMachine } from './machine.ts';
+import { hasIdleGpuTelemetry, linuxDirtyReasons, linuxQualificationReasons, RELEASE_PROFILE_ENV, measureQuietMachine, powerLimits, QUIET_LIMITS, type LaunchMachine } from './machine.ts';
 
-const QUIET = { foreignCores: 0.5, idleGpu: 10 };
 export const DEFAULT_QUIET_WAIT = 300;
 
 export function parseQuietWait(value?: string): number {
@@ -21,16 +20,25 @@ export function readTimingHealth(machine: LaunchMachine | undefined, before: str
   return { machine, power: before ?? machine?.limits ?? powerLimits() };
 }
 
-export function timingHealthReasons(health: TimingHealth, platform = process.platform): string[] {
+export function timingHealthReasons(health: TimingHealth, platform = process.platform, h3Cards?: readonly number[]): string[] {
   const { machine, power } = health;
   const out: string[] = [];
   if (power) out.push(power);
   const foreignCores = machine?.foreignCpu?.cores ?? NaN;
   if (!Number.isFinite(foreignCores) || foreignCores < 0) out.push('missing machine telemetry');
-  else if (foreignCores > QUIET.foreignCores) out.push(`foreign CPU ${foreignCores} cores`);
+  else if (foreignCores > QUIET_LIMITS.foreignCores) {
+    // Name the busiest processes as the 3D runner and the quiet wait do, so a stopped queue row can record them.
+    const top = machine?.foreignCpu?.top.slice(0, 3).map(process => `${process.command} ${process.cores}`).join(', ');
+    out.push(`foreign CPU ${foreignCores} cores${top ? ` (${top})` : ''}`);
+  }
   if (platform === 'darwin' && !hasIdleGpuTelemetry(machine?.idleGpuPercent)) out.push('missing idle GPU telemetry');
-  else if (machine?.idleGpuPercent != null && machine.idleGpuPercent > QUIET.idleGpu) out.push(`idle GPU ${machine.idleGpuPercent}% busy`);
+  else if (machine?.idleGpuPercent != null && machine.idleGpuPercent > QUIET_LIMITS.idleGpu) out.push(`idle GPU ${machine.idleGpuPercent}% busy`);
   if (machine?.linux) out.push(...linuxDirtyReasons(machine.linux));
+  if (h3Cards || (platform === 'linux' && process.env[RELEASE_PROFILE_ENV] === 'h3')) {
+    if (platform !== 'linux' || machine?.platform !== 'linux') out.push('not a Linux timing launch');
+    if (!hasIdleGpuTelemetry(machine?.idleGpuPercent)) out.push('missing Linux idle GPU telemetry');
+    out.push(...linuxQualificationReasons(machine?.linux, h3Cards, true));
+  }
   return out;
 }
 
@@ -53,10 +61,10 @@ export function cleanTimingLaunch<T extends { health: TimingHealth }>(name: stri
 
 
 /** Wait with Chrome closed so foreign processes can finish before a launch. */
-export async function waitForQuietTiming(name: string, waitSeconds = DEFAULT_QUIET_WAIT): Promise<void> {
+export async function waitForQuietTiming(name: string, waitSeconds = DEFAULT_QUIET_WAIT, h3Cards?: readonly number[]): Promise<void> {
   const deadline = performance.now() + waitSeconds * 1000;
   for (;;) {
-    const idle = await measureQuietMachine(3, QUIET);
+    const idle = await measureQuietMachine(3, QUIET_LIMITS, h3Cards);
     if (idle.quiet) return;
     const message = `${name}: ${idle.reasons.join('; ')}`;
     if (performance.now() >= deadline) throw new Error(`The machine did not become quiet within ${waitSeconds} s: ${message}`);
@@ -66,13 +74,13 @@ export async function waitForQuietTiming(name: string, waitSeconds = DEFAULT_QUI
 
 /** Apply the postlaunch check only after a quiet opportunity, retrying a dirty launch at most twice. */
 export async function cleanTimingLaunchWhenQuiet<T extends { health: TimingHealth }>(
-  name: string, strict: boolean, launch: () => T, waitSeconds = DEFAULT_QUIET_WAIT,
+  name: string, strict: boolean, launch: () => T, waitSeconds = DEFAULT_QUIET_WAIT, h3Cards?: readonly number[],
 ): Promise<T> {
   if (!strict) return launch();
   for (let retry = 0; ; retry++) {
-    await waitForQuietTiming(name, waitSeconds);
+    await waitForQuietTiming(name, waitSeconds, h3Cards);
     const sample = launch();
-    const dirty = timingHealthReasons(sample.health);
+    const dirty = timingHealthReasons(sample.health, process.platform, h3Cards);
     if (!dirty.length) return sample;
     const message = `${name}: ${dirty.join('; ')}`;
     if (retry >= 2) throw new Error(`Timing launch stayed dirty: ${message}`);

@@ -104,6 +104,8 @@ export async function overlay(inputs: Inputs): Promise<Fixture> {
   engine.resize(width, height);
   const scene2d = engine.createScene(retained ? { spriteCapacity: 0, lineCapacity: count * (flow ? 3 : 1) }
     : { spriteCapacity: 0, lineCapacity: 0, shapeBatches: [{ capacity: count, crisp: true }] });
+  // The 0.6.0 engine has no scene.ready; awaiting undefined is a no-op there.
+  await scene2d.ready;
   const camera = engine.createCamera({ x: width / 2, y: height / 2 });
   const handles = new Uint32Array(retained ? count * (flow ? 3 : 1) : 0);
   for (let i = 0; i < handles.length; i++) handles[i] = scene2d.addLine({ x0: 0, y0: 0, x1: 1, y1: 0 });

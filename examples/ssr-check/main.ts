@@ -1,6 +1,6 @@
 // GPU check of screen-space reflections (plan 0.6.0, "Temporal antialiasing and screen-space reflections"; 55's
 // contract v1: engine.post.ssr, ssrSteps, ssrMaxDistance, ssrThickness, ssrResolution, engine.caps.ssr, stats.ssr).
-// The expected reflections come from the CPU twin of the trace and composite (src/render/ssr-math.ts) run on the same
+// The expected reflections come from the CPU twin of the trace and composite (examples/support/ssr/ssr-math.ts) run on the same
 // scenes cast exactly on the CPU (expected.ts, layout.ts), never from what the engine draws. Images use the linear tone
 // mapper (toneMapper 'none') with dither 0, so a display byte decodes to the radiance drawn, and the SSR's share of a
 // pixel is the linear difference D = on − off of one frame drawn both ways. In the twin, D = confidence × (weight ×
@@ -49,8 +49,8 @@ import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import type { Camera, Engine, Scene, SceneContent } from '../../src/engine.ts';
 import { TAA_ALPHA } from '../../src/render/taa-math.ts';
-import { SSR_MAX_ROUGHNESS, ssrTraceSize } from '../../src/render/ssr-math.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { SSR_MAX_ROUGHNESS, ssrTraceSize } from '../support/ssr/ssr-math.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { check, diffImages, harness } from '../lifecycle/harness.ts';
 import {
   BACKEND, POST_DEFAULTS, capsOf, errorsOf, finish, isDirect, MissingApi, pendUnlessSupported, need, open, postOf, read, reportError, runCase, skipped, ssrStats, taaStats,

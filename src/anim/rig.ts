@@ -3,6 +3,7 @@
 // joint's local rotation, and refreshing model matrices along a chain.
 // Scalars in, results in caller arrays or module scratch; no allocation.
 
+import { EngineError } from '../core/assert.ts';
 import type { Skeleton } from './skeleton.ts';
 import { rowsToQuat } from './skeleton.ts';
 import type { Pose } from './pose.ts';
@@ -92,7 +93,7 @@ export function refreshPath(skel: Skeleton, pose: Pose, model: Float64Array, pat
 export function chainPath(skel: Skeleton, top: number, bottom: number): Int32Array {
   const list: number[] = [];
   for (let j = bottom; ; j = skel.parents[j]) {
-    if (j < 0) throw new Error(`joint ${top} is not an ancestor of joint ${bottom}`);
+    if (j < 0) throw new EngineError(`joint ${top} is not an ancestor of joint ${bottom}`);
     list.push(j);
     if (j === top) break;
   }

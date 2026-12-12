@@ -6,6 +6,7 @@
 // draws from a page is recorded again because of another range (the backends make and destroy the page buffers).
 
 /** The least size of a page past page 0, in bytes. */
+import { EngineError } from '../core/assert.ts';
 export const MIN_PAGE = 256 * 1024;
 
 export interface ArenaRange {
@@ -31,7 +32,7 @@ export interface ArenaPool {
 
 /** A pool whose page 0 is `bytes` long and all in use (a scene's built buffer of that layout or format). */
 export function createArenaPool(bytes: number, unit: number): ArenaPool {
-  if (!(Number.isInteger(unit) && unit > 0)) throw new Error(`arena: unit ${unit} is not a positive integer`);
+  if (!(Number.isInteger(unit) && unit > 0)) throw new EngineError(`arena: unit ${unit} is not a positive integer`);
   return { pages: [{ size: bytes, free: [], used: bytes }], unit };
 }
 
@@ -70,14 +71,14 @@ export function allocateRange(pool: ArenaPool, bytes: number, opened: (page: num
 /** Gives `range` back. Returns true when its page (past page 0) is now empty and released: its buffer can go. */
 export function freeRange(pool: ArenaPool, range: ArenaRange): boolean {
   const p = pool.pages[range.page];
-  if (p === null || p === undefined) throw new Error(`arena: page ${range.page} is not open`);
-  if (range.offset < 0 || range.offset + range.size > p.size || range.size > p.used) throw new Error(`arena: range ${range.offset}+${range.size} is not in page ${range.page}`);
+  if (p === null || p === undefined) throw new EngineError(`arena: page ${range.page} is not open`);
+  if (range.offset < 0 || range.offset + range.size > p.size || range.size > p.used) throw new EngineError(`arena: range ${range.offset}+${range.size} is not in page ${range.page}`);
   const free = p.free;
   let i = 0;
   while (i < free.length && free[i].offset < range.offset) i++;
   const before = i > 0 ? free[i - 1] : null, after = i < free.length ? free[i] : null;
   if ((before !== null && before.offset + before.size > range.offset) || (after !== null && range.offset + range.size > after.offset)) {
-    throw new Error(`arena: range ${range.offset}+${range.size} of page ${range.page} is already free`);
+    throw new EngineError(`arena: range ${range.offset}+${range.size} of page ${range.page} is already free`);
   }
   if (before !== null && before.offset + before.size === range.offset) {
     before.size += range.size;

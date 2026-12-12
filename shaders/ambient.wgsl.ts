@@ -1,3 +1,4 @@
+import { AmbientStruct } from '../src/render/lighting-layout.ts';
 // The ambient pass (ARCHITECTURE §23, decision 2): makes one face of a scene's 16² ambient cube per render pass,
 // each texel envIntensity × the environment's irradiance (E/π) at the texel's centre direction plus the hemisphere's
 // E/π (decision 1). Drawn as a full-screen triangle into a face, with the face as the instance index.
@@ -40,15 +41,7 @@ fn ambientTexel(d: vec3f, env: vec3f, sky: vec4f, ground: vec4f, up: vec4f) -> v
 `;
 
 export default /* wgsl */ `
-struct AmbientParams {
-  // rgb the sky colour × intensity / π; w envIntensity (0 when the environment is off)
-  sky: vec4f,
-  // rgb the ground colour × intensity / π
-  ground: vec4f,
-  // xyz the unit direction towards the sky
-  up: vec4f,
-}
-
+${AmbientStruct.wgsl}
 @group(0) @binding(0) var<uniform> params: AmbientParams;
 @group(0) @binding(1) var irradiance: texture_cube<f32>;
 // Nearest: the irradiance cube has the ambient cube's size, so each texel reads exactly its own.

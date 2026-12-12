@@ -6,9 +6,8 @@
 // specular state, and the geometry's, its vertex colours and morph targets.
 // Each word the engine meets gets an index from a table kept for the engine's
 // life, because the pipeline arrays it indexes are shared by every scene; a word
-// with nothing above bit 11 (today's fields: texture set, vertex colours,
-// specular state) is its own index, so its variant keeps the number it had
-// before the word existed. The variant is index × 12 + base variant: 0–61 439,
+// with nothing above bit 11 (texture set, vertex colours, specular state)
+// is its own index. The variant is index × 12 + base variant: 0–61 439,
 // below the custom pipelines of §20 (61 440–65 535), so the item variant stays
 // 16 bits.
 //

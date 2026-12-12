@@ -8,6 +8,7 @@
 // the shortest arc from the tip's current forward axis to the look direction,
 // so the tip ends exactly on the (clamped) direction at full weight.
 
+import { EngineError } from '../core/assert.ts';
 import { jointIndex, type Skeleton } from './skeleton.ts';
 import type { Pose } from './pose.ts';
 import { chainPath, modelRotation, refreshPath, rotateJointModel, rotateVec, scaleRotation, shortestArc, worldToModel } from './rig.ts';
@@ -59,12 +60,12 @@ export interface LookAt {
 function unit(v: readonly number[] | undefined, fallback: readonly number[]): Float64Array {
   const a = v ?? fallback;
   const l = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
-  if (!(l > 0)) throw new Error('look-at: zero axis');
+  if (!(l > 0)) throw new EngineError('look-at: zero axis');
   return Float64Array.from([a[0] / l, a[1] / l, a[2] / l]);
 }
 
 export function createLookAt(skel: Skeleton, desc: LookAtDesc): LookAt {
-  if (desc.chain.length === 0) throw new Error('look-at: empty chain');
+  if (desc.chain.length === 0) throw new EngineError('look-at: empty chain');
   const chain = Int32Array.from(desc.chain.map((c) => jointIndex(skel, c.joint)));
   for (let i = 1; i < chain.length; i++) chainPath(skel, chain[i - 1], chain[i]); // throws unless each is an ancestor of the next
   const weights = desc.chain.map((c) => c.weight ?? 1);

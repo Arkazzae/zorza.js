@@ -1,3 +1,5 @@
+import { h3HardwareMatches, readH3ReleaseHost, releaseHostMatches, type BrowserAdapter } from '../../tools/bench/release-070-host.ts';
+import { acquireTimingLock } from '../../tools/bench/timing-lock.ts';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -6,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build } from '../../tools/build.ts';
-import { controls, pairedBrowserGate } from './browser-pair-gate.ts';
+import { controls, pairedBrowserGate } from '../../tools/bench/browser-pair-gate.ts';
 import { powerLimits, type LaunchMachine } from '../../tools/bench/machine.ts';
 import { cleanTimingLaunchWhenQuiet, parseQuietWait, readTimingHealth, type TimingHealth } from '../../tools/bench/browser-gate-health.ts';
 
@@ -43,6 +45,7 @@ interface Shot {
   stats: Stats;
   exceptions: unknown[];
   machine?: LaunchMachine;
+  adapter?: BrowserAdapter | null;
 }
 
 const { values } = parseArgs({ options: { out: { type: 'string' }, smoke: { type: 'boolean' }, 'quiet-wait': { type: 'string' }, backend: { type: 'string' } } });
@@ -51,14 +54,17 @@ const backends: Backend[] = values.backend === undefined ? ['webgpu', 'webgl2'] 
 const groups = values.smoke ? 1 : 9;
 const strict = !values.smoke;
 const quietWait = parseQuietWait(values['quiet-wait']);
-if (strict) assert.ok(platform() === 'darwin' && /Apple M5/.test(cpus()[0]?.model ?? ''),
-  'Release timing requires the Apple M5 Mac. Use --smoke for a harness check on another machine.');
+const releaseHost = strict ? readH3ReleaseHost() : undefined;
+const h3Cards = releaseHost?.cards.map(card => card.index);
+if (strict) assert.ok(releaseHostMatches(platform(), cpus()[0]?.model, releaseHost),
+  'Release timing requires the h3 profile or the Apple M5 Mac. Use --smoke for a harness check on another machine.');
+if (strict) acquireTimingLock();
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const dir = await mkdtemp(join(tmpdir(), 'zorza-safe-area-gate-'));
 const modes: Mode[] = [...controls, 'safe-area'];
 let chrome: Shot['chrome'] | undefined;
 
-function launch(backend: Backend, mode: Mode): Stats & { health: TimingHealth } {
+function launch(backend: Backend, mode: Mode): Stats & { health: TimingHealth; browserAdapter?: BrowserAdapter | null } {
   const before = strict ? powerLimits() : null;
   const result = spawnSync(process.execPath, [join(root, 'tools/shot.ts'), '--root', dir, '--page', 'examples/safe-area-check/index.html',
     '--mode', 'plain', '--size', '960x640', '--frames', '2', '--url-params', `backend=${backend}&variant=${mode}`, '--out', join(dir, 'page.png'), ...(strict ? ['--timing-health'] : []),
@@ -69,25 +75,26 @@ function launch(backend: Backend, mode: Mode): Stats & { health: TimingHealth } 
   chrome ??= shot.chrome;
   assert.deepEqual(shot.chrome, chrome);
   const s = shot.stats;
+  if (releaseHost) assert.ok(h3HardwareMatches(backend, shot.adapter, s.adapter), 'Expected the h3 Radeon R9700 Vulkan profile');
   assert.equal(s.backend, backend);
   assert.equal(s.fallback, false, 'safe-area gate requires a hardware adapter');
   assert.equal(s.variant, mode);
   assert.equal(s.lateCompiles + s.gpuErrors, 0);
   assert.ok(s.stable, `draw count or forward route varied within ${backend}/${mode}`);
-  return { ...s, health: readTimingHealth(shot.machine, before) };
+  return { ...s, health: readTimingHealth(shot.machine, before), browserAdapter: releaseHost ? shot.adapter : undefined };
 }
 
 try {
   await build({ root, outDir: dir });
   const result = [];
   for (const backend of backends) {
-    const rows: Record<Mode, (Stats & { health: TimingHealth })[]> = { a: [], b: [], c: [], d: [], 'safe-area': [] };
+    const rows: Record<Mode, ReturnType<typeof launch>[]> = { a: [], b: [], c: [], d: [], 'safe-area': [] };
     let reference: Stats | undefined;
     let shiftedDigest: number | undefined;
     for (let rep = 0; rep < groups; rep++) {
       for (let i = 0; i < modes.length; i++) {
         const mode = modes[(i + rep) % modes.length];
-        const stats = await cleanTimingLaunchWhenQuiet(`${backend}/${mode}`, strict, () => launch(backend, mode), quietWait);
+        const stats = await cleanTimingLaunchWhenQuiet(`${backend}/${mode}`, strict, () => launch(backend, mode), quietWait, h3Cards);
         reference ??= stats;
         assert.equal(stats.adapter, reference.adapter);
         assert.equal(stats.drawCalls, reference.drawCalls);
@@ -115,7 +122,7 @@ try {
     result.push({ backend, ...comparison, summary, rows });
   }
   const revision = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
-  const json = JSON.stringify({ revision, host: { platform: platform(), release: release(), arch: arch(), cpu: cpus()[0]?.model },
+  const json = JSON.stringify({ revision, releaseHost, host: { platform: platform(), release: release(), arch: arch(), cpu: cpus()[0]?.model },
     chrome, aaProtocol: 'independent-cd', smoke: values.smoke ?? false, machineQuiet: strict, result }, null, 2) + '\n';
   if (values.out) await writeFile(values.out, json);
   console.log(json);

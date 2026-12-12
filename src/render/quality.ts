@@ -2,6 +2,8 @@
 // names. Shadow, bloom, depth-of-field and resolution knobs are consumed by
 // later passes; they are fixed here so tiers stay one table.
 
+import { fail } from '../core/assert.ts';
+
 export type Tier = 'low' | 'medium' | 'high' | 'ultra';
 
 export interface QualityKnobs {
@@ -36,7 +38,7 @@ export interface QualityKnobs {
   /** Cap on devicePixelRatio for the backing store. */
   readonly maxDpr: number;
   /**
-   * How what is behind a refracting item is read (ARCHITECTURE §20, Frame slots; owner decision 14):
+   * How what is behind a refracting item is read (docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass; owner decision 14):
    * 'exact' splits the main pass on the frames that need it and reads part A's colour (opaqueColor);
    * 'previous' keeps one main pass and draws glass as a blended stand-in.
    * 'exact' on every tier until the measurement in §20, Open, says otherwise.
@@ -52,5 +54,7 @@ export const TIERS: Readonly<Record<Tier, QualityKnobs>> = {
 };
 
 export function knobsFor(tier: string | undefined): QualityKnobs {
-  return (tier && tier in TIERS ? TIERS[tier as Tier] : TIERS.high);
+  if (tier === undefined) return TIERS.high;
+  if (typeof tier !== 'string' || !Object.hasOwn(TIERS, tier)) fail('createEngine: expected tier low, medium, high or ultra');
+  return TIERS[tier as Tier];
 }

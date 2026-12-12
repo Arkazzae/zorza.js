@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { F_COUNTS, FrameStruct } from '../../src/render/frame-uniforms.ts';
 import { INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_LIGHTMAP } from '../../src/render/instance-layout.ts';
 import { forwardFragmentGlsl, UNIT_LIGHTMAPS } from '../../shaders/gl/forward.glsl.ts';

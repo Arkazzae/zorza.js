@@ -12,12 +12,19 @@ export interface TextureFormatInfo2D {
   readonly element: 'UNSIGNED_BYTE' | 'UNSIGNED_SHORT' | 'FLOAT';
 }
 
+function pixelFormat(
+  bytesPerTexel: number, gpu: TextureFormatInfo2D['gpu'], internal: TextureFormatInfo2D['internal'],
+  external: TextureFormatInfo2D['external'], element: TextureFormatInfo2D['element'] = 'UNSIGNED_BYTE', bytesPerElement = 1,
+): TextureFormatInfo2D {
+  return { bytesPerTexel, bytesPerElement, gpu, internal, external, element };
+}
+
 const formats: Readonly<Record<TextureFormat2D, TextureFormatInfo2D>> = {
-  rgba8: { bytesPerTexel: 4, bytesPerElement: 1, gpu: 'rgba8unorm-srgb', internal: 'SRGB8_ALPHA8', external: 'RGBA', element: 'UNSIGNED_BYTE' },
-  r8: { bytesPerTexel: 1, bytesPerElement: 1, gpu: 'r8unorm', internal: 'R8', external: 'RED', element: 'UNSIGNED_BYTE' },
-  rg8: { bytesPerTexel: 2, bytesPerElement: 1, gpu: 'rg8unorm', internal: 'RG8', external: 'RG', element: 'UNSIGNED_BYTE' },
-  r16uint: { bytesPerTexel: 2, bytesPerElement: 2, gpu: 'r16uint', internal: 'R16UI', external: 'RED_INTEGER', element: 'UNSIGNED_SHORT' },
-  r32float: { bytesPerTexel: 4, bytesPerElement: 4, gpu: 'r32float', internal: 'R32F', external: 'RED', element: 'FLOAT' },
+  rgba8: pixelFormat(4, 'rgba8unorm-srgb', 'SRGB8_ALPHA8', 'RGBA'),
+  r8: pixelFormat(1, 'r8unorm', 'R8', 'RED'),
+  rg8: pixelFormat(2, 'rg8unorm', 'RG8', 'RG'),
+  r16uint: pixelFormat(2, 'r16uint', 'R16UI', 'RED_INTEGER', 'UNSIGNED_SHORT', 2),
+  r32float: pixelFormat(4, 'r32float', 'R32F', 'RED', 'FLOAT', 4),
 };
 
 /** All data formats are core formats on both backends. */

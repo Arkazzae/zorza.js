@@ -7,6 +7,7 @@
 // itself, translated, under the blend state the pipelines are created with (alpha 0 written, light added and nothing
 // darkened, overlapping layers summed in any order, alpha scaling the light, fogged light fading to nothing); the
 // variants and pipelines; and a scene on the fake device (bind groups, blend list order, no casting, no merge).
+import { hasName } from './forward-names.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -20,7 +21,7 @@ import {
 } from '../../shaders/shadow.wgsl.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
-import type { LightDesc, MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import type { LightDesc, MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { D_PIPELINE, DRAW_FIELDS } from '../../src/render/draw-list.ts';
 import { fogFactor } from '../../src/render/fog.ts';
 import {
@@ -42,8 +43,6 @@ import { undoLocalLightWalk } from './light-walk-lines.ts';
 import { undoOrthographic } from './view-lines.ts';
 import { translate } from './wgsl-scalar.ts';
 
-/** Whether `names` has `name`, or `name` with a frame set's suffix (forward-frame.ts frameSetName). */
-const hasName = (names: readonly string[], name: string): boolean => names.some((m) => m === name || new RegExp(`^${name.replace(/\./g, '\\.')}\\.f\\d+$`).test(m));
 
 const MATERIAL: MaterialDesc = {
   name: 'm',

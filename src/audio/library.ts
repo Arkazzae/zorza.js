@@ -30,9 +30,9 @@ export interface ScanOptions {
   formatOrder?: readonly Format[];
 }
 
-interface Parsed { name: string; lang: string; index: number }
+export interface ParsedClipName { name: string; lang: string; index: number }
 
-export function parseClipName(base: string, languages: readonly string[]): Parsed {
+export function parseClipName(base: string, languages: readonly string[]): ParsedClipName {
   const langs = languages.length ? languages.map(escapeRe).join('|') : '(?!)';
   let m = new RegExp(`^(.*)-(${langs})_(\\d+)$`).exec(base);
   if (m) return { name: m[1], lang: m[2], index: Number(m[3]) };

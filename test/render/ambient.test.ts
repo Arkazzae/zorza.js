@@ -23,7 +23,7 @@ import { F_EXPOSURE, F_TIME } from '../../src/render/frame-uniforms.ts';
 import { PASS_AMBIENT } from '../../src/render/post-chain.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
-import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { countingDevice, installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
 import { translateWgsl } from './wgsl-vector.ts';
 import { fibonacci, fromHalf, sampleCube, type CubeLevel } from './cube-sampler.ts';

@@ -1,7 +1,7 @@
 // Run by line-picking.test.ts in a process of its own: picking the line sets of a scene allocates nothing while no
 // set changes, as the cursor and the sets' world matrices move.
 
-import { createCamera, lookAt, updateCamera } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import { createLinePicker, pickLineSets, type PickableLineSet } from '../../src/scene/line-picking.ts';
 import { createPrimitiveHit } from '../../src/scene/primitive-picking.ts';
 import { checkFrameAllocations } from '../support/frame-allocations.ts';

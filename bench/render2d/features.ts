@@ -1,3 +1,6 @@
+import { isolatedClockSample } from '../../tools/bench/isolated-clock.ts';
+import { h3HardwareMatches, readH3ReleaseHost, releaseHostMatches, type H3ReleaseHost } from '../../tools/bench/release-070-host.ts';
+import { acquireTimingLock } from '../../tools/bench/timing-lock.ts';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { copyFile, cp, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -13,12 +16,14 @@ import { build } from '../../tools/build.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 type Backend = 'webgpu' | 'webgl2';
-type Metric = 'cpuP99Ms' | 'cpuMeanMs' | 'firstDrawMs' | 'firstFrameMs' | 'frameP99Ms' | 'captureMs' | 'gpuMs';
+type Metric = 'cpuP99Ms' | 'cpuMeanMs' | 'firstDrawMs' | 'firstFrameMs' | 'frameP99Ms' | 'captureMs' | 'captureSurroundingP99Ms' | 'gpuMs';
 interface Timing {
   mode: string;
   backend: string;
   hash: string;
   captures?: number[];
+  captureFrameIntervals?: readonly (readonly number[])[];
+  captureSurroundingP99Ms?: number;
   cpuMeanMs: number;
   firstDrawMs: number;
   firstFrameMs: number;
@@ -32,7 +37,7 @@ interface Timing {
   targetBytes?: number;
   glRenderer?: string | null;
 }
-type Run = Timing & { captureMs?: number; health: TimingHealth };
+type Run = Timing & { captureMs?: number; health: TimingHealth; clock?: unknown; cpuSamplesMs?: number[]; frameIntervalsMs?: number[] };
 interface Fixture {
   page: string; stats: string; native: string; alternatives: string[]; width: number; height: number; metrics: Metric[];
   match?: 'probes' | 'luma';
@@ -68,23 +73,29 @@ const fixtures: Record<string, Fixture> = {
   hooks: { page: 'bench/render2d/sprite-hook', stats: 'hookTiming', native: 'engine', alternatives: ['pixi', 'canvas2d'],
     width: 896, height: 504, metrics: ['cpuMeanMs', 'gpuMs', 'frameP99Ms', 'firstFrameMs'] },
   targets: { page: 'examples/2d-target-check', stats: 'targetTiming', native: 'engine', alternatives: ['pixi', 'canvas2d'],
-    width: 448, height: 252, metrics: ['cpuMeanMs', 'captureMs', 'frameP99Ms', 'firstFrameMs'] },
+    width: 448, height: 252, metrics: ['cpuMeanMs', 'captureMs', 'captureSurroundingP99Ms', 'frameP99Ms', 'firstFrameMs'] },
   data448: { page: 'examples/2d-data-check', stats: 'dataTiming', native: 'map', alternatives: ['rgba060', 'pixi', 'canvas2d'],
     width: 448, height: 252, metrics: ['cpuMeanMs', 'frameP99Ms', 'firstFrameMs'] },
   data896: { page: 'examples/2d-data-check', stats: 'dataTiming', native: 'map', alternatives: ['rgba060', 'pixi', 'canvas2d'],
     width: 896, height: 504, metrics: ['cpuMeanMs', 'frameP99Ms', 'firstFrameMs'] },
 };
 const { values } = parseArgs({ options: {
+  'isolated-clock': { type: 'boolean' },
   case: { type: 'string', default: 'targets' }, backend: { type: 'string', default: 'webgpu' },
   reps: { type: 'string', default: '9' }, ref: { type: 'string', default: 'HEAD' },
   'quiet-wait': { type: 'string', default: '300' }, resume: { type: 'string' }, diagnostic: { type: 'boolean' }, name: { type: 'string' }, out: { type: 'string' },
 } });
 if (!Object.hasOwn(fixtures, values.case)) throw new Error(`--case must be one of ${Object.keys(fixtures).join(', ')}`);
 if (values.backend !== 'webgpu' && values.backend !== 'webgl2') throw new Error('--backend must be webgpu or webgl2');
+const clockProtocol = values['isolated-clock'] ? 'isolated-v1' : undefined;
+if (clockProtocol && !values.case.startsWith('blend-')) throw new Error('--isolated-clock currently supports the blend workloads');
 const fixture = fixtures[values.case], backend: Backend = values.backend, reps = Number(values.reps);
 if (!Number.isInteger(reps) || reps < 1 || reps > 9) throw new Error('--reps must be an integer from 1 to 9');
 const strict = values.diagnostic !== true, quietWait = Number(values['quiet-wait']);
 if (!Number.isFinite(quietWait) || quietWait < 0) throw new Error('--quiet-wait must be a nonnegative number of seconds');
+const releaseHost = strict ? readH3ReleaseHost() : undefined;
+const h3Cards = releaseHost?.cards.map(card => card.index);
+if (strict) acquireTimingLock();
 const out = comparisonOutput(join(root, 'bench'), 'render2d', {
   name: values.name ?? (values.out === undefined ? `070-${values.case}-${backend}` : undefined), out: values.out,
 });
@@ -114,7 +125,7 @@ function median(values: readonly number[]): number {
 
 type Shot = {
   chrome: { version: string; flags: string[] }; adapter: { vendor: string; architecture: string; fallback: boolean } | null;
-  stats: Record<string, Timing | string>; error: string | null; machine?: LaunchMachine;
+  stats: Record<string, Timing | string>; error: string | null; clock?: unknown; machine?: LaunchMachine;
 };
 
 interface EarlierAttempt {
@@ -124,6 +135,7 @@ interface EarlierAttempt {
 }
 
 interface PartialReport {
+  clockProtocol?: string;
   case: string;
   backend: Backend;
   revision: string;
@@ -148,6 +160,7 @@ interface PartialReport {
   match: string;
   powerLimit: string | null;
   aaProtocol?: string;
+  releaseHost?: H3ReleaseHost;
   samples: Record<string, Run[]>;
   earlierAttempts?: EarlierAttempt[];
 }
@@ -198,7 +211,7 @@ try {
   let startGroup = 0;
   if (values.resume !== undefined) {
     const earlier = JSON.parse(await readFile(resolve(values.resume), 'utf8')) as PartialReport;
-    if (earlier.aaProtocol !== 'independent-cd' || !strict || !earlier.strict || earlier.powerLimit !== null || earlier.reps !== reps || earlier.case !== values.case ||
+    if (earlier.clockProtocol !== clockProtocol || JSON.stringify(earlier.releaseHost) !== JSON.stringify(releaseHost) || earlier.aaProtocol !== 'independent-cd' || !strict || !earlier.strict || earlier.powerLimit !== null || earlier.reps !== reps || earlier.case !== values.case ||
       earlier.backend !== backend || earlier.revision !== revision || earlier.harnessRevision !== harnessRevision || earlier.harnessDirty || harnessDirty ||
       earlier.pixi !== pixi || (earlier.pixiFilters ?? null) !== pixiFilters || earlier.baselineRevision !== baselineRevision ||
       (earlier.pixiSha256 !== undefined && earlier.pixiSha256 !== pixiSha256) ||
@@ -214,7 +227,7 @@ try {
     for (let i = 0; i < variants.length; i++) {
       const variant = variants[(i + startGroup) % variants.length], runs = earlier.samples[variant];
       const mode = variant.length === 1 ? fixture.native : variant;
-      if (runs.length > startGroup + 1 || runs.some(run => run.mode !== mode || !acceptedTimingHealth(run.health))) {
+      if (runs.length > startGroup + 1 || runs.some(run => run.mode !== mode || !acceptedTimingHealth(run.health) || (clockProtocol !== undefined && !isolatedClockSample(run)))) {
         throw new Error(`The prior run contains invalid ${variant} samples`);
       }
       if (runs.length > startGroup) {
@@ -243,15 +256,19 @@ try {
             backend, timings: mode, fixture: values.case, width: String(fixture.width), height: String(fixture.height),
           });
           if (fixture.match === 'luma' && mode === 'pixi' && nativeGain !== undefined) p.set('match', String(nativeGain));
+          if (clockProtocol) p.set('isolated-clock', '');
           const result = spawnSync(process.execPath, [join(root, 'tools/shot.ts'), '--root', built,
             '--page', `${fixture.page}/index.html`, '--mode', 'plain',
             '--size', `${fixture.width}x${fixture.height}`, '--frames', '1',
-            '--out', join(stage, 'sample.png'), '--url-params', p.toString(), ...(strict ? ['--timing-health'] : [])],
+            '--out', join(stage, 'sample.png'), '--url-params', p.toString(), ...(strict ? ['--timing-health'] : []), ...(clockProtocol ? ['--isolated-clock'] : [])],
             { encoding: 'utf8', timeout: 90_000 });
           if (result.status !== 0) throw new Error(result.stderr || result.stdout || result.error?.message || 'Chrome benchmark failed');
           const report = JSON.parse(result.stdout) as Shot;
           const raw = report.stats[fixture.stats];
           const timing = typeof raw === 'string' ? JSON.parse(raw) as Timing : raw;
+          if (releaseHost && !h3HardwareMatches(mode === 'canvas2d' ? 'canvas2d' : backend, report.adapter, timing?.glRenderer)) {
+            throw new Error(`${variant} did not use the h3 Radeon R9700 Vulkan profile`);
+          }
           if (!timing || timing.backend !== (mode === 'canvas2d' ? 'canvas2d' : backend)) throw new Error(`Unexpected backend for ${variant}`);
           if (mode !== 'canvas2d' && backend === 'webgpu' && (!report.adapter || report.adapter.fallback)) {
             throw new Error('Expected hardware WebGPU');
@@ -281,9 +298,11 @@ try {
             hardware ??= report.adapter;
             if (JSON.stringify(hardware) !== JSON.stringify(report.adapter)) throw new Error('Adapter changed during comparison');
           }
-          return { ...timing, health: readTimingHealth(report.machine, before),
-            captureMs: timing.captures?.length ? median(timing.captures) : undefined };
-        }, quietWait);
+          if (clockProtocol && !isolatedClockSample({ ...timing, clock: report.clock })) throw new Error('Incomplete isolated timing sample');
+          return { ...timing, clock: report.clock, health: readTimingHealth(report.machine, before), browserAdapter: releaseHost ? report.adapter : undefined,
+            captureMs: timing.captures?.length ? median(timing.captures) : undefined,
+            captureSurroundingP99Ms: timing.captureFrameIntervals ? Math.max(...timing.captureFrameIntervals.flat()) : undefined };
+        }, quietWait, h3Cards);
         maxPower ??= sample.health.power;
         samples.get(variant)!.push(sample);
       }
@@ -323,8 +342,8 @@ try {
   });
 
   const report = {
-    aaProtocol: 'independent-cd',
-    releaseMachine: platform() === 'darwin' && cpus()[0]?.model === 'Apple M5',
+    aaProtocol: 'independent-cd', clockProtocol,
+    releaseMachine: releaseHostMatches(platform(), cpus()[0]?.model, releaseHost), releaseHost,
     diagnosticOnly: values.case === 'chunks-patch',
     case: values.case, backend, revision, baselineRevision, harnessRevision, harnessDirty, runnerSha256,
     hash, nativeGain, match: fixture.match ?? 'exact', chrome, hardware, glRenderer, pixi, pixiSha256, pixiFilters, strict, stopped, earlierAttempts, platform: platform(), os: release(), arch: arch(), cpu: cpus()[0]?.model, reps, powerLimit: maxPower,

@@ -49,6 +49,10 @@ export function createGpuColorMaps<R extends MapTexture>(cache: PipelineCache) {
         throw error;
       }
     },
+    write(map: ColorMapRecord<R>): void {
+      const binding = bindings.get(map);
+      if (binding) device.queue.writeBuffer(binding.buffer, 0, map.words);
+    },
     release(map: ColorMapRecord<R>, scope: GpuMemory): void {
       const binding = bindings.get(map);
       if (binding) release(scope, binding.buffer);

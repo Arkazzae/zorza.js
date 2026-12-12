@@ -12,7 +12,8 @@ test('quality tiers: every tier has every knob; MSAA 4× except low', () => {
     assert.deepEqual(Object.keys(knobs).sort(), keys, name);
     assert.equal(knobs.msaa, name === 'low' ? 1 : 4);
   }
-  assert.equal(knobsFor('nonsense'), TIERS.high);
+  assert.equal(knobsFor(undefined), TIERS.high);
+  assert.throws(() => knobsFor('nonsense'), /tier/);
   assert.equal(knobsFor('low'), TIERS.low);
 });
 

@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkFrameAllocations } from '../support/frame-allocations.ts';
 import { applyOrbit, attachOrbit, createOrbit, focusOrbit, stopOrbit, updateOrbit, type Orbit } from '../../src/scene/orbit.ts';
-import { createCamera, updateCamera } from '../../src/scene/camera.ts';
+import { createCamera, updateCamera } from '../../src/scene-contract/camera.ts';
 import { clamp } from '../../src/core/math/scalar.ts';
 
 // --- A fake element: listeners, pointer capture, size and style, and plain-object events --------------
@@ -308,6 +308,45 @@ test('orbit: an orthographic camera shows the target plane as a perspective one 
   // Zooming leaves the camera halfway through its depth range.
   applyOrbit(o, cam);
   near(Math.hypot(cam.position[0] - o.target[0], cam.position[1] - o.target[1], cam.position[2] - o.target[2]), 150.25, 1e-4, 'still halfway');
+});
+
+test('orbit: zoom to the cursor under a safe area measures the cursor from the target\'s image, in both projections', () => {
+  // A 1780 × 1000 view (aspect 1.78) with a panel on its left: the safe area's centre, where the target appears,
+  // is 0.3 right of the view's centre in NDC. 50° field of view, zoom 20 → 10.
+  const W = 1780, H = 1000, fovY = (50 * Math.PI) / 180, safeArea = { x: 534, y: 0, width: 1246, height: H };
+  for (const projection of ['perspective', 'orthographic'] as const) {
+    const cam = createCamera({ projection, fovY, near: 0.5, far: 300, safeArea });
+    const o = createOrbit(0.4, 0.3, 20, { zoomToCursor: true }), el = new FakeElement();
+    el.clientWidth = W; el.clientHeight = H;
+    attachOrbit(o, asElement(el));
+    /** Window pixels of p through the camera the orbit gives this frame. */
+    const view = (p: ArrayLike<number>): [number, number] => {
+      applyOrbit(o, cam);
+      updateCamera(cam, W, H);
+      const m = cam.viewProj;
+      const x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13];
+      const cw = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+      return [((x / cw + 1) / 2) * W, ((1 - y / cw) / 2) * H];
+    };
+    // One frame drawn (applyOrbit, then the update), then the wheel: it reads that frame's projection.
+    const target = [...o.target], [tx, ty] = view(target);
+    near(tx, 0.65 * W, 1e-3, `${projection}: the target at the safe area's centre x`); near(ty, H / 2, 1e-3, `${projection}: y`);
+    // The cursor on the target: the zoom leaves the target where it is (it moved 2.5 when the cursor was measured
+    // from the view's centre), but for the shift's float32 rounding in the projection.
+    el.dispatch('wheel', { deltaY: 1000 * Math.log(0.5), deltaMode: 0, offsetX: tx, offsetY: ty });
+    near(o.distance, 10, 1e-9, `${projection}: distance`);
+    for (let i = 0; i < 3; i++) near(o.target[i], target[i], 1e-5, `${projection}: target ${i}`);
+    // The cursor beside it: the point under (1400, 300) at the target's depth stays under it.
+    const h = Math.tan(fovY / 2) * o.distance, nx = (2 * 1400) / W - 1 - 0.3, ny = 1 - (2 * 300) / H;
+    const sy = Math.sin(o.yaw), cy = Math.cos(o.yaw), sp = Math.sin(o.pitch), cp = Math.cos(o.pitch);
+    const w = h * (W / H) * nx, u = h * ny;
+    const p = [o.target[0] + cy * w - sy * sp * u, o.target[1] + cp * u, o.target[2] - sy * w - cy * sp * u];
+    const [x0, y0] = view(p);
+    near(x0, 1400, 1e-3, `${projection}: set-up x`); near(y0, 300, 1e-3, `${projection}: set-up y`);
+    el.dispatch('wheel', { deltaY: -400, deltaMode: 0, offsetX: 1400, offsetY: 300 });
+    const [x1, y1] = view(p);
+    near(x1, 1400, 1e-2, `${projection}: after zoom x`); near(y1, 300, 1e-2, `${projection}: after zoom y`);
+  }
 });
 
 test('orbit: touch: one finger rotates, two fingers pinch and pan', () => {

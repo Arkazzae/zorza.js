@@ -39,6 +39,8 @@ export interface ServeOptions {
   mode: ServeMode;
   /** 0 picks a free port. */
   port?: number;
+  /** Opt-in isolation for local top-level timing experiments. */
+  isolatedClock?: boolean;
   /** 'media' (default): ranges only for audio and video types. */
   ranges?: 'media' | 'all';
   /** Extra hosts the framed page may load from and connect to, added to its CSP. */
@@ -191,6 +193,9 @@ export async function startServer(options: ServeOptions): Promise<ServeHandle> {
   const root = resolve(options.root);
   const mode = options.mode;
   if (!SERVE_MODES.includes(mode)) throw new Error(`serve: unknown mode '${mode}' (expected ${SERVE_MODES.join(', ')})`);
+  if (options.isolatedClock && mode !== 'plain') throw new Error('serve: clock isolation requires plain mode');
+  const isolationHeaders: Record<string, string> = options.isolatedClock
+    ? { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' } : {};
   const allRanges = options.ranges === 'all' || mode === 'plain';
   const external = (options.connects ?? []).map(h => `https://${h}`).join(' ');
   // The frame host label: 48 hex digits derived from the root, so it is stable across runs.
@@ -347,7 +352,7 @@ export async function startServer(options: ServeOptions): Promise<ServeHandle> {
       return { ...problem(res, 404, head), file: rel };
     }
     const type = plainMediaType(rel);
-    return { ...asset(req, res, { 'Content-Type': type, 'Cache-Control': 'no-store' }, type, bytes), file: rel };
+    return { ...asset(req, res, { 'Content-Type': type, 'Cache-Control': 'no-store', ...isolationHeaders }, type, bytes), file: rel };
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {

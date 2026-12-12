@@ -9,8 +9,6 @@ import { defineStruct, f32Index, type FieldDef } from './struct-layout.ts';
 export const LIGHT_LAYERS = 8;
 /** Shadow views (a spot light 1, a point light 6, a directional light one per cascade). */
 export const MAX_SHADOW_VIEWS = 32;
-/** @deprecated name kept for compatibility: the frame holds MAX_SHADOW_VIEWS shadow views. */
-export const MAX_SHADOWED_LIGHTS = MAX_SHADOW_VIEWS;
 export const MAX_CASCADES = 4;
 
 const FRAME_FIELDS: readonly FieldDef[] = [
@@ -41,9 +39,8 @@ const FRAME_FIELDS: readonly FieldDef[] = [
   // x atlas page size, y 1/size, z the instance fields' stride in vec4f (instance-fields.ts; read by hooks that read
   // fields, written only by scenes that declare them), w unused
   ['shadowAtlas', 'vec4f'],
-  // reserved: probe grid min corner xyz, w cell size
+  // Reserved slots retained to keep the shared WGSL/GLSL frame block layout. Irradiance grids use a separate buffer.
   ['probeGrid', 'vec4f'],
-  // reserved: probe grid dimensions xyz, w probe count (0 = no probes)
   ['probeDims', 'vec4u'],
   // clustered lighting: grid dimensions xyz, w = 1 when clusterGrid is valid this frame (else the flat loop)
   ['clusterDims', 'vec4u'],

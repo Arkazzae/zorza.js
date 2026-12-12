@@ -30,6 +30,7 @@
 // (bench/quality/suite.ts: pictures of reference glTF models against three.js
 // and Babylon.js, no timings; not part of the default `all`).
 // See bench/README.md for the methodology and every fairness decision.
+import { acquireTimingLock } from './bench/timing-lock.ts';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
@@ -50,10 +51,11 @@ import {
   STANDARD_FRAME_SCENES, isLoadScene, type LoadScene, type GateMargins, type GateReport, type GateRun,
 } from './bench/gate.ts';
 import {
-  hasMacLoadTelemetry, linuxDirtyReasons, measureQuietMachine, powerLimits, startLinuxProbe, trackMachine, workingSmClocks,
+  hasMacLoadTelemetry, linuxDirtyReasons, measureQuietMachine, powerLimits, QUIET_LIMITS, startLinuxProbe, trackMachine, workingSmClocks,
   type LaunchMachine, type ProbePhase, type SmClocks,
 } from './bench/machine.ts';
 import { completeFrameMetrics, hashArtifact, hashServedTree, openRenderCheckpoint, type RenderCell } from './bench/render-checkpoint.ts';
+import { measuredInputs } from './bench/measured-inputs.ts';
 import { verifyReleaseVendors } from './bench/release-070-vendors.ts';
 import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench/trees.ts';
 import { chromeFlagsFor, isGlEngine, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, zorzaBackendParams } from './bench/engines.ts';
@@ -150,11 +152,11 @@ function backgroundLoad(): { loadavg: number[]; top: { cpu: number; command: str
 
 /**
  * A launch is clean when, during it, other processes used at most `foreignCores` CPU cores on
- * average, the GPU was at most `idleGpu` % busy before our browser started, the OS reported no
- * power or thermal limit, and the reference workloads in the page (bench/harness/calibrate.ts)
+ * average, the GPU was at most `idleGpu` % busy before our browser started (both QUIET_LIMITS), the OS
+ * reported no power or thermal limit, and the reference workloads in the page (bench/harness/calibrate.ts)
  * ran within `cpu` / `gpu` of the best this run has seen (or of the quiet reference --strict takes).
  */
-const CLEAN = { foreignCores: 0.5, idleGpu: 10, cpu: 0.10, gpu: 0.15, update: 0.30, updateMinMs: 0.2 };
+const CLEAN = { ...QUIET_LIMITS, cpu: 0.10, gpu: 0.15, update: 0.30, updateMinMs: 0.2 };
 
 /**
  * Best (lowest) reference times seen: the calibration workloads, and per engine, scene and resolution the
@@ -1336,6 +1338,7 @@ async function main(): Promise<void> {
   if (gate && suite !== 'render' && suite !== 'all') throw new Error('--gate requires the render suite');
   if (values['look-parity'] && (suite !== 'render' || gate)) throw new Error('--look-parity runs the render suite in a separate invocation from --gate');
   if (doBundles && (values['look-parity'] || (suite !== 'render' && suite !== 'all'))) throw new Error('the bundle scene requires render measurements');
+  if (values.strict && !values['build-only']) acquireTimingLock();
   // Each suite prints its own plan: the physics and quality suites print theirs when they start.
   if (suite !== 'physics' && suite !== 'quality' && !values['look-parity']) {
     console.log(`bench: engines ${engines.join(', ')}; scenes ${scenes.join(', ')}; ${resolutions.map(r => `${r.width}x${r.height}`).join(', ')}; ${reps} rep(s)${quick ? ' (quick)' : ''}`);
@@ -1555,7 +1558,8 @@ async function main(): Promise<void> {
     const files = [...new Set(coldGroups.flatMap(group => group.cells.flatMap(cell => cell.file.split(','))))].sort();
     const sky = '/data/quality/environment-sky.hdr';
     return {
-      queue: values['checkpoint-queue-pin'], candidate: revision(ENGINE_ROOT), engineHash,
+      // The candidate is pinned by its measured trees, not HEAD, so a documentation commit keeps the completed repetitions.
+      queue: values['checkpoint-queue-pin'], candidate: measuredInputs(ENGINE_ROOT), engineHash,
       trees: [...engineTrees.values()].map(tree => ({ name: tree.name, revision: revision(tree.root), engineHash: tree.build?.engineHash })),
       host: hostname(), platform: process.platform, os: release(), node: process.version, arch: process.arch, cpu: cpus()[0]?.model,
       frames, retries, requeue: values.requeue, headless: CHROME_HEADLESS, chromeFlags: CHROME_FLAGS, cpuList: values.cpus,

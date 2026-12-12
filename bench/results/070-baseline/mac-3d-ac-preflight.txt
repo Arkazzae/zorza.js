@@ -1,4 +1,0 @@
-bench: waiting for quiet: other processes use 0.74 CPU cores (WindowServer -daemon 0.36, Codex (Aperitif) 0.13, Codex (Aperitif Renderer) 0.08); the GPU is 24 % busy
-bench: waiting for quiet: other processes use 0.76 CPU cores (WindowServer -daemon 0.36, Codex (Aperitif) 0.13, Codex (Aperitif Renderer) 0.09); the GPU is 25 % busy
-bench: waiting for quiet: other processes use 0.55 CPU cores (WindowServer -daemon 0.3, Codex (Aperitif) 0.05, Codex (Aperitif Renderer) 0.04); the GPU is 14 % busy
-bench: --strict: the machine did not become quiet within 20 s: other processes use 0.77 CPU cores (WindowServer -daemon 0.37, Codex (Aperitif) 0.14, Codex (Aperitif Renderer) 0.09); the GPU is 16 % busy

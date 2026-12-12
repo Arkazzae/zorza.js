@@ -1,7 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { createDiffuseGi, type DiffuseGiMesh, type DiffuseGiOptions, type DiffuseGiVec3 } from '../../src/gi/index.ts';
-import { DiffuseMesh, DiffuseRayQuery } from '../../src/gi/geometry.ts';
+import { DiffuseMesh, DiffuseRayQuery, FLOAT32_LIMIT, hypotInto } from '../../src/gi/geometry.ts';
+import { DIELECTRIC_F0, IRRADIANCE_GRID_MAX_PROBES } from '../../src/core/shading-constants.ts';
 
 const floor: DiffuseGiMesh = {
   positions: [-80, 0, -80, -80, 0, 80, 80, 0, -80, 80, 0, 80],
@@ -36,6 +37,57 @@ test('GI ray traversal preserves parallel bounds and strict ray distances across
   assert.ok(trace([2.25, 0.25, 1, 0, 0, -1, 2, 0], true));
 });
 
+test('a rounded local origin stays on the face even for a grazing ray', () => {
+  const localY = 12345.68;
+  const mesh = new DiffuseMesh({
+    positions: Float32Array.from([-2, localY, -2, -2, localY, 2, 2, localY, -2]),
+    indices: [0, 1, 2], position: [0, -localY, 0], albedo: [1, 1, 1],
+  });
+  const primary = new DiffuseRayQuery(1), meshes = [mesh];
+  const ray = new Float64Array([-1, 0, -1, 1, -1e-12, 0, 20, 0]);
+  primary.preparePrimary(meshes, ray);
+  assert.ok(primary.trace(meshes, ray, false));
+  assert.equal(primary.distance, 0);
+  assert.equal(primary.originOffset[1], Math.fround(localY) - localY);
+  ray[4] = -ray[4];
+  assert.ok(!primary.trace(meshes, ray, false));
+
+  // The actual origin is now outside the triangle's float32 rounding interval.
+  ray[1] = -0.003;
+  ray[3] = 0;
+  ray[4] = 1;
+  primary.preparePrimary(meshes, ray);
+  assert.ok(primary.trace(meshes, ray, false));
+  assert.ok(!primary.front && primary.distance > 0);
+});
+
+test('the allocation-free length and float32 range checks agree with Math.hypot and Math.fround bit for bit', () => {
+  // A fixed linear congruential sequence over signs, magnitudes from 1e-300 to 1e300, zeros and repeats.
+  let seed = 12345;
+  const next = (): number => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const value = (): number => {
+    const pick = next();
+    if (pick < 0.1) return 0;
+    if (pick < 0.15) return -0;
+    return (next() < 0.5 ? -1 : 1) * next() * 10 ** Math.floor(next() * 600 - 300);
+  };
+  const v = new Float64Array(5);
+  for (let i = 0; i < 20_000; i++) {
+    const count = 3 + (i & 1);
+    for (let k = 0; k < count; k++) v[k] = i % 7 === 0 && k > 0 ? v[0] : value();
+    hypotInto(v, count);
+    const expected = count === 3 ? Math.hypot(v[0], v[1], v[2]) : Math.hypot(v[0], v[1], v[2], v[3]);
+    assert.ok(Object.is(v[count], expected), `${[...v.subarray(0, count)]}: ${v[count]} against ${expected}`);
+  }
+  v[0] = NaN; hypotInto(v, 4); assert.ok(Number.isNaN(v[4]));
+  v[0] = Infinity; hypotInto(v, 4); assert.ok(Number.isNaN(v[4]));
+  for (const x of [FLOAT32_LIMIT, 3.4028234663852886e38, 3.4028235e38, 1e39, Infinity, NaN, 0, 1e-45]) {
+    for (const signed of [x, -x]) {
+      assert.equal(signed > -FLOAT32_LIMIT && signed < FLOAT32_LIMIT, Number.isFinite(Math.fround(signed)), `${signed}`);
+    }
+  }
+});
+
 test('standalone diffuse GI integrates the illuminated floor in linear normalized units', () => {
   const producer = createDiffuseGi(options);
   assert.equal(producer.pendingProbes, 8);
@@ -44,8 +96,10 @@ test('standalone diffuse GI integrates the illuminated floor in linear normalize
   assert.equal(producer.pendingProbes, 0);
   for (let probe = 0; probe < 8; probe++) {
     for (let c = 0; c < 3; c++) {
-      // Directional irradiance π and a large plane produce outgoing radiance equal to albedo.
-      assert.ok(Math.abs(channel(producer.grid.irradiance, probe, 3, c) - floor.albedo[c]) < 0.001);
+      // Directional irradiance π and a large plane give the engine's dielectric diffuse, (1 − F0) × albedo, less a
+      // Schlick share of at most 0.22% for light from overhead.
+      const lobe = channel(producer.grid.irradiance, probe, 3, c), expected = (1 - DIELECTRIC_F0) * floor.albedo[c];
+      assert.ok(lobe < expected && lobe > expected * 0.997, `${lobe} against ${expected}`);
       assert.equal(channel(producer.grid.irradiance, probe, 2, c), 0);
     }
     const first = producer.grid.visibility[probe * 12 + 6];
@@ -56,13 +110,27 @@ test('standalone diffuse GI integrates the illuminated floor in linear normalize
   assert.ok(producer.grid.irradiance.every(Number.isFinite));
 });
 
+test('grazing light loses the Schlick share of the dielectric diffuse that the engine applies', () => {
+  // Elevation 0.2 rad with the same irradiance π: V·H falls for rays seen against the light, so the bounce drops
+  // below the overhead case (0.9597-0.9599 of albedo) to about 0.945.
+  const elevation = 0.2;
+  const producer = createDiffuseGi({
+    ...options, lights: [{ kind: 'directional', direction: [-Math.cos(elevation), -Math.sin(elevation), 0], intensity: Math.PI / Math.sin(elevation) }],
+  });
+  producer.bake();
+  for (let probe = 0; probe < 8; probe++) {
+    const ratio = channel(producer.grid.irradiance, probe, 3, 0) / floor.albedo[0];
+    assert.ok(ratio > 0.94 && ratio < 0.95, `${ratio}`);
+  }
+});
+
 test('direct visibility blocks bounce lighting without obscuring the probe-facing relay', () => {
   const aboveProbe: DiffuseGiMesh = { ...floor, position: [0, 2, 0], albedo: [0, 0, 0] };
   const without = createDiffuseGi({ ...options, raysPerProbe: 1024 });
   without.bake();
   const withBlocker = createDiffuseGi({ ...options, meshes: [floor, aboveProbe], raysPerProbe: 1024 });
   withBlocker.bake();
-  assert.ok(channel(without.grid.irradiance, 0, 3, 0) > 0.79);
+  assert.ok(channel(without.grid.irradiance, 0, 3, 0) > 0.76);
   assert.equal(channel(withBlocker.grid.irradiance, 0, 3, 0), 0);
   const moment = 6;
   assert.equal(withBlocker.grid.visibility[moment], without.grid.visibility[moment]);
@@ -71,8 +139,10 @@ test('direct visibility blocks bounce lighting without obscuring the probe-facin
   assert.equal(channel(withBlocker.grid.irradiance, 0, 3, 0), 0);
   const update = withBlocker.update(3);
   assert.deepEqual({ start: update.start, count: update.count, complete: update.complete }, { start: 0, count: 3, complete: false });
-  assert.ok(update.rays >= 3 * 1024 && update.rays <= 6 * 1024);
-  assert.ok(channel(withBlocker.grid.irradiance, 0, 3, 0) > 0.79);
+  // The cache retraces only the rays the moved blocker had stopped (about half) and lights every floor hit with one
+  // shadow ray: about 3 × 1024 queries, where an uncached solve of the same probes makes about 4.6k.
+  assert.ok(update.rays >= 3 * 1024 * 0.9 && update.rays <= 3 * 1024 * 1.1, `${update.rays}`);
+  assert.ok(channel(withBlocker.grid.irradiance, 0, 3, 0) > 0.76);
   assert.equal(channel(withBlocker.grid.irradiance, 3, 3, 0), 0);
   withBlocker.update(4);
   assert.equal(withBlocker.update(4).complete, true);
@@ -131,8 +201,113 @@ test('emissive diffuse hits can contribute without directly lit surfaces', () =>
   for (let c = 0; c < 3; c++) assert.ok(Math.abs(channel(producer.grid.irradiance, 0, 3, c) - pureEmission[c]) < 0.001);
 });
 
+test('a probe lying on a zero-thickness face sees its front side and not through it', () => {
+  // Bottom probes lie on a floor quad, with an emitter below the floor and a dimmer one above facing down.
+  const quad = { positions: [-10, 0, -10, -10, 0, 10, 10, 0, -10, 10, 0, 10], indices: [0, 1, 2, 2, 1, 3] };
+  const ceiling = { positions: [-10, 0, -10, 10, 0, -10, -10, 0, 10, 10, 0, 10], indices: [0, 1, 2, 2, 1, 3] };
+  // 0.7 rounds down in float32, so those bounds put the bottom probes about 1.2e-8 below a float64 floor at 0.7.
+  for (const floorY of [0, 0.7]) {
+    const scene = (floor: boolean) => createDiffuseGi({
+      bounds: { min: [-1, floorY, -1], max: [1, floorY + 1, 1] }, size: [2, 2, 2], raysPerProbe: 256, maxRayDistance: 20,
+      meshes: [
+        { ...quad, position: [0, floor ? floorY : floorY - 1, 0], albedo: [0.5, 0.5, 0.5] },
+        { ...quad, position: [0, floorY - 2, 0], albedo: [0, 0, 0], emission: [3, 3, 3] },
+        { ...ceiling, position: [0, floorY + 3, 0], albedo: [0, 0, 0], emission: [1, 1, 1] },
+      ],
+      lights: [],
+    }).bake();
+    const grid = scene(true), lowered = scene(false);
+    // X changes fastest, so the bottom layer is probes 0, 1, 4 and 5.
+    for (const probe of [0, 1, 4, 5]) {
+      for (let c = 0; c < 3; c++) {
+        // Before the skin, rays leaving downward skipped the floor and this lobe read about 2.9.
+        assert.equal(channel(grid.irradiance, probe, 3, c), 0, `floor ${floorY}, probe ${probe}: -Y lobe`);
+        // Rays leaving upward pass the floor's back face as if it lay below the probe.
+        assert.equal(channel(grid.irradiance, probe, 2, c), channel(lowered.irradiance, probe, 2, c), `floor ${floorY}, probe ${probe}: +Y lobe`);
+        assert.ok(channel(grid.irradiance, probe, 2, c) > 0.9);
+      }
+      assert.deepEqual([grid.visibility[probe * 12 + 6], grid.visibility[probe * 12 + 7]], [0, 0]);
+    }
+  }
+});
+
+test('an opaque backside occludes even when the probe is just behind it', () => {
+  for (const [face, gap] of [[0, 1e-5], [100.7, 1e-6], [-2500.3, 5e-5], [12345.67, 1e-4]]) {
+    for (const doubleSided of [false, true]) {
+      const probeY = face - gap;
+      const { irradiance, visibility } = createDiffuseGi({
+        ...options,
+        bounds: { min: [-1, probeY - 1, -1], max: [1, probeY, 1] }, maxRayDistance: 20,
+        meshes: [
+          { ...floor, position: [0, face, 0], doubleSided },
+          { ...floor, position: [0, face + 2, 0], rotation: [1, 0, 0, 0], emission: [3, 3, 3] },
+        ],
+        lights: [],
+      }).bake();
+      for (const probe of [2, 3, 6, 7]) {
+        assert.equal(channel(irradiance, probe, 2, 0), 0, `face ${face}, gap ${gap}, double-sided ${doubleSided}`);
+        assert.ok(visibility[probe * 12 + 4] > 0, 'a real backside hit has positive distance');
+      }
+    }
+  }
+});
+
+test('directional light shades the coplanar probe layer at float32 rounding boundaries', () => {
+  // Includes both directions of float32 rounding, and a rounding displacement larger than the old skin.
+  for (const floorY of [0, 0.7, 100.7, 100.8, -2500.3, 12345.67, 3000 + 0.45 * 2 ** -12]) {
+    const { irradiance, visibility } = createDiffuseGi({
+      ...options,
+      bounds: { min: [-1, floorY, -1], max: [1, floorY + 1, 1] }, maxRayDistance: 20,
+      meshes: [
+        { ...floor, position: [0, floorY, 0] },
+        { ...floor, position: [0, floorY - 2, 0], emission: [3, 3, 3] },
+      ],
+    }).bake();
+    for (const probe of [0, 1, 4, 5]) {
+      const expected = (1 - DIELECTRIC_F0) * floor.albedo[0];
+      const radiance = channel(irradiance, probe, 3, 0);
+      assert.ok(radiance > expected * 0.997 && radiance < expected, `floor ${floorY}: ${radiance}`);
+      assert.deepEqual([visibility[probe * 12 + 6], visibility[probe * 12 + 7]], [0, 0]);
+    }
+  }
+});
+
+test('a rounded local face shades at its surface and keeps cached and fresh solves equal', () => {
+  for (const localY of [0.07, 0.1, 12345.68]) {
+    const positions = Float32Array.from(floor.positions);
+    for (let i = 1; i < positions.length; i += 3) positions[i] = localY;
+    const mesh = { ...floor, positions, position: [0, -localY, 0] };
+    const settings = { ...options, bounds: { min: [-1, 0, -1], max: [1, 1, 1] } as const, meshes: [mesh] };
+    const gi = createDiffuseGi(settings);
+    const baked = gi.bake();
+    for (const probe of [0, 1, 4, 5]) {
+      assert.ok(channel(baked.irradiance, probe, 3, 0) > 0.76, `local height ${localY}`);
+      assert.equal(baked.visibility[probe * 12 + 6], 0);
+      assert.equal(baked.visibility[probe * 12 + 4], 1);
+    }
+    const original = baked.irradiance.slice(), originalVisibility = baked.visibility.slice();
+    const light = { kind: 'directional', direction: [0, -1, 0], intensity: 1 } as const;
+    gi.setLight(0, light);
+    const fresh = createDiffuseGi({ ...settings, lights: [light] }).bake();
+    assert.deepEqual(gi.bake().irradiance, fresh.irradiance);
+    assert.deepEqual(gi.grid.visibility, fresh.visibility);
+
+    gi.setLight(0, options.lights[0]);
+    const displacement = Math.abs(localY - Math.fround(localY)) + Math.abs(localY) * 2 ** -22;
+    gi.setMeshTransform(0, [0, -localY + displacement, 0]);
+    const moved = createDiffuseGi({ ...settings, meshes: [{ ...mesh, position: [0, -localY + displacement, 0] }] }).bake();
+    assert.deepEqual(gi.bake().irradiance, moved.irradiance);
+    assert.deepEqual(gi.grid.visibility, moved.visibility);
+    assert.ok(gi.grid.visibility[4] > 0 && gi.grid.visibility[4] < 1, 'a real gap behind the face stays occluded');
+    gi.setMeshTransform(0, mesh.position);
+    assert.deepEqual(gi.bake().irradiance, original);
+    assert.deepEqual(gi.grid.visibility, originalVisibility);
+  }
+});
+
 test('geometry, budgets and grids are bounded and validated', () => {
-  assert.throws(() => createDiffuseGi({ ...options, size: [16, 16, 16] }), /2048 probes/);
+  assert.throws(() => createDiffuseGi({ ...options, size: [16, 16, 17] }), /up to 4096 probes/);
+  assert.equal(createDiffuseGi({ ...options, size: [16, 16, 16] }).grid.irradiance.length, IRRADIANCE_GRID_MAX_PROBES * 18);
   assert.throws(() => createDiffuseGi({ ...options, maxRayDistance: Infinity }), /ray distance/);
   assert.throws(() => createDiffuseGi({ ...options, raysPerProbe: 4 }), /rays per probe/);
   assert.throws(() => createDiffuseGi({ ...options, meshes: [{ ...floor, indices: [0, 0, 0] }] }), /degenerate/);

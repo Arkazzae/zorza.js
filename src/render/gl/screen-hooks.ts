@@ -10,7 +10,7 @@
 // fetch of a full-size frame; one that moves it reads the scene, depth of field and bloom at the moved uv, filtered.
 // The parameters are one uniform block (SCREEN_PARAMS_BINDING) of vec4s, packed as WebGPU packs them.
 
-import { fail } from '../../core/assert.ts';
+import { editText } from '../../../shaders/edit-text.ts';
 import { createGlBuffer, type GlBuffer, type GlOwner, type GpuMemory } from '../../gpu/resources.ts';
 import {
   GL_OUTPUT_BLOOM_TAP, GL_OUTPUT_DISPLAY_ANCHOR, GL_OUTPUT_DOF_TAP, GL_OUTPUT_ENTRY_ANCHOR, GL_OUTPUT_FETCH_ANCHOR, GL_OUTPUT_GRADE_ANCHOR,
@@ -56,23 +56,17 @@ ScreenHookIn screenHookIn() {
   // The hook's own names keep clear of everything the joined text declares (a clash takes another spelling).
   const hook = hookGlslNames(def.module, { reserved: glslIdentifiers(`${base}${glue}`) });
   const distort = hook.name('distort'), grade = hook.name('grade'), display = hook.name('display');
-  const edits: [string, string][] = [
-    [GL_OUTPUT_ENTRY_ANCHOR, `${glue}\n${hook.text}${GL_OUTPUT_ENTRY_ANCHOR}`],
-    [GL_OUTPUT_MAIN_ANCHOR, `  ScreenHookIn hc = screenHookIn();\n${def.distort ? `  vec2 tapUv = ${distort}(hc);\n` : ''}${GL_OUTPUT_MAIN_ANCHOR}`],
+  const edits: [string, string, number][] = [
+    [GL_OUTPUT_ENTRY_ANCHOR, `${glue}\n${hook.text}${GL_OUTPUT_ENTRY_ANCHOR}`, 1],
+    [GL_OUTPUT_MAIN_ANCHOR, `  ScreenHookIn hc = screenHookIn();\n${def.distort ? `  vec2 tapUv = ${distort}(hc);\n` : ''}${GL_OUTPUT_MAIN_ANCHOR}`, 1],
   ];
   if (def.distort) {
-    edits.push([GL_OUTPUT_FETCH_ANCHOR, GL_OUTPUT_FETCH_ANCHOR.replace('))) {', ')) && all(equal(tapUv, v_uv))) {')]);
-    for (const tap of [GL_OUTPUT_SCENE_TAP, GL_OUTPUT_DOF_TAP, GL_OUTPUT_BLOOM_TAP]) edits.push([tap, tap.replace('vec2(v_uv.x, 1.0 - v_uv.y)', 'vec2(tapUv.x, 1.0 - tapUv.y)')]);
+    edits.push([GL_OUTPUT_FETCH_ANCHOR, editText(GL_OUTPUT_FETCH_ANCHOR, [['))) {', ')) && all(equal(tapUv, v_uv))) {', 1]], 'screen output fetch'), 1]);
+    for (const tap of [GL_OUTPUT_SCENE_TAP, GL_OUTPUT_DOF_TAP, GL_OUTPUT_BLOOM_TAP]) edits.push([tap, editText(tap, [['vec2(v_uv.x, 1.0 - v_uv.y)', 'vec2(tapUv.x, 1.0 - tapUv.y)', 1]], 'screen output tap'), 1]);
   }
-  if (def.grade) edits.push([GL_OUTPUT_GRADE_ANCHOR, `  hdr = ${grade}(hc, hdr);\n${GL_OUTPUT_GRADE_ANCHOR}`]);
-  if (def.display) edits.push([GL_OUTPUT_DISPLAY_ANCHOR, `  srgb = ${display}(hc, srgb);\n${GL_OUTPUT_DISPLAY_ANCHOR}`]);
-  let text = base;
-  for (const [anchor, by] of edits) {
-    const parts = text.split(anchor);
-    if (parts.length !== 2) fail(`screen hook ${def.name}: the WebGL 2 output shader has ${JSON.stringify(anchor)} ${parts.length - 1} times, not once; gl/screen-hooks.ts and output.glsl.ts disagree`);
-    text = parts.join(by);
-  }
-  return text;
+  if (def.grade) edits.push([GL_OUTPUT_GRADE_ANCHOR, `  hdr = ${grade}(hc, hdr);\n${GL_OUTPUT_GRADE_ANCHOR}`, 1]);
+  if (def.display) edits.push([GL_OUTPUT_DISPLAY_ANCHOR, `  srgb = ${display}(hc, srgb);\n${GL_OUTPUT_DISPLAY_ANCHOR}`, 1]);
+  return editText(base, edits, `screen hook ${def.name}`);
 }
 
 /** A scene's screen hook on WebGL 2: its program, its parameter values and their uniform buffer (null without). */

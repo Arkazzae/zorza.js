@@ -9,7 +9,7 @@ import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { VERTEX_OFFSET_COLOR } from '../../src/asset/pack-format.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
-import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { BASE_VARIANTS, createForwardPipelines, ensureForwardVariants, pipelineVariant, TEX_DEFAULT } from '../../src/render/forward-pipelines.ts';
 import {
   ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE, TEX_ALL, TEX_BASE, UNLIT, UVX_NORMAL, buildMaterialTables, checkMaterialOverride, materialTextures,

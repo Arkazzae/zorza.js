@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { EngineError } from '../../src/core/assert.ts';
-import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene-contract/camera.ts';
 import { createWorldStreamer, distancePolicy, heightPolicy, type StreamOptions, type StreamPolicy, type StreamRegionDesc, type WorldStreamer } from '../../src/scene/streaming.ts';
 
 interface Deferred<T> { promise: Promise<T>; resolve(v: T): void; reject(e: unknown): void; settled: boolean }

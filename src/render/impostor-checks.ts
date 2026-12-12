@@ -5,8 +5,8 @@
 // for what it adds (checkImpostorEdit).
 
 import { fail } from '../core/assert.ts';
-import type { EditPlan } from '../scene/edit-plan.ts';
-import type { MaterialDesc, MeshDesc } from './content-types.ts';
+import type { EditPlan } from '../scene-contract/edit-plan.ts';
+import type { MaterialDesc, MeshDesc } from '../scene-contract/content-types.ts';
 import { impostorFeatures } from './materials.ts';
 
 /** Why `mesh` cannot draw an impostor, or null: a static four-vertex quad whose box is a cube (impostorQuad's). */

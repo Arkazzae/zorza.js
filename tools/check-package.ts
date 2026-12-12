@@ -21,15 +21,18 @@
 //              a selected node (--node), and zorzajs/anim and zorzajs look the node up,
 //              pose it through a clip and answer false for stale handles;
 //   audio      the installed audio CLI generates a manifest and diagnoses missing FFmpeg;
-//   vite       a Vite build of a page that imports only createEngine, and of
-//              one that imports only createOrbit, EngineError and vec3, with
-//              their sizes;
-//   start      each backend's start in the createEngine build: the page's entry
-//              and the backend's dynamic entry with every chunk they import
-//              statically, minified and with brotli per file, held under the
-//              ceiling in tools/start-ceiling.json. Vite merges chunks that
-//              esbuild keeps apart, so these figures run a few percent under an
-//              esbuild metafile's and are not what tools/size.ts reports.
+//   vite       a Vite build of a page that imports only createEngine, of one
+//              that imports only createEngine2D, and of one that imports only
+//              createOrbit, EngineError and vec3, with their sizes;
+//   start      each backend's start in the createEngine build and in the
+//              createEngine2D build: the page's entry and the backend's dynamic
+//              entry with every chunk they import statically, minified and with
+//              brotli per file, held under the ceiling in tools/start-ceiling.json.
+//              This measures the stock path of the selected backend. Auto
+//              fallback can also fetch WebGPU probe code before WebGL 2 starts.
+//              Vite merges chunks that esbuild keeps apart, so these figures run
+//              a few percent under an esbuild metafile's and are not what
+//              tools/size.ts reports.
 //
 //   node tools/check-package.ts [--package <dir> | --from-npm <tag-or-version>] [--out <dir>] [--typescript <versions>] [--vite 8.4.0] [--cli-node <path>] [--keep] [--write-ceiling]
 //
@@ -67,6 +70,18 @@ export const START_CEILING_FILE = 'tools/start-ceiling.json';
 export const START_BACKENDS: Readonly<Record<string, string>> = {
   webgpu: 'zorzajs/dist/src/render/webgpu-backend.js',
   webgl2: 'zorzajs/dist/src/render/gl/renderer.js',
+};
+/** Where each backend's start begins in the Vite build of the 2D page: the dynamic import createEngine2D makes. */
+export const START_BACKENDS_2D: Readonly<Record<string, string>> = {
+  webgpu: 'zorzajs/dist/src/2d/webgpu.js',
+  webgl2: 'zorzajs/dist/src/2d/webgl2.js',
+};
+/** The record of the ceiling file that holds a page's starts. */
+export type StartField = 'starts' | 'starts2d';
+/** The Vite pages whose starts the ceiling holds: their backends, their record and the name of their check. */
+export const START_PAGES: Readonly<Record<string, { readonly field: StartField; readonly backends: Readonly<Record<string, string>>; readonly label: string }>> = {
+  engine: { field: 'starts', backends: START_BACKENDS, label: 'start of each backend' },
+  '2d': { field: 'starts2d', backends: START_BACKENDS_2D, label: '2D start of each backend' },
 };
 /**
  * Brotli may exceed its ceiling by this fraction, since two Node 26 releases can bundle different brotli
@@ -145,17 +160,29 @@ export const CONSUMER_CONFIGS: Readonly<Record<string, { options: Record<string,
 // A game's code: each entry imported by name, values and types used, so the
 // declarations are read the way a game reads them.
 const CONSUMER_TS = `import {
-  applyOrbit, createEngine, createModel, createOrbit, EngineError, fetchPackStream, geometry, placeModel,
-  type Camera, type Engine, type LightDesc, type MeshDesc, type PackContent, type Scene, type SceneContent,
+  applyOrbit, checkBackendSupport, createEngine, createModel, createOrbit, EngineError, fetchPackStream, geometry, placeModel,
+  type AlphaMode, type Backend, type BackendSupport, type Camera, type Caps, type Engine, type LightDesc, type MeshDesc,
+  type PackContent, type Scene, type SceneContent, type TextureRegion, type ViewDesc,
 } from 'zorzajs';
 import { createAnimWorld, type AnimWorld } from 'zorzajs/anim';
-import { createEngine2D, type Engine2D } from 'zorzajs/2d';
+import { checkBackendSupport as check2DBackendSupport, createEngine2D, type Camera2D, type Engine2D, type Palette2D } from 'zorzajs/2d';
 import { createAudio, dbToGain, type CreateAudioOptions } from 'zorzajs/audio';
 import { createActionMap, createInput, Key, type Input } from 'zorzajs/input';
 import { boxShape, sphereShape, World, type BodyDef } from 'zorzajs/physics';
-import { openPack, type PackContent as AssetContent } from 'zorzajs/asset';
+import { openPack, type PackContent as AssetContent, type PackToc } from 'zorzajs/asset';
 import { mat4, quat, scalar, vec3, type Clock } from 'zorzajs/core';
 import { catmullRomCurve, cylinder, tube, type BuildOptions, type Geometry, type Model } from 'zorzajs/geometry';
+
+export async function inspectBackend(): Promise<Backend | null> {
+  const check: typeof check2DBackendSupport = checkBackendSupport;
+  const support: BackendSupport = await check();
+  return support.auto;
+}
+
+export type ContentTypes = [AlphaMode, Caps, Palette2D, PackToc, TextureRegion, ViewDesc];
+export type Internal2DCamera = Extract<keyof Camera2D, 'setScreenOrigin' | 'snapPhaseX' | 'snapPhaseY'>;
+// The installed declaration must exclude the renderer's pixel-snap helpers.
+export function checkCameraVisibility(property: Internal2DCamera): never { return property; }
 
 export interface Game { engine: Engine; scene: Scene; camera: Camera; input: Input; anim: AnimWorld; world: World }
 
@@ -629,7 +656,8 @@ function checkAudioCli(consumer: string, cli: InstalledCli, name: string): Outco
 export interface ViteChunk { file: string; isEntry?: boolean; isDynamicEntry?: boolean; imports?: readonly string[] }
 export type ViteManifest = Readonly<Record<string, ViteChunk>>;
 export interface StartSize { minified: number; brotli: number }
-export interface StartCeiling { vite: string; rolldown: string; starts: Record<string, StartSize> }
+/** The ceiling file: the toolchain it was measured with, and each page's starts by backend (START_PAGES). */
+export interface StartCeiling { vite: string; rolldown: string; starts: Record<string, StartSize>; starts2d: Record<string, StartSize> }
 
 /**
  * The files a start of each backend loads, from a Vite build manifest: the page's entry and the
@@ -671,8 +699,10 @@ export function startSize(dir: string, files: readonly string[]): StartSize {
 
 /** Whether one backend's start fits its ceiling, and what to do when it does not or when the ceiling could come down. */
 export function compareStart(backend: string, measured: StartSize, ceiling: StartSize | undefined): { ok: boolean; detail: string } {
-  if (ceiling === undefined) return { ok: false, detail: `${START_CEILING_FILE} has no ceiling for ${backend}: add it with --write-ceiling` };
   const bytes = (n: number): string => `${n.toLocaleString('en-US')} B`;
+  if (ceiling === undefined) {
+    return { ok: false, detail: `${bytes(measured.minified)} minified, ${bytes(measured.brotli)} brotli; ${START_CEILING_FILE} has no ceiling for ${backend}: add it with --write-ceiling` };
+  }
   const sizes = `${bytes(measured.minified)} minified (ceiling ${bytes(ceiling.minified)}), ${bytes(measured.brotli)} brotli (ceiling ${bytes(ceiling.brotli)})`;
   const over = [
     measured.minified > ceiling.minified ? `${bytes(measured.minified - ceiling.minified)} minified` : null,
@@ -683,15 +713,21 @@ export function compareStart(backend: string, measured: StartSize, ceiling: Star
   return { ok: true, detail: lower ? `${sizes}; lower the ceiling with node tools/check-package.ts --write-ceiling` : sizes };
 }
 
-/** The ceiling --write-ceiling writes: each figure lowered to what was measured, never raised unless the toolchain changed. */
+/**
+ * The ceiling --write-ceiling writes: each figure lowered to what was measured, never raised unless the toolchain
+ * changed. A page or backend the previous ceiling lacks (a ceiling older than the 2D page) takes the measurement.
+ */
 export function lowerCeiling(previous: StartCeiling | null, measured: StartCeiling): StartCeiling {
   if (previous === null || previous.vite !== measured.vite || previous.rolldown !== measured.rolldown) return measured;
-  const starts: Record<string, StartSize> = {};
-  for (const [backend, size] of Object.entries(measured.starts)) {
-    const old = previous.starts[backend];
-    starts[backend] = old === undefined ? size : { minified: Math.min(old.minified, size.minified), brotli: Math.min(old.brotli, size.brotli) };
-  }
-  return { ...measured, starts };
+  const lower = (field: StartField): Record<string, StartSize> => {
+    const starts: Record<string, StartSize> = {};
+    for (const [backend, size] of Object.entries(measured[field])) {
+      const old = previous[field]?.[backend];
+      starts[backend] = old === undefined ? size : { minified: Math.min(old.minified, size.minified), brotli: Math.min(old.brotli, size.brotli) };
+    }
+    return starts;
+  };
+  return { ...measured, starts: lower('starts'), starts2d: lower('starts2d') };
 }
 
 /** How checkVite treats each backend's start: compare it with the committed ceiling, write a lowered ceiling, or only report it. */
@@ -702,36 +738,46 @@ function readCeiling(): StartCeiling | null {
   return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) as StartCeiling : null;
 }
 
-function checkStarts(project: string, outDir: string, version: string, ratchet: StartRatchet): Outcome[] {
-  const name = `Vite ${version}, start of each backend`;
-  let measured: StartCeiling;
+/** Each backend's start in a page's Vite build, from its manifest. */
+function measureStarts(outDir: string, backends: Readonly<Record<string, string>>): Record<string, StartSize> {
+  const files = startFiles(JSON.parse(readFileSync(join(outDir, '.vite', 'manifest.json'), 'utf8')) as ViteManifest, backends);
+  return Object.fromEntries(Object.entries(files).map(([b, f]) => [b, startSize(outDir, f)]));
+}
+
+/** Holds the measured starts of every page in START_PAGES under the ceiling, after writing it when asked. */
+function checkStarts(project: string, version: string, starts: Partial<Record<StartField, Record<string, StartSize>>>, ratchet: StartRatchet): Outcome[] {
+  const name = `Vite ${version}, starts`;
+  let rolldown: string;
   try {
-    const rolldown = (JSON.parse(readFileSync(join(project, 'node_modules', 'rolldown', 'package.json'), 'utf8')) as { version: string }).version;
-    const files = startFiles(JSON.parse(readFileSync(join(outDir, '.vite', 'manifest.json'), 'utf8')) as ViteManifest);
-    measured = { vite: version, rolldown, starts: Object.fromEntries(Object.entries(files).map(([b, f]) => [b, startSize(outDir, f)])) };
+    rolldown = (JSON.parse(readFileSync(join(project, 'node_modules', 'rolldown', 'package.json'), 'utf8')) as { version: string }).version;
   } catch (error) {
     return [{ name, ok: false, detail: (error as Error).message }];
   }
-  if (ratchet !== 'report' && measured.rolldown !== ROLLDOWN_VERSION) {
-    return [{ name, ok: false, detail: `Vite ${version} built with rolldown ${measured.rolldown}, not the pinned ${ROLLDOWN_VERSION}` }];
+  if (ratchet !== 'report' && rolldown !== ROLLDOWN_VERSION) {
+    return [{ name, ok: false, detail: `Vite ${version} built with rolldown ${rolldown}, not the pinned ${ROLLDOWN_VERSION}` }];
   }
   const previous = readCeiling();
   if (ratchet === 'write') {
-    const next = lowerCeiling(previous, measured);
+    // A page that was not measured would lose its ceiling: lowerCeiling keeps only what it is given.
+    if (starts.starts === undefined || starts.starts2d === undefined) {
+      return [{ name, ok: false, detail: `--write-ceiling needs the start of every page; ${START_CEILING_FILE} is unchanged` }];
+    }
+    const next = lowerCeiling(previous, { vite: version, rolldown, starts: starts.starts, starts2d: starts.starts2d });
     writeFileSync(join(ENGINE_ROOT, START_CEILING_FILE), `${JSON.stringify(next, null, 2)}\n`);
     console.log(`check-package: wrote ${START_CEILING_FILE}`);
   }
   const ceiling = ratchet === 'write' ? readCeiling() : previous;
-  const toolchain = ceiling !== null && ceiling.vite === measured.vite && ceiling.rolldown === measured.rolldown;
-  return Object.entries(measured.starts).map(([backend, size]) => {
-    const what = `${name}, ${backend}`;
+  const toolchain = ceiling !== null && ceiling.vite === version && ceiling.rolldown === rolldown;
+  return Object.values(START_PAGES).flatMap(({ field, label }) => Object.entries(starts[field] ?? {}).map(([backend, size]) => {
+    const what = `Vite ${version}, ${label}, ${backend}`;
     if (ratchet === 'report') return { name: what, ok: true, detail: `${size.minified} B minified, ${size.brotli} B brotli (not compared with ${START_CEILING_FILE})` };
     if (!toolchain) {
       const why = ceiling === null ? 'is missing' : `was measured with Vite ${ceiling.vite} and rolldown ${ceiling.rolldown}`;
       return { name: what, ok: false, detail: `${START_CEILING_FILE} ${why}: measure it with --write-ceiling` };
     }
-    return { name: what, ...compareStart(backend, size, ceiling.starts[backend]) };
-  });
+    const where = field === 'starts' ? backend : `${field}.${backend}`;
+    return { name: what, ...compareStart(where, size, ceiling[field]?.[backend]) };
+  }));
 }
 
 function checkVite(tarball: string, temp: string, version: string, ratchet: StartRatchet): Outcome[] {
@@ -745,6 +791,7 @@ function checkVite(tarball: string, temp: string, version: string, ratchet: Star
   }
   const vite = join(project, 'node_modules', 'vite', 'bin', 'vite.js');
   const outcomes: Outcome[] = [];
+  const starts: Partial<Record<StartField, Record<string, StartSize>>> = {};
   for (const [name, { what, main }] of Object.entries(VITE_PAGES)) {
     const root = join(project, name);
     mkdirSync(root, { recursive: true });
@@ -760,8 +807,15 @@ function checkVite(tarball: string, temp: string, version: string, ratchet: Star
       name: `Vite ${version}, ${name}`, ok: scripts.length > 0,
       detail: `${what}: ${scripts.length} script${scripts.length === 1 ? '' : 's'}, ${kB(bytes)} minified, ${kB(gzip)} with gzip`,
     });
-    if (name === 'engine') outcomes.push(...checkStarts(project, outDir, version, ratchet));
+    const startPage = START_PAGES[name];
+    if (startPage === undefined) continue;
+    try {
+      starts[startPage.field] = measureStarts(outDir, startPage.backends);
+    } catch (error) {
+      outcomes.push({ name: `Vite ${version}, ${startPage.label}`, ok: false, detail: (error as Error).message });
+    }
   }
+  outcomes.push(...checkStarts(project, version, starts, ratchet));
   return outcomes;
 }
 

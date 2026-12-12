@@ -7,7 +7,7 @@
 // background (Scene.clearColor set to black) and the output dither (off).
 
 import { createEngine, lookAt, type Engine, type Scene as EngineScene, type Camera } from '../../../src/engine.ts';
-import type { LightDesc, SceneContent, StaticInstanceDesc } from '../../../src/render/content-types.ts';
+import type { LightDesc, SceneContent, StaticInstanceDesc } from '../../../src/scene-contract/content-types.ts';
 import { fetchPackStream, placeModel } from '../../../src/asset/pack-reader.ts';
 import {
   clipMask, compileGraph, createAnimWorld, createClip, createMaterialTracks, createSkeleton, sampleMaterialTracks, type AnimClip, type AnimWorld,

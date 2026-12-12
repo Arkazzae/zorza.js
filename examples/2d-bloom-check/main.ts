@@ -17,7 +17,7 @@ async function main(): Promise<void> {
     throw new Error('fallback check requires an opaque origin and an automatic backend');
   }
   const engine = await createEngine2D(canvas, {
-    backend, timestamps: !params.has('no-timers'), bloom: { strength: 0, forceSdr: params.has('sdr') },
+    backend, timestamps: !params.has('no-timers'), bloom: { strength: 0, forceSdr: params.has('sdr') }, renderTargets: true,
     onError: message => { harness.error = message; },
   });
   harness.backend = { selected: engine.backend };
@@ -29,7 +29,8 @@ async function main(): Promise<void> {
   engine.resize(WIDTH, HEIGHT, 1);
   const camera = engine.createCamera({ x: WIDTH / 2, y: HEIGHT / 2 });
   const scene = engine.createScene({ spriteCapacity: 8, lineCapacity: 0, emission: true, clearColor: CLEAR,
-    shapeBatches: [{ capacity: 1, layer: 1 }] });
+    shapeBatches: [{ capacity: 1, layer: 1 }], colorMaps: ['r8'] });
+  await scene.ready;
   const white = engine.createTexture({ width: 1, height: 1, data: Uint8Array.of(255, 255, 255, 255) });
   const densityBytes = Uint8Array.of(0);
   const density = engine.createTexture({ width: 1, height: 1, format: 'r8', data: densityBytes });
@@ -72,13 +73,38 @@ async function main(): Promise<void> {
     const i = (y * WIDTH + x) * 4;
     return Math.max(pixels[i], pixels[i + 1], pixels[i + 2]);
   };
+  // The plain sprite stays below display white: neither its edge glows nor its inside brightens, in either mode.
   const plainHalo = peak(on, 18, 20), paletteHalo = peak(on, 163, 86), shapeHalo = peak(on, 100, 92);
+  const plainBase = peak(off, 22, 12), plainBrightened = peak(on, 22, 12) - plainBase;
   if (!offRestored || targetDifference > 1 || engine.stats.passCount !== offPasses || engine.stats.targetBytes !== offBytes) {
     throw new Error(`disabled frame or offscreen bloom differs: ${offRestored}, ${targetDifference}, ${engine.stats.targetBytes}/${offBytes}`);
   }
   if (onPasses !== 9 || onBytes <= offBytes || paletteHalo < 8 || shapeHalo < 5
-    || peak(off, 163, 86) || peak(off, 100, 92) || (engine.bloomMode === 'sdr' ? plainHalo !== 0 : plainHalo < 8)) {
-    throw new Error(`bloom ramp or pass accounting differs: ${engine.bloomMode} ${onPasses} ${onBytes} halo ${plainHalo}/${paletteHalo}/${shapeHalo}`);
+    || peak(off, 163, 86) || peak(off, 100, 92) || plainHalo !== 0 || plainBase === 0 || plainBrightened !== 0) {
+    throw new Error(`bloom ramp or pass accounting differs: ${engine.bloomMode} ${onPasses} ${onBytes} halo ${plainHalo}/${paletteHalo}/${shapeHalo}`
+      + ` plain ${plainBase}+${plainBrightened}`);
+  }
+
+  let singleTexelHalo: number | null = null;
+  if (engine.bloomMode === 'hdr') {
+    // At 2.0 linear a one-pixel emitter is brighter than white but becomes dimmer than white if the kernel averages first.
+    const width = 17, height = 13;
+    engine.resize(width, height, 1);
+    const pinpoint = engine.createScene({ spriteCapacity: 1, lineCapacity: 0, emission: true, clearColor: CLEAR });
+    await pinpoint.ready;
+    pinpoint.addSprite({ texture: white, x: 8, y: 6, width: 1, height: 1, emission: 1 });
+    const close = engine.createCamera({ x: width / 2, y: height / 2, pixelSnap: true });
+    const noGlow = await engine.capture(pinpoint, close, { width, height });
+    engine.setBloom(1, 0);
+    const glow = await engine.capture(pinpoint, close, { width, height });
+    const outside = (6 * width + 9) * 4;
+    singleTexelHalo = glow[outside] - noGlow[outside];
+    if (noGlow[outside] !== 0 || singleTexelHalo < 8) {
+      const row = (a: Uint8Array) => [...a].filter((_, i) => i % 4 === 0 && Math.floor(i / (width * 4)) === 6);
+      throw new Error(`isolated HDR texel lost its glow (${singleTexelHalo}): ${row(noGlow)} / ${row(glow)}`);
+    }
+    pinpoint.destroy();
+    engine.resize(WIDTH, HEIGHT, 1);
   }
 
   engine.setBloom(0.65, 0);
@@ -86,8 +112,8 @@ async function main(): Promise<void> {
   const noUpsamples = engine.stats.passCount;
   if (noUpsamples !== 6) throw new Error('zero bloom radius retained upsample passes');
   engine.setBloom(0.65, 0.7);
-  const stats = { mode: engine.bloomMode, offPasses, onPasses, noUpsamples, offBytes, onBytes, plainHalo, paletteHalo, shapeHalo,
-    targetDifference, offRestored, lateCompiles: 0, gpuErrors: 0, gpuPassMs: null as number | null, gpuSamples: 0 };
+  const stats = { mode: engine.bloomMode, offPasses, onPasses, noUpsamples, offBytes, onBytes, plainHalo, plainBrightened, paletteHalo, shapeHalo,
+    targetDifference, offRestored, singleTexelHalo, lateCompiles: 0, gpuErrors: 0, gpuPassMs: null as number | null, gpuSamples: 0 };
   if (fallback) Object.assign(stats, { opaque, webgpuExposed, requestedBackend: backend, skippedWebgpuStage: skipped.stage,
     skippedWebgpuReason: skipped.message, hardware: !engine.stats.fallbackAdapter });
   harness.stats = stats;

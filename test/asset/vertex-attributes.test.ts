@@ -7,9 +7,9 @@ import { test } from 'node:test';
 import { buildMesh, buildMeshes } from '../../src/asset/mesh-builder.ts';
 import { VERTEX_OFFSET_POSITION, dequantizeUnorm16, vertexStrideOf } from '../../src/asset/pack-format.ts';
 import { attributeSignature, attributeValues } from '../../src/asset/vertex-attributes.ts';
-import type { MeshDesc, SceneContent } from '../../src/render/content-types.ts';
+import type { MeshDesc, SceneContent } from '../../src/scene-contract/content-types.ts';
 import { ledgerFromContent } from '../../src/scene/edit-ledger.ts';
-import type { EditPlan } from '../../src/scene/edit-plan.ts';
+import type { EditPlan } from '../../src/scene-contract/edit-plan.ts';
 import { createEditQueue, createSceneEditor, publishEdits } from '../../src/scene/edits.ts';
 
 /** A quad whose second triangle (0, 2, 3) is mirrored in UV against the first (0, 1, 2): vertices 0 and 2 get copies. */

@@ -30,7 +30,7 @@ export {
   type ActionKind, type ActionMap, type ActionOptions, type BindingItem, type BindingOptions, type CaptureOptions, type CaptureState,
   type Conflict, type ConflictPolicy, type ContextOptions, type Interaction, type RebindResult, type SavedBindings,
 } from './actions.ts';
-export { parseBinding, parseControl, type ControlRef, type ParsedBinding } from './binding-spec.ts';
+export { parseBinding, parseControl, type ControlRef, type DimsResolver, type NamedResolver, type ParsedBinding } from './binding-spec.ts';
 export {
   createLook, LOOK_DRAG, LOOK_MOUSE, LOOK_STICK, LOOK_TOUCH, type LockState, type Look, type LookOptions,
 } from './look.ts';

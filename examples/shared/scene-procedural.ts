@@ -14,9 +14,9 @@
 // source=bitmap delivers every canvas, ImageData and pixel texture as an ImageBitmap made the way a caller had to
 // before (createImageBitmap with premultiplyAlpha and colorSpaceConversion 'none'): the picture must not change.
 
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
-import type { TextureImage, TextureUsage } from '../../src/render/content-types.ts';
+import type { TextureImage, TextureUsage } from '../../src/scene-contract/content-types.ts';
 import { normalMapFromHeight } from '../../src/render/normal-map.ts';
 import { box, builder, finish, plane, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker } from './texture-gen.ts';

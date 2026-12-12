@@ -1,7 +1,8 @@
 import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { createEngine, lookAt, type Engine, type LightDesc, type Tier, type VolumeDesc } from '../../src/engine.ts';
+import { createEngine, lookAt, type Engine, type LightDesc, type Scene, type Tier, type VolumeDesc } from '../../src/engine.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
+import { densityIntegral, toSrgbByte, transportChannel } from './reference.ts';
 
 const params = new URLSearchParams(location.search);
 const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -119,6 +120,129 @@ async function pointAndOverlapFixture(engine: Engine, size: VolumeDesc['size']):
   check('overlapping screen projections compose both density boxes back to front',
     Math.abs(red - srgb(scatter)) <= 2 && Math.abs(blue - srgb(scatter * transmittance)) <= 2, { red, blue });
   deck.destroy();
+}
+
+/** Compares measured emission and background transmission to a CPU integral through an R8 gradient. */
+async function referenceFixture(engine: Engine): Promise<void> {
+  const size = { width: 3, height: 3, depth: 4 };
+  const slices = Uint8Array.of(255, 192, 64, 0); // ray order: from +z to -z
+  const area = size.width * size.height, density = new Uint8Array(area * size.depth);
+  for (let z = 0; z < size.depth; z++) density.fill(slices[size.depth - 1 - z], z * area, (z + 1) * area);
+  const emission = [0.35, 0, 0] as const, extinction = 0.6;
+  const background = [0.08, 0.25, 0.45] as const;
+  const plane = buildMesh({ name: 'clipping plane', positions: [0, -2, 0, 2, -2, 0, 2, 2, 0, 0, 2, 0], indices: [0, 1, 2, 0, 2, 3] });
+  const scene = await engine.createScene({
+    meshes: [plane],
+    materials: [{ name: 'background', unlit: true, baseColorFactor: [...background, 1] }],
+    statics: [{ mesh: 0, position: [0, 0, 0] }],
+  }, {
+    ambient: { sky: [0, 0, 0], ground: [0, 0, 0] },
+    volumes: [{ size, position: [0, 0, 0], halfSize: [1, 1, 1], density, medium: { scattering: [0, 0, 0], extinction, emission } }],
+  });
+  scene.clearColor.set(background);
+  scene.envIntensity = 0;
+  const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], projection: 'orthographic', height: 5, near: 0.1, far: 20 });
+  try {
+    engine.frame(scene, camera, 0);
+    const pixels = readCanvas(canvas), x = canvas.width / 2, y = canvas.height / 2;
+    for (const [label, dx, stop] of [['unoccluded', -19, 2], ['opaque depth through the midpoint', 19, 1]] as const) {
+      const expected = background.map((c, i) => toSrgbByte(transportChannel(densityIntegral(slices, 2, 0, stop), extinction, emission[i], c)));
+      const actual = sample(pixels, x + dx, y);
+      // The reference integrates the entire linear field; the shader samples a jittered discrete march.
+      check(`volume matches CPU transport: ${label}`, actual.every((c, i) => Math.abs(c - expected[i]) <= 3), {
+        actual: actual.join(','), expected: expected.join(','),
+      });
+    }
+  } finally {
+    scene.destroy();
+  }
+}
+
+// Poles thinner than the march spacing: all four low-resolution taps around one of their pixels can lie on the smoke's
+// far side. The composite then takes the tap nearest in depth for a pole inside the smoke instead of dropping the
+// smoke, and nothing for a pole in front of the smoke, which that tap's entry into it lies behind.
+async function thinFeatureFixture(engine: Engine, size: VolumeDesc['size']): Promise<void> {
+  const inner = box(0.028, 1, 0.028), outer = box(0.021, 0.8, 0.021);
+  const content = {
+    meshes: [
+      buildMesh({ name: 'pole', positions: inner.positions, indices: inner.indices, normals: inner.normals }),
+      buildMesh({ name: 'front pole', positions: outer.positions, indices: outer.indices, normals: outer.normals }),
+    ],
+    materials: [{ name: 'blue', unlit: true, baseColorFactor: [0, 0, 1, 1] }],
+  };
+  const ambient = { sky: [0, 0, 0], ground: [0, 0, 0] };
+  const camera = engine.createCamera({ position: [0, 0, 6], target: [0, 0, 0], near: 0.1, far: 20 });
+  // Each set about 0.96 px wide at the default 50° field of view and 4.125 px apart: across the sixteen, a pole's place
+  // in its pixel steps by 1/8 px over two pixels, so some fall between the half- and quarter-resolution taps. The
+  // inner set stands in the smoke's upper half (6 m away), the front set 0.5 m before it, below (4.5 m away).
+  const place = (scene: Scene): void => {
+    for (let i = 0; i < 16; i++) {
+      scene.spawn(0, { position: [(i - 7.5) * 0.12023, 0.5, 0] });
+      scene.spawn(1, { position: [(i - 7.5) * 0.09018, -0.45, 1.5] });
+    }
+  };
+  // The poles alone: which pixels they cover, and which wholly. WebGL 2 reads one sample's depth of an antialiased
+  // pixel (gl/renderer.ts), so a pixel the front set only partly covers may take the smoke behind it as WebGPU's
+  // nearest sample would not; the front check looks at wholly covered pixels.
+  const bareScene = await engine.createScene(content, { ambient });
+  bareScene.clearColor.fill(0);
+  bareScene.envIntensity = 0;
+  place(bareScene);
+  engine.frame(bareScene, camera, 0);
+  const bare = readCanvas(canvas);
+  bareScene.destroy();
+  const scene = await engine.createScene(content, {
+    ambient,
+    volumes: [{ size, position: [0, 0, 0], halfSize: [1, 1, 1], density: new Uint8Array(size.width * size.height * size.depth).fill(255),
+      medium: { scattering: [0, 0, 0], extinction: 1, emission: [0.6, 0.1, 0.03] } }],
+  });
+  scene.clearColor.fill(0);
+  scene.envIntensity = 0;
+  place(scene);
+  engine.frame(scene, camera, 16);
+  const poles = readCanvas(canvas);
+  const row = (worldY: number, distance: number): number =>
+    Math.round(canvas.height / 2 - worldY * canvas.height / (2 * distance * Math.tan(camera.fovY / 2)));
+  const scan = (rows: readonly number[], covered: number, wrong: (red: number) => boolean): { polePixels: number; wrong: string } => {
+    const found: string[] = [];
+    let polePixels = 0;
+    for (const y of rows) {
+      for (let x = 0; x < canvas.width; x++) {
+        if (sample(bare, x, y)[2] < covered) continue;
+        polePixels++;
+        const [red, , blue] = sample(poles, x, y);
+        if (wrong(red)) found.push(`${x},${y}: ${red}/${blue}`);
+      }
+    }
+    return { polePixels, wrong: found.join(', ') };
+  };
+  // The smoke behind a front pole takes red near 190 there. Below the full render scale (the low tier's 0.85) the
+  // upscale lets a few percent of it into a wholly covered pixel, under 60.
+  const front = row(-0.45, 4.5);
+  const inside = scan([row(0.5, 6)], 30, red => red < 60), before = scan([front - 1, front, front + 1], 250, red => red > 90);
+  check('poles thinner than the march spacing keep the smoke in front of them', inside.polePixels >= 12 && inside.wrong === '',
+    inside);
+  check('poles thinner than the march spacing in front of the smoke take none of it', before.polePixels >= 6 && before.wrong === '',
+    before);
+  scene.destroy();
+}
+
+// A fade scene's first frames on an engine with its volume out of view: the pass clears the coverage while no volume
+// has marched, so the scene depth is not readable yet below the high tier with TAA off. A bind group over it would
+// fail validation (the final GPU error check).
+async function fadeOutOfViewFixture(engine: Engine, size: VolumeDesc['size']): Promise<void> {
+  const shape = box(0.65, 0.65, 0.02);
+  const scene = await engine.createScene({
+    meshes: [buildMesh({ name: 'sprite', positions: shape.positions, indices: shape.indices, normals: shape.normals })],
+    materials: [{ name: 'blue blend', unlit: true, baseColorFactor: [0, 0, 0.8, 0.65], alphaMode: 'blend', volumeFade: true }],
+  }, {
+    volumes: [{ size, position: [0, 0, 40], halfSize: [1, 1, 1], density: new Uint8Array(size.width * size.height * size.depth).fill(210),
+      medium: { scattering: [0, 0, 0], extinction: 0.6, emission: [0.5, 0, 0] } }],
+  });
+  scene.spawn(0, { position: [0, 0, 0] });
+  const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 20 });
+  for (let frame = 0; frame < 2; frame++) engine.frame(scene, camera, frame * 16);
+  scene.destroy();
 }
 
 async function glassFixture(engine: Engine, size: VolumeDesc['size']): Promise<void> {
@@ -283,6 +407,8 @@ async function main(): Promise<void> {
   engine.post.renderScale = 1;
   engine.post.taa = params.has('taa');
   const size = { width: 7, height: 5, depth: 3 };
+  // Before any volume marches on this engine.
+  if (params.has('fade')) await fadeOutOfViewFixture(engine, size);
   const fog: VolumeDesc = { size, position: [0, 0, 0], halfSize: [1, 1, 1], medium: {
     scattering: [0, 0, 0], extinction: 1, emission: [0.6, 0.1, 0.03],
   } };
@@ -330,11 +456,18 @@ async function main(): Promise<void> {
     await fadeFixture(engine);
     await particleFadeFixture(engine, size);
   }
+  if (!sdr && !engine.post.taa) await referenceFixture(engine);
   if (params.has('locals')) {
     const taa = engine.post.taa;
     engine.post.taa = false;
     await localLightFixture(engine, size);
     await pointAndOverlapFixture(engine, size);
+    engine.post.taa = taa;
+  }
+  if (params.has('thin')) {
+    const taa = engine.post.taa;
+    engine.post.taa = false;
+    await thinFeatureFixture(engine, size);
     engine.post.taa = taa;
   }
   check('zero GPU errors and late compiles', engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0,

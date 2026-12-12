@@ -1,6 +1,9 @@
 # Diffuse global illumination
 
-Use a world-space probe grid to carry light reflected by opaque surfaces. A coloured wall can tint a nearby diffuse surface while the camera faces away from the wall. The producer traces one Lambertian bounce on the CPU. The renderer samples the result on WebGPU or WebGL 2.
+> [!WARNING]
+> Diffuse GI is experimental in 0.7.0. It ships outside the release's milestones, and its update cost has not qualified against a matched-quality alternative on the release machine. `zorzajs/gi` and `irradianceGrid` may change in a later minor release. A scene without `irradianceGrid` is unaffected. [Release status](../development/status-0.7.0.md)
+
+Use a world-space probe grid to carry light reflected by opaque surfaces. A coloured wall can tint a nearby diffuse surface while the camera faces away from the wall. The producer traces one diffuse bounce on the CPU, weighted like the engine's own dielectric diffuse. The renderer samples the result on WebGPU or WebGL 2.
 
 ## Make a scene and bake its first grid
 
@@ -39,14 +42,14 @@ const scene = await engine.createScene({
 }, { irradianceGrid: gi.bake() });
 
 const camera = engine.createCamera({ position: [2.8, 2.2, 4], target: [0, 0.7, 0] });
-engine.frame(scene, camera, performance.now());
+requestAnimationFrame(now => engine.frame(scene, camera, now));
 ```
 
 The initial bake is synchronous. Run it before interactive work or solve the producer's grid in a worker and send the completed records to the renderer. The same producer can run in Node to make a pre-baked grid.
 
 ## Update after a light or object moves
 
-Moving the renderer's light or a rigid instance does not change the producer's geometry. Send the corresponding mutation to the producer once, then solve a few probes before rendering each subsequent frame.
+Moving the renderer's light or a rigid instance does not change the producer's geometry. Send the corresponding mutation to the producer once, then solve a few probes before rendering each subsequent frame. Make the update record and the upload descriptor once: the frame then reuses them and the producer's own arrays, and allocates nothing.
 
 ```ts
 function moveLamp(position: readonly [number, number, number]): void {
@@ -55,14 +58,15 @@ function moveLamp(position: readonly [number, number, number]): void {
   if (scene.irradianceGridCaps?.supported) gi.setLight(0, lamp);
 }
 
+const solved = { start: 0, count: 0, complete: false, rays: 0 };
+const upload = { irradiance: gi.grid.irradiance, visibility: gi.grid.visibility, firstProbe: 0, probeCount: 0 };
+
 function frame(now: number): void {
   if (scene.irradianceGridCaps?.supported && gi.pendingProbes > 0) {
-    const { start, count } = gi.update(16);
-    scene.updateIrradianceGrid({
-      firstProbe: start,
-      irradiance: gi.grid.irradiance.subarray(start * 18, (start + count) * 18),
-      visibility: gi.grid.visibility.subarray(start * 12, (start + count) * 12),
-    });
+    gi.update(16, solved);
+    upload.firstProbe = solved.start;
+    upload.probeCount = solved.count;
+    scene.updateIrradianceGrid(upload);
   }
   engine.frame(scene, camera, now);
 }
@@ -86,7 +90,9 @@ For a rigid instance, update its renderer pose and call `gi.setMeshTransform(mes
 
 The producer holds 120 bytes per probe for six RGB lobes and six two-component visibility moments. The receiver packs them into 128 bytes per probe plus a 64-byte grid header. WebGL 2 pads its resident texture to whole rows. A 16-probe update submits 2,048 packed bytes. Check `scene.irradianceGridCaps` for actual resident and cumulative uploaded bytes.
 
-Start with a small grid and around 16 probes per update. In the 702-probe room diagnostic on the Ryzen 9 9900X h3 host, 128 rays per probe took about 35 ms for the initial CPU bake. Updating 72 probes had a median of 3.08 ms and a maximum of 3.79 ms across 50 update ranges. It took ten updates to refresh the grid after a change. Those figures cover the standalone CPU solve. Browser drawing and upload costs are separate, and the fixture does not establish a release-machine timing. [Room fixture and producer samples](../../bench/results/070-gi-producer-h3.json)
+The producer also keeps each probe ray's primary hit, 4 bytes per ray, allocated when it is created: 351 KiB for 702 probes at 128 rays and at most 16 MiB at the 4,096-probe, 1,024-ray limit. A light change then re-runs only each hit's lighting, and a moved mesh traces only the rays it can affect, so probe updates after a change cost a fraction of the initial bake while producing the same grid.
+
+Start with a small grid and around 16 probes per update. In the 702-probe room diagnostic on the Ryzen 9 9900X h3 host, 128 rays per probe took about 35 ms for the initial CPU bake. Updating 72 probes had a median of 3.08 ms and a maximum of 3.79 ms across 50 update ranges. It took ten updates to refresh the grid after a change. Those figures cover the standalone CPU solve. Browser drawing and upload costs are separate, and the fixture does not establish a release-machine timing. The room fixture and producer samples are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), as `bench/results/070-gi-producer-h3.json`.
 
 Stock opaque and masked PBR surfaces receive diffuse GI. Metal-only, unlit, baked-lightmapped and outside-grid controls keep their existing light response. Glass, blended materials and custom material hooks keep their usual shading. Existing direct light, ambient light and specular reflections retain their own paths. Place probes on both sides of important walls and compare received light across thin partitions.
 

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { VERTEX_OFFSET_COLOR, VERTEX_OFFSET_UV, validatePackToc, type PackToc } from '../../src/asset/pack-format.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { buildPack } from '../../tools/pack/build.ts';
 import { GlbError } from '../../tools/pack/glb.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';

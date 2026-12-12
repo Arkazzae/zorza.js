@@ -16,7 +16,7 @@ import type { StaticWorld } from '../../src/render/static-world.ts';
 import { F_CASCADE_INFO, F_CASCADE_SPLITS, F_SHADOW_MATRICES, F_SHADOW_RECTS, FRAME_FLOATS } from '../../src/render/frame-uniforms.ts';
 import { TIERS } from '../../src/render/quality.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
-import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene-contract/camera.ts';
 import { countingDevice, fakeContent } from './fakes.ts';
 
 const BOUNDS = [-50, -2, -50, 50, 6, 50];

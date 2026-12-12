@@ -279,7 +279,7 @@ test('the Mac release capture schedules BatchedMesh only on the two qualified sc
 });
 
 test('browser validation cannot hide an out-of-margin median inside a sign-test tie', async () => {
-  const { pairedBrowserGate } = await import('../tools/browser-pair-gate.ts');
+  const { pairedBrowserGate } = await import('../../tools/bench/browser-pair-gate.ts');
   const row = (values: number[]) => values.map(meanCpuMs => ({ meanCpuMs, firstFrameMs: 1,
     warmedCpuP99Ms: 1, cappedP99FrameIntervalMs: 16.7 }));
   const ones = Array<number>(9).fill(1);

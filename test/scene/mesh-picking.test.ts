@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import { createRng } from '../../src/core/math/scalar.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { createMeshHit, createMeshPicker, pickMeshes, type MeshHit, type PickInstances } from '../../src/scene/mesh-picking.ts';
 import { pickBox } from './pick-box.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';

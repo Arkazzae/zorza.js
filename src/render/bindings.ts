@@ -136,7 +136,7 @@ export const MORPH_BINDINGS: readonly BindingDef[] = [
 export const MORPH_DRAW_GROUP: readonly BindingDef[] = [...DRAW_GROUP, ...MORPH_BINDINGS];
 
 /**
- * Group 3 — targets (ARCHITECTURE §20, Bindings and Frame slots): what part B of a split main pass
+ * Group 3 — targets (docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass): what part B of a split main pass
  * samples. The engine's exact glass variants bind it. The
  * renderer makes the bind group the first frame that splits and again on resize, binds it at the start
  * of part B and after the static blend bundles (executing bundles clears a pass's bindings), and never

@@ -3,7 +3,7 @@
 // material's hook parameter, set from the frame index each frame (Scene.setHookParam), so a seek reproduces the pose.
 
 import type { Scene as EngineScene } from '../../src/engine.ts';
-import type { MaterialDesc, StaticInstanceDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc, StaticInstanceDesc } from '../../src/scene-contract/content-types.ts';
 import type { HookDesc } from '../../src/render/hooks.ts';
 import { SWAY, SWAY_MAX_DISPLACEMENT, swayTime } from '../shared/sway-scene.ts';
 import type { Scene } from '../shared/types.ts';

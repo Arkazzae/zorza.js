@@ -13,7 +13,7 @@ import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { MATERIAL_GROUP, MATERIAL_GROUP_HOOK } from '../../src/render/bindings.ts';
 import { resolveMaterial } from '../../src/render/content-defaults.ts';
-import type { MaterialDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
 import { hookGlsl } from '../../src/gpu/hooks/wgsl-glsl.ts';
 import {
   checkHookDesc, createHookRegistry, engineModuleNames, HOOK_ENVIRONMENT, hookDepthWgsl, hookEnvironment, hookForwardWgsl, packHookParams,

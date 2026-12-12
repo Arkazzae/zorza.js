@@ -16,7 +16,7 @@ import {
 import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
 import { LINE_HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 

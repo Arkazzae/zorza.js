@@ -8,7 +8,7 @@
 // that names the mesh and the field.
 
 import { fail } from '../core/assert.ts';
-import type { MeshDesc, SubmeshDesc, VertexAttributeDesc } from '../render/content-types.ts';
+import type { MeshDesc, SubmeshDesc, VertexAttributeDesc } from '../scene-contract/content-types.ts';
 import { UINT16_MAX_VERTICES, vertexAttributeListProblem, vertexStrideOf } from './pack-format.ts';
 import type { VertexAttributeInput } from './vertex-attributes.ts';
 import {

@@ -15,7 +15,9 @@
 export const KEY_PIPELINE_BITS = 4;
 export const KEY_BIND_GROUP_BITS = 10;
 export const KEY_GEOMETRY_BITS = 16;
-export const BLEND_DEPTH_BITS = 30;
+const KEY_PIPELINE_SHIFT = KEY_GEOMETRY_BITS + KEY_BIND_GROUP_BITS;
+const KEY_CLASS_SHIFT = KEY_PIPELINE_SHIFT + KEY_PIPELINE_BITS;
+export const BLEND_DEPTH_BITS = KEY_CLASS_SHIFT;
 const BLEND_DEPTH_MAX = (1 << BLEND_DEPTH_BITS) - 1;
 /** Blended items (materials.ts ALPHA_BLEND), additive ones included: drawn far to near. */
 export const CLASS_BLEND = 2;
@@ -24,12 +26,12 @@ export const CLASS_NO_CAST = 3;
 /** The pipeline code of the engine's glass (class CLASS_NO_CAST): code and bind group decide its pipeline, as base variant and bind group do for other items. */
 export const CODE_GLASS = 15;
 /** The smallest key of class CLASS_NO_CAST: every key below it is a caster's (opaque or mask). */
-export const NO_CAST_KEY = (CLASS_NO_CAST << 30) >>> 0;
+export const NO_CAST_KEY = (CLASS_NO_CAST << KEY_CLASS_SHIFT) >>> 0;
 /** The smallest key of the engine's glass: the last solids, drawn in part B of a split main pass (forward-pass.ts). */
-export const GLASS_KEY = ((CLASS_NO_CAST << 30) | (CODE_GLASS << 26)) >>> 0;
+export const GLASS_KEY = ((CLASS_NO_CAST << KEY_CLASS_SHIFT) | (CODE_GLASS << KEY_PIPELINE_SHIFT)) >>> 0;
 
 export function stateKey(alphaClass: number, pipeline: number, bindGroup: number, geometry: number): number {
-  return ((alphaClass << 30) | (pipeline << 26) | (bindGroup << 16) | geometry) >>> 0;
+  return ((alphaClass << KEY_CLASS_SHIFT) | (pipeline << KEY_PIPELINE_SHIFT) | (bindGroup << KEY_GEOMETRY_BITS) | geometry) >>> 0;
 }
 
 /**
@@ -45,11 +47,11 @@ export function itemKey(alpha: number, base: number, bindGroup: number, geometry
 /** Back-to-front key for blended draws; `distance` in metres, clamped to [0, maxDistance]. */
 export function blendKey(distance: number, maxDistance: number): number {
   const t = distance <= 0 ? 0 : distance >= maxDistance ? 1 : distance / maxDistance;
-  return ((CLASS_BLEND << 30) | (BLEND_DEPTH_MAX - Math.floor(t * BLEND_DEPTH_MAX))) >>> 0;
+  return ((CLASS_BLEND << KEY_CLASS_SHIFT) | (BLEND_DEPTH_MAX - Math.floor(t * BLEND_DEPTH_MAX))) >>> 0;
 }
 
 export function keyClass(key: number): number {
-  return key >>> 30;
+  return key >>> KEY_CLASS_SHIFT;
 }
 
 export interface KeySorter {

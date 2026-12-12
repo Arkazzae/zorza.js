@@ -9,7 +9,7 @@
 // whose geometry field tells them apart, still decides the whole pipeline.
 
 import { fail } from '../core/assert.ts';
-import type { MeshDesc } from './content-types.ts';
+import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { FEATURE_MIRROR, FEATURE_STRETCH, geometryFeatures } from './materials.ts';
 import { SECONDARY_UV_STRIDE, strideOf } from './vertex-layout.ts';
 

@@ -11,7 +11,7 @@ Recorded design decisions referenced across `docs/architecture/` and `docs/desig
 | 5 | Custom shaders (§20) | 5-rung ladder (`hook → material → pass → compute → raw`); hooks are templates over custom materials. | Decided |
 | 6 | Glass (§20) | Real refraction reading `opaqueColor`, not an alpha-blend stand-in. | Decided |
 | 7 | Networking / multiplayer | Out of engine scope. | Decided |
-| 8 | Transparent canvas (§1) | `EngineOptions.transparent` on both backends ([0.6.0 plan](../development/plan-0.6.0.md) row 23): the scene clears to alpha 0, the output pass makes each tap straight and premultiplies its result by the coverage. Zero cost when opaque: the same passes and output text. TAA and SSR keep the coverage when they land. | Decided |
+| 8 | Transparent canvas (§1) | `EngineOptions.transparent` on both backends ([0.6.0 plan](../archive/plan-0.6.0.md) row 23): the scene clears to alpha 0, the output pass makes each tap straight and premultiplies its result by the coverage. Zero cost when opaque: the same passes and output text. TAA and SSR keep the coverage when they land. | Decided |
 | 9 | Engine positioning | Games first, web projects secondary; no visual editor. | Decided |
 | 10 | Custom pipeline cap (§20) | 4,092 custom variant numbers (341 blocks of 12) per engine life; changed 2026-12-08 because a two-level game with three hooks ran out of the old 21 blocks (256 numbers). | Delegated |
 | 11 | Per-material tone-mapping opt-out | No; display-referred drawing uses `overlay` slot; `toneMapper: 'none'` is global. | Delegated |

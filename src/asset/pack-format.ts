@@ -321,8 +321,7 @@ export function crc32(bytes: Uint8Array, start = 0, end = bytes.length): number 
   let i = start;
   if (LITTLE_ENDIAN) {
     // Bytes up to a 4-byte boundary, then 8 bytes per step read as two little-endian words: two
-    // loads instead of eight (the pack reader checks every section on the main thread while the
-    // pack streams in; byte loads made that 2–3 ms per MiB in the browser).
+    // loads instead of eight while verifying streamed sections on the main thread.
     while (i < end && ((bytes.byteOffset + i) & 3) !== 0) crc = t[(crc ^ bytes[i++]) & 0xff] ^ (crc >>> 8);
     const pairs = (end - i) >> 3;
     if (pairs > 0) {
@@ -941,7 +940,7 @@ export const CLIP_PATH_CODES: readonly ClipPath[] = ['translation', 'rotation', 
 export const CLIP_PATH_WEIGHTS = 3;
 /**
  * Path codes of material channels in a 'sampled-f32' clip (KHR_animation_pointer on a KHR_texture_transform property;
- * ARCHITECTURE §8, Material animation): the channel's `joint` word indexes TocClip.targets, which names the
+ * docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23): the channel's `joint` word indexes TocClip.targets, which names the
  * model-local material and the texture slot; offset and scale have 2 floats per value, rotation 1 (×3 for
  * cubicspline). Readers of joint channels skip them; a clip with such channels is never 'reduced-q16'.
  */
@@ -1225,6 +1224,7 @@ export function decodeReducedClipSection(bytes: Uint8Array, jointCount: number, 
   };
 }
 
+/** @experimental */
 export interface TocVolume {
   name: string;
   model: number;
@@ -1247,7 +1247,10 @@ export interface PackToc {
   textures: TocTexture[];
   skeletons: TocSkeleton[];
   clips: TocClip[];
-  /** Named R8 density grids. Absent in packs that do not declare a volume sidecar. */
+  /**
+   * Named R8 density grids. Absent in packs that do not declare a volume sidecar.
+   * @experimental
+   */
   volumes?: TocVolume[];
   /** Reserved for the scene description (placed instances, lights, probes); empty in v1 packs. */
   nodes: unknown[];

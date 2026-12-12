@@ -56,6 +56,8 @@ jobs:
         run: npm test
       - name: Architecture check
         run: node tools/check-architecture.ts
+      - name: Type check
+        run: npm run typecheck
       - name: Build the package
         run: node tools/build-package.ts
       - name: Pack and check the package

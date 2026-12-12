@@ -32,13 +32,14 @@ import type { GpuOptions } from './gpu/gpu.ts';
 import { openBackend, type Backend, type BackendFailure, type BackendPreference } from './gpu/backend.ts';
 import { destroyGl } from './gpu/gl.ts';
 import type { Caps } from './gpu/caps.ts';
+import { MAX_HANDLE_SLOTS } from './core/handle.ts';
 import { createClock, tick, type Clock } from './core/clock.ts';
 import { fail } from './core/assert.ts';
 import type { InstanceTransform } from './scene/instance-transform.ts';
-import { createCamera, type Camera, type CameraOptions } from './scene/camera.ts';
+import { createCamera, type Camera, type CameraOptions } from './scene-contract/camera.ts';
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
-import { takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
-import type { ViewRect } from './scene/views.ts';
+import { checkLightCulling, takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
+import type { ViewRect } from './scene-contract/views.ts';
 import type { EngineViews } from './engine-views.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import type { ParticleKindDesc, Particles } from './fx/particles.ts';
@@ -55,7 +56,7 @@ import type { PickViewport, PrimitiveHit } from './scene/primitive-picking.ts';
 import { projectAnchors, type Anchors } from './ui/anchors.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
 import { knobsFor, type QualityKnobs, type Tier } from './render/quality.ts';
-import type { LightDesc, SceneContent, TextureSlot } from './render/content-types.ts';
+import type { LightDesc, SceneContent, TextureSlot } from './scene-contract/content-types.ts';
 import type { Stats } from './render/stats.ts';
 import type { PostSettings } from './render/post-settings.ts';
 import type { ColorLut } from './render/post-lut.ts';
@@ -72,12 +73,12 @@ import type { VolumeCapabilities, VolumeMedium, VolumePose } from './render/volu
 export type {
   SceneContent, MeshDesc, MorphDesc, SubmeshDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
   TextureSlot,
-} from './render/content-types.ts';
+} from './scene-contract/content-types.ts';
 export { buildMesh, buildMeshes } from './asset/mesh-builder.ts';
 export { impostorQuad } from './asset/impostor-mesh.ts';
-export { ALL_VISIBILITY, CANVAS, DEFAULT_VISIBILITY, viewAt, toOutputPixels, type ViewRect } from './scene/views.ts';
+export { ALL_VISIBILITY, CANVAS, DEFAULT_VISIBILITY, viewAt, toOutputPixels, type ViewRect } from './scene-contract/views.ts';
 export type { MeshInput, SubmeshInput } from './asset/mesh-builder.ts';
-export type { TextureImage, TexturePixels } from './render/content-types.ts';
+export type { TextureImage, TexturePixels } from './scene-contract/content-types.ts';
 export type { BlockFormat, CompressedLevels } from './gpu/texture-levels.ts';
 export type { LinesDesc, PrimitiveKind } from './render/lines.ts';
 export type { VolumeDensityRegion, VolumeGridSize } from './render/volume-density.ts';
@@ -91,7 +92,7 @@ export * as geometry from './asset/geometry.ts';
 export { createModel } from './asset/model.ts';
 export type { BuildOptions, GeometryInput, Model, PartOptions, Transform } from './asset/model.ts';
 export type { Geometry } from './asset/primitives.ts';
-export type { Camera, CameraOptions, CameraProjection, CameraSafeArea } from './scene/camera.ts';
+export type { Camera, CameraOptions, CameraProjection, CameraSafeArea } from './scene-contract/camera.ts';
 export { frameBounds, type CameraBounds, type CameraFrameOptions } from './scene/camera-framing.ts';
 export type { Stats, CpuSplit } from './render/stats.ts';
 export type { Tier, QualityKnobs } from './render/quality.ts';
@@ -118,9 +119,9 @@ export type { Ambient, AmbientDesc } from './render/ambient.ts';
 export type { Environment, EnvironmentCube, EnvironmentImage, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
 /** Initial pose and appearance of a dynamic instance. Omitted pose components use identity. */
 export interface SpawnOptions extends DrawSpawnOptions, InstanceTransform {}
-export type { LightKind, ShadowDesc } from './render/content-types.ts';
+export type { LightKind, ShadowDesc } from './scene-contract/content-types.ts';
 export type { LightCulling } from './render/cluster-lights.ts';
-export { lookAt, updateCamera } from './scene/camera.ts';
+export { lookAt, updateCamera } from './scene-contract/camera.ts';
 export type { AttachOptions, Attachments, JointSource } from './scene/attachments.ts';
 export { MAX_ATTACH_DEPTH } from './scene/attachments.ts';
 export type { Anchors, AnchorElement, AnchorElements } from './ui/anchors.ts';
@@ -169,7 +170,7 @@ export interface EngineOptions {
    */
   backend?: BackendPreference;
   tier?: Tier;
-  /** Every simulation step advances exactly this many seconds (deterministic runs). */
+  /** Finite and nonnegative. When positive, each frame advances the simulation by this many seconds. */
   fixedDt?: number;
   /** Disable timestamp queries even when available. */
   timestamps?: boolean;
@@ -320,7 +321,7 @@ export interface Scene {
    */
   setUvTransform(handle: number, scaleU: number, scaleV: number, offsetU: number, offsetV: number): void;
   /**
-   * Moves the placement of a material's texture slot (ARCHITECTURE §8, Material animation): the slot's whole texture
+   * Moves the placement of a material's texture slot (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23): the slot's whole texture
    * transform from the mesh's UVs becomes KHR_texture_transform's T(offset) · R(rotation) · S(scale), u' = scaleU·cos·u +
    * scaleV·sin·v + offsetU, v' = −scaleU·sin·u + scaleV·cos·v + offsetV, rotation in radians (counter-clockwise on the
    * UVs, so the image turns clockwise). `material` is an index into SceneContent.materials; the slot must be listed in
@@ -460,15 +461,28 @@ export interface Scene {
    * and its density at any time to update the next frame. The space is fixed at scene build.
    */
   readonly fog: Fog | null;
+  /** @experimental Volumetric media are unqualified in 0.7.0. */
   readonly volumeCaps: VolumeCapabilities | null;
-  /** Diffuse GI grid support and uploaded bytes. Null when the scene has no grid or has been destroyed. */
+  /**
+   * Diffuse GI grid support and uploaded bytes. Null when the scene has no grid or has been destroyed.
+   * @experimental
+   */
   readonly irradianceGridCaps: IrradianceGridCaps | null;
-  /** Copy and upload a complete consecutive range of probes into an existing scene-owned grid. */
+  /**
+   * Copy and upload a complete consecutive range of probes into an existing scene-owned grid.
+   * @experimental
+   */
   updateIrradianceGrid(update: IrradianceGridUpdate): void;
-  /** Write R8 density bytes to a volume declared in SceneOptions.volumes, in declaration order. */
+  /**
+   * Write R8 density bytes to a volume declared in SceneOptions.volumes, in declaration order.
+   * @experimental
+   */
   writeVolume(volume: number, density: Uint8Array): void;
+  /** @experimental */
   writeVolumeRegion(volume: number, density: Uint8Array, region: VolumeDensityRegion): void;
+  /** @experimental */
   setVolumePose(volume: number, pose: VolumePose): void;
+  /** @experimental */
   setVolumeMedium(volume: number, medium: VolumeMedium): void;
   /**
    * The hemisphere ambient light (ARCHITECTURE §23), three.js's HemisphereLight: irradiance intensity × mix(ground,
@@ -496,8 +510,8 @@ export interface Scene {
    * Opens an edit of the scene's content (RFC 22, docs/design/22-scene-editing.md): stage additions, replacements,
    * vertex updates, texture region writes and releases, then commit() it. The engine prepares a committed edit during
    * play and publishes it between frames, one edit a frame, in commit order across the engine's scenes. One edit of a
-   * scene is open at a time. Throws unless the scene was created with SceneOptions.editable. Neither renderer applies
-   * edits yet: a commit rejects, naming the backend.
+   * scene is open at a time. Throws unless the scene was created with SceneOptions.editable. A commit rejects if
+   * its operations are incompatible with the scene or backend.
    */
   edit(): SceneEdit;
   /**
@@ -600,7 +614,15 @@ function destroyedEngine(what: string): never {
   return fail(`${what}: the engine was destroyed`);
 }
 
+function checkOptions(options: object, what: string): void {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) fail(`${what}: expected an options object`);
+}
+
 export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions = {}): Promise<Engine> {
+  checkOptions(options, 'createEngine');
+  if (options.onError !== undefined && typeof options.onError !== 'function') fail('createEngine: onError must be a function');
+  const fixedDt = options.fixedDt === undefined ? 0 : options.fixedDt;
+  if (!Number.isFinite(fixedDt) || fixedDt < 0) fail('createEngine: fixedDt must be finite and nonnegative');
   const output = takeRenderOutput(options);
   const knobs = knobsFor(options.tier);
   const transparent = options.transparent ?? false;
@@ -635,7 +657,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   }
   const stats = backend.stats;
   stats.tier = options.tier ?? 'high';
-  const clock = createClock(options.fixedDt ?? 0);
+  const clock = createClock(fixedDt);
   const time = { time: 0, dt: 0, frame: 0 };
   let st: EngineState | null = { backend, canvas };
   /** Scenes created and not destroyed: the engine releases them with itself. */
@@ -696,6 +718,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     rs.envIntensity = scene.envIntensity;
     time.time = clock.time; time.dt = clock.dt; time.frame = clock.frame;
     r.renderFrame(rs, camera, time, output);
+    if (rs.mem.released) return;
     const t3 = performance.now();
     // The camera is final now (renderFrame updated it for the canvas aspect).
     const anchors = scene.anchors;
@@ -772,8 +795,20 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     },
     async createScene(content, sceneOptions) {
       const e = st ?? destroyedEngine('createScene');
+      if (sceneOptions !== undefined) {
+        checkOptions(sceneOptions, 'createScene');
+        for (const name of ['dynamicCapacity', 'maxInstances', 'jointCapacity', 'maxLights'] as const) {
+          const value = sceneOptions[name];
+          const handles = name === 'maxInstances' || name === 'dynamicCapacity';
+          if (value !== undefined && (!Number.isSafeInteger(value) || value < (name === 'maxInstances' ? 1 : 0)
+            || (handles && value > MAX_HANDLE_SLOTS))) {
+            fail(`createScene: ${name} must be a valid whole number of slots`);
+          }
+        }
+        if (sceneOptions.lightCulling !== undefined) checkLightCulling(sceneOptions.lightCulling);
+      }
       // Picking's code and copy, before any GPU work: its option errors throw with nothing to release, and a scene that
-      // picks nothing loads no picker. Without pick or lines the build starts in this call, as before picking was lazy.
+      // picks nothing loads no picker. Without pick or lines the build starts in this call.
       const wantsPicking = sceneOptions?.pick !== undefined || sceneOptions?.lines === true;
       const [meshPicking, linePicking] = wantsPicking ? await Promise.all([
         sceneOptions?.pick !== undefined ? import('./scene/mesh-picking.ts') : null,
@@ -785,13 +820,13 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
         const edits = await import('./engine-edits.ts');
         editing ??= { edits, queue: edits.createEditQueue() };
       }
-      // Fetch the scene methods alongside the build. The backend must still begin now so it
+      // Fetch the scene methods and texture decoder alongside the build. The backend must still begin now so it
       // retains any shared environment before returning control to the caller.
       const runtime = import('./engine-scene.ts');
       void runtime.catch(() => {}); // handled below even when the backend takes longer to build
       let internal: SceneCore | undefined, wrapScene: typeof import('./engine-scene.ts').wrapScene;
       try {
-        internal = await e.backend.createScene(content, sceneOptions);
+        internal = await e.backend.createScene(content, sceneOptions, runtime);
         ({ wrapScene } = await runtime);
       } catch (err) {
         // A failed build released itself. If the scene methods failed to load, release the completed build.

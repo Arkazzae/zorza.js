@@ -1,9 +1,9 @@
 name: Contribution checks
 on:
   push:
-    branches: [main, dev]
+    branches: [main, dev, 'release/**']
   pull_request:
-    branches: [main, dev]
+    branches: [main, dev, 'release/**']
     types: [opened, edited, synchronize, reopened]
 permissions:
   contents: read
@@ -67,3 +67,60 @@ jobs:
         run: node tools/build-package.ts
       - name: Check the npm package
         run: node tools/check-package.ts
+  shaders:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 26
+      - name: Install CPU shader validators
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends glslang-tools
+          cargo install naga-cli --locked --version 28.0.0
+      - name: Validate WGSL and link GLSL ES programs
+        run: node test/tools/validate-shaders.ts
+  browser-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 26
+      - run: npm ci --ignore-scripts
+      - name: Build browser fixtures
+        run: node tools/build.ts
+      - name: Set up Mesa Vulkan
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools xvfb xauth
+          icd=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
+          test -n "$icd"
+          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
+          VK_DRIVER_FILES="$icd" vulkaninfo --summary
+          df -h /dev/shm
+          google-chrome --version
+      - name: Chrome software WebGPU and WebGL 2
+        env:
+          CHROME: tools/chrome-xvfb.sh
+          CHROME_HEADLESS: '0'
+          CHROME_FLAGS: --enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan --ignore-gpu-blocklist --disable-dev-shm-usage --enable-logging=stderr
+          GPU_PASS_CHROME_WEBGL_FLAGS: --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --disable-dev-shm-usage --enable-logging=stderr
+        run: node tools/gpu-pass.ts --smoke --mode plain --chrome-ci
+      - name: Firefox WebGPU smoke
+        if: ${{ !cancelled() }}
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: xvfb-run -a -s '-screen 0 1280x1024x24' node tools/gpu-pass.ts --smoke --mode plain --browser firefox --backend webgpu --out .shots/gpu-pass-firefox
+      - name: Firefox WebGL 2 fixture
+        if: ${{ !cancelled() }}
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: xvfb-run -a -s '-screen 0 1280x1024x24' node tools/gpu-pass.ts --smoke --mode plain --browser firefox --backend webgl2 --only 2d-check --out .shots/gpu-pass-firefox-gl

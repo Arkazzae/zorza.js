@@ -10,7 +10,7 @@
 // at its first vertex (the block header folds the mesh's first arena vertex into its delta base).
 
 import * as mat34 from '../../src/core/math/mat34.ts';
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { MeshDesc, Scene } from '../../src/engine.ts';
 import { box, builder, capsule, finish, plane, sphere, type MeshBuilder } from './mesh-gen.ts';
 import { bitmapTexture, checker } from './texture-gen.ts';

@@ -1,4 +1,4 @@
-// World streaming (plan-0.6.0, "World streaming"): which detail level of each caller-defined region is loaded and
+// World streaming: which detail level of each caller-defined region is loaded and
 // drawn, decided once per frame from the camera. The game describes the regions (a box and a count of levels, 0 the
 // finest), how to load a level (StreamSource: a pack read, a mesh generated) and how a loaded level reaches the scene
 // (StreamTarget: a scene edit that swaps it in, between frames, or releases it). Its policy names the level each region
@@ -23,8 +23,8 @@
 // Time comes from update()'s step, never from timers. update() allocates nothing while the regions it would load or swap
 // stay the same; starting a load or a swap creates its promise.
 
-import { fail } from '../core/assert.ts';
-import type { Camera } from './camera.ts';
+import { EngineError, fail } from '../core/assert.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 import { createLodPolicy, LOD_UNSET, selectLevel } from './lod.ts';
 
 export interface StreamRegionDesc {
@@ -246,7 +246,7 @@ export function createWorldStreamer<C>(options: StreamOptions<C>): WorldStreamer
           let bytes: number;
           try {
             bytes = source.uploadBytes(content);
-            if (!(bytes >= 0 && bytes < Infinity)) throw new Error(`uploadBytes gave ${bytes}`);
+            if (!(bytes >= 0 && bytes < Infinity)) throw new EngineError(`uploadBytes gave ${bytes}`);
           } catch (e) {
             job[i] = IDLE;
             jobLevel[i] = -1;

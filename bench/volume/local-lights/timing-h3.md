@@ -1,6 +1,6 @@
 # Corridor smoke GPU timing on h3
 
-One diagnostic group per light count used the same medium-tier 1920 × 1080 fixture and corrected light placement as the [parity probe](README.md). The runner used clean revision `1a9d7635439b69676a755ba146d3dd7d9ecc887b`, with the engine, shaders and workload inputs identical to `559cfe3e`. Chrome 158.0.8127.107 used AMD RDNA 4 hardware through Vulkan. Each launch reports the median of 24 full-frame GPU busy samples. The four native controls each use clustered lighting. Their spread and sample variance describe the variation between these four launch medians.
+One diagnostic group per light count used the same medium-tier 1920 × 1080 fixture and corrected light placement as the [parity probe](README.md). The runner used clean revision `d2ddd4877c641f75adaab815f6178a87f037cb81`, with the engine, shaders and workload inputs identical to `b2f6f344`. Chrome 158.0.8127.107 used AMD RDNA 4 hardware through Vulkan. Each launch reports the median of 24 full-frame GPU busy samples. The four native controls each use clustered lighting. Their spread and sample variance describe the variation between these four launch medians.
 
 Each case acquired and released the shared GPU lock independently. Run the existing harness on h3 with its hardware Chrome configuration and scratch environment on `/srv/storage`.
 
@@ -20,4 +20,6 @@ done
 
 At four lights the 0.00330 ms difference favoring clustered fits inside the 0.00432 ms control spread. The diagnostic shows no measurable GPU overhead there. At 16 and 64 lights the gaps of 0.02834 ms and 0.14868 ms exceed their control spreads. The final captured volume march corroborates the difference. Its durations were 0.15328 ms and 0.20520 ms for the median clustered controls, and 0.18304 ms and 0.35220 ms for flat at 16 and 64. These are single-frame pass durations accompanying the full-frame medians.
 
-These three groups give no timing-based reason to change the light paths ahead of the M5 run. Each row has one flat launch, so flat-side variance is unknown. The diagnostic carries no release verdict. [Raw 4-light group](../../results/070-volume-diagnostics/lights4-h3-webgpu.json) · [Raw 16-light group](../../results/070-volume-diagnostics/lights16-h3-webgpu.json) · [Raw 64-light group](../../results/070-volume-diagnostics/lights64-h3-webgpu.json)
+These three groups give no timing-based reason to change the light paths ahead of the M5 run. Each row has one flat launch, so flat-side variance is unknown. The diagnostic carries no release verdict.
+
+The raw files behind this page are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-volume-diagnostics/`.

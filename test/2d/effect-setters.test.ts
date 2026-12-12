@@ -1,0 +1,232 @@
+// Colour-map ranges and hook parameters animate through setters that write the uniform words a sprite already draws
+// with: both backends validate at the call, keep the record, its buffer and its bind group, and allocate nothing, which
+// the sampling heap profiler checks against the binding-replacement route as its control.
+import { strict as assert } from 'node:assert';
+import { Session } from 'node:inspector/promises';
+import { test, type TestContext } from 'node:test';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+import { createEngine2D, type Engine2D } from '../../src/2d/engine.ts';
+import type { Scene2D } from '../../src/2d/scene.ts';
+import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { installFakeWebGpu } from '../render/fakes.ts';
+
+const spriteHooks = [{
+  name: 'water',
+  params: { phase: 'f32', dark: 'vec3f' },
+  wgsl: 'fn sprite(i: SpriteHookIn) -> vec4f { return vec4f(i.params.dark * fract(i.uv.x + i.params.phase), 1.0); }',
+}] as const;
+
+interface Rig {
+  readonly scene: Scene2D;
+  readonly mapped: number;
+  readonly shared: number;
+  readonly indexed: number;
+  readonly hooked: number;
+  readonly replaced: number;
+}
+
+async function fill(engine: Engine2D): Promise<Rig> {
+  const scene = engine.createScene({ colorMaps: ['r32float', 'r8'] });
+  const data = engine.createTexture({ width: 2, height: 2, format: 'r32float' });
+  const bytes = engine.createTexture({ width: 2, height: 2, format: 'r8' });
+  const palette = engine.createTexture({ width: 4, height: 2 });
+  const range = { mode: 'range', palette, min: 0, max: 1, row: 1 } as const;
+  const mapped = scene.addSprite({ texture: data, colorMap: range });
+  const shared = scene.addSprite({ texture: data, colorMap: range });
+  const indexed = scene.addSprite({ texture: bytes, colorMap: { mode: 'index', palette } });
+  const hooked = scene.addSprite({ texture: palette, hook: { name: 'water', params: { phase: 0.25, dark: [0, 0, 1] } } });
+  const replaced = scene.addSprite({ texture: palette, hook: { name: 'water' } });
+  await scene.ready;
+  return { scene, mapped, shared, indexed, hooked, replaced };
+}
+
+function checkValidation({ scene, mapped, indexed, hooked }: Rig): void {
+  assert.throws(() => scene.setSpriteColorMapRange(hooked, 0, 1), /expected a sprite drawn through a colour map/);
+  assert.throws(() => scene.setSpriteColorMapRange(indexed, 0, 1), /bounds apply to range mode only/);
+  for (const [min, max] of [[1, 1], [2, 1], [NaN, 1], [0, Infinity], [0, 1e39], ['0', 1]] as const) {
+    assert.throws(() => scene.setSpriteColorMapRange(mapped, min as number, max), /invalid range/);
+  }
+  assert.throws(() => scene.setSpriteHookParam(mapped, 'phase', 1), /expected a sprite drawn through a hook/);
+  assert.throws(() => scene.setSpriteHookParam(hooked, 'depth', 1), /unknown parameter 'depth'/);
+  assert.throws(() => scene.setSpriteHookParam(hooked, 'phase', 1, 2), /invalid parameter 'phase'/);
+  assert.throws(() => scene.setSpriteHookParam(hooked, 'dark', 1, 2), /invalid parameter 'dark'/);
+  assert.throws(() => scene.setSpriteHookParam(hooked, 'dark', 1, 2, 3, 4), /invalid parameter 'dark'/);
+  assert.throws(() => scene.setSpriteHookParam(hooked, 'dark', 1, NaN, 3), /invalid parameter 'dark'/);
+  assert.throws(() => scene.setSpriteHookParam(hooked, 'phase', Infinity), /invalid parameter 'phase'/);
+  assert.throws(() => scene.setSpriteHookParam(0, 'phase', 1), /stale or invalid item handle/);
+}
+
+// Arguments stay small integers: a double passed to a call that the caller's tier does not inline is boxed by that
+// caller, which is outside what the setters allocate.
+function animate(scene: Scene2D, mapped: number, hooked: number, frame: number): void {
+  const step = frame & 63;
+  scene.setSpriteColorMapRange(mapped, step, step + 8);
+  scene.setSpriteHookParam(hooked, 'phase', step);
+  scene.setSpriteHookParam(hooked, 'dark', 0, step, 1);
+}
+
+function replaceBinding(scene: Scene2D, replaced: number, frame: number): void {
+  scene.setSpriteHook(replaced, { name: 'water', params: { phase: frame & 63, dark: [0, frame & 63, 1] } });
+}
+
+/**
+ * Samples what 600 animated frames allocate, and the same frames replacing a binding instead, once a short probe of
+ * the setter loop reads zero; returns how many frames the setters animated in all.
+ */
+async function sampledBytes(t: TestContext, { scene, mapped, hooked, replaced }: Rig): Promise<number> {
+  let animated = 0;
+  function animateFrames(frames: number): void {
+    for (let frame = 0; frame < frames; frame++) animate(scene, mapped, hooked, frame);
+    animated += frames;
+  }
+  function replaceFrames(frames: number): void {
+    for (let frame = 0; frame < frames; frame++) replaceBinding(scene, replaced, frame);
+  }
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void;
+  const session = new Session();
+  session.connect();
+  try {
+    type Profile = Awaited<ReturnType<typeof stopSampling>>;
+    async function stopSampling() { return (await session.post('HeapProfiler.stopSampling')).profile; }
+    async function sampled(run: () => void): Promise<Profile> {
+      await session.post('HeapProfiler.startSampling', {
+        samplingInterval: 512, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true,
+      });
+      run();
+      return stopSampling();
+    }
+    const bytes = (node: Profile['head']): number => node.selfSize + node.children.reduce((sum, child) => sum + bytes(child), 0);
+    function attributed(node: Profile['head'], name: string): number {
+      if (node.callFrame.functionName === name) return bytes(node);
+      return node.children.reduce((sum, child) => sum + attributed(child, name), 0);
+    }
+    // Optimised code compiles on a background thread and installs between turns, so the warm-up yields until a short
+    // probe of the setter loop reads zero: a loaded machine only takes more rounds, and a real allocation never reads
+    // zero, so it still fails below.
+    for (let round = 0; round < 40; round++) {
+      animateFrames(1_250);
+      await new Promise(resolve => setTimeout(resolve, 2));
+      if (attributed((await sampled(() => animateFrames(200))).head, 'animateFrames') === 0) break;
+    }
+    gc();
+    const frames = 600;
+    const profile = await sampled(() => {
+      animateFrames(frames);
+      replaceFrames(frames);
+      gc();
+    });
+    // On failure, the allocating frames under the setter loop name the culprit.
+    const dump = (node: Profile['head'], depth: number, inside: boolean): void => {
+      const here = inside || node.callFrame.functionName === 'animateFrames';
+      if (here && bytes(node)) t.diagnostic(`${' '.repeat(depth)}${node.callFrame.functionName}:${node.callFrame.lineNumber + 1} self ${node.selfSize} B`);
+      for (const child of node.children) dump(child, depth + 1, here);
+    };
+    const observed = attributed(profile.head, 'animateFrames'), control = attributed(profile.head, 'replaceFrames');
+    t.diagnostic(`setters: ${observed} sampled B over ${frames * 3} calls, binding replacement: ${control} B`);
+    if (observed) dump(profile.head, 0, false);
+    assert.ok(control > 64 * 1024, 'the probe must see what replacing a binding allocates');
+    assert.ok(observed < frames * 3 * 2, 'setters must stay below 2 sampled bytes per call');
+    return animated;
+  } finally {
+    session.disconnect();
+  }
+}
+
+test('WebGPU 2D range and hook setters write the bound uniform buffers in place and allocate nothing', async t => {
+  const fake = installFakeWebGpu({ timestamps: false });
+  try {
+    const engine = await createEngine2D(fake.canvas, { backend: 'webgpu', spriteHooks });
+    const queue = fake.device()!.queue;
+    const write = queue.writeBuffer.bind(queue);
+    // The last words and the write count of each colour-map and hook buffer; known keys allocate nothing.
+    const words = new Map<GPUBuffer, Float32Array>(), writes = new Map<GPUBuffer, number>();
+    queue.writeBuffer = ((buffer: GPUBuffer, offset: number, data: Float32Array) => {
+      if (buffer.label === '2d colour map' || buffer.label === '2d sprite hook') {
+        words.set(buffer, data);
+        writes.set(buffer, (writes.get(buffer) ?? 0) + 1);
+      }
+      write(buffer, offset, data);
+    }) as GPUQueue['writeBuffer'];
+    const rig = await fill(engine);
+    const { scene, mapped, shared, hooked } = rig;
+    const bound = (label: string, first: number): [GPUBuffer, Float32Array] =>
+      [...words].find(([buffer, data]) => buffer.label === label && data[0] === first)!;
+    const [mapBuffer, mapWords] = bound('2d colour map', 2), [hookBuffer, hookWords] = bound('2d sprite hook', 0.25);
+    assert.deepEqual([...mapWords], [2, 1, 0, 1]);
+    assert.deepEqual([...hookWords], [0.25, 0, 0, 1], 'phase, then dark packed into the rest of the block');
+    const camera = engine.createCamera();
+    engine.render(scene, camera);
+
+    checkValidation(rig);
+    assert.deepEqual([...mapWords], [2, 1, 0, 1], 'a failed call leaves the words alone');
+    assert.deepEqual([...hookWords], [0.25, 0, 0, 1]);
+    assert.equal(writes.get(mapBuffer), 1);
+    assert.equal(writes.get(hookBuffer), 1);
+
+    scene.setSpriteColorMapRange(shared, -2, 6);
+    assert.equal(writes.get(mapBuffer), 2, 'sprites sharing a map object and source share its buffer');
+    assert.deepEqual([...mapWords], [2, 1, -2, 0.125]);
+    scene.setSpriteHookParam(hooked, 'phase', 0.5);
+    scene.setSpriteHookParam(hooked, 'dark', 0, 1, 1);
+    assert.equal(writes.get(hookBuffer), 3);
+    assert.equal(words.get(hookBuffer), hookWords);
+    assert.deepEqual([...hookWords], [0.5, 0, 1, 1]);
+    engine.render(scene, camera);
+    engine.render(scene, camera);
+
+    const before = { ...fake.created };
+    const animated = await sampledBytes(t, rig);
+    assert.equal(fake.created.buffer - before.buffer, 600, 'only the binding replacements made buffers');
+    assert.equal(fake.created.bindGroup - before.bindGroup, 600, 'and bind groups');
+    assert.equal(writes.get(mapBuffer), 2 + animated, 'one write per range change');
+    assert.equal(writes.get(hookBuffer), 3 + animated * 2, 'one write per parameter change');
+    assert.deepEqual([...mapWords], [2, 1, 599 & 63, 0.125]);
+    assert.deepEqual([...hookWords], [599 & 63, 0, 599 & 63, 1]);
+    engine.render(scene, camera);
+    assert.equal(fake.created.buffer - before.buffer, 600);
+    assert.equal(engine.stats.lateCompiles, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+test('WebGL 2 2D range and hook setters reach the next draw\'s uniforms and allocate nothing', async t => {
+  const fake = createFakeGl();
+  const canvas = new FakeCanvas(fake.gl, 64, 48);
+  const engine = await createEngine2D(canvas.canvas, { backend: 'webgl2', spriteHooks });
+  const rig = await fill(engine);
+  const { scene, mapped, hooked } = rig;
+  const camera = engine.createCamera();
+  engine.render(scene, camera);
+  fake.calls.length = 0;
+  engine.render(scene, camera);
+  const uploads = fake.named('uniform4fv').map(call => call[2] as Float32Array);
+  const mapWords = uploads.find(words => words[0] === 2)!, hookWords = uploads.find(words => words[0] === 0.25)!;
+  assert.deepEqual([...mapWords], [2, 1, 0, 1]);
+  assert.deepEqual([...hookWords], [0.25, 0, 0, 1]);
+
+  checkValidation(rig);
+  assert.deepEqual([...mapWords], [2, 1, 0, 1], 'a failed call leaves the words alone');
+  assert.deepEqual([...hookWords], [0.25, 0, 0, 1]);
+
+  scene.setSpriteColorMapRange(mapped, -2, 6);
+  scene.setSpriteHookParam(hooked, 'dark', 0, 1, 1);
+  fake.calls.length = 0;
+  engine.render(scene, camera);
+  const next = fake.named('uniform4fv').map(call => call[2] as Float32Array);
+  assert.ok(next.includes(mapWords) && next.includes(hookWords), 'each draw uploads the record it already holds');
+  assert.deepEqual([...mapWords], [2, 1, -2, 0.125]);
+  assert.deepEqual([...hookWords], [0.25, 0, 1, 1]);
+
+  const linked = fake.named('linkProgram').length;
+  await sampledBytes(t, rig);
+  engine.render(scene, camera);
+  assert.equal(fake.named('linkProgram').length, linked);
+  assert.equal(engine.stats.lateCompiles, 0);
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+});

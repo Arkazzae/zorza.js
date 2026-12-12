@@ -18,7 +18,6 @@
 // applyAnchorElements is the optional DOM helper.
 
 import { nextGeneration, SMALL_SLOT_MASK, SMALL_SPLIT } from '../core/handle.ts';
-import { screenOffset } from '../core/screen-offset.ts';
 import { fail } from '../core/assert.ts';
 
 export const ANCHOR_FIELDS = 4;
@@ -228,8 +227,19 @@ export function projectAnchors2D(
   a: Anchors, camera: AnchorCamera2D, cssWidth: number, cssHeight: number, pixelWidth: number, pixelHeight: number, margin = 0,
 ): number {
   const zoom = camera.zoom;
-  const x = screenOffset(camera.x, zoom, cssWidth, pixelWidth, camera.pixelSnap, camera.snapPhaseX);
-  const y = screenOffset(camera.y, zoom, cssHeight, pixelHeight, camera.pixelSnap, camera.snapPhaseY);
+  // Keep the offsets local. Returning fractional coordinates from a call that V8 did not inline boxes each result.
+  let x = cssWidth * 0.5 - camera.x * zoom;
+  let y = cssHeight * 0.5 - camera.y * zoom;
+  if (camera.pixelSnap) {
+    if (pixelWidth !== 0 && cssWidth !== 0) {
+      const ratio = pixelWidth / cssWidth, phase = camera.snapPhaseX ?? 0;
+      x = (Math.round(x * ratio - phase) + phase) / ratio;
+    }
+    if (pixelHeight !== 0 && cssHeight !== 0) {
+      const ratio = pixelHeight / cssHeight, phase = camera.snapPhaseY ?? 0;
+      y = (Math.round(y * ratio - phase) + phase) / ratio;
+    }
+  }
   const right = cssWidth + margin, bottom = cssHeight + margin;
   const handles = a.handles, instance = a.instance, pos = a.position, out = a.out, count = a.count;
   let visible = 0;

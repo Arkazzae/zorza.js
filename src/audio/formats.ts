@@ -8,6 +8,7 @@
 //     fails to decode falls through to the next one at load time.
 //   - streamed sounds: what a media element can play (canPlayType).
 
+import { EngineError } from '../core/assert.ts';
 import { FORMAT_PROBES, base64ToBytes, wavProbe } from './format-probes.ts';
 import type { MediaElementLike, SourceSpec } from './types.ts';
 
@@ -163,7 +164,7 @@ export function decodeBytes(ctx: BaseAudioContext, data: ArrayBuffer): Promise<A
   return new Promise((ok, fail) => {
     let settled = false;
     const resolve = (b: AudioBuffer): void => { if (!settled) { settled = true; ok(b); } };
-    const reject = (e: unknown): void => { if (!settled) { settled = true; fail(e instanceof Error ? e : new Error(String(e ?? 'decode failed'))); } };
+    const reject = (e: unknown): void => { if (!settled) { settled = true; fail(e instanceof Error ? e : new EngineError(`audio: ${String(e ?? 'decode failed')}`)); } };
     try {
       const p = ctx.decodeAudioData(data, resolve, reject) as Promise<AudioBuffer> | undefined;
       if (p && typeof p.then === 'function') p.then(resolve, reject);

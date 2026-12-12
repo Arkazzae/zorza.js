@@ -1,7 +1,7 @@
 // Run by camera.test.ts in a process of its own: updateCamera allocates nothing per frame under either
 // projection, switching between them every frame, with an orbit driving the orthographic camera's height.
 
-import { createCamera, updateCamera, updateCameraSize } from '../../src/scene/camera.ts';
+import { createCamera, updateCamera, updateCameraSize } from '../../src/scene-contract/camera.ts';
 import { applyOrbit, createOrbit } from '../../src/scene/orbit.ts';
 import { checkFrameAllocations } from '../support/frame-allocations.ts';
 

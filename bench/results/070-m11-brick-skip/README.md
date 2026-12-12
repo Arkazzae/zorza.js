@@ -2,7 +2,7 @@
 
 The experiment pins both WebGPU renderer trees to the revision in `revision` and applies `trial.patch` to the candidate. The workload is the existing medium-tier 52³ R8 cloud, opaque terrain and building, unchanged camera, depth stop and 40-sample lattice at 1920 × 1080 and 2560 × 1664. The matched comparator is the existing slice stack at the existing RGB/density/silhouette tolerance. Timed runs report the 24-frame GPU busy median for the full frame. Per-pass traces record the first valid sampled frame in each launch. The hardware is h3, Ryzen 9 9900X, Radeon AI Pro R9700 (RDNA 4, RADV), Linux 6.8.0-142-generic and Chrome 158.0.8127.107.
 
-The measured revision was `3b0c44ee2ad24b514eb26f47e885dd662d7035ee`, complete tree `84e7ffc9f558cabffaa442e858de88303bd1b690`. Its clean-history equivalent is `07e7f046e690b33d7061aa61c2e3838aaf5e73c2`, complete tree `d95bd176f733b16786986f2030450d7232074d92`. Both have identical `src` (`3408d650e19173fcf29254ff297df81c0f87897d`), `shaders` (`309c457d2f6eb588c2502d9611e59ef9a19bfcc2`), `bench/harness` (`bc8ef910cfa866d2a278af6d0d588773c5a6510d`) and `examples/lifecycle` (`8f134241ef0982a09fbcbf804f5b5a9a8da22457`) trees. The generic volume page, field, timing, extensions, load and runner sources, browser launcher and build sources, and the density test are also byte-identical. The browser data below retains the original measured revision.
+The measured revision, a revision that is no longer in this branch's history, had complete tree `84e7ffc9f558cabffaa442e858de88303bd1b690`. Its clean-history equivalent is `07e7f046e690b33d7061aa61c2e3838aaf5e73c2`, complete tree `d95bd176f733b16786986f2030450d7232074d92`. Both have identical `src` (`3408d650e19173fcf29254ff297df81c0f87897d`), `shaders` (`309c457d2f6eb588c2502d9611e59ef9a19bfcc2`), `bench/harness` (`bc8ef910cfa866d2a278af6d0d588773c5a6510d`) and `examples/lifecycle` (`8f134241ef0982a09fbcbf804f5b5a9a8da22457`) trees. The generic volume page, field, timing, extensions, load and runner sources, browser launcher and build sources, and the density test are also byte-identical. The browser data below retains the original measured revision.
 
 ## Sparsity before implementation
 
@@ -68,7 +68,7 @@ The experiment rejects this occupancy implementation for M11. It leaves the nati
 
 ## Raw evidence and reproduction
 
-The isolated h3 workspace is `/srv/storage/zorza-m11-bricks.Diml0m`. `results/` holds all original browser replies, PNGs, Node logs and the CPU sparsity profile. `h3.json` retains 22 checked browser launches, per-pass traces, the 24-frame windows, image hashes, preparation measurements, both dynamic-write probes and the CPU sparsity profile. The native decoded image comparisons were checked under the h3 bench lock. The study also keeps the earlier history-disabled probe in `results/history-off/`.
+The isolated h3 workspace is `<benchmark-workspace>`. `results/` holds all original browser replies, PNGs, Node logs and the CPU sparsity profile. `h3.json` retains 22 checked browser launches, per-pass traces, the 24-frame windows, image hashes, preparation measurements, both dynamic-write probes and the CPU sparsity profile. The native decoded image comparisons were checked under the h3 bench lock. The study also keeps the earlier history-disabled probe in `results/history-off/`.
 
 | File | SHA-256 |
 | --- | --- |
@@ -78,3 +78,5 @@ The isolated h3 workspace is `/srv/storage/zorza-m11-bricks.Diml0m`. `results/` 
 | `profile.mjs` | `f1cf436685f97041170e9d66f6c6a44b528fc5b09def444a983f2e9742f0e283` |
 
 For reproduction use two isolated checkouts of the clean equivalent. Apply the trial patch only to the candidate and the fixture patch to both checkouts. Use the existing volume page for the cloud and the isolated fixture for rendering and upload checks. The archived h3 scripts `run.sh`, `pair.sh` and `check.sh` take the checkout names and launch parameters used here. Every build, density test, sparsity profile, browser group and final validation ran on h3 through `flock --close ~/zorza-bench/bench.lock`. Temporary profiles, workspaces and caches were on `/srv/storage`.
+
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-m11-brick-skip/`, including `h3.json`, both patches and `profile.mjs`.

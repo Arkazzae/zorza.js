@@ -4,7 +4,7 @@
 // gl/views-gl.ts). In an editable scene an edit keeps what it records here true (view-edits.ts).
 
 import { fail } from '../core/assert.ts';
-import { checkVisibilityBits, DEFAULT_VISIBILITY } from '../scene/views.ts';
+import { checkVisibilityBits, DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
 import type { ResolvedContent } from './content-defaults.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
 

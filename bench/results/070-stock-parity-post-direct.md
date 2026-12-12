@@ -1,8 +1,8 @@
 # Stock WebGPU after direct shader initialization moved
 
-This diagnostic compares `e8dee01c07ab255c63b38f54d3497c8f56e16b9d` with `v0.6.0` at `ec9611e1ec3318190520be7695f78928c723dbff`. It covers four 960 × 540 cells at frame 180. The launches used Chrome 158.0.8127.107 on h3 with a Ryzen 9 9900X, Radeon AI Pro R9700 (RADV GFX1201) and Linux 6.8.0-142-generic. The earlier six h3 cells used `65fe0df1` with direct output disabled and fall before this change. [Earlier h3 evidence](070-stock-parity.md#h3-diagnostic)
+This diagnostic compares `f34a724a0de0aa9bd6ab9ef662669f5736cef841` with `v0.6.0` at `ec9611e1ec3318190520be7695f78928c723dbff`. It covers four 960 × 540 cells at frame 180. The launches used Chrome 158.0.8127.107 on h3 with a Ryzen 9 9900X, Radeon AI Pro R9700 (RADV GFX1201) and Linux 6.8.0-142-generic. The earlier six h3 cells used `69152428` with direct output disabled and fall before this change. [Earlier h3 evidence](070-stock-parity.md#h3-diagnostic)
 
-Commit `1cc968eb89c58256e9cc120cbb87384629618b68` moved the direct WGSL composition to a module imported during eligible scene creation. The scene first checks renderer settings, then checks every material variant before preparing direct pipelines alongside the ordinary ones. The commit also keys GI module variants by applied shader text. This diagnostic uses stock scenes with GI disabled. Four cells stress different routes.
+Commit `c7d7074ff2d003a034b953f3c76751c5e0b4147d` moved the direct WGSL composition to a module imported during eligible scene creation. The scene first checks renderer settings, then checks every material variant before preparing direct pipelines alongside the ordinary ones. The commit also keys GI module variants by applied shader text. This diagnostic uses stock scenes with GI disabled. Four cells stress different routes.
 
 | Cell | Settings under test |
 | --- | --- |
@@ -11,7 +11,7 @@ Commit `1cc968eb89c58256e9cc120cbb87384629618b68` moved the direct WGSL composit
 | `materials` | Ordinary forward rendering with varied materials and texture maps |
 | `ambient` | Ordinary forward rendering with HDR environment illumination |
 
-Both revisions use the candidate benchmark harness and the same scene inputs. The temporary startup probe counts WebGPU pipeline and shader-module creation calls immediately after engine initialization, after scene build and after frame 0. The census page repeats that instrumentation through frame 180. Calls include device setup outside the engine pipeline cache, so the engine pipeline totals are reported separately. The standard runner records engine stats after frame 0, gathers warmed engine stats after its capped windows, and reads the resource census at frame 180 in a separate page. The census estimates GPU resource storage from descriptors. [Read-only startup probe](070-stock-parity-post-direct/startup-probe.patch) · [Census source](../harness/census.ts)
+Both revisions use the candidate benchmark harness and the same scene inputs. The temporary startup probe counts WebGPU pipeline and shader-module creation calls immediately after engine initialization, after scene build and after frame 0. The census page repeats that instrumentation through frame 180. Calls include device setup outside the engine pipeline cache, so the engine pipeline totals are reported separately. The standard runner records engine stats after frame 0, gathers warmed engine stats after its capped windows, and reads the resource census at frame 180 in a separate page. The census estimates GPU resource storage from descriptors. [Census source](../harness/census.ts)
 
 ## Results
 
@@ -33,7 +33,7 @@ The encoded draw column sums direct API draws and draws in executed bundles, inc
 | `materials` | 32 / 11 | 34 / 13 | 34 / 13 | 34 / 13 | 33 / 33 |
 | `ambient` | 32 / 11 | 40 / 14 | 40 / 14 | 40 / 14 | 35 / 35 |
 
-The creation counts matched at each boundary and stopped increasing when scene build finished. The ambient fixture starts its HDR environment bake during scene build. The mixed alpha fixture kept the HDR and output passes even though the direct setting was enabled. These four WebGPU cells are a functional diagnostic at 960 × 540. The final-size R2 image and census matrix, and the M5 timing comparison, remain separate release checks. [Per-lane observations, hardware flags and pixel hashes](070-stock-parity-post-direct/h3-frame180.json)
+The creation counts matched at each boundary and stopped increasing when scene build finished. The ambient fixture starts its HDR environment bake during scene build. The mixed alpha fixture kept the HDR and output passes even though the direct setting was enabled. These four WebGPU cells are a functional diagnostic at 960 × 540. The final-size R2 image and census matrix, and the M5 timing comparison, remain separate release checks.
 
 ## Reproduction
 
@@ -50,3 +50,5 @@ for scene in instances100k:direct=1 blend:direct=1 materials ambient; do
   node bench/quality/stock-parity-070.ts --render "bench/.runs/$out/render/raw/runs.json"
 done
 ```
+
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-stock-parity-post-direct/`.

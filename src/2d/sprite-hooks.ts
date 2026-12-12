@@ -3,18 +3,24 @@ import { glslReserves } from '../gpu/hooks/glsl-reserved.ts';
 import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
 import { checkHook, sameType, type FnDecl, type StructDecl } from '../gpu/hooks/wgsl-subset.ts';
 import {
-  checkedHookFormat, type HookParam2D, type SpriteHookDef2D, type SpriteHookDesc2D, type SpriteHookParamType2D,
+  checkedHookFormat, createSpriteHookRecord, setSpriteHookParam, type HookParam2D, type SceneHooks2D, type SpriteHookDef2D,
+  type SpriteHookDesc2D, type SpriteHookParamType2D,
 } from './sprite-hook-record.ts';
 
 const NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 const RESERVED = new Set([
   'Vertex', 'camera', 'corners', 'vertex', 'fragment', 'nearest', 'SpriteHookBlock', 'spriteWords',
-  'uv', 'color', 'glow', 'fragColor', 'main', 'spriteDerivativeY',
+  'uv', 'color', 'glow', 'fragColor', 'bloomEmission', 'main', 'spriteDerivativeY',
 ]);
 const WIDTHS: Readonly<Record<SpriteHookParamType2D, number>> = { f32: 1, vec2f: 2, vec3f: 3, vec4f: 4 };
 
 function checkName(name: string): void {
   if (!NAME.test(name) || WGSL_RESERVED.has(name) || glslReserves(name)) fail(`2D sprite hook: invalid name '${name}'`);
+}
+
+/** The scene's side of the declared hooks (scene.ts): their records load with the declarations. */
+export function sceneHooks(definitions: ReadonlyMap<string, SpriteHookDef2D>): SceneHooks2D {
+  return { definitions, createRecord: createSpriteHookRecord, setParam: setSpriteHookParam };
 }
 
 export function checkSpriteHooks(descs: readonly SpriteHookDesc2D[]): ReadonlyMap<string, SpriteHookDef2D> {

@@ -57,13 +57,15 @@ Groups over 65,535 vertices split into `<mesh>/0`, `<mesh>/1`, ... sharing one q
 
 ## Loading in the browser
 
+In Vite, `public/level.bin` is deployed beside `index.html`. Resolve its URL from the game page and set Vite's `base` to your deployment path (for example `'/game/'`) or `'./'` for a relocatable build.
+
 Because the table of contents sits at byte 32, both streaming and whole-buffer loads work without HTTP `Range` requests:
 
 ```ts
 import { fetchPackStream, openPack, openPackStream } from 'zorzajs';
 
 // Streamed (resolves once header + TOC arrive):
-const pack = await fetchPackStream(new URL('./level.bin', import.meta.url).href, {
+const pack = await fetchPackStream(new URL('level.bin', document.baseURI).href, {
   onProgress: (loaded, total) => updateBar(loaded / total),
 });
 
@@ -82,7 +84,7 @@ const streamed = await openPackStream((await fetch(url)).body!);
 ```ts
 import { fetchPackStream, placeModel } from 'zorzajs';
 
-const pack = await fetchPackStream(new URL('./level.bin', import.meta.url).href);
+const pack = await fetchPackStream(new URL('level.bin', document.baseURI).href);
 const content = await pack.content(); // or pack.content(['room', 'hero'])
 if (content.warnings.length) console.warn(content.warnings);
 
@@ -156,7 +158,7 @@ function appendPack(into: Combined, from: PackContent) {
 The packer widens skinned bounds to hold every clip played alone. If IK, springs, or blended layers stretch limbs outside that box, pad `boundsMin`/`boundsMax` before `createScene`:
 
 ```ts
-const pad = (v: readonly [number, number, number], d: number): [number, number, number] => [v[0] + d, v[1] + d, v[2] + d];
+const pad = (v: ArrayLike<number>, d: number): [number, number, number] => [v[0]! + d, v[1]! + d, v[2]! + d];
 const meshes = content.meshes.map((m) =>
   m.layout !== 'skinned'
     ? m

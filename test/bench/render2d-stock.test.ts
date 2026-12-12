@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkStockRevisions, compareStock, STOCK_BASELINE_REVISION, stockLaunchOrder, type StockLaunchEvidence, type StockSample } from '../../tools/bench/stock-2d.ts';
@@ -44,10 +44,8 @@ test('stock gate confirms a CPU regression only with exact matched work and inde
   assert.equal(compareStock(runs, 9, true).status, 'work-mismatch');
 });
 
-test('paired release rows reject wrong pins and preserve standalone stock report disposition', () => {
-  assert.doesNotThrow(() => checkStockRevisions(revision, STOCK_BASELINE_REVISION));
-  assert.throws(() => checkStockRevisions('not-a-commit', STOCK_BASELINE_REVISION), /pinned/);
-  assert.throws(() => checkStockRevisions(revision, 'b'.repeat(40)), /pinned/);
+/** A complete paired surface448 report on WebGPU whose stock comparison found a regression. */
+function pairedStock() {
   const row = qualificationRows('/candidate', 'test', '/baseline').find(r => r.id === 'stock-paired-webgpu-surface448')!;
   const hash = 'b'.repeat(64);
   const pins = { revision, baselineRevision: STOCK_BASELINE_REVISION, candidateSha256: hash, tagSha256: hash, harnessSha256: hash };
@@ -69,6 +67,14 @@ test('paired release rows reject wrong pins and preserve standalone stock report
     dirty: false, harnessDirty: false, pairedBuild: pins, scenes: [cell] };
   const queuePins = { revision, baselineRevision: STOCK_BASELINE_REVISION,
     chromeVersion: 'Google Chrome 158.0.8127.36', chromeHeadless: true, chromeFlags: [] };
+  return { row, pins, cell, report, queuePins };
+}
+
+test('paired release rows reject wrong pins and preserve standalone stock report disposition', () => {
+  assert.doesNotThrow(() => checkStockRevisions(revision, STOCK_BASELINE_REVISION));
+  assert.throws(() => checkStockRevisions('not-a-commit', STOCK_BASELINE_REVISION), /pinned/);
+  assert.throws(() => checkStockRevisions(revision, 'b'.repeat(40)), /pinned/);
+  const { row, pins, cell, report, queuePins } = pairedStock();
   const accept = (data: unknown) => qualificationDisposition(row, 0, data, queuePins);
   assert.deepEqual(accept(report), { collection: 'complete', eligibility: 'eligible', verdict: 'hold' });
   assert.equal(accept({ ...report, pairedBuild: { ...pins, baselineRevision: revision } }), null);
@@ -99,6 +105,28 @@ test('paired release rows reject wrong pins and preserve standalone stock report
   }
   assert.deepEqual(qualificationDisposition({ ...row, args: ['bench/render2d/run.ts'] }, 0, report),
     { collection: 'complete', eligibility: 'eligible', verdict: 'review' });
+});
+
+test('a queue pinned to measured trees accepts a paired stock report only from the HEAD its row ran at', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'zorza-stock-head-'));
+  try {
+    const { row: planned, report, queuePins } = pairedStock();
+    const { revision: _head, ...pins } = queuePins;
+    const row = { ...planned, report: join(temp, 'stock.json') };
+    let head = 'c'.repeat(40);
+    const run = () => runQualification([row], temp, { ...pins, inputs: { engine: 'e', harness: 'h' } }, Infinity, () => head, async () => {
+      await writeFile(row.report, JSON.stringify(report));
+      return 0;
+    }, join(temp, 'lock'));
+    // The report names HEAD a, but the row ran at c.
+    await assert.rejects(run, /stopped before a complete result/);
+    head = revision;
+    await run();
+    const progress = JSON.parse(await readFile(join(temp, 'progress.json'), 'utf8'));
+    assert.deepEqual(progress.completed[row.id], { collection: 'complete', eligibility: 'eligible', verdict: 'hold',
+      files: progress.completed[row.id].files, revision });
+    assert.equal(progress.pins.revision, undefined);
+  } finally { await rm(temp, { recursive: true, force: true }); }
 });
 
 test('queue verifies stock checkout again after launching, before accepting evidence', async () => {

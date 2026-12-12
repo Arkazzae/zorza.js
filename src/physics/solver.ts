@@ -343,11 +343,6 @@ export class ContactSolver {
   }
 
   /**
-   * One Gauss–Seidel pass. useBias: soft position correction (solve stage);
-   * otherwise rigid (relax stage). accumulate: add this substep's impulses to
-   * the per-step totals reported in events.
-   */
-  /**
    * Starts a stage: a run of velocity passes during which the bodies'
    * displacement (B.delta) does not change. Call before each such run.
    */
@@ -393,6 +388,10 @@ export class ContactSolver {
     }
   }
 
+  /**
+   * One Gauss–Seidel pass. With `useBias`, applies soft position correction. With `accumulate`, adds this
+   * substep's impulses to the totals reported in events.
+   */
   solve(B: BodyStore, useBias: boolean, accumulate: boolean, reverse: boolean, active: Uint8Array | null, changed: Uint8Array | null): void {
     const d = this.data, idx = this.idx, vel = B.vel, delta = B.delta, P = this.prm;
     const blend = P[P_BLEND], tol = P[P_TOL];
@@ -675,11 +674,11 @@ export class ContactSolver {
     this.res[0] = worst;
   }
 
-  /** Constraint indices in support order (lowest supporting contacts first). */
   /** Per body: set when a biased pass pushed one of its contacts out (owned by the world). */
   pushMark: Uint8Array = new Uint8Array(0);
   /** Body masses (0 for static), owned by the world. */
   massOf: Float64Array = new Float64Array(0);
+  /** Constraint indices in support order (lowest supporting contacts first). */
   shockOrder = new Int32Array(0);
   /** Per constraint: 1 when body A supports body B, −1 when B supports A, 0 when not a support. */
   shockDir = new Int8Array(0);

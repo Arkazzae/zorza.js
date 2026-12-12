@@ -2,7 +2,7 @@
 // with premultiplyAlpha / colorSpaceConversion 'none' so values arrive
 // untouched. One texture goes through the encoded-bytes path (PNG + mime).
 
-import type { TextureDesc, TextureUsage } from '../../src/render/content-types.ts';
+import type { TextureDesc, TextureUsage } from '../../src/scene-contract/content-types.ts';
 
 const DECODE: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
 

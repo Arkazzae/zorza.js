@@ -49,16 +49,18 @@ If you're porting a horizon hex color from `WebGLRenderer`, invert the display c
 ```ts
 import { sceneColorForDisplay } from 'zorzajs';
 
+const exposure = 1;
 const hex = 0xa0b8d0;
 const srgb = [(hex >> 16 & 255) / 255, (hex >> 8 & 255) / 255, (hex & 255) / 255];
 const fogColor = sceneColorForDisplay(
   new Float64Array(3),
   srgb,
   engine.post.toneMapper,
-  scene.exposure,
+  exposure,
 );
 
 const scene = await engine.createScene(content, { fog: { color: fogColor, density: 0.01 } });
+scene.exposure = exposure;
 scene.clearColor.set(fogColor);
 ```
 

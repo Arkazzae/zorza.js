@@ -6,7 +6,7 @@
 // file= there is nothing to load and the scene is the lit ground alone.
 
 import { fetchPackStream, placeModel, type TextureCompression } from '../../src/asset/pack-reader.ts';
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { builder, finish, plane } from './mesh-gen.ts';
 import { bitmapTexture, checker } from './texture-gen.ts';

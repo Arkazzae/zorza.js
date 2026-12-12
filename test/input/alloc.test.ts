@@ -17,7 +17,7 @@ import {
   createLook, createPickList, createTouchControls, pick, rayFromPointer, type Input,
 } from '../../src/input/index.ts';
 import { push } from '../../src/input/queue.ts';
-import { createCamera, lookAt, updateCamera } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import { FakeGamepad, rig } from './fake-dom.ts';
 
 setFlagsFromString('--expose-gc');

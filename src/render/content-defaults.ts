@@ -1,5 +1,5 @@
 import { fail } from '../core/assert.ts';
-import type { ColorSpace, MaterialDesc, SceneContent, StaticInstanceDesc, TextureDesc } from './content-types.ts';
+import type { ColorSpace, MaterialDesc, SceneContent, StaticInstanceDesc, TextureDesc } from '../scene-contract/content-types.ts';
 
 type MaterialDefaults = 'name' | 'baseColorFactor' | 'emissiveFactor' | 'roughnessFactor' | 'metallicFactor'
   | 'normalScale' | 'occlusionStrength' | 'alphaMode' | 'alphaCutoff' | 'doubleSided';

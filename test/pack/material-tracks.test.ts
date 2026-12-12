@@ -14,7 +14,7 @@ import { affineOfTransform } from '../../src/asset/texture-transform.ts';
 import { createMaterialTracks, sampleMaterialTracks, type TextureTransformSink } from '../../src/anim/material-tracks.ts';
 import { createClip } from '../../src/anim/clip.ts';
 import { createSkeleton } from '../../src/anim/skeleton.ts';
-import type { TextureSlot } from '../../src/render/content-types.ts';
+import type { TextureSlot } from '../../src/scene-contract/content-types.ts';
 import { buildMaterialTables, FEATURE_DISPERSION, setTextureTransform, type MaterialSet } from '../../src/render/materials.ts';
 import { MATERIAL_FLOATS, MG_DISPERSION, MG_THICKNESS_LINEAR, MG_TRANSMISSION_OFFSET, MS_FACTOR, REGION_GLASS, REGION_GLASS_PLACEMENT, REGION_SPECULAR } from '../../src/render/material-layout.ts';
 import { buildPack } from '../../tools/pack/build.ts';

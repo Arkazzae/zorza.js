@@ -249,7 +249,7 @@ function guardOutDir(root: string, outDir: string, name: string): void {
 function emitDeclarations(root: string, outDir: string, entries: readonly string[]): void {
   const config = ts.parseJsonConfigFileContent({
     extends: join(ENGINE_ROOT, 'tsconfig.json'),
-    compilerOptions: { noEmit: false, noEmitOnError: true, declaration: true, emitDeclarationOnly: true, rootDir: root, outDir: join(outDir, DIST), newLine: 'lf' },
+    compilerOptions: { noEmit: false, noEmitOnError: true, declaration: true, emitDeclarationOnly: true, stripInternal: true, rootDir: root, outDir: join(outDir, DIST), newLine: 'lf' },
     files: entries,
     include: [],
   }, ts.sys, root);
@@ -296,7 +296,7 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
       // comments (tools/production.ts).
       const text = await readFile(join(root, source), 'utf8');
       const library = source.startsWith('src/') || source.startsWith('shaders/');
-      const js = rewriteSpecifiers(stripFile(library ? productionModule(text, source, index) : text, source));
+      const js = rewriteSpecifiers(stripFile(library ? productionModule(text, source, index, repo.version) : text, source));
       const target = join(outDir, jsPathOf(source));
       await mkdir(dirname(target), { recursive: true });
       await writeFile(target, js, { mode: isBin ? 0o755 : 0o644 });

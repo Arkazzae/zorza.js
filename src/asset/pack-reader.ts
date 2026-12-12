@@ -54,7 +54,7 @@ import type {
   TextureDesc,
   TextureUsage,
   VertexAttributeDesc,
-} from '../render/content-types.ts';
+} from '../scene-contract/content-types.ts';
 
 export { PackError } from './pack-format.ts';
 
@@ -616,6 +616,7 @@ function f32View(bytes: Uint8Array, byteOffset: number, count: number): Float32A
   return new Float32Array(bytes.buffer, bytes.byteOffset + byteOffset, count);
 }
 
+/** @experimental */
 export interface PackedVolumeDensity {
   readonly size: { width: number; height: number; depth: number };
   readonly density: Uint8Array;
@@ -676,7 +677,10 @@ export class Pack {
     return i;
   }
 
-  /** Load a named grid as the size and R8 bytes accepted by SceneOptions.volumes. */
+  /**
+   * Load a named grid as the size and R8 bytes accepted by SceneOptions.volumes.
+   * @experimental Volumetric media are unqualified in 0.7.0.
+   */
   async volume(name: string): Promise<PackedVolumeDensity> {
     const v = this.toc.volumes?.find((entry) => entry.name === name);
     if (v === undefined) throw new PackError(`pack: no volume '${name}'`);
@@ -1314,3 +1318,4 @@ export function placeModel(
     .filter((i) => content.meshes[i].layout === 'static')
     .map((mesh) => ({ mesh, position, rotation, scale }));
 }
+export type { PackHeader, PackToc, ReducedClipFields, TocModelNode, TocTexture, TocTextureVariant } from './pack-format.ts';

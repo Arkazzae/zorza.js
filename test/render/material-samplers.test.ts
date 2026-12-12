@@ -8,7 +8,7 @@ import forwardWgsl, { forwardPlacedWgsl } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { MATERIAL_GROUP, bindingsWgsl, layoutEntries } from '../../src/render/bindings.ts';
-import type { MaterialDesc, MaterialSampler, MeshDesc, SceneContent } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MaterialSampler, MeshDesc, SceneContent } from '../../src/scene-contract/content-types.ts';
 import {
   CLAMP_SAMPLER_KEY, DEFAULT_SAMPLER_KEY, UVX_SHIFT, buildMaterialTables, materialSamplerState, materialTextures, samplerKey, type SamplerState,
 } from '../../src/render/materials.ts';

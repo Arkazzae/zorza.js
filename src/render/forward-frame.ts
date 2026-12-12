@@ -1,12 +1,11 @@
 // A scene's frame set: what its forward pass can never take, known when the scene is built. The forward fragment
 // shader branches on frame-uniform values (frame.clusterDims.w, light.info.z, the lightmap flag, frame.post.w) so one
-// text serves every scene, but the GPU compiler allocates registers for every branch it keeps: on an RDNA 4 GPU the
-// untaken shadow lookups alone cost 12 of 72 VGPRs, so 4 fewer waves per SIMD. A scene that can never take a branch
-// draws with pipelines whose text states so (a constant condition), which the compiler then drops. The text keeps its
+// text serves every scene. Branches retained by the GPU compiler increase register pressure. If a scene cannot
+// take a branch, a constant condition lets its pipeline compiler drop it. The text keeps its
 // names, anchors and composition (hooks.ts, rung-2 definitions, clear coat edits): only the conditions change, after
-// every other edit, so frame set 0, the engine's text, is the text of before.
+// every other edit. Frame set 0 uses the standard shader text.
 
-import { fail } from '../core/assert.ts';
+import { editText } from '../../shaders/edit-text.ts';
 
 /** The scene has no cluster grid (cluster-lights.ts: lightCulling 'flat', or 'auto' under CLUSTER_THRESHOLD lights). */
 export const FRAME_NO_CLUSTERS = 1;
@@ -78,10 +77,7 @@ export function frameSpecializedWgsl(text: string, frame: number, name: string):
   if (frame === 0) return text;
   for (const [bit, written, constant, min, max] of CONDITIONS) {
     if ((frame & bit) === 0) continue;
-    const parts = text.split(written);
-    const n = parts.length - 1;
-    if (n < min || n > max) fail(`${name}: frame set ${frame} expects ${min === max ? min : `${min}–${max}`} of ${JSON.stringify(written)}, the text has ${n}`);
-    text = parts.join(constant);
+    text = editText(text, [[written, constant, [min, max]]], `${name}: frame set ${frame}`);
   }
   return text;
 }

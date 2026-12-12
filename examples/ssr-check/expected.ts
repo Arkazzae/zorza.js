@@ -1,12 +1,12 @@
 // Where screen-space reflections should land in the SSR check's scenes (examples/ssr-check), from the CPU twin of the
-// trace (src/render/ssr-math.ts). The scenes are made of floor patches on the plane y = 0 and axis-aligned boxes, so
+// trace (examples/support/ssr/ssr-math.ts). The scenes are made of floor patches on the plane y = 0 and axis-aligned boxes, so
 // each pixel's surface is found by casting a ray through the pixel's centre, exactly, instead of reading the GPU's
 // buffers: depth (reverse-Z, through the camera's projection), the view-space normal, the roughness and whether the
 // surface takes a reflection. The boxes that are markers carry colour 1 in the opaque capture and everything else 0,
 // so the twin's trace and composite give, per pixel, the confidence with which a marker is seen in the reflection.
 // test/render/temporal-measures.test.ts checks the cast and the mirror on a known setup.
 
-import { encodeOctahedral, ssrComposite, ssrTrace, type SsrFrame, type SsrParams } from '../../src/render/ssr-math.ts';
+import { encodeOctahedral, ssrComposite, ssrTrace, type SsrFrame, type SsrParams } from '../support/ssr/ssr-math.ts';
 import { invert4 } from '../shared/temporal-measures.ts';
 
 /** A rectangle of floor on y = 0, from (x0, z0) to (x1, z1). */

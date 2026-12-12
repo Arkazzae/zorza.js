@@ -1,8 +1,9 @@
 import { fail } from '../core/assert.ts';
 import * as mat4 from '../core/math/mat4.ts';
-import type { Camera } from '../scene/camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 import type { VolumeDensityRegion, VolumeGridSize } from './volume-density.ts';
 
+/** @experimental */
 export interface VolumeMedium {
   /** Linear RGB scattering albedo in [0, 1]. */
   scattering: ArrayLike<number>;
@@ -14,6 +15,7 @@ export interface VolumeMedium {
   emission?: ArrayLike<number>;
 }
 
+/** @experimental */
 export interface VolumePose {
   position: ArrayLike<number>;
   /** Positive half-width, half-height and half-depth in metres. */
@@ -22,6 +24,7 @@ export interface VolumePose {
   rotation?: ArrayLike<number>;
 }
 
+/** @experimental Volumetric media are unqualified in 0.7.0. */
 export interface VolumeDesc extends VolumePose {
   size: VolumeGridSize;
   medium: VolumeMedium;
@@ -35,6 +38,7 @@ export interface VolumeDesc extends VolumePose {
   glass?: boolean;
 }
 
+/** @experimental */
 export interface VolumeDetail {
   readonly size: VolumeGridSize;
   readonly density: Uint8Array;
@@ -54,6 +58,7 @@ export interface VolumeStorage {
   uploadBytes: number;
 }
 
+/** @experimental */
 export interface VolumeCapabilities {
   /** The composite and low-resolution targets can represent HDR radiance. */
   readonly hdr: boolean;
@@ -69,8 +74,8 @@ export interface VolumeCapabilities {
 
 const ZERO = [0, 0, 0];
 
-function check3(a: ArrayLike<number>, lo: number, hi: number, strictLo = false): boolean {
-  if (a.length !== 3) return false;
+function check3(a: ArrayLike<number> | undefined, lo: number, hi: number, strictLo = false): boolean {
+  if (a?.length !== 3) return false;
   for (let i = 0; i < 3; i++) {
     if (!(Number.isFinite(Math.fround(a[i])) && a[i] <= hi && (strictLo ? Math.fround(a[i]) > lo : a[i] >= lo))) return false;
   }
@@ -91,11 +96,15 @@ export class VolumeField<Texture extends DensityWriter> {
   readonly worldToBox = mat4.create();
   /** Two vec4s: scattering | extinction, emission | anisotropy. */
   readonly medium = new Float32Array(8);
+  /** Grid texels per box unit on each axis over the texels along the grid's diagonal (writeVolumeParameters). */
+  readonly chord = new Float32Array(3);
   readonly #rotation = new Float64Array(4);
 
   constructor(desc: VolumeDesc, density: Texture, detail: Texture | null = null) {
     this.density = density;
     this.detail = detail;
+    const { width, height, depth } = desc.size, diagonal = Math.hypot(width, height, depth);
+    this.chord[0] = width * 0.5 / diagonal; this.chord[1] = height * 0.5 / diagonal; this.chord[2] = depth * 0.5 / diagonal;
     this.detailSettings = desc.detail ?? null;
     this.receiveShadows = desc.receiveShadows === true;
     this.localLights = desc.localLights === true;
@@ -129,6 +138,7 @@ export class VolumeField<Texture extends DensityWriter> {
   }
 
   setMedium(value: VolumeMedium): void {
+    if (value == null) fail('volume medium is required');
     const { scattering, extinction, anisotropy = 0, emission = ZERO } = value;
     if (!(check3(scattering, 0, 1) && check3(emission, 0, Infinity) && extinction >= 0
       && Number.isFinite(Math.fround(extinction)) && Math.abs(Math.fround(anisotropy)) < 1)) {

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
-import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { MESH_FLOATS } from '../../src/render/meshes.ts';
 import { liveSlot } from '../../src/render/dynamic-draws.ts';
 import { INSTANCE_FLOATS, I_POS_SCALE, I_TINT } from '../../src/render/instance-layout.ts';
@@ -373,12 +373,13 @@ test('webgpu: a replaced mesh keeps its index and rows; live instances take its 
   }
 });
 
-test('webgpu: an edit that empties a page and opens one again at its slot draws from the new page', async () => {
+test('webgpu: an edit that releases the only mesh on a page and adds another keeps the page, the old bytes freed at the publish point', async () => {
   const fake = installFakeWebGpu();
   try {
     const engine = await createEngine(fake.canvas, { tier: 'high' });
     const camera = engine.createCamera();
     const scene = await engine.createScene(content(), { editable: true });
+    const gpu = scene.internal;
     let t = 0;
     const publish = async (stage: (e: ReturnType<typeof scene.edit>) => void) => {
       const edit = scene.edit();
@@ -390,9 +391,20 @@ test('webgpu: an edit that empties a page and opens one again at its slot draws 
     };
     let a = -1, b = -1;
     await publish((e) => { a = e.addMeshes([tri('a')]); });
-    // The only mesh on page 1 released and another added in one edit: page 1 goes and a new page 1 comes.
+    const page = gpu.edits!.vertexPages[2], at = gpu.edits!.meshRanges[a]!;
+    // The only mesh on page 1 released and another added in one edit: the frames before the publish point still draw
+    // the released mesh's bytes, so the added one goes beside them, and page 1 stays.
     await publish((e) => { e.release({ meshes: [a] }); b = e.addMeshes([tri('b')]); });
+    const placed = gpu.edits!.meshRanges[b]!;
+    assert.equal(placed.vertex.page, 1);
+    assert.ok(placed.vertex.offset >= at.vertex.offset + at.vertex.size, 'past the released mesh\'s bytes');
+    assert.equal(gpu.edits!.vertexPages[2], page);
+    // Freed now: the next mesh takes the released one's range.
+    let c = -1;
+    await publish((e) => { c = e.addMeshes([tri('c')]); });
+    assert.deepEqual(gpu.edits!.meshRanges[c]!.vertex, at.vertex);
     scene.spawn(b);
+    scene.spawn(c);
     engine.frame(scene, camera, t += 16);
     engine.destroy();
     assert.deepEqual(fake.misuse, []);

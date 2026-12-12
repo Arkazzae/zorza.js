@@ -1,12 +1,16 @@
 import { fail } from '../core/assert.ts';
 
+/** @experimental */
 export interface VolumeGridSize {
   readonly width: number;
   readonly height: number;
   readonly depth: number;
 }
 
-/** A region of an R8 density grid. Offsets and strides in the source are bytes. */
+/**
+ * A region of an R8 density grid. Offsets and strides in the source are bytes.
+ * @experimental
+ */
 export interface VolumeDensityRegion extends VolumeGridSize {
   readonly x: number;
   readonly y: number;

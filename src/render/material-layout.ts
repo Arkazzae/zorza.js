@@ -17,13 +17,14 @@
 //   region 3  KHR_materials_specular (MaterialDesc.specular; the specular block below)
 //   regions 4 and 5  the glass factors and the two glass texture placements
 //   region 6  the base colour's placement of a material whose base colour is animated (MaterialDesc.animatedUv;
-//             the base placement block below; ARCHITECTURE §8, Material animation)
+//             the base placement block below; docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23)
 //   region 7  the slots of a material that reads the secondary UV set
 //   region 8  a hooked material's hook parameters (MaterialDesc.hookParams; hooks.ts HookParam: 12 floats,
 //             packed in the hook's declaration order), allocated when a material's hook declares any, and read in
 //             the vertex stage too, through the group 1 layout of such materials (materials.ts GROUP_HOOK)
 //   region 9  KHR_materials_clearcoat (MaterialDesc.clearcoat; the coat block below)
 
+import { EngineError } from '../core/assert.ts';
 import { defineStruct, f32Index } from './struct-layout.ts';
 
 export const MaterialStruct = defineStruct('MaterialParams', [
@@ -145,5 +146,5 @@ export function materialFloatsWgsl(v: string, at: number, count: 1 | 2 | 4): str
     if (count === 2 && (local === 0 || local === 2)) return `${v}.${name}.${local === 0 ? 'xy' : 'zw'}`;
     if (count === 1) return `${v}.${name}.${'xyzw'[local]}`;
   }
-  throw new Error(`MaterialParams: no ${count} floats at index ${at}`);
+  throw new EngineError(`MaterialParams: no ${count} floats at index ${at}`);
 }

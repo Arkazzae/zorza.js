@@ -4,8 +4,8 @@ import type { Scene } from './engine.ts';
 import { fail } from './core/assert.ts';
 import { readTransformRotation, type InstanceTransform } from './scene/instance-transform.ts';
 import type { RenderScene } from './render/renderer.ts';
-import { arenaMesh, materialSlot, type RenderBackend, type SceneCore } from './render/backend.ts';
-import { ALL_VISIBILITY } from './scene/views.ts';
+import { arenaMesh, checkLightCulling, materialSlot, type RenderBackend, type SceneCore } from './render/backend.ts';
+import { ALL_VISIBILITY } from './scene-contract/views.ts';
 import { freeJoints, markJoints } from './render/joints.ts';
 import type { ParticleSystemCore } from './fx/particle-system.ts';
 import {
@@ -28,6 +28,8 @@ import { hookTools } from './render/hook-tools.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
 import type { VolumeDensityRegion } from './render/volume-density.ts';
 
+export { decodeTextures } from './render/texture-decode.ts';
+
 /** What a live scene's methods reach; destroy() sets it to null, so a destroyed Scene object holds none of it. */
 interface SceneState {
   readonly renderer: RenderBackend;
@@ -49,6 +51,17 @@ let noAnchors: Anchors | null = null;
 
 function destroyedScene(what: string): never {
   return fail(`${what}: the scene was destroyed`);
+}
+
+function finiteFloat(value: number): boolean {
+  return typeof value === 'number' && Number.isFinite(Math.fround(value));
+}
+
+// The midpoint from the largest finite float32 to 2**128 rounds to infinity.
+const F32_OVERFLOW = 2 ** 128 - 2 ** 103;
+
+function checkFloats(what: string, a: number, b: number, c: number, d: number): void {
+  if (!finiteFloat(a) || !finiteFloat(b) || !finiteFloat(c) || !finiteFloat(d)) fail(`${what}: expected finite float32 values`);
 }
 
 function writeNamedTransform(st: SceneState, slot: number, transform: InstanceTransform, rotation: ArrayLike<number> | undefined): void {
@@ -83,14 +96,15 @@ export function wrapScene(
   let lightCulling: LightCulling = internal.clusters.mode;
   let linePicker: LinePicker | null = null;
   function volumeAt(index: number) {
-    const volumes = (st ?? destroyedScene('volume')).internal.volumes;
+    if (st === null) return;
+    const volumes = st.internal.volumes;
     const field = volumes?.fields[index];
     if (field === undefined || volumes === undefined) fail('volume index was not declared by this scene');
     return field;
   }
   function writeVolume(index: number, density: Uint8Array, region?: VolumeDensityRegion): void {
     const field = volumeAt(index);
-    st!.internal.volumes!.uploadBytes += field.density.write(density, region);
+    if (field !== undefined) st!.internal.volumes!.uploadBytes += field.density.write(density, region);
   }
   const scene: Scene = {
     get destroyed() { return st === null; },
@@ -122,8 +136,8 @@ export function wrapScene(
     },
     writeVolume,
     writeVolumeRegion: writeVolume,
-    setVolumePose(index, pose) { volumeAt(index).setPose(pose); },
-    setVolumeMedium(index, medium) { volumeAt(index).setMedium(medium); },
+    setVolumePose(index, pose) { volumeAt(index)?.setPose(pose); },
+    setVolumeMedium(index, medium) { volumeAt(index)?.setMedium(medium); },
     ambient: internal.ambient,
     particles: fx !== null ? fx.api : null,
     get instancesAlive() { return st !== null ? st.dyn.alive - st.dyn.reserved : 0; },
@@ -173,6 +187,8 @@ export function wrapScene(
       if (slot < 0) return;
       const t = dyn.transforms, o = slot * 8;
       if (typeof transform === 'number') {
+        checkFloats('setTransform', transform, py, pz, scale);
+        checkFloats('setTransform', qx, qy, qz, qw);
         t[o] = transform; t[o + 1] = py; t[o + 2] = pz;
         t[o + 4] = qx; t[o + 5] = qy; t[o + 6] = qz; t[o + 7] = qw;
         if (dyn.st === null) t[o + 3] = scale;
@@ -187,6 +203,11 @@ export function wrapScene(
       if (st === null) return;
       const dyn = st.dyn, slot = liveSlot(dyn, h);
       if (slot < 0) return;
+      // Validate before writing any lane. The hot setter's doubles stay in this call.
+      if (typeof px !== 'number' || typeof py !== 'number' || typeof pz !== 'number'
+        || !(px > -F32_OVERFLOW && px < F32_OVERFLOW && py > -F32_OVERFLOW && py < F32_OVERFLOW && pz > -F32_OVERFLOW && pz < F32_OVERFLOW)) {
+        fail('setPosition: expected finite float32 values');
+      }
       const t = dyn.transforms, o = slot * 8;
       t[o] = px; t[o + 1] = py; t[o + 2] = pz;
       markDirty(dyn, slot);
@@ -221,16 +242,21 @@ export function wrapScene(
     setScale(h, sx, sy, sz) {
       if (st === null) return;
       const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicScale(st.dyn, slot, sx, sy, sz, st.internal.arena.names);
+      if (slot < 0) return;
+      checkFloats('setScale', sx, sy, sz, 0);
+      setDynamicScale(st.dyn, slot, sx, sy, sz, st.internal.arena.names);
     },
     setTransformAxes(h, px, py, pz, qx, qy, qz, qw, sx, sy, sz) {
       if (st === null) return;
       const dyn = st.dyn, slot = liveSlot(dyn, h);
       if (slot < 0) return;
+      checkFloats('setTransformAxes', px, py, pz, 0);
+      checkFloats('setTransformAxes', qx, qy, qz, qw);
+      checkFloats('setTransformAxes', sx, sy, sz, 0);
+      setDynamicScale(dyn, slot, sx, sy, sz, st.internal.arena.names);
       const t = dyn.transforms, o = slot * 8;
       t[o] = px; t[o + 1] = py; t[o + 2] = pz;
       t[o + 4] = qx; t[o + 5] = qy; t[o + 6] = qz; t[o + 7] = qw;
-      setDynamicScale(dyn, slot, sx, sy, sz, st.internal.arena.names);
     },
     markStretched(first, count) {
       if (st !== null) markStretchedRange(st.dyn, first, count);
@@ -238,7 +264,9 @@ export function wrapScene(
     setTint(h, r, g, b, a) {
       if (st === null) return;
       const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicTint(st.dyn, slot, r, g, b, a);
+      if (slot < 0) return;
+      checkFloats('setTint', r, g, b, a);
+      setDynamicTint(st.dyn, slot, r, g, b, a);
     },
     setField(h, name, x, y, z, w) {
       if (st === null) return;
@@ -248,12 +276,16 @@ export function wrapScene(
     setUser(h, a, b, c) {
       if (st === null) return;
       const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicUser(st.dyn, slot, a, b, c);
+      if (slot < 0) return;
+      checkFloats('setUser', a, b, c, 0);
+      setDynamicUser(st.dyn, slot, a, b, c);
     },
     setUvTransform(h, su, sv, ou, ov) {
       if (st === null) return;
       const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicUvTransform(st.dyn, st.internal.arena, st.internal.materials, slot, su, sv, ou, ov);
+      if (slot < 0) return;
+      checkFloats('setUvTransform', su, sv, ou, ov);
+      setDynamicUvTransform(st.dyn, st.internal.arena, st.internal.materials, slot, su, sv, ou, ov);
     },
     setTextureTransform(material, slot, ou, ov, rotation, su, sv) {
       if (st !== null) setTextureTransform(st.internal.materials, liveMaterial(st.internal, material, 'setTextureTransform'), slot, ou, ov, rotation, su, sv);
@@ -297,7 +329,11 @@ export function wrapScene(
       if (st !== null) setLightDirection(st.internal.lights, light, x, y, z);
     },
     get lightCulling() { return st !== null ? st.internal.clusters.mode : lightCulling; },
-    set lightCulling(mode: LightCulling) { if (st !== null) st.internal.clusters.mode = mode; },
+    set lightCulling(mode: LightCulling) {
+      if (st === null) return;
+      checkLightCulling(mode);
+      st.internal.clusters.mode = mode;
+    },
     allocateJoints(count) {
       const s = st ?? destroyedScene('allocateJoints');
       return s.renderer.allocateJoints(s.internal, count);

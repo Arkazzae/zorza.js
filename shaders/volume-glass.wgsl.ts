@@ -1,5 +1,5 @@
 import { VOLUME_FADE_GROUP, bindingsWgsl } from '../src/render/bindings.ts';
-import { editText } from './forward.wgsl.ts';
+import { editText } from './edit-text.ts';
 
 export const VOLUME_TRANSPORT_WGSL: string = /* wgsl */ `
 override VOLUME_DIVISOR: f32 = 2.0;
@@ -56,7 +56,7 @@ export function volumeFadeWgsl(text: string, fog: boolean, additive: boolean): s
 
 export function volumeParticleWgsl(text: string): string {
   const end = 'if (FOG && !DISPLAY_COLOR) { c = applyFog(c, in.clip); }\n  return c;';
-  return editText(text, [[end, `${end.replace('return c;', 'return volumeFade(c, in.clip);')}`, 2]], 'particle volume fade')
+  return editText(text, [[end, `${editText(end, [['return c;', 'return volumeFade(c, in.clip);', 1]], 'particle volume return')}`, 2]], 'particle volume fade')
     + particleVolumeTransport();
 }
 

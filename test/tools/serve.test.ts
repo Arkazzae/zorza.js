@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rangeFor } from '../../tools/serve.ts';
+import { fileURLToPath } from 'node:url';
+import { rangeFor, startServer } from '../../tools/serve.ts';
 
 const WHOLE = { whole: true }, NONE = { unsatisfiable: true };
 
@@ -53,4 +54,21 @@ test('rangeFor takes time linear in the header', () => {
   assert.deepEqual(rangeFor(shapes[0](1000), 1000), WHOLE);
   assert.deepEqual(rangeFor(shapes[1](1000), 1000), WHOLE);
   assert.deepEqual(rangeFor(shapes[2](1000), 1000), { first: 1, last: 999 });
+});
+
+test('only opt-in plain local responses isolate the browser clock', async () => {
+  const root = fileURLToPath(new URL('../..', import.meta.url));
+  for (const isolatedClock of [false, true]) {
+    const server = await startServer({ root, mode: 'plain', port: 0, isolatedClock });
+    try {
+      const response = await fetch(server.pageUrl('package.json'));
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cross-origin-opener-policy'), isolatedClock ? 'same-origin' : null);
+      assert.equal(response.headers.get('cross-origin-embedder-policy'), isolatedClock ? 'require-corp' : null);
+      await response.text();
+    } finally { await server.close(); }
+  }
+  for (const mode of ['opaque', 'origin'] as const) {
+    await assert.rejects(startServer({ root, mode, isolatedClock: true }), /requires plain mode/);
+  }
 });

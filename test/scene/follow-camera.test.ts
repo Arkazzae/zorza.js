@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createCamera, updateCamera } from '../../src/scene/camera.ts';
+import { createCamera, updateCamera } from '../../src/scene-contract/camera.ts';
 import { createFollowCamera, resetFollowCamera, updateFollowCamera, type ObstructionQuery } from '../../src/scene/follow-camera.ts';
 import { World, boxShape, cameraObstruction, heightfield, triangleMesh } from '../../src/physics/index.ts';
 

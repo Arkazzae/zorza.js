@@ -19,6 +19,10 @@ test('sprite hooks use the portable shader subset and validate entry points at r
   assert.throws(() => checkSpriteHooks([{ name: 'plain', wgsl: body, params: {
     a: 'vec3f', b: 'vec3f', c: 'vec3f', d: 'vec3f', e: 'vec3f',
   } }]), /64-byte block/);
+  // The SDR bloom path's second output in every WebGL 2 sprite program.
+  assert.throws(() => checkSpriteHooks([{ name: 'plain', wgsl: body, textures: { bloomEmission: 'r8' } }]), /reserved texture name 'bloomEmission'/);
+  assert.throws(() => checkSpriteHooks([{ name: 'plain', wgsl: `fn bloomEmission() -> f32 { return 1.0; }\n${body}` }]),
+    /reserved declaration 'bloomEmission'/);
 });
 
 test('sprite hook bindings hold the declared texture formats and pack uniforms within vec4 words', () => {

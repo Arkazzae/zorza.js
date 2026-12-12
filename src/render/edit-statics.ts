@@ -10,14 +10,14 @@
 // shadow system when a cell is new, frees what the chunk had before, and marks every shadow view's static depth for
 // redrawing. Untouched chunks keep their bundles and buffers.
 
-import { DEFAULT_VISIBILITY } from '../scene/views.ts';
+import { DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
 import type { EditSlicer } from './edit-slice.ts';
 import { fail } from '../core/assert.ts';
 import { release, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
-import type { EditPlan } from '../scene/edit-plan.ts';
-import { freeRange, type ArenaRange } from './arena-pages.ts';
+import type { EditPlan } from '../scene-contract/edit-plan.ts';
+import type { ArenaRange } from './arena-pages.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
-import type { MeshDesc } from './content-types.ts';
+import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { prepareBundleBatches } from './forward-pass.ts';
 import { FEATURE_GLASS, FEATURE_VOLUME_FADE, type MaterialSet } from './materials.ts';
 import { hookMeshProblem } from './hook-streams.ts';
@@ -99,10 +99,10 @@ export async function prepareStatics(
     // A chunk is a unit of work: past the slice's budget the task yields first, so a frame can run (edit-slice.ts).
     const due = slicer?.next();
     if (due !== undefined) await due;
-    // The merged meshes this chunk had from an earlier edit: given back.
+    // The merged meshes this chunk had from an earlier edit: given back at the publish point. The chunk draws them in
+    // every frame until then, frames this prepare's slices let run among them, so no write of this edit may land there.
     for (const old of st.chunkMerged[c] ?? []) {
-      if (freeRange(meshes.vertexPools[old.layout], old.vertex)) meshes.emptied.push({ vertex: true, slot: old.vertex.page * 2 + old.layout });
-      if (freeRange(meshes.indexPools[old.format], old.index)) meshes.emptied.push({ vertex: false, slot: old.index.page * 2 + old.format });
+      meshes.held.push({ vertex: true, pool: old.layout, range: old.vertex }, { vertex: false, pool: old.format, range: old.index });
     }
     const { statics, plan: alone } = planChunk(chunks, c, content, st.chunkSize, st.merge, mergeable, noCast);
     if (statics.length === 0) { recorded.push({ chunk: c, world: null, objects: [], merged: [] }); continue; }
@@ -158,12 +158,14 @@ function uploadLate(r: Renderer, scene: RenderScene, meshes: PreparedMeshes, mem
   // Its rows, as an arena of the one mesh would have them, moved to its ranges.
   const t = buildMeshArena([m], scene.materials.count).tables;
   moveMeshRows(t, 0, m, at);
-  const g = { ...arena.geometry } as Mutable<GeometryTable>;
-  for (const key of ['firstIndex', 'baseVertex', 'vertexSlot', 'indexSlot'] as const) {
-    const copy = (g[key] as Typed).slice() as Typed;
-    for (let s = 0; s < subs; s++) copy[first + s] = (t.geometry[key] as Typed)[s];
-    (g as unknown as Record<string, Typed>)[key] = copy;
-  }
+  const g: Mutable<GeometryTable> = { ...arena.geometry };
+  const columns = ['firstIndex', 'baseVertex', 'vertexSlot', 'indexSlot'] as const satisfies readonly (keyof GeometryTable)[];
+  const moveColumn = <K extends typeof columns[number]>(key: K): void => {
+    const copy = g[key].slice() as GeometryTable[K];
+    for (let s = 0; s < subs; s++) copy[first + s] = t.geometry[key][s];
+    g[key] = copy;
+  };
+  for (const key of columns) moveColumn(key);
   const uploaded = arena.uploaded.slice(), firstVertex = arena.firstVertex.slice();
   uploaded[a] = 1;
   firstVertex[a] = t.firstVertex[0];

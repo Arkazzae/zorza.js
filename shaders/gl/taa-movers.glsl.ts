@@ -16,12 +16,10 @@
 import { CLIP_GLSL, GLSL_HEADER, VECTOR_GLSL } from './common.glsl.ts';
 import { FETCH_DECLARATIONS_GLSL, FETCH_GLSL } from './forward.glsl.ts';
 import { MORPH_DECLARATIONS_GLSL, MORPH_POSITION_GLSL } from './morph.glsl.ts';
-import { TAA_INVALID_VELOCITY } from '../../src/render/taa-math.ts';
+import { TAA_INVALID_VELOCITY, TAA_MOVERS_VIEW } from '../../src/render/taa-math.ts';
+import { glslBlock } from '../../src/render/struct-layout.ts';
 
 const float = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
-
-/** Floats of the MoversView block: jittered, current and previous view-projection, rect, counts, more counts, hook. */
-export const TAA_MOVERS_FLOATS = 16 * 3 + 4 * 4;
 
 /**
  * The units of the previous tables: the forward's vertex tables use 0–3, the material table 4 (a vertex hook's
@@ -36,23 +34,15 @@ export const TAA_MOVERS_HOOK_ANCHOR: string = '  // The vertex hook, after skinn
 /** A movers program's kind (taa-frame.ts MOVER_*): bit 0 skinned, bit 1 stretched (per-axis scale), bit 2 morph targets. */
 export const MOVER_SKINNED = 1, MOVER_STRETCH = 2, MOVER_MORPH = 4;
 
-const VIEW_BLOCK = `layout(std140) uniform MoversView {
-  mat4 jittered;
-  mat4 current;
-  mat4 previous;
-  vec4 rect;    // render rectangle width, height
-  vec4 counts;  // texels of the previous transforms and joints copies; the stretch region's first texel now and in the copy
-  vec4 blocks;  // texels of the previous morph blocks copy
-  vec4 hook;    // a vertex hook's frame time, material stride and instance fields' stride
-} mv;`;
+/** The MoversView block (TAA_MOVERS_VIEW). */
+const VIEW_BLOCK = glslBlock(TAA_MOVERS_VIEW, 'mv');
 
 /** The vertex stage of one kind (MOVER_*); `attributes` declares its inputs (gl/vertex.ts, programs.layouts[layout].glsl). */
 export function taaMoversVertexGlsl(kind: number, attributes: string): string {
   const defines = [kind & MOVER_SKINNED ? 'SKINNED' : '', kind & MOVER_STRETCH ? 'STRETCH' : '', kind & MOVER_MORPH ? 'MORPH' : '']
     .filter((d) => d !== '').map((d) => `#define ${d}\n`).join('');
   return `${GLSL_HEADER}${defines}
-${VIEW_BLOCK}
-${FETCH_DECLARATIONS_GLSL}${attributes}
+${VIEW_BLOCK}${FETCH_DECLARATIONS_GLSL}${attributes}
 uniform highp sampler2D prevTransforms;
 uniform highp sampler2D prevJoints;
 ${CLIP_GLSL}
@@ -129,8 +119,7 @@ ${TAA_MOVERS_HOOK_ANCHOR}#ifdef STRETCH
 }
 
 export const TAA_MOVERS_FRAGMENT_GLSL: string = `${GLSL_HEADER}
-${VIEW_BLOCK}
-in vec4 v_now;
+${VIEW_BLOCK}in vec4 v_now;
 in vec4 v_was;
 flat in uint v_invalid;
 layout(location = 0) out vec4 fragColor;

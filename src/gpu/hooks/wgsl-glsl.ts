@@ -404,3 +404,8 @@ export function glslTypeOf(mod: HookModule, t: WType): string {
 }
 
 export type { ScalarKind };
+
+/** Removes GLSL line comments before scanning identifiers. */
+export function stripGlslLineComments(text: string): string {
+  return text.replace(/\/\/[^\n]*/g, '');
+}

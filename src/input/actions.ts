@@ -24,6 +24,7 @@
 // control was not taken by a higher context, so the key that opens a menu
 // does not also trigger the menu's own binding on the next frame.
 
+import { EngineError } from '../core/assert.ts';
 import {
   CLASS_GAMEPAD, CLASS_KEYBOARD, CLASS_POINTER, CONTROL_COUNT, CONTROL_PRESSED, CONTROL_RELEASED, CTRL_MOUSE_BASE,
   CTRL_WHEEL_DOWN, CTRL_WHEEL_LEFT, CTRL_WHEEL_RIGHT, CTRL_WHEEL_UP, KEY_CAPACITY, Key, MAX_PADS, MOUSE_BUTTONS, PAD_AXIS_NAMES,
@@ -263,7 +264,7 @@ export function createActionMap(input: Input): ActionMap {
   const parse = (spec: string): ParsedBinding => parseBinding(spec, resolve, dimsOf);
 
   function checkDims(a: ActionDef, p: ParsedBinding): void {
-    if (a.kind === ACTION_AXIS2 && p.dims !== 2) throw new Error(`action '${a.name}' is 2D: bind a 2D source (2d(…), a stick, MouseDelta or a touch stick), not '${p.spec}'`);
+    if (a.kind === ACTION_AXIS2 && p.dims !== 2) throw new EngineError(`action '${a.name}' is 2D: bind a 2D source (2d(…), a stick, MouseDelta or a touch stick), not '${p.spec}'`);
   }
 
   function addDefaultBinding(action: ActionDef, spec: string, options?: BindingOptions): number {
@@ -674,7 +675,7 @@ export function createActionMap(input: Input): ActionMap {
 
   const checkAction = (a: number): ActionDef => {
     const d = actions[a];
-    if (!d) throw new Error(`no action ${a}`);
+    if (!d) throw new EngineError(`no action ${a}`);
     return d;
   };
 
@@ -686,7 +687,7 @@ export function createActionMap(input: Input): ActionMap {
     captureResult: null,
 
     context(name, o = {}) {
-      if (ctxNames.has(name)) throw new Error(`context '${name}' already exists`);
+      if (ctxNames.has(name)) throw new EngineError(`context '${name}' already exists`);
       const id = contexts.length;
       if (id >= ctxEnabled.length) { const g = new Uint8Array(ctxEnabled.length * 2); g.set(ctxEnabled); ctxEnabled = g; }
       contexts.push({ name, priority: o.priority ?? 0, exclusive: o.exclusive ?? false, block: o.block ?? 0, consume: o.consume ?? true, group: o.group ?? 0 });
@@ -697,12 +698,12 @@ export function createActionMap(input: Input): ActionMap {
     },
 
     action(name, o = {}) {
-      if (names.has(name)) throw new Error(`action '${name}' already exists`);
+      if (names.has(name)) throw new EngineError(`action '${name}' already exists`);
       const context = o.context ?? 0;
-      if (!contexts[context] && !(contexts.length === 0 && context === 0)) throw new Error(`action '${name}': no context ${context}`);
+      if (!contexts[context] && !(contexts.length === 0 && context === 0)) throw new EngineError(`action '${name}': no context ${context}`);
       const kind = o.kind === 'axis' ? ACTION_AXIS : o.kind === 'axis2' ? ACTION_AXIS2 : ACTION_BUTTON;
       const mode = MODES[o.interaction ?? 'press'];
-      if (mode === undefined) throw new Error(`action '${name}': unknown interaction '${o.interaction}'`);
+      if (mode === undefined) throw new EngineError(`action '${name}': unknown interaction '${o.interaction}'`);
       const id = actions.length;
       const action: ActionDef = {
         name, kind, context, mode,
@@ -737,8 +738,8 @@ export function createActionMap(input: Input): ActionMap {
     },
     enabled: c => ctxEnabled[c] === 1,
     setPriority(c, p) { if (contexts[c]) { contexts[c].priority = p; dirty = true; } },
-    handle(name) { const h = names.get(name); if (h === undefined) throw new Error(`no action '${name}'`); return h; },
-    contextHandle(name) { const h = ctxNames.get(name); if (h === undefined) throw new Error(`no context '${name}'`); return h; },
+    handle(name) { const h = names.get(name); if (h === undefined) throw new EngineError(`no action '${name}'`); return h; },
+    contextHandle(name) { const h = ctxNames.get(name); if (h === undefined) throw new EngineError(`no context '${name}'`); return h; },
     actionName: a => actions[a]?.name ?? '',
 
     value: a => aVal[a * 2],
@@ -765,10 +766,10 @@ export function createActionMap(input: Input): ActionMap {
       let fullSpec = spec;
       try {
         if (o.part !== undefined) {
-          if (!old || !old.parsed.composite) throw new Error(`slot ${slot} of '${d.name}' is not a composite`);
-          if (o.part < 0 || o.part >= old.parsed.parts.length) throw new Error(`part ${o.part} out of range`);
+          if (!old || !old.parsed.composite) throw new EngineError(`slot ${slot} of '${d.name}' is not a composite`);
+          if (o.part < 0 || o.part >= old.parsed.parts.length) throw new EngineError(`part ${o.part} out of range`);
           const ref = parseBinding(spec, resolve, dimsOf);
-          if (ref.composite || ref.mods.length || ref.dims !== 1) throw new Error(`composite parts take one plain control, not '${spec}'`);
+          if (ref.composite || ref.mods.length || ref.dims !== 1) throw new EngineError(`composite parts take one plain control, not '${spec}'`);
           fullSpec = replacePart(old.parsed, o.part, ref.spec);
         }
         parsed = parse(fullSpec);

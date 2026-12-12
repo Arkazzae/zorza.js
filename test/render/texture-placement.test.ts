@@ -7,7 +7,7 @@ import forwardWgsl, { FORWARD_PLACED_PIECES, forwardPlacedWgsl } from '../../sha
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
-import type { MaterialDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
 import { createDynamicSet, spawnDynamic } from '../../src/render/dynamic-draws.ts';
 import { BASE_VARIANTS, pipelineVariant, variantTextures } from '../../src/render/forward-pipelines.ts';
 import { INSTANCE_FLOATS, I_UV0, foldUv } from '../../src/render/instance-layout.ts';

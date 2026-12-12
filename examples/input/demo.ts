@@ -8,7 +8,7 @@ import {
   createPickList, createTouchControls, setBox, type ActionMap, type Drag, type Gestures, type Hover, type Input, type Look,
   type PickList, type TouchControls,
 } from '../../src/input/index.ts';
-import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene-contract/camera.ts';
 
 export interface Demo {
   input: Input;

@@ -112,7 +112,10 @@ export function freeJoints(scene: JointState, first: number, count: number): voi
 
 /** Marks joints [first, first + count) for upload this frame. */
 export function markJoints(scene: JointState, first: number, count: number): void {
-  if (scene.jointDirtyEnd <= scene.jointDirtyFirst) { scene.jointDirtyFirst = first; scene.jointDirtyEnd = first + count; return; }
+  const end = Math.min(scene.joints.length / JOINT_FLOATS, first + count);
+  first = Math.max(0, first);
+  if (!(end > first) || !Number.isInteger(first) || !Number.isInteger(end)) return;
+  if (scene.jointDirtyEnd <= scene.jointDirtyFirst) { scene.jointDirtyFirst = first; scene.jointDirtyEnd = end; return; }
   if (first < scene.jointDirtyFirst) scene.jointDirtyFirst = first;
-  if (first + count > scene.jointDirtyEnd) scene.jointDirtyEnd = first + count;
+  if (end > scene.jointDirtyEnd) scene.jointDirtyEnd = end;
 }

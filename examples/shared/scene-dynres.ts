@@ -9,7 +9,7 @@
 // pass a large `hold` (e.g. hold=100000) as well so simulated time keeps
 // running through the pulses.
 
-import { lookAt, type Camera } from '../../src/scene/camera.ts';
+import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, finish, plane, quad, sphere } from './mesh-gen.ts';
 import { addMaterial, addMesh, addStatic, contentBuilder, finishContent, srgb, type DemoScene } from './content.ts';

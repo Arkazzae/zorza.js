@@ -12,6 +12,7 @@
 // may also carry its own loop region (loopStart/loopEnd in its definition),
 // which is the most robust intro-then-loop form: one source, no seam.
 
+import { EngineError } from '../core/assert.ts';
 import { ParamTrack, type Curve } from './automation.ts';
 import type { AudioEngine } from './audio.ts';
 
@@ -86,14 +87,14 @@ export class MusicPlayer {
 
   define(name: string, def: MusicTrackDef): void {
     const parts = (def.sound ? 1 : 0) + (def.intro ? 1 : 0) + (def.loop ? 1 : 0) + (def.stems?.length ?? 0);
-    if (parts === 0) throw new Error(`music: track '${name}' needs sound, intro+loop or stems`);
-    if (parts > MAX_PARTS) throw new Error(`music: track '${name}' has more than ${MAX_PARTS} parts`);
-    if (def.intro && !def.loop) throw new Error(`music: track '${name}' has an intro but no loop`);
+    if (parts === 0) throw new EngineError(`music: track '${name}' needs sound, intro+loop or stems`);
+    if (parts > MAX_PARTS) throw new EngineError(`music: track '${name}' has more than ${MAX_PARTS} parts`);
+    if (def.intro && !def.loop) throw new EngineError(`music: track '${name}' has an intro but no loop`);
     for (const s of [def.sound, def.intro, def.loop, ...(def.stems ?? [])]) {
-      if (s && !this.engine.has(s)) throw new Error(`music: track '${name}' references unknown sound '${s}'`);
+      if (s && !this.engine.has(s)) throw new EngineError(`music: track '${name}' references unknown sound '${s}'`);
     }
     for (const s of [def.intro, def.loop, ...(def.stems ?? [])]) {
-      if (s && this.engine.record(s)!.stream) throw new Error(`music: '${s}' is streamed; intros and stems need decoded sounds for sample alignment`);
+      if (s && this.engine.record(s)!.stream) throw new EngineError(`music: '${s}' is streamed; intros and stems need decoded sounds for sample alignment`);
     }
     this.tracks.set(name, def);
   }
@@ -104,7 +105,7 @@ export class MusicPlayer {
   /** Starts a track, crossfading from the current one. Before unlock the request waits for it. */
   play(name: string, options: MusicPlayOptions = {}): boolean {
     const def = this.tracks.get(name);
-    if (!def) throw new Error(`music: unknown track '${name}'`);
+    if (!def) throw new EngineError(`music: unknown track '${name}'`);
     this.ensureDecks();
     if (!this.engine.unlocked) { this.pending = { name, options }; return true; }
     const e = this.engine;

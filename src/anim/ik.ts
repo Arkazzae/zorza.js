@@ -11,6 +11,7 @@
 // Unreachable targets clamp the reach just short of full extension, so the
 // limb points at the target without a singular straight joint and without NaNs.
 
+import { EngineError } from '../core/assert.ts';
 import { jointIndex, type Skeleton } from './skeleton.ts';
 import type { Pose } from './pose.ts';
 import { axisAngle, chainPath, modelRotation, refreshPath, rotateJointModel, shortestArc, worldToModel } from './rig.ts';
@@ -48,7 +49,7 @@ export interface TwoBoneIK {
 export function createTwoBoneIK(skel: Skeleton, desc: TwoBoneIKDesc): TwoBoneIK {
   const root = jointIndex(skel, desc.root), mid = jointIndex(skel, desc.mid), end = jointIndex(skel, desc.end);
   const path = chainPath(skel, root, end);
-  if (!path.includes(mid)) throw new Error(`two-bone IK: '${skel.names[mid]}' is not between '${skel.names[root]}' and '${skel.names[end]}'`);
+  if (!path.includes(mid)) throw new EngineError(`two-bone IK: '${skel.names[mid]}' is not between '${skel.names[root]}' and '${skel.names[end]}'`);
   return {
     root, mid, end,
     target: new Float32Array(3), pole: new Float32Array([NaN, NaN, NaN]), endRotation: new Float32Array([NaN, NaN, NaN, NaN]),

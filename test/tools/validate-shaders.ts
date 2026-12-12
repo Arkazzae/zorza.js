@@ -1,0 +1,89 @@
+// Compiles selected complete engine shader modules without a GPU, using Naga and the GLSL ES reference validator.
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG, MODULE_GLASS, MODULE_MORPH, MODULE_SPECULAR, MODULE_STRETCH } from '../../shaders/forward.wgsl.ts';
+import { irradianceGridWgsl } from '../../shaders/irradiance-grid.wgsl.ts';
+import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
+import { volumeMarchWgsl, volumeCompositeWgsl } from '../../shaders/volume.wgsl.ts';
+import { volumeGlassWgsl } from '../../shaders/volume-glass.wgsl.ts';
+import { forwardFragmentGlsl, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
+import { irradianceGridGlsl } from '../../shaders/gl/irradiance-grid.glsl.ts';
+import { outputFragmentGlsl, OUTPUT_VERTEX_GLSL } from '../../shaders/gl/output.glsl.ts';
+import { volumeCompositeGlsl, volumeMarchGlsl, VOLUME_COVERAGE_GLSL, VOLUME_VERTEX_GLSL } from '../../shaders/gl/volume.glsl.ts';
+import { volumeForwardGlsl } from '../../shaders/gl/volume-glass.glsl.ts';
+import { quadShader } from '../../src/2d/quad-webgpu-variants.ts';
+import { quadVertex, quadFragment } from '../../src/2d/quad-gl-variants.ts';
+import { SHAPE_GL_FRAGMENT, SHAPE_GL_VERTEX } from '../../src/2d/shape-gl-shaders.ts';
+import { SHAPE_WGSL } from '../../src/2d/shape-webgpu-shaders.ts';
+import { FEATURE_GLASS } from '../../src/render/materials.ts';
+import { optionsOf } from '../../src/render/gl/programs.ts';
+import { glVertexLayout } from '../../src/render/gl/vertex.ts';
+
+export interface ShaderModule { id: string; wgsl: string }
+export interface ShaderProgram { id: string; vertex: string; fragment: string }
+
+export function shaderValidationCases(): { wgsl: ShaderModule[]; glsl: ShaderProgram[] } {
+  const wgsl = [
+    { id: 'quad-stock', wgsl: quadShader(false) },
+    { id: 'quad-emissive', wgsl: quadShader(true) },
+    { id: 'shapes', wgsl: SHAPE_WGSL },
+    { id: 'forward-stock', wgsl: forwardModuleWgsl(0) },
+    { id: 'forward-morph-stretch-fog', wgsl: forwardModuleWgsl(MODULE_EXTENDED | MODULE_MORPH | MODULE_STRETCH | MODULE_FOG) },
+    { id: 'forward-grid', wgsl: irradianceGridWgsl(forwardModuleWgsl(0)) },
+    { id: 'forward-volume-glass', wgsl: volumeGlassWgsl(forwardModuleWgsl(MODULE_GLASS | MODULE_SPECULAR), false) },
+    { id: 'output', wgsl: outputWgsl },
+    { id: 'output-transparent', wgsl: OUTPUT_TRANSPARENT_WGSL },
+  ];
+  const stock = optionsOf(0, 0, 0);
+  const glass = optionsOf(FEATURE_GLASS, 0, 2, false, 1);
+  const attributes = glVertexLayout('static').glsl;
+  const glsl = [
+    { id: 'quad-stock', vertex: quadVertex(false), fragment: quadFragment(false) },
+    { id: 'quad-emissive-sdr', vertex: quadVertex(true), fragment: quadFragment(true, undefined, true) },
+    { id: 'shapes', vertex: SHAPE_GL_VERTEX, fragment: SHAPE_GL_FRAGMENT },
+    { id: 'forward-stock', vertex: forwardVertexGlsl(stock, attributes), fragment: forwardFragmentGlsl(stock) },
+    { id: 'forward-grid', vertex: forwardVertexGlsl(stock, attributes), fragment: irradianceGridGlsl(forwardFragmentGlsl(stock)) },
+    { id: 'forward-volume-glass', vertex: forwardVertexGlsl(glass, attributes), fragment: volumeForwardGlsl(forwardFragmentGlsl(glass), true, false) },
+    { id: 'output', vertex: OUTPUT_VERTEX_GLSL, fragment: outputFragmentGlsl(false) },
+    { id: 'output-transparent-sdr', vertex: OUTPUT_VERTEX_GLSL, fragment: outputFragmentGlsl(true, true) },
+    { id: 'volume-coverage', vertex: VOLUME_VERTEX_GLSL, fragment: VOLUME_COVERAGE_GLSL },
+  ];
+  for (const [mode, enabled] of [['single', false], ['multisample', true]] as const) {
+    wgsl.push({ id: `volume-march-${mode}`, wgsl: volumeMarchWgsl(enabled, true, true, true) },
+      { id: `volume-composite-${mode}`, wgsl: volumeCompositeWgsl(enabled, true) });
+  }
+  for (const [mode, sdr] of [['hdr', false], ['sdr', true]] as const) {
+    glsl.push({ id: `volume-march-${mode}`, vertex: VOLUME_VERTEX_GLSL, fragment: volumeMarchGlsl(sdr, true, true) },
+      { id: `volume-composite-${mode}`, vertex: VOLUME_VERTEX_GLSL, fragment: volumeCompositeGlsl(sdr, true) });
+  }
+  return { wgsl, glsl };
+}
+
+function validate(command: string, args: string[], label: string): void {
+  const result = spawnSync(command, args, { encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(`${label}: ${result.error?.message ?? [result.stdout, result.stderr].filter(Boolean).join('\n').trim()}`);
+}
+
+function main(): void {
+  const dir = mkdtempSync(join(tmpdir(), 'zorza-shaders-'));
+  const { wgsl, glsl } = shaderValidationCases();
+  try {
+    for (const shader of wgsl) {
+      const file = join(dir, `${shader.id}.wgsl`);
+      writeFileSync(file, shader.wgsl);
+      validate(process.env.NAGA ?? 'naga', [file], `WGSL ${shader.id}`);
+    }
+    for (const shader of glsl) {
+      const vertex = join(dir, `${shader.id}.vert`), fragment = join(dir, `${shader.id}.frag`);
+      writeFileSync(vertex, shader.vertex);
+      writeFileSync(fragment, shader.fragment);
+      // Link ES stages without translating to SPIR-V, which would impose Vulkan-specific GLSL requirements.
+      validate(process.env.GLSLANG_VALIDATOR ?? 'glslangValidator', ['-l', vertex, fragment], `GLSL ES ${shader.id}`);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  console.log(`Validated ${wgsl.length} WGSL modules and compiled and linked ${glsl.length} GLSL ES programs.`);
+}
+
+if (import.meta.main) main();

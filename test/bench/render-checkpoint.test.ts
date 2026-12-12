@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { QUIET_LIMITS } from '../../tools/bench/machine.ts';
 import { completeFrameMetrics, hashServedTree, openRenderCheckpoint, type CheckpointGroup, type RenderCell, type RenderReference } from '../../tools/bench/render-checkpoint.ts';
 
 const clean: RenderReference = {
@@ -10,7 +11,7 @@ const clean: RenderReference = {
   machine: { platform: 'darwin', foreignCpu: { cores: 0.1, top: [] }, idleGpuPercent: 0, limits: null },
   adapter: { vendor: 'apple', architecture: 'metal-3', description: '', fallback: false },
 };
-const limits = { cpu: 0.10, gpu: 0.15, foreignCores: 0.5, idleGpu: 10 };
+const limits = { cpu: 0.10, gpu: 0.15, ...QUIET_LIMITS };
 const engines = ['a', 'b', 'c', 'd'];
 const schedule: CheckpointGroup[] = [
   ...[0, 1, 2].map(rep => ({ phase: 'frame' as const, rep, cells: [1080, 1664].flatMap(height =>
@@ -103,7 +104,7 @@ test('wrong pins, order, metrics, duplicate clean cells and corrupt digests are 
   await assert.rejects((await openRenderCheckpoint(path, pins, schedule)).begin(clean, validate, limits), /raw digest changed/);
 });
 
-test('built payload pin ignores only volatile build metadata including the tagged tree', async t => {
+test('built payload pin ignores only volatile build metadata, including the tagged tree, and copied documentation', async t => {
   const temp = await mkdtemp(join(tmpdir(), 'zorza-checkpoint-build-'));
   t.after(() => rm(temp, { recursive: true, force: true }));
   const file = join(temp, '.engine-trees', 'zorza-060', 'bench', 'bundles', 'zorza.js');
@@ -113,6 +114,8 @@ test('built payload pin ignores only volatile build metadata including the tagge
   await writeFile(meta, '{"builtAt":1}');
   const before = await hashServedTree(temp);
   await writeFile(meta, '{"builtAt":2}');
+  assert.equal(await hashServedTree(temp), before);
+  await writeFile(join(dirname(file), 'README.md'), 'Documentation copied by the build');
   assert.equal(await hashServedTree(temp), before);
   await writeFile(file, 'export const a = 2;');
   assert.notEqual(await hashServedTree(temp), before);

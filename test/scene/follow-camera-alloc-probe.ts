@@ -2,7 +2,7 @@
 // per frame while a box wall, a triangle-mesh panel and a heightfield step each stand in the arm's way.
 
 import assert from 'node:assert/strict';
-import { createCamera } from '../../src/scene/camera.ts';
+import { createCamera } from '../../src/scene-contract/camera.ts';
 import { createFollowCamera, updateFollowCamera } from '../../src/scene/follow-camera.ts';
 import { World, boxShape, cameraObstruction, heightfield, triangleMesh } from '../../src/physics/index.ts';
 import { checkFrameAllocations } from '../support/frame-allocations.ts';

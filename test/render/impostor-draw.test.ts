@@ -10,10 +10,10 @@ import { impostorQuad } from '../../src/asset/impostor-mesh.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { resolveMaterial } from '../../src/render/content-defaults.ts';
-import type { MaterialDesc } from '../../src/render/content-types.ts';
+import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
 import { moduleFeatures } from '../../src/render/forward-pipelines.ts';
 import { checkImpostorContent, checkImpostorEdit, impostorQuadProblem } from '../../src/render/impostor-checks.ts';
-import type { EditPlan } from '../../src/scene/edit-plan.ts';
+import type { EditPlan } from '../../src/scene-contract/edit-plan.ts';
 import {
   buildMaterialTables, FEATURE_IMPOSTOR, materialFeatures, materialGroupKeys, materialSamplerState, overrideFits, TEX_BASE, TEX_ORM, UNLIT,
 } from '../../src/render/materials.ts';

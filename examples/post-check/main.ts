@@ -1,6 +1,6 @@
-// GPU checks of the post passes against their CPU twins (src/render/taa-math.ts, src/render/ssr-math.ts): synthetic
-// frames go through the real WebGPU passes (src/render/taa.ts, src/render/ssr.ts) and through the WebGL 2 programs
-// (shaders/gl/taa.glsl.ts, shaders/gl/ssr.glsl.ts) on the page's GPU; each result is read back and compared with what
+// GPU checks of the post passes against their CPU twins (src/render/taa-math.ts, examples/support/ssr/ssr-math.ts): synthetic
+// frames go through the real WebGPU passes (src/render/taa.ts, examples/support/ssr/ssr.ts) and through the WebGL 2 programs
+// (shaders/gl/taa.glsl.ts, examples/support/ssr/ssr.glsl.ts) on the page's GPU; each result is read back and compared with what
 // the twin computes from the same inputs, at the precision of the targets (half floats), with the same gates for both
 // backends. The GL side keeps every image's render rectangle in its bottom rows, as a GL target holds it. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/post-check/index.html --frames 5
@@ -11,11 +11,11 @@ import { createMemory } from '../../src/gpu/resources.ts';
 import { encodeTaaPass, initTaaPass, resizeTaaPass } from '../../src/render/taa.ts';
 import { TAA_ALPHA, TAA_PARAMS, taaResolve, type TaaFrame } from '../../src/render/taa-math.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';
-import { encodeSsrPass, initSsrPass, resizeSsrPass } from '../../src/render/ssr.ts';
-import { encodeOctahedral, SSR_PARAMS, ssrComposite, ssrTrace, ssrTraceSize, type SsrFrame } from '../../src/render/ssr-math.ts';
+import { encodeSsrPass, initSsrPass, resizeSsrPass } from '../support/ssr/ssr.ts';
+import { encodeOctahedral, SSR_PARAMS, ssrComposite, ssrTrace, ssrTraceSize, type SsrFrame } from '../support/ssr/ssr-math.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../shaders/gl/output.glsl.ts';
 import { TAA_FRAGMENT_GLSL, TAA_GL_SAMPLERS } from '../../shaders/gl/taa.glsl.ts';
-import { SSR_COMPOSITE_FRAGMENT_GLSL, SSR_COMPOSITE_GL_SAMPLERS, SSR_TRACE_FRAGMENT_GLSL, SSR_TRACE_GL_SAMPLERS } from '../../shaders/gl/ssr.glsl.ts';
+import { SSR_COMPOSITE_FRAGMENT_GLSL, SSR_COMPOSITE_GL_SAMPLERS, SSR_TRACE_FRAGMENT_GLSL, SSR_TRACE_GL_SAMPLERS } from '../support/ssr/ssr.glsl.ts';
 
 const harness = { ready: false, error: null as string | null, frame: 0, stats: {} as Record<string, unknown>, backend: 'webgpu+webgl2' };
 Object.assign(globalThis, { __zorza: harness });
@@ -385,7 +385,7 @@ async function main(): Promise<void> {
     judge('wgsl', Float32Array.from(new Uint16Array(sBuffer.getMappedRange().slice(0)), fromHalf));
 
     if (gl === null || glSsr === null) return;
-    // The same inputs as a GL renderer holds them; the uniform as src/render/ssr.ts writes it.
+    // The same inputs as a GL renderer holds them; the uniform as examples/support/ssr/ssr.ts writes it.
     const [taw, tah] = ssrTraceSize(AW, AH, options.scale);
     const u = new Float32Array(SSR_PARAMS.size >> 2);
     u.set(fixture.proj, 0);

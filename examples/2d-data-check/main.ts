@@ -19,14 +19,16 @@ async function main(): Promise<void> {
     requestAnimationFrame(tick);
     return;
   }
-  const engine = await createEngine2D(canvas, { backend, onError: message => { throw new Error(message); } });
+  const engine = await createEngine2D(canvas, { backend, renderTargets: true, onError: message => { throw new Error(message); } });
   engine.resize(width, height);
   check('requested backend and all format capabilities', engine.backend === backend && Object.values(engine.textureFormats).every(Boolean), { backend });
-  const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 1 });
+  const colorMaps: TextureFormat2D[] = ['r8', 'rg8', 'r16uint', 'r32float'];
+  const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 1, colorMaps });
   const camera = engine.createCamera({ x: width / 2, y: height / 2 });
   const palette = engine.createTexture({ width: 4, height: 2, data: paletteWords });
   const emissionPalette = engine.createTexture({ width: 4, height: 2, format: 'r8', data: new Uint8Array([0, 0, 0, 0, 0, 0, 128, 0]) });
-  const brighter = engine.createScene({ lineCapacity: 0, spriteCapacity: 1, emission: true });
+  const brighter = engine.createScene({ lineCapacity: 0, spriteCapacity: 1, emission: true, colorMaps: ['rg8'] });
+  await Promise.all([scene.ready, brighter.ready]);
   const sameSize = { width, height };
   const maxDiffs: Record<string, number> = {};
   async function fixture(
@@ -107,12 +109,18 @@ async function main(): Promise<void> {
   await fixture('r32float', new Float32Array(floats), [0, 1 / 3], 1, { mode: 'range', palette, min: 0, max: 1, row: 1 },
     n => 4 + (!(n > 0) ? 0 : Math.round(Math.min(n, 1) * 3)));
   const scalar = engine.createTexture({ width: 1, height: 1, format: 'r32float', data: new Float32Array([0.5]) });
-  scene.addSprite({ texture: scalar, width, height, colorMap: { mode: 'range', palette, min: 0, max: 1, filter: 'linear' } });
+  const ranged = scene.addSprite({ texture: scalar, width, height, colorMap: { mode: 'range', palette, min: 0, max: 1, filter: 'linear' } });
   const linear = await engine.capture(scene, camera, sameSize);
   check('linear only blends the two adjacent palette texels in linear light',
     linear[0] === 0 && Math.abs(linear[1] - 188) <= 1 && Math.abs(linear[2] - 188) <= 1,
     { r: linear[0], g: linear[1], b: linear[2] });
+  // The same texel at the bottom of a new range reads the first palette entry, written in place.
+  scene.setSpriteColorMapRange(ranged, 0.5, 1.5);
+  const shifted = await engine.capture(scene, camera, sameSize);
+  check('a range change reaches the existing sprite', shifted[0] === 255 && shifted[1] === 0 && shifted[2] === 0,
+    { r: shifted[0], g: shifted[1], b: shifted[2] });
   check('no GPU errors or late compiles', engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0, { errors: engine.stats.gpuErrors });
+  harness.stats.backend = engine.backend;
   harness.stats.maxDiffs = JSON.stringify(maxDiffs);
   const gl = backend === 'webgl2' ? canvas.getContext('webgl2') : null;
   const rendererInfo = gl?.getExtension('WEBGL_debug_renderer_info');

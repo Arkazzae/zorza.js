@@ -7,6 +7,7 @@
 // counted; concurrent requests for the same key share one in-flight promise;
 // the last release drops the buffer.
 
+import { EngineError } from '../core/assert.ts';
 import { decodeBytes, rankSources, type FormatSupport, type ResolvedSource } from './formats.ts';
 import { envelopeFromBuffer, type Envelope } from './envelope.ts';
 import type { ResponseLike } from './types.ts';
@@ -146,12 +147,12 @@ export class BufferCache {
       }
     }
     e.state = ENTRY_ERROR;
-    e.error = lastError ?? new Error(`audio: no source for '${e.key}'`);
+    e.error = lastError ?? new EngineError(`audio: no source for '${e.key}'`);
   }
 
   private async download(url: string, e: CacheEntry): Promise<ArrayBuffer> {
     const res = await this.hooks.fetch(url);
-    if (!res.ok) throw new Error(`audio: ${url}: HTTP ${res.status}`);
+    if (!res.ok) throw new EngineError(`audio: ${url}: HTTP ${res.status}`);
     const total = Number(res.headers.get('content-length')) || 0;
     e.bytesTotal = total;
     const body = res.body;

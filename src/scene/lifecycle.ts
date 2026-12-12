@@ -4,8 +4,7 @@
 // policies may queue more (children removed with their parent), and the same
 // loop takes them, so chains go in one flush.
 
-import { checkHoles, releaseDynamic, type DynamicSet } from '../render/dynamic-draws.ts';
-import type { MeshArena } from '../render/meshes.ts';
+import { checkHoles, releaseDynamic, type DynamicSet, type MeshArena } from '../render/dynamic-draws.ts';
 import { onInstanceRemoved, type Attachments } from './attachments.ts';
 
 /** Releases every queued slot; returns how many. Allocation-free. */

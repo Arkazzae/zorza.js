@@ -7,6 +7,7 @@
 // pass reads one of and writes the other. Both need float colour targets (EXT_color_buffer_float): the renderer makes
 // this only on that profile.
 
+import { EngineError } from '../../core/assert.ts';
 import { linkProgram } from '../../gpu/gl.ts';
 import { createGlTexture, release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import { bloomFragmentGlsl, EXPOSURE_FRAGMENT_GLSL, EXPOSURE_TRANSPARENT_GLSL } from '../../../shaders/gl/bloom.glsl.ts';
@@ -100,7 +101,7 @@ export function fitGlBloom(owner: GlOwner, mem: GpuMemory, b: GlBloom, canvasWid
 
 function framebufferOf(gl: WebGL2RenderingContext, texture: WebGLTexture): WebGLFramebuffer {
   const fbo = gl.createFramebuffer();
-  if (fbo === null) throw new Error('WebGL could not create a bloom framebuffer (context lost?)');
+  if (fbo === null) throw new EngineError('WebGL could not create a bloom framebuffer (context lost?)');
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
   return fbo;

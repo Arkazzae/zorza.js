@@ -5,8 +5,9 @@ import { decideGi, type GiPair } from '../../bench/gi/decision.ts';
 import { summarizeObservation, validationFrames } from '../../bench/gi/observation.ts';
 import { inspectGi, pairedQuality, type GiSample, type ProbeReport } from '../../bench/gi/eligibility.ts';
 
+// Room reports from the h3 0.7.0 runs, trimmed to the fields the eligibility checks read.
 const result = (file: string): ProbeReport => JSON.parse(readFileSync(new URL(
-  `../../bench/results/070-gi-room/${file}.json`, import.meta.url), 'utf8'));
+  `fixtures/gi-room-${file}.json`, import.meta.url), 'utf8'));
 
 function sample(activeMs = 100, frameP99Ms = 16.7): GiSample {
   const inspected = inspectGi(result('installed-webgpu'), 'zorza');
@@ -27,7 +28,7 @@ const comparisons = (b: GiSample): GiPair[] =>
   Array.from({ length: 9 }, () => ({ phase: 'compare', samples: [sample(), b] }));
 
 test('GI gate withholds paired timing when measured quality, health, or coverage is missing', () => {
-  const historical = pairedQuality(inspectGi(result('installed-webgpu'), 'zorza'), inspectGi(result('ddgi-telemetry'), 'ddgi'));
+  const historical = pairedQuality(inspectGi(result('installed-webgpu'), 'zorza'), inspectGi(result('ddgi'), 'ddgi'));
   assert.ok(historical.quality.some(issue => issue.includes('red open')));
   assert.equal(decideGi([...controls(), ...comparisons({ ...sample(140), telemetry: ['busy GPU'] })]).status, 'incomplete');
   assert.equal(decideGi([...controls(), ...comparisons({ ...sample(140), issues: ['sealed leak'] })]).status, 'incomplete');

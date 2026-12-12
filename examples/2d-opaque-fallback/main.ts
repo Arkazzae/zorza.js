@@ -32,7 +32,7 @@ async function main(): Promise<void> {
     { webgpuExposed, adapterAvailable, requireAbsent });
   if (!embedded || origin !== 'null' || adapterAvailable) throw new Error('Expected the opaque fallback environment');
 
-  const engine = await createEngine2D(canvas, { bloom: { strength: 0 }, onError: fail });
+  const engine = await createEngine2D(canvas, { bloom: { strength: 0 }, renderTargets: true, onError: fail });
   const failure = engine.skippedBackends[0];
   const gl = canvas.getContext('webgl2');
   const debug = gl?.getExtension('WEBGL_debug_renderer_info');
@@ -52,7 +52,8 @@ async function main(): Promise<void> {
 
   engine.resize(WIDTH, HEIGHT);
   const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 2, clearColor: [0, 0, 0], emission: true,
-    shapeBatches: [{ capacity: 1, layer: 1, crisp: true }] });
+    shapeBatches: [{ capacity: 1, layer: 1, crisp: true }], colorMaps: ['r8'] });
+  await scene.ready;
   const camera = engine.createCamera({ x: WIDTH / 2, y: HEIGHT / 2 });
   const white = engine.createTexture({ width: 1, height: 1, data: Uint8Array.of(255, 255, 255, 255) });
   const field = engine.createTexture({ width: 2, height: 2, format: 'r8', data: Uint8Array.of(0, 1, 2, 3) });

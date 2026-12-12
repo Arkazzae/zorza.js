@@ -25,7 +25,7 @@ engine.start(scene, camera, update, () => {
 | `frameMs`, `frameMsP50`, `frameMsP95`, `frameMsP99` | ms | Wall-clock frame interval and rolling percentiles |
 | `readyMs` | ms | Optional host-populated time from navigation start to first frames |
 | `sceneBuildMs` | ms | CPU duration of last `createScene` |
-| `pipelines`, `lateCompiles`, `gpuErrors` | count | Total pipelines; post-frame-1 compiles (must stay `0`); uncaptured GPU errors (must stay `0`) |
+| `pipelines`, `lateCompiles`, `gpuErrors` | count | Total pipelines; post-frame-1 compiles, on WebGL 2 the programs linked inside a frame (must stay `0`); uncaptured GPU errors (must stay `0`) |
 
 ## CPU split (`cpuMs` and `cpuMean`)
 

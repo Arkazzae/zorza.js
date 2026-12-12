@@ -2,7 +2,7 @@
 // moves, levels change and the projection switches; first with the camera outside every object, the usual case, then
 // inside one of them as well.
 
-import { createCamera, lookAt } from '../../src/scene/camera.ts';
+import { createCamera, lookAt } from '../../src/scene-contract/camera.ts';
 import { createLodPolicy, createLodState, selectLevels } from '../../src/scene/lod.ts';
 import { checkFrameAllocations } from '../support/frame-allocations.ts';
 

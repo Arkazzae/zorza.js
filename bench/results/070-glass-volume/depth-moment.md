@@ -1,6 +1,6 @@
 # M12 depth-resolved glass transport experiment
 
-The first-moment prototype stays on the h3 scratch branch `codex/glass-depth-moment` at `05bde857a3f568e044b6ddbe119e6900738f1ca2`. It reduced error for linear depth profiles on both backends and increased it for two nonlinear profiles. The current runtime remains unchanged and axial glass transport remains held. This experiment supplies diagnostic data only. [Original physical hold](report.md#spatial-density-and-rough-mip-reference)
+The first-moment prototype stays on the h3 scratch branch `codex/glass-depth-moment`, at a revision that is not in this branch's history. It reduced error for linear depth profiles on both backends and increased it for two nonlinear profiles. The current runtime remains unchanged and axial glass transport remains held. This experiment supplies diagnostic data only. [Original physical hold](report.md#spatial-density-and-rough-mip-reference)
 
 ## Prototype and image evidence
 
@@ -8,7 +8,7 @@ The prototype accumulates the density-weighted first moment alongside the curren
 
 The prototype stores the slope in an unused coverage-interval channel. WebGL 2 HDR transfers the slope through the existing march metadata and reconstructs the ray's eye-depth scale in the coverage pass. The tested implementation adds no texture or pass. Fade-only consumers still read the original depth bounds and transport. Multiple volumes, even if they do not overlap in the image, retain the existing per-pixel length split. A MAX blend of coverage intervals cannot aggregate the per-field moments.
 
-Both installed packages used the same reference pages and thresholds. The runtime baseline was `41e12714`. Its package SHA-256 was `abd2748a71369bbc9b896a0543d1a0628646fb53c508e95122bc50dcac353381`. The prototype package SHA-256 was `64fe9532221b45e38eab5e3d6f716bb4ffb10c9f6d01800ae7a70ee27f5a229f`. Both ran on h3 with Chrome 158.0.8127.107 on the Radeon AI Pro R9700. The independent physical limit stayed at 3 display codes RGB RMSE and 5 codes maximum channel error.
+Both installed packages used the same reference pages and thresholds. The runtime baseline was `5ec67141`. Its package SHA-256 was `abd2748a71369bbc9b896a0543d1a0628646fb53c508e95122bc50dcac353381`. The prototype package SHA-256 was `64fe9532221b45e38eab5e3d6f716bb4ffb10c9f6d01800ae7a70ee27f5a229f`. Both ran on h3 with Chrome 158.0.8127.107 on the Radeon AI Pro R9700. The independent physical limit stayed at 3 display codes RGB RMSE and 5 codes maximum channel error.
 
 | Clear pane centre | WebGPU RMSE before → moment | WebGL 2 HDR RMSE before → moment |
 | --- | ---: | ---: |
@@ -20,7 +20,7 @@ Both installed packages used the same reference pages and thresholds. The runtim
 
 Both packages passed the original 9 uniform checks on both backends. The prototype passed all 18 spatial checks with `require-physical=1` for the first linear gradient. The reversed linear case also met the physical threshold, with maxima of 2.17 codes on WebGPU and 1.77 on WebGL 2 HDR at the centre. The lateral clear, lateral rough and fog-only images retained exact pixel hashes. The overlap fallback also retained identical hashes, including its pre-existing error.
 
-The layer experiment places a thin spike near the outer boundary and a thicker layer close to the back of the pane. Their centroid can move toward the near end even while more density lies behind the pane. A linear reconstruction moves the optical prefix in the wrong direction. The nonlinear cases reached maximum errors of 11.14–12.80 codes with the moment. The reversed nonlinear case passed the old physical bounds on both backends and failed with the moment. The prototype cannot tell these cases apart at a given moment. [Raw quality and timing](depth-moment-h3.json)
+The layer experiment places a thin spike near the outer boundary and a thicker layer close to the back of the pane. Their centroid can move toward the near end even while more density lies behind the pane. A linear reconstruction moves the optical prefix in the wrong direction. The nonlinear cases reached maximum errors of 11.14–12.80 codes with the moment. The reversed nonlinear case passed the old physical bounds on both backends and failed with the moment. The prototype cannot tell these cases apart at a given moment.
 
 ## Warmed GPU cost
 
@@ -47,7 +47,7 @@ diagnostic costs from two groups, without release-machine A/A calibration.
 They do not resolve the M5 timing gate.
 
 The scratch directory is
-`/srv/storage/zorza-070-dev/glass-moment.vioKCj` on h3. Its
+`<benchmark-workspace>` on h3. Its
 `run.sh` builds and installs both packages, runs the uniform, spatial and
 adversarial pages, and captures the paired volume, fog and backdrop lanes.
 The analytic fixture and 22 focused Node tests passed TypeScript and runtime
@@ -78,3 +78,5 @@ would add 31.6 MiB at 1080p, before any auxiliary targets. Finite bins still
 approximate sharp interfaces. This choice needs a separate quality and
 memory budget. Overlapping-volume coefficients and how rough samples
 traverse fog need their own contract regardless of approach.
+
+The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-glass-volume/`.

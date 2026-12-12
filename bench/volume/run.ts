@@ -1,3 +1,4 @@
+import { acquireTimingLock } from '../../tools/bench/timing-lock.ts';
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { arch, cpus, platform, release, tmpdir } from 'node:os';
@@ -52,6 +53,8 @@ const [width, height] = dimensions;
 const revision = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
 const dirty = Boolean(spawnSync('git', ['status', '--porcelain', '--', 'bench/volume', 'src', 'shaders'], { cwd: root, encoding: 'utf8' }).stdout.trim());
 if (strict && dirty) throw new Error('Commit engine and volume harness changes before a strict gate');
+
+if (strict) acquireTimingLock();
 
 type ShadowError = ReturnType<typeof shadowError>;
 type GodraysSettings = { scale: number; steps: number; falloff: number };

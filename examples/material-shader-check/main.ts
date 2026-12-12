@@ -7,7 +7,7 @@
 //               directional light and a point light;
 //   fog         the same in a scene with fog;
 //   blended     a premultiplied definition, (shade · a, a), against the engine's blended material of alpha 0.5;
-//   displaced   a definition whose vertex program lifts every vertex 0.5, against the boxes placed 0.5 higher: the
+//   displaced   a definition whose vertex program lifts every vertex by one unit, against the meshes placed one unit higher: the
 //               shadow follows (the depth pass runs the vertex program with the light's view);
 //   (and in each, a double-sided card seen from behind, a definition with cull 'none' against a double-sided material)
 //   draws       four spawned boxes on two materials of one definition with other values draw as many draws as four
@@ -36,7 +36,7 @@ import { box, sphere } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import type { ShaderDesc } from '../../src/render/material-shaders.ts';
-import { lookAt } from '../../src/scene/camera.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 
 const W = 320, H = 240, FIXED_DT = 0.25, FRAMES = 3;
@@ -66,9 +66,10 @@ const CLEAR: ShaderDesc = {
 };
 /** Both faces: the card behind the boxes shows its back face, whose normal the entry point turns to the viewer. */
 const SIDED: ShaderDesc = { ...PLAIN, name: 'sided', cull: 'none' };
+const LIFT_DISTANCE = 1;
 const LIFT: ShaderDesc = {
-  ...PLAIN, name: 'lift', maxDisplacement: 0.5,
-  wgsl: PLAIN.wgsl.replace('let world = toWorld(v.position);', 'let world = toWorld(v.position + vec3f(0.0, 0.5, 0.0));'),
+  ...PLAIN, name: 'lift', maxDisplacement: LIFT_DISTANCE,
+  wgsl: PLAIN.wgsl.replace('let world = toWorld(v.position);', `let world = toWorld(v.position + vec3f(0.0, ${LIFT_DISTANCE}.0, 0.0));`),
 };
 /** PLAIN's vertex program handing on the uv. */
 const UV_VERTEX = `fn vertex(v: MaterialVertexIn) -> MaterialVertexOut {
@@ -208,7 +209,10 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
   // The frames this page compares are drawn different ways otherwise (direct-pass.ts): keep every one HDR.
   engine.post.directOutput = false;
   try {
-    const y = 0.5 + (s.lift ?? 0), alpha = s.alpha ?? 1;
+    // With no initial Y translation, the test adds the same displacement once in each shader path.
+    // This keeps the dequantized sphere's curved surface in the same f32 position down to the last bit.
+    const displacementCase = s.lift !== undefined || s.shader === 'lift';
+    const y = displacementCase ? s.lift ?? 0 : 0.5, alpha = s.alpha ?? 1;
     const groundShader = s.groundShader === undefined ? s.shader : s.groundShader;
     const content = {
       textures: s.panel === undefined ? [] : [{ name: 'holes', usage: 'baseColor', image: HOLES }],
@@ -229,7 +233,7 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
         { mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-1.3, y, 0], materials: [1] }, { mesh: 1, position: [0.2, y, -1], materials: [2] },
         { mesh: 1, position: [1.5, y, 0.6], rotation: [0, 0.38268343, 0, 0.92387953], materials: [3] },
         // Curved, so the specular footprint the entry point takes (shaderFootprint) is not 0.
-        { mesh: 2, position: [-0.2, y + 0.05, 1.1], materials: [2] },
+        { mesh: 2, position: [-0.2, y + (displacementCase ? 0 : 0.05), 1.1], materials: [2] },
         { mesh: 3, position: [-2.4, 0, -1.6] },
         ...(s.panel === undefined ? [] : [{ mesh: 4, position: PANEL_AT, ...(s.panel.tint === undefined ? {} : { tint: s.panel.tint }) }]),
       ],
@@ -342,7 +346,7 @@ async function main(): Promise<void> {
     const db = agree(tier, blendedDef, blended);
     check(`blended ${tier}`, db.pass && late === 0 && diffImages(blended, plain, W).pixels > 1000, { ...db, late });
 
-    const placed = await shot({ tier, shader: null, groundShader: null, lift: 0.5 });
+    const placed = await shot({ tier, shader: null, groundShader: null, lift: LIFT_DISTANCE });
     const lifted = await shot({ tier, shader: 'lift', groundShader: null });
     const dd = agree(tier, lifted, placed);
     check(`displaced ${tier}`, dd.pass && late === 0 && diffImages(placed, plain, W).pixels > 1000, { ...dd, late });

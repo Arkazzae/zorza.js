@@ -2,6 +2,7 @@
 // material system uploads are created during engine init, so loading a scene
 // never compiles anything.
 
+import { EngineError } from '../core/assert.ts';
 import mipmapWgsl from '../../shaders/mipmap.wgsl.ts';
 import { mipRegions } from './mip-regions.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from './pipeline-cache.ts';
@@ -39,7 +40,7 @@ export async function createMipGenerator(cache: PipelineCache): Promise<MipGener
 /** Fills levels 1..mipLevelCount−1 of every layer from level 0. Load time only. */
 export function generateMips(gen: MipGenerator, texture: GPUTexture, encoder: GPUCommandEncoder): void {
   const pipeline = gen.pipelines.get(texture.format);
-  if (!pipeline) throw new Error(`no mip pipeline for ${texture.format}`);
+  if (!pipeline) throw new EngineError(`no mip pipeline for ${texture.format}`);
   for (let layer = 0; layer < texture.depthOrArrayLayers; layer++) {
     for (let level = 1; level < texture.mipLevelCount; level++) {
       const src = texture.createView({ dimension: '2d', baseMipLevel: level - 1, mipLevelCount: 1, baseArrayLayer: layer, arrayLayerCount: 1 });
@@ -64,7 +65,7 @@ export function generateMips(gen: MipGenerator, texture: GPUTexture, encoder: GP
  */
 export function refreshMipRegion(gen: MipGenerator, texture: GPUTexture, encoder: GPUCommandEncoder, x: number, y: number, w: number, h: number): void {
   const pipeline = gen.pipelines.get(texture.format);
-  if (!pipeline) throw new Error(`no mip pipeline for ${texture.format}`);
+  if (!pipeline) throw new EngineError(`no mip pipeline for ${texture.format}`);
   const regions = mipRegions(texture.width, texture.height, texture.mipLevelCount, x, y, w, h);
   for (let level = 1; level < texture.mipLevelCount; level++) {
     const r = level * 4;

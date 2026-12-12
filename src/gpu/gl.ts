@@ -1,4 +1,4 @@
-// The WebGL 2 context of the compatibility backend (docs/development/plan-0.6.0.md): the counterpart of gpu.ts.
+// The WebGL 2 context of the compatibility backend: the counterpart of gpu.ts.
 // createGl binds the caller's canvas to a webgl2 context, reads what it offers and routes context loss into the
 // engine's error channel. Constants come from the context instance, never from a global, so Node can import this.
 
@@ -282,11 +282,14 @@ const COMPLETION_STATUS_KHR = 0x91b1;
  * Resolves once the driver has finished every started program. With KHR_parallel_shader_compile (GlCaps
  * parallelCompile) it asks COMPLETION_STATUS_KHR, which never waits, between tasks, so the page and the caller's
  * other loading go on meanwhile. Without it, it resolves at once and finishProgram's first query waits instead.
+ * `stopped` ends the wait early once its owner deleted the programs (an engine destroyed while they compile).
  */
-export async function programsSettled(gl: WebGL2RenderingContext, parallel: boolean, started: readonly StartedProgram[]): Promise<void> {
+export async function programsSettled(
+  gl: WebGL2RenderingContext, parallel: boolean, started: readonly StartedProgram[], stopped?: () => boolean,
+): Promise<void> {
   if (!parallel) return;
   let next = 0;
-  while (next < started.length && !gl.isContextLost()) {
+  while (next < started.length && !gl.isContextLost() && !stopped?.()) {
     // In order: the driver works through them in about the order they came, so a finished one is rarely asked twice.
     if (gl.getProgramParameter(started[next].program, COMPLETION_STATUS_KHR) !== false) { next++; continue; }
     await new Promise<void>(resolve => setTimeout(resolve, 1));

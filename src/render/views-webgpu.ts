@@ -30,9 +30,9 @@ import { fail } from '../core/assert.ts';
 import { beginLoad, endLoad } from '../gpu/pipeline-cache.ts';
 import { createMemory, releaseScope, type GpuMemory } from '../gpu/resources.ts';
 import { createGpuTimer } from '../gpu/timestamps.ts';
-import type { Camera } from '../scene/camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 import { planViews } from './view-plan.ts';
-import { ALL_VISIBILITY, CANVAS, type ViewDesc, type ViewPlan, type ViewRect } from '../scene/views.ts';
+import { ALL_VISIBILITY, CANVAS, type ViewDesc, type ViewPlan, type ViewRect } from '../scene-contract/views.ts';
 import { initForwardPass, type ForwardPass } from './forward-pass.ts';
 import type { OutputPass } from './output-pass.ts';
 import { createPostChain, initPostPipelines, PASS_COUNT, type PostChain } from './post-chain.ts';
@@ -128,6 +128,8 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, r
   // The bundle batch arrays are scratch the renderer sized for the scene (scene build): views draw one after another.
   (fpass as { batches: GPURenderBundle[][] }).batches = r.fpass.batches;
   fpass.pending = r.fpass.pending;
+  // The scene's volume pass keeps targets for each view's (volume-pass.ts TargetSlot), released with the list.
+  fpass.volumeMemory = mem;
   const own = createPostChain(r.device, mem, knobs, r.post.black, timer);
   // The engine's post settings (Engine.post) are every view's.
   const post: PostChain = { ...own, settings: r.post.settings };
@@ -184,6 +186,7 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
       own.nearOrder = scene.nearOrder; own.nearCount = scene.nearCount;
       scene.nearOrder = sceneOrder; scene.nearCount = sceneCount;
     }
+    if (views.released) return;
     slot.history.frames++;
     draws += stats.drawCalls; triangles += stats.triangles; staticDraws += stats.staticDraws; dynamicDraws += stats.dynamicDraws;
   }

@@ -21,14 +21,56 @@
 
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
-import { createMemory, releaseScope, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
-import type { Camera } from '../../scene/camera.ts';
+import { createMemory, releaseScope, type GlRenderbuffer, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import type { Camera } from '../../scene-contract/camera.ts';
 import { planViews } from '../view-plan.ts';
-import { ALL_VISIBILITY, CANVAS, type ViewPlan } from '../../scene/views.ts';
+import { ALL_VISIBILITY, CANVAS, type ViewPlan } from '../../scene-contract/views.ts';
 import type { ViewBackend, ViewListCore, ViewSpec } from '../backend.ts';
 import type { FrameTime } from '../renderer.ts';
 import type { Stats } from '../stats.ts';
 import type { GlRenderScene } from './scene.ts';
+
+import type { GlBloom } from './bloom.ts';
+import type { GlDof } from './dof.ts';
+
+export interface Targets {
+  width: number;
+  height: number;
+  /** Single-sample scene colour, read by the output pass (the resolve target with MSAA). */
+  color: GlTexture | null;
+  /** Multisampled colour (null without MSAA). */
+  colorMs: GlRenderbuffer | null;
+  depth: GlRenderbuffer | null;
+  /**
+   * opaqueColor (docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass): part A's colour on a frame that splits the main pass, resolved under
+   * MSAA. Made by the first frame that splits, at the targets' size; a resize drops it and the next split remakes it.
+   */
+  opaque: GlTexture | null;
+  /** A framebuffer on each of opaqueColor's levels past 0, which the glass mip chain draws (index level − 1). */
+  opaqueLevels: WebGLFramebuffer[];
+  /** opaqueColor's bytes, every level (0 while it is not allocated). */
+  opaqueBytes: number;
+  /** Part A's depth, single-sampled, for a part-B reader (a soft particle): made by the first frame one is in view. */
+  opaqueDepth: GlTexture | null;
+}
+
+/**
+ * What a camera view draws with of its own (gl/views-gl.ts): the frame's targets, framebuffers, post textures and
+ * exposure state, and the scope they are allocated in; renderView swaps them with the engine's for the view's frame.
+ */
+export interface GlViewState {
+  mem: GpuMemory;
+  targets: Targets;
+  drawFbo: WebGLFramebuffer;
+  resolveFbo: WebGLFramebuffer;
+  opaqueFbo: WebGLFramebuffer;
+  opaqueDepthFbo: WebGLFramebuffer;
+  /** The framebuffer on the view target a view into a texture copies its colour to (made by gl/views-gl.ts). */
+  targetFbo: WebGLFramebuffer | null;
+  bloom: GlBloom | null;
+  dof: GlDof | null;
+  exposureWasOn: boolean;
+}
 
 /** Where one view of a multi-view frame draws (gl/renderer.ts renderFrame reads it while the view draws). */
 export interface GlViewDestination {
@@ -56,13 +98,13 @@ export interface GlViewHost {
   readonly mem: GpuMemory;
   /** Float colour targets: the scene colour is linear, so a view target can hold it. */
   readonly floatColor: boolean;
-  createViewState(mem: GpuMemory): unknown;
-  renderView(scene: GlRenderScene, camera: Camera, t: FrameTime, dest: GlViewDestination, state: unknown): void;
-  deleteViewState(state: unknown): void;
+  bloom(): GlBloom | null;
+  dof(): GlDof | null;
+  renderView(scene: GlRenderScene, camera: Camera, t: FrameTime, dest: GlViewDestination, state: GlViewState): void;
 }
 
 interface GlViewSlot {
-  readonly state: unknown;
+  readonly state: GlViewState;
   readonly dest: GlViewDestination;
   readonly history: { frames: number };
 }
@@ -87,6 +129,29 @@ function planFor(record: Gl, scene: GlRenderScene, specs: readonly ViewSpec[]): 
   return planViews(specs, { width: record.gl.drawingBufferWidth, height: record.gl.drawingBufferHeight }, targets, samplers);
 }
 
+function createViewState(gl: WebGL2RenderingContext, mem: GpuMemory): GlViewState {
+  const fbo = (): WebGLFramebuffer => gl.createFramebuffer() ?? fail('WebGL could not create a view framebuffer (context lost?)');
+  return {
+    mem, drawFbo: fbo(), resolveFbo: fbo(), opaqueFbo: fbo(), opaqueDepthFbo: fbo(), targetFbo: null, exposureWasOn: false,
+    targets: { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels: [], opaqueBytes: 0, opaqueDepth: null },
+    bloom: null, dof: null,
+  };
+}
+
+/** A view's bloom and depth of field: the engine's programs with a chain of the view's own, made at its first frame. */
+const viewBloom = (b: GlBloom): GlBloom => ({ ...b, levels: [], framebuffers: [], width: 0, height: 0, canvasWidth: 0, canvasHeight: 0, state: [], stateFramebuffers: [], current: 0 });
+const viewDof = (d: GlDof): GlDof => ({ ...d, textures: [], framebuffers: [], canvasWidth: 0, canvasHeight: 0, depth: null, depthFramebuffer: null });
+
+/** Deletes a view's framebuffers; its textures and renderbuffers go with its memory scope (gl/views-gl.ts). */
+function deleteViewState(record: Gl, v: GlViewState): void {
+  if (record.lost) return;
+  const gl = record.gl;
+  for (const f of [v.drawFbo, v.resolveFbo, v.opaqueFbo, v.opaqueDepthFbo, v.targetFbo, ...v.targets.opaqueLevels]) gl.deleteFramebuffer(f);
+  if (v.bloom !== null) for (const f of [...v.bloom.framebuffers, ...v.bloom.stateFramebuffers]) gl.deleteFramebuffer(f);
+  if (v.dof !== null) for (const f of [...v.dof.framebuffers, v.dof.depthFramebuffer]) gl.deleteFramebuffer(f);
+  v.targets.opaqueLevels.length = 0;
+}
+
 /** The GL renderer's camera views (RenderBackend.views). */
 export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
   return {
@@ -102,7 +167,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
       }
       const mem = createMemory(host.mem);
       const slots = specs.map((spec, i): GlViewSlot => ({
-        state: host.createViewState(mem),
+        state: createViewState(host.record.gl, mem),
         dest: {
           width: plan.rects[i].width, height: plan.rects[i].height, x: plan.rects[i].x, y: plan.rects[i].y,
           mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, targetFbo: null, clear: false,
@@ -140,7 +205,25 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
         d.texture = spec.destination === CANVAS ? null : scene.viewTargets[spec.destination].texture;
         d.clear = spec.destination === CANVAS && firstCanvas;
         if (spec.destination === CANVAS) firstCanvas = false;
+        const state = slot.state, dest = d;
+        // A view into a texture copies through a framebuffer on its target, made the first time it draws.
+        if (dest.texture !== null && state.targetFbo === null) {
+          state.targetFbo = gl.createFramebuffer() ?? fail('WebGL could not create a view target framebuffer (context lost?)');
+          gl.bindFramebuffer(gl.FRAMEBUFFER, state.targetFbo);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, dest.texture.handle, 0);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        }
+        dest.targetFbo = state.targetFbo;
+        if (state.bloom === null) {
+          const bloom = host.bloom();
+          if (bloom !== null) state.bloom = viewBloom(bloom);
+        }
+        if (state.dof === null) {
+          const dof = host.dof();
+          if (dof !== null) state.dof = viewDof(dof);
+        }
         host.renderView(scene, spec.camera, t, d, slot.state);
+        if (views.released) return;
         slot.history.frames++;
         draws += stats.drawCalls; triangles += stats.triangles; dynamicDraws += stats.dynamicDraws;
       }
@@ -153,7 +236,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
       const views = list as GlViews;
       if (views.released) return;
       views.released = true;
-      for (const slot of views.slots) host.deleteViewState(slot.state);
+      for (const slot of views.slots) deleteViewState(host.record, slot.state);
       releaseScope(views.mem);
     },
   };

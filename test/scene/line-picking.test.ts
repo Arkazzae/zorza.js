@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { createCamera, lookAt, updateCamera } from '../../src/scene/camera.ts';
+import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import { createLinePicker, pickLineSets, type PickableLineSet, type PickableLineSets } from '../../src/scene/line-picking.ts';
 import type { LineRenderer } from '../../src/render/line-pass.ts';
 import { createPrimitiveHit, type PickLinesSource } from '../../src/scene/primitive-picking.ts';

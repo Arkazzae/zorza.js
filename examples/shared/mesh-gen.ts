@@ -5,7 +5,7 @@
 // origin is top-left). Mirrored UVs therefore get sign −1.
 
 import { buildMesh, type MeshDesc } from '../../src/engine.ts';
-import type { VertexLayoutName } from '../../src/render/content-types.ts';
+import type { VertexLayoutName } from '../../src/scene-contract/content-types.ts';
 
 export interface MeshBuilder {
   pos: number[];

@@ -5,6 +5,7 @@ import * as vec4 from '../../src/core/math/vec4.ts';
 import * as quat from '../../src/core/math/quat.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import * as mat34 from '../../src/core/math/mat34.ts';
+import * as color from '../../src/core/math/color.ts';
 import * as aabb from '../../src/core/math/aabb.ts';
 import * as ray from '../../src/core/math/ray.ts';
 import { createRng, hash01 } from '../../src/core/math/scalar.ts';
@@ -19,6 +20,15 @@ function randomQuat(rng: () => number): Float32Array {
   const q = quat.set(quat.create(), rng() * 2 - 1, rng() * 2 - 1, rng() * 2 - 1, rng() * 2 - 1);
   return quat.normalize(q, q);
 }
+
+test('color conversion writes directly into engine-owned Float64 RGB records', () => {
+  const out = new Float64Array([0, 0, 0, 0.75]);
+  assert.equal(color.fromHex(out, 0x87ceeb), out);
+  assert.deepEqual([...out], [...color.rgbaFromHex(0x87ceeb, 0.75)]);
+  assert.equal(color.fromSrgb(out, 0.25, 0.5, 1), out);
+  assert.equal(out[2], 1);
+  assert.equal(out[3], 0.75);
+});
 
 test('vec3: cross, normalize, zero vector', () => {
   const x = vec3.create(1, 0, 0), y = vec3.create(0, 1, 0);
