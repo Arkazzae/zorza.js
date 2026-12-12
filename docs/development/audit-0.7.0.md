@@ -25,7 +25,7 @@ Confirmed ones have a failing run on the fake devices or in Node.
 | D9 | Volumes, WebGL 2 RGBA8 path: a ray that misses the medium writes its depth unpacked while the composite reads it packed. | `shaders/gl/volume.glsl.ts:114`, `:248` | Before | open |
 | D10 | `color.fromHex` rejects the `Float64Array` colour records the engine itself exposes, so a documented call fails to compile. | `src/core/math/color.ts:21` | Before | open |
 | D11 | The irradiance grid check accepts `null`, `true` and strings from an untyped caller. | `src/render/irradiance-grid.ts:107-115` | Before | fixed `26149498`, `5e23b809` |
-| D12 | Scene setters (`setTransformAxes`, `setTint`, `setUser`, `setUvTransform`) accept any number; a NaN reaches culling unreported. | `src/engine-scene.ts:226` | Before | open |
+| D12 | Scene setters (`setTransformAxes`, `setTint`, `setUser`, `setUvTransform`) accept any number; a NaN reaches culling unreported. | `src/engine-scene.ts:226` | Before | fixed `24cada03` |
 | D13 | Hover text is wrong: `Scene.edit()` says no renderer applies edits; `MaterialDesc.clearcoat` says WebGL 2 refuses a coat. | `src/engine.ts:496-501`, `src/render/content-types.ts:349` | Before | fixed `3389d332` |
 | D14 | 3D WebGL 2 has no GPU timer, so `stats.gpuMs` stays 0 and dynamic resolution runs on CPU frame time. | `src/2d/gl-timer.ts` is used by 2D only | After | open |
 | D15 | On frames that no longer split, `gpuMs.main` omits the volume march and composite. | `src/render/forward-pass.ts:306-307` | After | open |
@@ -42,7 +42,7 @@ A hunt over the engine's lifecycle and wrong use added these, each with a failin
 | D21 | WebGL 2 leaks programs, samplers and framebuffers when `engine.destroy()` lands during a load: caches are filled after the release emptied them. | `src/render/gl/programs.ts:427-441`, `gl/scene.ts:453-472`, `src/fx/particles-gl.ts:81-86`, `gl/renderer.ts:396`, `:1335` | Before | fixed `9a868de7` |
 | D22 | An `onError` handler that destroys the engine or the scene during a frame leaves the frame running on released objects. | `src/render/renderer.ts:1070`, `gl/renderer.ts:582`, `:922` | Before | fixed `6b821ea0` |
 | D23 | A clock reading earlier than the last gives `update` a negative `dt`, and a `Stepper` inside it then throws. `fixedDt` is not validated: `Infinity` and strings are accepted. The GI guide's own loop mixes the two clocks. | `src/core/clock.ts:26-37`, `src/engine.ts:638` | Before | fixed `218ab0af` |
-| D24 | Options are not validated at creation: `tier: 'High'` and `'constructor'`, a non-function `onError`, fractional or NaN capacities (a plain `Error` or `RangeError`), `lightCulling: 'foo'`, `null` options. | `src/render/quality.ts:55`, `src/core/handle.ts:60`, `src/engine-scene.ts:300` | Before | open |
+| D24 | Options are not validated at creation: `tier: 'High'` and `'constructor'`, a non-function `onError`, fractional or NaN capacities (a plain `Error` or `RangeError`), `lightCulling: 'foo'`, `null` options. | `src/render/quality.ts:55`, `src/core/handle.ts:60`, `src/engine-scene.ts:300` | Before | fixed `ee5f6dd3` |
 | D25 | Volume writes throw after `scene.destroy()` where the docs say writes become no-ops; a volume without `medium` throws a `TypeError`. | `src/engine-scene.ts:85-90`, `src/render/volume-fields.ts:136` | Before | fixed `28581b6f` |
 | D26 | Destroying the engine while TAA loads sends a "could not load" report to `onError`. | `src/render/renderer.ts:531` | Before | fixed `b23f914b` |
 
@@ -54,12 +54,12 @@ A hunt over the logic outside rendering (physics, physics2d, animation, input, a
 | --- | --- | --- | --- | --- |
 | P1 | A body wider than about 16 triangles sinks into or falls through a flat heightfield or triangle mesh: the contact group holds 64 raw points and drops every triangle after it fills, so all kept contacts sit on one edge. A 3 m box on 0.25 m cells is 266 m down after 10 s. | `src/physics/mesh-collide.ts:139-160` | Before | fixed `c8fcbd40` |
 | P2 | A body with `ccd: true` freezes while it touches static or kinematic geometry and moves faster than about 6 cm/s: at time 0 the gap is already inside the target, so each step rewinds it and keeps its velocity. | `src/physics/ccd.ts:89`, `:148` | Before | fixed `c0a8fbe3` |
-| P3 | The character controller hangs in mid-air on a slope steeper than `maxSlope`: the slope is turned into a wall for downward motion, so the fall is never deflected. | `src/physics/character.ts:141` | Before | open |
-| P4 | `stepHeight` is not a limit: ledges up to about 1.7 times it are climbed. | `src/physics/character.ts:172` | Before | open |
-| P5 | A collider's `frictionCombine` or `restitutionCombine` cannot take effect against a default collider, because the default rules rank highest. Ice with friction 0.02 and `'min'` gets 0.11. No behavioural test covers the rules. | `src/physics/world.ts:117-129`, `:452-453` | Before | open |
+| P3 | The character controller hangs in mid-air on a slope steeper than `maxSlope`: the slope is turned into a wall for downward motion, so the fall is never deflected. | `src/physics/character.ts:141` | Before | fixed `a1f5de98` |
+| P4 | `stepHeight` is not a limit: ledges up to about 1.7 times it are climbed. | `src/physics/character.ts:172` | Before | fixed `53148db5` |
+| P5 | A collider's `frictionCombine` or `restitutionCombine` cannot take effect against a default collider, because the default rules rank highest. Ice with friction 0.02 and `'min'` gets 0.11. No behavioural test covers the rules. | `src/physics/world.ts:117-129`, `:452-453` | Before | fixed `858d6258` |
 | P6 | 2D `rayCast` misses a polygon when the ray enters exactly through a vertex (38 of 360 rotations of a box). | `src/physics2d/collision.ts:189` | Before | open |
 | P7 | Rays miss rounded boxes, cylinders and hulls at shallow angles: the march steps by distance with a 64-step cap. | `src/physics/queries.ts:347-373` | Before | open |
-| P8 | `shapeCast` against a half-space reports the probe core's support point as the hit point (off by the radius). | `src/physics/queries.ts:597-605` | Before | open |
+| P8 | `shapeCast` against a half-space reports the probe core's support point as the hit point (off by the radius). | `src/physics/queries.ts:597-605` | Before | fixed `a00efcfa` |
 | P9 | A ray through an exact interior vertex of a mesh or heightfield falls through the crack between triangles. | `src/physics/mesh-collide.ts:169` | Before | open |
 | P10 | A `createBody` that throws leaves an orphan body: the body is allocated before its colliders are checked. A spawner that catches capacity errors loses slots. | `src/physics/world.ts:272`, `:435-436` | Before | open |
 | P11 | Setting `paused = true` inside a `Stepper` step does not stop the remaining steps of that advance. | `src/core/stepper.ts:79` | Before | open |
