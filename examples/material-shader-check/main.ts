@@ -46,7 +46,7 @@ type Tier = 'low' | 'medium';
 const geometryMesh = (name: string, g: ReturnType<typeof box>): ReturnType<typeof buildMesh> =>
   buildMesh({ name, positions: g.positions, normals: g.normals, uvs: g.uvs, indices: g.indices, material: 1 });
 
-/** The engine's factor-only material rebuilt: base colour (with alpha), roughness and metallic, emissive. */
+/** Match the stock factor-only path including interpolated instance tint, even for white instances. */
 const PLAIN: ShaderDesc = {
   name: 'plain', maxDisplacement: 0, castShadows: true, compat: 'omit',
   params: { base: 'vec4f', pbr: 'vec2f', emissive: 'vec3f' },
@@ -56,13 +56,14 @@ const PLAIN: ShaderDesc = {
 }
 fn fragment(f: MaterialFragmentIn) -> vec4f {
   let p = f.params;
-  return vec4f(shade(f, MaterialSurface(p.base.rgb, f.normal, p.pbr.x, p.pbr.y, 1.0, p.emissive)), 1.0);
+  let base = p.base * f.tint;
+  return vec4f(shade(f, MaterialSurface(base.rgb, f.normal, p.pbr.x, p.pbr.y, 1.0, p.emissive)), 1.0);
 }`,
 };
 const CLEAR: ShaderDesc = {
   ...PLAIN, name: 'clear', blend: 'premultiplied', castShadows: false,
-  wgsl: PLAIN.wgsl.replace('return vec4f(shade(f, MaterialSurface(p.base.rgb, f.normal, p.pbr.x, p.pbr.y, 1.0, p.emissive)), 1.0);',
-    'let a = p.base.a;\n  return vec4f(shade(f, MaterialSurface(p.base.rgb, f.normal, p.pbr.x, p.pbr.y, 1.0, p.emissive)) * a, a);'),
+  wgsl: PLAIN.wgsl.replace('return vec4f(shade(f, MaterialSurface(base.rgb, f.normal, p.pbr.x, p.pbr.y, 1.0, p.emissive)), 1.0);',
+    'let a = base.a;\n  return vec4f(shade(f, MaterialSurface(base.rgb, f.normal, p.pbr.x, p.pbr.y, 1.0, p.emissive)) * a, a);'),
 };
 /** Both faces: the card behind the boxes shows its back face, whose normal the entry point turns to the viewer. */
 const SIDED: ShaderDesc = { ...PLAIN, name: 'sided', cull: 'none' };

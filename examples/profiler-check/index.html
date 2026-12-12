@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zorza frame profiler</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 4vh auto; width: min(91%, 640px); color: #e6ecf0; background: #10161c; font: 14px/1.6 system-ui, sans-serif }
+  h1 { font-size: 24px; font-weight: 500; margin: 0 }
+  canvas { display: block; width: 100%; margin: 20px 0 }
+  pre { font-size: clamp(11px, 2.4vw, 15px); line-height: 1.65 }
+  #error { color: #ff9988; white-space: pre-wrap }
+  #status { color: #8fdfc5 }
+</style>
+<h1>Frame profiler</h1>
+<div id="status" role="status">Collecting frames…</div>
+<canvas width="480" height="200"></canvas>
+<pre id="report"></pre>
+<pre id="error" role="alert" style="display:none"></pre>
+<script type="module" src="./main.js"></script>
+</html>
