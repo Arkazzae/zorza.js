@@ -4,15 +4,28 @@ Updated 12 December 2026. [PR #38](https://github.com/Arkazzae/zorza.js/pull/38)
 
 ## Checks since the audit
 
-- The public branch at `38e18926` passed all seven PR checks and the 24 local package checks. The architecture checker reported two exceptions and zero violations. [Installed WebGL 2 fallback](../../bench/results/070-2d-opaque-fallback.md#release-candidate) passed all ten checks on Linux.
+- The public branch at `5bcba056` passed all seven PR checks and 2,226 local tests with no skips. Both type checks and the generated error table passed. The architecture checker reported two exceptions and zero violations. All 24 package checks passed. The [installed WebGL 2 fallback](../../bench/results/070-2d-opaque-fallback.md#release-candidate) passed all ten checks on Linux.
 - On h3 the hardware pass at the `e06f34ca` tree passed 111 of 114 runs. The same three cases produced identical error reports on the 0.6.0 tag. The [targeted pass](../../bench/results/070-gpu-preflight.md) at `7fe36ec9` passed all seven reruns, including those three cases. The new volume reference passed all nine checks on each backend.
-- The [physics replay](../architecture/physics-and-audio.md) matched all 6,431 hashes and all 33 snapshots across Node and Chrome. Firefox 161.0.1 passed `2d-check` on WebGL 2 and WebGPU.
+- The [physics replay](../architecture/physics-and-audio.md) at `38e18926` matched all 6,431 hashes and all 33 snapshots across Node and Chrome. Firefox 161.0.1 passed seven WebGPU runs and one WebGL 2 run. The installed GI room passed 13 checks per backend in Chrome.
 - A preliminary WebGPU quality run on h3 yielded 47 agreements, three reference disagreements and one difference. Zorza's four images outside the agreement group were byte-identical to 0.6.0. See the [image comparison](../../bench/results/070-quality-preflight.md).
 - On h3, WebGPU and WebGL 2 each passed 29 data-texture checks both natively and in a rootless GPU container. The native run sees all processes for the load check. The preliminary blend timings remain undecided. See the [qualification procedure](../../bench/qualification-070.md).
 - The WebGL 2 volume correction exposed a packaging bug in nested shader templates. The production tool now processes template ranges in source order. The installed package passed all 24 checks locally with that change. Browser CI and the hardware pass are separate checks.
-- At `38e18926`, the [Node allocation probes](gpu-testing.md#attaching-allocation-evidence-to-qualification) sampled zero bytes in all 45 runs across the stepper, cameras, anchors, shape batches and the safe-area projection. The smallest positive control recorded 3,072 bytes. The browser's 3D WebGL 2 frame is a separate measurement.
+- At `38e18926`, the [Node allocation probes](gpu-testing.md#attaching-allocation-evidence-to-qualification) sampled zero bytes in all 45 runs across the stepper, cameras, anchors, shape batches and the safe-area projection. The smallest positive control recorded 3,072 bytes. A separate [3D WebGL 2 profile](../../bench/results/070-gl-frame.md) in Chrome still recorded samples on engine stacks after 3,000 warm-up frames.
 
 Four audits and three independent reviews of the fix commits fed into the [list of open defects](audit-0.7.0.md). The [low-end performance programme](plan-low-end.md) starts after the tag.
+
+## Startup downloads
+
+Vite 8.4.0 and Rolldown 1.3.4 produced the following startup sizes. The [package limits](../../tools/start-ceiling.json) now match these measurements. The earlier sizes below describe previous builds.
+
+| Entry | Backend | Minified bytes | Brotli bytes |
+| --- | --- | ---: | ---: |
+| 2D | WebGPU | 54,873 | 19,963 |
+| 2D | WebGL 2 | 49,303 | 17,645 |
+| 3D | WebGPU | 369,085 | 115,722 |
+| 3D | WebGL 2 | 279,755 | 90,666 |
+
+In the separate esbuild 0.28.2 test at `38e18926`, the minimal 3D app downloaded 58 files on either backend by frame 30. Chrome 158 on h3 fetched 139.8 kB compressed with Brotli on WebGPU and 122.8 kB on WebGL 2. The goal of ten files remains open.
 
 ## Audit fixes on 12 December
 

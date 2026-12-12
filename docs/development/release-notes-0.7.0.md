@@ -43,4 +43,4 @@ Install the 0.7.0 version explicitly after publication. A dependency range start
 
 ## Follow-up work
 
-The ray-query fixes address correctness. The traversal-order optimisation proposed in 0.6.0 remains open. The [esbuild goal of at most ten startup files](../../bench/results/060-size.md) also remains open. The package check measures startup bytes under Vite separately. The full 3D comparison with three.js, Babylon.js and PlayCanvas follows this release.
+The ray-query fixes address correctness. The traversal-order optimisation proposed in 0.6.0 remains open. The [esbuild goal of at most ten startup files](../../bench/results/060-size.md) also remains open. The minimal esbuild app at `38e18926` fetched 58 files on each backend in the first 30 frames. The package check measures [startup bytes under Vite](status-0.7.0.md#startup-downloads) separately. The full 3D comparison with three.js, Babylon.js and PlayCanvas follows this release.
