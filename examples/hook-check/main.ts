@@ -152,6 +152,17 @@ fn texture(gl_x: f32, wgsl_y: f32) -> f32 { var dot = gl_x - wgsl_y; return dot;
 fn f(x: vec4f) -> vec4f { let fixed = input(x.x); let x__y = texture(x.y, x.z); return vec4f(fixed, x__y, x.w, 0.0); }`, tolerance: 1e-6,
   },
   {
+    name: 'a name GLSL reserves beside its suffixed spelling, in nested scopes',
+    wgsl: `fn g() -> f32 {
+  let texture = 1.0;
+  {
+    let texture_ = 2.0;
+    return texture + texture_;
+  }
+}
+fn f(x: vec4f) -> vec4f { return vec4f(g(), 0.0, 0.0, 0.0); }`, expect: () => [3, 0, 0, 0],
+  },
+  {
     name: 'bit counts, reverses and first bits (no GLSL ES 3.00 builtin)',
     wgsl: `fn f(x: vec4f) -> vec4f {
   let u = bitcast<u32>(x.x) ^ 0x0f0f0f0fu;

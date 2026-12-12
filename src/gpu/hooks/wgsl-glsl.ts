@@ -39,7 +39,10 @@ const MIN_I32 = '(-2147483647 - 1)';
 
 class Emitter {
   private readonly names = new Map<string, string>();
+  /** The environment's names and the joined text's: a hook name may keep such a spelling (it shadows), a renamed one never takes it. */
   private readonly used = new Set<string>();
+  /** What hook names became: no two share one. */
+  private readonly taken = new Set<string>();
   /** The joined text's own names (HookGlslOptions.reserved), which a hook name never takes. */
   private readonly reserved: ReadonlySet<string>;
   readonly helpers = new Map<string, string>();
@@ -66,9 +69,10 @@ class Emitter {
     if (out !== undefined) return out;
     out = n.replace(/__+/g, (m) => `_${'u'.repeat(m.length - 1)}_`);
     if (out.startsWith('gl_') || out.startsWith('wgsl_')) out = `w${out}`;
-    while (GLSL_RESERVED.has(out) || this.reserved.has(out) || (out !== n && this.used.has(out))) out = `${out}_`;
+    // A suffix never makes `__`, which GLSL ES reserves. An unchanged name may equal an environment name (a local shadows it); a changed one may not.
+    while (GLSL_RESERVED.has(out) || this.reserved.has(out) || this.taken.has(out) || (out !== n && this.used.has(out))) out = out.endsWith('_') ? `${out}x` : `${out}_`;
     this.names.set(n, out);
-    this.used.add(out);
+    this.taken.add(out);
     return out;
   }
 
