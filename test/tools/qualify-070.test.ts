@@ -31,6 +31,21 @@ test('M5 qualification includes independent calibration before release rows and 
   assert.ok(rows.every(row => !row.args.some(arg => ['--smoke', '--diagnostic', '--allow-busy'].includes(arg))));
 });
 
+test('the explicit h3 plan defaults to the 41 ship-set rows without probing this host', () => {
+  const plan = spawnSync(process.execPath, ['tools/qualify-070.ts', '--profile', 'h3', '--plan'], { encoding: 'utf8' });
+  assert.equal(plan.status, 0, plan.stderr);
+  const rows = JSON.parse(plan.stdout) as QualificationRow[];
+  assert.deepEqual(rows.map(row => row.id), SHIP_SET);
+  assert.ok(rows.every(row => row.report.includes('/h3-070/qualification/')));
+});
+
+test('Xvfb wrapper forwards the version probe without starting a display server', () => {
+  const result = spawnSync('sh', ['tools/chrome-xvfb.sh', '--version'], { encoding: 'utf8',
+    env: { ...process.env, CHROME_BIN: process.execPath } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), process.version);
+});
+
 test('quiet wait is validated and forwarded to each timed row in the published plan', () => {
   assert.equal(parseQuietWait(), 300);
   assert.equal(parseQuietWait('0'), 0);

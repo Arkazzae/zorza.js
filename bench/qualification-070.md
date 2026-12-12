@@ -1,6 +1,15 @@
-# 0.7.0 M5 qualification queue
+# 0.7.0 qualification queue
 
-Prepare a clean checkout of the candidate and a separate clean checkout of `v0.6.0`. Install the pinned [vendors](README.md) and KTX-Software v4.4.2. Set `KTX` to the encoder path when it is outside `PATH`. Run the queue from the candidate checkout on the Apple M5 on AC power. The individual runners apply the quiet-machine limits and retry dirty launches.
+Prepare a clean checkout of the candidate and a separate clean checkout of `v0.6.0`. Install the pinned [vendors](README.md). Run the ship set natively on h3, a Linux x64 host with a Ryzen 9 9900X and two Radeon AI PRO R9700 cards. A container can hide other processes from the timing checks. Use windowed Chrome on Xvfb with Mesa Vulkan and select one R9700 by PCI address. For example, on h3:
+
+```sh
+export CHROME="$PWD/tools/chrome-xvfb.sh" CHROME_HEADLESS=0
+export CHROME_FLAGS='--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan --ignore-gpu-blocklist'
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json
+export DRI_PRIME='pci-<domain>_<bus>_<slot>_<function>!'
+```
+
+Check the address against `readlink -f /sys/class/drm/renderD128/device` or `renderD129`. Keep the same selector, driver, browser and baseline under a single run name. The profile only selects the 41 ship-set rows. The historical Mac M5 reports remain readable on their own. The old 3D and volume commands are outside the ship set and may require KTX-Software v4.4.2.
 
 The vendor preflight compares the tracked package versions with the installed packages, lockfile and generated version manifest. A manually added filter can be present at the expected version while the lockfile still omits it. Check a prepared checkout before reserving a timing window:
 
@@ -11,11 +20,10 @@ node --input-type=module -e "import { verifyReleaseVendors } from './tools/bench
 If these records differ, run `sh bench/fetch-vendors.sh` in the candidate checkout with its own vendor directory. The script stages and verifies the npm pins before replacing the managed entries and preserves the KTX encoder. For a shared vendor directory reached via a symlink, perform the sync in the checkout that owns it before measuring. Keep an active run's pinned inputs available for replay. [Tracked versions](vendor-package.json)
 
 ```sh
-node tools/qualify-070.ts --plan --name m5-070 --baseline-root /path/to/0.6.0
-node tools/qualify-070.ts --name m5-070 --baseline-root /path/to/0.6.0 --limit 1
-node tools/qualify-070.ts --name m5-070 --baseline-root /path/to/0.6.0 --quiet-wait 1800
-node tools/qualify-070.ts --plan --ship-set
-node tools/qualify-070.ts --name m5-070-3d --baseline-root /path/to/0.6.0 --kinds 3d
+node tools/qualify-070.ts --profile h3 --plan --baseline-root /path/to/0.6.0
+node tools/qualify-070.ts --profile h3 --preflight --baseline-root /path/to/0.6.0
+node tools/qualify-070.ts --profile h3 --baseline-root /path/to/0.6.0 --limit 1
+node tools/qualify-070.ts --profile h3 --baseline-root /path/to/0.6.0 --quiet-wait 1800 --keep-going
 ```
 
 Select rows with `--rows <id,...>` and `--kinds <3d|stock|feature|volume|gate,...>`. `3d` covers the 63 capture and merge rows and `gate` covers the safe-area and stepper rows. `--ship-set` selects the 41 cheapest decisive rows from `SHIP_SET` in `tools/bench/release-070-plan.ts`: the 2D feature, browser gate and paired stock 2D rows, cheapest first. Filters combine and apply before `--limit`. Rows keep queue order, except in the ship set. A merge row requires its captures in the same selection, and F2 also requires R1. Progress pins the selection. Resume with the same filters or choose a new name. `--plan` adds an estimated Chrome launch count to each row and prints the total on stderr. The estimate counts measured launches and fixed probes but no dirty retries. It comes to about 15,300 launches for the full queue, 11,900 for the 3D rows and 2,300 for the ship set.

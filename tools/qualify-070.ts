@@ -1,3 +1,5 @@
+import { readH3ReleaseHost, releaseHostMatches, RELEASE_PROFILE_ENV, type H3ReleaseHost } from './bench/release-070-host.ts';
+import { measureQuietMachine, QUIET_LIMITS } from './bench/machine.ts';
 import { acquireTimingLock } from './bench/timing-lock.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -14,7 +16,7 @@ import { changedTrees, measuredInputs, type MeasuredInputs } from './bench/measu
 import { verifyReleaseVendors } from './bench/release-070-vendors.ts';
 import {
   describeSelection, estimateLaunches, parseRowSelection, qualificationLaunchArgs, qualificationPrerequisites, qualificationRows,
-  selectQualificationRows, type QualificationRow, type RowSelection,
+  selectQualificationRows, SHIP_SET, type QualificationRow, type RowSelection,
 } from './bench/release-070-plan.ts';
 
 import { checkStockLaunchEvidence, compareStock, STOCK_BASELINE_REVISION, stockLaunchOrder, stockModes, type StockLaunchEvidence } from './bench/stock-2d.ts';
@@ -132,6 +134,13 @@ export function qualificationDisposition(row: QualificationRow, code: number, re
       && /^No tested stack matched|^No godrays settings matched/.test(report.stopped ?? '')
       ? { collection: 'quality-blocked', eligibility: 'not-validated', verdict: 'hold' } : null;
   }
+  const releaseHost = queuePins?.releaseHost as H3ReleaseHost | undefined;
+  if (SHIP_SET.includes(row.id) && JSON.stringify(releaseHost) !== JSON.stringify(report.releaseHost)) return null;
+  if (releaseHost && SHIP_SET.includes(row.id)) {
+    const version = typeof queuePins?.chromeVersion === 'string' ? queuePins.chromeVersion.match(/\d+(?:\.\d+){3}/)?.[0] : undefined;
+    const chrome = typeof report.chrome === 'string' ? report.chrome : report.chrome?.version;
+    if (!version || chrome !== `Chrome/${version}`) return null;
+  }
   switch (row.kind) {
     case 'calibration':
       return code === 0 && report.meta?.performanceGate?.status === 'pass' ? complete('eligible', 'review') : null;
@@ -164,7 +173,7 @@ export function qualificationDisposition(row: QualificationRow, code: number, re
       const pins = report.pairedBuild;
       const scene = report.scenes?.[0];
       if (!pins || !queuePins || report.reps !== 9 || report.dirty !== false || report.harnessDirty !== false ||
-        report.platform !== 'darwin' || report.cpu !== 'Apple M5' ||
+        !releaseHostMatches(report.platform, report.cpu, releaseHost) ||
         pins.revision !== queuePins.revision || report.revision !== queuePins.revision ||
         report.harnessRevision !== queuePins.revision || !/^[0-9a-f]{40}$/.test(pins.revision) ||
         pins.revision === pins.baselineRevision || pins.baselineRevision !== STOCK_BASELINE_REVISION ||
@@ -187,7 +196,7 @@ export function qualificationDisposition(row: QualificationRow, code: number, re
       const version = typeof queuePins.chromeVersion === 'string' ? queuePins.chromeVersion.match(/\d+(?:\.\d+){3}/)?.[0] : undefined;
       const browserVersion: string = report.chrome;
       if (!version || ![`Chrome/${version}`, `HeadlessChrome/${version}`].includes(browserVersion) || !Array.isArray(queuePins.chromeFlags) || typeof queuePins.chromeHeadless !== 'boolean' ||
-        !checkStockLaunchEvidence(samples, scene.scene, scene.backend, scene.pixelHash, browserVersion, queuePins.chromeFlags, queuePins.chromeHeadless)) return null;
+        !checkStockLaunchEvidence(samples, scene.scene, scene.backend, scene.pixelHash, browserVersion, queuePins.chromeFlags, queuePins.chromeHeadless, releaseHost)) return null;
       const comparison = compareStock(samples, report.reps, true);
       if (comparison.status !== scene.stockComparison?.status) return null;
       return judgedEvidence(judgeStockReport(row.id, report, { ...queuePins, pixi: withPixi }));
@@ -200,16 +209,20 @@ export function qualificationDisposition(row: QualificationRow, code: number, re
 
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: {
-    name: { type: 'string', default: 'm5-070' }, 'baseline-root': { type: 'string' },
+    name: { type: 'string' }, profile: { type: 'string' }, preflight: { type: 'boolean' }, 'baseline-root': { type: 'string' },
     plan: { type: 'boolean' }, 'stop-file': { type: 'string' }, 'quiet-wait': { type: 'string' }, limit: { type: 'string', default: 'Infinity' },
     rows: { type: 'string' }, kinds: { type: 'string' }, 'ship-set': { type: 'boolean' }, 'keep-going': { type: 'boolean' },
   } });
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(values.name)) throw new Error('Use an alphanumeric run name with hyphens or underscores.');
+  if (values.profile !== undefined && values.profile !== 'h3') throw new Error('--profile expects h3.');
+  const h3 = values.profile === 'h3';
+  const name = values.name ?? (h3 ? 'h3-070' : 'm5-070');
+  if (values.preflight && !h3) throw new Error('--preflight expects --profile h3.');
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(name)) throw new Error('Use an alphanumeric run name with hyphens or underscores.');
   const baseline = resolve(values['baseline-root'] ?? 'zorza-0.6.0');
-  const directory = join(root, 'bench/.runs', values.name, 'qualification');
+  const directory = join(root, 'bench/.runs', name, 'qualification');
   // Filters apply before --limit, and the queue pins the selection with its progress.
-  const all = qualificationRows(root, values.name, baseline);
-  const selection = parseRowSelection(all, { rows: values.rows, kinds: values.kinds, shipSet: values['ship-set'] });
+  const all = qualificationRows(root, name, baseline);
+  const selection = parseRowSelection(all, { rows: values.rows, kinds: values.kinds, shipSet: h3 || values['ship-set'] });
   const rows = selectQualificationRows(all, selection);
   const quietWait = parseQuietWait(values['quiet-wait']);
   const limit = Number(values.limit);
@@ -222,7 +235,11 @@ async function main(): Promise<void> {
     return;
   }
   if (!values['baseline-root']) throw new Error('Provide --baseline-root pointing to a clean v0.6.0 checkout.');
-  if (platform() !== 'darwin' || cpus()[0]?.model !== 'Apple M5') throw new Error('Run release timing on the Apple M5 Mac.');
+  if (h3) process.env[RELEASE_PROFILE_ENV] = 'h3';
+  else delete process.env[RELEASE_PROFILE_ENV];
+  const releaseHost = readH3ReleaseHost();
+  if (!releaseHostMatches(platform(), cpus()[0]?.model, releaseHost)) throw new Error('Run release timing on h3 with --profile h3.');
+  if (!h3 && rows.some(row => SHIP_SET.includes(row.id))) throw new Error('The ship set requires --profile h3.');
   function checkout(cwd: string): string {
     if (command('git', ['status', '--porcelain', '--', 'src', 'shaders', 'bench', 'tools', 'test', 'examples', 'package.json',
       'package-lock.json', ':(exclude)bench/.models', ':(exclude)bench/.vendor', ':(exclude)bench/.runs', ':(exclude)bench/.out'], cwd)) {
@@ -242,8 +259,14 @@ async function main(): Promise<void> {
     inputs, baselineRevision, node: process.version, arch: process.arch, os: release(), host: hostname(),
     chrome: CHROME, chromeVersion: command(CHROME, ['--version']), chromeFlags: CHROME_FLAGS, chromeHeadless: CHROME_HEADLESS,
     vendorLock: sha(vendorLock), vendors: sha(vendorVersions),
-    ktx, ktxVersion: command(ktx, ['--version']), selection, rows,
+    ...(releaseHost ? { releaseHost, vulkanDriver: process.env.VK_DRIVER_FILES ?? null } : { ktx, ktxVersion: command(ktx, ['--version']) }), selection, rows,
   };
+  if (values.preflight) {
+    const quiet = await measureQuietMachine(3, QUIET_LIMITS, releaseHost?.cards.map(card => card.index));
+    if (!quiet.quiet) throw new Error(`Qualification preflight: ${quiet.reasons.join('; ')}`);
+    console.log(JSON.stringify({ releaseHost, chrome: pins.chromeVersion, baselineRevision, quiet, rows: rows.length }, null, 2));
+    return;
+  }
   const gaps = await runQualification(rows, directory, pins, limit, () => {
     const changed = changedTrees(inputs, measuredInputs(root));
     if (changed.length) throw new Error(`The ${changed.join(' and the ')} changed during qualification.`);

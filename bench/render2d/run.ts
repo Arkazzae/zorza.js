@@ -1,3 +1,4 @@
+import { h3HardwareMatches, readH3ReleaseHost, releaseHostMatches } from '../../tools/bench/release-070-host.ts';
 import { acquireTimingLock } from '../../tools/bench/timing-lock.ts';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -69,7 +70,9 @@ if (!Number.isFinite(quietWait) || quietWait < 0) throw new Error('--quiet-wait 
 const engineRoot = resolve(values['engine-root'] ?? root);
 const git = (cwd: string, ...args: string[]) => spawnSync('git', args, { cwd, encoding: 'utf8' }).stdout?.trim();
 if (strict) acquireTimingLock();
-const releaseMachine = platform() === 'darwin' && cpus()[0]?.model === 'Apple M5';
+const releaseHost = strict ? readH3ReleaseHost() : undefined;
+const releaseMachine = releaseHostMatches(platform(), cpus()[0]?.model, releaseHost);
+const h3Cards = releaseHost?.cards.map(card => card.index);
 const baselineRoot = values['baseline-root'] === undefined ? undefined : resolve(values['baseline-root']);
 let pairedBuild: { revision: string; baselineRevision: string; candidateSha256: string; tagSha256: string; harnessSha256: string } | undefined;
 function pinnedInputs() {
@@ -95,7 +98,7 @@ if (!['opaque', 'plain', 'origin'].includes(serveMode)) throw new Error('--mode 
 if (!values['no-pixi'] && serveMode !== 'plain') throw new Error('PixiJS requires --mode plain. Use --no-pixi for iframe modes.');
 
 async function launch(stage: string, scene: Scene, backend: Backend, mode: Mode, timestamps = false, profile = false) {
-  if (strict) await waitForQuietTiming(`${scene}/${backend}/${mode}`, quietWait);
+  if (strict) await waitForQuietTiming(`${scene}/${backend}/${mode}`, quietWait, h3Cards);
   const preLaunchPowerLimit = powerLimits();
   const params = new URLSearchParams({ case: scene, backend, mode: mode === 'tag' || mode.startsWith('zorza-') ? 'zorza' : mode });
   if (profile) params.set('profile', '1');
@@ -106,6 +109,9 @@ async function launch(stage: string, scene: Scene, backend: Backend, mode: Mode,
     '--url-params', params.toString(), '--out', screenshot, ...(strict ? ['--timing-health'] : [])], { encoding: 'utf8', timeout: 90_000 });
   if (result.status !== 0) throw new Error(result.stderr || result.stdout || result.error?.message || 'Chrome benchmark failed.');
   const { chrome, adapter, stats, machine } = JSON.parse(result.stdout) as Launch;
+  if (releaseHost && !h3HardwareMatches(mode === 'canvas2d' ? 'canvas2d' : backend, adapter, stats.glRenderer)) {
+    throw new Error(`${scene}/${mode} did not use the h3 Radeon R9700 Vulkan profile.`);
+  }
   if (stats.observedBackend !== (mode === 'canvas2d' ? 'canvas2d' : backend)) {
     throw new Error(`${scene}/${mode} started ${stats.observedBackend}, expected ${backend}.`);
   }
@@ -127,7 +133,7 @@ async function launch(stage: string, scene: Scene, backend: Backend, mode: Mode,
   const pixelHash = createHash('sha256').update(rgb).digest('hex');
   const health = readTimingHealth(machine, preLaunchPowerLimit);
   const powerLimit = health.power;
-  const dirtyReasons = strict ? timingHealthReasons(health) : powerLimit === null ? [] : [powerLimit];
+  const dirtyReasons = strict ? timingHealthReasons(health, platform(), h3Cards) : powerLimit === null ? [] : [powerLimit];
   return { chrome, adapter, pixelHash, powerLimit, machine, dirtyReasons, ...stats };
 }
 
@@ -254,7 +260,7 @@ try {
   }
   const report = {
     aaProtocol: 'independent-cd',
-    releaseMachine,
+    releaseMachine, releaseHost,
     ...(pairedBuild ? { pairedBuild } : {}),
     revision: git(engineRoot, 'rev-parse', 'HEAD'), dirty: Boolean(git(engineRoot, 'status', '--porcelain')),
     harnessRevision: git(root, 'rev-parse', 'HEAD'), harnessDirty: Boolean(git(root, 'status', '--porcelain', '--', 'bench/render2d')),

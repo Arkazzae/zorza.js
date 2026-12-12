@@ -1,3 +1,4 @@
+import { h3BrowserConfigured, h3HardwareMatches, type H3ReleaseHost } from './release-070-host.ts';
 import { timingHealthReasons } from './browser-gate-health.ts';
 import type { LaunchMachine } from './machine.ts';
 import { judgePairedRatios, noiseMargin, pairedRatio, validatedControlMargin } from './gate.ts';
@@ -87,7 +88,9 @@ export interface StockLaunchEvidence extends StockSample {
 // Recheck serialized launch evidence at the release-queue boundary. The runner does
 // the same health and parity checks live so it can reject or retry during collection.
 export function checkStockLaunchEvidence(rows: Map<string, StockLaunchEvidence[]>, scene: keyof typeof STOCK_SIZES, backend: string,
-  pixelHash: string, browserVersion: string, chromeFlags: readonly string[], headless: boolean): boolean {
+  pixelHash: string, browserVersion: string, chromeFlags: readonly string[], headless: boolean, releaseHost?: H3ReleaseHost): boolean {
+  const platform = releaseHost?.platform ?? 'darwin';
+  const h3Cards = releaseHost?.cards.map(card => card.index);
   let sharedFlags: string | undefined, sharedHardware: string | undefined;
   if (!/^[0-9a-f]{64}$/.test(pixelHash) || typeof browserVersion !== 'string' || !browserVersion) return false;
   const size = STOCK_SIZES[scene];
@@ -109,12 +112,14 @@ export function checkStockLaunchEvidence(rows: Map<string, StockLaunchEvidence[]
         run.chrome.flags.includes('--headless=new') !== headless ||
         (chromeFlags.length && JSON.stringify(run.chrome.flags.slice(-chromeFlags.length)) !== JSON.stringify(chromeFlags)) ||
         !nonnegative(run.cpu?.mean) || !nonnegative(run.frameMs?.p99) || !nonnegative(run.firstFrameMs) ||
-        run.machine?.platform !== 'darwin' || run.machine.limits !== null || run.powerLimit !== null ||
+        run.machine?.platform !== platform || run.machine.limits !== null || run.powerLimit !== null ||
         !Array.isArray(run.dirtyReasons) || run.dirtyReasons.length !== 0 ||
-        timingHealthReasons({ machine: run.machine, power: run.powerLimit }, 'darwin').length !== 0) return false;
+        timingHealthReasons({ machine: run.machine, power: run.powerLimit }, platform, h3Cards).length !== 0) return false;
       const flags = JSON.stringify(run.chrome.flags);
       sharedFlags ??= flags;
       if (sharedFlags !== flags) return false;
+      if (releaseHost && (!h3BrowserConfigured(run.chrome.flags, headless) ||
+        !h3HardwareMatches(run.observedBackend, run.adapter, run.glRenderer))) return false;
       if (mode === 'canvas2d') continue;
       const adapter = run.adapter;
       const hardware = backend === 'webgpu' && adapter?.fallback === false && run.fallbackAdapter === false &&

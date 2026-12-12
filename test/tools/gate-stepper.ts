@@ -1,4 +1,5 @@
 // Fixed-rate scheduling release gate on Chrome, with a new profile for every launch.
+import { h3HardwareMatches, readH3ReleaseHost, releaseHostMatches, type BrowserAdapter } from '../../tools/bench/release-070-host.ts';
 import { acquireTimingLock } from '../../tools/bench/timing-lock.ts';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -32,19 +33,22 @@ interface Shot {
   stats: Stats;
   exceptions: unknown[];
   machine?: LaunchMachine;
+  adapter?: BrowserAdapter | null;
 }
 
 const { values } = parseArgs({ options: { out: { type: 'string' }, smoke: { type: 'boolean' }, 'quiet-wait': { type: 'string' } } });
 const groups = values.smoke ? 1 : 9;
 const strict = !values.smoke;
 const quietWait = parseQuietWait(values['quiet-wait']);
-if (strict) assert.ok(platform() === 'darwin' && /Apple M5/.test(cpus()[0]?.model ?? ''),
-  'Release timing requires the Apple M5 Mac. Use --smoke for a harness check on another machine.');
+const releaseHost = strict ? readH3ReleaseHost() : undefined;
+const h3Cards = releaseHost?.cards.map(card => card.index);
+if (strict) assert.ok(releaseHostMatches(platform(), cpus()[0]?.model, releaseHost),
+  'Release timing requires the h3 profile or the Apple M5 Mac. Use --smoke for a harness check on another machine.');
 const dir = await mkdtemp(join(tmpdir(), 'zorza-stepper-gate-'));
 if (strict) acquireTimingLock();
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const modes: Mode[] = [...controls, 'stepper'];
-const rows: Record<Mode, (Stats & { health: TimingHealth })[]> = { a: [], b: [], c: [], d: [], stepper: [] };
+const rows: Record<Mode, (Stats & { health: TimingHealth; browserAdapter?: BrowserAdapter | null })[]> = { a: [], b: [], c: [], d: [], stepper: [] };
 let imageDigest: number | undefined;
 let chrome: Shot['chrome'] | undefined, digest: number | undefined;
 
@@ -61,6 +65,7 @@ try {
         ], { encoding: 'utf8', timeout: 40_000 });
         assert.equal(processResult.status, 0, processResult.error?.message ?? processResult.stderr ?? processResult.stdout);
         const shot = JSON.parse(processResult.stdout) as Shot;
+        if (releaseHost) assert.ok(h3HardwareMatches('webgpu', shot.adapter), 'Expected the h3 Radeon R9700 Vulkan profile');
         assert.ok(shot.ok && shot.exceptions.length === 0, shot.error ?? 'browser benchmark failed');
         chrome ??= shot.chrome;
         digest ??= shot.stats.digest;
@@ -70,8 +75,8 @@ try {
         assert.ok(Number.isInteger(shot.stats.digest) && Number.isInteger(shot.stats.imageDigest));
         assert.equal(shot.stats.digest, digest);
         assert.equal(shot.stats.imageDigest, imageDigest);
-        return { ...shot.stats, health: readTimingHealth(shot.machine, before) };
-      }, quietWait);
+        return { ...shot.stats, health: readTimingHealth(shot.machine, before), browserAdapter: releaseHost ? shot.adapter : undefined };
+      }, quietWait, h3Cards);
       rows[mode].push(sample);
     }
     console.error(`Stepper browser gate completed ${rep + 1}/${groups} groups`);
@@ -83,7 +88,7 @@ try {
     warmedCpuP99Ms: med(rows[mode], 'warmedCpuP99Ms'), cappedP99FrameIntervalMs: med(rows[mode], 'cappedP99FrameIntervalMs'),
   }]));
   const revision = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
-  const result = JSON.stringify({ revision, host: { platform: platform(), release: release(), arch: arch(), cpu: cpus()[0]?.model },
+  const result = JSON.stringify({ revision, releaseHost, host: { platform: platform(), release: release(), arch: arch(), cpu: cpus()[0]?.model },
     chrome, aaProtocol: 'independent-cd', smoke: values.smoke ?? false, machineQuiet: strict, ...comparison, summary, rows }, null, 2) + '\n';
   if (values.out) await writeFile(values.out, result);
   console.log(result);

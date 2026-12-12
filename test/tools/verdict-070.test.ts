@@ -8,6 +8,8 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { MEASURED_TREES } from '../../tools/bench/measured-inputs.ts';
+import { h3BrowserConfigured, isH3ReleaseHost, type H3ReleaseHost } from '../../tools/bench/release-070-host.ts';
+import type { TimingHealth } from '../../tools/bench/browser-gate-health.ts';
 import { qualificationRows, SHIP_SET } from '../../tools/bench/release-070-plan.ts';
 import { qualificationDisposition } from '../../tools/qualify-070.ts';
 import { STOCK_BASELINE_REVISION, stockLaunchOrder, stockModes, type StockLaunchEvidence } from '../../tools/bench/stock-2d.ts';
@@ -404,7 +406,7 @@ test('the verdict tool stays outside the measured trees', () => {
   }
 });
 
-test('a report from another machine never passes: it is not strict release evidence from the M5', () => {
+test('a historical h3 report without the explicit release profile cannot pass', () => {
   // Two reports the Linux desktop wrote, trimmed and kept as fixtures. Both name a ship-set row.
   const files = ['test/bench/fixtures/render2d-data448-h3.json', 'test/bench/fixtures/render2d-packed-flow-h3-webgl2.json'];
   for (const file of files) {
@@ -413,4 +415,85 @@ test('a report from another machine never passes: it is not strict release evide
     const { rows } = judgeQueue({ reports: [resolve(root, file)] });
     for (const id of ids) assert.equal(rows.find(row => row.id === id)!.verdict, 'undecided', file);
   }
+});
+
+const h3: H3ReleaseHost = {
+  profile: 'h3', hostname: 'h3-test', platform: 'linux', arch: 'x64', cpu: 'AMD Ryzen 9 9900X 12-Core Processor',
+  cards: [{ index: 1, pci: '0000:0a:00.0' }, { index: 2, pci: '0000:0b:00.0' }], device: 'pci-0000_0a_00_0!',
+};
+const h3Chrome = {
+  version: 'Chrome/158.0.8127.107',
+  flags: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan', '--ignore-gpu-blocklist'],
+};
+const h3Adapter = { vendor: 'amd', architecture: 'rdna-4', description: '', fallback: false };
+const h3Renderer = 'ANGLE (AMD, Vulkan 1.4.318 (AMD Radeon AI Pro R9700 (RADV GFX1201) (0x00007551)), radv)';
+const h3Health: TimingHealth = { power: null, machine: {
+  platform: 'linux', idleGpuPercent: 3, limits: null, foreignCpu: { cores: 0.1, top: [] },
+  linux: {
+    cpuPressure: { before: { atMs: 1, totalUs: 1 }, after: { atMs: 501, totalUs: 1 }, stallPercent: 0 },
+    gamescope: { error: null, foreignPids: [] },
+    gpu: { error: null, intervalMs: 100, samples: h3.cards.flatMap(({ index }) => [
+      { index, atMs: 1, busyPercent: 3, smMHz: null, phase: 'idle' as const },
+      { index, atMs: 101, busyPercent: 30, smMHz: null, phase: 'cpu' as const },
+    ]) },
+  },
+} };
+const h3Info = { releaseHost: h3, platform: h3.platform, cpu: h3.cpu, chrome: h3Chrome };
+function h3Feature(report: Record<string, unknown> = {}, health = h3Health) {
+  return featureReport('data448', { canvas2d: 2, pixi: 2, rgba060: 2 }, {
+    backend: 'webgl2', report: { ...h3Info, ...report },
+    sample: lane => ({ health, browserAdapter: h3Adapter, glRenderer: h3Renderer, backend: lane === 'canvas2d' ? 'canvas2d' : 'webgl2' }),
+  });
+}
+
+test('h3 admits only the pinned GPU configuration and complete Linux timing telemetry', () => {
+  assert.ok(isH3ReleaseHost(h3));
+  assert.equal(isH3ReleaseHost({ ...h3, device: '1!' }), false);
+  assert.equal(isH3ReleaseHost({ ...h3, hostname: ' ' }), false);
+  assert.ok(h3BrowserConfigured(h3Chrome.flags, false));
+  assert.equal(h3BrowserConfigured([...h3Chrome.flags, '--use-angle=gl'], false), false);
+  assert.equal(h3BrowserConfigured([...h3Chrome.flags, '--headless'], false), false);
+  assert.equal(featureRow('webgl2', 'data448', h3Feature()).verdict, 'pass');
+  assert.match(featureRow('webgl2', 'data448', h3Feature({ releaseHost: undefined })).reasons[0], /release host/);
+  assert.match(featureRow('webgl2', 'data448', h3Feature({}, { power: null })).reasons[0], /missed the h3 hardware or timing checks/);
+  const bad = h3Feature();
+  Object.assign(bad.samples.a[0], { glRenderer: 'ANGLE (SwiftShader)' });
+  assert.equal(featureRow('webgl2', 'data448', bad).verdict, 'undecided');
+  const stale = h3Feature();
+  Object.assign(stale.samples.a[0], { health: { power: null, machine: { ...h3Health.machine, linux: undefined } } });
+  assert.equal(featureRow('webgl2', 'data448', stale).verdict, 'undecided');
+
+  const row = qualificationRows('/', 'test', '/baseline').find(item => item.id === '2d-webgl2-data448')!;
+  const pins = { releaseHost: h3, chromeVersion: 'Google Chrome 158.0.8127.107' };
+  assert.deepEqual(qualificationDisposition(row, 0, h3Feature(), pins),
+    { collection: 'complete', eligibility: 'eligible', verdict: 'pass' });
+  assert.equal(qualificationDisposition(row, 0, h3Feature(), { ...pins, chromeVersion: 'Google Chrome 159.0.8127.107' }), null);
+  assert.equal(qualificationDisposition(row, 0, h3Feature(), { ...pins, releaseHost: { ...h3, device: 'pci-0000_0b_00_0!' } }), null);
+  assert.equal(qualificationDisposition(row, 0, h3Feature(), { ...pins, releaseHost: { ...h3, hostname: 'different-host' } }), null);
+});
+
+test('the h3 profile works for stock rows and both browser gates', () => {
+  const stock = stockReport(1, 1, { report: { ...h3Info, chrome: h3Chrome.version } });
+  for (const { runs } of stock.scenes[0].rows) {
+    for (const run of runs) Object.assign(run, { machine: h3Health.machine, adapter: h3Adapter, chrome: h3Chrome });
+  }
+  assert.equal(judgeStockReport('stock-paired-webgpu-surface448', stock).verdict, 'pass');
+  const gate = { ...gateBase, ...h3Info, host: { platform: h3.platform, cpu: h3.cpu }, margin: 0.05 };
+  const enrich = (rows: ReturnType<typeof gateRows>) => Object.fromEntries(Object.entries(rows).map(([name, runs]) => [name,
+    runs.map(run => ({ ...run, health: h3Health, browserAdapter: h3Adapter, adapter: h3Renderer, batch: 2048 }))]));
+  assert.equal(judgeGateReport('stepper', { ...gate, rows: enrich(gateRows('stepper', 1)) }).timing, 'pass');
+  const rows = enrich(gateRows('safe-area', 1));
+  assert.equal(judgeGateReport('safe-area-webgl2', { ...gate, result: [{ backend: 'webgl2', margin: 0.05, rows }] }).timing, 'pass');
+  rows.a[0].health = { power: null };
+  assert.equal(judgeGateReport('safe-area-webgl2', { ...gate, result: [{ backend: 'webgl2', margin: 0.05, rows }] }).timing, 'undecided');
+});
+
+test('the offline evaluator cannot combine an h3 and a historical M5 ship-set report', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'zorza-verdict-mixed-hosts-'));
+  try {
+    const current = join(temp, 'h3.json'), historical = join(temp, 'm5.json');
+    await writeFile(current, JSON.stringify(h3Feature()));
+    await writeFile(historical, JSON.stringify(featureReport('data896', { canvas2d: 2, pixi: 2, rgba060: 2 })));
+    assert.throws(() => judgeQueue({ reports: [current, historical] }), /different release hosts/);
+  } finally { await rm(temp, { recursive: true, force: true }); }
 });

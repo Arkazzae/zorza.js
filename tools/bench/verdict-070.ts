@@ -12,6 +12,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { timingHealthReasons, type TimingHealth } from './browser-gate-health.ts';
+import { h3BrowserConfigured, h3HardwareMatches, isH3ReleaseHost, releaseHostMatches, type BrowserAdapter, type H3ReleaseHost } from './release-070-host.ts';
 import { judgePairedRatios, noiseMargin, pairedRatio, validatedControlMargin } from './gate.ts';
 import { qualificationRows, SHIP_SET, type QualificationRow } from './release-070-plan.ts';
 import { checkStockLaunchEvidence, compareStock, STOCK_BASELINE_REVISION, STOCK_SIZES, stockModes, type StockLaunchEvidence } from './stock-2d.ts';
@@ -28,52 +30,61 @@ const PAIRS = 9;
 
 const PLAN = 'docs/development/plan-0.7.0.md', AUDIT = 'bench/qualification-070-audit.md';
 export interface Source { file: string; line: number; quote: string }
-/** Every rule below cites one of these. Line numbers are for the tree this tool was committed in. */
-export const SOURCES = {
-  amendedWin: { file: PLAN, line: 139, quote: '**Win:** nine clean pairs, a win in at least eight, and a median beyond the validated A/A margin' },
-  amendedHold: { file: PLAN, line: 140, quote: 'A loss is material when it is more than 5% of the reference\'s time and more than 0.05 ms a frame.' },
-  amendedTie: { file: PLAN, line: 141, quote: '**Tie:** everything else with nine valid pairs and a validated margin.' },
-  amendedRow: { file: PLAN, line: 142, quote: 'Its other conditions still hold it when broken: target bytes, zero allocations, no late compile' },
-  amendedUndecided: { file: PLAN, line: 142, quote: 'Missing pairs or an unvalidated margin leave a row undecided.' },
-  heldChain: { file: PLAN, line: 143, quote: 'Features built on a held one are held with it, as before.' },
-  shipSet: { file: PLAN, line: 145, quote: 'The ship set decides 0.7.0:' },
-  after3d: { file: PLAN, line: 145, quote: 'runs after the release and gates nothing in it' },
-  volumesHeld: { file: PLAN, line: 146, quote: 'Volumetric media and their four extensions are held' },
-  chains: { file: PLAN, line: 130, quote: 'Capture, 2D bloom and the minimap fixtures build on render targets. Colour maps, chunked surfaces and the data fixtures of sprite hooks build on data textures.' },
-  emissionChain: { file: PLAN, line: 130, quote: 'Emission palettes build on colour maps.' },
-  volumeChain: { file: PLAN, line: 130, quote: 'The four volume extensions build on the base volume row and on nothing else.' },
-  reported: { file: PLAN, line: 132, quote: 'Each row also reports the capped p99 frame interval and the cost of the first frame' },
-  data: { file: PLAN, line: 155, quote: 'Win over each on CPU time for colouring, upload and paint together.' },
-  chunks: { file: PLAN, line: 156, quote: 'Win over each on CPU time. A small moving patch is reported and not gated' },
-  blend: { file: PLAN, line: 157, quote: 'No regression: alpha-only scenes against 0.6.0, and three blend modes against three alpha layers.' },
-  blendDraws: { file: PLAN, line: 37, quote: 'A scene with only alpha items keeps its draw count.' },
-  shapes: { file: PLAN, line: 158, quote: 'Win over each on CPU time, with zero allocations.' },
-  bloom: { file: PLAN, line: 159, quote: 'Win on GPU pass time, with added target bytes no higher.' },
-  targets: { file: PLAN, line: 160, quote: 'Win on frame CPU over the comparator\'s render textures.' },
-  capture: { file: PLAN, line: 160, quote: 'Win on capture time over each alternative, with no regression in the p99 of the frames around it.' },
-  hooks: { file: PLAN, line: 161, quote: 'Win on GPU time over the comparator and on CPU time over Canvas2D.' },
-  hookFirstFrame: { file: PLAN, line: 161, quote: 'The first frame that shows the hook stays within the warmed p99, with no late compile.' },
-  stepperCameras: { file: PLAN, line: 162, quote: 'No regression against the hand-written version, with zero allocations.' },
-  volumes: { file: PLAN, line: 163, quote: 'Win on GPU busy time at matched error against the reference' },
-  shadows: { file: PLAN, line: 164, quote: 'Win on GPU busy time over the godrays pass. The cost added over the unshadowed volume is reported per tier.' },
-  lights: { file: PLAN, line: 165, quote: 'Win for the clustered path at 16 and 64 lights, and no regression at 4.' },
-  glass: { file: PLAN, line: 166, quote: 'No regression: the combined frame costs no more than the two halves together.' },
-  packs: { file: PLAN, line: 167, quote: 'Win on time from fetch to the first frame that shows the volume, with transferred bytes no higher.' },
-  safeArea: { file: PLAN, line: 168, quote: 'No regression, with no added pass, draw or allocation.' },
-  stock: { file: PLAN, line: 273, quote: 'Re-run the 0.5.0 renderer fixtures and block a confirmed regression beyond the A/A margin.' },
-  auditStock: { file: AUDIT, line: 8, quote: 'Judge confirmed stock CPU regressions from the same-work candidate/tag pairs.' },
-  auditStockReadings: { file: AUDIT, line: 8, quote: 'Prepared RGBA and moving-patch costs against alternative painters, region uploads and separate profiles remain report-only.' },
-  auditFeatures: { file: AUDIT, line: 9, quote: 'Apply the specified metric per comparator, the touched-pixel or luma checks, and any target-byte, draw-count, first-use or surrounding-frame constraint. Attach allocation results separately.' },
-  auditVolumes: { file: AUDIT, line: 10, quote: 'An unmatched WebGPU Godrays comparison is a quality hold. WebGL 2 shadow cost stays under review.' },
-  auditGates: { file: AUDIT, line: 11, quote: 'The gate\'s CPU verdict is timing evidence. Verify the separate zero-allocation requirement and, for safe area, the pass and draw invariants.' },
-  auditCapture: { file: AUDIT, line: 30, quote: 'capture latency against both references with the surrounding-frame guard' },
-  auditLegacyCapture: { file: AUDIT, line: 30, quote: 'Published legacy Canvas2D capture figures are historical context, while the timed lane uses the current fixture.' },
-  runnerFirstFrame: { file: 'bench/render2d/features.ts', line: 338, quote: 'a.every(sample => sample.firstDrawMs <= sample.cpuP99Ms)' },
-  hookLateGuard: { file: 'bench/render2d/sprite-hook/page.ts', line: 242, quote: 'if (nativeValidation.gpuErrors || nativeValidation.lateCompiles) throw new Error' },
-  capturedFrames: { file: 'examples/2d-target-check/timing.ts', line: 278, quote: 'frameP99Ms: percentile(intervals, 0.99)' },
-  safeAreaInvariants: { file: 'test/tools/gate-safe-area.ts', line: 93, quote: 'assert.equal(stats.drawCalls, reference.drawCalls);' },
-} as const satisfies Record<string, Source>;
-export type SourceKey = keyof typeof SOURCES;
+/** Every rule below cites one of these excerpts. */
+const quotes = {
+  amendedWin: { file: PLAN, quote: '**Win:** nine clean pairs, a win in at least eight, and a median beyond the validated A/A margin' },
+  amendedHold: { file: PLAN, quote: 'A loss is material when it is more than 5% of the reference\'s time and more than 0.05 ms a frame.' },
+  amendedTie: { file: PLAN, quote: '**Tie:** everything else with nine valid pairs and a validated margin.' },
+  amendedRow: { file: PLAN, quote: 'Its other conditions still hold it when broken: target bytes, zero allocations, no late compile' },
+  amendedUndecided: { file: PLAN, quote: 'Missing pairs or an unvalidated margin leave a row undecided.' },
+  heldChain: { file: PLAN, quote: 'Features built on a held one are held with it, as before.' },
+  shipSet: { file: PLAN, quote: 'The ship set decides 0.7.0:' },
+  after3d: { file: PLAN, quote: 'runs after the release and gates nothing in it' },
+  volumesHeld: { file: PLAN, quote: 'Volumetric media and their four extensions are held' },
+  chains: { file: PLAN, quote: 'Capture, 2D bloom and the minimap fixtures build on render targets. Colour maps, chunked surfaces and the data fixtures of sprite hooks build on data textures.' },
+  emissionChain: { file: PLAN, quote: 'Emission palettes build on colour maps.' },
+  volumeChain: { file: PLAN, quote: 'The four volume extensions build on the base volume row and on nothing else.' },
+  reported: { file: PLAN, quote: 'Each row also reports the capped p99 frame interval and the cost of the first frame' },
+  data: { file: PLAN, quote: 'Win over each on CPU time for colouring, upload and paint together.' },
+  chunks: { file: PLAN, quote: 'Win over each on CPU time. A small moving patch is reported and not gated' },
+  blend: { file: PLAN, quote: 'No regression: alpha-only scenes against 0.6.0, and three blend modes against three alpha layers.' },
+  blendDraws: { file: PLAN, quote: 'A scene with only alpha items keeps its draw count.' },
+  shapes: { file: PLAN, quote: 'Win over each on CPU time, with zero allocations.' },
+  bloom: { file: PLAN, quote: 'Win on GPU pass time, with added target bytes no higher.' },
+  targets: { file: PLAN, quote: 'Win on frame CPU over the comparator\'s render textures.' },
+  capture: { file: PLAN, quote: 'Win on capture time over each alternative, with no regression in the p99 of the frames around it.' },
+  hooks: { file: PLAN, quote: 'Win on GPU time over the comparator and on CPU time over Canvas2D.' },
+  hookFirstFrame: { file: PLAN, quote: 'The first frame that shows the hook stays within the warmed p99, with no late compile.' },
+  stepperCameras: { file: PLAN, quote: 'No regression against the hand-written version, with zero allocations.' },
+  volumes: { file: PLAN, quote: 'Win on GPU busy time at matched error against the reference' },
+  shadows: { file: PLAN, quote: 'Win on GPU busy time over the godrays pass. The cost added over the unshadowed volume is reported per tier.' },
+  lights: { file: PLAN, quote: 'Win for the clustered path at 16 and 64 lights, and no regression at 4.' },
+  glass: { file: PLAN, quote: 'No regression: the combined frame costs no more than the two halves together.' },
+  packs: { file: PLAN, quote: 'Win on time from fetch to the first frame that shows the volume, with transferred bytes no higher.' },
+  safeArea: { file: PLAN, quote: 'No regression, with no added pass, draw or allocation.' },
+  stock: { file: PLAN, quote: 'Re-run the 0.5.0 renderer fixtures and block a confirmed regression beyond the A/A margin.' },
+  auditStock: { file: AUDIT, quote: 'Judge confirmed stock CPU regressions from the same-work candidate/tag pairs.' },
+  auditStockReadings: { file: AUDIT, quote: 'Prepared RGBA and moving-patch costs against alternative painters, region uploads and separate profiles remain report-only.' },
+  auditFeatures: { file: AUDIT, quote: 'Apply the specified metric per comparator, the touched-pixel or luma checks, and any target-byte, draw-count, first-use or surrounding-frame constraint. Attach allocation results separately.' },
+  auditVolumes: { file: AUDIT, quote: 'An unmatched WebGPU Godrays comparison is a quality hold. WebGL 2 shadow cost stays under review.' },
+  auditGates: { file: AUDIT, quote: 'The gate\'s CPU verdict is timing evidence. Verify the separate zero-allocation requirement and, for safe area, the pass and draw invariants.' },
+  auditCapture: { file: AUDIT, quote: 'capture latency against both references with the surrounding-frame guard' },
+  auditLegacyCapture: { file: AUDIT, quote: 'Published legacy Canvas2D capture figures are historical context, while the timed lane uses the current fixture.' },
+  runnerFirstFrame: { file: 'bench/render2d/features.ts', quote: 'a.every(sample => sample.firstDrawMs <= sample.cpuP99Ms)' },
+  hookLateGuard: { file: 'bench/render2d/sprite-hook/page.ts', quote: 'if (nativeValidation.gpuErrors || nativeValidation.lateCompiles) throw new Error' },
+  capturedFrames: { file: 'examples/2d-target-check/timing.ts', quote: 'frameP99Ms: percentile(intervals, 0.99)' },
+  safeAreaInvariants: { file: 'test/tools/gate-safe-area.ts', quote: 'assert.equal(stats.drawCalls, reference.drawCalls);' },
+} as const satisfies Record<string, Omit<Source, 'line'>>;
+export type SourceKey = keyof typeof quotes;
+const sourceLines = new Map<string, string[]>();
+export const SOURCES = Object.fromEntries(Object.entries(quotes).map(([key, { file, quote }]) => {
+  let lines = sourceLines.get(file);
+  if (!lines) {
+    lines = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8').split('\n');
+    sourceLines.set(file, lines);
+  }
+  return [key, { file, quote, line: lines.findIndex(line => line.includes(quote)) + 1 }];
+})) as Record<SourceKey, Source>;
 const cite = (...keys: SourceKey[]): string => keys.map(key => `${SOURCES[key].file}:${SOURCES[key].line}`).join(', ');
 
 export type Verdict = 'pass' | 'hold' | 'undecided';
@@ -277,11 +288,11 @@ export function featureCase(name: string): FeatureCase | undefined {
   return undefined;
 }
 
-type Sample = Record<string, unknown> & { captures?: unknown; gpuSamples?: unknown };
+type Sample = Record<string, unknown> & { captures?: unknown; gpuSamples?: unknown; health?: TimingHealth; browserAdapter?: BrowserAdapter | null };
 interface FeatureReport {
   case?: string; backend?: string; strict?: boolean; stopped?: string | null; aaProtocol?: string; releaseMachine?: boolean;
-  platform?: string; cpu?: string; reps?: number; harnessDirty?: boolean; powerLimit?: string | null; revision?: string;
-  harnessRevision?: string; baselineRevision?: string; pixi?: string | null; chrome?: { version?: string };
+  platform?: string; cpu?: string; releaseHost?: H3ReleaseHost; reps?: number; harnessDirty?: boolean; powerLimit?: string | null; revision?: string;
+  harnessRevision?: string; baselineRevision?: string; pixi?: string | null; chrome?: { version?: string; flags?: string[] };
   samples?: Record<string, Sample[]>; comparison?: { metric: string; margin?: number | null; variants?: { variant: string; verdict?: unknown; nonRegression?: unknown }[] }[];
 }
 
@@ -318,7 +329,16 @@ function featureValidity(report: FeatureReport, name: string, backend: string): 
   if (report.case !== name || report.backend !== backend) out.push(`the report is for ${report.case}/${report.backend}`);
   if (report.stopped) out.push(`the runner stopped: ${report.stopped}`);
   if (report.strict !== true) out.push('not a strict report');
-  if (report.releaseMachine !== true || report.platform !== 'darwin' || report.cpu !== 'Apple M5') out.push('not from the release M5');
+  if (report.releaseMachine !== true || !releaseHostMatches(report.platform, report.cpu, report.releaseHost)) out.push('not from a recognized release host');
+  else if (report.releaseHost) {
+    const cards = report.releaseHost.cards.map(card => card.index);
+    const flags = report.chrome?.flags;
+    if (!Array.isArray(flags) || !h3BrowserConfigured(flags, flags.includes('--headless=new'))) out.push('not using the h3 Vulkan Chrome configuration');
+    if (Object.values(report.samples ?? {}).some(lanes => lanes.some(sample =>
+      !sample.health || timingHealthReasons(sample.health, 'linux', cards).length > 0 ||
+      !h3HardwareMatches(sample.backend === 'canvas2d' ? 'canvas2d' : backend, sample.browserAdapter,
+        typeof sample.glRenderer === 'string' ? sample.glRenderer : null)))) out.push('a launch missed the h3 hardware or timing checks');
+  }
   if (report.aaProtocol !== 'independent-cd') out.push('no independent C/D A/A controls');
   if (report.reps !== PAIRS) out.push(`${report.reps ?? 'no'} groups instead of ${PAIRS}`);
   if (report.harnessDirty !== false) out.push('the harness was dirty or unrecorded');
@@ -418,7 +438,7 @@ export function judgeFeatureReport(id: string, report: FeatureReport): Omit<RowJ
       : part;
   }
   return { id, kind: 'feature', ...rowVerdict(features, spec.outside), features, comparators, conditions, outside: spec.outside ?? [],
-    provenance: { strict: report.strict, releaseMachine: report.releaseMachine, platform: report.platform, cpu: report.cpu,
+    provenance: { strict: report.strict, releaseMachine: report.releaseMachine, releaseHost: report.releaseHost, platform: report.platform, cpu: report.cpu,
       aaProtocol: report.aaProtocol, reps: report.reps, revision: report.revision, harnessRevision: report.harnessRevision,
       baselineRevision: report.baselineRevision, pixi: report.pixi, chrome: report.chrome?.version, stopped: report.stopped ?? null } };
 }
@@ -439,7 +459,7 @@ function rowVerdict(features: Partial<Record<FeatureId, Part>>, outside: readonl
 
 interface StockReport {
   strict?: boolean; releaseMachine?: boolean; aaProtocol?: string; reps?: number; dirty?: boolean; harnessDirty?: boolean;
-  platform?: string; cpu?: string; revision?: string; harnessRevision?: string; chrome?: string; pixi?: string | null;
+  platform?: string; cpu?: string; releaseHost?: H3ReleaseHost; revision?: string; harnessRevision?: string; chrome?: string; pixi?: string | null;
   pairedBuild?: { revision?: string; baselineRevision?: string };
   scenes?: { scene: string; backend: string; pixelHash?: string; rows?: { mode: string; runs: StockLaunchEvidence[] }[];
     stockComparison?: { status?: string } }[];
@@ -451,7 +471,7 @@ export function judgeStockReport(id: string, report: StockReport, pins?: { chrom
   const invalid: string[] = [];
   const found = report.scenes?.[0];
   if (report.strict !== true) invalid.push('not a strict report');
-  if (report.releaseMachine !== true || report.platform !== 'darwin' || report.cpu !== 'Apple M5') invalid.push('not from the release M5');
+  if (report.releaseMachine !== true || !releaseHostMatches(report.platform, report.cpu, report.releaseHost)) invalid.push('not from a recognized release host');
   if (report.aaProtocol !== 'independent-cd') invalid.push('no independent C/D A/A controls');
   if (report.reps !== PAIRS) invalid.push(`${report.reps ?? 'no'} groups instead of ${PAIRS}`);
   if (report.dirty !== false || report.harnessDirty !== false) invalid.push('a dirty or unrecorded checkout');
@@ -472,7 +492,7 @@ export function judgeStockReport(id: string, report: StockReport, pins?: { chrom
     const headless = typeof pins?.chromeHeadless === 'boolean' ? pins.chromeHeadless : Array.isArray(first) && first.includes('--headless=new');
     if (JSON.stringify([...samples.keys()]) !== JSON.stringify(modes)) invalid.push(`lanes ${[...samples.keys()].join(', ')} instead of ${modes.join(', ')}`);
     else if (!(scene in STOCK_SIZES) || !checkStockLaunchEvidence(samples, scene as keyof typeof STOCK_SIZES, backend, found.pixelHash ?? '',
-      report.chrome ?? '', flags, headless)) invalid.push('the launches fail the queue\'s evidence checks (tools/bench/stock-2d.ts)');
+      report.chrome ?? '', flags, headless, report.releaseHost)) invalid.push('the launches fail the queue\'s evidence checks (tools/bench/stock-2d.ts)');
     else {
       const comparison = compareStock(samples, PAIRS, true);
       if (!comparison.workMatches) invalid.push('the candidate and tag did different work');
@@ -488,17 +508,18 @@ export function judgeStockReport(id: string, report: StockReport, pins?: { chrom
   }))];
   const part = invalid.length ? { verdict: 'undecided' as const, reasons: invalid } : outcomePart(comparators[0]);
   return { id, kind: 'stock', ...rowVerdict({ 'stock-2d': part }), features: { 'stock-2d': part }, comparators, conditions: [], outside: [],
-    provenance: { strict: report.strict, releaseMachine: report.releaseMachine, platform: report.platform, cpu: report.cpu,
+    provenance: { strict: report.strict, releaseMachine: report.releaseMachine, releaseHost: report.releaseHost, platform: report.platform, cpu: report.cpu,
       aaProtocol: report.aaProtocol, reps: report.reps, revision: report.revision, baselineRevision: pinned?.baselineRevision, chrome: report.chrome } };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // The safe-area and stepper browser gates (test/tools/gate-safe-area.ts, test/tools/gate-stepper.ts).
 
-type GateRun = FrameTimings & { batch?: unknown; drawCalls?: unknown; direct?: unknown; targets?: unknown; workDigest?: unknown };
+type GateRun = FrameTimings & { batch?: unknown; drawCalls?: unknown; direct?: unknown; targets?: unknown; workDigest?: unknown;
+  adapter?: string; health?: TimingHealth; browserAdapter?: BrowserAdapter | null };
 interface GateReport {
   smoke?: boolean; machineQuiet?: boolean; aaProtocol?: string; revision?: string; host?: { platform?: string; cpu?: string };
-  chrome?: { version?: string }; calibrated?: unknown; gate?: unknown; margin?: number | null; passed?: boolean; rows?: Record<string, GateRun[]>;
+  chrome?: { version?: string; flags?: string[] }; releaseHost?: H3ReleaseHost; calibrated?: unknown; gate?: unknown; margin?: number | null; passed?: boolean; rows?: Record<string, GateRun[]>;
   result?: { backend: string; margin?: number | null; passed?: boolean; rows?: Record<string, GateRun[]> }[];
 }
 
@@ -512,7 +533,15 @@ export function judgeGateReport(id: string, report: GateReport): Omit<RowJudgeme
   if (report.smoke !== false) invalid.push('a smoke run');
   if (report.machineQuiet !== true) invalid.push('not a strict, quiet-machine run');
   if (report.aaProtocol !== 'independent-cd') invalid.push('no independent C/D A/A controls');
-  if (report.host?.platform !== 'darwin' || !/Apple M5/.test(report.host?.cpu ?? '')) invalid.push('not from the release M5');
+  if (!releaseHostMatches(report.host?.platform, report.host?.cpu, report.releaseHost)) invalid.push('not from a recognized release host');
+  else if (report.releaseHost) {
+    const cards = report.releaseHost.cards.map(card => card.index);
+    const flags = report.chrome?.flags;
+    if (!Array.isArray(flags) || !h3BrowserConfigured(flags, flags.includes('--headless=new'))) invalid.push('not using the h3 Vulkan Chrome configuration');
+    const backend = safeArea ? id.slice('safe-area-'.length) : 'webgpu';
+    if (Object.values(rows).some(lanes => lanes.some(run => !run.health || timingHealthReasons(run.health, 'linux', cards).length > 0 ||
+      !h3HardwareMatches(backend, run.browserAdapter, run.adapter)))) invalid.push('a launch missed the h3 hardware or timing checks');
+  }
   for (const name of ['a', 'b', 'c', 'd', mode]) if ((rows[name]?.length ?? 0) !== PAIRS) invalid.push(`${name} has ${rows[name]?.length ?? 0} launches`);
   let margin: number | null = null;
   if (!invalid.length) {
@@ -545,7 +574,7 @@ export function judgeGateReport(id: string, report: GateReport): Omit<RowJudgeme
     : combine([...comparators.map(outcomePart), ...conditions.map(conditionPart)]);
   return { id, kind: safeArea ? 'safe-area' : 'stepper', ...rowVerdict({ [feature]: part }, [ZERO_ALLOCATIONS]), features: { [feature]: part }, comparators, conditions,
     outside: [ZERO_ALLOCATIONS], provenance: { smoke: report.smoke, machineQuiet: report.machineQuiet, aaProtocol: report.aaProtocol,
-      host: report.host, revision: report.revision, chrome: report.chrome?.version } };
+      host: report.host, releaseHost: report.releaseHost, revision: report.revision, chrome: report.chrome?.version } };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -713,6 +742,20 @@ export function judgeQueue(options: { directory?: string; reports?: string[] }):
       if (earlier) throw new Error(`Two reports for ${id}: ${earlier.path} and ${path}. Judge them separately.`);
       inputs.set(id, { path, bytes });
     }
+  }
+  // Keep the new ship-set aggregates tied to one release profile even when replaying standalone reports.
+  const h3Cohorts = new Set<string>();
+  let historicalM5 = false;
+  for (const [id, input] of inputs) {
+    if (!SHIP_SET.includes(id)) continue;
+    const report = JSON.parse(input.bytes.toString('utf8'));
+    if (isH3ReleaseHost(report.releaseHost)) {
+      const version = typeof report.chrome === 'string' ? report.chrome : report.chrome?.version;
+      h3Cohorts.add(JSON.stringify([report.releaseHost, version]));
+    } else if (releaseHostMatches(report.platform ?? report.host?.platform, report.cpu ?? report.host?.cpu)) historicalM5 = true;
+  }
+  if (h3Cohorts.size > 1 || (h3Cohorts.size && historicalM5)) {
+    throw new Error('These ship-set reports name different release hosts, devices or browser versions. Judge them separately.');
   }
   const order = (row: QualificationRow): number => SHIP_SET.includes(row.id) ? SHIP_SET.indexOf(row.id)
     : row.kind === 'volume' ? SHIP_SET.length + plan.indexOf(row) : 2 * plan.length + plan.indexOf(row);

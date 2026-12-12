@@ -140,6 +140,22 @@ export function linuxDirtyReasons(telemetry: LinuxTelemetry): string[] {
   return reasons;
 }
 
+export const RELEASE_PROFILE_ENV = 'ZORZA_RELEASE_PROFILE';
+
+/** The h3 release lane requires working CPU-pressure, GPU-load and process telemetry for both cards. */
+export function linuxQualificationReasons(telemetry?: LinuxTelemetry, cards?: readonly number[], timed = false): string[] {
+  const reasons: string[] = [];
+  if (!telemetry) return ['missing Linux timing telemetry'];
+  const pressure = telemetry.cpuPressure?.stallPercent;
+  if (pressure === undefined || !Number.isFinite(pressure) || pressure < 0 || pressure > 100) reasons.push('missing Linux CPU pressure');
+  if (telemetry.gamescope.error !== null) reasons.push('missing Linux process census');
+  const idle = new Set(telemetry.gpu.samples.filter(sample => sample.phase === 'idle' && hasIdleGpuTelemetry(sample.busyPercent)).map(sample => sample.index));
+  const measured = new Set(telemetry.gpu.samples.filter(sample => sample.phase === 'cpu' && hasIdleGpuTelemetry(sample.busyPercent)).map(sample => sample.index));
+  if (telemetry.gpu.error !== null || idle.size < 2 || (cards && !cards.every(index => idle.has(index)))) reasons.push('missing Linux idle GPU telemetry for both cards');
+  if (timed && cards && !cards.every(index => measured.has(index))) reasons.push('missing Linux GPU telemetry during timing');
+  return reasons;
+}
+
 interface LinuxProbe {
   mark(phase: ProbePhase): void;
   idleGpuPercent(): number | null;
@@ -342,7 +358,7 @@ export function hasMacLoadTelemetry(idleGpu: number | null | undefined, foreignC
 export const QUIET_LIMITS: Readonly<{ foreignCores: number; idleGpu: number }> = Object.freeze({ foreignCores: 1.0, idleGpu: 10 });
 
 /** Sample a closed-browser interval so the strict runners can wait out foreign load. */
-export async function measureQuietMachine(seconds: number, threshold: { foreignCores: number; idleGpu: number }) {
+export async function measureQuietMachine(seconds: number, threshold: { foreignCores: number; idleGpu: number }, h3Cards?: readonly number[]) {
   const started = procTimes();
   const linux = process.platform === 'linux' ? startLinuxProbe() : null;
   await sleep(seconds * 1000);
@@ -353,6 +369,10 @@ export async function measureQuietMachine(seconds: number, threshold: { foreignC
   const reasons: string[] = [];
   if (process.platform === 'darwin' && !hasMacLoadTelemetry(idleGpu, cpu.cores)) {
     reasons.push('missing Mac idle GPU or foreign CPU telemetry');
+  }
+  if (process.env[RELEASE_PROFILE_ENV] === 'h3') {
+    if (!hasMacLoadTelemetry(idleGpu, cpu.cores)) reasons.push('missing Linux idle GPU or foreign CPU telemetry');
+    reasons.push(...linuxQualificationReasons(telemetry, h3Cards));
   }
   if (cpu.cores > threshold.foreignCores) {
     const busiest = cpu.top.slice(0, 3).map(process => `${process.command} ${process.cores}`).join(', ');

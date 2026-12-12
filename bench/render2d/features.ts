@@ -1,3 +1,4 @@
+import { h3HardwareMatches, readH3ReleaseHost, releaseHostMatches, type H3ReleaseHost } from '../../tools/bench/release-070-host.ts';
 import { acquireTimingLock } from '../../tools/bench/timing-lock.ts';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -86,6 +87,8 @@ const fixture = fixtures[values.case], backend: Backend = values.backend, reps =
 if (!Number.isInteger(reps) || reps < 1 || reps > 9) throw new Error('--reps must be an integer from 1 to 9');
 const strict = values.diagnostic !== true, quietWait = Number(values['quiet-wait']);
 if (!Number.isFinite(quietWait) || quietWait < 0) throw new Error('--quiet-wait must be a nonnegative number of seconds');
+const releaseHost = strict ? readH3ReleaseHost() : undefined;
+const h3Cards = releaseHost?.cards.map(card => card.index);
 if (strict) acquireTimingLock();
 const out = comparisonOutput(join(root, 'bench'), 'render2d', {
   name: values.name ?? (values.out === undefined ? `070-${values.case}-${backend}` : undefined), out: values.out,
@@ -150,6 +153,7 @@ interface PartialReport {
   match: string;
   powerLimit: string | null;
   aaProtocol?: string;
+  releaseHost?: H3ReleaseHost;
   samples: Record<string, Run[]>;
   earlierAttempts?: EarlierAttempt[];
 }
@@ -200,7 +204,7 @@ try {
   let startGroup = 0;
   if (values.resume !== undefined) {
     const earlier = JSON.parse(await readFile(resolve(values.resume), 'utf8')) as PartialReport;
-    if (earlier.aaProtocol !== 'independent-cd' || !strict || !earlier.strict || earlier.powerLimit !== null || earlier.reps !== reps || earlier.case !== values.case ||
+    if (JSON.stringify(earlier.releaseHost) !== JSON.stringify(releaseHost) || earlier.aaProtocol !== 'independent-cd' || !strict || !earlier.strict || earlier.powerLimit !== null || earlier.reps !== reps || earlier.case !== values.case ||
       earlier.backend !== backend || earlier.revision !== revision || earlier.harnessRevision !== harnessRevision || earlier.harnessDirty || harnessDirty ||
       earlier.pixi !== pixi || (earlier.pixiFilters ?? null) !== pixiFilters || earlier.baselineRevision !== baselineRevision ||
       (earlier.pixiSha256 !== undefined && earlier.pixiSha256 !== pixiSha256) ||
@@ -254,6 +258,9 @@ try {
           const report = JSON.parse(result.stdout) as Shot;
           const raw = report.stats[fixture.stats];
           const timing = typeof raw === 'string' ? JSON.parse(raw) as Timing : raw;
+          if (releaseHost && !h3HardwareMatches(mode === 'canvas2d' ? 'canvas2d' : backend, report.adapter, timing?.glRenderer)) {
+            throw new Error(`${variant} did not use the h3 Radeon R9700 Vulkan profile`);
+          }
           if (!timing || timing.backend !== (mode === 'canvas2d' ? 'canvas2d' : backend)) throw new Error(`Unexpected backend for ${variant}`);
           if (mode !== 'canvas2d' && backend === 'webgpu' && (!report.adapter || report.adapter.fallback)) {
             throw new Error('Expected hardware WebGPU');
@@ -283,9 +290,9 @@ try {
             hardware ??= report.adapter;
             if (JSON.stringify(hardware) !== JSON.stringify(report.adapter)) throw new Error('Adapter changed during comparison');
           }
-          return { ...timing, health: readTimingHealth(report.machine, before),
+          return { ...timing, health: readTimingHealth(report.machine, before), browserAdapter: releaseHost ? report.adapter : undefined,
             captureMs: timing.captures?.length ? median(timing.captures) : undefined };
-        }, quietWait);
+        }, quietWait, h3Cards);
         maxPower ??= sample.health.power;
         samples.get(variant)!.push(sample);
       }
@@ -326,7 +333,7 @@ try {
 
   const report = {
     aaProtocol: 'independent-cd',
-    releaseMachine: platform() === 'darwin' && cpus()[0]?.model === 'Apple M5',
+    releaseMachine: releaseHostMatches(platform(), cpus()[0]?.model, releaseHost), releaseHost,
     diagnosticOnly: values.case === 'chunks-patch',
     case: values.case, backend, revision, baselineRevision, harnessRevision, harnessDirty, runnerSha256,
     hash, nativeGain, match: fixture.match ?? 'exact', chrome, hardware, glRenderer, pixi, pixiSha256, pixiFilters, strict, stopped, earlierAttempts, platform: platform(), os: release(), arch: arch(), cpu: cpus()[0]?.model, reps, powerLimit: maxPower,
