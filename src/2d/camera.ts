@@ -45,6 +45,38 @@ export class Camera2D {
   get snapPhaseY(): number { return this.#snapPhaseY; }
 
   setView(x: number, y: number, zoom = this.#zoom): void {
+    const v = viewScratch;
+    v[0] = x; v[1] = y; v[2] = zoom;
+    this.#place(v);
+  }
+
+  /** @internal Sets the origin while preserving its pixel phase across zoom or a viewport constraint. */
+  setScreenOrigin(x: number, y: number, zoom: number, width: number, height: number, pixelsX: number, pixelsY: number): void;
+  setScreenOrigin(x: number | Float64Array, y: number, zoom: number, width: number, height: number, pixelsX: number, pixelsY?: number): void {
+    // The engine supplies scratch [origin x, origin y, zoom] and four viewport dimensions.
+    const v = typeof x === 'number' ? viewScratch : x;
+    if (typeof x === 'number') {
+      v[0] = x; v[1] = y; v[2] = zoom;
+    } else {
+      pixelsY = height; pixelsX = width; width = y; height = zoom;
+    }
+    const px = v[0], py = v[1], z = v[2];
+    const setView = this.setView;
+    const centerX = (width * 0.5 - px) / z, centerY = (height * 0.5 - py) / z;
+    if (setView === stockSetView) {
+      v[0] = centerX; v[1] = centerY; v[2] = z;
+      this.#place(v);
+    } else setView.call(this, centerX, centerY, z);
+    if (!this.pixelSnap) return;
+    const physicalX = width && pixelsX ? px * (pixelsX / width) : 0;
+    const physicalY = height && pixelsY ? py * (pixelsY / height) : 0;
+    this.#snapPhaseX = physicalX - Math.round(physicalX);
+    this.#snapPhaseY = physicalY - Math.round(physicalY);
+  }
+
+  /** The view v[0], v[1] at zoom v[2], validated. */
+  #place(v: Float64Array): void {
+    const x = v[0], y = v[1], zoom = v[2];
     if (!finite32(x) || !finite32(y) || !finite32(zoom) || Math.fround(zoom) <= 0 ||
       !finite32(x * zoom) || !finite32(y * zoom)) {
       fail('2D camera: expected a finite center and positive zoom');
@@ -54,24 +86,26 @@ export class Camera2D {
     this.#zoom = zoom;
     this.#snapPhaseX = this.#snapPhaseY = 0;
   }
+}
 
-  /** @internal Sets the origin while preserving its pixel phase across zoom or a viewport constraint. */
-  setScreenOrigin(x: number, y: number, zoom: number, width: number, height: number, pixelsX: number, pixelsY: number): void {
-    this.setView((width * 0.5 - x) / zoom, (height * 0.5 - y) / zoom, zoom);
-    if (!this.pixelSnap) return;
-    this.#snapPhaseX = snapPhase(x, width, pixelsX);
-    this.#snapPhaseY = snapPhase(y, height, pixelsY);
-  }
+// The camera code hands its numbers on in arrays, never as arguments or return values: a double passed to or returned
+// from a call V8 does not inline is boxed, a fresh heap number every frame. setView's own numbers go through this one.
+const viewScratch = new Float64Array(3);
+const stockSetView = Camera2D.prototype.setView;
+const stockSetOrigin = Camera2D.prototype.setScreenOrigin;
+type SetPackedScreenOrigin = (this: Camera2D, origin: Float64Array, width: number, height: number, pixelsX: number, pixelsY: number) => void;
+
+export function placeCameraOrigin(camera: Camera2D, origin: Float64Array, width: number, height: number, pixelsX: number, pixelsY: number): void {
+  const x = origin[0], y = origin[1], zoom = origin[2], setOrigin = camera.setScreenOrigin;
+  if (setOrigin === stockSetOrigin) {
+    origin[0] = x; origin[1] = y; origin[2] = zoom;
+    (setOrigin as unknown as SetPackedScreenOrigin)
+      .call(camera, origin, width, height, pixelsX, pixelsY);
+  } else setOrigin.call(camera, x, y, zoom, width, height, pixelsX, pixelsY);
 }
 
 export function finite32(n: number): boolean {
   return Number.isFinite(Math.fround(n));
-}
-
-function snapPhase(offset: number, cssSize: number, pixels: number): number {
-  if (cssSize === 0 || pixels === 0) return 0;
-  const physical = offset * (pixels / cssSize);
-  return physical - Math.round(physical);
 }
 
 export function checkBounds(bounds: CameraBounds2D): void {
@@ -80,22 +114,6 @@ export function checkBounds(bounds: CameraBounds2D): void {
     !(bounds.width > 0) || !(bounds.height > 0)) {
     fail('2D camera: expected finite bounds and positive dimensions');
   }
-}
-
-/** Keeps a snapped origin where the interval permits it. */
-export function constrainOrigin(offset: number, low: number, high: number, cssSize: number, pixels: number, snap: boolean): number {
-  if (snap && cssSize > 0 && pixels > 0) {
-    const ratio = pixels / cssSize;
-    const minPixel = Math.ceil(low * ratio), maxPixel = Math.floor(high * ratio);
-    if (minPixel <= maxPixel) return Math.max(minPixel, Math.min(maxPixel, Math.round(offset * ratio))) / ratio;
-  }
-  return Math.max(low, Math.min(high, offset));
-}
-
-export function clampOrigin(offset: number, near: number, far: number, cssSize: number, pixels: number, snap: boolean): number {
-  if (near <= far) return (near + far) * 0.5;
-  if (offset >= far && offset <= near) return offset;
-  return constrainOrigin(offset, far, near, cssSize, pixels, snap);
 }
 
 export { screenOffset };

@@ -7,11 +7,12 @@ import { measuredInputs } from '../../tools/bench/measured-inputs.ts';
 import { ALLOCATION_PROFILES, readAllocationEvidence, type AllocationRun } from '../../tools/bench/allocation-evidence-070.ts';
 
 const [out, ...selection] = process.argv.slice(2);
-if (!out) throw new Error('Usage: node test/tools/capture-allocations-070.ts <output.json> [stepper] [shapes] [safe-area] [anchors]');
+if (!out) throw new Error('Usage: node test/tools/capture-allocations-070.ts <output.json> [stepper] [shapes] [safe-area] [anchors] [cameras]');
 const output = resolve(out);
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const probes = [
   ['stepper', 'test/core/stepper-alloc-probe.ts', true],
+  ['cameras', 'test/2d/camera-alloc-probe.ts', true],
   ['anchors', 'test/allocations/anchors-2d.ts', true],
   ['shapes', 'test/allocations/packed-shapes.ts', false],
   ['safe-area', 'test/allocations/safe-area.ts', false],

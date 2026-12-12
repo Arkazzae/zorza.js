@@ -4,7 +4,7 @@ import { openBackend, type Backend, type BackendFailure, type BackendPreference 
 import { destroyGl } from '../gpu/gl.ts';
 import type { GpuOptions } from '../gpu/gpu.ts';
 import { createMemory, releaseScope } from '../gpu/resources.ts';
-import { Camera2D, checkBounds, clampOrigin, constrainOrigin, finite32, screenOffset,
+import { Camera2D, checkBounds, finite32, placeCameraOrigin, screenOffset,
   type CameraBounds2D, type CameraFitOptions2D, type CameraOptions2D, type Point2D } from './camera.ts';
 import {
   checkTexturePixelLayout, checkTexturePixels, textureFormatInfo, textureFormats2D, type TextureFormat2D,
@@ -184,12 +184,71 @@ function engineOn<R extends TextureRecord, B>(
     if (renderer.lost) fail(`2D engine lost its ${renderer.lostWhat}`);
   }
 
-  function offsetX(camera: Camera2D): number {
-    return screenOffset(camera.x, camera.zoom, cssWidth, canvas.width, camera.pixelSnap, camera.snapPhaseX);
+  // Three doubles (origin x, origin y, zoom) shared with the camera without boxing them across calls.
+  const place = new Float64Array(3);
+
+  function offsets(camera: Camera2D): Float64Array {
+    return screenOffset(camera, cssWidth, cssHeight, canvas.width, canvas.height);
   }
 
-  function offsetY(camera: Camera2D): number {
-    return screenOffset(camera.y, camera.zoom, cssHeight, canvas.height, camera.pixelSnap, camera.snapPhaseY);
+  function constrainCamera(camera: Camera2D, bounds: CameraBounds2D, options: CameraFitOptions2D | undefined, fit: boolean): void {
+    checkOpen();
+    checkBounds(bounds);
+    let zoom = camera.zoom;
+    const padding = options?.padding ?? 0;
+    const mode = options?.mode ?? 'contain';
+    const pixelsX = canvas.width, pixelsY = canvas.height, snap = camera.pixelSnap;
+    if (fit) {
+      if (!(padding >= 0) || 2 * padding >= cssWidth || 2 * padding >= cssHeight ||
+        (mode !== 'contain' && mode !== 'cover')) {
+        fail('2D camera: fit needs a positive viewport after padding and a valid fit mode');
+      }
+      const scaleX = (cssWidth - 2 * padding) / bounds.width;
+      const scaleY = (cssHeight - 2 * padding) / bounds.height;
+      zoom = mode === 'cover' ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY);
+      if (options?.integerZoom && pixelsX > 0 && pixelsY > 0) {
+        const ratio = Math.min(pixelsX / cssWidth, pixelsY / cssHeight);
+        const integer = Math.floor(zoom * ratio);
+        if (integer >= 1) zoom = integer / ratio;
+      }
+    }
+    const bx = bounds.x, by = bounds.y, right = bx + bounds.width, bottom = by + bounds.height;
+    const origin = fit ? place : offsets(camera);
+    const v = place;
+    for (let axis = 0; axis < 2; axis++) {
+      const css = axis ? cssHeight : cssWidth, pixels = axis ? pixelsY : pixelsX;
+      const near = padding - (axis ? by : bx) * zoom;
+      const far = css - padding - (axis ? bottom : right) * zoom;
+      if (!fit && near <= far) {
+        v[axis] = (near + far) * 0.5;
+        continue;
+      }
+      const low = Math.min(near, far), high = Math.max(near, far);
+      const offset = fit ? (near + far) * 0.5 : origin[axis];
+      if (!fit && offset >= low && offset <= high) {
+        v[axis] = offset;
+        continue;
+      }
+      if (snap && css > 0 && pixels > 0) {
+        const ratio = pixels / css;
+        const min = Math.ceil(low * ratio), max = Math.floor(high * ratio);
+        if (min <= max) {
+          v[axis] = Math.max(min, Math.min(max, Math.round(offset * ratio))) / ratio;
+          continue;
+        }
+      }
+      v[axis] = Math.max(low, Math.min(high, offset));
+    }
+    v[2] = zoom;
+    placeCameraOrigin(camera, v, cssWidth, cssHeight, pixelsX, pixelsY);
+  }
+
+  function mapPoint(camera: Camera2D, x: number, y: number, out: Point2D, inverse: boolean): Point2D {
+    checkOpen();
+    const zoom = camera.zoom, origin = offsets(camera), ox = origin[0], oy = origin[1];
+    out.x = inverse ? (x - ox) / zoom : x * zoom + ox;
+    out.y = inverse ? (y - oy) / zoom : y * zoom + oy;
+    return out;
   }
 
   function checkTargets(): void {
@@ -234,8 +293,8 @@ function engineOn<R extends TextureRecord, B>(
     scene: DrawScene<R, B>, camera: Camera2D, width: number, height: number, pixelsX: number, pixelsY: number, target?: R,
   ): number {
     const zoom = camera.zoom;
-    const x = screenOffset(camera.x, zoom, width, pixelsX, camera.pixelSnap, camera.snapPhaseX);
-    const y = screenOffset(camera.y, zoom, height, pixelsY, camera.pixelSnap, camera.snapPhaseY);
+    const origin = screenOffset(camera, width, height, pixelsX, pixelsY);
+    const x = origin[0], y = origin[1];
     projection[0] = 2 * zoom / width; projection[1] = -2 * zoom / height;
     projection[2] = 2 * x / width - 1; projection[3] = 1 - 2 * y / height;
     const changed = scene.prepare(-x / zoom, -y / zoom, (width - x) / zoom, (height - y) / zoom);
@@ -417,62 +476,21 @@ function engineOn<R extends TextureRecord, B>(
       if (canvas.width !== w) canvas.width = w;
       if (canvas.height !== h) canvas.height = h;
     },
-    fitCamera(camera, bounds, options) {
-      checkOpen();
-      checkBounds(bounds);
-      const padding = options?.padding ?? 0;
-      const mode = options?.mode ?? 'contain';
-      if (!(padding >= 0) || 2 * padding >= cssWidth || 2 * padding >= cssHeight ||
-        (mode !== 'contain' && mode !== 'cover')) {
-        fail('2D camera: fit needs a positive viewport after padding and a valid fit mode');
-      }
-      const scaleX = (cssWidth - 2 * padding) / bounds.width;
-      const scaleY = (cssHeight - 2 * padding) / bounds.height;
-      let zoom = mode === 'cover' ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY);
-      if (options?.integerZoom && canvas.width > 0 && canvas.height > 0) {
-        const ratio = Math.min(canvas.width / cssWidth, canvas.height / cssHeight);
-        const integer = Math.floor(zoom * ratio);
-        if (integer >= 1) zoom = integer / ratio;
-      }
-      const left = padding - bounds.x * zoom;
-      const top = padding - bounds.y * zoom;
-      const right = cssWidth - padding - (bounds.x + bounds.width) * zoom;
-      const bottom = cssHeight - padding - (bounds.y + bounds.height) * zoom;
-      const x = constrainOrigin((left + right) * 0.5, Math.min(left, right), Math.max(left, right), cssWidth, canvas.width, camera.pixelSnap);
-      const y = constrainOrigin((top + bottom) * 0.5, Math.min(top, bottom), Math.max(top, bottom), cssHeight, canvas.height, camera.pixelSnap);
-      camera.setScreenOrigin(x, y, zoom, cssWidth, cssHeight, canvas.width, canvas.height);
-    },
-    clampCamera(camera, bounds) {
-      checkOpen();
-      checkBounds(bounds);
-      const zoom = camera.zoom;
-      const left = -bounds.x * zoom, right = cssWidth - (bounds.x + bounds.width) * zoom;
-      const top = -bounds.y * zoom, bottom = cssHeight - (bounds.y + bounds.height) * zoom;
-      const x = clampOrigin(offsetX(camera), left, right, cssWidth, canvas.width, camera.pixelSnap);
-      const y = clampOrigin(offsetY(camera), top, bottom, cssHeight, canvas.height, camera.pixelSnap);
-      camera.setScreenOrigin(x, y, zoom, cssWidth, cssHeight, canvas.width, canvas.height);
-    },
+    fitCamera(camera, bounds, options) { constrainCamera(camera, bounds, options, true); },
+    clampCamera(camera, bounds) { constrainCamera(camera, bounds, undefined, false); },
     zoomCameraAt(camera, x, y, zoom) {
       checkOpen();
       if (zoom === camera.zoom) return;
       const scale = zoom / camera.zoom;
-      camera.setScreenOrigin(x - (x - offsetX(camera)) * scale, y - (y - offsetY(camera)) * scale,
-        zoom, cssWidth, cssHeight, canvas.width, canvas.height);
+      const pixelsX = canvas.width, pixelsY = canvas.height;
+      const origin = screenOffset(camera, cssWidth, cssHeight, pixelsX, pixelsY), v = place;
+      v[0] = x - (x - origin[0]) * scale;
+      v[1] = y - (y - origin[1]) * scale;
+      v[2] = zoom;
+      placeCameraOrigin(camera, v, cssWidth, cssHeight, pixelsX, pixelsY);
     },
-    screenToWorld(camera, x, y, out) {
-      checkOpen();
-      const zoom = camera.zoom;
-      out.x = (x - offsetX(camera)) / zoom;
-      out.y = (y - offsetY(camera)) / zoom;
-      return out;
-    },
-    worldToScreen(camera, x, y, out) {
-      checkOpen();
-      const zoom = camera.zoom;
-      out.x = x * zoom + offsetX(camera);
-      out.y = y * zoom + offsetY(camera);
-      return out;
-    },
+    screenToWorld(camera, x, y, out) { return mapPoint(camera, x, y, out, true); },
+    worldToScreen(camera, x, y, out) { return mapPoint(camera, x, y, out, false); },
     render(scene, camera, target) {
       checkOpen();
       const drawScene = ownedScene(scene), destination = target ? ownedTarget(target) : undefined;

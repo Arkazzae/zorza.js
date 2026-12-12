@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { createEngine2D } from '../../src/2d/index.ts';
 import { A_DEPTH, A_VISIBLE, A_X, A_Y, addInstanceAnchor, addWorldAnchor, anchorOffset, createAnchors, projectAnchors2D, removeAnchor, setAnchorPosition } from '../../src/ui/anchors.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
@@ -112,4 +114,34 @@ test('structural 2D cameras, margins, dead slots and instance anchors', () => {
   assert.equal(a.out[o + A_VISIBLE], 1);
   assert.equal(a.out[removed + A_VISIBLE], 0);
   assert.equal(a.out[anchorOffset(a, instance) + A_VISIBLE], 0);
+});
+
+test('numeric origin placement and nested output setters keep camera coordinates', async () => {
+  const { engine } = await rig(320, 200, 1.5);
+  const camera = engine.createCamera({ pixelSnap: true });
+  const other = engine.createCamera({ x: 2, y: 1 });
+  const origin = camera.setScreenOrigin;
+  let received: number[] = [];
+  camera.setScreenOrigin = (...args) => { received = args; origin.call(camera, ...args); };
+  engine.fitCamera(camera, { x: 0, y: 0, width: 160, height: 100 });
+  assert.deepEqual(received, [0, 0, 2, 320, 200, 480, 300]);
+
+  const ordinary = engine.worldToScreen(camera, 13.5, 7.25, { x: 0, y: 0 });
+  const out = { set x(value: number) {
+    close(value, ordinary.x);
+    engine.worldToScreen(other, 24.5, 11.5, { x: 0, y: 0 });
+  }, y: 0 };
+  engine.worldToScreen(camera, 13.5, 7.25, out);
+  close(out.y, ordinary.y);
+  engine.destroy();
+});
+
+test('fractional camera transforms have no sampled steady-state allocations', () => {
+  const script = fileURLToPath(new URL('./camera-alloc-probe.ts', import.meta.url));
+  const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
+  for (const extra of [[], ['--max-inlined-bytecode-size=100'], ['--max-inlined-bytecode-size-cumulative=0']]) {
+    const run = spawnSync(process.execPath, [...flags, ...extra, script], { encoding: 'utf8', timeout: 60_000 });
+    assert.ifError(run.error);
+    assert.equal(run.status, 0, `${extra.join(' ') || 'default flags'}: ${run.stderr || run.signal || 'camera allocation probe failed'}`);
+  }
 });
