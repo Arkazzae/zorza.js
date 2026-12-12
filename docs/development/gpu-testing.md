@@ -47,7 +47,7 @@ node tools/shot.ts --page examples/viewer/index.html \
 
 The contribution workflow validates selected complete shader modules with Naga and links their GLSL ES counterparts with glslang before browser testing. Run `node test/tools/validate-shaders.ts` with `naga` and `glslangValidator` on your PATH to reproduce the CPU-only check.
 
-The Linux browser job exercises both backends in Chrome with SwiftShader. It also runs the existing 2D fixture in Firefox through GeckoDriver. Firefox WebGL 2 must pass. If Firefox cannot expose a WebGPU adapter and device, the test prints a skip for that backend. On a machine with Firefox WebGPU support, run `node tools/firefox-smoke.ts --require-webgpu` with GeckoDriver on your PATH and an active display to require both. The software runs provide correctness evidence. Use the hardware pass for release measurements.
+The Linux browser job uses Mesa lavapipe Vulkan for Chrome WebGPU through the private Xvfb wrapper, which presents through CPU copies. Chrome WebGL 2 uses SwiftShader. The job also requires the 2D fixture to pass on both Firefox backends through GeckoDriver. To run that check locally, use `node tools/firefox-smoke.ts --require-webgpu` with GeckoDriver on your PATH and an active display. The release measures performance on hardware.
 
 ## Making your own page testable
 
