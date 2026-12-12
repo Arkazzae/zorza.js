@@ -185,7 +185,7 @@ export const SHADER_TABLES: readonly string[] = [
 export const BROWSER_CODE: readonly string[] = ['src/', 'shaders/', 'examples/'];
 /** The WebGL 2 renderers and their shaders (§3): they load no WGSL module. */
 export const GL_CODE: readonly string[] = [
-  'src/render/gl/', 'shaders/gl/', 'src/2d/webgl2.ts',
+  'src/render/gl/', 'shaders/gl/', 'src/2d/webgl2.ts', 'src/2d/quad-gl-shaders.ts', 'src/2d/variants-gl.ts',
   'src/2d/bloom-gl.ts', 'src/2d/bloom-gl-shaders.ts',
   // WebGL 2's particles and the CPU side they share with WebGPU's.
   'src/fx/particles-gl.ts', 'src/fx/particle-system.ts', 'src/fx/particle-kinds.ts', 'src/fx/particle-motion.ts',
@@ -221,6 +221,9 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/2d/variants-webgpu.ts', why: 'WebGPU 2D variants (render targets, bloom, sprite hooks and a scene\'s blend modes, emission, shapes and colour maps)' },
   { path: 'src/2d/shape-webgpu-shaders.ts', why: 'WebGPU 2D shapes, compiled once a scene declares them' },
   { path: 'src/2d/color-map-webgpu-shaders.ts', why: 'WebGPU 2D colour map reads, compiled once a scene declares them' },
+  { path: 'src/2d/variants-gl.ts', why: 'WebGL 2 2D variants (render targets, bloom, sprite hooks and a scene\'s emission, shapes and colour maps)' },
+  { path: 'src/2d/shape-gl-shaders.ts', why: 'WebGL 2 2D shapes, compiled once a scene declares them' },
+  { path: 'src/2d/color-map-gl-shaders.ts', why: 'WebGL 2 2D colour map reads, compiled once a scene declares them' },
   { path: 'src/2d/bloom-webgpu.ts', why: 'WebGPU 2D bloom, loaded at engine creation when requested' },
   { path: 'src/2d/bloom-gl.ts', why: 'WebGL 2 2D bloom, loaded at engine creation when requested' },
   { path: 'src/2d/sprite-hooks.ts', why: 'portable sprite hook registration (RFC 20)' },

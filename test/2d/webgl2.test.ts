@@ -302,6 +302,36 @@ test('WebGL 2 2D compiles declared programs with the scene, never while drawing,
   assert.deepEqual(fake.misuse, []);
 });
 
+test('WebGL 2 2D loads its variants with the first scene that declares a program; blend modes alone compile nothing', async () => {
+  const { fake, engine } = await rig();
+  const camera = engine.createCamera();
+  const texture = engine.createTexture({ width: 1, height: 1 });
+  const linked = fake.named('linkProgram').length;
+  const blended = engine.createScene({ blendModes: ['add', 'multiply'] });
+  blended.addSprite({ texture, blend: 'add' });
+  blended.addSprite({ texture, blend: 'multiply' });
+  blended.addSprite({ texture });
+  engine.render(blended, camera);
+  assert.equal(fake.named('linkProgram').length, linked, 'blend modes are GL state: the scene is ready at once');
+  assert.deepEqual(fake.named('blendFuncSeparate').map(call => call.slice(1, 3)),
+    [[fake.gl.ONE, fake.gl.ONE], [fake.gl.DST_COLOR, fake.gl.ONE_MINUS_SRC_ALPHA], [fake.gl.ONE, fake.gl.ONE_MINUS_SRC_ALPHA]],
+    'add, multiply, then alpha for the last batch');
+  const scene = engine.createScene({ emission: true });
+  assert.equal(fake.named('linkProgram').length, linked, 'the variants load before the scene\'s program starts');
+  assert.throws(() => engine.render(scene, camera), /still compiling; await scene.ready/);
+  await scene.ready;
+  assert.equal(fake.named('linkProgram').length, linked + 1);
+  const shapes = engine.createScene({ shapeBatches: [{ capacity: 1 }] });
+  assert.equal(fake.named('linkProgram').length, linked + 2, 'once they are loaded, a scene\'s program starts as the scene is created');
+  await shapes.ready;
+  engine.render(scene, camera);
+  engine.render(blended, camera);
+  assert.equal(engine.stats.lateCompiles, 0);
+  engine.destroy();
+  assert.equal(fake.live.size, 0);
+  assert.deepEqual(fake.misuse, []);
+});
+
 test('WebGL 2 2D drops programs still compiling when the engine is destroyed', async () => {
   const { fake, engine } = await rig();
   const scene = engine.createScene({ emission: true });
