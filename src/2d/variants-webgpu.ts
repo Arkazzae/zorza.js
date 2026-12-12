@@ -9,7 +9,7 @@ import { createBuffer } from '../gpu/resources.ts';
 import { createGpuColorMaps } from './color-map-webgpu.ts';
 import { colorMapWgsl } from './color-map-webgpu-shaders.ts';
 import { MAP_FLOAT, MAP_UINT } from './color-map.ts';
-import { blend2D, type QuadKind2D } from './quad.ts';
+import { quadAlpha, quadDescriptor } from './quad.ts';
 import { quadShader, type QuadRead2D } from './quad-webgpu-variants.ts';
 import { QUAD_WGSL } from './quad-webgpu-shaders.ts';
 import { SHAPE_WGSL } from './shape-webgpu-shaders.ts';
@@ -18,6 +18,22 @@ import { spriteHookArguments, type SpriteHookDef2D, type SpriteHookRecord } from
 import type { SceneStyles2D } from './renderer.ts';
 import type { DrawScene } from './scene.ts';
 import type { GpuBase2D, GpuTextureRecord } from './webgpu.ts';
+
+interface QuadKind2D {
+  readonly key: string;
+  readonly label: string;
+  layout(): GPUBindGroupLayout;
+}
+
+const emissionBuffer: GPUVertexBufferLayout = { arrayStride: 4, stepMode: 'instance', attributes: [
+  { shaderLocation: 4, format: 'float32', offset: 0 },
+] };
+
+function blend2D(mode: number): GPUBlendState {
+  const color: GPUBlendComponent = mode === 1 ? { srcFactor: 'one', dstFactor: 'one' }
+    : mode === 2 ? { srcFactor: 'dst', dstFactor: 'one-minus-src-alpha' } : quadAlpha;
+  return { color, alpha: quadAlpha };
+}
 
 type MapSample2D = 'float' | 'uint';
 type PipelinePair = { canvas: GPURenderPipeline; target: GPURenderPipeline | null; bloom: GPURenderPipeline | null };
@@ -47,7 +63,15 @@ export type GpuVariants2D = Awaited<ReturnType<typeof createGpuVariants2D>>;
 export async function createGpuVariants2D(base: GpuBase2D) {
   const { gpu, options, cache, mem, format, uniform, frameGroup, frame, timers, timer } = base;
   const colorMaps = createGpuColorMaps<GpuTextureRecord>(cache);
-  const { pipeline, variant } = base.quads;
+  const { pipeline, layout: stockLayout, frameLayout } = base.quads;
+  const layouts: Partial<Record<string, GPUPipelineLayout>> = { plain: stockLayout };
+  function variant(output: GPUTextureFormat, mode: number, emission: boolean, source: string, kind?: QuadKind2D) {
+    const key = kind?.key ?? 'plain';
+    const module = shaderModule(cache, `2d ${key}${emission ? ' emissive' : ''} quads`, source);
+    const layout = layouts[key] ??= pipelineLayout(cache, `2d ${key} pipeline`, [frameLayout, kind!.layout()]);
+    const label = `2d quads ${output} blend ${mode}${emission ? ' emissive' : ''}${kind?.label ?? ''}`;
+    return renderPipeline(cache, label, quadDescriptor(module, layout, output, blend2D(mode), emission ? emissionBuffer : undefined));
+  }
   const { device, context } = gpu, queue = device.queue;
   const { attachment, passDesc, viewDesc, commands } = frame;
   const bloomModule = options.bloom ? await import('./bloom-webgpu.ts') : null;

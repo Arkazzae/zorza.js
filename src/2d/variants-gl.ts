@@ -50,8 +50,10 @@ export type GlVariants2D = Awaited<ReturnType<typeof createGlVariants2D>>;
  * creation; a scene's own programs start in prepareStyles. Nothing compiles while drawing.
  */
 export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[]) {
-  const { record, options, mem, sampler, white, arrays, targetFrames, captureFences, quadArray, emptyArray, timer, compile } = base;
+  const { record, options, mem, sampler, white, arrays, quadArray, emptyArray, timer, compile } = base;
   const gl = record.gl;
+  const targetFrames = new Set<WebGLFramebuffer>();
+  const captureFences = new Set<WebGLSync>();
   const clear = new Float32Array(4);
   let passCount = 0;
   const bloom = options.bloom ? await (await import('./bloom-gl.ts')).makeBloomGl2D(record, mem, options.bloom) : undefined;
@@ -159,6 +161,15 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
     }, waits);
   }
 
+  base.owned.push({ destroy() {
+    if (!record.lost) {
+      for (const framebuffer of targetFrames) gl.deleteFramebuffer(framebuffer);
+      for (const fence of captureFences) gl.deleteSync(fence);
+    }
+    targetFrames.clear();
+    captureFences.clear();
+  } });
+
   return {
     /** Whether the canvas frame draws into bloom's scene target instead of the engine's own. */
     get bloomEnabled() { return bloom?.enabled ?? false; },
@@ -185,7 +196,11 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       }
     },
-    releaseTexture(texture: GlTextureRecord): void { bloom?.remove(texture); },
+    releaseTexture(texture: GlTextureRecord): void {
+      bloom?.remove(texture);
+      if (texture.framebuffer && targetFrames.delete(texture.framebuffer) && !record.lost) gl.deleteFramebuffer(texture.framebuffer);
+      if (texture.readback) release(mem, texture.readback);
+    },
     prepareStyles({ emission, shapeBlends, maps }: SceneStyles2D): Promise<void> | null {
       const waits: Promise<void>[] = [];
       if (emission) compileEmissive(waits);

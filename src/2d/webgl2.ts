@@ -42,10 +42,8 @@ export interface GlBase2D {
   readonly quadArray: WebGLVertexArrayObject;
   readonly emptyArray: WebGLVertexArrayObject;
   readonly timer: ReturnType<typeof import('../gpu/gl-timer.ts')['createGlTimer']>;
-  /** What the engine deletes as it is destroyed: vertex arrays, target framebuffers, capture fences, and bloom. */
+  /** What the engine deletes as it is destroyed, beyond the stock program and framebuffer. */
   readonly arrays: WebGLVertexArrayObject[];
-  readonly targetFrames: Set<WebGLFramebuffer>;
-  readonly captureFences: Set<WebGLSync>;
   readonly owned: { destroy(): void }[];
   /** The stock quad program and its camera, and the canvas frame's framebuffer, once the engine has started. */
   readonly quad: WebGLProgram;
@@ -63,9 +61,9 @@ export interface GlBase2D {
 
 const ORIGIN_AND_X = 0, Y_AND_UV = 1, UV_SIZE = 2, TINT = 3;
 
+// One triangle over the viewport: (-1, -1), (3, -1), (-1, 3).
 const PRESENT_VERTEX = /* glsl */ `#version 300 es
 void main() {
-  // One triangle over the viewport: (-1, -1), (3, -1), (-1, 3).
   vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }
@@ -93,8 +91,6 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
   const gl = record.gl, mem = createMemory();
   const programs: WebGLProgram[] = [];
   const arrays: WebGLVertexArrayObject[] = [];
-  const targetFrames = new Set<WebGLFramebuffer>();
-  const captureFences = new Set<WebGLSync>();
   const owned: { destroy(): void }[] = [];
   let framebuffer: WebGLFramebuffer | null = null, sampler: WebGLSampler | null = null, target: GlTexture | null = null;
   const clear = new Float32Array(4);
@@ -116,11 +112,9 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
       for (const program of programs) gl.deleteProgram(program);
       for (const array of arrays) gl.deleteVertexArray(array);
       gl.deleteFramebuffer(framebuffer);
-      for (const target of targetFrames) gl.deleteFramebuffer(target);
-      for (const fence of captureFences) gl.deleteSync(fence);
       gl.deleteSampler(sampler);
     }
-    pending.clear(); programs.length = 0; arrays.length = 0; targetFrames.clear(); captureFences.clear();
+    pending.clear(); programs.length = 0; arrays.length = 0;
     framebuffer = null; sampler = null; target = null;
   }
 
@@ -269,7 +263,7 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
     writeTexture(white, new Uint8Array([255, 255, 255, 255]), 0, 0, 1, 1, 4, 0);
 
     const base: GlBase2D = {
-      record, options, mem, sampler, white, quadArray, emptyArray, timer, arrays, targetFrames, captureFences, owned,
+      record, options, mem, sampler, white, quadArray, emptyArray, timer, arrays, owned,
       get quad() { return quad; },
       get camera() { return camera; },
       get framebuffer() { return framebuffer!; },
@@ -331,9 +325,7 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
       writeTexture,
       releaseTexture(texture) {
         variants?.releaseTexture(texture);
-        if (texture.framebuffer && targetFrames.delete(texture.framebuffer) && !record.lost) gl.deleteFramebuffer(texture.framebuffer);
         release(mem, texture.texture);
-        if (texture.readback) release(mem, texture.readback);
       },
       createQuadBuffer(sceneMem, bytes) {
         const buffer = createGlBuffer(record, sceneMem, '2d instances', bytes, gl.ARRAY_BUFFER);
