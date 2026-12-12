@@ -8,7 +8,7 @@
 // every JavaScript engine (ARCHITECTURE §12).
 
 import { cos } from './math.ts';
-import { QueryFilter, RayHit, ShapeHit } from './queries.ts';
+import { QueryFilter, RayHit, ShapeHit, rayArgs, rayCastArgs } from './queries.ts';
 import * as S from './shapes.ts';
 import type { Shape } from './shapes.ts';
 import type { World } from './world.ts';
@@ -126,8 +126,9 @@ export class CharacterController {
   private onSlope(): boolean {
     const h = this.hit, r = this.surface, p = h.point, n = h.normal;
     const inset = 1e-4 * this.shape.radius;
-    return this.world.rayCast(p[0] + n[0] * inset, p[1] + n[1] * inset, p[2] + n[2] * inset,
-      -n[0], -n[1], -n[2], 2 * inset, r, this.filter) && r.collider === h.collider
+    rayArgs[0] = p[0] + n[0] * inset; rayArgs[1] = p[1] + n[1] * inset; rayArgs[2] = p[2] + n[2] * inset;
+    rayArgs[3] = -n[0]; rayArgs[4] = -n[1]; rayArgs[5] = -n[2]; rayArgs[6] = 2 * inset;
+    return rayCastArgs(this.world, r, this.filter) && r.collider === h.collider
       && n[0] * r.normal[0] + n[1] * r.normal[1] + n[2] * r.normal[2] >= 1 - 1e-6;
   }
 
