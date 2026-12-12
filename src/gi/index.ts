@@ -8,7 +8,7 @@ const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const MAX_TRIANGLES = 32_768, MAX_VERTICES = MAX_TRIANGLES * 3;
 const MAX_MESHES = 64, MAX_LIGHTS = 32, MAX_RADIANCE = 3.402823466e38;
 const WHITE: DiffuseGiVec3 = [1, 1, 1];
-// Primary-hit cache codes: (triangle << 7) | (mesh << 1) | front for a hit, or one of these.
+// Primary-hit cache codes: (triangle << 8) | (mesh << 2) | rounded << 1 | front for a hit, or one of these.
 const MISS = -1, STALE = -2;
 // Poses kept per mesh for checking cached hits of probes solved before the mesh last moved. A probe solved more moves
 // ago than this retraces all its rays.
@@ -86,6 +86,15 @@ function directions(rays: number): Float64Array {
   return values;
 }
 
+/** Sample the authored endpoints exactly, before the receiver rounds its grid to float32. */
+function probeCoordinates(min: number, max: number, count: number): Float64Array {
+  const values = new Float64Array(count);
+  values[0] = min;
+  for (let i = 1; i < count - 1; i++) values[i] = min + i / (count - 1) * (max - min);
+  values[count - 1] = max;
+  return values;
+}
+
 /** One bounce of engine-free diffuse transport over a bounded rigid scene. */
 export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
   const lower = vector(options.bounds.min, 'grid minimum'), upper = vector(options.bounds.max, 'grid maximum');
@@ -112,21 +121,19 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
   const grid: DiffuseGiGrid = {
     bounds: { min, max }, size, irradiance: new Float32Array(probes * 18), visibility: new Float32Array(probes * 12).fill(1), maxRayDistance,
   };
-  const extentX = max[0] - min[0], extentY = max[1] - min[1], extentZ = max[2] - min[2];
+  // Rounding a probe before tracing can move it across an opaque face. Keep the CPU trace at its authored
+  // position, while the published bounds describe the float32 grid used by the receiver.
+  const probeX = probeCoordinates(lower[0], upper[0], nx), probeY = probeCoordinates(lower[1], upper[1], ny);
+  const probeZ = probeCoordinates(lower[2], upper[2], nz);
   const rays = directions(raysPerProbe);
-  const primary = new DiffuseRayQuery(), shadow = new DiffuseRayQuery();
+  const primary = new DiffuseRayQuery(meshes.length), shadow = new DiffuseRayQuery();
   const totals = new Float64Array(36);
   // Keep the RGB and normalized hit distance unboxed across the ray solve.
   const sample = new Float64Array(4);
   const bias = Math.min(maxRayDistance, 1) * 1e-6;
-  // A probe layer often lies exactly on a face, such as a floor at the lower bound, and float32 bounds or poses can put
-  // it a rounding error to either side. Within a skin of 1e-4 of the shortest probe spacing, a probe counts as lying on
-  // the face's front side: that front stops the rays entering the face's back half-space, and rays leaving through its
-  // back pass, instead of the face being skipped both ways and the probe seeing light from beyond it.
-  const skin = Math.max(bias, 1e-4 * Math.min(extentX / (nx - 1), extentY / (ny - 1), extentZ / (nz - 1)));
-  const ray = new Float64Array(9), lightRay = new Float64Array(9);
-  ray[6] = maxRayDistance; ray[7] = -skin; ray[8] = skin;
-  lightRay[7] = bias; lightRay[8] = -Infinity;
+  const ray = new Float64Array(8), lightRay = new Float64Array(8);
+  ray[6] = maxRayDistance;
+  lightRay[7] = bias;
   let cursor = 0, remaining = probes, rayCount = 0;
 
   // Primary-hit cache, allocated once: 4 bytes per primary ray. A light change then re-runs only the lighting of each
@@ -200,15 +207,15 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
   function primaryHit(index: number, full: boolean, moved: number): number {
     let code = full ? STALE : hits[index];
     if (code >= 0) {
-      const mesh = (code >> 1) & 63;
-      primary.replay(meshes, ray, mesh, code >> 7, (code & 1) === 1);
+      const mesh = (code >> 2) & 63;
+      primary.replay(meshes, ray, mesh, code >> 8, (code & 1) === 1, (code & 2) !== 0);
       if (moved > 0 && affected(mesh, moved)) code = STALE;
     } else if (code === MISS && moved > 0 && affected(-1, moved)) {
       code = STALE;
     }
     if (code === STALE) {
       rayCount++;
-      code = primary.trace(meshes, ray, false) ? (primary.triangle << 7) | (primary.mesh << 1) | (primary.front ? 1 : 0) : MISS;
+      code = primary.trace(meshes, ray, false) ? (primary.triangle << 8) | (primary.mesh << 2) | (primary.rounded ? 2 : 0) | (primary.front ? 1 : 0) : MISS;
       hits[index] = code;
     }
     return code;
@@ -220,7 +227,6 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
       sample[3] = 1;
       return;
     }
-    // A front face hit just behind the origin lies within the skin; it is at the probe.
     const distance = Math.max(primary.distance, 0), mesh = meshes[primary.mesh];
     sample[3] = distance / maxRayDistance;
     if (!primary.front && !mesh.doubleSided) return;
@@ -228,7 +234,11 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
     const normalX = side * (r[0] * n[k] + r[1] * n[k + 1] + r[2] * n[k + 2]);
     const normalY = side * (r[3] * n[k] + r[4] * n[k + 1] + r[5] * n[k + 2]);
     const normalZ = side * (r[6] * n[k] + r[7] * n[k + 1] + r[8] * n[k + 2]);
-    const x = ray[0] + ray[3] * distance, y = ray[1] + ray[4] * distance, z = ray[2] + ray[5] * distance;
+    let x = ray[0] + ray[3] * distance, y = ray[1] + ray[4] * distance, z = ray[2] + ray[5] * distance;
+    if (primary.rounded) {
+      const shifted = primary.originOffset;
+      x += shifted[0]; y += shifted[1]; z += shifted[2];
+    }
     sample[0] = mesh.emission[0]; sample[1] = mesh.emission[1]; sample[2] = mesh.emission[2];
     if (mesh.albedo[0] === 0 && mesh.albedo[1] === 0 && mesh.albedo[2] === 0) return;
     const offset = Math.max(bias, 1e-12 * Math.max(Math.abs(x), Math.abs(y), Math.abs(z)));
@@ -264,9 +274,10 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
   }
 
   function solve(probe: number): void {
-    ray[0] = min[0] + (probe % nx) / (nx - 1) * extentX;
-    ray[1] = min[1] + (Math.floor(probe / nx) % ny) / (ny - 1) * extentY;
-    ray[2] = min[2] + Math.floor(probe / (nx * ny)) / (nz - 1) * extentZ;
+    ray[0] = probeX[probe % nx];
+    ray[1] = probeY[Math.floor(probe / nx) % ny];
+    ray[2] = probeZ[Math.floor(probe / (nx * ny))];
+    primary.preparePrimary(meshes, ray);
     const phase = probe * GOLDEN_ANGLE, cos = Math.cos(phase), sin = Math.sin(phase);
     const since = solvedAt[probe];
     let full = since < 0, moved = 0;

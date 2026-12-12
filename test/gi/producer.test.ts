@@ -37,6 +37,30 @@ test('GI ray traversal preserves parallel bounds and strict ray distances across
   assert.ok(trace([2.25, 0.25, 1, 0, 0, -1, 2, 0], true));
 });
 
+test('a rounded local origin stays on the face even for a grazing ray', () => {
+  const localY = 12345.68;
+  const mesh = new DiffuseMesh({
+    positions: Float32Array.from([-2, localY, -2, -2, localY, 2, 2, localY, -2]),
+    indices: [0, 1, 2], position: [0, -localY, 0], albedo: [1, 1, 1],
+  });
+  const primary = new DiffuseRayQuery(1), meshes = [mesh];
+  const ray = new Float64Array([-1, 0, -1, 1, -1e-12, 0, 20, 0]);
+  primary.preparePrimary(meshes, ray);
+  assert.ok(primary.trace(meshes, ray, false));
+  assert.equal(primary.distance, 0);
+  assert.equal(primary.originOffset[1], Math.fround(localY) - localY);
+  ray[4] = -ray[4];
+  assert.ok(!primary.trace(meshes, ray, false));
+
+  // The actual origin is now outside the triangle's float32 rounding interval.
+  ray[1] = -0.003;
+  ray[3] = 0;
+  ray[4] = 1;
+  primary.preparePrimary(meshes, ray);
+  assert.ok(primary.trace(meshes, ray, false));
+  assert.ok(!primary.front && primary.distance > 0);
+});
+
 test('the allocation-free length and float32 range checks agree with Math.hypot and Math.fround bit for bit', () => {
   // A fixed linear congruential sequence over signs, magnitudes from 1e-300 to 1e300, zeros and repeats.
   let seed = 12345;
@@ -204,6 +228,80 @@ test('a probe lying on a zero-thickness face sees its front side and not through
       }
       assert.deepEqual([grid.visibility[probe * 12 + 6], grid.visibility[probe * 12 + 7]], [0, 0]);
     }
+  }
+});
+
+test('an opaque backside occludes even when the probe is just behind it', () => {
+  for (const [face, gap] of [[0, 1e-5], [100.7, 1e-6], [-2500.3, 5e-5], [12345.67, 1e-4]]) {
+    for (const doubleSided of [false, true]) {
+      const probeY = face - gap;
+      const { irradiance, visibility } = createDiffuseGi({
+        ...options,
+        bounds: { min: [-1, probeY - 1, -1], max: [1, probeY, 1] }, maxRayDistance: 20,
+        meshes: [
+          { ...floor, position: [0, face, 0], doubleSided },
+          { ...floor, position: [0, face + 2, 0], rotation: [1, 0, 0, 0], emission: [3, 3, 3] },
+        ],
+        lights: [],
+      }).bake();
+      for (const probe of [2, 3, 6, 7]) {
+        assert.equal(channel(irradiance, probe, 2, 0), 0, `face ${face}, gap ${gap}, double-sided ${doubleSided}`);
+        assert.ok(visibility[probe * 12 + 4] > 0, 'a real backside hit has positive distance');
+      }
+    }
+  }
+});
+
+test('directional light shades the coplanar probe layer at float32 rounding boundaries', () => {
+  // Includes both directions of float32 rounding, and a rounding displacement larger than the old skin.
+  for (const floorY of [0, 0.7, 100.7, 100.8, -2500.3, 12345.67, 3000 + 0.45 * 2 ** -12]) {
+    const { irradiance, visibility } = createDiffuseGi({
+      ...options,
+      bounds: { min: [-1, floorY, -1], max: [1, floorY + 1, 1] }, maxRayDistance: 20,
+      meshes: [
+        { ...floor, position: [0, floorY, 0] },
+        { ...floor, position: [0, floorY - 2, 0], emission: [3, 3, 3] },
+      ],
+    }).bake();
+    for (const probe of [0, 1, 4, 5]) {
+      const expected = (1 - DIELECTRIC_F0) * floor.albedo[0];
+      const radiance = channel(irradiance, probe, 3, 0);
+      assert.ok(radiance > expected * 0.997 && radiance < expected, `floor ${floorY}: ${radiance}`);
+      assert.deepEqual([visibility[probe * 12 + 6], visibility[probe * 12 + 7]], [0, 0]);
+    }
+  }
+});
+
+test('a rounded local face shades at its surface and keeps cached and fresh solves equal', () => {
+  for (const localY of [0.07, 0.1, 12345.68]) {
+    const positions = Float32Array.from(floor.positions);
+    for (let i = 1; i < positions.length; i += 3) positions[i] = localY;
+    const mesh = { ...floor, positions, position: [0, -localY, 0] };
+    const settings = { ...options, bounds: { min: [-1, 0, -1], max: [1, 1, 1] } as const, meshes: [mesh] };
+    const gi = createDiffuseGi(settings);
+    const baked = gi.bake();
+    for (const probe of [0, 1, 4, 5]) {
+      assert.ok(channel(baked.irradiance, probe, 3, 0) > 0.76, `local height ${localY}`);
+      assert.equal(baked.visibility[probe * 12 + 6], 0);
+      assert.equal(baked.visibility[probe * 12 + 4], 1);
+    }
+    const original = baked.irradiance.slice(), originalVisibility = baked.visibility.slice();
+    const light = { kind: 'directional', direction: [0, -1, 0], intensity: 1 } as const;
+    gi.setLight(0, light);
+    const fresh = createDiffuseGi({ ...settings, lights: [light] }).bake();
+    assert.deepEqual(gi.bake().irradiance, fresh.irradiance);
+    assert.deepEqual(gi.grid.visibility, fresh.visibility);
+
+    gi.setLight(0, options.lights[0]);
+    const displacement = Math.abs(localY - Math.fround(localY)) + Math.abs(localY) * 2 ** -22;
+    gi.setMeshTransform(0, [0, -localY + displacement, 0]);
+    const moved = createDiffuseGi({ ...settings, meshes: [{ ...mesh, position: [0, -localY + displacement, 0] }] }).bake();
+    assert.deepEqual(gi.bake().irradiance, moved.irradiance);
+    assert.deepEqual(gi.grid.visibility, moved.visibility);
+    assert.ok(gi.grid.visibility[4] > 0 && gi.grid.visibility[4] < 1, 'a real gap behind the face stays occluded');
+    gi.setMeshTransform(0, mesh.position);
+    assert.deepEqual(gi.bake().irradiance, original);
+    assert.deepEqual(gi.grid.visibility, originalVisibility);
   }
 });
 
