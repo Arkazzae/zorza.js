@@ -296,7 +296,10 @@ function floats(where: string, field: string, values: ArrayLike<number> | undefi
   return out;
 }
 
-function prepare(input: MeshInput, fn: string): Prepared {
+/** Shared input validation and unquantised streams for mesh building and tessellation. */
+export function readMeshStreams(input: MeshInput, fn: string): {
+  streams: VertexStreams; indices: Uint32Array; submeshes: readonly SubmeshInput[];
+} {
   if (!input || typeof input !== 'object') fail(`${fn}: the input is not an object`);
   const name = input.name;
   if (typeof name !== 'string' || name.length === 0) fail(`${fn}: the mesh needs a name (a non-empty string)`);
@@ -388,11 +391,19 @@ function prepare(input: MeshInput, fn: string): Prepared {
     }
   }
   const custom = customOf(where, input.attributes, count);
-  let s: VertexStreams = {
+  const s: VertexStreams = {
     count, position, normal: normalIn ?? new Float32Array(count * 3), tangent, uv0, uv1, color, joints, weights,
     ...(custom.length > 0 ? { custom } : {}),
   };
   fixNormals(s, indices);
+  return { streams: s, indices, submeshes };
+}
+
+function prepare(input: MeshInput, fn: string): Prepared {
+  const { streams, indices, submeshes } = readMeshStreams(input, fn);
+  const name = input.name, where = `${fn}: mesh '${name}'`;
+  const { tangent, count, joints, color } = streams;
+  let s = streams;
 
   // Tangents: the file's are orthonormalised, missing ones generated (split at mirrored UV seams, as for a
   // normal-mapped material in the packer).
