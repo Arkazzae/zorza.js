@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import { createRng } from '../../src/core/math/scalar.ts';
 import {
-  allocateAtlas, atlasTransform, cascadeSplits, createCascadeFit, cubeFace, fitCascade, lightRotation, MIN_TILE, orthoBoxDepths, orthoReverseZ,
+  allocateAtlas, atlasTransform, cascadeSplits, createCascadeFit, cubeFace, fitCascade as fitCascadeAt, lightRotation, MIN_TILE, orthoBoxDepths, orthoReverseZ,
   pointFaceMatrix, SHADOW_KERNEL_MARGIN, SNAP_CELLS, spotShadowMatrix, tileSide,
 } from '../../src/render/shadow-math.ts';
 
@@ -20,6 +20,14 @@ function project(m: Float32Array, x: number, y: number, z: number): [number, num
 }
 
 const near = (a: number, b: number, eps = 1e-5): void => assert.ok(Math.abs(a - b) <= eps * Math.max(1, Math.abs(b)), `${a} ≉ ${b}`);
+
+function fitCascade(
+  fit: ReturnType<typeof createCascadeFit>,
+  cx: number, cy: number, cz: number, fx: number, fy: number, fz: number, tanHalfFovY: number, aspect: number,
+  d0: number, d1: number, lx: number, ly: number, lz: number, res: number, sceneNear: number, snap = true, orthoHalfHeight = 0,
+): void {
+  fitCascadeAt(fit, Float64Array.of(cx, cy, cz, fx, fy, fz, tanHalfFovY, aspect, d0, d1, lx, ly, lz, sceneNear, orthoHalfHeight), res, snap);
+}
 
 test('orthoReverseZ: near plane → depth 1, far plane → 0, box edges → ±1', () => {
   const m = orthoReverseZ(new Float32Array(16), -2, 6, -1, 3, -5, 20);

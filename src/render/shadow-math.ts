@@ -222,11 +222,12 @@ export function createCascadeFit(): CascadeFit {
  * the box and survive near-plane culling.
  */
 export function fitCascade(
-  fit: CascadeFit,
-  cx: number, cy: number, cz: number, fx: number, fy: number, fz: number, tanHalfFovY: number, aspect: number,
-  d0: number, d1: number, lx: number, ly: number, lz: number, res: number, sceneNear: number, snap = true, orthoHalfHeight = 0,
-  camera?: Camera,
+  fit: CascadeFit, input: Float64Array, res: number, snap: boolean, camera?: Camera,
 ): void {
+  const cx = input[0], cy = input[1], cz = input[2];
+  const fx = input[3], fy = input[4], fz = input[5];
+  const tanHalfFovY = input[6], aspect = input[7], d0 = input[8], d1 = input[9];
+  const lx = input[10], ly = input[11], lz = input[12], sceneNear = input[13], orthoHalfHeight = input[14];
   // Minimal sphere through the slice's near and far corner rings (centre on the view axis). Under the
   // orthographic projection (orthoHalfHeight > 0, tanHalfFovY unused) both rings have the same radius.
   let c: number, r: number;

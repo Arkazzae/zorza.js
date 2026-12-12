@@ -775,15 +775,15 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
 
     /** Exchanges the frame's targets and post state with `v`'s (a view's going in, the engine's coming back). */
     function swapViewState(v: GlViewState): void {
-      [targets, v.targets] = [v.targets, targets];
-      [frameMem, v.mem] = [v.mem, frameMem];
-      [drawFbo, v.drawFbo] = [v.drawFbo, drawFbo!];
-      [resolveFbo, v.resolveFbo] = [v.resolveFbo, resolveFbo!];
-      [opaqueFbo, v.opaqueFbo] = [v.opaqueFbo, opaqueFbo!];
-      [opaqueDepthFbo, v.opaqueDepthFbo] = [v.opaqueDepthFbo, opaqueDepthFbo!];
-      [bloom, v.bloom] = [v.bloom, bloom];
-      [dof, v.dof] = [v.dof, dof];
-      [exposureWasOn, v.exposureWasOn] = [v.exposureWasOn, exposureWasOn];
+      const oldTargets = targets; targets = v.targets; v.targets = oldTargets;
+      const oldMemory = frameMem; frameMem = v.mem; v.mem = oldMemory;
+      const oldDrawFbo = drawFbo; drawFbo = v.drawFbo; v.drawFbo = oldDrawFbo!;
+      const oldResolveFbo = resolveFbo; resolveFbo = v.resolveFbo; v.resolveFbo = oldResolveFbo!;
+      const oldOpaqueFbo = opaqueFbo; opaqueFbo = v.opaqueFbo; v.opaqueFbo = oldOpaqueFbo!;
+      const oldOpaqueDepthFbo = opaqueDepthFbo; opaqueDepthFbo = v.opaqueDepthFbo; v.opaqueDepthFbo = oldOpaqueDepthFbo!;
+      const oldBloom = bloom; bloom = v.bloom; v.bloom = oldBloom;
+      const oldDof = dof; dof = v.dof; v.dof = oldDof;
+      const oldExposureWasOn = exposureWasOn; exposureWasOn = v.exposureWasOn; v.exposureWasOn = oldExposureWasOn;
     }
 
     /** One view's frame: renderFrame with the view's state and destination. */
@@ -918,7 +918,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const v = camera.view, eye = camera.position, ortho = camera.proj[15] !== 0, ea = dynamicEyeAxis;
       ea[0] = eye[0]; ea[1] = eye[1]; ea[2] = eye[2];
       ea[3] = ortho ? -v[2] : 0; ea[4] = ortho ? -v[6] : 0; ea[5] = ortho ? -v[10] : 0;
-      prepareDynamicAt(dyn, scene.arena, camera.planes, ea, scene.hasBlendedGlass, view === null ? ALL_VISIBILITY : view.mask);
+      prepareDynamicAt(dyn, scene.arena, camera.planes, ea, scene.hasBlendedGlass, view === null ? ALL_VISIBILITY : view.mask | 0);
       // Particles (gl/particles.ts) with the final camera, after the instances their emitters may follow.
       const fx = scene.effects;
       const volumes = scene.volumes;

@@ -369,6 +369,7 @@ function updateLocalPose(sys: ShadowViews, e: LightEntry, lf: Float32Array): voi
  * height nearer than the range (things above the static bounds).
  */
 const boxDepths = new Float64Array(2);
+const cascadeInput = new Float64Array(15);
 function updateCascades(sys: ShadowViews, e: LightEntry, lf: Float32Array, camera: Camera, f: Float32Array): void {
   const o = e.light * LIGHT_FLOATS;
   const lx = lf[o + L_DIR], ly = lf[o + L_DIR + 1], lz = lf[o + L_DIR + 2];
@@ -412,14 +413,18 @@ function updateCascades(sys: ShadowViews, e: LightEntry, lf: Float32Array, camer
   if (w[0] <= w[3]) {
     sceneNear = (lx >= 0 ? w[0] : w[3]) * lx + (ly >= 0 ? w[1] : w[4]) * ly + (lz >= 0 ? w[2] : w[5]) * lz - CASCADE_BACK_MARGIN;
   }
-  const tanHalf = ortho ? 0 : Math.tan(camera.fovY * 0.5);
+  const args = cascadeInput, fo = sys.fitOffset;
+  args[0] = cp[0] + fo[0]; args[1] = cp[1] + fo[1]; args[2] = cp[2] + fo[2];
+  args[3] = fx; args[4] = fy; args[5] = fz;
+  args[6] = ortho ? 0 : Math.tan(camera.fovY * 0.5); args[7] = camera.aspect;
+  args[10] = lx; args[11] = ly; args[12] = lz; args[13] = sceneNear; args[14] = halfHeight;
+  const shifted = camera.safeArea === undefined ? undefined : camera;
   let d0 = start, from = ortho ? Math.max(camera.near, start - halfHeight) : start;
   for (let c = 0; c < n; c++) {
     const v = e.first + c, fit = sys.fits[c];
     const d1 = splits[c];
-    const fo = sys.fitOffset;
-    fitCascade(fit, cp[0] + fo[0], cp[1] + fo[1], cp[2] + fo[2], fx, fy, fz, tanHalf, camera.aspect, from, d1, lx, ly, lz,
-      sys.size[v], sceneNear, sys.snapCascades, halfHeight, camera.safeArea === undefined ? undefined : camera);
+    args[8] = from; args[9] = d1;
+    fitCascade(fit, args, sys.size[v], sys.snapCascades, shifted);
     from = ortho ? d1 - (d1 - d0) * fade : d1;
     d0 = d1;
     const p = sys.pose, b = v * POSE, k = fit.key;
