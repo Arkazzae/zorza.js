@@ -35,7 +35,19 @@ type Completed = Evidence & { files: Record<string, string>; revision?: string }
 interface ForeignProcess { command: string; cores: number }
 /** A row --keep-going passed over for want of clean launches. It is never evidence, and the next run retries it. */
 type Blocked = { reason: string; top: ForeignProcess[]; at: string; log?: string; revision?: string };
-type Progress = { pins: Record<string, unknown>; revisions?: string[]; completed: Record<string, Completed>; blocked?: Record<string, Blocked> };
+/**
+ * A row --keep-going passed over because its runner crashed, failed a check or left no usable report. `code` is the
+ * runner's exit status, or null when it could not be launched. It is never evidence, and the next run retries it.
+ */
+type Errored = { code: number | null; message: string; tail: string[]; at: string; log: string; revision?: string };
+type Progress = {
+  pins: Record<string, unknown>; revisions?: string[]; completed: Record<string, Completed>;
+  blocked?: Record<string, Blocked>; errored?: Record<string, Errored>;
+};
+/** Rows a finished queue still lacks evidence for, by id. A nonempty list makes the queue exit with status 2. */
+export interface QueueGaps { errored: string[]; blocked: string[] }
+/** Lines of a row log kept with an errored row. */
+const LOG_TAIL = 20;
 const sha = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
 const complete = (eligibility: Evidence['eligibility'], verdict: Evidence['verdict']): Evidence =>
   ({ collection: 'complete', eligibility, verdict });
@@ -79,15 +91,34 @@ export function foreignProcesses(reason: string): ForeignProcess[] {
 }
 
 /**
+ * A runner's terminal message: the partial report's `stopped`, or else the log's last line that is not blank, indented
+ * (source excerpts, stack frames and pretty-printed report fields), JSON (the queue's launch header and the edges of a
+ * printed report) or Node's version footer.
+ */
+export function terminalMessage(log: string, report?: { stopped?: unknown }): string | undefined {
+  return typeof report?.stopped === 'string' ? report.stopped
+    : log.split('\n').map(line => line.trimEnd())
+      .filter(line => line && !/^\s/.test(line) && !/^[[\]{}]/.test(line) && !/^Node\.js v\d/.test(line)).at(-1);
+}
+
+/**
  * Why a row ran out of clean launches or quiet waiting, or null for any other stop. Only the terminal message counts:
- * the partial report's `stopped`, or else the log's last line that is not blank, indented (source excerpts and stack
- * frames) or Node's version footer. Earlier lines can name a dirty launch the runner then recovered from.
+ * earlier lines can name a dirty launch the runner then recovered from.
  */
 export function qualificationBlock(log: string, report?: { stopped?: unknown }): { reason: string; top: ForeignProcess[] } | null {
-  const message = typeof report?.stopped === 'string' ? report.stopped
-    : log.split('\n').map(line => line.trimEnd()).filter(line => line && !/^\s/.test(line) && !/^Node\.js v\d/.test(line)).at(-1);
+  const message = terminalMessage(log, report);
   const reason = message === undefined ? undefined : QUIET_FAILURE.exec(message)?.[1];
   return reason ? { reason, top: foreignProcesses(reason) } : null;
+}
+
+/** A report that is missing, cut short by a crash or not JSON reads as absent, with the reason it could not be read. */
+async function readReport(path: string): Promise<{ report?: any; problem?: string }> {
+  if (!existsSync(path)) return {};
+  try {
+    return { report: JSON.parse(await readFile(path, 'utf8')) };
+  } catch (error) {
+    return { problem: `unreadable report ${path}: ${error instanceof Error ? error.message : String(error)}` };
+  }
 }
 
 export function qualificationDisposition(row: QualificationRow, code: number, report: any, queuePins?: Readonly<Record<string, unknown>>): Evidence | null {
@@ -212,7 +243,7 @@ async function main(): Promise<void> {
     vendorLock: sha(vendorLock), vendors: sha(vendorVersions),
     ktx, ktxVersion: command(ktx, ['--version']), selection, rows,
   };
-  await runQualification(rows, directory, pins, limit, () => {
+  const gaps = await runQualification(rows, directory, pins, limit, () => {
     const changed = changedTrees(inputs, measuredInputs(root));
     if (changed.length) throw new Error(`The ${changed.join(' and the ')} changed during qualification.`);
     if (checkout(baseline) !== baselineRevision) throw new Error('The v0.6.0 checkout changed during qualification.');
@@ -231,19 +262,24 @@ async function main(): Promise<void> {
     } finally { closeSync(fd); }
   }, join(root, 'bench/.runs/qualification.active.lock'), quietWait, values['stop-file'] ? resolve(values['stop-file']) : undefined,
   { keepGoing: values['keep-going'] });
+  // A stop throws and exits 1. A queue that reached its end without every row exits 2, like a strict bench run with gaps.
+  if (gaps.errored.length || gaps.blocked.length) process.exitCode = 2;
 }
 
 /**
  * `verify` checks the pinned inputs before each row and returns the checkout's HEAD, which is recorded with the row
  * and checked against a paired stock report, but never pinned. With `keepGoing`, a row that stays dirty or never
- * sees a quiet machine, or whose merge inputs are missing for that reason, is recorded as blocked and the queue moves on.
+ * sees a quiet machine, or whose merge inputs are missing, is recorded as blocked, and a row whose runner crashed,
+ * failed a check, left no usable report or could not be launched is recorded as errored. The queue then moves on.
+ * Neither record is evidence, and the next run retries both. A pause, a changed input or a failed `verify` still
+ * stops the queue. The result names the selected rows still errored or blocked when the queue reached its end.
  */
 export async function runQualification(
   rows: QualificationRow[], directory: string, pins: Record<string, unknown>, limit: number,
   verify: () => string | void, launch: (args: string[], log: string) => Promise<number>,
   lock = join(directory, 'active.lock'), quietWait = DEFAULT_QUIET_WAIT, stopFile?: string,
   options: { keepGoing?: boolean } = {},
-): Promise<void> {
+): Promise<QueueGaps> {
   await mkdir(directory, { recursive: true });
   try {
     await writeFile(lock, `${process.pid}\n`, { flag: 'wx' });
@@ -269,9 +305,17 @@ export async function runQualification(
     await save();
     const queuePin = createHash('sha256').update(JSON.stringify(pins)).digest('hex');
     async function block(row: QualificationRow, reason: string, top: ForeignProcess[], revision?: string, log?: string): Promise<void> {
+      if (progress.errored) delete progress.errored[row.id];
       (progress.blocked ??= {})[row.id] = { reason, top, at: new Date().toISOString(), ...(log ? { log } : {}), ...(revision ? { revision } : {}) };
       await save();
       console.log(`${row.id}: blocked, ${reason}`);
+    }
+    async function error(row: QualificationRow, code: number | null, message: string, text: string, log: string, revision?: string): Promise<void> {
+      if (progress.blocked) delete progress.blocked[row.id];
+      const tail = text.split('\n').map(line => line.trimEnd()).filter(Boolean).slice(-LOG_TAIL);
+      (progress.errored ??= {})[row.id] = { code, message, tail, at: new Date().toISOString(), log, ...(revision ? { revision } : {}) };
+      await save();
+      console.log(`${row.id}: errored, ${code === null ? 'not launched' : `exit ${code}`}, ${message}`);
     }
     let remaining = limit;
     for (const row of rows) {
@@ -300,8 +344,9 @@ export async function runQualification(
       if (existsSync(previous)) {
         const archive = `${previous}-${attempt}`;
         if (!nested && row.kind === 'feature') {
-          const earlier = JSON.parse(await readFile(previous, 'utf8'));
-          if (earlier.aaProtocol === 'independent-cd' && /Timing launch stayed dirty|machine did not become quiet/.test(earlier.stopped ?? '')) {
+          // A report cut short by a crash cannot be resumed. It is archived like any other.
+          const earlier = (await readReport(previous)).report;
+          if (earlier?.aaProtocol === 'independent-cd' && /Timing launch stayed dirty|machine did not become quiet/.test(earlier.stopped ?? '')) {
             // The feature runner resumes only at the HEAD that collected the samples. After a later commit the row starts afresh.
             if (!revision || (earlier.revision === revision && earlier.harnessRevision === revision)) resume = ['--resume', archive];
             else console.log(`${row.id}: starting afresh, its partial samples were collected at ${earlier.harnessRevision}`);
@@ -316,37 +361,66 @@ export async function runQualification(
       const checkpointArgs = checkpoint ? ['--checkpoint', checkpoint, '--checkpoint-queue-pin', queuePin,
         ...(stopFile ? ['--stop-file', stopFile] : [])] : [];
       console.log(`Starting ${row.id} · ${log}`);
-      const code = await launch([...qualificationLaunchArgs(row, quietWait), ...checkpointArgs, ...resume], log);
+      let code: number | null = null, failure: string | undefined;
+      try {
+        code = await launch([...qualificationLaunchArgs(row, quietWait), ...checkpointArgs, ...resume], log);
+      } catch (launchError) {
+        // The runner never started, so there is no exit status.
+        if (!options.keepGoing) throw launchError;
+        failure = `could not launch the runner: ${launchError instanceof Error ? launchError.message : String(launchError)}`;
+      }
       if (row.kind === 'stock' && row.args.includes('--baseline-root')) verify();
-      const report = existsSync(row.report) ? JSON.parse(await readFile(row.report, 'utf8')) : undefined;
+      const { report, problem } = await readReport(row.report);
       // A paired stock report must come from the HEAD this row ran at.
-      const evidence = qualificationDisposition(row, code, report, revision ? { ...pins, revision } : pins);
+      let evidence = code === null ? null : qualificationDisposition(row, code, report, revision ? { ...pins, revision } : pins);
+      const files = [row.report];
+      if (evidence && row.kind === 'calibration') {
+        const path = join(dirname(row.report), 'gate-margins.json');
+        const margins = (await readReport(path)).report;
+        files.push(path);
+        if (margins?.aaProtocol !== 'independent-cd' || !margins.validated) {
+          if (!options.keepGoing) throw new Error('R1 did not validate independent A/A margins.');
+          evidence = null;
+          failure = 'R1 did not validate independent A/A margins.';
+        }
+      }
       if (!evidence) {
-        // Only a machine that stayed busy passes a row over. A pause, a crash or a failed check still stops the queue.
+        // A pause stops the queue at once and records nothing, since the runner may have stopped for it.
         const paused = stopFile !== undefined && existsSync(stopFile);
-        const blocked = options.keepGoing && !paused ? qualificationBlock(await readFile(log, 'utf8').catch(() => ''), report) : null;
-        if (!blocked) throw new Error(`${row.id} stopped before a complete result. See ${log} and rerun the same command to continue.`);
-        await block(row, blocked.reason, blocked.top, revision, log);
+        if (!options.keepGoing || paused) {
+          throw new Error(`${row.id} stopped before a complete result. See ${log} and rerun the same command to continue.`);
+        }
+        const text = await readFile(log, 'utf8').catch(() => '');
+        const blocked = failure ? null : qualificationBlock(text, report);
+        if (blocked) await block(row, blocked.reason, blocked.top, revision, log);
+        else {
+          const message = failure ?? terminalMessage(text, report) ?? problem ??
+            (report ? 'the report is not complete release evidence' : 'the runner wrote no report');
+          await error(row, code, message, text, log, revision);
+        }
         continue;
       }
       if (progress.blocked) delete progress.blocked[row.id];
-      const files = [row.report];
+      if (progress.errored) delete progress.errored[row.id];
       if (nested && !row.args.includes('--merge')) files.push(join(dirname(row.report), 'raw/runs.json'));
       if (checkpoint) files.push(checkpoint);
-      if (row.kind === 'calibration') {
-        const path = join(dirname(row.report), 'gate-margins.json');
-        const margins = JSON.parse(await readFile(path, 'utf8'));
-        files.push(path);
-        if (margins.aaProtocol !== 'independent-cd' || !margins.validated) throw new Error('R1 did not validate independent A/A margins.');
-      }
       progress.completed[row.id] = { ...evidence, files: Object.fromEntries(files.map(file => [file, sha(file)])), ...(revision ? { revision } : {}) };
       await save();
       console.log(`${row.id}: ${evidence.collection}, ${evidence.eligibility}, ${evidence.verdict}`);
     }
     const completed = Object.values(progress.completed);
     const count = (verdict: Evidence['verdict']) => completed.filter(row => row.verdict === verdict).length;
-    const blocked = Object.keys(progress.blocked ?? {}).filter(id => !progress.completed[id]).length;
-    console.log(`${completed.length}/${rows.length} rows recorded, ${count('pass')} passed, ${count('hold')} held, ${count('review')} for review, ${blocked} blocked`);
+    const open = (records: Record<string, unknown> | undefined): string[] =>
+      rows.map(row => row.id).filter(id => records?.[id] && !progress.completed[id]);
+    const gaps: QueueGaps = { errored: open(progress.errored), blocked: open(progress.blocked) };
+    console.log(`${completed.length}/${rows.length} rows recorded, ${count('pass')} passed, ${count('hold')} held, ${count('review')} for review, ` +
+      `${gaps.blocked.length} blocked, ${gaps.errored.length} errored`);
+    for (const id of gaps.errored) {
+      const { code, message, log } = progress.errored![id];
+      console.log(`errored ${id}: ${code === null ? 'not launched' : `exit ${code}`}, ${message} · ${log}`);
+    }
+    for (const id of gaps.blocked) console.log(`blocked ${id}: ${progress.blocked![id].reason}`);
+    return gaps;
   } finally {
     await rm(lock);
   }

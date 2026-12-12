@@ -16,6 +16,7 @@ The 125-row queue collects release-machine evidence. Completing the queue can st
 - Stock 2D, stepper and safe-area now reject a five-pair independent validation whose sign test calls it a tie but whose median is outside the calibrated margin.
 - The queue checks the installed comparator versions against the pinned lock and version manifest. It verifies those identities again before each row. Volume comparisons reject changes in the browser or hardware between lanes.
 - The volume report distinguishes unmatched Godrays quality and WebGL 2 cost coverage. Volume lanes report first draw and a separate 72-interval capped window, with the original GPU timing and cold-transfer scopes preserved.
+- On 12 December, `--keep-going` stopped ending an unattended run at the first row that errors. A crash, a failed check, a report cut short or a runner that cannot start is recorded in `progress.json` as errored, with its exit code, terminal message, last log lines and HEAD, and is retried on the next run. A queue that reaches its end with errored or busy-blocked rows lists them and exits with status 2. A pause still stops the queue at once and records nothing. [Keep-going rules](qualification-070.md)
 
 Existing complete raw R1 groups can be remerged when the measured engine, browser and harness inputs match. Queue progress pins the measured engine and harness trees and records the HEAD at which each row ran. Rejudge F2 and the affected browser A/A results from their original complete raw lanes where available.
 

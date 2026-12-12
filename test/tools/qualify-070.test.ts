@@ -10,7 +10,7 @@ import {
   estimateLaunches, FEATURE_COMPARATORS, KIND_GROUPS, parseRowSelection, qualificationLaunchArgs, qualificationPrerequisites, qualificationRows,
   selectQualificationRows, SHIP_SET, type QualificationRow,
 } from '../../tools/bench/release-070-plan.ts';
-import { pinChanges, qualificationBlock, qualificationDisposition, runQualification } from '../../tools/qualify-070.ts';
+import { pinChanges, qualificationBlock, qualificationDisposition, runQualification, terminalMessage } from '../../tools/qualify-070.ts';
 
 const pinsFor = (engine = 'engine-1', harness = 'harness-1') => ({ inputs: { engine, harness }, chromeVersion: 'Chrome 158' });
 const ENGINE_TREE = 'engine tree (src, shaders, package.json, package-lock.json)';
@@ -215,20 +215,33 @@ test('--keep-going records a busy-machine row as blocked, moves on and retries i
       return 0;
     }, join(temp, 'lock'), 300, undefined, { keepGoing });
     await assert.rejects(() => run(false), /busy stopped before a complete result/);
-    await assert.rejects(() => run(true), /broken stopped before a complete result/);
+    assert.deepEqual(await run(true), { errored: ['broken'], blocked: ['busy'] });
     let progress = JSON.parse(await readFile(join(temp, 'progress.json'), 'utf8'));
     assert.deepEqual(Object.keys(progress.completed), ['clean']);
     assert.match(progress.blocked.busy.reason, /^Timing launch stayed dirty: busy: foreign CPU 0.66 cores/);
     assert.deepEqual(progress.blocked.busy.top, [{ command: 'WindowServer', cores: 0.4 }, { command: 'Code Helper (Renderer)', cores: 0.2 }]);
     assert.equal(progress.blocked.busy.revision, 'rev-1');
+    // A failed check is recorded as errored, with its exit code, log lines and HEAD, and is never evidence.
+    const { at, log, ...errored } = progress.errored.broken;
+    assert.deepEqual(errored, { code: 1, message: 'Error: broken screenshot differs from the reference.',
+      tail: ['Error: broken screenshot differs from the reference.'], revision: 'rev-1' });
+    assert.match(log, /broken-.*\.log$/);
+    assert.ok(!Number.isNaN(Date.parse(at)));
+    assert.deepEqual(lines.slice(-3), [
+      '1/3 rows recorded, 0 passed, 0 held, 1 for review, 1 blocked, 1 errored',
+      `errored broken: exit 1, Error: broken screenshot differs from the reference. · ${log}`,
+      'blocked busy: Timing launch stayed dirty: busy: foreign CPU 0.66 cores (WindowServer 0.4, Code Helper (Renderer) 0.2)',
+    ]);
     broken = false;
-    await run(true);
-    assert.equal(lines.at(-1), '2/3 rows recorded, 0 passed, 0 held, 2 for review, 1 blocked');
+    assert.deepEqual(await run(true), { errored: [], blocked: ['busy'] });
+    progress = JSON.parse(await readFile(join(temp, 'progress.json'), 'utf8'));
+    assert.deepEqual(progress.errored, {});
+    assert.equal(lines.at(-2), '2/3 rows recorded, 0 passed, 0 held, 2 for review, 1 blocked, 0 errored');
     busy = false;
-    await run(true);
+    assert.deepEqual(await run(true), { errored: [], blocked: [] });
     progress = JSON.parse(await readFile(join(temp, 'progress.json'), 'utf8'));
     assert.deepEqual(progress.blocked, {});
-    assert.equal(lines.at(-1), '3/3 rows recorded, 0 passed, 0 held, 3 for review, 0 blocked');
+    assert.equal(lines.at(-1), '3/3 rows recorded, 0 passed, 0 held, 3 for review, 0 blocked, 0 errored');
     assert.deepEqual(launched, ['busy', 'busy', 'clean', 'broken', 'busy', 'broken', 'busy']);
   } finally { await rm(temp, { recursive: true, force: true }); }
 });
@@ -256,6 +269,72 @@ test('--keep-going passes over a merge whose captures are blocked, and a pause s
     assert.deepEqual(progress.blocked.r1, { reason: 'The 3D calibration requires every R1 part.', top: [], at: progress.blocked.r1.at });
     await assert.rejects(() => run(join(temp, 'paused'), true), /r1-static10k stopped before a complete result/);
   } finally { await rm(temp, { recursive: true, force: true }); }
+});
+
+test('--keep-going records a crash, an unreadable report and a failed launch as errored, and a pause records nothing', async t => {
+  const temp = await mkdtemp(join(tmpdir(), 'zorza-qualify-errored-'));
+  const lines: string[] = [];
+  t.mock.method(console, 'log', (line: string) => { lines.push(line); });
+  try {
+    const feature: QualificationRow = { id: '2d-webgpu-hooks', kind: 'feature', report: join(temp, 'hooks.json'),
+      args: ['bench/render2d/features.ts', '--backend', 'webgpu', '--case', 'hooks'] };
+    const rows: QualificationRow[] = [
+      ...['crash', 'missing'].map(id => ({ id, args: ['bench/render2d/run.ts', id], report: join(temp, `${id}.json`), kind: 'capture' as const })),
+      feature,
+    ];
+    const stop = join(temp, 'stop');
+    let attempt = 0;
+    const launched: string[][] = [];
+    const run = () => runQualification(rows, join(temp, 'queue'), pinsFor(), Infinity, () => 'rev-1', async (args, log) => {
+      launched.push(args);
+      const id = args[0] === 'bench/render2d/features.ts' ? 'hooks' : args[1];
+      if (id === 'missing') throw new Error('spawn node ENOENT');
+      if (id === 'crash') {
+        // A runner prints its report before it fails: the message is the line before the JSON, not a brace.
+        await writeFile(log, '{"executable":"node","args":[]}\nTypeError: Cannot read properties of undefined\n' +
+          '    at main (file:///checkout/bench/render2d/run.ts:1:1)\n{\n  "scenes": []\n}\n\nNode.js v26.13.0\n');
+        return 1;
+      }
+      // A crash cut the feature report short, so neither this run nor the retry can resume it.
+      await writeFile(feature.report, attempt++ ? '{"aaProtocol":"independent-cd","stop' : '{"aaProtocol":');
+      return 7;
+    }, join(temp, 'lock'), 300, stop, { keepGoing: true });
+    assert.deepEqual(await run(), { errored: ['crash', 'missing', '2d-webgpu-hooks'], blocked: [] });
+    let progress = JSON.parse(await readFile(join(temp, 'queue', 'progress.json'), 'utf8'));
+    assert.deepEqual(progress.completed, {});
+    assert.equal(progress.errored.crash.code, 1);
+    assert.equal(progress.errored.crash.message, 'TypeError: Cannot read properties of undefined');
+    assert.deepEqual(progress.errored.crash.tail.slice(-2), ['}', 'Node.js v26.13.0']);
+    assert.equal(progress.errored.missing.code, null);
+    assert.equal(progress.errored.missing.message, 'could not launch the runner: spawn node ENOENT');
+    assert.equal(progress.errored['2d-webgpu-hooks'].code, 7);
+    assert.match(progress.errored['2d-webgpu-hooks'].message, /^unreadable report .*hooks\.json: /);
+    assert.equal(lines.at(-4), '0/3 rows recorded, 0 passed, 0 held, 0 for review, 0 blocked, 3 errored');
+    assert.match(lines.at(-2)!, /^errored missing: not launched, could not launch the runner: spawn node ENOENT · /);
+    // The next run retries every errored row; the truncated feature report is archived, not resumed.
+    assert.deepEqual(await run(), { errored: ['crash', 'missing', '2d-webgpu-hooks'], blocked: [] });
+    assert.equal(launched.length, 6);
+    assert.ok(launched.every(args => !args.includes('--resume')));
+    // A pause stops at once: the row that failed under it is neither recorded nor passed over.
+    await writeFile(join(temp, 'queue', 'progress.json'), JSON.stringify({ ...progress, errored: {} }));
+    let pause = true;
+    const paused = runQualification(rows, join(temp, 'queue'), pinsFor(), Infinity, () => 'rev-1', async (_args, log) => {
+      await writeFile(log, 'Error: crashed\n');
+      if (pause) await writeFile(stop, '');
+      return 1;
+    }, join(temp, 'lock'), 300, stop, { keepGoing: true });
+    await assert.rejects(paused, /crash stopped before a complete result/);
+    progress = JSON.parse(await readFile(join(temp, 'queue', 'progress.json'), 'utf8'));
+    assert.deepEqual(progress.errored, {});
+    pause = false;
+    await assert.rejects(run, /Queue paused by .*stop\. Remove it to resume\./);
+  } finally { await rm(temp, { recursive: true, force: true }); }
+});
+
+test('the terminal message skips stack frames, printed JSON and the Node footer', () => {
+  assert.equal(terminalMessage('{"executable":"node"}\nError: broke\n    at x (file:///a.ts:1:1)\n{\n  "ok": false\n}\n\nNode.js v26.13.0\n'), 'Error: broke');
+  assert.equal(terminalMessage('anything', { stopped: 'Matched-output fixture differs in pixi' }), 'Matched-output fixture differs in pixi');
+  assert.equal(terminalMessage('{"executable":"node"}\n'), undefined);
 });
 
 test('serial queue preserves partial outputs and resumes without repeating accepted rows', async () => {
