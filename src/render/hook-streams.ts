@@ -7,9 +7,70 @@
 // at createScene, spawn and setMaterial, through the rows table. Only a layout one of whose uploaded meshes has every
 // attribute gets a stream, and a scene without such hooks none.
 
+import { fail } from '../core/assert.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
+import type { ResolvedContent, ResolvedMaterial } from './content-defaults.ts';
 import type { HookDef } from './hooks.ts';
+import type { InstanceFieldLayout } from './instance-fields.ts';
+import type { MaterialSet } from './materials.ts';
 import type { MeshArena } from './meshes.ts';
+
+/** Refuses a hook whose instance fields are not the first fields of the scene's layout. */
+export function checkHookFields(def: Pick<HookDef, 'name' | 'instance'>, layout: InstanceFieldLayout | null): void {
+  if (def.instance.length === 0) return;
+  const want = def.instance.map((f) => `${f.name}: ${f.type}`).join(', ');
+  if (layout === null) fail(`hook ${def.name} reads instance fields (${want}), but the scene declares none (SceneOptions.instanceFields)`);
+  const ok = def.instance.every((f, i) => i < layout.fields.length && layout.fields[i].name === f.name && layout.fields[i].type === f.type);
+  if (!ok) {
+    fail(`hook ${def.name} reads instance fields (${want}), which must be the first fields of the scene's, in its order (${layout.fields.map((f) => `${f.name}: ${f.type}`).join(', ')})`);
+  }
+}
+
+/**
+ * Refuses a hooked material on geometry a hook cannot take yet (morph targets, a secondary UV set, per-axis scale), or
+ * on a mesh without the vertex attributes its hook reads (hook-streams.ts hookMeshProblem).
+ */
+export function checkHookedGeometry(
+  content: ResolvedContent, hookOf: Uint8Array, twins: ArrayLike<number>, hooks: readonly (HookDef | null)[], fields: InstanceFieldLayout | null,
+): void {
+  for (const id of new Set(hookOf)) if (id !== 0) checkHookFields(hooks[id]!, fields);
+  const check = (mesh: number, material: number, where: string): void => {
+    if (material < 0 || material >= hookOf.length || hookOf[material] === 0) return;
+    const m = content.meshes[mesh];
+    const why = m.morph !== undefined ? 'morph targets' : m.secondaryUv !== undefined ? 'a secondary UV set' : twins[mesh] ? 'per-axis instance scale (SceneOptions.stretch)' : null;
+    if (why !== null) fail(`${where}: material ${material} (${content.materials[material].name}) has a hook, which cannot draw a mesh with ${why} yet`);
+    const missing = hookMeshProblem(m, hooks[hookOf[material]]!);
+    if (missing !== null) fail(`${where}: material ${material} (${content.materials[material].name}): ${missing}`);
+  };
+  for (const [i, m] of content.meshes.entries()) for (const sm of m.submeshes) check(i, sm.material, `mesh ${i} (${m.name})`);
+  for (const [i, s] of content.statics.entries()) for (const k of s.materials?.keys() ?? []) check(s.mesh, s.materials![k], `static ${i}`);
+}
+
+/** Each backend counts its stock fragment samplers for this material. Only check hooks that add textures. */
+export function checkHookTextureBudget(
+  content: ResolvedContent, hookOf: Uint8Array, hooks: readonly (HookDef | null)[], limit: number, stock: (m: ResolvedMaterial) => number,
+): void {
+  for (const [i, m] of content.materials.entries()) {
+    const def = hookOf[i] === 0 ? null : hooks[hookOf[i]]!;
+    if (def === null || def.textures.length === 0) continue;
+    const engine = stock(m);
+    if (engine + def.textures.length > limit) {
+      fail(`material ${i} (${m.name}): hook '${def.name}' samples ${def.textures.length} textures where the engine's shaders already sample ${engine} in the fragment stage, of the ${limit} this device allows`);
+    }
+  }
+}
+
+/** The arena holds undeformed geometry. The same mesh may be drawn with many different materials. */
+export function bindHookBounds(set: MaterialSet, used: readonly HookDef[]): void {
+  if (!used.some(h => h.maxDisplacement > 0)) return;
+  const byId = [0];
+  let max = 0;
+  for (const h of used) {
+    byId[h.id] = h.maxDisplacement;
+    max = Math.max(max, h.maxDisplacement);
+  }
+  set.hookBounds = { byId, max };
+}
 
 /** Why `mesh` cannot be drawn with `def`'s hook (a missing attribute, or one of another size), or null when it can. */
 export function hookMeshProblem(mesh: MeshDesc, def: Pick<HookDef, 'name' | 'attributes'>): string | null {

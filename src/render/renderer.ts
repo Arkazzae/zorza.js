@@ -38,7 +38,7 @@ import {
   FEATURE_SPECULAR, type MaterialSet, materialHookIds, type MaterialHook, EDITABLE_MATERIALS,
 } from './materials.ts';
 import { createMaterialDefaults, createMaterialSet, uploadMaterialParams, type MaterialDefaults } from './materials-webgpu.ts';
-import { LAYOUT_SKINNED, padMeshBounds, type MeshArena } from './meshes.ts';
+import { LAYOUT_SKINNED, type MeshArena } from './meshes.ts';
 import { createMeshArena } from './meshes-webgpu.ts';
 import type { ArenaFree, ArenaPool, ArenaRange } from './arena-pages.ts';
 import { uploadTextures } from './texture-upload.ts';
@@ -53,7 +53,7 @@ import { createDynamicSet, enableDynamicMorph, prepareDynamicAt, roughGlassVisib
 import { loadMorph } from './morph-load.ts';
 import type { DrawResources, HookDrawStreams } from './draw-list.ts';
 import { CLEARCOAT_TEXTURES, FRAME_GROUP, fragmentTextures, MATERIAL_GROUP, SPECULAR_TEXTURES } from './bindings.ts';
-import { checkHookFields, packInstanceFields, type InstanceFieldLayout, type InstanceFieldsDesc } from './instance-fields.ts';
+import { packInstanceFields, type InstanceFieldLayout, type InstanceFieldsDesc } from './instance-fields.ts';
 import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts';
 import type { LineRenderer } from './line-pass.ts';
 import { createTargets, resizeTargets, setRenderSize, type RenderTargets } from './targets.ts';
@@ -465,7 +465,6 @@ export interface SceneStaticEdits {
 }
 
 export { EDITABLE_MATERIALS } from './materials.ts';
-export { padMeshBounds } from './meshes.ts';
 
 /** RenderScene.edits. */
 export interface SceneEdits {
@@ -508,8 +507,6 @@ export interface SceneEdits {
   readonly groupKeys: (string | undefined)[];
   readonly groupPlainKeys: (string | undefined)[];
   readonly freeGroups: number[];
-  /** What the build padded every mesh's culling bounds by, for its vertex hooks (padMeshBounds): an added mesh takes it too. */
-  readonly boundsPad: number;
   /** The build's planning of the statics (static-world.ts planStatics), which a scene edit runs again on the chunks it touches. */
   readonly statics: SceneStaticEdits;
   /** The arena entries edits may take again (arena-pages.ts ArenaFree). */
@@ -603,7 +600,7 @@ async function buildRenderScene(
     const checkedHooks = hookDescs.map(d => tools.hooks.checkHookDesc(d, hookEngineNames()));
     await Promise.all(checkedHooks.filter(d => !r.forward.hooks.byName.has(d.name)).map(d => tools.hooks.checkHookCompiles(device, d)));
     checkSceneOpen(mem, 'createScene');
-    sceneHooks.push(...tools.hooks.registerHooks(r.forward.hooks, hookDescs, hookEngineNames()));
+    sceneHooks.push(...tools.hooks.registerCheckedHooks(r.forward.hooks, checkedHooks));
     // Rung-2 definitions (material-shaders.ts): ids in the same registry, after the scene's hooks (a compat names one);
     // a material naming one becomes a hooked material of it, with its blend and cull.
     const sceneShaders = await tools.shaders.registerShaders(r.forward.hooks, device, opts.shaders, shaderEngineNames());
@@ -617,19 +614,24 @@ async function buildRenderScene(
   // The words GLSL reserves, which a field may not be named, load only for a scene that declares fields.
   const fieldLayout = opts.instanceFields === undefined ? null
     : packInstanceFields(opts.instanceFields, (await import('../gpu/hooks/glsl-reserved.ts')).glslReserves);
-  for (const h of sceneHooks) if (hookOf.includes(h.id)) checkHookFields(h, fieldLayout);
-  const hookUsed = (pick: (h: HookDef) => boolean): HookDef[] => sceneHooks.filter(h => pick(h) && hookOf.includes(h.id));
+  const usedHooks = sceneHooks.filter(h => hookOf.includes(h.id));
   // A screen hook (screen-hooks.ts): checked, compiled on the device the first time its name is seen, kept for the engine's life.
   if (tools !== null) tools.screen.checkScreenParamsHook(opts);
   const screenDef = tools === null || opts.screen === undefined ? null
     : await tools.screen.sceneScreenHook(r.screenHooks, opts.screen, fogSpace, screenEngineNames(), (d) => tools.screen.checkScreenHookCompiles(device, d));
   const screenValues = screenDef === null ? null : tools!.screen.screenParamValues(screenDef, opts.screenParams);
-  checkHookedGeometry(content, hookOf, twins, r.forward.hooks.list);
+  tools?.streams.checkHookedGeometry(content, hookOf, twins, r.forward.hooks.list, fieldLayout);
   // Baked impostors (MaterialDesc.impostor) draw on impostor quads only; the check loads only for a scene with one.
   if (content.materials.some(m => impostorFeatures(m) !== 0)) {
     (await import('./impostor-checks.ts')).checkImpostorContent(content.meshes, content.statics, content.materials);
   }
-  checkHookTextureBudget(content, hookOf, r.forward.hooks.list, device.limits.maxSampledTexturesPerShaderStage ?? 16, fogSpace, glassFallback, volumeFade);
+  tools?.streams.checkHookTextureBudget(content, hookOf, r.forward.hooks.list, device.limits.maxSampledTexturesPerShaderStage ?? 16, m => {
+    const word = materialFeatures(m, fogSpace, glassFallback);
+    return fragmentTextures(FRAME_GROUP) + fragmentTextures(MATERIAL_GROUP)
+      + ((word & FEATURE_SPECULAR) !== 0 ? fragmentTextures(SPECULAR_TEXTURES) : 0)
+      + ((word & FEATURE_CLEARCOAT) !== 0 ? fragmentTextures(CLEARCOAT_TEXTURES) : 0)
+      + (volumeFade && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
+  });
   const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback, hookOf);
   // Meshes with morph targets add the morph group 2 layout and the morph depth pipelines (made once, by the
   // first such scene); content without them creates nothing more.
@@ -672,7 +674,7 @@ async function buildRenderScene(
   if (stretched && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, false));
   if (stretchedMorph && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, true));
   // Hooked casters: the depth pipelines with the vertex hook composed (once per hook), so shadows follow the deformation.
-  if (r.shadowPipelines !== null) for (const h of hookUsed(h => h.castShadows)) jobs.push(ensureShadowHook(r.shadowPipelines, h));
+  if (r.shadowPipelines !== null) for (const h of usedHooks) if (h.castShadows) jobs.push(ensureShadowHook(r.shadowPipelines, h));
   const roughGlassReady = roughMaterials?.includes(1)
     ? initGlassMipPipeline(r.cache, colorFormat).then(mipPipeline => ({ materials: roughMaterials, mipPipeline })) : null;
   // A screen hook's output pipeline, made once per hook and shared (output-pass.ts screenOutputPipeline).
@@ -738,13 +740,10 @@ async function buildRenderScene(
   const allTwins = new Uint8Array(allMeshes.length);
   allTwins.set(twins);
   const arena = createMeshArena(device, mem, allMeshes, content.materials.length, skip, stretched ? allTwins : undefined, opts.editable === true);
-  // A vertex hook moves vertices up to its maxDisplacement: every mesh's culling bounds grow by the largest the scene's
-  // materials use (a spawn may put a hooked material on any mesh).
-  const boundsPad = Math.max(0, ...hookUsed(h => h.vertex).map(h => h.maxDisplacement));
-  padMeshBounds(arena, boundsPad);
+  tools?.streams.bindHookBounds(materials, usedHooks);
   // Hooks that read mesh vertex attributes: their streams beside the arena's vertex buffers, and the rows a material with
   // such a hook may draw (hook-streams.ts); a scene without them makes neither.
-  const streamed = hookUsed(h => h.attributes.length > 0);
+  const streamed = usedHooks.filter(h => h.attributes.length > 0);
   let hookStreams: HookDrawStreams | undefined;
   if (streamed.length > 0) {
     const built = hookTools().streams.buildHookStreams(allMeshes, arena, streamed);
@@ -766,7 +765,7 @@ async function buildRenderScene(
   const shadows = createShadowSystem(device, mem, r.shadowPipelines, r.knobs, lights, r.res.shadowAtlasView, r.timer.writes[PASS_SHADOW]);
   if ((frameSet & FRAME_NO_SHADOWS) !== 0 && shadows.viewCount > 0) fail('createScene: shadow views exist in a scene whose pipelines left shadows out');
   // Casters a vertex hook moves with time: every view drawn each frame, without the static cache, the time in its uniform.
-  if (hookUsed(h => h.vertex && h.castShadows).length > 0) {
+  if (usedHooks.some(h => h.vertex && h.castShadows)) {
     shadows.animated = true; shadows.cacheEnabled = false; shadows.materialStride = materials.count;
     shadows.fieldStride = fieldLayout === null ? 0 : fieldLayout.vec4s;
   }
@@ -846,7 +845,7 @@ async function buildRenderScene(
   if (spawned > 0) spawnStatics(dynamic, arena, materials, content.statics, plan.spawned);
   const layers = new Float32Array(LIGHT_LAYERS).fill(1);
   const edits = initEdits === undefined ? null : initEdits({
-    content, materials, arena, twins, fogSpace, glassFallback, hookMap, boundsPad, plan, chunkSize, noCast,
+    content, materials, arena, twins, fogSpace, glassFallback, hookMap, plan, chunkSize, noCast,
     merge: opts.mergeStatics !== false,
     world: {
       device, forward: r.forward, pipelines: scenePipelines, colorFormat, frameBindGroup, jointBuffer: staticJoints, morph, morphLayout: r.forward.morphDrawLayout,
@@ -1403,44 +1402,3 @@ function hookEngineNames(): Set<string> {
   hookNames ??= engineModuleNames(forwardModuleWgsl(0), shadowDepthWgsl);
   return hookNames;
 }
-
-/**
- * Refuses a hooked material on geometry a hook cannot take yet (morph targets, a secondary UV set, per-axis scale), or
- * on a mesh without the vertex attributes its hook reads (hook-streams.ts hookMeshProblem).
- */
-function checkHookedGeometry(content: ResolvedContent, hookOf: Uint8Array, twins: ArrayLike<number>, hooks: readonly (HookDef | null)[]): void {
-  const check = (mesh: number, material: number, where: string): void => {
-    if (material < 0 || material >= hookOf.length || hookOf[material] === 0) return;
-    const m = content.meshes[mesh];
-    const why = m.morph !== undefined ? 'morph targets' : m.secondaryUv !== undefined ? 'a secondary UV set' : twins[mesh] ? 'per-axis instance scale (SceneOptions.stretch)' : null;
-    if (why !== null) fail(`${where}: material ${material} (${content.materials[material].name}) has a hook, which cannot draw a mesh with ${why} yet`);
-    const missing = hookTools().streams.hookMeshProblem(m, hooks[hookOf[material]]!);
-    if (missing !== null) fail(`${where}: material ${material} (${content.materials[material].name}): ${missing}`);
-  };
-  for (const [i, m] of content.meshes.entries()) for (const sm of m.submeshes) check(i, sm.material, `mesh ${i} (${m.name})`);
-  for (const [i, s] of content.statics.entries()) for (const k of s.materials?.keys() ?? []) check(s.mesh, s.materials![k], `static ${i}`);
-}
-
-/**
- * Refuses a hooked material whose hook's textures and the engine's would sample more textures in the fragment stage
- * than the device allows (maxSampledTexturesPerShaderStage, 16 unless the device was given more): the engine's frame
- * and material groups, the specular textures of a material with KHR_materials_specular, the coat's of one with
- * KHR_materials_clearcoat, and the hook's.
- */
-function checkHookTextureBudget(
-  content: ResolvedContent, hookOf: Uint8Array, hooks: readonly (HookDef | null)[], limit: number, fog: FogSpace | null, glassFallback: boolean, volumeFade = false,
-): void {
-  const base = fragmentTextures(FRAME_GROUP) + fragmentTextures(MATERIAL_GROUP);
-  for (const [i, m] of content.materials.entries()) {
-    const def = hookOf[i] === 0 ? null : hooks[hookOf[i]]!;
-    if (def === null || def.textures.length === 0) continue;
-    const word = materialFeatures(m, fog, glassFallback);
-    const engine = base + ((word & FEATURE_SPECULAR) !== 0 ? fragmentTextures(SPECULAR_TEXTURES) : 0)
-      + ((word & FEATURE_CLEARCOAT) !== 0 ? fragmentTextures(CLEARCOAT_TEXTURES) : 0)
-      + (volumeFade && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
-    if (engine + def.textures.length > limit) {
-      fail(`material ${i} (${m.name}): hook '${def.name}' samples ${def.textures.length} textures where the engine's shaders already sample ${engine} in the fragment stage, of the ${limit} this device allows`);
-    }
-  }
-}
-

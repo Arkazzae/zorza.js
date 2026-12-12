@@ -97,7 +97,7 @@ import {
   I_MATERIAL, I_POS_SCALE, I_TINT, I_TRANSFORM, I_USER, I_UV0,
   STRETCH_BYTES, STRETCH_FLOATS, STRETCH_SLOT_BYTES, TRANSFORM_BYTES, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScale, writeTransform,
 } from './instance-layout.ts';
-import { ALPHA_BLEND, ALPHA_MASK, FEATURE_GLASS, FEATURE_LOW, FEATURE_MIRROR, checkMaterialOverride, overrideFits, type MaterialSet } from './materials.ts';
+import { ALPHA_BLEND, ALPHA_MASK, FEATURE_GLASS, FEATURE_LOW, FEATURE_MIRROR, checkMaterialOverride, materialDisplacement, overrideFits, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, MI_UV0, type GeometryTable, type MeshArena } from './meshes.ts';
 // Scene lifecycle and attachment code access these parts of the dynamic-set layout through this module.
 export { INSTANCE_FLOATS, I_MATERIAL, STRETCH_FLOATS, TRANSFORM_FLOATS } from './instance-layout.ts';
@@ -308,6 +308,8 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   targetBits: Uint32Array;
   targetBitsVersion: number;
   mesh: Int32Array;
+  /** Mesh radius plus the slot's largest vertex displacement. Camera and shadow culls share this lookup. */
+  cullRadius: Float32Array;
   /** First item of the slot's chain (itemNext), and the chain's length. */
   firstItem: Uint32Array;
   itemCount: Uint8Array;
@@ -649,7 +651,7 @@ export function createDynamicSetOn<S extends DynamicStores>(
     stores: makeStores(ic * INSTANCE_BYTES, n * slotBytes, ic * 4), capacity: n, count: 1, alive: 0,
     transforms, tint: new Float32Array(n * 4).fill(1), user: null,
     visible: new Uint8Array(n), visibility: null, viewVisible: null,
-    targetMaterials: null, targetBits: new Uint32Array(0), targetBitsVersion: 0, mesh: new Int32Array(n),
+    targetMaterials: null, targetBits: new Uint32Array(0), targetBitsVersion: 0, mesh: new Int32Array(n), cullRadius: new Float32Array(n),
     firstItem: new Uint32Array(n), itemCount: new Uint8Array(n),
     dirty: new Uint8Array(n), dirtyList: new Int32Array(n), dirtyCount: 0, rangeFirst: 0, rangeEnd: 0,
     handles: new Int32Array(n), staticSlot: new Uint8Array(n), slotBits: split.slotBits, slotMask: 2 ** split.slotBits - 1, genLimit: split.genLimit, maxSlots, reserved, wraps: 0,
@@ -798,6 +800,7 @@ function growInstances(set: DynamicSet, capacity: number): void {
   if (set.visibility !== null) { set.visibility = grownU32(set.visibility, capacity); set.visibility.fill(DEFAULT_VISIBILITY, old); }
   if (set.viewVisible !== null) set.viewVisible = grownU8(set.viewVisible, capacity);
   const m = new Int32Array(capacity); m.set(set.mesh); set.mesh = m;
+  set.cullRadius = grownF32(set.cullRadius, capacity);
   set.firstItem = grownU32(set.firstItem, capacity);
   set.itemCount = grownU8(set.itemCount, capacity);
   set.dirty = grownU8(set.dirty, capacity);
@@ -1026,6 +1029,7 @@ export function refreshMeshRecords(set: DynamicSet, arena: MeshArena, materials:
   const f = set.records, u32 = set.recordsU32, uvx = set.uvx;
   for (let slot = 1; slot < set.count; slot++) {
     if (set.mesh[slot] !== mesh || set.handles[slot] === 0) continue;
+    set.cullRadius[slot] = arena.cullRadius[mesh] + slotDisplacement(set, materials, slot);
     let it = set.firstItem[slot];
     for (let s = 0, n = set.itemCount[slot]; s < n; s++, it = set.itemNext[it]) {
       const o = it * INSTANCE_FLOATS, material = u32[o + I_MATERIAL], w = u32[o + I_POS_SCALE + 3];
@@ -1481,6 +1485,7 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
     if (incremental) listItem(set, it);
     markCold(set, it);
   }
+  set.cullRadius[slot] = arena.cullRadius[mesh] + slotDisplacement(set, materials, slot);
   // Kept items still hold the slot's last instance's UV transform: back to the identity (initInstance reset it).
   if (keep && uvHeld) rewriteUv0(set, arena, materials, slot);
   // 5. A new generation: handles of the slot's earlier instances stay dead (until the handle's
@@ -1555,6 +1560,7 @@ function rewriteRekeyed(set: DynamicSet, arena: MeshArena, materials: MaterialSe
     if (set.itemKey[it] !== key) relistItem(set, it, key);
     markCold(set, it);
   }
+  set.cullRadius[slot] = arena.cullRadius[mesh] + slotDisplacement(set, materials, slot);
   set.epoch++;
   markDirty(set, slot);
 }
@@ -1582,8 +1588,18 @@ export function rewriteDynamic(set: DynamicSet, arena: MeshArena, materials: Mat
   markDirty(set, slot);
 }
 
+/** Read the effective material of each submesh after any overrides. Never runs inside a cull loop. */
+export function slotDisplacement(set: DynamicSet, materials: MaterialSet, slot: number): number {
+  if (!materials.hookBounds) return 0;
+  let pad = 0, it = set.firstItem[slot];
+  for (let s = 0, n = set.itemCount[slot]; s < n; s++, it = set.itemNext[it]) {
+    pad = Math.max(pad, materialDisplacement(materials, set.recordsU32[it * INSTANCE_FLOATS + I_MATERIAL]));
+  }
+  return pad;
+}
+
 /** Remembers a removed caster's sphere for the shadow views (shadow-maps.ts tests it per view). */
-function recordRemovedCaster(set: DynamicSet, arena: MeshArena, slot: number): void {
+function recordRemovedCaster(set: DynamicSet, slot: number): void {
   if (set.removedOverflow) return;
   // A caster moved this frame was drawn elsewhere: its last drawn position is not at hand.
   if (set.dirty[slot] !== 0 || (slot >= set.rangeFirst && slot < set.rangeEnd) || set.removedCount >= REMOVED_SPHERES) {
@@ -1591,7 +1607,7 @@ function recordRemovedCaster(set: DynamicSet, arena: MeshArena, slot: number): v
     return;
   }
   const t = set.transforms, o = slot * TRANSFORM_FLOATS, s = set.removedSpheres, k = set.removedCount++ * 4;
-  s[k] = t[o]; s[k + 1] = t[o + 1]; s[k + 2] = t[o + 2]; s[k + 3] = arena.cullRadius[set.mesh[slot]] * t[o + 3];
+  s[k] = t[o]; s[k + 1] = t[o + 1]; s[k + 2] = t[o + 2]; s[k + 3] = set.cullRadius[slot] * t[o + 3];
 }
 
 /**
@@ -1600,8 +1616,8 @@ function recordRemovedCaster(set: DynamicSet, arena: MeshArena, slot: number): v
  * free pool. Called once per pending slot, after the game's update and before
  * uploads. O(submeshes), allocation-free.
  */
-export function releaseDynamic(set: DynamicSet, arena: MeshArena, slot: number): void {
-  if (set.trackMoves && set.visible[slot] !== 0 && set.castShadow[slot] !== 0) recordRemovedCaster(set, arena, slot);
+export function releaseDynamic(set: DynamicSet, _arena: MeshArena, slot: number): void {
+  if (set.trackMoves && set.visible[slot] !== 0 && set.castShadow[slot] !== 0) recordRemovedCaster(set, slot);
   let it = set.firstItem[slot];
   for (let s = 0, n = set.itemCount[slot]; s < n; s++, it = set.itemNext[it]) {
     set.itemInstance[it] = NULL_SLOT;
@@ -1869,14 +1885,18 @@ export function setDynamicMaterial(
   set.slotInfo[io + S_STATE] = ownAll ? 1 : 0;
   // A rewrite in place (rewriteDynamic) must now look for changed keys.
   if (!ownAll) set.overrides = true;
+  // The old sphere may reach a shadow view that the new one no longer intersects.
+  const radius = materials.hookBounds ? Math.fround(arena.cullRadius[mesh] + slotDisplacement(set, materials, h)) : set.cullRadius[h];
+  if (radius !== set.cullRadius[h]) depth = leaves = true;
   // 5. Shadow depth.
   if (depth || leaves) {
     set.epoch++;
     if (set.trackMoves && set.castShadow[h] !== 0 && set.visible[h] !== 0) {
-      if (leaves) recordRemovedCaster(set, arena, h);
+      if (leaves) recordRemovedCaster(set, h);
       if (depth) markChanged(set, h);
     }
   }
+  set.cullRadius[h] = radius;
 }
 
 /**
@@ -1897,11 +1917,11 @@ export function setDynamicMorphWeights(set: DynamicSet, h: number, weights: Arra
  * same frame (its caster count would not change). Showing one marks it changed, so the view that
  * now keeps it is refreshed even when another caster left that view in the same frame.
  */
-export function setDynamicVisible(set: DynamicSet, arena: MeshArena, h: number, visible: boolean): void {
+export function setDynamicVisible(set: DynamicSet, _arena: MeshArena, h: number, visible: boolean): void {
   const v = visible ? 1 : 0;
   if (set.visible[h] === v) return;
   if (set.trackMoves && set.castShadow[h] !== 0) {
-    if (v === 0) recordRemovedCaster(set, arena, h); else markChanged(set, h);
+    if (v === 0) recordRemovedCaster(set, h); else markChanged(set, h);
   }
   set.visible[h] = v;
   set.epoch++;
@@ -2331,7 +2351,7 @@ export function prepareDynamicAt(
   // writes the draw order; the segment then becomes one instanced draw if anything of it is in view.
   // The cull sphere is centred on the instance origin (radius |c| + r scaled), so the
   // test needs no rotation; the far plane is skipped since the projection has none.
-  const tr = set.transforms, cullR = arena.cullRadius, mesh = set.mesh, vis = viewVisibleOf(set, mask), inst = set.itemInstance;
+  const tr = set.transforms, cullR = set.cullRadius, vis = viewVisibleOf(set, mask), inst = set.itemInstance;
   const p0 = planes[0], p1 = planes[1], p2 = planes[2], p3 = planes[3], p4 = planes[4], p5 = planes[5], p6 = planes[6], p7 = planes[7];
   const p8 = planes[8], p9 = planes[9], p10 = planes[10], p11 = planes[11], p12 = planes[12], p13 = planes[13], p14 = planes[14], p15 = planes[15];
   const p16 = planes[16], p17 = planes[17], p18 = planes[18], p19 = planes[19];
@@ -2347,7 +2367,7 @@ export function prepareDynamicAt(
       const it = sorted[k];
       const h = inst[it];
       const o = h * TRANSFORM_FLOATS;
-      const x = tr[o], y = tr[o + 1], z = tr[o + 2], r = -cullR[mesh[h]] * tr[o + 3];
+      const x = tr[o], y = tr[o + 1], z = tr[o + 2], r = -cullR[h] * tr[o + 3];
       // No branch on the outcome. Instances scattered over the view pass and fail in no order a
       // branch predictor can learn, and a missed prediction costs more than the planes it would
       // skip; so every plane is tested, the item is written, and the count advances by 0 or 1.
@@ -2386,7 +2406,7 @@ export function prepareDynamicAt(
     const h = inst[it];
     if (vis[h] === 0) continue;
     const o = h * TRANSFORM_FLOATS;
-    const x = tr[o], y = tr[o + 1], z = tr[o + 2], r = -cullR[mesh[h]] * tr[o + 3];
+    const x = tr[o], y = tr[o + 1], z = tr[o + 2], r = -cullR[h] * tr[o + 3];
     if (p0 * x + p1 * y + p2 * z + p3 < r || p4 * x + p5 * y + p6 * z + p7 < r || p8 * x + p9 * y + p10 * z + p11 < r
       || p12 * x + p13 * y + p14 * z + p15 < r || p16 * x + p17 * y + p18 * z + p19 < r) { culled++; continue; }
     const dx = x - eyeX, dy = y - eyeY, dz = z - eyeZ;

@@ -16,7 +16,9 @@ import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
 import type { GlRenderScene } from '../../src/render/gl/scene.ts';
-import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
+import { shadowDepthFragmentGlsl, shadowDepthVertexGlsl } from '../../shaders/gl/shadow.glsl.ts';
+import { TAA_MOVERS_HOOK_ANCHOR, TAA_MOVERS_MAIN_ANCHOR, taaMoversVertexGlsl } from '../../shaders/gl/taa-movers.glsl.ts';
+import { hookDepthGlsl, hookForwardGlsl, hookMoversGlsl } from '../../src/render/gl/hooks.ts';
 import { F_SHADOW_ATLAS } from '../../src/render/frame-uniforms.ts';
 import { forwardFragmentGlsl, forwardFragmentSamplers, forwardVertexGlsl, UNIT_HOOK_TEXTURES } from '../../shaders/gl/forward.glsl.ts';
 import { FEATURE_FOG, FEATURE_GLASS, FEATURE_SPECULAR_SHIFT, SPECULAR_BOTH_MAPS, TEX_ALL, TEX_BASE, UNLIT } from '../../src/render/materials.ts';
@@ -40,6 +42,43 @@ const content = (hook: string): SceneContent => ({
   materials: [{ name: 'plain' }, { name: 'hooked', hook }],
   statics: [{ mesh: 0, position: [0, 0, 0], materials: [1] }, { mesh: 0, position: [0, 0, -2], materials: [0] }],
   lights: [{ kind: 'directional', direction: [0, -1, -1], intensity: 1 }],
+});
+
+test('webgl2 wind and relief use only their own helpers in colour, shadow and motion shaders', () => {
+  const wgsl = `
+struct BarkUv { uv: vec2f }
+const barkScale = 0.05;
+fn vertex(v: VertexHookIn) -> VertexHookOut {
+  return VertexHookOut(v.position + windOffset(v.time), v.normal, v.tangent);
+}
+fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
+  var o = s;
+  o.base *= reliefColour(BarkUv(s.uv)) * barkGain(s.time);
+  return o;
+}
+fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { return l.brdf * lightGain(s.time); }
+fn windOffset(t: f32) -> vec3f { return vec3f(barkGain(t), 0.0, 0.0); }
+fn reliefColour(p: BarkUv) -> vec3f { return reliefTap(p.uv).rgb; }
+fn reliefTap(uv: vec2f) -> vec4f { return textureSampleGrad(barkMap, hookSampler, uv, dpdx(uv), dpdy(uv)); }
+fn barkGain(t: f32) -> f32 { return sin(t) * barkScale; }
+fn lightGain(t: f32) -> f32 { return 1.0 + barkGain(t); }
+fn unusedTap(x: f32) -> f32 { return fwidth(x); }`;
+  const def = { id: 1, ...checkHookDesc({ name: 'bark', wgsl, maxDisplacement: 0.05, castShadows: true, textures: ['barkMap'] }, new Set(HOOK_ENGINE_NAMES)) };
+  const o = optionsOf(0, 0, 0, false);
+  const { vertex, fragment } = hookForwardGlsl(forwardVertexGlsl(o, ''), forwardFragmentGlsl(o), def);
+  const shadow = { skinned: false, stretch: false, mask: true, morph: false };
+  const depth = hookDepthGlsl(shadowDepthVertexGlsl(shadow, ''), shadowDepthFragmentGlsl(shadow), def);
+  const motion = hookMoversGlsl(taaMoversVertexGlsl(0, ''), def, TAA_MOVERS_MAIN_ANCHOR, TAA_MOVERS_HOOK_ANCHOR);
+  for (const stage of [vertex, depth.vertex, motion]) {
+    assert.match(stage, /vec3 windOffset\(/);
+    assert.match(stage, /float barkGain\(/);
+    assert.doesNotMatch(stage, /reliefColour|reliefTap|lightGain|unusedTap|dFdx\(|dFdy\(|textureGrad\(/);
+  }
+  assert.doesNotMatch(depth.fragment, /reliefTap|windOffset/);
+  assert.doesNotMatch(fragment, /windOffset|unusedTap/);
+  for (const part of ['struct BarkUv', 'barkScale', 'float barkGain(', 'float lightGain(', 'reliefColour(', 'reliefTap(', 'textureGrad(barkMap,', 'dFdx(', 'dFdy(']) {
+    assert.ok(fragment.includes(part), part);
+  }
 });
 
 test('webgl2 surface hook: composed after sampleSurface, user values as a flat varying, a clashing name renamed', async () => {
@@ -118,8 +157,10 @@ test('webgl2 vertex hook: composed after skinning in the forward stage and, when
   assert.ok(forward.includes('hookParamsOf(f.inst.material, frame.counts.w)') && forward.includes('uniform highp sampler2D materials;'));
   const depth = sources.find(t => t.includes('uniform vec4 shadowHook;'));
   assert.ok(depth !== undefined && depth.includes('shadowHook.x') && depth.includes('hookParamsOf(f.inst.material, uint(shadowHook.y))'), 'the depth stage');
-  // The culling bounds grew by the hook's maxDisplacement.
-  assert.equal((scene.internal as unknown as { boundsPad: number }).boundsPad, 2);
+  // Only the static with the vertex hook gets its two units of displacement.
+  const { dynamic, arena } = scene.internal;
+  assert.equal(dynamic.cullRadius[1], Math.fround(arena.cullRadius[0] + 2));
+  assert.equal(dynamic.cullRadius[2], arena.cullRadius[0]);
   // Each frame redraws the shadow views (the casters move with time) and sets the time on the hooked depth program.
   for (const time of [16, 32]) {
     fake.calls.length = 0;

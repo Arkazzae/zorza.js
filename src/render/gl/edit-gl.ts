@@ -28,6 +28,7 @@ import type { EditPlan } from '../../scene-contract/edit-plan.ts';
 import type { ArenaFree } from '../arena-pages.ts';
 import { resolveMaterial, resolveTexture, type ResolvedContent, type ResolvedMaterial, type ResolvedStatic, type ResolvedTexture } from '../content-defaults.ts';
 import type { MeshDesc } from '../../scene-contract/content-types.ts';
+import { fitGlStaticBounds } from './static-plan.ts';
 import { despawnDynamic, forgetMesh, refreshMeshRecords, spawnStatics } from '../dynamic-draws.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } from '../edit-apply.ts';
 import { freeArenaMesh, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
@@ -41,7 +42,7 @@ import {
   type MaterialSet, type MaterialTables,
 } from '../materials.ts';
 import { MATERIAL_FLOATS } from '../material-layout.ts';
-import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, padMeshBounds, type MeshArena } from '../meshes.ts';
+import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
 import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from '../sort.ts';
 import { staticAxes } from '../static-merge.ts';
 import { strideOf } from '../vertex-layout.ts';
@@ -506,12 +507,7 @@ async function prepareGlMeshes(
   const vertexBuffers: (GlBuffer | null)[] = [null, null], indexBuffers: (GlBuffer | null)[] = [null, null];
   const count = materials?.count ?? scene.materials.count;
   const tables = descs.length > 0 ? buildMeshArena(descs, count).tables : null;
-  if (tables !== null) padMeshBounds(tables, scene.boundsPad);
-  const own = replacing.map((p) => {
-    const t = buildMeshArena([p.desc], count).tables;
-    padMeshBounds(t, scene.boundsPad);
-    return t;
-  });
+  const own = replacing.map(p => buildMeshArena([p.desc], count).tables);
   if (tables !== null) {
     // The programs the scene's materials, and this edit's, draw the added meshes with (a kind the scene had none of).
     const all = Array.from({ length: materials?.n ?? edits.materials.length }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
@@ -631,6 +627,10 @@ export function publishGlEdit(scene: GlRenderScene, prepared: GlPreparedEdit, pl
   if (prepared.statics.length > 0) {
     const slots = spawnStatics(scene.dynamic, scene.arena, scene.materials, prepared.statics, prepared.statics.map((_, k) => k));
     slots.forEach((s, k) => edits.staticHandles.set(plan.addStatics.first + k, scene.dynamic.handles[s]));
+  }
+  if (scene.shadows.viewCount > 0 && (prepared.statics.length > 0 || plan.removeStatics.length > 0 || (meshes !== null && meshes.replaced.length > 0))) {
+    fitGlStaticBounds(scene.shadows.bounds, scene.dynamic, scene.arena, scene.materials);
+    scene.shadows.staticValid.fill(0);
   }
   // Released: textures (nothing refers to them), materials (their slots and unused texture sets free for the edits
   // after this one) and meshes (their content index gone; an added one's arena entry and ranges free).

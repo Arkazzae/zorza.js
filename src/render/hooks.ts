@@ -22,7 +22,7 @@ import { fail } from '../core/assert.ts';
 import { glslReserves } from '../gpu/hooks/glsl-reserved.ts';
 import { REGION_HOOK } from './material-layout.ts';
 import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
-import { checkHook, sameType, typeName, type FnDecl, type WType } from '../gpu/hooks/wgsl-subset.ts';
+import { checkHook, checkVertexStage, sameType, typeName, type FnDecl, type WType } from '../gpu/hooks/wgsl-subset.ts';
 import {
   HOOK_PARAM_FLOATS, MAX_HOOK_ATTRIBUTES, HOOK_ATTRIBUTE_LOCATION, HOOK_ATTRIBUTE_VARYING, MAX_HOOK_VARYINGS, INSTANCE_FIELD_FLOATS, MAX_HOOK_TEXTURES, HOOK_TEXTURE_BINDING, HOOK_SAMPLER_BINDING, MAX_HOOKS, packNamedFloats, PARAM_NAME, PARAM_WIDTH,
   type HookParamType, type HookParam, type HookAttribute, type HookDesc, type HookDef, type HookRegistry,
@@ -186,7 +186,10 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
       fail(`hook ${d.name}: ${f.pos.line}:${f.pos.col}: ${f.name} must be fn ${f.name}(${f.name === 'vertex' ? 'v' : 's'}: ${arg}) -> ${ret}, not (${f.params.map((p) => typeName(p.type)).join(', ')}) -> ${typeName(f.ret)}`);
     }
   };
-  if (vertex !== undefined) signature(vertex, 'VertexHookIn', 'VertexHookOut');
+  if (vertex !== undefined) {
+    signature(vertex, 'VertexHookIn', 'VertexHookOut');
+    checkVertexStage(`hook ${d.name}`, vertex);
+  }
   if (surface !== undefined) signature(surface, 'SurfaceHookIn', 'SurfaceHookIn');
   if (lightFn !== undefined) {
     const f = lightFn;
@@ -221,9 +224,13 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
  */
 export function registerHooks(reg: HookRegistry, descs: readonly HookDesc[], engineNames: ReadonlySet<string>): HookDef[] {
   if (!Array.isArray(descs)) fail('hooks: expected an array of hook descriptions');
+  return registerCheckedHooks(reg, descs.map(d => checkHookDesc(d, engineNames)));
+}
+
+/** Both renderers validate the module before registration. Reuse its typed tree and call graph. */
+export function registerCheckedHooks(reg: HookRegistry, defs: readonly Omit<HookDef, 'id'>[]): HookDef[] {
   const out: HookDef[] = [], seen = new Set<string>();
-  for (const d of descs) {
-    const checked = checkHookDesc(d, engineNames);
+  for (const checked of defs) {
     if (seen.has(checked.name)) fail(`hooks: '${checked.name}' is given twice`);
     seen.add(checked.name);
     const known = reg.byName.get(checked.name);

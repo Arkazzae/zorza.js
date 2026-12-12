@@ -11,7 +11,7 @@
 // table is the views' caster order ranges (ShadowViews.order), bound in place of the dynamic set's draw order while
 // the pass draws.
 //
-// The cascades fit against the box of the statics (shadow-views.ts slotBounds), which is StaticWorld.bounds for the
+// The cascades fit against the box of the statics (static-plan.ts fitGlStaticBounds), which is StaticWorld.bounds for the
 // same content unless the WebGPU scene merged some statics (a merged mesh's box is that of its moved vertices).
 
 import { fail } from '../../core/assert.ts';
@@ -22,7 +22,7 @@ import type { DynamicSet } from '../dynamic-draws.ts';
 import type { LightList } from '../lights.ts';
 import type { MeshArena } from '../meshes.ts';
 import type { QualityKnobs } from '../quality.ts';
-import { createShadowViews, fitCasterLists, prepareShadowViews, slotBounds, type ShadowViews } from '../shadow-views.ts';
+import { createShadowViews, fitCasterLists, prepareShadowViews, type ShadowViews } from '../shadow-views.ts';
 import type { GlDynamicStores } from './dynamic-tables.ts';
 import { createGlTable, growGlTable, writeGlTable, type GlTable } from './tables.ts';
 
@@ -96,16 +96,12 @@ export function createGlShadows(record: Gl, mem: GpuMemory, knobs: QualityKnobs,
   return sh;
 }
 
-/**
- * Connects the scene's dynamic set, whose first `statics` slots are the content's statics, and sizes the casters'
- * order. Load time, after the statics are spawned.
- */
-export function bindGlShadows(record: Gl, mem: GpuMemory, sh: GlShadows, dyn: DynamicSet<GlDynamicStores>, arena: MeshArena<GlBuffer>, statics: number, maxTableRows: number): void {
+/** Connects the caster buffers after the scene has fitted its static bounds. */
+export function bindGlShadows(record: Gl, mem: GpuMemory, sh: GlShadows, dyn: DynamicSet<GlDynamicStores>, arena: MeshArena<GlBuffer>, maxTableRows: number): void {
   sh.dyn = dyn; sh.arena = arena;
   if (sh.viewCount === 0) return;
   // Movement tracking: which instances moved since a view was drawn (dynamic-draws.ts, trackMoves).
   dyn.trackMoves = true;
-  slotBounds(sh.bounds, dyn, arena, statics);
   const gl = record.gl;
   sh.hooks = {
     cullStatic: null,

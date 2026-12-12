@@ -9,6 +9,7 @@
 //   surface     a surface hook halving the base colour, against the material's factor halved;
 //   no shadow   a hook that casts no shadow, against the same meshes placed with castShadows: false;
 //   masked      the offset hook on an alpha-masked flag (stripes of alpha 0 and 1): the hooked mask depth pipelines;
+//   masked gradients  animated masked flags with explicit texture gradients in a surface helper, against implicit ones;
 //   user        a vertex hook moving vertices by user.y, the static's from StaticInstanceDesc.user and the dynamic's set
 //               each frame by Scene.setUser to time × 0.5, against placements (the shadow follows each setUser);
 //   user colour a surface hook scaling the base colour by user.x = 0.5, against the factor halved;
@@ -238,6 +239,20 @@ const lift = (name: string): HookDesc => ({
 });
 const animateK = (scene: Scene, t: number): void => scene.setHookParam(1, 'k', t * 0.5);
 
+const TINT_HOOK: HookDesc = {
+  name: 'texTint', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * textureSample(tint, hookSampler, s.uv).rgb; return o; }',
+  castShadows: true, textures: ['tint'],
+};
+
+const GRADIENT_HOOK: HookDesc = {
+  name: 'maskedGradients', maxDisplacement: 1, castShadows: true, textures: ['tint'],
+  wgsl: `${vertex('v.position + vec3f(0.0, v.time * 0.5, 0.0)')}
+fn flagTint(uv: vec2f) -> vec3f {
+  return textureSampleGrad(tint, hookSampler, uv, dpdx(uv), dpdy(uv)).rgb;
+}
+fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * flagTint(s.uv); return o; }`,
+};
+
 const CASES: Case[] = [
   {
     name: 'identity', plain: {}, y: () => 0,
@@ -261,6 +276,13 @@ const CASES: Case[] = [
   {
     name: 'masked', plain: MASKED, flag: MASKED, y: () => 0.5,
     hook: { name: 'masked', wgsl: vertex('v.position + vec3f(0.0, 0.5, 0.0)'), maxDisplacement: 0.5, castShadows: true },
+  },
+  {
+    // The helper reached only from surface must stay out of the forward and shadow vertex shaders.
+    // Nearest sampling without mipmaps gives the same tint with explicit gradients as with implicit ones.
+    name: 'masked gradients', flag: MASKED, skinned: true, y: (t) => t * 0.5,
+    hook: GRADIENT_HOOK, hooked: { hookTextures: { tint: 2 } },
+    plainHook: TINT_HOOK, plain: { ...MASKED, hook: TINT_HOOK.name, hookTextures: { tint: 2 } },
   },
   {
     name: 'params', plain: {}, y: (t) => t * 0.5, dynamicY: () => 0.25, frame: animateK, hook: lift('lift'),
@@ -345,10 +367,7 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.a
     // A surface hook scaling the base colour by a texture it samples, against that texture as the base colour texture;
     // it casts, so its depth pipelines take its group 1 layout too.
     name: 'texture colour', plain: { baseColorTexture: 2 }, y: () => 0,
-    hook: {
-      name: 'texTint', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * textureSample(tint, hookSampler, s.uv).rgb; return o; }',
-      castShadows: true, textures: ['tint'],
-    },
+    hook: TINT_HOOK,
     hooked: { hookTextures: { tint: 2 } },
   },
   {
@@ -556,7 +575,30 @@ async function renderEdited(tier: 'low' | 'medium', how: 'build' | 'edit' | 'non
   }
 }
 
+/** Enable TAA before loading the scene so its static and skinned mover programs must link during scene creation. */
+async function checkGradientMovers(): Promise<void> {
+  const { engine, canvas } = await engineOn('medium');
+  try {
+    if (!engine.caps.taa) { skipped.push('masked gradients: no TAA'); return; }
+    engine.post.taa = true;
+    const material = { ...MASKED, hook: GRADIENT_HOOK.name, hookTextures: { tint: 2 } };
+    const scene = await engine.createScene(content(material, { y: 0 }, undefined, true), { mergeStatics: false, hooks: [GRADIENT_HOOK] });
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
+    scene.spawn(2, { position: [1, 0, 0], jointOffset: scene.allocateJoints(1) });
+    for (let f = 0; f < FRAMES; f++) engine.frame(scene, camera, f * 1000 * FIXED_DT);
+    const { taa, gpuErrors, lateCompiles } = engine.stats;
+    check('masked gradients: TAA movers', taa.historyFrames > 0 && gpuErrors === 0 && lateCompiles === 0,
+      { historyFrames: taa.historyFrames, gpuErrors, lateCompiles });
+    scene.destroy();
+  } finally {
+    engine.destroy();
+    canvas.remove();
+  }
+}
+
 async function main(): Promise<void> {
+  await checkGradientMovers();
   for (const tier of ['medium', 'low'] as const) {
     const hooked = await renderFields(tier, true), plain = await renderFields(tier, false);
     check(`${tier}: instance fields: nothing compiled inside a frame`, hooked.late === 0, { lateCompiles: hooked.late });

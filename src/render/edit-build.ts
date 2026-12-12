@@ -26,7 +26,6 @@ interface EditBuild {
   readonly fogSpace: FogSpace | null;
   readonly glassFallback: boolean;
   readonly hookMap: ReadonlyMap<string, MaterialHook>;
-  readonly boundsPad: number;
   readonly plan: StaticPlan;
   readonly chunkSize: number;
   readonly noCast: ((material: number) => boolean) | null;
@@ -35,7 +34,7 @@ interface EditBuild {
 }
 
 export function initSceneEdits({
-  content, materials, arena, twins, fogSpace, glassFallback, hookMap, boundsPad, plan, chunkSize, noCast, merge, world,
+  content, materials, arena, twins, fogSpace, glassFallback, hookMap, plan, chunkSize, noCast, merge, world,
 }: EditBuild): SceneEdits {
   return {
     meshes: [...content.meshes], materials: [...content.materials], textures: [...content.textures], twins, fogSpace, glassFallback,
@@ -43,7 +42,7 @@ export function initSceneEdits({
     // Page 0 of each pool is the build's buffer, all of it in use.
     vertexPools: [0, 1].map(l => createArenaPool(arena.vertexBuffers[l]?.size ?? 0, strideOf(l === LAYOUT_SKINNED ? 'skinned' : 'static'))),
     indexPools: [0, 1].map(f => createArenaPool(arena.indexBuffers[f]?.size ?? 0, 4)),
-    vertexPages: [], indexPages: [], meshArena: content.meshes.map((_, i) => i), meshNames: new Map(), meshRanges: [], boundsPad, arenaFree: { meshes: [], rows: [] },
+    vertexPages: [], indexPages: [], meshArena: content.meshes.map((_, i) => i), meshNames: new Map(), meshRanges: [], arenaFree: { meshes: [], rows: [] },
     materialSlot: content.materials.map((_, i) => i), freeMaterialSlots: [],
     ...groupState(materials, content.materials.length), groupPlainKeys: [], freeGroups: [],
     statics: {

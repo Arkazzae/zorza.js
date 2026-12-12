@@ -35,6 +35,23 @@ test('a hook declares vertex or surface with the fixed signatures; a vertex hook
   assert.deepEqual([d.vertex, d.surface, d.maxDisplacement, d.castShadows], [true, true, 0.1, true]);
 });
 
+test('a fragment-only operation reachable from vertex reports the original hook location', () => {
+  for (const op of ['dpdx', 'dpdyFine', 'fwidthCoarse', 'textureSample', 'textureSampleBias']) {
+    const value = op === 'textureSample' ? 'textureSample(barkMap, hookSampler, p).x'
+      : op === 'textureSampleBias' ? 'textureSampleBias(barkMap, hookSampler, p, 0.0).x' : `${op}(p.x)`;
+    const wgsl = `fn tap(p: vec2f) -> f32 {
+  return ${value};
+}
+fn through(p: vec2f) -> f32 { return tap(p); }
+fn vertex(v: VertexHookIn) -> VertexHookOut {
+  return VertexHookOut(v.position * through(v.uv), v.normal, v.tangent);
+}
+fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.alpha = through(s.uv); return o; }`;
+    assert.throws(() => checkHookDesc({ name: 'bark', wgsl, maxDisplacement: 1, textures: ['barkMap'] }, NAMES),
+      new RegExp(`hook bark: 2:10: ${op}.*fragment.*vertex`));
+  }
+});
+
 test('a name keeps its hook for the engine\'s life: the same description again is the same hook, another is refused', () => {
   const reg = createHookRegistry();
   const [a] = registerHooks(reg, [{ name: 'sway', wgsl: SWAY, maxDisplacement: 0.1 }], NAMES);

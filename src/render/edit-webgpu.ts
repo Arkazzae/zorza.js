@@ -50,7 +50,7 @@ import {
 } from './materials.ts';
 import { makeMaterialGroup, type MaterialGroupContext } from './materials-webgpu.ts';
 import { fillShadowDepth } from './shadow-pipelines.ts';
-import { padMeshBounds, type Renderer, type RenderScene, type SceneEdits } from './renderer.ts';
+import type { Renderer, RenderScene, SceneEdits } from './renderer.ts';
 import { uploadTextures } from './texture-upload.ts';
 import { hookMeshProblem } from './hook-streams.ts';
 import { checkImpostorEdit } from './impostor-checks.ts';
@@ -138,7 +138,6 @@ async function prepareMeshes(
       held.push({ vertex: true, pool: layout, range: old.vertex }, { vertex: false, pool: format, range: old.index });
     }
     const t = buildMeshArena([desc], count).tables;
-    padMeshBounds(t, edits.boundsPad);
     const at = placeMeshBytes(r, scene, pages, mem, desc, t.meshLayout[0], t.geometry.indexFormat[t.firstGeometry[0]]);
     moveMeshRows(t, 0, desc, at);
     base = replaceInArena(base, t, a);
@@ -159,8 +158,6 @@ async function prepareMeshes(
   });
   // Their submeshes name slots of the set as the edit leaves it, grown or not.
   const tables = buildMeshArena(descs, count).tables;
-  // The bounds the build padded every mesh by, for a vertex hook a spawn may put on it.
-  padMeshBounds(tables, edits.boundsPad);
   // The forward variants the scene's materials, and this edit's, draw these meshes with: a mesh of a kind the scene
   // had none of (vertex colours, a skinned layout) needs ones the build did not compile. Load work, inside the mark.
   const all = Array.from({ length: materials?.n ?? edits.materials.length }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));

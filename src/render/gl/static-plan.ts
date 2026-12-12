@@ -11,10 +11,15 @@
 // An editable scene keeps a static an instance of its own: the WebGL 2 applier (edit-gl.ts) adds and removes statics
 // as instances, and does not plan chunks again.
 
+import * as aabb from '../../core/math/aabb.ts';
+import * as mat34 from '../../core/math/mat34.ts';
+import { slotDisplacement, type DynamicSet } from '../dynamic-draws.ts';
+import { TRANSFORM_FLOATS } from '../instance-layout.ts';
+import type { MeshArena } from '../meshes.ts';
 import type { ResolvedContent } from '../content-defaults.ts';
 import type { MeshDesc } from '../../scene-contract/content-types.ts';
 import type { HookDef } from '../hooks.ts';
-import { ALPHA_BLEND, FEATURE_GLASS, FEATURE_IMPOSTOR, type MaterialTables } from '../materials.ts';
+import { ALPHA_BLEND, FEATURE_GLASS, FEATURE_IMPOSTOR, type MaterialSet, type MaterialTables } from '../materials.ts';
 import { planStatics, type StaticPlan } from '../static-plan.ts';
 
 /** How a WebGL 2 scene places its statics. */
@@ -67,4 +72,29 @@ export function planGlStatics(
     for (let i = 0; i < content.meshes.length; i++) if (merged[i] === 1 && used[i] === 0) skip[i] = 1;
   }
   return { plan, meshes, skip, twins: padded, mergedAt };
+}
+
+/**
+ * The box of GL's static slots. Slot zero is reserved and edits can interleave statics with game spawns.
+ * As in static-world.ts, expand the local mesh box before applying the instance transform.
+ */
+export function fitGlStaticBounds(out: Float32Array, dyn: DynamicSet, arena: MeshArena<unknown>, materials: MaterialSet): void {
+  aabb.empty(out);
+  const tr = dyn.transforms, ratios = dyn.st !== null ? dyn.st.ratios : null, a = arena.aabbs;
+  const local = aabb.create(), world = aabb.create(), m34 = mat34.create();
+  for (let h = 1; h < dyn.count; h++) {
+    if (!dyn.staticSlot[h]) continue;
+    const to = h * TRANSFORM_FLOATS, ro = h * 4;
+    const u = tr[to + 3];
+    if (ratios === null || (ratios[ro] === 1 && ratios[ro + 1] === 1 && ratios[ro + 2] === 1)) {
+      mat34.writeTRS(m34, 0, tr[to], tr[to + 1], tr[to + 2], tr[to + 4], tr[to + 5], tr[to + 6], tr[to + 7], u);
+    } else {
+      mat34.writeTRS3(m34, 0, tr[to], tr[to + 1], tr[to + 2], tr[to + 4], tr[to + 5], tr[to + 6], tr[to + 7], u * ratios[ro], u * ratios[ro + 1], u * ratios[ro + 2]);
+    }
+    const mo = dyn.mesh[h] * 6;
+    const pad = slotDisplacement(dyn, materials, h);
+    aabb.set(local, a[mo] - pad, a[mo + 1] - pad, a[mo + 2] - pad, a[mo + 3] + pad, a[mo + 4] + pad, a[mo + 5] + pad);
+    aabb.transformMat34(world, local, m34);
+    aabb.union(out, out, world);
+  }
 }

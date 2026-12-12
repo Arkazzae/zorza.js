@@ -142,6 +142,8 @@ export interface FnDecl {
   readonly env: boolean;
   /** Functions this one calls (the checker refuses recursion). */
   readonly calls: Set<FnDecl>;
+  /** First direct use of a fragment-only builtin, in the original source. */
+  fragmentOnly?: { readonly name: string; readonly pos: Pos };
 }
 
 export interface StructDecl { readonly kind: 'struct'; readonly name: string; readonly pos: Pos; readonly type: WType & { k: 'struct' }; readonly env: boolean }
@@ -980,6 +982,10 @@ class Parser {
     }
     if (d !== null) this.where.at(pos, `'${name}' is not a function`);
     const type = builtin(name, args, pos, this);
+    if (DERIVATIVES.has(name) || name === 'textureSample' || name === 'textureSampleBias') {
+      if (this.fn === null) this.where.at(pos, `${name} requires a fragment stage`);
+      this.fn.fragmentOnly ??= { name, pos };
+    }
     return { kind: 'call', pos, name, template: null, args, type, target: 'builtin', fn: null };
   }
 
@@ -1153,10 +1159,12 @@ function isConstExpr(e: Expr): boolean {
 // ---------------------------------------------------------------------------
 // Builtin functions: their argument rules and result types
 
+const DERIVATIVES = new Set([
+  'dpdx', 'dpdxCoarse', 'dpdxFine', 'dpdy', 'dpdyCoarse', 'dpdyFine', 'fwidth', 'fwidthCoarse', 'fwidthFine',
+]);
 const FLOAT_1 = new Set([
   'acos', 'acosh', 'asin', 'asinh', 'atan', 'atanh', 'ceil', 'cos', 'cosh', 'degrees', 'exp', 'exp2', 'floor', 'fract', 'inverseSqrt',
-  'log', 'log2', 'normalize', 'radians', 'round', 'saturate', 'sin', 'sinh', 'sqrt', 'tan', 'tanh', 'trunc', 'dpdx', 'dpdxCoarse', 'dpdxFine',
-  'dpdy', 'dpdyCoarse', 'dpdyFine', 'fwidth', 'fwidthCoarse', 'fwidthFine',
+  'log', 'log2', 'normalize', 'radians', 'round', 'saturate', 'sin', 'sinh', 'sqrt', 'tan', 'tanh', 'trunc', ...DERIVATIVES,
 ]);
 const FLOAT_2 = new Set(['atan2', 'pow', 'step', 'reflect']);
 const FLOAT_3 = new Set(['smoothstep', 'fma', 'faceForward']);
@@ -1340,6 +1348,22 @@ function textureSample(name: string, args: Expr[], pos: Pos, p: Parser): WType {
 
 // ---------------------------------------------------------------------------
 // Entry point
+
+/** Entry functions and their transitive callees. A Set iterator also visits each newly added function. */
+export function reachableFunctions(entries: readonly FnDecl[]): ReadonlySet<FnDecl> {
+  const functions = new Set(entries);
+  for (const f of functions) for (const callee of f.calls) functions.add(callee);
+  return functions;
+}
+
+/** Check the same call graph that the GL vertex shader will contain, before either backend compiles it. */
+export function checkVertexStage(where: string, vertex: FnDecl): void {
+  for (const f of reachableFunctions([vertex])) {
+    if (f.fragmentOnly === undefined) continue;
+    const { name, pos } = f.fragmentOnly;
+    fail(`${where}: ${pos.line}:${pos.col}: ${name} requires the fragment stage but '${f.name}' runs in the vertex stage`);
+  }
+}
 
 export interface HookSource {
   /** For messages. */

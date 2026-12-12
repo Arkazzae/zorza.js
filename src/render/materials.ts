@@ -517,8 +517,10 @@ export interface MaterialSet<P = unknown, G = unknown> {
   /** Per material: ANIM_* bits of its animated slots (MaterialDesc.animatedUv). */
   readonly animatedOf: Uint8Array;
   readonly secondaryOf?: Uint8Array;
-  /** Per material: the id of its hook (hooks.ts HookDef.id; MaterialDesc.hook), 0 for none; absent where hooks are not drawn (WebGL 2 so far). */
+  /** Per material: the id of its hook (hooks.ts HookDef.id; MaterialDesc.hook), 0 for none; absent in sets without hooks. */
   readonly hookOf?: Uint8Array;
+  /** A scene edit can reuse a material slot. Look up displacement by the stable hook id instead. */
+  hookBounds?: { readonly byId: readonly number[]; readonly max: number };
   /** Per material: 1 when its hook casts no shadow (HookDesc.castShadows): its items take class 3 and stay out of the depth pass. */
   readonly noCastOf?: Uint8Array;
   /** Per material: its hook's parameters (hooks.ts HookParam), empty for none; present when a material's hook declares any. */
@@ -868,6 +870,13 @@ export function buildResolvedMaterialTables(
     unseen, unseenIdentity, hookOf, noCastOf, ...(secondaryOf ? { secondaryOf } : {}),
     ...(hookParams ? { hookParamsOf: descs.map((m, i) => hookOf[i] === 0 ? NO_PARAMS : hooks!.get(m.hook!)!.params) } : {}),
   };
+}
+
+export function materialDisplacement(set: MaterialSet, material: number): number {
+  const bounds = set.hookBounds;
+  if (!bounds) return 0;
+  const hook = set.hookOf?.[material];
+  return hook === undefined ? bounds.max : (bounds.byId[hook] ?? bounds.max);
 }
 
 /** What the material tables need of a registered hook (hooks.ts HookDef). */

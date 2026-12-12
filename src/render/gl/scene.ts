@@ -27,10 +27,10 @@ import { createGlAmbientCube, type GlAmbientCube } from './environment.ts';
 import type { LightCulling } from '../cluster-lights.ts';
 import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture } from '../content-defaults.ts';
 import { checkLightmapSet } from '../environment.ts';
-import { createFog, type Fog, type FogSpace } from '../fog.ts';
+import { createFog, type Fog } from '../fog.ts';
 import type { LightmapSetDesc, SceneContent } from '../../scene-contract/content-types.ts';
 import { createDynamicSetOn, enableDynamicMorphOn, spawnMergedStatics, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
-import { planGlStatics } from './static-plan.ts';
+import { fitGlStaticBounds, planGlStatics } from './static-plan.ts';
 import { loadMorph, morph as morphCode } from '../morph-load.ts';
 import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
@@ -59,13 +59,12 @@ import type { GlEnvironmentBinding } from './environments.ts';
 import type { GlVolumes } from './volume-pass.ts';
 import type { HookDef } from '../hook-core.ts';
 import { hookTools, loadGlHookTools, usesHooks } from '../hook-tools.ts';
-import { checkHookFields, packInstanceFields, type InstanceFieldLayout } from '../instance-fields.ts';
+import { packInstanceFields, type InstanceFieldLayout } from '../instance-fields.ts';
 import type { GlLineRenderer } from './lines.ts';
 import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
 import { createGlTable, growGlTable, writeGlTable, type GlTable } from './tables.ts';
 import { checkViewContent, noteViewTargets, viewTargetIndices } from '../view-targets.ts';
 import { createGlViewTarget } from './view-target.ts';
-import { forwardFragmentSamplers } from '../../../shaders/gl/forward.glsl.ts';
 
 /** A texture set: what a WebGPU material bind group binds, for the textures the GL programs sample. */
 export interface GlMaterialGroup {
@@ -209,8 +208,6 @@ export interface GlRenderScene {
   readonly viewStaticBits: Uint32Array;
   /** The scene's instance fields (SceneOptions.instanceFields; instance-fields.ts), or null: hooks read them. */
   readonly fieldLayout: InstanceFieldLayout | null;
-  /** What the build padded every mesh's culling bounds by for its vertex hooks; a mesh an edit adds takes it too. */
-  readonly boundsPad: number;
   /** A blended material is glass: its items in view split the frame too (dynamic-draws.ts blendedGlassVisible). */
   readonly hasBlendedGlass: boolean;
   /** By material, 1 for rough glass: a frame with one in view builds opaqueColor's mip chain. Null without any. */
@@ -242,53 +239,6 @@ function checkContent(content: ResolvedContent, opts: SceneOptions, rangeCompres
   }
 }
 
-
-/**
- * Refuses a hooked material on geometry a hook cannot take yet (morph targets, a secondary UV set, per-axis scale), or
- * on a mesh without the vertex attributes its hook reads: renderer.ts checkHookedGeometry, as WebGPU refuses them.
- */
-function checkHookedGeometry(content: ResolvedContent, hookOf: Uint8Array, twins: ArrayLike<number>, hooks: readonly (HookDef | null)[]): void {
-  const check = (mesh: number, material: number, where: string): void => {
-    if (material < 0 || material >= hookOf.length || hookOf[material] === 0) return;
-    const m = content.meshes[mesh];
-    const why = m.morph !== undefined ? 'morph targets' : m.secondaryUv !== undefined ? 'a secondary UV set' : twins[mesh] ? 'per-axis instance scale (SceneOptions.stretch)' : null;
-    if (why !== null) fail(`${where}: material ${material} (${content.materials[material].name}) has a hook, which cannot draw a mesh with ${why} yet`);
-    const missing = hookTools().streams.hookMeshProblem(m, hooks[hookOf[material]]!);
-    if (missing !== null) fail(`${where}: material ${material} (${content.materials[material].name}): ${missing}`);
-  };
-  for (const [i, m] of content.meshes.entries()) for (const sm of m.submeshes) check(i, sm.material, `mesh ${i} (${m.name})`);
-  for (const [i, s] of content.statics.entries()) for (const k of s.materials?.keys() ?? []) check(s.mesh, s.materials![k], `static ${i}`);
-}
-
-/**
- * Refuses a hooked material whose hook's textures and the engine's would sample more textures in the fragment stage
- * than the context allows (MAX_TEXTURE_IMAGE_UNITS): renderer.ts checkHookTextureBudget's test and words, with the
- * engine's count that of the material's GL program (forward.glsl.ts forwardFragmentSamplers).
- */
-function checkHookTextureBudget(
-  gl: WebGL2RenderingContext, content: ResolvedContent, hookOf: Uint8Array, hooks: readonly (HookDef | null)[], fog: FogSpace | null,
-  glassFallback: boolean, customEnvironment: boolean,
-): void {
-  const limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number;
-  for (const [i, m] of content.materials.entries()) {
-    const def = hookOf[i] === 0 ? null : hooks[hookOf[i]]!;
-    if (def === null || def.textures.length === 0) continue;
-    const engine = forwardFragmentSamplers(optionsOf(materialFeatures(m, fog, glassFallback), 0, 0, customEnvironment));
-    if (engine + def.textures.length > limit) {
-      fail(`material ${i} (${m.name}): hook '${def.name}' samples ${def.textures.length} textures where the engine's shaders already sample ${engine} in the fragment stage, of the ${limit} this device allows`);
-    }
-  }
-}
-
-/** Grows every mesh's culling bounds by `pad`: sphere, radius about the origin and box (renderer.ts padMeshBounds). */
-function padMeshBounds(arena: Pick<MeshArena, 'bounds' | 'cullRadius' | 'aabbs'>, pad: number): void {
-  if (!(pad > 0)) return;
-  for (let i = 0; i < arena.cullRadius.length; i++) {
-    arena.bounds[i * 4 + 3] += pad;
-    arena.cullRadius[i] += pad;
-    for (let k = 0; k < 3; k++) { arena.aabbs[i * 6 + k] -= pad; arena.aabbs[i * 6 + 3 + k] += pad; }
-  }
-}
 
 /**
  * Which materials are rough glass, whose tap reads opaqueColor's mip chain (renderer.ts roughMaterials on WebGPU), or
@@ -499,21 +449,11 @@ export async function buildGlScene(
   // Every program the content can draw with (the engine's feature table numbers the words), and the line programs,
   // go to the driver at once and compile while the textures decode and the tables fill (programs.ts startVariants).
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
-  // Portable hooks (hooks.ts), registered as the WebGPU scene registers them and against the same engine names, so a
-  // hook WebGPU takes is one WebGL 2 takes; what WebGL 2 does not draw of a hook yet fails before any is registered.
-  const hookDescs = opts.hooks ?? [];
-  if (!Array.isArray(hookDescs)) fail('hooks: expected an array of hook descriptions');
   // The hook modules load only for a scene that uses hooks (hook-tools.ts); one without them has none to register.
   const tools = usesHooks(opts, content.materials) ? await loadGlHookTools() : null;
   let hookMap = new Map<string, HookDef>(), lineHooks: HookDef[] = [];
   if (tools !== null) {
-    // The engine's names arrive with the hook modules (gl/hooks.ts), so a start without hooks does not carry the list.
-    const engineNames = new Set(tools.gl.HOOK_ENGINE_NAMES);
-    for (const d of hookDescs) {
-      const def = tools.hooks.checkHookDesc(d, engineNames), problem = tools.gl.glHookProblem(def);
-      if (problem !== null) fail(`createScene: hook '${def.name}' has ${problem}, ${GL_REFUSES}`);
-    }
-    hookMap = new Map(tools.hooks.registerHooks(host.programs.hooks, hookDescs, engineNames).map(h => [h.name, h]));
+    hookMap = tools.gl.registerGlHooks(host.programs.hooks, opts.hooks ?? []);
     // Rung-2 definitions draw with their compat stand-in here (material-shaders.ts compatContent): a hook, or nothing.
     content = tools.shaders.compatContent(content, opts, host.programs.hooks, fog, host.record);
     // The hooks the scene's line sets may name (SceneOptions.lineHooks), checked as on WebGPU (line-hooks.ts).
@@ -532,15 +472,15 @@ export async function buildGlScene(
   // as on WebGPU (renderer.ts), with the words GLSL reserves loaded only for a scene that declares fields.
   const fieldLayout = opts.instanceFields === undefined ? null
     : packInstanceFields(opts.instanceFields, (await import('../../gpu/hooks/glsl-reserved.ts')).glslReserves);
-  const hookUsedIds = new Set(materialHookIds(content.materials, hookMap, fog?.space ?? null, glassFallback));
-  for (const h of hookMap.values()) if (hookUsedIds.has(h.id)) checkHookFields(h, fieldLayout);
+  const hookOf = materialHookIds(content.materials, hookMap, fog?.space ?? null, glassFallback);
   if (fieldLayout !== null && stretched) {
     const byStatic = content.statics.some(s => staticAxes(s.scale) !== null);
     fail(`instanceFields: not yet in a scene with per-axis instance scale (${byStatic ? 'a static placed with one' : 'SceneOptions.stretch'})`);
   }
-  const hookOf = materialHookIds(content.materials, hookMap, fog?.space ?? null, glassFallback);
-  checkHookedGeometry(content, hookOf, twins, host.programs.hooks.list);
-  checkHookTextureBudget(host.record.gl, content, hookOf, host.programs.hooks.list, fog?.space ?? null, glassFallback, environment.ggx);
+  tools?.streams.checkHookedGeometry(content, hookOf, twins, host.programs.hooks.list, fieldLayout);
+  const gl = host.record.gl;
+  tools?.streams.checkHookTextureBudget(content, hookOf, host.programs.hooks.list, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS),
+    m => tools.gl.forwardFragmentSamplers(optionsOf(materialFeatures(m, fog?.space ?? null, glassFallback), 0, 0, environment.ggx)));
   const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, glassFallback, hookOf)];
   const roughGlass = glassFallback ? null : roughGlassOf(content);
   const volumeMode = opts.volumes?.length && !glassFallback && fog?.space !== 'srgb'
@@ -660,11 +600,8 @@ async function fillGlScene(
     return b;
   });
   const arena: MeshArena<GlBuffer> = { ...data.tables, vertexBuffers, indexBuffers };
-  // A vertex hook moves vertices up to its maxDisplacement: every mesh's culling bounds grow by the largest of the
-  // scene's that its materials use, as on WebGPU (renderer.ts padMeshBounds).
-  const used = host.programs.hooks.list.filter((h): h is HookDef => h !== null && hookMap.get(h.name) === h && materials.hookOf!.includes(h.id));
-  const boundsPad = Math.max(0, ...used.filter(h => h.vertex).map(h => h.maxDisplacement));
-  padMeshBounds(arena, boundsPad);
+  const used = [...hookMap.values()].filter(h => materials.hookOf!.includes(h.id));
+  if (used.length) hookTools().streams.bindHookBounds(materials, used);
   // Hooks that read mesh vertex attributes: their streams beside the arena's vertex buffers, and the rows a material
   // with such a hook may draw (hook-streams.ts, which spawn and setMaterial check); a scene without them makes neither.
   const streamed = used.filter(h => h.attributes.length > 0);
@@ -719,7 +656,8 @@ async function fillGlScene(
   const viewStaticBits = noteViewTargets(content, targetIndices, dynamic);
   // After the lights (it writes their shadow words) and the statics (their box fits the cascades).
   const shadows = createGlShadows(host.record, mem, host.knobs, lights);
-  bindGlShadows(host.record, mem, shadows, dynamic, arena, spawned, host.maxTableRows);
+  if (shadows.viewCount > 0) fitGlStaticBounds(shadows.bounds, dynamic, arena, materials);
+  bindGlShadows(host.record, mem, shadows, dynamic, arena, host.maxTableRows);
   // Casters a vertex hook moves with time: every active view is drawn each frame (shadow-views.ts `animated`), and the
   // depth programs read the time and the material stride (gl/hooks.ts hookDepthGlsl).
   if (used.some(h => h.vertex && h.castShadows)) {
@@ -742,7 +680,7 @@ async function fillGlScene(
     joints, jointTable, jointHigh: IDENTITY_JOINTS, jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0,
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient: createAmbient(opts.ambient),
-    ambientCube, irradianceGrid, effects: null, lines, split: createSplitRequest(), morph, environment, boundsPad, fieldLayout, viewStaticBits,
+    ambientCube, irradianceGrid, effects: null, lines, split: createSplitRequest(), morph, environment, fieldLayout, viewStaticBits,
     viewTargets: targetIndices.map((index) => ({ index, texture: textures[index], width: content.textures[index].target!.width, height: content.textures[index].target!.height })),
     hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && (materials.featuresOf[i] & FEATURE_GLASS) !== 0),
     roughGlass, forwardMode,

@@ -18,12 +18,14 @@
 // A name GLSL reserves (a keyword, a built-in function, gl_…, a double underscore) gets a suffix.
 
 import { fail } from '../../core/assert.ts';
-import { scalarOf, sameType, type Expr, type FnDecl, type GlobalDecl, type HookModule, type ScalarKind, type Stmt, type StructDecl, type WType } from './wgsl-subset.ts';
+import { reachableFunctions, scalarOf, sameType, type Expr, type FnDecl, type GlobalDecl, type HookModule, type ScalarKind, type Stmt, type StructDecl, type WType } from './wgsl-subset.ts';
 import { GLSL_RESERVED, glslReserves } from './glsl-reserved.ts';
 
 export interface HookGlslOptions {
   /** Emit the environment's structs, constants, uniform blocks and samplers too. */
   readonly environment?: boolean;
+  /** Emit only these functions and their callees. Omit for a translation of the whole module. */
+  readonly entryPoints?: readonly string[];
   /**
    * Names the text the hook joins already declares (the engine's GLSL: its functions, structs, blocks): a hook name
    * among them gets a suffix, as a reserved word does. hookGlslNames says what each hook name became.
@@ -383,7 +385,10 @@ export function hookGlsl(mod: HookModule, options: HookGlslOptions = {}): string
 export function hookGlslNames(mod: HookModule, options: HookGlslOptions = {}): { readonly text: string; name(n: string): string } {
   const em = new Emitter(mod, options);
   const decls = mod.decls.filter((d) => options.environment === true || !d.env);
-  const fns = decls.filter((d): d is FnDecl => d.kind === 'fn');
+  // GL validates even unused functions against the stage. Keep the module order for names and prototypes.
+  const entries = options.entryPoints;
+  const reachable = entries && reachableFunctions(mod.decls.filter((d): d is FnDecl => d.kind === 'fn' && entries.includes(d.name)));
+  const fns = decls.filter((d): d is FnDecl => d.kind === 'fn' && (!reachable || reachable.has(d)));
   for (const f of fns) {
     for (const p of f.params) if (p.type.k === 'texture' || p.type.k === 'sampler') fail(`hook: function ${f.name} takes a ${p.type.k}; read the environment's textures directly`);
   }
