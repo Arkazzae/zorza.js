@@ -8,7 +8,8 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { MEASURED_TREES } from '../../tools/bench/measured-inputs.ts';
-import { SHIP_SET } from '../../tools/bench/release-070-plan.ts';
+import { qualificationRows, SHIP_SET } from '../../tools/bench/release-070-plan.ts';
+import { qualificationDisposition } from '../../tools/qualify-070.ts';
 import { STOCK_BASELINE_REVISION, stockLaunchOrder, stockModes, type StockLaunchEvidence } from '../../tools/bench/stock-2d.ts';
 import {
   judgeComparator, judgeFeatureReport, judgeGateReport, judgeQueue, judgeStockReport, judgeVolumeReport, MATERIAL_FRACTION, MATERIAL_MS,
@@ -94,6 +95,20 @@ test('a "win over each" row passes on wins and ties, says which, and holds on a 
   const immaterial = featureRow('webgl2', 'chunks', featureReport('chunks', { full: 0.03, canvas2d: 0.5 }, { base: 0.06, backend: 'webgl2' }));
   assert.equal(immaterial.verdict, 'pass');
   assert.deepEqual(outcomes(immaterial), { 'full cpuMeanMs': 'tie', 'canvas2d cpuMeanMs': 'win' });
+});
+
+test('qualification uses amended decisions for a completed feature report', () => {
+  const row = qualificationRows('/', 'test', '/baseline').find(item => item.id === '2d-webgpu-data448')!;
+  const references = { canvas2d: 1.5, pixi: 1.02, rgba060: 1.5 };
+  const report = featureReport('data448', references, {
+    report: { comparison: [{ metric: 'cpuMeanMs', margin: 0.05, variants: [{ variant: 'pixi', verdict: 'tie', nonRegression: false }] }] },
+  });
+  assert.deepEqual(qualificationDisposition(row, 0, report),
+    { collection: 'complete', eligibility: 'eligible', verdict: 'pass' });
+  assert.deepEqual(qualificationDisposition(row, 0, featureReport('data448', { ...references, rgba060: 0.5 })),
+    { collection: 'complete', eligibility: 'eligible', verdict: 'hold' });
+  assert.deepEqual(qualificationDisposition(row, 0, featureReport('data448', { ...references, d: 1.5 })),
+    { collection: 'complete', eligibility: 'not-validated', verdict: 'undecided' });
 });
 
 test('a missing margin, a non-strict report and a missing comparator leave a row undecided, never passing', () => {

@@ -6,6 +6,7 @@ import { cpus, platform, release, hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { judgeFeatureReport, judgeGateReport, judgeStockReport } from '../test/tools/verdict-070.ts';
 import { CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
 import { DEFAULT_QUIET_WAIT, parseQuietWait } from './bench/browser-gate-health.ts';
 import { changedTrees, measuredInputs, type MeasuredInputs } from './bench/measured-inputs.ts';
@@ -28,7 +29,7 @@ function command(file: string, args: string[], cwd = root): string {
 interface Evidence {
   collection: 'complete' | 'quality-blocked';
   eligibility: 'eligible' | 'not-validated' | 'not-applicable';
-  verdict: 'pass' | 'hold' | 'review';
+  verdict: 'pass' | 'hold' | 'undecided' | 'review';
 }
 /** `revision` is the HEAD a row ran at, for information: progress follows the measured trees, not HEAD. */
 type Completed = Evidence & { files: Record<string, string>; revision?: string };
@@ -51,6 +52,9 @@ const LOG_TAIL = 20;
 const sha = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
 const complete = (eligibility: Evidence['eligibility'], verdict: Evidence['verdict']): Evidence =>
   ({ collection: 'complete', eligibility, verdict });
+const judgedEvidence = (result: ReturnType<typeof judgeFeatureReport>): Evidence =>
+  complete(result.timing === 'undecided' ? 'not-validated' : 'eligible', result.verdict === 'after the release' ? 'review' : result.verdict);
+
 
 /** What differs between the pins a queue started with and the current ones, named for the refusal message. */
 export function pinChanges(saved: Readonly<Record<string, unknown>> | undefined, current: Readonly<Record<string, unknown>>): string[] {
@@ -147,8 +151,9 @@ export function qualificationDisposition(row: QualificationRow, code: number, re
     case 'stepper':
     case 'safe-area': {
       if (report.smoke || !report.machineQuiet || report.aaProtocol !== 'independent-cd') return null;
-      const eligible = row.kind === 'stepper' ? report.margin !== null : report.result.every((r: any) => r.margin !== null);
-      return complete(eligible ? 'eligible' : 'not-validated', code === 0 ? 'pass' : 'hold');
+      // A runner can report its legacy non-regression failure after collecting all its samples.
+      if ((code !== 0 && code !== 1) || (row.kind === 'stepper' ? !report.rows : !Array.isArray(report.result))) return null;
+      return judgedEvidence(judgeGateReport(row.id, report));
     }
     case 'stock': {
       if (code !== 0 || !report.strict || !report.releaseMachine || report.aaProtocol !== 'independent-cd') return null;
@@ -184,17 +189,11 @@ export function qualificationDisposition(row: QualificationRow, code: number, re
         !checkStockLaunchEvidence(samples, scene.scene, scene.backend, scene.pixelHash, browserVersion, queuePins.chromeFlags, queuePins.chromeHeadless)) return null;
       const comparison = compareStock(samples, report.reps, true);
       if (comparison.status !== scene.stockComparison?.status) return null;
-      switch (comparison.status) {
-        case 'no-confirmed-regression': return complete('eligible', 'pass');
-        case 'regression': return complete('eligible', 'hold');
-        case 'incomplete':
-        case 'work-mismatch': return complete('not-validated', 'hold');
-        default: return null;
-      }
+      return judgedEvidence(judgeStockReport(row.id, report, { ...queuePins, pixi: withPixi }));
     }
     case 'feature':
       return code === 0 && report.strict && report.aaProtocol === 'independent-cd'
-        ? complete(report.comparison.every((metric: any) => metric.margin !== null) ? 'eligible' : 'not-validated', 'review') : null;
+        ? judgedEvidence(judgeFeatureReport(row.id, report)) : null;
   }
 }
 
@@ -414,7 +413,7 @@ export async function runQualification(
       rows.map(row => row.id).filter(id => records?.[id] && !progress.completed[id]);
     const gaps: QueueGaps = { errored: open(progress.errored), blocked: open(progress.blocked) };
     console.log(`${completed.length}/${rows.length} rows recorded, ${count('pass')} passed, ${count('hold')} held, ${count('review')} for review, ` +
-      `${gaps.blocked.length} blocked, ${gaps.errored.length} errored`);
+      `${gaps.blocked.length} blocked, ${gaps.errored.length} errored` + (count('undecided') ? `, ${count('undecided')} undecided` : ''));
     for (const id of gaps.errored) {
       const { code, message, log } = progress.errored![id];
       console.log(`errored ${id}: ${code === null ? 'not launched' : `exit ${code}`}, ${message} · ${log}`);
