@@ -37,7 +37,8 @@ import { STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.t
 import { I_TRANSFORM, INSTANCE_FLOATS } from '../instance-layout.ts';
 import { FEATURE_STRETCH } from '../materials.ts';
 import type { GlPrograms } from './programs.ts';
-import { bindVao, pointVao, type GlRenderScene } from './scene.ts';
+import type { GlRenderScene } from './scene.ts';
+import { bindVao, pointVao } from './vertex.ts';
 import type { Camera } from '../../scene/camera.ts';
 import { F_COUNTS, F_INV_VIEW_PROJ, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW_PROJ } from '../frame-uniforms.ts';
 import type { PostSettings } from '../post-settings.ts';
@@ -430,7 +431,7 @@ function buildGlTaa(
         p = q; gl.useProgram(q.program); first = -1; base = -1;
         if (q.stretchBase !== null) gl.uniform1ui(q.stretchBase, stretchBase);
       }
-      // gl/scene.ts bindVao's key: one vertex array per stream, layout and index format.
+      // gl/vertex.ts bindVao's key: one vertex array per stream, layout and index format.
       const k = (stream * 2 + l) * 2 + f;
       if (k !== vaoKey) vaoKey = bindVao(scene, gl, layouts, l, f, stream);
       const b = g.baseVertex[geo];

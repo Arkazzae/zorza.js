@@ -5,7 +5,7 @@
 //
 // So far a hook's vertex and surface functions, with the frame's time, the instance's user values, the material's
 // parameters, read from its hook block (region REGION_HOOK, as hooks.ts hookParamsOf reads it), and the mesh's vertex
-// attributes, from the hook's stream at locations HOOK_ATTRIBUTE_LOCATION onward (gl/scene.ts bindVao points them),
+// attributes, from the hook's stream at locations HOOK_ATTRIBUTE_LOCATION onward (gl/vertex.ts bindVao points them),
 // which reach a surface hook as interpolated varyings, and its textures (HookDesc.textures, the material's, sampled
 // with the material's sampler), at UNIT_HOOK_TEXTURES onward under their own names (the translation keeps them). The vertex hook moves
 // the position and turns the frame between skinning and finishVertex, and in the depth programs of a hook that casts

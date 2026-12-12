@@ -7,7 +7,9 @@
 
 import { fail } from '../../core/assert.ts';
 import type { VertexLayoutName } from '../content-types.ts';
-import { vertexBufferLayout } from '../vertex-layout.ts';
+import { SECONDARY_UV_STRIDE, vertexBufferLayout } from '../vertex-layout.ts';
+import { SECONDARY_UV_LOCATION } from '../../../shaders/gl/forward.glsl.ts';
+import type { GlRenderScene } from './scene.ts';
 
 /** GLSL names of the vertex inputs by shader location (the WGSL StaticIn and SkinnedIn fields). */
 const NAMES = ['a_position', 'a_normalTangent', 'a_uv', 'a_joints', 'a_weights'];
@@ -67,4 +69,46 @@ export function pointAttributes(gl: WebGL2RenderingContext, layout: GlVertexLayo
     if (f.integer) gl.vertexAttribIPointer(a.location, f.size, type, stride, base + a.offset);
     else gl.vertexAttribPointer(a.location, f.size, type, f.normalized, stride, base + a.offset);
   }
+}
+
+/**
+ * Points the bound vertex array's attributes at `baseVertex` of the layout's vertex buffer, and its secondary UV
+ * attribute at the same vertex of the layout's secondary stream when there is one (WebGL 2 has no base vertex).
+ */
+export function pointVao(scene: GlRenderScene, gl: WebGL2RenderingContext, layouts: readonly GlVertexLayout[], layout: number, baseVertex: number, stream = 0): void {
+  gl.bindBuffer(gl.ARRAY_BUFFER, scene.arena.vertexBuffers[layout]!.handle);
+  pointAttributes(gl, layouts[layout], baseVertex);
+  const secondary = scene.arena.vertexBuffers[2 + layout];
+  if (secondary) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, secondary.handle);
+    gl.vertexAttribPointer(SECONDARY_UV_LOCATION, 2, gl.FLOAT, false, SECONDARY_UV_STRIDE, baseVertex * SECONDARY_UV_STRIDE);
+  }
+  // A hook's attributes, from its stream (hook-streams.ts), at the same base vertex as the mesh's.
+  const hook = stream > 0 ? scene.hookStreams[stream - 1] : null;
+  const buffer = hook?.buffers[layout] ?? null;
+  if (hook !== null && buffer !== null) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer.handle);
+    const stride = hook.def.attributeStride;
+    for (const a of hook.def.attributes) gl.vertexAttribPointer(a.location, a.width, gl.FLOAT, false, stride, baseVertex * stride + a.offset * 4);
+  }
+}
+
+/** Binds the vertex array of `layout` × index `format`, with hook stream `stream` (0: none); returns its index. */
+export function bindVao(scene: GlRenderScene, gl: WebGL2RenderingContext, layouts: readonly GlVertexLayout[], layout: number, format: number, stream = 0): number {
+  const k = (stream * 2 + layout) * 2 + format;
+  let vao = scene.vaos[k];
+  if (vao === null) {
+    vao = gl.createVertexArray() ?? fail('WebGL could not create a vertex array (context lost?)');
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, scene.arena.vertexBuffers[layout]!.handle);
+    enableAttributes(gl, layouts[layout]);
+    if (scene.arena.vertexBuffers[2 + layout]) gl.enableVertexAttribArray(SECONDARY_UV_LOCATION);
+    const hook = stream > 0 ? scene.hookStreams[stream - 1] : null;
+    if (hook !== null && hook.buffers[layout] !== null) for (const a of hook.def.attributes) gl.enableVertexAttribArray(a.location);
+    pointVao(scene, gl, layouts, layout, 0, stream);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, scene.arena.indexBuffers[format]!.handle);
+    scene.vaos[k] = vao;
+    scene.vaoBase[k] = 0;
+  } else gl.bindVertexArray(vao);
+  return k;
 }

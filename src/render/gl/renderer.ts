@@ -80,7 +80,8 @@ import type { GlBloom } from './bloom.ts';
 import type { GlDof } from './dof.ts';
 import { createGlLineSet, destroyGlLineRenderer, encodeGlLines } from './lines.ts';
 import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, POST_BINDING, type GlDepthProgram, type GlForwardProgram, type GlPrograms } from './programs.ts';
-import { bindVao, buildGlScene, pointVao, type GlRenderScene, type GlSceneHost } from './scene.ts';
+import type { GlRenderScene, GlSceneHost } from './scene.ts';
+import { bindVao, pointVao } from './vertex.ts';
 import type { GlPreparedEdit } from './edit-gl.ts';
 import { resolveContent } from '../content-defaults.ts';
 import { createDepthArray, createShadowSampler, prepareGlShadows } from './shadows.ts';
@@ -602,7 +603,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (p !== pipeline) {
           pipeline = p;
           const v = variants[p];
-          // A hook that reads vertex attributes draws with its stream beside the mesh's (gl/scene.ts bindVao).
+          // A hook that reads vertex attributes draws with its stream beside the mesh's (gl/vertex.ts bindVao).
           stream = v.hook !== null ? scene.hookSlot[v.hook.id] : 0;
           if (v.program !== program) {
             program = v.program;
@@ -1271,7 +1272,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       },
       async createScene(content, options: SceneOptions = {}, decoder) {
         // Effects engine.post has on when the scene loads are ready for its first frame.
-        await loadPost(post.bloom > 0 || post.autoExposure, post.depthOfField, post.taa);
+        const [{ buildGlScene }] = await Promise.all([
+          import('./scene.ts'), loadPost(post.bloom > 0 || post.autoExposure, post.depthOfField, post.taa),
+        ]);
         // Scene edits' applier, for an editable scene (see glEdits).
         if (options.editable === true) glEdits ??= await import('./edit-gl.ts');
         // A screen hook (screen-hooks.ts, gl/screen-hooks.ts): checked as WebGPU checks it, its program linked the first

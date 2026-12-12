@@ -102,7 +102,7 @@ export interface GlVariant {
   readonly exactGlass?: boolean;
   /** Its casters' shadow depth program: null for blended variants (they cast none) and on a tier without shadow maps. */
   readonly depth: GlDepthProgram | null;
-  /** The hook a custom variant names (its draws bind the hook's attribute stream, gl/scene.ts bindVao), else null. */
+  /** The hook a custom variant names (its draws bind the hook's attribute stream, gl/vertex.ts bindVao), else null. */
   readonly hook: HookDef | null;
 }
 
