@@ -2,7 +2,7 @@
 
 The 896 × 504 fixture writes 225,792 cells over the top 252 rows on every draw. Each native chunked lane uploads 256 complete tile-marked rows, 458,752 bytes. Full RG8 uploads 903,168 bytes. Canvas2D recolours and submits the 252-row dirty rectangle. The instrumented fixture preserves every cell store and verifies every output pixel against the same CPU reference. [Prior phase and bounded-view diagnostics](../070-m9-surfaces.md)
 
-The trial leaves the engine and game sources at the pinned revision. For this full-width WebGPU workload it records the contiguous region writes during the synchronous flush. It then snapshots the same contiguous bytes by submitting either one `writeTexture` or one `writeBuffer` and an immediate `copyBufferToTexture` through a reused buffer. Both submissions happen before drawing. The staging buffer occupies an additional 903,168 bytes. The browser-only trial does not run for WebGL 2 or the moving-patch fixture. [Trial patch](transport-trial.patch)
+The trial leaves the engine and game sources at the pinned revision. For this full-width WebGPU workload it records the contiguous region writes during the synchronous flush. It then snapshots the same contiguous bytes by submitting either one `writeTexture` or one `writeBuffer` and an immediate `copyBufferToTexture` through a reused buffer. Both submissions happen before drawing. The staging buffer occupies an additional 903,168 bytes. The browser-only trial does not run for WebGL 2 or the moving-patch fixture.
 
 The original 24 warm-up and 72 frame timings are unchanged. The separate 72-frame profiling window breaks out cell stores, mark-dirty, flush and draw. A clock around each region write and the replacement submission estimates upload time. Coalescing and bookkeeping are the remainder of flush time. The instrumented phase costs and the end-to-end frame timings come from different frames.
 
@@ -28,7 +28,7 @@ The staged frame beat full RG8 in both groups. It cost 0.053 ms and 0.071 ms mor
 
 The native WebGL 2 lane beat Canvas2D in the first group and lost in the reverse group. The full-upload lane was faster in both. The WebGL 2 submission phase was much smaller than the WebGPU submission phase, despite matching the same output. WebGL 2 kept its shipping upload path throughout.
 
-All 16 launches wrote 225,792 cells, verified the full 451,584-pixel image and reported the same SHA-256. Chunked and full RG8 byte totals were identical across their respective transports. All hardware launches reported zero GPU errors and late compiles. [Raw launch records and orders](transport-trial-h3.json.gz)
+All 16 launches wrote 225,792 cells, verified the full 451,584-pixel image and reported the same SHA-256. Chunked and full RG8 byte totals were identical across their respective transports. All hardware launches reported zero GPU errors and late compiles.
 
 The alternative transport stays archived. These diagnostic groups offer no reason to adopt staging for M9 or change the WebGL 2 path. The formal M5 timing comparison remains open.
 
@@ -43,3 +43,5 @@ node tools/shot.ts --root dist --page bench/render2d/workloads/index.html --mode
 ```
 
 For the WebGPU controls, change `surface-transport` to `native` or `combined`. To run either comparator, set `timings=full` or `timings=canvas2d`. For WebGL 2, use `backend=webgl2` and keep the native transport.
+
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-m9-surfaces/`.

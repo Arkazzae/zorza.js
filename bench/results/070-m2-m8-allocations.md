@@ -7,12 +7,12 @@ Four Chrome 158.0.8127.107 launches on h3 used revision `f8c32343fdefce8ae121a38
 
 | Lane | Nominal measured operations | Bytes sampled on engine stacks | Bytes sampled on the positive control | Raw report |
 | --- | ---: | ---: | ---: | --- |
-| M8 WebGPU | 36,000 updates, 600 fits | 1,295,580 | 1,498,152 | [JSON](070-m2-m8-allocations/m8-webgpu.json) |
-| M8 WebGL 2 | 36,000 updates, 600 fits | 1,358,268 | 1,546,616 | [JSON](070-m2-m8-allocations/m8-webgl2.json) |
-| M2 step cap | 38,400 advances and snapshots | 18,648 | 1,578,176 | [JSON](070-m2-m8-allocations/m2-cap.json) |
-| M2 step cap and budget | 38,400 advances and snapshots | 31,080 | 1,505,600 | [JSON](070-m2-m8-allocations/m2-budget.json) |
+| M8 WebGPU | 36,000 updates, 600 fits | 1,295,580 | 1,498,152 | `m8-webgpu.json` |
+| M8 WebGL 2 | 36,000 updates, 600 fits | 1,358,268 | 1,546,616 | `m8-webgl2.json` |
+| M2 step cap | 38,400 advances and snapshots | 18,648 | 1,578,176 | `m2-cap.json` |
+| M2 step cap and budget | 38,400 advances and snapshots | 31,080 | 1,505,600 | `m2-budget.json` |
 
-The heap sampler warmed each launch for at least 300 animation frames and requested 600 more. The page advanced 604–605 times during sampling and the recorder tail. The mean sampling interval was 512 bytes, with objects collected by both minor and major GC included. The named positive control allocated 8,192 temporary `Uint8Array(64)` instances and exceeded the recorder's 128 KiB acceptance floor in every profile. Under an exponential sampling model, about 1.5 KiB of cumulative allocation at a site gives a 95% chance of at least one sample. That is about 0.04 B per nominal update or advance for a recurring site, or 2.6 B per fit. These are statistical sensitivity estimates. Rare allocations can go unsampled. [Recorder](../../tools/shot.ts) · [Capture checksums](070-m2-m8-allocations/SHA256SUMS)
+The heap sampler warmed each launch for at least 300 animation frames and requested 600 more. The page advanced 604–605 times during sampling and the recorder tail. The mean sampling interval was 512 bytes, with objects collected by both minor and major GC included. The named positive control allocated 8,192 temporary `Uint8Array(64)` instances and exceeded the recorder's 128 KiB acceptance floor in every profile. Under an exponential sampling model, about 1.5 KiB of cumulative allocation at a site gives a 95% chance of at least one sample. That is about 0.04 B per nominal update or advance for a recurring site, or 2.6 B per fit. These are statistical sensitivity estimates. Rare allocations can go unsampled. [Recorder](../../tools/shot.ts)
 
 **Source attribution.** The M8 profiles attributed about 95% of sampled engine-stack bytes to `clampCamera`. The rest were on `fitCamera`, `constrainOrigin` and numeric `min`/`max` calls. Those paths perform scalar calculations, read dimensions and write numeric fields on the existing camera. The M2 samples were entirely on the numeric `fraction` getter. `advance` and the snapshot path reused their state. There were no samples whose stack indicated an engine-created per-update object, array, closure or buffer. The remaining samples are consistent with V8 boxing at numeric call sites. CDP reports estimated bytes and stacks without object types, so these captures leave the total V8 heap allocation above zero. [Camera helpers](../../src/2d/engine.ts#L371) · [Camera fields](../../src/2d/camera.ts#L47) · [Anchor projection](../../src/ui/anchors.ts#L227) · [Stepper](../../src/core/stepper.ts#L61)
 
@@ -28,3 +28,5 @@ done
 ```
 
 The focused Node suite passed 14/14 and both TypeScript projects passed at the same revision.
+
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-m2-m8-allocations/`.

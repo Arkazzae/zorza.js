@@ -14,7 +14,7 @@ The comparison pins the baseline to `v0.6.0` (`ec9611e1ec3318190520be7695f78928c
 
 ## h3 diagnostic
 
-The six frame-180 pairs at 960 × 540 matched decoded RGB byte for byte. The candidate was `65fe0df1`, before the direct-shader change in `1cc968eb`. Chrome 158.0.8127.107 used forced WebGPU on the Radeon AI Pro R9700 with RADV. All 12 launches completed. [RGB hashes, browser flags and census](070-stock-parity-h3-render.json)
+The six frame-180 pairs at 960 × 540 matched decoded RGB byte for byte. The candidate was `65fe0df1`, before the direct-shader change in `1cc968eb`. Chrome 158.0.8127.107 used forced WebGPU on the Radeon AI Pro R9700 with RADV. All 12 launches completed.
 
 Each pair encoded two render passes and zero compute passes. Draw and pipeline counts and warmed GPU resource counts and bytes were identical in every pair. Both revisions recorded zero late compiles and zero GPU errors. The census estimates allocated sizes from WebGPU descriptors. [Census implementation](../harness/census.ts)
 
@@ -42,7 +42,7 @@ On WebGPU the probe counts `beginRenderPass` calls. On WebGL 2 it counts draws g
 
 ## h3 stock 2D browser captures
 
-All five stock cases matched `v0.6.0` byte for byte at `65fe0df1` on both backends. The two backends also matched each other in each case. Each of the 80 stock Zorza launches reported one sprite batch, zero late compiles and zero GPU errors. Texture and instance uploads and allocated target bytes matched the tag in every case. The WebGL 2 targets used 451,584 bytes at 448 × 252 and 1,806,336 bytes at 896 × 504. WebGPU drew directly to the canvas. [2D RGB hashes and counters](070-stock-parity-h3-2d.json)
+All five stock cases matched `v0.6.0` byte for byte at `65fe0df1` on both backends. The two backends also matched each other in each case. Each of the 80 stock Zorza launches reported one sprite batch, zero late compiles and zero GPU errors. Texture and instance uploads and allocated target bytes matched the tag in every case. The WebGL 2 targets used 451,584 bytes at 448 × 252 and 1,806,336 bytes at 896 × 504. WebGPU drew directly to the canvas.
 
 The ANGLE GL attempt stopped because Chrome did not expose a hardware renderer on h3. With ANGLE Vulkan, the forced WebGL 2 canvas reported Radeon AI Pro R9700 (RADV GFX1201) for both revisions in all five pairs. WebGPU used the same hardware adapter. Both lanes ran under the h3 lock with Chromium profiles, temporary directories and caches on `/srv/storage`. Free space on the system partition fell by 168 KiB during the successful WebGL 2 batch, and neither batch recorded a disk-full error.
 
@@ -86,3 +86,5 @@ node bench/quality/stock-parity-070.ts \
 The [comparison reader](../quality/stock-parity-070.ts) accepts repeated `--render` inputs from the R2 queue and resolves each saved PNG relative to the checkout or `--root`. It pairs launches within a source at the same backend, frame, dimensions, repetition and mode. It hashes decoded RGB and reports nonzero differences with the existing 6.17 covered RGB mean and 18.46 local limits. Late compiles and GPU errors are recorded with the workload. At the second size the capped and uncapped captures share a filename. The reader credits the final writer and reports separate coverage for images and resource counts. For 2D, it verifies repeated stock Zorza hashes and compares draw counts, upload bytes and target bytes.
 
 For timing, use the [M5 qualification queue](../qualification-070.md) and its calibrated controls. The 960 × 540 launch diagnostic uses one repetition and does not add coverage at the two final sizes.
+
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, as `bench/results/070-stock-parity-h3-2d.json` and `bench/results/070-stock-parity-h3-render.json`.

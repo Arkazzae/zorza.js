@@ -20,7 +20,7 @@ The strict camera run accepted zero launches. Its three attempts at the first la
 
 ## Linux timing evidence
 
-On Ryzen 9 9900X, Radeon RDNA 4, Chrome 158.0.8127.107, the strict contour WebGPU run accepted three full groups before group four's repeated control exceeded the foreign CPU limit. Native median GPU busy time was 0.00892 ms and PixiJS recorded 0.00900 ms. The two native controls recorded 0.00876 and 0.00880 ms. Native CPU time was 0.619 ms and Canvas2D recorded 0.428 ms. The GPU difference is small relative to the controls. Both output hashes matched. [Partial Linux results](070-2d-hooks-h3-partial.json)
+On Ryzen 9 9900X, Radeon RDNA 4, Chrome 158.0.8127.107, the strict contour WebGPU run accepted three full groups before group four's repeated control exceeded the foreign CPU limit. Native median GPU busy time was 0.00892 ms and PixiJS recorded 0.00900 ms. The two native controls recorded 0.00876 and 0.00880 ms. Native CPU time was 0.619 ms and Canvas2D recorded 0.428 ms. The GPU difference is small relative to the controls. Both output hashes matched.
 
 ## Additional Mac diagnostic launches
 
@@ -33,7 +33,7 @@ All four cases matched output on Apple M5, Chrome 158.0.8127.36. These runs reco
 | 3× capture, WebGL 2 median readback after fence polling change | 4.40 ms | 6.10 ms for PixiJS, 2.30 ms for Canvas2D raw RGBA |
 | 896 × 504 contour hook, WebGL 2 median GPU time | 0.359 ms | 0.160 ms for PixiJS |
 
-The colour map submitted 225,792 bytes per update, compared with 451,584 for the RGBA paths. Capped-frame p99 was 16.8 ms in the WebGL 2 capture and contour launches. The sampled WebGL 2 contour CPU cost was 0.212 ms, compared with 0.590 ms for Canvas2D. [Raw diagnostic data](070-2d-mac-diagnostics.json)
+The colour map submitted 225,792 bytes per update, compared with 451,584 for the RGBA paths. Capped-frame p99 was 16.8 ms in the WebGL 2 capture and contour launches. The sampled WebGL 2 contour CPU cost was 0.212 ms, compared with 0.590 ms for Canvas2D.
 
 ## Resuming a strict comparison
 
@@ -49,7 +49,7 @@ On Apple M5, the native contour, Pixi's direct contour and Pixi's contour throug
 | PixiJS direct | 0.164 ms | 0.449 ms |
 | PixiJS sRGB render texture and presentation | 0.275 ms | 0.771 ms |
 
-The direct Pixi comparison still applies to the release workload. The matched-path profile measures the cost of the presentation work separately from the contour itself. The Mac launches were on battery. [sRGB profiles](070-2d-webgl-srgb-profile.json)
+The direct Pixi comparison still applies to the release workload. The matched-path profile measures the cost of the presentation work separately from the contour itself. The Mac launches were on battery.
 
 ## Split WebGL 2 contour timings on Linux
 
@@ -62,6 +62,8 @@ On h3, Chrome 158.0.8127.107 and Radeon WebGL 2, four counterbalanced launch gro
 | PixiJS matched sRGB target | 0.03524–0.03776 ms | 0.02236–0.02244 ms | 0.02278–0.02296 ms |
 | Zorza hook submission change | 0.01780–0.02392 ms | 0.01120–0.01126 ms | 0.00932–0.00936 ms |
 
-The split confirmed one contour draw and one sRGB presentation draw for Zorza. The hook-only change skips rebinding the already bound scene buffer, setting an optimized-out derivative uniform, and reselecting texture unit zero when the hook has no extra samplers. Mean CPU submission and upload time fell from 0.104–0.174 to 0.089–0.114 ms in the four paired diagnostic groups. GPU timings were effectively unchanged. The presentation draw transfers the linear-blended target's exact sRGB bytes to the default framebuffer. Direct Pixi can skip this work for the binary opaque fixture and remains the official comparator. The earlier Mac loss and the Linux diagnostics leave the formal GPU gate open. [Counterbalanced phase reports](070-2d-webgl-contour-phases-h3.json)
+The split confirmed one contour draw and one sRGB presentation draw for Zorza. The hook-only change skips rebinding the already bound scene buffer, setting an optimized-out derivative uniform, and reselecting texture unit zero when the hook has no extra samplers. Mean CPU submission and upload time fell from 0.104–0.174 to 0.089–0.114 ms in the four paired diagnostic groups. GPU timings were effectively unchanged. The presentation draw transfers the linear-blended target's exact sRGB bytes to the default framebuffer. Direct Pixi can skip this work for the binary opaque fixture and remains the official comparator. The earlier Mac loss and the Linux diagnostics leave the formal GPU gate open.
 
 The stock WebGL 2 fixture passed 14 checks on both builds and its screenshots had the same SHA-256. The hook fixture passed eight checks on each hardware backend, including texture parameters, derivatives and capture. Fourteen focused renderer and hook tests passed.
+
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, as `bench/results/070-2d-hooks-h3-partial.json`, `bench/results/070-2d-mac-diagnostics.json`, `bench/results/070-2d-webgl-contour-phases-h3.json` and `bench/results/070-2d-webgl-srgb-profile.json`.

@@ -1,1 +1,0 @@
-bench: --strict: the machine did not become quiet within 0 s: other processes use 1.09 CPU cores (WindowServer -daemon 0.3, Cursor Helper (Renderer) 0.22, Google Chrome 0.09); the GPU is 14 % busy; power: on battery

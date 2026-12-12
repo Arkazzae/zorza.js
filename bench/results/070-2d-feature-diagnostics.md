@@ -7,14 +7,14 @@ The feature runner produced one repetition per lane. Each native A/A margin and 
 | WebGPU | 0.524 | 0.561 | 0.431 | 458,752 / 903,168 |
 | WebGL 2 | 0.413 | 0.431 | 0.269 | 458,752 / 903,168 |
 
-Every pixel matched the CPU reference. In the 2,000-segment WebGPU specimen, pixels also matched across the shape batch, retained 0.6.0 lines, PixiJS Graphics and the Canvas2D path. Their mean CPU frame costs were 0.136, 0.189, 0.806 and 0.138 ms, respectively. [Board WebGPU](070-2d-feature-diagnostics/chunks-webgpu.json) · [Board WebGL 2](070-2d-feature-diagnostics/chunks-webgl2.json) · [Packed segments](070-2d-feature-diagnostics/shapes-debug-webgpu.json)
+Every pixel matched the CPU reference. In the 2,000-segment WebGPU specimen, pixels also matched across the shape batch, retained 0.6.0 lines, PixiJS Graphics and the Canvas2D path. Their mean CPU frame costs were 0.136, 0.189, 0.806 and 0.138 ms, respectively.
 
 | Emission board | Zorza / PixiJS gain | Zorza / PixiJS added target bytes | Zorza / PixiJS GPU ms |
 | --- | ---: | ---: | ---: |
 | 448 × 252, WebGPU | 11.439 / 11.465 | 1,202,656 / 1,806,336 | 0.262 / 0.262 |
 | 896 × 504, WebGL 2 | 7.345 / 7.345 | 3,005,632 / 7,225,344 | 1.032 / 1.126 |
 
-PixiJS 8.22.0 used AdvancedBloomFilter from pixi-filters 6.1.5. Gain is the increase in mean display luma in the band surrounding the glowing board. [448 WebGPU](070-2d-feature-diagnostics/bloom448-mac-webgpu.json) · [896 WebGL 2](070-2d-feature-diagnostics/bloom896-mac-webgl2.json)
+PixiJS 8.22.0 used AdvancedBloomFilter from pixi-filters 6.1.5. Gain is the increase in mean display luma in the band surrounding the glowing board.
 
 | Apple M5, WebGL 2 | Native CPU mean / p99 ms | Comparator CPU mean / p99 ms | Pixels |
 | --- | ---: | ---: | --- |
@@ -22,11 +22,11 @@ PixiJS 8.22.0 used AdvancedBloomFilter from pixi-filters 6.1.5. Gain is the incr
 | 10,000 alpha sprites | 0.304 / 0.60 | Zorza 0.6.0 0.343 / 0.70 | Exact across all lanes |
 | 10,000 mixed-blend sprites | 1.749 / 2.70 | Alpha substitutions 1.796 / 2.30 | Exact across native launches |
 
-The alpha-substitution comparator uses three alpha layers in place of blend modes and has its own output signature. These single battery profiles leave the mixed-blend p99 gate unresolved. [Segments](070-2d-feature-diagnostics/shapes-debug-mac-webgl2.json) · [Alpha sprites](070-2d-feature-diagnostics/blend-alpha10000-mac-webgl2.json) · [Mixed blends](070-2d-feature-diagnostics/blend-mixed10000-mac-webgl2.json)
+The alpha-substitution comparator uses three alpha layers in place of blend modes and has its own output signature. These single battery profiles leave the mixed-blend p99 gate unresolved.
 
-The 111,888-arrow flow board completed all six WebGL 2 lanes on the Apple M5. Native CPU mean was 1.879 ms against 10.933 ms for retained lines, 59.128 ms for PixiJS Graphics, and 131.756 ms for Canvas2D. All lanes passed the occupied-span and empty-margin checks. Canvas2D antialiases the arrow boundaries differently, and the other lanes share the exact RGB hash. This battery diagnostic uses one launch per lane. [Flow arrows](070-2d-feature-diagnostics/shapes-flow-mac-webgl2.json)
+The 111,888-arrow flow board completed all six WebGL 2 lanes on the Apple M5. Native CPU mean was 1.879 ms against 10.933 ms for retained lines, 59.128 ms for PixiJS Graphics, and 131.756 ms for Canvas2D. All lanes passed the occupied-span and empty-margin checks. Canvas2D antialiases the arrow boundaries differently, and the other lanes share the exact RGB hash. This battery diagnostic uses one launch per lane.
 
-The h3 1,000-sprite diagnostics also completed. Native and the comparator had the same observed p99 in each A pair, 0.30 ms for alpha on WebGPU and 0.20 ms for mixed blends on WebGL 2. Debug segment output matched exactly on WebGL 2 as well. [Alpha 1,000](070-2d-feature-diagnostics/blend-alpha1000-webgpu.json) · [Mixed 1,000](070-2d-feature-diagnostics/blend-mixed1000-webgl2.json) · [Debug segments WebGL 2](070-2d-feature-diagnostics/shapes-debug-webgl2.json)
+The h3 1,000-sprite diagnostics also completed. Native and the comparator had the same observed p99 in each A pair, 0.30 ms for alpha on WebGPU and 0.20 ms for mixed blends on WebGL 2. Debug segment output matched exactly on WebGL 2 as well.
 
 ## Release fixture audit
 
@@ -45,13 +45,13 @@ All surface lanes matched the CPU image. Upload byte checks start after initiali
 | 448 × 252 WebGPU | 11.502 / 11.509 | 0.0422 / 0.0417 | 0.0355 / 0.0314 | 1,202,656 / 1,806,336 |
 | 896 × 504 WebGL 2 | 7.333 / 7.341 | 0.0573 / 0.0847 | 0.0374 / 0.0704 | 3,005,632 / 7,225,344 |
 
-Both on/off timer windows returned 24 hardware samples for each launch. The 448 WebGPU case drew at similar cost, and the 896 WebGL 2 case observed a lower native cost. Neither supplies a release verdict. [Controls, output hashes and timestamp samples](070-2d-feature-diagnostics/audit-h3.json)
+Both on/off timer windows returned 24 hardware samples for each launch. The 448 WebGPU case drew at similar cost, and the 896 WebGL 2 case observed a lower native cost. Neither supplies a release verdict.
 
 ### Packed flow allocation
 
 V8 sampling attributed roughly 3.231 GB to 600 scalar-API rebuilds of the 111,888-arrow field, about 48 bytes per arrow. Most of it was collected before a final heap snapshot. The packed-arrow path reported zero sampled bytes over the same rebuild count after 1,000 warm-up frames. The test included objects collected mid-run and detected 1,151,216 sampled bytes at its deliberate allocation control. The original packed debug test stayed within its pre-collection heap threshold at 5.840 bytes per frame.
 
-The h3 WebGL 2 packed flow kept the exact scalar RGB hash and uploaded the same 5,370,624 instance bytes. Native CPU mean was 1.976 ms versus 2.031 ms for the earlier scalar diagnostic. The public sandbox drew 80,381 arrows through the packed API and produced its PNG with zero WebGPU errors. [Packed benchmark](070-2d-feature-diagnostics/packed-flow-h3-webgl2.json) · [Sandbox browser check](070-2d-feature-diagnostics/packed-flow-sandbox-h3-webgpu.json)
+The h3 WebGL 2 packed flow kept the exact scalar RGB hash and uploaded the same 5,370,624 instance bytes. Native CPU mean was 1.976 ms versus 2.031 ms for the earlier scalar diagnostic. The public sandbox drew 80,381 arrows through the packed API and produced its PNG with zero WebGPU errors.
 
 ### Chunked surface phase profile
 
@@ -64,4 +64,6 @@ The separate profiling window locates the CPU cost of the same four-colour half-
 
 Fewer submissions did not improve the median frame cost in these pairs. Cell updates remained the largest CPU phase, and the WebGPU flush cost stayed similar with the same payload. The renderer retains horizontal runs. Both paths preserved the exact CPU-reference RGB output and 4,096-byte sparse uploads. The moving-patch CPU costs changed from 0.096 to 0.088 ms in one WebGPU group and from 0.054 to 0.063 ms in one WebGL 2 group. The ungated Canvas2D lanes remained faster for the small patch.
 
-The public world fixture now edits a rectangle across both page axes before comparing a fractional-view capture with a full texture. Stock and trial passed all 5,000 output pixels on both hardware backends, with 576 bytes for the edited seams, 114,688 for the board and 65,536 for the terrain crater. The sandbox exercise captured its world after drawing 80,381 flow arrows on both backends. [Frames, phase samples and public fixture checks](070-2d-feature-diagnostics/m9-phases-h3.json)
+The public world fixture now edits a rectangle across both page axes before comparing a fractional-view capture with a full texture. Stock and trial passed all 5,000 output pixels on both hardware backends, with 576 bytes for the edited seams, 114,688 for the board and 65,536 for the terrain crater. The sandbox exercise captured its world after drawing 80,381 flow arrows on both backends.
+
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-2d-feature-diagnostics/`.

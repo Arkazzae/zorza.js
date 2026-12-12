@@ -11,7 +11,7 @@ The 0.6.0 release check "Visual parity" compares WebGL 2 with forced WebGPU at m
 - Viewer scenes: `examples/viewer` at 1280×720, frame 120 held, default tier, each with `shadows=0` as its control.
 - Judged with `node bench/quality/zorza-compare.ts images|viewer`, the WebGPU row standing in for both references.
 
-Raw: [images](060-gl-parity-m5-images.json), [viewer](060-gl-parity-m5-viewer.json).
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, as `bench/results/060-gl-parity-m5-images.json` and `bench/results/060-gl-parity-m5-viewer.json`.
 
 ## Bench scenes
 

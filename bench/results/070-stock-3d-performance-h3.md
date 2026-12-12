@@ -14,7 +14,7 @@ Zorza.js `2f65acec`, Three.js 0.187.0, Babylon.js 9.38.0, PlayCanvas 2.24.3. h3 
 | Babylon.js FAST | 0.2594 | 0.0947 | 0.0851 | 0.3179 | 0.2996 | 5,353 |
 | PlayCanvas | 0.3584 | 0.1903 | 0.1798 | 0.2948 | 0.2768 | 3,376 |
 
-Every capped p99 was 16.67 ms. The fastest uncapped CPU was Zorza's. Three.js recorded the lowest GPU busy time in both modes. S5 uses a 1:1 render scale. GPU busy is the median union of GPU pass timestamps across 240 measured frames. CPU uses the mean sync plus render time across 480 frames. The `null` floor is also in the raw data. [Screen raw launches](070-stock-3d-performance-h3/s5-screen.json.gz)
+Every capped p99 was 16.67 ms. The fastest uncapped CPU was Zorza's. Three.js recorded the lowest GPU busy time in both modes. S5 uses a 1:1 render scale. GPU busy is the median union of GPU pass timestamps across 240 measured frames. CPU uses the mean sync plus render time across 480 frames. The `null` floor is also in the raw data.
 
 ## Opaque colour resolve for depth-only particle frames
 
@@ -30,7 +30,7 @@ Three new counterbalanced repetitions used the same scene, resolution, settings 
 | Zorza candidate | 0.2226 / 0.2204 / 0.2172 | 0.2204 | 0.0405 | 8,264 | 0.385 |
 | Three.js | 0.2336 / 0.2310 / 0.2294 | 0.2310 | 0.1626 | 3,854 | 0.665 |
 
-Across paired repetitions the candidate spent 9.6% less GPU busy time than the baseline and 4.7% less than Three.js (median paired changes, three of three in both cases). The representative uncapped forward A pass in the first repetition fell from 0.0715 to 0.0510 ms. The same trace retained the depth resolve (0.0258 → 0.0270 ms), forward B and output. Every resource census found 11,058,620 fewer texture bytes and the same buffer count in bytes. [Independent uncapped raw launches](070-stock-3d-performance-h3/s5-candidate-gpu.json.gz)
+Across paired repetitions the candidate spent 9.6% less GPU busy time than the baseline and 4.7% less than Three.js (median paired changes, three of three in both cases). The representative uncapped forward A pass in the first repetition fell from 0.0715 to 0.0510 ms. The same trace retained the depth resolve (0.0258 → 0.0270 ms), forward B and output. Every resource census found 11,058,620 fewer texture bytes and the same buffer count in bytes.
 
 ## Independent capped comparison
 
@@ -42,14 +42,16 @@ Two counterbalanced repetitions used the same scene and window settings at 60 Hz
 | Zorza candidate | 0.1438 | 0.2262 |
 | Three.js | 0.3986 | 0.2353 |
 
-The candidate was faster on the CPU and GPU in both pairs. The timed baseline and candidate produced identical frame 180 screenshots in the first repetition. [Independent capped raw launches](070-stock-3d-performance-h3/s5-candidate-capped.json.gz)
+The candidate was faster on the CPU and GPU in both pairs. The timed baseline and candidate produced identical frame 180 screenshots in the first repetition.
 
 ## Pixel and behaviour checks
 
-The regular wall passes the S5 look judge against Three.js and Babylon.js at frames 60, 180 and 420 for both Zorza builds. All eight Zorza baseline/candidate image pairs match across the full decoded RGB buffer, including the hard control and the frame 60 replay of both modes. The soft probe reduced display luma by 21.21, 32.92 and 60.62 levels in both builds, above the two-level threshold. The pinned references also passed each probe. [RGB hashes and depth probes](070-stock-3d-performance-h3/s5-regular-pixels.json)
+The regular wall passes the S5 look judge against Three.js and Babylon.js at frames 60, 180 and 420 for both Zorza builds. All eight Zorza baseline/candidate image pairs match across the full decoded RGB buffer, including the hard control and the frame 60 replay of both modes. The soft probe reduced display luma by 21.21, 32.92 and 60.62 levels in both builds, above the two-level threshold. The pinned references also passed each probe.
 
-The shifted wall also passes at frames 60, 180 and 420 against both references. All eight baseline/candidate RGB hashes match again. On the half facing the near panel the candidate reduces display luma by 28.73, 39.78 and 66.05 levels. The far half matches the hard control on all three frames. [Shifted wall hashes and paired probes](070-stock-3d-performance-h3/s5-shifted-pixels.json)
+The shifted wall also passes at frames 60, 180 and 420 against both references. All eight baseline/candidate RGB hashes match again. On the half facing the near panel the candidate reduces display luma by 28.73, 39.78 and 66.05 levels. The far half matches the hard control on all three frames.
 
 The local full test suite on `27c19c71` with the candidate passed 2,047 tests with four skipped. The focused run passed 58 particle, split, direct, view, transmissive and volume tests. The particle regression test checks the depth resolve and absence of an opaque colour allocation before and after resize, and verifies that explicit colour capture still allocates its target. Type checking passed.
 
 These are 1080p h3 WebGPU diagnostics. F2 still requires the M5, both planned resolutions, the full backend matrix and the independent nine-pair A/A replay against the validated margins. [F2 protocol](../render.md#collecting-the-macos-release-data)
+
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-stock-3d-performance-h3/`.

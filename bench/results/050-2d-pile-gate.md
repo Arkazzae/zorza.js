@@ -17,7 +17,7 @@ The dense pile passes the quality checks. It fails the performance gate at both 
 | 11 | Node | 0.11727 | 0.07194 | 0.614 | 0/9 | 7.1% | 5/5 |
 | 11 | Chrome | 0.09401 | 0.05755 | 0.612 | 0/9 | 12.6% | 5/5 |
 
-For 11 sweeps the first comparison validated Node and had 4/5 Chrome validation ties. The one rerun validated Chrome and had 3/5 Node ties. The table uses Node from the first comparison and Chrome from the rerun. The captures include every pair and both controls. [32 sweeps](raw/050-pile/combined-default.json) · [11 sweeps](raw/050-pile/combined-11.json) · [11-sweep rerun](raw/050-pile/combined-11-rerun.json)
+For 11 sweeps the first comparison validated Node and had 4/5 Chrome validation ties. The one rerun validated Chrome and had 3/5 Node ties. The table uses Node from the first comparison and Chrome from the rerun. The captures include every pair and both controls.
 
 Peak settled overlap without sleep was 1.659 mm at 32 sweeps, 4.964 mm at 11 sweeps, and 4.830 mm for Rapier. With sleep enabled, the corresponding peaks were 1.565 mm, 4.770 mm and 4.726 mm. Node and Chrome agreed on those values. Every crate stayed in the scene.
 
@@ -37,3 +37,5 @@ The first 14-sweep and matrix 11-sweep wall-clock series coincided with unrelate
 ## Verification
 
 The full suite on `e99d70a` passed 1,161 tests with one skip. The suite includes 17 focused physics2d tests, one of which checks steady-state allocation. Architecture reported zero violations. On the matrix trial, TypeScript 6.0.3 with the contribution workflow's `@types/node@26.6.11` passed both projects. The replay on that trial matched the native 2D qualification. Node and Chrome produced digest `3350023366` over 900 replay ticks, including both snapshot continuations, 183 events and 201 CCD hits.
+
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/raw/050-pile/`.

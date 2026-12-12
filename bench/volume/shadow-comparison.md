@@ -21,7 +21,7 @@ A point or spot light would change the M12 illumination. Adding a 3D field and d
 
 ## Why the first sweep did not exercise density
 
-In the archived Apple M5 diagnostic at `a98af30a`, each of the four scale, step and falloff settings has a single error triple repeated for all eleven densities. The lowest whole-frame RMSE in that archive was 18.850, with shaft RMSE 10.436 and outside RMSE 22.424. The native-based limits were 1.478, 2.346 and 0.794. The old page rendered all eleven values synchronously. In the pinned Three.js source, GodraysNode sets `updateBeforeType = NodeUpdateType.FRAME`, and `NodeFrame.updateBeforeNode` caches that texture update by frame ID. The corrected probe schedules each density on a separate animation frame. A zero-density draw measures the Three.js opaque backdrop separately from the fog. It is excluded from selection. [Historical M5 diagnostic](../results/070-volume-diagnostics/shadows-godrays-mac-webgpu.json)
+In the archived Apple M5 diagnostic at `a98af30a`, each of the four scale, step and falloff settings has a single error triple repeated for all eleven densities. The lowest whole-frame RMSE in that archive was 18.850, with shaft RMSE 10.436 and outside RMSE 22.424. The native-based limits were 1.478, 2.346 and 0.794. The old page rendered all eleven values synchronously. In the pinned Three.js source, GodraysNode sets `updateBeforeType = NodeUpdateType.FRAME`, and `NodeFrame.updateBeforeNode` caches that texture update by frame ID. The corrected probe schedules each density on a separate animation frame. A zero-density draw measures the Three.js opaque backdrop separately from the fog. It is excluded from selection.
 
 ## Reproduction
 
@@ -46,6 +46,8 @@ All three runs used revision `a70ad2db56d6b4a8eb14b12e54e9eb3fddc6e60d` on h3 wi
 | High | 0.597 / 1.166 / 0.145 | 0.947 / 1.516 / 0.495 | 11.265 / 10.436 / 7.411 |
 | Ultra | 0.000 / 0.000 / 0.000 | 0.350 / 0.350 / 0.350 | 11.265 / 10.436 / 7.424 |
 
-Values are display codes in the order whole frame, shafts, clear terrain. The Three.js minimum is calculated independently for each metric. Every metric individually missed its limit on every tier. The whole-frame minimum on all three tiers used density 0.125, half resolution, 40 steps and falloff 2. At medium it had 17.393 shaft RMSE and 7.507 clear-terrain RMSE. The opaque images differed by 0.444 RMSE across the frame. The same trial's fog alone changed the clear terrain by 7.566 RMSE against Three.js's own opaque image. Density zero produced zero fog change and 24.445 shaft RMSE. [Medium diagnostic](../results/070-volume-diagnostics/shadows-godrays-h3-medium.json) · [High diagnostic](../results/070-volume-diagnostics/shadows-godrays-h3-high.json) · [Ultra diagnostic](../results/070-volume-diagnostics/shadows-godrays-h3-ultra.json)
+Values are display codes in the order whole frame, shafts, clear terrain. The Three.js minimum is calculated independently for each metric. Every metric individually missed its limit on every tier. The whole-frame minimum on all three tiers used density 0.125, half resolution, 40 steps and falloff 2. At medium it had 17.393 shaft RMSE and 7.507 clear-terrain RMSE. The opaque images differed by 0.444 RMSE across the frame. The same trial's fog alone changed the clear terrain by 7.566 RMSE against Three.js's own opaque image. Density zero produced zero fog change and 24.445 shaft RMSE.
 
 The Godrays rows remain `quality-blocked` for medium, high and ultra. The h3 sweeps measured image quality only. Release timing for shadowed versus unshadowed Zorza uses the existing cost lane.
+
+The raw files behind this page are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-volume-diagnostics/`.

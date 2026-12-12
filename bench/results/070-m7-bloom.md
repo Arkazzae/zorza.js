@@ -14,9 +14,7 @@ The [bloom capture fixture](../../examples/2d-bloom-check/main.ts) ran at `854f4
 | Shape emission halo, peak display channel | 87 | 87 | 49 |
 | Latest render pass span (ms) | 0.03836 | 0.03788 | 0.03920 |
 
-Each lane returned the exact base image and target-byte count after turning strength back off. The rendered target and direct frame capture matched pixel for pixel in each lane. The fixture retained its explicit target and capture storage in both modes. The timestamps are samples from those correctness launches. [WebGPU report](070-m7-bloom/webgpu.json) · [WebGL 2 HDR report](070-m7-bloom/webgl2.json) · [WebGL 2 SDR report](070-m7-bloom/sdr.json)
-
-[HDR frame](070-m7-bloom/webgpu.png) · [SDR frame](070-m7-bloom/sdr.png)
+Each lane returned the exact base image and target-byte count after turning strength back off. The rendered target and direct frame capture matched pixel for pixel in each lane. The fixture retained its explicit target and capture storage in both modes. The timestamps are samples from those correctness launches.
 
 ## Matched-luma gate
 
@@ -28,10 +26,10 @@ The candidate check uses engine and harness revision `8f914a51f77bb14e68c4c17c1e
 
 | Emission board | Luma gain, Zorza / PixiJS | Enabled draw (ms) | Enabled minus disabled (ms) | Added target bytes | Native enabled controls (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [448 × 252 WebGPU](070-m7-bloom/h3-8f914a51/bloom448-webgpu-r1.json) | 11.502 / 11.509 | 0.04184 / 0.04136 | 0.03380 / 0.03356 | 1,202,656 / 1,806,336 | 0.04176–0.04200 |
-| [896 × 504 WebGPU](070-m7-bloom/h3-8f914a51/bloom896-webgpu-r1.json) | 7.365 / 7.364 | 0.05784 / 0.07296 | 0.04896 / 0.06264 | 4,811,968 / 7,225,344 | 0.05784–0.05896 |
-| [448 × 252 WebGL 2 HDR](070-m7-bloom/h3-8f914a51/bloom448-webgl2-r1.json) | 11.448 / 11.463 | 0.04128 / 0.05128 | 0.02852 / 0.04240 | 751,072 / 1,806,336 | 0.04112–0.04128 |
-| [896 × 504 WebGL 2 HDR](070-m7-bloom/h3-8f914a51/bloom896-webgl2-r1.json) | 7.333 / 7.341 | 0.05696 / 0.08324 | 0.03704 / 0.06884 | 3,005,632 / 7,225,344 | 0.05672–0.05696 |
+| 448 × 252 WebGPU | 11.502 / 11.509 | 0.04184 / 0.04136 | 0.03380 / 0.03356 | 1,202,656 / 1,806,336 | 0.04176–0.04200 |
+| 896 × 504 WebGPU | 7.365 / 7.364 | 0.05784 / 0.07296 | 0.04896 / 0.06264 | 4,811,968 / 7,225,344 | 0.05784–0.05896 |
+| 448 × 252 WebGL 2 HDR | 11.448 / 11.463 | 0.04128 / 0.05128 | 0.02852 / 0.04240 | 751,072 / 1,806,336 | 0.04112–0.04128 |
+| 896 × 504 WebGL 2 HDR | 7.333 / 7.341 | 0.05696 / 0.08324 | 0.03704 / 0.06884 | 3,005,632 / 7,225,344 | 0.05672–0.05696 |
 
 At 448 × 252 on WebGPU, PixiJS was 0.00048 ms faster in the enabled draw. The earlier h3 run observed a 0.00052 ms advantage in the same fixture. Zorza's current enabled median is 0.00036 ms below the earlier Zorza launch. Zorza used 20.7% less GPU time at 896 × 504 on WebGPU and 19.5% and 31.6% less on the smaller and larger WebGL 2 boards. Zorza used fewer target bytes in all four comparisons. The results support keeping the current renderer. The release timing gate still requires the official M5 queue with nine paired groups and validated independent A/A controls.
 
@@ -39,9 +37,7 @@ The Zorza byte counts follow from the full-size HDR scene and four half-resoluti
 
 ## Candidate capture parity
 
-The same h3 source revision passed the 224 × 112 capture fixture on WebGPU HDR, WebGL 2 HDR and forced WebGL 2 SDR. All three restored the exact disabled pixels and target bytes and returned an exact match between direct capture and the rendered target. With bloom enabled, HDR screenshots differed by at most one unit per display channel across backends. Both HDR paths had plain, palette and shape halo peaks of 94, 154 and 87. Forced SDR produced 0, 76 and 49 in those probes. All three had nine enabled passes, six at radius zero, zero late compiles and zero GPU errors. [WebGPU report](070-m7-bloom/h3-8f914a51/parity-webgpu.json) · [WebGL 2 HDR report](070-m7-bloom/h3-8f914a51/parity-webgl2.json) · [WebGL 2 SDR report](070-m7-bloom/h3-8f914a51/parity-sdr.json)
-
-[WebGPU HDR frame](070-m7-bloom/h3-8f914a51/parity-webgpu.png) · [WebGL 2 HDR frame](070-m7-bloom/h3-8f914a51/parity-webgl2.png) · [WebGL 2 SDR frame](070-m7-bloom/h3-8f914a51/parity-sdr.png)
+The same h3 source revision passed the 224 × 112 capture fixture on WebGPU HDR, WebGL 2 HDR and forced WebGL 2 SDR. All three restored the exact disabled pixels and target bytes and returned an exact match between direct capture and the rendered target. With bloom enabled, HDR screenshots differed by at most one unit per display channel across backends. Both HDR paths had plain, palette and shape halo peaks of 94, 154 and 87. Forced SDR produced 0, 76 and 49 in those probes. All three had nine enabled passes, six at radius zero, zero late compiles and zero GPU errors.
 
 ## Follow-up at `c6348fbb`
 
@@ -49,8 +45,10 @@ Three h3 groups completed with PixiJS 8.22.0 and RDNA 4 hardware. Each group con
 
 | Backend and size | Zorza A | Native controls, min–max | PixiJS |
 | --- | ---: | ---: | ---: |
-| [WebGPU 448 × 252](070-m7-bloom/h3-c6348fbb/bloom448-webgpu-r1.json) | 0.04200 | 0.04164–0.04832 | 0.04136 |
-| [WebGPU 896 × 504](070-m7-bloom/h3-c6348fbb/bloom896-webgpu-r1.json) | 0.05780 | 0.05780–0.06092 | 0.07236 |
-| [WebGL 2 448 × 252](070-m7-bloom/h3-c6348fbb/bloom448-webgl2-r1.json) | 0.04112 | 0.04072–0.04112 | 0.05152 |
+| WebGPU 448 × 252 | 0.04200 | 0.04164–0.04832 | 0.04136 |
+| WebGPU 896 × 504 | 0.05780 | 0.05780–0.06092 | 0.07236 |
+| WebGL 2 448 × 252 | 0.04112 | 0.04072–0.04112 | 0.05152 |
 
-At 448 × 252 on WebGPU the 0.64 µs difference is smaller than the 6.68 µs range of the native controls. All three comparisons require more repetitions for a verdict. Separate WebGL 2 draw traces completed for both renderers at both sizes. [448 × 252 traces](070-m7-bloom/h3-c6348fbb/webgl2-draw-448/) · [896 × 504 traces](070-m7-bloom/h3-c6348fbb/webgl2-draw-896/)
+At 448 × 252 on WebGPU the 0.64 µs difference is smaller than the 6.68 µs range of the native controls. All three comparisons require more repetitions for a verdict. Separate WebGL 2 draw traces completed for both renderers at both sizes.
+
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-m7-bloom/`.

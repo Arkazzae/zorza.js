@@ -24,4 +24,6 @@ Babylon.js WebGPU FAST ran in both capped and uncapped modes on the release Mac.
 
 Both launches were marked DIRTY due to background load. The uncapped record also flags the seven tiles drawn during the measured windows. The remaining preparations and the last-frame check took place after timing stopped.
 
-[Raw comparisons](050-stream-look-parity.json) · [Streaming workload](../render.md#streaming-a-camera-route)
+[Streaming workload](../render.md#streaming-a-camera-route)
+
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, as `bench/results/050-stream-look-parity.json`.

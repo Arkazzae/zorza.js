@@ -1,4 +1,0 @@
-Retrying dirty launch atlas1000/webgpu/canvas2d: foreign CPU 1.02 cores (WindowServer -daemon, fseventsd, Codex (Aperitif), Codex (Aperitif Renderer), codex -c features.code_mode_host=true app-server); idle GPU 18% busy
-Retrying dirty launch atlas1000/webgpu/canvas2d: foreign CPU 1.1 cores (WindowServer -daemon, Cursor Helper (Renderer), Codex (Aperitif), Codex (Aperitif Renderer), codex -c features.code_mode_host=true app-server); idle GPU 11% busy
-            if (retry >= 2) throw new Error(`Timing launch stayed dirty: ${reason}`);
-Error: Timing launch stayed dirty: atlas1000/webgpu/canvas2d: foreign CPU 1.04 cores (WindowServer -daemon, Codex (Aperitif Renderer), Codex (Aperitif), fseventsd, syspolicyd); idle GPU 20% busy

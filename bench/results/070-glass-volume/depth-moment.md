@@ -20,7 +20,7 @@ Both installed packages used the same reference pages and thresholds. The runtim
 
 Both packages passed the original 9 uniform checks on both backends. The prototype passed all 18 spatial checks with `require-physical=1` for the first linear gradient. The reversed linear case also met the physical threshold, with maxima of 2.17 codes on WebGPU and 1.77 on WebGL 2 HDR at the centre. The lateral clear, lateral rough and fog-only images retained exact pixel hashes. The overlap fallback also retained identical hashes, including its pre-existing error.
 
-The layer experiment places a thin spike near the outer boundary and a thicker layer close to the back of the pane. Their centroid can move toward the near end even while more density lies behind the pane. A linear reconstruction moves the optical prefix in the wrong direction. The nonlinear cases reached maximum errors of 11.14–12.80 codes with the moment. The reversed nonlinear case passed the old physical bounds on both backends and failed with the moment. The prototype cannot tell these cases apart at a given moment. [Raw quality and timing](depth-moment-h3.json)
+The layer experiment places a thin spike near the outer boundary and a thicker layer close to the back of the pane. Their centroid can move toward the near end even while more density lies behind the pane. A linear reconstruction moves the optical prefix in the wrong direction. The nonlinear cases reached maximum errors of 11.14–12.80 codes with the moment. The reversed nonlinear case passed the old physical bounds on both backends and failed with the moment. The prototype cannot tell these cases apart at a given moment.
 
 ## Warmed GPU cost
 
@@ -78,3 +78,5 @@ would add 31.6 MiB at 1080p, before any auxiliary targets. Finite bins still
 approximate sharp interfaces. This choice needs a separate quality and
 memory budget. Overlapping-volume coefficients and how rough samples
 traverse fog need their own contract regardless of approach.
+
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-glass-volume/`.

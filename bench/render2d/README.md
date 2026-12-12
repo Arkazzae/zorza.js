@@ -80,7 +80,7 @@ The standalone evaluator reads existing feature JSON files. It does not launch C
 node bench/render2d/decide-features.ts \
   --queue bench/.runs/m5-070/qualification \
   --revision "$(git rev-parse HEAD)" --out /tmp/070-2d-decisions.json
-node bench/render2d/decide-features.ts bench/results/070-2d-data448-h3.json
+node bench/render2d/decide-features.ts test/bench/fixtures/render2d-data448-h3.json
 ```
 
 The report enumerates all 28 cases and backends. It records the input SHA-256, selected comparator, timing samples, recomputed A/A results, and the per-requirement decision. `timingStatus` summarizes the specified timing comparisons. The row `status` also includes the applicable timing constraints and evidence still needed for a release decision. A captured timing win never resolves a separate allocation or acceptance check.

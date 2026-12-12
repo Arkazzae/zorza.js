@@ -42,4 +42,4 @@ Revision `ba28423` captured frames 60, 180 and 420 at 1920×1080 with the same T
 
 48 of 48 frame comparisons agreed.
 
-[Raw comparison records and frame checksums](raw/050-s15-s2-extra/)
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/raw/050-s15-s2-extra/`.

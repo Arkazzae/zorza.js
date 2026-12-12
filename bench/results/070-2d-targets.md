@@ -40,7 +40,7 @@ Four raw, 1344 × 756 sRGB RGBA8 reads per path matched exactly. The additional 
 | PixiJS with sRGB target and PBO | 5.05 ms | 0.10 ms | 16.8 ms |
 | Canvas2D raw RGBA | 6.00 ms | 6.00 ms | 16.8 ms |
 
-Two instrumented Zorza launches measured 4.0–4.2 ms median waiting for the fence and 3.2–4.4 ms median in `getBufferSubData` and its buffer binds. Continuous task-based polling in a temporary build produced 3.05 and 6.15 ms capture medians across two launches, compared with 5.30 and 7.65 ms for the existing timer. It can repeatedly wake the main thread while a large GPU read is pending, so the implementation retains spaced polling. These launches ran on battery and leave the clean Mac performance gate pending. [Capture profiles](070-2d-webgl-capture-profile.json)
+Two instrumented Zorza launches measured 4.0–4.2 ms median waiting for the fence and 3.2–4.4 ms median in `getBufferSubData` and its buffer binds. Continuous task-based polling in a temporary build produced 3.05 and 6.15 ms capture medians across two launches, compared with 5.30 and 7.65 ms for the existing timer. It can repeatedly wake the main thread while a large GPU read is pending, so the implementation retains spaced polling. These launches ran on battery and leave the clean Mac performance gate pending.
 
 ## Capture submission and warmed resource ownership
 
@@ -48,7 +48,7 @@ A trial kept the private WebGL 2 framebuffer bound between its draw and pixel-pa
 
 The three counterbalanced groups put each path in each launch slot. Their capture medians were 5.80 / 5.25 / 4.80 ms with stock Zorza, 4.95 / 4.65 / 5.65 ms with the trial, and 5.10 / 5.15 / 4.60 ms with Pixi PBO. All six groups matched the raw sRGB output digest and 16.8 ms capped-frame p99. The trial's lead changed with the launch sequence, while submission took 0.10–0.20 ms on all three paths. The code at `3f1c310` restores the capture framebuffer boundary from `330c79e`. The available data shows no repeatable gain from changing the boundary. The pixel copy and the wait for GPU completion remain necessary for an asynchronous result.
 
-On h3, hardware WebGL 2 and WebGPU each passed 17 live checks before and after restoring the framebuffer boundary, and all four screenshots had the same SHA-256. Three rounds of target resize, overlapping capture, texture-bound sprite hook and dirty surface-page churn returned buffer, texture and target memory to their warmed baseline. Explicit surface destruction was exercised before and after scene destruction. Destroying the engine during a hooked capture freed the warmed cache and rejected the pending read. Separate injected device/context loss checks passed. WebGL 2 HDR and forced SDR bloom both restored the disabled frame and captured the same bytes as the render target. [Linux correctness and timing reports](070-2d-resource-churn-linux.json)
+On h3, hardware WebGL 2 and WebGPU each passed 17 live checks before and after restoring the framebuffer boundary, and all four screenshots had the same SHA-256. Three rounds of target resize, overlapping capture, texture-bound sprite hook and dirty surface-page churn returned buffer, texture and target memory to their warmed baseline. Explicit surface destruction was exercised before and after scene destruction. Destroying the engine during a hooked capture freed the warmed cache and rejected the pending read. Separate injected device/context loss checks passed. WebGL 2 HDR and forced SDR bloom both restored the disabled frame and captured the same bytes as the render target.
 
 ## Capture orientation, conversion and ownership
 
@@ -58,7 +58,7 @@ The fixture checks three overlapping 65 × 3 requests with separate GPU storage.
 
 The Demo dry run at `7e07fe7` exercised a different minimap path. Its scalar presenter builds a CPU mirror when the minimap refreshes, and PNG export adds canvas and encoder work after reading the engine's RGBA bytes. Both minimap refresh and total PNG export regressed in the single dry-run pairs, with identical output and 16.8 ms p99. Those results describe the activity's end-to-end paths. [Demo pilot report](070-demo-pilot.md)
 
-Forced hardware WebGPU and WebGL 2 each passed all 19 checks with zero unexpected GPU errors. Their screenshots have the same SHA-256. This run used renderer source `8f914a51` and fixture `ed6c20e` on h3 with Chrome 158.0.8127.107, a Ryzen 9 9900X and hardware Radeon AI PRO R9700. The browser URLs selected `loss=1&churn=1`. Typecheck and build passed on the same archive with the fixture changes applied. [h3 browser reports](070-2d-capture-h3.json)
+Forced hardware WebGPU and WebGL 2 each passed all 19 checks with zero unexpected GPU errors. Their screenshots have the same SHA-256. This run used renderer source `8f914a51` and fixture `ed6c20e` on h3 with Chrome 158.0.8127.107, a Ryzen 9 9900X and hardware Radeon AI PRO R9700. The browser URLs selected `loss=1&churn=1`. Typecheck and build passed on the same archive with the fixture changes applied.
 
 ## 1× and 3× phase profile on h3
 
@@ -88,7 +88,7 @@ Times are independent medians in milliseconds. Canvas2D's `drawImage` took 0.05 
 
 The capture RGBA digests matched across all lanes at each size. The first h3 WebGPU PixiJS launch was discarded after its hardcoded BGRA capture texture failed the copy into Pixi's RGBA extraction target. Fixture revision `3dd99ec` chooses the adapter's preferred format for the Pixi capture texture. The repeat matched the other outputs and reported zero GPU validation errors. The test archives record the rejected GPU validation messages and the successful lane.
 
-The split views used less CPU time than PixiJS on both backends in these launches. WebGPU capture completed sooner than PixiJS public extraction, while WebGL 2 completed later. Canvas2D returned raw 3× bytes faster than both. Zorza returned control to the browser earlier than the synchronous alternatives. Production readback retains direct WebGL 2 output and the one required WebGPU ownership copy. Single-launch phase diagnostics leave release qualification, including the M5 pairs and A/A margin, open. [Phase samples, GPU timestamps and exact output digests](070-2d-capture-h3.json)
+The split views used less CPU time than PixiJS on both backends in these launches. WebGPU capture completed sooner than PixiJS public extraction, while WebGL 2 completed later. Canvas2D returned raw 3× bytes faster than both. Zorza returned control to the browser earlier than the synchronous alternatives. Production readback retains direct WebGL 2 output and the one required WebGPU ownership copy. Single-launch phase diagnostics leave release qualification, including the M5 pairs and A/A margin, open.
 
 Reproduce from the fixture revision with the Pixi format fix, after loading the h3 Chrome environment and setting the temporary directory and cache to the storage volume.
 
@@ -113,3 +113,5 @@ for scale in 1 3; do
 done
 run "backend=webgl2&timings=pixi-pbo"
 ```
+
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, as `bench/results/070-2d-capture-h3.json`, `bench/results/070-2d-resource-churn-linux.json` and `bench/results/070-2d-webgl-capture-profile.json`.

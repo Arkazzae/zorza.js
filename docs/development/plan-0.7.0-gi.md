@@ -44,7 +44,7 @@ A separate white slab passed all 10 controlled receiver checks on both backends.
 | Front-side fade, 256 | WebGPU | 0.003227 | 0.001044 | 0.001536 | 0.004401 | 64.1 | 9.1 |
 | Front-side fade, 256 | WebGL 2 | 0.003186 | 0.000910 | 0.001737 | 0.004592 | 58.6 | 8.8 |
 
-Red restored reproduced red open and red shutter stayed at zero. At 256 rays, all three red-state RMS gaps were within 0.005 of the archived pinned DDGI results. The blue partition still exceeded that absolute difference because the candidate was closer to the independent reference by 0.007009 on WebGPU. The independent reference, default 128-ray settings and pinned absolute tolerance remain in force. Release qualification still needs an eligible matched-quality pair and clean M5 timing. [Pinned comparison results](../../bench/results/070-gi-room/eligibility.json)
+Red restored reproduced red open and red shutter stayed at zero. At 256 rays, all three red-state RMS gaps were within 0.005 of the archived pinned DDGI results. The blue partition still exceeded that absolute difference because the candidate was closer to the independent reference by 0.007009 on WebGPU. The independent reference, default 128-ray settings and pinned absolute tolerance remain in force. Release qualification still needs an eligible matched-quality pair and clean M5 timing.
 
 ### M5 comparison at 512 rays
 
@@ -57,4 +57,6 @@ On 11 December 2026, Chrome 158.0.8127.36 ran the installed candidate at `4010df
 | Frame interval p99 | 33.3 ms | 16.8 ms |
 | CPU cores used by other processes | 0.66 | 0.71 |
 
-Both timings exceeded the 0.5-core background limit. The spread between total service and first-frame cost identifies transition latency as a target for profiling. The M5 timing verdict remains open. [Build pins, raw launches, image errors and telemetry](../../bench/results/070-gi-room/m5-4010dfaf-ddgi-matched.tar.gz)
+Both timings exceeded the 0.5-core background limit. The spread between total service and first-frame cost identifies transition latency as a target for profiling. The M5 timing verdict remains open.
+
+The raw files behind this page are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-gi-room/`.

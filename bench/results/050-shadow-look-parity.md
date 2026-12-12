@@ -57,6 +57,4 @@ An offline ray test sampled every eighth pixel in frames 60, 180 and 420. Rays i
 
 The per-cascade offset recovers direct light on the boxes and also lightens physically blocked ground near the casters. In the far cascade, 27 of 37 contact samples crossed the half-luminance threshold with Babylon.js's fixed offset. The per-cascade offset reduced that count to 17. PlayCanvas's open-top loss rises from 4.26 in cascade two to 16.39 in cascade four. This is consistent with depth-filtering and bias operating at different world scales. Additional normal offset risks losing more contact shadow. The recorded verdict is reference disagreement.
 
-[Zorza.js repeat](release-050-s1-cascade-bias-zorza-look-parity.json) · [PlayCanvas repeat](release-050-s1-cascade-bias-playcanvas-webgpu-look-parity.json) · [Babylon.js WebGL repeat](release-050-s1-cascade-bias-babylon-webgl-look-parity.json)
-
-[Zorza.js measurements](release-050-s1-far-only-zorza-look-parity.json) · [PlayCanvas measurements](release-050-s1-far-only-playcanvas-webgpu-look-parity.json)
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, as the `release-050-s1-cascade-bias-*` and `release-050-s1-far-only-*` look-parity JSON files in `bench/results/`.

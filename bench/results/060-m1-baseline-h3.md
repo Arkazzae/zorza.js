@@ -12,7 +12,7 @@ The 0.6.0 plan's milestone 1 pins v0.5.2 as the WebGPU baseline and holds dev to
 
 ## R1 calibration
 
-Three v0.5.2 rows (the baseline and two A/A controls) set the margins: 5% for GPU busy on every scene, cold load, bundle sizes, skinned200 frame time and memory; engine CPU 11.5% (static10k) and 11.0% (skinned200); frame time 5.1% (static10k) and 7.2% (instances100k). The second A/A row ties in 33 of 34 cells, above the 95% the margin file needs (the miss: static10k engine CPU). Raw: [timing](060-m1-baseline-h3-timing.json).
+Three v0.5.2 rows (the baseline and two A/A controls) set the margins: 5% for GPU busy on every scene, cold load, bundle sizes, skinned200 frame time and memory; engine CPU 11.5% (static10k) and 11.0% (skinned200); frame time 5.1% (static10k) and 7.2% (instances100k). The second A/A row ties in 33 of 34 cells, above the 95% the margin file needs (the miss: static10k engine CPU).
 
 ## Images, dev against v0.5.2
 
@@ -22,7 +22,7 @@ Three v0.5.2 rows (the baseline and two A/A controls) set the margins: 5% for GP
 | `shadows` (S1) | 60 / 180 / 420 | 1.16 / 9.76, 0.92 / 11.97, 0.87 / 7.73 | 99.52 / 99.65 / 99.63% | within |
 | `sway:hook=0` | 60 / 180 / 420 | 2.32 / 13.11, 2.05 / 13.70, 3.01 / 17.37 | 98.46 / 99.05 / 97.59% | frame 420 misses the mask check; accepted, below |
 
-Every shadows-off control is identical, so the differences come from shadows alone. Raw: [images](060-m1-baseline-h3-images.json).
+Every shadows-off control is identical, so the differences come from shadows alone.
 
 The ten viewer scenes whose shadows changed with `4727c6e` are all within, and their shadows-off controls are identical:
 
@@ -38,8 +38,6 @@ The ten viewer scenes whose shadows changed with `4727c6e` are all within, and t
 | swap | 0.13 / 2.18 | 99.80% |
 | unlit | 0.09 / 1.30 | 99.87% |
 | uvanim | 0.24 / 3.21 | 99.81% |
-
-Raw: [viewer](060-m1-baseline-h3-viewer.json).
 
 ### `sway:hook=0` frame 420: an accepted change
 
@@ -72,3 +70,5 @@ Engine CPU, GPU busy, frame time and cold load tie with v0.5.2: engine CPU stati
 | GC time, instances100k | 4.89 → 6.47 | +37% (margin 35%) |
 
 These are reported to the release coordinator as regressions to triage.
+
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, as `bench/results/060-m1-baseline-h3-images.json`, `bench/results/060-m1-baseline-h3-timing.json` and `bench/results/060-m1-baseline-h3-viewer.json`.

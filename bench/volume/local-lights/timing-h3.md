@@ -20,4 +20,6 @@ done
 
 At four lights the 0.00330 ms difference favoring clustered fits inside the 0.00432 ms control spread. The diagnostic shows no measurable GPU overhead there. At 16 and 64 lights the gaps of 0.02834 ms and 0.14868 ms exceed their control spreads. The final captured volume march corroborates the difference. Its durations were 0.15328 ms and 0.20520 ms for the median clustered controls, and 0.18304 ms and 0.35220 ms for flat at 16 and 64. These are single-frame pass durations accompanying the full-frame medians.
 
-These three groups give no timing-based reason to change the light paths ahead of the M5 run. Each row has one flat launch, so flat-side variance is unknown. The diagnostic carries no release verdict. [Raw 4-light group](../../results/070-volume-diagnostics/lights4-h3-webgpu.json) · [Raw 16-light group](../../results/070-volume-diagnostics/lights16-h3-webgpu.json) · [Raw 64-light group](../../results/070-volume-diagnostics/lights64-h3-webgpu.json)
+These three groups give no timing-based reason to change the light paths ahead of the M5 run. Each row has one flat launch, so flat-side variance is unknown. The diagnostic carries no release verdict.
+
+The raw files behind this page are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-volume-diagnostics/`.

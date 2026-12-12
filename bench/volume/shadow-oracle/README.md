@@ -26,4 +26,6 @@ This checks Zorza's transport. For the third-party release decision and quality 
 
 ## h3 result
 
-Chrome 158 and the AMD Radeon AI Pro R9700 passed all five checks on each backend. The coarse and fine integrals differed by 0.000516 RMS across 560 mist rays. Both backends showed the predicted sign and minimum deficit on 186 of 187 strong rays. The deficit RMS was 0.00577 on WebGPU and 0.00575 on WebGL 2. All 320 clear rays matched exactly in display RGB. Both launches recorded zero GPU errors and late compiles. [Hardware captures and fixture hashes](../../results/070-volume-diagnostics/shadow-oracle-h3.json)
+Chrome 158 and the AMD Radeon AI Pro R9700 passed all five checks on each backend. The coarse and fine integrals differed by 0.000516 RMS across 560 mist rays. Both backends showed the predicted sign and minimum deficit on 186 of 187 strong rays. The deficit RMS was 0.00577 on WebGPU and 0.00575 on WebGL 2. All 320 clear rays matched exactly in display RGB. Both launches recorded zero GPU errors and late compiles.
+
+The raw files behind this page are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-volume-diagnostics/`.

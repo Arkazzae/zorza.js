@@ -43,4 +43,6 @@ Inspect `globalThis.__zorza` in DevTools after `ready` becomes true. Check `stat
 | `1cc968eb` | WebGL 2, float colour disabled | 12 / 12 |
 | `ae90de89` | WebGPU | 8 / 12 |
 
-On the predecessor, creating blend first left opaque and mask black at RGB (0, 0, 0) in HDR. Creating opaque first instead raised the blended receiver from its stock RGB (8, 6, 6) to (124, 124, 123). Its opaque direct canvas receiver already produced (137, 137, 137). The candidate kept the blend at stock RGB and lit both eligible receivers in either order. The hardware runs recorded zero GPU errors and late compilations. [Assertion results and tarball hashes](../../results/070-gi-room/h3-installed-initialization.json)
+On the predecessor, creating blend first left opaque and mask black at RGB (0, 0, 0) in HDR. Creating opaque first instead raised the blended receiver from its stock RGB (8, 6, 6) to (124, 124, 123). Its opaque direct canvas receiver already produced (137, 137, 137). The candidate kept the blend at stock RGB and lit both eligible receivers in either order. The hardware runs recorded zero GPU errors and late compilations.
+
+The raw files behind this page are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-gi-room/`.

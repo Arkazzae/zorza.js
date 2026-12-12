@@ -23,7 +23,7 @@ On the 0.7.0 development branch, a 2D engine reports its supported pixel formats
 
 On the same branch, 3D density grids must fit the backend's 3D texture dimension limit. Read `scene.volumeCaps` for the active scene before relying on HDR compositing, shadow maps or glass transport. A scene with glass transport also needs an HDR target, exact glass and enough texture samplers. A game that ships density in a pack needs a reader from this branch. [Density volumes](../reference/api/engine-and-scene.md#volumetric-media) · [Pack format](../reference/pack-format.md)
 
-On Apple M5, the volume checks passed at low, medium, high and ultra quality on WebGPU and WebGL 2. With `EXT_color_buffer_float` disabled, WebGL 2 still drew the volume and clipped it against opaque depth at every tier. The scene reported SDR compositing and disabled glass transport and transparent-surface fading. [M5 tier and capability checks](../../bench/results/070-baseline/mac-volume-tiers-044f4df.json)
+On Apple M5, the volume checks passed at low, medium, high and ultra quality on WebGPU and WebGL 2. With `EXT_color_buffer_float` disabled, WebGL 2 still drew the volume and clipped it against opaque depth at every tier. The scene reported SDR compositing and disabled glass transport and transparent-surface fading. The M5 tier and capability checks are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, as `bench/results/070-baseline/mac-volume-tiers-044f4df.json`.
 
 Beyond WebGPU, Zorza uses a handful of standard browser APIs:
 

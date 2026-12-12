@@ -8,7 +8,7 @@ The controlled fixture exercised the public scene API from the installed tarball
 | WebGL 2 | 0, 0, 0 | 137, 188, 99 | 4,096 | 7/7 |
 | WebGL 2 with float colour targets masked | 0, 0, 0 | 137, 187, 98 | 4,096 | 7/7 |
 
-The clear field used linear RGB irradiance divided by π of `[0.25, 0.5, 0.125]`. The partial case kept one of eight equal-weight corners visible and matched the entirely clear field. All blocked corners returned to the direct-only floor. An eight-probe update and a one-probe update uploaded exactly 1,152 bytes combined. Buffers, textures and render targets returned to their warmed totals after scene destruction. No GPU errors or late compiles were reported. [WebGPU](070-gi-receiver/webgpu.json) · [WebGL 2](070-gi-receiver/webgl2.json) · [WebGL 2 masked](070-gi-receiver/webgl2-limited.json)
+The clear field used linear RGB irradiance divided by π of `[0.25, 0.5, 0.125]`. The partial case kept one of eight equal-weight corners visible and matched the entirely clear field. All blocked corners returned to the direct-only floor. An eight-probe update and a one-probe update uploaded exactly 1,152 bytes combined. Buffers, textures and render targets returned to their warmed totals after scene destruction. No GPU errors or late compiles were reported.
 
 ## Installed package
 
@@ -22,3 +22,5 @@ Build a site containing `src`, `shaders`, `examples/lifecycle` and `bench/gi/rec
 node tools/shot.ts --root site --mode plain --size 120x100 \
   --page bench/gi/receiver/index.html --url-params backend=webgpu --frames 1
 ```
+
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-gi-receiver/`.

@@ -9,7 +9,7 @@ The h3 hardware fixture used Chrome 158.0.8127.107 and a forced WebGPU or WebGL 
 | Live producer + upload, before | 15,818,656 | 15,795,624 |
 | Live producer + upload, after | 1,554,480 | 1,483,408 |
 
-Each profile warmed for 300 frames, then sampled a 200-frame request at a 512-byte mean interval. All eight launches detected the allocation control (1.46–1.58 MB sampled), included objects collected by minor and major GC, and reported zero GPU errors and late compiles. [Raw profile stacks](070-gi-allocations.json.gz)
+Each profile warmed for 300 frames, then sampled a 200-frame request at a 512-byte mean interval. All eight launches detected the allocation control (1.46–1.58 MB sampled), included objects collected by minor and major GC, and reported zero GPU errors and late compiles.
 
 The previous uploader walked the irradiance typed array with an iterator and constructed a range tuple. Indexed validation and a reusable range record remove those explicit hot-path allocations. Light updates now validate into scalars before modifying the copied light. Producer calls can supply reusable result storage, and the original `update(maxProbes)` still returns an independent snapshot. Reusable float64 ray and local-ray records also bypass the high-volume scalar call boundaries identified by the profiler while keeping traversal and arithmetic order. Together the changes reduced sampled live-update bytes by 90% on WebGPU and 91% on WebGL 2.
 
@@ -51,7 +51,7 @@ The combined workload added approximately 18,100–18,600 sampled engine bytes p
 
 The pure JavaScript grid writer added 2,717–2,867 sampled B/frame, or roughly 340–358 B per uploaded probe, in the receiver-only and live-update lanes. The backend upload wrapper accounted for 21–29 sampled B/frame on WebGPU and had no samples on WebGL 2. The baked receiver used the same leading frame stacks as direct-only, including shared camera and render work. These profiles leave the zero-allocation criterion open, and the diagnostic changes are confined to benchmark code. [Grid writer](../../src/render/irradiance-grid.ts#L83) · [WebGPU upload](../../src/render/irradiance-grid-webgpu.ts#L28) · [WebGL 2 upload](../../src/render/gl/irradiance-grid.ts#L36)
 
-All 20 launches sampled the positive control at 1,478,304–1,576,792 B, reported zero GPU errors and late compiles, and fetched zero additional resources during collection. On each backend, all GI PNGs matched byte for byte across modes and orders, while direct-only produced a different PNG. Typecheck passed on h3. The archive contains the per-launch stack summaries, PNGs, validation script, and exact package tarball digest. These are h3 allocation diagnostics for the 64-ray fixed-light workload. The 512-ray moving room uses a separate timing protocol for M5 qualification. [Raw launch evidence](070-gi-allocations-installed-h3.tar.gz)
+All 20 launches sampled the positive control at 1,478,304–1,576,792 B, reported zero GPU errors and late compiles, and fetched zero additional resources during collection. On each backend, all GI PNGs matched byte for byte across modes and orders, while direct-only produced a different PNG. Typecheck passed on h3. The archive contains the per-launch stack summaries, PNGs, validation script, and exact package tarball digest. These are h3 allocation diagnostics for the 64-ray fixed-light workload. The 512-ray moving room uses a separate timing protocol for M5 qualification.
 
 The profiler estimates bytes on Chrome's sampled page JavaScript heap at a 512 B mean interval and includes objects collected by minor and major GC. It reports the call stack, while the JavaScript source identifies the stage. The grid packer runs in pure JavaScript before the backend upload call. The upload wrapper can include browser bindings. The profiler measures page heap allocations and leaves native driver and compiler memory outside its scope. Rare allocations can escape sampling. The positive control allocates 8,192 small typed arrays after the workload and retains only eight through the forced GC. Its signal verifies the profiler detects transient allocations at that scale. The table gives the observed range of two launches per cell. Those ranges describe repeatability and carry no statistical confidence level.
 
@@ -71,3 +71,5 @@ flock --close ~/zorza-bench/bench.lock \
     --url-params 'backend=webgpu&mode=update&measure=exact' \
     --frames 199 --allocation-warmup 300 --heap-sampling 512 --out "$work/update.png"
 ```
+
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, as `bench/results/070-gi-allocations-installed-h3.tar.gz` and `bench/results/070-gi-allocations.json.gz`.

@@ -29,7 +29,7 @@ The scan admitted 15 of 21 Zorza candidates to the common scene limits and selec
 | Chrome 158.0.8127.36 | Jolt qualified | 0.975 | 10.695 | 227 | — | — |
 | Chrome 158.0.8127.36 | Jolt default, outside limits | 5.017 | 5.485 | 1,177 | — | — |
 
-Both qualified engines retained all 1,000 boxes. Peak final overlap was 0.023 mm at Zorza defaults, 0.232 mm with Zorza's selected setting, and 0.996 mm for qualified Jolt. Default Zorza slept at step 110, selected Zorza at 91, qualified Jolt at 250. All matched runs used the canonical seed, on an Apple M5 on AC power. The slowest paired advantage across either qualified Zorza configuration was 1.84×. Both configurations exceed the minimum 5% margin and the 8/9 sign threshold. This targeted run has no physics A/A calibration. [Candidate scan](raw/050-bin-release-physics/match-scan.json) · [Node measurements](raw/050-bin-release-physics/match-time-node.json) · [Chrome measurements](raw/050-bin-release-physics/match-time-Chrome.json)
+Both qualified engines retained all 1,000 boxes. Peak final overlap was 0.023 mm at Zorza defaults, 0.232 mm with Zorza's selected setting, and 0.996 mm for qualified Jolt. Default Zorza slept at step 110, selected Zorza at 91, qualified Jolt at 250. All matched runs used the canonical seed, on an Apple M5 on AC power. The slowest paired advantage across either qualified Zorza configuration was 1.84×. Both configurations exceed the minimum 5% margin and the 8/9 sign threshold. This targeted run has no physics A/A calibration.
 
 ```sh
 node tools/bench.ts --suite physics --physics-phases match-scan --physics-scenes bin --physics-jobs 2 --skip-build --out 050-bin-release
@@ -57,10 +57,12 @@ In `rays1000` both engines made all 30,000 required hits in every repetition, wi
 
 In `pour` both engines retained all 200 cylinders in both runtimes. Zorza's selected setting left one cylinder awake at the horizon, compared with 189 at default Zorza settings. Qualified Jolt slept from step 979. The selected Zorza and Jolt final maximum overlaps were 3.117 mm and 3.512 mm.
 
-The times are diagnostic. The preflight observed 0.53–1.06 foreign CPU cores, and an external Chromium process reached 7.30 cores in the Node samples and 8.44 in the Chrome samples. The standalone matched-accuracy runner records background load and has no separate A/A calibration. The raw timing exports retain CPU percentages and generalize unrelated process names. [Host preflight](raw/050-six-release-evidence/host-before-timing.json) · [Accuracy scan](raw/050-six-release-evidence/match-scan.json) · [Node measurements and controls](raw/050-six-release-evidence/match-time-node.json) · [Chrome measurements and controls](raw/050-six-release-evidence/match-time-Chrome.json)
+The times are diagnostic. The preflight observed 0.53–1.06 foreign CPU cores, and an external Chromium process reached 7.30 cores in the Node samples and 8.44 in the Chrome samples. The standalone matched-accuracy runner records background load and has no separate A/A calibration. The raw timing exports retain CPU percentages and generalize unrelated process names.
 
 ```sh
 scenes_3d=pile1000,rest2000,cylinders200,rays1000,chain20,pour
 node tools/bench.ts --suite physics --physics-phases match-scan --physics-engines engine,jolt --physics-scenes "$scenes_3d" --physics-jobs 2 --out 050-six-release
 node tools/bench.ts --suite physics --physics-phases match-time --physics-engines engine,jolt --physics-scenes "$scenes_3d" --reps 9 --skip-build --out 050-six-release
 ```
+
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/raw/050-bin-release-physics/` and `bench/results/raw/050-six-release-evidence/`.

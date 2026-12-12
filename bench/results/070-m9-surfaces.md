@@ -9,7 +9,7 @@ The public [sandbox and artillery example](../../examples/2d-worlds/index.html) 
 | 8192 × 2048 artillery terrain | The 1,024-texel page cap made 16 pages, four visible. Carving a crater across the page boundary submitted 65,536 bytes. A second flush submitted zero bytes. |
 | GPU validation | Zero reported errors and late compiles. |
 
-The browser check uses a fresh profile per backend. Node checks cover clipped page edges, typed-array offsets, destruction and retrying an upload that throws. The 896 × 504 workload has supplementary h3 timings. The release timing gate still needs paired comparisons on M5 under the official queue. [WebGPU report](070-m9-surfaces/webgpu.json) · [WebGL 2 report](070-m9-surfaces/webgl2.json) · [Artillery frame](070-m9-surfaces/webgpu.png)
+The browser check uses a fresh profile per backend. Node checks cover clipped page edges, typed-array offsets, destruction and retrying an upload that throws. The 896 × 504 workload has supplementary h3 timings. The release timing gate still needs paired comparisons on M5 under the official queue.
 
 ```sh
 npm run build
@@ -19,7 +19,7 @@ node tools/shot.ts --page examples/2d-worlds/index.html --url-params fixture=1\&
 
 ## Half-settled board
 
-The original h3 diagnostic used engine and harness revision `23f36b0ac2ac96092170870c3d1838bb5898f0ee`, Chrome 158.0.8127.107 and a Radeon AI PRO R9700. The board updates 252 rows of 896 RG8 cells. The 16-texel tile boundaries extend the upload to 256 rows. After initialization, every chunked frame uploaded 458,752 bytes, or 50.8% of the 903,168-byte full upload. All lanes matched the CPU image. [WebGPU runs](070-2d-feature-diagnostics/chunks-webgpu.json) · [WebGL 2 runs](070-2d-feature-diagnostics/chunks-webgl2.json)
+The original h3 diagnostic used engine and harness revision `23f36b0ac2ac96092170870c3d1838bb5898f0ee`, Chrome 158.0.8127.107 and a Radeon AI PRO R9700. The board updates 252 rows of 896 RG8 cells. The 16-texel tile boundaries extend the upload to 256 rows. After initialization, every chunked frame uploaded 458,752 bytes, or 50.8% of the 903,168-byte full upload. All lanes matched the CPU image.
 
 | Backend | Chunked lane A CPU mean | Full RG8 CPU mean | Canvas2D CPU mean | Chunked minus full / Canvas2D |
 | --- | ---: | ---: | ---: | ---: |
@@ -30,11 +30,11 @@ Across all three native control launches, chunked CPU means ranged from 0.524 to
 
 The earlier phase profile attributed about 0.358 ms on WebGPU and 0.342 ms on WebGL 2 to the fixture's cell writes. Dirty marking took about 0.011 and 0.013 ms. Flush and upload submission took 0.211 ms on WebGPU and 0.047 ms on WebGL 2. Joining all 16 horizontal runs into one page upload changed those costs to 0.212 and 0.039 ms with the same bytes and pixels. Frame CPU time did not improve in either backend's three interleaved pairs. This leaves WebGPU submission as the larger engine-owned cost. [Phase profile and prior vertical-merging trial](070-2d-feature-diagnostics.md#chunked-surface-phase-profile)
 
-The same archive contains a separate single diagnostic group on baseline `8490dd91d63343931cb06e83d35e68f18ce77edc`. Chunked lane A, full RG8 and Canvas2D clocked 0.574, 0.646 and 0.568 ms on WebGPU and 0.449, 0.419 and 0.499 ms on WebGL 2. In its phase window, WebGPU flush and submission was 0.163 ms for chunks and 0.257 ms for a full upload. WebGL 2 measured 0.043 ms for both modes. Canvas2D recolouring took 0.463 ms on the WebGPU launch group and 0.381 ms on the WebGL 2 group. Its dirty `putImageData` was 0.049 and 0.042 ms, respectively. The ordering against Canvas2D and full uploads varied across diagnostic groups. [Comparator phase samples](070-2d-feature-diagnostics/m9-phases-h3.json)
+The same archive contains a separate single diagnostic group on baseline `8490dd91d63343931cb06e83d35e68f18ce77edc`. Chunked lane A, full RG8 and Canvas2D clocked 0.574, 0.646 and 0.568 ms on WebGPU and 0.449, 0.419 and 0.499 ms on WebGL 2. In its phase window, WebGPU flush and submission was 0.163 ms for chunks and 0.257 ms for a full upload. WebGL 2 measured 0.043 ms for both modes. Canvas2D recolouring took 0.463 ms on the WebGPU launch group and 0.381 ms on the WebGL 2 group. Its dirty `putImageData` was 0.049 and 0.042 ms, respectively. The ordering against Canvas2D and full uploads varied across diagnostic groups.
 
 ## Bounded upload views
 
-The trial keeps horizontal runs and uses a cached typed-array view for each full-width tile row. A full-width run occupies one contiguous byte range, so the trial passes that exact range with a zero source offset. The cache uses views of the original backing buffer and retains the caller's typed-array offset. Partial-width runs and paged terrain keep the original strided writes. The trial tests whether passing the whole backing view to the browser accounts for the WebGPU submission cost. [Reproduction patch](070-m9-surfaces/bounded-rows.patch)
+The trial keeps horizontal runs and uses a cached typed-array view for each full-width tile row. A full-width run occupies one contiguous byte range, so the trial passes that exact range with a zero source offset. The cache uses views of the original backing buffer and retains the caller's typed-array offset. Partial-width runs and paged terrain keep the original strided writes. The trial tests whether passing the whole backing view to the browser accounts for the WebGPU submission cost.
 
 The comparison uses clean archives of `8f914a51f77bb14e68c4c17c1e2ec6c761c6b50b`, with the patch applied to one archive only. Both variants use Linux h3, AMD Ryzen 9 9900X, Radeon AI PRO R9700 with RADV, and Chrome on Xvfb. The paired launches use the existing half-settled workload, with 24 warm-up frames, 72 timing frames and a separate 72-frame CPU phase window. Each variant is launched with a fresh browser profile.
 
@@ -49,7 +49,7 @@ Both variants matched the CPU image at all 451,584 board pixels and submitted 45
 
 Each cell shows baseline / bounded milliseconds per frame, using the median of three fresh-profile launch means. Launch order alternated within each pair. The uninstrumented CPU frame improved in all three WebGL 2 pairs, but median flush was 0.005 ms slower in its separate phase window. WebGPU flush was effectively flat and the median frame took 0.050 ms longer. The results did not establish that the bounded view improves the upload path, so the trial stays in the archive and the engine keeps the existing strided upload.
 
-One fresh baseline comparator launch per backend measured 0.768 ms for a full upload and 0.482 ms for dirty Canvas2D on WebGPU, and 0.456 and 0.540 ms on WebGL 2. On WebGPU, the full upload spent 0.307 ms in flush and submission compared with the chunked baseline median of 0.192 ms. WebGL 2 full upload was 0.038 ms in that phase. These Linux samples are diagnostic and use no validated A/A margin. The official M5 comparison still determines the release gate. [All 24 browser launch records, image hashes and Node checks](070-m9-surfaces/bounded-rows-h3.json)
+One fresh baseline comparator launch per backend measured 0.768 ms for a full upload and 0.482 ms for dirty Canvas2D on WebGPU, and 0.456 and 0.540 ms on WebGL 2. On WebGPU, the full upload spent 0.307 ms in flush and submission compared with the chunked baseline median of 0.192 ms. WebGL 2 full upload was 0.038 ms in that phase. These Linux samples are diagnostic and use no validated A/A margin. The official M5 comparison still determines the release gate.
 
 ```sh
 node --test test/2d/chunked-surface.test.ts
@@ -63,3 +63,5 @@ node tools/shot.ts --page bench/render2d/workloads/index.html --mode plain --siz
 ## Staged transport diagnostic
 
 The alternate COPY_SRC transport kept the same cell writes and image. It beat full RG8 on WebGPU and took longer than dirty Canvas2D in both groups. The standalone report records the phase split and the unchanged WebGL 2 controls. [Transport trial](070-m9-surfaces/transport-trial.md)
+
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-2d-feature-diagnostics/` and `bench/results/070-m9-surfaces/`.

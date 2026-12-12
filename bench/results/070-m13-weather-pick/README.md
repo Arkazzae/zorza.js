@@ -6,7 +6,7 @@ The [earlier installed weather-map profile](../070-m13-weather-allocations/READM
 
 ## Focused browser probe
 
-Use the [installed weather stage](../070-m13-weather-allocations/stage.mjs) with package revision `253ed9d5` and weather revision `639084d`. Apply [instrument.mjs](instrument.mjs) to the staged `site/src/weather-map/main.js`. This replaces the scheduled application selection action with a ray cast against the same animated camera and the same glasshouse meshes, omitting the post-hit camera fit and cut. It uses the same ray and output record across calls and checks all submitted hits have a positive finite distance.
+Use the installed weather stage (`070-m13-weather-allocations/stage.mjs`) with package revision `253ed9d5` and weather revision `639084d`. Apply `instrument.mjs` to the staged `site/src/weather-map/main.js`. This replaces the scheduled application selection action with a ray cast against the same animated camera and the same glasshouse meshes, omitting the post-hit camera fit and cut. It uses the same ray and output record across calls and checks all submitted hits have a positive finite distance.
 
 - Control builds the same projected ray every 60 frames. It skips submitting it to the scene.
 - Sparse also submits that ray to the installed mesh picker every 60 frames.
@@ -31,8 +31,8 @@ The WebGPU ray-only control recorded 11,012 sampled bytes under `profileRay`, wi
 
 WebGL 2 followed the same pattern. The control recorded 13,464 sampled branch bytes. Sparse recorded 547,228 branch bytes and 532,524 beneath `testInstance`. The preheated launch recorded 1,032 branch bytes and zero beneath `testInstance`. Sparse and preheated returned identical summed hit distance across 16 scheduled queries. All eight captures passed with zero GPU errors and late compiles.
 
-A second WebGPU sparse/preheated pair enabled Chrome `--js-flags=--trace-opt`, redirecting Chrome's stdout to capture V8 compiler messages. It reproduced 451,188 branch bytes and 413,892 under `testInstance` in sparse, with zero samples in either scope after preheating. Both launches completed 16 scheduled queries and returned identical summed hit distance, 41.57548204571965. The sparse launch compiled `enterBox` to Maglev and emitted no optimization message for `testInstance` or `pickMeshes`. The preheated launch completed TurboFan optimization of all three. [Filtered V8 trace](h3-v8-trace.txt)
+A second WebGPU sparse/preheated pair enabled Chrome `--js-flags=--trace-opt`, redirecting Chrome's stdout to capture V8 compiler messages. It reproduced 451,188 branch bytes and 413,892 under `testInstance` in sparse, with zero samples in either scope after preheating. Both launches completed 16 scheduled queries and returned identical summed hit distance, 41.57548204571965. The sparse launch compiled `enterBox` to Maglev and emitted no optimization message for `testInstance` or `pickMeshes`. The preheated launch completed TurboFan optimization of all three.
 
 This reproduces the cost in a selection-only branch, isolates it from ray construction, camera fit and BVH preparation, and ties it to the browser’s optimization state. Temporary boxed numbers during scalar evaluation are consistent with the signal. The sampling protocol gives no object-type breakdown to distinguish those from other V8 allocation at these sites. The engine sources and normal frame work are unchanged. Extra picks in the probe are strictly diagnostic. The sparse user case still has measurable allocation samples, so this evidence does not close the zero-allocation criterion.
 
-[Summary JSON](h3-summary.json) · [Raw JSON reports with stacks](h3-profiles.json.gz)
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-m13-weather-pick/`, including `instrument.mjs` and `summarize.mjs`. The staging script is `bench/results/070-m13-weather-allocations/stage.mjs` at the same commit.

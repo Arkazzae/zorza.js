@@ -14,13 +14,13 @@ The audit ran on h3 with a Ryzen 9 9900X, Radeon AI PRO R9700 (RDNA 4), Linux 6.
 
 | 896 × 504 lane | Mean update and paint (ms) | GPU paint median (ms) | First update and paint / warmed CPU p99 (ms) | First frame / warmed frame p99 (ms) |
 | --- | ---: | ---: | ---: | ---: |
-| [WebGPU Zorza](070-m6-sprite-hooks/h3-4010dfaf/webgpu-engine.json) | 0.719 | 0.00888 | 1.40 / 1.00 | 1.60 / 16.80 |
-| [WebGPU PixiJS](070-m6-sprite-hooks/h3-4010dfaf/webgpu-pixi.json) | 0.725 | 0.00888 | 4.90 / 1.10 | 5.00 / 16.80 |
-| [Canvas2D, WebGPU comparison](070-m6-sprite-hooks/h3-4010dfaf/webgpu-canvas2d.json) | 0.537 | — | 2.40 / 1.70 | 2.90 / 16.70 |
-| [WebGL 2 Zorza](070-m6-sprite-hooks/h3-4010dfaf/webgl2-engine.json) | 0.179 | 0.01772 | 1.50 / 0.30 | 10.40 / 16.80 |
-| [WebGL 2 PixiJS direct](070-m6-sprite-hooks/h3-4010dfaf/webgl2-pixi.json) | 0.626 | 0.03100 | 5.00 / 1.00 | 5.20 / 16.80 |
-| [Canvas2D, WebGL 2 comparison](070-m6-sprite-hooks/h3-4010dfaf/webgl2-canvas2d.json) | 0.481 | — | 2.50 / 0.80 | 3.00 / 16.80 |
-| [WebGL 2 PixiJS matched sRGB](070-m6-sprite-hooks/h3-4010dfaf/webgl2-pixi-srgb.json) | 0.660 | 0.03728 | 6.90 / 1.00 | 7.00 / 16.80 |
+| WebGPU Zorza | 0.719 | 0.00888 | 1.40 / 1.00 | 1.60 / 16.80 |
+| WebGPU PixiJS | 0.725 | 0.00888 | 4.90 / 1.10 | 5.00 / 16.80 |
+| Canvas2D, WebGPU comparison | 0.537 | — | 2.40 / 1.70 | 2.90 / 16.70 |
+| WebGL 2 Zorza | 0.179 | 0.01772 | 1.50 / 0.30 | 10.40 / 16.80 |
+| WebGL 2 PixiJS direct | 0.626 | 0.03100 | 5.00 / 1.00 | 5.20 / 16.80 |
+| Canvas2D, WebGL 2 comparison | 0.481 | — | 2.50 / 0.80 | 3.00 / 16.80 |
+| WebGL 2 PixiJS matched sRGB | 0.660 | 0.03728 | 6.90 / 1.00 | 7.00 / 16.80 |
 
 All WebGL 2 lanes also matched the CPU image byte for byte for all twelve inputs. On a pre-uploaded field, the median contour query measured 0.01116 ms for Zorza, 0.01332 ms for direct PixiJS and 0.02244 ms for PixiJS rendering to the matching sRGB target. The following presentation interval measured 0.00928 ms for Zorza and 0.02264 ms for matched sRGB PixiJS. Direct PixiJS drew directly to the canvas. These queries track contour and presentation in a separate window with no texture changes. They reproduce the shape of the earlier split measurements. The table's paint results include work scheduled within each renderer's paint, including any deferred upload.
 
@@ -28,9 +28,9 @@ The WebGPU GPU comparison tied, and its CPU mean exceeded Canvas2D's. WebGL 2 wo
 
 ## Package correctness and disabled path
 
-The public hook fixture passed eight checks on each backend, covering identity, extra palette sampling, integer data, animation parameters, derivatives in canvas and offscreen output, texture lifetime, rejection of unregistered hooks, and zero GPU errors and late compiles. [WebGPU](070-m6-sprite-hooks/h3-4010dfaf/webgpu-hooks.json) · [WebGL 2](070-m6-sprite-hooks/h3-4010dfaf/webgl2-hooks.json)
+The public hook fixture passed eight checks on each backend, covering identity, extra palette sampling, integer data, animation parameters, derivatives in canvas and offscreen output, texture lifetime, rejection of unregistered hooks, and zero GPU errors and late compiles.
 
-The omitted and empty hook lists each created two stock pipelines or linked programs per backend. Registering an unused identity hook created a third at initialization. All three builds of the stock scene matched by capture SHA-256 `e0ac4b6660acd4a2fe2a6059aa2b9ff2ee54c2ce537a8e724e52a56b0e7d6400`. Rendering and capturing created no further pipelines or linked programs. Two focused Node tests passed alongside the scoped type check. [WebGPU disabled check](070-m6-sprite-hooks/h3-4010dfaf/webgpu-disabled.json) · [WebGL 2 disabled check](070-m6-sprite-hooks/h3-4010dfaf/webgl2-disabled.json)
+The omitted and empty hook lists each created two stock pipelines or linked programs per backend. Registering an unused identity hook created a third at initialization. All three builds of the stock scene matched by capture SHA-256 `e0ac4b6660acd4a2fe2a6059aa2b9ff2ee54c2ce537a8e724e52a56b0e7d6400`. Rendering and capturing created no further pipelines or linked programs. Two focused Node tests passed alongside the scoped type check.
 
 To replay the browser diagnostics, install the pinned tarball in a consumer and compile the two fixture directories, `examples/lifecycle` and `bench/harness`. Use the consumer's installed `node_modules/zorzajs/dist/src/2d/index.js` in an import map for `zorzajs/2d` and load that specifier from the fixture modules. Serve the pinned `pixi.min.mjs` next to the contour page. Run `bench/render2d/sprite-hook/index.html` at 896 × 504 with `backend=webgpu` or `backend=webgl2`, `audit=1` and `timings=engine`, `timings=pixi` or `timings=canvas2d`. For the frozen WebGL 2 intervals, add `gl-phases=1` to the GPU lanes and run the extra `timings=pixi-srgb` lane. Run `examples/2d-hook-check/index.html` once per backend with just the backend and once with the additional parameter `disabled=1`.
 
@@ -50,4 +50,6 @@ Times below are in milliseconds. Phase means use 72 warm frames per launch. The 
 
 The native call accounted for 98.9–99.8% of the warm mean update. The measured mean interval outside the native call was 0.001–0.007 ms, including probe overhead. Whole-frame control means ranged from 0.625 to 0.824 ms. The controls all measured 1.50 ms for first use against warmed CPU p99 of 1.00–1.10 ms. First draw submission in the phase runs took 0.40–0.50 ms against draw-only warmed p99 of 0.10–0.20 ms. First native writes took 0.90–1.00 ms against warm native means of 0.490–0.681 ms. All six launches produced identical pixels for all twelve fields and reported zero GPU errors and late compiles.
 
-The small interval available to tune in the JavaScript upload wrapper gives no basis for a production trial. The native write path stays in place. The fixture adds the opt-in `upload-phases=1` parameter to the existing WebGPU `audit=1&timings=engine` lane. The scoped type check passed. [Pair 1 control](070-m6-sprite-hooks/h3-4010dfaf/upload-phases/1-control.json) · [Pair 1 phases](070-m6-sprite-hooks/h3-4010dfaf/upload-phases/1-phases.json) · [Pair 2 control](070-m6-sprite-hooks/h3-4010dfaf/upload-phases/2-control.json) · [Pair 2 phases](070-m6-sprite-hooks/h3-4010dfaf/upload-phases/2-phases.json) · [Pair 3 control](070-m6-sprite-hooks/h3-4010dfaf/upload-phases/3-control.json) · [Pair 3 phases](070-m6-sprite-hooks/h3-4010dfaf/upload-phases/3-phases.json)
+The small interval available to tune in the JavaScript upload wrapper gives no basis for a production trial. The native write path stays in place. The fixture adds the opt-in `upload-phases=1` parameter to the existing WebGPU `audit=1&timings=engine` lane. The scoped type check passed.
+
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-m6-sprite-hooks/`.

@@ -10,11 +10,11 @@ At `11593aa` the fixture requires a single browser Resource Timing fetch for the
 
 The timer ends after the first submitted volume frame yields a readable center RGBA pixel. The raster sample verifies volume emission before the report can qualify. The unlit backdrop’s maximum linear red is 0.11, about 93.2 in sRGB8 with tone mapping disabled. Requiring red above 100 and alpha 255 leaves room for quantization and rejects the backdrop alone. The driver requires identical first RGBA samples within a run and checks the decoded SHA-256 against the R8 generator. This measures fetch to canvas readback. The later browser screenshot is a separate compositor capture after the warm-up. [Backdrop](../volume/field.ts) · [Fixture settings](../volume/page.ts) · [Result checks](../volume/run.ts)
 
-The older h3 diagnostic recorded 214,705 pack bytes and 285,898 PNG bytes at `e28904c`. Whole-page response payload totals were 1,935,592 and 2,006,785 bytes with 162 HTTP 200 responses each. Their delta equals the 71,193-byte asset-size delta. That diagnostic used lengths from pack metadata or the decoded response buffer for its per-asset result. [Historical launches](070-volume-diagnostics/pack-cold-linux.json)
+The older h3 diagnostic recorded 214,705 pack bytes and 285,898 PNG bytes at `e28904c`. Whole-page response payload totals were 1,935,592 and 2,006,785 bytes with 162 HTTP 200 responses each. Their delta equals the 71,193-byte asset-size delta. That diagnostic used lengths from pack metadata or the decoded response buffer for its per-asset result.
 
 ## h3 diagnostic at `11593aa`
 
-All 20 launches completed at 640 × 360 on the medium tier in headful Chrome 158.0.8127.107 under Xvfb. Both hardware backends used Radeon AI Pro R9700 with RADV. All lanes read first-pixel RGBA `207/211/222/255` and reproduced R8 SHA-256 `baad72d3ff45e451d4d505ba4c4e0d256ccd41900218b9bb2f13facfd6a0efb9`. Chrome and Zorza recorded zero GPU errors and late compiles. [Raw launch reports](070-volume-cold-pack-h3.json.gz)
+All 20 launches completed at 640 × 360 on the medium tier in headful Chrome 158.0.8127.107 under Xvfb. Both hardware backends used Radeon AI Pro R9700 with RADV. All lanes read first-pixel RGBA `207/211/222/255` and reproduced R8 SHA-256 `baad72d3ff45e451d4d505ba4c4e0d256ccd41900218b9bb2f13facfd6a0efb9`. Chrome and Zorza recorded zero GPU errors and late compiles.
 
 | Asset | File encoding | Encoded body bytes | Decoded HTTP body bytes | Browser transfer bytes |
 | --- | --- | ---: | ---: | ---: |
@@ -32,7 +32,7 @@ The pack saved 71,193 body bytes (24.9%) on both backends and with both reader p
 
 Each row contains one diagnostic launch group. The release timing verdict still requires nine valid groups and calibrated controls on the M5.
 
-Two WebGPU stream controls on a disposable copy failed as intended. Clearing Resource Timing immediately before `assetTransfer` rejected a decoded and rendered pack with zero asset resource entries. Constructing the same scene with an empty volume list yielded `93/82/75/255` on its first frame and failed the emission check. The archived reports preserve both failure reasons. [Raw launch reports](070-volume-cold-pack-h3.json.gz)
+Two WebGPU stream controls on a disposable copy failed as intended. Clearing Resource Timing immediately before `assetTransfer` rejected a decoded and rendered pack with zero asset resource entries. Constructing the same scene with an empty volume list yielded `93/82/75/255` on its first frame and failed the emission check. The archived reports preserve both failure reasons.
 
 ## Reproduction
 
@@ -47,3 +47,5 @@ for backend in webgpu webgl2; do
     --diagnostic --reps 1 --out "$reports/$backend-buffer.json"
 done
 ```
+
+The raw files behind this report are in the repository's history at commit `12ae0d53677d10baee14298b05f870e00b20657f`, in `bench/results/070-volume-diagnostics/`, and as `bench/results/070-volume-cold-pack-h3.json.gz`.
