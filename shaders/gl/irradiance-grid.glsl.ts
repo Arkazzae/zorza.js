@@ -65,12 +65,44 @@ vec3 gridDiffuse(vec3 p, vec3 n, vec3 ng) {
 }
 `;
 
-export function irradianceGridGlsl(text: string): string {
+/** WebGL 2 twin of irradiance-grid.wgsl.ts gridSet. */
+function gridSet(): string {
+  const local = editText(GRID, [
+    ['vec3 gridDiffuse(', 'vec3 gridCellDiffuse(int start, ', 1],
+    [/gridRecord\(([0-3])\)/g, 'gridRecord(start + $1)', 4],
+    ['int base = 4 +', 'int base = start + 4 +', 1],
+  ], 'irradiance grid set');
+  return local + /* glsl */`
+vec3 gridDiffuse(vec3 p, vec3 n, vec3 ng) {
+  vec3 sum = vec3(0);
+  float total = 0.0;
+  float coverage = 0.0;
+  int count = int(gridRecord(0).w);
+  for (int i = 0; i < count; i++) {
+    vec4 entry = gridRecord(i);
+    if (entry.y <= 0.0) continue;
+    int start = int(entry.x);
+    vec3 edge = min(p - gridRecord(start).xyz, gridRecord(start + 3).xyz - p);
+    float dist = min(edge.x, min(edge.y, edge.z));
+    if (dist <= 0.0) continue;
+    float fade = smoothstep(0.0, entry.z, dist);
+    float weight = fade * entry.y;
+    sum += weight * gridCellDiffuse(start, p, n, ng);
+    total += weight;
+    coverage += fade;
+  }
+  if (total <= 0.0) return vec3(0);
+  return (sum / total) * min(1.0, coverage);
+}
+`;
+}
+
+export function irradianceGridGlsl(text: string, multiple = false): string {
   const branch = '  if (!lightmapped && frame.time.w == 0.0)';
   const ambient = 'indirectDiffuse = textureLod(ambientCube, N, 0.0).rgb;';
   const shade = 'vec3 shadeSurface(';
   return editText(text, [
-    [shade, GRID + shade, 1],
+    [shade, (multiple ? gridSet() : GRID) + shade, 1],
     [branch, `  vec3 gridLight = lightmapped ? vec3(0) : gridDiffuse(P, N, s.ng);
   if (!lightmapped && frame.time.w == 0.0 && all(equal(gridLight, vec3(0))))`, 1],
     [ambient, editText(ambient, [['.rgb;', '.rgb + gridLight;', 1]], 'irradiance ambient'), 1],

@@ -41,6 +41,8 @@ import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/r
 import { checkLightCulling, takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
 import type { ViewRect } from './scene-contract/views.ts';
 import type { EngineViews } from './engine-views.ts';
+import type { FrameQueue } from './engine-frame-queue.ts';
+export type { FrameCompletion, FrameQueue } from './engine-frame-queue.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import type { ParticleKindDesc, Particles } from './fx/particles.ts';
 import type { ParticleSystemCore } from './fx/particle-system.ts';
@@ -61,7 +63,7 @@ import type { Stats } from './render/stats.ts';
 import type { PostSettings } from './render/post-settings.ts';
 import type { ColorLut } from './render/post-lut.ts';
 import type { Fog } from './render/fog.ts';
-import type { IrradianceGridCaps, IrradianceGridUpdate } from './render/irradiance-grid.ts';
+import type { IrradianceGridCaps, IrradianceGridChange } from './render/irradiance-grid.ts';
 import type { Ambient } from './render/ambient.ts';
 import type { Environment, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
 import type { BodyPoseSource } from './scene/body-bindings.ts';
@@ -114,7 +116,7 @@ export interface SceneOptions extends RenderSceneOptions {
   pick?: PickOptions;
 }
 export type { Fog, FogDesc, FogSpace } from './render/fog.ts';
-export type { IrradianceGridCaps, IrradianceGridDesc, IrradianceGridUpdate } from './render/irradiance-grid.ts';
+export type { IrradianceGridCaps, IrradianceGridChange, IrradianceGridDesc, IrradianceGridSetDesc, IrradianceGridSource, IrradianceGridUpdate, IrradianceGridWeight } from './render/irradiance-grid.ts';
 export type { Ambient, AmbientDesc } from './render/ambient.ts';
 export type { Environment, EnvironmentCube, EnvironmentImage, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
 /** Initial pose and appearance of a dynamic instance. Omitted pose components use identity. */
@@ -469,10 +471,10 @@ export interface Scene {
    */
   readonly irradianceGridCaps: IrradianceGridCaps | null;
   /**
-   * Copy and upload a complete consecutive range of probes into an existing scene-owned grid.
+   * Update a consecutive probe range, or change a grid’s weight within a set.
    * @experimental
    */
-  updateIrradianceGrid(update: IrradianceGridUpdate): void;
+  updateIrradianceGrid(update: IrradianceGridChange): void;
   /**
    * Write R8 density bytes to a volume declared in SceneOptions.volumes, in declaration order.
    * @experimental
@@ -576,6 +578,8 @@ export interface Engine {
    * leaves the last one drawing. On WebGL 2 a view target needs float colour targets (EXT_color_buffer_float).
    */
   prepareViews(scene: Scene, views: readonly CameraView[]): Promise<ViewList>;
+  /** @experimental Load the engine's optional two-slot GPU completion queue. */
+  prepareFrameQueue?(): Promise<FrameQueue>;
   /**
    * Advances the clock, runs `update` and publishes scene edits once, then draws `views` in order: every view draws the
    * same simulation snapshot. The single-camera `frame` stays the default.
@@ -681,6 +685,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   syncMemory(backend);
 
   let cameraViews: EngineViews | null = null;
+  let submissions: (FrameQueue & { destroy(): void }) | undefined;
   const releaseScene = (scene: Scene, internal: SceneCore): void => {
     scenes.delete(scene);
     if (st === null) return;
@@ -894,6 +899,11 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     frame,
     prepareViews,
     frameViews,
+    async prepareFrameQueue() {
+      const { createFrameQueue } = await import('./engine-frame-queue.ts');
+      if (st === null) destroyedEngine('prepareFrameQueue');
+      return submissions ??= createFrameQueue(st.backend);
+    },
     start(scene, camera, update, after) {
       if (st === null) destroyedEngine('start');
       if (scene.destroyed) destroyedScene('start');
@@ -915,6 +925,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       for (const scene of [...scenes]) scene.destroy();
       st = null;
       cameraViews = null;
+      submissions?.destroy();
+      submissions = undefined;
       e.backend.release();
       syncMemory(e.backend);
     },

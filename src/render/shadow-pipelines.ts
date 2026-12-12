@@ -65,7 +65,7 @@ export interface ShadowPipelines {
   readonly stretchDepth: GPURenderPipeline[];
   readonly morphStretchDepth: GPURenderPipeline[];
   /**
-   * Per hook id with a vertex hook that casts shadows: its depth pipelines by base variant (12), from the depth module
+   * Per hook id and stretch bit: its depth pipelines by base variant (12), from the depth module
    * with the hook composed (hooks.ts hookDepthWgsl), once its promise in hookReady has settled.
    */
   readonly hookDepth: Map<number, GPURenderPipeline[]>;
@@ -153,30 +153,46 @@ export async function createShadowPipelines(cache: PipelineCache, forward: Forwa
  * shadow follows the deformed mesh, at the frame's time); without one, the engine's (a surface hook does not reach the
  * depth pass yet). Made once per hook, by the first scene whose hooked materials cast shadows, while it loads.
  */
-export function ensureShadowHook(sp: ShadowPipelines, def: HookDef): Promise<void> {
-  let ready = sp.hookReady.get(def.id);
+export async function ensureShadowHook(sp: ShadowPipelines, def: HookDef, stretched = false): Promise<void> {
+  const ordinary = hookDepth(sp, def, false);
+  if (!stretched || isShaderDef(def)) return ordinary;
+  await Promise.all([ordinary, hookDepth(sp, def, true)]);
+}
+
+// Mirrored casters share the stretch pipeline. Depth never culls a face.
+function hookDepth(sp: ShadowPipelines, def: HookDef, stretch: boolean): Promise<void> {
+  const key = def.id * 2 + Number(stretch);
+  let ready = sp.hookReady.get(key);
   if (ready === undefined) {
     // The material's group 1 for the hook (materials.ts hookGroupOf): the engine's, or one that also makes the hook
     // block visible to the vertex stage and binds the hook's textures, which the shadow pass binds as the forward does.
     const group = hookGroupOf(def);
-    if (!def.vertex && group === 0) ready = Promise.resolve().then(() => { sp.hookDepth.set(def.id, [...sp.byBase]); });
-    else {
+    if (!def.vertex && group === 0) {
+      ready = (stretch ? ensureShadowStretch(sp, false) : Promise.resolve()).then(() => {
+        sp.hookDepth.set(key, stretch ? sp.stretchDepth : [...sp.byBase]);
+      });
+    } else {
       // A surface hook alone does not reach the depth pass, but its materials' groups have its layout: the engine's depth
       // text is compiled again with that layout.
       // A rung-2 definition's casters: the depth text with its vertex program and entry points appended (material-shaders.ts).
       const shader = isShaderDef(def) ? def : null;
+      const text = stretch ? shadowDepthStretchWgsl : shadowDepthWgsl;
+      const suffix = stretch ? '.stretch' : '';
       const module = shader !== null ? shaderModule(sp.cache, `shadow.depth.shader${def.id}`, hookTools().shaders.shaderDepthWgsl(shadowDepthWgsl, shader))
-        : def.vertex ? shaderModule(sp.cache, `shadow.depth.hook${def.id}`, hookTools().hooks.hookDepthWgsl(shadowDepthWgsl, def)) : shaderModule(sp.cache, 'shadow.depth', shadowDepthWgsl);
+        : def.vertex ? shaderModule(sp.cache, `shadow.depth.hook${def.id}${suffix}`, hookTools().hooks.hookDepthWgsl(text, def))
+        : shaderModule(sp.cache, 'shadow.depth' + suffix, text);
       const layout = pipelineLayout(sp.cache, group === 0 ? 'shadow.depth' : `shadow.depth.hook${group === 4 ? '' : `.g${group}`}`, [
         sp.viewLayout, group === 0 ? sp.forward.materialLayout : materialLayoutFor(sp.forward, group), sp.forward.drawLayout,
       ]);
       // A hook that reads mesh vertex attributes takes its stream at slot 1, as its forward pipelines do. A masked
       // definition's casters meet its coverage (fs_depth_shader_mask).
-      const jobs = depthJobs(sp.cache, module, layout, shader !== null ? 'shader' : '', 0, BASE_VARIANTS, `${shader !== null ? 'shader' : 'hook'}-${def.name}`,
+      // A vertex hook composes the scale into the base entries. A surface-only hook uses the stock stretch entries.
+      const entry = shader !== null ? 'shader' : stretch && !def.vertex ? 'stretch' : '';
+      const jobs = depthJobs(sp.cache, module, layout, entry, 0, BASE_VARIANTS, `${shader !== null ? 'shader' : 'hook'}-${def.name}${suffix}`,
         def.attributes.length > 0 ? hookStreamLayout(def) : null, shader?.shader.blend === 'mask' ? 'fs_depth_shader_mask' : 'fs_depth_mask');
-      ready = Promise.all(jobs).then(pipelines => { sp.hookDepth.set(def.id, pipelines); });
+      ready = Promise.all(jobs).then(pipelines => { sp.hookDepth.set(key, pipelines); });
     }
-    sp.hookReady.set(def.id, ready);
+    sp.hookReady.set(key, ready);
   }
   return ready;
 }
@@ -240,7 +256,8 @@ export function fillShadowDepth(sp: ShadowPipelines): void {
   for (; sp.filledCustom < table.customNext; sp.filledCustom++) {
     const id = table.customHook[sp.filledCustom - FEATURE_INDICES];
     if (!sp.forward.hooks.list[id]!.castShadows) continue;
-    const source = sp.hookDepth.get(id);
+    const stretch = (table.words[sp.filledCustom] & FEATURE_STRETCH) !== 0;
+    const source = sp.hookDepth.get(id * 2 + Number(stretch));
     if (source === undefined) return;
     for (let b = 0; b < BASE_VARIANTS; b++) sp.depth.set(sp.filledCustom * BASE_VARIANTS + b, source[b]);
   }

@@ -69,7 +69,13 @@ export const PARAM_NAME = /^[a-z][A-Za-z0-9]{0,31}$/;
 export interface HookDesc {
   /** Unique in the engine: materials name it (MaterialDesc.hook). */
   readonly name: string;
-  /** WGSL declaring any of `fn vertex`, `fn surface` and `fn light`, and their helpers. */
+  /**
+   * Expose the active eye, view direction, geometric normal and handed world tangent to surface and light.
+   * Also allows `fn adjustUv(u: UvHookIn) -> vec2f` before sampling the primary maps. Default false.
+   * @experimental
+   */
+  readonly surfaceFrame?: boolean;
+  /** WGSL declaring vertex, surface, light or (with surfaceFrame) adjustUv, and their helpers. */
   readonly wgsl: string;
   /**
    * How far the vertex hook moves a vertex from where the mesh puts it, in the mesh's units at scale 1: the engine
@@ -79,6 +85,12 @@ export interface HookDesc {
   readonly maxDisplacement?: number;
   /** Whether hooked meshes cast shadows, deformed as drawn (default false, RFC 19). */
   readonly castShadows?: boolean;
+  /**
+   * Add the scene's irradiance grid to diffuse lighting after this hook shades a lit opaque or masked surface.
+   * Defaults to false so hooks that already supply indirect light keep their result. A baked lightmap takes precedence.
+   * @experimental
+   */
+  readonly receiveIrradianceGrid?: boolean;
   /**
    * Parameters each material that names the hook sets (MaterialDesc.hookParams, Scene.setHookParam), by name and
    * type, at most 12 floats in all: the hook reads them as `v.params.<name>` and `s.params.<name>`. Declaration order
@@ -114,10 +126,14 @@ export interface HookDef {
   readonly wgsl: string;
   readonly vertex: boolean;
   readonly surface: boolean;
+  readonly surfaceFrame?: boolean;
+  readonly adjustUv?: boolean;
   /** It declares `fn light`: both light loops of its materials call it (hookForwardWgsl). */
   readonly light: boolean;
   readonly maxDisplacement: number;
   readonly castShadows: boolean;
+  /** Only a portable hook can opt into the stock diffuse receiver. */
+  readonly receiveIrradianceGrid?: boolean;
   /** The declared parameters, packed (empty: the hook has none, and its materials no hook block). */
   readonly params: readonly HookParam[];
   /** The vertex attributes it reads, packed (empty: none, and no stream). */

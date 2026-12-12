@@ -676,6 +676,9 @@ export function validateMaterial(m: MaterialDesc, i: number, textureCount: numbe
     if (g.thicknessFactor !== undefined && (!Number.isFinite(g.thicknessFactor) || g.thicknessFactor < 0)) {
       fail(`${where}: glass.thicknessFactor must be finite and non-negative`);
     }
+    if (g.refractionEdgeFade !== undefined && (!Number.isFinite(g.refractionEdgeFade) || g.refractionEdgeFade < 0 || g.refractionEdgeFade > 0.5)) {
+      fail(`${where}: glass.refractionEdgeFade must be in [0, 0.5]`);
+    }
     if (g.dispersion !== undefined && (!Number.isFinite(g.dispersion) || g.dispersion < 0)) {
       fail(`${where}: glass.dispersion must be finite and non-negative`);
     }
@@ -823,7 +826,8 @@ export function buildResolvedMaterialTables(
       data[block + MG_FACTORS + 1] = g.thicknessFactor ?? 0;
       data[block + MG_FACTORS + 2] = 1 / (g.attenuationDistance ?? Infinity);
       data[block + MG_FACTORS + 3] = m.ior ?? 1.5;
-      if (glassFallback) data[block + MG_ATTENUATION + 3] = alphaClass(m);
+      // Exact glass uses emissive.w for the fade width. The blended fallback still needs its original alpha class.
+      data[block + MG_ATTENUATION + 3] = glassFallback ? alphaClass(m) : g.refractionEdgeFade ?? 0;
       if (featuresOf[i] & FEATURE_DISPERSION) data[block + MG_DISPERSION] = g.dispersion!;
       for (let k = 0; k < 3; k++) {
         data[block + MG_ATTENUATION + k] = g.attenuationColor?.[k] ?? 1;
@@ -886,6 +890,7 @@ export interface MaterialHook {
   readonly vertex: boolean;
   /** It declares `fn light` (hooks.ts HookDef.light), which an unlit material has no light loops for. */
   readonly light?: boolean;
+  readonly adjustUv?: boolean;
   readonly params: readonly HookParam[];
   readonly textures: readonly string[];
 }
@@ -962,6 +967,9 @@ function hookId(m: MaterialDesc, i: number, features: number, hooks: ReadonlyMap
   if (def === undefined) fail(`${where}: hook '${m.hook}' is not one of the scene's hooks (SceneOptions.hooks)`);
   if (features & FEATURE_ADDITIVE) fail(`${where}: hook '${m.hook}': an additive material cannot take a hook yet`);
   if (features & FEATURE_GLASS) fail(`${where}: hook '${m.hook}': a glass material cannot take a hook yet`);
+  if (def.adjustUv && ((features & (UVX_ALL | FEATURE_BASE_UV)) || secondarySlots(m) || m.alphaMode === 'mask')) {
+    fail(`${where}: hook '${m.hook}' uses adjustUv, which requires shared primary UVs and no alpha mask`);
+  }
   if (def.light === true && (features & UNLIT) !== 0) fail(`${where}: hook '${m.hook}' has a light function, and an unlit material draws its base colour without lights`);
   return def.id;
 }

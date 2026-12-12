@@ -40,7 +40,7 @@ import {
   UNIT_ENV_BRDF, UNIT_LIGHTMAPS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS, UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_SHADOW, UNIT_SPECULAR, UNIT_SPECULAR_COLOR,
   UNIT_CLEARCOAT, UNIT_CLEARCOAT_NORMAL, UNIT_CLEARCOAT_ROUGHNESS, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, UNIT_VOLUME_COLOR, UNIT_VOLUME_INTERVAL, UNIT_THICKNESS, UNIT_TRANSMISSION,
   UNIT_TRANSFORMS,
-} from '../../../shaders/gl/forward.glsl.ts';
+} from '../../../shaders/gl/forward-units.glsl.ts';
 import { PARTICLE_UNITS } from '../../../shaders/gl/particle-units.glsl.ts';
 import type { ParticleStats } from '../stats.ts';
 import { lazyViews, type FrameTime, type RenderBackend } from '../backend.ts';
@@ -79,7 +79,8 @@ import { createGlEnvironmentStore, type GlEnvironmentStore } from './environment
 import type { GlBloom } from './bloom.ts';
 import type { GlDof } from './dof.ts';
 import { createGlLineSet, destroyGlLineRenderer, encodeGlLines } from './lines.ts';
-import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, GL_VOLUME_FADE, GL_VOLUME_GLASS, GL_VOLUME_MASK, POST_BINDING, type GlDepthProgram, type GlForwardProgram, type GlPrograms } from './programs.ts';
+import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, GL_VOLUME_FADE, GL_VOLUME_GLASS, GL_VOLUME_MASK, POST_BINDING } from './program-store.ts';
+import type { GlDepthProgram, GlForwardProgram, GlPrograms } from './programs.ts';
 import type { GlRenderScene, GlSceneHost } from './scene.ts';
 import { bindVao, pointVao } from './vertex.ts';
 import type { GlPreparedEdit } from './edit-gl.ts';

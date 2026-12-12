@@ -19,7 +19,7 @@ import { checkSceneOpen } from '../backend.ts';
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import {
-  createGlBuffer, createGlCompressedTexture, createGlTexture, mipCount, type GlBuffer, type GlTexture, type GpuMemory,
+  createGlBuffer, type GlBuffer, type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
 import { createAmbient, type Ambient } from '../ambient.ts';
 import type { GlIrradianceGrid } from './irradiance-grid.ts';
@@ -28,7 +28,7 @@ import type { LightCulling } from '../cluster-lights.ts';
 import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture } from '../content-defaults.ts';
 import { checkLightmapSet } from '../environment.ts';
 import { createFog, type Fog } from '../fog.ts';
-import type { LightmapSetDesc, SceneContent } from '../../scene-contract/content-types.ts';
+import type { SceneContent } from '../../scene-contract/content-types.ts';
 import { createDynamicSetOn, enableDynamicMorphOn, spawnMergedStatics, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
 import { fitGlStaticBounds, planGlStatics } from './static-plan.ts';
 import { loadMorph, morph as morphCode } from '../morph-load.ts';
@@ -49,11 +49,10 @@ import type { Camera } from '../../scene-contract/camera.ts';
 import { createSplitRequest, type SplitRequest } from '../split-request.ts';
 import { staticAxes } from '../static-merge.ts';
 import { checkStaticScale, stretchMeshes } from '../stretch-plan.ts';
-import { isCompressed, isPixels, texelBytes } from '../texture-sources.ts';
 import { DEFAULT_MAX_INSTANCES } from '../../core/handle.ts';
 import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts';
 import {
-  dropVariants, ensureVariant, finishVariants, GL_IRRADIANCE_GRID, glVariantTable, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
+  dropVariants, ensureVariant, finishVariants, glVariantTable, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
 } from './programs.ts';
 import type { GlEnvironmentBinding } from './environments.ts';
 import type { GlVolumes } from './volume-pass.ts';
@@ -64,7 +63,6 @@ import type { GlLineRenderer } from './lines.ts';
 import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
 import { createGlTable, growGlTable, writeGlTable, type GlTable } from './tables.ts';
 import { checkViewContent, noteViewTargets, viewTargetIndices } from '../view-targets.ts';
-import { createGlViewTarget } from './view-target.ts';
 
 /** A texture set: what a WebGPU material bind group binds, for the textures the GL programs sample. */
 export interface GlMaterialGroup {
@@ -281,72 +279,6 @@ function createGlMorph(
   return { deltas, blocks: blocks! };
 }
 
-/** Uploads a checked lightmap set (checkLightmapSet) as one RGBA16F 2D array of half floats, rows as given. */
-function uploadGlLightmaps(record: Gl, mem: GpuMemory, set: LightmapSetDesc): GlTexture {
-  const gl = record.gl, layers = set.layersPerAtlas * set.atlasCount;
-  const texture = createGlTexture(record, mem, {
-    label: 'lightmaps', width: set.width, height: set.height, layers, target: gl.TEXTURE_2D_ARRAY, internalFormat: gl.RGBA16F, bytesPerTexel: 8,
-  });
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, set.width, set.height, layers, gl.RGBA, gl.HALF_FLOAT, set.data);
-  gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
-  return texture;
-}
-
-const GL_FORMATS: Readonly<Record<string, readonly [internal: 'SRGB8_ALPHA8' | 'RG8' | 'RGBA8', format: 'RGBA' | 'RG', bytes: number]>> = {
-  'rgba8unorm-srgb': ['SRGB8_ALPHA8', 'RGBA', 4],
-  'rg8unorm': ['RG8', 'RG', 2],
-  'rgba8unorm': ['RGBA8', 'RGBA', 4],
-};
-
-/** Decodes and uploads `descs` (texture-decode.ts decodeTextures), as a build does its content's and a scene edit its own. */
-export async function uploadGlTextureList(
-  host: GlSceneHost, mem: GpuMemory, descs: readonly ResolvedTexture[], decoder?: Promise<TextureDecoder>,
-): Promise<{ textures: GlTexture[]; formats: readonly GPUTextureFormat[] }> {
-  const caps = host.record.caps;
-  // View targets (TextureDesc.target) have no pixels: a float texture camera views copy their colour into (gl/views-gl.ts).
-  const isTarget = (t: ResolvedTexture): boolean => t.target !== undefined;
-  const plain = descs.some(isTarget) ? descs.filter((t) => !isTarget(t)) : descs;
-  const decoded = plain.length === 0 ? { sources: [], formats: [] }
-    : await (await (decoder ?? import('../texture-decode.ts'))).decodeTextures(plain, host.textureMaxSize, caps.maxTextureSize, format => format === 'bc5-rg-unorm'
-      ? (caps.rgtc ? null : 'EXT_texture_compression_rgtc') : (caps.bptc ? null : 'EXT_texture_compression_bptc'));
-  try {
-    checkSceneOpen(mem, 'scene textures');
-    let next = 0;
-    const sources = descs.map((t) => (isTarget(t) ? null : decoded.sources[next++]));
-    next = 0;
-    const formats = descs.map((t): GPUTextureFormat => (isTarget(t) ? 'rgba16float' : decoded.formats[next++]));
-    const gl = host.record.gl;
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-    const textures = descs.map((t, i) => {
-      if (isTarget(t)) return createGlViewTarget(host.record, mem, t, !host.programs.rangeCompressed);
-      const source = sources[i]!, format = formats[i];
-      // Block-compressed levels arrive with their mips: written as they are (createGlCompressedTexture binds it).
-      if (isCompressed(source)) return createGlCompressedTexture(host.record, mem, t.name, source);
-      const [internal, upload, bytes] = GL_FORMATS[format] ?? fail(`texture ${t.name}: format ${format} has no WebGL 2 upload`);
-      const { width, height } = source;
-      const levels = t.mipmaps === false ? 1 : mipCount(width, height);
-      const texture = createGlTexture(host.record, mem, { label: t.name, width, height, internalFormat: gl[internal], bytesPerTexel: bytes, levels });
-      if (isPixels(source)) {
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl[upload], gl.UNSIGNED_BYTE, texelBytes(source, format));
-      } else {
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl[upload], gl.UNSIGNED_BYTE, source);
-      }
-      if (levels > 1) gl.generateMipmap(gl.TEXTURE_2D);
-      return texture;
-    });
-    return { textures, formats };
-  } finally {
-    for (let i = 0; i < plain.length; i++) {
-      const source = decoded.sources[i];
-      if (source !== plain[i].image && !isPixels(source) && !isCompressed(source)) source.close();
-    }
-  }
-}
-
 /**
  * The texture set of material `m` (its feature word `word`) over the scene's textures, their formats and descriptions
  * by index, as a build makes it and a scene edit makes one for a key the set lacks. A texture fits a slot when its
@@ -490,7 +422,7 @@ export async function buildGlScene(
     : (await import('./irradiance-grid.ts')).prepareGlIrradianceGrid(host.record, mem, opts.irradianceGrid,
       host.programs, host.features, variants, environment.ggx, volumeMode);
   checkSceneOpen(mem, 'createScene');
-  const forwardMode = volumeMode | (irradianceGrid?.caps.supported ? GL_IRRADIANCE_GRID : 0);
+  const forwardMode = volumeMode | (irradianceGrid?.mode ?? 0);
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null, forwardMode);
   try {
     if (lineDraw !== null) batch.others.push(...lineDraw.startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', lineHooks));
@@ -531,9 +463,10 @@ async function fillGlScene(
 ): Promise<GlRenderScene> {
   const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw } = plan;
   const gl = host.record.gl;
-  const { textures, formats } = await uploadGlTextureList(host, mem, content.textures, decoder);
+  const upload = content.textures.length || content.lightmaps ? await import('./texture-upload.ts') : null;
+  const { textures, formats } = upload ? await upload.uploadGlTextureList(host, mem, content.textures, decoder) : { textures: [], formats: [] };
   checkSceneOpen(mem, 'createScene');
-  const lightmaps = content.lightmaps ? uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
+  const lightmaps = content.lightmaps ? upload!.uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
   // The secondary UV region when a mesh has a secondary stream, as on WebGPU (materials-webgpu.ts createMaterialSet).
   const needsSecondary = content.meshes.some(m => m.secondaryUv !== undefined);
   const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, glassFallback, needsSecondary, hookMap);

@@ -126,6 +126,9 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/engine-edits.ts': [
     { to: 'src/*', why: '§3: engine.ts\'s scene edits (RFC 22), which it loads by dynamic import once a scene is editable' },
   ],
+  'src/engine-frame-queue.ts': [
+    { to: 'src/render', why: '`3: optional submission pacing reads the active render backend' },
+  ],
   'src/engine-views.ts': [
     { to: 'src/*', why: '§3: the engine loads the view-list lifecycle on first prepareViews' },
   ],
@@ -231,6 +234,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/texture-decode.ts', why: '3D texture decoding, fetched with the first scene runtime' },
   { path: 'src/render/material-shaders.ts', why: 'custom material definitions (RFC 20 rung 2)' },
   { path: 'src/engine-edits.ts', why: 'scene edits (RFC 22): the editor and its queue' },
+  { path: 'src/engine-frame-queue.ts', why: 'optional submission pacing and GPU completion' },
   { path: 'src/engine-views.ts', why: 'camera view lists and their lifecycle' },
   { path: 'src/engine-scene.ts', why: 'public scene methods, loaded on first createScene' },
   { path: 'src/render/irradiance-grid.ts', why: 'Diffuse GI data is copied only in a scene with an irradiance grid' },

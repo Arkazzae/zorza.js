@@ -8,7 +8,7 @@
 import { fail } from '../../core/assert.ts';
 import type { VertexLayoutName } from '../../scene-contract/content-types.ts';
 import { SECONDARY_UV_STRIDE, vertexBufferLayout } from '../vertex-layout.ts';
-import { SECONDARY_UV_LOCATION } from '../../../shaders/gl/forward.glsl.ts';
+import { SECONDARY_UV_LOCATION } from '../../../shaders/gl/forward-units.glsl.ts';
 import type { GlRenderScene } from './scene.ts';
 
 /** GLSL names of the vertex inputs by shader location (the WGSL StaticIn and SkinnedIn fields). */

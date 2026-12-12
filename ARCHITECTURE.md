@@ -60,6 +60,7 @@ src/
   ui/        HTML anchors: instances and world points projected to CSS pixels from a 3D or 2D camera
   engine.ts  renderer orchestration and public engine entry; engine-scene.ts, engine-views.ts and engine-edits.ts
              hold the scene methods, view lists and scene edits it loads by dynamic import on first use
+             engine-frame-queue.ts loads GPU completion and submission pacing on request
   index.ts   npm package entry (`zorzajs`)
 shaders/     WGSL modules (explicitly typed as `string`); gl/ GLSL ES 3.00 for the WebGL 2 renderer
 tools/       Node CLI tools (`build`, `serve`, `shot`, `gpu-pass`, `pack`, `bench`, `check-architecture`, ...)

@@ -191,7 +191,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
       const word = materials.featuresOf[material] | arena.geometry.features[geometry];
       const hook = materials.hookOf !== undefined ? materials.hookOf[material] : 0;
       const index = hook !== 0 ? wordIndexOf(forward.features, word, hook) : featureIndexOf(forward.features, word);
-      if (index < 0) fail(`static mesh ${mesh}: material ${material} (${materials.names[material]}) has a hook, which cannot draw this mesh yet (morph targets, per-axis scale or a secondary UV set)`);
+      if (index < 0) fail(`static mesh ${mesh}: material ${material} (${materials.names[material]}) has a hook, which cannot draw this mesh yet (morph targets, a secondary UV set or a stretched custom shader)`);
       const variant = variantOf(index, arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material]);
       items.push({
         chunk, geometry, material, transform, mesh, lightmap, lightMask: lightMask >>> 0, morph, stretched: twin >= 0 ? 1 : 0,

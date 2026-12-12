@@ -7,11 +7,18 @@ import { fail } from '../core/assert.ts';
 import { DEFAULT_MATERIALS } from './content-defaults.ts';
 import type { SceneContent } from '../scene-contract/content-types.ts';
 import type { FogSpace } from './fog.ts';
+import type { HookDef } from './hook-core.ts';
 import {
-  alphaClass, FEATURE_COLORS, FEATURE_LOW, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_SECONDARY_UV, FEATURE_SPECULAR_SHIFT, FEATURE_STRETCH, FEATURE_TEXTURES,
+  ALPHA_BLEND, alphaClass, FEATURE_GLASS, FEATURE_IMPOSTOR, UNLIT, FEATURE_COLORS, FEATURE_LOW, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_SECONDARY_UV, FEATURE_SPECULAR_SHIFT, FEATURE_STRETCH, FEATURE_TEXTURES,
   featureSpecular, geometryFeatures, materialFeatures, SPECULAR_STATES, TEX_ALL,
 } from './materials.ts';
 import { LAYOUT_SKINNED, LAYOUT_STATIC } from './meshes.ts';
+
+/** Both renderers add the same diffuse receiver to lit solids after surface evaluation. */
+export function receivesIrradianceGrid(word: number, alpha: number, hook: HookDef | null): boolean {
+  return alpha !== ALPHA_BLEND && (word & (FEATURE_GLASS | FEATURE_IMPOSTOR | UNLIT)) === 0
+    && (hook === null || hook.receiveIrradianceGrid === true);
+}
 
 /** layout × alpha × cull. */
 export const BASE_VARIANTS = 12;
@@ -217,7 +224,7 @@ export function forwardVariantsFor(
         // A hooked material on geometry a hook cannot take yet is refused where it is placed (hooks.ts); its words get
         // custom indices here, which needs the forward pipelines.
         if (fp === null) fail('forwardVariantsFor: content with hooked materials needs the forward pipelines');
-        if ((word & (FEATURE_MORPH | FEATURE_STRETCH | FEATURE_SECONDARY_UV)) !== 0) continue;
+        if ((word & (FEATURE_MORPH | FEATURE_SECONDARY_UV)) !== 0 || (m.shader !== undefined && (word & FEATURE_STRETCH) !== 0)) continue;
         out.add(variantOf(customIndex(fp.features, hook, word, `material ${i} (${m.name})`), k & 1, alphaClass(m, glassFallback), m.doubleSided ? 1 : 0));
         continue;
       }

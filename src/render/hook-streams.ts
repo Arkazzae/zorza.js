@@ -27,7 +27,7 @@ export function checkHookFields(def: Pick<HookDef, 'name' | 'instance'>, layout:
 }
 
 /**
- * Refuses a hooked material on geometry a hook cannot take yet (morph targets, a secondary UV set, per-axis scale), or
+ * Refuses a hooked material on geometry a hook cannot take yet (morph targets, a secondary UV set), or
  * on a mesh without the vertex attributes its hook reads (hook-streams.ts hookMeshProblem).
  */
 export function checkHookedGeometry(
@@ -37,7 +37,8 @@ export function checkHookedGeometry(
   const check = (mesh: number, material: number, where: string): void => {
     if (material < 0 || material >= hookOf.length || hookOf[material] === 0) return;
     const m = content.meshes[mesh];
-    const why = m.morph !== undefined ? 'morph targets' : m.secondaryUv !== undefined ? 'a secondary UV set' : twins[mesh] ? 'per-axis instance scale (SceneOptions.stretch)' : null;
+    const why = m.morph !== undefined ? 'morph targets' : m.secondaryUv !== undefined ? 'a secondary UV set'
+      : twins[mesh] && content.materials[material].shader !== undefined ? 'per-axis scale on a custom material shader' : null;
     if (why !== null) fail(`${where}: material ${material} (${content.materials[material].name}) has a hook, which cannot draw a mesh with ${why} yet`);
     const missing = hookMeshProblem(m, hooks[hookOf[material]]!);
     if (missing !== null) fail(`${where}: material ${material} (${content.materials[material].name}): ${missing}`);
@@ -108,7 +109,10 @@ export function buildHookStreams(meshes: readonly MeshDesc[], arena: MeshArena, 
       const mesh = meshes[m];
       if (arena.uploaded[m] === 0 || hookMeshProblem(mesh, def) !== null) continue;
       const first = arena.firstGeometry[m];
-      for (let s = 0; s < arena.submeshCount[m]; s++) ok[first + s] = 1;
+      const count = arena.submeshCount[m], twin = arena.twinGeometry[m];
+      ok.fill(1, first, first + count);
+      // The stretch and mirror rows draw these same vertices.
+      if (twin >= 0) ok.fill(1, twin, twin + 2 * count);
       const layout = arena.geometry.layout[first];
       streams[layout] ??= new Uint8Array(vertices[layout] * def.attributeStride);
       const out = new Float32Array(streams[layout]!.buffer);

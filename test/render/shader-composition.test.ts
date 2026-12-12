@@ -51,10 +51,10 @@ test('forward shader composition preserves every stock module family and its com
     variants++;
   }
   assert.equal(variants, 1284);
-  assert.equal(digest.digest('hex'), 'eba1be8b28a6d0e82ef87c1403acf61a7f619486d57aef2729ecf5625780736f');
+  assert.equal(digest.digest('hex'), 'fe71b2271e6a62581022194511ca3fee29f82cf0c851fbbf994882b9fa22d018');
 });
 
-test('GLSL line, irradiance and impostor variants retain their pre-refactor text', () => {
+test('GLSL line, irradiance and impostor variants match the reviewed compositions', () => {
   const digest = createHash('sha256');
   const hash = (text: string): void => { digest.update(text).update('\0'); };
   for (const range of [false, true]) {
@@ -80,5 +80,5 @@ test('GLSL line, irradiance and impostor variants retain their pre-refactor text
       }
     }
   }
-  assert.equal(digest.digest('hex'), '38b5ceaa8f2276a591c95bd27f11841c8f010d0be360ae36240dd28411a6ca96');
+  assert.equal(digest.digest('hex'), '6f5cc2a4e9f8252e17d6ec8d502aade5e29ed4b3adc091b8924386c181940e5e');
 });

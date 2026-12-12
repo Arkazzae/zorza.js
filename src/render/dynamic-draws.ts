@@ -91,7 +91,7 @@ import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
 import { createBuffer, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import { createDrawList, D_FIRST_INSTANCE, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
-import { BASE_VARIANTS, baseVariant, featureIndexOf, variantOf, variantWord, wordIndexOf, type FeatureTable } from './forward-variants.ts';
+import { BASE_VARIANTS, baseVariant, featureIndexOf, variantHook, variantOf, variantWord, wordIndexOf, type FeatureTable } from './forward-variants.ts';
 import {
   ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHTMAP, I_LIGHT_MASK,
   I_MATERIAL, I_POS_SCALE, I_TINT, I_TRANSFORM, I_USER, I_UV0,
@@ -1193,10 +1193,10 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   // other was given one when the scene was built.
   const word = materials.featuresOf[material] | arena.geometry.features[geometry];
   // A hooked material's word has a custom index (forward-variants.ts customIndex), given at build for the geometry a
-  // hook can take; on other geometry (morph targets, per-axis scale, a secondary UV set) there is none.
+  // hook can take; on other geometry (morph targets or a secondary UV set) there is none.
   const hook = materials.hookOf !== undefined ? materials.hookOf[material] : 0;
   const index = hook !== 0 ? wordIndexOf(set.features!, word, hook) : (word & ~FEATURE_LOW) === 0 ? word : featureIndexOf(set.features!, word);
-  if (index < 0) fail(`spawn: material ${material} (${materials.names[material]}) has a hook, which cannot draw mesh ${mesh}'s geometry yet (morph targets, per-axis scale or a secondary UV set)`);
+  if (index < 0) fail(`spawn: material ${material} (${materials.names[material]}) has a hook, which cannot draw mesh ${mesh}'s geometry yet (morph targets, a secondary UV set or a stretched custom shader)`);
   if (!hookRowFits(arena, materials, material, geometry)) {
     fail(`spawn: material ${material} (${materials.names[material]}) has a hook that reads vertex attributes mesh ${mesh} does not have (MeshDesc.attributes)`);
   }
@@ -1949,7 +1949,7 @@ export function setMirrored(set: DynamicSet, h: number, mirrored: number): void 
     const key = set.itemKey[it], variant = set.itemVariant[it], g = set.itemGeometry[it] + shift;
     const word = table.words[(variant / BASE_VARIANTS) | 0] ^ FEATURE_MIRROR;
     set.itemGeometry[it] = g;
-    set.itemVariant[it] = featureIndexOf(table, word) * BASE_VARIANTS + baseVariant(variant);
+    set.itemVariant[it] = wordIndexOf(table, word, variantHook(table, variant)) * BASE_VARIANTS + baseVariant(variant);
     // The geometry is the key's low 16 bits; class, base variant and bind group stay.
     set.itemKey[it] = ((key & ~0xffff) | g) >>> 0;
     relistItem(set, it, key);

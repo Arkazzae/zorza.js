@@ -73,8 +73,8 @@ export function volumeMarchRect(out: Int32Array, composite: Int32Array, frame: V
 }
 
 /**
- * One box's march block (volume-layout.ts VolumeStruct), shared by the WGSL and GLSL passes. Leaves ambient.xyz and
- * cameraForward.w as they were.
+ * One box's march block (volume-layout.ts VolumeStruct), shared by the WGSL and GLSL passes. Only the independently
+ * sampled local-light variant reads ambient.x. Other variants leave that word untouched.
  */
 export function writeVolumeParameters(
   out: Float32Array, field: VolumeField<DensityWriter>, frame: VolumeFrame, lighting: VolumeLighting,
@@ -100,6 +100,7 @@ export function writeVolumeParameters(
     out.fill(0, sun, sun + 4);
     out.fill(0, sunColor, sunColor + 4);
   }
+  if (field.localLightSteps > 0) out[V_AMBIENT] = field.localLightSteps;
   out[V_AMBIENT + 3] = frame.ambient ? 1 : 0;
   const fog = lighting.fog;
   if (fog !== null && fog.space === 'hdr') {
@@ -119,7 +120,7 @@ export function writeVolumeParameters(
   out[V_DETAIL + 3] = Number.isFinite(Math.fround(scale)) && scale > 0 ? scale : 0;
   // The steps follow the grid texels a ray crosses, the tier's count on the diagonal; detail noise, finer than the
   // grid, keeps the count. Otherwise allow at least eight samples on a thin chord, enough for the
-  // shadow cadence, and preserve the local-light budget even when the grid has only one texel across.
+  // shadow cadence. Explicit local-light samples span their own intervals and never raise this floor.
   out[V_CHORD] = field.chord[0] * frame.steps; out[V_CHORD + 1] = field.chord[1] * frame.steps; out[V_CHORD + 2] = field.chord[2] * frame.steps;
   out[V_CHORD + 3] = out[V_DETAIL + 3] > 0 ? 0 : Math.min(frame.steps, Math.max(8, frame.lightSteps));
 }

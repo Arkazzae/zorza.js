@@ -259,6 +259,11 @@ export interface MaterialGlass {
   readonly transmissionFactor: number;
   /** Approximate distance across the volume in mesh units. Default 0, a thin surface. */
   readonly thicknessFactor?: number;
+  /**
+   * Fade refraction to the unrefracted background near screen edges. Width as a fraction of the shorter
+   * viewport side, 0 to 0.5. Default 0 keeps the clamped exit. Thickness and absorption are unchanged.
+   */
+  readonly refractionEdgeFade?: number;
   /** Strength of RGB separation through the volume (20 divided by the Abbe number). Default 0. */
   readonly dispersion?: number;
   /** Distance in world units at which light takes on attenuationColor. Default Infinity. */

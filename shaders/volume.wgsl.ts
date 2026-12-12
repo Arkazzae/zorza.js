@@ -5,7 +5,7 @@ import shadowSample from './shadow-sample.wgsl.ts';
 
 // Beer-Lambert transport in steps that follow the grid texels a ray crosses. Distances along the normalised world
 // ray are in metres even after transforming the ray into the density box.
-export function volumeMarchWgsl(multisampled: boolean, shadows = false, localLights = false, coverage = false): string {
+export function volumeMarchWgsl(multisampled: boolean, shadows = false, localLights = false, coverage = false, sampledLocal = false): string {
   const opaque = multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d';
   const lighting = shadows || localLights ? FRAME_WGSL + LIGHTS_WGSL + '@group(0) @binding(7) var<uniform> frame: Frame;\n' : '';
   const cascadeCode = shadows ? /* wgsl */ `
@@ -54,12 +54,37 @@ fn volumeLocalLights(world: vec3f, viewRay: vec3f, pixel: vec2f, depth: f32, g: 
   return sum;
 }
 ` : '';
-  const updateLocal = localLights ? /* wgsl */ `
+  // Split the visible interval into N equal light cells and count transport cells. Each light cell lasts
+  // count integer ticks, each transport cell N ticks. Weight the common part so neither grid has to round
+  // to a multiple of the other. The cached midpoint crosses transport boundaries without another light walk.
+  const localState = !localLights ? '' : sampledLocal ? /* wgsl */ `
+    let lightCount = u32(volume.ambient.x);
+    let lightStep = (exit - entry) / f32(lightCount);
+    var nextLight = 0u;
+    var left = 0u;
+    var incident = vec3f(0.0);` : 'var local = vec3f(0.0); let lightInterval = max(1u, count / max(1u, u32(volume.march.y)));';
+  const updateLocal = !localLights ? '' : sampledLocal ? /* wgsl */ `
+      var local = vec3f(0.0);
+      var need = lightCount;
+      while (need > 0u) {
+        if (left == 0u) {
+          let at = entry + (f32(nextLight) + 0.5) * lightStep;
+          let depth = volume.march.w + at * dot(rayDirection, volume.cameraForward.xyz);
+          incident = volumeLocalLights(origin + rayDirection * at, rayDirection, vec2f(fullPixel) + 0.5, depth, g);
+          nextLight += 1u;
+          left = count;
+        }
+        let overlap = min(left, need);
+        local += incident * (f32(overlap) / f32(lightCount));
+        left -= overlap;
+        need -= overlap;
+      }
+` : /* wgsl */ `
     if (i % lightInterval == 0u) {
       let depth = volume.march.w + t * dot(rayDirection, volume.cameraForward.xyz);
       local = volumeLocalLights(worldPoint, rayDirection, vec2f(fullPixel) + 0.5, depth, g);
     }
-` : '';
+`;
   return /* wgsl */ `
 ${lighting}${cascadeCode}${localCode}
 ${VolumeStruct.wgsl}
@@ -183,7 +208,7 @@ struct Result {
     var ambient = vec3f(0.0);
     if (volume.ambient.w > 0.0) { ambient = textureSampleLevel(ambientCube, linearClamp, -rayDirection, 0.0).rgb; }
     ${shadows ? 'var sceneShadow = 1.0; let shadowInterval = max(1u, count / 8u);' : ''}
-    ${localLights ? 'var local = vec3f(0.0); let lightInterval = max(1u, count / max(1u, u32(volume.march.y)));' : ''}
+    ${localState}
     for (var i = 0u; i < count; i++) {
       let t = entry + ds * (f32(i) + dither);
       let boxPoint = boxOrigin + boxDirection * t;

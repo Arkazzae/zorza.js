@@ -14,7 +14,7 @@ import type { Gpu } from '../gpu/gpu.ts';
 import { beginLoad, createPipelineCache, endLoad, freeze, shaderChecks, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createMemory, releaseScope, replaceBuffer, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
 import type { GpuIrradianceGrid } from './irradiance-grid-webgpu.ts';
-import type { IrradianceGridDesc } from './irradiance-grid.ts';
+import type { IrradianceGridSource } from './irradiance-grid.ts';
 import { createBufferWithData } from '../gpu/resources-webgpu.ts';
 import { createMipGenerator, type MipGenerator } from '../gpu/mipmaps.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer, type GpuTimer } from '../gpu/timestamps.ts';
@@ -41,7 +41,6 @@ import { createMaterialDefaults, createMaterialSet, uploadMaterialParams, type M
 import { LAYOUT_SKINNED, type MeshArena } from './meshes.ts';
 import { createMeshArena } from './meshes-webgpu.ts';
 import type { ArenaFree, ArenaPool, ArenaRange } from './arena-pages.ts';
-import { uploadTextures } from './texture-upload.ts';
 import type { FrameResources } from './environment.ts';
 import { createFrameResources, uploadLightmaps, writeEnvironment } from './environment-webgpu.ts';
 import { createEnvironmentStore, type Environment, type EnvironmentBinding, type EnvironmentStore } from './environments.ts';
@@ -88,7 +87,7 @@ export { attachRenderOutput, takeRenderOutput, type FrameTime, type RenderOutput
 export { forwardVariantsFor } from './forward-variants.ts';
 import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, type ShadowSystem } from './shadow-maps.ts';
 import { clustersPossible, createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
-import { FRAME_DIRECT, FRAME_IRRADIANCE_GRID, FRAME_NO_SHADOWS, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, sceneFrameSet } from './forward-frame.ts';
+import { FRAME_DIRECT, FRAME_NO_SHADOWS, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, sceneFrameSet } from './forward-frame.ts';
 import {
   directSettingsOk, executeDirectPass, initDirectPass, recordDirectBundles, resizeDirectPass, type DirectPass, type DirectScene,
 } from './direct-pass.ts';
@@ -224,15 +223,15 @@ export interface SceneOptions {
    */
   volumes?: readonly VolumeDesc[];
   /**
-   * Optional world-space diffuse indirect irradiance for stock opaque and masked materials.
+   * One world-space grid or a weighted set. Lit opaque and masked materials with hooks opt in via HookDesc.receiveIrradianceGrid.
    * @experimental
    */
-  irradianceGrid?: IrradianceGridDesc;
+  irradianceGrid?: IrradianceGridSource;
   /**
    * Portable shader hooks its materials may name (MaterialDesc.hook; src/render/hooks.ts HookDesc): WGSL `vertex` and
    * `surface` functions composed into the engine's forward and shadow pipelines. Registered for the engine's life:
    * another scene may give the same name only with the same description. Checked by the portable subset and by
-   * WebGPU's compiler while the scene loads. WebGPU only so far.
+   * the active backend's compiler while the scene loads. WebGL 2 translates the reachable stages to GLSL ES.
    */
   hooks?: readonly HookDesc[];
   /**
@@ -649,7 +648,7 @@ async function buildRenderScene(
     shadows: r.shadowPipelines !== null && r.knobs.shadowMapSize > 0 && content.lights.some(l => l.castShadows === true),
     lightmaps: content.lightmaps !== undefined,
     ggx: environment.ggx,
-  }) | volumeMode | (irradianceGrid?.buffer ? FRAME_IRRADIANCE_GRID : 0);
+  }) | volumeMode | (irradianceGrid?.mode ?? 0);
   if ((frameSet & (FRAME_VOLUME_GLASS | FRAME_VOLUME_FADE)) !== 0) {
     r.forward.volumeText ??= await import('../../shaders/volume-glass.wgsl.ts');
   }
@@ -674,14 +673,15 @@ async function buildRenderScene(
   if (stretched && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, false));
   if (stretchedMorph && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, true));
   // Hooked casters: the depth pipelines with the vertex hook composed (once per hook), so shadows follow the deformation.
-  if (r.shadowPipelines !== null) for (const h of usedHooks) if (h.castShadows) jobs.push(ensureShadowHook(r.shadowPipelines, h));
+  if (r.shadowPipelines !== null) for (const h of usedHooks) if (h.castShadows) jobs.push(ensureShadowHook(r.shadowPipelines, h, stretched));
   const roughGlassReady = roughMaterials?.includes(1)
     ? initGlassMipPipeline(r.cache, colorFormat).then(mipPipeline => ({ materials: roughMaterials, mipPipeline })) : null;
   // A screen hook's output pipeline, made once per hook and shared (output-pass.ts screenOutputPipeline).
   const screenReady = screenDef === null ? null : screenOutputPipeline(r.cache, r.output, screenDef);
   const compiling = Promise.all([roughGlassReady, screenReady, ...jobs] as const).finally(() => endLoad(r.cache));
   compiling.catch(() => {}); // awaited below
-  const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize, fogSpace === 'srgb' ? null : colorFormat, decoder);
+  const textures = content.textures.length === 0 ? []
+    : await (await import('./texture-upload.ts')).uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize, fogSpace === 'srgb' ? null : colorFormat, decoder);
   checkSceneOpen(mem, 'createScene');
   const materials = createMaterialSet(
     device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures, (f) => materialLayoutFor(r.forward, f),
@@ -1230,7 +1230,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // Timer slots written this frame; a pass that did not run must not feed the span.
   r.timer.frameMask = (1 << PASS_MAIN) | (output || direct ? 0 : (1 << PASS_OUTPUT) | r.post.passMask) | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0)
     | (direct ? 0 : r.fpass.timerMask) | (ambientMade ? 1 << PASS_AMBIENT : 0);
-  resolveTimer(r.timer, encoder);
+  resolveTimer(r.timer, encoder, t.frame);
   r.submitList[0] = encoder.finish();
   device.queue.submit(r.submitList);
   afterSubmitTimer(r.timer);
@@ -1329,6 +1329,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   stats.renderScaleMin = r.post.dynres.minSeen;
   stats.renderScaleChanges = r.post.dynres.changes;
   stats.gpuSamples = r.timer.samples;
+  stats.gpuSampleFrame = r.timer.sampleFrame;
+  stats.gpuSampleView = r.timer.sampleFrame === 0 ? null : 0;
 }
 
 /**

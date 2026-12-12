@@ -9,7 +9,7 @@
 // WebGPU), meshes by content index (SceneCore.meshArena to arena indices), the free slots, texture sets and arena
 // entries edits may take again, the free ranges of each vertex and index buffer, and the dynamic handle of each static.
 //
-// Textures go up as the build's do (gl/scene.ts uploadGlTextureList). Materials take slots and texture sets as on
+// Textures go up as the build's do (gl/texture-upload.ts uploadGlTextureList). Materials take slots and texture sets as on
 // WebGPU; past the set's count the set grows (max(64, 2N)): its tables widened at the new stride and its parameter
 // table grown at the publish point, which the frame's dirty upload then writes whole (frames read the stride from the
 // set's count). There are no bundles on WebGL 2, so nothing is recorded again. Meshes go into the one vertex and index
@@ -47,7 +47,8 @@ import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from '../sort.ts';
 import { staticAxes } from '../static-merge.ts';
 import { strideOf } from '../vertex-layout.ts';
 import { dropVariants, ensureVariant, finishVariants, startVariants, unsupportedFeatures } from './programs.ts';
-import { glGroupKeys, makeGlMaterialGroup, uploadGlTextureList, type GlMaterialGroup, type GlRenderScene, type GlSceneHost } from './scene.ts';
+import { uploadGlTextureList } from './texture-upload.ts';
+import { glGroupKeys, makeGlMaterialGroup, type GlMaterialGroup, type GlRenderScene, type GlSceneHost } from './scene.ts';
 import { growGlTable, type GlTable } from './tables.ts';
 
 /** The plan fields the WebGL 2 backend applies (RFC 22's table). */

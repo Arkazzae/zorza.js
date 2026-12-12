@@ -2,7 +2,7 @@
 // the WebGL 2 renderer checks the context's limits without loading the particle programs (src/fx/particles-gl.ts loads
 // them with a scene that declares particles).
 
-import { FORWARD_UNITS } from './forward.glsl.ts';
+import { FORWARD_UNITS } from './forward-units.glsl.ts';
 
 /** Uniform block bindings of the particle programs (past the frame's, the post's and the line sets'). */
 export const PARTICLE_KIND_BINDING = 3;
