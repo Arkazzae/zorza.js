@@ -1,6 +1,6 @@
 # API digest
 
-Frequently used calls and their defaults. For parameter tables and the full module list, see the [API reference](api-reference.md).
+Frequently used calls and their defaults. For parameter tables and the full module list, see the [API reference](api-reference.md). The [runtime export index](runtime-exports.md) lists the values available from each package entry.
 
 All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/physics`, etc.) is noted.
 

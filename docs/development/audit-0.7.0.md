@@ -91,7 +91,7 @@ The rules are the ground rules in [ARCHITECTURE.md](../../ARCHITECTURE.md) §1 a
 | R6 | Errors are `EngineError` or `PackError`. | 97 sites throw a plain `Error` (audio 38, input 25, anim 7); they miss `instanceof EngineError` and keep their full text in the production build. | Before | fixed `2c1fffec` |
 | R7 | Rendering features are gated by the image-quality suite. | The [WebGPU comparison](../../bench/results/070-quality-preflight.md) checked 51 cases against the references and rechecked exceptions against 0.6.0. | Before | final pair of backends pending |
 | R8 | Physics replays bit for bit between Node and Chrome. | The [replay check](../architecture/physics-and-audio.md) on h3 matched every hash and all 33 snapshots across 11 scenes. | Before | verified on the tree at `e06f34ca` |
-| R9 | The architecture document describes the code. | No `/gi` entry, stale feature states, "four exceptions" against 11, seven features missing from the feature-word list, 23 code comments that cite sections that moved. | Before | module and shader maps `6a8a962d`, comment references pending |
+| R9 | The architecture document describes the code. | Added GI, feature and module maps. Updated the two remaining exceptions, shared scene records, flag layouts and source comments. | Before | fixed `6a8a962d`, `ff6f105a`, `9038d8cc` |
 | R10 | Engine code serves games. | Benchmark aids sit in the engine and its public types: `rewriteDynamic`, `PostSettings.passRepeat` and `debugRamp`, `RenderOutputOverride`. | After | open |
 
 ## Public API and documentation
@@ -104,7 +104,7 @@ Names and error codes are permanent once tagged, so the first five are before th
 | A2 | Keep separate operations for 2D fitting, 3D framing, probe updates and density writes. The [upgrade notes](release-notes-0.7.0.md#upgrading) explain the units, shared anchor entry point, engine and scene options, and fixed-step conversion. | Before | reviewed, names retained |
 | A3 | `Camera2D.setScreenOrigin` is marked internal but ships in the declarations; there is no `stripInternal`. 57 types used in public signatures cannot be imported. `checkBackendSupport` and the `Backend` types come only from `zorzajs/2d`. | Before | fixed `60e65d81` |
 | A4 | Two stability labels in prose only ("experimental", "not qualified"), no `@experimental` tag, none in the digest or the index. | Before | fixed `c972f53d` |
-| A5 | The API digest names 24% of runtime exports and none of the 0.7.0 additions; the reference pages name 50%. `compressClip` is documented and not exported. Nothing tests the coverage. | Before | open |
+| A5 | The [digest](../reference/api-digest.md) covers the 0.7.0 additions. A [tested index](../reference/runtime-exports.md) lists the runtime exports of each package entry. The animation guide uses the published pack readers. | Before | fixed `94e3898e` and guide update |
 | A6 | Stale statements: "arrive in 0.6.0" (`guides/custom-meshes.md:73`), "off by default in 0.6.0", RFC 22 and 24 as planned, `start/requirements.md` written as branch notes, README sizes from before 0.6.0 and no mention of WebGL 2. | Before | fixed `379d1143` |
 | A7 | The [2D worlds guide](../../examples/2d-worlds/README.md) now explains the controls and checks. Separate the 33 check fixtures from the 13 demos after release. | Before (README), after (move) | fixed `5f7cdbd0` for the guide |
 | A8 | The public surface has no boundary: `export *` in `anim` leaks 49 helpers, `input` exports 130 undocumented constants, `World` and `AudioEngine` expose internals. | After | open |
@@ -146,13 +146,13 @@ These cost every future change. Sizes are estimates from the audit.
 | Id | Finding | Remedy and size | When |
 | --- | --- | --- | --- |
 | S1 | The two 3D renderers are kept in step by hand: `renderFrame` twice, the scene build twice with the same 29 checks, edit refusals in three wordings, 126 shader functions in both languages, 223 comments that point at the twin. Fixes have had to be repeated (`b38b780f`, `704e7c62`, `23e47ec2`). | One frame plan, one `writeFrameUniforms`, one scene plan, one `edit-checks`, with no device and no WGSL import. 5 to 8 days. | After |
-| S2 | Shader variants are made by editing text at anchors through eight helpers; 20 call sites do not check how many times the anchor occurs. The same bug was fixed twice on 11 December. | One count-checked helper and a checker rule against `.replace(` on shader text, proved by a snapshot of every variant. 1 day. | Before |
+| S2 | Unchecked shader edits could silently miss an anchor or match several. | A shared editor checks occurrence counts. The architecture checker guards new call sites. Before and after comparisons matched for 1,284 forward WGSL variants and the affected GLSL fixtures. | Before · fixed `75c618ff`, `085fe919` |
 | S3 | A new mesh field could disappear when a scene was edited. | The copy and publish paths share checked field lists. Adding a column to either arena without listing it fails type checking. | Before · fixed `107ab004` |
 | S4 | The scene and renderer shared camera and edit records through circular imports. | The `scene-contract` module owns the shared records and geometry feature bits. The architecture checker reports two exceptions, down from eleven. | Before · fixed `c6a72a61` |
 | S5 | The material feature word has one bit left and the sort key is full. | Named the WebGL 2 forward flags and derived sort shifts from the existing widths. Widen the word before the next feature. | Before · names fixed `d8c52fff` |
 | S6 | `createGlBackend` is one 1,182-line closure over about 40 nullable variables; camera views swap nine of them in and out. | Record plus module functions, as the WebGPU renderer is. 3 to 5 days. | After |
 | S7 | The package included an unused SSR prototype and a superseded instance module. | Moved the SSR prototype into `examples/support/ssr`, removed the old module and trimmed unused exports. Reserved grid slots preserve the shared uniform layout. | Before · fixed `e3ee199d` |
-| S8 | Comments that will rot: 22 describe the code relative to an earlier version, 34 cite release plans, 20 carry timings, 11 doc comments are orphaned above nothing. | One comment pass. 1 day. | Before |
+| S8 | Comments repeated outdated plans, timings and section references. | The source pass updated 47 files and kept the executable syntax trees unchanged. | Before · fixed `9038d8cc` |
 | S9 | `dynamic-draws.ts` is 2,514 lines with a 115-field record that outside modules write. | Operations for what outsiders do, then a split. 1 to 2 weeks. | After |
 
 ## Readings from the diagnostic probe
