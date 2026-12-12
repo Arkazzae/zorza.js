@@ -6,6 +6,20 @@
 
 **Start here.** Reproduce the [shader and culling failures](#2-make-portable-materials-compose) and [portal transitions](#5-camera-views-post-processing-and-quality) in separate tests. In parallel, capture the [GI controls](#3-let-materials-share-indirect-light), [water and fog](#4-water-mist-and-weather) and [Prism costs](#6-terrain-assets-and-prism). Use the same [timing definitions](#7-pacing-profiling-and-deterministic-playback) across all runs. The [release checklist](#8-implementation-order-and-release-evidence) gives the order of integration.
 
+## First implementation pass
+
+The [material test](../../examples/hook-render-check/main.ts) pairs an animated masked material using explicit gradients with the same motion and colour from a control. The original WebGL 2 compiler rejected `maskedGradients` at `dFdx` in the vertex program. Both backends now draw it, including its shadow and TAA mover. The [bounds regression](../../test/render/hook-bounds.test.ts) shares one mesh between displaced and ordinary materials and checks camera and local shadow counts, material switches, slot reuse and static edits.
+
+The [camera test](../../examples/views-check/main.ts) compares the first frame after an explicit cut with a fresh shot. Prepared lists preserve the single-camera history for applications alternating between views. The [API reference](../reference/api/engine-and-scene.md#camera-views-and-portals) shows how to check the offscreen limit before loading. The [screen test](../../examples/screen-hook-check/main.ts) compares distortion, HDR grading and display colour in one pass with a CPU-transformed control.
+
+```sh
+node --test test/render/{gl-hooks,hooks,hook-bounds,views,volume-pass,material-shaders}.test.ts
+node tools/build.ts
+node tools/gpu-pass.ts --only hook-render-check,screen-hook-check,views-check,edit-check,taa-check --frames 8
+```
+
+**Open checks.** The WebGPU `material-shader-check` case `displaced low` differed on 11 pixels with a maximum channel difference of 6 on both the unmodified 0.7.0 engine and this branch in Chrome on Apple Metal. The allowed maximum remains 4. Investigate this separately. The Eclipse integration run used a temporary copy with WebGL 2 bark relief enabled. The published demo retains its fallback until it takes a verified engine build.
+
 ## Release decisions
 
 Every item below has work scheduled for 0.7.1. The proposed deliverable depends on the risk of that change.
@@ -40,15 +54,15 @@ In Eclipse, **G** controls diffuse GI, **R** parallax, **P** Prism, **Q** qualit
 
 **Observed.** A combined wind vertex hook and parallax surface hook compiled on WebGPU. On WebGL 2 the vertex shader contained the surface helper's `dFdx` and `dFdy` and failed to compile. Eclipse split `sprayStone` from `sprayLedge` to avoid the same failure on wet rock and disabled bark parallax on WebGL 2. The fallback retains normal maps, GI, shadows and wind.
 
-- [ ] In the [GL hook composer](../../src/render/gl/hooks.ts) and [WGSL translator](../../src/gpu/hooks/wgsl-glsl.ts), walk dependencies from the entry points for the current stage. Retain shared helpers, types, constants, bindings and original source locations. Apply this to forward, depth, shadow and motion programs.
-- [ ] Accept derivatives and gradient sampling reachable only from fragment code. Reject a derivative reachable from a vertex entry point, including through a shared helper, with the hook name and source location.
+- [x] In the [GL hook composer](../../src/render/gl/hooks.ts) and [WGSL translator](../../src/gpu/hooks/wgsl-glsl.ts), walk dependencies from the entry points for the current stage. Retain shared helpers, types, constants, bindings and original source locations. Apply this to forward, depth, shadow and motion programs.
+- [x] Accept derivatives and gradient sampling reachable only from fragment code. Reject a derivative reachable from a vertex entry point, including through a shared helper, with the hook name and source location.
 - [ ] Extend [GL hook tests](../../test/render/gl-hooks.test.ts). Compile and draw bending bark with a derivative-based surface, cutout leaves and a wet ledge. Verify shadows and motion as well as colour. Remove the backend condition in `wind.ts` once the same material runs on both.
 
 ### P0 · Bound deformations locally and support stretched instances
 
 **Observed.** Both [WebGPU](../../src/render/renderer.ts) and [WebGL 2](../../src/render/gl/scene.ts) expand every mesh by the largest local `maxDisplacement` used in the scene. In `rain.ts` a 37 m envelope becomes `37 / 64` and the instance scales back up by 64. In `wet.ts` the demo duplicates and shrinks scans. In `wind.ts` it encodes crown width in the instance's wind vector.
 
-- [ ] Track the conservative displacement of the materials that can draw each static or dynamic instance. Cover spawn overrides, material replacement, edits, merged geometry, shadow views and changes before culling. Preserve a safe bound when a material assignment is unknown.
+- [x] Track the conservative displacement of the materials that can draw each static or dynamic instance. Cover spawn overrides, material replacement, edits, merged geometry, shadow views and changes before culling. Preserve a safe bound when a material assignment is unknown.
 - [ ] Extend the [static](../../src/render/static-world.ts) and [dynamic](../../src/render/dynamic-draws.ts) hook paths to handle per-axis scale. Test inverse-transpose normals, tangent sign, mirrored winding and the same deformation at colour, shadow and motion time. Keep unsupported combinations explicit.
 - [ ] Compare against a brute-force visibility reference. A new rain emitter must leave unrelated rock bounds unchanged. No visible branch or drop may disappear as it enters a camera or shadow frustum. Remove the scale tricks and duplicate mesh copies, then measure submitted work and memory.
 
@@ -92,7 +106,7 @@ Keep the waterfall profile, foam breakup, moss placement, rain patterns, lightni
 
 - [ ] Describe offscreen target support directly. Eclipse currently checks `engine.caps.taa` as a proxy. Cover float-target support on WebGL 2, valid format and size, a readable rejection reason and a fallback before the transition starts. Test two cameras using the same material with different eyes, aspect ratios and viewports.
 - [ ] Exercise `frame → frameViews → frame` at 5 and 9.2 s, seek, backwards scrub, resize, quality replacement, flash and loop. Inspect the first frame after each transition. Use [existing view cuts](../../src/engine-views.ts) and invalidate affected histories only. Verify a single simulation update per displayed scene step. Check that no old image survives in the portal or volume.
-- [ ] Correct the [screen-hook reference](../reference/api/engine-and-scene.md#screen-hooks) that lists WebGL 2 as unsupported. The [GL composer](../../src/render/gl/screen-hooks.ts) already exists. Add a test with distortion, HDR grading and display colour on both backends. Document which view and pass each hook affects.
+- [x] Correct the [screen-hook reference](../reference/api/engine-and-scene.md#screen-hooks) that lists WebGL 2 as unsupported. The [GL composer](../../src/render/gl/screen-hooks.ts) already exists. Add a test with distortion, HDR grading and display colour on both backends. Document which view and pass each hook affects.
 
 ### P1 · Make post effects and quality changes cheaper to integrate
 

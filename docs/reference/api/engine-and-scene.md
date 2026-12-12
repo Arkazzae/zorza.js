@@ -48,8 +48,29 @@ The output pass divides each scene sample by its coverage, applies exposure, ton
 | `createCamera({ position?, target?, projection?, fovY?, height?, near?, far? })`, `createCamera(fovY?, near?)` | `Camera` | Default `projection` = `'perspective'`, `fovY` = `50°` in radians, `near` = `0.05` m; orthographic `height` = `10` m, `far` = `1000` m. See [Orthographic projection](#orthographic-projection) |
 | `resize(cssW, cssH, dpr)` | `void` | Updates canvas backing store (capped by `knobs.maxDpr`) and anchor CSS viewport |
 | `frame(scene, camera, nowMs, update?)` | `void` | Advances the clock and renders one frame. A stale or invalid timestamp contributes zero wall-clock time and preserves the last valid timestamp |
+| `caps.viewTargetMaxSize` | `number` | Maximum width or height of a camera view target in pixels. Zero means the device cannot render one. The field is optional in the shared `Caps` type and present on both 3D backends. |
+| `prepareViews(scene, views)` | `Promise<ViewList>` | Check the ordered camera views and allocate their targets and passes. Call during loading. |
+| `frameViews(scene, list, nowMs, update?)` | `void` | Advance the clock, run the update and publish scene edits once, then draw each camera from that snapshot. |
 | `start(scene, camera, update?, after?)` | `void` | Runs `requestAnimationFrame` loop; stops if scene is destroyed |
 | `stop()`, `destroy()` | `void` | Stops loop; `destroy()` frees all live scenes, engine resources, and `GPUDevice` (idempotent) |
+
+### Camera views and portals
+
+Check the target size before creating the scene. WebGL 2 needs `EXT_color_buffer_float` for these textures. Canvas views still work when the limit is zero. Use a single-camera shot or a material without the target in that case.
+
+```ts
+const limit = engine.caps.viewTargetMaxSize ?? 0;
+const width = 1280, height = 536;
+const portal = width <= limit && height <= limit
+  ? { name: 'portal', usage: 'emissive' as const, target: { width, height } }
+  : null;
+```
+
+A target takes positive integer dimensions and either `baseColor` or `emissive` usage. Check other scene constraints too. For instance, WebGPU rejects these targets with display-space fog. Allocate large targets with the rest of the scene so allocation failures surface before playback.
+
+Number targets from zero in their order among the scene's target textures. Give the first view `destination: 0` and a visibility mask that excludes the screen sampling it. Draw the consuming camera afterwards with the default canvas destination. A view's `rect` uses output pixels from the top left of its destination. Release the list with `list.release()` when finished.
+
+Prepared views have independent `list.framesSince(i)` counters. A resize of that view or `list.cut(i)` restarts its counter. A view list does not run temporal antialiasing and preserves the single-camera history between calls to `frame`. When the shot changes, call `engine.cut()` before resuming `frame`, even when reusing the same camera. See the [portal and split-screen checks](../../../examples/views-check/main.ts).
 
 ### Backends
 
@@ -76,7 +97,7 @@ The WebGL 2 renderer is incomplete. It draws metallic-roughness and unlit materi
 | `lines` | `false` | `true` makes what points and lines draw with (WebGPU pipelines, WebGL 2 programs) while the scene loads and enables `scene.createLines`. See [Points and lines](#points-and-lines) |
 | `hooks` | none | `HookDesc[]`: portable shader hooks the scene's materials may name (`MaterialDesc.hook`). See [Portable shader hooks](#portable-shader-hooks) |
 | `shaders` | none | `ShaderDesc[]`: custom material definitions the scene's materials may name (`MaterialDesc.shader`). See [Custom material definitions](#custom-material-definitions). WebGL 2 draws each with its `compat` stand-in |
-| `screen` | none | `ScreenHookDesc`: a screen hook the output pass runs for this scene. See [Screen hooks](#screen-hooks). WebGPU only |
+| `screen` | none | One [screen hook](#screen-hooks) (`ScreenHookDesc`) for the scene's canvas output on WebGPU and WebGL 2 |
 | `screenParams` | none | Values of the screen hook's parameters by name: a number for an `f32`, 2–4 numbers for a vector; 0 where unset. Change them with `setScreenParam` |
 | `editable` | `false` | `true` keeps what scene edits need and enables `scene.edit()`. See [Scene edits](#scene-edits). A scene that is never edited draws as it would without the option |
 | `instanceFields` | none | Named floats every instance carries beyond `user`, in order: `{ name: 'f32' \| 'vec2f' \| 'vec3f' \| 'vec4f' \| { type, default? } }`, 16 floats at most, each field inside one `vec4f`. Spawns, statics and `setField` set them, and [hooks](#portable-shader-hooks) read them, on both backends. Not yet with `stretch` |
@@ -182,13 +203,17 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'leaf',
 | `HookDesc` field | Meaning |
 | --- | --- |
 | `name` | Unique in the engine for its life: a later scene may register it again only with the same description |
-| `wgsl` | `fn vertex(v: VertexHookIn) -> VertexHookOut` and/or `fn surface(s: SurfaceHookIn) -> SurfaceHookIn`, with any helper functions, structs and constants |
-| `maxDisplacement` | Required with a vertex hook: how far it moves a vertex, in the mesh's units at scale 1. Culling bounds grow by it, so it must hold for every `time`, `user`, parameter, attribute and instance field value the scene gives the hook: a mesh moved further can be culled while in view |
+| `wgsl` | Any combination of `fn vertex(v: VertexHookIn) -> VertexHookOut`, `fn surface(s: SurfaceHookIn) -> SurfaceHookIn` and `fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f`, with helpers, structs and constants |
+| `maxDisplacement` | Required for a vertex hook. Give the maximum distance a vertex can move in mesh units at scale 1, across every input and time. A bound that is too small can hide visible geometry or its shadow. |
 | `castShadows` | Default `false`. `true` makes hooked meshes cast shadows that follow the deformation |
 | `params` | Default none. Parameters each material sets, by name and type (`'f32'`, `'vec2f'`, `'vec3f'` or `'vec4f'`), at most 12 floats with each parameter inside one `vec4f`. The hook reads them as `v.params.<name>` and `s.params.<name>` |
 | `attributes` | Default none. Mesh vertex attributes the hook reads (`MeshDesc.attributes`, from `buildMesh` or a pack), by name and type: `'f32'` for an attribute of size 1 up to `'vec4f'` for size 4, at most 4. The hook reads them as `v.attributes.<name>` and, interpolated across the triangle, `s.attributes.<name>` |
 | `textures` | Default none. Names of up to 8 textures the hook samples, each a `texture_2d<f32>` of that name, with `hookSampler`, the material's sampler: `textureSampleLevel` in a vertex hook, `textureSample` in a surface hook. Each material that names the hook gives them (`MaterialDesc.hookTextures`), white where it gives none. They share the fragment stage's sampled textures with the engine's, 16 on most devices: the engine's shaders take 9 (11 with `KHR_materials_specular`), so a hook's material takes 7 (or 5); `createScene` refuses a material past that, naming it |
 | `instance` | Default none. The instance fields the hook reads (`SceneOptions.instanceFields`), by name and type: the first fields of the scene's layout, in its order. The hook reads them as `v.instance.<name>` and `s.instance.<name>` |
+
+A material can bend a mesh in `vertex` and use `dpdx`, `dpdy`, `fwidth` or gradient sampling to shade it in `surface`. WebGL 2 includes only the functions each shader stage calls. Common helpers must be legal in each stage that calls them. Derivatives and implicit-LOD sampling (`textureSample`, `textureSampleBias`) reached from `vertex` fail at scene creation with the hook name, line and column. Use `textureSampleLevel` when the vertex stage needs a texture. See the [animated mask and gradients test](../../../examples/hook-render-check/main.ts).
+
+Camera and shadow culling account for the materials actually assigned to the instance, including overrides and subsequent `setMaterial` calls. An instance with multiple submeshes uses the largest of their displacements for its shared culling sphere. Other instances of the same mesh keep their own bounds.
 
 - `VertexHookIn` holds `position`, `normal` and `tangent` in the mesh's own space after skinning, `uv`, the frame's `time` in seconds and the instance's `user` values. `VertexHookOut` returns the position, normal and tangent the mesh draws with, in the forward and shadow passes.
 - `user` is three numbers per instance: `scene.setUser(h, a, b, c)`, `SpawnOptions.user` and `StaticInstanceDesc.user` set them (default 0, 0, 0), so instances sharing a mesh, a material and a draw can sway in their own direction or show their own damage. A static with `user` values is drawn instanced, never merged.
@@ -198,7 +223,7 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'leaf',
 - `instance` fields come from the instance: `SpawnOptions.fields`, `StaticInstanceDesc.fields`, `scene.setField(h, name, …)` and the bulk `scene.fields` view set them, so instances sharing a mesh, a material and a draw can each sway in their own direction, at their own phase and with their own wear. A hook's fields must be the first fields of every scene that registers it, in the same order and types, as its pipelines live for the engine's life: `createScene` refuses a scene whose layout does not start with them, naming the hook. A surface hook's attributes and field `vec4f`s share 6 varyings. A static with `fields` is drawn instanced, never merged.
 - The source keeps to a portable subset of WGSL, so the same hook can run on WebGL 2. The subset leaves out `f16`, pointers, atomics, runtime-sized arrays, recursion, `discard`, `textureGather`, comparison and storage textures, 4 × 8 pack functions, `arrayLength`, and workgroup and subgroup operations. `createScene` reports a hook that leaves it, or that WebGPU's compiler refuses, at the hook's own line and column.
 - Hooked materials draw with pipelines of their own, compiled while the scene loads. An engine has 341 combinations of hook (or definition) and material features for its life. Statics drawn with a vertex hook are never merged, and a scene with casting vertex hooks redraws its shadow maps every frame.
-- On WebGL 2 a hook draws as on WebGPU: its vertex and surface functions, parameters, vertex attributes, instance fields, textures, user values and shadows; `createScene` refuses what it does not draw there yet, naming the hook. Not yet: hooks on additive or glass materials, or on meshes with morph targets, a secondary UV set or per-axis instance scale (`SceneOptions.stretch`). `createScene` and `spawn` refuse those, naming the material. A mesh's attribute values cannot be edited after the scene is built, and instance fields do not mix with per-axis instance scale (`SceneOptions.stretch`) yet.
+- On WebGL 2 a hook draws as on WebGPU: its vertex, surface and light functions, parameters, vertex attributes, instance fields, textures, user values and shadows; `createScene` refuses what it does not draw there yet, naming the hook. Not yet: hooks on additive or glass materials, or on meshes with morph targets, a secondary UV set or per-axis instance scale (`SceneOptions.stretch`). `createScene` and `spawn` refuse those, naming the material. A mesh's attribute values cannot be edited after the scene is built, and instance fields do not mix with per-axis instance scale (`SceneOptions.stretch`) yet.
 
 ### Custom material definitions
 
@@ -265,7 +290,7 @@ const dissolve = {
 
 ### Screen hooks
 
-A screen hook is WGSL the output pass runs for one scene, to distort, grade or recolour the frame (RFC 20, rung 1). It runs inside the pass's one full-screen draw, so it adds no pass. A scene enables it in `SceneOptions.screen`:
+A screen hook distorts, grades or recolours the image in the existing output draw. Use the same [portable WGSL subset](#portable-shader-hooks) on WebGPU and WebGL 2. The engine translates it to GLSL ES on WebGL 2. Set `SceneOptions.screen` when creating the scene.
 
 ```ts
 import type { ScreenHookDesc } from 'zorzajs';
@@ -288,13 +313,19 @@ scene.setScreenParam('strength', 4);
 | `wgsl` | Any of `fn distort(c: ScreenHookIn) -> vec2f`, `fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f` and `fn display(c: ScreenHookIn, color: vec3f) -> vec3f`, with any helper functions, structs and constants |
 | `params` | Default none. Parameters the scene sets, by name and type (`'f32'`, `'vec2f'`, `'vec3f'` or `'vec4f'`), at most 16 floats with each parameter inside one `vec4f`. The hook reads them as `c.params.<name>` |
 
-- `distort` returns the canvas uv to read the scene at for the pixel. The scene, its sharpening neighbourhood, depth of field and bloom move together; vignette, grain and dither stay in place.
-- `grade` receives the scene's radiance after the bloom mix and returns it before vignette, exposure and tone mapping. A scene with display-space fog (`fog.space: 'srgb'`) keeps no radiance, so `createScene` refuses a `grade` there.
-- `display` receives display colour after tone mapping and the LUT, and returns it before grain and dither.
-- `ScreenHookIn` holds the pixel's canvas `uv` (origin top left), its centre in pixels `pixel`, the canvas `size` in pixels, the frame's `time` in seconds, and `params` when the hook declares any. `sceneColorAt(uv)` reads the scene's radiance at a canvas uv: bilinear, and on a transparent canvas the colour before coverage.
-- The source keeps to the [portable subset](#portable-shader-hooks), and `createScene` reports a hook that leaves it, or that WebGPU's compiler refuses, at the hook's own line and column. It may not take a name the output shader uses.
-- A scene with a screen hook draws the output pass with a pipeline of its own, compiled while the scene loads. A scene without one keeps the engine's pipeline.
-- Not yet: more than one screen hook per scene, the scene's depth, screen hooks on WebGL 2 (`createScene` refuses `screen` there).
+The output pass runs the declared functions in this order.
+
+1. `distort` returns the UV for the scene sample, its sharpening neighbourhood, depth of field and bloom. Vignette, grain and dither stay in place. Later hook functions still receive the original `c.uv`.
+2. `grade` receives HDR colour after the bloom mix and returns it before vignette, exposure and tone mapping. With display-space fog (`fog.space: 'srgb'`), the forward pass already writes display colour, so `createScene` rejects a hook that declares `grade`.
+3. `display` receives sRGB colour after tone mapping and the colour LUT. Grain and dither follow it.
+
+`engine.frame` applies the hook to the whole canvas. With `engine.frameViews`, each canvas view runs it in its own output rectangle, sharing the scene's parameter values. A view that renders into a texture copies its resolved scene-linear colour directly to the target, skipping post-processing and the screen hook.
+
+`ScreenHookIn.uv` spans the current view from the top left. `size` is the view's output size in pixels. `pixel` is the pixel centre measured from the top left of the **canvas**, including any view offset. The hook also receives `time` in seconds and `params` when declared.
+
+`sceneColorAt(uv)` samples the current view's scene colour with bilinear filtering, before the output pass mixes in depth of field and bloom. It returns straight colour on a transparent canvas. Screen hooks have no scene depth input.
+
+The engine compiles the hook's output pipeline or program while the scene loads. Names used by the output shader are reserved. On WebGPU, `createScene` reports shader compilation errors relative to the hook source.
 
 ### Scene edits
 

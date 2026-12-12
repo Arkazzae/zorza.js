@@ -31,6 +31,10 @@ Engine.createScene(content: SceneContent, options?: SceneOptions): Promise<Scene
 Engine.createEnvironment(source: EnvironmentSource, options?: { size?, rotation?, maxRadiance? }): Promise<Environment>;  defaultEnvironment;  parseRgbe(buf)
 Engine.createCamera({ position?, target?, projection? = 'perspective' | 'orthographic', fovY?, height? = 10, near?, far? = 1000 });  Engine.createCamera(fovY = 50° rad, near = 0.05): Camera;  lookAt(cam, ex, ey, ez, tx, ty, tz);  updateCamera(cam, aspect)
 Engine.start(scene, cam, update?: (dt, time) => void, after?: () => void);  frame(scene, cam, nowMs, update?);  stop()
+Engine.caps.viewTargetMaxSize  // 3D view target side limit in pixels, 0 when unsupported
+Engine.prepareViews(scene, views): Promise<ViewList>
+Engine.frameViews(scene, list, nowMs, update?)  // one update per list
+Engine.cut()  // restart single-camera TAA after a shot change
 Engine.resize(cssW, cssH, dpr);  setColorLut(lut | null);  destroy();  stats;  knobs;  caps;  clock;  post
 Engine.post: { toneMapper: 'neutral' | 'aces' | 'agx' | 'none', bloom, bloomRadius, lutStrength, vignette, grain, grainSeed,
   dither, autoExposure, exposureCompensation, autoExposureMin, autoExposureMax, adaptBrighter, adaptDarker,

@@ -429,6 +429,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       vendor: caps.vendor, architecture: caps.renderer, isFallbackAdapter: caps.isSoftware,
       // Temporal antialiasing with float colour targets (gl/taa.ts).
       taa: floatColor,
+      viewTargetMaxSize: floatColor ? caps.maxTextureSize : 0,
     };
     let targets: Targets = { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels, opaqueBytes: 0, opaqueDepth: null };
     // Where the frame's targets and post textures are allocated: the engine's scope, or a camera view's while it draws.

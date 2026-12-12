@@ -9,6 +9,8 @@
 //   display     display inverting the colour (1 − c), against 255 minus the plain frame's bytes (±1 for rounding);
 //   distort     distort reading the scene 8 pixels to the right, with bloom and depth of field, against the plain
 //               frame shifted (±1 for the uv's rounding);
+//   combined    the shift, half-radiance grade and display inversion in one hook, against a half-exposed frame
+//               shifted and inverted after readback (±1 for rounding);
 //   scene read  grade returning sceneColorAt(c.uv) and display blacking the 16 pixel columns left of c.pixel.x = 16,
 //               against the plain frame;
 //   alternate   one engine drawing a hooked and a plain scene in turn across a canvas resize, against fresh engines.
@@ -223,6 +225,18 @@ async function main(): Promise<void> {
     const inverted = await shot({ tier, post: QUIET, lut: true, options: { screen: INVERT } });
     const di = compareWith(inverted, (x, y, k) => 255 - plain[(y * W + x) * 4 + k], 0, W, 1);
     check(`display ${tier}`, di.pixels === 0 && late === 0, { ...di, late });
+  }
+  {
+    // Use the ordinary renderer for the HDR reference. Shift and invert its bytes
+    // after tone mapping and the LUT, keeping the clamped right edge out of the comparison.
+    const screen: ScreenHookDesc = {
+      name: 'combined', params: GRADE.params, wgsl: [DISTORT.wgsl, GRADE.wgsl, INVERT.wgsl].join('\n'),
+    };
+    const base: Shot = { tier: 'medium', post: { ...QUIET, bloom: 0.05, vignette: 0 }, lut: true };
+    const plain = await shot({ ...base, exposure: 0.5 });
+    const combined = await shot({ ...base, options: { screen, screenParams: { gain: [1, 1, 1] } } });
+    const d = compareWith(combined, (x, y, k) => 255 - plain[(y * W + x + SHIFT) * 4 + k], 0, W - SHIFT, 1);
+    check('combined', d.pixels === 0 && late === 0 && colours(plain) > 1000, { ...d, late });
   }
   {
     // scene read: sceneColorAt(c.uv) for the radiance, and the pixel centre.
