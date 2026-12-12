@@ -18,7 +18,7 @@ import {
   checkGlError, destroyGl, dropProgram, finishProgram, programsSettled, startProgram, type Gl, type StartedProgram,
 } from '../gpu/gl.ts';
 import { createGlBuffer, createGlTexture, createMemory, release, releaseScope, type GpuMemory, type GlBuffer, type GlTexture } from '../gpu/resources.ts';
-import { quadFragment, quadVertex } from './quad-gl-shaders.ts';
+import { QUAD_FRAGMENT, QUAD_VERTEX } from './quad-gl-shaders.ts';
 import type { Renderer2D, RendererOptions2D, SceneStyles2D } from './renderer.ts';
 import { textureFormatInfo, type TextureFormat2D, type TextureFormatInfo2D } from './texture-formats.ts';
 import { QUAD_BYTES, type DrawScene, type Pixels2D, type TextureRecord } from './scene.ts';
@@ -165,7 +165,7 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
     const startup: Promise<void>[] = [];
     let quad: WebGLProgram = null!, present: WebGLProgram = null!;
     let camera: WebGLUniformLocation | null = null;
-    compile('2D quads', quadVertex(false), quadFragment(false), program => {
+    compile('2D quads', QUAD_VERTEX, QUAD_FRAGMENT, program => {
       quad = program;
       camera = gl.getUniformLocation(program, 'camera');
       gl.useProgram(program);

@@ -10,7 +10,8 @@ import { createGpuColorMaps } from './color-map-webgpu.ts';
 import { colorMapWgsl } from './color-map-webgpu-shaders.ts';
 import { MAP_FLOAT, MAP_UINT } from './color-map.ts';
 import { blend2D, type QuadKind2D } from './quad.ts';
-import type { QuadRead2D } from './quad-webgpu-shaders.ts';
+import { quadShader, type QuadRead2D } from './quad-webgpu-variants.ts';
+import { QUAD_WGSL } from './quad-webgpu-shaders.ts';
 import { SHAPE_WGSL } from './shape-webgpu-shaders.ts';
 import { SHAPE_BYTES } from './shapes.ts';
 import { spriteHookArguments, type SpriteHookDef2D, type SpriteHookRecord } from './sprite-hook-record.ts';
@@ -94,8 +95,8 @@ export async function createGpuVariants2D(base: GpuBase2D) {
   const styles: PipelinePair[] = [];
   const mapStyles: Record<MapSample2D, PipelinePair[]> = { float: [], uint: [] };
   const mapKinds: Record<MapSample2D, QuadKind2D> = {
-    float: { key: 'float', label: ' float colour map', read: () => mapRead(false), layout: () => colorMaps.floatLayout },
-    uint: { key: 'uint', label: ' uint colour map', read: () => mapRead(true), layout: () => colorMaps.uintLayout },
+    float: { key: 'float', label: ' float colour map', layout: () => colorMaps.floatLayout },
+    uint: { key: 'uint', label: ' uint colour map', layout: () => colorMaps.uintLayout },
   };
   const hookDefs = options.spriteHookDefinitions;
   const hooks = hookDefs?.size ? (await import('./sprite-hook-webgpu.ts')).createGpuSpriteHooks<GpuTextureRecord>(cache) : undefined;
@@ -106,12 +107,12 @@ export async function createGpuVariants2D(base: GpuBase2D) {
       const index = mode + (emission ? 3 : 0);
       if ((blends & (1 << mode)) === 0 || slots[index] || (kind === 'plain' && index === 0)) continue;
       const map = kind === 'plain' ? undefined : mapKinds[kind];
-      compile(`${kind} ${index}`, output => variant(output, mode, emission, map), pair => { slots[index] = pair; }, waits);
+      compile(`${kind} ${index}`, output => variant(output, mode, emission, quadShader(emission, map && mapRead(kind === 'uint')), map), pair => { slots[index] = pair; }, waits);
     }
   }
   function compileHook(definition: SpriteHookDef2D, blends: number, emission: boolean, waits: Promise<void>[]): void {
     const kind: QuadKind2D = {
-      key: `hook ${definition.name}`, label: ` hook ${definition.name}`, read: glow => hookRead(definition, glow),
+      key: `hook ${definition.name}`, label: ` hook ${definition.name}`,
       layout: () => hooks!.layout(definition),
     };
     let slots = hookStyles.get(definition);
@@ -119,7 +120,7 @@ export async function createGpuVariants2D(base: GpuBase2D) {
     for (let mode = 0; mode < 3; mode++) {
       const index = mode + (emission ? 3 : 0);
       if ((blends & (1 << mode)) === 0 || slots[index]) continue;
-      compile(`hook ${definition.name} ${index}`, output => variant(output, mode, emission, kind),
+      compile(`hook ${definition.name} ${index}`, output => variant(output, mode, emission, quadShader(emission, hookRead(definition, emission)), kind),
         pair => { slots[index] = pair; }, waits);
     }
   }
@@ -156,7 +157,7 @@ export async function createGpuVariants2D(base: GpuBase2D) {
   if ((targets && format !== rgba) || bloom || hookDefs?.size) {
     await withErrorScope(device, '2D variants', async () => {
       const waits: Promise<void>[] = [];
-      compile('plain 0', output => output === format ? Promise.resolve(pipeline) : variant(output, 0, false),
+      compile('plain 0', output => output === format ? Promise.resolve(pipeline) : variant(output, 0, false, QUAD_WGSL),
         pair => { basePipelines = pair; }, waits);
       if (hooks && hookDefs) for (const definition of hookDefs.values()) compileHook(definition, 1, false, waits);
       await Promise.all([...waits, shaderChecks(cache)]);

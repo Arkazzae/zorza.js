@@ -7,7 +7,7 @@ import { EngineError, fail } from '../core/assert.ts';
 import { createGlBuffer, release, type GlBuffer, type GlTexture } from '../gpu/resources.ts';
 import { colorMapGlsl } from './color-map-gl-shaders.ts';
 import { MAP_FLOAT, MAP_UINT } from './color-map.ts';
-import { quadFragment, quadVertex, type GlQuadRead2D } from './quad-gl-shaders.ts';
+import { quadFragment, quadVertex, type GlQuadRead2D } from './quad-gl-variants.ts';
 import type { SceneStyles2D } from './renderer.ts';
 import { QUAD_BYTES, type DrawScene } from './scene.ts';
 import { SHAPE_GL_FRAGMENT, SHAPE_GL_VERTEX } from './shape-gl-shaders.ts';

@@ -1,6 +1,6 @@
 // The WebGPU quad pipeline of the 2D renderer (webgpu.ts). The quad layout is QUAD_BYTES of scene.ts.
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderChecks, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { quadShader, type QuadRead2D } from './quad-webgpu-shaders.ts';
+import { QUAD_WGSL } from './quad-webgpu-shaders.ts';
 import { QUAD_BYTES } from './scene.ts';
 
 /** A quad variant that reads its colour its own way: a colour map or a sprite hook (variants-webgpu.ts). */
@@ -9,7 +9,6 @@ export interface QuadKind2D {
   readonly key: string;
   /** Ends its pipeline labels. */
   readonly label: string;
-  read(emission: boolean): QuadRead2D;
   /** Its group 1 layout, made when its first pipeline is. */
   layout(): GPUBindGroupLayout;
 }
@@ -20,7 +19,7 @@ export interface QuadPipeline2D {
   readonly frameLayout: GPUBindGroupLayout;
   readonly textureLayout: GPUBindGroupLayout;
   /** Starts compiling a variant off the main thread; only engine and scene creation may call it (lateCompiles). */
-  variant(output: GPUTextureFormat, mode: number, emission: boolean, kind?: QuadKind2D): Promise<GPURenderPipeline>;
+  variant(output: GPUTextureFormat, mode: number, emission: boolean, code: string, kind?: QuadKind2D): Promise<GPURenderPipeline>;
 }
 
 const alphaBlend: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' };
@@ -42,9 +41,9 @@ export async function createQuadPipeline(cache: PipelineCache, format: GPUTextur
   const layouts: Partial<Record<string, GPUPipelineLayout>> = {
     plain: pipelineLayout(cache, '2d pipeline', [frameLayout, textureLayout]),
   };
-  function descriptor(output: GPUTextureFormat, mode: number, emission: boolean, kind?: QuadKind2D): GPURenderPipelineDescriptor {
+  function descriptor(output: GPUTextureFormat, mode: number, emission: boolean, code: string, kind?: QuadKind2D): GPURenderPipelineDescriptor {
     const key = kind?.key ?? 'plain';
-    const module = shaderModule(cache, `2d ${key}${emission ? ' emissive' : ''} quads`, quadShader(emission, kind?.read(emission)));
+    const module = shaderModule(cache, `2d ${key}${emission ? ' emissive' : ''} quads`, code);
     const layout = layouts[key] ??= pipelineLayout(cache, `2d ${key} pipeline`, [frameLayout, kind!.layout()]);
     const buffers: GPUVertexBufferLayout[] = [{
       arrayStride: QUAD_BYTES, stepMode: 'instance',
@@ -61,9 +60,9 @@ export async function createQuadPipeline(cache: PipelineCache, format: GPUTextur
     return { layout, vertex: { module, entryPoint: 'vertex', buffers },
       fragment: { module, entryPoint: 'fragment', targets: [{ format: output, blend: blend2D(mode) }] } };
   }
-  const [pipeline] = await Promise.all([renderPipeline(cache, `2d quads ${format}`, descriptor(format, 0, false)), shaderChecks(cache)]);
-  return { pipeline, frameLayout, textureLayout, variant(output, mode, emission, kind) {
+  const [pipeline] = await Promise.all([renderPipeline(cache, `2d quads ${format}`, descriptor(format, 0, false, QUAD_WGSL)), shaderChecks(cache)]);
+  return { pipeline, frameLayout, textureLayout, variant(output, mode, emission, code, kind) {
     const label = `2d quads ${output} blend ${mode}${emission ? ' emissive' : ''}${kind?.label ?? ''}`;
-    return renderPipeline(cache, label, descriptor(output, mode, emission, kind));
+    return renderPipeline(cache, label, descriptor(output, mode, emission, code, kind));
   } };
 }

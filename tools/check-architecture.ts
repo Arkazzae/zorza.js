@@ -98,6 +98,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/2d': [
     { to: 'src/core', why: '§3: 2D handles and math' },
     { to: 'src/gpu', why: '§3: the 2D renderer uses the shared GPU layer' },
+    { to: 'shaders/edit-text.ts', from: ['src/2d/quad-webgpu-variants.ts', 'src/2d/quad-gl-variants.ts'], why: '§3: optional 2D quad variants use counted shader edits' },
     { to: 'shaders', from: ['src/2d/bloom-webgpu-shaders.ts', 'src/2d/bloom-gl-shaders.ts'], why: '§3: opt-in 2D bloom uses the shared bloom filters' },
   ],
   'src/audio': [
@@ -172,7 +173,7 @@ export const SHADER_TABLES: readonly string[] = [
 export const BROWSER_CODE: readonly string[] = ['src/', 'shaders/', 'examples/'];
 /** The WebGL 2 renderers and their shaders (§3): they load no WGSL module. */
 export const GL_CODE: readonly string[] = [
-  'src/render/gl/', 'shaders/gl/', 'src/2d/webgl2.ts', 'src/2d/quad-gl-shaders.ts', 'src/2d/variants-gl.ts',
+  'src/render/gl/', 'shaders/gl/', 'src/2d/webgl2.ts', 'src/2d/quad-gl-shaders.ts', 'src/2d/quad-gl-variants.ts', 'src/2d/variants-gl.ts',
   'src/2d/bloom-gl.ts', 'src/2d/bloom-gl-shaders.ts',
   // WebGL 2's particles and the CPU side they share with WebGPU's.
   'src/fx/particles-gl.ts', 'src/fx/particle-system.ts', 'src/fx/particle-kinds.ts', 'src/fx/particle-motion.ts',
@@ -206,10 +207,12 @@ export interface LazyModule {
 export const LAZY: readonly LazyModule[] = [
   // A 2D engine starts with the stock canvas pipeline; the variants arrive with the engine or scene that declares one.
   { path: 'src/2d/variants-webgpu.ts', why: 'WebGPU 2D variants (render targets, bloom, sprite hooks and a scene\'s blend modes, emission, shapes and colour maps)' },
+  { path: 'src/2d/quad-webgpu-variants.ts', why: 'optional WebGPU quad shader composition' },
   { path: 'src/2d/shape-webgpu-shaders.ts', why: 'WebGPU 2D shapes, compiled once a scene declares them' },
   { path: 'src/2d/color-map-webgpu-shaders.ts', why: 'WebGPU 2D colour map reads, compiled once a scene declares them' },
   { path: 'src/2d/color-map-webgpu.ts', why: 'WebGPU 2D colour map bindings, made once a scene that declares colour maps loads the variants' },
   { path: 'src/2d/variants-gl.ts', why: 'WebGL 2 2D variants (render targets, bloom, sprite hooks and a scene\'s emission, shapes and colour maps)' },
+  { path: 'src/2d/quad-gl-variants.ts', why: 'optional WebGL 2 quad shader composition' },
   { path: 'src/2d/shape-gl-shaders.ts', why: 'WebGL 2 2D shapes, compiled once a scene declares them' },
   { path: 'src/2d/color-map-gl-shaders.ts', why: 'WebGL 2 2D colour map reads, compiled once a scene declares them' },
   { path: 'src/2d/bloom-webgpu.ts', why: 'WebGPU 2D bloom, loaded at engine creation when requested' },
