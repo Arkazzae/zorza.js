@@ -1,8 +1,28 @@
 # 0.7.0 release status
 
-Updated 12 December 2026. Release work continues on branch `release/0.7.0`, which starts at `1cdbbf09` (equal to `dev` and `origin/dev` at that point). The package version is `0.7.0`. `0d875ff3` is the last verified integration point: later commits change no file under `src` or `shaders` and not `package.json`. No release-machine row has been collected on it, so changing the engine there costs no evidence. The second review below found work that should land before the measurement window. The Apple M5 on AC power decides every performance gate; h3 results are supplementary. [Release plan](plan-0.7.0.md) · [Performance gates](plan-0.7.0.md#performance-gates)
+Updated 12 December 2026. Release work continues on branch `release/0.7.0`, which starts at `1cdbbf09` (equal to `dev` and `origin/dev` at that point). The package version is `0.7.0`. The branch is open for audit fixes. The engine has changed since the full GPU pass at `0d875ff3`. None of the 41 ship-set rows has qualified on the release machine. The Apple M5 on AC power decides the performance gates. The h3 results are supplementary. [Release plan](plan-0.7.0.md) · [Amended gate rules](plan-0.7.0.md#rules-as-amended-on-12-december-2026)
 
-Later on 12 December four audits and three independent reviews of the fix commits ran against this branch. Their findings, ranked and with the state of each fix, are in the [audit page](audit-0.7.0.md); that page, not this one, is the list of open defects. The aim the owner stated the same day, to beat every alternative on speed and resources down to the weakest machines, has its own [programme](plan-low-end.md), which starts after the tag.
+Four audits and three independent reviews of the fix commits fed into the [list of open defects](audit-0.7.0.md). The [low-end performance programme](plan-low-end.md) starts after the tag.
+
+## Audit fixes on 12 December
+
+- **2D.** `9f46a42e` through `94149240` defer optional variants and GPU timers, add a separate 2D start ceiling, and align scene readiness across backends. New declarations wait on both backends. A pending compile rejects if the engine is destroyed or the device or context is lost. A stock scene is still ready immediately.
+- **Scenes.** `66cdb907` and `754cb992` clip bulk marks to valid storage. `407a23f1` cancels edit preparation at the next checkpoint after abort or destruction. Already-issued loads and compilation can still take time to settle.
+- **Physics.** `c8fcbd40` preserves contacts across a dense patch of terrain. `c0a8fbe3` lets bodies using CCD move along existing contacts. `05304faf` avoids a second GJK search for box cores. All 11 scenes in the [Node and Chrome replay](../architecture/physics-and-audio.md) matched, including 33 byte-for-byte snapshot comparisons. P12 tracks one extreme-speed case that crossed thin geometry on both the old and new builds.
+- **Installed package.** `414e36ce` restores CLI startup on Node 20.12.0 and 22.0.0. `505fe5d8` fixes the asset URL in the Vite instructions. Chrome loaded one mesh from the production build at both the original and relocated base paths. `7b401e3d` includes the shared CRC dependencies in the isolated benchmark merge test. See C1–C3 in the [audit](audit-0.7.0.md#installed-package-and-examples).
+
+At `7b401e3d` both typechecks and the error table passed. The architecture check found 11 recorded exceptions and zero violations. The suite passed 2,153 tests with one skipped (`ZORZA_TEST_PACK` unset). The engine and tools built at `05304faf` passed all 24 package checks. Only the size limits and a test fixture changed in the next two commits. Vite 8.4.0 produced the following start sizes in Brotli bytes for a selected backend.
+
+| Entry | WebGPU | WebGL 2 |
+| --- | ---: | ---: |
+| 2D | 20,007 | 17,722 |
+| 3D | 116,194 | 97,724 |
+
+The 2D start is still above 0.6.0 on both backends. `f01db026` lowered the minified 3D limits by 44 and 22 bytes respectively. Brotli output is 68 and 60 bytes above the recorded values, within the existing 0.2% compression tolerance. Automatic fallback may also fetch WebGPU probe code before starting WebGL 2.
+
+The first diagnostic attempt completed 31 of 41 rows. The stock runner rejected untracked directory symlinks in the baseline checkout. A separate single-group run at `94149240` against a clean detached `v0.6.0` completed all ten stock rows. Pixel hashes matched within each scene across 72 launches. These runs do not establish timing verdicts.
+
+The targeted Chrome 158 pass recorded at `505fe5d8` passed 25 of 25 runs covering 2D, scene edits, streaming and lifecycle. It used the build at `c0a8fbe3` with identical engine and shader sources. The only subsequent engine change was the box projection in physics. A full pass on the final candidate is still due.
 
 ## Verified at `0d875ff3`
 
@@ -16,7 +36,7 @@ All on the M5 with Chrome 158.
 - The installed diffuse GI room passed 13 of 13 checks on WebGPU, WebGL 2 and WebGL 2 without float colour targets.
 - No release-machine timing row has passed yet.
 
-## Second review, 12 December: what is not ready
+## Second review, 12 December, before the audit fixes
 
 Each finding names its evidence. "Measured" means on this tree on 12 December. "Diagnostic" means an earlier agent's run on h3 or the M5 without validated controls: a reading, never a gate verdict.
 
@@ -73,7 +93,7 @@ All of its engine code is on this branch, except the glass prepass prototype (on
 - The external game pilot the owner ordered out of the repository is gone from the remote, which has only `main` and `dev`, and since 12 December from every local branch and worktree: no ref reaches a commit that touches it. Its objects stay in the local object store until git next prunes unreachable objects.
 - Five stopped M5 queues, all at 0 of 125 rows, and hand-over notes outside the repository under `~/.codex/visualizations/2026/12/11/`.
 
-## Proposed path to the release
+## Original release proposal before the audit fixes
 
 A proposal for the owner. The earlier path ran the ship set on the frozen tree; this one fixes what the review found first, because a 13-hour run on a tree that will change buys only a list of holds.
 
@@ -130,10 +150,10 @@ Five independent reviews read the 0.7.0 source against the plan's contract. The 
 | Camera | The safe area is validated on every update, so a fractional-DPR rounding or a zero-width area throws out of `engine.frame`. Orbit zoom-to-cursor ignores the lens shift. | Fixed in `b19cfef5` (an area is clamped into the view, and a degenerate one becomes one pixel at its near edge) and `1471f7c8` |
 | Volumes | On tiers without depth of field, a `volumeFade` scene binds unreadable depth while no volume is in view (WebGPU validation errors). Camera views read the creating renderer's TAA flag. The depth-aware upsample returns zero when every tap is rejected. | Fixed in `e3975cac`, `445d1f56` and `aee39bd9`, with a GPU check in `7f2f94c6`. `fc12483d` also counts the WebGL 2 transport shader edits. |
 | Volumes | With camera views, the per-scene pass state rebuilt targets and bind groups every frame, and a view's draw dropped the canvas's volume history. | Fixed in `55d9fa63`: each target set keeps its own slot |
-| Volumes | Uniform layouts are hand-written in WGSL and GLSL and filled from literal offsets. | Open; after the release |
+| Volumes | Uniform layouts are hand-written in WGSL and GLSL and filled from literal offsets. | Paused for review before the tag, see R4 |
 | 2D | Colour-map, hook and render-target variants compile synchronously on first use without counting as late compiles, and WebGL 2 always reports 0. Animating a hook parameter or colour-map range creates GPU objects on every change. HDR bloom brightens all content, while SDR blooms emission only. | Fixed in `78f8a204`, `d500d975`, `8e7510b9` and `25fd7ef2`. Variants compile at engine or scene creation from declarations, and HDR bloom takes only light above display white. |
 | 2D | Each backend loads the other backend's shader text. | Fixed in `59a10833` |
-| GI | A probe lying on a zero-thickness face sees through it. The bounce is at least 4% too bright compared with the engine's diffuse term. The update path allocates about 42 bytes per ray. | Fixed in `67d4870f`, `25c8f35d`, and `cc1df335` to `5c7a6c25`. The documented update frame allocates nothing, and cached primary hits are reused after light and mesh moves. |
+| GI | A probe lying on a zero-thickness face sees through it. The bounce is at least 4% too bright compared with the engine’s diffuse term. The update path allocates about 42 bytes per ray. | The original test passed after `67d4870f`. D1 and D2 track failures near a face found in review. `25c8f35d` corrected the diffuse weight. `cc1df335` through `5c7a6c25` reduced allocations and enabled reuse of primary hits. |
 | Contract | The `performance.now()` allocation exception that ARCHITECTURE §1 tracks for 0.7.0 is unchanged and has no plan row. | Open |
 
 ## Changes the release notes must state
@@ -148,8 +168,8 @@ These fixes change public API, output or error codes since `1cdbbf09`. [Error ta
 
 ## Scope
 
-- **Diffuse GI** shipped as a public `zorzajs/gi` entry outside the 13 milestones. Its guide and API page label it experimental in 0.7.0 (`332241ce`), pending the owner's confirmation.
-- **Volumes** ship only if the base pass beats the matched slice stack. It doesn't, so by the plan's rule volumes and their four extensions are held. The code stays, since scenes without volumes keep their passes and images, and the reference marks the API as not qualified in 0.7.0 (`b5a516b6`), pending the owner's confirmation. The base row runs once on the M5 for the record; the extensions spend no quiet hours. The bench media are emission-only, so the sun-transmittance and detail levers can't move this row. The next targets are the composite's depth-aware upsample (about 0.7 ms), the march's fixed cost (about 0.6 ms) and the readable depth store (about 0.2 ms). Empty-space skipping was already measured, and it isn't the lever for this cloud. [Brick skip](../../bench/results/070-m11-brick-skip/README.md)
+- **Diffuse GI** has a public `zorzajs/gi` entry outside the 13 milestones. The release plan classifies it as experimental in 0.7.0 (`332241ce`).
+- **Volumes** and their four extensions stay in the package with the label “not qualified in 0.7.0” (`b5a516b6`). The M5 queue measures the base rows once for the record. The current media only emit light, so changing sun transmittance cannot speed up those scenes. Potential savings come from the depth-aware upsample (about 0.7 ms), fixed march cost (about 0.6 ms) and readable depth store (about 0.2 ms). [Skipping empty space](../../bench/results/070-m11-brick-skip/README.md) slowed this cloud down.
 - **Design-only deliverables:** [Prism](plan-0.7.0-cluster-lod.md), [volumetric simulation](plan-0.7.0-fluids.md) and [geospatial scenes](plan-0.7.0-geospatial.md). Tracks G and P have not started.
 - **Not in the 0.7.0 plan:** several items deferred from 0.6.0. They are shadow-side culling for single-sided materials, trimming the instance fetch, the direct-to-canvas regression on Apple, and the character controller skipping mesh colliders.
 
@@ -157,5 +177,5 @@ These fixes change public API, output or error codes since `1cdbbf09`. [Error ta
 
 - Done on 12 December (`a3f959da` to `b38fc17b`): raw result files left the tree, 619 files down to 83, with every report kept and the raw files reachable in history at `12ae0d53`. The two tests that read committed results have fixtures of their own. The index lists every report.
 - The A/A margin protocol exists in eight copies, launching and parsing pages in eight, and checkpoint and resume in five. One paired-lane runner would replace them.
-- `examples/` now mixes two user-facing examples with about eleven test fixtures.
+- Separate the 33 check fixtures in `examples/` from the 13 demos. See A7.
 - Done on 12 December (`b8d64a82`): 41 cited revisions that were not in this branch's history now name the equal change under its hash here, and the rest say that the revision is no longer in history.

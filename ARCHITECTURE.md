@@ -185,7 +185,7 @@ Full solver internals, cross-engine benchmarks, and known limits live in [Physic
 
 `zorzajs/physics` is a pure TypeScript 3D rigid-body engine with no WASM that runs identically in browsers and Node. It steps at a fixed `1/60 s` (`2` collision substeps × `2` solver substeps) using dual dynamic AABB trees, persistent 4-point manifolds, a rigid block contact solver with a bottom-up support pass, island sleeping, speculative plus sweep CCD, 7 joint types, queries, a character controller, builders, and `debugDraw`.
 
-`tools/check-architecture.ts` enforces strict determinism across all of `src/physics/`: only `+ - * /`, `Math.sqrt`, exact ECMA-262 Math operations, and the module's own double-precision trig (`math.ts`). Simulations replay bit-identically between Node and Chrome across all 11 benchmark scenes (`hash()`, `snapshot()`, `restore()`; last compared before piece P3 changed the step, see the internals). Known limits: dense poured piles (`pour`, `bin`) don't come to rest cleanly yet, `shapeCast` and `closestPoint` skip triangle meshes and heightfields, and world capacities are fixed at creation.
+`tools/check-architecture.ts` enforces strict determinism across all of `src/physics/`. It allows only `+ - * /`, `Math.sqrt`, exact ECMA-262 Math operations and the module's own double-precision trig (`math.ts`). On 12 December 2026 Node and Chrome reproduced identical hashes and snapshots in all 11 benchmark scenes from the same inputs, including after `restore()`. See the [replay check](docs/architecture/physics-and-audio.md). Dense poured piles (`pour`, `bin`) don't come to rest cleanly yet, `shapeCast` and `closestPoint` skip triangle meshes and heightfields, and world capacities are fixed at creation.
 
 ### Handles
 

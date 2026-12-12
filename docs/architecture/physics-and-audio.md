@@ -25,7 +25,11 @@ Unlike scene instances (FIFO), physics reuses free slots **LIFO** to keep iterat
 > [!IMPORTANT]
 > `tools/check-architecture.ts` enforces strict determinism on every file in `src/physics/` with zero exceptions: only `+ - * /`, `Math.sqrt`, and exact ECMA-262 Math operations are allowed (native trig functions, `**`, `Math.random`, `Date`, `performance`, and `crypto` are rejected).
 
-`src/physics/math.ts` supplies double-precision Taylor/Horner `sin`/`cos` (within 1 ULP on `±2π`, 2 ULP to 20k rad) and arithmetic `atan2`. `hash()` (32-bit FNV-1a), `snapshot()`, and `restore()` verified bit-identical between Node 26.11.1 and Chrome 158 across all 11 benchmark scenes. Piece P3 ([below](#toward-piles-that-come-to-rest-piece-p3)) has changed the step since, within these rules (`check-architecture`: 0 violations); its runs repeat bit for bit in Node and a snapshot taken mid-pour restores bit for bit (`test/physics/determinism.test.ts`), but the Node–Chrome comparison hasn't been rerun.
+`src/physics/math.ts` supplies double-precision Taylor/Horner `sin`/`cos` (within 1 ULP on `±2π`, 2 ULP to 20k rad) and arithmetic `atan2`. `test/physics/determinism.test.ts` checks repeated runs and a restore mid-pour in Node.
+
+On 12 December 2026 a fresh replay compared the physics code in `05304faf` on one Apple M5 in Node 26.13.0 and Chrome 158.0.8127.36. The 11 [benchmark scenes](../../bench/physics/scenes.ts) used the default engine settings and their full step counts. Node generated the seed-1 inputs once, including all ray directions and signed zeros, so both runtimes started with identical numbers. This isolates differences in the solver from native trigonometry in the scene generator.
+
+All 6,431 initial and per-step `hash()` values (32-bit FNV-1a) matched. The initial, midpoint and final snapshots in each scene matched byte for byte across runtimes (33 comparisons, 119,777,968 bytes). Each runtime also restored each midpoint in the same world, checked the restored bytes, repeated the remaining 3,210 steps across the scenes and reproduced every hash and the final snapshots. This check covers a single seed and engine revision.
 
 ### Measured baseline and known limits (`#limits`)
 
