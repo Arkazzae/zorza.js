@@ -51,6 +51,9 @@ export const TAA_PARAMS = defineStruct('TaaParams', [
   // Last frame's view-projection times this frame's inverse, both unjittered: background reprojection.
   ['reproject', 'mat4x4f'],
 ]);
+export const TP_RECT = f32Index(TAA_PARAMS, 'rect');
+export const TP_PREV = f32Index(TAA_PARAMS, 'prev');
+export const TP_REPROJECT = f32Index(TAA_PARAMS, 'reproject');
 
 /** Weight of the current frame in the blend. */
 export const TAA_ALPHA = 0.1;

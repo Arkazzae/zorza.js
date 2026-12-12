@@ -32,7 +32,7 @@ import type { Renderer, RenderScene } from './renderer.ts';
 import type { Stats } from './stats.ts';
 import type { RenderTargets } from './targets.ts';
 import { encodeTaaPass, initTaaPass, releaseTaaPass, resizeTaaPass, type TaaPass } from './taa.ts';
-import { TAA_VELOCITY_PARAMS, taaBeginFrame, taaEndFrame, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT } from './taa-math.ts';
+import { TAA_VELOCITY_PARAMS, taaBeginFrame, taaEndFrame, TP_PREV, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT } from './taa-math.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
 
 const FRAGMENT = 2;
@@ -470,7 +470,7 @@ export function prepareTaaChain(tf: TaaFrame, device: GPUDevice, mem: GpuMemory,
   if (on) {
     resizeTaaFrame(device, mem, tf, t.width, t.height);
     const blend = s.taaBlend;
-    tf.pass.data[6] = blend > 0 && blend <= 1 ? blend : 0.1;
+    tf.pass.data[TP_PREV + 2] = blend > 0 && blend <= 1 ? blend : 0.1;
   } else if (tf.width !== 0) {
     releaseTaaFrame(mem, tf);
   }

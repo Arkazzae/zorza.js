@@ -42,7 +42,8 @@ import { F_COUNTS, F_INV_VIEW_PROJ, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW_PROJ 
 import type { PostSettings } from '../post-settings.ts';
 import type { Stats } from '../stats.ts';
 import {
-  TAA_PARAMS, TAA_VELOCITY_PARAMS, taaBeginFrame, taaEndFrame, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, type TaaClock,
+  TAA_PARAMS, TAA_VELOCITY_PARAMS, taaBeginFrame, taaEndFrame, TP_PREV, TP_RECT, TP_REPROJECT, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ,
+  VEL_RECT, type TaaClock,
 } from '../taa-math.ts';
 
 /** What encode reads of the renderer's scene targets (gl/renderer.ts Targets). */
@@ -520,11 +521,12 @@ function buildGlTaa(
       // The resolve into the history to write, reading the other.
       const w = t.write, fresh = taa.reset || !t.valid || rw !== t.prevWidth || rh !== t.prevHeight;
       const u = resolveData;
-      u[0] = rw; u[1] = rh; u[2] = t.width; u[3] = t.height; u[4] = t.prevWidth; u[5] = t.prevHeight;
+      u[TP_RECT] = rw; u[TP_RECT + 1] = rh; u[TP_RECT + 2] = t.width; u[TP_RECT + 3] = t.height;
+      u[TP_PREV] = t.prevWidth; u[TP_PREV + 1] = t.prevHeight;
       const blend = settings.taaBlend;
-      u[6] = blend > 0 && blend <= 1 ? blend : 0.1;
-      u[7] = fresh ? 1 : 0;
-      u.set(taa.reproject, 8);
+      u[TP_PREV + 2] = blend > 0 && blend <= 1 ? blend : 0.1;
+      u[TP_PREV + 3] = fresh ? 1 : 0;
+      u.set(taa.reproject, TP_REPROJECT);
       gl.bindFramebuffer(gl.FRAMEBUFFER, t.historyFbo[w]);
       gl.useProgram(resolveProgram);
       gl.bindBuffer(gl.UNIFORM_BUFFER, resolveParams.handle);
