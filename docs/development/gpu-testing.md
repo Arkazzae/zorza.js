@@ -49,6 +49,12 @@ The contribution workflow validates selected complete shader modules with Naga a
 
 The Linux browser job requires the WebGL 2 smoke suite in Chrome with SwiftShader and the WebGPU smoke suite in Firefox with Mesa lavapipe. It also checks the 2D fixture in Firefox WebGL 2. Chrome runs the WebGPU suite when an independent local canvas preflight can read the colour that a native GPU copy confirms. A failed preflight or a fixture failure after a successful preflight fails the job. The only Chrome skip is a blank canvas read with a valid GPU copy, reported separately from the required Firefox results. The release runs the complete pass on hardware in Chrome.
 
+## Attaching allocation evidence to qualification
+
+From the same committed checkout as the timing rows, run `node test/tools/capture-allocations-070.ts <output.json> [stepper] [shapes] [safe-area]`. Supplying no selection runs all three. The shapes probe rebuilds the packed 2,000-segment debug batch and the full 111,888-arrow flow batch. The safe-area probe runs the moving camera projection under both projection modes. These probes cover the shared JavaScript workload. The browser rows check the respective renderers.
+
+Pass the output to `node test/tools/verdict-070.ts <queue> --allocations <output.json>`. The evaluator checks the workload, revision, 1,000 sampled frames and positive control. It reports attachment provenance alongside the timing report.
+
 ## Making your own page testable
 
 Expose `globalThis.__zorza` and flip `ready = true` once assets have loaded and a few steady frames have rendered:

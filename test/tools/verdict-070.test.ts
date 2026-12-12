@@ -505,3 +505,34 @@ test('the offline evaluator cannot combine an h3 and a historical M5 ship-set re
     assert.throws(() => judgeQueue({ reports: [current, historical] }), /different release hosts/);
   } finally { await rm(temp, { recursive: true, force: true }); }
 });
+
+test('allocation evidence is scoped to the workload, revision and complete positive control', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'zorza-verdict-alloc-'));
+  const report = join(temp, 'timing.json'), allocations = join(temp, 'allocations.json');
+  const id = '2d-webgpu-shapes-debug';
+  const base = { name: 'shape debug rebuild', profile: 'default', sampledBytes: 0, positiveControlBytes: 3000,
+    observerInclusiveBPerFrame: 0.6 };
+  const manifest = { scheme: 'node-inspector-070-v1', revision, runtime: 'v26.13.0', sampledFrames: 1000,
+    samplingInterval: 1, includesCollected: true, runs: [base] };
+  await writeFile(report, JSON.stringify(featureReport('shapes-debug', { pixi: 2, canvas2d: 2, retained060: 2 })));
+  const read = () => judgeQueue({ reports: [report], allocations }).rows.find(row => row.id === id)!;
+  try {
+    await writeFile(allocations, JSON.stringify(manifest));
+    const passed = read();
+    assert.equal(passed.verdict, 'pass');
+    assert.equal(passed.outside.length, 0);
+    assert.equal(passed.allocationEvidence?.runtime, 'v26.13.0');
+    assert.deepEqual(passed.conditions.at(-1)?.detail, [base]);
+    for (const replacement of [
+      { revision: 'b'.repeat(40) }, { runs: [{ ...base, name: 'shape flow rebuild' }] }, { runs: [] },
+    ]) {
+      await writeFile(allocations, JSON.stringify({ ...manifest, ...replacement }));
+      assert.equal(read().verdict, 'undecided');
+    }
+    await writeFile(allocations, JSON.stringify({ ...manifest, runs: [{ ...base, sampledBytes: 24 }] }));
+    assert.equal(read().verdict, 'hold');
+    assert.equal(read().timing, 'pass');
+    await writeFile(allocations, JSON.stringify({ ...manifest, runs: [{ ...base, positiveControlBytes: 0 }] }));
+    assert.throws(read, /Invalid.*sample/);
+  } finally { await rm(temp, { recursive: true, force: true }); }
+});

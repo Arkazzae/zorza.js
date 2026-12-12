@@ -1,3 +1,4 @@
+import { allocationRunsFor, readAllocationEvidence } from './allocation-evidence-070.ts';
 import { isolatedClockSample } from './isolated-clock.ts';
 // Judges the reports of a 0.7.0 qualification queue against the plan's performance gates, as amended on 12 December
 // 2026, and prints pass, hold or undecided for each row and each milestoned feature with the numbers that decide it.
@@ -134,6 +135,7 @@ export interface RowJudgement {
   kind: QualificationRow['kind'];
   group: Group;
   report?: { path: string; sha256: string };
+  allocationEvidence?: { path: string; sha256: string; runtime: string };
   queue: { status: 'completed' | 'blocked' | 'errored' | 'not recorded' | 'no progress'; verdict?: string; detail?: string };
   /** The verdict the report's timings and conditions give. */
   timing: Verdict | 'after the release';
@@ -680,7 +682,7 @@ function judgeFeatures(rows: readonly RowJudgement[]): FeatureJudgement[] {
     });
     const evidence = combine(parts);
     let result: Part = evidence;
-    const outside = spec.outside ?? [];
+    const outside = (spec.outside ?? []).filter(item => spec.rows.some(id => byId.get(id)?.outside.includes(item) !== false));
     if (result.verdict === 'pass' && outside.length) result = { verdict: 'undecided', reasons: outside.map(item => `awaits ${item}`) };
     for (const prerequisite of spec.dependsOn ?? []) {
       const before = done.get(prerequisite)!;
@@ -730,7 +732,13 @@ const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).dig
  * Judges a queue directory (its progress and `<row>.json` reports) and any standalone reports. Every queue row is
  * listed: the ship set in SHIP_SET order, then the volume rows, then the 3D rows marked after the release.
  */
-export function judgeQueue(options: { directory?: string; reports?: string[] }): { rows: RowJudgement[]; features: FeatureJudgement[] } {
+export function judgeQueue(options: { directory?: string; reports?: string[]; allocations?: string }): { rows: RowJudgement[]; features: FeatureJudgement[] } {
+  const allocationPath = options.allocations && resolve(options.allocations);
+  const bytes = allocationPath ? readFileSync(allocationPath) : undefined;
+  const allocationEvidence = bytes && readAllocationEvidence(JSON.parse(bytes.toString('utf8')));
+  const allocationSource = allocationPath && bytes && allocationEvidence
+    ? { path: allocationPath, sha256: sha256(bytes), runtime: allocationEvidence.runtime }
+    : undefined;
   const directory = options.directory && resolve(options.directory);
   const progressFile = directory && resolve(directory, 'progress.json');
   const progress: Progress | undefined = progressFile && existsSync(progressFile) ? JSON.parse(readFileSync(progressFile, 'utf8')) : undefined;
@@ -798,7 +806,26 @@ export function judgeQueue(options: { directory?: string; reports?: string[] }):
     const blockers = !progress || source?.path.startsWith(directory ?? '\0') === false ? []
       : !completed ? [`the queue did not record this row as evidence (${queue.status}${queue.detail ? `: ${queue.detail}` : ''})`]
         : recordedHash && recordedHash !== source!.sha256 ? ['the report changed after the queue recorded it'] : [];
-    if (!blockers.length) return { ...judged, group, queue, report: source };
+    if (!blockers.length) {
+      const rowJudgement: RowJudgement = { ...judged, group, queue, report: source };
+      if (!allocationEvidence || !rowJudgement.outside.includes(ZERO_ALLOCATIONS)) return rowJudgement;
+      const runs = allocationEvidence.revision === report.revision ? allocationRunsFor(row.id, allocationEvidence) : undefined;
+      if (!runs) {
+        if (rowJudgement.timing === 'pass') rowJudgement.reasons.push('attached allocation evidence is incomplete or from a different revision');
+        return rowJudgement;
+      }
+      const [feature] = Object.keys(rowJudgement.features) as FeatureId[];
+      const broken = runs.some(run => run.sampledBytes > 0);
+      rowJudgement.outside = rowJudgement.outside.filter(item => item !== ZERO_ALLOCATIONS);
+      rowJudgement.allocationEvidence = allocationSource;
+      const reason = broken ? 'steady-state CPU allocation sampled' : 'zero bytes sampled in the named warmed CPU workloads';
+      rowJudgement.conditions = [...rowJudgement.conditions, { feature, name: 'zero allocations', status: broken ? 'broken' : 'met',
+        source: cite('amendedRow', 'auditFeatures'), reason, detail: runs }];
+      const part = rowJudgement.features[feature]!;
+      if (broken) rowJudgement.features[feature] = combine([part, { verdict: 'hold', reasons: [reason] }]);
+      const verdict = rowVerdict(rowJudgement.features, rowJudgement.outside);
+      return { ...rowJudgement, ...verdict, timing: judged.timing };
+    }
     const features = Object.fromEntries(Object.entries(judged.features).map(([id, part]) =>
       [id, part.verdict === 'pass' ? { verdict: 'undecided' as const, reasons: blockers } : part]));
     return { ...judged, group, queue, report: source, features, ...rowVerdict(features, judged.outside) };
@@ -839,6 +866,7 @@ export function formatText(result: { rows: RowJudgement[]; features: FeatureJudg
       for (const item of row.comparators) lines.push(`      ${describeComparator(item)}`);
       for (const item of row.conditions) lines.push(`      ${item.name}: ${item.status}${item.status === 'met' ? '' : ` (${item.reason})`}`);
       for (const item of row.outside) lines.push(`      outside the queue: ${item}`);
+      if (row.allocationEvidence) lines.push(`      ${row.allocationEvidence.path} sha256 ${row.allocationEvidence.sha256.slice(0, 12)} (${row.allocationEvidence.runtime})`);
       if (row.report) lines.push(`      ${row.report.path} sha256 ${row.report.sha256.slice(0, 12)}`);
     }
     lines.push('');
@@ -878,10 +906,10 @@ export function verdictJson(result: { rows: RowJudgement[]; features: FeatureJud
 
 export async function runVerdictCli(): Promise<void> {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-    report: { type: 'string', multiple: true }, json: { type: 'string' }, markdown: { type: 'string' },
+    report: { type: 'string', multiple: true }, allocations: { type: 'string' }, json: { type: 'string' }, markdown: { type: 'string' },
   } });
   if (positionals.length > 1 || (!positionals.length && !values.report?.length)) {
-    throw new Error('Usage: node test/tools/verdict-070.ts [bench/.runs/<name>/qualification] [--report <file> ...] [--json <file>] [--markdown <file>]');
+    throw new Error('Usage: node test/tools/verdict-070.ts [bench/.runs/<name>/qualification] [--report <file> ...] [--allocations <file>] [--json <file>] [--markdown <file>]');
   }
   let directory = positionals[0];
   if (directory && !existsSync(directory)) {
@@ -889,8 +917,8 @@ export async function runVerdictCli(): Promise<void> {
     if (!/^[\w-]+$/.test(directory) || !existsSync(named)) throw new Error(`No queue directory ${directory}`);
     directory = named;
   }
-  const result = judgeQueue({ directory, reports: values.report });
-  const input = { directory: directory ?? null, reports: values.report ?? [] };
+  const result = judgeQueue({ directory, reports: values.report, allocations: values.allocations });
+  const input = { directory: directory ?? null, reports: values.report ?? [], allocations: values.allocations ?? null };
   process.stdout.write(formatText(result, directory ?? (values.report ?? []).join(', ')) + '\n');
   for (const [path, text] of [[values.json, verdictJson(result, input)], [values.markdown, formatMarkdown(result)]] as const) {
     if (!path) continue;
