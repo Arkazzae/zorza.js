@@ -11,7 +11,7 @@
 import { Convex } from './convex.ts';
 import { gjk, GjkResult } from './gjk.ts';
 import { heightfieldQuery, heightfieldTriangle } from './heightfield.ts';
-import { BF, BF_PX, BF_PY, BF_PZ, BF_SEP, BF_WSEP, buildFromFeatures, ManifoldBuilder, NP, NP_ID_BASE, reduceManifold, SEP, separationAlong } from './manifold.ts';
+import { BF, BF_PX, BF_PY, BF_PZ, BF_SEP, BF_WSEP, buildFromFeatures, ManifoldBuilder, MAX_RAW_POINTS, NP, NP_ID_BASE, reduceManifold, SEP, separationAlong } from './manifold.ts';
 import { meshQuery } from './mesh.ts';
 import { collideConvexPair } from './narrowphase.ts';
 import { SHAPE_HEIGHTFIELD, SHAPE_MESH, type Shape } from './shapes.ts';
@@ -150,9 +150,11 @@ function addToGroups(ctx: MeshCollideContext, m: ManifoldBuilder): void {
     b.n[0] = m.n[0]; b.n[1] = m.n[1]; b.n[2] = m.n[2];
   }
   const b = ctx.builders[g];
+  // Carry a spanning manifold into the next batch so later triangles can
+  // extend the support patch even after the raw buffer fills.
+  if (b.count + m.count > MAX_RAW_POINTS) reduceManifold(b);
   for (let i = 0; i < m.count; i++) {
     const k = b.next();
-    if (k < 0) break;
     b.pts[3 * k] = m.pts[3 * i]; b.pts[3 * k + 1] = m.pts[3 * i + 1]; b.pts[3 * k + 2] = m.pts[3 * i + 2];
     // Separation along the group normal from the point's own normal: equal when grouped; conservative otherwise.
     b.sep[k] = m.sep[i];
