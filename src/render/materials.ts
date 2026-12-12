@@ -135,6 +135,7 @@ export const FEATURE_CLEARCOAT_ALL = FEATURE_CLEARCOAT | FEATURE_CLEARCOAT_MAP |
  */
 export const FEATURE_IMPOSTOR = 1 << 21;
 export const FEATURE_VOLUME_FADE = 1 << 22;
+// Bit 23 is available. Widen the feature word before adding more than one flag.
 
 /** The impostor bit of a material's word. */
 export function impostorFeatures(m: MaterialDesc): number {

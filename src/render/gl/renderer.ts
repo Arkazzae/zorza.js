@@ -79,7 +79,7 @@ import { createGlEnvironmentStore, type GlEnvironmentStore } from './environment
 import type { GlBloom } from './bloom.ts';
 import type { GlDof } from './dof.ts';
 import { createGlLineSet, destroyGlLineRenderer, encodeGlLines } from './lines.ts';
-import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, POST_BINDING, type GlDepthProgram, type GlForwardProgram, type GlPrograms } from './programs.ts';
+import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, GL_VOLUME_FADE, GL_VOLUME_GLASS, GL_VOLUME_MASK, POST_BINDING, type GlDepthProgram, type GlForwardProgram, type GlPrograms } from './programs.ts';
 import type { GlRenderScene, GlSceneHost } from './scene.ts';
 import { bindVao, pointVao } from './vertex.ts';
 import type { GlPreparedEdit } from './edit-gl.ts';
@@ -609,7 +609,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           if (v.program !== program) {
             program = v.program;
             gl.useProgram(program.program);
-            if ((scene.forwardMode & 2) !== 0 && v.exactGlass) {
+            if ((scene.forwardMode & GL_VOLUME_FADE) !== 0 && v.exactGlass) {
               gl.activeTexture(gl.TEXTURE0 + UNIT_OPAQUE_COLOR);
               gl.bindTexture(gl.TEXTURE_2D, targets.opaque!.handle);
               gl.bindSampler(UNIT_OPAQUE_COLOR, opaqueSampler);
@@ -997,8 +997,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const capture = req.force || req.depth || req.show || wantsDepth || (glassInView && !req.skipBlended);
       // Volumes split the pass only for what would draw over them (forward-pass.ts prepareSplit overVolume); else they
       // composite onto the resolved colour after it.
-      const overVolume = (scene.forwardMode & 3) !== 0 || dyn.glassStart < dyn.list.count || fx !== null || scene.lines !== null;
-      const split = knobs.opaqueColor === 'exact' && (capture || (drawVolumes && overVolume) || (scene.forwardMode & 2) !== 0);
+      const overVolume = (scene.forwardMode & GL_VOLUME_MASK) !== 0 || dyn.glassStart < dyn.list.count || fx !== null || scene.lines !== null;
+      const split = knobs.opaqueColor === 'exact' && (capture || (drawVolumes && overVolume) || (scene.forwardMode & GL_VOLUME_FADE) !== 0);
       const opaque = split && capture ? fitOpaque() : null, shown = req.show ? opaque : null;
 
       // The main pass: every dynamic draw, opaque then blended (the list's order), into the render size's sub-rectangle.
@@ -1076,7 +1076,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (!skip && scene.roughGlass !== null && programs.glassMip !== null && roughGlassVisible(dyn, scene.roughGlass)) {
           drawGlassMips(opaque!, rw, rh);
         }
-        if (drawVolumes || ((scene.forwardMode & 2) !== 0 || (glassInView && (scene.forwardMode & 1) !== 0))) {
+        if (drawVolumes || ((scene.forwardMode & GL_VOLUME_FADE) !== 0 || (glassInView && (scene.forwardMode & GL_VOLUME_GLASS) !== 0))) {
           volumes!.draw(targets, rw, rh, drawFbo!, emptyVao!, opaqueDepth?.handle ?? null, scene.ambientCube.lit, volumeHistoryFrames,
             view !== null ? frameMem : null);
         }
@@ -1301,7 +1301,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           if (options.volumes?.length) {
             const { createGlVolumePass } = await import('./volume-pass.ts');
             checkOpen(mem, 'createScene');
-            scene.volumes = createGlVolumePass(record, sceneMem, knobs, floatColor, frame, scene, options.volumes, scene.forwardMode & 3);
+            scene.volumes = createGlVolumePass(record, sceneMem, knobs, floatColor, frame, scene, options.volumes, scene.forwardMode & GL_VOLUME_MASK);
             programs.linked += scene.volumes.programCount;
           }
           // The temporal antialiasing movers' programs the scene's instances need (gl/taa.ts), linked with it.

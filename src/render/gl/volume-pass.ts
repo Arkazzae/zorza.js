@@ -14,7 +14,7 @@ import { createGlVolumeDensity, type GlVolumeDensity } from './volume-density.ts
 import { FEATURE_GLASS, FEATURE_VOLUME_FADE, materialFeatures } from '../materials.ts';
 import type { ResolvedMaterial } from '../content-defaults.ts';
 import type { SceneOptions } from '../renderer.ts';
-import { FRAME_BINDING, optionsOf } from './programs.ts';
+import { FRAME_BINDING, GL_VOLUME_FADE, GL_VOLUME_GLASS, optionsOf } from './programs.ts';
 import type { GlSceneHost } from './scene.ts';
 
 export interface GlVolumes {
@@ -62,10 +62,10 @@ export function glVolumeMode(
   const words = materials.map(m => materialFeatures(m));
   let mode = 0;
   if (opts.volumes!.some(v => v.glass) && words.some(word => (word & FEATURE_GLASS) !== 0)
-    && words.every(word => (word & FEATURE_GLASS) === 0 || forwardFragmentSamplers(optionsOf(word, 0, 0, custom, 1)) <= limit)) mode |= 1;
+    && words.every(word => (word & FEATURE_GLASS) === 0 || forwardFragmentSamplers(optionsOf(word, 0, 0, custom, GL_VOLUME_GLASS)) <= limit)) mode |= GL_VOLUME_GLASS;
   if ((words.some(word => (word & FEATURE_VOLUME_FADE) !== 0) || opts.particles?.some(k => k.volumeFade))
     && words.every((word, i) => (word & FEATURE_VOLUME_FADE) === 0
-      || forwardFragmentSamplers(optionsOf(word, 0, 0, custom, 2)) + (host.programs.hooks.list[hookOf[i]]?.textures.length ?? 0) <= limit)) mode |= 2;
+      || forwardFragmentSamplers(optionsOf(word, 0, 0, custom, GL_VOLUME_FADE)) + (host.programs.hooks.list[hookOf[i]]?.textures.length ?? 0) <= limit)) mode |= GL_VOLUME_FADE;
   return mode;
 }
 
@@ -226,7 +226,7 @@ export function createGlVolumePass(
   }
 
   return {
-    fields, caps: { hdr, receiveShadows: shadowMaps, glass: (coverageMode & 1) !== 0, fade: (coverageMode & 2) !== 0, beforeBlended: knobs.opaqueColor === 'exact' },
+    fields, caps: { hdr, receiveShadows: shadowMaps, glass: (coverageMode & GL_VOLUME_GLASS) !== 0, fade: (coverageMode & GL_VOLUME_FADE) !== 0, beforeBlended: knobs.opaqueColor === 'exact' },
     programCount: programs.size + 1 + Number(temporalComposite !== null) + Number(coverageProgram !== null),
     coverage: coverageEnabled ? coverageViews : null,
     uploadBytes: descriptors.reduce((total, desc, i) => total + (desc.density === undefined ? 0 : fields[i].density.write(desc.density))
