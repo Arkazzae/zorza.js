@@ -105,3 +105,113 @@ test('2D scene update and batch preparation reuse their frame storage', t => {
   t.diagnostic(`heap growth ${bytesPerFrame.toFixed(3)} B/frame before GC`);
   assert.ok(bytesPerFrame < 8, `steady-state heap grew ${bytesPerFrame.toFixed(3)} B/frame`);
 });
+
+function orderHarness(spriteCapacity = 10, lineCapacity = 4) {
+  const record = (): TextureRecord => ({ width: 4, height: 4, users: 0 });
+  const a = { width: 4, height: 4 };
+  const scene = new DrawScene(createMemory(), null, { r: 0, g: 0, b: 0, a: 1 }, spriteCapacity, lineCapacity,
+    new Map([[a, record()]]), record(), () => {});
+  // The reference keeps what a painter order is defined by: layer, then creation order of live, visible items.
+  const items: { handle: number; id: number; layer: number; shown: boolean; line: boolean }[] = [];
+  let next = 0, flip = 0;
+  const lines = (): number => items.filter(item => item.line).length;
+  const add = (line: boolean, layer: number): void => {
+    const id = next++;
+    const handle = line
+      ? scene.addLine({ x0: id, y0: 1, x1: id + 2, y1: 1, layer })
+      : scene.addSprite({ texture: a, x: id, y: 1, layer });
+    items.push({ handle, id, layer, shown: true, line });
+  };
+  const compare = (): void => {
+    // Alternating bounds make every call rebuild the upload buffer.
+    scene.prepare(-10, -10, 100_000 + (flip ^= 1), 100);
+    const expected = items.filter(item => item.shown)
+      .sort((p, q) => p.layer - q.layer || p.id - q.id).map(item => item.id);
+    assert.equal(scene.visible, expected.length);
+    assert.deepEqual(Array.from({ length: expected.length }, (_, i) => scene.upload[i * QUAD_FLOATS]), expected);
+  };
+  return {
+    scene, items, compare,
+    full: (line: boolean): boolean => line ? lines() >= lineCapacity : items.length - lines() >= spriteCapacity,
+    add,
+    remove(index: number): void {
+      scene.remove(items[index].handle);
+      items.splice(index, 1);
+    },
+    setLayer(index: number, layer: number): void {
+      scene.setLayer(items[index].handle, layer);
+      items[index].layer = layer;
+    },
+    setVisible(index: number, shown: boolean): void {
+      scene.setVisible(items[index].handle, shown);
+      items[index].shown = shown;
+    },
+  };
+}
+
+test('2D scene painter order matches layer then creation order through removals, layer changes and slot reuse', () => {
+  const layers = [-2, -1, 0, 1, 2];
+  for (let seed = 1; seed <= 200; seed++) {
+    const h = orderHarness();
+    let state = seed * 2654435761 >>> 0;
+    const random = (n: number): number => {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(state ^ (state >>> 15), state | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return (((t ^ (t >>> 14)) >>> 0) / 4294967296 * n) | 0;
+    };
+    for (let batch = 0; batch < 80; batch++) {
+      for (let step = 1 + random(6); step > 0; step--) {
+        const kind = random(10), count = h.items.length, line = random(4) === 0;
+        if (kind < 3 && !h.full(line)) h.add(line, layers[random(layers.length)]);
+        else if (count === 0) continue;
+        else if (kind < 5) h.remove(random(count));
+        else if (kind < 8) h.setLayer(random(count), layers[random(layers.length)]);
+        else h.setVisible(random(count), random(2) === 0);
+      }
+      h.compare();
+    }
+    for (let i = h.items.length; i-- > 0;) h.remove(i);
+    h.compare();
+    h.add(false, 0);
+    h.add(true, -1);
+    h.compare();
+  }
+});
+
+test('2D scene painter order after hiding then moving, same-layer changes, edge removals and refilling', () => {
+  const h = orderHarness();
+  for (const layer of [0, 0, 0, 1, 1, 1, -1, -1, -1]) h.add(false, layer);
+  h.add(true, 0);
+  h.compare();
+
+  h.setVisible(1, false);
+  h.setLayer(1, 1);
+  h.compare();
+  h.setVisible(1, true);
+  h.compare();
+  h.setLayer(4, 1);
+  h.setLayer(4, 1);
+  h.compare();
+  h.setLayer(7, -1);
+  h.setLayer(0, 0);
+  h.compare();
+
+  // The first, the last and a middle item of a layer, in two layers.
+  const ofLayer = (layer: number): number[] => h.items.flatMap((item, i) => item.layer === layer ? [i] : []);
+  for (const pick of [(l: number[]) => l[0], (l: number[]) => l[l.length - 1], (l: number[]) => l[l.length >> 1]]) {
+    h.remove(pick(ofLayer(-1)));
+    h.compare();
+  }
+  for (const pick of [(l: number[]) => l[0], (l: number[]) => l[l.length - 1], (l: number[]) => l[l.length >> 1]]) {
+    h.remove(pick(ofLayer(1)));
+    h.compare();
+  }
+
+  for (let i = h.items.length; i-- > 0;) h.remove(i);
+  h.compare();
+  assert.equal(h.scene.visible, 0);
+  for (const layer of [1, -1, 0, -1, 1, 0]) h.add(false, layer);
+  h.add(true, 0);
+  h.compare();
+});
