@@ -30,6 +30,6 @@ node tools/gpu-pass.ts --out .shots/gpu-070
 
 ## Installed lighting and Firefox
 
-The package built at `38e18926` had SHA-256 `1c411951640a9abc55809dbb5ce0fc807138174126bd70d5bdcb8ac1bdc784ef`. The [installed diffuse GI room](../gi/README.md#installed-candidate) in Chrome passed all 13 checks on each backend, with no GPU errors or late compiles. The two independent reference tests passed in Node. This measures correctness. GI remains experimental.
+The package built at `38e18926` had SHA-256 `1c411951640a9abc55809dbb5ce0fc807138174126bd70d5bdcb8ac1bdc784ef`. All twelve installed example runs passed again with zero GPU errors and no exceptions. The [installed diffuse GI room](../gi/README.md#installed-candidate) in Chrome passed all 13 checks on each backend, with no GPU errors or late compiles. The two independent reference tests passed in Node. This measures correctness. GI remains experimental.
 
 Firefox 161.0.1 ran the same source revision on h3. All eight launches passed without skips. The WebGPU runs covered the base 2D checks, shapes, data textures, hooks, safe-area framing, volumes and the GI receiver. WebGL 2 ran the base 2D checks.

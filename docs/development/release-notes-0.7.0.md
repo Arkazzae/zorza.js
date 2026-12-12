@@ -6,6 +6,8 @@
 
 A simulation can keep a grid of numbers on the GPU and send just the cells that changed. The [two worlds example](../../examples/2d-worlds/README.md) shows how the same data drives a material view, a temperature view and a flow overlay. It also shows how to draw a minimap and capture a larger image.
 
+[Watch Eclipse without lightning flashes](https://zorza-eclipse.vercel.app/?lightning=0) for a real-time 3D flight through a canyon and clouds. The [standard version](https://zorza-eclipse.vercel.app/) includes lightning flashes.
+
 ### Rendering a 2D world
 
 - **Grid data.** Choose `r8`, `rg8`, `r16uint` or `r32float` for scalar and indexed textures. Use a colour map or a portable sprite hook to draw them. The default texture format remains sRGB `rgba8`. A [chunked surface](../reference/api/2d.md#chunked-surfaces) can cross texture pages and upload only dirty tiles.
