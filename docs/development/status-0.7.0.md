@@ -1,6 +1,12 @@
 # 0.7.0 release status
 
-Updated 12 December 2026. [PR #38](https://github.com/Arkazzae/zorza.js/pull/38) targets `main` at the 0.6.0 tag. The [public history](https://github.com/Arkazzae/zorza.js/commits/codex/release-0.7.0/) keeps 345 changes from `dev` as separate commits. Seven commits affected only the external game pilot and disappeared when its files were removed. The remaining release work follows in individual commits. Commit IDs here and in the plan and audit refer to the public history. Preflight reports retain the exact checkout IDs recorded during collection. The package version is `0.7.0`. The 41 deciding rows use frozen inputs from `5bcba056` on Linux h3. [Release plan](plan-0.7.0.md) · [Amended gate rules](plan-0.7.0.md#rules-as-amended-on-12-december-2026)
+Updated 12 December 2026. [PR #38](https://github.com/Arkazzae/zorza.js/pull/38) targets `main` at the 0.6.0 tag. The [public history](https://github.com/Arkazzae/zorza.js/commits/codex/release-0.7.0/) keeps 345 changes from `dev` as separate commits. Seven commits affected only the external game pilot and disappeared when its files were removed. The remaining release work follows in individual commits. Commit IDs here and in the plan and audit refer to the public history. Preflight reports retain the exact checkout IDs recorded during collection. The package version is `0.7.0`. The performance review uses frozen inputs from `5bcba056` on Linux h3. [Release plan](plan-0.7.0.md) · [Amended gate rules](plan-0.7.0.md#rules-as-amended-on-12-december-2026)
+
+## Limited performance review
+
+The owner set a 500-launch limit during the h3 run. We stopped the queue with 819 measurements in 18 complete rows and a nineteenth row in progress. The [first 11 rows](../../bench/results/070-qualification.md#first-11-rows) contain 495 measurements. Only WebGPU cameras passed. Noise in the controls left ten comparisons undecided. The [supplement](../../bench/results/070-qualification.md#supplement) records seven more rows outside the review.
+
+The 41-row schedule remains incomplete. The [release notes](release-notes-0.7.0.md#performance-qualification) describe the limits on performance claims. The owner decides whether to release with this coverage.
 
 ## Checks since the audit
 

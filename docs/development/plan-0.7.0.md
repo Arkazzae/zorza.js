@@ -133,7 +133,7 @@ A row passes in one of two ways, and its last column says which. A win uses the 
 
 ### Rules as amended on 12 December 2026
 
-These amended rules take precedence. **Run the release timings on h3.** On 12 December the owner moved the 41 deciding rows to the Linux host with a Ryzen 9 9900X and a Radeon AI PRO R9700. Record the CPU, GPU, driver, browser and launch configuration. Use hardware acceleration for both backends and verify access to host load telemetry. A container must expose the same GPU and host-level measurements. Keep all pairs and controls on one configuration. Earlier Mac and Linux measurements remain diagnostic.
+**The 500-launch limit takes precedence over the full schedule.** Collection stopped after the owner reduced the budget. The [limited review](../../bench/results/070-qualification.md) uses the first 11 complete rows in order. Further rows are supplementary. The following rules describe the original schedule and still govern how we score individual comparisons. On 12 December the owner moved the 41 deciding rows to the Linux host with a Ryzen 9 9900X and a Radeon AI PRO R9700. Record the CPU, GPU, driver, browser and launch configuration. Use hardware acceleration for both backends and verify access to host load telemetry. A container must expose the same GPU and host-level measurements. Keep all pairs and controls on one configuration. Earlier Mac and Linux measurements remain diagnostic.
 
 - **Three outcomes for each comparator.**
   - **Win:** nine clean pairs, a win in at least eight, and a median beyond the validated A/A margin, as before. Only a win lets the release notes say faster.
@@ -142,8 +142,8 @@ These amended rules take precedence. **Run the release timings on h3.** On 12 De
 - **A row passes when each of its comparators is a win or a tie.** Its other conditions still hold it when broken: target bytes, zero allocations, no late compile, and the first-frame and surrounding-frame guards. Missing pairs or an unvalidated margin leave a row undecided.
 - **A held feature stays in the package.** Its API pages say it is not qualified in 0.7.0, and it may change in a later minor release. A held 2D feature loads only for a page that declares it, so it costs other games nothing. Features built on a held one are held with it, as before.
 - **The quiet-machine limit is 1.0 foreign CPU core**, up from 0.5, which an idle desktop session alone exceeded. The A/A pairs judge the noise. The idle-GPU limit stays 10%.
-- **The ship set decides 0.7.0:** the 2D feature rows, the paired stock 2D rows, safe-area framing and the stepper. Milestone 1's 3D comparison against three.js, Babylon.js and PlayCanvas runs after the release and gates nothing in it, so the notes quote no new 3D comparison.
-- **Volumetric media and their four extensions are held, and diffuse GI ships as experimental.** The base volume rows are still measured once for the record.
+- **The full 0.7.0 comparison set:** the 2D feature rows, the paired stock 2D rows, safe-area framing and the stepper. Milestone 1's 3D comparison against three.js, Babylon.js and PlayCanvas runs after the release and gates nothing in it, so the notes quote no new 3D comparison.
+- **Volumetric media and their four extensions are held, and diffuse GI ships as experimental.** The extra volume measurements were cancelled under the limit.
 - **No new scope before the tag.**
 
 The volume gate needs a different workload before it is run again. A thin cloud deck is the case where a slice stack is cheapest, and three.js's godrays pass can't draw the bounded-density scene. A later plan should measure what volumes exist for, a camera inside the medium and lit or shadowed media, at matched error.

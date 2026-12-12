@@ -1,6 +1,6 @@
 # Zorza.js 0.7.0
 
-**Draft for review.** Performance qualification is open. Check the [release status](status-0.7.0.md) before relying on a speed comparison.
+See [Upgrading](#upgrading) for migration steps and [Performance qualification](#performance-qualification) for the limits of the hardware comparisons.
 
 ## What changed since 0.6.0
 
@@ -36,6 +36,12 @@ Install the 0.7.0 version explicitly after publication. A dependency range start
 | An existing simulation clock | `Stepper` owns the accumulated time. Its `rate` is in steps per second. For a physics `timestep` in seconds use `rate = 1 / timestep`. Pass elapsed seconds to `advance` and call the fixed-step physics method in the callback. |
 | Physics snapshots and replays | Collision results can change. Record new reference runs before comparing hashes across versions. |
 | Error handling | Catch `EngineError` or `PackError` as appropriate. Production messages link to a versioned [error table](../reference/errors.md). A source file move preserves the code for an unchanged message. The table retains earlier anchors. |
+
+## Performance qualification
+
+The [limited review](../../bench/results/070-qualification.md#first-11-rows) covers 11 of 41 planned comparisons on Linux. WebGPU cameras passed. Variability in the control runs prevented a verdict for the other ten comparisons. The [seven supplementary results](../../bench/results/070-qualification.md#supplement) fall outside the review. The evidence does not establish a general speed advantage for the new APIs or timing parity with 0.6.0 for existing 2D scenes.
+
+The separate [hardware checks](../../bench/results/070-gpu-preflight.md#full-hardware-rerun) passed all 114 cases. All 102 [reference images](../../bench/results/070-quality-preflight.md) matched the 0.6.0 renderer byte for byte.
 
 ## Features still under evaluation
 

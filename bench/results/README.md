@@ -1,12 +1,14 @@
 # Published benchmark results
 
-## 0.7.0 in progress
+## 0.7.0
+
+The [performance review](070-qualification.md) covers the first 11 complete rows on h3 and lists seven more in a separate supplement. The full qualification schedule stopped early.
 
 ### Baselines and browsers
 
 | Workload | Result |
 | --- | --- |
-| [0.6.0 renderer baselines](070-baseline.md) | Stock 2D and physics2d captures. The deciding 0.7.0 timings use Linux h3. |
+| [0.6.0 renderer baselines](070-baseline.md) | Stock 2D and physics2d captures. The 0.7.0 timings use Linux h3. |
 | [Linux baseline and browser checks](070-linux.md) | Strict 50-launch 3D baseline on R9700, dual-backend candidate fixtures and Firefox WebGL 2 smoke coverage. |
 | [R9700 hardware checks](070-gpu-preflight.md) | Comparison with the 0.6.0 tag, corrected image fixtures and installed-package checks on h3. |
 | [Reference images](070-quality-preflight.md) | All 51 Zorza images per backend matched 0.6.0. The comparison with three.js and Babylon.js records the remaining differences. |

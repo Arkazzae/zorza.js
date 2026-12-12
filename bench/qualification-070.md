@@ -1,5 +1,7 @@
 # 0.7.0 qualification queue
 
+**The 0.7.0 run has stopped.** The owner limited the run to 500 launches during collection. See the [partial results](results/070-qualification.md) for what had already run. The commands below document the full 41-row procedure, which would take 2,268 launches before retries. The runner's `--limit` counts rows, so it cannot enforce a browser launch budget.
+
 Prepare a clean checkout of the candidate and a separate clean checkout of `v0.6.0`. Install the pinned [vendors](README.md). Run the ship set natively on h3, a Linux x64 host with a Ryzen 9 9900X and two Radeon AI PRO R9700 cards. A container can hide other processes from the timing checks. Use windowed Chrome on Xvfb with Mesa Vulkan and select one R9700 by PCI address. For example, on h3:
 
 ```sh
