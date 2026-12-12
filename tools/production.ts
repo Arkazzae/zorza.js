@@ -17,9 +17,9 @@ export { commentIndex };
  * The production form of one module of src/ or shaders/. `file` is its repository path (`.ts`, or `.js` for a
  * type-stripped build of it); `index` is commentIndex of its tree, for the comments shader edits anchor on.
  */
-export function productionModule(code: string, file: string, index: CommentIndex): string {
+export function productionModule(code: string, file: string, index: CommentIndex, version?: string): string {
   let out = transformErrors(code, file).code;
-  if (file === 'src/core/assert.ts' || file === 'src/core/assert.js') out = transformAssert(out);
+  if (file === 'src/core/assert.ts' || file === 'src/core/assert.js') out = transformAssert(out, version);
   if (file.startsWith('shaders/')) out = stripShaderComments(out, file, index);
   return out;
 }

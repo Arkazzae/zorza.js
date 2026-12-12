@@ -296,7 +296,7 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
       // comments (tools/production.ts).
       const text = await readFile(join(root, source), 'utf8');
       const library = source.startsWith('src/') || source.startsWith('shaders/');
-      const js = rewriteSpecifiers(stripFile(library ? productionModule(text, source, index) : text, source));
+      const js = rewriteSpecifiers(stripFile(library ? productionModule(text, source, index, repo.version) : text, source));
       const target = join(outDir, jsPathOf(source));
       await mkdir(dirname(target), { recursive: true });
       await writeFile(target, js, { mode: isBin ? 0o755 : 0o644 });

@@ -35,10 +35,10 @@ test('a message written in place becomes its code and its values, in order; the 
     ['seven: {0}{1}', ['a', 'b']],
     ['a long message about material {0}\nthat spans two lines', ['i']],
   ]);
-  assert.ok(sites.every((s) => /^ZE[0-9A-Z]{5}$/.test(s.code) && s.code === errorCode('src/x.ts', s.template)));
+  assert.ok(sites.every((s) => /^ZE[0-9A-Z]{5}$/.test(s.code) && s.code === errorCode(s.template)));
   const { code } = transformErrors(SOURCE, 'src/x.ts');
-  const c = (t: string): string => errorCode('src/x.ts', t);
-  assert.ok(code.includes(`fail(\`${c('material {0} ({1}): needs a base colour')} \${i} \${m.name}\``));
+  const c = (t: string): string => errorCode(t);
+  assert.ok(code.includes(`fail(\`${c('material {0} ({1}): needs a base colour')} \${i}|\${m.name}\``));
   assert.ok(code.includes(`fail(\`${c('too many materials')}\``));
   assert.ok(code.includes(`assert(i !== 5, \`${c('material {0} is five')} \${i}\``));
   assert.ok(code.includes(`new EngineError(\`${c('{0}: is six')} \${m.name}\``));
@@ -67,17 +67,29 @@ test('a parenthesized `+` on the right is one value: the message prints the sum,
   const [{ site }] = errorSites(src, 'src/h.ts');
   assert.deepEqual([site.template, site.values], ['index {0} of {1}', ['(i + 1)', 'i']]);
   const message = transformErrors(src, 'src/h.ts').code.match(/fail\((`[^`]*`)/)![1];
-  assert.equal(new Function('i', `return ${message};`)(3), `${site.code} 4 3`);
+  assert.equal(new Function('i', `return ${message};`)(3), `${site.code} 4|3`);
 });
 
 test('a transformed module is transformed again to itself; EngineError links a coded message to the table', () => {
   const once = transformErrors(SOURCE, 'src/x.ts').code;
   assert.equal(transformErrors(once, 'src/x.ts').code, once);
   const assertTs = "export class EngineError extends Error {\n  constructor(message: string) {\n    super(message);\n    this.name = 'EngineError';\n  }\n}\n";
-  const linked = transformAssert(assertTs);
-  assert.match(linked, /super\(\/\^ZE\[0-9A-Z\]\{5\}\( \|\$\)\/\.test\(message\) \? `\$\{message\} \(https:\/\/github\.com\/.+\/errors\.md#\$\{message\.slice\(0, 7\)\.toLowerCase\(\)\}\)` : message\);/);
+  const linked = transformAssert(assertTs, '0.7.0');
+  assert.ok(linked.includes('/blob/v0.7.0/docs/reference/errors.md'));
+  assert.ok(transformAssert(assertTs, '0.8.0-dev').includes('/blob/main/docs/reference/errors.md'));
+  assert.ok(linked.includes('${message} https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/reference/errors.md#${message.slice(0, 7).toLowerCase()}'));
   assert.throws(() => transformAssert('class EngineError { constructor(m) { super(m); } }'), /no longer reads/);
-  assert.equal(productionModule(assertTs, 'src/core/assert.ts', { anchors: [], outside: [] }), linked);
+  assert.equal(productionModule(assertTs, 'src/core/assert.ts', { anchors: [], outside: [] }, '0.7.0'), linked);
+});
+
+test('moving an error keeps its code and earlier release codes remain resolvable', () => {
+  const prior = '2D camera: expected a finite center and positive zoom';
+  const text = `fail('${prior}')`;
+  const [{ site: original }] = errorSites(text, 'src/2d/camera.ts');
+  const [{ site: moved }] = errorSites(text, 'src/2d/moved/camera.ts');
+  assert.equal(original.code, 'ZEBUN5A');
+  assert.equal(moved.code, original.code);
+  assert.equal(errorSites("fail('new message')", 'src/a.ts')[0].site.code, errorSites("fail('new message')", 'src/b.ts')[0].site.code);
 });
 
 test('every message of the sources has a code no other text shares, and the table documents them all', () => {

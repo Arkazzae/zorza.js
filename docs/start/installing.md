@@ -57,6 +57,10 @@ The npm package passes strict mode, `noUncheckedIndexedAccess`, `exactOptionalPr
 
 Vite and other bundlers work with their default settings. For a game hosted in a portal's sandboxed iframe, build with a relative base (Vite `base: './'`). See [Restrictive embeds](../guides/restrictive-embeds.md). On the release Mac, the installed-package check with Vite 8.4.0 measured what a page importing `createEngine` downloads at start: 116.1 kB with brotli on WebGPU and 97.7 kB on WebGL 2 (a page loads only its own backend, and features such as hooks, scene edits and picking load on first use). All of `createEngine`'s files together, every optional feature included, are 341.5 kB with gzip; `createEngine2D` is 58.9 kB, and `createOrbit`, `EngineError` and `vec3` 0.9 kB. Each entry also imports in plain Node. Pure modules such as `zorzajs/physics`, `zorzajs/physics2d`, `zorzajs/core`, `zorzajs/geometry` and `zorzajs/asset` run directly on servers and in tests.
 
+## Error messages
+
+Installed packages report a short error code, any values and a link to the matching version's message. Look up a code in the [error reference](../reference/errors.md).
+
 ## Packing glTF assets
 
 The npm package includes the `zorzajs` command. Run it in the project where you installed the engine so the packer and reader match.

@@ -273,7 +273,7 @@ describe('the published build of the entries', () => {
   });
 
   test('the library throws coded EngineErrors with their values and a link; no long message text ships; every code resolves', async () => {
-    const manifest = JSON.parse(await readFile(join(result.outDir, 'package.json'), 'utf8')) as { exports: Record<string, { default: string } | string> };
+    const manifest = JSON.parse(await readFile(join(result.outDir, 'package.json'), 'utf8')) as { version: string; exports: Record<string, { default: string } | string> };
     const load = async (subpath: string): Promise<Record<string, unknown>> => {
       const target = manifest.exports[subpath] as { default: string };
       return await import(pathToFileURL(join(result.outDir, target.default)).href) as Record<string, unknown>;
@@ -287,13 +287,14 @@ describe('the published build of the entries', () => {
     const e = caught(() => geometry.sphere(Number.NaN));
     assert.ok(e instanceof main.EngineError, 'an EngineError of the package');
     assert.equal(e.name, 'EngineError');
-    const m = /^(ZE[0-9A-Z]{5}) sphere radius NaN \(https:\/\/github\.com\/[^ ]+\/errors\.md#(ze[0-9a-z]{5})\)$/.exec(e.message);
+    const m = /^(ZE[0-9A-Z]{5}) sphere\|radius\|NaN https:\/\/github\.com\/[^ ]+\/errors\.md#(ze[0-9a-z]{5})$/.exec(e.message);
     assert.ok(m, e.message);
+    assert.ok(e.message.includes(`/blob/v${manifest.version}/`));
     assert.equal(m![2], m![1].toLowerCase());
     assert.match(table.get(m![1])![0].template, /^\{0\}: \{1\} is \{2\}, not a finite number$/);
     // A message without values: the code and the link alone.
     const e2 = caught(() => geometry.createModel().add(geometry.box(1, 1, 1)).build(''));
-    assert.match(e2.message, /^ZE[0-9A-Z]{5} \(https:\/\/github\.com\/[^ ]+\/errors\.md#ze[0-9a-z]{5}\)$/);
+    assert.match(e2.message, /^ZE[0-9A-Z]{5} https:\/\/github\.com\/[^ ]+\/errors\.md#ze[0-9a-z]{5}$/);
     assert.equal(table.get(e2.message.slice(0, 7))![0].template, 'model.build: the mesh needs a name (a non-empty string)');
     // Every code in the package's JavaScript is in the table, and none of the table's longer texts ships.
     const codes = new Set<string>();

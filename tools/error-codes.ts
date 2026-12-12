@@ -1,10 +1,7 @@
-// Error codes of the production build. The sources keep their full messages (fail, assert, new EngineError in
-// src/core/assert.ts), and so do the dev build (tools/build.ts) and the tests. The shipped package
-// (tools/build-package.ts) and the benchmarks' production bundles (tools/production.ts) replace each message written in place (a string, a
-// template, or a `+` of them) by a short code and the message's interpolated values, `ZE3K9QF 3 leaf`, and EngineError
-// adds a link to docs/reference/errors.md, which lists every code with its full text (`node tools/error-codes.ts
-// --docs`). A code is stable: a hash of the message's text with its placeholders and of its file, so moving the line
-// keeps it and editing the text gives a new one.
+// Production messages keep a code and their interpolated values. The code identifies the template independent of
+// the module that contains it. error-code-history.json pins codes from v0.6.0 and the pre-change 0.7.0 candidate (f9806999), in
+// that order. Additional codes for the same text remain as documentation anchors.
+// The dev build and tests retain the full original messages.
 //
 // The transform keeps the line count of every file, and the column of every character where the shorter message fits
 // on its first line (most sites): the rest of the span is padded with spaces outside the string. A site whose
@@ -23,7 +20,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Where a code's full text is documented (the repository's reference page). */
 export const ERRORS_DOC = 'docs/reference/errors.md';
-export const ERRORS_URL = 'https://github.com/Arkazzae/zorza.js/blob/main/docs/reference/errors.md';
+const REPO_URL = 'https://github.com/Arkazzae/zorza.js';
+export const ERRORS_VERSION = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string }).version;
+const history = new Map(Object.entries(JSON.parse(readFileSync(new URL('./error-code-history.json', import.meta.url), 'utf8')) as Record<string, string[]>));
+const reserved = new Set([...history.values()].flat());
 
 /** A code: `ZE` and five base-36 characters. */
 export const CODE_PATTERN = /\bZE[0-9A-Z]{5}\b/g;
@@ -40,11 +40,17 @@ export interface ErrorSite {
   readonly line: number;
 }
 
-/** The code of a message `template` written in `file`. */
-export function errorCode(file: string, template: string): string {
-  const h = createHash('sha256').update(`${file}\n${template}`).digest();
-  const n = h.readUInt32BE(0) % 36 ** 5;
-  return `ZE${n.toString(36).toUpperCase().padStart(5, '0')}`;
+/** Stable code for a template. Never reuse an earlier code for different text. */
+export function errorCode(template: string): string {
+  const pinned = history.get(template);
+  if (pinned !== undefined) return pinned[0];
+  const h = createHash('sha256').update(template).digest();
+  let n = h.readUInt32BE(0) % 36 ** 5;
+  for (;;) {
+    const code = `ZE${n.toString(36).toUpperCase().padStart(5, '0')}`;
+    if (!reserved.has(code)) return code;
+    n = (n + 1) % 36 ** 5;
+  }
 }
 
 /** The message argument of an error call, or null: fail(m), assert(c, m), new EngineError(m). */
@@ -98,7 +104,7 @@ export function errorSites(code: string, file: string): { site: ErrorSite; node:
       if (p !== null && !/^ZE[0-9A-Z]{5}\b/.test(p.text)) {
         out.push({
           node: m,
-          site: { code: errorCode(file, p.text), template: p.text, values: p.values, file, line: sf.getLineAndCharacterOfPosition(m.getStart(sf)).line + 1 },
+          site: { code: errorCode(p.text), template: p.text, values: p.values, file, line: sf.getLineAndCharacterOfPosition(m.getStart(sf)).line + 1 },
         });
       }
     }
@@ -110,7 +116,7 @@ export function errorSites(code: string, file: string): { site: ErrorSite; node:
 
 /** The short message of a site: its code and its values, as a template literal. */
 function shortMessage(site: ErrorSite): string {
-  return `\`${site.code}${site.values.map((v) => ` \${${v}}`).join('')}\``;
+  return `\`${site.code}${site.values.map((v, i) => `${i === 0 ? ' ' : '|'}\${${v}}`).join('')}\``;
 }
 
 /**
@@ -144,10 +150,12 @@ export function transformErrors(code: string, file: string): { code: string; sit
 }
 
 /** src/core/assert.ts's EngineError in the production build: a coded message gets the link to its full text. */
-export function transformAssert(code: string): string {
+export function transformAssert(code: string, version = ERRORS_VERSION): string {
+  const ref = version.includes('-dev') ? 'main' : `v${version}`;
+  const url = `${REPO_URL}/blob/${ref}/${ERRORS_DOC}`;
   const anchor = '    super(message);\n';
   if (code.split(anchor).length !== 2) throw new Error('error-codes.ts: EngineError\'s constructor no longer reads `super(message);`');
-  return code.replace(anchor, `    super(/^ZE[0-9A-Z]{5}( |$)/.test(message) ? \`\${message} (${ERRORS_URL}#\${message.slice(0, 7).toLowerCase()})\` : message);\n`);
+  return code.replace(anchor, `    super(/^ZE[0-9A-Z]{5}( |$)/.test(message) ? \`\${message} ${url}#\${message.slice(0, 7).toLowerCase()}\` : message);\n`);
 }
 
 /**
@@ -163,7 +171,7 @@ export function errorTable(root = ROOT): Map<string, ErrorSite[]> {
   for (const f of files) {
     for (const { site } of errorSites(readFileSync(join(root, f), 'utf8'), f)) {
       const list = table.get(site.code) ?? [];
-      if (list.length > 0 && (list[0].template !== site.template || list[0].file !== site.file)) {
+      if (list.length > 0 && list[0].template !== site.template) {
         throw new Error(`error-codes.ts: ${site.code} is both ${list[0].file}:${list[0].line} and ${site.file}:${site.line}; change one text`);
       }
       list.push(site);
@@ -173,23 +181,31 @@ export function errorTable(root = ROOT): Map<string, ErrorSite[]> {
   return table;
 }
 
-/** docs/reference/errors.md: every code with its text, file and lines, sorted by file then code. */
+/** docs/reference/errors.md: current and historical messages, including earlier codes for identical templates. */
 export function errorsDoc(table: Map<string, ErrorSite[]>): string {
   const rows = [...table.values()].sort((a, b) => a[0].file.localeCompare(b[0].file) || a[0].code.localeCompare(b[0].code));
   const esc = (s: string): string => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+  const anchor = (code: string): string => `<a id="${code.toLowerCase()}"></a>\`${code}\``;
+  const labels = (template: string): string => (history.get(template) ?? [errorCode(template)]).map(anchor).join(', ');
   const lines = [
     '# Error codes',
     '',
-    'The published package throws `EngineError`s with a short code and the values the message interpolates, `ZE3K9QF 3 leaf`, and a link here. Each code below gives the full text, with `{0}`, `{1}`, … where those values go, in order. The repository\'s sources, its dev build and its tests throw the full text itself.',
+    'Published error messages give a code and any interpolated values, separated by `|`, with a link to this page for that version. Each row gives the full message. Match `{0}`, `{1}`, and subsequent placeholders to the values in order. The source and dev build report the full text.',
     '',
-    'This page is generated by `node tools/error-codes.ts --docs` from the sources (`tools/error-codes.ts`).',
+    'This page is generated by `node tools/error-codes.ts --docs`.',
     '',
-    '| Code | Message | Where |',
+    '| Code | Message | Source |',
     '|---|---|---|',
   ];
   for (const sites of rows) {
     const s = sites[0];
-    lines.push(`| <a id="${s.code.toLowerCase()}"></a>\`${s.code}\` | ${esc(s.template)} | \`${s.file}\`:${sites.map((x) => x.line).join(', ')} |`);
+    const files = [...new Set(sites.map(site => `\`${site.file}\``))].join(', ');
+    lines.push(`| ${labels(s.template)} | ${esc(s.template)} | ${files} |`);
+  }
+  const retired = [...history].filter(([, [code]]) => !table.has(code));
+  if (retired.length > 0) {
+    lines.push('', '## Earlier messages', '', '| Code | Message |', '|---|---|');
+    for (const [template] of retired) lines.push(`| ${labels(template)} | ${esc(template)} |`);
   }
   return `${lines.join('\n')}\n`;
 }
