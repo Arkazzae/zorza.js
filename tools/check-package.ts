@@ -160,17 +160,29 @@ export const CONSUMER_CONFIGS: Readonly<Record<string, { options: Record<string,
 // A game's code: each entry imported by name, values and types used, so the
 // declarations are read the way a game reads them.
 const CONSUMER_TS = `import {
-  applyOrbit, createEngine, createModel, createOrbit, EngineError, fetchPackStream, geometry, placeModel,
-  type Camera, type Engine, type LightDesc, type MeshDesc, type PackContent, type Scene, type SceneContent,
+  applyOrbit, checkBackendSupport, createEngine, createModel, createOrbit, EngineError, fetchPackStream, geometry, placeModel,
+  type AlphaMode, type Backend, type BackendSupport, type Camera, type Caps, type Engine, type LightDesc, type MeshDesc,
+  type PackContent, type Scene, type SceneContent, type TextureRegion, type ViewDesc,
 } from 'zorzajs';
 import { createAnimWorld, type AnimWorld } from 'zorzajs/anim';
-import { createEngine2D, type Engine2D } from 'zorzajs/2d';
+import { checkBackendSupport as check2DBackendSupport, createEngine2D, type Camera2D, type Engine2D, type Palette2D } from 'zorzajs/2d';
 import { createAudio, dbToGain, type CreateAudioOptions } from 'zorzajs/audio';
 import { createActionMap, createInput, Key, type Input } from 'zorzajs/input';
 import { boxShape, sphereShape, World, type BodyDef } from 'zorzajs/physics';
-import { openPack, type PackContent as AssetContent } from 'zorzajs/asset';
+import { openPack, type PackContent as AssetContent, type PackToc } from 'zorzajs/asset';
 import { mat4, quat, scalar, vec3, type Clock } from 'zorzajs/core';
 import { catmullRomCurve, cylinder, tube, type BuildOptions, type Geometry, type Model } from 'zorzajs/geometry';
+
+export async function inspectBackend(): Promise<Backend | null> {
+  const check: typeof check2DBackendSupport = checkBackendSupport;
+  const support: BackendSupport = await check();
+  return support.auto;
+}
+
+export type ContentTypes = [AlphaMode, Caps, Palette2D, PackToc, TextureRegion, ViewDesc];
+export type Internal2DCamera = Extract<keyof Camera2D, 'setScreenOrigin' | 'snapPhaseX' | 'snapPhaseY'>;
+// The installed declaration must exclude the renderer's pixel-snap helpers.
+export function checkCameraVisibility(property: Internal2DCamera): never { return property; }
 
 export interface Game { engine: Engine; scene: Scene; camera: Camera; input: Input; anim: AnimWorld; world: World }
 

@@ -3,7 +3,7 @@ import { PI } from '../core/math/deterministic-angle.ts';
 
 export const MAX_POLYGON_VERTICES_2D = 8;
 
-interface Mass2D {
+export interface Mass2D {
   /** Area and polar area moment about the centroid, before applying density. */
   readonly area: number;
   readonly inertia: number;

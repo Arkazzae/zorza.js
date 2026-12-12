@@ -49,3 +49,18 @@ export type { EditStreamTarget, EditStreamTargetOptions, StreamLevelContent, Str
 export {
   addWorldAnchor, createAnchors, projectAnchors2D, removeAnchor, setAnchorPosition, type AnchorCamera2D,
 } from './ui/anchors.ts';
+export {
+  checkBackendSupport, type Backend, type BackendFailure, type BackendPreference, type BackendSupport,
+  type WebGL2Status, type WebGL2Support,
+} from './gpu/backend.ts';
+export type { Caps } from './gpu/caps.ts';
+export type { GpuOptions } from './gpu/gpu.ts';
+export type {
+  AlphaMode, DirectionalShadow, IndexFormat, LightmapPlacement, LightOptions, LocalLight, MaterialClearcoat,
+  TextureOptions, VertexAttributeDesc, VertexLayoutName, ViewTargetSize,
+} from './scene-contract/content-types.ts';
+export type { ViewDesc, ViewPlan } from './scene-contract/views.ts';
+export type { TextureRegion, TextureSourceLayout } from './scene/edit-ledger.ts';
+export type { MeshRanges } from './asset/mesh-builder.ts';
+export type { VertexAttributeInput } from './asset/vertex-attributes.ts';
+export type { ParticleStats } from './render/stats.ts';

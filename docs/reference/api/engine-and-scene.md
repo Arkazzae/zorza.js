@@ -6,9 +6,13 @@ Exported from `zorzajs` (`src/index.ts` / `src/engine.ts`).
 
 ```ts
 createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, options?: EngineOptions): Promise<Engine>
+checkBackendSupport(options?: { powerPreference?: GPUPowerPreference }): Promise<BackendSupport>
 checkSupport(options?: { powerPreference?: GPUPowerPreference }): Promise<WebGPUSupport>
 isWebGPUAvailable(): Promise<boolean>
 ```
+
+`checkBackendSupport()` reports both backends and the choice that `backend: 'auto'` would make. Import it and the
+`Backend`, `BackendPreference` and `BackendSupport` types from `zorzajs` or `zorzajs/2d`.
 
 `checkSupport()` tests adapter availability without throwing and returns `{ supported, status, message }` (`status` is `'ok' | 'fallback-adapter' | 'insecure-context' | 'no-webgpu' | 'no-adapter'`). `isWebGPUAvailable()` returns `(await checkSupport()).supported`.
 

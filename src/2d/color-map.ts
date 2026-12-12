@@ -4,7 +4,7 @@ import { finite32 } from './camera.ts';
 import type { Texture2D } from './scene.ts';
 import { textureFormats2D, type TextureFormat2D } from './texture-formats.ts';
 
-interface Palette2D {
+export interface Palette2D {
   /** An ordinary sRGB RGBA8 colour texture. */
   readonly palette: Texture2D;
   /** Optional linear r8 strength texture with the same dimensions as the palette. */

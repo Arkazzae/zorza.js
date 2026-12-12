@@ -8,7 +8,7 @@ export {
   checkBackendSupport, type Backend, type BackendFailure, type BackendPreference, type BackendSupport, type WebGL2Status,
   type WebGL2Support,
 } from '../gpu/backend.ts';
-export type { ColorMap2D } from './color-map.ts';
+export type { ColorMap2D, Palette2D } from './color-map.ts';
 export type { TextureFormat2D } from './texture-formats.ts';
 export type { ChunkedSurface2D, ChunkedSurfaceOptions2D } from './chunked-surface.ts';
 export type { SpriteHookBinding2D, SpriteHookDesc2D, SpriteHookParamType2D } from './sprite-hook-record.ts';

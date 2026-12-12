@@ -39,9 +39,9 @@ export class Camera2D {
   /** CSS pixels per world unit. */
   get zoom(): number { return this.#zoom; }
 
-  /** Horizontal origin snap phase, in physical pixels. */
+  /** @internal Horizontal origin snap phase, in physical pixels. */
   get snapPhaseX(): number { return this.#snapPhaseX; }
-  /** Vertical origin snap phase, in physical pixels. */
+  /** @internal Vertical origin snap phase, in physical pixels. */
   get snapPhaseY(): number { return this.#snapPhaseY; }
 
   setView(x: number, y: number, zoom = this.#zoom): void {

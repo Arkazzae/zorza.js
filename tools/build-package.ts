@@ -249,7 +249,7 @@ function guardOutDir(root: string, outDir: string, name: string): void {
 function emitDeclarations(root: string, outDir: string, entries: readonly string[]): void {
   const config = ts.parseJsonConfigFileContent({
     extends: join(ENGINE_ROOT, 'tsconfig.json'),
-    compilerOptions: { noEmit: false, noEmitOnError: true, declaration: true, emitDeclarationOnly: true, rootDir: root, outDir: join(outDir, DIST), newLine: 'lf' },
+    compilerOptions: { noEmit: false, noEmitOnError: true, declaration: true, emitDeclarationOnly: true, stripInternal: true, rootDir: root, outDir: join(outDir, DIST), newLine: 'lf' },
     files: entries,
     include: [],
   }, ts.sys, root);

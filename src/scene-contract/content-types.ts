@@ -130,7 +130,7 @@ export interface TexturePixels {
  */
 export type TextureImage = ImageBitmap | HTMLCanvasElement | OffscreenCanvas | ImageData | TexturePixels;
 
-interface TextureOptions {
+export interface TextureOptions {
   /** Label for diagnostics (default a name based on the texture index). */
   readonly name?: string;
   readonly usage: TextureUsage;
@@ -505,7 +505,7 @@ export interface ShadowDesc {
   readonly blend?: number;
 }
 
-interface LightOptions {
+export interface LightOptions {
   /** Linear RGB, default [1, 1, 1]. */
   readonly color?: ArrayLike<number>;
   /** Luminous intensity in scene units, default 1. Local lights fall off as 1/d². */
@@ -524,10 +524,10 @@ interface LightOptions {
 type LocalShadow = Omit<ShadowDesc, 'cascades' | 'distance' | 'split' | 'blend'> & {
   readonly cascades?: never; readonly distance?: never; readonly split?: never; readonly blend?: never;
 };
-type DirectionalShadow = Omit<ShadowDesc, 'near' | 'moveThreshold'> & {
+export type DirectionalShadow = Omit<ShadowDesc, 'near' | 'moveThreshold'> & {
   readonly near?: never; readonly moveThreshold?: never;
 };
-interface LocalLight {
+export interface LocalLight {
   readonly position: ArrayLike<number>;
   /** Distance at which the light fades to zero. */
   readonly range: number;

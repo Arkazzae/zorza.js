@@ -1314,3 +1314,4 @@ export function placeModel(
     .filter((i) => content.meshes[i].layout === 'static')
     .map((mesh) => ({ mesh, position, rotation, scale }));
 }
+export type { PackHeader, PackToc, ReducedClipFields, TocModelNode, TocTexture, TocTextureVariant } from './pack-format.ts';
