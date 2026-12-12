@@ -1,7 +1,6 @@
-// Screen-space reflections (plan 0.6.0): the trace and the composite as the shader (shaders/ssr.wgsl.ts) computes them,
-// written once more on the CPU so tests can check where a reflection lands and what a miss leaves.
+// CPU reference for the screen-space reflection trace and composite, checking where a reflection lands and what a miss leaves.
 //
-// The forward pass (an SSR variant) writes two targets beside the scene colour:
+// The diagnostic supplies two targets beside the scene colour:
 //   A (rgba8unorm)   the view-space normal, octahedral in xy (0…1), the roughness, and the specular weight: the
 //                    factor the environment's specular term was scaled by (Fresnel times specular occlusion);
 //   B (rgba16float)  that environment specular term itself, as it was added to the pixel.
@@ -24,9 +23,9 @@
 // Depth is reverse-Z (perspective with an infinite far plane, or orthographic); positions come from the inverse of
 // the projection as drawn (jittered, when TAA is on), so they match the depth buffer.
 
-import { defineStruct } from './struct-layout.ts';
+import { defineStruct } from '../../../src/render/struct-layout.ts';
 
-/** The passes' uniform (shaders/ssr.wgsl.ts, shaders/gl/ssr.glsl.ts), written by src/render/ssr.ts. */
+/** The passes' uniform (examples/support/ssr/ssr.wgsl.ts, examples/support/ssr/ssr.glsl.ts), written by examples/support/ssr/ssr.ts. */
 export const SSR_PARAMS = defineStruct('SsrParams', [
   // The projection as drawn (jittered with TAA on) and its inverse.
   ['proj', 'mat4x4f'],

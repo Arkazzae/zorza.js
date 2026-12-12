@@ -130,11 +130,6 @@ const GL_MESSAGES: Readonly<Record<WebGL2Status, string>> = {
   'no-canvas': 'There is no canvas here to ask for a WebGL 2 context (no document and no OffscreenCanvas).',
 };
 
-/** The text of a WebGL 2 support status: what is missing and what to do. */
-export function webgl2SupportMessage(status: WebGL2Status): string {
-  return GL_MESSAGES[status];
-}
-
 /** Classifies WebGL 2 on a canvas that a caller made and will throw away (the testable core). */
 export function checkWebGL2On(canvas: HTMLCanvasElement | OffscreenCanvas | null): WebGL2Support {
   const result = (status: WebGL2Status, renderer = ''): WebGL2Support =>

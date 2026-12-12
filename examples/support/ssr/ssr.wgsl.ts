@@ -1,9 +1,9 @@
-// Screen-space reflections (src/render/ssr.ts), two fullscreen passes: the trace at the trace resolution, then the
-// composite at full resolution into a copy of the scene colour. Step for step the CPU twin in src/render/ssr-math.ts
+// Screen-space reflections (examples/support/ssr/ssr.ts), two fullscreen passes: the trace at the trace resolution, then the
+// composite at full resolution into a copy of the scene colour. Step for step the CPU twin in examples/support/ssr/ssr-math.ts
 // (ssrTrace, ssrComposite), which says what each step is for; the constants are generated from it.
 
-import fullscreen from './fullscreen.wgsl.ts';
-import { SSR_EDGE_FADE, SSR_MAX_ROUGHNESS, SSR_PARAMS, SSR_REFINE } from '../src/render/ssr-math.ts';
+import fullscreen from '../../../shaders/fullscreen.wgsl.ts';
+import { SSR_EDGE_FADE, SSR_MAX_ROUGHNESS, SSR_PARAMS, SSR_REFINE } from './ssr-math.ts';
 
 const float = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 

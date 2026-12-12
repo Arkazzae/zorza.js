@@ -163,7 +163,7 @@ export const SHADER_TABLES: readonly string[] = [
   'src/render/bindings.ts', 'src/render/output-bindings.ts', 'src/render/frame-uniforms.ts', 'src/render/instance-layout.ts',
   'src/render/lights.ts', 'src/render/material-layout.ts', 'src/render/post-settings.ts', 'src/render/post-tonemap.ts',
   'src/render/lighting-layout.ts',
-  'src/render/struct-layout.ts', 'src/render/brdf.ts', 'src/render/taa-math.ts', 'src/render/ssr-math.ts', 'src/render/particle-layout.ts',
+  'src/render/struct-layout.ts', 'src/render/brdf.ts', 'src/render/taa-math.ts', 'src/render/particle-layout.ts',
   'src/render/volume-layout.ts',
 ];
 
@@ -271,7 +271,6 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/gpu/hooks/wgsl-glsl.ts', why: 'portable hooks on WebGL 2: the WGSL to GLSL translator' },
   { path: 'src/gpu/hooks/glsl-reserved.ts', why: 'the words GLSL reserves, which hook names and instance fields (SceneOptions.instanceFields) may not be' },
   { path: 'shaders/gl/taa.glsl.ts', why: 'TAA on WebGL 2' },
-  { path: 'shaders/gl/ssr.glsl.ts', why: 'SSR on WebGL 2' },
   { path: 'shaders/gl/impostor-draw.glsl.ts', why: 'baked impostors drawn in a scene on WebGL 2 (MaterialDesc.impostor)' },
   { path: 'shaders/gl/impostor-view.glsl.ts', why: 'baked impostors on WebGL 2: the view math their text composes' },
   { path: 'src/render/view-plan.ts', why: 'camera views (Engine.prepareViews): the plan of a view list' },

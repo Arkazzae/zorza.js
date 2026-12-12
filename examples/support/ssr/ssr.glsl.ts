@@ -1,5 +1,5 @@
-// Screen-space reflections on WebGL 2: shaders/ssr.wgsl.ts fs_ssr_trace and fs_ssr_composite step for step (their CPU
-// twin, src/render/ssr-math.ts ssrTrace and ssrComposite, says what each step is for). Both drawn with
+// Screen-space reflections on WebGL 2: examples/support/ssr/ssr.wgsl.ts fs_ssr_trace and fs_ssr_composite step for step (their CPU
+// twin, examples/support/ssr/ssr-math.ts ssrTrace and ssrComposite, says what each step is for). Both drawn with
 // OUTPUT_VERTEX_GLSL: the trace over the trace rectangle of the trace target, the composite over the render rectangle.
 //
 // Rows: GL counts them from the bottom, and a GL target holds its rendered rectangle in rows [0, height). The trace
@@ -15,9 +15,9 @@
 // by coverage), envTex (target B: the environment's specular term in rgb) and traceTex (the trace, LINEAR
 // filtering). Every filtered input is clamped to the edge.
 
-import { glslBlock } from '../../src/render/struct-layout.ts';
-import { SSR_EDGE_FADE, SSR_MAX_ROUGHNESS, SSR_PARAMS, SSR_REFINE } from '../../src/render/ssr-math.ts';
-import { GLSL_HEADER } from './common.glsl.ts';
+import { glslBlock } from '../../../src/render/struct-layout.ts';
+import { SSR_EDGE_FADE, SSR_MAX_ROUGHNESS, SSR_PARAMS, SSR_REFINE } from './ssr-math.ts';
+import { GLSL_HEADER } from '../../../shaders/gl/common.glsl.ts';
 
 const float = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 

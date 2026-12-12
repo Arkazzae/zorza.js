@@ -14,7 +14,6 @@ import type { GpuTimer } from '../gpu/timestamps.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import type { QualityKnobs } from './quality.ts';
 import { ensureSceneDepth, setRenderSize, type RenderTargets } from './targets.ts';
-import type { OutputInputs } from './output-pass.ts';
 import {
   createPostFrame, createPostSettings, settingsFlags, writePostUniforms, FLAG_AUTO_EXPOSURE, FLAG_BLOOM, FLAG_DISPLAY_COLOR, FLAG_DOF, FLAG_LUT,
   PostStruct, POST_FLOATS, type PostFrame, type PostSettings,
@@ -264,11 +263,6 @@ export function preparePost(
   chain.exposureOn = exposureOn;
   writePostUniforms(chain.f32, chain.u32, s, p);
   device.queue.writeBuffer(chain.buffer, 0, chain.f32.buffer, 0, PostStruct.size);
-}
-
-/** The output pass's inputs (for resizeOutputPass). */
-export function outputInputs(chain: PostChain): OutputInputs {
-  return chain.inputs;
 }
 
 /**

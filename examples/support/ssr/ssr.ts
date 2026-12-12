@@ -1,20 +1,17 @@
-// Screen-space reflections pass (plan 0.6.0; the shaders: shaders/ssr.wgsl.ts, their CPU twin src/render/ssr-math.ts).
-// A pure pass: the renderer's SSR forward variant writes target A (octahedral view normal, roughness, specular weight)
-// and target B (the environment's specular term) beside the scene colour, and hands this pass those, the depth and the
-// opaque colour capture each frame. The trace runs at the trace resolution (a quality control, full or half), the
-// composite at full resolution into a copy of the scene colour in the scene's format, which the pass returns: with
-// TAA on, that copy is what the resolve reads (SSR before the temporal resolve and tone mapping).
+// Standalone screen-space reflection passes for the GPU diagnostics. The fixture supplies the per-pixel view-space
+// normal, roughness, specular weight, and environment specular term alongside the depth and opaque colour.
+// The trace runs at full or half resolution, then the composite writes a full-resolution copy of the scene colour.
 //
-// Nothing exists until initSsrPass: a renderer with SSR off creates no pipeline and no texture. resizeSsrPass
+// The pass creates its pipelines and uniform in initSsrPass. resizeSsrPass
 // allocates at load or resize (and when the trace resolution changes), releaseSsrPass frees. Only the render rectangle
 // is drawn (a scissor). Per frame nothing is allocated: the uniform is a preallocated array, and bind groups are made
 // again only when an input view changes.
 
-import ssrWgsl from '../../shaders/ssr.wgsl.ts';
-import { fail } from '../core/assert.ts';
-import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { createBuffer, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
-import { createTexture } from '../gpu/resources-webgpu.ts';
+import ssrWgsl from './ssr.wgsl.ts';
+import { fail } from '../../../src/core/assert.ts';
+import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../../../src/gpu/pipeline-cache.ts';
+import { createBuffer, releaseTexture, type GpuMemory } from '../../../src/gpu/resources.ts';
+import { createTexture } from '../../../src/gpu/resources-webgpu.ts';
 import { SSR_PARAMS } from './ssr-math.ts';
 
 const FRAGMENT = 2;

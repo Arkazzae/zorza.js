@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { recordingDevice } from './post-fakes.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
-import { encodeSsrPass, initSsrPass, releaseSsrPass, resizeSsrPass, setSsrQuality, SSR_TRACE_FORMAT, type SsrInputs } from '../../src/render/ssr.ts';
+import { encodeSsrPass, initSsrPass, releaseSsrPass, resizeSsrPass, setSsrQuality, SSR_TRACE_FORMAT, type SsrInputs } from '../../examples/support/ssr/ssr.ts';
 
 const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 

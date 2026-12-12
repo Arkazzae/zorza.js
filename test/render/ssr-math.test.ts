@@ -1,4 +1,4 @@
-// Screen-space reflections as the CPU computes them (src/render/ssr-math.ts, the shader's twin), on the plan's
+// Screen-space reflections as the CPU computes them (examples/support/ssr/ssr-math.ts, the shader's twin), on the plan's
 // fixture: identical bright props over a polished and a matte floor patch, seen obliquely. The polished patch shows a
 // reflection where mirroring the prop across the floor puts it, and it moves there when the prop is raised; the matte
 // patch keeps its environment response exactly; a miss leaves the pixel as it was.
@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import {
   SSR_MAX_ROUGHNESS, decodeOctahedral, encodeOctahedral, projectView, ssrComposite, ssrTrace, viewPosition, type SsrFrame, type SsrParams,
-} from '../../src/render/ssr-math.ts';
+} from '../../examples/support/ssr/ssr-math.ts';
 
 const W = 160, H = 96;
 const BRIGHT = 5, FLOOR = 0.1;
