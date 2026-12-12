@@ -5,7 +5,7 @@
 // for what they miss, typically thin bodies that rotate fast: after the step,
 // each such body is swept from its start pose to its end pose against static
 // and kinematic geometry by conservative advancement on GJK distances
-// (motion bound |Δp| + Δθ·reach). If it would have hit something it is put
+// (closing speed bound along the separating normal). If it would have hit something it is put
 // back at the time of impact, keeping its velocity, and the next step's
 // speculative contact resolves the collision.
 
@@ -30,7 +30,7 @@ const wq = new Float64Array(4);
 const m9 = new Float64Array(9);
 const wp = new Float64Array(3);
 const sweptBox = new Float64Array(6);
-/** [current best fraction, |Δp|, Δθ, target gap, collider reach, Δpx, Δpy, Δpz] */
+/** [current best fraction, |Δp|, maximum angular speed, target gap, collider reach, Δpx, Δpy, Δpz] */
 const S = new Float64Array(8);
 
 /** Collider c of body b at fraction t of the step's motion, into `moving`. */
@@ -87,9 +87,8 @@ function approachesBoxCore(): boolean {
  * S[4] is the largest distance of the collider's surface from the body's centre.
  */
 function advance(w: World, b: number, c: number, plane: boolean): number {
-  const limit = S[0], dp = S[1], dth = S[2], target = S[3], reach = S[4];
-  const bound = dp + dth * reach;
-  if (!(bound > 0)) return limit;
+  const limit = S[0], dp = S[1], rotationBound = S[2] * S[4], target = S[3];
+  if (!(dp + rotationBound > 0)) return limit;
   let t = 0;
   for (let it = 0; it < 32; it++) {
     poseAt(w, b, c, t);
@@ -125,7 +124,13 @@ function advance(w: World, b: number, c: number, plane: boolean): number {
       const n = gr.n;
       return S[5] * n[0] + S[6] * n[1] + S[7] * n[2] > target ? 0 : limit;
     }
-    t += (gap - 0.5 * target) / bound;
+    // A separating plane can only close by the translation along its normal and the maximum
+    // rotational motion. Tangential translation does not reduce this gap.
+    const n = plane ? other.triN : gr.n;
+    const projected = S[5] * n[0] + S[6] * n[1] + S[7] * n[2];
+    const closing = (plane ? -projected : projected) + rotationBound;
+    if (!(closing > 0)) return limit;
+    t += (gap - 0.5 * target) / closing;
     if (t >= limit) return limit;
   }
   return limit;
@@ -142,10 +147,13 @@ export function continuousCollision(w: World): void {
     const dp = Math.sqrt(dx * dx + dy * dy + dz * dz);
     let dot = B.prevRot[r0] * B.rot[r0] + B.prevRot[r0 + 1] * B.rot[r0 + 1] + B.prevRot[r0 + 2] * B.rot[r0 + 2] + B.prevRot[r0 + 3] * B.rot[r0 + 3];
     if (dot < 0) dot = -dot;
-    const dth = 2 * acos(dot > 1 ? 1 : dot);
+    dot = Math.min(1, dot);
+    const dth = 2 * acos(dot);
     // Small motions are covered by the speculative margin.
     if (dp + dth * B.extent[b] < 0.5 * cfg.speculativeDistance) continue;
-    S[0] = 1; S[1] = dp; S[2] = dth; S[3] = 0.25 * cfg.speculativeDistance;
+    // Nlerp rotates fastest at the midpoint. For unit endpoints, the squared chord length
+    // there is (1 + dot) / 2, and the rotation speed is 2 * sqrt(1 - dot²) divided by it.
+    S[0] = 1; S[1] = dp; S[2] = 4 * Math.sqrt((1 - dot) * (1 + dot)) / (1 + dot); S[3] = 0.25 * cfg.speculativeDistance;
     S[5] = dx; S[6] = dy; S[7] = dz;
     for (let c = B.colliderHead[b]; c >= 0; c = C.next[c]) {
       if (C.flags[c] & CF_SENSOR) continue;

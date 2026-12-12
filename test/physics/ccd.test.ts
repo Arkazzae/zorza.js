@@ -49,6 +49,20 @@ test('a CCD plank starting inside the sweep margin cannot spin through a thin wa
   run(w, 8, () => { assert.ok(pos(w, plank)[0] < 0, 'plank crossed the wall'); });
 });
 
+test('an oblique 1500 m/s CCD rod stays in front of a 1 cm wall', () => {
+  // Seed 1, case 58 of the archived wall sweep.
+  const w = new World({ gravity: [0, 0, 0] });
+  w.createBody({ type: 'static', shape: S.boxShape(0.01, 40, 40), position: [0.005, 0, 0] });
+  const rod = w.createBody({
+    shape: S.boxShape(0.5514787367545069, 0.01, 0.01), mass: 0.05, ccd: true,
+    position: [-2.1793967481236907, 0.5991257261484861, -1.739031975157559],
+    rotation: [-0.3606786295938271, 0.5897514658407361, 0.31227874452931076, -0.6516027320447784],
+    linearVelocity: [514.50595142238, -833.227344725623, -1136.2287700777688],
+    angularVelocity: [4.3692891229113, 7.1477842099184, 5.460631231721309],
+  });
+  run(w, 4, () => { assert.ok(pos(w, rod)[0] < 0, `rod centre passed the wall at x=${pos(w, rod)[0]}`); });
+});
+
 test('a CCD sphere sliding on a mesh still stops at a wall in the same mesh', () => {
   const w = new World({ gravity: [0, 0, 0] });
   const vertices = [-2, 0, -2, -2, 0, 2, 0, 0, -2, 0, 0, 2, 0, 2, -2, 0, 2, 2];
