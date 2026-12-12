@@ -4,19 +4,58 @@
 
 ## Source and compatibility
 
-12 December 2026. Runtime and benchmark sources at `e73a3d70` on `codex/071-rendering`. Subsequent changes cover visibility tests, fixture timing, browser cleanup, package limits and documentation. They leave the runtime unchanged. The branch includes every commit on `origin/dev` through `f4210b82` and the main checkout through `61912afc`. The comparison used `d5845865` (0.7.0). Eclipse's comparison branch is `47270d8`, based on `5dde4db`. The public demo still uses its pinned dependency. The engine's public tests require no private assets.
+The 0.7.1 implementation is at `489eb927` on `codex/071-rendering`, including `origin/dev` through `f4210b82` and main through `61912afc`. Compare with `d5845865` (0.7.0). The earlier development build used runtime `e73a3d70` and Eclipse `47270d8`. The updated flight uses `84b09d0` and the installed local 0.7.1 tarball. Both flight revisions descend from `5dde4db`. The public demo keeps its pinned dependency. All public engine tests run independently of the private demo.
 
-- **Integration.** Kept the input fixes, shader integer and naming checks, IK, UI handle growth, binary painter-order lookup and continuous collision detection fixes from dev. Resolved the package budget conflict using the tighter limits already met here. There is no tag, npm publication, deployment or update to a shared branch in these results.
+- **Integration.** Kept the input fixes, shader integer and naming checks, IK, UI handle growth, binary painter-order lookup and continuous collision detection fixes from dev. Resolved the package budget conflict using the tighter limits already met here. The source and lockfile use 0.7.1. The draft targets dev. Publication and deployment remain separate.
 - **Defaults.** Existing packs, ordinary hook layouts and the single-grid call remain valid. Surface frames, hook GI, multiple regions, glass fade, fog lighting cadence and the submission queue are opt-in. The portable compiler and culling fixes apply automatically. Tessellation is a CPU preparation function. The frame loop adds no subdivision work.
 - **Host.** Apple M5, 16 GiB, Metal, Chrome 158.0.8127.36, Node 26.13.0. Timing samples were collected during development. They do not meet the paired-run rule in the plan. There is no FPS, latency or cross-machine speed claim.
 
-## What passed
+## Candidate checks
 
-- TypeScript and architecture checks passed. The validator checked 15 WGSL modules and compiled and linked 15 GLSL ES programs. The final Node run at `6235d605` passed 2,328 tests with zero skips, including the independent visibility checks on both simulated backends.
+The local build at `489eb927` includes the shadow retry fix. An earlier failed or simultaneous scene load could reserve a feature index without creating its depth pipeline. Previously, that gap prevented later scenes from recording their own shadows. The planner now fills ready entries and retries gaps. The [standard](../../test/render/feature-word.test.ts) and [hooked](../../test/render/stretch-hooks.test.ts) tests cover both paths.
+
+| Check | Result |
+| --- | --- |
+| TypeScript and architecture | Both passed |
+| Node 26, with the local Fox animation pack | 2,334 passed, zero skipped |
+| Offline shader validation | 15 WGSL modules and 15 linked GLSL ES programs |
+| Chrome on Metal, 300 frame intervals per case | 139/139 across four disjoint groups, 41,700 intervals |
+| Local npm tarball | 24/24 checks including Node, CLI, Vite and declaration consumers |
+| 3D startup, minified, WebGPU / WebGL 2 | 366,940 B / 232,939 B |
+| 2D startup, minified, WebGPU / WebGL 2 | 54,869 B / 49,299 B |
+
+Both clean 300-frame passes (`37eac717` and `489eb927`) matched the case list exactly. The final pass had no reported GPU errors, exceptions or console errors. The pages exposing `stats.lateCompiles` reported zero. A first 2D shapes heap sample during concurrent builds exceeded the 8 B/frame threshold. Three isolated reruns each on dev and on the candidate measured 5.84 B/frame, with no change to the test or threshold. Use the render suite's separate warm heap traces to assess allocation. The initial 300-frame page deltas also contain fixture activity and warm-up. The [draft review](https://github.com/Arkazzae/zorza.js/pull/40) tracks the separate 900-frame heap measurements for both renderers. Each capped window includes the benchmark workload and browser allocations. Inspect the cleanliness flags in the generated report before interpreting timing data.
+
+```sh
+# After preparing the quality models, use a pack containing a skinned model and clips.
+ZORZA_TEST_PACK="$PWD/bench/.data/quality/Fox.bin" node --test --test-concurrency=3 "test/**/*.test.ts"
+node tools/build.ts
+node tools/gpu-pass.ts --frames 300 --out .shots/gpu-071
+node tools/bench.ts --quick --suite render --engines zorza,zorza-webgl2 --out release071-render
+```
+
+The reference suite covered 51 models on WebGPU at `37e71baa` and WebGL 2 at `489eb927`. All 102 Zorza outputs remained byte-identical to the 0.7.0 baseline. See the digests and existing reference differences below.
+
+### Fixed placements in Eclipse
+
+Use `stretch: 'static'` when only initial placements need per-axis scale. Dynamic spawns in that mode still accept material overrides and use uniform scale. Use the mesh list or `true` for later nonuniform scale changes. The default WebGL 2 path retains its existing instancing batches. Editable scenes retain the full variant set. Fixed WebGPU placements can omit unreferenced variants automatically when no mesh requires dynamic stretch.
+
+A clean Eclipse checkout used the installed 0.7.1 tarball and the candidate build switch. It passed 152 interactive checks across both renderers at DPR 1 and 2, with Chrome muted. For the image comparison, each renderer repeated the earlier tessellation run at the same 15 timestamps on Ultra at 1,920 × 804 with lightning and captions disabled. All 30 decoded RGB images were identical. The peak buffer, draw and triangle counts also matched.
+
+| Peak prepared pipelines | Earlier development build | 0.7.1 candidate |
+| --- | ---: | ---: |
+| WebGPU | 301 | 169 |
+| WebGL 2 | 145 | 98 |
+
+These counts describe shader preparation. They do not measure frame time or GPU memory residency. The earlier disabled-feature controls below are a separate comparison with 0.7.0.
+
+## Earlier development checks
+
+- TypeScript and architecture checks passed. The validator checked 15 WGSL modules and compiled and linked 15 GLSL ES programs. The Node run at `6235d605` passed 2,328 tests with zero skips, including the independent visibility checks on both simulated backends.
 - The initial 300-frame Chrome run at `1f1be16f` passed 131/132. The failing WebGPU low-tier displacement comparison had 11 differing pixels at a maximum of six codes. The same issue reproduced on stock 0.7.0. Matching the reference material's instance tint removed all 11, keeping the scene and four-code threshold intact. A 300-frame follow-up on the clean `e73a3d70` snapshot passed all 21 cases, including all seven additions and the corrected material.
-- A clean eight-frame replay passed 138/139 and exposed a publication race in the streamed door fixture on WebGL 2. Forty synthetic ticks could expire before the handle existed. The test now waits for the intended placements and keeps its original minimum ticks and six assertions. Both renderers passed the 300-frame recheck and two more eight-frame replays at `6235d605`. The final clean Chrome run at that revision passed **139/139** with eight frames per case across four groups. The combined list matched the complete test plan. The 300-frame rechecks above cover selected cases.
+- A clean eight-frame replay passed 138/139 and exposed a publication race in the streamed door fixture on WebGL 2. Forty synthetic ticks could expire before the handle existed. The test now waits for the intended placements and keeps its original minimum ticks and six assertions. Both renderers passed the 300-frame recheck and two more eight-frame replays at `6235d605`. The clean Chrome run at that revision passed **139/139** with eight frames per case across four groups. The combined list matched the complete test plan. The 300-frame rechecks above cover selected cases.
 - Reference pictures at 1,280 × 960 used the same 51 models, three.js 0.187.0 and Babylon.js 9.38.0 on both runs. All 102 Zorza outputs were byte-identical to `d5845865`, with the WebGPU suite run at `1f1be16f` and WebGL 2 at `e73a3d70`. The 47 agreements, the `PotOfCoalsAnimationPointer` difference and disagreements between references for `DispersionTest`, `EnvironmentOrientation` and `EnvironmentSpecular` all predate these changes.
-- The built package passed 24 installation, CLI, declarations and bundler checks. The ordinary 3D Vite starts measured 367,076 B on WebGPU and 233,163 B on WebGL 2 minified. The 2D starts measured 54,869 B and 49,299 B. The [startup ceilings](../../tools/start-ceiling.json) moved down. A separate local build labelled `0.7.1-dev.1` passed the same 24 checks. The source manifest stays at 0.7.0 until the release decision.
+- The built package passed 24 installation, CLI, declarations and bundler checks. The ordinary 3D Vite starts measured 367,076 B on WebGPU and 233,163 B on WebGL 2 minified. The 2D starts measured 54,869 B and 49,299 B. The [startup ceilings](../../tools/start-ceiling.json) moved down. A separate local build labelled `0.7.1-dev.1` passed the same 24 checks. The updated package measurements appear above.
 
 For each backend, take the SHA-256 of the concatenation of the 51 `zorza.png` files under the quality report's `shots` directory, sorted by relative path in Unicode code-point order. The baseline and candidate produced these digests.
 
@@ -85,6 +124,8 @@ The main pass had the largest median among the measured WebGPU passes, 29.82 →
 
 ## Flight verification
 
+These earlier checks used the development build. See [fixed placements](#fixed-placements-in-eclipse) for the latest comparison.
+
 The private application ran against a generated local package. Fixed-time runs disabled lightning and kept the camera, grade, grain seed, backend and resolution fixed. The early comparison toggled scale, glass, grid receivers, shared UVs, GI, parallax and tessellation at seven times, then combined them at 17 times. This produced 132 captured frames across the two backends. Turning off the shared UV option also restores the original canyon lighting path.
 
 | Final comparison | WebGPU | WebGL 2 |
@@ -115,7 +156,7 @@ A separate run compared 0.7.0 with the installed `0.7.1-dev.1` tarball. Use the 
 | Draw calls | 3,982 → 3,892 | 175 → 173 |
 | Submitted triangles | 15,620,664 → 15,453,582 | 48,226,616 → 47,158,991 |
 
-Per-instance bounds change visible work. Supporting stretched materials expands the [variants](../../src/render/forward-variants.ts) that are prepared when mesh layouts permit stretching. Measure compilation time and residency before shipping a large material library. A narrower preparation scheme needs to preserve later material overrides and keep late compilation at zero. These counters do not imply a performance win.
+Per-instance bounds change visible work. Supporting stretched materials expands the [variants](../../src/render/forward-variants.ts) that are prepared when mesh layouts permit stretching. Measure compilation time and residency before shipping a large material library. The subsequent fixed-placement optimization and its own control are described above. These earlier counts used the original variant planner. These counters do not imply a performance win.
 
 A second 640 × 268 check with the additions disabled warmed 1,050 frames before measuring 300. Array backing storage remained unchanged in all four cases. Change in retained JS heap for stock / candidate was +13,676 / +13,808 B on WebGPU and +13,808 / +13,360 B on WebGL 2.
 
@@ -132,4 +173,4 @@ done
 
 ## Release boundary
 
-This candidate deliberately keeps the public pack reader and the existing shading defaults. The opt-in features above can be reviewed independently. A public release still needs an explicit version, publication decision and release workflow. Any performance claim requires new matched pairs, A/A noise limits and the target hardware declaration. Archive new results separately from the 0.7.0 qualification. No private captures or unreleased recordings are needed for the public checks.
+This candidate deliberately keeps the public pack reader and the existing shading defaults. The opt-in features above can be reviewed independently. The [publish workflow](../../.github/workflows/publish.yml) runs on a matching version tag or by manual dispatch from main. Publication awaits a separate decision. Any performance claim requires new matched pairs, A/A noise limits and the target hardware declaration. Archive new results separately from the 0.7.0 qualification. No private captures or unreleased recordings are needed for the public checks.

@@ -27,6 +27,7 @@ For registry installs, see [Installing](../start/installing.md). Check the versi
 - Camera and shadow culling account for the displacement of the materials assigned to each instance. A rain emitter with a large displacement leaves adjacent rocks' bounds unchanged. WebGL 2 includes the last static instance when fitting shadows.
 - Reentering a streamed area on WebGPU can reuse a retired mesh row. Static draws now follow the actual row assigned by the allocator. A repeated high → low → high terrain switch reproduces the old missing draw.
 - Other [compatibility fixes](status-0.7.1.md#source-and-compatibility) cover input, shader validation, 2D drawing order, UI handles, inverse kinematics and continuous collision detection.
+- After a failed or concurrent scene load, WebGPU can prepare the remaining shadow variants and fill missing entries on retry. WebGL 2 shares the resolved scene description with its editor. HDR baking and morph storage load with the features that need them.
 
 ## Giving a surface a silhouette
 
@@ -53,7 +54,7 @@ For finer detail, opt in to the experimental [surface frame](../reference/api/en
 
 | To use | Migration from 0.7.0 |
 | --- | --- |
-| [Stretched instances](../reference/api/engine-and-scene.md) | Set the instance scale per axis. Remove the corresponding scale from the hook and keep `maxDisplacement` in mesh units. Verify winding, motion, shadows and bounds before removing an old fallback. |
+| [Stretched instances](../reference/api/engine-and-scene.md) | For per-axis scaling confined to static placements, set `stretch: 'static'`. Dynamic instances then use uniform scale. Keep `stretch: true` or list the meshes for runtime scale changes. Remove the corresponding scale from the hook and keep `maxDisplacement` in mesh units. Check winding, motion, shadows and bounds. |
 | [Indirect diffuse light](../reference/api/gi.md) | Set `receiveIrradianceGrid: true` on eligible lit hooks. Remove any previous manual contribution from those materials to avoid double lighting. Supply a single grid as before or use up to four regions with IDs, fades and overlap weights. Check the scene's receiver capabilities. |
 | [Water at a screen edge](../reference/api/content-and-geometry.md) | Try `glass.refractionEdgeFade: 0.06`. Remove camera-dependent thickness reductions after comparing at grazing angles. Keep physical thickness for absorption. Foam and animated overlays remain application draws. |
 | [Narrow lights in fog](../reference/api/engine-and-scene.md#volumetric-media) | Try `localLights: true, localLightSteps: 24` on the affected field and compare with 64 samples. Omit the sample count to retain the previous tier cadence. |
