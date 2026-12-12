@@ -177,3 +177,40 @@ test('WebGPU 2D scenes draw once their pipelines compile, and colour maps, hooks
     fake.restore();
   }
 });
+
+for (const stop of ['destroy', 'loss'] as const) {
+  test(`WebGPU 2D: pending scene declarations reject on ${stop} after compilation starts`, async () => {
+    const fake = installFakeWebGpu({ timestamps: false, lostDeviceNoOps: true });
+    try {
+      const engine = await createEngine2D(fake.canvas, { backend: 'webgpu', renderTargets: true });
+      try {
+        const device = fake.device()!;
+        const create = device.createRenderPipelineAsync.bind(device);
+        let finish!: () => void;
+        const compiling = new Promise<void>(resolve => { finish = resolve; });
+        device.createRenderPipelineAsync = desc => create(desc).then(async pipeline => {
+          await compiling;
+          return pipeline;
+        });
+        const before = fake.created.pipeline;
+        const first = engine.createScene({ blendModes: ['add'] });
+        const waiting = engine.createScene({ blendModes: ['add'] });
+        assert.ok(fake.created.pipeline > before, 'a scene pipeline is in flight');
+        if (stop === 'destroy') engine.destroy();
+        else {
+          device.destroy();
+          await device.lost;
+          assert.equal(engine.lost, true);
+        }
+        finish();
+        const expected = stop === 'destroy' ? /2D engine was destroyed/ : /2D engine lost its GPU device/;
+        await Promise.all([assert.rejects(first.ready, expected), assert.rejects(waiting.ready, expected)]);
+        assert.deepEqual(fake.misuse, []);
+      } finally {
+        engine.destroy();
+      }
+    } finally {
+      fake.restore();
+    }
+  });
+}

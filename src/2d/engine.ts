@@ -154,15 +154,12 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
 }
 
 /**
- * The pipeline variants a scene's declarations select, one bit each, in the units the finest backend compiles:
- * (item kind, emission, blend mode) for plain quads, each colour-map sample kind and the declared hooks, and the blend
- * mode of shape batches. Whether a scene is ready at once follows from these, so it is the same on both backends.
+ * One bit per blend mode for plain quads, float maps, uint maps (with or without emission), and shapes.
+ * All registered hooks follow the plain quad declaration, so they share its bits.
  */
-function variantKeys(blends: number, emission: boolean, shapeBlends: number, maps: number, hooks: boolean): number {
-  const kinds = 1 | (maps & MAP_FLOAT ? 2 : 0) | (maps & MAP_UINT ? 4 : 0) | (hooks ? 8 : 0);
-  let keys = shapeBlends << 24;
-  for (let kind = 0; kind < 4; kind++) if (kinds & (1 << kind)) keys |= blends << (kind * 6 + (emission ? 3 : 0));
-  return keys;
+function variantKeys(blends: number, emission: boolean, shapeBlends: number, maps: number): number {
+  const quads = blends << (emission ? 3 : 0);
+  return quads | (maps & MAP_FLOAT ? quads << 6 : 0) | (maps & MAP_UINT ? quads << 12 : 0) | shapeBlends << 18;
 }
 
 function engineOn<R extends TextureRecord, B>(
@@ -179,7 +176,7 @@ function engineOn<R extends TextureRecord, B>(
   let idleCapture: R | undefined;
   // The variants that engine creation compiled (alpha quads; each hook's alpha quads) or a scene declared, and the
   // readiness of scenes whose declarations are still compiling, by the keys each declared first.
-  let declared = variantKeys(1, false, 0, 0, hooks !== undefined);
+  let declared = 1;
   const declaring = new Map<Promise<void>, number>();
 
   function checkOpen(): void {
@@ -325,11 +322,12 @@ function engineOn<R extends TextureRecord, B>(
         // Last, so a failed check above leaves no compilation behind. A scene whose variants were all declared by the
         // engine or by scenes that are ready is ready now; any other waits for them, on either backend, even where
         // the backend has nothing to compile (WebGL 2 blends by GL state).
-        const keys = variantKeys(blendMask, emission, shapeBlendMask, maps, hooks !== undefined), fresh = keys & ~declared;
+        const keys = variantKeys(blendMask, emission, shapeBlendMask, maps), fresh = keys & ~declared;
         const waits: Promise<void>[] = [];
-        for (const [done, first] of declaring) if (first & keys) waits.push(done);
+        declaring.forEach((first, done) => { if (first & keys) waits.push(done); });
         if (fresh) {
-          const done = renderer.prepareStyles({ blends: blendMask, emission, shapeBlends: shapeBlendMask, maps }) ?? Promise.resolve();
+          // A driver can finish a pipeline after its engine was destroyed or its device was lost.
+          const done = Promise.resolve(renderer.prepareStyles({ blends: blendMask, emission, shapeBlends: shapeBlendMask, maps })).then(checkOpen);
           declared |= fresh;
           declaring.set(done, fresh);
           // A failed compilation leaves its variants undeclared, for the next scene that needs them to try again.

@@ -13,12 +13,12 @@
   },
   "starts2d": {
     "webgpu": {
-      "minified": 55465,
-      "brotli": 20017
+      "minified": 55418,
+      "brotli": 20007
     },
     "webgl2": {
-      "minified": 49949,
-      "brotli": 17728
+      "minified": 49929,
+      "brotli": 17722
     }
   }
 }

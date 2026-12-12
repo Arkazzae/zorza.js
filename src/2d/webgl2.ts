@@ -127,6 +127,11 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
   const destroyed = (): EngineError => new EngineError('2D engine was destroyed');
   const lost = (): EngineError => new EngineError('2D engine lost its WebGL 2 context');
 
+  function checkActive(): void {
+    if (mem.released) throw destroyed();
+    if (record.lost || gl.isContextLost()) throw lost();
+  }
+
   /**
    * Hands a program to the driver now and checks it once the driver is done (with KHR_parallel_shader_compile without
    * blocking), then `setup` reads its uniforms. Programs started together compile together. A key already compiling
@@ -141,7 +146,7 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
       const stopped = (): boolean => !pending.has(started);
       done = programsSettled(gl, record.caps.parallelCompile, [started], stopped).then(() => {
         if (stopped()) throw destroyed();
-        if (record.lost) throw lost();
+        checkActive();
         pending.delete(started);
         const program = finishProgram(gl, started);
         programs.push(program);
@@ -274,8 +279,7 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
     function loadVariants(startup: Promise<void>[] = []): Promise<GlVariants2D> {
       if (!loading) {
         loading = import('./variants-gl.ts').then(async module => {
-          if (mem.released) throw destroyed();
-          if (record.lost) throw lost();
+          checkActive();
           return variants = await module.createGlVariants2D(base, startup);
         });
         loading.catch(() => { loading = undefined; });
@@ -284,6 +288,7 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
     }
     /** Starts a scene's programs, counted as started in time. */
     function prepare(loaded: GlVariants2D, styles: SceneStyles2D): Promise<void> | null {
+      checkActive();
       starting++;
       try {
         return loaded.prepareStyles(styles);
@@ -344,11 +349,12 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
       writeSpriteHook() {},
       releaseSpriteHook() {},
       prepareStyles(styles) {
-        // Blend modes are GL state: a scene that declares nothing else compiles nothing.
-        if (!styles.emission && !styles.shapeBlends && !styles.maps) return null;
-        if (variants) return prepare(variants, styles);
-        // The first scene that declares a program loads the variants, and is ready once they are loaded and compiled.
-        return loadVariants().then(loaded => prepare(loaded, styles) ?? undefined);
+        // Blend modes are GL state. Only a scene that declares a program loads the variants and compiles one.
+        let pending: Promise<void | null> | null = null;
+        if (styles.emission || styles.shapeBlends || styles.maps) {
+          pending = variants ? prepare(variants, styles) : loadVariants().then(loaded => prepare(loaded, styles));
+        }
+        return Promise.resolve(pending).then(checkActive);
       },
       draw(scene: DrawScene<GlTextureRecord, GlBuffer>, projection, upload, frame, destination, pixelWorld) {
         if (variants) return variants.draw(scene, projection, upload, frame, destination, pixelWorld);

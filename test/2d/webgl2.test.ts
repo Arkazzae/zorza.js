@@ -335,8 +335,10 @@ test('WebGL 2 2D loads its variants with the first scene that declares a program
 });
 
 test('WebGL 2 2D drops programs still compiling when the engine is destroyed', async () => {
-  const { fake, engine } = await rig();
+  const { fake, engine } = await rig(64, 48, undefined, { renderTargets: true });
+  const linked = fake.named('linkProgram').length;
   const scene = engine.createScene({ emission: true });
+  assert.equal(fake.named('linkProgram').length, linked + 1);
   engine.destroy();
   await assert.rejects(scene.ready, /destroyed/);
   assert.equal(fake.live.size, 0);
@@ -356,4 +358,35 @@ test('WebGL 2 2D shapes on the SDR bloom path write the emission output its quad
   assert.equal(engine.stats.lateCompiles, 0);
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
+});
+
+test('WebGL 2 2D: context loss before the event stops a linked program becoming ready', async () => {
+  const { fake, engine } = await rig(64, 48, undefined, { renderTargets: true });
+  try {
+    const linked = fake.named('linkProgram').length;
+    const detached = fake.named('detachShader').length;
+    const scene = engine.createScene({ emission: true });
+    const waiting = engine.createScene({ emission: true });
+    assert.equal(fake.named('linkProgram').length, linked + 1);
+    fake.lost = true;
+    // The browser has changed isContextLost(), but has not dispatched webglcontextlost.
+    await Promise.all([
+      assert.rejects(scene.ready, /2D engine lost its WebGL 2 context/),
+      assert.rejects(waiting.ready, /2D engine lost its WebGL 2 context/),
+    ]);
+    assert.equal(fake.named('detachShader').length, detached, 'the dead program was not finalized');
+  } finally {
+    engine.destroy();
+  }
+});
+
+test('WebGL 2 2D: loss before the event also rejects a waiting blend-only declaration', async () => {
+  const { fake, engine } = await rig();
+  try {
+    const scene = engine.createScene({ blendModes: ['add'] });
+    fake.lost = true;
+    await assert.rejects(scene.ready, /2D engine lost its WebGL 2 context/);
+  } finally {
+    engine.destroy();
+  }
 });

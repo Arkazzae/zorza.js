@@ -114,13 +114,17 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
     // Colour maps bind with the variants that their scene's declaration loads; until then a sprite's map waits here.
     // Only a ready scene draws, and its ready waits for the variants, so every map it draws with is bound by then.
     const waitingMaps = new Map<ColorMapRecord<GpuTextureRecord>, { readonly source: GpuTextureRecord; readonly scope: GpuMemory }>();
+    function checkActive(): void {
+      if (mem.released) throw base.destroyed();
+      if (gpu.lost) throw base.lost();
+    }
     /** Loads the variants once; a load that failed is tried again by the next scene that needs them. */
     function loadVariants(): Promise<GpuVariants2D> {
       if (!loading) {
         loading = import('./variants-webgpu.ts').then(async module => {
-          if (mem.released) throw base.destroyed();
-          if (gpu.lost) throw base.lost();
+          checkActive();
           const loaded = await module.createGpuVariants2D(base);
+          checkActive();
           for (const [map, { source, scope }] of waitingMaps) {
             waitingMaps.delete(map);
             loaded.colorMaps.prepare(map, source, white.view, scope);

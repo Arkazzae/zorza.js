@@ -28,6 +28,8 @@
 //              createEngine2D build: the page's entry and the backend's dynamic
 //              entry with every chunk they import statically, minified and with
 //              brotli per file, held under the ceiling in tools/start-ceiling.json.
+//              This measures the stock path of the selected backend. Auto
+//              fallback can also fetch WebGPU probe code before WebGL 2 starts.
 //              Vite merges chunks that esbuild keeps apart, so these figures run
 //              a few percent under an esbuild metafile's and are not what
 //              tools/size.ts reports.
