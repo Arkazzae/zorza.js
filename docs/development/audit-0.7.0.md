@@ -21,16 +21,16 @@ Confirmed ones have a failing run on the fake devices or in Node.
 | D5 | 2D: `render` right after `createScene({ blendModes })` works on WebGL 2 and throws on WebGPU. | `src/2d/webgl2.ts:439-452`, `src/2d/webgpu.ts:229` | Before | fixed `fa3315df` |
 | D6 | 2D: `scene.ready` rejects on WebGL 2 and resolves on WebGPU when the engine is destroyed or the device is lost mid-compile. | `src/2d/webgpu.ts:86-88` | Before | fixed `94149240` |
 | D7 | WebGL 2 TAA: every frame of the compile window chains another load, and a failed link recompiles once per queued callback. | `src/render/gl/renderer.ts:920`, `:382-401` | Before | fixed `b23f914b` |
-| D8 | Volumes: a flat grid gets one or two march steps, and shadow and local-light samples follow the step count (`b0454dc8`). | `src/render/volume-fields.ts:101-102`, both volume shaders | Before | open |
-| D9 | Volumes, WebGL 2 RGBA8 path: a ray that misses the medium writes its depth unpacked while the composite reads it packed. | `shaders/gl/volume.glsl.ts:114`, `:248` | Before | open |
-| D10 | `color.fromHex` rejects the `Float64Array` colour records the engine itself exposes, so a documented call fails to compile. | `src/core/math/color.ts:21` | Before | open |
+| D8 | Volumes: a flat grid gets one or two march steps, and shadow and local-light samples follow the step count (`b0454dc8`). | `src/render/volume-fields.ts:101-102`, both volume shaders | Before | fixed `6d412473` |
+| D9 | Volumes, WebGL 2 RGBA8 path: a ray that misses the medium writes its depth unpacked while the composite reads it packed. | `shaders/gl/volume.glsl.ts:114`, `:248` | Before | fixed `cff5e964` |
+| D10 | `color.fromHex` rejects the `Float64Array` colour records the engine itself exposes, so a documented call fails to compile. | `src/core/math/color.ts:21` | Before | fixed `30280166` |
 | D11 | The irradiance grid check accepts `null`, `true` and strings from an untyped caller. | `src/render/irradiance-grid.ts:107-115` | Before | fixed `26149498`, `5e23b809` |
 | D12 | Scene setters (`setTransformAxes`, `setTint`, `setUser`, `setUvTransform`) accept any number; a NaN reaches culling unreported. | `src/engine-scene.ts:226` | Before | fixed `24cada03` |
 | D13 | Hover text is wrong: `Scene.edit()` says no renderer applies edits; `MaterialDesc.clearcoat` says WebGL 2 refuses a coat. | `src/engine.ts:496-501`, `src/render/content-types.ts:349` | Before | fixed `3389d332` |
 | D14 | 3D WebGL 2 has no GPU timer, so `stats.gpuMs` stays 0 and dynamic resolution runs on CPU frame time. | `src/2d/gl-timer.ts` is used by 2D only | After | open |
 | D15 | On frames that no longer split, `gpuMs.main` omits the volume march and composite. | `src/render/forward-pass.ts:306-307` | After | open |
 | D16 | 2D WebGL 2: between `isContextLost()` turning true and the event, `ready` can resolve with a dead program. | `src/2d/gl.ts:238`, `:292` | Before | fixed `94149240` |
-| D17 | *Plausible.* 2D HDR bloom: the threshold runs after the half-resolution filter, so a one-texel emitter needs radiance above 4 to bloom. | `src/2d/bloom-webgpu-shaders.ts:15-26` | Before | open |
+| D17 | *Plausible.* 2D HDR bloom: the threshold runs after the half-resolution filter, so a one-texel emitter needs radiance above 4 to bloom. | `src/2d/bloom-webgpu-shaders.ts:15-26` | Before | fixed `e604e292` |
 | D18 | *Plausible.* Volumes at MSAA silhouettes: sample 0 replaces the nearest depth and leaves a one-pixel fringe (`c0397231`, `a94d4f3d`). | `shaders/volume.wgsl.ts`, `sceneDepth` | After | open |
 | D19 | *Plausible.* WebGL 2 passes six doubles to `prepareDynamic` and recomputes `sceneToDisplay` each fog frame, both boxed per frame unless V8 inlines them. | `src/render/gl/renderer.ts:952`, `:1052` | Before | paused |
 
@@ -75,7 +75,7 @@ The package checks on the host's Node version missed two failures in the documen
 | --- | --- | --- | --- |
 | C1 | On Node 20.12.0 and 22.0.0 even CLI help failed at import time. The KTX2 reader and PNG encoder imported zlib functions missing from older Node versions. The CLI now reports lack of Zstandard support only for a texture that needs it. | Before | fixed `414e36ce` |
 | C2 | The Vite quick start packed a file to `public/level.bin` but resolved it relative to the built module in `assets/`, returning HTTP 404. The quick start and pack guide now use the document base. | Before | fixed `505fe5d8` |
-| C3 | Recheck the TypeScript examples for fog (exposure read before scene creation), shader and screen hook descriptors (literal widening), skinned bounds (tuple width), and streaming (camera update arguments). The colour-array case is D10. | Before | open |
+| C3 | Recheck the TypeScript examples for fog (exposure read before scene creation), shader and screen hook descriptors (literal widening), skinned bounds (tuple width), and streaming (camera update arguments). The colour-array case is D10. | Before | fixed `a530c66d` |
 
 ## Rules of the project the repository breaks
 
@@ -86,7 +86,7 @@ The rules are the ground rules in [ARCHITECTURE.md](../../ARCHITECTURE.md) §1 a
 | R1 | Nothing in the repository knows a specific game. | The external pilot, its source patches and fixtures now live outside the release tree. All 41 synthetic rows are unchanged. | Before | fixed `4e2641ba` |
 | R2 | Stay measurably faster than alternatives. | No 0.7.0 gate has a verdict. A tie lets a feature ship but is recorded as "not yet ahead" with a performance item; only a win may be called faster. | Before | open |
 | R3 | Zero frame-loop allocations. | The `performance.now()` exception "tracked for 0.7.0" is unchanged; the stepper, the 2D cameras and the anchors have no exact proof; no heap probe runs a 3D WebGL 2 frame. | Before | paused |
-| R4 | Shader structs come from single-source tables. | Eight host-shared structs are laid out by hand and filled at literal offsets: `Volume`, `History`, `Composite`, `AmbientParams`, `VelocityParams`, `VelocityView`, `ShadowView`, `MoversView`. One (`1af91dc7`) already rendered wrong. | Before | paused |
+| R4 | Shader structs come from single-source tables. | Eight host-shared structs are laid out by hand and filled at literal offsets: `Volume`, `History`, `Composite`, `AmbientParams`, `VelocityParams`, `VelocityView`, `ShadowView`, `MoversView`. One (`1af91dc7`) already rendered wrong. | Before | tables and byte checks `4d530eef`, `97c9a9f4`, `c9f1fa68`, `b0e6684a`, `6ada3f89` |
 | R5 | GPU changes are verified on real hardware. | Nothing automated runs a GPU or compiles a shader. CI runs for `main` and `dev` only, so the release branch has never run on Linux. | Before | open |
 | R6 | Errors are `EngineError` or `PackError`. | 97 sites throw a plain `Error` (audio 38, input 25, anim 7); they miss `instanceof EngineError` and keep their full text in the production build. | Before | open |
 | R7 | Rendering features are gated by the image-quality suite. | No record that `tools/bench.ts --suite quality` ran on this tree. | Before | open |
@@ -100,7 +100,7 @@ Names and error codes are permanent once tagged, so the first five are before th
 
 | Id | Finding | When | State |
 | --- | --- | --- | --- |
-| A1 | Error codes hash the file path with the message, so moving a message renames its code: 22 of the 27 codes that vanished since 0.6.0 have identical text. The package links to `blob/main`, which will lose those anchors. Values print joined by spaces without the message. `errors.md` is linked from no user page. Its line column changes in a fifth of all engine commits. | Before | open |
+| A1 | Error codes hash the file path with the message, so moving a message renames its code: 22 of the 27 codes that vanished since 0.6.0 have identical text. The package links to `blob/main`, which will lose those anchors. Values print joined by spaces without the message. `errors.md` is linked from no user page. Its line column changes in a fifth of all engine commits. | Before | fixed `79498932` |
 | A2 | The 0.7.0 names disagree with 3D and with each other: `frameBounds` against `fitCamera` (different padding units), 2D features declared at two levels, anchors for 2D exported from the 3D entry, `Stepper` as a class with a rate in Hz beside `timestep` in seconds, `updateIrradianceGrid` beside `writeVolume`. | Before | open |
 | A3 | `Camera2D.setScreenOrigin` is marked internal but ships in the declarations; there is no `stripInternal`. 57 types used in public signatures cannot be imported. `checkBackendSupport` and the `Backend` types come only from `zorzajs/2d`. | Before | open |
 | A4 | Two stability labels in prose only ("experimental", "not qualified"), no `@experimental` tag, none in the digest or the index. | Before | open |
@@ -116,7 +116,7 @@ Names and error codes are permanent once tagged, so the first five are before th
 | Id | Finding | When | State |
 | --- | --- | --- | --- |
 | T1 | The fake devices accept invalid shaders, usage flags, alignment and framebuffers. Seven of the nine GPU mutations passed the selected Node tests, including invalid shader text and swapped uniform slots. The two detected changes affected WGSL lighting and a shadow hash. The tenth mutation changed physics friction and failed the trace hash. | After, started before | open |
-| T2 | No shader is compiled outside the hand-run pages. Add WGSL and GLSL validation to CI first, then a software-GPU run of the check pages. | Before (validation) | open |
+| T2 | No shader is compiled outside the hand-run pages. Add WGSL and GLSL validation to CI first, then a software-GPU run of the check pages. | Before (validation) | validation `b8ec56c8` and `fe478a9a` |
 | T3 | CI does not run for `release/**`; `main` does not require the `package` job that holds the size ceiling; `dev` takes direct pushes (19 of 123 were red). The tag workflow runs no typecheck. | Before | CI and tag checks `a14a7fc5`, repository settings unchanged |
 | T4 | 0.7.0 features have the thinnest protection: volumes have no CPU twin, 2D on WebGPU has four tests, the GPU side of GI is checked only by a hand-run page. | Before | open |
 | T5 | `gpu-pass` runs one parameter set per row. The volume variants, the 2D exercises and the GI room run outside it. Its row list is parsed from Markdown and the test asserts only "at least 20". | Before | fixed `7c8dbbab` |
