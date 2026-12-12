@@ -19,7 +19,7 @@ Call `checkSupport()` (or `isWebGPUAvailable()`) before `createEngine()` if you 
 
 The 2D renderer (`zorzajs/2d`) can also run on WebGL 2, which does not need a secure context. With the default `backend: 'auto'`, it uses WebGL 2 when WebGPU can't start, and `checkBackendSupport()` predicts which backend it will pick. See [Backends](../reference/api/2d.md#backends). The 3D engine also defaults to `backend: 'auto'`: WebGPU where it starts, else its WebGL 2 renderer, which rejects the few features it does not draw yet when the scene loads. See [Backends](../reference/api/engine-and-scene.md#backends).
 
-On the 0.7.0 development branch, a 2D engine reports its supported pixel formats in `engine.textureFormats`. The four data formats use nearest sampling on WebGPU and WebGL 2. When bloom is requested, WebGL 2 uses an HDR target if `EXT_color_buffer_float` is available and otherwise uses an SDR emission path. Read `engine.bloomMode` to choose artwork or settings for that path. The data and shape fixtures also ran on Firefox's software WebGL 2 renderer. [2D API](../reference/api/2d.md) · [HDR and SDR fixture](../../bench/results/070-m7-bloom.md) · [Browser coverage](../../bench/results/070-linux.md)
+A 2D engine reports its supported pixel formats in `engine.textureFormats`. The four data formats use nearest sampling on WebGPU and WebGL 2. When bloom is requested, WebGL 2 uses an HDR target if `EXT_color_buffer_float` is available and otherwise uses an SDR emission path. Read `engine.bloomMode` to choose artwork or settings for that path. The data and shape fixtures also ran on Firefox's software WebGL 2 renderer. [2D API](../reference/api/2d.md) · [HDR and SDR fixture](../../bench/results/070-m7-bloom.md) · [Browser coverage](../../bench/results/070-linux.md)
 
 On the same branch, 3D density grids must fit the backend's 3D texture dimension limit. Read `scene.volumeCaps` for the active scene before relying on HDR compositing, shadow maps or glass transport. A scene with glass transport also needs an HDR target, exact glass and enough texture samplers. A game that ships density in a pack needs a reader from this branch. [Density volumes](../reference/api/engine-and-scene.md#volumetric-media) · [Pack format](../reference/pack-format.md)
 
@@ -58,7 +58,7 @@ Zorza is built to run inside opaque-origin sandboxed iframes (no storage, strict
 
 ## Tested environments
 
-Desktop Chrome has been tested on Linux and macOS with WebGPU and WebGL 2. On the 0.7.0 development branch, Safari 27 on Apple M5 passed seven WebGL 2 fixtures and 26 combined volume checks. Firefox on Linux ran selected WebGL 2 fixtures with software rendering. The installed package also fell back to hardware WebGL 2 in an opaque Chrome iframe when no WebGPU adapter was available. [Safari coverage](../../bench/results/070-safari.md) · [Linux coverage](../../bench/results/070-linux.md) · [Installed package and fallback](../../bench/results/070-m13-installed-2d.md)
+Desktop Chrome has been tested on Linux and macOS with WebGPU and WebGL 2. In early 0.7.0 checks, Safari 27 on Apple M5 passed seven WebGL 2 fixtures and 26 combined volume checks. Firefox on Linux ran selected WebGL 2 fixtures with software rendering. The installed package also fell back to hardware WebGL 2 in an opaque Chrome iframe when no WebGPU adapter was available. [Safari coverage](../../bench/results/070-safari.md) · [Linux coverage](../../bench/results/070-linux.md) · [Installed package and fallback](../../bench/results/070-m13-installed-2d.md)
 
 ## Reference budgets
 

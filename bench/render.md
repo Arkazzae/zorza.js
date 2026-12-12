@@ -237,7 +237,7 @@ Missing telemetry appears as `null` values or a probe error in the raw record. P
 
 ## Performance gate
 
-**December 3, 2026 publication decision.** The one-hour 0.5.0 publication window uses an installed npm `next` candidate and a representative Chrome smoke test. Full R1/R2/F2, G6 timings and optimizations that depend on those measurements move to follow-up work. Keep the manifest, tools, screenshots and recorded results available. Keep noisy timings marked as diagnostic and scope comparisons to the workload and conditions measured. [Publication checks](../docs/development/plan-0.5.0.md#publication-checks-for-050) · [S9 low-tier diagnostic](results/release-050-s9-low.md)
+For 0.7.0 use the [amended gates](../docs/development/plan-0.7.0.md#rules-as-amended-on-12-december-2026) and [qualification queue](qualification-070.md). The full 3D comparison described here runs separately after this release.
 
 A calibration run adds `zorza-aa1` and `zorza-aa2`, both using the same build and parameters as `zorza`. The first control fixes the margin at the greater of 5% or the p90 absolute paired deviation for each scene and metric. The second control must tie in at least 95% of its cells before the margin file can qualify a later run.
 
@@ -250,7 +250,7 @@ The development gate uses five pairs, and the release gate uses nine. Measuremen
 
 The macOS profile uses 1080p and 2560×1664. WebGL gates engine CPU, uncapped frame time and cold load. The report also shows its other measurements. WebGPU gates GPU busy when either row's median GPU-to-frame-time ratio is at least 85%. The Linux profile is available for other runs at 1080p, 4K and 720p. Required measurements with missing pairs or a missing validated margin report `incomplete`.
 
-Bundle sizes are deterministic. Each compressor compares one pair of byte counts at a fixed 5% margin. Both A/A controls must match exactly. The default calibration and release profiles include both cold scenes and bundle sizes. For cold load, the Linux profile expects 1080p and macOS expects 1080p and 2560×1664, including WebGL. The visual, physics, and first-use checks live in the release plan. [Zorza.js 0.5.0 release gate](../docs/development/plan-0.5.0.md#release-gate)
+Bundle sizes are deterministic. Each compressor compares one pair of byte counts at a fixed 5% margin. Both A/A controls must match exactly. The default calibration and release profiles include both cold scenes and bundle sizes. For cold load, the Linux profile expects 1080p and macOS expects 1080p and 2560×1664, including WebGL. The visual, physics, and first-use checks live in the release plan. [Zorza.js 0.5.0 release gate](../docs/archive/plan-0.5.0.md#release-gate)
 
 ### Collecting the macOS release data
 
@@ -260,7 +260,7 @@ R1, R2 and F2 use the same [20-entry macOS render manifest](../tools/bench/gate.
 
 Three.js WebGL is included in `lights500`. Its standard material reads the 500 moving point lights from data textures and passed all three 1080p frames against both references. The timed row still needs both release resolutions. [Lights and fog recheck](results/release-050-gl-fog-lights-look-parity.json)
 
-S5 `particles` enters the manifest after 36/36 comparisons using rendered opaque depth. S1 `shadows` and native S6 `post` still have reference image differences above tolerance. Shared S6 passes its separate WebGPU image check. S9 is a separate 720p low-tier diagnostic. S13 `glass` has a separate G6 cost run and unresolved full-scene reference images. S14 `aurora` depends on the analytic sky. [Scene status and capture records](../docs/development/plan-0.5.0.md#s-new-benchmark-scenes-s1s15)
+S5 `particles` enters the manifest after 36/36 comparisons using rendered opaque depth. S1 `shadows` and native S6 `post` still have reference image differences above tolerance. Shared S6 passes its separate WebGPU image check. S9 is a separate 720p low-tier diagnostic. S13 `glass` has a separate G6 cost run and unresolved full-scene reference images. S14 `aurora` depends on the analytic sky. [Scene status and capture records](../docs/archive/plan-0.5.0.md#s-new-benchmark-scenes-s1s15)
 
 For the full comparison, run the phases in order on the release Mac. Prepare the vendor packages and KTX2 tool as described under [cold load](#gpu-heap-and-load-measurements). R1 adds `zorza-aa1`, `zorza-aa2` and `zorza-aa3` to `zorza`. It calibrates with `zorza` versus `zorza-aa1`, validates with the independent `zorza-aa2` versus `zorza-aa3` pair, and writes `bench/.runs/r1/render/gate-margins.json`. R2 uses the default comparison rows, including `null` and Babylon WebGPU FAST. F2 adds `zorza-aa2` to the comparison rows and reads the validated R1 margins. Every judged Mac F2 cell checks its live candidate A/A replay at the same scene, resolution and phase. Timed replay needs nine clean pairs, identical candidate build and browser settings, and a tie with the median inside the calibrated margin. Bundle replay must match exactly. A missing or failed replay leaves the comparison incomplete even if the underlying performance looks like a win or a floor tie.
 

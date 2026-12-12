@@ -1,6 +1,6 @@
 # RFC 24: World streaming (`src/scene/streaming.ts`, `src/scene/stream-edits.ts`)
 
-Plan row ["World streaming"](../development/plan-0.6.0.md) and milestone 9. A game describes regions of its world, each with detail levels it can load. Each frame the streamer decides which level each region should draw and loads it, within budgets. Each new level is swapped in between frames, so a region never shows a gap or two levels at once. Three pieces:
+Plan row ["World streaming"](../archive/plan-0.6.0.md) and milestone 9. A game describes regions of its world, each with detail levels it can load. Each frame the streamer decides which level each region should draw and loads it, within budgets. Each new level is swapped in between frames, so a region never shows a gap or two levels at once. Three pieces:
 
 | Piece | Where | State |
 | --- | --- | --- |

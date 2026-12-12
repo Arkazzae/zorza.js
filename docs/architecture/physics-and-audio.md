@@ -47,7 +47,7 @@ Measured on desktop Linux (Node 26.11.1, mean ms/step at defaults):
 
 Measured before piece P3, which leaves every final pose in this table unchanged except `rays1000`'s (274 bodies awake at the end instead of 280). Bundle size is `179.6 KiB` minified / `68.2 KiB` gzip (compared to Rapier `1,624 KiB`, Havok `656 KiB`, Jolt `933 KiB`).
 
-Current limits: dense poured piles don't settle yet ([P3](#toward-piles-that-come-to-rest-piece-p3)); `pile1000` mean step time trails Havok/Rapier by 2.4–3.6× (`solver.ts#solve` is ~40% of V8 self-time, tracked in [Plan 0.5.0](../development/plan-0.5.0.md)); `shapeCast` and `closestPoint` skip triangle meshes and heightfields; and world capacities are fixed at construction (`maxBodies` default 4,096, max `2²⁴`).
+Current limits: dense poured piles don't settle yet ([P3](#toward-piles-that-come-to-rest-piece-p3)); `pile1000` mean step time trails Havok/Rapier by 2.4–3.6× (`solver.ts#solve` is ~40% of V8 self-time, tracked in [Plan 0.5.0](../archive/plan-0.5.0.md)); `shapeCast` and `closestPoint` skip triangle meshes and heightfields; and world capacities are fixed at construction (`maxBodies` default 4,096, max `2²⁴`).
 
 In the benchmark suite's own scenes, `pour` has 186/200 discs awake at 20 s (≈ `9 ms/step`; deepest overlap 0.98 mm, 63 pairs > 0.1 mm) and `bin` 258/1,000 boxes (≈ `12.5 ms/step`; 1.63 mm, 29 pairs, 14 boxes over the wall as before). Before P3 these scenes left 0.71 mm and 47 pairs, 1.44 mm and 22 (piece 1 alone: `pour` 1.15 mm and 30 pairs, `bin` unchanged), single-run differences that the 12-seed medians don't show. Over 12 gate seeds, `pour` never sleeps (on 2 its heap sleeps and 1–3 discs rocking in place on their rims stay awake) and `bin` stays awake on 3.
 

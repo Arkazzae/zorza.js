@@ -43,7 +43,7 @@ The output pass runs in this order: scene sample (with CAS sharpen when upscaled
 
 ### Drawing straight into the canvas (WebGPU)
 
-Off by default in 0.6.0; set `engine.post.directOutput = true` to use it. On a Radeon R9700 it cut static10k's GPU time from 0.213 to 0.188 ms, but on Apple M5 it made the sway foliage scene (alpha-tested cards) about 3.5× slower to draw (4.63 against 1.30 ms a frame), so measure it on your own content first.
+Direct output is off by default. Set `engine.post.directOutput = true` to use it. On a Radeon R9700 it cut static10k's GPU time from 0.213 to 0.188 ms, but on Apple M5 it made the sway foliage scene (alpha-tested cards) about 3.5× slower to draw (4.63 against 1.30 ms a frame), so measure it on your own content first.
 
 When a frame needs nothing from the HDR scene colour, its solids apply exposure, the tone mapper, sRGB and the dither in their own fragments and draw straight into the canvas (multisampled, resolved into the swap-chain texture). The frame then has no HDR target and no output pass. Away from edges the picture matches an HDR path with an `rgba16float` target to 1 step. Against the compact `rg11b10ufloat` target, used where the GPU can render to it, the two differ by up to 3 steps: that target rounds the radiance to 6- and 5-bit mantissas before tone mapping, so here the direct path is the more accurate one. Antialiased edges differ more, because the direct path tone-maps each sample before the resolve averages them, as engines that tone-map in the material do. `stats.direct` shows which path the last frame took.
 
