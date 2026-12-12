@@ -106,3 +106,110 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     } finally { engine.destroy(); gpu?.restore(); }
   });
 }
+
+// Clip the actual displaced triangles in homogeneous coordinates. This independent reference never
+// reads the renderer's culling planes or bounds and catches edge crossings even when no vertex is inside.
+function intersects(matrix: Float32Array, triangle: number[][]): boolean {
+  let polygon = triangle.map(([x, y, z]) => {
+    const row = (i: number) => matrix[i] * x + matrix[i + 4] * y + matrix[i + 8] * z + matrix[i + 12];
+    const a = row(0), b = row(1), c = row(2), w = row(3);
+    return [w + a, w - a, w + b, w - b, c, w - c];
+  });
+  for (let plane = 0; plane < 6; plane++) {
+    const kept: number[][] = [];
+    let a = polygon[polygon.length - 1];
+    for (const b of polygon) {
+      if ((a[plane] < 0) !== (b[plane] < 0)) {
+        const t = a[plane] / (a[plane] - b[plane]);
+        kept.push(a.map((x, i) => x + (b[i] - x) * t));
+      }
+      if (b[plane] >= 0) kept.push(b);
+      a = b;
+    }
+    if (kept.length < 3) return false;
+    polygon = kept;
+  }
+  return true;
+}
+
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(backend + ': clipped rain, branches and rocks survive camera and shadow culling', async () => {
+    const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const canvas = gpu?.canvas ?? new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 64, 48).canvas;
+    const engine = await createEngine(canvas, { backend, tier: 'medium' });
+    try {
+      const names = ['rock', 'branch', 'rain'];
+      const shapes = [
+        [[-0.25, 0, 0], [0.25, 0, 0], [0, 0.25, 0]],
+        [[-0.12, 0, 0], [0.12, 0, 0], [0, 1, 0]],
+        [[-0.02, 0, 0], [0.02, 0, 0], [0, 0.15, 0]],
+      ];
+      const scene = await engine.createScene({
+        meshes: shapes.map((shape, i) => buildMesh({ name: names[i], positions: shape.flat(), indices: [0, 1, 2] })),
+        materials: [{ name: 'rock' }, { name: 'bent', hook: 'wind', hookParams: { bend: 0 } }, { name: 'drop', hook: 'fall' }],
+        lights: [
+          { kind: 'point', position: [1, 1, 2], intensity: 1, range: 40, castShadows: true },
+          { kind: 'directional', direction: [0.25, -1, -0.5], intensity: 1, castShadows: true },
+        ],
+      }, { stretch: [0, 1, 2], dynamicCapacity: 2, hooks: [
+        { name: 'wind', params: { bend: 'f32' }, maxDisplacement: 4, castShadows: true,
+          wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(v.position.y * v.params.bend, 0.0, 0.0), v.normal, v.tangent); }' },
+        { name: 'fall', maxDisplacement: 37, castShadows: true,
+          wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position - vec3f(0.0, 37.0, 0.0), v.normal, v.tangent); }' },
+      ] });
+      const { dynamic: dyn, shadows, arena } = scene.internal;
+      const camera = engine.createCamera({ near: 0.15, far: 50, height: 11 });
+      let seed = 193;
+      const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+      const population = Array.from({ length: 90 }, (_, i) => {
+        const kind = i % 3, angle = 2 * Math.PI * random();
+        const sx = (i % 2 ? -1 : 1) * (0.5 + 1.5 * random()), sy = 0.5 + 1.5 * random();
+        const handle = scene.spawn(kind, { materials: [kind], scale: [sx, sy, 0.75], euler: [0, angle, 0] });
+        return { kind, handle, angle, sx, sy, x: random() * 26 - 13, y: random() * 12 - 6, z: random() * 20 - 10 };
+      });
+      const passes = ['camera', 'point shadow', 'directional shadow'];
+      const entries = passes.map(() => [0, 0, 0]), rejectedRocks = passes.map(() => 0);
+      for (let frame = 0; frame < 16; frame++) {
+        const phase = frame * Math.PI / 8, bend = 4 * Math.cos(phase);
+        camera.projection = frame % 2 ? 'perspective' : 'orthographic';
+        lookAt(camera, 9 * Math.sin(phase), 2, 9 * Math.cos(phase), 0, 0, 0);
+        scene.setHookParam(1, 'bend', bend);
+        const triangles = population.map(({ kind, handle, angle, sx, sy, x, y, z }) => {
+          const slot = handle & dyn.slotMask;
+          const py = y + (kind === 2 ? 37 * sy + 2 * Math.sin(phase) : 0);
+          scene.setPosition(handle, x, py, z);
+          const world = (moved: boolean) => shapes[kind].map(([u, v]) => {
+            const dx = sx * (u + (moved && kind === 1 ? v * bend : 0));
+            const dy = sy * (v - (moved && kind === 2 ? 37 : 0));
+            return [x + Math.cos(angle) * dx, py + dy, z - Math.sin(angle) * dx];
+          });
+          return { slot, kind, posed: world(true), rest: world(false) };
+        });
+        engine.frame(scene, camera, (frame + 1) * 16);
+        const compare = (matrix: Float32Array, order: Uint32Array, view: number) => {
+          const submitted = new Set(order), pass = view < 0 ? 0 : shadows.lightOf[view] === 0 ? 1 : 2;
+          for (const { slot, kind, posed, rest } of triangles) {
+            const kept = submitted.has(dyn.firstItem[slot]);
+            if (!kept && kind === 0) rejectedRocks[pass]++;
+            if (!intersects(matrix, posed)) continue;
+            assert.ok(kept, names[kind] + ' slot ' + slot + ' disappeared at frame ' + frame + ' view ' + view);
+            if (!kind || !intersects(matrix, rest)) entries[pass][kind]++;
+          }
+        };
+        compare(camera.viewProj, dyn.drawOrder.subarray(0, dyn.visibleItems), -1);
+        // All displaced vertices are inside the point light's range, even when their emitter is outside.
+        for (let v = 0; v < shadows.viewCount; v++) {
+          if (!shadows.liveValid[v]) continue;
+          const first = v * shadows.itemCapacity;
+          compare(shadows.viewProjOf[v], shadows.order.subarray(first, first + shadows.dynCount[v]), v);
+        }
+      }
+      passes.forEach((pass, i) => {
+        assert.ok(entries[i].every(n => n > 0), pass + ' saw rocks and deformations entering the view: ' + entries[i]);
+        assert.ok(rejectedRocks[i] > 0, pass + ' still culls distant rocks');
+      });
+      assert.ok(arena.cullRadius[0] < 0.5);
+      for (const p of population) if (!p.kind) assert.equal(dyn.cullRadius[p.handle & dyn.slotMask], arena.cullRadius[0]);
+    } finally { engine.destroy(); gpu?.restore(); }
+  });
+}
