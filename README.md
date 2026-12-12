@@ -68,7 +68,7 @@ Open `http://localhost:4180/examples/viewer/index.html?scene=materials` and swap
 
 ## Docs
 
-Full [documentation index](docs/README.md):
+[Documentation index](docs/README.md) · [0.7.0 release notes and upgrade guide](docs/development/release-notes-0.7.0.md)
 
 - [Installing](docs/start/installing.md) · [Quick start](docs/start/quick-start.md) · [Your first game](docs/start/first-game.md) · [Conventions](docs/start/conventions.md) · [Requirements](docs/start/requirements.md)
 - [2D and Physics 2D](docs/guides/2d.md) · [Coming from three.js](docs/guides/coming-from-three.md) · [Benchmarks](bench/README.md)
