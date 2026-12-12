@@ -34,7 +34,7 @@ import type { PreparedEdit } from './backend.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } from './edit-apply.ts';
 import { fail } from '../core/assert.ts';
 import { prepareStatics, publishStatics, type PreparedStatics } from './edit-statics.ts';
-import { freeArenaMesh, moveMeshRows, placeInArena, placeMeshBytes, replaceInArena, type PreparedMeshes } from './edit-arena.ts';
+import { freeArenaMesh, MESH_TABLES, moveMeshRows, placeInArena, placeMeshBytes, replaceInArena, type PreparedMeshes } from './edit-arena.ts';
 import { forgetMesh, refreshMeshRecords } from './dynamic-draws.ts';
 import { prepareVertexUpdates, publishVertexUpdates, type VertexWrite } from './edit-updates.ts';
 import { prepareTextureWrites, writeRectangles, type PreparedWrites } from './edit-writes.ts';
@@ -205,11 +205,13 @@ function arenaAfter(
   return { ...placeInArena(base, t, free), vertexPages, indexPages };
 }
 
-/** The arena's per-mesh tables an edit installs (besides firstGeometry and twinGeometry). */
-const ARENA_MESH_TABLES = ['submeshCount', 'meshInfo', 'bounds', 'aabbs', 'firstVertex', 'uploaded', 'cullRadius', 'meshLayout'] as const;
-
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
-type Typed = Uint8Array | Uint16Array | Uint32Array | Int32Array | Float32Array;
+
+function publishMeshTable<K extends typeof MESH_TABLES[number]>(
+  arena: Mutable<MeshArena<GPUBuffer>>, prepared: MeshArena<GPUBuffer>, key: K,
+): void {
+  arena[key] = prepared[key];
+}
 
 /** Appends the prepared meshes to the scene's arena, in place, and hands every DrawResources the page buffers. */
 function publishMeshes(scene: RenderScene, m: PreparedMeshes): void {
@@ -237,8 +239,7 @@ function publishMeshes(scene: RenderScene, m: PreparedMeshes): void {
     Object.assign(a.geometry, m.arena.geometry);
     a.firstGeometry = m.arena.firstGeometry;
     a.twinGeometry = m.arena.twinGeometry;
-    const ar = a as unknown as Record<string, Typed>, vr = m.arena as unknown as Record<string, Typed>;
-    for (const key of ARENA_MESH_TABLES) ar[key] = vr[key];
+    for (const key of MESH_TABLES) publishMeshTable(a, m.arena, key);
   }
   if (t !== null) {
     m.descs.forEach((desc, k) => {
