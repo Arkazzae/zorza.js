@@ -1,9 +1,9 @@
 name: Contribution checks
 on:
   push:
-    branches: [main, dev]
+    branches: [main, dev, 'release/**']
   pull_request:
-    branches: [main, dev]
+    branches: [main, dev, 'release/**']
     types: [opened, edited, synchronize, reopened]
 permissions:
   contents: read
