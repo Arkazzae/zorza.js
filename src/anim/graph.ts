@@ -254,7 +254,7 @@ export interface AnimGraph {
   state(layer: number, name: string): number;
 }
 
-const CONDITION_RE = /^\s*(!?)([A-Za-z_][\w.-]*)\s*(?:(>=|<=|==|!=|>|<)\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?))?\s*$/;
+const CONDITION_RE = /^(!?)([A-Za-z_][\w.-]*)(?:\s*(>=|<=|==|!=|>|<)\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?))?$/;
 
 /** Clips by name: an object, a Map, or an array (looked up by clip.name). */
 export type ClipSet = Record<string, AnimClip> | ReadonlyMap<string, AnimClip> | readonly AnimClip[];
@@ -430,7 +430,7 @@ export function compileGraph(desc: GraphDesc, skel: Skeleton, clips: ClipSet): A
       const condParam: number[] = [], condOp: number[] = [], condValue: number[] = [];
       for (const c of td.when ?? []) {
         if (typeof c === 'string') {
-          const m = CONDITION_RE.exec(c);
+          const m = CONDITION_RE.exec(c.trim());
           if (!m) fail(`graph: layer '${lname}' ${where}: cannot parse condition '${c}'`);
           const p = paramIndex(m[2], where);
           if (m[3]) {
