@@ -559,3 +559,50 @@ test('partial allocation evidence is shown without passing the camera row', asyn
     assert.equal(row.allocationEvidence?.path, allocations);
   } finally { await rm(temp, { recursive: true, force: true }); }
 });
+
+test('unverified queue files neither abort a replay nor enter its release cohort', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'zorza-verdict-integrity-'));
+  const good = '2d-webgpu-data448', wrongBrowser = '2d-webgpu-data896', truncated = '2d-webgpu-hooks';
+  const changed = '2d-webgpu-chunks', missing = '2d-webgpu-cameras';
+  const hashless = '2d-webgpu-shapes-debug', malformed = '2d-webgpu-shapes-flow';
+  const queued = (id: string, hash: string) => ({ verdict: 'pass', files: { [`/h3/archive/${id}.json`]: hash } });
+  const clean = JSON.stringify(featureReport('data448', { canvas2d: 2, pixi: 2, rgba060: 2 }, {
+    report: h3Info, sample: () => ({ health: h3Health, browserAdapter: h3Adapter }),
+  }));
+  try {
+    await Promise.all([
+      writeFile(join(temp, `${good}.json`), clean),
+      writeFile(join(temp, `${wrongBrowser}.json`), JSON.stringify({ ...h3Info, chrome: { version: 'Chrome/999.0.0.0' } })),
+      writeFile(join(temp, `${truncated}.json`), '{'),
+      writeFile(join(temp, `${changed}.json`), '{'),
+      writeFile(join(temp, `${malformed}.json`), '{'),
+      writeFile(join(temp, `${hashless}.json`), '{}'),
+      writeFile(join(temp, 'progress.json'), JSON.stringify({
+        completed: {
+          [good]: queued(good, sha256(clean)),
+          [changed]: queued(changed, sha256('original')),
+          [missing]: queued(missing, sha256('original')),
+          [hashless]: { verdict: 'pass', files: {} },
+          [malformed]: queued(malformed, sha256('{')),
+        },
+        errored: {
+          [truncated]: { code: 1, message: 'truncated report' },
+          [wrongBrowser]: { code: 1, message: 'different Chrome' },
+        },
+      })),
+    ]);
+    const result = judgeQueue({ directory: temp });
+    const row = (id: string) => result.rows.find(item => item.id === id)!;
+    assert.equal(row(good).verdict, 'pass');
+    for (const id of [wrongBrowser, truncated, changed, missing, hashless, malformed]) assert.equal(row(id).verdict, 'undecided', id);
+    assert.match(row(changed).reasons[0], /report changed/);
+    assert.match(row(missing).reasons[0], /report.*missing/);
+    assert.match(row(hashless).reasons[0], /unique hash/);
+    assert.match(row(malformed).reasons[0], /unreadable/);
+    assert.match(row(truncated).reasons[0], /truncated report/);
+    assert.match(row(wrongBrowser).reasons[0], /different Chrome/);
+    const replacement = join(temp, 'replacement.json');
+    await writeFile(replacement, JSON.stringify(featureReport('cameras', { canvas2d: 2 })));
+    assert.throws(() => judgeQueue({ directory: temp, reports: [replacement] }), /cannot replace the queue.s completed row/);
+  } finally { await rm(temp, { recursive: true, force: true }); }
+});

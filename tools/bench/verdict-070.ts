@@ -12,7 +12,7 @@ import { isolatedClockSample } from './isolated-clock.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { timingHealthReasons, type TimingHealth } from './browser-gate-health.ts';
@@ -743,24 +743,54 @@ export function judgeQueue(options: { directory?: string; reports?: string[]; al
   const directory = options.directory && resolve(options.directory);
   const progressFile = directory && resolve(directory, 'progress.json');
   const progress: Progress | undefined = progressFile && existsSync(progressFile) ? JSON.parse(readFileSync(progressFile, 'utf8')) : undefined;
-  const inputs = new Map<string, { path: string; bytes: Buffer }>();
+  const inputs = new Map<string, { path: string; sha256: string; report: any; pinned: boolean }>();
+  const problems = new Map<string, string>();
   const plan = qualificationRows('/', 'verdict', '/baseline');
   if (directory) {
     for (const row of plan) {
-      const path = resolve(directory, `${row.id}.json`);
-      if (row.kind !== 'capture' && row.kind !== 'calibration' && row.kind !== 'release' && existsSync(path)) inputs.set(row.id, { path, bytes: readFileSync(path) });
+      if (row.kind === 'capture' || row.kind === 'calibration' || row.kind === 'release') continue;
+      const filename = `${row.id}.json`, path = resolve(directory, filename);
+      const completed = progress?.completed?.[row.id];
+      const recorded = Object.entries(completed?.files ?? {}).filter(([file]) => basename(file) === filename);
+      if (progress && !completed) {
+        if (existsSync(path) && !progress.errored?.[row.id] && !progress.blocked?.[row.id]) {
+          problems.set(row.id, 'the queue did not record this row as evidence (not recorded)');
+        }
+        continue;
+      }
+      if (!existsSync(path)) {
+        if (completed) problems.set(row.id, 'the report recorded by the queue is missing');
+        continue;
+      }
+      if (completed && (recorded.length !== 1 || !/^[0-9a-f]{64}$/.test(recorded[0][1]))) {
+        problems.set(row.id, 'the queue did not record a unique hash for this report');
+        continue;
+      }
+      try {
+        const bytes = readFileSync(path), hash = sha256(bytes);
+        if (completed && recorded[0][1] !== hash) {
+          problems.set(row.id, 'the report changed after the queue recorded it');
+          continue;
+        }
+        const report = JSON.parse(bytes.toString('utf8'));
+        if (!report || typeof report !== 'object' || Array.isArray(report)) throw new Error('expected a JSON object');
+        inputs.set(row.id, { path, sha256: hash, report, pinned: completed !== undefined });
+      } catch {
+        problems.set(row.id, 'the queue report is unreadable or is not a JSON object');
+      }
     }
   }
   for (const file of options.reports ?? []) {
-    const path = resolve(file), bytes = readFileSync(path);
-    const ids = reportRowIds(JSON.parse(bytes.toString('utf8')));
+    const path = resolve(file), bytes = readFileSync(path), report = JSON.parse(bytes.toString('utf8'));
+    const ids = reportRowIds(report);
     if (!ids.length || ids.some(id => !plan.some(row => row.id === id))) {
       throw new Error(`${file} is not a report of a 0.7.0 queue row${ids.length ? ` (${ids.join(', ')})` : ''}`);
     }
     for (const id of ids) {
       const earlier = inputs.get(id);
       if (earlier) throw new Error(`Two reports for ${id}: ${earlier.path} and ${path}. Judge them separately.`);
-      inputs.set(id, { path, bytes });
+      if (progress?.completed?.[id]) throw new Error(`The standalone report cannot replace the queue's completed row ${id}.`);
+      inputs.set(id, { path, sha256: sha256(bytes), report, pinned: false });
     }
   }
   // Keep the new ship-set aggregates tied to one release profile even when replaying standalone reports.
@@ -768,7 +798,7 @@ export function judgeQueue(options: { directory?: string; reports?: string[]; al
   let historicalM5 = false;
   for (const [id, input] of inputs) {
     if (!SHIP_SET.includes(id)) continue;
-    const report = JSON.parse(input.bytes.toString('utf8'));
+    const { report } = input;
     if (isH3ReleaseHost(report.releaseHost)) {
       const version = typeof report.chrome === 'string' ? report.chrome : report.chrome?.version;
       h3Cohorts.add(JSON.stringify([report.releaseHost, version]));
@@ -791,49 +821,44 @@ export function judgeQueue(options: { directory?: string; reports?: string[]; al
         features: {}, comparators: [], conditions: [], outside: [] };
     }
     const input = inputs.get(row.id);
-    const report = input && JSON.parse(input.bytes.toString('utf8'));
-    const source = input && { path: input.path, sha256: sha256(input.bytes) };
-    if (row.kind === 'volume') return { ...judgeVolumeReport(row.id, report), group, queue, ...(source ? { report: source } : {}) };
+    const report = input?.report;
+    const source = input && { path: input.path, sha256: input.sha256 };
+    const problem = problems.get(row.id);
+    if (row.kind === 'volume') {
+      const judged = judgeVolumeReport(row.id, report);
+      if (problem && !report) judged.reasons.push(problem);
+      return { ...judged, group, queue, ...(source ? { report: source } : {}) };
+    }
     if (!report) {
-      const reasons = [queue.status === 'errored' || queue.status === 'blocked' ? `${queue.status}: ${queue.detail}` : 'not collected'];
+      const reasons = [problem ?? (queue.status === 'errored' || queue.status === 'blocked' ? `${queue.status}: ${queue.detail}` : 'not collected')];
       const features = Object.fromEntries(FEATURES.filter(spec => spec.rows.includes(row.id)).map(spec => [spec.id, { verdict: 'undecided', reasons }]));
       return { id: row.id, kind: row.kind, group, queue, timing: 'undecided', verdict: 'undecided', reasons, features, comparators: [], conditions: [],
         outside: FEATURES.find(spec => spec.rows.includes(row.id))?.outside ?? [] };
     }
     const judged = row.kind === 'feature' ? judgeFeatureReport(row.id, report) : row.kind === 'stock' ? judgeStockReport(row.id, report, { ...progress?.pins, pixi: !row.args.includes('--no-pixi') })
       : judgeGateReport(row.id, report);
-    // With queue progress, only a row the queue recorded as evidence, from the bytes it recorded, can pass.
-    const recordedHash = completed && Object.entries(completed.files ?? {}).find(([file]) => file.endsWith(`/${row.id}.json`))?.[1];
-    const blockers = !progress || source?.path.startsWith(directory ?? '\0') === false ? []
-      : !completed ? [`the queue did not record this row as evidence (${queue.status}${queue.detail ? `: ${queue.detail}` : ''})`]
-        : recordedHash && recordedHash !== source!.sha256 ? ['the report changed after the queue recorded it'] : [];
-    if (!blockers.length) {
-      const rowJudgement: RowJudgement = { ...judged, group, queue, report: source };
-      if (!allocationEvidence || !rowJudgement.outside.includes(ZERO_ALLOCATIONS)) return rowJudgement;
-      const pinned = recordedHash === source?.sha256 ? progress?.pins?.inputs : undefined;
-      const evidence = evidenceMatches(allocationEvidence, report.revision, pinned) ? allocationRunsFor(row.id, allocationEvidence) : undefined;
-      if (!evidence?.runs.length) {
-        if (rowJudgement.timing === 'pass') rowJudgement.reasons.push('attached allocation evidence is incomplete or from a different revision');
-        return rowJudgement;
-      }
-      const [feature] = Object.keys(rowJudgement.features) as FeatureId[];
-      const { runs, missing } = evidence;
-      const broken = runs.some(run => run.sampledBytes > 0);
-      const complete = missing.length === 0;
-      if (complete) rowJudgement.outside = rowJudgement.outside.filter(item => item !== ZERO_ALLOCATIONS);
-      rowJudgement.allocationEvidence = allocationSource;
-      const reason = broken ? 'steady-state CPU allocation sampled'
-        : complete ? 'zero bytes sampled in the named warmed CPU workloads' : 'one or more required allocation workloads have no evidence';
-      rowJudgement.conditions = [...rowJudgement.conditions, { feature, name: 'zero allocations', status: broken ? 'broken' : complete ? 'met' : 'unknown',
-        source: cite('amendedRow', 'auditFeatures'), reason, detail: complete ? runs : { runs, missing } }];
-      const part = rowJudgement.features[feature]!;
-      if (broken) rowJudgement.features[feature] = combine([part, { verdict: 'hold', reasons: [reason] }]);
-      const verdict = rowVerdict(rowJudgement.features, rowJudgement.outside);
-      return { ...rowJudgement, ...verdict, timing: judged.timing };
+    const rowJudgement: RowJudgement = { ...judged, group, queue, report: source };
+    if (!allocationEvidence || !rowJudgement.outside.includes(ZERO_ALLOCATIONS)) return rowJudgement;
+    const pinned = input?.pinned ? progress?.pins?.inputs : undefined;
+    const evidence = evidenceMatches(allocationEvidence, report.revision, pinned) ? allocationRunsFor(row.id, allocationEvidence) : undefined;
+    if (!evidence?.runs.length) {
+      if (rowJudgement.timing === 'pass') rowJudgement.reasons.push('attached allocation evidence is incomplete or from a different revision');
+      return rowJudgement;
     }
-    const features = Object.fromEntries(Object.entries(judged.features).map(([id, part]) =>
-      [id, part.verdict === 'pass' ? { verdict: 'undecided' as const, reasons: blockers } : part]));
-    return { ...judged, group, queue, report: source, features, ...rowVerdict(features, judged.outside) };
+    const [feature] = Object.keys(rowJudgement.features) as FeatureId[];
+    const { runs, missing } = evidence;
+    const broken = runs.some(run => run.sampledBytes > 0);
+    const complete = missing.length === 0;
+    if (complete) rowJudgement.outside = rowJudgement.outside.filter(item => item !== ZERO_ALLOCATIONS);
+    rowJudgement.allocationEvidence = allocationSource;
+    const reason = broken ? 'steady-state CPU allocation sampled'
+      : complete ? 'zero bytes sampled in the named warmed CPU workloads' : 'one or more required allocation workloads have no evidence';
+    rowJudgement.conditions = [...rowJudgement.conditions, { feature, name: 'zero allocations', status: broken ? 'broken' : complete ? 'met' : 'unknown',
+      source: cite('amendedRow', 'auditFeatures'), reason, detail: complete ? runs : { runs, missing } }];
+    const part = rowJudgement.features[feature]!;
+    if (broken) rowJudgement.features[feature] = combine([part, { verdict: 'hold', reasons: [reason] }]);
+    const verdict = rowVerdict(rowJudgement.features, rowJudgement.outside);
+    return { ...rowJudgement, ...verdict, timing: judged.timing };
   });
   return { rows, features: judgeFeatures(rows) };
 }
