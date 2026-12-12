@@ -71,7 +71,7 @@ engine.start(scene, camera, update, () => {
 
 ## Example test pages (`examples/`)
 
-`node tools/gpu-pass.ts` runs every page in this table through `tools/shot.ts` in one pass, after `node tools/build.ts`. A page that reads `?backend=` runs on WebGPU and on WebGL 2. A page that forces one backend, or has no backend parameter, runs once, and the summary says which case applies. The pass runs a row's `node bench/gen/...` command first and uses its `--timeout`. It writes each report, screenshot, `summary.json` and `summary.md` to `--out` (default `.shots/gpu-pass`), and exits non-zero if any run fails. `--only viewer,edit-check` limits it to those pages, and `--dry-run` prints the plan. The release check runs it on the frozen commit on each machine.
+After `node tools/build.ts`, run `node tools/gpu-pass.ts` to execute the cases in [gpu-pass-cases.ts](../../tools/gpu-pass-cases.ts). The manifest selects backends and parameter variants explicitly. The pass runs asset generators as needed and builds GI fixtures in a temporary directory. It writes each report, screenshot, `summary.json` and `summary.md` to `--out` (default `.shots/gpu-pass`) and exits nonzero if any case fails. Use `--only viewer,edit-check` to select pages or a case id such as `volume-shadow` to select one variant. `--dry-run` prints the plan. `--smoke` selects a small functional suite for both backends and defaults to two frames after readiness. The complete pass defaults to 300 frames, including on the release hardware.
 
 | Page | Example `--url-params` | Covers |
 | --- | --- | --- |

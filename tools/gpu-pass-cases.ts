@@ -1,0 +1,108 @@
+// Browser coverage for release checks. Keep this explicit: documentation wording and feature queries do not select tests.
+export type Backend = 'webgpu' | 'webgl2' | 'auto';
+type Choice = Backend | 'both';
+
+export interface GpuCase {
+  id: string;
+  page: string;
+  backend: Choice;
+  params?: string;
+  timeout?: number;
+  prepare?: readonly [string, ...string[]];
+  smoke?: boolean;
+  /** Build the source GI fixtures into an isolated copy of the development site. */
+  gi?: boolean;
+}
+
+const example = (id: string, backend: Choice, options: Partial<Pick<GpuCase, 'params' | 'timeout' | 'prepare' | 'smoke'>> = {},
+  page = id): GpuCase => ({ id, page: `examples/${page}/index.html`, backend, ...options });
+
+export const GPU_CASES: readonly GpuCase[] = [
+  example('2d', 'both', { params: 'fixture=1' }),
+  example('2d-check', 'both', { smoke: true }),
+  example('2d-shape-check', 'both', { smoke: true }),
+  example('2d-target-check', 'both'),
+  example('2d-data-check', 'both', { smoke: true }),
+  example('2d-hook-check', 'both', { smoke: true }),
+  example('2d-bloom-check', 'both'),
+  example('2d-worlds', 'both'),
+  example('physics2d', 'both', { params: 'replay=1' }),
+  example('viewer', 'both', { params: 'scene=materials&tier=high&shot=1' }),
+  example('startup-probe-check', 'webgpu'),
+  example('dof-check', 'webgpu'),
+  example('dof-check-gl', 'webgl2'),
+  example('exposure-check', 'webgpu'),
+  example('compressed-check', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/compressed-check.ts', 'dist/examples/compressed-check'] }),
+  example('stream-check', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/stream-check.ts', 'dist/examples/stream-check'] }),
+  example('rooms-check', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/rooms-check.ts', 'dist/examples/rooms-check'] }),
+  example('stream-nodes-check', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/platformer-door.ts', 'dist/examples/stream-nodes-check'] }),
+  example('platformer-room', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/platformer-door.ts', 'dist/examples/platformer-room'] }),
+  example('edit-budget', 'both', { params: 'statics=6000' }),
+  example('edit-check', 'both'),
+  example('hook-check', 'auto'),
+  example('hook-render-check', 'both'),
+  example('hook-first-frame', 'auto'),
+  example('line-hook-check', 'both'),
+  example('material-shader-check', 'both'),
+  example('sdr-check', 'webgl2'),
+  example('clearcoat-check', 'both'),
+  example('light-hook-check', 'both'),
+  example('screen-hook-check', 'both'),
+  example('views-check', 'both'),
+  example('safe-area-check', 'both', { smoke: true }),
+  example('direct-check', 'webgpu'),
+  example('dither-check', 'webgpu'),
+  example('impostor-check', 'webgpu'),
+  example('impostor-draw-check', 'both'),
+  example('taa-check', 'both'),
+  example('ssr-check', 'both'),
+  example('post-check', 'auto'),
+  example('volume-check', 'both', { smoke: true }),
+  example('weather-map', 'both'),
+  example('environment', 'both', { params: 'tier=high&rotation=0.75' }),
+  example('anim', 'auto', { params: 'demo=blend&shot=1' }),
+  example('audio', 'auto'),
+  example('input', 'auto', { params: 'script=1' }),
+  example('lifecycle', 'auto', { params: 'mode=demo', timeout: 300 }),
+  example('2d-target-loss', 'both', { params: 'loss=1' }, '2d-target-check'),
+  example('2d-target-churn', 'both', { params: 'churn=1' }, '2d-target-check'),
+  example('2d-hook-disabled', 'both', { params: 'disabled=1' }, '2d-hook-check'),
+  example('2d-bloom-sdr', 'webgl2', { params: 'sdr=1' }, '2d-bloom-check'),
+  example('2d-worlds-seams', 'both', { params: 'fixture=1' }, '2d-worlds'),
+  example('2d-worlds-sandbox', 'both', { params: 'exercise=1' }, '2d-worlds'),
+  example('2d-worlds-artillery', 'both', { params: 'world=artillery&exercise=1' }, '2d-worlds'),
+  example('weather-map-exercise', 'both', { params: 'exercise=1' }, 'weather-map'),
+  example('weather-map-orthographic', 'both', { params: 'exercise=1&projection=orthographic' }, 'weather-map'),
+  ...['shadow', 'locals', 'glass', 'fade', 'thin', 'churn', 'taa'].map(flag =>
+    example(`volume-${flag}`, 'both', { params: `${flag}=1` }, 'volume-check')),
+  example('volume-sdr', 'webgl2', { params: 'sdr=1' }, 'volume-check'),
+  { id: 'gi-room', page: 'bench/gi/index.html', backend: 'both', params: 'mode=gi', gi: true },
+  { id: 'gi-receiver', page: 'bench/gi/receiver/index.html', backend: 'both', gi: true, smoke: true },
+  { id: 'gi-receiver-limited', page: 'bench/gi/receiver/index.html', backend: 'webgl2', params: 'limited=1', gi: true },
+];
+
+export interface PlannedRun {
+  id: string;
+  page: string;
+  backend: Backend;
+  params: string;
+  timeout: number;
+  prepare?: GpuCase['prepare'];
+  gi?: boolean;
+}
+
+export function planGpuPass(only?: readonly string[], smoke = false): PlannedRun[] {
+  const matches = (entry: GpuCase, name: string) => entry.id === name || entry.page === `examples/${name}/index.html`;
+  for (const name of only ?? []) {
+    if (!GPU_CASES.some(entry => matches(entry, name))) throw new Error(`Unknown GPU case ${name}`);
+  }
+  const plan = GPU_CASES.filter(entry => (!smoke || entry.smoke) && (!only || only.some(name => matches(entry, name))))
+    .flatMap(({ id, page, backend, params, timeout = 180, prepare, gi }) =>
+      (backend === 'both' ? ['webgpu', 'webgl2'] as const : [backend]).map(backend => {
+        const query = new URLSearchParams(params);
+        if (backend !== 'auto') query.set('backend', backend);
+        return { id, page, backend, params: query.toString(), timeout, prepare, gi };
+      }));
+  if (!plan.length) throw new Error('No GPU cases match the requested selection');
+  return plan;
+}
