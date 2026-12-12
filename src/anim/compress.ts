@@ -24,6 +24,7 @@
 // This module imports the pure pack-format quantisers so packer and reader
 // agree bit for bit; it is a load-time/tool module, not part of the frame path.
 
+import { EngineError } from '../core/assert.ts';
 import {
   REDUCED_KIND_CONSTANT, REDUCED_KIND_LINEAR, REDUCED_KIND_STEP, clipSectionLayout, dequantizeQuat48, dequantizeUnorm16, encodeReducedClipSection,
   quantizeQuat48, quantizeUnorm16, reducedClipSectionLayout, type ReducedClipFields,
@@ -321,7 +322,7 @@ export function compressClip(skeleton: SkeletonInput | Skeleton, clip: ClipData,
   let frameRate = options.frameRate ?? detectFrameRate(clip);
   if (!(frameRate > 0)) frameRate = 30;
   let frameCount = Math.max(1, Math.round(duration * frameRate) + 1);
-  if (frameCount > 65536) throw new Error(`clip '${clip.name}': ${frameCount} frames exceed the u16 key grid; lower frameRate`);
+  if (frameCount > 65536) throw new EngineError(`clip '${clip.name}': ${frameCount} frames exceed the u16 key grid; lower frameRate`);
   if (frameCount > 1 && Math.abs((frameCount - 1) / frameRate - duration) > 1e-6) frameRate = (frameCount - 1) / duration;
   frameRate = Math.fround(frameRate);
   if (frameCount > 1) {

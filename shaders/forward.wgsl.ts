@@ -33,6 +33,7 @@
 // samples the base colour texture at the material's animated placement
 // (FORWARD_BASE_UV_EDITS, on the text with every other feature but additive).
 
+import { EngineError } from '../src/core/assert.ts';
 import { CLEARCOAT_TEXTURES, GLASS_TEXTURES, SPECULAR_TEXTURES, TARGETS_GROUP, bindingsWgsl } from '../src/render/bindings.ts';
 import {
   MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME,
@@ -530,7 +531,7 @@ export function editText(text: string, edits: readonly (readonly [string, string
   for (const [anchor, replacement, count] of edits) {
     const parts = text.split(anchor);
     if (parts.length !== count + 1) {
-      throw new Error(`forward.wgsl.ts: the ${what} edit expects ${count} of ${JSON.stringify(anchor)}, the text has ${parts.length - 1}`);
+      throw new EngineError(`forward.wgsl.ts: the ${what} edit expects ${count} of ${JSON.stringify(anchor)}, the text has ${parts.length - 1}`);
     }
     text = parts.join(replacement);
   }
@@ -782,7 +783,7 @@ export const FORWARD_CLEARCOAT_EDITS: readonly (readonly [string, string, number
 function forwardClearcoatWgsl(features: number): string {
   const text = editText(forwardModuleWgsl(features & ~MODULE_CLEARCOAT), FORWARD_CLEARCOAT_EDITS, 'clear coat');
   const lines = text.match(DIRECT_LINE)?.length ?? 0;
-  if (lines !== 3) throw new Error(`forward.wgsl.ts: the clear coat edit expects 3 light loop lines adding to direct (flat, clustered, directional), the text has ${lines}`);
+  if (lines !== 3) throw new EngineError(`forward.wgsl.ts: the clear coat edit expects 3 light loop lines adding to direct (flat, clustered, directional), the text has ${lines}`);
   return text.replace(DIRECT_LINE, '$1\n    coatDirect += coatSpecular(s.coatN, V, L, coatNoV, coatA, s.footprint) * radiance;');
 }
 
@@ -981,7 +982,7 @@ export async function loadImpostorText(): Promise<void> {
 export function forwardModuleWgsl(features: number): string {
   // An impostor is composed onto the text with every other feature it can have (fog and display colour included).
   if (features & MODULE_IMPOSTOR) {
-    if (impostorCompose === null) throw new Error('forward.wgsl.ts: the impostor text is not loaded (await loadImpostorText first)');
+    if (impostorCompose === null) throw new EngineError('forward.wgsl.ts: the impostor text is not loaded (await loadImpostorText first)');
     return impostorCompose(forwardModuleWgsl(features & ~MODULE_IMPOSTOR));
   }
   if (features & MODULE_SECONDARY_UV) return forwardSecondaryUvWgsl(features);

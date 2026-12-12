@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ERRORS_DOC, errorCode, errorSites, errorTable, errorsDoc, transformAssert, transformErrors } from '../../tools/error-codes.ts';
+import { ERRORS_DOC, errorCode, errorSites, errorTable, errorsDoc, transformErrorClass, transformErrors } from '../../tools/error-codes.ts';
 import { productionModule } from '../../tools/production.ts';
 
 const SOURCE = `import { assert, EngineError, fail } from '../core/assert.ts';
@@ -74,11 +74,11 @@ test('a transformed module is transformed again to itself; EngineError links a c
   const once = transformErrors(SOURCE, 'src/x.ts').code;
   assert.equal(transformErrors(once, 'src/x.ts').code, once);
   const assertTs = "export class EngineError extends Error {\n  constructor(message: string) {\n    super(message);\n    this.name = 'EngineError';\n  }\n}\n";
-  const linked = transformAssert(assertTs, '0.7.0');
+  const linked = transformErrorClass(assertTs, '0.7.0');
   assert.ok(linked.includes('/blob/v0.7.0/docs/reference/errors.md'));
-  assert.ok(transformAssert(assertTs, '0.8.0-dev').includes('/blob/main/docs/reference/errors.md'));
+  assert.ok(transformErrorClass(assertTs, '0.8.0-dev').includes('/blob/main/docs/reference/errors.md'));
   assert.ok(linked.includes('${message} https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/reference/errors.md#${message.slice(0, 7).toLowerCase()}'));
-  assert.throws(() => transformAssert('class EngineError { constructor(m) { super(m); } }'), /no longer reads/);
+  assert.throws(() => transformErrorClass('class EngineError { constructor(m) { super(m); } }'), /no longer reads/);
   assert.equal(productionModule(assertTs, 'src/core/assert.ts', { anchors: [], outside: [] }, '0.7.0'), linked);
 });
 

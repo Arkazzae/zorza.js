@@ -125,7 +125,7 @@ export async function probeDevice(device: GPUDevice, timeoutMs = PROBE_TIMEOUT_M
     mapped.catch(() => {}); // a timed-out map rejects once the scope destroys the buffer
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await Promise.race([mapped, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`no result within ${timeoutMs} ms`)), timeoutMs); })]);
+      await Promise.race([mapped, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new EngineError(`no result within ${timeoutMs} ms`)), timeoutMs); })]);
     } catch (error) {
       return { stage: 'readback', message: `The device did not return a test draw: ${error instanceof Error ? error.message : String(error)}` };
     } finally {

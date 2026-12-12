@@ -9,6 +9,7 @@
 // content gives that cell: merging never crosses chunks. A chunk keeps its index for the scene's life; an edit's new
 // cell takes the next one.
 
+import { EngineError } from '../core/assert.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import type { MeshDesc } from './content-types.ts';
 import { planStatics, staticCell, type StaticPlan } from './static-world.ts';
@@ -74,7 +75,7 @@ export function editStaticChunks(
   for (const i of removed) {
     const s = chunks.statics[i];
     if (s === undefined) continue;
-    if (chunks.spawned.has(i)) throw new Error(`static ${i} is drawn through the dynamic set; an edit does not remove it yet`);
+    if (chunks.spawned.has(i)) throw new EngineError(`static ${i} is drawn through the dynamic set; an edit does not remove it yet`);
     touched.add(chunks.chunkOf[i]);
     chunks.uses[s.mesh]--;
     changed.add(s.mesh);

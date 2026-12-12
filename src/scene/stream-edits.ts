@@ -18,7 +18,7 @@
 // owned by the scene from then on). `beforeRelease` lets the game despawn them first; whatever is retained anyway is
 // listed, and releaseRetained() frees it once nothing uses it.
 
-import { fail } from '../core/assert.ts';
+import { EngineError, fail } from '../core/assert.ts';
 import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '../render/content-types.ts';
 import { mapMaterialTextures } from './edit-ledger.ts';
 import type { EditIndices } from './edit-plan.ts';
@@ -309,7 +309,7 @@ export function createEditStreamTarget(editor: SceneEditor, options: EditStreamT
     },
 
     show(region, level, content, previous, signal) {
-      if (signal.aborted) return Promise.reject(new Error(`stream: the swap of region ${region} was given up`));
+      if (signal.aborted) return Promise.reject(new EngineError(`stream: the swap of region ${region} was given up`));
       checkContent(content, `stream: region ${region} level ${level}`);
       if (placements.has(region) !== previous >= 0) fail(`stream: region ${region} draws ${placements.has(region) ? 'a level' : 'nothing'} here, not level ${previous}`);
       return enqueue(newStep('show', region, level, previous, signal, content));
@@ -317,7 +317,7 @@ export function createEditStreamTarget(editor: SceneEditor, options: EditStreamT
 
     hide(region, level, signal) {
       if (!placements.has(region)) return Promise.resolve();
-      if (signal.aborted) return Promise.reject(new Error(`stream: the release of region ${region} was given up`));
+      if (signal.aborted) return Promise.reject(new EngineError(`stream: the release of region ${region} was given up`));
       return enqueue(newStep('hide', region, level, level, signal, undefined));
     },
 
@@ -386,7 +386,7 @@ function newStep(kind: 'show' | 'hide', region: number, level: number, previous:
 }
 
 function abandoned(s: Step): Error {
-  return new Error(`stream: the ${s.kind === 'show' ? 'swap' : 'release'} of region ${s.region} was given up`);
+  return new EngineError(`stream: the ${s.kind === 'show' ? 'swap' : 'release'} of region ${s.region} was given up`);
 }
 
 function checkContent(c: StreamLevelContent, where: string): void {

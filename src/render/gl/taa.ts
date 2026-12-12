@@ -19,6 +19,7 @@
 // History starts afresh as on WebGPU: the first frame, another scene, camera, projection or render rectangle, a cut,
 // and a return after it was off (its targets and table copies are freed while off). Per frame nothing is allocated.
 
+import { EngineError } from '../../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../../gpu/gl.ts';
 import { createGlBuffer, createGlTexture, release, type GlBuffer, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
@@ -148,7 +149,7 @@ export async function createGlTaa(
     programs.linked += 4;
     gl.useProgram(null);
     const sampler = gl.createSampler();
-    if (sampler === null) throw new Error('WebGL could not create the TAA history sampler (context lost?)');
+    if (sampler === null) throw new EngineError('WebGL could not create the TAA history sampler (context lost?)');
     gl.samplerParameteri(sampler, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -313,7 +314,7 @@ function buildGlTaa(
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.bindTexture(gl.TEXTURE_2D, null);
     const fbo = gl.createFramebuffer();
-    if (fbo === null) throw new Error('WebGL could not create a TAA framebuffer (context lost?)');
+    if (fbo === null) throw new EngineError('WebGL could not create a TAA framebuffer (context lost?)');
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, attachment, gl.TEXTURE_2D, tex.handle, 0);
     return [tex, fbo];

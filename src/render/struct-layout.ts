@@ -6,6 +6,7 @@
 // places vec4, uvec4, mat4 and arrays of them exactly where WGSL does (glslBlock
 // rejects a struct with another field type), and records read from a table
 // texture (src/render/gl/tables.ts) one vec4 texel at a time.
+import { EngineError } from '../core/assert.ts';
 import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
 
 export type FieldType =
@@ -56,8 +57,8 @@ export function defineStruct(name: string, fields: readonly FieldDef[]): StructL
     // Arrays of these element types have stride = roundUp(align, size).
     const size = count > 0 ? roundUp(info.align, info.size) * count : info.size;
     offset = roundUp(info.align, offset);
-    if (fieldName in offsets) throw new Error(`struct ${name}: duplicate field ${fieldName}`);
-    if (WGSL_RESERVED.has(fieldName)) throw new Error(`struct ${name}: field name ${fieldName} is reserved in WGSL`);
+    if (fieldName in offsets) throw new EngineError(`struct ${name}: duplicate field ${fieldName}`);
+    if (WGSL_RESERVED.has(fieldName)) throw new EngineError(`struct ${name}: field name ${fieldName} is reserved in WGSL`);
     offsets[fieldName] = offset;
     offset += size;
     align = Math.max(align, info.align);
@@ -108,7 +109,7 @@ export function glslStruct(layout: StructLayout): string {
  */
 export function glslBlock(layout: StructLayout, instance: string): string {
   for (const [name, type] of layout.fields) {
-    if (TYPE_INFO[type].size % 16 !== 0) throw new Error(`struct ${layout.name}: field ${name} (${type}) has no common std140 and WGSL placement`);
+    if (TYPE_INFO[type].size % 16 !== 0) throw new EngineError(`struct ${layout.name}: field ${name} (${type}) has no common std140 and WGSL placement`);
   }
   return `layout(std140) uniform ${layout.name} {\n${glslFields(layout)}\n} ${instance};\n`;
 }
@@ -124,19 +125,19 @@ export function glslTableReader(layout: StructLayout, fn: string, sampler: strin
   const texel = kind === 'uint' ? 'uvec4' : 'vec4';
   const f4 = (t: string): string => (kind === 'uint' ? `uintBitsToFloat(${t})` : t);
   const u4 = (t: string): string => (kind === 'uint' ? t : `floatBitsToUint(${t})`);
-  if (layout.size % 16 !== 0) throw new Error(`struct ${layout.name}: ${layout.size} bytes is not a whole number of texels`);
+  if (layout.size % 16 !== 0) throw new EngineError(`struct ${layout.name}: ${layout.size} bytes is not a whole number of texels`);
   const texels = layout.size / 16;
   const reads: string[] = [];
   for (let t = 0; t < texels; t++) reads.push(`  ${texel} t${t} = texelFetch(${sampler}, tableCoord(base + ${t}u), 0);`);
   const sets: string[] = [];
   for (const [name, type, count] of layout.fields) {
-    if (count) throw new Error(`struct ${layout.name}: array field ${name} in a table record`);
+    if (count) throw new EngineError(`struct ${layout.name}: array field ${name} in a table record`);
     const o = layout.offset[name], t = o >> 4, c = 'xyzw'[(o >> 2) & 3];
     const n = glslName(name);
     if (type === 'vec4f') sets.push(`  r.${n} = ${f4(`t${t}`)};`);
     else if (type === 'vec4u') sets.push(`  r.${n} = ${u4(`t${t}`)};`);
     else if (type === 'u32') sets.push(`  r.${n} = ${u4(`t${t}.${c}`)};`);
-    else throw new Error(`struct ${layout.name}: field ${name} (${type}) in a table record`);
+    else throw new EngineError(`struct ${layout.name}: field ${name} (${type}) in a table record`);
   }
   return `${layout.name} ${fn}(uint index) {\n  uint base = index * ${texels}u;\n${reads.join('\n')}\n  ${layout.name} r;\n${sets.join('\n')}\n  return r;\n}\n`;
 }
@@ -144,6 +145,6 @@ export function glslTableReader(layout: StructLayout, fn: string, sampler: strin
 /** Float32 index of a field (offset / 4). Throws on unknown names at load time. */
 export function f32Index(layout: StructLayout, field: string): number {
   const o = layout.offset[field];
-  if (o === undefined) throw new Error(`struct ${layout.name} has no field ${field}`);
+  if (o === undefined) throw new EngineError(`struct ${layout.name} has no field ${field}`);
   return o >> 2;
 }

@@ -12,6 +12,7 @@
 // Load-time and tool-time code: it allocates.
 
 /** One level: RGBA8, rows top to bottom. */
+import { EngineError } from '../core/assert.ts';
 export interface CoverageMipLevel {
   readonly width: number;
   readonly height: number;
@@ -36,9 +37,9 @@ export function coverageMipLevels(tile: number): number {
  * averaged in linear light. Throws for a size that is not a whole number of tiles or a tile that is not a power of two.
  */
 export function coverageMipChain(rgba: Uint8Array, size: number, tile: number, cutoff: number, srgb: boolean): CoverageMipLevel[] {
-  if (!(Number.isInteger(tile) && tile >= 4 && (tile & (tile - 1)) === 0)) throw new Error(`coverageMipChain: tile ${tile} is not a power of two from 4`);
-  if (!(Number.isInteger(size) && size >= tile && size % tile === 0)) throw new Error(`coverageMipChain: size ${size} is not a whole number of ${tile}-texel tiles`);
-  if (rgba.length !== size * size * 4) throw new Error(`coverageMipChain: expected ${size * size * 4} bytes for ${size} × ${size}, got ${rgba.length}`);
+  if (!(Number.isInteger(tile) && tile >= 4 && (tile & (tile - 1)) === 0)) throw new EngineError(`coverageMipChain: tile ${tile} is not a power of two from 4`);
+  if (!(Number.isInteger(size) && size >= tile && size % tile === 0)) throw new EngineError(`coverageMipChain: size ${size} is not a whole number of ${tile}-texel tiles`);
+  if (rgba.length !== size * size * 4) throw new EngineError(`coverageMipChain: expected ${size * size * 4} bytes for ${size} × ${size}, got ${rgba.length}`);
   const grid = size / tile, levels: CoverageMipLevel[] = [{ width: size, height: size, rgba }];
   const want = new Float64Array(grid * grid);
   if (cutoff > 0) for (let j = 0; j < grid; j++) for (let i = 0; i < grid; i++) want[j * grid + i] = coverage(rgba, size, tile, i, j, cutoff, 1);

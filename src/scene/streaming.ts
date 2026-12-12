@@ -23,7 +23,7 @@
 // Time comes from update()'s step, never from timers. update() allocates nothing while the regions it would load or swap
 // stay the same; starting a load or a swap creates its promise.
 
-import { fail } from '../core/assert.ts';
+import { EngineError, fail } from '../core/assert.ts';
 import type { Camera } from './camera.ts';
 import { createLodPolicy, LOD_UNSET, selectLevel } from './lod.ts';
 
@@ -246,7 +246,7 @@ export function createWorldStreamer<C>(options: StreamOptions<C>): WorldStreamer
           let bytes: number;
           try {
             bytes = source.uploadBytes(content);
-            if (!(bytes >= 0 && bytes < Infinity)) throw new Error(`uploadBytes gave ${bytes}`);
+            if (!(bytes >= 0 && bytes < Infinity)) throw new EngineError(`uploadBytes gave ${bytes}`);
           } catch (e) {
             job[i] = IDLE;
             jobLevel[i] = -1;

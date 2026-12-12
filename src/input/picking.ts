@@ -6,6 +6,7 @@
 // origin lies on the near plane and the direction is unit length, so hit
 // distances are metres from the near plane along the view ray.
 
+import { EngineError } from '../core/assert.ts';
 import * as ray from '../core/math/ray.ts';
 import type { Camera } from '../scene/camera.ts';
 import { Key, MASK_ALL_POINTERS, MASK_MOUSE, MASK_PEN, MASK_TOUCH, OWNER_DRAG, POINTER_MOUSE, POINTER_PEN } from './codes.ts';
@@ -244,7 +245,7 @@ export function createPickList(capacity: number): PickList {
 }
 
 function addShape(l: PickList, kind: number, id: number, mask: number): number {
-  if (l.count >= l.capacity) throw new Error('pick list is full');
+  if (l.count >= l.capacity) throw new EngineError('pick list is full');
   const i = l.count++;
   l.kind[i] = kind; l.id[i] = id; l.mask[i] = mask >>> 0; l.enabled[i] = 1;
   return i;

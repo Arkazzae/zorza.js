@@ -24,6 +24,7 @@
 //             the vertex stage too, through the group 1 layout of such materials (materials.ts GROUP_HOOK)
 //   region 9  KHR_materials_clearcoat (MaterialDesc.clearcoat; the coat block below)
 
+import { EngineError } from '../core/assert.ts';
 import { defineStruct, f32Index } from './struct-layout.ts';
 
 export const MaterialStruct = defineStruct('MaterialParams', [
@@ -145,5 +146,5 @@ export function materialFloatsWgsl(v: string, at: number, count: 1 | 2 | 4): str
     if (count === 2 && (local === 0 || local === 2)) return `${v}.${name}.${local === 0 ? 'xy' : 'zw'}`;
     if (count === 1) return `${v}.${name}.${'xyzw'[local]}`;
   }
-  throw new Error(`MaterialParams: no ${count} floats at index ${at}`);
+  throw new EngineError(`MaterialParams: no ${count} floats at index ${at}`);
 }

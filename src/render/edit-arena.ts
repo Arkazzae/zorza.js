@@ -1,7 +1,7 @@
 // The arena state a WebGPU scene edit prepares (edit-webgpu.ts, edit-statics.ts): its pools of pages, page arrays and
 // arena as the edit leaves them, and how a mesh's bytes are written into the pools and its rows moved there.
 
-import { fail } from '../core/assert.ts';
+import { EngineError, fail } from '../core/assert.ts';
 import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
 import { allocateRange, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
 import type { MeshDesc } from './content-types.ts';
@@ -178,7 +178,7 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
  */
 export function replaceInArena<B>(arena: MeshArena<B>, t: MeshArena<never>, a: number): MeshArena<B> {
   const first = arena.firstGeometry[a], subs = arena.submeshCount[a];
-  if (t.submeshCount[0] !== subs) throw new Error(`replaceInArena: mesh ${a} has ${subs} submeshes, the replacement ${t.submeshCount[0]}`);
+  if (t.submeshCount[0] !== subs) throw new EngineError(`replaceInArena: mesh ${a} has ${subs} submeshes, the replacement ${t.submeshCount[0]}`);
   const tg = t.geometry, geometry = { ...arena.geometry } as Mutable<GeometryTable>;
   const gr = geometry as unknown as Record<string, Typed>, tr = tg as unknown as Record<string, Typed>;
   for (const key of ROW_TABLES) {

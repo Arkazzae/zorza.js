@@ -7,6 +7,7 @@
 // exposed arrays (centre, knob, radius, held). createTouchOverlay() provides
 // a simple one: a canvas over the element, redrawn only when something moved.
 
+import { EngineError } from '../core/assert.ts';
 import {
   CONTROL_PRESSED, CONTROL_RELEASED, MASK_MOUSE, MASK_PEN, MASK_TOUCH, OWNER_TOUCH_CONTROLS, POINTER_MOUSE, POINTER_PEN,
 } from './codes.ts';
@@ -173,7 +174,7 @@ export function createTouchControls(input: Input, o: TouchControlsOptions = {}):
     version: 0,
 
     stick(name, so) {
-      if (count >= MAX_CONTROLS) throw new Error('touch controls: too many controls');
+      if (count >= MAX_CONTROLS) throw new EngineError('touch controls: too many controls');
       const i = count++;
       tc.count = count;
       names.push(name); labels.push('');
@@ -185,7 +186,7 @@ export function createTouchControls(input: Input, o: TouchControlsOptions = {}):
       return i;
     },
     button(name, bo) {
-      if (count >= MAX_CONTROLS) throw new Error('touch controls: too many controls');
+      if (count >= MAX_CONTROLS) throw new EngineError('touch controls: too many controls');
       const i = count++;
       tc.count = count;
       names.push(name); labels.push(bo.label ?? '');

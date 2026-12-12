@@ -15,6 +15,7 @@
 //             the surface (v_world, a plain variable in this text, set there), not on the quad.
 // The quad's depth is the sphere centre's plane: an impostor sorts and occludes as a card through its centre.
 
+import { EngineError } from '../../src/core/assert.ts';
 import { MIN_ROUGHNESS } from '../../src/render/brdf.ts';
 import { editText } from '../edit-text.ts';
 import { GL_SURFACE_ANCHOR, GL_VARYING_ANCHOR, GL_VERTEX_MAIN_ANCHOR } from './forward.glsl.ts';
@@ -163,10 +164,10 @@ Surface impostorSurface() {
 /** The forward texts of `vertex` and `fragment` (a static, impostor variant's: no hook, skin, morph or stretch) drawing an impostor. */
 export function impostorForwardGlsl(vertex: string, fragment: string): { vertex: string; fragment: string } {
   const at = vertex.indexOf(GL_VERTEX_MAIN_ANCHOR);
-  if (at < 0 || vertex.indexOf(GL_VERTEX_MAIN_ANCHOR, at + 1) >= 0) throw new Error('impostor-draw.glsl.ts: the vertex text has no single main');
+  if (at < 0 || vertex.indexOf(GL_VERTEX_MAIN_ANCHOR, at + 1) >= 0) throw new EngineError('impostor-draw.glsl.ts: the vertex text has no single main');
   // The forward vertex text ends with its main: replaced whole.
   const tail = vertex.slice(at);
-  if (!tail.endsWith('\n}\n')) throw new Error('impostor-draw.glsl.ts: the vertex text does not end with its main');
+  if (!tail.endsWith('\n}\n')) throw new EngineError('impostor-draw.glsl.ts: the vertex text does not end with its main');
   return {
     vertex: editText(vertex.slice(0, at), [
       ['out vec3 v_world;\n', 'out vec3 v_worldQuad;\n', 1],

@@ -53,13 +53,13 @@ export function errorCode(template: string): string {
   }
 }
 
-/** The message argument of an error call, or null: fail(m), assert(c, m), new EngineError(m). */
+/** The message argument of an error call, or null: fail(m), assert(c, m), or either engine-owned error class. */
 function messageOf(node: ts.Node): ts.Expression | null {
   if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
     if (node.expression.text === 'fail' && node.arguments.length >= 1) return node.arguments[0];
     if (node.expression.text === 'assert' && node.arguments.length === 2) return node.arguments[1];
   }
-  if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'EngineError' && node.arguments?.length === 1) {
+  if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && (node.expression.text === 'EngineError' || node.expression.text === 'PackError') && node.arguments?.length === 1) {
     return node.arguments[0];
   }
   return null;
@@ -149,12 +149,12 @@ export function transformErrors(code: string, file: string): { code: string; sit
   return { code: out + code.slice(at), sites: kept.map((k) => k.site) };
 }
 
-/** src/core/assert.ts's EngineError in the production build: a coded message gets the link to its full text. */
-export function transformAssert(code: string, version = ERRORS_VERSION): string {
+/** In the production build a coded error links to its full text. */
+export function transformErrorClass(code: string, version = ERRORS_VERSION): string {
   const ref = version.includes('-dev') ? 'main' : `v${version}`;
   const url = `${REPO_URL}/blob/${ref}/${ERRORS_DOC}`;
   const anchor = '    super(message);\n';
-  if (code.split(anchor).length !== 2) throw new Error('error-codes.ts: EngineError\'s constructor no longer reads `super(message);`');
+  if (code.split(anchor).length !== 2) throw new Error('error-codes.ts: coded error constructor no longer reads `super(message);`');
   return code.replace(anchor, `    super(/^ZE[0-9A-Z]{5}( |$)/.test(message) ? \`\${message} ${url}#\${message.slice(0, 7).toLowerCase()}\` : message);\n`);
 }
 

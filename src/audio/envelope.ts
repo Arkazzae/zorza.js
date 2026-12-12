@@ -4,6 +4,7 @@
 // so an envelope computed at build time and one computed at load from the
 // decoded buffer are the same numbers.
 
+import { EngineError } from '../core/assert.ts';
 import type { EnvelopeData } from './types.ts';
 
 export const DEFAULT_ENVELOPE_RATE = 100;
@@ -68,7 +69,7 @@ export function envelopeFromData(data: EnvelopeData): Envelope {
   } else {
     values = Float32Array.from(data.values as ArrayLike<number>);
   }
-  if (!(data.rate > 0)) throw new Error('envelope: rate must be > 0');
+  if (!(data.rate > 0)) throw new EngineError('envelope: rate must be > 0');
   let peak = 0;
   for (let i = 0; i < values.length; i++) if (values[i] > peak) peak = values[i];
   return { rate: data.rate, values, peak };

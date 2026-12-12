@@ -296,6 +296,20 @@ describe('the published build of the entries', () => {
     const e2 = caught(() => geometry.createModel().add(geometry.box(1, 1, 1)).build(''));
     assert.match(e2.message, /^ZE[0-9A-Z]{5} https:\/\/github\.com\/[^ ]+\/errors\.md#ze[0-9a-z]{5}$/);
     assert.equal(table.get(e2.message.slice(0, 7))![0].template, 'model.build: the mesh needs a name (a non-empty string)');
+    const input = await load('./input') as { parseBinding(text: string, resolve: null, dims: null): unknown };
+    const binding = caught(() => input.parseBinding('not-a-control', null, null));
+    assert.ok(binding instanceof main.EngineError);
+    assert.equal(table.get(binding.message.slice(0, 7))![0].template, "binding '{0}': unknown control '{1}'");
+    assert.ok(binding.message.includes('not-a-control'));
+
+    const pack = await load('./asset') as { PackError: new (m: string) => Error; openPack(data: Uint8Array): Promise<unknown> };
+    await assert.rejects(pack.openPack(new Uint8Array(0)), e => {
+      assert.ok(e instanceof pack.PackError);
+      assert.match(e.message, /^ZE[0-9A-Z]{5} 0\|[0-9]+ https:\/\/github\.com\//);
+      assert.match(table.get(e.message.slice(0, 7))![0].template, /^pack: file is \{0\} bytes, shorter than/);
+      return true;
+    });
+
     // Every code in the package's JavaScript is in the table, and none of the table's longer texts ships.
     const codes = new Set<string>();
     const texts = [...table.values()].map((sites) => sites[0].template.split(/\{\d+\}/).sort((a, b) => b.length - a.length)[0]).filter((t) => t.length >= 32);

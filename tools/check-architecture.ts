@@ -151,6 +151,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/*', why: '§3, §10: the package entry (package.json "exports" ".") re-exports engine.ts and the public parts of the modules' },
   ],
   shaders: [
+    { to: 'src/core/assert.ts', why: 'shader construction uses the same load-time error class as the engine' },
     {
       to: 'src/render', why: '§5, §6: WGSL declarations are generated from the binding, struct and constant tables; §3 does not place shaders',
       exception: true, back: true,
