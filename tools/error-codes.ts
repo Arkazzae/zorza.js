@@ -184,7 +184,7 @@ export function errorTable(root = ROOT): Map<string, ErrorSite[]> {
 /** docs/reference/errors.md: current and historical messages, including earlier codes for identical templates. */
 export function errorsDoc(table: Map<string, ErrorSite[]>): string {
   const rows = [...table.values()].sort((a, b) => a[0].file.localeCompare(b[0].file) || a[0].code.localeCompare(b[0].code));
-  const esc = (s: string): string => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+  const esc = (s: string): string => s.replace(/[&\\|<>`*_~[\]]/g, c => `&#${c.charCodeAt(0)};`).replace(/\r\n?|\n/g, ' ');
   const anchor = (code: string): string => `<a id="${code.toLowerCase()}"></a>\`${code}\``;
   const labels = (template: string): string => (history.get(template) ?? [errorCode(template)]).map(anchor).join(', ');
   const lines = [
