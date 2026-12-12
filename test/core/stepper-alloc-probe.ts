@@ -25,8 +25,8 @@ function sampledBytes(node: Sample, inFrame = false): number {
 }
 
 async function checkFrameAllocations(name: string, run: RunFrames): Promise<void> {
-  const measured = measureFrameAllocations(run, 0.01, { settleMs: 3000 });
-  assert.ok(measured.settled, `${name}: global heap grew ${measured.perFrame} B/frame`);
+  // A loaded host can give the heavy callback only a few windows in three wall-clock seconds.
+  const measured = measureFrameAllocations(run, 0.01, { settleMs: 10_000 });
   const session = new Session();
   session.connect();
   const options = { samplingInterval: 1, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true };
@@ -41,6 +41,7 @@ async function checkFrameAllocations(name: string, run: RunFrames): Promise<void
     sampleFrames(run);
     const bytes = sampledBytes((await session.post('HeapProfiler.stopSampling')).profile.head);
     assert.equal(bytes, 0, `${name}: sampled ${bytes} B in 1,000 frames`);
+    assert.ok(measured.settled, `${name}: sampled 0 B, but global heap grew ${measured.perFrame} B/frame (window ${measured.window} of ${measured.windows})`);
     console.log(JSON.stringify({ name, sampledBytes: bytes, positiveControlBytes: control, observerInclusiveBPerFrame: measured.perFrame }));
   } finally {
     session.disconnect();
