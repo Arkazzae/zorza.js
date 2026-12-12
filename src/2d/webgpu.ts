@@ -10,7 +10,7 @@ import { createPipelineCache, freeze, type PipelineCache } from '../gpu/pipeline
 import { createBuffer, createMemory, release, releaseScope, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import type { GpuTimer } from '../gpu/timestamps.ts';
-import { createGpuColorMaps } from './color-map-webgpu.ts';
+import type { ColorMapRecord } from './color-map.ts';
 import { textureFormatInfo, type TextureFormat2D } from './texture-formats.ts';
 import { createQuadPipeline, type QuadPipeline2D } from './quad.ts';
 import type { Renderer2D, RendererOptions2D } from './renderer.ts';
@@ -38,7 +38,6 @@ export interface GpuBase2D {
   /** The canvas's sRGB view format. */
   readonly format: GPUTextureFormat;
   readonly quads: QuadPipeline2D;
-  readonly colorMaps: ReturnType<typeof createGpuColorMaps<GpuTextureRecord>>;
   readonly uniform: GPUBuffer;
   readonly frameGroup: GPUBindGroup;
   readonly frame: {
@@ -64,7 +63,6 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
   const passDesc: GPURenderPassDescriptor = { label: '2d frame', colorAttachments: [attachment] };
   const commands: GPUCommandBuffer[] = [null!];
   try {
-    const colorMaps = createGpuColorMaps<GpuTextureRecord>(cache);
     const quads = await withErrorScope(device, '2D pipeline', () => createQuadPipeline(cache, format));
     // Only an engine that samples GPU time loads the timer.
     const timers = options.timestamps && gpu.caps.timestampQuery ? await import('../gpu/timestamps.ts') : null;
@@ -107,19 +105,27 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
     writeTexture(white, new Uint8Array([255, 255, 255, 255]), 0, 0, 1, 1, 4, 0);
 
     const base: GpuBase2D = {
-      gpu, options, cache, mem, format, quads, colorMaps, uniform, frameGroup, frame: { attachment, passDesc, viewDesc, commands },
+      gpu, options, cache, mem, format, quads, uniform, frameGroup, frame: { attachment, passDesc, viewDesc, commands },
       timers, timer,
       destroyed: () => new EngineError('2D engine was destroyed'),
       lost: () => new EngineError('2D engine lost its GPU device'),
     };
     let variants: GpuVariants2D | undefined, loading: Promise<GpuVariants2D> | undefined;
+    // Colour maps bind with the variants that their scene's declaration loads; until then a sprite's map waits here.
+    // Only a ready scene draws, and its ready waits for the variants, so every map it draws with is bound by then.
+    const waitingMaps = new Map<ColorMapRecord<GpuTextureRecord>, { readonly source: GpuTextureRecord; readonly scope: GpuMemory }>();
     /** Loads the variants once; a load that failed is tried again by the next scene that needs them. */
     function loadVariants(): Promise<GpuVariants2D> {
       if (!loading) {
         loading = import('./variants-webgpu.ts').then(async module => {
           if (mem.released) throw base.destroyed();
           if (gpu.lost) throw base.lost();
-          return variants = await module.createGpuVariants2D(base);
+          const loaded = await module.createGpuVariants2D(base);
+          for (const [map, { source, scope }] of waitingMaps) {
+            waitingMaps.delete(map);
+            loaded.colorMaps.prepare(map, source, white.view, scope);
+          }
+          return variants = loaded;
         });
         loading.catch(() => { loading = undefined; });
       }
@@ -155,10 +161,17 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
         return createBuffer(device, sceneMem, '2d instances', bytes, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST);
       },
       // Bind groups only: the variants these draw with compiled when their scene was created (prepareStyles).
-      prepareColorMap(scope, source, map) { colorMaps.prepare(map, source, white.view, scope); },
-      // A changed range or parameter goes into the uniform buffer the record is already bound with, in queue order.
-      writeColorMap(map) { colorMaps.write(map); },
-      releaseColorMap(scope, map) { colorMaps.release(map, scope); },
+      prepareColorMap(scope, source, map) {
+        if (variants) variants.colorMaps.prepare(map, source, white.view, scope);
+        else waitingMaps.set(map, { source, scope });
+      },
+      // A changed range or parameter goes into the uniform buffer the record is already bound with, in queue order; a
+      // waiting map writes its words as it is bound.
+      writeColorMap(map) { variants?.colorMaps.write(map); },
+      releaseColorMap(scope, map) {
+        if (variants) variants.colorMaps.release(map, scope);
+        else waitingMaps.delete(map);
+      },
       // A hook is declared at engine creation, which loaded the variants.
       prepareSpriteHook(scope, hook) { variants!.prepareSpriteHook(scope, hook); },
       writeSpriteHook(hook) { variants!.writeSpriteHook(hook); },

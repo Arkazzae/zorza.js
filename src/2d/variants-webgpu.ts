@@ -6,6 +6,7 @@
 import { withErrorScope } from '../gpu/gpu.ts';
 import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
 import { createBuffer } from '../gpu/resources.ts';
+import { createGpuColorMaps } from './color-map-webgpu.ts';
 import { colorMapWgsl } from './color-map-webgpu-shaders.ts';
 import { MAP_FLOAT, MAP_UINT } from './color-map.ts';
 import { blend2D, type QuadKind2D } from './quad.ts';
@@ -43,7 +44,8 @@ export type GpuVariants2D = Awaited<ReturnType<typeof createGpuVariants2D>>;
  * variant; a scene's own variants compile in prepareStyles. Nothing compiles while drawing.
  */
 export async function createGpuVariants2D(base: GpuBase2D) {
-  const { gpu, options, cache, mem, format, colorMaps, uniform, frameGroup, frame, timers, timer } = base;
+  const { gpu, options, cache, mem, format, uniform, frameGroup, frame, timers, timer } = base;
+  const colorMaps = createGpuColorMaps<GpuTextureRecord>(cache);
   const { pipeline, variant } = base.quads;
   const { device, context } = gpu, queue = device.queue;
   const { attachment, passDesc, viewDesc, commands } = frame;
@@ -162,6 +164,8 @@ export async function createGpuVariants2D(base: GpuBase2D) {
   }
 
   return {
+    /** The colour maps' bind groups (color-map-webgpu.ts). */
+    colorMaps,
     bloomMode: bloom ? 'hdr' as const : 'off' as const,
     get bloomRadius() { return bloom?.radius ?? 0; },
     get passCount() { return passCount; },

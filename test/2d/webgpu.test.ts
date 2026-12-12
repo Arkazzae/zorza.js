@@ -60,6 +60,55 @@ test('WebGPU 2D keeps the stock canvas pipeline and compiles a scene\'s variants
   }
 });
 
+test('WebGPU 2D binds colour maps added before the variants load once they load, with their latest words', async () => {
+  const fake = installFakeWebGpu({ timestamps: false });
+  try {
+    const engine = await createEngine2D(fake.canvas, { backend: 'webgpu' });
+    const device = fake.device()!;
+    const writes: number[][] = [];
+    const writeBuffer = device.queue.writeBuffer.bind(device.queue);
+    device.queue.writeBuffer = ((buffer: GPUBuffer, offset: number, data: Float32Array) => {
+      if (buffer.label === '2d colour map') writes.push(Array.from(data));
+      return writeBuffer(buffer, offset, data);
+    }) as GPUQueue['writeBuffer'];
+    const mapBuffers = (): number => [...fake.live].filter(r => r.label === '2d colour map').length;
+    const camera = engine.createCamera();
+    const data = engine.createTexture({ width: 2, height: 2, format: 'r8' });
+    const palette = engine.createTexture({ width: 4, height: 1 });
+    const bytes = engine.stats.bufferBytes;
+
+    const scene = engine.createScene({ colorMaps: ['r8'] });
+    const kept = scene.addSprite({ texture: data, colorMap: { mode: 'range', palette, min: 0, max: 1 } });
+    scene.setSpriteColorMapRange(kept, 0.25, 0.75);
+    const removed = scene.addSprite({ texture: data, colorMap: { mode: 'index', palette } });
+    scene.remove(removed);
+    const gone = engine.createScene({ colorMaps: ['r8'] });
+    gone.addSprite({ texture: data, colorMap: { mode: 'index', palette } });
+    gone.destroy();
+    assert.equal(mapBuffers(), 0, 'no binding before the variants load');
+    await scene.ready;
+    assert.equal(mapBuffers(), 1, 'only the live sprite of the live scene is bound');
+    assert.equal(writes.length, 1);
+    assert.deepEqual(writes[0].slice(2), [0.25, 2], 'the range set before the variants loaded: minimum and reciprocal span');
+    assert.ok(engine.stats.bufferBytes > bytes);
+    engine.render(scene, camera);
+    scene.setSpriteColorMapRange(kept, 0, 0.5);
+    assert.equal(writes.length, 2, 'once bound, a range change writes the buffer it is bound with');
+    const after = engine.createScene({ colorMaps: ['r8'] });
+    after.addSprite({ texture: data, colorMap: { mode: 'index', palette } });
+    assert.equal(mapBuffers(), 2, 'a sprite added after the variants loaded binds at once');
+    scene.destroy();
+    after.destroy();
+    assert.equal(mapBuffers(), 0);
+    assert.equal(engine.stats.bufferBytes, bytes);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.deepEqual(fake.misuse, []);
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
+
 test('WebGPU 2D: a scene whose variants are still loading when the engine is destroyed rejects its ready', async () => {
   const fake = installFakeWebGpu({ timestamps: false });
   try {

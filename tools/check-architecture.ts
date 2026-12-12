@@ -221,6 +221,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/2d/variants-webgpu.ts', why: 'WebGPU 2D variants (render targets, bloom, sprite hooks and a scene\'s blend modes, emission, shapes and colour maps)' },
   { path: 'src/2d/shape-webgpu-shaders.ts', why: 'WebGPU 2D shapes, compiled once a scene declares them' },
   { path: 'src/2d/color-map-webgpu-shaders.ts', why: 'WebGPU 2D colour map reads, compiled once a scene declares them' },
+  { path: 'src/2d/color-map-webgpu.ts', why: 'WebGPU 2D colour map bindings, made once a scene that declares colour maps loads the variants' },
   { path: 'src/2d/variants-gl.ts', why: 'WebGL 2 2D variants (render targets, bloom, sprite hooks and a scene\'s emission, shapes and colour maps)' },
   { path: 'src/2d/shape-gl-shaders.ts', why: 'WebGL 2 2D shapes, compiled once a scene declares them' },
   { path: 'src/2d/color-map-gl-shaders.ts', why: 'WebGL 2 2D colour map reads, compiled once a scene declares them' },
