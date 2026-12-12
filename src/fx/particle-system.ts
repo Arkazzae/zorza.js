@@ -105,7 +105,6 @@ const POSE = 7;
 const BOX = 14;
 const EMPTY_MIN = 3e38;
 
-/** The state of a scene's particles (ParticleSystem.debug: tools and tests). */
 /**
  * Where the CPU side's writes go (the renderer's buffers or tables), allocation-free. `first` and `count` count
  * records (PARTICLE_RECORD_FLOATS floats each) or order entries (one u32 each) from the start of the kind's whole

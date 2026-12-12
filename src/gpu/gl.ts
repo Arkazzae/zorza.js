@@ -1,4 +1,4 @@
-// The WebGL 2 context of the compatibility backend (docs/development/plan-0.6.0.md): the counterpart of gpu.ts.
+// The WebGL 2 context of the compatibility backend: the counterpart of gpu.ts.
 // createGl binds the caller's canvas to a webgl2 context, reads what it offers and routes context loss into the
 // engine's error channel. Constants come from the context instance, never from a global, so Node can import this.
 

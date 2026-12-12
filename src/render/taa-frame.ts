@@ -1,4 +1,4 @@
-// Temporal antialiasing in the WebGPU renderer (plan-0.6.0; engine.post.taa), loaded by dynamic import the first time
+// Temporal antialiasing in the WebGPU renderer (engine.post.taa), loaded by dynamic import the first time
 // a scene or a frame turns it on, so a start without it fetches none of it: what the renderer and the post chain do
 // for it on the start is a call into this module each. Per frame:
 //   - the jitter (taa-math.ts taaJitter, indexed by frames since the last reset) goes into the frame uniform's

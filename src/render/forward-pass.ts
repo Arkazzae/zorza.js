@@ -4,7 +4,7 @@ import type { DrawTargets } from './draw-list.ts';
 // back-to-front dynamic draws), all in one MSAA pass that resolves into the
 // HDR scene colour. The descriptor is built once; only views change on resize.
 //
-// The split (ARCHITECTURE §20, Frame slots; knobs.opaqueColor 'exact') separates
+// The split (docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass; knobs.opaqueColor 'exact') separates
 // opaque draws from glass, blended items and readers of the opaque depth.
 // Part A stores scene colour and depth. When opaque colour is requested, it
 // also resolves into opaqueColor under MSAA or copies there after part A
@@ -158,7 +158,7 @@ export function prepareBundleBatches(pass: ForwardPass, chunks: number, filler: 
 /**
  * Drops the bundles the batch arrays still hold (fillers and last frame's), so a released scene's
  * bundles are not reachable from the pass. The arrays keep their lengths: every frame writes the
- * entries it runs before running them, so a scene that is still alive draws as before.
+ * entries it will execute with the active scene's bundles.
  */
 export function releaseBundleBatches(pass: ForwardPass): void {
   const none = null as unknown as GPURenderBundle;

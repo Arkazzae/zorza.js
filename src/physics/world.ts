@@ -1593,7 +1593,6 @@ export class World {
     this.lastSteps = n;
   }
 
-  /** Runs exactly one fixed step, ignoring the accumulator. */
   /**
    * Optional clock for per-phase timings (for example `() => performance.now()`).
    * When set, each fixed step adds the time spent in every phase to `timings`
@@ -1952,7 +1951,6 @@ export class World {
     }
   }
 
-  /** Substep length for the integrators (array slot: doubles passed as arguments get boxed). */
   /** Solver dt, collision dt and water time at the beginning of a solver substep. */
   private readonly sp = new Float64Array(3);
   private readonly gyroM = new Float64Array(9);

@@ -1,4 +1,4 @@
-// WebGL 2's statics in chunks (plan milestone 4: cached draw lists for static chunks). WebGL 2 draws every static
+// WebGL 2's statics in chunks. WebGL 2 draws every static
 // through the dynamic set (gl/scene.ts). Planned as the WebGPU scene plans them (static-plan.ts planStatics: cells of
 // the chunk size, the statics a mesh is placed by once merged per chunk and material, the rest instanced), each
 // merged mesh becomes one instance of the dynamic set: one draw and one cull test for a chunk's geometry of a

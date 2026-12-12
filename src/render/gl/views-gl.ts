@@ -42,7 +42,7 @@ export interface Targets {
   colorMs: GlRenderbuffer | null;
   depth: GlRenderbuffer | null;
   /**
-   * opaqueColor (ARCHITECTURE §20, Frame slots): part A's colour on a frame that splits the main pass, resolved under
+   * opaqueColor (docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass): part A's colour on a frame that splits the main pass, resolved under
    * MSAA. Made by the first frame that splits, at the targets' size; a resize drops it and the next split remakes it.
    */
   opaque: GlTexture | null;

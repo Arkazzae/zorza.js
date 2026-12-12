@@ -1,4 +1,4 @@
-// The WebGL 2 renderer of the 2D engine, drawing what webgpu.ts draws (docs/development/plan-0.6.0.md, milestone 5).
+// The WebGL 2 renderer of the 2D engine, drawing what webgpu.ts draws.
 //
 // Linear-light blending: a WebGL drawing buffer is never sRGB, so quads blend into an SRGB8_ALPHA8 target, which
 // stores sRGB bytes and blends in linear light as WebGPU's sRGB canvas view does. A present pass fetches each texel

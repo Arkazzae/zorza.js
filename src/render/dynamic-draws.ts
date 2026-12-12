@@ -38,7 +38,7 @@
 // is free at all. Re-keyed and new items move into their key's segment one
 // at a time (one move per later segment, so a few kinds cost little); when a
 // frame would move more than a full rebuild costs, the list is instead
-// rebuilt lazily, as it was after every spawn before. Removed items left in
+// rebuilt lazily. Removed items left in
 // the sorted list are holes; the list is compacted when they exceed a quarter
 // of it.
 //
@@ -60,11 +60,11 @@
 // uploads. Every instance of a mesh SceneOptions.stretch lists draws with the
 // twin rows of its mesh (meshes.ts): word 3 of its slot is its largest |axis scale|
 // and the ratios hold each axis scale divided by it, so every cull loop reads
-// the same four floats as before and stays conservative; its ratios start at
+// the position and largest axis scale to bound the instance conservatively. Its ratios start at
 // 1. A mirror (an odd number of negative ratios) moves its items to the mirror
 // rows, whose pipelines have clockwise front faces (setMirrored), as a material
 // change re-keys them. Instances of other meshes, and a set without the region,
-// allocate, upload and draw exactly what they did before.
+// use the uniform-scale records and draw rows.
 //
 // Per-instance UV transform (ARCHITECTURE §5, Instance data; Scene.setUvTransform).
 // An instance's (scaleU, scaleV, offsetU, offsetV) is kept as given in
@@ -72,8 +72,7 @@
 // the material's placement (writeItem: foldUv twice; rewriteUv0: the same
 // arithmetic): uv0 = instance ∘ material ∘ mesh range, recomposed from those
 // three every time a record is written, so values never compound and no shader
-// changes. The state is made by the first call;
-// a set that never gets one has none and writes its records as before. A
+// changes. The first call allocates the override storage. A
 // spawn (into a reused slot too) or a rewrite starts the instance at the
 // identity; kept items whose records still hold their slot's previous
 // instance's transform have their uv0 written back at that spawn.
@@ -1569,9 +1568,7 @@ function rewriteRekeyed(set: DynamicSet, arena: MeshArena, materials: MaterialSe
 export function rewriteDynamic(set: DynamicSet, arena: MeshArena, materials: MaterialSet, slot: number, opts: SpawnOptions = NO_OPTIONS): void {
   // Every item holds its mesh's own material (no spawn or rewrite of this set has named any) and
   // none is given: no key can change, and what follows is the whole rewrite. Asking each item or
-  // slot instead reads memory that a rewrite otherwise only writes, which measured 10–20 ns more
-  // per instance (Node 26 on x64, this function compiled on its own, 2 000 of 50 000 instances
-  // rewritten per frame at 96–98 ns each).
+  // slot instead reads memory that a rewrite otherwise only writes.
   // In a set with a stretch region a mirrored instance's items go back to the stretch rows: their keys change too.
   if (opts.materials !== undefined || set.overrides || set.st !== null) { rewriteRekeyed(set, arena, materials, slot, opts); return; }
   const mesh = set.mesh[slot];
@@ -1717,11 +1714,6 @@ function itemKeyOf(materials: MaterialSet, material: number, alpha: number, base
   return itemKey(alpha, base, group, geometry, glass);
 }
 
-/**
- * The forward variant of `material` on geometry row g (the row the item draws with: its own, or a stretch or mirror
- * twin, whose half of the feature word it keeps), or −1 when the scene has no pipeline for it: a word above bit 11 that
- * the engine's table has not numbered, or, given the pipeline array, a variant not compiled. Allocation-free.
- */
 /**
  * Whether geometry row `g` can draw with `material`'s hook: true unless the hook reads mesh vertex attributes the row's
  * mesh does not have (MeshArena.hookRows, hook-streams.ts). Allocation-free.
@@ -2235,13 +2227,6 @@ function uploadStretch(set: DynamicSet, st: DynamicStretch, track: boolean): num
   return bytes;
 }
 
-/**
- * Per frame: uploads dirty transforms and records, culls, builds the draw
- * list and draw order, and uploads the draw order. `planes` come from
- * mat4.frustumPlanes. Blended draws sort far to near by distance from the eye,
- * or, when (axisX, axisY, axisZ) is the unit view direction of an orthographic
- * camera, by depth along it. Allocation-free.
- */
 /**
  * `visible` as a camera view with `mask` sees it: an instance stays visible when its bits overlap the mask. The set's
  * own array while every instance has the default bits and the mask admits them (every single-camera frame);

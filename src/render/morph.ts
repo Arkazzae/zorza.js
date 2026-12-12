@@ -149,7 +149,7 @@ export function createStaticMorphBlocks(
  * in byte ranges of the CPU copy, and grown keeping what was written.
  */
 export interface MorphBlockStore {
-  /** Room for `bytes`, holding the first `keep` bytes of `data` (the grown CPU copy) as before. */
+  /** Room for `bytes`, initialized with the first `keep` bytes of `data`. */
   grow(bytes: number, data: Uint32Array, keep: number): void;
   /** Writes `size` bytes of `data` from byte `offset`, to the same offset. */
   write(offset: number, data: Uint32Array, size: number): void;

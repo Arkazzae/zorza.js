@@ -16,11 +16,8 @@ import type { LightList } from './lights.ts';
 export type LightCulling = 'auto' | 'flat' | 'clustered';
 
 /**
- * Local lights from which 'auto' switches to clusters. Measured on the
- * reference laptop GPU with scene=lights500 and lights=N (ARCHITECTURE §7):
- * the GPU frame time of the flat loop and the clustered walk cross between
- * 4 and 8 lights at 1920×1080 and between 8 and 16 at 2560×1664, while the
- * CPU build costs 0.02–0.03 ms at that size; 12 sits in the middle.
+ * Minimum local-light capacity for clustered culling in 'auto' mode. The threshold trades CPU cluster build
+ * cost against fewer fragment light evaluations (ARCHITECTURE §7).
  */
 export const CLUSTER_THRESHOLD = 12;
 

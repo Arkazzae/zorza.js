@@ -1,4 +1,4 @@
-// Backend selection (docs/development/plan-0.6.0.md, "Starting the engine"): a factory opens WebGPU or WebGL 2 on
+// Backend selection: a factory opens WebGPU or WebGL 2 on
 // the caller's canvas once, at creation. 'auto' tries WebGPU first, its software adapter included, and falls
 // through to WebGL 2 only while the canvas is still unbound; a forced backend starts or names why it did not.
 // WebGPU's device draws a test pixel and reads it back before the caller's canvas is touched (gpu.ts probeDevice),

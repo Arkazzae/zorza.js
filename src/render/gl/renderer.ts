@@ -1,4 +1,4 @@
-// The WebGL 2 renderer (docs/development/plan-0.6.0.md, milestones 3 and 4) behind the engine's RenderBackend
+// The WebGL 2 renderer behind the engine's RenderBackend
 // interface. A frame does on GL what renderer.ts renderFrame does on WebGPU for the content gl/scene.ts accepts:
 // the same camera update and frame uniform, the same dynamic set prepare (cull, sort, draw list, uploads through
 // the set's GL stores), then one pass over the draw list into a scene-linear target, with the scene's points and

@@ -1,4 +1,4 @@
-// Portable vertex hooks on points and lines (RFC 20 rung 1; plan-0.6.0, vertex streams and 3D primitives): a line set
+// Portable vertex hooks on points and lines (RFC 20 rung 1): a line set
 // (line-pass.ts createLineSet, LineSetOptions.hook) may name one of the scene's hooks (SceneOptions.hooks) that the
 // scene declares for its line sets (SceneOptions.lineHooks). The hook's `fn vertex` moves each point, each segment end
 // and each strip vertex (its joins too) in the set's model space, before the set's world matrix and the screen-facing

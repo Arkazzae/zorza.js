@@ -4,9 +4,8 @@
 //
 // The pose (yaw, pitch, distance, target) is what applyOrbit shows, and writing it moves the camera at
 // once. Input adds to `motion`, which updateOrbit applies over time (damping, inertia, focus moves); with
-// damping 0 (the default) a handler applies its input itself, so code that never calls updateOrbit works
-// as it did before damping existed. Each motion channel decays exponentially and the amount applied is
-// what the decay removed, so the pose after a second is the same in 30 steps or in 144.
+// damping 0 (the default) the input handler applies the change immediately. Each motion channel decays exponentially,
+// applying the amount removed by decay keeps the pose independent of how the elapsed time is divided into steps.
 //
 // An orthographic camera shows what a perspective one at `distance` shows at the target's depth: applyOrbit
 // sets its height to 2·distance·tan(fovY / 2), so zoom, pan and zoom to the cursor move the view the same way

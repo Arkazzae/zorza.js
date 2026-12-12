@@ -17,7 +17,7 @@
 //   region 3  KHR_materials_specular (MaterialDesc.specular; the specular block below)
 //   regions 4 and 5  the glass factors and the two glass texture placements
 //   region 6  the base colour's placement of a material whose base colour is animated (MaterialDesc.animatedUv;
-//             the base placement block below; ARCHITECTURE §8, Material animation)
+//             the base placement block below; docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23)
 //   region 7  the slots of a material that reads the secondary UV set
 //   region 8  a hooked material's hook parameters (MaterialDesc.hookParams; hooks.ts HookParam: 12 floats,
 //             packed in the hook's declaration order), allocated when a material's hook declares any, and read in

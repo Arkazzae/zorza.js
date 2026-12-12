@@ -87,7 +87,9 @@ export function materialSpecular(m: MaterialDesc): number {
  *   bits 12–15  glass, transmission map, thickness map, blended stand-in      material
  *   bit 16      channel-dependent refraction for exact glass                   material
  *   bits 17–20  KHR_materials_clearcoat: the coat, its strength, roughness and normal maps (FEATURE_CLEARCOAT*) material
- *   bits 21–23  reserved
+ *   bit 21      baked impostor (FEATURE_IMPOSTOR)                           material
+ *   bit 22      volume attenuation (FEATURE_VOLUME_FADE)                     material
+ *   bit 23      unassigned
  *   bit 24      an animated base-colour placement (FEATURE_BASE_UV)               material
  *   bit 25      morph targets (MeshDesc.morph)                                    geometry
  *   bit 26      fog (SceneOptions.fog, unless MaterialDesc.fog is false)          scene and material
@@ -96,8 +98,7 @@ export function materialSpecular(m: MaterialDesc): number {
  *   bit 29      independent secondary material UVs                             geometry
  *   bit 30      per-axis instance scale: the stretch twin rows (FEATURE_STRETCH)  geometry
  *   bit 31      a mirrored stretch, front faces clockwise (FEATURE_MIRROR)        geometry
- * Bits 0–11 are the fields the variant number was the product of before the word, so a word with nothing above
- * them is its own index and its variant keeps the number it had. Bit 31 makes the word negative as a JavaScript
+ * Words with no bits above bit 11 use the word itself as the feature table index. Bit 31 makes the word negative as a JavaScript
  * int32; the table (forward-variants.ts) stores words as int32 and only masks them, never compares them.
  */
 /** The texture set's bits. */
@@ -171,7 +172,7 @@ function glassFeatures(m: MaterialDesc, fallback: boolean): number {
 }
 
 /**
- * An animated base-colour placement (ARCHITECTURE §8, Material animation): MaterialDesc.animatedUv lists 'baseColor',
+ * An animated base-colour placement (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23): MaterialDesc.animatedUv lists 'baseColor',
  * so the base colour texture is sampled at the placement in the material's block of region 6 (material-layout.ts
  * REGION_BASE_PLACEMENT), which Scene.setTextureTransform writes. Its variants draw with the base placement text of
  * their module (shaders/forward.wgsl.ts MODULE_BASE_UV); a material without it keeps its word and its pipeline.
@@ -180,7 +181,7 @@ export const FEATURE_BASE_UV = 1 << 24;
 /**
  * The material is drawn with fog: the scene was built with fog (SceneOptions.fog) and the material does not opt out
  * (MaterialDesc.fog false). Decided at scene build and kept in the material's half of the word, so a scene without
- * fog has no word with this bit and draws exactly what it drew before fog existed (ARCHITECTURE §17).
+ * fog uses the ordinary forward variants (ARCHITECTURE §17).
  */
 export const FEATURE_FOG = 1 << 26;
 /**
@@ -278,7 +279,7 @@ function texturesOfPlacement(m: MaterialDesc, p: MaterialPlacement): number {
 const has = (t: number | undefined | null): boolean => t !== undefined && t !== null;
 
 /*
- * Material animation (ARCHITECTURE §8, Material animation; owner decision 23). MaterialDesc.animatedUv lists the slots
+ * Material animation (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23; owner decision 23). MaterialDesc.animatedUv lists the slots
  * whose placement Scene.setTextureTransform may move; it is known at scene build, where their variants compile. An
  * animated slot is always placed in the fragment stage, from its block of the parameter array (the base colour from
  * region 6, FEATURE_BASE_UV; normal, ORM and emissive from the placement regions, UVX_*; the specular textures from
@@ -979,8 +980,7 @@ function placeAnimated(m: MaterialDesc, i: number, fold: ArrayLike<number> | nul
 }
 
 /**
- * uv-affine.ts tangentFrame with its length from Math.sqrt: Math.hypot allocates a number on every call from optimised
- * code (measured on Node 26: 16 bytes a call), and setTextureTransform must not. The same frame within a rounding.
+ * The allocation-free per-frame version of uv-affine.ts tangentFrame, with length computed using Math.sqrt.
  */
 function animatedFrame(out: { [i: number]: number }, m: ArrayLike<number>): void {
   const sign = m[0] * m[3] - m[1] * m[2] < 0 ? -1 : 1;
@@ -1191,12 +1191,6 @@ export function overrideFits(t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf' |
 }
 
 /**
- * Uploads the parameter blocks and creates the group-1 bind groups. `featureLayout` gives the group-1 layout of a
- * set of group features (GROUP_*; forward-pipelines.ts materialLayoutFor), the plain one being `layout`; it is asked
- * only for the sets the scene's materials have, so other scenes never create those layouts. `fog`: the scene was built
- * with fog (buildMaterialTables).
- */
-/**
  * The keys of material i's texture set (MaterialSet.bindGroupOf numbers the distinct full keys in material order, on
  * either backend): [the plain key, which the shadow pass's group shares, and the full key].
  */
@@ -1219,11 +1213,10 @@ export function materialGroupKeys(
   const dispersionKey = word & FEATURE_DISPERSION ? '|dispersion' : '';
   const glassKey = glass === null ? '' : `|g${alphaOf[i]}:${doubleSidedOf[i]}|${transmission ?? -1}|${thickness ?? -1}`;
   // And the fog bit, which picks the fog module: in a scene with fog, a material that opts out on the same textures
-  // as one that does not draws with its own group and pipeline. Only a word with the bit adds to the key, so a scene
-  // without fog keys its groups as before. The shadow pass ignores fog: the plain group is shared through `key`.
+  // as one that does not draws with its own group and pipeline. Only a word with the bit adds to the key, so the flag adds no suffix when unset. The shadow pass uses the plain group through `key`.
   const fogKey = featuresOf[i] & FEATURE_FOG ? '|fog' : '';
   // The additive bit likewise (it picks the additive module and entry point): an additive and a blended material on
-  // the same textures draw with groups of their own, and content without additive materials keys its groups as before.
+  // the same textures receive distinct groups.
   const addKey = featuresOf[i] & FEATURE_ADDITIVE ? '|add' : '';
   // And the animated base placement bit (it picks the base placement text), likewise only when set.
   const baseKey = featuresOf[i] & FEATURE_BASE_UV ? '|buv' : '';

@@ -256,7 +256,6 @@ function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null
   return startProgram(p.gl, `forward ${forwardKey(o)}${hook !== null ? ` hook ${hook.name}` : o.impostor === true ? ' impostor' : ''}`, texts.vertex, texts.fragment);
 }
 
-/** Checks a started depth program and reads what its draws set. */
 /** Points a hooked program's texture samplers (HookDesc.textures, by their names) at UNIT_HOOK_TEXTURES onward. */
 function bindHookTextures(gl: WebGL2RenderingContext, program: WebGLProgram, hook: HookDef | null): void {
   if (hook === null) return;
@@ -266,6 +265,7 @@ function bindHookTextures(gl: WebGL2RenderingContext, program: WebGLProgram, hoo
   }
 }
 
+/** Checks a started depth program and reads what its draws set. */
 function finishDepth(p: GlPrograms, s: StartedProgram, hook: HookDef | null = null): GlDepthProgram {
   const gl = p.gl, program = finishProgram(gl, s), label = s.label;
   p.linked++;

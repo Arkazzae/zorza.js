@@ -364,7 +364,7 @@ function updateLocalPose(sys: ShadowViews, e: LightEntry, lf: Float32Array): voi
  * slice has the same cross-section and the distance from the camera position says nothing about what is in view, so
  * they cover the camera's own [near, far], narrowed to the depths where the static bounds can be in view
  * (orthoBoxDepths). There the last split moves out until its fade starts where that range ends, cascadeInfo.z
- * holds where the first cascade starts (0 under perspective: its fade as before), and each fit reaches back over
+ * holds where the first cascade starts (0 under perspective), and each fit reaches back over
  * what the shader reads from it: the previous cascade's fade, and for the first, receivers up to half the view
  * height nearer than the range (things above the static bounds).
  */

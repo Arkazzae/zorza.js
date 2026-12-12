@@ -7,9 +7,7 @@
 // morph targets (their vertices move by per-instance weights), and so do meshes of
 // more than MERGE_MAX_VERTICES vertices: merging saves one draw call per mesh,
 // which matters for many small meshes and not next to the vertex work of a big
-// one, while decoding and re-encoding its vertices costs load time (eight
-// 62k-vertex meshes, merged in pairs, took 0.74–0.81 s in Node on the busy
-// reference laptop, most of the bench load scene's scene build).
+// one, while decoding and re-encoding its vertices costs load time.
 //
 // A placement with a per-axis scale (StaticInstanceDesc.scale as three numbers,
 // mirrors included) is baked exactly, by the packer's rule (src/core/math/

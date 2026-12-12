@@ -1,4 +1,4 @@
-// World streaming (plan-0.6.0, "World streaming"): which detail level of each caller-defined region is loaded and
+// World streaming: which detail level of each caller-defined region is loaded and
 // drawn, decided once per frame from the camera. The game describes the regions (a box and a count of levels, 0 the
 // finest), how to load a level (StreamSource: a pack read, a mesh generated) and how a loaded level reaches the scene
 // (StreamTarget: a scene edit that swaps it in, between frames, or releases it). Its policy names the level each region

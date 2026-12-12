@@ -1,9 +1,8 @@
 // Double-precision math for the physics module. It uses only + − × ÷ and
 // Math.sqrt (plus the exactly specified Math.abs, min, max, floor and round),
 // never Math.sin, cos, atan2, hypot, pow, exp or log: those are not required
-// to round identically across JavaScript engines (ARCHITECTURE §12), and they
-// do not: Node 26 and Chrome 158 return different last bits for about 3 % of
-// the sines and cosines compared. The step uses atan2 and acos below; the
+// to round identically across JavaScript engines (ARCHITECTURE §12).
+// The step uses atan2 and acos below. The
 // set-up helpers that need angles (builders, the character controller, the
 // mesh builder, debug lines) use sin and cos below, so what they hand the
 // world is the same in every engine too.

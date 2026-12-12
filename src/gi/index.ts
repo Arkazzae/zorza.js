@@ -317,8 +317,7 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
   /**
    * V8 optimizes solve, bounce and primaryHit during the first solve of the grid, when every ray is traced. The first
    * update after a change would then run the cache paths (replaying hits, checking moved meshes) for the first time,
-   * discard that optimized code and run slowly until it is rebuilt: in the room fixture at 128 rays, the first 72-probe
-   * update after the bake took 2.3 ms instead of 0.7 ms. Solving probe 0 through those paths once, before the first
+   * discard the optimized code and need to optimize again. Solving probe 0 through those paths once, before the first
    * update, gives them type feedback first. Every mesh is presented as moved from its current pose, so the extra
    * solves find the hits a plain solve finds. The first update always starts at probe 0 and solves it again, so no
    * update returns a different grid.

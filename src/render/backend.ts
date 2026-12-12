@@ -1,4 +1,4 @@
-// The engine's view of a 3D renderer (docs/development/plan-0.6.0.md, milestone 2): what src/engine.ts calls on
+// The engine's view of a 3D renderer: what src/engine.ts calls on
 // WebGPU (webgpu-backend.ts) or WebGL 2 (gl/renderer.ts). The engine opens one backend at creation, loads only that
 // renderer's module and drives it through RenderBackend. What a frame shares between backends (the dynamic set
 // with its culling and sorting, attachments, lifecycles, the joint allocator) works on SceneCore, the part of a

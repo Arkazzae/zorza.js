@@ -14,7 +14,7 @@
 // post-depth-pass.ts; the depth target itself without MSAA). It is valid for a
 // frame only when sceneDepthValid is set (a consumer asked for it this frame).
 //
-// opaqueColor (ARCHITECTURE §20, Frame slots): the resolved colour of part A of
+// opaqueColor (docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass): the resolved colour of part A of
 // a split main pass, in the scene colour format at the allocated size with
 // every mip level. The first frame that splits allocates it (ensureOpaqueColor);
 // a resize reallocates it once it exists. Level 0 is part A's resolve target, or

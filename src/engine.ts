@@ -321,7 +321,7 @@ export interface Scene {
    */
   setUvTransform(handle: number, scaleU: number, scaleV: number, offsetU: number, offsetV: number): void;
   /**
-   * Moves the placement of a material's texture slot (ARCHITECTURE §8, Material animation): the slot's whole texture
+   * Moves the placement of a material's texture slot (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23): the slot's whole texture
    * transform from the mesh's UVs becomes KHR_texture_transform's T(offset) · R(rotation) · S(scale), u' = scaleU·cos·u +
    * scaleV·sin·v + offsetU, v' = −scaleU·sin·u + scaleV·cos·v + offsetV, rotation in radians (counter-clockwise on the
    * UVs, so the image turns clockwise). `material` is an index into SceneContent.materials; the slot must be listed in
@@ -808,7 +808,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
         if (sceneOptions.lightCulling !== undefined) checkLightCulling(sceneOptions.lightCulling);
       }
       // Picking's code and copy, before any GPU work: its option errors throw with nothing to release, and a scene that
-      // picks nothing loads no picker. Without pick or lines the build starts in this call, as before picking was lazy.
+      // picks nothing loads no picker. Without pick or lines the build starts in this call.
       const wantsPicking = sceneOptions?.pick !== undefined || sceneOptions?.lines === true;
       const [meshPicking, linePicking] = wantsPicking ? await Promise.all([
         sceneOptions?.pick !== undefined ? import('./scene/mesh-picking.ts') : null,

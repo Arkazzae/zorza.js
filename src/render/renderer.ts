@@ -296,8 +296,7 @@ export interface SceneOptions {
   /**
    * The hemisphere ambient light's first values (ARCHITECTURE §23; ambient.ts): sky and ground (linear RGB, default
    * white), intensity (a directional light's units, default 0: off) and direction (towards the sky, default +Y). Every
-   * scene has the live record Scene.ambient whatever is given here; a scene whose ambient light and environment are
-   * both off draws exactly what it did before the record existed.
+   * scene has the live record Scene.ambient. When ambient light and the environment are off, both contribute zero.
    */
   ambient?: AmbientDesc;
   /** Shared diffuse and specular environment from this engine. Defaults to its studio. */
@@ -307,9 +306,8 @@ export interface SceneOptions {
    * (Scene.setScale). Every instance of a listed mesh draws through its stretch twin (ratios 1 until set: 12 multiplies
    * and one load more per vertex than an instance of an unlisted mesh); the stretch and mirror twin pipelines (every
    * material on each layout of them) are compiled while the scene loads, and the dynamic set gets the stretch region
-   * (16 B per slot). Instances of unlisted meshes keep the uniform path untouched. Default: none, and a scene without it
-   * creates, uploads and draws exactly what it did before. Statics placed with three scales get their twins without
-   * being listed.
+   * (16 B per slot). Instances of unlisted meshes use uniform scale. The default is no listed meshes. Statics placed
+   * with three scales get their twins independently of this option.
    */
   stretch?: boolean | readonly (number | string)[];
   /**
@@ -974,7 +972,7 @@ function cullStatic(scene: RenderScene, camera: Camera, mask = ALL_VISIBILITY): 
 /**
  * Puts this frame's visible chunks (scene.vis.visible, from the cull in index order) nearest the eye first, the order
  * the forward pass draws opaque chunks in, so early depth testing rejects what nearer chunks cover: GPUs without
- * hidden-surface removal otherwise shade the overdraw (bench static10k on a Radeon RDNA 4 GPU: 15% of the GPU frame).
+ * hidden-surface removal rely on depth testing to limit overdraw.
  * The chunks the last frame also drew keep its order (scene.nearOrder), the new ones follow, and an insertion sort by
  * this frame's distances finishes: under a moving camera the list is nearly sorted, so the work is linear in the
  * visible count. The cull itself runs in index order, where neighbouring chunks are neighbours on the ground and its
@@ -1149,7 +1147,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   ea[0] = eye[0]; ea[1] = eye[1]; ea[2] = eye[2];
   ea[3] = ortho ? -v[2] : 0; ea[4] = ortho ? -v[6] : 0; ea[5] = ortho ? -v[10] : 0;
   prepareDynamicAt(dyn, scene.arena, camera.planes, ea, scene.hasBlendedGlass, view === undefined ? ALL_VISIBILITY : view.mask | 0);
-  // Whether the main pass splits this frame (ARCHITECTURE §20, Frame slots); allocates only on its first frame and on resize.
+  // Whether the main pass splits this frame (docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass).
   const glassInView = dyn.glassStart < dyn.opaqueEnd || dyn.blendedGlassVisible;
   const rough = glassInView && !scene.split.skipBlended ? scene.roughGlass : null;
   const glassMipPipeline = rough !== null && roughGlassVisible(dyn, rough.materials)

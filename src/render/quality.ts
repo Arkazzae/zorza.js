@@ -38,7 +38,7 @@ export interface QualityKnobs {
   /** Cap on devicePixelRatio for the backing store. */
   readonly maxDpr: number;
   /**
-   * How what is behind a refracting item is read (ARCHITECTURE §20, Frame slots; owner decision 14):
+   * How what is behind a refracting item is read (docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass; owner decision 14):
    * 'exact' splits the main pass on the frames that need it and reads part A's colour (opaqueColor);
    * 'previous' keeps one main pass and draws glass as a blended stand-in.
    * 'exact' on every tier until the measurement in §20, Open, says otherwise.
