@@ -376,16 +376,13 @@ test('the verdict tool stays outside the measured trees', () => {
   }
 });
 
-test('no committed 0.7.0 report passes: none is strict release evidence from the M5', () => {
-  const run = spawnSync('git', ['ls-files', 'bench/results/070-*'], { cwd: root, encoding: 'utf8' });
-  assert.equal(run.status, 0, run.stderr);
-  let judged = 0;
-  for (const file of run.stdout.split('\n').filter(name => name.endsWith('.json'))) {
+test('a report from another machine never passes: it is not strict release evidence from the M5', () => {
+  // Two reports the Linux desktop wrote, trimmed and kept as fixtures. Both name a ship-set row.
+  const files = ['test/bench/fixtures/render2d-data448-h3.json', 'test/bench/fixtures/render2d-packed-flow-h3-webgl2.json'];
+  for (const file of files) {
     const ids = reportRowIds(JSON.parse(readFileSync(resolve(root, file), 'utf8')));
-    if (!ids.length) continue;
+    assert.ok(ids.length > 0, `${file} names no queue row`);
     const { rows } = judgeQueue({ reports: [resolve(root, file)] });
-    for (const id of ids) assert.notEqual(rows.find(row => row.id === id)!.verdict, 'pass', file);
-    judged++;
+    for (const id of ids) assert.equal(rows.find(row => row.id === id)!.verdict, 'undecided', file);
   }
-  assert.ok(judged >= 40, `judged ${judged} reports`);
 });
