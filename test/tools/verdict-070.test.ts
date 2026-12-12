@@ -12,7 +12,7 @@ import { qualificationRows, SHIP_SET } from '../../tools/bench/release-070-plan.
 import { qualificationDisposition } from '../../tools/qualify-070.ts';
 import { STOCK_BASELINE_REVISION, stockLaunchOrder, stockModes, type StockLaunchEvidence } from '../../tools/bench/stock-2d.ts';
 import {
-  judgeComparator, judgeFeatureReport, judgeGateReport, judgeQueue, judgeStockReport, judgeVolumeReport, MATERIAL_FRACTION, MATERIAL_MS,
+  judgeComparator, judgeFeatureReport, judgeGateReport, judgeQueue, judgeStockReport, judgeVolumeReport, MATERIAL_FRACTION, MATERIAL_MS, MAX_CONTROL_NOISE,
   reportRowIds, SOURCES,
 } from './verdict-070.ts';
 
@@ -80,6 +80,19 @@ test('a comparator wins, ties or holds, and only a material confirmed loss holds
   assert.equal(unvalidated.medianRatio, 1.5, 'the numbers are still reported');
   assert.match(judgeComparator(nine(1).slice(1), nine(1.5).slice(1), 0.05).reason!, /needs 9 valid pairs, has 8/);
   assert.equal(judgeComparator([...nine(1).slice(1), NaN], nine(1.5), 0.05).outcome, 'undecided');
+});
+
+test('control noise above the release ceiling leaves even a strong win undecided', () => {
+  assert.equal(judgeComparator(nine(1), nine(2), 0.10).outcome, 'win');
+  assert.match(judgeComparator(nine(1), nine(2), 0.44).reason!, /44\.0% exceeds the 10\.0% ceiling/);
+  assert.equal(judgeComparator(nine(1), nine(1.05), 0.05).outcome, 'tie', 'the margin boundary is inside the band');
+  const references = { canvas2d: 2, pixi: 2, rgba060: 2 };
+  for (const lane of ['b', 'd']) {
+    const report = featureReport('data448', { ...references, [lane]: [1, 1, 1, 1, 1, 1, 1, 1, 1.11] });
+    const row = featureRow('webgpu', 'data448', report);
+    assert.equal(row.verdict, 'undecided');
+    assert.ok(row.comparators.every(item => /11\.0% exceeds the 10\.0% ceiling/.test(item.reason!)));
+  }
 });
 
 test('a "win over each" row passes on wins and ties, says which, and holds on a material loss', () => {
@@ -304,7 +317,7 @@ test('the queue lists the ship set first, marks 3D after the release, and passes
     const run = spawnSync(process.execPath, [tool, temp, '--json', json, '--markdown', markdown], { cwd: root, encoding: 'utf8' });
     assert.equal(run.status, 0, run.stderr);
     const result = JSON.parse(await readFile(json, 'utf8'));
-    assert.deepEqual(result.rules, { materialFraction: 0.05, materialMs: 0.05, pairs: 9, sources: SOURCES });
+    assert.deepEqual(result.rules, { materialFraction: 0.05, materialMs: 0.05, maxControlNoise: MAX_CONTROL_NOISE, pairs: 9, sources: SOURCES });
     const ids: string[] = result.rows.map((row: { id: string }) => row.id);
     assert.deepEqual(ids.slice(0, SHIP_SET.length), SHIP_SET);
     const groups: string[] = result.rows.map((row: { group: string }) => row.group);

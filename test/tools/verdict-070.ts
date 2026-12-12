@@ -21,6 +21,8 @@ import { pairedBrowserGate, type FrameTimings } from './browser-pair-gate.ts';
 export const MATERIAL_FRACTION = 0.05;
 /** ...and more than this many milliseconds a frame (plan-0.7.0.md:140). */
 export const MATERIAL_MS = 0.05;
+/** A noisier comparison stays undecided (audit-0.7.0.md, M2). */
+export const MAX_CONTROL_NOISE = 0.10;
 /** Pairs a comparison needs, and the favourable signs a win or a hold needs among them (plan-0.7.0.md:139-140). */
 const PAIRS = 9;
 
@@ -170,7 +172,7 @@ function combine(parts: readonly Part[]): Part {
  * per-pair differences in milliseconds and the median ratio, so both describe the same paired runs.
  */
 export function judgeComparator(candidate: readonly number[], reference: readonly number[], margin: number | null,
-  options: { perFrame?: boolean; stepsPerFrame?: number } = {}): Omit<ComparatorReading, 'feature' | 'metric' | 'reference' | 'role' | 'source'> {
+  options: { perFrame?: boolean; stepsPerFrame?: number; controlNoise?: number | null } = {}): Omit<ComparatorReading, 'feature' | 'metric' | 'reference' | 'role' | 'source'> {
   const count = Math.min(candidate.length, reference.length);
   const ratios = Array.from({ length: count }, (_, i) => pairedRatio(candidate[i], reference[i]) ?? NaN);
   const valid = ratios.filter(ratio => ratio >= 0);
@@ -188,10 +190,16 @@ export function judgeComparator(candidate: readonly number[], reference: readonl
     return { ...reading, outcome: 'undecided', reason: `needs ${PAIRS} valid pairs, has ${valid.length} (${cite('amendedUndecided')})` };
   }
   if (margin === null) return { ...reading, outcome: 'undecided', reason: `no validated A/A margin (${cite('amendedUndecided')})` };
+  const controlNoise = options.controlNoise;
+  if (controlNoise === null) return { ...reading, outcome: 'undecided', reason: 'needs nine valid pairs in each A/A control' };
+  const largestNoise = Math.max(margin, controlNoise ?? 0);
+  if (largestNoise > MAX_CONTROL_NOISE + 1e-12) {
+    return { ...reading, outcome: 'undecided', reason: `A/A noise ${percent(largestNoise)} exceeds the ${percent(MAX_CONTROL_NOISE)} ceiling` };
+  }
   const paired = judgePairedRatios(ratios, margin, PAIRS);
   if (paired.verdict === 'incomplete') return { ...reading, outcome: 'undecided', reason: 'the paired gate could not judge these pairs' };
-  if (paired.verdict === 'win') return { ...reading, outcome: 'win' };
-  if (paired.verdict === 'tie') return { ...reading, outcome: 'tie', reason: 'inside the margin or pairs disagree in sign' };
+  if (paired.verdict === 'win' && ratio! > 1 + margin) return { ...reading, outcome: 'win' };
+  if (paired.verdict !== 'loss' || ratio! >= 1 / (1 + margin)) return { ...reading, outcome: 'tie', reason: 'inside the margin or pairs disagree in sign' };
   // A confirmed loss: at least eight slower pairs and a median beyond the margin. It holds only when it is material.
   // A reference that measured 0 ms makes the share unbounded, so the milliseconds decide.
   const relative = reading.relativeLoss ?? Infinity, delta = reading.medianDeltaMs!;
@@ -287,6 +295,14 @@ function metricValue(sample: Sample, metric: Metric): number {
 }
 const lane = (report: FeatureReport, name: string): Sample[] => Array.isArray(report.samples?.[name]) ? report.samples![name] : [];
 
+/** Check the complete A/B and C/D groups for noise without widening the runner's calibrated margin. */
+function fullControlNoise(a: number[], b: number[], c: number[], d: number[]): number | null {
+  const noise = (left: number[], right: number[]): number | null => left.length === PAIRS && right.length === PAIRS
+    ? noiseMargin(left.map((value, i) => pairedRatio(value, right[i]) ?? NaN)) : null;
+  const ab = noise(a, b), cd = noise(c, d);
+  return ab === null || cd === null ? null : Math.max(ab, cd);
+}
+
 /** The runner's margin computation (bench/render2d/features.ts:307-311), from the A/B noise and the C/D validation. */
 function featureMargin(report: FeatureReport, metric: Metric): number | null {
   const values = (name: string) => lane(report, name).map(sample => metricValue(sample, metric));
@@ -323,7 +339,9 @@ function featureComparator(report: FeatureReport, rule: Rule): ComparatorReading
   const base = { feature: rule.feature, metric: rule.metric, reference: rule.reference, role: rule.role, source: cite(rule.source),
     ...(runner ? { runner: { verdict: runner.verdict, nonRegression: runner.nonRegression } } : {}) };
   const missing = !report.samples?.[rule.reference];
-  const judged = judgeComparator(candidate, reference, margin, { perFrame: rule.metric !== 'captureMs' });
+  const control = (name: string) => lane(report, name).map(sample => metricValue(sample, rule.metric));
+  const controlNoise = fullControlNoise(candidate, control('b'), control('c'), control('d'));
+  const judged = judgeComparator(candidate, reference, margin, { perFrame: rule.metric !== 'captureMs', controlNoise });
   if (missing) return { ...base, ...judged, outcome: 'undecided', reason: `no ${rule.reference} lane in the report` };
   if (recorded?.margin != null && recomputed !== null && Math.abs(recorded.margin - recomputed) > 1e-12) {
     return { ...base, ...judged, outcome: 'undecided', reason: 'the recorded and recomputed margins differ' };
@@ -463,7 +481,7 @@ export function judgeStockReport(id: string, report: StockReport, pins?: { chrom
   }
   const comparators: ComparatorReading[] = [{
     feature: 'stock-2d', metric: 'cpu.mean', reference: 'tag', role: 'gate', source: cite('stock', 'auditStock', 'amendedHold'),
-    ...judgeComparator(cpu('zorza-a'), cpu('tag'), margin), runner: found?.stockComparison?.status,
+    ...judgeComparator(cpu('zorza-a'), cpu('tag'), margin, { controlNoise: fullControlNoise(cpu('zorza-a'), cpu('zorza-b'), cpu('zorza-c'), cpu('zorza-d')) }), runner: found?.stockComparison?.status,
   }, ...['canvas2d', 'pixi'].filter(mode => samples.has(mode)).map(mode => ({
     feature: 'stock-2d' as const, metric: 'cpu.mean', reference: mode, role: 'reading' as const, source: cite('auditStockReadings'),
     ...judgeComparator(cpu('zorza-a'), cpu(mode), margin),
@@ -509,7 +527,7 @@ export function judgeGateReport(id: string, report: GateReport): Omit<RowJudgeme
   const stepsPerFrame = safeArea ? 1 : batches.size === 1 && Number.isSafeInteger(batch) && (batch as number) > 0 ? batch as number : Infinity;
   const comparators: ComparatorReading[] = [{
     feature, metric: 'meanCpuMs', reference: safeArea ? 'centred projection' : 'hand-written loop', role: 'gate',
-    source: cite(safeArea ? 'safeArea' : 'stepperCameras', 'auditGates'), ...judgeComparator(cpu(mode), cpu('a'), margin, { stepsPerFrame }),
+    source: cite(safeArea ? 'safeArea' : 'stepperCameras', 'auditGates'), ...judgeComparator(cpu(mode), cpu('a'), margin, { stepsPerFrame, controlNoise: fullControlNoise(cpu('a'), cpu('b'), cpu('c'), cpu('d')) }),
     ...(entry && entry.passed !== undefined ? { runner: { passed: entry.passed } } : {}),
   }];
   const conditions: Condition[] = [];
@@ -800,7 +818,7 @@ function summarise(outcomes: readonly string[]): string {
 }
 
 export function verdictJson(result: { rows: RowJudgement[]; features: FeatureJudgement[] }, input: Record<string, unknown>): string {
-  return JSON.stringify({ schema: 1, input, rules: { materialFraction: MATERIAL_FRACTION, materialMs: MATERIAL_MS, pairs: PAIRS, sources: SOURCES },
+  return JSON.stringify({ schema: 1, input, rules: { materialFraction: MATERIAL_FRACTION, materialMs: MATERIAL_MS, maxControlNoise: MAX_CONTROL_NOISE, pairs: PAIRS, sources: SOURCES },
     features: result.features, rows: result.rows }, null, 2) + '\n';
 }
 
