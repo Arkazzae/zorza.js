@@ -415,6 +415,26 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       if (record.onError !== null) record.onError(message);
       else console.error('[zorza gl]', message);
     };
+    const frameStopped = {};
+    let drawingScene: GlRenderScene | null = null, activeView: GlViewState | null = null;
+    // A view lends the renderer its targets while it draws. Put both sets back before user code can release them.
+    const reportFrame = (message: string, report = record.report): void => {
+      const current = drawingScene, state = activeView, dest = view;
+      if (state !== null) {
+        swapViewState(state);
+        activeView = view = null;
+      }
+      try {
+        report(message);
+      } finally {
+        if (state !== null && !state.mem.released) {
+          swapViewState(state);
+          activeView = state;
+          view = dest;
+        }
+      }
+      if (current?.mem.released || state?.mem.released) throw frameStopped;
+    };
     const unusedPost: UnusedPost[] = [];
     if (!floatColor) {
       unusedPost.push([p => p.bloom > 0, `bloom ${NEEDS_FLOAT}`], [p => p.autoExposure, `auto exposure ${NEEDS_FLOAT}`]);
@@ -558,7 +578,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         // Once: WebGL refuses a draw it takes for a feedback loop (INVALID_OPERATION) instead of drawing it.
         mipsProbed = true;
         const error = gl.getError();
-        if (error !== gl.NO_ERROR) record.report(`glass mip chain: WebGL error 0x${error.toString(16)}; rough glass may look sharp`);
+        if (error !== gl.NO_ERROR) reportFrame(`glass mip chain: WebGL error 0x${error.toString(16)}; rough glass may look sharp`);
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
       gl.viewport(0, 0, rw, rh);
@@ -568,7 +588,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     function checkTarget(what: string, width: number, height: number): void {
       const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
       if (status !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) {
-        record.report(`WebGL 2 ${what} ${width}×${height} is incomplete (0x${status.toString(16)})`);
+        reportFrame(`WebGL 2 ${what} ${width}×${height} is incomplete (0x${status.toString(16)})`);
       }
     }
 
@@ -585,7 +605,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       for (let i = 0; i < unusedPost.length; i++) {
         if ((postReported & (1 << i)) !== 0 || !unusedPost[i][0](p)) continue;
         postReported |= 1 << i;
-        notify(`engine.post: ${unusedPost[i][1]}`);
+        reportFrame(`engine.post: ${unusedPost[i][1]}`, notify);
       }
     }
 
@@ -833,11 +853,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       if (state.dof === null && dof !== null) state.dof = viewDof(dof);
       swapViewState(state);
       view = dest;
+      activeView = state;
       try {
         renderFrame(scene, camera, t);
       } finally {
-        view = null;
-        swapViewState(state);
+        if (activeView !== null) swapViewState(state);
+        activeView = view = null;
       }
     }
 
@@ -894,6 +915,18 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     }
 
     function renderFrame(scene: GlRenderScene, camera: Camera, t: FrameTime): void {
+      const before = drawingScene;
+      drawingScene = scene;
+      try {
+        drawFrame(scene, camera, t);
+      } catch (error) {
+        if (error !== frameStopped) throw error;
+      } finally {
+        drawingScene = before;
+      }
+    }
+
+    function drawFrame(scene: GlRenderScene, camera: Camera, t: FrameTime): void {
       const c0 = performance.now();
       stats.gpuErrors = record.errorCount;
       // After a loss nothing reaches the context: the game destroys the engine and starts a new one once it is restored.
@@ -925,7 +958,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const taaOn = ps.taa && view === null && taa !== null;
       if (ps.taa && view === null && taa === null) void loadPost(false, false, true);
       // The ambient cube, on the frames its light changed (before the frame word that says whether it holds any).
-      prepareGlAmbient(gl, scene.ambientCube, scene.ambient, scene.envIntensity, record.report, scene.environment.basis);
+      prepareGlAmbient(gl, scene.ambientCube, scene.ambient, scene.envIntensity, reportFrame, scene.environment.basis);
 
       const f = frame, u = frameU32;
       f.set(camera.viewProj, F_VIEW_PROJ);

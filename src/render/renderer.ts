@@ -1078,6 +1078,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // A bad write to Scene.ambient is reported once (r.reportError) and the cube keeps its last valid light.
   const ambientCube = scene.ambientCube;
   prepareAmbient(device, ambientCube, scene.ambient, scene.envIntensity, r.res.envVersion, r.reportError);
+  if (scene.mem.released || r.mem.released) return;
   if (!r.cache.frozen) freeze(r.cache);
   const canvas = r.gpu.canvas;
   const w = view === undefined ? canvas.width : view.width, h = view === undefined ? canvas.height : view.height;

@@ -186,6 +186,7 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
       own.nearOrder = scene.nearOrder; own.nearCount = scene.nearCount;
       scene.nearOrder = sceneOrder; scene.nearCount = sceneCount;
     }
+    if (views.released) return;
     slot.history.frames++;
     draws += stats.drawCalls; triangles += stats.triangles; staticDraws += stats.staticDraws; dynamicDraws += stats.dynamicDraws;
   }

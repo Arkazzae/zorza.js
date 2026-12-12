@@ -696,6 +696,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     rs.envIntensity = scene.envIntensity;
     time.time = clock.time; time.dt = clock.dt; time.frame = clock.frame;
     r.renderFrame(rs, camera, time, output);
+    if (rs.mem.released) return;
     const t3 = performance.now();
     // The camera is final now (renderFrame updated it for the canvas aspect).
     const anchors = scene.anchors;

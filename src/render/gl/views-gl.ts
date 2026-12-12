@@ -141,6 +141,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
         d.clear = spec.destination === CANVAS && firstCanvas;
         if (spec.destination === CANVAS) firstCanvas = false;
         host.renderView(scene, spec.camera, t, d, slot.state);
+        if (views.released) return;
         slot.history.frames++;
         draws += stats.drawCalls; triangles += stats.triangles; dynamicDraws += stats.dynamicDraws;
       }

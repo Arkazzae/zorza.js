@@ -77,6 +77,7 @@ export function createEngineViews(
     rs.envIntensity = scene.envIntensity;
     time.time = clock.time; time.dt = clock.dt; time.frame = clock.frame;
     r.views!.render(core, time);
+    if (core.released) return;
     const t2 = performance.now();
     // Anchors project through one camera: a view list leaves them unprojected (Scene.anchors.visible 0).
     scene.anchors.visible = 0;
