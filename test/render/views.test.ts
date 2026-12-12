@@ -1,6 +1,6 @@
 // Camera views on WebGPU (views-webgpu.ts, Engine.prepareViews / frameViews), on the fake WebGPU: masks pick what each
 // view draws and picks, statics keep their bits apart, a list is checked against its targets and released back to
-// the memory it started from, a frame runs the update once, and WebGL 2 refuses views and view targets.
+// the memory it started from, a frame runs the update once, and WebGL 2 needs float colour for view targets.
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
@@ -166,6 +166,46 @@ test('one view of the whole canvas draws what frame draws; a frame of views runs
   }
 });
 
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`${backend}: a camera cut after a portal restarts TAA without resetting other prepared views`, async () => {
+    const fake = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const canvas = fake?.canvas ?? new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 64, 48).canvas;
+    const engine = await createEngine(canvas, { backend, tier: 'high', fixedDt: 1 / 60 });
+    try {
+      engine.post.taa = true;
+      const scene = await engine.createScene(content([{ mesh: 0 }], true), { mergeStatics: false });
+      const camera = engine.createCamera(), portal = engine.createCamera();
+      lookAt(camera, 0.5, 0.5, 3, 0.5, 0.5, 0);
+      lookAt(portal, 1, 2, 3, 0.5, 0.5, 0);
+      const views = await engine.prepareViews(scene, [{ camera: portal, destination: 0 }, { camera }]);
+      let updates = 0;
+      const step = (): void => { updates++; };
+      const taa = engine.stats.taa;
+      engine.frame(scene, camera, 0, step);
+      engine.frame(scene, camera, 16, step);
+      assert.equal(taa.historyFrames, 1);
+      engine.frameViews(scene, views, 32, step);
+      // A prepared view has its own counter. The single-camera history stays parked until explicitly cut.
+      assert.equal(taa.historyFrames, 1);
+      views.cut(0);
+      engine.frameViews(scene, views, 48, step);
+      engine.cut();
+      engine.frame(scene, camera, 64, step);
+      assert.equal(taa.historyFrames, 0, 'returning to the same camera must not reuse the pre-portal shot');
+      engine.frame(scene, camera, 80, step);
+      assert.equal(taa.historyFrames, 1);
+      assert.deepEqual([views.framesSince(0), views.framesSince(1)], [1, 2]);
+      assert.equal(updates, 6);
+      assert.equal(engine.stats.lateCompiles, 0);
+      views.release();
+      scene.destroy();
+    } finally {
+      engine.destroy();
+      fake?.restore();
+    }
+  });
+}
+
 test('a list is checked against its targets, and its resources go back when it is released or its scene is', async () => {
   const fake = installFakeWebGpu();
   try {
@@ -222,6 +262,29 @@ test('a pick through a mask skips the placements it does not admit', async () =>
   }
 });
 
+test('view target limits reflect the active device and reject invalid sizes and usage before drawing', async () => {
+  for (const backend of ['webgpu', 'webgl2'] as const) {
+    const fake = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const canvas = fake?.canvas ?? new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'], maxTextureSize: 4096 }).gl, 64, 48).canvas;
+    const engine = await createEngine(canvas, { backend, tier: 'low' });
+    try {
+      const limit = backend === 'webgpu' ? 16384 : 4096;
+      assert.equal(engine.caps.viewTargetMaxSize, limit);
+      const target = (width: number, height: number, usage: 'baseColor' | 'normal' = 'baseColor') =>
+        engine.createScene({ ...content(), textures: [{ name: 'portal', usage, target: { width, height } }] });
+      const scene = await target(limit, 1);
+      scene.destroy();
+      for (const [w, h] of [[limit + 1, 16], [1, 0], [1, 1.5]]) {
+        await assert.rejects(target(w, h), new RegExp(`portal: view target .*1 to ${limit} whole pixels`));
+      }
+      await assert.rejects(target(64, 64, 'normal'), /portal: a view target is sampled as baseColor or emissive/);
+    } finally {
+      engine.destroy();
+      fake?.restore();
+    }
+  }
+});
+
 test('WebGL 2 draws camera views and view targets with float colour targets, and refuses a target without them', async () => {
   const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const glEngine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
@@ -255,6 +318,9 @@ test('WebGL 2 draws camera views and view targets with float colour targets, and
   const plain = createFakeGl({ extensions: [] });
   const plainEngine = await createEngine(new FakeCanvas(plain.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
   try {
+    assert.equal(plainEngine.caps.viewTargetMaxSize, 0);
+    const fallback = await plainEngine.createScene(content());
+    fallback.destroy();
     await assert.rejects(plainEngine.createScene(content([], true)), /a view target needs float colour targets \(EXT_color_buffer_float\)/);
   } finally {
     plainEngine.destroy();

@@ -39,7 +39,9 @@ engine.setColorLut(
 | `renderScale`, `sharpen` | `1`, `0.5` | Fixed internal resolution scale (when `dynamicResolution` is off) and CAS upscaling sharpness (`0–1`) |
 | `directOutput` | `false` | `true` draws straight into the canvas when nothing needs the HDR scene colour (see below); `false` always uses the HDR target and output pass |
 
-The output pass runs in this order: scene sample (with CAS sharpen when upscaled), DoF composite, bloom mix, vignette, exposure (`scene.exposure × auto`), tone mapping, sRGB conversion, 3D LUT, grain, and dither.
+The output pass samples the scene (with CAS sharpening when upscaled), composites depth of field and bloom, then applies vignette, exposure (`scene.exposure × auto`), tone mapping, sRGB conversion, the 3D LUT, grain and dither.
+
+On WebGPU and WebGL 2, a [screen hook](../reference/api/engine-and-scene.md#screen-hooks) can move the input samples, grade the HDR mix and adjust the display colour after the LUT. It runs once per canvas view inside the output draw. Views rendered to textures skip this pass.
 
 ### Drawing straight into the canvas (WebGPU)
 

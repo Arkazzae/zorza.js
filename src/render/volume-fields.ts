@@ -34,6 +34,11 @@ export interface VolumeDesc extends VolumePose {
   receiveShadows?: boolean;
   /** Illuminate the medium with the scene's point and spot lights. */
   localLights?: boolean;
+  /**
+   * With localLights enabled, sample point and spot lighting at this many evenly spaced midpoints along
+   * the visible ray (integer 1–64). Omit to keep the tier's original cadence. Independent of sun shadows.
+   */
+  localLightSteps?: number;
   /** Enable volume transport through refracting glass in this scene. */
   glass?: boolean;
 }
@@ -90,6 +95,7 @@ export class VolumeField<Texture extends DensityWriter> {
   readonly detailSettings: VolumeDetail | null;
   readonly receiveShadows: boolean;
   readonly localLights: boolean;
+  readonly localLightSteps: number;
   /** Box-to-world includes half extents. Its columns give the three world half axes. */
   readonly box = mat4.create();
   /** World-to-grid, where the box runs from -1 to 1 on each axis. */
@@ -108,8 +114,19 @@ export class VolumeField<Texture extends DensityWriter> {
     this.detailSettings = desc.detail ?? null;
     this.receiveShadows = desc.receiveShadows === true;
     this.localLights = desc.localLights === true;
+    const steps = desc.localLightSteps;
+    if (steps !== undefined) {
+      if (!this.localLights) fail('volume localLightSteps requires localLights: true');
+      if (!Number.isInteger(steps) || steps < 1 || steps > 64) fail('volume localLightSteps must be an integer in [1, 64]');
+    }
+    this.localLightSteps = steps ?? 0;
     this.setPose(desc);
     this.setMedium(desc.medium);
+  }
+
+  /** Both backends specialize cascades (1), local lights (2) and independent local samples (4). */
+  marchVariant(shadowMaps: boolean): number {
+    return (shadowMaps && this.receiveShadows ? 1 : 0) | (this.localLights ? 2 : 0) | (this.localLightSteps > 0 ? 4 : 0);
   }
 
   setPose(pose: VolumePose): void {

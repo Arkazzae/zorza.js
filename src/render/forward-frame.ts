@@ -28,8 +28,10 @@ export const FRAME_DIRECT = 32;
 export const FRAME_VOLUME_GLASS = 64;
 /** Opt-in blended items sample transport for the part of the ray in front of them. */
 export const FRAME_VOLUME_FADE = 128;
-/** Stock opaque and masked materials can sample an indirect irradiance grid. */
+/** Lit opaque and masked materials can sample an indirect irradiance grid. */
 export const FRAME_IRRADIANCE_GRID = 256;
+/** An additional bit for the shared directory of weighted grids. */
+export const FRAME_IRRADIANCE_SET = 512;
 
 /**
  * The frame set of a typical scene: up to 64 lights (a cluster grid), a light that casts, no lightmaps and the default

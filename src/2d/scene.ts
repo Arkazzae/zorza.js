@@ -362,8 +362,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     return slot;
   }
 
-  #insert(slot: number, count: number): void {
-    // Keep insertion order even when a layer changes or a removed slot is reused.
+  // The key (layer, creation serial) is unique, so the first position not below it holds the slot itself when it is present.
+  #lowerBound(slot: number, count: number): number {
     const layer = this.#layers[slot], serial = Math.abs(this.#creation[slot]);
     let low = 0, high = count;
     while (low < high) {
@@ -372,6 +372,17 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
       if (otherLayer < layer || (otherLayer === layer && Math.abs(this.#creation[other]) < serial)) low = middle + 1;
       else high = middle;
     }
+    return low;
+  }
+
+  #removeFromOrder(slot: number): void {
+    const count = this.#slots.count, index = this.#lowerBound(slot, count);
+    this.#order.copyWithin(index, index + 1, count);
+  }
+
+  #insert(slot: number, count: number): void {
+    // Keep insertion order even when a layer changes or a removed slot is reused.
+    const low = this.#lowerBound(slot, count);
     this.#order.copyWithin(low + 1, low, count);
     this.#order[low] = slot;
     this.#dirty = true;
@@ -601,9 +612,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     const slot = this.#slot(handle);
     checkLayer(layer);
     if (this.#layers[slot] === layer) return;
+    this.#removeFromOrder(slot);
     this.#layers[slot] = layer;
-    const index = this.#order.indexOf(slot);
-    this.#order.copyWithin(index, index + 1, this.#slots.count);
     this.#insert(slot, this.#slots.count - 1);
   }
 
@@ -633,8 +643,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
 
   remove(handle: number): void {
     const slot = this.#slot(handle), texture = this.#textures[slot]!;
-    const index = this.#order.indexOf(slot);
-    this.#order.copyWithin(index, index + 1, this.#slots.count);
+    this.#removeFromOrder(slot);
     if (this.#creation[slot] < 0) this.#hidden--;
     this.#handles[slot] = 0;
     this.#textures[slot] = null;

@@ -152,3 +152,27 @@ test('webgpu: a static with a per-axis scale is refused by name', async () => {
     fake.restore();
   }
 });
+
+test('webgpu: a static edit records both reused and appended mesh rows after a level swap', async () => {
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { tier: 'high' });
+  try {
+    const scene = await engine.createScene({ meshes: [MESHES[0]], materials: MATERIALS, statics: [{ mesh: 0 }], lights: [SUN] },
+      { editable: true, mergeStatics: false });
+    // The first two levels occupy different rows until publication. The third reuses the first row
+    // and also appends a row, so contiguous content ids no longer imply contiguous arena indices.
+    for (const group of [1, 2, 3]) {
+      const tiles = group === 3 ? [quad('bank', 5), quad('bank-east', 2)] : [quad('level' + group, group)];
+      const statics = tiles.map((_, i) => ({ mesh: i + 1, position: [10 + 64 * i, 0, 0] }));
+      await publish(engine, scene, edit => {
+        if (group > 1) edit.releaseGroup(group - 1);
+        const first = edit.addMeshes(tiles, { group });
+        edit.addStatics(statics.map((s, i) => ({ ...s, mesh: first + i, group })));
+      });
+      const fresh = await engine.createScene({ meshes: [MESHES[0], ...tiles], materials: MATERIALS,
+        statics: [{ mesh: 0 }, ...statics], lights: [SUN] }, { editable: true, mergeStatics: false });
+      assert.deepEqual(byCell(scene.internal), byCell(fresh.internal), 'publication ' + group);
+      fresh.destroy();
+    }
+  } finally { engine.destroy(); fake.restore(); }
+});

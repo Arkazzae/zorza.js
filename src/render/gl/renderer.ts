@@ -40,7 +40,7 @@ import {
   UNIT_ENV_BRDF, UNIT_LIGHTMAPS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS, UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_SHADOW, UNIT_SPECULAR, UNIT_SPECULAR_COLOR,
   UNIT_CLEARCOAT, UNIT_CLEARCOAT_NORMAL, UNIT_CLEARCOAT_ROUGHNESS, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, UNIT_VOLUME_COLOR, UNIT_VOLUME_INTERVAL, UNIT_THICKNESS, UNIT_TRANSMISSION,
   UNIT_TRANSFORMS,
-} from '../../../shaders/gl/forward.glsl.ts';
+} from '../../../shaders/gl/forward-units.glsl.ts';
 import { PARTICLE_UNITS } from '../../../shaders/gl/particle-units.glsl.ts';
 import type { ParticleStats } from '../stats.ts';
 import { lazyViews, type FrameTime, type RenderBackend } from '../backend.ts';
@@ -79,11 +79,11 @@ import { createGlEnvironmentStore, type GlEnvironmentStore } from './environment
 import type { GlBloom } from './bloom.ts';
 import type { GlDof } from './dof.ts';
 import { createGlLineSet, destroyGlLineRenderer, encodeGlLines } from './lines.ts';
-import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, GL_VOLUME_FADE, GL_VOLUME_GLASS, GL_VOLUME_MASK, POST_BINDING, type GlDepthProgram, type GlForwardProgram, type GlPrograms } from './programs.ts';
+import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, GL_VOLUME_FADE, GL_VOLUME_GLASS, GL_VOLUME_MASK, POST_BINDING } from './program-store.ts';
+import type { GlDepthProgram, GlForwardProgram, GlPrograms } from './programs.ts';
 import type { GlRenderScene, GlSceneHost } from './scene.ts';
 import { bindVao, pointVao } from './vertex.ts';
 import type { GlPreparedEdit } from './edit-gl.ts';
-import { resolveContent } from '../content-defaults.ts';
 import { createDepthArray, createShadowSampler, prepareGlShadows } from './shadows.ts';
 import { growGlTable, writeGlTable } from './tables.ts';
 
@@ -429,6 +429,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       vendor: caps.vendor, architecture: caps.renderer, isFallbackAdapter: caps.isSoftware,
       // Temporal antialiasing with float colour targets (gl/taa.ts).
       taa: floatColor,
+      viewTargetMaxSize: floatColor ? caps.maxTextureSize : 0,
     };
     let targets: Targets = { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels, opaqueBytes: 0, opaqueDepth: null };
     // Where the frame's targets and post textures are allocated: the engine's scope, or a camera view's while it draws.
@@ -1272,7 +1273,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       },
       async createScene(content, options: SceneOptions = {}, decoder) {
         // Effects engine.post has on when the scene loads are ready for its first frame.
-        const [{ buildGlScene }] = await Promise.all([
+        const [{ buildGlScene, resolveContent }] = await Promise.all([
           import('./scene.ts'), loadPost(post.bloom > 0 || post.autoExposure, post.depthOfField, post.taa),
         ]);
         // Scene edits' applier, for an editable scene (see glEdits).
@@ -1297,7 +1298,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         const sceneMem = createMemory(mem);
         let scene: GlRenderScene | undefined;
         try {
-          scene = await buildGlScene(host, sceneMem, content, options, environment, decoder);
+          const resolved = resolveContent(content);
+          scene = await buildGlScene(host, sceneMem, resolved, options, environment, decoder);
           if (options.volumes?.length) {
             const { createGlVolumePass } = await import('./volume-pass.ts');
             checkOpen(mem, 'createScene');
@@ -1309,7 +1311,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           await taa?.forScene(scene);
           checkOpen(mem, 'createScene');
           // An editable scene keeps what its edits need (edit-gl.ts), from the content it was built from.
-          if (options.editable === true) glEdits!.initGlEdits(scene, host, resolveContent(content), host.glassFallback());
+          if (options.editable === true) glEdits!.initGlEdits(scene, host, resolved, host.glassFallback());
           // SceneCore.screen, which Scene.setScreenParam writes and the output pass reads (the scene's own fields are gl/scene.ts's).
           (scene as { screen?: GlScreen | null }).screen = screenProgram === null ? null : glHookTools().glScreen.createGlScreen(record, sceneMem, screenProgram, screenValues!);
           return scene;

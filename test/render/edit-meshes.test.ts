@@ -180,7 +180,7 @@ test('webgpu: an added mesh of a kind the scene had none of draws, its variants 
   }
 });
 
-test('webgpu: an added mesh takes the bounds pad the build gave every mesh for its vertex hooks', async () => {
+test('webgpu: an edited mesh keeps its raw bounds and its spawned instance gets the hook displacement', async () => {
   const fake = installFakeWebGpu();
   try {
     const engine = await createEngine(fake.canvas, { tier: 'high' });
@@ -197,7 +197,8 @@ test('webgpu: an added mesh takes the bounds pad the build gave every mesh for i
     const fresh = await engine.createScene({ meshes: [added], materials: [{ name: 'm', hook: 'sway' }] } as SceneContent, { hooks: [sway] });
     const a = scene.internal.arena, i = scene.internal.meshArena![1], want = fresh.internal.arena;
     assert.deepEqual([a.cullRadius[i], ...a.bounds.subarray(i * 4, i * 4 + 4), ...a.aabbs.subarray(i * 6, i * 6 + 6)], [want.cullRadius[0], ...want.bounds.subarray(0, 4), ...want.aabbs.subarray(0, 6)]);
-    assert.ok(a.cullRadius[i] > 2, 'padded by the hook\'s 2 m');
+    const dyn = scene.internal.dynamic, slot = scene.spawn(1) & dyn.slotMask;
+    assert.equal(dyn.cullRadius[slot], Math.fround(a.cullRadius[i] + 2));
     fresh.destroy();
     engine.destroy();
     assert.deepEqual(fake.misuse, []);

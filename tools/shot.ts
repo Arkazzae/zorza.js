@@ -51,6 +51,7 @@ async function launchChrome(flags: string[], profile: string, headful: boolean):
     return { proc, ...await connectToChrome(proc, profile) };
   } catch (error) {
     proc.kill('SIGKILL');
+    proc.stderr?.destroy();
     throw error;
   }
 }
@@ -128,6 +129,8 @@ async function main(): Promise<number> {
       chrome.cdp.send('Browser.close').catch(() => {});
       await Promise.race([new Promise(ok => proc.once('exit', ok)), sleep(3000)]);
       if (proc.exitCode === null) proc.kill('SIGKILL');
+      // A Chrome helper can inherit stderr and outlive the browser on macOS.
+      proc.stderr?.destroy();
       chrome = null;
     }
     if (profile) { await rm(profile, { recursive: true, force: true }).catch(() => {}); profile = ''; }

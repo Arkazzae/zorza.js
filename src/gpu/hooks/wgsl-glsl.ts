@@ -18,12 +18,14 @@
 // A name GLSL reserves (a keyword, a built-in function, gl_…, a double underscore) gets a suffix.
 
 import { fail } from '../../core/assert.ts';
-import { scalarOf, sameType, type Expr, type FnDecl, type GlobalDecl, type HookModule, type ScalarKind, type Stmt, type StructDecl, type WType } from './wgsl-subset.ts';
+import { constInt, literalValue, reachableFunctions, scalarOf, sameType, type Expr, type FnDecl, type GlobalDecl, type HookModule, type ScalarKind, type Stmt, type StructDecl, type WType } from './wgsl-subset.ts';
 import { GLSL_RESERVED, glslReserves } from './glsl-reserved.ts';
 
 export interface HookGlslOptions {
   /** Emit the environment's structs, constants, uniform blocks and samplers too. */
   readonly environment?: boolean;
+  /** Emit only these functions and their callees. Omit for a translation of the whole module. */
+  readonly entryPoints?: readonly string[];
   /**
    * Names the text the hook joins already declares (the engine's GLSL: its functions, structs, blocks): a hook name
    * among them gets a suffix, as a reserved word does. hookGlslNames says what each hook name became.
@@ -39,7 +41,10 @@ const MIN_I32 = '(-2147483647 - 1)';
 
 class Emitter {
   private readonly names = new Map<string, string>();
+  /** The environment's names and the joined text's: a hook name may keep such a spelling (it shadows), a renamed one never takes it. */
   private readonly used = new Set<string>();
+  /** What hook names became: no two share one. */
+  private readonly taken = new Set<string>();
   /** The joined text's own names (HookGlslOptions.reserved), which a hook name never takes. */
   private readonly reserved: ReadonlySet<string>;
   readonly helpers = new Map<string, string>();
@@ -66,9 +71,10 @@ class Emitter {
     if (out !== undefined) return out;
     out = n.replace(/__+/g, (m) => `_${'u'.repeat(m.length - 1)}_`);
     if (out.startsWith('gl_') || out.startsWith('wgsl_')) out = `w${out}`;
-    while (GLSL_RESERVED.has(out) || this.reserved.has(out) || (out !== n && this.used.has(out))) out = `${out}_`;
+    // A suffix never makes `__`, which GLSL ES reserves. An unchanged name may equal an environment name (a local shadows it); a changed one may not.
+    while (GLSL_RESERVED.has(out) || this.reserved.has(out) || this.taken.has(out) || (out !== n && this.used.has(out))) out = out.endsWith('_') ? `${out}x` : `${out}_`;
     this.names.set(n, out);
-    this.used.add(out);
+    this.taken.add(out);
     return out;
   }
 
@@ -100,15 +106,13 @@ class Emitter {
   private lit(e: Expr & { kind: 'lit' }): string {
     const s = scalarOf(e.type);
     if (s === 'bool') return e.text;
-    const raw = e.text.replace(/[fiu]$/, '');
-    const n = /^0[xX]/.test(raw) ? Number.parseInt(raw, 16) : Number(raw);
+    const n = literalValue(e.text);
     if (s === 'f32' || s === 'afloat') {
-      if (/^0[xX]/.test(raw)) return `${n}.0`;
-      const t = raw.startsWith('.') ? `0${raw}` : raw;
+      if (/^0[xX]/.test(e.text)) return `${n}.0`;
+      const raw = e.text.replace(/[fiu]$/, ''), t = raw.startsWith('.') ? `0${raw}` : raw;
       return /[.eE]/.test(t) ? (t.endsWith('.') ? `${t}0` : t) : `${t}.0`;
     }
     if (s === 'u32') return `${n}u`;
-    if (n === 2147483648) return MIN_I32;
     return String(n);
   }
 
@@ -176,7 +180,7 @@ class Emitter {
         const env = 'env' in d && d.env === true;
         return this.name(e.name, env);
       }
-      case 'unary': return `(${e.op}${this.expr(e.e)})`;
+      case 'unary': return e.op === '-' && e.e.kind === 'lit' && scalarOf(e.type) === 'i32' && constInt(e.e) === 2147483648 ? MIN_I32 : `(${e.op}${this.expr(e.e)})`;
       case 'binary': return this.binary(e);
       case 'index': {
         const t = e.e.type, size = t.k === 'vec' ? t.n : t.k === 'mat' ? t.c : t.k === 'array' ? t.n : 0;
@@ -383,7 +387,10 @@ export function hookGlsl(mod: HookModule, options: HookGlslOptions = {}): string
 export function hookGlslNames(mod: HookModule, options: HookGlslOptions = {}): { readonly text: string; name(n: string): string } {
   const em = new Emitter(mod, options);
   const decls = mod.decls.filter((d) => options.environment === true || !d.env);
-  const fns = decls.filter((d): d is FnDecl => d.kind === 'fn');
+  // GL validates even unused functions against the stage. Keep the module order for names and prototypes.
+  const entries = options.entryPoints;
+  const reachable = entries && reachableFunctions(mod.decls.filter((d): d is FnDecl => d.kind === 'fn' && entries.includes(d.name)));
+  const fns = decls.filter((d): d is FnDecl => d.kind === 'fn' && (!reachable || reachable.has(d)));
   for (const f of fns) {
     for (const p of f.params) if (p.type.k === 'texture' || p.type.k === 'sampler') fail(`hook: function ${f.name} takes a ${p.type.k}; read the environment's textures directly`);
   }

@@ -227,3 +227,46 @@ test('the DOM helper writes only what moved by more than the threshold, and noth
   assert.equal(elements[1].style.visibility, 'hidden');
   assert.equal(applyAnchorElements(els), 0);
 });
+
+test('the store grows to the handle limit: 65 535 anchors from the default capacity, one more throws', () => {
+  const a = createAnchors();
+  const handles: number[] = [];
+  for (let i = 0; i < 65535; i++) handles.push(addWorldAnchor(a, 0, 0, 0));
+  assert.equal(a.alive, 65535);
+  let alive = 0;
+  for (const h of handles) if (isAnchorAlive(a, h)) alive++;
+  assert.equal(alive, 65535);
+  assert.throws(() => addWorldAnchor(a, 0, 0, 0), /more than 65535 anchors/);
+});
+
+test('a given capacity is a floor, not a ceiling: 40 000 grows to 40 001 anchors', () => {
+  const a = createAnchors(40000);
+  for (let i = 0; i < 40000; i++) addWorldAnchor(a, 0, 0, 0);
+  assert.doesNotThrow(() => addWorldAnchor(a, 0, 0, 0));
+  assert.equal(a.alive, 40001);
+});
+
+test('anchors added early stay alive across several doublings, and a freed slot is reused after them', () => {
+  const a = createAnchors();
+  const early = [addWorldAnchor(a, 1, 2, 3), addWorldAnchor(a, 4, 5, 6)];
+  for (let i = 0; i < 5000; i++) addWorldAnchor(a, 0, 0, 0);
+  assert.ok(a.capacity > 5000);
+  assert.ok(isAnchorAlive(a, early[0]) && isAnchorAlive(a, early[1]));
+  const slots = a.count;
+  removeAnchor(a, early[0]);
+  assert.ok(!isAnchorAlive(a, early[0]));
+  const again = addWorldAnchor(a, 0, 0, 0);
+  assert.equal(a.count, slots);
+  assert.equal(again & 0xffff, early[0] & 0xffff);
+  assert.ok(!isAnchorAlive(a, early[0]));
+  assert.ok(isAnchorAlive(a, again) && isAnchorAlive(a, early[1]));
+});
+
+test('createAnchors refuses a capacity that is not a non-negative integer or needs more than 65 536 slots', () => {
+  assert.throws(() => createAnchors(65536), /capacity/);
+  assert.throws(() => createAnchors(-1), /capacity/);
+  assert.throws(() => createAnchors(1.5), /capacity/);
+  assert.throws(() => createAnchors(NaN), /capacity/);
+  assert.doesNotThrow(() => createAnchors(65535));
+  assert.doesNotThrow(() => createAnchors(0));
+});

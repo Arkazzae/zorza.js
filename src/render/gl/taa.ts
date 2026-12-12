@@ -36,6 +36,7 @@ import { D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS
 import { STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.ts';
 import { I_TRANSFORM, INSTANCE_FLOATS } from '../instance-layout.ts';
 import { FEATURE_STRETCH } from '../materials.ts';
+import { variantWord } from '../forward-variants.ts';
 import type { GlPrograms } from './programs.ts';
 import type { GlRenderScene } from './scene.ts';
 import { bindVao, pointVao } from './vertex.ts';
@@ -225,10 +226,10 @@ function buildGlTaa(
   const prev: { transforms: GlTexture | null; joints: GlTexture | null; blocks: GlTexture | null; stretchBase: number } = {
     transforms: null, joints: null, blocks: null, stretchBase: -1,
   };
-  /** The programs of vertex-hooked draws, by hook id × 2 + layout. */
+  /** The programs of vertex-hooked draws, by hook id × 4 + layout and stretch bits. */
   const hookPrograms = new Map<number, MoverProgram>();
   /**
-   * The programs being made or tried, by key: a kind (0–7), or HOOKED + hook id × 2 + layout. Settled entries stay,
+   * The programs being made or tried, by key: a kind (0–7), or HOOKED + hook id × 4 + layout and stretch bits. Settled entries stay,
    * so a program that failed to link is not tried again each frame.
    */
   const making = new Map<number, Promise<void>>();
@@ -266,10 +267,10 @@ function buildGlTaa(
     return p;
   };
   /** The program of a vertex hook's draws of a layout, or null while it is made. */
-  const hooked = (hook: HookDef, layout: number): MoverProgram | null => {
-    const key = hook.id * 2 + layout, p = hookPrograms.get(key);
+  const hooked = (hook: HookDef, kind: number): MoverProgram | null => {
+    const key = hook.id * 4 + kind, p = hookPrograms.get(key);
     if (p !== undefined) return p;
-    if (!making.has(HOOKED + key)) void make(HOOKED + key, layout, hook, true);
+    if (!making.has(HOOKED + key)) void make(HOOKED + key, kind, hook, true);
     return null;
   };
   /** Asks for the programs a scene's dynamic set draws besides the plain kinds: its stretch and morph kinds and hooks. */
@@ -281,10 +282,13 @@ function buildGlTaa(
       if (moverPrograms[k] === null) out.push(make(k, k, null, deferred));
       if (moverPrograms[k | MOVER_SKINNED] === null) out.push(make(k | MOVER_SKINNED, k | MOVER_SKINNED, null, deferred));
     }
-    // The scene's vertex-hooked variants, each layout they draw.
-    for (const v of s.variants) {
-      if (v === undefined || v.hook === null || !v.hook.vertex || hookPrograms.has(v.hook.id * 2 + v.layout)) continue;
-      out.push(make(HOOKED + v.hook.id * 2 + v.layout, v.layout, v.hook, deferred));
+    // An ordinary and a stretched draw can use the same vertex hook and layout.
+    for (let i = 0; i < s.variants.length; i++) {
+      const v = s.variants[i];
+      if (!v?.hook?.vertex) continue;
+      const kind = v.layout | ((variantWord(dyn.features!, i) & FEATURE_STRETCH) !== 0 ? MOVER_STRETCH : 0);
+      const key = v.hook.id * 4 + kind;
+      if (!hookPrograms.has(key)) out.push(make(HOOKED + key, kind, v.hook, deferred));
     }
     return out;
   };
@@ -423,8 +427,8 @@ function buildGlTaa(
         while (j < fi + n && statics[u32[order[j] * INSTANCE_FLOATS + I_TRANSFORM]] !== 0) j++;
         if (j === fi + n) continue;
       }
-      const q = moves ? hooked(hook, l)
-        : mover((l === 1 ? MOVER_SKINNED : 0) | ((g.features[geo] & FEATURE_STRETCH) !== 0 ? MOVER_STRETCH : 0) | (morph ? MOVER_MORPH : 0));
+      const kind = l | ((g.features[geo] & FEATURE_STRETCH) !== 0 ? MOVER_STRETCH : 0) | (morph ? MOVER_MORPH : 0);
+      const q = moves ? hooked(hook, kind) : mover(kind);
       // A program still being made: the draw keeps the camera's motion this frame.
       if (q === null) continue;
       if (q !== p) {

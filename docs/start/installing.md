@@ -19,7 +19,7 @@ The package has no dependencies and no install scripts. It ships compiled ES mod
 | Command | Writes to `package.json` | Behavior |
 | --- | --- | --- |
 | `npm install zorzajs` | `"^<latest>"` | Tracks compatible releases. Before 1.0, a new minor release needs an explicit upgrade. |
-| `npm install --save-exact zorzajs@0.7.0` | `"0.7.0"` | Pins 0.7.0 once it is published on npm. `npm update` leaves the pin in place. |
+| `npm install --save-exact zorzajs@0.7.1` | `"0.7.1"` | Requires 0.7.1 to be available on npm. `npm update` leaves the pin in place. |
 | `npm install zorzajs@latest` | `"^<latest>"` | Moves to the latest release. |
 | `npm install zorzajs@next` | `"^<prerelease>"` | Installs the pre-release published to `next`, when available. |
 
@@ -35,7 +35,7 @@ The package has no dependencies and no install scripts. It ships compiled ES mod
 | `zorzajs/physics` | `World`, shapes, joints, queries, `CharacterController`, builders, `debugDraw` | No |
 | `zorzajs/physics2d` | `World2D`, circles and convex polygons, contacts, sensors, queries and snapshots. [2D physics](../reference/api/physics2d.md) | No |
 | `zorzajs/asset` | Streaming and buffer `.bin` pack reader alone | No |
-| `zorzajs/geometry` | Primitives (`box`, `sphere`, ...), curves, `createModel`, `buildMesh`, `buildMeshes` | No |
+| `zorzajs/geometry` | Primitives (`box`, `sphere`, ...), curves, `createModel`, [`tessellate`](../reference/api/content-and-geometry.md#tessellation-and-height-displacement), `buildMesh`, `buildMeshes` | No |
 | `zorzajs/gi` | CPU diffuse-light producer for world-space irradiance grids. [Diffuse GI](../guides/global-illumination.md) | No |
 | `zorzajs/core` | Allocation-free math (`vec2`, `vec3`, `vec4`, `quat`, `mat4`, `mat34`, `aabb`, `ray`, `color`, `scalar`) and `EngineError` | No |
 

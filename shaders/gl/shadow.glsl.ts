@@ -18,7 +18,7 @@ import { MORPH_DECLARATIONS_GLSL, MORPH_POSITION_GLSL } from './morph.glsl.ts';
 
 /** Where src/render/gl/hooks.ts composes a casting vertex hook: before the entry, and after skinning. */
 export const GL_DEPTH_MAIN_ANCHOR: string = '\nvoid main() {\n  Fetched f = fetchInstance(firstInstance + uint(gl_InstanceID));';
-export const GL_DEPTH_HOOK_ANCHOR: string = '  // shadow.wgsl.ts depthVertex.\n';
+export const GL_DEPTH_HOOK_ANCHOR: string = '#ifdef STRETCH\n';
 
 /** What a depth program is specialised for. */
 export interface ShadowDepthGlslOptions {

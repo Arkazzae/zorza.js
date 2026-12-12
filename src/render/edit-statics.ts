@@ -70,8 +70,9 @@ export async function prepareStatics(
   for (const u of plan.replaceMeshes) content[u.index] = u.desc;
   // A mesh this plan updates is merged as the update leaves it (EditPlan.addStatics), with the submeshes it keeps.
   for (const u of plan.updateMeshes) if (content[u.index] !== undefined) content[u.index] = { ...u.desc, submeshes: content[u.index].submeshes };
+  // Streaming can reuse a retired row. Use the same placement as the mesh upload and commit.
   const arenaOf = (c: number): number => (c >= meshes.first && c < meshes.first + meshes.descs.length
-    ? scene.arena.submeshCount.length + (c - meshes.first) : edits.meshArena[c] ?? -1);
+    ? meshes.indices[c - meshes.first] : edits.meshArena[c] ?? -1);
   const added = descs.map((d, k) => {
     const s = resolveStatic(d), i = first + k;
     const why = staticAxes(s.scale) !== null ? 'has a per-axis scale'

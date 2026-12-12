@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zorza · Rain clock</title>
+<link rel="icon" href="data:,">
+<style>
+body{margin:0;background:#0c141b;color:#f5fbff;font:15px system-ui}
+canvas{display:block;width:100vw;height:100dvh;object-fit:contain}
+section:not([hidden]){display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+section{position:fixed;bottom:4%;left:5%;right:5%;padding:12px 16px;background:#0b1722e8;border-radius:10px}
+button{color:inherit;background:#20384a;border:1px solid #6f8b9d;border-radius:6px;padding:8px 14px;cursor:pointer;font:inherit}
+input{accent-color:#91decd;vertical-align:middle}
+output{font-variant-numeric:tabular-nums}
+#seek{flex:1;min-width:120px}
+#error{position:absolute;inset:0 auto auto 0;background:#371825;white-space:pre-wrap}
+</style>
+<pre id="error" role="alert" style="display:none"></pre>
+<canvas width="1280" height="720"></canvas>
+<section hidden aria-label="Playback">
+  <button id="pause">Pause</button>
+  <input id="seek" type="range" min="0" max="87.999" step="0.001" value="0" aria-label="Seek in seconds">
+  <output>0.0 / 88 s</output>
+  <button id="mute">Enable sound</button>
+  <label>Gain <input id="gain" type="range" min="0" max="1" step="0.01" value="0.6"></label>
+  <span id="notice" role="status"></span>
+</section>
+<script type="module" src="./main.js"></script>
+</html>

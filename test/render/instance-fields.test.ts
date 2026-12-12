@@ -15,7 +15,8 @@ import { createEngine, type SceneContent, type SceneOptions } from '../../src/en
 import { checkHookDesc, engineModuleNames, hookDepthWgsl, hookForwardWgsl, type HookDef, type HookDesc } from '../../src/render/hooks.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { createDynamicSet, prepareDynamic, setDynamicField, spawnDynamic } from '../../src/render/dynamic-draws.ts';
-import { checkHookFields, packInstanceFields, writeGivenFields } from '../../src/render/instance-fields.ts';
+import { checkHookFields } from '../../src/render/hook-streams.ts';
+import { packInstanceFields, writeGivenFields } from '../../src/render/instance-fields.ts';
 import { glslReserves } from '../../src/gpu/hooks/glsl-reserved.ts';
 import { countingDevice, fakeContent, frustum, installFakeWebGpu } from './fakes.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';

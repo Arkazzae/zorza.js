@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { VolumeField, type VolumeDesc } from '../../src/render/volume-fields.ts';
 import type { LightList } from '../../src/render/lights.ts';
+import { V_AMBIENT, V_MARCH } from '../../src/render/volume-layout.ts';
 import { volumeMarchRect, writeVolumeParameters, VOLUME_UNIFORM_FLOATS, type VolumeFrame } from '../../src/render/volume-parameters.ts';
 
 import { volumeMarchGlsl } from '../../shaders/gl/volume.glsl.ts';
@@ -43,6 +44,44 @@ test('the transport steps follow the grid texels a ray crosses, the tier count o
   const detailed = new VolumeField({ ...desc, detail: { size: { width: 4, height: 4, depth: 4 }, density: new Uint8Array(64), scale: 2 } }, writer, writer);
   writeVolumeParameters(out, detailed, frame, lighting);
   assert.equal(out[75], 0);
+});
+
+test('local lighting can exceed the adaptive density count without changing sun, shadow, density or jitter samples', () => {
+  const desc: VolumeDesc = {
+    size: { width: 52, height: 26, depth: 1 }, position: [0, 0, 0], halfSize: [1, 1, 4], receiveShadows: true, localLights: true,
+    medium: { scattering: [1, 1, 1], extinction: 0.3 },
+  };
+  const writer = { write: () => 0 };
+  const lighting = { lights: { directionalCount: 0 } as LightList, layers: new Float32Array(4), fog: null };
+  for (const lightSteps of [2, 4]) {
+    const frame: VolumeFrame = {
+      uniform: new Float32Array(1024), fullWidth: 240, fullHeight: 160, marchWidth: 120, marchHeight: 80,
+      ambient: true, ditherSeed: 0.125, steps: 20, lightSteps, near: 0.1,
+    };
+    const baseline = new Float32Array(VOLUME_UNIFORM_FLOATS), out = baseline.slice();
+    const ordinary = new VolumeField(desc, writer);
+    assert.equal(ordinary.marchVariant(true), 3);
+    writeVolumeParameters(baseline, ordinary, frame, lighting);
+    for (const localLightSteps of [1, 17, 64]) {
+      const field = new VolumeField({ ...desc, localLightSteps }, writer);
+      assert.equal(field.marchVariant(false), 6);
+      assert.equal(field.marchVariant(true), 7);
+      writeVolumeParameters(out, field, frame, lighting);
+      const expected = baseline.slice();
+      expected[V_AMBIENT] = localLightSteps;
+      assert.deepEqual(out, expected);
+      assert.equal(out[V_MARCH + 1], lightSteps);
+    }
+  }
+  // An ordinary field may reuse the same scratch block, but its program must not read the previous field's override.
+  for (const text of [volumeMarchGlsl(false, true, true), volumeMarchWgsl(false, true, true)]) {
+    assert.doesNotMatch(text, /volume\.ambient\.x/);
+    assert.match(text, /i % lightInterval/);
+  }
+  for (const text of [volumeMarchGlsl(false, true, true, true), volumeMarchWgsl(false, true, true, true, true)]) {
+    assert.match(text, /volume\.ambient\.x/);
+    assert.doesNotMatch(text, /lightInterval/);
+  }
 });
 
 test('volume march scissor covers composite and history taps at odd render sizes', () => {

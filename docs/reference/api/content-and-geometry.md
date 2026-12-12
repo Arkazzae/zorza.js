@@ -52,6 +52,10 @@ A texture's `compressed` source is `CompressedLevels`: a block format (`'bc7-rgb
 
 Set `glass.transmissionFactor` from 0 to 1 to enable transmission on a lit material. Increase `roughnessFactor` to blur the transmitted image when `ior` is greater than 1. `glass.thicknessFactor` measures thickness in mesh units and defaults to 0 for a thin surface. The optional linear `transmissionTexture` and `thicknessTexture` sample red and green respectively. Set `attenuationColor` in linear RGB and `attenuationDistance` in world units to model absorption. List either map in `animatedUv` to move it at run time. Set `glass.dispersion` to a non-negative strength to separate colors in a transmissive volume. It defaults to zero.
 
+For water seen at a grazing angle, try `glass.refractionEdgeFade: 0.06`. This fades the transmitted colour to the background directly behind the surface over the outer 6% of the shorter viewport dimension, measured at the projected ray exit. An exit outside the view or behind the camera uses the unrefracted sample. The transition takes a second colour sample at the same roughness. Thickness and absorption still follow the full ray. The allowed range is 0 to 0.5. Zero (the default) keeps the previous clamp to the last texel. The blended glass fallback ignores this setting.
+
+For moving ripples, list `'normal'` in `animatedUv` and scroll the material’s `normalTexture` with `scene.setTextureTransform`. The same shading normal steers highlights and refraction. Keep physical depth in the thickness map. Glass does not infer thickness from scene depth.
+
 ### Light kinds
 
 | Kind | Required fields in addition to `kind` |
@@ -85,6 +89,30 @@ Set `castShadows: true` at scene build and optionally provide `shadow` settings 
 | `submeshes` | `readonly SubmeshInput[]` | single range | `{ firstIndex, indexCount, material }`; not with `material` |
 | `material` | `number` | `0` | Single-submesh material index |
 | `wideIndices` | `boolean` | `false` | `buildMesh` only |
+
+### Tessellation and height displacement
+
+`tessellate(input, options)` in `zorzajs/geometry` returns fresh `MeshInput` arrays. It runs once at preparation time on the CPU, also in a worker. The new shape participates in depth, lighting, shadows, culling and picking on both renderers. There is no per-frame camera LOD. Use [the ridge test](../../../examples/tessellation-check/main.ts) to compare silhouettes.
+
+```ts
+import { plane, tessellate, buildMesh } from 'zorzajs/geometry';
+
+const ridge = tessellate({ name: 'ridge', ...plane(3, 2) }, {
+  levels: 5,
+  maxTriangles: 4096,
+  displacement: {
+    width: 5, height: 1, data: Uint8Array.of(0, 0, 255, 0, 0),
+    scale: 0.8, reference: 0, address: 'clamp',
+  },
+});
+const mesh = buildMesh(ridge);
+```
+
+- Each round splits eligible edges at the midpoint. The two sides share the decision even across material ranges. `levels` defaults to 1 and accepts 0–8. Unrestricted subdivision multiplies the triangle count by four per round. `maxTriangles` defaults to 1,048,576. The operation fails before emitting an oversized level.
+- Set `maxEdgeLength` in local units to leave shorter edges alone. `region` is an optional local box `[minX, minY, minZ, maxX, maxY, maxZ]`. Edges whose bounds miss that box stay intact. The test precedes displacement. The height field still applies across the entire mesh.
+- Use one **linear** height sample per texel, top row first. Byte arrays encode 0–1, `Float32Array` supplies raw values. Bilinear sampling uses UV0 with `repeat` by default. Motion along the unit normal is `(height - reference) * scale`, with reference 0.5 by default. Split UVs keep independent coordinates. Coincident positions share the average offset unless `stitch: false` is set. Use that option for a continuous chart or coincident surfaces that should separate. Matching input normals at a stitched position share an area-weighted geometric normal across UV seams. Hard edges keep separate normals.
+- Start with matching edge endpoints in float32 and a conforming mesh. Existing T-junctions and nearly coincident seams require repair before subdivision. If a midpoint rounds to an endpoint, recenter the mesh locally or reduce `levels`. Every float height must be finite.
+- Static meshes retain UVs, lightmap UVs, colours, custom fields and draw ranges. Displacement recomputes geometric normals. The builder regenerates tangents and bounds. If supplying pinned `ranges`, enclose the displaced shape. Skinning is unsupported. For a large result pass `wideIndices: true` to `buildMesh` or use `buildMeshes` for 16-bit sections.
 
 ## Primitives and curves (`geometry.*` / `zorzajs/geometry`)
 

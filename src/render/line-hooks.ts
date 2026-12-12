@@ -64,6 +64,7 @@ export function lineHooksOf(opts: { readonly lineHooks?: readonly string[]; read
  */
 export function checkLineHook(def: HookDef, lineNames: ReadonlySet<string>, where = 'lineHooks'): void {
   const why = !def.vertex ? 'declares no fn vertex' : def.surface ? 'declares fn surface, which points and lines do not run'
+    : def.surfaceFrame ? 'requests a surface frame, which points and lines do not have'
     : def.attributes.length > 0 ? 'reads vertex attributes, which points and lines do not have'
       : def.instance.length > 0 ? 'reads instance fields, which points and lines do not have'
         : def.textures.length > 0 ? 'samples textures, which line sets do not give' : null;

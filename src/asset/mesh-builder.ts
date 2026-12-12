@@ -246,10 +246,10 @@ function meshOf(
 }
 
 /** Reads MeshInput.ranges: numbers of the right count, a box that is one, and every value inside it. */
-function pinRanges(where: string, given: MeshRanges, s: VertexStreams): Prepared['pinned'] & object {
+export function pinRanges(where: string, given: MeshRanges, s: VertexStreams): Prepared['pinned'] & object {
   if (typeof given !== 'object' || given === null) fail(`${where}: ranges is not an object`);
   const numbers = (key: string, a: ArrayLike<number> | undefined, n: number): number[] => {
-    if (!a || typeof a.length !== 'number' || a.length < n) fail(`${where}: ranges.${key} needs ${n} numbers`);
+    if (!a || !Number.isSafeInteger(a.length) || a.length < n) fail(`${where}: ranges.${key} needs ${n} numbers`);
     const out: number[] = [];
     for (let k = 0; k < n; k++) {
       if (!Number.isFinite(a[k])) fail(`${where}: ranges.${key}[${k}] is ${a[k]}, not a finite number`);
@@ -284,19 +284,28 @@ const isInt = (v: number): boolean => Number.isInteger(v);
 
 /** `values` as float32, its length `count` × `per`, every value finite. */
 function floats(where: string, field: string, values: ArrayLike<number> | undefined, per: number, count: number): Float32Array | null {
-  if (values === undefined || values === null) return null;
-  if (typeof values !== 'object' || typeof values.length !== 'number') fail(`${where}: ${field} is not an array`);
+  if (values === undefined) return null;
+  if (values === null || typeof values !== 'object' || typeof values.length !== 'number') fail(`${where}: ${field} is not an array`);
   if (values.length !== count * per) {
     fail(`${where}: ${field} has ${values.length} numbers, expected ${count * per} (${per} for each of the ${count} vertices)`);
   }
-  const out = Float32Array.from(values);
+  // MeshInput is array-like. Reading by index avoids implicit coercion and honours the checked length
+  // even when an object's iterator yields a different sequence.
+  const out = new Float32Array(count * per);
   for (let i = 0; i < out.length; i++) {
-    if (!Number.isFinite(out[i])) fail(`${where}: ${field}[${i}] (vertex ${Math.floor(i / per)}) is ${values[i]}, not a finite float32`);
+    const v = values[i];
+    if (typeof v !== 'number' || !Number.isFinite(Math.fround(v))) {
+      fail(`${where}: ${field}[${i}] (vertex ${Math.floor(i / per)}) is ${String(v)}, not a finite float32`);
+    }
+    out[i] = v;
   }
   return out;
 }
 
-function prepare(input: MeshInput, fn: string): Prepared {
+/** Shared input validation and unquantised streams for mesh building and tessellation. */
+export function readMeshStreams(input: MeshInput, fn: string): {
+  streams: VertexStreams; indices: Uint32Array; submeshes: readonly SubmeshInput[];
+} {
   if (!input || typeof input !== 'object') fail(`${fn}: the input is not an object`);
   const name = input.name;
   if (typeof name !== 'string' || name.length === 0) fail(`${fn}: the mesh needs a name (a non-empty string)`);
@@ -305,12 +314,12 @@ function prepare(input: MeshInput, fn: string): Prepared {
   // Positions and indices.
   const pos = input.positions;
   if (!pos || typeof pos.length !== 'number') fail(`${where}: positions is not an array`);
-  if (pos.length === 0 || pos.length % 3 !== 0) fail(`${where}: positions has ${pos.length} numbers, expected 3 per vertex and at least one vertex`);
+  if (!Number.isSafeInteger(pos.length) || pos.length <= 0 || pos.length > 0xffffffff || pos.length % 3 !== 0) fail(`${where}: positions has ${pos.length} numbers, expected 3 per vertex and at least one vertex`);
   const count = pos.length / 3;
   const position = floats(where, 'positions', pos, 3, count) as Float32Array;
   const idx = input.indices;
   if (!idx || typeof idx.length !== 'number') fail(`${where}: indices is not an array`);
-  if (idx.length === 0 || idx.length % 3 !== 0) fail(`${where}: indices has ${idx.length} entries, expected 3 per triangle and at least one triangle`);
+  if (!Number.isSafeInteger(idx.length) || idx.length <= 0 || idx.length > 0xffffffff || idx.length % 3 !== 0) fail(`${where}: indices has ${idx.length} entries, expected 3 per triangle and at least one triangle`);
   const indices = new Uint32Array(idx.length);
   for (let i = 0; i < idx.length; i++) {
     const v = idx[i];
@@ -319,20 +328,22 @@ function prepare(input: MeshInput, fn: string): Prepared {
   }
 
   if (input.wideIndices !== undefined && typeof input.wideIndices !== 'boolean') fail(`${where}: wideIndices is ${input.wideIndices}, not a boolean`);
+  if (input.mutable !== undefined && typeof input.mutable !== 'boolean') fail(`${where}: mutable is ${input.mutable}, not a boolean`);
 
   // Submeshes.
   if (input.submeshes !== undefined && input.material !== undefined) fail(`${where}: give submeshes or material, not both`);
-  const material = input.material ?? 0;
+  const material = input.material === undefined ? 0 : input.material;
   if (!(isInt(material) && material >= 0)) fail(`${where}: material is ${material}, not an index (an integer from 0)`);
-  const submeshes: readonly SubmeshInput[] = input.submeshes ?? [{ firstIndex: 0, indexCount: indices.length, material }];
+  const submeshes: readonly SubmeshInput[] = input.submeshes === undefined ? [{ firstIndex: 0, indexCount: indices.length, material }] : input.submeshes;
   if (!Array.isArray(submeshes) || submeshes.length === 0) fail(`${where}: submeshes is empty`);
-  submeshes.forEach((s, k) => {
+  for (let k = 0; k < submeshes.length; k++) {
+    const s = submeshes[k];
     const first = s?.firstIndex, n = s?.indexCount, m = s?.material;
     if (!(isInt(first) && first >= 0 && first % 3 === 0)) fail(`${where}: submeshes[${k}].firstIndex is ${first}, not a multiple of 3 from 0`);
     if (!(isInt(n) && n >= 0 && n % 3 === 0)) fail(`${where}: submeshes[${k}].indexCount is ${n}, not a multiple of 3 from 0`);
     if (first + n > indices.length) fail(`${where}: submeshes[${k}] covers indices ${first} to ${first + n - 1}, past the ${indices.length} indices`);
     if (!(isInt(m) && m >= 0)) fail(`${where}: submeshes[${k}].material is ${m}, not an index (an integer from 0)`);
-  });
+  }
 
   // Other attributes.
   const normalIn = floats(where, 'normals', input.normals, 3, count);
@@ -364,7 +375,7 @@ function prepare(input: MeshInput, fn: string): Prepared {
   if ((input.joints === undefined) !== (input.weights === undefined)) fail(`${where}: joints and weights come together, and only one of them was given`);
   if (input.joints !== undefined && input.weights !== undefined) {
     const jIn = input.joints, wIn = floats(where, 'weights', input.weights, 4, count) as Float32Array;
-    if (typeof jIn !== 'object' || typeof jIn.length !== 'number') fail(`${where}: joints is not an array`);
+    if (jIn === null || typeof jIn !== 'object' || typeof jIn.length !== 'number') fail(`${where}: joints is not an array`);
     if (jIn.length !== count * 4) fail(`${where}: joints has ${jIn.length} numbers, expected ${count * 4} (4 for each of the ${count} vertices)`);
     joints = new Uint8Array(count * 4);
     weights = new Uint8Array(count * 4);
@@ -388,23 +399,33 @@ function prepare(input: MeshInput, fn: string): Prepared {
     }
   }
   const custom = customOf(where, input.attributes, count);
-  let s: VertexStreams = {
+  const s: VertexStreams = {
     count, position, normal: normalIn ?? new Float32Array(count * 3), tangent, uv0, uv1, color, joints, weights,
     ...(custom.length > 0 ? { custom } : {}),
   };
   fixNormals(s, indices);
+  if (tangent) {
+    for (let v = 0; v < count; v++) {
+      const nx = s.normal[v * 3], ny = s.normal[v * 3 + 1], nz = s.normal[v * 3 + 2];
+      const x = tangent[v * 4], y = tangent[v * 4 + 1], z = tangent[v * 4 + 2];
+      // A unit normal stored in float32 may no longer have length exactly one.
+      if (!(Math.hypot(ny * z - nz * y, nz * x - nx * z, nx * y - ny * x) > 1e-9)) fail(`${where}: tangents of vertex ${v} is zero or parallel to its normal`);
+    }
+  }
+  return { streams: s, indices, submeshes };
+}
+
+function prepare(input: MeshInput, fn: string): Prepared {
+  const { streams, indices, submeshes } = readMeshStreams(input, fn);
+  const name = input.name, where = `${fn}: mesh '${name}'`;
+  const { tangent, joints, color } = streams;
+  let s = streams;
 
   // Tangents: the file's are orthonormalised, missing ones generated (split at mirrored UV seams, as for a
   // normal-mapped material in the packer).
   let split = 0;
   let tris: Uint32Array = indices;
   if (tangent) {
-    for (let v = 0; v < count; v++) {
-      const nx = s.normal[v * 3], ny = s.normal[v * 3 + 1], nz = s.normal[v * 3 + 2];
-      const x = tangent[v * 4], y = tangent[v * 4 + 1], z = tangent[v * 4 + 2];
-      const d = nx * x + ny * y + nz * z;
-      if (!(Math.hypot(x - nx * d, y - ny * d, z - nz * d) > 1e-9)) fail(`${where}: tangents of vertex ${v} is zero or parallel to its normal`);
-    }
     normalizeSourceTangents(s);
   } else {
     const r = generateTangents(s, indices, true);
@@ -414,7 +435,6 @@ function prepare(input: MeshInput, fn: string): Prepared {
   }
 
   // The renderer keeps each range's size as a float32 (the instance record's dequantisation scale).
-  if (input.mutable !== undefined && typeof input.mutable !== 'boolean') fail(`${where}: mutable is ${input.mutable}, not a boolean`);
   const pinned = input.ranges === undefined ? null : pinRanges(where, input.ranges, s);
   const ranges = quantRangesOf([s]);
   if (pinned !== null) {
@@ -441,11 +461,13 @@ function prepare(input: MeshInput, fn: string): Prepared {
 function customOf(where: string, given: readonly VertexAttributeInput[] | undefined, count: number): CustomStream[] {
   if (given === undefined) return [];
   if (!Array.isArray(given)) fail(`${where}: attributes is not an array`);
-  const list = given.map((a, i) => {
+  const list = [];
+  for (let i = 0; i < given.length; i++) {
+    const a = given[i];
     if (typeof a !== 'object' || a === null) fail(`${where}: attributes[${i}] is not an object`);
-    return { name: a.name, size: a.size };
-  });
+    list.push({ name: a.name, size: a.size });
+  }
   const problem = vertexAttributeListProblem(list);
   if (problem !== null) fail(`${where}: attributes: ${problem}`);
-  return given.map((a, i) => ({ name: a.name, size: a.size, values: floats(where, `attributes[${i}] ('${a.name}') values`, a.values, a.size, count) ?? fail(`${where}: attributes[${i}] ('${a.name}') has no values`) }));
+  return given.map((a, i) => ({ name: a.name, size: a.size, values: floats(where, `attributes[${i}] ('${a.name}') values`, a.values ?? undefined, a.size, count) ?? fail(`${where}: attributes[${i}] ('${a.name}') has no values`) }));
 }

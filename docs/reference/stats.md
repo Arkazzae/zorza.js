@@ -51,7 +51,8 @@ Both records share the `CpuSplit` layout (in ms); `cpuMsP50`, `cpuMsP95`, and `c
 
 | Field | Unit | Meaning |
 | --- | --- | --- |
-| `timestampQuery`, `gpuSamples` | bool, count | Whether GPU timestamps are active; readbacks received |
+| `timestampQuery`, `gpuSamples` | bool, count | Whether GPU timestamps are active and how many readbacks have arrived |
+| `gpuSampleFrame`, `gpuSampleView` | frame, view index | Origin of `gpuMs`. Frame 0 and view `null` mean no measurement. WebGPU single-camera draws report view 0. Prepared view lists and the WebGL 2 3D renderer have no timestamp measurements. |
 | `gpuMs`, `gpuPassMean` | ms | Last and rolling-mean per-pass times: `main`, `output`, `shadow`, `bloom`, `dof`, `depth`, `glass`, `ambient` (`gpuMs.total` = full span; `ambient` = the six passes that remake the scene's ambient cube after a write to `scene.ambient` or `envIntensity`, 0 on other frames) |
 | `gpuMsMean`, `gpuMsP50`, `gpuMsP95` | ms | Rolling mean and percentiles of GPU frame span |
 | `opaqueColor`, `opaqueDepth` | `0 \| 1` | Whether the main pass split for `opaqueColor` and/or resolved Part-A depth |

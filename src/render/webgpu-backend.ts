@@ -27,7 +27,7 @@ export async function createWebGpuBackend(gpu: Gpu, knobs: QualityKnobs, opts: R
   // nothing never loads it (tools/check-architecture.ts LAZY) and no edit waits for it.
   let edits: typeof import('./edit-webgpu.ts') | null = null;
   return {
-    backend: 'webgpu', gpu, renderer: r, stats: r.stats, mem: r.mem, caps: gpu.caps, post: r.post.settings,
+    backend: 'webgpu', gpu, renderer: r, stats: r.stats, mem: r.mem, caps: { ...gpu.caps, viewTargetMaxSize: gpu.device.limits.maxTextureDimension2D }, post: r.post.settings,
     defaultEnvironment: r.environments.studio,
     createEnvironment: (source, options) => r.environments.create(source, options),
     setColorLut: (lut) => setColorLut(r.device, r.mem, r.post, lut),

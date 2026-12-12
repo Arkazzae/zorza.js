@@ -96,22 +96,39 @@ export function solveTwoBoneIK(skel: Skeleton, pose: Pose, model: Float64Array, 
 
   // 1. Middle-joint angle and root opening, about the bend-plane normal.
   const acx = cx - ax, acy = cy - ay, acz = cz - az, lac = Math.sqrt(acx * acx + acy * acy + acz * acz);
-  const acAb0 = Math.acos(clamp1((acx * abx + acy * aby + acz * abz) / (lac * lab)));
+  // A limb folded flat (equal bones, 180° bend) leaves ac with no direction: the root angle takes its limit, 90°.
+  const folded = !(lac > 1e-9 * lab);
+  const acAb0 = folded ? Math.PI / 2 : Math.acos(clamp1((acx * abx + acy * aby + acz * abz) / (lac * lab)));
   const baBc0 = Math.acos(clamp1(-(abx * bcx + aby * bcy + abz * bcz) / (lab * lcb)));
   const acAb1 = Math.acos(clamp1((lab * lab + lat * lat - lcb * lcb) / (2 * lab * lat)));
   const baBc1 = Math.acos(clamp1((lab * lab + lcb * lcb - lat * lat) / (2 * lab * lcb)));
   // Bend-plane normal n = (c − a) × (b − a); a straight limb takes the pole's plane, then any perpendicular.
-  let nx = acy * abz - acz * aby, ny = acz * abx - acx * abz, nz = acx * aby - acy * abx;
-  let nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
-  if (nl < 1e-9 * lab * lac) {
+  // A folded limb has no c − a: the plane through ab and the pole (c − a is taken towards the pole), then any perpendicular to ab.
+  let nx = 0, ny = 0, nz = 0, nl = 0;
+  if (folded) {
     if (hasPole) {
       const px = v[12] - ax, py = v[13] - ay, pz = v[14] - az;
-      nx = acy * pz - acz * py; ny = acz * px - acx * pz; nz = acx * py - acy * px;
+      nx = py * abz - pz * aby; ny = pz * abx - px * abz; nz = px * aby - py * abx;
       nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
+      if (!(nl > 1e-9 * lab * Math.sqrt(px * px + py * py + pz * pz))) nl = 0;
     }
-    if (!(nl > 1e-9)) {
-      nx = 0; ny = -acz; nz = acy; nl = Math.sqrt(ny * ny + nz * nz);
-      if (!(nl > 1e-9)) { nx = acz; ny = 0; nz = -acx; nl = Math.sqrt(nx * nx + nz * nz); }
+    if (!(nl > 0)) {
+      nx = 0; ny = -abz; nz = aby; nl = Math.sqrt(ny * ny + nz * nz);
+      if (!(nl > 1e-9 * lab)) { nx = abz; ny = 0; nz = -abx; nl = Math.sqrt(nx * nx + nz * nz); }
+    }
+  } else {
+    nx = acy * abz - acz * aby; ny = acz * abx - acx * abz; nz = acx * aby - acy * abx;
+    nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    if (!(nl >= 1e-9 * lab * lac)) {
+      if (hasPole) {
+        const px = v[12] - ax, py = v[13] - ay, pz = v[14] - az;
+        nx = acy * pz - acz * py; ny = acz * px - acx * pz; nz = acx * py - acy * px;
+        nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
+      }
+      if (!(nl > 1e-9)) {
+        nx = 0; ny = -acz; nz = acy; nl = Math.sqrt(ny * ny + nz * nz);
+        if (!(nl > 1e-9)) { nx = acz; ny = 0; nz = -acx; nl = Math.sqrt(nx * nx + nz * nz); }
+      }
     }
   }
   v[0] = nx / nl; v[1] = ny / nl; v[2] = nz / nl;

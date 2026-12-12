@@ -32,6 +32,13 @@ test('release coverage fixes backend choices and independently schedules exercis
   assert.deepEqual(actual('startup-probe-check'), [['webgpu', 'backend=webgpu']]);
   assert.deepEqual(actual('post-check'), [['auto', '']]);
   both('safe-area-check');
+  both('screen-stack-check');
+  both('stretch-hook-check');
+  both('parallax-check');
+  both('tessellation-check');
+  both('refraction-check');
+  both('volume-light-check');
+  both('weather-check');
   both('2d-target-loss', 'loss=1');
   both('2d-target-churn', 'churn=1');
   both('2d-hook-disabled', 'disabled=1');
@@ -39,6 +46,8 @@ test('release coverage fixes backend choices and independently schedules exercis
   both('2d-worlds-artillery', 'world=artillery&exercise=1');
   both('weather-map-orthographic', 'exercise=1&projection=orthographic');
   both('gi-room', 'mode=gi');
+  both('gi-crossing');
+  both('gi-response');
   assert.deepEqual(actual('gi-receiver-limited'), [['webgl2', 'limited=1&backend=webgl2']]);
   assert.equal(planGpuPass(['volume-check']).length, 17);
   assert.equal(planGpuPass(['volume-shadow']).length, 2);

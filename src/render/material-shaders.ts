@@ -51,7 +51,7 @@ import { HOOK_ENGINE_NAMES } from './hook-engine-names.ts';
 import { REGION_HOOK } from './material-layout.ts';
 import { materialFeatures } from './materials.ts';
 import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
-import { checkHook, sameType, typeName, type FnDecl, type WType } from '../gpu/hooks/wgsl-subset.ts';
+import { checkHook, checkVertexStage, sameType, typeName, type FnDecl, type WType } from '../gpu/hooks/wgsl-subset.ts';
 
 export interface ShaderDesc {
   /** Unique in the engine among hooks and definitions: another scene may give it only with the same description. */
@@ -223,6 +223,7 @@ export function checkShaderDesc(d: ShaderDesc, engineNames: ReadonlySet<string>)
     }
   };
   signature(vertex, struct('MaterialVertexIn'), struct('MaterialVertexOut'), 'fn vertex(v: MaterialVertexIn) -> MaterialVertexOut');
+  checkVertexStage(where, vertex);
   signature(fragment, struct('MaterialFragmentIn'), V4, 'fn fragment(f: MaterialFragmentIn) -> vec4f');
   if (coverage !== undefined) signature(coverage, struct('MaterialFragmentIn'), F32, 'fn coverage(f: MaterialFragmentIn) -> f32');
   return {

@@ -564,14 +564,23 @@ const glassRay = (ior: string): string => /* wgsl */ `  // Refract from the fron
   let ray = direction * (s.glass.y * in.modelScale * s.thicknessScale);
   let exitClip = frame.viewProj * vec4f(in.world + ray, 1.0);
   var pixel = in.clip.xy;
+  var weightExit = 1.0;
   if (s.glass.y > 0.0 && exitClip.w > 0.0) {
     pixel = (exitClip.xy / exitClip.w * vec2f(0.5, -0.5) + 0.5) * frame.viewport.xy;
+    if (s.refractionEdgeFade > 0.0) {
+      // Work in the active view, before clamping to the valid texel centres. Only the transition needs two taps.
+      let margin = min(pixel, frame.viewport.xy - pixel);
+      let edge = min(margin.x, margin.y) - 0.5;
+      let width = s.refractionEdgeFade * min(frame.viewport.x, frame.viewport.y);
+      if (edge <= 0.0) { pixel = in.clip.xy; }
+      else if (edge < width) { weightExit = smoothstep(0.0, width, edge); }
+    }
   }
-  // With dynamic resolution only the viewport-sized rectangle of the allocation holds this frame.
-  let uv = clamp(pixel, vec2f(0.5), frame.viewport.xy - 0.5) / vec2f(textureDimensions(opaqueColor, 0));
   let lod = log2(frame.viewport.x) * s.transmissionRoughness * clamp(2.0 * ${ior} - 2.0, 0.0, 1.0);
-  var background = textureSampleLevel(opaqueColor, opaqueSampler, uv, lod).rgb;
-  if (display) { background = linearizeGlassColor(background); }`;
+  var background = glassBackground(in, pixel, lod, display);
+  if (weightExit < 1.0) {
+    background = mix(glassBackground(in, in.clip.xy, lod, display), background, weightExit);
+  }`;
 
 const GLASS_ATTENUATION = /* wgsl */ `  var attenuation = vec3f(1.0);
   let distance = length(ray);
@@ -603,7 +612,16 @@ fn dispersedTransmission(in: VsOut, s: Surface, V: vec3f, display: bool) -> vec3
 
 function glassRefraction(dispersion: boolean): string {
   return /* wgsl */ `
-${bindingsWgsl(3, TARGETS_GROUP)}${dispersion ? DISPERSION_TAP : ''}
+${bindingsWgsl(3, TARGETS_GROUP)}
+// Each tap gets the same roughness, colour conversion and optional volume transport (volume-glass.wgsl.ts).
+fn glassBackground(in: VsOut, pixel: vec2f, lod: f32, display: bool) -> vec3f {
+  // With dynamic resolution only the viewport-sized rectangle of the allocation holds this frame.
+  let uv = clamp(pixel, vec2f(0.5), frame.viewport.xy - 0.5) / vec2f(textureDimensions(opaqueColor, 0));
+  var background = textureSampleLevel(opaqueColor, opaqueSampler, uv, lod).rgb;
+  if (display) { background = linearizeGlassColor(background); }
+  return background;
+}
+${dispersion ? DISPERSION_TAP : ''}
 fn refractedColor(in: VsOut, s: Surface, V: vec3f, NoV: f32, display: bool) -> vec3f {
   let weight = s.glass.x * (1.0 - s.metallic);
   if (weight <= 0.0 || s.glass.w == 0.0) { return vec3f(0.0); }
@@ -636,6 +654,8 @@ function forwardGlassWgsl(features: number): string {
   s.alpha *= 1.0 - through * max(s.attenuation.r, max(s.attenuation.g, s.attenuation.b));` : '';
   const diffuse = fallback ? '1.0' : '(1.0 - s.glass.x)';
   const transmitted = fallback || display ? '' : ' + refractedColor(in, s, V, NoV, false)';
+  const fadeField = fallback ? '' : '\n  refractionEdgeFade: f32,';
+  const fadeSample = fallback ? '' : '\n  s.refractionEdgeFade = g.emissive.w;';
   const dispersionField = dispersion ? '\n  dispersion: f32,' : '';
   const dispersionSample = dispersion ? `\n  s.dispersion = ${materialFloatsWgsl('g', MG_DISPERSION, 1)};` : '';
   const edits: (readonly [string, string, number])[] = [
@@ -643,8 +663,8 @@ function forwardGlassWgsl(features: number): string {
 override MAP_TRANSMISSION: bool = false;
 override MAP_THICKNESS: bool = false;
 ${bindingsWgsl(1, GLASS_TEXTURES)}`, 1],
-    ['  emissive: vec3f,', `  emissive: vec3f,\n  glass: vec4f,\n  transmissionRoughness: f32,\n  attenuation: vec3f,\n  thicknessScale: vec3f,${dispersionField}`, 1],
-    [' * specularWeight, specularWeight);', ` * specularWeight, specularWeight);${GLASS_SAMPLE}${dispersionSample}${alpha}`, 1],
+    ['  emissive: vec3f,', `  emissive: vec3f,\n  glass: vec4f,\n  transmissionRoughness: f32,\n  attenuation: vec3f,\n  thicknessScale: vec3f,${fadeField}${dispersionField}`, 1],
+    [' * specularWeight, specularWeight);', ` * specularWeight, specularWeight);${GLASS_SAMPLE}${fadeSample}${dispersionSample}${alpha}`, 1],
     ['let diffuseColor = s.base * (1.0 - s.metallic);', `let diffuseColor = s.base * (1.0 - s.metallic) * ${diffuse};`, 1],
     ['a, maxMip, indirectDiffuse, s.specular.rgb,', `a, maxMip, indirectDiffuse * ${diffuse}, s.specular.rgb,`, 1],
     ['  var direct = vec3f(0.0);', `  var direct = vec3f(0.0)${transmitted};`, 1],

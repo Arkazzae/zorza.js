@@ -51,11 +51,24 @@ async function main(): Promise<void> {
   });
   const pose = new Float64Array(8);
   let t = 0;
+  // Async pack uploads and shader preparation may finish after a fixed count of synthetic ticks.
+  // Wait for publication, then give the animation and node transforms two steps to catch up.
   const at = async (x: number, frames = 40): Promise<void> => {
     lookAt(camera, x, 2, WALL_Z + 6, x, 1, WALL_Z);
-    for (let f = 0; f < frames; f++) {
+    const expected = x === 0 ? [0, -1] : x === 15 ? [0, 0] : [-1, 0];
+    const start = performance.now();
+    let settled = 0;
+    for (let f = 0; f < frames || settled < 3; f++) {
       engine.frame(scene, camera, (t += 16), (dt) => { streamer.update(camera, canvas.height, dt); anim.update(dt); });
       harness.frame++;
+      if (harness.error) throw new Error(harness.error);
+      const ready = expected.every((level, region) =>
+        streamer.drawn(region) === level && doors.has(region) === (level >= 0));
+      settled = ready ? settled + 1 : 0;
+      if (!ready && performance.now() - start > 10000) {
+        const current = expected.map((_, region) => [streamer.drawn(region), streamer.pending(region)]);
+        throw new Error(`Streamed door publication timed out at x=${x}, drawn/pending ${JSON.stringify(current)}`);
+      }
       await new Promise((r) => setTimeout(r, 0));
     }
   };
@@ -64,7 +77,7 @@ async function main(): Promise<void> {
     p !== null && Math.hypot(p[0] - (ORIGINS[region][0] - DOOR_HALF), p[1] - ORIGINS[region][1], p[2] - (ORIGINS[region][2] + WALL_Z)) < 1e-4;
 
   await at(0);
-  const first = doors.get(0);
+  const first = doors.get(0)!;
   check('region 0 shows, its door\'s hinge node at its jamb', streamer.drawn(0) === 0 && first !== undefined && atJamb(read(first), 0), { drawn: streamer.drawn(0) });
   await at(15);
   const other = doors.get(1)!;
@@ -72,7 +85,7 @@ async function main(): Promise<void> {
   quat.rotateY(other.inst.input.r.subarray(j, j + 4), skeleton.restR.subarray(j, j + 4), 1.2);
   other.inst.dirty = true;
   await at(15, 3);
-  const opened = read(other), shut = read(first!);
+  const opened = read(other), shut = read(first);
   check('opening region 1\'s door turns its hinge alone', opened !== null && shut !== null && Math.abs(opened[5] - Math.sin(0.6)) < 1e-5 && Math.abs(shut[5]) < 1e-6,
     { opened: opened?.[5] ?? NaN, shut: shut?.[5] ?? NaN });
   // The open leaf drawn where its node puts it: its middle, swung 1.2 rad from the jamb, in the door's brown (read in
@@ -86,12 +99,12 @@ async function main(): Promise<void> {
   const px = Math.round((cx / w * 0.5 + 0.5) * canvas.width), py = Math.round((0.5 - cy / w * 0.5) * canvas.height), o = (py * canvas.width + px) * 4;
   check('the open leaf is drawn where its node puts it', img[o] - img[o + 2] > 30, { r: img[o], g: img[o + 1], b: img[o + 2], px, py });
   await at(45);
-  check('region 0 evicted: its placement\'s node handle reads nothing; region 1\'s still reads', streamer.drawn(0) === -1 && read(first!) === null && atJamb(read(other), 1),
+  check('region 0 evicted: its placement\'s node handle reads nothing; region 1\'s still reads', streamer.drawn(0) === -1 && read(first) === null && atJamb(read(other), 1),
     { drawn: streamer.drawn(0) });
   await at(0);
   const again = doors.get(0);
   check('back at region 0: a new placement reads at its jamb, the old handle stays stale',
-    again !== undefined && again.handle !== first!.handle && atJamb(read(again), 0) && read(first!) === null, { drawn: streamer.drawn(0) });
+    again !== undefined && again.handle !== first.handle && atJamb(read(again), 0) && read(first) === null, { drawn: streamer.drawn(0) });
   check('nothing compiled inside a frame', engine.stats.lateCompiles === 0, { lateCompiles: engine.stats.lateCompiles });
   harness.stats.backend = engine.backend;
   finishChecks();

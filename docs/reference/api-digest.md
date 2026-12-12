@@ -4,18 +4,21 @@ Frequently used calls and their defaults. For parameter tables and the full modu
 
 All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/physics`, etc.) is noted.
 
-## Working with 0.7.0
+## Working with 0.7.1
 
 | Task | Entry point and contract |
 | --- | --- |
+| [Refine a static mesh](api/content-and-geometry.md#tessellation-and-height-displacement) | Call `tessellate(input, options)` from `zorzajs/geometry` before `buildMesh` or `buildMeshes`. Use `region` and `maxEdgeLength` to limit subdivision. The optional height map affects the entire mesh. |
+| [Adjust material UVs](api/engine-and-scene.md#portable-shader-hooks) | **Experimental.** Set `surfaceFrame: true` on a hook to get the active view and tangent frame. Define `adjustUv` to move shared PBR samples together. |
+| [Limit work in flight](api/engine-and-scene.md#gpu-completion-and-pacing) | **Experimental.** In your own loop, call `await engine.prepareFrameQueue?.()` once. When `queue.trySubmit` returns `null`, the draw did not run. |
 | [Draw a changing grid](api/2d.md#data-textures-and-colour-maps) | Use `createEngine2D` from `zorzajs/2d`. Declare `colorMaps` on the scene. For a single texture use `writeTextureRegion`. For a tiled world use `createChunkedSurface`, `markDirty` and `flush`. |
 | [Draw overlays and light](api/2d.md#shapes-blend-modes-and-emission) | Declare `bloom`, `spriteHooks` and `renderTargets` on the 2D engine as needed. Declare `blendModes`, `emission` and `shapeBatches` on each scene that uses them. Await `scene.ready` before drawing or capturing. |
 | [Render offscreen](api/2d.md#render-targets-and-capture) | `createRenderTarget` returns a texture. Pass it to `render` as the destination and sample it in a later pass. Use `resizeRenderTarget` to replace its storage and `capture` to read pixels. |
 | [Frame the world](api/engine-and-scene.md#camera-and-orbit-camera) | `frameBounds` uses output pixels for the 3D view and padding. In 2D, `fitCamera` and `zoomCameraAt` take CSS pixels. `clampCamera` confines the 2D view to a world rectangle. |
 | [Follow a world point](../guides/attachments-and-anchors.md#2d-world-anchors) | Import `createAnchors`, `addWorldAnchor`, `setAnchorPosition`, `projectAnchors2D` and `removeAnchor` from `zorzajs`. Use a zero z coordinate for 2D. |
 | [Advance a simulation](api/modules.md#fixed-rate-stepping) | `Stepper` from `zorzajs/core` takes `rate` in Hz and `maxSteps` per call. Pass seconds to `advance`. Read `fraction` for interpolation. |
-| [Diffuse GI](api/gi.md) | **Experimental.** `createDiffuseGi` from `zorzajs/gi` computes an irradiance grid. Upload it with `scene.updateIrradianceGrid`. |
-| [Volumetric media](api/engine-and-scene.md#volumetric-media) | **Experimental. Unqualified in 0.7.0.** Declare `volumes` when creating a scene. Update density with `writeVolume` or `writeVolumeRegion`. Shadows, local lights, glass and volume packs share this status. |
+| [Diffuse GI](api/gi.md#overlapping-regions) | **Experimental.** Supply a single `irradianceGrid` or a set of up to four grids. Check `scene.irradianceGridCaps?.supported` before updates. Eligible lit hooks opt in with `receiveIrradianceGrid: true`. |
+| [Volumetric media](api/engine-and-scene.md#volumetric-media) | **Experimental.** Declare `volumes` when creating a scene. With `localLights: true`, set `localLightSteps` to 1–64 for a custom sample count. Update density with `writeVolume` or `writeVolumeRegion`. |
 
 ## Common signatures
 
@@ -31,6 +34,10 @@ Engine.createScene(content: SceneContent, options?: SceneOptions): Promise<Scene
 Engine.createEnvironment(source: EnvironmentSource, options?: { size?, rotation?, maxRadiance? }): Promise<Environment>;  defaultEnvironment;  parseRgbe(buf)
 Engine.createCamera({ position?, target?, projection? = 'perspective' | 'orthographic', fovY?, height? = 10, near?, far? = 1000 });  Engine.createCamera(fovY = 50° rad, near = 0.05): Camera;  lookAt(cam, ex, ey, ez, tx, ty, tz);  updateCamera(cam, aspect)
 Engine.start(scene, cam, update?: (dt, time) => void, after?: () => void);  frame(scene, cam, nowMs, update?);  stop()
+Engine.caps.viewTargetMaxSize  // 3D view target side limit in pixels, 0 when unsupported
+Engine.prepareViews(scene, views): Promise<ViewList>
+Engine.frameViews(scene, list, nowMs, update?)  // one update per list
+Engine.cut()  // restart single-camera TAA after a shot change
 Engine.resize(cssW, cssH, dpr);  setColorLut(lut | null);  destroy();  stats;  knobs;  caps;  clock;  post
 Engine.post: { toneMapper: 'neutral' | 'aces' | 'agx' | 'none', bloom, bloomRadius, lutStrength, vignette, grain, grainSeed,
   dither, autoExposure, exposureCompensation, autoExposureMin, autoExposureMax, adaptBrighter, adaptDarker,
@@ -96,6 +103,7 @@ geometry.cone(r=1, h=1, rs=32, hs=1, open=false, ...);  capsule(r=1, h=1, cap=4,
 geometry.circle(r=1, seg=32, ...);  ring(ir=0.5, or=1, ts=32, ps=1, ...);  torus(r=1, tube=0.4, rs=12, ts=48, ...);  torusKnot(r=1, tube=0.4, ...)
 geometry.lathe(pts, seg=12, ...);  tube(curve, ts=64, r=1, rs=8, closed=false);  tetrahedron|octahedron|icosahedron|dodecahedron(r=1, detail=0)
 geometry.polyhedron(verts, idx, r=1, detail=0);  catmullRomCurve(pts, closed?, type?, tension?);  quadraticBezierCurve;  cubicBezierCurve
+geometry.tessellate(input: MeshInput, { levels=1, maxEdgeLength?, region?, maxTriangles=1048576, displacement? }?): MeshInput
 geometry.outline(outer, { holes? });  extrude(outer, { holes?, depth=1 })  // [x, y] rings, either winding; extrude groups: 0 caps, 1 walls
 createModel(): Model  // .add(geom|model, { position?, rotation?, quaternion?, scale?, material?, color?, flat? }), .group(xform), .build(name, opts?), .toMeshInput(name, opts?)
 buildMesh({ name, positions, indices, normals?, uvs?, colors?, tangents?, lightmapUvs?, material?|submeshes?, joints?, weights?, wideIndices? }): MeshDesc

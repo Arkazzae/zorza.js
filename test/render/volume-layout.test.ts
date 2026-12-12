@@ -2,8 +2,8 @@
 // upsample) and History (the temporal composite). The byte tests pin, for fixed inputs, every byte the writers put in
 // each block (volume-parameters.ts writeVolumeParameters and writeVolumeComposite, volume-history.ts
 // VolumeHistoryClock) to what the literal-offset writers of 0.7.0 wrote before the layouts moved onto the table. Each
-// buffer is filled with a sentinel bit pattern before a write, so a word the writers never touch (Volume's ambient.xyz
-// and cameraForward.w, History's options.yzw) keeps it, and a write that lands in the wrong place shows. The declaration
+// buffer is filled with a sentinel bit pattern before a write. These original variants leave ambient.xyz and
+// cameraForward.w untouched. Only an explicit localLightSteps uses ambient.x (volume-parameters.test.ts). The declaration
 // tests hold every shader variant to the tables: one generated declaration per block and no other, and in GLSL every
 // field read through the block's instance.
 
@@ -79,7 +79,7 @@ function lighting(fog: Fog | null, layerStrength: number, directional: number, d
 const hdrFog: Fog = { space: 'hdr', color: Float64Array.of(0.2, 0.3, 0.4), density: 0.05 };
 const srgbFog: Fog = { space: 'srgb', color: Float64Array.of(0.6, 0.5, 0.4), density: 0.08 };
 
-/** writeVolumeParameters' cases: every branch it takes, with one block reused as the passes reuse theirs. */
+/** Original tier cadence, with one block reused as the passes reuse theirs. */
 function volumeCases(): [string, Float32Array][] {
   const out = new Float32Array(VOLUME_UNIFORM_FLOATS);
   const cases: [string, Float32Array][] = [];
@@ -307,10 +307,11 @@ function occurrences(text: string, needle: string): number {
 }
 
 const b = [false, true];
-const marchWgsl = b.flatMap(m => b.flatMap(s => b.flatMap(l => b.map(c => volumeMarchWgsl(m, s, l, c)))));
+const localModes = [[false, false], [true, false], [true, true]] as const;
+const marchWgsl = b.flatMap(m => b.flatMap(s => localModes.flatMap(([l, a]) => b.map(c => volumeMarchWgsl(m, s, l, c, a)))));
 const compositeWgsl = b.flatMap(m => b.map(t => volumeCompositeWgsl(m, t)));
 const historyWgsl = b.map(m => volumeCompositeWgsl(m, true));
-const marchGlsl = b.flatMap(d => b.flatMap(s => b.map(l => volumeMarchGlsl(d, s, l))));
+const marchGlsl = b.flatMap(d => b.flatMap(s => localModes.map(([l, a]) => volumeMarchGlsl(d, s, l, a))));
 const compositeGlsl = b.flatMap(d => b.map(t => volumeCompositeGlsl(d, t)));
 const historyGlsl = b.map(d => volumeCompositeGlsl(d, true));
 

@@ -517,8 +517,10 @@ export interface MaterialSet<P = unknown, G = unknown> {
   /** Per material: ANIM_* bits of its animated slots (MaterialDesc.animatedUv). */
   readonly animatedOf: Uint8Array;
   readonly secondaryOf?: Uint8Array;
-  /** Per material: the id of its hook (hooks.ts HookDef.id; MaterialDesc.hook), 0 for none; absent where hooks are not drawn (WebGL 2 so far). */
+  /** Per material: the id of its hook (hooks.ts HookDef.id; MaterialDesc.hook), 0 for none; absent in sets without hooks. */
   readonly hookOf?: Uint8Array;
+  /** A scene edit can reuse a material slot. Look up displacement by the stable hook id instead. */
+  hookBounds?: { readonly byId: readonly number[]; readonly max: number };
   /** Per material: 1 when its hook casts no shadow (HookDesc.castShadows): its items take class 3 and stay out of the depth pass. */
   readonly noCastOf?: Uint8Array;
   /** Per material: its hook's parameters (hooks.ts HookParam), empty for none; present when a material's hook declares any. */
@@ -674,6 +676,9 @@ export function validateMaterial(m: MaterialDesc, i: number, textureCount: numbe
     if (g.thicknessFactor !== undefined && (!Number.isFinite(g.thicknessFactor) || g.thicknessFactor < 0)) {
       fail(`${where}: glass.thicknessFactor must be finite and non-negative`);
     }
+    if (g.refractionEdgeFade !== undefined && (!Number.isFinite(g.refractionEdgeFade) || g.refractionEdgeFade < 0 || g.refractionEdgeFade > 0.5)) {
+      fail(`${where}: glass.refractionEdgeFade must be in [0, 0.5]`);
+    }
     if (g.dispersion !== undefined && (!Number.isFinite(g.dispersion) || g.dispersion < 0)) {
       fail(`${where}: glass.dispersion must be finite and non-negative`);
     }
@@ -821,7 +826,8 @@ export function buildResolvedMaterialTables(
       data[block + MG_FACTORS + 1] = g.thicknessFactor ?? 0;
       data[block + MG_FACTORS + 2] = 1 / (g.attenuationDistance ?? Infinity);
       data[block + MG_FACTORS + 3] = m.ior ?? 1.5;
-      if (glassFallback) data[block + MG_ATTENUATION + 3] = alphaClass(m);
+      // Exact glass uses emissive.w for the fade width. The blended fallback still needs its original alpha class.
+      data[block + MG_ATTENUATION + 3] = glassFallback ? alphaClass(m) : g.refractionEdgeFade ?? 0;
       if (featuresOf[i] & FEATURE_DISPERSION) data[block + MG_DISPERSION] = g.dispersion!;
       for (let k = 0; k < 3; k++) {
         data[block + MG_ATTENUATION + k] = g.attenuationColor?.[k] ?? 1;
@@ -870,6 +876,13 @@ export function buildResolvedMaterialTables(
   };
 }
 
+export function materialDisplacement(set: MaterialSet, material: number): number {
+  const bounds = set.hookBounds;
+  if (!bounds) return 0;
+  const hook = set.hookOf?.[material];
+  return hook === undefined ? bounds.max : (bounds.byId[hook] ?? bounds.max);
+}
+
 /** What the material tables need of a registered hook (hooks.ts HookDef). */
 export interface MaterialHook {
   readonly id: number;
@@ -877,6 +890,7 @@ export interface MaterialHook {
   readonly vertex: boolean;
   /** It declares `fn light` (hooks.ts HookDef.light), which an unlit material has no light loops for. */
   readonly light?: boolean;
+  readonly adjustUv?: boolean;
   readonly params: readonly HookParam[];
   readonly textures: readonly string[];
 }
@@ -953,6 +967,9 @@ function hookId(m: MaterialDesc, i: number, features: number, hooks: ReadonlyMap
   if (def === undefined) fail(`${where}: hook '${m.hook}' is not one of the scene's hooks (SceneOptions.hooks)`);
   if (features & FEATURE_ADDITIVE) fail(`${where}: hook '${m.hook}': an additive material cannot take a hook yet`);
   if (features & FEATURE_GLASS) fail(`${where}: hook '${m.hook}': a glass material cannot take a hook yet`);
+  if (def.adjustUv && ((features & (UVX_ALL | FEATURE_BASE_UV)) || secondarySlots(m) || m.alphaMode === 'mask')) {
+    fail(`${where}: hook '${m.hook}' uses adjustUv, which requires shared primary UVs and no alpha mask`);
+  }
   if (def.light === true && (features & UNLIT) !== 0) fail(`${where}: hook '${m.hook}' has a light function, and an unlit material draws its base colour without lights`);
   return def.id;
 }

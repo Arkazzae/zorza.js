@@ -30,7 +30,7 @@
 // asynchronous.
 
 import { PipelineTable } from './pipeline-table.ts';
-import { FRAME_DIRECT, FRAME_IRRADIANCE_GRID, FRAME_TYPICAL, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
+import { FRAME_DIRECT, FRAME_IRRADIANCE_GRID, FRAME_IRRADIANCE_SET, FRAME_TYPICAL, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
 import forwardWgsl, {
   forwardModuleName, forwardModuleWgsl, loadImpostorText, MODULE_ADDITIVE, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_MORPH, MODULE_PLACED,
   MODULE_CLEARCOAT, MODULE_DISPERSION, MODULE_IMPOSTOR, MODULE_GLASS, MODULE_GLASS_FALLBACK, MODULE_SECONDARY_UV, MODULE_SPECULAR, MODULE_STRETCH,
@@ -51,7 +51,7 @@ import {
 } from './materials.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
 import {
-  BASE_VARIANTS, baseVariant, createFeatureTable, CUSTOM_BLOCKS, CUSTOM_VARIANT_FIRST, FEATURE_INDICES, variantHook, variantWord, type FeatureTable,
+  BASE_VARIANTS, baseVariant, createFeatureTable, CUSTOM_BLOCKS, CUSTOM_VARIANT_FIRST, FEATURE_INDICES, receivesIrradianceGrid, variantHook, variantWord, type FeatureTable,
 } from './forward-variants.ts';
 import { createHookRegistry, hookStreamLayout, isShaderDef, type HookRegistry } from './hook-core.ts';
 import { hookTools } from './hook-tools.ts';
@@ -136,7 +136,7 @@ function groupSuffix(features: number): string {
 }
 
 export interface ForwardPipelines {
-  irradianceText?: (word: number, alpha: number, hasHook: boolean) => ((text: string) => string) | undefined;
+  irradianceText?: (text: string, multiple: boolean) => string;
   directText?: (text: string, name: string) => string;
   volumeText?: typeof import('../../shaders/volume-glass.wgsl.ts');
   readonly frameLayout: GPUBindGroupLayout;
@@ -220,13 +220,13 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   // The frame set's constants go in after every other edit (forward-frame.ts), so set 0 compiles the text of before.
   const frameName = frameSetName(frame);
   const alpha = ((base % 6) / 2) | 0;
-  const irradiance = (frame & FRAME_IRRADIANCE_GRID) !== 0 ? fp.irradianceText?.(word, alpha, hook !== null) : undefined;
-  const moduleFrame = irradiance === undefined ? frame & ~FRAME_IRRADIANCE_GRID : frame;
+  const irradiance = (frame & FRAME_IRRADIANCE_GRID) !== 0 && receivesIrradianceGrid(word, alpha, hook) ? fp.irradianceText : undefined;
+  const moduleFrame = irradiance === undefined ? frame & ~(FRAME_IRRADIANCE_GRID | FRAME_IRRADIANCE_SET) : frame;
   const moduleName = `${forwardModuleName(features)}${hook !== null ? `.hook${hook.id}` : ''}${volumeFade ? '.volume-fade' : ''}${frameSetName(moduleFrame)}`;
   // The cache keeps modules, so build a module's text only on its first use.
   const forwardText = (): string => {
     const moduleText = forwardModuleWgsl(features);
-    const text = irradiance?.(moduleText) ?? moduleText;
+    const text = irradiance?.(moduleText, (frame & FRAME_IRRADIANCE_SET) !== 0) ?? moduleText;
     let composed = volumeGlass ? fp.volumeText!.volumeGlassWgsl(text, fog)
       : hook === null ? text : shader !== null
         ? hookTools().shaders.shaderForwardWgsl(text, shader)

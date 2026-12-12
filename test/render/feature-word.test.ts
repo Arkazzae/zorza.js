@@ -183,3 +183,21 @@ test('morph and specular combinations: each word picks its module, layout and co
     }
   }
 });
+
+test('a pending morph depth module leaves only its own slot open while other loads finish', async () => {
+  const { cache } = recordingCache();
+  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
+  await ready;
+  const shadows = await createShadowPipelines(cache, forward);
+  const pending = featureIndex(forward.features, FEATURE_MORPH, 'pending');
+  const later = featureIndex(forward.features, UVX_NORMAL, 'later');
+  fillShadowDepth(shadows);
+  assert.equal(shadows.depth.get(pending * BASE_VARIANTS), undefined);
+  assert.equal(shadows.depth.get(later * BASE_VARIANTS), shadows.byBase[0]);
+  assert.equal(shadows.filled, pending);
+  await ensureShadowMorph(shadows);
+  fillShadowDepth(shadows);
+  assert.equal(shadows.depth.get(pending * BASE_VARIANTS), shadows.morphDepth[0]);
+  assert.equal(shadows.depth.get(later * BASE_VARIANTS), shadows.byBase[0]);
+  assert.equal(shadows.filled, forward.features.next);
+});

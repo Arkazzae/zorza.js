@@ -12,7 +12,6 @@
 
 import { SHADOW_VIEW_HOOK, SHADOW_VIEW_PROJECTION } from './lighting-layout.ts';
 import * as aabb from '../core/math/aabb.ts';
-import * as mat34 from '../core/math/mat34.ts';
 import * as mat4 from '../core/math/mat4.ts';
 import { fail } from '../core/assert.ts';
 import type { Camera } from '../scene-contract/camera.ts';
@@ -285,32 +284,6 @@ export function fitCasterLists(sys: ShadowViews): boolean {
   return true;
 }
 
-/**
- * The box of the dynamic set's slots [0, count) under their transforms, each mesh box as static-world.ts places a
- * static's in its chunk box: the scene bounds of a WebGL 2 scene, whose statics are the set's first slots. It equals
- * StaticWorld.bounds for the same statics when none is merged (a merged mesh's box is that of its moved vertices).
- */
-export function slotBounds(out: Float32Array, dyn: DynamicSet, arena: MeshArena<unknown>, count: number): Float32Array {
-  aabb.empty(out);
-  const tr = dyn.transforms, ratios = dyn.st !== null ? dyn.st.ratios : null, a = arena.aabbs;
-  const local = aabb.create(), world = aabb.create(), m34 = mat34.create();
-  for (let h = 0; h < count; h++) {
-    const to = h * TRANSFORM_FLOATS, ro = h * 4;
-    const u = tr[to + 3];
-    if (ratios === null || (ratios[ro] === 1 && ratios[ro + 1] === 1 && ratios[ro + 2] === 1)) {
-      mat34.writeTRS(m34, 0, tr[to], tr[to + 1], tr[to + 2], tr[to + 4], tr[to + 5], tr[to + 6], tr[to + 7], u);
-    } else {
-      mat34.writeTRS3(m34, 0, tr[to], tr[to + 1], tr[to + 2], tr[to + 4], tr[to + 5], tr[to + 6], tr[to + 7], u * ratios[ro], u * ratios[ro + 1], u * ratios[ro + 2]);
-    }
-    const mo = dyn.mesh[h] * 6;
-    aabb.set(local, a[mo], a[mo + 1], a[mo + 2], a[mo + 3], a[mo + 4], a[mo + 5]);
-    aabb.transformMat34(world, local, m34);
-    aabb.union(out, out, world);
-  }
-  return out;
-}
-
-
 function markViewData(sys: ShadowViews, v: number): void {
   if (sys.viewDirtyEnd <= sys.viewDirtyFirst) { sys.viewDirtyFirst = v; sys.viewDirtyEnd = v + 1; return; }
   if (v < sys.viewDirtyFirst) sys.viewDirtyFirst = v;
@@ -460,7 +433,7 @@ function cullCasters(sys: ShadowViews, v: number, local: boolean, lx: number, ly
   const p0 = planes[0], p1 = planes[1], p2 = planes[2], p3 = planes[3], p4 = planes[4], p5 = planes[5], p6 = planes[6], p7 = planes[7];
   const p8 = planes[8], p9 = planes[9], p10 = planes[10], p11 = planes[11], p12 = planes[12], p13 = planes[13], p14 = planes[14], p15 = planes[15];
   const p16 = planes[16], p17 = planes[17], p18 = planes[18], p19 = planes[19];
-  const tr = dyn.transforms, cullR = arena.cullRadius, mesh = dyn.mesh, vis = dyn.visible, cast = dyn.castShadow, inst = dyn.itemInstance;
+  const tr = dyn.transforms, cullR = dyn.cullRadius, mesh = dyn.mesh, vis = dyn.visible, cast = dyn.castShadow, inst = dyn.itemInstance;
   // Only the casters' segments: class 3 (the engine's glass, solids that cast no shadow) sorts after them (sort.ts).
   const sorted = dyn.sortedSolid, segEnd = dyn.segEnd, segCount = dyn.casterSegs;
   const list = sys.lists[v], order = sys.order, base = v * sys.itemCapacity;
@@ -484,7 +457,7 @@ function cullCasters(sys: ShadowViews, v: number, local: boolean, lx: number, ly
         const it = sorted[k];
         const h = inst[it];
         const o = h * TRANSFORM_FLOATS;
-        const x = tr[o], y = tr[o + 1], z = tr[o + 2], rad = cullR[mesh[h]] * tr[o + 3];
+        const x = tr[o], y = tr[o + 1], z = tr[o + 2], rad = cullR[h] * tr[o + 3];
         signF[0] = p0 * x + p1 * y + p2 * z + p3 + rad;
         signF[1] = p4 * x + p5 * y + p6 * z + p7 + rad;
         signF[2] = p8 * x + p9 * y + p10 * z + p11 + rad;
@@ -501,7 +474,7 @@ function cullCasters(sys: ShadowViews, v: number, local: boolean, lx: number, ly
         const it = sorted[k];
         const h = inst[it];
         const o = h * TRANSFORM_FLOATS;
-        const x = tr[o], y = tr[o + 1], z = tr[o + 2], rad = cullR[mesh[h]] * tr[o + 3];
+        const x = tr[o], y = tr[o + 1], z = tr[o + 2], rad = cullR[h] * tr[o + 3];
         signF[0] = p0 * x + p1 * y + p2 * z + p3 + rad;
         signF[1] = p4 * x + p5 * y + p6 * z + p7 + rad;
         signF[2] = p8 * x + p9 * y + p10 * z + p11 + rad;

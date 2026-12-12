@@ -76,6 +76,10 @@ export interface Anchors {
 }
 
 export function createAnchors(capacity = 64): Anchors {
+  // A handle holds its slot in SMALL_SLOT_MASK + 1 values; slot 0 is unused.
+  if (!Number.isInteger(capacity) || capacity < 0 || capacity > SMALL_SLOT_MASK) {
+    fail(`anchors: capacity must be an integer from 0 to ${SMALL_SLOT_MASK}, got ${capacity}`);
+  }
   const n = Math.max(2, capacity + 1);
   return {
     capacity: n, count: 1, alive: 0,
@@ -86,7 +90,8 @@ export function createAnchors(capacity = 64): Anchors {
 }
 
 function growAnchors(a: Anchors, n: number): void {
-  if (n > SMALL_SLOT_MASK + 1) fail(`anchors: more than ${SMALL_SLOT_MASK} anchors`);
+  if (a.capacity >= SMALL_SLOT_MASK + 1) fail(`anchors: more than ${SMALL_SLOT_MASK} anchors`);
+  n = Math.min(SMALL_SLOT_MASK + 1, n);
   const grow = <T extends Int32Array | Uint16Array | Float64Array | Float32Array>(x: T, len: number): T => {
     const y = new (x.constructor as new (n: number) => T)(len);
     y.set(x);

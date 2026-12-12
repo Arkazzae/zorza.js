@@ -18,8 +18,31 @@ export interface IrradianceGridDesc {
   readonly maxRayDistance?: number;
 }
 
+/** Multiple local grids share one GPU allocation. IDs remain stable across probe and weight updates.
+ * @experimental */
+export interface IrradianceGridSetDesc {
+  readonly grids: readonly (IrradianceGridDesc & {
+    readonly id: string;
+    /** Width of the smooth transition at each face in world units. */
+    readonly fade: number;
+    /** Relative importance in overlaps. Zero disables a grid without discarding its probes. Default 1. */
+    readonly weight?: number;
+  })[];
+}
+
+/** @experimental */
+export interface IrradianceGridWeight {
+  readonly gridId: string;
+  readonly weight: number;
+}
+
+export type IrradianceGridSource = IrradianceGridDesc | IrradianceGridSetDesc;
+export type IrradianceGridChange = IrradianceGridUpdate | IrradianceGridWeight;
+
 /** @experimental */
 export interface IrradianceGridUpdate {
+  /** Required for a set of grids. Omit for a single grid. */
+  readonly gridId?: string;
   readonly irradiance: Float32Array;
   readonly visibility?: Float32Array;
   /** Index of the first probe to replace. Without `probeCount`, payload arrays contain complete consecutive probes. */
@@ -40,11 +63,19 @@ export interface IrradianceGridCaps {
   readonly residentBytes: number;
   readonly uploadBytes: number;
   readonly reason?: string;
+  /** Effective byte limit for the shared probe allocation. */
+  readonly byteLimit?: number;
+  readonly requestedGrids?: number;
+  /** Number of consecutive grids from the start fitting the device's limits. A set is installed as a whole. */
+  readonly supportedGrids?: number;
+  readonly allocatedGrids?: number;
+  /** Allocated grids with nonzero weight. */
+  readonly activeGrids?: number;
 }
 
 export interface IrradianceGridResource {
   readonly caps: IrradianceGridCaps;
-  update(desc: IrradianceGridUpdate): void;
+  update(desc: IrradianceGridChange): void;
 }
 
 const MAX_AXIS = 32;
@@ -62,16 +93,23 @@ export interface PackedIrradianceGrid {
   /** The most recent validated upload range in floats. */
   readonly first: number;
   readonly end: number;
-  write(desc: IrradianceGridUpdate): void;
+  /** Cumulative byte ends for a grid set, absent on the original single-grid path. */
+  readonly ends?: readonly number[];
+  readonly active: number;
+  write(desc: IrradianceGridChange): void;
 }
 
-export function packIrradianceGrid(desc: IrradianceGridDesc): PackedIrradianceGrid {
-  const size = desc.size;
+function gridProbeCount(size: Triple): number {
   if (size.length !== 3 || !size.every(n => Number.isInteger(n) && n >= 2 && n <= MAX_AXIS)) {
     fail(`irradianceGrid.size: every axis must have 2–${MAX_AXIS} probes`);
   }
   const probes = size[0] * size[1] * size[2];
   if (probes > MAX_PROBES) fail(`irradianceGrid.size: at most ${MAX_PROBES} probes`);
+  return probes;
+}
+
+export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Array<ArrayBuffer>): PackedIrradianceGrid {
+  const size = desc.size, probes = gridProbeCount(size);
   const min = desc.bounds.min.map(Math.fround), max = desc.bounds.max.map(Math.fround);
   const inverseSpan = min.map((v, i) => Math.fround((size[i] - 1) / Math.fround(max[i] - v)));
   if (min.length !== 3 || max.length !== 3 || !min.every(Number.isFinite) || !max.every(Number.isFinite)
@@ -86,13 +124,15 @@ export function packIrradianceGrid(desc: IrradianceGridDesc): PackedIrradianceGr
   if (desc.irradiance.length !== probes * RGB_PER_PROBE) {
     fail(`irradianceGrid.irradiance: expected ${probes * RGB_PER_PROBE} floats`);
   }
-  const data = new Float32Array(HEADER_FLOATS + probes * PROBE_FLOATS);
+  const data = storage ?? new Float32Array(HEADER_FLOATS + probes * PROBE_FLOATS);
   data.set(min, 0);
   data.set(inverseSpan, 4);
   data.set(size, 8);
   data[11] = visibility ? inverseDistance : 0;
   data.set(max, 12);
-  function write(update: IrradianceGridUpdate): void {
+  function write(update: IrradianceGridChange): void {
+    if ('weight' in update) fail('irradianceGrid.update: a weight requires a grid set');
+    if (storage === undefined && update.gridId !== undefined) fail('irradianceGrid.update: gridId requires a grid set');
     const first = update.firstProbe === undefined ? 0 : update.firstProbe;
     const irradiance = update.irradiance, ranged = update.probeCount !== undefined;
     const count = ranged ? update.probeCount : irradiance.length / RGB_PER_PROBE;
@@ -138,14 +178,95 @@ export function packIrradianceGrid(desc: IrradianceGridDesc): PackedIrradianceGr
     packed.first = start;
     packed.end = start + count * PROBE_FLOATS;
   }
-  const packed = { probes, visibility, data, first: 0, end: 0, write };
-  write(desc);
+  const packed = { probes, visibility, data, first: 0, end: 0, write, active: 1 };
+  write({ irradiance: desc.irradiance, visibility: desc.visibility });
   return packed;
 }
 
-export function unsupportedIrradianceGrid(grid: PackedIrradianceGrid, reason: string): IrradianceGridResource {
+const MAX_GRIDS = 4;
+
+function checkedWeight(value: number): number {
+  if (typeof value !== 'number' || !(value >= 0 && value <= 1) || (value > 0 && Math.fround(value) === 0)) {
+    fail('irradianceGrid.weight: expected a finite weight from 0 to 1');
+  }
+  return Math.fround(value);
+}
+
+/**
+ * Each directory entry is one vec4: first record (in vec4s), weight, fade width and directory length.
+ * Single-grid calls omit the directory, retaining the original storage layout and shader. Each member writes
+ * directly into a view of the shared allocation, including for whole-array updates with a probe range.
+ */
+export function packIrradianceField(desc: IrradianceGridSource): PackedIrradianceGrid {
+  if (!('grids' in desc)) return packIrradianceGrid(desc);
+  const grids = desc.grids;
+  if (!Array.isArray(grids) || grids.length === 0 || grids.length > MAX_GRIDS) {
+    fail(`irradianceGrid.grids: expected 1–${MAX_GRIDS} grids`);
+  }
+  const ends: number[] = [];
+  let length = grids.length * 4;
+  for (const grid of grids) {
+    length += HEADER_FLOATS + gridProbeCount(grid.size) * PROBE_FLOATS;
+    ends.push(length * 4);
+  }
+  const data = new Float32Array(length), byId = new Map<string, number>();
+  const members: PackedIrradianceGrid[] = [];
+  let offset = grids.length * 4, active = 0, probes = 0;
+  for (let i = 0; i < grids.length; i++) {
+    const grid = grids[i], id = grid.id;
+    if (typeof id !== 'string' || id.trim().length === 0 || byId.has(id)) fail('irradianceGrid.grids: each grid needs a unique nonempty id');
+    const member = packIrradianceGrid(grid, data.subarray(offset, ends[i] / 4));
+    const weight = checkedWeight(grid.weight === undefined ? 1 : grid.weight);
+    if (typeof grid.fade !== 'number' || !(Math.fround(grid.fade) > 0 && grid.fade < FLOAT32_OVERFLOW)) {
+      fail(`irradianceGrid.grids: '${id}' needs a finite positive fade in world units`);
+    }
+    byId.set(id, i);
+    members.push(member);
+    data.set([offset / 4, weight, grid.fade, grids.length], i * 4);
+    if (weight > 0) active++;
+    offset += member.data.length;
+    probes += member.probes;
+  }
+  const packed = {
+    probes, data, visibility: members.some(m => m.visibility), ends, active, first: 0, end: length,
+    write(change: IrradianceGridChange) {
+      const i = byId.get(change.gridId ?? '');
+      if (i === undefined) fail(`irradianceGrid.update: unknown gridId '${String(change.gridId)}'`);
+      const at = i * 4;
+      if ('weight' in change) {
+        if ('irradiance' in change || 'visibility' in change || 'firstProbe' in change || 'probeCount' in change) {
+          fail('irradianceGrid.update: change a weight or a range of probes separately');
+        }
+        const w = checkedWeight(change.weight);
+        packed.active += Number(w > 0) - Number(data[at + 1] > 0);
+        data[at + 1] = w;
+        packed.first = at;
+        packed.end = at + 4;
+      } else {
+        const member = members[i];
+        member.write(change);
+        packed.first = data[at] * 4 + member.first;
+        packed.end = data[at] * 4 + member.end;
+      }
+    },
+  };
+  return packed;
+}
+
+/** All grids are installed together. Report how many requested grids fit even if the whole set cannot. */
+export function gridCaps(grid: PackedIrradianceGrid, residentBytes: number, byteLimit: number, reason?: string) {
+  const count = grid.ends?.length ?? 1, supported = reason === undefined;
+  const supportedGrids = grid.ends ? grid.ends.filter(end => end <= byteLimit).length : Number(grid.data.byteLength <= byteLimit);
   return {
-    caps: { supported: false, probes: grid.probes, visibility: grid.visibility, residentBytes: 0, uploadBytes: 0, reason },
+    supported, probes: grid.probes, visibility: grid.visibility, residentBytes, uploadBytes: 0, byteLimit,
+    requestedGrids: count, supportedGrids, allocatedGrids: supported ? count : 0, activeGrids: supported ? grid.active : 0,
+    ...(reason === undefined ? {} : { reason }),
+  };
+}
+
+export function unsupportedIrradianceGrid(grid: PackedIrradianceGrid, reason: string, byteLimit = 0): IrradianceGridResource {
+  return {
+    caps: gridCaps(grid, 0, byteLimit, reason),
     update: () => fail(`irradianceGrid.update: ${reason}`),
   };
 }
