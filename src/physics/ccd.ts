@@ -11,9 +11,9 @@
 
 import { Convex, support } from './convex.ts';
 import { gjk, GjkResult } from './gjk.ts';
-import { acos, quatNormalize, quatToMat3 } from './math.ts';
+import { acos, clamp, quatNormalize, quatToMat3 } from './math.ts';
 import { collectTriangles, triangleWorld } from './mesh-collide.ts';
-import { SHAPE_HEIGHTFIELD, SHAPE_MESH, SHAPE_PLANE } from './shapes.ts';
+import { SHAPE_BOX, SHAPE_HEIGHTFIELD, SHAPE_MESH, SHAPE_PLANE } from './shapes.ts';
 import { BF_AWAKE, BF_CCD, BODY_DYNAMIC, BODY_KINEMATIC, CF_SENSOR } from './store.ts';
 import type { World } from './world.ts';
 
@@ -63,6 +63,24 @@ function poseAt(w: World, b: number, c: number, t: number): void {
   moving.setTransform(wp, 0, m9, 0);
 }
 
+/** Whether the body moves inward along the direction from the shape origin to the box core. */
+function approachesBoxCore(): boolean {
+  const m = other.m;
+  // The GJK seed points from the moving origin to the box origin.
+  const x = -seed[0], y = -seed[1], z = -seed[2];
+  const px = m[0] * x + m[3] * y + m[6] * z;
+  const py = m[1] * x + m[4] * y + m[7] * z;
+  const pz = m[2] * x + m[5] * y + m[8] * z;
+  const nx = clamp(px, -other.hx, other.hx) - px;
+  const ny = clamp(py, -other.hy, other.hy) - py;
+  const nz = clamp(pz, -other.hz, other.hz) - pz;
+  const dx = S[5], dy = S[6], dz = S[7];
+  const approach = nx * (m[0] * dx + m[3] * dy + m[6] * dz)
+    + ny * (m[1] * dx + m[4] * dy + m[7] * dz)
+    + nz * (m[2] * dx + m[5] * dy + m[8] * dz);
+  return approach > S[3] * Math.sqrt(nx * nx + ny * ny + nz * nz);
+}
+
 /**
  * Conservative advancement of collider c (body b) against `other` from 0 to
  * S[0]; returns the first blocking fraction, or S[0].
@@ -99,6 +117,7 @@ function advance(w: World, b: number, c: number, plane: boolean): number {
       if (gr.distance === 0) {
         // Overlapping cores have no GJK normal. Find the direction from the
         // moving shape's origin instead, if it is outside the other core.
+        if (other.type === SHAPE_BOX) return approachesBoxCore() ? 0 : limit;
         point.p[0] = moving.p[0]; point.p[1] = moving.p[1]; point.p[2] = moving.p[2];
         gjk(point, other, seed, 0, gr);
         if (gr.distance === 0) return limit;
