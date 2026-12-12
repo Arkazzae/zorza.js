@@ -69,7 +69,14 @@ test('the direct text wraps the solid entry points once, in every solid module k
   assertDirect(hookForwardWgsl(forwardModuleWgsl(0), def), 'hooked');
   assertDirect(frameSpecializedWgsl(hookForwardWgsl(forwardModuleWgsl(0), def), 0, 'hooked'), 'hooked, set 0');
   assert.ok(frameSpecializedWgsl(forwardModuleWgsl(0), FRAME_NO_SHADOWS | FRAME_DIRECT, 'lean').includes('if (false) {'));
-  assert.throws(() => frameSpecializedWgsl('fn f() {}', FRAME_DIRECT, 'bare'), /bare: drawing straight into the canvas expects one fs_opaque, the text has 0/);
+  const anchor = ENTRY('fs_opaque');
+  for (const [invalid, count] of [['fn f() {}', 0], [`${anchor}\n${anchor}`, 2]] as const) {
+    assert.equal(directReady(invalid), false);
+    assert.throws(() => frameSpecializedWgsl(invalid, FRAME_DIRECT, 'bare'), {
+      name: 'EngineError',
+      message: `bare: drawing straight into the canvas: an edit expects 1 of ${JSON.stringify(anchor)}, the text has ${count}`,
+    });
+  }
 });
 
 test('the dither and the colour path are the output pass\'s: exposure, tone mapper and dither come from the frame uniform', () => {
