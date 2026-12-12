@@ -25,6 +25,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Materials and textures](guides/materials-and-textures.md) | PBR shading, `MaterialDesc`, alpha and additive modes, specular, unlit, samplers, texture transforms, glTF packing |
 | [Procedural textures](guides/procedural-textures.md) | Canvas, `ImageData`, raw pixel uploads, and `normalMapFromHeight` |
 | [Lights and shadows](guides/lights-and-shadows.md) | Point, spot, and directional lights, layers, channels, shadow cascades and cache, clustered lighting |
+| [Diffuse global illumination](guides/global-illumination.md) | Experimental single-bounce indirect light, probe updates and scene integration |
 | [Fog](guides/fog.md) | Exponential squared fog, density math, sky opt-out, tone mapping, porting from three.js or Babylon.js |
 | [Particles](guides/particles.md) | GPU billboard kinds, emitters, shapes, ground bounce, soft particles, sorting |
 | [Post-processing and quality tiers](guides/post-processing-and-quality.md) | Tone mapping, bloom, DoF, auto exposure, LUTs, dynamic resolution, tier knobs |
@@ -56,9 +57,12 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 
 | Document | Covers |
 | --- | --- |
-| [API digest](reference/api-digest.md) | The entire public API on one screen |
+| [API digest](reference/api-digest.md) | Frequently used signatures and defaults |
+| [Error codes](reference/errors.md) | Find the message and source location for an error from the installed package |
 | [API reference](reference/api-reference.md) | Per-module signature tables under [`reference/api/`](reference/api/engine-and-scene.md) |
-| [2D renderer API](reference/api/2d.md) | `zorzajs/2d` orthographic camera, atlas sprites, RGBA textures, and line overlays |
+| [2D renderer API](reference/api/2d.md) | Cameras, sprites, data textures, palettes, shape batches, tiled updates, bloom and capture |
+| [Diffuse GI API](reference/api/gi.md) | Experimental `zorzajs/gi` producer and irradiance grid |
+| [Volumetric media](reference/api/engine-and-scene.md#volumetric-media) | Density fields, shadows, local lights, glass and packs, unqualified in 0.7.0 |
 | [Physics 2D API](reference/api/physics2d.md) | `zorzajs/physics2d` XY rigid bodies, sensors, queries, CCD, and snapshots |
 | [CLI tools](reference/tools.md) | Flags, defaults, and exit codes for scripts in `tools/` |
 | [Stats](reference/stats.md) | Every field of `engine.stats` and the `__zorza` test record |

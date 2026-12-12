@@ -70,7 +70,7 @@ const raised = buildMesh({ ...terrainInput, positions: editedPositions, ranges: 
 
 ## Your own vertex attributes
 
-`attributes` adds named per-vertex streams beside the built-in ones, such as a cloth's bend weight or a strategy map's overlay vector. Shader hooks and materials will read them by name. That half arrives with custom shading in 0.6.0; until then the renderer draws such a mesh without its attributes.
+`attributes` adds named per-vertex streams beside the built-in ones, such as a cloth's bend weight or a strategy map's overlay vector. A [custom shader](../reference/api/engine-and-scene.md) can read the streams it declares by name.
 
 ```ts
 const flag = buildMesh({

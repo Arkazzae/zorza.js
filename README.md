@@ -6,11 +6,11 @@
 </h1>
 
 <p align="center">
-  <strong>WebGPU game engine in pure TypeScript.</strong><br>
-  Zero runtime dependencies · Zero WebAssembly · Zero frame-loop allocations · 160 KiB gzipped
+  <strong>A TypeScript game engine for WebGPU and WebGL 2.</strong><br>
+  2D and 3D rendering · Rigid-body physics · No runtime dependencies or WebAssembly
 </p>
 
-Rendering, animation, audio, input, 2D sprites, and deterministic 3D + 2D rigid-body physics in one tree-shakeable package. Pre-1.0, so the API is still moving; for an npm release, read the docs at its [release tag](https://github.com/Arkazzae/zorza.js/tags).
+Build a 3D scene, draw a changing 2D world or use the physics, animation, audio and input modules separately. Zorza tries WebGPU first and falls back to WebGL 2. For the API that matches your installed version, open the documentation at its [release tag](https://github.com/Arkazzae/zorza.js/tags).
 
 ## Spin a cube in 15 lines
 
@@ -41,15 +41,17 @@ engine.start(scene, camera, (_dt, time) => scene.setRotation(cube, 'y', time));
 
 ## Why Zorza?
 
-- **Zero frame-loop allocations.** Transforms, bounds, joints, and particles sit in pre-sized typed arrays addressed by integer handles, keeping GC out of your frame loop.
-- **Zero mid-game shader hitches.** Every pipeline variant compiles during `createEngine` or `createScene` before frame one (`engine.stats.lateCompiles` tracks it at runtime).
-- **Small and self-contained.** Pure TypeScript with no external deps or WASM. Full entry is **160 KiB gzip** (`createEngine` alone is 125 KiB, `zorzajs/physics` 78 KiB, `zorzajs/2d` 9.2 KiB); in the WebGPU render benchmark adapter, Zorza measures **169 KiB gzip** vs. three.js 367 KiB, PlayCanvas 744 KiB, and Babylon.js 1,947 KiB ([bundle sizes](bench/results/release-050-r2-bundle.md), [benchmarks](bench/results/README.md)).
+- **Reusable storage.** Transforms, bounds, joints and particles live in pre-sized typed arrays. Integer handles let you update them in place.
+- **Control over startup.** Declare shader variants at engine or scene creation. Await `scene.ready` before drawing a 2D scene with new variants. Check `engine.stats.lateCompiles` to see whether compilation reached a frame. The [package checks](docs/development/setup-and-testing.md) measure the initial download separately for each renderer and backend.
+- **Data-driven 2D worlds.** Upload a grid of material IDs or temperatures, colour it with a palette and update just the tiles that changed. The [two interactive worlds](examples/2d-worlds/) also show camera controls, labels, minimaps and PNG export.
 - **Code builders or streaming `.bin` packs.** Create meshes directly with `geometry.*`, `createModel`, and `buildMesh`, or bake `.glb` files ahead of time with `npx zorzajs pack` so quantized buffers stream straight to the GPU without browser glTF parsing or HTTP `Range` requests.
 - **Built for restrictive iframes and deterministic replays.** Runs inside opaque-origin sandboxed iframes (strict CSP, no `eval`, no `SharedArrayBuffer`, no engine-spawned workers). `zorzajs/physics` and `zorzajs/physics2d` replay bit-identically across Node and Chrome with binary snapshots.
 
 ## Modules
 
-Import the 3D engine from `zorzajs`, or use any subsystem standalone in browsers or Node: `zorzajs/2d`, `zorzajs/physics`, `zorzajs/physics2d`, `zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zorzajs/geometry`, `zorzajs/asset`, `zorzajs/core`, and `zorzajs/gi`. See [Package entries](docs/start/installing.md#package-entries) for what each one exports.
+Import the 3D engine from `zorzajs` and the 2D renderer from `zorzajs/2d`. The [package entries](docs/start/installing.md#package-entries) let you use subsystems independently. Both physics engines also run in Node.
+
+In 0.7.0 [diffuse global illumination](docs/reference/api/gi.md) is experimental. [Volumetric media and their extensions](docs/reference/api/engine-and-scene.md#volumetric-media) are available for evaluation and have yet to qualify for release support.
 
 ## Try the examples locally
 
