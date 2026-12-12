@@ -226,3 +226,21 @@ test('an abstract integer literal must fit the type it ends up as', () => {
     assert.throws(() => check(`fn f() { ${src} }`), /does not fit i32/, src);
   assert.throws(() => check('fn f() { let a: u32 = 4294967296; }'), /does not fit u32/);
 });
+
+test('a hex literal is all of its digits: only i or u is a suffix there', () => {
+  const emits = (decl: string): string => glsl(`fn f() { ${decl} }`);
+  for (const [src, want] of [
+    ['let a: i32 = 0xff;', /int a = 255;/], ['let a: u32 = 0xff;', /uint a = 255u;/], ['let a: f32 = 0xff;', /float a = 255\.0;/],
+    ['let a: i32 = 0x1f;', /int a = 31;/], ['let a = 0x1f;', /int a = 31;/],
+    ['let a: i32 = 0xFF;', /int a = 255;/], ['let a = 0xffu;', /uint a = 255u;/], ['let a = 0xffi;', /int a = 255;/], ['let a: i32 = 0x10;', /int a = 16;/],
+    ['let a: i32 = 0x7fffffff;', /int a = 2147483647;/],
+    ['let a: u32 = 0x80000000;', /uint a = 2147483648u;/], ['let a: u32 = 0xffffffff;', /uint a = 4294967295u;/],
+    ['let a: i32 = -0x80000000;', /int a = \(-2147483647 - 1\);/],
+  ] as [string, RegExp][]) assert.match(emits(src), want, src);
+  for (const [src, want] of [
+    ['let a: i32 = 0x80000000;', /does not fit i32/], ['let a: i32 = 0xffffffff;', /does not fit i32/], ['let a: u32 = 0x100000000;', /does not fit u32/],
+  ] as [string, RegExp][]) assert.throws(() => check(`fn f() { ${src} }`), want, src);
+  assert.match(glsl('fn f(x: u32) -> u32 { return x & 0xff; }'), /x & 255u/);
+  assert.match(glsl('fn f(x: i32) -> i32 { return x & 0xff; }'), /x & 255\)/);
+  assert.throws(() => check('fn f() { let a = 0x1p4; }'));
+});

@@ -163,6 +163,13 @@ fn f(x: vec4f) -> vec4f { let fixed = input(x.x); let x__y = texture(x.y, x.z); 
 fn f(x: vec4f) -> vec4f { return vec4f(g(), 0.0, 0.0, 0.0); }`, expect: () => [3, 0, 0, 0],
   },
   {
+    name: 'hex literals that end in f keep every digit, as an f32, a mask and a bound',
+    wgsl: `fn f(x: vec4f) -> vec4f {
+  let top: i32 = 0x7fffffff;
+  return vec4f(f32(0xff), f32(0x1f), f32(top & 0xff), f32(u32(abs(x.x)) & 0xffu));
+}`, expect: (x) => [255, 31, 255, Math.trunc(Math.abs(x[0])) & 255],
+  },
+  {
     name: 'bit counts, reverses and first bits (no GLSL ES 3.00 builtin)',
     wgsl: `fn f(x: vec4f) -> vec4f {
   let u = bitcast<u32>(x.x) ^ 0x0f0f0f0fu;

@@ -18,7 +18,7 @@
 // A name GLSL reserves (a keyword, a built-in function, gl_…, a double underscore) gets a suffix.
 
 import { fail } from '../../core/assert.ts';
-import { constInt, scalarOf, sameType, type Expr, type FnDecl, type GlobalDecl, type HookModule, type ScalarKind, type Stmt, type StructDecl, type WType } from './wgsl-subset.ts';
+import { constInt, literalValue, scalarOf, sameType, type Expr, type FnDecl, type GlobalDecl, type HookModule, type ScalarKind, type Stmt, type StructDecl, type WType } from './wgsl-subset.ts';
 import { GLSL_RESERVED, glslReserves } from './glsl-reserved.ts';
 
 export interface HookGlslOptions {
@@ -104,11 +104,10 @@ class Emitter {
   private lit(e: Expr & { kind: 'lit' }): string {
     const s = scalarOf(e.type);
     if (s === 'bool') return e.text;
-    const raw = e.text.replace(/[fiu]$/, '');
-    const n = /^0[xX]/.test(raw) ? Number.parseInt(raw, 16) : Number(raw);
+    const n = literalValue(e.text);
     if (s === 'f32' || s === 'afloat') {
-      if (/^0[xX]/.test(raw)) return `${n}.0`;
-      const t = raw.startsWith('.') ? `0${raw}` : raw;
+      if (/^0[xX]/.test(e.text)) return `${n}.0`;
+      const raw = e.text.replace(/[fiu]$/, ''), t = raw.startsWith('.') ? `0${raw}` : raw;
       return /[.eE]/.test(t) ? (t.endsWith('.') ? `${t}0` : t) : `${t}.0`;
     }
     if (s === 'u32') return `${n}u`;
