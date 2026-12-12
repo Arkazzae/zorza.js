@@ -106,3 +106,97 @@ test('budgets, unsupported inputs and bad heights fail before upload', () => {
   assert.throws(() => tessellate(quad, { displacement: { ...hill, width: 1 } }), /height per texel/);
   assert.throws(() => tessellate(quad, { displacement: { ...hill, width: 1, height: 1, data: Float32Array.of(NaN) } }), /non-finite/);
 });
+
+test('repeated local splits on an alternating grid leave no unmatched interior edge or T-junction', () => {
+  const positions: number[] = [], indices: number[] = [];
+  for (let y = 0; y <= 3; y++) for (let x = 0; x <= 3; x++) {
+    positions.push(x, y, 0);
+    if (x === 3 || y === 3) continue;
+    const a = 4 * y + x;
+    if ((x + y) % 2) indices.push(a, a + 1, a + 5, a, a + 5, a + 4);
+    else indices.push(a, a + 1, a + 4, a + 1, a + 5, a + 4);
+  }
+  const mesh = tessellate({ name: 'grid', positions, indices }, {
+    levels: 4, maxEdgeLength: 0.18, region: [0.75, 0.5, -1, 1.3, 1.75, 1],
+  });
+  assert.equal(area(mesh), 9);
+  assert.ok(mesh.indices.length > indices.length * 4);
+  const p = mesh.positions, edges = new Map<number, number>();
+  const vertices = p.length / 3;
+  for (let t = 0; t < mesh.indices.length; t += 3) {
+    for (let k = 0; k < 3; k++) {
+      const i = mesh.indices[t + k], j = mesh.indices[t + (k + 1) % 3];
+      const key = Math.min(i, j) * vertices + Math.max(i, j);
+      edges.set(key, (edges.get(key) ?? 0) + 1);
+    }
+  }
+  for (const [key, count] of edges) {
+    const a = 3 * Math.floor(key / vertices), b = 3 * (key % vertices);
+    const boundary = [0, 1].some(c => p[a + c] === p[b + c] && (p[a + c] === 0 || p[a + c] === 3));
+    assert.equal(count, boundary ? 1 : 2);
+  }
+});
+
+test('stitched UV seams share area-weighted normals only where source normals matched', () => {
+  // The right chart has twice the projected area of the left. Only its outer tip moves.
+  const source = {
+    name: 'seam', positions: [0, 0, 0, 2, 0, 0, 0, 1, 0, -0, 0, 0, 0, 1, 0, -1, 0, 0],
+    uvs: [0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 1], indices: [0, 1, 2, 3, 4, 5],
+  };
+  const displacement = { ...hill, data: Float32Array.of(0, 1), width: 2, height: 1, scale: 1 };
+  const mesh = tessellate(source, { levels: 0, displacement });
+  assert.deepEqual(Array.from(mesh.indices), source.indices);
+  assert.deepEqual(Array.from(mesh.uvs!), source.uvs);
+  for (const i of [0, 2, 3, 4]) {
+    assert.equal(mesh.normals![3 * i], Math.fround(-1 / Math.sqrt(10)));
+    assert.equal(mesh.normals![3 * i + 2], Math.fround(3 / Math.sqrt(10)));
+  }
+  const normals = [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0];
+  const hard = tessellate({ ...source, normals }, { levels: 0, displacement });
+  const loose = tessellate(source, { levels: 0, displacement: { ...displacement, stitch: false } });
+  assert.deepEqual(hard.normals, loose.normals);
+  assert.notEqual(hard.normals![0], hard.normals![9]);
+});
+
+test('range and draw records are independent even without splits, pinned bounds enclose the result', () => {
+  const ranges = { aabbMin: [0, 0, 0], aabbMax: [1, 1, 0], uvMin: [0, 0], uvMax: [1, 1] };
+  const input = { ...quad, ranges, lightmapUvs: quad.uvs };
+  const copy = tessellate(input, { levels: 0 });
+  assert.deepEqual(copy.ranges, ranges);
+  assert.notEqual(copy.ranges!.uvMax, ranges.uvMax);
+  assert.notEqual(copy.ranges!.aabbMax, ranges.aabbMax);
+  assert.notEqual(copy.submeshes![0], input.submeshes![0]);
+  assert.throws(() => tessellate(input, { displacement: hill }), /outside the pinned range/);
+  const valid = tessellate({ ...input, ranges: { ...ranges, aabbMax: [1, 1, 0.5] } }, { displacement: hill });
+  assert.deepEqual(valid.lightmapUvs, valid.uvs);
+  assert.equal(buildMesh(valid).aabbMax[2], 0.5);
+});
+
+test('rejects invalid array-like data, sparse metadata and malformed options with named diagnostics', () => {
+  for (const run of [buildMesh, tessellate]) {
+    assert.throws(() => run({ ...quad, indices: { length: -3 } }), /indices/);
+    assert.throws(() => run({ ...quad, positions: { length: -3 } }), /positions/);
+    assert.throws(() => run({ ...quad, submeshes: Array(1) }), /submeshes\[0\]/);
+    assert.throws(() => run({ ...quad, attributes: Array(1) }), /attributes\[0\]/);
+    assert.throws(() => run({ ...quad, colors: null as never }), /colors/);
+    assert.throws(() => run({ ...quad, uvs: Array(8).fill('0') }), /uvs\[0\]/);
+    assert.throws(() => run({ ...quad, mutable: 1 as never }), /mutable/);
+    assert.throws(() => run({ ...quad, tangents: new Float32Array(16) }), /tangents/);
+  }
+  assert.throws(() => tessellate(quad, null as never), /options/);
+  assert.throws(() => tessellate(quad, { region: Array(6) as never }), /region/);
+  assert.throws(() => tessellate(quad, { region: null as never }), /region/);
+  assert.throws(() => tessellate(quad, { displacement: null as never }), /displacement/);
+  const data = new Float32Array(9);
+  data[4] = NaN;
+  assert.throws(() => tessellate(quad, { levels: 0, displacement: { ...hill, data } }), /non-finite height at texel 4/);
+  assert.throws(() => tessellate(quad, { maxTriangles: 2, displacement: { ...hill, data } }), /non-finite height/);
+});
+
+test('a midpoint must be distinguishable from either endpoint in float32', () => {
+  const step = 2 ** -23;
+  const triangle = { name: 'tiny', positions: [1, 0, 0, 1 + step, 0, 0, 1, step, 0], indices: [0, 1, 2] };
+  assert.throws(() => tessellate(triangle), /float32 precision/);
+  const local = tessellate({ ...triangle, positions: [0, 0, 0, step, 0, 0, 0, step, 0] });
+  assert.equal(area(local), step * step / 2);
+});
