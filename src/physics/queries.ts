@@ -601,8 +601,13 @@ export function shapeCast(w: World, cand: Int32Array, s: Shape, position: ArrayL
         if (gap <= 0) { t = 0; found = true; startIn = true; }
         else if (den < 0) { t = -gap / den; found = t <= best; }
         nx = pnx; ny = pny; nz = pnz;
-        T[3] = T[0] + ux * t; T[4] = T[1] + uy * t; T[5] = T[2] + uz * t;
-        if (found) { hit.point[0] = T[3]; hit.point[1] = T[4]; hit.point[2] = T[5]; }
+        if (found) {
+          // Project the translated core support onto the plane, including for a cast that starts inside.
+          const height = gap + probe.radius + den * t;
+          hit.point[0] = T[0] + ux * t - nx * height;
+          hit.point[1] = T[1] + uy * t - ny * height;
+          hit.point[2] = T[2] + uz * t - nz * height;
+        }
       } else if (cs.type === SHAPE_MESH || cs.type === SHAPE_HEIGHTFIELD) {
         continue; // Shape casts against meshes are not implemented (ARCHITECTURE §12, limits).
       } else {

@@ -9,6 +9,21 @@ import { World, S, rng, axisAngle } from './helpers.ts';
 import { PointHit, QueryFilter, RayHit, ShapeHit, rayCastCollider } from '../../src/physics/queries.ts';
 import type { Shape } from '../../src/physics/shapes.ts';
 
+test('a rounded shape cast reports a point on the half-space surface', () => {
+  const w = new World();
+  w.createBody({ type: 'static', shape: S.halfSpace(0.6, 0.8, 0, 0.4) });
+  for (const shape of [S.sphereShape(0.5), S.capsuleShape(0.3, 1)]) {
+    const from = [0, 3, 0], to = [0, -3, 0];
+    const hit = w.shapeCast({ shape, from, to });
+    assert.ok(hit && !hit.startsOverlapping, 'sweep strikes the face from outside');
+    const onPlane = (p: Float64Array): boolean => Math.abs(0.6 * p[0] + 0.8 * p[1] - 0.4) < 1e-12;
+    assert.ok(onPlane(hit.point), `point ${hit.point} lies on the face`);
+    const inside = w.shapeCast({ shape, from: [0, 0, 0], to });
+    assert.ok(inside?.startsOverlapping);
+    assert.ok(onPlane(inside.point));
+  }
+});
+
 test('named queries use world-space endpoints and owned or reusable results', () => {
   const w = new World();
   const body = w.createBody({ type: 'static', shape: S.sphereShape(1), position: [0, 3, 0] });
