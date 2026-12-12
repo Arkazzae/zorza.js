@@ -364,10 +364,11 @@ function rayRounded(w: World, c: number, o: Float64Array, d: Float64Array): bool
       rayOut[0] = t; rayOut[1] = nx; rayOut[2] = ny; rayOut[3] = nz;
       return true;
     }
-    // Moving away from the closest point and already past it: miss.
+    // Advance to the separating plane, using the ray speed along its normal.
+    // The inflated shape is wholly beyond that plane, so this cannot step over a hit.
     const closing = -(gr.n[0] * d[0] + gr.n[1] * d[1] + gr.n[2] * d[2]);
-    if (closing <= 1e-9 && it > 0) return false;
-    t += dist;
+    if (!(closing > 0)) return false;
+    t += dist / closing;
     if (t > maxT) return false;
   }
   return false;
