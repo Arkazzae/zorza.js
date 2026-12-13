@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG, MODULE_GLASS, MODULE_MORPH, MODULE_SPECULAR, MODULE_STRETCH } from '../../shaders/forward.wgsl.ts';
 import { irradianceGridWgsl } from '../../shaders/irradiance-grid.wgsl.ts';
+import { createWaterScreen } from '../../src/render/water.ts';
+import { checkScreenHookDesc, composeScreenHook, SCREEN_ENGINE_NAMES } from '../../src/render/screen-hooks.ts';
+import { composeGlScreenHook } from '../../src/render/gl/screen-hooks.ts';
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
 import { volumeMarchWgsl, volumeCompositeWgsl } from '../../shaders/volume.wgsl.ts';
 import { volumeGlassWgsl } from '../../shaders/volume-glass.wgsl.ts';
@@ -68,9 +71,13 @@ function validate(command: string, args: string[], label: string): void {
   if (result.status !== 0) throw new Error(`${label}: ${result.error?.message ?? [result.stdout, result.stderr].filter(Boolean).join('\n').trim()}`);
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'zorza-shaders-'));
   const { wgsl, glsl } = shaderValidationCases();
+  const water = await createWaterScreen({ bounds: [-1, -1, 1, 1] });
+  const hook = checkScreenHookDesc(water.screen, new Set(SCREEN_ENGINE_NAMES));
+  wgsl.push({ id: 'output-water', wgsl: composeScreenHook(outputWgsl, hook) });
+  glsl.push({ id: 'output-water', vertex: OUTPUT_VERTEX_GLSL, fragment: composeGlScreenHook(outputFragmentGlsl(false), hook) });
   try {
     for (const shader of wgsl) {
       const file = join(dir, `${shader.id}.wgsl`);
@@ -88,4 +95,4 @@ function main(): void {
   console.log(`Validated ${wgsl.length} WGSL modules and compiled and linked ${glsl.length} GLSL ES programs.`);
 }
 
-if (import.meta.main) main();
+if (import.meta.main) await main();

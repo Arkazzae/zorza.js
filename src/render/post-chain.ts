@@ -180,7 +180,7 @@ export function setColorLut(device: GPUDevice, mem: GpuMemory, chain: PostChain,
  */
 export function preparePost(
   device: GPUDevice, mem: GpuMemory, chain: PostChain, t: RenderTargets, timer: GpuTimer,
-  camera: Camera, time: { readonly dt: number; readonly frame: number }, stats: { readonly frameMs: number }, displayColor = false,
+  camera: Camera, time: { readonly dt: number; readonly frame: number }, stats: { readonly frameMs: number }, displayColor = false, screenDepth = false,
 ): void {
   // The camera, the frame's time and the stats go across the call, not their numbers: a double passed to a function
   // that is not inlined is boxed, every frame.
@@ -234,7 +234,7 @@ export function preparePost(
   }
   // Temporal antialiasing (taa-frame.ts), once loaded (renderer.ts loadTaa).
   chain.taaOn = chain.taa?.prepare(device, mem, s, t) === true;
-  chain.needsDepth = (flags & FLAG_DOF) !== 0 || chain.taaOn;
+  chain.needsDepth = screenDepth || (flags & FLAG_DOF) !== 0 || chain.taaOn;
   t.sceneDepthValid = false;
   if (chain.needsDepth) {
     ensureSceneDepth(device, mem, t);

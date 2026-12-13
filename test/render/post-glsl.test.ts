@@ -18,10 +18,10 @@ test('each program\'s sampler list is the samplers it declares, in order', () =>
   assert.deepEqual(samplers(SSR_COMPOSITE_FRAGMENT_GLSL), [...SSR_COMPOSITE_GL_SAMPLERS]);
 });
 
-test('the uniform blocks are the WebGPU structs in std140: 24 and 44 floats', () => {
-  assert.equal(TAA_PARAMS.size, 96);
+test('the uniform blocks are the WebGPU structs in std140: 28 and 44 floats', () => {
+  assert.equal(TAA_PARAMS.size, 112);
   assert.equal(SSR_PARAMS.size, 176);
-  assert.match(TAA_FRAGMENT_GLSL, /layout\(std140\) uniform TaaParams \{\n  vec4 rect;\n  vec4 prev;\n  mat4 reproject;\n\} taa;/);
+  assert.match(TAA_FRAGMENT_GLSL, /layout\(std140\) uniform TaaParams \{\n  vec4 rect;\n  vec4 prev;\n  mat4 reproject;\n  vec4 source;\n\} taa;/);
   for (const text of [SSR_TRACE_FRAGMENT_GLSL, SSR_COMPOSITE_FRAGMENT_GLSL]) {
     assert.match(text, /layout\(std140\) uniform SsrParams \{\n  mat4 proj;\n  mat4 invProj;\n  vec4 rect;\n  vec4 trace;\n  vec4 traceSize;\n\} ssr;/);
   }

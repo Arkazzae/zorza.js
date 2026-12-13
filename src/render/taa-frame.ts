@@ -33,7 +33,7 @@ import type { Stats } from './stats.ts';
 import type { RenderTargets } from './targets.ts';
 import { encodeTaaPass, initTaaPass, releaseTaaPass, resizeTaaPass, type TaaPass } from './taa.ts';
 import {
-  TAA_VELOCITY_PARAMS, TAA_VELOCITY_VIEW, taaBeginFrame, taaEndFrame, TP_PREV, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, VV_CURRENT,
+  TAA_VELOCITY_PARAMS, TAA_VELOCITY_VIEW, taaBeginFrame, taaEndFrame, taaSource, TP_PREV, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, VV_CURRENT,
   VV_HOOK, VV_JITTERED, VV_PREVIOUS, VV_RECT, VV_REGIONS,
 } from './taa-math.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
@@ -102,6 +102,11 @@ export interface TaaFrame {
   readonly prepare: (device: GPUDevice, mem: GpuMemory, s: PostSettings, t: RenderTargets) => boolean;
   readonly encode: (encoder: GPUCommandEncoder, t: RenderTargets) => void;
   readonly begin: (scene: RenderScene, camera: Camera, rw: number, rh: number, f: Float32Array, st: Stats['taa'], on: boolean) => void;
+  /** 0 for a single camera, otherwise this view's fixed input scale. */
+  viewScale: number;
+  viewProjection?: Float32Array;
+  previousDepth: GPUTexture | null;
+  readonly snapshot: (scene: RenderScene) => void;
   readonly cut: () => void;
   /** Makes the movers' pipelines of a new scene's kinds as load work (renderer.ts createRenderScene). */
   readonly forScene: (scene: RenderScene) => Promise<void>;
@@ -139,6 +144,8 @@ export async function createTaaFrame(cache: PipelineCache, mem: GpuMemory, alpha
     prepare: (d, m, s, t) => prepareTaaChain(tf, d, m, s, t),
     encode: (encoder, t) => encodeTaaFrame(tf, encoder, t),
     begin: (scene, camera, rw, rh, f, st, on) => beginTaaFrame(tf, scene, camera, rw, rh, f, st, on),
+    viewScale: 0, previousDepth: null,
+    snapshot: (scene) => { if (tf.movers !== null) snapshotTaaPrevious(tf, tf.movers, scene); },
     cut: () => { tf.reset = true; },
     forScene: (scene) => moversForScene(tf, scene),
   };
@@ -381,6 +388,7 @@ function encodeTaaMovers(tf: TaaFrame, encoder: GPUCommandEncoder, depth: GPUTex
     m.descDepth = depth; m.descColor = tf.velocityView;
   }
   const p = encoder.beginRenderPass(m.desc);
+  p.setViewport(0, 0, rw, rh, 0, 1);
   p.setScissorRect(0, 0, Math.min(rw, tf.width), Math.min(rh, tf.height));
   p.setBindGroup(0, m.viewGroup);
   p.setBindGroup(3, m.prevGroup);
@@ -497,6 +505,14 @@ export function prepareTaaChain(tf: TaaFrame, device: GPUDevice, mem: GpuMemory,
 export function resizeTaaFrame(device: GPUDevice, mem: GpuMemory, tf: TaaFrame, width: number, height: number): void {
   if (width === tf.width && height === tf.height && tf.velocity !== null) return;
   resizeTaaPass(device, mem, tf.pass, width, height);
+  if (tf.viewScale) {
+    releaseTexture(mem, tf.previousDepth);
+    tf.previousDepth = createTexture(device, mem, {
+      label: 'taa previous depth', size: [width, height], format: DEPTH_FORMAT,
+      usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING,
+    }, true);
+    tf.pass.previousDepth = tf.previousDepth.createView();
+  }
   releaseTexture(mem, tf.velocity);
   tf.velocity = createTexture(device, mem, {
     label: 'taa velocity', size: [width, height], format: TAA_VELOCITY_FORMAT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
@@ -512,6 +528,8 @@ export function resizeTaaFrame(device: GPUDevice, mem: GpuMemory, tf: TaaFrame, 
 /** Frees the history and velocity (TAA turned off, the renderer released); the next use starts afresh. */
 export function releaseTaaFrame(mem: GpuMemory, tf: TaaFrame): void {
   releaseTaaPass(mem, tf.pass);
+  releaseTexture(mem, tf.previousDepth);
+  tf.previousDepth = null; tf.pass.previousDepth = null;
   releaseTexture(mem, tf.velocity);
   tf.velocity = null; tf.velocityView = null; tf.velocityDesc = null; tf.velocityGroup = null; tf.velocityDepth = null;
   tf.copyGroups[0] = null; tf.copyGroups[1] = null; tf.copyFrom[0] = null; tf.copyFrom[1] = null; tf.copyDesc = null; tf.copyTarget = null;
@@ -563,7 +581,7 @@ export function beginTaaFrame(
     if (m.frame !== f) { m.frame = f; m.frameU32 = new Uint32Array(f.buffer, f.byteOffset, f.length); }
     v.set(tf.viewProj, VV_JITTERED); v.set(viewProj, VV_CURRENT); v.set(tf.prevViewProj, VV_PREVIOUS);
     v[VV_RECT] = rw; v[VV_RECT + 1] = rh;
-    snapshotTaaPrevious(tf, m, scene);
+    if (!tf.viewScale) tf.snapshot(scene);
   }
   taaEndFrame(tf, camera);
 }
@@ -589,9 +607,16 @@ export function encodeTaaFrame(tf: TaaFrame, encoder: GPUCommandEncoder, t: Rend
   v.draw(3);
   v.end();
   encodeTaaMovers(tf, encoder, depth, rw, rh);
+  const up = tf.viewScale > 0 && tf.viewScale < 1;
+  const ow = up ? t.canvasWidth : rw, oh = up ? t.canvasHeight : rh;
+  if (tf.viewScale) taaSource(tf.pass.data, tf, rw, rh, up);
   const resolved = encodeTaaPass(tf.pass, encoder, {
-    color: scene, depth, velocity: tf.velocityView!, renderWidth: rw, renderHeight: rh, reproject: tf.reproject, reset: tf.reset,
+    color: scene, depth, velocity: tf.velocityView!, renderWidth: ow, renderHeight: oh, reproject: tf.reproject, reset: tf.reset,
   });
+  if (tf.previousDepth !== null) {
+    // Depth texture copies cover the complete allocation, even for a fractional raster.
+    encoder.copyTextureToTexture({ texture: t.sceneDepth! }, { texture: tf.previousDepth }, [tf.width, tf.height]);
+  }
   tf.reset = false;
   tf.frames++;
   // Back into the scene colour: the bind group of whichever history texture was written.
@@ -607,7 +632,7 @@ export function encodeTaaFrame(tf: TaaFrame, encoder: GPUCommandEncoder, t: Rend
   const c = encoder.beginRenderPass(tf.copyDesc);
   c.setPipeline(tf.copyPipelines.get(format)!);
   c.setBindGroup(0, tf.copyGroups[w]);
-  c.setScissorRect(0, 0, Math.min(rw, tf.width), Math.min(rh, tf.height));
+  c.setScissorRect(0, 0, Math.min(ow, tf.width), Math.min(oh, tf.height));
   c.draw(3);
   c.end();
 }

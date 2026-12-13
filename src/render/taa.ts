@@ -25,7 +25,7 @@ export { taaJitter, TAA_INVALID_VELOCITY, TAA_JITTER_LENGTH } from './taa-math.t
 const FRAGMENT = 2;
 /** History and output: scene-linear colour with alpha (coverage for a transparent canvas). */
 export const TAA_HISTORY_FORMAT: GPUTextureFormat = 'rgba16float';
-/** Floats of the uniform: rect, prev, reproject. */
+/** Floats of the uniform: rect, prev, reproject, source. */
 const PARAM_FLOATS = TAA_PARAMS.size >> 2;
 
 export interface TaaPass {
@@ -33,6 +33,7 @@ export interface TaaPass {
   readonly pipeline: GPURenderPipeline;
   readonly layout: GPUBindGroupLayout;
   readonly sampler: GPUSampler;
+  previousDepth: GPUTextureView | null;
   readonly params: GPUBuffer;
   readonly data: Float32Array;
   /** Allocated size of the history (the scene target's). */
@@ -84,7 +85,7 @@ export async function initTaaPass(cache: PipelineCache, mem: GpuMemory, options:
   const layout = bindGroupLayout(cache, 'post.taa', [
     { binding: 0, visibility: FRAGMENT, buffer: { type: 'uniform' } },
     texture(1, 'unfilterable-float'), texture(2, 'depth'), texture(3, 'unfilterable-float'), texture(4),
-    { binding: 5, visibility: FRAGMENT, sampler: { type: 'filtering' } },
+    { binding: 5, visibility: FRAGMENT, sampler: { type: 'filtering' } }, texture(6, 'depth'),
   ]);
   const pipeline = await renderPipeline(cache, 'post.taa', {
     layout: pipelineLayout(cache, 'post.taa', [layout]),
@@ -98,7 +99,7 @@ export async function initTaaPass(cache: PipelineCache, mem: GpuMemory, options:
   data[TP_PREV + 2] = alpha;
   checkOpen(mem, 'taa params');
   return {
-    device, pipeline, layout, data,
+    device, pipeline, layout, data, previousDepth: null,
     sampler: device.createSampler({ label: 'taa history', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' }),
     params: createBuffer(device, mem, 'taa params', PARAM_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
     width: 0, height: 0, textures: [null, null], views: [null, null], passes: [null, null], write: 0, valid: false, prevWidth: 0, prevHeight: 0,
@@ -171,6 +172,7 @@ function groupFor(pass: TaaPass, w: 0 | 1, inputs: TaaInputs): GPUBindGroup {
     label: `taa resolve ${w}`, layout: pass.layout, entries: [
       { binding: 0, resource: { buffer: pass.params } }, { binding: 1, resource: inputs.color }, { binding: 2, resource: inputs.depth },
       { binding: 3, resource: inputs.velocity }, { binding: 4, resource: history }, { binding: 5, resource: pass.sampler },
+      { binding: 6, resource: pass.previousDepth ?? inputs.depth },
     ],
   });
   pass.groups[w] = group;

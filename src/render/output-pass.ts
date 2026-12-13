@@ -8,8 +8,7 @@ import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type Pip
 import { layoutEntries } from './bindings.ts';
 import { OUTPUT_GROUP } from './output-bindings.ts';
 import { SCREEN_PARAMS_GROUP } from './hook-core.ts';
-import { hookTools } from './hook-tools.ts';
-import type { ScreenHookDef } from './screen-hooks.ts';
+import type { ScreenParamValues } from './screen-hooks.ts';
 import type { RenderTargets } from './targets.ts';
 
 export interface OutputPass {
@@ -78,28 +77,9 @@ export function resizeOutputPass(device: GPUDevice, pass: OutputPass, t: RenderT
 /** A scene's screen hook in the output pass: its pipeline, and the bind group of its parameters (null without). */
 export interface ScreenOutput {
   readonly pipeline: GPURenderPipeline;
-  readonly params: GPUBindGroup | null;
-}
-
-/**
- * The output pipeline with screen hook `def` composed in (screen-hooks.ts), for the pass's canvas format and variant:
- * the engine's group 0 layout, and a group 1 of one uniform block when the hook has parameters. Made once per hook,
- * variant and format; the cache shares it among the scenes that enable the hook.
- */
-export async function screenOutputPipeline(cache: PipelineCache, pass: OutputPass, def: ScreenHookDef): Promise<{ pipeline: GPURenderPipeline; paramsLayout: GPUBindGroupLayout | null }> {
-  const variant = pass.transparent ? '.transparent' : '';
-  const module = shaderModule(cache, `output.screen.${def.name}${variant}`, hookTools().screen.composeScreenHook(pass.transparent ? OUTPUT_TRANSPARENT_WGSL : outputWgsl, def));
-  const paramsLayout = def.blocks === 0 ? null : bindGroupLayout(cache, 'output.screen.params', [
-    { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
-  ]);
-  const layouts = paramsLayout === null ? [pass.layout] : [pass.layout, paramsLayout];
-  const pipeline = await renderPipeline(cache, `output.screen.${def.name}${variant}.${pass.canvasFormat}`, {
-    layout: pipelineLayout(cache, paramsLayout === null ? 'output' : 'output.screen', layouts),
-    vertex: { module, entryPoint: 'vs_fullscreen' },
-    fragment: { module, entryPoint: 'fs_output', targets: [{ format: pass.canvasFormat }] },
-    primitive: { topology: 'triangle-list' },
-  });
-  return { pipeline, paramsLayout };
+  readonly values: ScreenParamValues;
+  readonly buffer: GPUBuffer | null;
+  group(depth: GPUTextureView | null): GPUBindGroup | null;
 }
 
 /** Where a camera view's output goes on the canvas (renderer.ts ViewDestination). */
@@ -116,7 +96,7 @@ export interface OutputRect {
  * `screen`: the scene's screen hook, which replaces the engine's pipeline for this frame (group 0 is the same).
  * `rect`: a camera view's rectangle, which the pass draws into alone (viewport and scissor); absent, the whole canvas.
  */
-export function executeOutputPass(pass: OutputPass, encoder: GPUCommandEncoder, target: GPUTextureView, screen: ScreenOutput | null = null, rect?: OutputRect): void {
+export function executeOutputPass(pass: OutputPass, encoder: GPUCommandEncoder, target: GPUTextureView, screen: ScreenOutput | null = null, rect?: OutputRect, depth: GPUTextureView | null = null): void {
   pass.color.view = target;
   if (rect !== undefined) pass.color.loadOp = rect.clear ? 'clear' : 'load';
   const p = encoder.beginRenderPass(pass.desc);
@@ -126,7 +106,8 @@ export function executeOutputPass(pass: OutputPass, encoder: GPUCommandEncoder, 
   }
   p.setPipeline(screen === null ? pass.pipeline : screen.pipeline);
   p.setBindGroup(0, pass.bindGroup!);
-  if (screen !== null && screen.params !== null) p.setBindGroup(SCREEN_PARAMS_GROUP, screen.params);
+  const group = screen?.group(depth);
+  if (group) p.setBindGroup(SCREEN_PARAMS_GROUP, group);
   p.draw(3);
   p.end();
 }

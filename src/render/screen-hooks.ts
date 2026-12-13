@@ -36,6 +36,8 @@ export interface ScreenHookDesc {
   readonly name: string;
   /** WGSL declaring any of `fn distort`, `fn grade` and `fn display`, and their helpers. */
   readonly wgsl: string;
+  /** Expose sceneDepthAt, sceneWorldAt and sceneProject. May require a depth resolve under MSAA. */
+  readonly depth?: boolean;
   /**
    * Parameters the scene sets (SceneOptions.screenParams, Scene.setScreenParam), by name and type, 16 floats at most:
    * the hook reads them as `c.params.<name>`. Declaration order packs them, each within one vec4f; they start at 0.
@@ -47,8 +49,9 @@ export interface ScreenHookDef {
   readonly name: string;
   readonly wgsl: string;
   readonly params: readonly HookParam[];
-  /** vec4f the parameters take; 0 for a hook without, which binds no group 1. */
+  /** vec4f the parameters take; 0 for a hook without a parameter block. */
   readonly blocks: number;
+  readonly depth: boolean;
   readonly distort: boolean;
   readonly grade: boolean;
   readonly display: boolean;
@@ -72,6 +75,7 @@ export const SCREEN_ENGINE_NAMES: readonly string[] = [
 
 const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 /** Names the composition adds to the output module; a hook may not declare them. */
+const DEPTH_NAMES = ['sceneDepthAt', 'sceneWorldAt', 'sceneProject', 'screenDepth'];
 const COMPOSED_NAMES = ['ScreenHookIn', 'ScreenHookParams', 'sceneColorAt', 'screenHookIn', 'screenParams'];
 
 /** The structs a screen hook's functions take, with its parameters' when it declares any. */
@@ -85,8 +89,12 @@ function screenStructs(params: readonly HookParam[]): string {
  * What the subset checker and the device compile check see: the structs, and sceneColorAt's signature. Its body
  * here is a stand-in, never emitted; the composed module defines it over the output pass's scene tap.
  */
-export function screenEnvironment(params: readonly HookParam[]): string {
-  return `${screenStructs(params)}fn sceneColorAt(uv: vec2f) -> vec3f { return vec3f(uv, 0.0); }\n`;
+export function screenEnvironment(params: readonly HookParam[], depth = false): string {
+  const extra = depth ? `fn sceneDepthAt(uv: vec2f) -> f32 { return uv.x; }
+fn sceneWorldAt(uv: vec2f, depth: f32) -> vec3f { return vec3f(uv, depth); }
+fn sceneProject(world: vec3f) -> vec4f { return vec4f(world, 1.0); }
+` : '';
+  return `${screenStructs(params)}fn sceneColorAt(uv: vec2f) -> vec3f { return vec3f(uv, 0.0); }\n${extra}`;
 }
 
 /**
@@ -98,14 +106,15 @@ export function checkScreenHookDesc(d: ScreenHookDesc, engineNames: ReadonlySet<
   if (typeof d.name !== 'string' || !NAME.test(d.name)) fail(`screen: name ${String(d.name)} is not a letter followed by up to 63 letters, digits, _ or -`);
   if (typeof d.wgsl !== 'string') fail(`screen hook ${d.name}: wgsl must be a string`);
   const where = `screen hook ${d.name}`;
+  if (d.depth !== undefined && typeof d.depth !== 'boolean') fail(`${where}: depth must be a boolean`);
   if (d.params !== undefined && (d.params === null || typeof d.params !== 'object' || Array.isArray(d.params))) {
     fail(`${where}: params must be an object of name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f'`);
   }
   const params = d.params === undefined ? [] : packNamedFloats(where, 'parameter', d.params, SCREEN_PARAM_FLOATS, glslReserves);
-  const module = checkHook({ name: d.name, source: d.wgsl, environment: screenEnvironment(params) });
+  const module = checkHook({ name: d.name, source: d.wgsl, environment: screenEnvironment(params, d.depth) });
   const own = module.decls.filter((x) => !x.env);
   for (const x of own) {
-    if (engineNames.has(x.name) || COMPOSED_NAMES.includes(x.name)) {
+    if (engineNames.has(x.name) || COMPOSED_NAMES.includes(x.name) || (d.depth && DEPTH_NAMES.includes(x.name))) {
       fail(`${where}: ${x.pos.line}:${x.pos.col}: '${x.name}' is a name of the engine's output shader; rename it`);
     }
     // The WebGL 2 glue calls the stage functions by name and declares the composed ones as spelled.
@@ -127,13 +136,13 @@ export function checkScreenHookDesc(d: ScreenHookDesc, engineNames: ReadonlySet<
   const last = params[params.length - 1];
   return {
     name: d.name, wgsl: d.wgsl, params, blocks: last === undefined ? 0 : (last.offset + last.width + 3) >> 2,
-    distort: distort !== undefined, grade: grade !== undefined, display: display !== undefined, module,
+    depth: d.depth === true, distort: distort !== undefined, grade: grade !== undefined, display: display !== undefined, module,
   };
 }
 
 /** Whether two descriptions of one name make the same hook (a name keeps its hook for the engine's life). */
 export function sameScreenHook(a: ScreenHookDef, b: ScreenHookDef): boolean {
-  return a.wgsl === b.wgsl && a.params.length === b.params.length && a.params.every((p, i) => p.name === b.params[i].name && p.type === b.params[i].type);
+  return a.depth === b.depth && a.wgsl === b.wgsl && a.params.length === b.params.length && a.params.every((p, i) => p.name === b.params[i].name && p.type === b.params[i].type);
 }
 
 /**
@@ -183,7 +192,7 @@ export function checkScreenParamsHook(options: { readonly screen?: unknown; read
  * at the hook's own lines, if it refuses it.
  */
 export async function checkScreenHookCompiles(device: GPUDevice, def: ScreenHookDef): Promise<void> {
-  const env = screenEnvironment(def.params);
+  const env = screenEnvironment(def.params, def.depth);
   const envLines = env.split('\n').length - 1;
   const module = device.createShaderModule({ label: `screen hook ${def.name}`, code: `${env}${def.wgsl}` });
   const info = await module.getCompilationInfo();
@@ -222,6 +231,19 @@ export function composeScreenHook(base: string, def: ScreenHookDef): string {
 ${screenStructs(def.params)}${p ? `@group(${SCREEN_PARAMS_GROUP}) @binding(0) var<uniform> screenParams: array<vec4f, ${def.blocks}>;\n` : ''}
 // The scene's radiance at a canvas uv (the output pass's scene tap, on the scene texture's sub-rectangle).
 fn sceneColorAt(uv: vec2f) -> vec3f { return sceneTap(uv * post.sceneUv.xy); }
+${def.depth ? `@group(${SCREEN_PARAMS_GROUP}) @binding(1) var screenDepth: texture_depth_2d;
+fn sceneDepthAt(uv: vec2f) -> f32 {
+  let pixel = clamp(vec2i(uv * frame.viewport.xy), vec2i(0), vec2i(frame.viewport.xy) - vec2i(1));
+  return textureLoad(screenDepth, pixel, 0);
+}
+fn sceneWorldAt(uv: vec2f, depth: f32) -> vec3f {
+  let p = frame.invViewProj * vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), depth, 1.0);
+  return p.xyz / max(p.w, 1e-8);
+}
+fn sceneProject(world: vec3f) -> vec4f {
+  let p = frame.viewProj * vec4f(world, 1.0);
+  return vec4f(p.xy * vec2f(0.5, -0.5) + vec2f(0.5 * p.w), p.zw);
+}` : ''}
 
 fn screenHookIn(v: FullscreenOut) -> ScreenHookIn {
   return ScreenHookIn(v.uv, v.position.xy, frame.output.xy, frame.time.x${p ? `, ScreenHookParams(${fields.join(', ')})` : ''});

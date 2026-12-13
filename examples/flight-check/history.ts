@@ -1,11 +1,12 @@
-// Compare the single-scene portal with independent temporal solves through public APIs only. Two
-// engines own the two histories. Their full-resolution canvases meet in display space, after output.
+// Compare single-scene portals with independent temporal solves through public APIs only.
+// The original split control uses two engines. Native modes resolve in scene-linear colour.
 import { createEngine, type Engine, type MaterialDesc, type SceneContent } from '../../src/engine.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { check, harness } from '../lifecycle/harness.ts';
 import { backend, bytes, destroy, height, plane, progress } from './shared.ts';
 
-type Mode = 'portal' | 'split' | 'temporal';
+type Mode = 'portal' | 'split' | 'temporal' | 'native' | 'upscale75' | 'upscale50';
+const rasterScale = (mode: Mode) => mode === 'upscale75' ? 0.75 : mode === 'upscale50' ? 0.5 : mode === 'native' ? 1 : undefined;
 const frames = 24, cut = 22;
 const sky = 1, front = 2;
 const colour = (rgb: number[]): MaterialDesc => ({ unlit: true, baseColorFactor: [...rgb, 1] });
@@ -23,12 +24,12 @@ function rails(width: number) {
   return buildMesh({ name: 'rails', positions, indices, material: 2 });
 }
 
-function content(width: number, part: 'both' | 'source' | 'front'): SceneContent {
+function content(width: number, part: 'both' | 'source' | 'front', native: boolean): SceneContent {
   const both = part === 'both', half = 4 * height(width) / width;
   return {
     textures: both ? [{ usage: 'baseColor', target: { width, height: height(width) } }] : [],
     meshes: [plane('background', 5, 2), plane('mover', 0.32, 0.4, 1), rails(width),
-      ...(both ? [plane('portal', 4, half, 5)] : [])],
+      ...(both ? [plane('portal', 4, half, 5, native ? 2 / height(width) : 0)] : [])],
     materials: [colour([0, 0, 0.18]), colour([1, 0, 0]), colour([1, 1, 1]), colour([0, 1, 0]), colour([0, 0, 0.72]),
       ...(both ? [{ unlit: true, baseColorTexture: 0 }] : [])],
     statics: [...(part === 'front' ? [] : [{ mesh: 2, position: [0, 0, 0.1], visibility: sky }]),
@@ -80,15 +81,19 @@ async function open(width: number, mode: Mode, part: 'both' | 'source' | 'front'
     const camera = () => engine.createCamera({ projection: 'orthographic', height: 8 * height(width) / width,
       position: [0, 0, 3], target: [0, 0, 0], near: 0.1, far: 20 });
     const main = camera(), other = camera();
-    const scene = await engine.createScene(content(width, part), { mergeStatics: false });
+    const native = rasterScale(mode) !== undefined;
+    const scene = await engine.createScene(content(width, part, native), { mergeStatics: false });
     const back = part !== 'front' ? scene.spawn(0, { visibility: sky }) : null;
     const red = part !== 'front' ? scene.spawn(1, { visibility: sky }) : null;
     const green = part !== 'source' ? scene.spawn(1, { visibility: front, materials: [3] }) : null;
-    const views = part === 'both' ? await engine.prepareViews(scene,
-      [{ camera: other, mask: sky, destination: 0 }, { camera: main, mask: front }]) : null;
+    const views = part === 'both' ? await engine.prepareViews(scene, [
+      { camera: other, mask: sky, destination: 0, temporalScale: rasterScale(mode) },
+      { camera: main, mask: front, temporalScale: native ? 1 : undefined },
+    ]) : null;
     return {
-      canvas, engine, gpu: timer(canvas, engine),
+      canvas, engine, views, gpu: timer(canvas, engine),
       draw(f: number, x: number, y: number) {
+        if (native && f === 0) { views!.cut(0); views!.cut(1); }
         if (f === 1 || f === cut) {
           if (views) views.cut(0);
           else if (part === 'source') engine.cut();
@@ -106,14 +111,19 @@ async function open(width: number, mode: Mode, part: 'both' | 'source' | 'front'
 const cameraHistory = (e: Engine) => e.stats.taa.historyFrames;
 
 async function compare(width: number, mode: Mode, output: CanvasRenderingContext2D) {
-  const both = mode === 'portal', temporal = mode === 'temporal';
+  const native = rasterScale(mode) !== undefined;
+  const both = native || mode === 'portal', temporal = native || mode === 'temporal';
   progress(width + ' · ' + mode);
   const layers = [await open(width, mode, both ? 'both' : 'source')];
   try {
     if (!both) layers.push(await open(width, mode, 'front'));
     // Acquire readable depth first on WebGPU. Then both histories start from a real resolve.
     for (const layer of layers) { layer.draw(0, -2.5, 5); layer.engine.cut(); }
+    const views = layers[0].views;
+    const sourceHistory = () => views?.temporal(0)?.historyFrames ?? cameraHistory(layers[0].engine);
     const times = [], h = height(width);
+    const sum = new Float64Array(width), squares = new Float64Array(width);
+    let cutAt = 0, ghostAt = 0;
     let ghost = 0, red = 0, green = 0, drift = 0, samples = 0, cutError = 0, errors = 0, late = 0;
     let fresh: Uint8ClampedArray | undefined, previous: Uint8ClampedArray | undefined;
     let before = 0, after = 0, other = 0, jitter = false;
@@ -129,49 +139,76 @@ async function compare(width: number, mode: Mode, output: CanvasRenderingContext
         layer.gpu.end();
         const s = layer.engine.stats;
         errors += s.gpuErrors; late += s.lateCompiles;
-        if (s.taa.jitterX || s.taa.jitterY) jitter = true;
+        if (s.taa.jitterX || s.taa.jitterY || views?.temporal(0)?.jitterY) jitter = true;
         output.drawImage(layer.canvas, 0, 0);
       }
       const line = output.getImageData(0, h / 2, width, 1).data;
       const detail = output.getImageData(0, h / 4, width, 1).data;
       if (f >= 2) times.push(performance.now() - start);
       if (f === 0) fresh = line;
-      if (f === cut - 1) before = cameraHistory(layers[0].engine);
+      if (f === cut - 1) before = sourceHistory();
       if (f === cut) {
-        after = cameraHistory(layers[0].engine);
+        after = sourceHistory();
+        if (native) other = views!.temporal(1)!.historyFrames;
         if (!both) other = cameraHistory(layers[1].engine);
-        for (let i = 0; i < line.length; i++) cutError = Math.max(cutError, Math.abs(line[i] - fresh![i]));
+        for (let i = 0; i < line.length; i++) {
+          // A separately jittered foreground samples the portal at a new subpixel offset.
+          if (native && Math.abs(Math.abs(((i >> 2) + 0.5) * 8 / width - 1.5) - 0.32) < 40 / width) continue;
+          if (Math.abs(line[i] - fresh![i]) > cutError) { cutError = Math.abs(line[i] - fresh![i]); cutAt = i >> 2; }
+        }
       }
       for (let p = 0; p < width; p++) {
         const pos = (p + 0.5) * 8 / width - 4;
         const i = p * 4;
-        // Score every flat pixel outside both bars plus a two-pixel raster boundary.
-        if (moving && Math.min(Math.abs(pos - x), Math.abs(pos - y)) > 0.32 + 16 / width) {
-          ghost = Math.max(ghost, line[i], line[i + 1]);
+        // Thin boundary skipped for raster coverage. Native modes filter two successive
+        // histories and the panel, so bound the full footprint by five output pixels.
+        if (moving && Math.min(Math.abs(pos - x), Math.abs(pos - y)) > 0.32 + (native ? 40 : 16) / width) {
+          if (Math.max(line[i], line[i + 1]) > ghost) { ghost = Math.max(line[i], line[i + 1]); ghostAt = p; }
         }
         if (moving && line[i] > 170) red++;
         if (moving && line[i + 1] > 170) green++;
-        if (f >= 5 && f < 10) { drift += Math.abs(detail[i] - previous![i]); samples++; }
+        if (f >= 5 && f < 10) {
+          drift += Math.abs(detail[i] - previous![i]); samples++;
+          sum[p] += detail[i]; squares[p] += detail[i] ** 2;
+        }
       }
       previous = detail;
     }
+    if (native) {
+      const source = views!.temporal(0)!, foreground = views!.temporal(1)!;
+      const scale = rasterScale(mode)!;
+      check(mode + ' raster sizes', source.renderWidth === Math.round(width * scale) && source.renderHeight === Math.round(h * scale)
+        && foreground.renderWidth === width && foreground.renderHeight === h, { sourceWidth: source.renderWidth, sourceHeight: source.renderHeight, canvasWidth: foreground.renderWidth, canvasHeight: foreground.renderHeight });
+    }
+    // Five stationary frames. Report mean per-pixel variance and adjacent contrast
+    // of their time average, so jitter alone cannot artificially inflate detail.
+    let variance = 0, contrast = 0;
+    for (let p = 0; p < width; p++) {
+      variance += squares[p] / 5 - (sum[p] / 5) ** 2;
+      if (p) contrast += Math.abs(sum[p] - sum[p - 1]) / 5;
+    }
+    variance /= width; contrast /= width - 1;
     const totals = (select: (engine: Engine) => number) => layers.reduce((sum, layer) => sum + select(layer.engine), 0);
     const targets = totals(e => e.stats.targetBytes), resident = totals(bytes);
     harness.stats[mode] = { width, height: h, targets, resident, wallWithProbesMs: times,
       timestamps: layers.map(l => l.gpu.result) };
-    check(mode + ' moving foreground', Math.min(red, green) > width / 2 && ghost === 0, { red, green, ghost, stationaryDelta: drift / samples });
-    check(mode + ' destination cut', cutError === 0 && (!temporal || before === cut - 2 && after === 0 && other === cut),
-      { cutError, before, after, other, jitter });
+    check(mode + ' moving foreground', Math.min(red, green) > width / 2 && ghost === 0, { red, green, ghost, ghostAt, variance, contrast, stationaryDelta: drift / samples });
+    // A native portal has two successive half-float histories. Allow one 8-bit display step
+    // on flat areas after the foreground's second resolve. Keep the split baseline byte-exact.
+    check(mode + ' destination cut', cutError <= (native ? 1 : 0) && (!temporal || before === cut - 2 && after === 0 && other === cut),
+      { cutError, cutAt, before, after, other, jitter });
     check(mode + ' targets and backend', errors === 0 && late === 0 && jitter === temporal
       && layers.every(l => l.engine.backend === backend && l.engine.stats.renderWidth === width && l.engine.stats.renderHeight === h),
       { errors, late, targets, resident });
   } finally { for (const layer of layers) { layer.gpu.close(); destroy(layer.engine, layer.canvas); } }
 }
 
-export async function history(width: number): Promise<void> {
+export async function history(width: number, native = false): Promise<void> {
   const canvas = document.createElement('canvas');
   canvas.width = width; canvas.height = height(width);
   document.body.append(canvas);
   const output = canvas.getContext('2d', { willReadFrequently: true, alpha: false })!;
-  for (const mode of ['portal', 'split', 'temporal'] as const) await compare(width, mode, output);
+  if (native) await (await import('./isolation.ts')).isolation();
+  const modes: Mode[] = native ? ['portal', 'native', 'upscale75', 'upscale50'] : ['portal', 'split', 'temporal'];
+  for (const mode of modes) await compare(width, mode, output);
 }

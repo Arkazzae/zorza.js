@@ -67,8 +67,8 @@ import {
   createSplitRequest, executeForwardPass, initForwardPass, prepareBundleBatches, prepareSplit, releaseBundleBatches,
   resizeForwardPass, setClearColor, type ChunkVisibility, type ForwardPass, type LateDraws, type SplitRequest,
 } from './forward-pass.ts';
-import { executeOutputPass, initOutputPass, resizeOutputPass, screenOutputPipeline, type OutputPass, type ScreenOutput } from './output-pass.ts';
-import type { ScreenHookDef, ScreenHookDesc, ScreenParamValues } from './screen-hooks.ts';
+import { executeOutputPass, initOutputPass, resizeOutputPass, type OutputPass, type ScreenOutput } from './output-pass.ts';
+import type { ScreenHookDef, ScreenHookDesc } from './screen-hooks.ts';
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
 import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHistory } from './stats.ts';
 import type { QualityKnobs } from './quality.ts';
@@ -422,7 +422,7 @@ export interface RenderScene {
   /** Per view target: the union of the visibility bits of the statics drawn with a material sampling it. */
   readonly viewStaticBits: Uint32Array;
   /** Its screen hook (SceneOptions.screen) in the output pass, with its parameter values and their buffer; else null. */
-  readonly screen: (ScreenOutput & { readonly values: ScreenParamValues; readonly buffer: GPUBuffer | null }) | null;
+  readonly screen: ScreenOutput | null;
   readonly lightmapLayers: number;
   readonly meshCount: number;
   readonly staticInstanceCount: number;
@@ -672,8 +672,9 @@ async function buildRenderScene(
   }
   const roughGlassReady = roughMaterials?.includes(1)
     ? initGlassMipPipeline(r.cache, colorFormat).then(mipPipeline => ({ materials: roughMaterials, mipPipeline })) : null;
-  // A screen hook's output pipeline, made once per hook and shared (output-pass.ts screenOutputPipeline).
-  const screenReady = screenDef === null ? null : screenOutputPipeline(r.cache, r.output, screenDef);
+  // A screen hook's output pipeline, made once per hook and shared (screen-output.ts).
+  const screenReady = screenValues === null ? null : import('./screen-output.ts').then(m =>
+    m.screenOutputPipeline(r.cache, r.output, screenValues, r.post, r.forward.sampleCount));
   const compiling = Promise.all([roughGlassReady, screenReady, ...jobs] as const).finally(() => endLoad(r.cache));
   compiling.catch(() => {}); // awaited below
   const textures = content.textures.length === 0 ? []
@@ -849,17 +850,7 @@ async function buildRenderScene(
       ...(hookStreams !== undefined ? { hookStreams } : {}), fields: fieldLayout,
     },
   });
-  // The screen hook's parameter block (group 1 of its output pipeline), written with the scene's values.
-  let screen: RenderScene['screen'] = null;
-  if (screenDef !== null) {
-    const { pipeline, paramsLayout } = screenPipeline!;
-    const values = screenValues!;
-    const buffer = paramsLayout === null ? null : createBufferWithData(device, mem, 'screen.params', values.data, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
-    const params = paramsLayout === null || buffer === null ? null
-      : device.createBindGroup({ label: `screen.${screenDef.name}`, layout: paramsLayout, entries: [{ binding: 0, resource: { buffer } }] });
-    values.dirty = false;
-    screen = { pipeline, params, values, buffer };
-  }
+  const screen = screenPipeline?.(mem) ?? null;
   return {
     backend: 'webgpu',
     mem, colorFormat, arena, materials, fieldLayout, textures, world, chunkCenter, frameSet,
@@ -1077,7 +1068,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   stats.direct = direct;
   const targets = scene.colorFormat === r.colorFormat ? r.hdrTargets
     : (r.displayTargets ??= createTargets(scene.colorFormat, r.knobs.msaa, r.knobs.maxRenderScale, r.knobs.depthOfField));
-  if (drawVolumes && !targets.depthReadable) {
+  const screenDepth = scene.screen?.values.def.depth === true && !view?.texture && !output;
+  if ((drawVolumes || screenDepth) && !targets.depthReadable) {
     targets.depthReadable = true;
     targets.canvasWidth = 0;
   }
@@ -1094,12 +1086,10 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   }
   const displayColor = scene.fog?.space === 'srgb';
   // Render scale (dynamic resolution), lazily allocated post targets, post uniform: the HDR way's.
-  if (!direct) preparePost(device, r.mem, r.post, targets, r.timer, camera, t, stats, displayColor);
-  // Camera views keep no temporal history yet: their frames are drawn unjittered and unresolved. A texture view keeps
-  // its full size: its colour is copied out as it is, with no output pass to upscale it.
-  if (view !== undefined) {
-    r.post.taaOn = false;
-    if (view.texture !== null) { setRenderSize(targets, w, h); r.post.scale = 1; r.post.needsDepth = false; }
+  if (!direct) preparePost(device, r.mem, r.post, targets, r.timer, camera, t, stats, displayColor, screenDepth);
+  // Without a temporal resolve a texture view copies its colour at full size.
+  if (view !== undefined && view.texture !== null && !r.post.taaOn) {
+    setRenderSize(targets, w, h); r.post.scale = 1; r.post.needsDepth = false;
   }
   // Particles (ARCHITECTURE §18) with the final camera: whether a soft one in view reads part A's depth decides the split.
   const fx = scene.effects;
@@ -1216,13 +1206,14 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     output.encode(encoder, canvasView(r), targets.sceneView!, output.depth ? targets.depthView! : undefined);
   } else if (view !== undefined && view.texture !== null) {
     // The view's resolved scene colour, scene-linear, into its target: what a later view's material samples.
+    if (r.post.taaOn) executePost(r.post, encoder, targets);
     viewCopySrc.texture = targets.scene!;
     viewCopyDst.texture = view.texture; viewCopyDst.origin.x = view.x; viewCopyDst.origin.y = view.y;
     viewCopySize.width = w; viewCopySize.height = h;
     encoder.copyTextureToTexture(viewCopySrc, viewCopyDst, viewCopySize);
   } else {
     executePost(r.post, encoder, targets);
-    executeOutputPass(r.output, encoder, canvasView(r), screen, view);
+    executeOutputPass(r.output, encoder, canvasView(r), screen, view, targets.sceneDepthView);
   }
   // Timer slots written this frame; a pass that did not run must not feed the span.
   r.timer.frameMask = (1 << PASS_MAIN) | (output || direct ? 0 : (1 << PASS_OUTPUT) | r.post.passMask) | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0)

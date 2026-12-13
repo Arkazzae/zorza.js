@@ -21,6 +21,10 @@ export function planViews(views: readonly ViewDesc[], canvas: ViewTargetSize, ta
     if (d !== CANVAS && !(Number.isInteger(d) && d >= 0 && d < targets.length)) {
       fail(`view ${i}: destination ${String(d)} is neither CANVAS (−1) nor one of the ${targets.length} targets`);
     }
+    const scale = v.temporalScale;
+    if (scale !== undefined && (!Number.isFinite(scale) || scale < 0.5 || scale > 1 || (d === CANVAS && scale !== 1))) {
+      fail(`view ${i}: temporalScale must be 1 for canvas or 0.5–1 for a texture target`);
+    }
     const size = d === CANVAS ? canvas : targets[d];
     const mask = v.mask ?? ALL_VISIBILITY;
     if (!(Number.isInteger(mask) && mask >= -0x80000000 && mask <= ALL_VISIBILITY)) fail(`view ${i}: mask ${String(mask)} is not a 32-bit integer`);

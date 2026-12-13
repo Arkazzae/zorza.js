@@ -40,6 +40,8 @@ export interface RenderTargets {
    * temporal antialiasing, which turns it on (and the targets are made again) the first frame it runs.
    */
   depthReadable: boolean;
+  /** Opt-in view history needs to copy the single-sample depth after resolving. */
+  copyDepth?: boolean;
   /** The scene colour is created with COPY_SRC: a camera view copies it into its texture target (views-webgpu.ts). */
   readonly copySource: boolean;
   /** Canvas size the targets were allocated for. */
@@ -93,7 +95,8 @@ export { allocatedSize };
 export function depthTargetDesc(t: RenderTargets, width: number, height: number, label = 'depth'): GPUTextureDescriptor {
   return {
     label, size: [width, height], format: DEPTH_FORMAT, sampleCount: t.sampleCount,
-    usage: GPUTextureUsage.RENDER_ATTACHMENT | (t.depthReadable ? GPUTextureUsage.TEXTURE_BINDING : 0),
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | (t.depthReadable ? GPUTextureUsage.TEXTURE_BINDING : 0)
+      | (t.copyDepth && t.sampleCount === 1 ? GPUTextureUsage.COPY_SRC : 0),
   };
 }
 
@@ -160,7 +163,7 @@ export function ensureSceneDepth(device: GPUDevice, mem: GpuMemory, t: RenderTar
   }
   const desc: GPUTextureDescriptor = {
     label: 'scene depth (resolved)', size: [t.width, t.height], format: DEPTH_FORMAT,
-    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | (t.copyDepth ? GPUTextureUsage.COPY_SRC : 0),
   };
   t.sceneDepth = createTexture(device, mem, desc, true);
   t.sceneDepthView = t.sceneDepth.createView();

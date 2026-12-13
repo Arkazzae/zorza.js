@@ -6,9 +6,12 @@ export const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 export const height = (width: number) => Math.round(width * 804 / 1920);
 export const progress = (text: string) => { document.getElementById('status')!.textContent = text; };
 export const bytes = ({ stats: s }: Engine) => s.targetBytes + s.bufferBytes + s.textureBytes;
-export function plane(name: string, w: number, h: number, material = 0) {
+export function plane(name: string, w: number, h: number, material = 0, overscan = 0) {
+  // The portal's silhouette stays outside the projection jitter. Preserve the original UV mapping.
+  w *= 1 + 2 * overscan; h *= 1 + 2 * overscan;
+  const lo = -overscan, hi = 1 + overscan;
   return buildMesh({ name, material, positions: [-w, -h, 0, w, -h, 0, w, h, 0, -w, h, 0],
-    normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3] });
+    normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], uvs: [lo, hi, hi, hi, hi, lo, lo, lo], indices: [0, 1, 2, 0, 2, 3] });
 }
 
 export function destroy(engine: Engine, canvas: HTMLCanvasElement): void {

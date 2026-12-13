@@ -95,10 +95,22 @@ export const TAA_PARAMS = defineStruct('TaaParams', [
   ['prev', 'vec4f'],
   // Last frame's view-projection times this frame's inverse, both unjittered: background reprojection.
   ['reproject', 'mat4x4f'],
+  // Optional lower-resolution input (width, height) and its projection jitter in top-down pixels.
+  ['source', 'vec4f'],
 ]);
+export const TP_SOURCE = f32Index(TAA_PARAMS, 'source');
 export const TP_RECT = f32Index(TAA_PARAMS, 'rect');
 export const TP_PREV = f32Index(TAA_PARAMS, 'prev');
 export const TP_REPROJECT = f32Index(TAA_PARAMS, 'reproject');
+
+/**
+ * View scale 0 denotes the engine's single-camera path. Only fixed sub-native texture views
+ * offset their sample footprint. Source dimensions identify any view with a depth history.
+ */
+export function taaSource(data: Float32Array, clock: TaaClock, width: number, height: number, upscale: boolean): void {
+  data[TP_SOURCE] = width; data[TP_SOURCE + 1] = height;
+  data[TP_SOURCE + 2] = upscale ? clock.jitterX : 0; data[TP_SOURCE + 3] = upscale ? clock.jitterY : 0;
+}
 
 /** Weight of the current frame in the blend. */
 export const TAA_ALPHA = 0.1;
@@ -139,6 +151,8 @@ export interface TaaClock {
   scene: object | null;
   camera: object | null;
   ortho: boolean;
+  /** Prepared views also reset on a changed lens or off-axis projection. */
+  viewProjection?: Float32Array;
   /** Last frame's render rectangle: another size (render scale, dynamic resolution, resize) starts afresh. */
   renderWidth: number;
   renderHeight: number;
@@ -175,6 +189,10 @@ export function taaBeginFrame(c: TaaClock, scene: object, camera: TaaCamera, rw:
   const proj = camera.proj, viewProj = camera.viewProj, ortho = proj[15] !== 0;
   if (c.scene !== scene || c.camera !== camera || c.ortho !== ortho || c.renderWidth !== rw || c.renderHeight !== rh) {
     c.reset = true; c.scene = scene; c.camera = camera; c.ortho = ortho; c.renderWidth = rw; c.renderHeight = rh;
+  }
+  if (c.viewProjection) {
+    for (let k = 0; k < 16; k++) if (c.viewProjection[k] !== proj[k]) { c.reset = true; break; }
+    c.viewProjection.set(proj);
   }
   if (c.reset) c.frames = 0;
   taaJitter(c.frames % TAA_JITTER_LENGTH, c.jitter);

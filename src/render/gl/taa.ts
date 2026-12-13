@@ -46,7 +46,7 @@ import type { PostSettings } from '../post-settings.ts';
 import type { Stats } from '../stats.ts';
 import {
   MV_BLOCKS, MV_COUNTS, MV_CURRENT, MV_HOOK, MV_JITTERED, MV_PREVIOUS, MV_RECT, TAA_MOVERS_VIEW, TAA_PARAMS, TAA_VELOCITY_PARAMS,
-  taaBeginFrame, taaEndFrame, TP_PREV, TP_RECT, TP_REPROJECT, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, type TaaClock,
+  taaBeginFrame, taaEndFrame, taaSource, TP_PREV, TP_RECT, TP_REPROJECT, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, type TaaClock,
 } from '../taa-math.ts';
 
 /** What encode reads of the renderer's scene targets (gl/renderer.ts Targets). */
@@ -68,6 +68,9 @@ const MOVER_UNITS = [UNIT_PREV_BLOCKS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS, UNI
 
 /** The loaded TAA: its clock (taa-math.ts), programs, uniforms and targets, and what the renderer calls each frame. */
 export interface GlTaa extends TaaClock {
+  /** 0 for a single camera, otherwise this view's fixed input scale. */
+  viewScale: number;
+  snapshot(scene: GlRenderScene): void;
   /** Before the frame uniform's upload: the jitter into `f` and the stats, or (`on` false) zero stats and, turned off, its targets freed. */
   begin(scene: object, camera: Camera, rw: number, rh: number, f: Float32Array, st: Stats['taa'], on: boolean): void;
   /**
@@ -97,6 +100,8 @@ interface Targets {
   velocityFbo: WebGLFramebuffer | null;
   depth: GlTexture | null;
   depthFbo: WebGLFramebuffer | null;
+  previousDepth: GlTexture | null;
+  previousDepthFbo: WebGLFramebuffer | null;
   /** The velocity over the depth copy: where the movers draw, depth-tested. */
   moversFbo: WebGLFramebuffer | null;
   /** The history to write next; whether the other holds a resolved frame, and that frame's rectangle. */
@@ -307,7 +312,7 @@ function buildGlTaa(
   let moversScene: GlRenderScene | null = null;
   const t: Targets = {
     width: 0, height: 0, history: [null, null], historyFbo: [null, null], velocity: null, velocityFbo: null, depth: null, depthFbo: null,
-    moversFbo: null, write: 0, valid: false, prevWidth: 0, prevHeight: 0,
+    previousDepth: null, previousDepthFbo: null, moversFbo: null, write: 0, valid: false, prevWidth: 0, prevHeight: 0,
   };
 
   /** A texture of the allocated size with a framebuffer that writes it (`attachment`). */
@@ -327,10 +332,10 @@ function buildGlTaa(
 
   /** Frees the targets: the next frame that resolves starts afresh. */
   const free = (lost: boolean): void => {
-    if (!lost) for (const f of [...t.historyFbo, t.velocityFbo, t.depthFbo, t.moversFbo]) if (f !== null) gl.deleteFramebuffer(f);
-    for (const x of [...t.history, t.velocity, t.depth]) release(mem, x);
+    if (!lost) for (const f of [...t.historyFbo, t.velocityFbo, t.depthFbo, t.previousDepthFbo, t.moversFbo]) if (f !== null) gl.deleteFramebuffer(f);
+    for (const x of [...t.history, t.velocity, t.depth, t.previousDepth]) release(mem, x);
     t.history = [null, null]; t.historyFbo = [null, null]; t.velocity = null; t.velocityFbo = null; t.depth = null; t.depthFbo = null;
-    t.moversFbo = null;
+    t.previousDepth = null; t.previousDepthFbo = null; t.moversFbo = null;
     t.width = 0; t.height = 0; t.valid = false;
   };
 
@@ -345,6 +350,7 @@ function buildGlTaa(
     [t.velocity, t.velocityFbo] = target('taa velocity', gl.RG16F, 4, gl.COLOR_ATTACHMENT0, gl.NEAREST);
     // Depth is not filterable: read with texelFetch, and NEAREST so the texture is complete.
     [t.depth, t.depthFbo] = target('taa scene depth', gl.DEPTH_COMPONENT32F, 4, gl.DEPTH_ATTACHMENT, gl.NEAREST);
+    if (taa.viewScale) [t.previousDepth, t.previousDepthFbo] = target('taa previous depth', gl.DEPTH_COMPONENT32F, 4, gl.DEPTH_ATTACHMENT, gl.NEAREST);
     t.moversFbo = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.moversFbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.velocity.handle, 0);
@@ -463,6 +469,21 @@ function buildGlTaa(
     proj: new Float32Array(16), viewProj: new Float32Array(16), invViewProj: new Float32Array(16),
     scratch: new Float32Array(16), prevViewProj: new Float32Array(16), reproject: new Float32Array(16),
 
+    viewScale: 0,
+    snapshot(glScene) {
+      const m = moversData;
+      const transforms = glScene.dynamic.stores.tables[STORE_TRANSFORMS].texture, joints = glScene.jointTable.texture;
+      prev.transforms = snapshot(transforms, prev.transforms, 'taa previous transforms');
+      prev.joints = snapshot(joints, prev.joints, 'taa previous joints');
+      m[MV_COUNTS] = transforms.width * transforms.height; m[MV_COUNTS + 1] = joints.width * joints.height;
+      // The copy's stretch region: where last frame's upload left it, unknown for another scene.
+      m[MV_COUNTS + 3] = glScene === moversScene ? prev.stretchBase : -1;
+      const blocks = glScene.morph === null ? null : glScene.morph.blocks.texture;
+      if (blocks !== null) prev.blocks = snapshot(blocks, prev.blocks, 'taa previous morph blocks', gl.RGBA32UI);
+      m[MV_BLOCKS] = blocks === null ? 0 : blocks.width * blocks.height;
+      moversScene = glScene;
+    },
+
     begin(scene, camera, rw, rh, f, st, on) {
       if (!on) {
         st.historyFrames = st.jitterX = st.jitterY = 0;
@@ -493,22 +514,18 @@ function buildGlTaa(
       m[MV_RECT] = rw; m[MV_RECT + 1] = rh;
       // A scene first seen here (TAA turned on after it loaded): its kinds are made after this frame.
       if (!seen.has(glScene)) askScene(glScene, true);
-      const transforms = glScene.dynamic.stores.tables[STORE_TRANSFORMS].texture, joints = glScene.jointTable.texture;
-      prev.transforms = snapshot(transforms, prev.transforms, 'taa previous transforms');
-      prev.joints = snapshot(joints, prev.joints, 'taa previous joints');
-      m[MV_COUNTS] = transforms.width * transforms.height; m[MV_COUNTS + 1] = joints.width * joints.height;
-      // The copy's stretch region: where last frame's upload left it, unknown for another scene.
-      m[MV_COUNTS + 3] = glScene === moversScene ? prev.stretchBase : -1;
-      const blocks = glScene.morph === null ? null : glScene.morph.blocks.texture;
-      if (blocks !== null) prev.blocks = snapshot(blocks, prev.blocks, 'taa previous morph blocks', gl.RGBA32UI);
-      m[MV_BLOCKS] = blocks === null ? 0 : blocks.width * blocks.height;
-      moversScene = glScene;
+      if (!taa.viewScale) taa.snapshot(glScene);
       taaEndFrame(taa, camera);
     },
 
     encode(drawFbo, sceneFbo, scene, rw, rh) {
       fit(scene.width, scene.height);
       // The single-sample scene depth over the rendered rectangle (under MSAA the context picks the sample: gl/dof.ts).
+      if (t.previousDepthFbo && t.valid && !taa.reset) {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, t.depthFbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.previousDepthFbo);
+        gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+      }
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.depthFbo);
       gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
@@ -523,6 +540,11 @@ function buildGlTaa(
       bindUnit(0, t.depth!.handle, null);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (moversScene !== null) drawMovers(moversScene, rw, rh);
+      const up = taa.viewScale > 0 && taa.viewScale < 1;
+      if (taa.viewScale) taaSource(resolveData, taa, rw, rh, up);
+      if (up) {
+        rw = scene.width; rh = scene.height;
+      }
       gl.viewport(0, 0, rw, rh);
       // The resolve into the history to write, reading the other.
       const w = t.write, fresh = taa.reset || !t.valid || rw !== t.prevWidth || rh !== t.prevHeight;
@@ -542,12 +564,13 @@ function buildGlTaa(
       bindUnit(1, t.depth!.handle, null);
       bindUnit(2, t.velocity!.handle, null);
       bindUnit(3, t.history[w === 0 ? 1 : 0]!.handle, sampler);
+      bindUnit(4, (t.previousDepth ?? t.depth)!.handle, null);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       // Back into the scene colour.
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, t.historyFbo[w]);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, sceneFbo);
       gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-      for (let unit = 3; unit >= 0; unit--) bindUnit(unit, null, null);
+      for (let unit = 4; unit >= 0; unit--) bindUnit(unit, null, null);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.useProgram(null);
       t.write = w === 0 ? 1 : 0; t.valid = true; t.prevWidth = rw; t.prevHeight = rh;

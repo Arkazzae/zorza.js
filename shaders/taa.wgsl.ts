@@ -18,6 +18,7 @@ ${TAA_PARAMS.wgsl}
 @group(0) @binding(3) var velocityTex: texture_2d<f32>;
 @group(0) @binding(4) var historyTex: texture_2d<f32>;
 @group(0) @binding(5) var linearSampler: sampler;
+@group(0) @binding(6) var previousDepth: texture_depth_2d;
 
 const GAMMA: f32 = ${float(TAA_GAMMA)};
 const INVALID: f32 = ${float(TAA_INVALID_VELOCITY)};
@@ -36,9 +37,23 @@ fn luma(c: vec3f) -> f32 {
 
 @fragment
 fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
-  let p = vec2i(v.position.xy);
-  let hi = vec2i(taa.rect.xy) - 1;
-  let c = textureLoad(currentTex, p, 0);
+  // A low-resolution raster is jittered in source pixels. Gather at the output pixel's
+  // projected centre, clamping the footprint to the active raster, including odd widths.
+  let view = taa.source.x > 0.0;
+  let size = select(taa.rect.xy, taa.source.xy, view);
+  let scale = size / taa.rect.xy;
+  let pos = v.position.xy * scale + taa.source.zw;
+  let hi = vec2i(size) - 1;
+  let p = clamp(vec2i(pos), vec2i(0), hi);
+  var c = textureLoad(currentTex, p, 0);
+  if (any(size != taa.rect.xy)) {
+    let a = vec2i(floor(pos - 0.5));
+    let b = clamp(a + 1, vec2i(0), hi);
+    let l = clamp(a, vec2i(0), hi);
+    let f = fract(pos - 0.5);
+    c = mix(mix(textureLoad(currentTex, l, 0), textureLoad(currentTex, vec2i(b.x, l.y), 0), f.x),
+            mix(textureLoad(currentTex, vec2i(l.x, b.y), 0), textureLoad(currentTex, b, 0), f.x), f.y);
+  }
   if (taa.prev.w > 0.5) {
     return c;
   }
@@ -48,6 +63,7 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   var amin = 3.0e38;
   var amax = -3.0e38;
   var nearest = -1.0;
+  var farthest = 1.0;
   var vel = vec2f(0.0);
   for (var dy = -1; dy <= 1; dy++) {
     for (var dx = -1; dx <= 1; dx++) {
@@ -59,12 +75,14 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
       amin = min(amin, s.a);
       amax = max(amax, s.a);
       let d = textureLoad(depthTex, q, 0);
+      farthest = min(farthest, d);
       if (d > nearest) {
         nearest = d;
         vel = textureLoad(velocityTex, q, 0).xy;
       }
     }
   }
+  vel /= scale; // History and background reprojection use output pixels.
   if (nearest <= 0.0) {
     // Background: the point at infinity this pixel shows, through the camera's own motion.
     let ndc = vec2f(v.position.x / taa.rect.x * 2.0 - 1.0, 1.0 - v.position.y / taa.rect.y * 2.0);
@@ -80,6 +98,17 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   let prev = v.position.xy - vel;
   if (vel.x >= INVALID || prev.x < 0.0 || prev.y < 0.0 || prev.x > taa.prev.x || prev.y > taa.prev.y) {
     return c;
+  }
+  var alpha = taa.prev.z;
+  if (view) {
+    // Reproject centre depth through the previous lens. XY motion includes movers.
+    // Reject mismatched surfaces, and trust thin silhouettes less at depth discontinuities.
+    let z = textureLoad(depthTex, p, 0);
+    let ndc = v.position.xy / taa.rect.xy * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0);
+    let clip = taa.reproject * vec4f(ndc, z, 1.0);
+    let old = textureLoad(previousDepth, clamp(vec2i(prev * scale), vec2i(0), hi), 0);
+    if (clip.w <= 0.0 || abs(old - clip.z / clip.w) > max(1.0e-6, 0.01 * max(z, old))) { return c; }
+    if (nearest - farthest > max(1.0e-6, 0.01 * nearest)) { alpha = max(alpha, 0.35); }
   }
   let lo = vec2f(0.5) / taa.rect.zw;
   let uvHi = (taa.prev.xy - 0.5) / taa.rect.zw;
@@ -103,7 +132,6 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   let hc = fromYCoCg(cy + d * t);
   let ha = clamp(h.a, amin, amax);
   // 5: blend, each side weighted by 1 / (1 + luma).
-  let alpha = taa.prev.z;
   let wc = alpha / (1.0 + luma(c.rgb));
   let wh = (1.0 - alpha) / (1.0 + luma(hc));
   return vec4f(c.rgb * wc + hc * wh, c.a * wc + ha * wh) / (wc + wh);

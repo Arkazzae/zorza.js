@@ -141,6 +141,12 @@ export { checkSupport, isWebGPUAvailable, type WebGPUStatus, type WebGPUSupport 
 
 /** One camera view of Engine.prepareViews. */
 export interface CameraView {
+  /**
+   * Opt into an independent temporal resolve for this view. Omit for an unjittered view, even with Engine.post.taa.
+   * Use 1 for TAA. Texture views also accept 0.5–1 for temporal upscaling to their destination rectangle.
+   * Canvas views keep the engine's render scale. WebGL 2 requires floating-point colour targets.
+   */
+  readonly temporalScale?: number;
   readonly camera: Camera;
   /** CANVAS (−1, the default) or a view target: the scene's TextureDesc.target textures, numbered 0, 1, … in content order. */
   readonly destination?: number;
@@ -157,7 +163,9 @@ export interface ViewList {
   readonly rects: readonly ViewRect[];
   /** Frames view `index` has drawn since the list was made, the view was cut or its rectangle changed size. */
   framesSince(index: number): number;
-  /** A camera cut in view `index`: its history (frames, and TAA history once TAA is drawn) starts again; the others keep theirs. */
+  /** Last temporal solve for this view, or null when disabled. Live values in raster pixels. */
+  temporal(index: number): Readonly<Stats['taa'] & { renderWidth: number; renderHeight: number }> | null;
+  /** A camera cut in view `index`: its frame count and any temporal history restart and the others keep theirs. */
   cut(index: number): void;
   /** Releases the views' targets and passes. Safe twice; a released list cannot draw. */
   release(): void;

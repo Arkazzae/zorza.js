@@ -24,30 +24,26 @@
 // sample a target it draws into, or sample it before it is drawn, then fails before anything is drawn.
 //
 // Not yet: particles with more than one view (their simulation steps with each prepare), the timer's per-pass times
-// (views run without timestamps), TAA history (each view keeps a slot for it: `history`).
+// (views run without timestamps).
 
 import { fail } from '../core/assert.ts';
 import { beginLoad, endLoad } from '../gpu/pipeline-cache.ts';
 import { createMemory, releaseScope, type GpuMemory } from '../gpu/resources.ts';
 import { createGpuTimer } from '../gpu/timestamps.ts';
 import type { Camera } from '../scene-contract/camera.ts';
+import { enterView, leaveView, viewHistory, type ViewHistory } from './temporal-view.ts';
 import { planViews } from './view-plan.ts';
 import { ALL_VISIBILITY, CANVAS, type ViewDesc, type ViewPlan, type ViewRect } from '../scene-contract/views.ts';
 import { initForwardPass, type ForwardPass } from './forward-pass.ts';
 import type { OutputPass } from './output-pass.ts';
 import { createPostChain, initPostPipelines, PASS_COUNT, type PostChain } from './post-chain.ts';
 import { renderFrame, type FrameTime, type Renderer, type RenderScene, type ViewDestination } from './renderer.ts';
+import { initDepthResolve } from './post-depth-pass.ts';
 import { createTargets } from './targets.ts';
 
 /** One camera view: its camera, its destination (CANVAS or a view target's ordinal), rectangle and mask. */
 export interface RenderViewSpec extends ViewDesc {
   readonly camera: Camera;
-}
-
-/** A view's own state across frames, keyed by its place in the list: TAA history goes here once TAA is drawn. */
-export interface ViewHistory {
-  /** Frames this view has drawn since it was made or cut (Engine cut of a view, or a resize of its rectangle). */
-  frames: number;
 }
 
 interface ViewSlot {
@@ -120,9 +116,11 @@ export async function prepareRenderViews(r: Renderer, scene: RenderScene, specs:
 /** A view's renderer: the engine's, with the view's targets, forward pass, post chain, output pass, timer and memory. */
 async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, rect: ViewRect, mem: GpuMemory): Promise<ViewSlot> {
   const toTarget = spec.destination !== CANVAS;
+  const temporal = spec.temporalScale !== undefined;
   const knobs = r.knobs, sampleCount = r.forward.sampleCount;
   // A target view keeps its full size and copies its colour out (COPY_SRC); a canvas view renders at the render scale.
-  const targets = createTargets(scene.colorFormat, sampleCount, toTarget ? 1 : knobs.maxRenderScale, knobs.depthOfField, toTarget);
+  const targets = createTargets(scene.colorFormat, sampleCount, toTarget ? 1 : knobs.maxRenderScale, temporal || knobs.depthOfField, toTarget);
+  targets.copyDepth = temporal;
   const timer = createGpuTimer(r.device, mem, false, PASS_COUNT);
   const fpass: ForwardPass = initForwardPass(undefined, r.transparent ? 0 : 1);
   // The bundle batch arrays are scratch the renderer sized for the scene (scene build): views draw one after another.
@@ -131,8 +129,14 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, r
   // The scene's volume pass keeps targets for each view's (volume-pass.ts TargetSlot), released with the list.
   fpass.volumeMemory = mem;
   const own = createPostChain(r.device, mem, knobs, r.post.black, timer);
-  // The engine's post settings (Engine.post) are every view's.
-  const post: PostChain = { ...own, settings: r.post.settings };
+  // Inherit live settings. A texture presents linear radiance to its consumer, so resolve only the
+  // temporal signal and keep exposure, bloom and lens blur for the final canvas.
+  const settings = temporal ? Object.assign(Object.create(r.post.settings), { taa: true }) : r.post.settings;
+  if (temporal && toTarget) {
+    own.dynresConfig.maxScale = 1;
+    Object.assign(settings, { renderScale: spec.temporalScale, dynamicResolution: false, bloom: 0, autoExposure: false, depthOfField: false });
+  }
+  const post: PostChain = { ...own, settings };
   await initPostPipelines(r.cache, mem, post, scene.colorFormat, sampleCount, r.transparent);
   const color: GPURenderPassColorAttachment = { ...r.output.color };
   const output: OutputPass = { ...r.output, bindGroup: null, color, desc: { label: 'output view', colorAttachments: [color] } };
@@ -140,10 +144,22 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, r
   Object.assign(view, {
     mem, targets, hdrTargets: targets, displayTargets: null, fpass, post, output, timer,
   });
+  if ((temporal || (!toTarget && scene.screen?.values.def.depth)) && post.depth === null && sampleCount > 1) {
+    post.depth = await initDepthResolve(r.cache);
+  }
+  if (temporal) {
+    const { loadTaaFrame } = await import('./taa-frame.ts');
+    await loadTaaFrame(view, scene.colorFormat);
+    if (post.taa !== null) {
+      post.taa.viewScale = spec.temporalScale!;
+      post.taa.viewProjection = new Float32Array(16);
+      await post.taa.forScene(scene);
+    }
+  }
   return {
     r: view,
     dest: { width: rect.width, height: rect.height, x: rect.x, y: rect.y, mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, clear: false },
-    history: { frames: 0 },
+    history: viewHistory(spec.temporalScale),
     order: { nearOrder: new Int32Array(scene.nearOrder.length), nearCount: 0 },
   };
 }
@@ -167,6 +183,8 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
       if (d.width !== rect.width || d.height !== rect.height) views.slots[i].history.frames = 0;
     }
   }
+  // The first view uploads this frame's poses. Every mover pass needs the previous poses.
+  for (let i = 0; i < views.slots.length; i++) views.slots[i].r.post.taa?.snapshot(scene);
   const stats = r.stats;
   let draws = 0, triangles = 0, staticDraws = 0, dynamicDraws = 0, firstCanvas = true;
   for (let i = 0; i < views.slots.length; i++) {
@@ -176,6 +194,7 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
     d.clear = spec.destination === CANVAS && firstCanvas;
     if (spec.destination === CANVAS) firstCanvas = false;
     shareLut(r.post, slot.r.post);
+    const saved = enterView(stats, slot.history, slot.r.post.taa, t.frame);
     // The view's chunk order in place of the scene's (a single-camera frame's), then back: a sort that reallocates for a
     // new chunk count leaves its arrays with the view.
     const sceneOrder = scene.nearOrder, sceneCount = scene.nearCount, own = slot.order;
@@ -183,10 +202,12 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
     try {
       renderFrame(slot.r, scene, spec.camera, t, undefined, d as ViewDestination);
     } finally {
+      leaveView(stats, saved, slot.history);
       own.nearOrder = scene.nearOrder; own.nearCount = scene.nearCount;
       scene.nearOrder = sceneOrder; scene.nearCount = sceneCount;
     }
     if (views.released) return;
+    slot.history.lastFrame = t.frame;
     slot.history.frames++;
     draws += stats.drawCalls; triangles += stats.triangles; staticDraws += stats.staticDraws; dynamicDraws += stats.dynamicDraws;
   }

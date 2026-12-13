@@ -2,6 +2,7 @@
 
 import { fail } from './core/assert.ts';
 import { tick, type Clock } from './core/clock.ts';
+import type { ViewHistory } from './render/temporal-view.ts';
 import type { CameraView, Scene, ViewList } from './engine.ts';
 import type { FrameTime, RenderBackend, ViewListCore } from './render/backend.ts';
 import { resolveAttachments } from './scene/attachments.ts';
@@ -26,15 +27,16 @@ export function createEngineViews(
     const vb = r.views;
     if (vb === undefined) fail('prepareViews: this backend draws no camera views');
     if (!Array.isArray(views)) fail('prepareViews: expected an array of views');
-    const specs = views.map((v) => ({ camera: v?.camera, destination: v?.destination ?? CANVAS, rect: v?.rect ?? null, mask: v?.mask ?? ALL_VISIBILITY }));
+    const specs = views.map((v) => ({ camera: v?.camera, destination: v?.destination ?? CANVAS, rect: v?.rect ?? null, mask: v?.mask ?? ALL_VISIBILITY, temporalScale: v?.temporalScale }));
     const core = await vb.prepare(scene.internal, specs as Parameters<typeof vb.prepare>[1]);
     if (backend() === null || scene.destroyed) { vb.release(core); fail('prepareViews: the engine or the scene was destroyed while the views were prepared'); }
     viewLists.set(core, scene);
-    const history = (core as unknown as { slots: readonly { history: { frames: number } }[] }).slots;
+    const history = (core as unknown as { slots: readonly { history: ViewHistory }[] }).slots;
     const list: ViewList = {
       views: Object.freeze(views.slice()),
       get rects() { return core.plan.rects; },
       framesSince: (i) => history[i]?.history.frames ?? fail(`framesSince: view ${i} out of range`),
+      temporal: (i) => history[i] ? history[i].history.temporal : fail(`temporal: view ${i} out of range`),
       cut: (i) => {
         if (!(Number.isInteger(i) && i >= 0 && i < history.length)) fail(`cut: view ${i} out of range (the list has ${history.length})`);
         history[i].history.frames = 0;

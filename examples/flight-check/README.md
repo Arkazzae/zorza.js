@@ -1,5 +1,11 @@
 # Camera histories and quality switching
 
+## Native temporal views in 0.7.2
+
+Run with `?native=1&backend=webgpu&width=1920` or `?native=1&backend=webgl2&width=3840`. Both backends accept either width. The [native comparison](history.ts) tests one renderer, two camera histories, a scene-linear portal and 100%, 75% and 50% source raster scales. The [perspective probe](isolation.ts) compares RGBA pixels with a camera alone and after a moving second view. See [measurement details and limits](../../docs/development/temporal-0.7.2.md). Peak target accounting at 3840 × 1608 can exceed 1 GB.
+
+## Original 0.7.1 comparisons
+
 These experiments use generated geometry, an image decoded from a local canvas and public Zorza APIs. They do not change the renderer. Run them explicitly on a device with enough memory. The largest case accounts for almost 1 GB of render targets before browser surfaces and driver allocations.
 
 ```sh
@@ -37,7 +43,7 @@ Each renderer first draws once to acquire readable depth. A red bar then moves b
 
 MB are decimal `stats.targetBytes`. The JSON also includes buffers and asset textures in `resident`, important because the two backends account for view textures differently. Browser compositing surfaces and the 2D inspection canvas are excluded. Wall times are medians over frames 2–23 including canvas composition and two row readbacks. GPU times are medians of available samples tagged above frame 3. WebGPU uses the engine's frame-tagged timestamps. The native WebGPU view list disables timers for its slots, leaving the portal GPU time unknown. WebGL 2 uses `EXT_disjoint_timer_query_webgl2` around the draw. Independent layer timers can overlap and exclude the 2D composite. Do not add them to estimate frame duration.
 
-**Decision.** Retain the single-scene portal. The independent solves made a camera-specific cut possible without resetting the other view. The extra history storage and unstable thin details weigh against adopting this prototype. Two devices cannot share the same renderer's GPU assets, and display-space layering does not preserve HDR through a three-dimensional portal. A native per-view resolve still needs per-slot velocity buffers, jitter, timestamp coverage and image comparisons with actual perspective geometry.
+**Decision.** Retain the single-scene portal. The independent solves made a camera-specific cut possible without resetting the other view. The extra history storage and unstable thin details weigh against adopting this prototype. Two devices cannot share the same renderer's GPU assets, and display-space layering does not preserve HDR through a three-dimensional portal. The 0.7.2 experiment above carries the history and resolve into the native renderer.
 
 ## Quality changes
 

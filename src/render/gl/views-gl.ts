@@ -16,13 +16,13 @@
 // The renderer loads this module with the first view list a scene prepares (gl/renderer.ts); a view target's texture
 // is made by gl/view-target.ts, which a scene that declares one needs before any list.
 //
-// Not yet: particles with more than one view (their simulation steps with each view), TAA history (each view keeps a
-// slot for it: `history`).
+// Not yet: particles with more than one view (their simulation steps with each view).
 
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import { createMemory, releaseScope, type GlRenderbuffer, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
+import { enterView, leaveView, viewHistory, type ViewHistory } from '../temporal-view.ts';
 import { planViews } from '../view-plan.ts';
 import { ALL_VISIBILITY, CANVAS, type ViewPlan } from '../../scene-contract/views.ts';
 import type { ViewBackend, ViewListCore, ViewSpec } from '../backend.ts';
@@ -30,6 +30,9 @@ import type { FrameTime } from '../renderer.ts';
 import type { Stats } from '../stats.ts';
 import type { GlRenderScene } from './scene.ts';
 
+import type { GlTaa } from './taa.ts';
+import type { GlPrograms } from './programs.ts';
+import type { PostSettings } from '../post-settings.ts';
 import type { GlBloom } from './bloom.ts';
 import type { GlDof } from './dof.ts';
 
@@ -74,6 +77,7 @@ export interface GlViewState {
 
 /** Where one view of a multi-view frame draws (gl/renderer.ts renderFrame reads it while the view draws). */
 export interface GlViewDestination {
+  taa: GlTaa | null;
   /** The view's size in output pixels: its camera's aspect and what its targets are sized for. */
   width: number;
   height: number;
@@ -98,6 +102,9 @@ export interface GlViewHost {
   readonly mem: GpuMemory;
   /** Float colour targets: the scene colour is linear, so a view target can hold it. */
   readonly floatColor: boolean;
+  readonly post: PostSettings;
+  readonly programs: GlPrograms;
+  notify(message: string): void;
   bloom(): GlBloom | null;
   dof(): GlDof | null;
   renderView(scene: GlRenderScene, camera: Camera, t: FrameTime, dest: GlViewDestination, state: GlViewState): void;
@@ -106,7 +113,7 @@ export interface GlViewHost {
 interface GlViewSlot {
   readonly state: GlViewState;
   readonly dest: GlViewDestination;
-  readonly history: { frames: number };
+  readonly history: ViewHistory;
 }
 
 interface GlViews extends ViewListCore {
@@ -165,21 +172,40 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
       if (specs.some((v) => v.destination !== CANVAS) && scene.fog?.space === 'srgb') {
         fail('views: a scene with display-space fog has no scene-linear colour to give a view target');
       }
+      if (!host.floatColor && specs.some((v) => v.temporalScale !== undefined)) {
+        fail('views: temporalScale requires floating-point colour targets (EXT_color_buffer_float)');
+      }
       const mem = createMemory(host.mem);
       const slots = specs.map((spec, i): GlViewSlot => ({
         state: createViewState(host.record.gl, mem),
         dest: {
-          width: plan.rects[i].width, height: plan.rects[i].height, x: plan.rects[i].x, y: plan.rects[i].y,
+          taa: null, width: plan.rects[i].width, height: plan.rects[i].height, x: plan.rects[i].x, y: plan.rects[i].y,
           mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, targetFbo: null, clear: false,
         },
-        history: { frames: 0 },
+        history: viewHistory(spec.temporalScale),
       }));
       const gl = host.record.gl;
       const views: GlViews = {
         scene, specs, plan, slots, mem, canvasWidth: gl.drawingBufferWidth, canvasHeight: gl.drawingBufferHeight,
         bitsVersion: scene.dynamic.targetBitsVersion, released: false,
       };
-      return views;
+      try {
+        for (let i = 0; i < slots.length; i++) {
+          const scale = specs[i].temporalScale;
+          if (scale === undefined) continue;
+          const { createGlTaa } = await import('./taa.ts');
+          const taa = await createGlTaa(host.record, mem, host.post, host.programs, host.notify, () => mem.released || host.record.lost);
+          if (!taa) fail('views: renderer closed while preparing temporal history');
+          slots[i].dest.taa = taa;
+          taa.viewScale = scale;
+          taa.viewProjection = new Float32Array(16);
+          await taa.forScene(scene);
+        }
+        return views;
+      } catch (error) {
+        releaseViews(host.record, views);
+        throw error;
+      }
     },
 
     render(list, t) {
@@ -197,6 +223,8 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
           if (d.width !== rect.width || d.height !== rect.height) views.slots[i].history.frames = 0;
         }
       }
+      // Copy every previous pose before the first view updates the shared scene tables.
+      for (let i = 0; i < views.slots.length; i++) views.slots[i].dest.taa?.snapshot(scene);
       const stats = host.stats;
       let draws = 0, triangles = 0, dynamicDraws = 0, firstCanvas = true;
       for (let i = 0; i < views.slots.length; i++) {
@@ -222,8 +250,14 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
           const dof = host.dof();
           if (dof !== null) state.dof = viewDof(dof);
         }
-        host.renderView(scene, spec.camera, t, d, slot.state);
+        const saved = enterView(stats, slot.history, d.taa, t.frame);
+        try {
+          host.renderView(scene, spec.camera, t, d, slot.state);
+        } finally {
+          leaveView(stats, saved, slot.history);
+        }
         if (views.released) return;
+        slot.history.lastFrame = t.frame;
         slot.history.frames++;
         draws += stats.drawCalls; triangles += stats.triangles; dynamicDraws += stats.dynamicDraws;
       }
@@ -233,11 +267,17 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
     },
 
     release(list) {
-      const views = list as GlViews;
-      if (views.released) return;
-      views.released = true;
-      for (const slot of views.slots) deleteViewState(host.record, slot.state);
-      releaseScope(views.mem);
+      releaseViews(host.record, list as GlViews);
     },
   };
+}
+
+function releaseViews(record: Gl, views: GlViews): void {
+  if (views.released) return;
+  views.released = true;
+  for (const slot of views.slots) {
+    slot.dest.taa?.destroy(record.lost);
+    deleteViewState(record, slot.state);
+  }
+  releaseScope(views.mem);
 }

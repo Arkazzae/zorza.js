@@ -16,7 +16,8 @@ import {
   GL_OUTPUT_BLOOM_TAP, GL_OUTPUT_DISPLAY_ANCHOR, GL_OUTPUT_DOF_TAP, GL_OUTPUT_ENTRY_ANCHOR, GL_OUTPUT_FETCH_ANCHOR, GL_OUTPUT_GRADE_ANCHOR,
   GL_OUTPUT_MAIN_ANCHOR, GL_OUTPUT_SCENE_TAP,
 } from '../../../shaders/gl/output.glsl.ts';
-import { SCREEN_ENGINE_NAMES, type ScreenHookDef, type ScreenParamValues } from '../screen-hooks.ts';
+import type { SceneOptions } from '../renderer.ts';
+import { checkScreenParamsHook, sceneScreenHook, screenParamValues, SCREEN_ENGINE_NAMES, type ScreenHookDef, type ScreenParamValues } from '../screen-hooks.ts';
 import { glslIdentifiers } from './hooks.ts';
 import { hookGlslNames } from '../../gpu/hooks/wgsl-glsl.ts';
 
@@ -48,6 +49,19 @@ ${p ? '  ScreenHookParams params;\n' : ''}};
 ${p ? `layout(std140) uniform ${SCREEN_PARAMS_BLOCK} { vec4 screenParams[${def.blocks}]; };\n` : ''}
 // The scene's radiance at a canvas uv (the output pass's scene tap, on the scene texture's rows).
 vec3 sceneColorAt(vec2 uv) { return sceneTap(vec2(uv.x, 1.0 - uv.y) * post.sceneUv.xy); }
+${def.depth ? `uniform highp sampler2D screenDepth;
+float sceneDepthAt(vec2 uv) {
+  ivec2 pixel = clamp(ivec2(uv * frame.viewport.xy), ivec2(0), ivec2(frame.viewport.xy) - ivec2(1));
+  return texelFetch(screenDepth, ivec2(pixel.x, int(frame.viewport.y) - 1 - pixel.y), 0).r;
+}
+vec3 sceneWorldAt(vec2 uv, float depth) {
+  vec4 p = frame.invViewProj * vec4(uv * vec2(2.0, -2.0) + vec2(-1.0, 1.0), depth, 1.0);
+  return p.xyz / max(p.w, 1e-8);
+}
+vec4 sceneProject(vec3 world) {
+  vec4 p = frame.viewProj * vec4(world, 1.0);
+  return vec4(p.xy * vec2(0.5, -0.5) + vec2(0.5 * p.w), p.zw);
+}` : ''}
 
 ScreenHookIn screenHookIn() {
   return ScreenHookIn(v_uv, vec2(gl_FragCoord.x, (outputTop > 0.0 ? outputTop : frame.output_.y) - gl_FragCoord.y), frame.output_.xy, frame.time.x${p ? `, ScreenHookParams(${fields.join(', ')})` : ''});
@@ -74,6 +88,23 @@ export interface GlScreen {
   readonly program: WebGLProgram;
   readonly values: ScreenParamValues;
   readonly buffer: GlBuffer | null;
+  readonly depth: WebGLUniformLocation | null;
+}
+
+/** Validate before acquiring the scene's resources, then allocate parameters in its own scope. */
+export async function prepareGlScreen(
+  options: SceneOptions, hooks: Map<string, ScreenHookDef>, compiled: Map<string, WebGLProgram>,
+  link: (name: string, fragment: string) => WebGLProgram, base: string, programs: { linked: number },
+): Promise<((owner: GlOwner, mem: GpuMemory) => GlScreen) | null> {
+  checkScreenParamsHook(options);
+  if (options.screen === undefined) return null;
+  const def = await sceneScreenHook(hooks, options.screen, options.fog?.space ?? null, GL_SCREEN_ENGINE_NAMES, async hook => {
+    compiled.set(hook.name, link(`output.screen.${hook.name}`, composeGlScreenHook(base, hook)));
+    programs.linked++;
+  });
+  const values = screenParamValues(def, options.screenParams);
+  const program = compiled.get(def.name)!;
+  return (owner, mem) => createGlScreen(owner, mem, program, values);
 }
 
 /** The scene's screen hook state, its parameter block written with the scene's values. */
@@ -86,11 +117,19 @@ export function createGlScreen(owner: GlOwner, mem: GpuMemory, program: WebGLPro
     gl.bindBuffer(gl.UNIFORM_BUFFER, null);
   }
   values.dirty = false;
-  return { program, values, buffer };
+  const depth = values.def.depth ? owner.gl.getUniformLocation(program, 'screenDepth') : null;
+  return { program, values, buffer, depth };
 }
 
 /** Before the output pass draws with the scene's hook: its block bound, and written when Scene.setScreenParam changed it. */
-export function bindGlScreen(gl: WebGL2RenderingContext, screen: GlScreen): number {
+export function bindGlScreen(gl: WebGL2RenderingContext, screen: GlScreen, depth?: WebGLTexture): number {
+  if (screen.depth !== null && depth !== undefined) {
+    // Transforms rebind unit 1 at the start of every forward pass.
+    gl.activeTexture(gl.TEXTURE0 + 1);
+    gl.bindSampler(1, null);
+    gl.bindTexture(gl.TEXTURE_2D, depth);
+    gl.uniform1i(screen.depth, 1);
+  }
   if (screen.buffer === null) return 0;
   gl.bindBufferBase(gl.UNIFORM_BUFFER, SCREEN_PARAMS_BINDING, screen.buffer.handle);
   if (!screen.values.dirty) return 0;

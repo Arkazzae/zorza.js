@@ -19,7 +19,7 @@ import { GLSL_HEADER } from './common.glsl.ts';
 const float = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 
 /** The samplers the resolve reads, by uniform name. */
-export const TAA_GL_SAMPLERS = ['currentTex', 'sceneDepth', 'velocityTex', 'historyTex'] as const;
+export const TAA_GL_SAMPLERS = ['currentTex', 'sceneDepth', 'velocityTex', 'historyTex', 'previousDepth'] as const;
 
 export const TAA_FRAGMENT_GLSL: string = `${GLSL_HEADER}
 ${glslBlock(TAA_PARAMS, 'taa')}
@@ -27,6 +27,7 @@ uniform highp sampler2D currentTex;
 uniform highp sampler2D sceneDepth;
 uniform highp sampler2D velocityTex;
 uniform highp sampler2D historyTex;
+uniform highp sampler2D previousDepth;
 layout(location = 0) out vec4 fragColor;
 
 const float GAMMA = ${float(TAA_GAMMA)};
@@ -46,7 +47,7 @@ float luma(vec3 c) {
 
 // The texel of top-down pixel p in an image of this frame's rectangle.
 ivec2 texel(ivec2 p) {
-  return ivec2(p.x, int(taa.rect.y) - 1 - p.y);
+  return ivec2(p.x, int(taa.source.x > 0.0 ? taa.source.y : taa.rect.y) - 1 - p.y);
 }
 
 // Step 4 for one channel: how far from the current colour toward the history stays inside [lo, hi].
@@ -61,9 +62,22 @@ float clipChannel(float t, float h, float m, float d, float lo, float hi) {
 
 void main() {
   vec2 pos = vec2(gl_FragCoord.x, taa.rect.y - gl_FragCoord.y);
-  ivec2 p = ivec2(pos);
-  ivec2 hi = ivec2(taa.rect.xy) - 1;
+  // Keep the output in display pixels. Source jitter and filtering use the input raster.
+  bool view = taa.source.x > 0.0;
+  vec2 size = view ? taa.source.xy : taa.rect.xy;
+  vec2 scale = size / taa.rect.xy;
+  vec2 sourcePos = pos * scale + taa.source.zw;
+  ivec2 hi = ivec2(size) - 1;
+  ivec2 p = clamp(ivec2(sourcePos), ivec2(0), hi);
   vec4 c = texelFetch(currentTex, texel(p), 0);
+  if (any(notEqual(size, taa.rect.xy))) {
+    ivec2 a = ivec2(floor(sourcePos - 0.5));
+    ivec2 b = clamp(a + 1, ivec2(0), hi);
+    ivec2 l = clamp(a, ivec2(0), hi);
+    vec2 f = fract(sourcePos - 0.5);
+    c = mix(mix(texelFetch(currentTex, texel(l), 0), texelFetch(currentTex, texel(ivec2(b.x, l.y)), 0), f.x),
+            mix(texelFetch(currentTex, texel(ivec2(l.x, b.y)), 0), texelFetch(currentTex, texel(b), 0), f.x), f.y);
+  }
   if (taa.prev.w > 0.5) {
     fragColor = c;
     return;
@@ -74,6 +88,7 @@ void main() {
   float amin = 3.0e38;
   float amax = -3.0e38;
   float nearest = -1.0;
+  float farthest = 1.0;
   vec2 vel = vec2(0.0);
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
@@ -85,12 +100,14 @@ void main() {
       amin = min(amin, s.a);
       amax = max(amax, s.a);
       float d = texelFetch(sceneDepth, q, 0).r;
+      farthest = min(farthest, d);
       if (d > nearest) {
         nearest = d;
         vel = texelFetch(velocityTex, q, 0).xy;
       }
     }
   }
+  vel /= scale;
   if (nearest <= 0.0) {
     // Background: the point at infinity this pixel shows, through the camera's own motion.
     vec2 ndc = vec2(pos.x / taa.rect.x * 2.0 - 1.0, 1.0 - pos.y / taa.rect.y * 2.0);
@@ -107,6 +124,18 @@ void main() {
   if (vel.x >= INVALID || prev.x < 0.0 || prev.y < 0.0 || prev.x > taa.prev.x || prev.y > taa.prev.y) {
     fragColor = c;
     return;
+  }
+  float alpha = taa.prev.z;
+  if (view) {
+    float z = texelFetch(sceneDepth, texel(p), 0).r;
+    vec2 ndc = pos / taa.rect.xy * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
+    vec4 clip = taa.reproject * vec4(ndc, z, 1.0);
+    float old = texelFetch(previousDepth, texel(clamp(ivec2(prev * scale), ivec2(0), hi)), 0).r;
+    if (clip.w <= 0.0 || abs(old - clip.z / clip.w) > max(1.0e-6, 0.01 * max(z, old))) {
+      fragColor = c;
+      return;
+    }
+    if (nearest - farthest > max(1.0e-6, 0.01 * nearest)) alpha = max(alpha, 0.35);
   }
   vec2 at = clamp(prev, vec2(0.5), taa.prev.xy - 0.5);
   vec4 h = textureLod(historyTex, vec2(at.x, taa.prev.y - at.y) / taa.rect.zw, 0.0);
@@ -125,7 +154,6 @@ void main() {
   vec3 hc = fromYCoCg(cy + d * t);
   float ha = clamp(h.a, amin, amax);
   // 5: blend, each side weighted by 1 / (1 + luma).
-  float alpha = taa.prev.z;
   float wc = alpha / (1.0 + luma(c.rgb));
   float wh = (1.0 - alpha) / (1.0 + luma(hc));
   fragColor = vec4(c.rgb * wc + hc * wh, c.a * wc + ha * wh) / (wc + wh);
