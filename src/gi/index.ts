@@ -1,6 +1,9 @@
 import { fail } from '../core/assert.ts';
 import { DIELECTRIC_F0, IRRADIANCE_GRID_MAX_PROBES as MAX_PROBES } from '../core/shading-constants.ts';
 import { crossesMeshBox, DiffuseMesh, DiffuseRayQuery, FLOAT32_LIMIT, hypotInto, vector } from './geometry.ts';
+import { ProbeSchedule } from './schedule.ts';
+import type { DynamicDiffuseGi, DynamicDiffuseGiOptions } from './types.ts';
+export type { DynamicDiffuseGi, DynamicDiffuseGiOptions, DynamicDiffuseGiUpdate } from './types.ts';
 import type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiOptions, DiffuseGiUpdate, DiffuseGiUpdateTarget, DiffuseGiVec3 } from './types.ts';
 export type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiMesh, DiffuseGiOptions, DiffuseGiUpdate, DiffuseGiUpdateTarget, DiffuseGiVec3 } from './types.ts';
 
@@ -100,6 +103,20 @@ function probeCoordinates(min: number, max: number, count: number): Float64Array
  * @experimental
  */
 export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
+  return createProducer(options, false);
+}
+
+/**
+ * Spatial updates for a rigid one-bounce scene. Each update returns all ranges to copy to the receiver.
+ * @experimental
+ */
+export function createDynamicDiffuseGi(options: DynamicDiffuseGiOptions): DynamicDiffuseGi {
+  return createProducer(options, true);
+}
+
+function createProducer(options: DiffuseGiOptions, dynamic: false): DiffuseGi;
+function createProducer(options: DynamicDiffuseGiOptions, dynamic: true): DynamicDiffuseGi;
+function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): DiffuseGi | DynamicDiffuseGi {
   const lower = vector(options.bounds.min, 'grid minimum'), upper = vector(options.bounds.max, 'grid maximum');
   const min = [Math.fround(lower[0]), Math.fround(lower[1]), Math.fround(lower[2])] as const;
   const max = [Math.fround(upper[0]), Math.fround(upper[1]), Math.fround(upper[2])] as const;
@@ -116,8 +133,10 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
   checkMeshes(options.meshes);
   if (options.lights.length > MAX_LIGHTS) fail('GI supports up to 32 lights');
   const meshes = options.meshes.map(mesh => new DiffuseMesh(mesh));
+  const newLight = (): Light => ({ point: false, vector: [0, 0, 0], color: [0, 0, 0], intensity: 0, range: Infinity });
+  let replacement = dynamic ? newLight() : null;
   const lights = options.lights.map(input => {
-    const light: Light = { point: false, vector: [0, 0, 0], color: [0, 0, 0], intensity: 0, range: Infinity };
+    const light = newLight();
     writeLight(light, input);
     return light;
   });
@@ -128,6 +147,7 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
   // position, while the published bounds describe the float32 grid used by the receiver.
   const probeX = probeCoordinates(lower[0], upper[0], nx), probeY = probeCoordinates(lower[1], upper[1], ny);
   const probeZ = probeCoordinates(lower[2], upper[2], nz);
+  const schedule = dynamic ? new ProbeSchedule(grid, options.stale ?? 'keep') : null;
   const rays = directions(raysPerProbe);
   const primary = new DiffuseRayQuery(meshes.length), shadow = new DiffuseRayQuery();
   const totals = new Float64Array(36);
@@ -244,6 +264,10 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
     }
     sample[0] = mesh.emission[0]; sample[1] = mesh.emission[1]; sample[2] = mesh.emission[2];
     if (mesh.albedo[0] === 0 && mesh.albedo[1] === 0 && mesh.albedo[2] === 0) return;
+    if (schedule) {
+      lightRay[0] = x; lightRay[1] = y; lightRay[2] = z;
+      schedule.surface(lightRay);
+    }
     const offset = Math.max(bias, 1e-12 * Math.max(Math.abs(x), Math.abs(y), Math.abs(z)));
     for (const light of lights) {
       if (light.intensity === 0) continue;
@@ -264,6 +288,7 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
       rayCount++;
       lightRay[0] = x + offset * normalX; lightRay[1] = y + offset * normalY; lightRay[2] = z + offset * normalZ;
       lightRay[3] = lx; lightRay[4] = ly; lightRay[5] = lz; lightRay[6] = d - offset;
+      if (schedule) schedule.segment(lightRay);
       if (shadow.trace(meshes, lightRay, true)) continue;
       // The engine's dielectric diffuse lobe as the probe sees it (brdfTerms in shaders/pbr.wgsl.ts):
       // (1 − F0)(1 − (1 − V·H)⁵) albedo / π with V = −ray direction, where V·H = √((1 + V·L) / 2).
@@ -280,6 +305,7 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
     ray[0] = probeX[probe % nx];
     ray[1] = probeY[Math.floor(probe / nx) % ny];
     ray[2] = probeZ[Math.floor(probe / (nx * ny))];
+    if (schedule) schedule.begin(probe, ray);
     primary.preparePrimary(meshes, ray);
     const phase = probe * GOLDEN_ANGLE, cos = Math.cos(phase), sin = Math.sin(phase);
     const since = solvedAt[probe];
@@ -296,6 +322,7 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
       ray[4] = rays[i + 1];
       ray[5] = sin * rays[i] + cos * rays[i + 2];
       bounce(index, full, moved);
+      if (schedule) schedule.segment(ray, sample);
       const red = sample[0], green = sample[1], blue = sample[2], distance = sample[3];
       for (let axis = 0; axis < 3; axis++) {
         const direction = ray[3 + axis], weight = Math.abs(direction);
@@ -348,7 +375,7 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
     return out;
   }
 
-  return {
+  const producer: DiffuseGi = {
     grid, raysPerProbe, get pendingProbes() { return remaining; },
     setMeshTransform(index, position, rotation) {
       if (!Number.isInteger(index) || index < 0 || index >= meshes.length) fail('GI mesh index is outside the scene');
@@ -356,14 +383,29 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
       // Keep the cursor moving so frequent invalidation does not starve probes later in the grid.
       remaining = probes;
       if (samePose(index)) return;
+      if (schedule) schedule.mesh(meshes[index].cacheBox, poses, (index * POSE_HISTORY + poseHead[index]) * 12);
       const slot = (poseHead[index] + 1) % POSE_HISTORY;
       poseHead[index] = slot;
       poseCount[index] = Math.min(POSE_HISTORY, poseCount[index] + 1);
       storePose(index, slot);
+      if (schedule) schedule.mesh(meshes[index].cacheBox, poses, (index * POSE_HISTORY + slot) * 12);
       poseEpoch[index * POSE_HISTORY + slot] = movedAt[index] = ++epoch;
     },
     setLight(index, light) {
       if (!Number.isInteger(index) || index < 0 || index >= lights.length) fail('GI light index is outside the scene');
+      if (schedule && replacement) {
+        const old = lights[index];
+        // Validate before invalidating anything. Reuse the old storage for the next setter.
+        writeLight(replacement, light);
+        if (old.point === replacement.point && old.range === replacement.range && old.intensity === replacement.intensity
+          && old.vector[0] === replacement.vector[0] && old.vector[1] === replacement.vector[1] && old.vector[2] === replacement.vector[2]
+          && old.color[0] === replacement.color[0] && old.color[1] === replacement.color[1] && old.color[2] === replacement.color[2]) return;
+        schedule.light(old.vector, old.range, old.intensity > 0);
+        schedule.light(replacement.vector, replacement.range, replacement.intensity > 0);
+        lights[index] = replacement;
+        replacement = old;
+        return;
+      }
       writeLight(lights[index], light);
       // Lighting is re-run for every cached hit, so a light change needs no epoch.
       remaining = probes;
@@ -373,7 +415,24 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
       cursor = 0;
       remaining = probes;
       update(probes);
+      if (schedule) schedule.baked();
       return grid;
+    },
+  };
+  if (!schedule) return producer;
+  return {
+    grid, raysPerProbe,
+    setLight: producer.setLight,
+    setMeshTransform: producer.setMeshTransform,
+    bake: producer.bake,
+    get pendingProbes() { return schedule.pending; },
+    isProbeValid(index: number) { return schedule.valid(index); },
+    update(maxProbes = 8) {
+      if (!Number.isInteger(maxProbes) || maxProbes < 0) fail('GI update budget must be a nonnegative integer');
+      rayCount = 0;
+      // Do not run the legacy JIT warm-up here. Every query must fit the first frame's budget too.
+      schedule.solve(maxProbes, solve);
+      return schedule.publish(rayCount);
     },
   };
 }

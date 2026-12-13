@@ -1,7 +1,7 @@
 # Diffuse global illumination
 
 > [!WARNING]
-> Diffuse GI remains experimental. The 0.7.1 candidate adds opt-in hook receivers and bounded grid sets. Matched-quality update cost remains unqualified on the release machine. `zorzajs/gi` and `irradianceGrid` may change in a later minor release. A scene without `irradianceGrid` is unaffected. [Release status](../../development/status-0.7.0.md)
+> Diffuse GI remains experimental. The 0.7.2 candidate adds opt-in spatial updates for rigid proxies. Matched-quality update cost remains unqualified on the release machine. `zorzajs/gi` and `irradianceGrid` may change in a later minor release. A scene without `irradianceGrid` is unaffected. [Release status](../../development/status-0.7.0.md)
 
 Import `createDiffuseGi` from `zorzajs/gi`. The producer runs in a browser, worker or Node without an engine or graphics device. Pass the resulting `grid` to an engine scene as `irradianceGrid`.
 
@@ -44,6 +44,36 @@ The producer keeps every probe ray's primary hit, 4 bytes per ray allocated at c
 `update(maxProbes)` without a second argument returns a new result snapshot, a convenience that allocates. A frame loop passes a record made once, as above, and `gi.update(maxProbes, out)` fills and returns it. `setMeshTransform`, `setLight` with an existing light object and `update` with a record allocate nothing per call, and neither does a ranged grid upload: with `probeCount`, `scene.updateIrradianceGrid` reads `firstProbe … firstProbe + probeCount − 1` directly from whole-grid `irradiance` and `visibility` arrays, so one descriptor serves every frame. Without `probeCount` the arrays hold exactly the replaced probes, for example `subarray` views.
 
 The producer owns its probe arrays and reuses them across updates. Scene grid updates copy complete probe records. Destroy the scene to release receiver resources and let the standalone producer become unreachable when its scene data is no longer needed.
+
+## Spatial updates
+
+Use `createDynamicDiffuseGi` to skip probes outside a change's influence. It accepts the same rigid proxy and adds one option, `stale`. The ordinary producer above keeps its existing schedule and single upload range.
+
+```ts
+import { createDynamicDiffuseGi } from 'zorzajs/gi';
+
+const gi = createDynamicDiffuseGi({ bounds, size, maxRayDistance: 24, meshes, lights, stale: 'dark' });
+const scene = await engine.createScene(content, { irradianceGrid: gi.bake() });
+const upload = { firstProbe: 0, probeCount: 0, irradiance: gi.grid.irradiance, visibility: gi.grid.visibility };
+
+function tick() {
+  if (!scene.irradianceGridCaps?.supported) return;
+  // Call gi.setMeshTransform or gi.setLight before this step when the proxy changes.
+  const step = gi.update(8);
+  for (let r = 0; r < step.rangeCount; r++) {
+    upload.firstProbe = step.starts[r];
+    upload.probeCount = step.counts[r];
+    scene.updateIrradianceGrid(upload);
+  }
+}
+```
+
+Each solved probe stores world bounds for its primary and shadow rays and separate bounds for diffuse bounce points. A moving mesh invalidates paths intersecting its old or new world box, including shadows beyond `maxRayDistance`. A changed point light tests its old and new ranges against the bounce points. Directional and unlimited lights can affect every probe with a diffuse hit. Unchanged poses and lights leave the schedule alone. These conservative boxes can invalidate the entire grid. Storage grows by about 100 bytes per probe. Each change scans the probe bounds and each update scans the upload flags.
+
+- `isProbeValid(index)` is false before a probe's first solve and while it needs a refresh. `pendingProbes` counts those probes. Updates cycle through them so new changes cannot starve the end of the field.
+- `stale: 'keep'` (default) retains the previous solve. `'dark'` immediately zeros stale irradiance in the producer. Visibility moments stay in place until the next solve. This suppresses stale light, at the cost of temporary darkening because the receiver keeps those corners in the interpolation weights.
+- `update(maxProbes)` solves at most that many probes (default eight). `count` counts solves, `rays` counts queries and `complete` means no probes remain pending. A solve budget bounds neither CPU time nor upload bytes. `changed` counts the distinct probes to upload, including blackouts. Use `update(0)` to submit blackouts without tracing. A blackout and solve in the same step require just one upload for that probe.
+- The result and both range arrays are reused. Upload all reported ranges before the next update, even when `count` is zero. For a regional grid supply its `gridId` too. A full `bake()` clears pending ranges. Upload the entire grid when replacing a live field this way.
 
 ## Rendering the grid
 

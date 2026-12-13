@@ -1,0 +1,152 @@
+import { fail } from '../core/assert.ts';
+import type { DiffuseGiGrid, DynamicDiffuseGiUpdate } from './types.ts';
+
+/**
+ * The old solve bounds the paths whose answers could change. If a primary hit changes, either the
+ * previous mesh left its old hit or a new one entered the segment to that hit (or the full miss).
+ * A shadow ray must cover the entire segment to its light even when the previous trace was blocked.
+ * Light changes only affect diffuse bounce points. Keep those bounds separate from path bounds.
+ */
+export class ProbeSchedule {
+  readonly #grid: DiffuseGiGrid;
+  readonly #dark: boolean;
+  readonly #paths: Float64Array;
+  readonly #surfaces: Float64Array;
+  readonly #dirty: Uint8Array;
+  readonly #changed: Uint8Array;
+  readonly #box = new Float64Array(6);
+  readonly #result: { -readonly [K in keyof DynamicDiffuseGiUpdate]: DynamicDiffuseGiUpdate[K] };
+  #offset = 0;
+  #cursor = 0;
+  pending: number;
+
+  constructor(grid: DiffuseGiGrid, stale: 'keep' | 'dark') {
+    if (stale !== 'keep' && stale !== 'dark') fail('GI stale probe policy must be keep or dark');
+    const probes = grid.irradiance.length / 18;
+    this.#grid = grid;
+    this.#dark = stale === 'dark';
+    this.#paths = new Float64Array(probes * 6);
+    this.#surfaces = new Float64Array(probes * 6);
+    this.#dirty = new Uint8Array(probes).fill(1);
+    this.#changed = new Uint8Array(probes);
+    this.pending = probes;
+    const capacity = Math.ceil(probes / 2);
+    this.#result = { count: 0, changed: 0, complete: false, rays: 0, rangeCount: 0,
+      starts: new Uint16Array(capacity), counts: new Uint16Array(capacity) };
+  }
+
+  valid(probe: number): boolean {
+    if (!Number.isInteger(probe) || probe < 0 || probe >= this.#dirty.length) fail('GI probe index is outside the grid');
+    return this.#dirty[probe] === 0;
+  }
+
+  begin(probe: number, ray: Float64Array): void {
+    const o = this.#offset = probe * 6;
+    for (let a = 0; a < 3; a++) {
+      this.#paths[o + a] = this.#paths[o + a + 3] = ray[a];
+      this.#surfaces[o + a] = Infinity;
+      this.#surfaces[o + a + 3] = -Infinity;
+    }
+  }
+
+  // The trace uses unboxed arrays throughout, including the shadow origins and normalized primary distances.
+  segment(ray: Float64Array, sample?: Float64Array): void {
+    const length = sample ? sample[3] * ray[6] : ray[6];
+    const b = this.#paths;
+    for (let a = 0; a < 3; a++) {
+      const o = this.#offset + a;
+      const start = ray[a], d = ray[3 + a];
+      // A directional light has an infinite shadow interval. A zero direction component stays constant.
+      const end = d === 0 ? start : start + d * length;
+      b[o] = Math.min(b[o], start, end);
+      b[o + 3] = Math.max(b[o + 3], start, end);
+    }
+  }
+
+  surface(position: Float64Array): void {
+    for (let a = 0; a < 3; a++) {
+      const o = this.#offset + a;
+      this.#surfaces[o] = Math.min(this.#surfaces[o], position[a]);
+      this.#surfaces[o + 3] = Math.max(this.#surfaces[o + 3], position[a]);
+    }
+  }
+
+  mesh(local: Float64Array, poses: Float64Array, slot: number): void {
+    // Transform the root box with the same rigid pose as the ray traversal. Include round-off in
+    // both the inverse transform and reconstruction of the endpoint, even for grazing contacts.
+    const box = this.#box;
+    for (let a = 0; a < 3; a++) {
+      let lo = poses[slot + a], hi = lo, magnitude = Math.abs(lo);
+      for (let k = 0; k < 3; k++) {
+        const r = poses[slot + 3 + 3 * a + k];
+        const p = r * local[k], q = r * local[k + 3];
+        lo += Math.min(p, q); hi += Math.max(p, q);
+        magnitude += Math.max(Math.abs(local[k]), Math.abs(local[k + 3]));
+      }
+      const pad = 1e-12 * Math.max(1, magnitude, this.#grid.maxRayDistance);
+      box[a] = lo - pad;
+      box[a + 3] = hi + pad;
+    }
+    this.#invalidate(this.#paths);
+  }
+
+  light(position: readonly number[], range: number, enabled: boolean): void {
+    if (!enabled) return;
+    for (let a = 0; a < 3; a++) {
+      this.#box[a] = position[a] - range;
+      this.#box[a + 3] = position[a] + range;
+    }
+    this.#invalidate(this.#surfaces);
+  }
+
+  #invalidate(bounds: Float64Array): void {
+    const b = this.#box;
+    for (let p = 0, o = 0; p < this.#dirty.length; p++, o += 6) {
+      if (this.#dirty[p] || bounds[o] > bounds[o + 3]) continue;
+      if (bounds[o] > b[3] || bounds[o + 3] < b[0] || bounds[o + 1] > b[4] ||
+          bounds[o + 4] < b[1] || bounds[o + 2] > b[5] || bounds[o + 5] < b[2]) continue;
+      this.#dirty[p] = 1;
+      this.pending++;
+      if (this.#dark) {
+        this.#grid.irradiance.fill(0, p * 18, p * 18 + 18);
+        this.#changed[p] = 1;
+      }
+    }
+  }
+
+  solve(budget: number, solve: (probe: number) => void): void {
+    const n = this.#dirty.length, count = Math.min(budget, this.pending);
+    for (let i = 0; i < count; i++) {
+      while (!this.#dirty[this.#cursor]) this.#cursor = (this.#cursor + 1) % n;
+      const p = this.#cursor;
+      solve(p);
+      this.#dirty[p] = 0;
+      this.#changed[p] = 1;
+      this.#cursor = (p + 1) % n;
+    }
+    this.pending -= count;
+    this.#result.count = count;
+  }
+
+  publish(rays: number): DynamicDiffuseGiUpdate {
+    const r = this.#result;
+    r.rays = rays;
+    r.complete = this.pending === 0;
+    r.changed = r.rangeCount = 0;
+    for (let p = 0; p < this.#changed.length;) {
+      if (!this.#changed[p]) { p++; continue; }
+      const start = p;
+      do { this.#changed[p++] = 0; } while (p < this.#changed.length && this.#changed[p]);
+      r.starts[r.rangeCount] = start;
+      r.counts[r.rangeCount++] = p - start;
+      r.changed += p - start;
+    }
+    return r;
+  }
+
+  baked(): void {
+    this.#cursor = this.pending = 0;
+    this.#dirty.fill(0);
+    this.#changed.fill(0);
+  }
+}

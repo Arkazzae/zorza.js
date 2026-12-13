@@ -85,3 +85,30 @@ export interface DiffuseGi {
   /** Recompute the whole grid for the latest scene and return its stable payload. */
   bake(): DiffuseGiGrid;
 }
+
+/** @experimental */
+export interface DynamicDiffuseGiOptions extends DiffuseGiOptions {
+  /** Keep the last solve while a probe is stale (default), or black out the stale irradiance until it is replaced. */
+  readonly stale?: 'keep' | 'dark';
+}
+
+/** Reused on every update. Consume the first rangeCount entries of both arrays before calling update again.
+ * @experimental */
+export interface DynamicDiffuseGiUpdate extends Omit<DiffuseGiUpdate, 'start'> {
+  /** Total probes to upload, including any blackouts. count only counts solves. */
+  readonly changed: number;
+  readonly rangeCount: number;
+  /** Sorted non-overlapping spans suitable for whole-grid uploads. */
+  readonly starts: Uint16Array;
+  readonly counts: Uint16Array;
+}
+
+/** One-bounce probe field with automatic spatial invalidation. @experimental */
+export interface DynamicDiffuseGi extends Omit<DiffuseGi, 'update' | 'setMeshTransform'> {
+  /** Replace the rigid pose and invalidate intersecting primary and shadow paths at either pose. */
+  setMeshTransform(index: number, position: ArrayLike<number>, rotation?: ArrayLike<number>): void;
+  /** False before the first solve and after a potentially relevant change, even if stale irradiance was retained. */
+  isProbeValid(index: number): boolean;
+  /** Solve at most maxProbes pending probes (default 8). Zero only publishes pending blackouts. */
+  update(maxProbes?: number): DynamicDiffuseGiUpdate;
+}
