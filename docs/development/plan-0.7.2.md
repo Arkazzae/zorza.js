@@ -1,6 +1,6 @@
 # Zorza.js 0.7.2 rendering plan
 
-[Baseline and limitations](status-0.7.1.md) · [Hardware testing](gpu-testing.md) · [Performance rules](plan-0.7.0.md#performance-gates)
+[Implementation and checks](status-0.7.2.md) · [Baseline and limitations](status-0.7.1.md) · [Hardware testing](gpu-testing.md) · [Performance rules](plan-0.7.0.md#performance-gates)
 
 The reference is [v0.7.1](https://github.com/Arkazzae/zorza.js/tree/v0.7.1). Development started from `38795c5f` on dev, which also includes three fixes to physics and the local server. All six work areas belong to this cycle. An early implementation in a fixture is useful evidence. Promotion to a public renderer default requires the separate checks below.
 
