@@ -2,6 +2,7 @@
 import { createEngine, createWaterScreen, lookAt } from '../../src/index.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
+import { timer } from '../lifecycle/gpu-timer.ts';
 import { W, H, panel, ppm } from '../weather-check/shared.ts';
 
 const backend = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -113,6 +114,44 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
       result.width = W; result.height = H;
       result.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(image), W, H), 0, 0);
       group.append(result);
+    }
+    if (tier === 'medium' && new URLSearchParams(location.search).has('profile')) {
+      // Both controls pay for depth resolution. Only the wet case enters the ray marcher.
+      const clock = timer(canvas, engine);
+      const results = [];
+      try {
+        scene.setScreenParam('waterPlane', 0, 10, 0.65, 0.0204);
+        scene.setScreenParam('environment', 0.32, 0.51, 0.74, 0.035);
+        scene.setScreenParam('extinction', 0.58, 0.16, 0.09, 0.12);
+        for (const width of [1920, 3840]) {
+          const height = width * 9 / 16;
+          engine.resize(width, height, 1);
+          for (const wet of [false, true]) {
+            scene.setScreenParam('shore', wet ? -4 : 40, -1, wet ? 4 : 48, 8);
+            const first = engine.stats.frame + 1;
+            for (let i = 0; i < 36; i++) {
+              await new Promise(requestAnimationFrame);
+              clock.begin(first + i);
+              engine.frame(scene, perspective, time += 17);
+              clock.end();
+              errors += engine.stats.gpuErrors; late += engine.stats.lateCompiles;
+            }
+            const values = clock.result.samples.filter(s => s.frame >= first + 8 && s.frame < first + 32)
+              .map(s => s.ms).sort((a, b) => a - b);
+            const pixels = readCanvas(canvas);
+            const s = engine.stats;
+            const bottom = pixels[4 * ((height - 10) * width + width / 2)];
+            results.push({ width, height, wet, samples: values.length, gpuMedianMs: values[Math.floor(values.length / 2)] ?? null,
+              targets: s.targetBytes, bottom });
+            check('profile ' + width + (wet ? ' wet' : ' dry'),
+              s.renderWidth === width && s.renderHeight === height && bottom > 0,
+              { renderWidth: s.renderWidth, renderHeight: s.renderHeight, bottom });
+          }
+          const wet = results[results.length - 1].bottom, dry = results[results.length - 2].bottom;
+          check('water visible at ' + width, Math.abs(wet - dry) > 10, { dry, wet });
+        }
+        harness.stats.profiles = results;
+      } finally { clock.close(); }
     }
     check(tier + ' backend and pipelines', engine.backend === backend && errors === 0 && late === 0, { errors, late, backend });
     scene.destroy();
