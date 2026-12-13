@@ -547,10 +547,20 @@ export class World {
     const I = B.inertia, o6 = 6 * b;
     if (dynamic) {
       if (m > 0) { cx = acc[1] / m; cy = acc[2] / m; cz = acc[3] / m; }
-      if (B.massOverride[2 * b + 1] === 1) { cx = B.comOverride[3 * b]; cy = B.comOverride[3 * b + 1]; cz = B.comOverride[3 * b + 2]; }
-      // Inertia about the centre of mass.
+      // Inertia about the true centroid: moving it from the origin subtracts m·(|c|²·1 − c·cᵀ),
+      // which only holds for the centroid itself.
       let ixx = acc[4] - m * (cy * cy + cz * cz), iyy = acc[5] - m * (cx * cx + cz * cz), izz = acc[6] - m * (cx * cx + cy * cy);
       let ixy = acc[7] + m * cx * cy, ixz = acc[8] + m * cx * cz, iyz = acc[9] + m * cy * cz;
+      if (B.massOverride[2 * b + 1] === 1) {
+        // The body turns about the overridden centre, so its inertia is about that point: the
+        // parallel axis from the centroid adds m·(|d|²·1 − d·dᵀ) and the tensor stays positive
+        // definite wherever the point is.
+        const px = B.comOverride[3 * b], py = B.comOverride[3 * b + 1], pz = B.comOverride[3 * b + 2];
+        const dx = px - cx, dy = py - cy, dz = pz - cz;
+        ixx += m * (dy * dy + dz * dz); iyy += m * (dx * dx + dz * dz); izz += m * (dx * dx + dy * dy);
+        ixy -= m * dx * dy; ixz -= m * dx * dz; iyz -= m * dy * dz;
+        cx = px; cy = py; cz = pz;
+      }
       if (!(m > 0)) {
         // No volume: unit mass, unit-sphere inertia.
         m = 1; ixx = iyy = izz = 0.4; ixy = ixz = iyz = 0;

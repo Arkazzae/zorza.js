@@ -56,7 +56,7 @@ engine.start(scene, camera, (dt) => {
 | `type` | `'dynamic'` | `'dynamic'`, `'kinematic'` (velocity-driven, pushes dynamics), or `'static'` |
 | `position`, `rotation` | origin, identity | World pose of the body origin |
 | `shape`, `shapePosition`, `shapeRotation` | none, origin, identity | Initial collider (`compound` creates one collider per child) |
-| `density`, `mass`, `centerOfMass` | `1000` kg/m³, auto, auto | `mass` overrides density and scales inertia proportionally |
+| `density`, `mass`, `centerOfMass` | `1000` kg/m³, auto, auto | `mass` overrides density and scales inertia proportionally; `centerOfMass` (body frame) is the point the body turns about, and its inertia is taken about that point (larger the further it is from the shapes' centroid) |
 | `friction`, `restitution` | `0.6`, `0` | Per-collider material (`frictionCombine`: `'geometric'`, `restitutionCombine`: `'max'`) |
 | `rollingResistance`, `spinningResistance` | `0`, `0` | Length coefficient (m) × normal force capping opposing torque |
 | `linearVelocity`, `angularVelocity` | zero | Initial velocities (m/s, rad/s) |
