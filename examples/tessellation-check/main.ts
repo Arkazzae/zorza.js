@@ -1,7 +1,7 @@
 // A white ridge seen almost edge-on. Height changes the silhouette. No material hooks or normal maps.
-import { buildMesh, plane, tessellate } from '../../src/asset/geometry.ts';
+import { buildMesh, createTessellationController, plane, tessellate } from '../../src/asset/geometry.ts';
 import { createEngine } from '../../src/engine.ts';
-import { lookAt } from '../../src/scene-contract/camera.ts';
+import { lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
 async function main(): Promise<void> {
@@ -51,6 +51,65 @@ async function main(): Promise<void> {
       if (raised[pixel + 80 * 4] !== coarse[pixel + 80 * 4]) outside++;
     }
     check('ridge profile changes locally', centre >= 24 && outside === 0 && change.pixels > 1000, { centre, outside, ...change });
+
+    // Exercise publication of a complete replacement on both real backends. Scene creation here
+    // isolates every upload and resource lifetime. Production scenes can prepare their own resource.
+    const nearReference = await draw(5, 0.8);
+    camera.height = 12;
+    const farReference = await draw(5, 0.8);
+    let builds = 0, released = 0, payload = 0, buildMs = 0, start = 0;
+    const controller = createTessellationController(ridge, {
+      levels: 5, maxTriangles: 2048, hysteresis: 0.08,
+      displacement: { width: 5, height: 1, data: Uint8Array.of(0, 0, 255, 0, 0), scale: 0.8, reference: 0 },
+      async prepare(input) {
+        const mesh = buildMesh(input);
+        buildMs = performance.now() - start;
+        payload = mesh.vertices.byteLength + mesh.indices.byteLength;
+        builds++;
+        const scene = await engine.createScene({
+          meshes: [mesh], materials: [{ name: 'chalk', unlit: true }], statics: [{ mesh: 0, position: [0, 0, 0] }],
+        });
+        scene.clearColor.fill(0);
+        return scene;
+      },
+      release(scene) { scene.destroy(); released++; },
+    });
+    let far = 0, near = 0;
+    const samples = [];
+    function top(pixels: Uint8ClampedArray, x: number) {
+      for (let y = 0; y < h; y++) if (pixels[(y * w + x) * 4] > 128) return y;
+      return h;
+    }
+    try {
+      for (const height of [3, 3.01, 6, 12, 6, 3, 12, 3]) {
+        camera.height = height;
+        updateCamera(camera, w, h);
+        payload = buildMs = 0;
+        start = performance.now();
+        const changed = await controller.update({ clipFromLocal: camera.viewProj, width: w, height: h, maxEdgePixels: 7 });
+        const submitted = performance.now();
+        engine.frame(controller.current!, camera, time += 16);
+        const frameMs = performance.now() - submitted;
+        const { triangles, gpuErrors, lateCompiles, bufferBytes } = engine.stats;
+        samples.push({ height, triangles, changed, buildMs, prepareMs: submitted - start, frameMs, payload, bufferBytes });
+        check(`adaptive step ${samples.length}`, triangles === controller.triangles && !gpuErrors && !lateCompiles,
+          { triangles, gpuErrors, lateCompiles });
+        if (height === 3.01) check('near threshold jitter reuses the resource', !changed && !payload, { builds, payload });
+        if (height !== 3 && height !== 12) continue;
+        const reference = height === 3 ? nearReference : farReference;
+        const pixels = readCanvas(canvas);
+        let maxDelta = 0;
+        for (let x = w / 2 - 16; x < w / 2 + 16; x++) {
+          maxDelta = Math.max(maxDelta, Math.abs(top(reference, x) - top(pixels, x)));
+        }
+        check(`adaptive profile ${samples.length}`, maxDelta <= 3 && top(pixels, w / 2) < h, { height, triangles, maxDelta });
+        if (height === 3) near = triangles;
+        else far = triangles;
+      }
+    } finally { controller.destroy(); }
+    harness.stats.adaptive = samples;
+    check('orbit and teleport retire every replacement', far > 2 && far < near && near <= 2048 && released === builds,
+      { near, far, builds, released });
   } finally { engine.destroy(); }
   finishChecks();
   const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };

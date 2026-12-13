@@ -92,7 +92,7 @@ Set `castShadows: true` at scene build and optionally provide `shadow` settings 
 
 ### Tessellation and height displacement
 
-`tessellate(input, options)` in `zorzajs/geometry` returns fresh `MeshInput` arrays. It runs once at preparation time on the CPU, also in a worker. The new shape participates in depth, lighting, shadows, culling and picking on both renderers. There is no per-frame camera LOD. Use [the ridge test](../../../examples/tessellation-check/main.ts) to compare silhouettes.
+`tessellate(input, options)` in `zorzajs/geometry` returns fresh `MeshInput` arrays. It runs once at preparation time on the CPU, also in a worker. The new shape participates in depth, lighting, shadows, culling and picking on both renderers. Camera-dependent updates are opt-in. Use [the ridge test](../../../examples/tessellation-check/main.ts) to compare silhouettes.
 
 ```ts
 import { plane, tessellate, buildMesh } from 'zorzajs/geometry';
@@ -108,11 +108,43 @@ const ridge = tessellate({ name: 'ridge', ...plane(3, 2) }, {
 const mesh = buildMesh(ridge);
 ```
 
-- Each round splits eligible edges at the midpoint. The two sides share the decision even across material ranges. `levels` defaults to 1 and accepts 0–8. Unrestricted subdivision multiplies the triangle count by four per round. `maxTriangles` defaults to 1,048,576. The operation fails before emitting an oversized level.
+- Each round splits eligible edges at the midpoint. The two sides share the decision even across material ranges. `levels` defaults to 1 and accepts 0–8. Unrestricted subdivision multiplies the triangle count by four per round. `maxTriangles` defaults to 1,048,576. Static builds fail before emitting an oversized level.
 - Set `maxEdgeLength` in local units to leave shorter edges alone. `region` is an optional local box `[minX, minY, minZ, maxX, maxY, maxZ]`. Edges whose bounds miss that box stay intact. The test precedes displacement. The height field still applies across the entire mesh.
 - Use one **linear** height sample per texel, top row first. Byte arrays encode 0–1, `Float32Array` supplies raw values. Bilinear sampling uses UV0 with `repeat` by default. Motion along the unit normal is `(height - reference) * scale`, with reference 0.5 by default. Split UVs keep independent coordinates. Coincident positions share the average offset unless `stitch: false` is set. Use that option for a continuous chart or coincident surfaces that should separate. Matching input normals at a stitched position share an area-weighted geometric normal across UV seams. Hard edges keep separate normals.
 - Start with matching edge endpoints in float32 and a conforming mesh. Existing T-junctions and nearly coincident seams require repair before subdivision. If a midpoint rounds to an endpoint, recenter the mesh locally or reduce `levels`. Every float height must be finite.
 - Static meshes retain UVs, lightmap UVs, colours, custom fields and draw ranges. Displacement recomputes geometric normals. The builder regenerates tangents and bounds. If supplying pinned `ranges`, enclose the displaced shape. Skinning is unsupported. For a large result pass `wideIndices: true` to `buildMesh` or use `buildMeshes` for 16-bit sections.
+
+### Camera-adaptive subdivision
+
+Pass a `projection` containing `clipFromLocal`, `width`, `height` and `maxEdgePixels` to `tessellate`. For a mesh in local space use the column-major product `camera.viewProj × localToWorld`. For a mesh already in world space use `camera.viewProj` directly. Update the camera first and give the viewport dimensions in physical pixels. Perspective and orthographic matrices both use the Zorza clip interval `0 ≤ z ≤ w`.
+
+Eligible edges are split when their projected length exceeds the pixel threshold. The test clips each edge against the depth planes before the perspective divide. It measures the undisplaced surface and still applies the local length and region filters. It does not cull off-screen edges or bound the final silhouette error. If a level would exceed `maxTriangles`, projected builds keep the previous complete level including its material ranges. Input above the budget still fails.
+
+For repeated updates, keep the source mesh and options immutable. The following controller prepares packed meshes for a world-space ridge. In a scene, the preparation callback can instead return a fresh resource that has finished uploading. Provide `release` to retire each obsolete resource. The [GPU example](../../../examples/tessellation-check/main.ts) shows this with complete scenes.
+
+```ts
+import { updateCamera } from 'zorzajs';
+import { buildMesh, createTessellationController, plane } from 'zorzajs/geometry';
+
+const source = { name: 'ridge', ...plane(3, 2) };
+const controller = createTessellationController(source, {
+  levels: 5, maxTriangles: 2048, hysteresis: 0.1,
+  displacement: {
+    width: 5, height: 1, data: Uint8Array.of(0, 0, 255, 0, 0),
+    scale: 0.8, reference: 0,
+  },
+  prepare: mesh => buildMesh(mesh),
+});
+
+updateCamera(camera, width, height);
+await controller.update({ clipFromLocal: camera.viewProj, width, height, maxEdgePixels: 7 });
+const ready = controller.current;
+// Reuse the controller for later views. At teardown call controller.destroy().
+```
+
+- Call `update` outside submission. It performs CPU subdivision synchronously when needed. The callback `prepare(mesh, signal)` may return a value or a promise. Only a successful current request replaces `current`. Superseded requests receive an abort signal. A late resource goes straight to `release`. A failed current request rejects the promise and retains the last valid resource.
+- `hysteresis` defaults to 0.1. The controller reuses the whole mesh while no previously split edge falls to 90% of the threshold and no previously unsplit edge exceeds 110%. A rebuild uses the requested threshold. The controller caches per-level decisions and undisplaced positions, so moving views still cost CPU time and memory. `triangles` reports the published geometry. Call `destroy()` to cancel work and retire it.
+- Shared edge decisions apply within a single input. Separate terrain tiles need a common boundary policy. Use static tessellation when CPU preparation or temporary memory would exceed the available budget.
 
 ## Primitives and curves (`geometry.*` / `zorzajs/geometry`)
 
