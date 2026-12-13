@@ -4,7 +4,7 @@
 // steps, and the heap retained after collecting.
 // Prints one JSON object: { scene: { windows: bytes per window, stepsPerWindow, discarded, retained } }.
 import { GCProfiler } from 'node:v8';
-import { LOCK_RX, LOCK_RY, LOCK_RZ } from '../../src/physics/store.ts';
+import { LOCK_RX, LOCK_RY, LOCK_RZ, LOCK_TX, LOCK_TY, LOCK_TZ } from '../../src/physics/store.ts';
 import { World, S, ground, table, discStack, axisAngle, rng } from './helpers.ts';
 
 declare const gc: () => void;
@@ -52,6 +52,28 @@ export function scenes(): Scene[] {
       });
     }
     out.push({ name: `floating bodies (${kind})`, world: w });
+  }
+  {
+    // Joints on locked bodies take the singular-block solves (zero rows, rank 2 and rank 1).
+    // Hinge, slider and distance joints are left out: they box doubles in calls
+    // V8 does not inline (symQ, lineMass) whether or not their bodies are locked.
+    const w = new World({ enableSleep: false });
+    const kinds = ['ball', 'fixed', 'cone'] as const;
+    for (let k = 0; k < kinds.length; k++) {
+      const x = 5 * k;
+      let prev = w.createBody({ type: 'static', shape: S.sphereShape(0.05), position: [x, 4, 0] });
+      for (let i = 0; i < 4; i++) {
+        const b = w.createBody({ shape: S.boxShape(0.5, 0.1, 0.1), position: [x + 0.5 * i + 0.25, 4 - 0.1 * i, 0], planar: 'xy', angularVelocity: [0, 0, 1] });
+        w.createJoint({ type: kinds[k], bodyA: prev, bodyB: b, anchor: [x + 0.5 * i, 4 - 0.1 * i, 0], axis: [0, 0, 1] });
+        prev = b;
+      }
+    }
+    const held = w.createBody({ type: 'static', shape: S.sphereShape(0.05), position: [-2.6, 4.5, 0.35] });
+    const spinner = w.createBody({ shape: S.boxShape(0.3, 0.2, 0.25), position: [-2, 4, 0], locks: LOCK_TX | LOCK_TY | LOCK_TZ, angularVelocity: [1, 2, 3] });
+    w.createJoint({ type: 'ball', bodyA: held, bodyB: spinner, anchor: [-2.6, 4.5, 0.35] });
+    const upright = w.createBody({ shape: S.boxShape(0.3, 0.2, 0.25), position: [-4, 4, 0], locks: LOCK_RX | LOCK_RY });
+    w.createJoint({ type: 'fixed', bodyA: held, bodyB: upright, anchor: [-3.5, 4, 0] });
+    out.push({ name: 'joints on locked bodies', world: w });
   }
   return out;
 }

@@ -107,17 +107,29 @@ export function rotateSym(out: Float64Array, oo: number, m: ArrayLike<number>, m
   out[oo + 5] = a10 * r20 + a11 * r21 + a12 * r22;
 }
 
-/** Inverse of a symmetric 3×3 (6 numbers). Singular input gives zeros. */
+/**
+ * Relative size below which a symmetric positive semi-definite block counts as
+ * singular: its determinant against the product of its diagonal (a scale-free
+ * ratio, 1 for a diagonal block and 0 for a singular one), or a pivot against
+ * the block's trace. Joint blocks in real scenes measure above 1e-2; rounding
+ * leaves a singular block near 1e-16.
+ */
+export const SINGULAR = 1e-10;
+
+/**
+ * Inverse of a symmetric 3×3 (6 numbers). Singular input gives zeros, and so
+ * does a determinant so small (subnormal) that its reciprocal overflows.
+ */
 export function invertSym(out: Float64Array, oo: number, s: ArrayLike<number>, so: number): void {
   const a = s[so], d = s[so + 1], f = s[so + 2], b = s[so + 3], c = s[so + 4], e = s[so + 5];
   // [[a b c] [b d e] [c e f]]
   const A = d * f - e * e, B = c * e - b * f, C = b * e - c * d;
   const det = a * A + b * B + c * C;
-  if (det === 0) {
+  const inv = 1 / det;
+  if (!(Math.abs(inv) < Infinity)) {
     out[oo] = 0; out[oo + 1] = 0; out[oo + 2] = 0; out[oo + 3] = 0; out[oo + 4] = 0; out[oo + 5] = 0;
     return;
   }
-  const inv = 1 / det;
   out[oo] = A * inv;
   out[oo + 1] = (a * f - c * c) * inv;
   out[oo + 2] = (a * d - b * b) * inv;
@@ -127,20 +139,90 @@ export function invertSym(out: Float64Array, oo: number, s: ArrayLike<number>, s
 }
 
 /**
- * Solves the symmetric 3×3 system S·x = (bx, by, bz) into out. Falls back to
- * zero when singular; callers use it for block constraints that are never
- * singular unless both bodies are static.
+ * Solves the symmetric positive semi-definite 3×3 system S·x = b in place:
+ * b is read from out[oo..oo+3) and x written over it (the right-hand side
+ * goes through the array because V8 boxes doubles passed to a call it does
+ * not inline). The joint blocks that use it are singular more often than "both
+ * bodies static": locks zero a body's rows of inverse mass and inertia, so a
+ * planar body gives a block with an exactly zero row, and a body that cannot
+ * translate, held at an anchor off its centre, gives one of rank 2 with no zero
+ * row. A singular block gets the minimum-norm least-squares solution: rows the
+ * bodies can satisfy are satisfied, directions they cannot move in get zero.
  */
-export function solveSym(out: Float64Array, oo: number, s: ArrayLike<number>, so: number, bx: number, by: number, bz: number): void {
+export function solveSym(out: Float64Array, oo: number, s: ArrayLike<number>, so: number): void {
+  const bx = out[oo], by = out[oo + 1], bz = out[oo + 2];
   const a = s[so], d = s[so + 1], f = s[so + 2], b = s[so + 3], c = s[so + 4], e = s[so + 5];
   const A = d * f - e * e, B = c * e - b * f, C = b * e - c * d;
   let det = a * A + b * B + c * C;
-  if (det === 0) { out[oo] = 0; out[oo + 1] = 0; out[oo + 2] = 0; return; }
-  det = 1 / det;
+  // Regular: the determinant is not negligible against the diagonal (false
+  // for NaN and for the tiny or negative determinant rounding leaves on a
+  // singular block) and its reciprocal is finite (a subnormal one is not).
+  if (det > SINGULAR * (a * d * f)) {
+    det = 1 / det;
+    if (det < Infinity) {
+      const E = a * f - c * c, F = b * c - a * e, G = a * d - b * b;
+      out[oo] = (A * bx + B * by + C * bz) * det;
+      out[oo + 1] = (B * bx + E * by + F * bz) * det;
+      out[oo + 2] = (C * bx + F * by + G * bz) * det;
+      return;
+    }
+  }
+  solveSymSingular(out, oo, s, so);
+}
+
+/**
+ * solveSym for a block that is singular or whose determinant left the
+ * floating-point range. Works on S scaled to unit trace, so that the rank
+ * tests are relative to the block's own size: a heavy pair has a legitimately
+ * tiny block.
+ */
+function solveSymSingular(out: Float64Array, oo: number, s: ArrayLike<number>, so: number): void {
+  const bx = out[oo], by = out[oo + 1], bz = out[oo + 2];
+  const tr = s[so] + s[so + 1] + s[so + 2];
+  const k = 1 / tr;
+  // A zero block (no row can move either body) or one beyond range gets no impulse.
+  if (!(tr > 0 && k > 0 && k < Infinity)) { out[oo] = 0; out[oo + 1] = 0; out[oo + 2] = 0; return; }
+  const a = s[so] * k, d = s[so + 1] * k, f = s[so + 2] * k, b = s[so + 3] * k, c = s[so + 4] * k, e = s[so + 5] * k;
+  const A = d * f - e * e, B = c * e - b * f, C = b * e - c * d;
   const E = a * f - c * c, F = b * c - a * e, G = a * d - b * b;
-  out[oo] = (A * bx + B * by + C * bz) * det;
-  out[oo + 1] = (B * bx + E * by + F * bz) * det;
-  out[oo + 2] = (C * bx + F * by + G * bz) * det;
+  const det = a * A + b * B + c * C;
+  if (det > SINGULAR * (a * d * f)) {
+    // Regular after all: only the scale was out of range.
+    const q = k / det;
+    out[oo] = (A * bx + B * by + C * bz) * q;
+    out[oo + 1] = (B * bx + E * by + F * bz) * q;
+    out[oo + 2] = (C * bx + F * by + G * bz) * q;
+    return;
+  }
+  // The principal 2×2 minors A, E, G sum to λ1λ2 + λ1λ3 + λ2λ3, here about λ1λ2.
+  if (A + E + G > SINGULAR) {
+    // Rank 2. The adjugate is (A + E + G)·n·nᵀ for the unit null vector n;
+    // its column with the largest diagonal gives n. Remove n from the
+    // right-hand side, solve the 2×2 principal block with the largest
+    // determinant (the third row then holds too), and remove n from the
+    // result: that is the pseudo-inverse. With an exactly zero row, n is that
+    // axis exactly and both removals change nothing.
+    const pick = A >= E && A >= G ? 0 : E >= G ? 1 : 2;
+    let n0 = C, n1 = F, n2 = G;
+    if (pick === 0) { n0 = A; n1 = B; n2 = C; } else if (pick === 1) { n0 = B; n1 = E; n2 = F; }
+    const l = Math.sqrt(n0 * n0 + n1 * n1 + n2 * n2);
+    n0 = n0 / l; n1 = n1 / l; n2 = n2 / l;
+    let nb = n0 * bx + n1 * by + n2 * bz;
+    const rx = bx - n0 * nb, ry = by - n1 * nb, rz = bz - n2 * nb;
+    let x0 = 0, x1 = 0, x2 = 0;
+    if (pick === 0) { x1 = (f * ry - e * rz) / A; x2 = (d * rz - e * ry) / A; }
+    else if (pick === 1) { x0 = (f * rx - c * rz) / E; x2 = (a * rz - c * rx) / E; }
+    else { x0 = (d * rx - b * ry) / G; x1 = (a * ry - b * rx) / G; }
+    nb = n0 * x0 + n1 * x1 + n2 * x2;
+    out[oo] = (x0 - n0 * nb) * k;
+    out[oo + 1] = (x1 - n1 * nb) * k;
+    out[oo + 2] = (x2 - n2 * nb) * k;
+    return;
+  }
+  // Rank 1: S scaled to unit trace is u·uᵀ with |u| = 1, its own pseudo-inverse.
+  out[oo] = (a * bx + b * by + c * bz) * k;
+  out[oo + 1] = (b * bx + d * by + e * bz) * k;
+  out[oo + 2] = (c * bx + e * by + f * bz) * k;
 }
 
 /**
