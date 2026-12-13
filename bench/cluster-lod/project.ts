@@ -1,6 +1,6 @@
 // Benchmark-only selector. One invocation owns one (instance, node) bit. Ancestor checks
 // trade repeated arithmetic for a single dispatch with deterministic output and no atomics.
-import { prepareView, type PrismHierarchy, type PrismInstance, type PrismSelection, type PrismView } from './selector.ts';
+import { prepareView, type ClusterLodHierarchy, type ClusterLodInstance, type ClusterLodSelection, type ClusterLodView } from './selector.ts';
 
 const source = `
 struct Node {
@@ -50,28 +50,28 @@ fn main(@builtin(global_invocation_id) i: vec3u) {
   bits[i.y * count + i.x] = select(0u, 1u, take);
 }`;
 
-export function traversal(tree: PrismHierarchy) {
+export function traversal(tree: ClusterLodHierarchy) {
   const size = tree.nodes.length;
   const parent = new Uint32Array(size).fill(0xffffffff);
   const order: number[] = [];
   const stack = [tree.root];
   while (stack.length) {
     const id = stack.pop()!;
-    if (!Number.isInteger(id) || id < 0 || id >= size) throw Error('Invalid Prism child');
+    if (!Number.isInteger(id) || id < 0 || id >= size) throw Error('Invalid cluster LOD child');
     order.push(id);
     const children = tree.nodes[id].children;
     for (let k = children.length - 1; k >= 0; k--) {
       const child = children[k];
-      if (parent[child] !== 0xffffffff || child === tree.root) throw Error('Invalid Prism refinement');
+      if (parent[child] !== 0xffffffff || child === tree.root) throw Error('Invalid cluster LOD refinement');
       parent[child] = id;
       stack.push(child);
     }
   }
-  if (order.length !== size) throw Error('Unreachable Prism node');
+  if (order.length !== size) throw Error('Unreachable cluster LOD node');
   return { order, parent };
 }
 
-export async function gpuSelector(device: GPUDevice, tree: PrismHierarchy, placements: readonly PrismInstance[]) {
+export async function gpuSelector(device: GPUDevice, tree: ClusterLodHierarchy, placements: readonly ClusterLodInstance[]) {
   const { order, parent } = traversal(tree);
   const n = tree.nodes.length;
   const table = new Float32Array(n * 8);
@@ -88,7 +88,7 @@ export async function gpuSelector(device: GPUDevice, tree: PrismHierarchy, place
   const bytes = 4 * n * placements.length;
   const cuts = placements.map(() => ({ nodes: new Uint32Array(n), triangles: 0, count: 0, original: false }));
   const pipeline = await device.createComputePipelineAsync({
-    label: 'Prism projected cuts', layout: 'auto', compute: { module: device.createShaderModule({ code: source }), entryPoint: 'main' },
+    label: 'Cluster LOD projected cuts', layout: 'auto', compute: { module: device.createShaderModule({ code: source }), entryPoint: 'main' },
   });
   const input = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
   const nodes = device.createBuffer({ size: table.byteLength, usage: input });
@@ -99,10 +99,10 @@ export async function gpuSelector(device: GPUDevice, tree: PrismHierarchy, place
     entries: [nodes, views, bits].map((buffer, binding) => ({ binding, resource: { buffer } })) });
   device.queue.writeBuffer(nodes, 0, table);
 
-  async function select(view: PrismView, limit: number): Promise<PrismSelection[]> {
-    if (!Number.isFinite(limit) || limit < 0) throw Error('Invalid Prism error limit');
+  async function select(view: ClusterLodView, limit: number): Promise<ClusterLodSelection[]> {
+    if (!Number.isFinite(limit) || limit < 0) throw Error('Invalid cluster LOD error limit');
     for (const [i, placement] of placements.entries()) {
-      if (!prepareView(data, view, placement)) throw Error('Invalid Prism projection');
+      if (!prepareView(data, view, placement)) throw Error('Invalid cluster LOD projection');
       const base = i * 28;
       constants.set(placement.matrix, base);
       constants.set([data[0], data[1], data[2], data[8], data[3], data[4], data[5], data[6],

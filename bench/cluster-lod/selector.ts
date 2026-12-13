@@ -1,14 +1,14 @@
-import type { PrismNode } from './types.ts';
+import type { ClusterLodNode } from './types.ts';
 
 /** The selector needs metadata only. Index payloads can be fetched after selection. */
-export interface PrismHierarchy {
-  readonly nodes: readonly Pick<PrismNode, 'bounds' | 'children' | 'error' | 'indexCount'>[];
+export interface ClusterLodHierarchy {
+  readonly nodes: readonly Pick<ClusterLodNode, 'bounds' | 'children' | 'error' | 'indexCount'>[];
   readonly root: number;
   readonly originalIndices: { readonly length: number };
   readonly fallbackReason: string | null;
 }
 
-export interface PrismView {
+export interface ClusterLodView {
   readonly position: ArrayLike<number>;
   /** View direction pointing into the scene. The selector normalizes it. */
   readonly forward: ArrayLike<number>;
@@ -24,14 +24,14 @@ export interface PrismView {
   readonly aspect?: number;
 }
 
-export interface PrismInstance {
+export interface ClusterLodInstance {
   /** Affine object-to-world matrix, column-major. Omit the instance for identity. */
   readonly matrix: ArrayLike<number>;
 }
 
-export type PrismMode = 'prism' | 'object' | 'original';
+export type ClusterLodMode = 'cluster' | 'object' | 'original';
 
-export interface PrismSelection {
+export interface ClusterLodSelection {
   /** Reused by the next select call. Only elements before count are selected. */
   readonly nodes: Uint32Array;
   readonly count: number;
@@ -40,7 +40,7 @@ export interface PrismSelection {
 }
 
 /** Whole-object LOD cuts refine all branches to the same depth, with early leaves carried forward. */
-export function prismObjectLevels(tree: PrismHierarchy): Uint32Array[] {
+export function clusterLodObjectLevels(tree: ClusterLodHierarchy): Uint32Array[] {
   const result: Uint32Array[] = [];
   if (tree.fallbackReason !== null) return result;
   const seen = new Uint8Array(tree.nodes.length);
@@ -51,13 +51,13 @@ export function prismObjectLevels(tree: PrismHierarchy): Uint32Array[] {
     let refined = false;
     for (const id of current) {
       const node = tree.nodes[id];
-      if (!node) throw new Error('Prism: invalid node index');
+      if (!node) throw new Error('Cluster LOD: invalid node index');
       if (!node.children.length) next.push(id);
       else {
         refined = true;
         for (const child of node.children) {
           if (!Number.isInteger(child) || child < 0 || child >= seen.length || seen[child]) {
-            throw new Error('Prism: refinements must form a tree');
+            throw new Error('Cluster LOD: refinements must form a tree');
           }
           seen[child] = 1;
           next.push(child);
@@ -72,7 +72,7 @@ export function prismObjectLevels(tree: PrismHierarchy): Uint32Array[] {
 
 const EYE_X = 0, EYE_Y = 1, EYE_Z = 2, DIR_X = 3, DIR_Y = 4, DIR_Z = 5, SCALE = 6, PIXELS = 7, NEAR = 8;
 
-export function prepareView(viewData: Float64Array, view: PrismView, instance?: PrismInstance): boolean {
+export function prepareView(viewData: Float64Array, view: ClusterLodView, instance?: ClusterLodInstance): boolean {
   const { position, forward, outputWidth, outputHeight } = view;
   const eyeX = position[0], eyeY = position[1], eyeZ = position[2];
   const dirX = forward[0], dirY = forward[1], dirZ = forward[2];
@@ -119,10 +119,10 @@ export function prepareView(viewData: Float64Array, view: PrismView, instance?: 
   return scale > 0 && Number.isFinite(scale);
 }
 
-export function createPrismSelector(tree: PrismHierarchy): {
-  select(view: PrismView, instance?: PrismInstance, pixelError?: number, mode?: PrismMode): PrismSelection;
+export function createClusterLodSelector(tree: ClusterLodHierarchy): {
+  select(view: ClusterLodView, instance?: ClusterLodInstance, pixelError?: number, mode?: ClusterLodMode): ClusterLodSelection;
 } {
-  const objectLevels = prismObjectLevels(tree);
+  const objectLevels = clusterLodObjectLevels(tree);
   const stack = new Uint32Array(tree.nodes.length);
   const result = { nodes: new Uint32Array(tree.nodes.length), count: 0, original: false, triangles: 0 };
   // Scratch belongs to this selector. It is overwritten for each input before traversing.
@@ -130,14 +130,14 @@ export function createPrismSelector(tree: PrismHierarchy): {
   const viewData = new Float64Array(9);
   let perspective = true;
 
-  function useOriginal(): PrismSelection {
+  function useOriginal(): ClusterLodSelection {
     result.count = 0;
     result.triangles = tree.originalIndices.length / 3;
     result.original = true;
     return result;
   }
 
-  function accepts(node: PrismHierarchy['nodes'][number], pixelError: number): boolean {
+  function accepts(node: ClusterLodHierarchy['nodes'][number], pixelError: number): boolean {
     if (!node.children.length) return true;
     const scale = viewData[SCALE], pixels = viewData[PIXELS];
     const center = node.bounds.center, radius = node.bounds.radius * scale;
@@ -164,7 +164,7 @@ export function createPrismSelector(tree: PrismHierarchy): {
     result.triangles += tree.nodes[id].indexCount / 3;
   }
 
-  function select(view: PrismView, instance?: PrismInstance, pixelError = 1, mode: PrismMode = 'prism'): PrismSelection {
+  function select(view: ClusterLodView, instance?: ClusterLodInstance, pixelError = 1, mode: ClusterLodMode = 'cluster'): ClusterLodSelection {
     if (mode === 'original' || tree.fallbackReason !== null || !Number.isFinite(pixelError) || pixelError < 0
       || !prepareView(viewData, view, instance)) return useOriginal();
     matrix = instance?.matrix;

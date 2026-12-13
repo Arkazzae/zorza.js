@@ -1,5 +1,5 @@
-import type { PrismSelection } from './selector.ts';
-import type { PrismTree } from './types.ts';
+import type { ClusterLodSelection } from './selector.ts';
+import type { ClusterLodTree } from './types.ts';
 
 type Counts = [forward: number, reverse: number];
 interface Topology {
@@ -11,7 +11,7 @@ interface Topology {
   invalid: number;
 }
 
-export interface PrismAudit {
+export interface ClusterLodAudit {
   readonly valid: boolean;
   readonly triangles: number;
   readonly missingSourceTriangles: number;
@@ -99,7 +99,7 @@ function openEdges(mesh: Topology): number {
 }
 
 /** Rebuild source and cut topology from indices and vertex attributes. No builder topology tables are used. */
-export function auditPrismCut(tree: PrismTree, cut: PrismSelection): PrismAudit {
+export function auditClusterLodCut(tree: ClusterLodTree, cut: ClusterLodSelection): ClusterLodAudit {
   const issues: string[] = [];
   const { positions, normals, uvs, originalIndices, indices } = tree;
   const vertices = positions.length / 3;

@@ -1,21 +1,21 @@
 import { boundsOf, inspectMesh, type Triangle } from './geometry.ts';
 import { simplify } from './simplify.ts';
-import type { PrismMesh, PrismNode, PrismOptions, PrismTree } from './types.ts';
+import type { ClusterLodMesh, ClusterLodNode, ClusterLodOptions, ClusterLodTree } from './types.ts';
 
 /** Builds a deterministic fixed-border hierarchy offline. No vertex attributes are generated or modified. */
-export function buildPrism(mesh: PrismMesh, options: PrismOptions = {}): PrismTree {
+export function buildClusterLod(mesh: ClusterLodMesh, options: ClusterLodOptions = {}): ClusterLodTree {
   const leafTriangles = options.leafTriangles ?? 128, targetRatio = options.targetRatio ?? 0.5;
-  if (!Number.isSafeInteger(leafTriangles) || leafTriangles < 1) throw new RangeError('Prism leafTriangles must be a positive integer');
-  if (!(Number.isFinite(targetRatio) && targetRatio > 0 && targetRatio <= 1)) throw new RangeError('Prism targetRatio must be in (0, 1]');
+  if (!Number.isSafeInteger(leafTriangles) || leafTriangles < 1) throw new RangeError('Cluster LOD leafTriangles must be a positive integer');
+  if (!(Number.isFinite(targetRatio) && targetRatio > 0 && targetRatio <= 1)) throw new RangeError('Cluster LOD targetRatio must be in (0, 1]');
   const maxError = options.maxError ?? Infinity;
-  if (options.maxError !== undefined && !(Number.isFinite(maxError) && maxError >= 0)) throw new RangeError('Prism maxError must be finite and nonnegative');
+  if (options.maxError !== undefined && !(Number.isFinite(maxError) && maxError >= 0)) throw new RangeError('Cluster LOD maxError must be finite and nonnegative');
   const { triangles, seams, fallbackReason } = inspectMesh(mesh);
   const all = Array.from({ length: triangles.length }, (_, id) => id);
   const original = {
     positions: mesh.positions, normals: mesh.normals, uvs: mesh.uvs, material: mesh.material, originalIndices: mesh.indices,
   };
   if (fallbackReason !== null) {
-    const root: PrismNode = {
+    const root: ClusterLodNode = {
       bounds: boundsOf(mesh.positions, triangles), children: [], error: 0,
       indexOffset: 0, indexCount: mesh.indices.length, sourceTriangles: Uint32Array.from(all),
     };
@@ -46,7 +46,7 @@ export function buildPrism(mesh: PrismMesh, options: PrismOptions = {}): PrismTr
     return [order.slice(0, half), order.slice(half)];
   }
 
-  const nodes: PrismNode[] = [], cuts: Uint32Array[] = [];
+  const nodes: ClusterLodNode[] = [], cuts: Uint32Array[] = [];
   let length = 0;
   function build(ids: number[]): number {
     const source: Triangle[] = ids.map(id => triangles[id]);

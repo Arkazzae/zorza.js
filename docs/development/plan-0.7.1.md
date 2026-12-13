@@ -14,7 +14,7 @@ The scope of a release decision depends on the risk of the change.
 | --- | --- | --- |
 | P0 | Reproducible tests, fixes to shader compilation and bounds, regression coverage for views and time, corrected capability docs | Fix the failing case on both backends and keep existing content working. |
 | P1 | Working, opt-in implementations of material, lighting, water, volume, quality and pacing improvements | Review each new public option separately. Ship compatible additions that pass their checks. Keep a working example and record the precise blocker for anything still experimental. |
-| P2 | Measured comparisons for Prism, per-view temporal resolve, reflection and atmosphere alternatives | Publish the experiment and the decision. Promote an implementation only when it passes its correctness, image, cost and compatibility checks. |
+| P2 | Measured comparisons for cluster LOD, per-view temporal resolve, reflection and atmosphere alternatives | Publish the experiment and the decision. Promote an implementation only when it passes its correctness, image, cost and compatibility checks. |
 
 Keep the 0.7.0 defaults, public signatures, existing pack readers and the meaning of current counters. A new required field, an incompatible binary format or a change to default shading needs an explicit versioning decision. Record those decisions for 0.8.0 before cutting 0.7.1. This review leaves the release version and tag to the release workflow.
 
@@ -32,7 +32,7 @@ Use the 88-second Eclipse flight at revision `5dde4db` for integration. The live
 | 44.6, 47.8, 53.35 and 58.95 s | Lightning in cloud, rain near the camera, long flight through a front | Dense and sparse fog with a moving narrow light, an occluder and a control without flashes |
 | [67.5 s](https://zorza-eclipse.vercel.app/?t=67.5&hud=1&lightning=0), 84 s and loop | Cloud deck, empty GI region, final mark and restart | Sun behind a moving silhouette, a display overlay, seek and loop |
 
-In Eclipse, **G** controls diffuse GI, **R** parallax, **P** Prism, **Q** quality, **U** submission pacing and **H** the profiler. Freeze identical camera, clock, exposure, grain seed and resolution before comparing images. Record moving sequences too. A still misses flicker, ghosting and popping. Keep the flash-free path available in reviews.
+In Eclipse, **G** controls diffuse GI, **R** parallax, **P** cluster LOD, **Q** quality, **U** submission pacing and **H** the profiler. Freeze identical camera, clock, exposure, grain seed and resolution before comparing images. Record moving sequences too. A still misses flicker, ghosting and popping. Keep the flash-free path available in reviews.
 
 ## 2. Make portable materials compose
 
@@ -99,13 +99,13 @@ Keep the waterfall profile, foam breakup, moss placement, rain patterns, lightni
 - [x] Replace the camera-specific plane calculation in `horizon.ts` with a tested projection example. Check the centre and corners throughout the approach, including a non-fullscreen viewport. Keep the eclipse rim and transition shader in the demo.
 - [x] Prototype composition of screen effects inside the existing output draw. `lens.ts` combines drops, flare, portal distortion, lightning and an end title in one source block. Specify ordering, name collisions, parameter packing and a debug view for each contribution. Evaluate an optional read-only depth tap for occlusion, including reverse-Z, transparent canvas, MSAA and render scale. Measure the extra resolve and bandwidth if needed.
 - [x] Separate output size from immutable [quality tiers](../guides/post-processing-and-quality.md#quality-tiers). Eclipse's 4K mode uses Ultra at 3,840 × 1,608. Test a resize-only change first. For tier changes, compare a staged resource rebuild with the current `main.ts` canvas clone and second engine. Reuse decoded assets where safe. Report preparation progress, peak simultaneous memory and time to the first correctly shaded frame.
-- [x] Switch Ultra → High → Performance → 4K → Ultra during playback and on pause. Preserve time, sound, volume, GI, parallax, Prism, overlays, focus and camera. Cancel or fail a preparation midway. The previous renderer must remain usable. Repeat until resource counters settle and verify that the old device and listeners are released.
+- [x] Switch Ultra → High → Performance → 4K → Ultra during playback and on pause. Preserve time, sound, volume, GI, parallax, cluster LOD, overlays, focus and camera. Cancel or fail a preparation midway. The previous renderer must remain usable. Repeat until resource counters settle and verify that the old device and listeners are released.
 
 ### P2 · Measure per-view temporal resolve
 
 The [WebGPU](../../src/render/views-webgpu.ts) and [GL](../../src/render/gl/views-gl.ts) view slots count history frames. That counter alone does not provide a temporal resolve. Compare the current full-resolution portal with independent history, jitter and motion per view. Test a stationary destination, fast foreground motion, disocclusion and the first frame after a cut. Report ghosting, VRAM and GPU time at 1,920 × 804 and 3,840 × 1,608. Keep the current single-view TAA path intact.
 
-## 6. Terrain, assets and Prism
+## 6. Terrain, assets and cluster LOD
 
 ### P1 · Tessellation and displacement
 
@@ -118,9 +118,9 @@ The [WebGPU](../../src/render/views-webgpu.ts) and [GL](../../src/render/gl/view
 - [x] Compare the existing pack and [streaming](../reference/api/streaming.md) paths with the demo's raw meshes, elevation samples and separate textures. Validate truncation, index range, unsupported attributes, tangent splits and index widening. Give derived geometry, GI and hierarchy data a source fingerprint so a stale bake with identical vertex counts is detected.
 - [x] Record download, decode, upload, first useful frame and peak resident bytes by asset class. Exercise cancellation, retry, a missing optional hierarchy and loading a second quality tier. Avoid loading WebGPU-only bark maps on a backend that cannot use them.
 
-### P2 · Prove whether Prism saves frame time
+### P2 · Prove whether cluster LOD saves frame time
 
-The [0.7.0 Prism plan](plan-0.7.0-cluster-lod.md) shipped as a design. Eclipse embeds an experimental selector from `d1476870`. It builds a separate mesh per node, copies packed vertex records, spawns handles and toggles visibility on the CPU in `prism.ts`. All levels remain resident.
+The [0.7.0 cluster LOD plan](plan-0.7.0-cluster-lod.md) shipped as a design. Eclipse embeds an experimental selector from `d1476870`. It builds a separate mesh per node, copies packed vertex records, spawns handles and toggles visibility on the CPU in its own selector module. All levels remain resident.
 
 | Recorded control at 38.2 s | Full terrain | Eclipse pilot |
 | --- | ---: | ---: |
@@ -131,9 +131,9 @@ The [0.7.0 Prism plan](plan-0.7.0-cluster-lod.md) shipped as a design. Eclipse e
 
 At 60 Hz across 35.6–41.3 s the **terrain-only** triangle reduction averaged 11.55%. The pilot uses 127 nodes, a 3,072-triangle leaf limit, 3.8 scene units of build error and a 12 px tolerance at 1,920 × 804 scaled with width. The 52 extra draws explain why the next test needs a frame-time comparison. These counters establish no FPS gain. Compare each backend against its own controls.
 
-1. [ ] **Open for Prism promotion.** The [ridge and second scene](../../bench/prism/README.md) compare four implementations. The [two-path flight](status-0.7.1.md#prism-in-the-original-flight) identified the main pass as the largest measured WebGPU pass. Confirm the bottleneck in isolation. Replay original geometry, ordinary object LOD, the current selector and shared vertex storage with compact selected index ranges. Hold material, camera, output size and measured silhouette error constant. Include a second scene with several opaque textured meshes.
+1. [ ] **Open for cluster LOD promotion.** The [ridge and second scene](../../bench/cluster-lod/README.md) compare four implementations. The [two-path flight](status-0.7.1.md#cluster-lod-in-the-original-flight) identified the main pass as the largest measured WebGPU pass. Confirm the bottleneck in isolation. Replay original geometry, ordinary object LOD, the current selector and shared vertex storage with compact selected index ranges. Hold material, camera, output size and measured silhouette error constant. Include a second scene with several opaque textured meshes.
 2. [x] Audit every distinct cut for exact coverage, borders, normals, tangents, UV seams, material membership and conservative bounds. Test mixed levels, the near plane, an FOV change, a threshold crossing in motion, shadows, two cameras and corrupt or missing archives. Fall back to the original draw on an unsupported cut.
-3. [ ] **Open for Prism promotion.** The control held a different silhouette error. Measure selection, submission, CPU and GPU frame time, draw count, upload, resident bytes and load cost. Keep the original and a full-cut shortcut. Follow the [Prism promotion criteria](plan-0.7.0-cluster-lod.md#proposed-experiment-after-070), including a matched-error win against conventional LOD on the M5. Record a missing run as open. Require separate evidence before pursuing GPU selection, occlusion, paging or a new pack section.
+3. [ ] **Open for cluster LOD promotion.** The control held a different silhouette error. Measure selection, submission, CPU and GPU frame time, draw count, upload, resident bytes and load cost. Keep the original and a full-cut shortcut. Follow the [cluster LOD promotion criteria](plan-0.7.0-cluster-lod.md#proposed-experiment-after-070), including a matched-error win against conventional LOD on the M5. Record a missing run as open. Require separate evidence before pursuing GPU selection, occlusion, paging or a new pack section.
 
 ## 7. Pacing, profiling and deterministic playback
 
@@ -149,7 +149,7 @@ At 60 Hz across 35.6–41.3 s the **terrain-only** triangle reduction averaged 1
 | 2 | Stage compilation, bounds, view transitions, independent water and fog reproductions | Failing tests fixed on both backends, unchanged control renders |
 | 3 | Active-view material data and parallax, first GI receiver, frame completion and stats | One shared shader, identity-hook comparisons, timings with samples tied to frames |
 | 4 | Grid blending, glass and volume candidates, quality changes, asset preparation | Image sequences, memory and load measurements, teardown and fallback tests |
-| 5 | Prism, reflections and per-view resolve comparisons, then the full flight | Per-candidate ship, experimental or defer decision with evidence and the remaining demo workaround |
+| 5 | Cluster LOD, reflections and per-view resolve comparisons, then the full flight | Per-candidate ship, experimental or defer decision with evidence and the remaining demo workaround |
 
 Suggested division of work. The renderer maintainer checks shader and resource costs, the test maintainer replays the public fixture and the Eclipse maintainer removes the corresponding workaround on a comparison branch. The release maintainer records the result against the candidate revision.
 
@@ -177,4 +177,4 @@ node tools/check-package.ts
 - [x] Compare against 0.7.0 with each addition disabled. See the [installed controls and allocation samples](status-0.7.1.md#installed-versions-with-the-additions-disabled). Check image, pass count, pipelines, render-target bytes, steady-state allocations and package startup limits. Run the existing visual comparisons and review changed marks. Verify both 2D and 3D consumers of the installed package.
 - **No performance claim in this candidate.** For any future performance claim use [paired measurements](plan-0.7.0.md#performance-gates) at matched image quality. Record the machine, driver, browser, resolution, warm-up, reference and A/A margin. A speed claim needs nine clean pairs, at least eight wins and a median beyond that margin. Publish ties, losses and missing data separately. The [limited 0.7.0 review](release-notes-0.7.0.md#performance-qualification) does not qualify this release.
 - [x] Replay Eclipse with the installed candidate. Compare the reference and candidate with each workaround removed individually, then together. Archive the seven feature cues, GI and parallax toggles, shot timings, full motion and audio checks. Keep private assets and recordings out of public test dependencies.
-- [x] Update API pages, the example, release notes and migration notes. For every open item record the affected backend, current fallback, evidence still needed and next version decision. Describe GI, volume and Prism status independently.
+- [x] Update API pages, the example, release notes and migration notes. For every open item record the affected backend, current fallback, evidence still needed and next version decision. Describe GI, volume and cluster LOD status independently.

@@ -1,20 +1,20 @@
-# Prism selection and detail paging in 0.7.2
+# Cluster LOD selection and detail paging in 0.7.2
 
-The [ridge benchmark](../../bench/prism/README.md) has an opt-in `mode=paged` path. It reads a 13,060-byte metadata directory and independently addressed index pages. It keeps the original packed geometry resident, including the source indices. The extra pages can reduce submitted triangles. They do not reduce the initial cost of the base mesh.
+The [ridge benchmark](../../bench/cluster-lod/README.md) has an opt-in `mode=paged` path. It reads a 13,060-byte metadata directory and independently addressed index pages. It keeps the original packed geometry resident, including the source indices. The extra pages can reduce submitted triangles. They do not reduce the initial cost of the base mesh.
 
 ### Reproduce
 
 Run from the repository root with hardware Chrome.
 
 ```sh
-node tools/build.ts --out .shots/prism-072-dist
-node bench/prism/prepare.ts .shots/prism-072-dist
-node_modules/.bin/tsc -p bench/prism
-node --test test/prism/*.test.ts test/bench/prism-ridge.test.ts
-node tools/shot.ts --root .shots/prism-072-dist --page bench/prism/index.html \
+node tools/build.ts --out .shots/cluster-lod-072-dist
+node bench/cluster-lod/prepare.ts .shots/cluster-lod-072-dist
+node_modules/.bin/tsc -p bench/cluster-lod
+node --test test/cluster-lod/*.test.ts test/bench/cluster-lod-ridge.test.ts
+node tools/shot.ts --root .shots/cluster-lod-072-dist --page bench/cluster-lod/index.html \
   --size 1280x720 --frames 3 --timeout 120 \
   --url-params 'backend=webgpu&mode=paged&verify=1&serial=1' \
-  --out .shots/prism-072.png > .shots/prism-072.json
+  --out .shots/cluster-lod-072.png > .shots/cluster-lod-072.json
 ```
 
 - WebGPU dispatches one invocation per placement and hierarchy node. It tests the projected error of the node and its ancestors. Each invocation writes one flag. The CPU reads the flags in traversal order and submits one index span per placement. The mapping waits for the GPU each frame. WebGL 2 uses the CPU selector, as does WebGPU with `select=cpu`.

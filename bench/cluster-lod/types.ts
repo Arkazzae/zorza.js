@@ -1,5 +1,5 @@
 /** A single indexed opaque primitive. Vertex positions and normals have three lanes, UVs have two. */
-export interface PrismMesh {
+export interface ClusterLodMesh {
   readonly positions: Float32Array;
   readonly normals: Float32Array;
   readonly uvs: Float32Array;
@@ -7,7 +7,7 @@ export interface PrismMesh {
   readonly material: number;
 }
 
-export interface PrismOptions {
+export interface ClusterLodOptions {
   /** Maximum source triangles per leaf. Default 128. */
   readonly leafTriangles?: number;
   /** Requested fraction of the combined child cuts per interior node, in (0, 1]. Default 0.5. */
@@ -17,16 +17,16 @@ export interface PrismOptions {
 }
 
 /** Object-space sphere enclosing the node's source triangles and every vertex used by its cut. */
-export interface PrismBounds {
+export interface ClusterLodBounds {
   readonly center: readonly [number, number, number];
   readonly radius: number;
 }
 
-export interface PrismNode {
-  readonly bounds: PrismBounds;
+export interface ClusterLodNode {
+  readonly bounds: ClusterLodBounds;
   /** Conservative surface displacement bound in object units, at least as large as every child's error. */
   readonly error: number;
-  /** Indices into PrismTree.nodes. Empty at full-detail leaves. Refinement replaces the parent with all children. */
+  /** Indices into ClusterLodTree.nodes. Empty at full-detail leaves. Refinement replaces the parent with all children. */
   readonly children: readonly number[];
   /** Start and length in index elements, not bytes or triangles. */
   readonly indexOffset: number;
@@ -35,8 +35,8 @@ export interface PrismNode {
   readonly sourceTriangles: Uint32Array;
 }
 
-export interface PrismTree {
-  readonly nodes: readonly PrismNode[];
+export interface ClusterLodTree {
+  readonly nodes: readonly ClusterLodNode[];
   readonly root: number;
   readonly positions: Float32Array;
   readonly normals: Float32Array;

@@ -1,12 +1,12 @@
 // Compare identical cuts, preserving the original packed tangent, normal, UV and position bytes.
 // Only the shared mode touches internal geometry rows. No part of this experiment ships in the engine.
 import type { MeshDesc, Scene } from '../../src/engine.ts';
-import { provePrismFullCut } from './full-cut.ts';
-import { createPrismSelector, prismObjectLevels, type PrismSelection, type PrismView } from './selector.ts';
+import { proveClusterLodFullCut } from './full-cut.ts';
+import { createClusterLodSelector, clusterLodObjectLevels, type ClusterLodSelection, type ClusterLodView } from './selector.ts';
 import { instances } from './track.ts';
-import type { PrismTree } from './types.ts';
+import type { ClusterLodTree } from './types.ts';
 
-export type Mode = 'original' | 'object' | 'prism' | 'shared';
+export type Mode = 'original' | 'object' | 'cluster' | 'shared';
 
 function mesh(source: MeshDesc, name: string, vertices: Uint8Array, indices: Uint32Array): MeshDesc {
   const count = vertices.length / 24;
@@ -30,7 +30,7 @@ export function copyCut(source: MeshDesc, name: string, indices: Uint32Array) {
   return mesh(source, name, vertices, remapped);
 }
 
-function gather(tree: PrismTree, nodes: Uint32Array) {
+function gather(tree: ClusterLodTree, nodes: Uint32Array) {
   const indices = new Uint32Array(nodes.reduce((n, id) => n + tree.nodes[id].indexCount, 0));
   let cursor = 0;
   for (const id of nodes) {
@@ -42,13 +42,13 @@ function gather(tree: PrismTree, nodes: Uint32Array) {
 }
 
 // Group adjacent selected nodes in breadth-first order. No allocation or index upload per cut.
-export function sharedRanges(tree: PrismTree) {
+export function sharedRanges(tree: ClusterLodTree) {
   const order = [tree.root];
   for (const id of order) order.push(...tree.nodes[id].children);
   const selected = new Uint8Array(order.length);
   const start = new Uint32Array(order.length), count = new Uint32Array(order.length);
   const indices = gather(tree, Uint32Array.from(order));
-  function choose(cut: PrismSelection) {
+  function choose(cut: ClusterLodSelection) {
     selected.fill(0);
     for (let i = 0; i < cut.count; i++) selected[cut.nodes[i]] = 1;
     let offset = 0, ranges = 0, sum = 0;
@@ -66,12 +66,12 @@ export function sharedRanges(tree: PrismTree) {
   return { indices, start, count, choose };
 }
 
-export function prepareRanges(source: MeshDesc, tree: PrismTree | null, mode: Mode, multi: boolean) {
+export function prepareRanges(source: MeshDesc, tree: ClusterLodTree | null, mode: Mode, multi: boolean) {
   const placements = instances(multi);
   const meshes = [source];
-  const full = tree && provePrismFullCut(tree);
-  const selector = tree && full && mode !== 'original' && source.indexFormat === 'uint16' ? createPrismSelector(tree) : null;
-  const levels = tree && selector ? prismObjectLevels(tree) : [];
+  const full = tree && proveClusterLodFullCut(tree);
+  const selector = tree && full && mode !== 'original' && source.indexFormat === 'uint16' ? createClusterLodSelector(tree) : null;
+  const levels = tree && selector ? clusterLodObjectLevels(tree) : [];
   const shared = tree && selector && mode === 'shared' ? sharedRanges(tree) : null;
   const leaves = levels.at(-1)?.length ?? 0;
   if (tree && selector) {
@@ -109,12 +109,12 @@ export function prepareRanges(source: MeshDesc, tree: PrismTree | null, mode: Mo
       }
     }
     const stats = { triangles: 0, ranges: 0, nodes: 0, shortcuts: 0 };
-    return function select(view: PrismView) {
+    return function select(view: ClusterLodView) {
       stats.triangles = stats.nodes = stats.ranges = stats.shortcuts = 0;
       for (const row of rows) {
         const { target, visible, handles } = row;
         target.fill(0);
-        const cut = selector?.select(view, row.instance, pixels, mode === 'object' ? 'object' : 'prism');
+        const cut = selector?.select(view, row.instance, pixels, mode === 'object' ? 'object' : 'cluster');
         if (cut && !cut.original && full && !full(cut)) {
           if (shared && arena) {
             const n = shared.choose(cut);

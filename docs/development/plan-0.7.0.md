@@ -238,7 +238,7 @@ All three examples use the public package. Their art, rules and controls live in
 
 | Area | Deliverable in this release | First decision or evidence |
 | --- | --- | --- |
-| [Zorza Prism](plan-0.7.0-cluster-lod.md) | Design and source review | A later implementation must beat conventional whole-object LOD at matched visual error along the same camera track. |
+| [Cluster LOD](plan-0.7.0-cluster-lod.md) | Design and source review | A later implementation must beat conventional whole-object LOD at matched visual error along the same camera track. |
 | [Diffuse GI](plan-0.7.0-gi.md) | Opt-in candidate implementation and independent acceptance fixture | Verify actual colour transfer, partition leakage and response to change; qualify CPU update cost and GPU receiver cost. |
 | [Gas, liquid dynamics and rendering](plan-0.7.0-fluids.md) | Design and comparison with RFC 21 | A transported density reference, a fixed-step tank and a separate recorded-particle surface test distinguish three different costs. |
 | [Geospatial scenes](plan-0.7.0-geospatial.md) | Coordinate, tile-streaming and atmosphere plan | Prove local precision and tile continuity before adding planetary effects. |
@@ -251,9 +251,9 @@ The 0.7.0 candidate includes an opt-in bounded irradiance grid, a producer of in
 
 The installed package at `51379fd2` passed all 13 room checks on each M5 backend. On h3 the 128-ray candidate missed the matched-quality tolerance. With 512 rays per probe on both engines, the corrected observation windows and optimized traversal at `a9173e97` produced a clean matched-quality diagnostic pair. Zorza and pinned DDGI both measured 16.8 ms at frame p99. Over 300 frames Zorza used 1,230 ms of CPU and GPU service measured through queue completion, against 1,074 ms for DDGI. The GI release decision still requires counterbalanced measurements and validated controls on the M5. [Installed room and matched results](../../bench/gi/README.md) · [Package and receiver checks](../../bench/results/070-gi-receiver.md)
 
-## Zorza Prism
+## Cluster LOD
 
-The 0.7.0 design review for Zorza Prism records the proposed cluster LOD architecture and comparison criteria. Implementation and performance qualification belong to a later scope decision. [Prism design](plan-0.7.0-cluster-lod.md)
+The 0.7.0 design review for cluster LOD records the proposed cluster LOD architecture and comparison criteria. Implementation and performance qualification belong to a later scope decision. [Cluster LOD design](plan-0.7.0-cluster-lod.md)
 
 ## Sandbox pilot
 

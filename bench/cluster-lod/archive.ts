@@ -1,18 +1,18 @@
 // Private to the pilot. Little-endian PRSM v1, with no external assets, loading policy or engine format changes.
-import type { PrismNode, PrismTree } from './types.ts';
+import type { ClusterLodNode, ClusterLodTree } from './types.ts';
 import { triangleNormal } from './geometry.ts';
 
-export const PRISM_MAGIC = 0x4d535250; // "PRSM"
-export const PRISM_VERSION = 1;
-export const PRISM_HEADER_BYTES = 44;
-export const PRISM_NODE_BYTES = 56;
+export const CLUSTER_LOD_MAGIC = 0x4d535250; // "PRSM"
+export const CLUSTER_LOD_VERSION = 1;
+export const CLUSTER_LOD_HEADER_BYTES = 44;
+export const CLUSTER_LOD_NODE_BYTES = 56;
 
 function invalid(reason: string): never {
-  throw new Error(`Prism archive: ${reason}`);
+  throw new Error(`Cluster LOD archive: ${reason}`);
 }
 
 /** Checks the shared geometry, partition metadata, hierarchy and exact whole-mesh fallback. */
-export function checkArchiveTree(tree: PrismTree): void {
+export function checkArchiveTree(tree: ClusterLodTree): void {
   const size = tree.positions.length / 3;
   const nodes = tree.nodes, originals = tree.originalIndices.length / 3;
   const index = (i: number, limit: number): boolean => Number.isInteger(i) && i >= 0 && i < limit;
@@ -112,18 +112,18 @@ export function checkArchiveTree(tree: PrismTree): void {
 }
 
 /** Decodes a complete pilot hierarchy. It owns new typed arrays and needs only browser-standard APIs. */
-export function decodePrismArchive(bytes: Uint8Array): PrismTree {
-  if (!(bytes instanceof Uint8Array) || bytes.byteLength < PRISM_HEADER_BYTES) invalid('truncated or invalid header');
+export function decodeClusterLodArchive(bytes: Uint8Array): ClusterLodTree {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < CLUSTER_LOD_HEADER_BYTES) invalid('truncated or invalid header');
   const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (data.getUint32(0, true) !== PRISM_MAGIC) invalid('wrong magic');
-  if (data.getUint32(4, true) !== PRISM_VERSION) invalid('unsupported version');
+  if (data.getUint32(0, true) !== CLUSTER_LOD_MAGIC) invalid('wrong magic');
+  if (data.getUint32(4, true) !== CLUSTER_LOD_VERSION) invalid('unsupported version');
   if (data.getUint32(8, true) !== bytes.byteLength) invalid('byte length does not match header');
   const vertices = data.getUint32(12, true), originals = data.getUint32(16, true), cuts = data.getUint32(20, true);
   const nodeCount = data.getUint32(24, true), root = data.getUint32(28, true), material = data.getFloat64(32, true);
   const reasonBytes = data.getUint32(40, true);
   const payloadEnd = bytes.length - reasonBytes;
-  if (PRISM_HEADER_BYTES + (8 * vertices + originals + cuts) * 4 + nodeCount * PRISM_NODE_BYTES > payloadEnd) invalid('declared geometry or node table exceeds file');
-  let at = PRISM_HEADER_BYTES;
+  if (CLUSTER_LOD_HEADER_BYTES + (8 * vertices + originals + cuts) * 4 + nodeCount * CLUSTER_LOD_NODE_BYTES > payloadEnd) invalid('declared geometry or node table exceeds file');
+  let at = CLUSTER_LOD_HEADER_BYTES;
   function floats(count: number): Float32Array {
     const result = new Float32Array(count);
     for (let i = 0; i < count; i++, at += 4) result[i] = data.getFloat32(at, true);
@@ -136,14 +136,14 @@ export function decodePrismArchive(bytes: Uint8Array): PrismTree {
   }
   const positions = floats(vertices * 3), normals = floats(vertices * 3), uvs = floats(vertices * 2);
   const originalIndices = words(originals), indices = words(cuts);
-  const nodes: PrismNode[] = [];
+  const nodes: ClusterLodNode[] = [];
   for (let j = 0; j < nodeCount; j++) {
-    if (at + PRISM_NODE_BYTES > payloadEnd) invalid('truncated node');
+    if (at + CLUSTER_LOD_NODE_BYTES > payloadEnd) invalid('truncated node');
     const center = [data.getFloat64(at, true), data.getFloat64(at + 8, true), data.getFloat64(at + 16, true)] as const;
     const radius = data.getFloat64(at + 24, true), error = data.getFloat64(at + 32, true);
     const indexOffset = data.getUint32(at + 40, true), indexCount = data.getUint32(at + 44, true);
     const childCount = data.getUint32(at + 48, true), sourceCount = data.getUint32(at + 52, true);
-    at += PRISM_NODE_BYTES;
+    at += CLUSTER_LOD_NODE_BYTES;
     if (at + (childCount + sourceCount) * 4 > payloadEnd) invalid('truncated node memberships');
     const children = Array.from(words(childCount)), sourceTriangles = words(sourceCount);
     nodes.push({ bounds: { center, radius }, error, children, indexOffset, indexCount, sourceTriangles });

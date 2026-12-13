@@ -6,8 +6,8 @@ import { albedo, elevation, ridge, side, textureSize } from '../../examples/terr
 import { buildPack } from '../../tools/pack/build.ts';
 import { rewriteSpecifiers, stripFile } from '../../tools/build.ts';
 import { makePages } from './pages.ts';
-import { buildPrism } from './builder.ts';
-import { encodePrismArchive } from './offline.ts';
+import { buildClusterLod } from './builder.ts';
+import { encodeClusterLodArchive } from './offline.ts';
 import { digest, fingerprint, type FileInfo } from './inputs.ts';
 
 export function packRidge(src: ReturnType<typeof ridge>) {
@@ -79,7 +79,7 @@ export function packedRidge(src: ReturnType<typeof ridge>, packed: MeshDesc) {
 export const options = { leafTriangles: 768, maxError: 0.31 };
 
 async function prepare(root: string) {
-  const out = join(root, 'bench/prism');
+  const out = join(root, 'bench/cluster-lod');
   await mkdir(out, { recursive: true });
   const files: Record<string, FileInfo> = {};
   async function save(name: string, bytes: Uint8Array) {
@@ -91,12 +91,12 @@ async function prepare(root: string) {
   const content = await (await openPack(pack)).content();
   if (content.meshes.length !== 1) throw Error('Cannot reuse a single primitive after a mesh split');
   const packed = packedRidge(src, content.meshes[0]), source = await fingerprint(content.meshes[0]);
-  const tree = buildPrism(packed, options);
+  const tree = buildClusterLod(packed, options);
   if (tree.fallbackReason) throw Error(tree.fallbackReason);
   await save('ridge.i16', samples);
   await save('ridge.bin', pack);
   await save('ridge.rgba', albedo());
-  await save('ridge.prism', encodePrismArchive(packed, tree));
+  await save('ridge.clusterlod', encodeClusterLodArchive(packed, tree));
   const directory = await makePages(tree, source, async (id, bytes) => { await writeFile(join(out, 'detail-' + id + '.bin'), bytes); });
   await save('pages.json', new TextEncoder().encode(JSON.stringify(directory)));
   const heights = new Int16Array(samples.buffer);

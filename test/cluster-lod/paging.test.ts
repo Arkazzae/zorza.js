@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkDirectory, makePages, pageCache, readPage } from '../../bench/prism/pages.ts';
-import { createPrismSelector } from '../../bench/prism/selector.ts';
-import type { PrismTree } from '../../bench/prism/types.ts';
+import { checkDirectory, makePages, pageCache, readPage } from '../../bench/cluster-lod/pages.ts';
+import { createClusterLodSelector } from '../../bench/cluster-lod/selector.ts';
+import type { ClusterLodTree } from '../../bench/cluster-lod/types.ts';
 
 const sphere = { center: [0, 0, 0], radius: 2 } as const;
 const source = new Uint32Array([0, 1, 2, 0, 2, 3]);
-const tree: PrismTree = {
+const tree: ClusterLodTree = {
   nodes: [
     { bounds: sphere, error: 1, children: [1, 2], indexOffset: 0, indexCount: 3, sourceTriangles: new Uint32Array([0, 1]) },
     { bounds: sphere, error: 0, children: [], indexOffset: 3, indexCount: 3, sourceTriangles: new Uint32Array([0]) },
@@ -24,7 +24,7 @@ async function fixture() {
   return { dir, pages, read: async (id: number) => pages[id] };
 }
 
-test('Prism only publishes complete cuts while evicting under byte limits', async () => {
+test('Cluster LOD only publishes complete cuts while evicting under byte limits', async () => {
   const { dir, read } = await fixture();
   const cache = pageCache(dir, 4, 12, 6, read), target = new Uint16Array(6).fill(9);
   await cache.load([coarse]);
@@ -45,7 +45,7 @@ test('Prism only publishes complete cuts while evicting under byte limits', asyn
   assert.equal(cache.stats.used, 12);
 });
 
-test('Prism rejects bad pages, quarantines failures and skips impossible cuts', async () => {
+test('Cluster LOD rejects bad pages, quarantines failures and skips impossible cuts', async () => {
   const { dir, pages, read } = await fixture();
   for (const [capacity, allowance] of [[11, 12], [12, 5]]) {
     const cache = pageCache(dir, 4, capacity, allowance, read);
@@ -67,7 +67,7 @@ test('Prism rejects bad pages, quarantines failures and skips impossible cuts', 
   }
 });
 
-test('Prism cancellation leaves the resident cut intact and permits retry', async () => {
+test('Cluster LOD cancellation leaves the resident cut intact and permits retry', async () => {
   const { dir, pages } = await fixture();
   const stop = new AbortController();
   const cache = pageCache(dir, 4, 12, 12, async id => { if (id) stop.abort(); return pages[id]; });
@@ -80,7 +80,7 @@ test('Prism cancellation leaves the resident cut intact and permits retry', asyn
   assert.equal(cache.copy(fine, new Uint16Array(6)), 6);
 });
 
-test('Prism validates leaf coverage, source identity, orphans and recursion', async () => {
+test('Cluster LOD validates leaf coverage, source identity, orphans and recursion', async () => {
   const { dir } = await fixture();
   assert.equal(checkDirectory(dir, 'ridge', 6), 2);
   assert.throws(() => checkDirectory(dir, 'other', 6));
@@ -92,9 +92,9 @@ test('Prism validates leaf coverage, source identity, orphans and recursion', as
   await assert.rejects(makePages({ ...tree, originalIndices: new Uint32Array(6) }, 'bad', async () => {}));
 });
 
-test('Prism projection handles ties, near crossings, origin and invalid cameras', async () => {
+test('Cluster LOD projection handles ties, near crossings, origin and invalid cameras', async () => {
   const { dir } = await fixture();
-  const selector = createPrismSelector(dir);
+  const selector = createClusterLodSelector(dir);
   const view = { position: [0, 0, 3], forward: [0, 0, -1], outputWidth: 100, outputHeight: 100, near: 0.1,
     projection: 'orthographic' as const, orthoHeight: 100 };
   assert.equal(selector.select(view, undefined, 1).count, 1);
@@ -106,7 +106,7 @@ test('Prism projection handles ties, near crossings, origin and invalid cameras'
   assert.ok(selector.select({ ...view, forward: [0, 0, 0] }).original);
 });
 
-test('Prism rejects mismatched detail response lengths and missing files', async () => {
+test('Cluster LOD rejects mismatched detail response lengths and missing files', async () => {
   const bytes = new Uint8Array([0, 1, 2, 3]);
   assert.deepEqual(await readPage(new Response(bytes), 4), bytes);
   await assert.rejects(readPage(new Response(bytes), 2), /Oversized/);

@@ -27,8 +27,8 @@ const ridge = new Uint8Array(4 * 4 * 4).fill(230);
 const gi = { size: [2, 2, 2], bounds: { min: [-4, -4, -4], max: [4, 4, 4] }, irradiance: new Float32Array(144).fill(0.36) } as const;
 
 // A deterministic external transport. No audio device is opened or playback scheduled by the renderer.
-const player = { seconds: 14, paused: false, sound: true, gain: 0.36, gi: true, parallax: true, prism: false, labels: true, focus: 3.2 };
-const hud = () => [player.seconds / 30, player.sound ? player.gain : 0, player.prism ? 0.7 : 0.2, Number(player.labels)];
+const player = { seconds: 14, paused: false, sound: true, gain: 0.36, gi: true, parallax: true, clusterLod: false, labels: true, focus: 3.2 };
+const hud = () => [player.seconds / 30, player.sound ? player.gain : 0, player.clusterLod ? 0.7 : 0.2, Number(player.labels)];
 const changes: Record<string, unknown>[] = [];
 const reports: string[] = [];
 let resets = 0, decodes = 0, releases = 0;
@@ -113,7 +113,7 @@ async function exercise(mode: Mode, input: Blob | ImageBitmap): Promise<void> {
     check(mode + ' cancellation', active.draw('Ultra') === initial && bytes(active.engine) === resident, { resident });
     for (const paused of [false, true]) {
       player.paused = paused;
-      player.prism = paused;
+      player.clusterLod = paused;
       for (const q of ['High', 'Performance', '4K', 'Ultra'] as const) {
         if (!paused) player.seconds += 1 / 24;
         const saved = JSON.stringify(player), start = performance.now(), old = active;
@@ -157,7 +157,7 @@ export async function quality(): Promise<void> {
   const source = await tile.convertToBlob();
   harness.stats.switches = changes;
   await exercise('clone', source);
-  player.seconds = 14; player.paused = false; player.prism = false;
+  player.seconds = 14; player.paused = false; player.clusterLod = false;
   const cache = await createImageBitmap(source);
   try { await exercise('staged', cache); } finally { cache.close(); }
   check('teardown and reuse', reports.length === 0 && decodes === 10 && releases === 18,

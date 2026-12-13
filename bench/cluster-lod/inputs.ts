@@ -1,7 +1,7 @@
 // Optional data for a benchmark only. No engine loader or pack section depends on the pilot archive.
 import type { MeshDesc } from '../../src/engine.ts';
-import { decodePrismArchive } from './archive.ts';
-import { provePrismFullCut } from './full-cut.ts';
+import { decodeClusterLodArchive } from './archive.ts';
+import { proveClusterLodFullCut } from './full-cut.ts';
 
 export interface FileInfo { bytes: number; sha256: string }
 export interface Manifest {
@@ -31,10 +31,10 @@ export async function readTree(source: MeshDesc, bytes: Uint8Array, manifest: Ma
     throw Error('Pilot requires one static opaque primitive with primary UVs');
   }
   if (await fingerprint(source) !== manifest.source) throw Error('Stale hierarchy source');
-  if (await digest(bytes) !== manifest.files['ridge.prism'].sha256) throw Error('Corrupt hierarchy');
-  const tree = decodePrismArchive(bytes);
+  if (await digest(bytes) !== manifest.files['ridge.clusterlod'].sha256) throw Error('Corrupt hierarchy');
+  const tree = decodeClusterLodArchive(bytes);
   if (tree.positions.length !== source.vertexCount * 3 || source.submeshes[0].indexCount !== tree.originalIndices.length
-    || tree.material !== 0 || !provePrismFullCut(tree)) throw Error('Hierarchy does not cover the packed mesh');
+    || tree.material !== 0 || !proveClusterLodFullCut(tree)) throw Error('Hierarchy does not cover the packed mesh');
   const view = new DataView(source.indices.buffer, source.indices.byteOffset, source.indices.byteLength);
   for (let i = 0; i < tree.originalIndices.length; i++) {
     const v = view.getUint16(i * 2, true);

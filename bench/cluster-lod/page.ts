@@ -17,7 +17,7 @@ async function main() {
   const source = params.get('source') ?? 'stream';
   const multi = params.get('scene') === 'three', shadows = params.get('shadow') !== '0';
   const pixels = Number(params.get('error') ?? 9);
-  if (!['original', 'prism', 'shared', 'object', 'paged'].includes(requested) || !['pack', 'stream', 'raw'].includes(source)
+  if (!['original', 'cluster', 'shared', 'object', 'paged'].includes(requested) || !['pack', 'stream', 'raw'].includes(source)
     || !(pixels >= 0 && Number.isFinite(pixels))) throw Error('Invalid comparison options');
   const canvas = document.querySelector('canvas')!;
   const engine = await createEngine(canvas, { backend, tier: 'medium', fixedDt: 1 / 60, onError: fail });
@@ -69,7 +69,7 @@ async function main() {
     if (pages) return runPaged(engine, canvas, mesh, pixelsData, pages, params, multi, shadows, pixels);
   } else if (requested !== 'original') {
     try {
-      const bytes = await load(params.has('missing') ? 'missing.prism' : 'ridge.prism');
+      const bytes = await load(params.has('missing') ? 'missing.clusterlod' : 'ridge.clusterlod');
       if (params.has('corrupt')) bytes[0] ^= 1;
       tree = await readTree(mesh, bytes, manifest);
     } catch (e) {

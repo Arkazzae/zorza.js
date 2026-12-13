@@ -10,7 +10,7 @@ The reference is [v0.7.1](https://github.com/Arkazzae/zorza.js/tree/v0.7.1). Dev
 | --- | --- | --- |
 | 1. Reproduce | Freeze cameras, original assets, lighting, colour transform, quality, seeds and disocclusion masks. Keep the 0.7.1 controls available. | A deterministic control and at least one failing case for each change. |
 | 2. Shared inputs | Expose resolved view depth to opted-in screen effects. Define view identity, discontinuities, update budgets and resource ownership. | Reverse-Z, MSAA, orientation, subrect, resize and release tests on both backends. No new pass for an ordinary scene. |
-| 3. Independent implementations | Work on GI, Prism, water, weather, per-view temporal rendering and adaptive surfaces in parallel. Land focused tests beside each implementation. | A real rendered or numerical comparison, a fallback, and a documented limit per feature. |
+| 3. Independent implementations | Work on GI, cluster LOD, water, weather, per-view temporal rendering and adaptive surfaces in parallel. Land focused tests beside each implementation. | A real rendered or numerical comparison, a fallback, and a documented limit per feature. |
 | 4. Integrate | Run the waterfall, portal and two weather fronts together. Compare each switch individually, then the combined run. | Frame captures at both sides of each cut, matching timestamps, and a per-pass breakdown. |
 | 5. Qualify | Check compatibility, steady state, peak residency, installed package, reference models, regressions and API docs. | Record what passed, what remains experimental and the exact code revisions in a separate verification record. |
 
@@ -25,13 +25,13 @@ Keep the existing package readable and the 0.7.1 default path stable. Choose eff
 - Compare a changing wall, a moving light, a camera crossing two grids, an empty cell and a stationary control. Measure first response, time to converge, direct-light leaks, CPU work, texture writes and number of rays. Check a 702-probe room at 72 probes per frame against a fresh bake after ten updates.
 - Keep the atlas for unsupported receivers. Record limitations for deforming meshes, multiple bounces and dynamic shadows. A rigid proxy update alone cannot establish whole-scene dynamic GI.
 
-## 2. Prism selection and detail streaming
+## 2. Cluster LOD selection and detail streaming
 
-**Problem.** The original flight submitted 11.6% fewer terrain triangles but needed 52 extra draws. The old comparison used unequal silhouette errors. [Earlier measurements](status-0.7.1.md#prism-in-the-original-flight) cannot justify enabling Prism automatically.
+**Problem.** The original flight submitted 11.6% fewer terrain triangles but needed 52 extra draws. The old comparison used unequal silhouette errors. [Earlier measurements](status-0.7.1.md#cluster-lod-in-the-original-flight) cannot justify enabling cluster LOD automatically.
 
 - Give WebGPU the hierarchy and projected error test. Compare the chosen cut with the CPU selector on WebGL 2, including ties, near-plane crossings and cameras inside a bound.
 - Fetch an independently drawable base first. Demand-load detail pages under separate resident and per-update byte limits. Publish only complete cuts. Hold a valid parent during delays, failures and cancellation. Protect in-use pages from eviction and dispose resources on scene changes.
-- Reproduce the [ridge and second scene](../../bench/prism/README.md). Compare full geometry, ordinary object LOD, CPU Prism and GPU Prism at the same projected error. Include transfer, readback, selection, submission, CPU and GPU cost, draw count and peak bytes. Test page loss, fast reversal and low memory.
+- Reproduce the [ridge and second scene](../../bench/cluster-lod/README.md). Compare full geometry, ordinary object LOD, CPU cluster LOD and GPU cluster LOD at the same projected error. Include transfer, readback, selection, submission, CPU and GPU cost, draw count and peak bytes. Test page loss, fast reversal and low memory.
 - Keep the existing fallback until both silhouette and end-to-end cost pass. A reduction in submitted triangles by itself is insufficient.
 
 ## 3. Water, depth and reflections

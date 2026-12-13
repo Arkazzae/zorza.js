@@ -6,7 +6,7 @@ import { fail, harness } from '../../examples/lifecycle/harness.ts';
 import { digest, fingerprint, type Manifest } from './inputs.ts';
 import { checkDirectory, pageCache, readPage, type Directory } from './pages.ts';
 import { gpuSelector } from './project.ts';
-import { createPrismSelector, type PrismSelection, type PrismView } from './selector.ts';
+import { createClusterLodSelector, type ClusterLodSelection, type ClusterLodView } from './selector.ts';
 import { frames, instances, viewpoint } from './track.ts';
 
 export async function pageDirectory(mesh: MeshDesc, manifest: Manifest, bytes: Uint8Array) {
@@ -14,7 +14,7 @@ export async function pageDirectory(mesh: MeshDesc, manifest: Manifest, bytes: U
     || mesh.submeshes[0].firstIndex !== 0 || mesh.submeshes[0].baseVertex || mesh.submeshes[0].material !== 0
     || mesh.submeshes[0].indexCount * 2 !== mesh.indices.byteLength || mesh.vertexCount > 65535
     || await digest(bytes) !== manifest.files['pages.json'].sha256 || await fingerprint(mesh) !== manifest.source) {
-    throw Error('Incompatible Prism pages');
+    throw Error('Incompatible cluster LOD pages');
   }
   const directory: Directory = JSON.parse(new TextDecoder().decode(bytes));
   return { directory, leaves: checkDirectory(directory, manifest.source, mesh.submeshes[0].indexCount) };
@@ -35,7 +35,7 @@ function slotWriter(scene: Scene, device: GPUDevice | undefined, gl: WebGL2Rende
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, (buffer as unknown as { handle: WebGLBuffer }).handle);
       gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, offset, indices, 0, padded);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, current);
-    } else throw Error('No Prism upload target');
+    } else throw Error('No cluster LOD upload target');
     g.baseVertex[row] = g.baseVertex[arena.firstGeometry[0]];
     g.indexCount[row] = count;
     return padded * 2;
@@ -58,7 +58,7 @@ export async function runPaged(engine: Engine, canvas: HTMLCanvasElement, mesh: 
       return data;
     });
   const maxUpload = Number(params.get('upload') ?? 131072);
-  if (!Number.isSafeInteger(maxUpload) || maxUpload < 0) throw Error('Invalid Prism upload budget');
+  if (!Number.isSafeInteger(maxUpload) || maxUpload < 0) throw Error('Invalid cluster LOD upload budget');
   const placements = instances(multi);
   const original = directory.originalIndices.length;
   const padded = original + original % 2;
@@ -74,15 +74,15 @@ export async function runPaged(engine: Engine, canvas: HTMLCanvasElement, mesh: 
     const base = scene.spawn(0, { position, materials: [i] });
     const detail = scene.spawn(i + 1, { position, materials: [i] });
     scene.setVisible(detail, false);
-    return { base, detail, current: '', selected: false, cpu: createPrismSelector(directory) };
+    return { base, detail, current: '', selected: false, cpu: createClusterLodSelector(directory) };
   });
-  const cpu = (view: PrismView, limit = pixels) => rows.map((row, i) => row.cpu.select(view, placements[i], limit));
-  const compare = (cuts: PrismSelection[], view: PrismView, frame: string, limit = pixels) => {
+  const cpu = (view: ClusterLodView, limit = pixels) => rows.map((row, i) => row.cpu.select(view, placements[i], limit));
+  const compare = (cuts: ClusterLodSelection[], view: ClusterLodView, frame: string, limit = pixels) => {
     const ref = cpu(view, limit);
     for (const [i, cut] of cuts.entries()) {
       if (cut.count !== ref[i].count || cut.triangles !== ref[i].triangles
         || !cut.nodes.subarray(0, cut.count).every((id, j) => id === ref[i].nodes[j])) {
-        throw Error('Prism GPU mismatch at ' + frame + ', placement ' + i);
+        throw Error('Cluster LOD GPU mismatch at ' + frame + ', placement ' + i);
       }
     }
   };

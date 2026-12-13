@@ -1,8 +1,8 @@
-import type { PrismSelection } from './selector.ts';
-import type { PrismTree } from './types.ts';
+import type { ClusterLodSelection } from './selector.ts';
+import type { ClusterLodTree } from './types.ts';
 
 /** Prove the leaf partition and exact ordered source indices once before considering the shortcut. */
-export function provePrismFullCut(tree: PrismTree): ((cut: PrismSelection) => boolean) | null {
+export function proveClusterLodFullCut(tree: ClusterLodTree): ((cut: ClusterLodSelection) => boolean) | null {
   const { indices, nodes, originalIndices } = tree;
   if (tree.fallbackReason !== null || !originalIndices.length || originalIndices.length % 3 !== 0) return null;
   const source = new Uint8Array(originalIndices.length / 3), leaves = new Uint8Array(nodes.length);

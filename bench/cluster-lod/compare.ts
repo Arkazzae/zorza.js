@@ -19,7 +19,7 @@ function silhouette(image: Rgb8) {
   return top;
 }
 
-const [original, object, prism, shared] = process.argv.slice(2).map(p => decodePng(readFileSync(p)));
+const [original, object, clusterLod, shared] = process.argv.slice(2).map(p => decodePng(readFileSync(p)));
 
 function compare(a: Rgb8, b: Rgb8) {
   if (a.width !== b.width || a.height !== b.height) throw Error('Different output sizes');
@@ -40,6 +40,6 @@ function compare(a: Rgb8, b: Rgb8) {
   return { columns, missing, maxPx, meanChannel: total / a.rgb.length, maxChannel };
 }
 
-const difference = compare(prism, shared);
+const difference = compare(clusterLod, shared);
 if (difference.maxChannel > 0) throw Error('Compact and separate ranges differ on this pose');
-console.log({ object: compare(original, object), prism: compare(original, prism), compactIdentical: true });
+console.log({ object: compare(original, object), clusterLod: compare(original, clusterLod), compactIdentical: true });

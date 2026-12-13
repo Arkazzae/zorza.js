@@ -1,4 +1,4 @@
-import type { PrismBounds, PrismMesh } from './types.ts';
+import type { ClusterLodBounds, ClusterLodMesh } from './types.ts';
 
 export type Triangle = readonly [number, number, number];
 
@@ -44,20 +44,20 @@ function edgesOf(triangles: readonly Triangle[]): Map<string, Edge> {
   return edges;
 }
 
-function buffersAreValid(mesh: PrismMesh): void {
+function buffersAreValid(mesh: ClusterLodMesh): void {
   if (!(mesh.positions instanceof Float32Array) || !(mesh.normals instanceof Float32Array)
     || !(mesh.uvs instanceof Float32Array) || !(mesh.indices instanceof Uint32Array)) {
-    throw new TypeError('Prism requires Float32 positions, normals and UVs, and Uint32 indices');
+    throw new TypeError('Cluster LOD requires Float32 positions, normals and UVs, and Uint32 indices');
   }
   const vertices = mesh.positions.length / 3;
   if (!Number.isInteger(vertices) || mesh.normals.length !== vertices * 3 || mesh.uvs.length !== vertices * 2 || mesh.indices.length % 3 !== 0) {
-    throw new RangeError('Prism buffers must describe matching vertices and complete triangles');
+    throw new RangeError('Cluster LOD buffers must describe matching vertices and complete triangles');
   }
-  if (!Number.isSafeInteger(mesh.material) || mesh.material < 0) throw new RangeError('Prism material must be a nonnegative integer');
+  if (!Number.isSafeInteger(mesh.material) || mesh.material < 0) throw new RangeError('Cluster LOD material must be a nonnegative integer');
   for (const array of [mesh.positions, mesh.normals, mesh.uvs]) {
-    if (!array.every(Number.isFinite)) throw new RangeError('Prism vertex attributes must be finite');
+    if (!array.every(Number.isFinite)) throw new RangeError('Cluster LOD vertex attributes must be finite');
   }
-  if (!mesh.indices.every(i => i < vertices)) throw new RangeError('Prism index outside vertex buffers');
+  if (!mesh.indices.every(i => i < vertices)) throw new RangeError('Cluster LOD index outside vertex buffers');
 }
 
 /** Finds borders and any coincident vertex split. Exact source splits remain separate even with identical attributes. */
@@ -82,7 +82,7 @@ function splitVertices(positions: Float32Array, incident: ReadonlyMap<number, re
 }
 
 /** Separates malformed buffers from drawable geometry whose topology the simplifier cannot prove safe. */
-export function inspectMesh(mesh: PrismMesh): { triangles: Triangle[]; seams: Set<number>; fallbackReason: string | null } {
+export function inspectMesh(mesh: ClusterLodMesh): { triangles: Triangle[]; seams: Set<number>; fallbackReason: string | null } {
   buffersAreValid(mesh);
   const triangles = Array.from({ length: mesh.indices.length / 3 }, (_, id) => triangleAt(mesh.indices, id));
   const unsupported = (fallbackReason: string) => ({ triangles, seams: new Set<number>(), fallbackReason });
@@ -134,7 +134,7 @@ export function inspectMesh(mesh: PrismMesh): { triangles: Triangle[]; seams: Se
   return { triangles, seams: splitVertices(mesh.positions, incident), fallbackReason: null };
 }
 
-export function boundsOf(positions: Float32Array, triangles: readonly Triangle[]): PrismBounds {
+export function boundsOf(positions: Float32Array, triangles: readonly Triangle[]): ClusterLodBounds {
   if (triangles.length === 0) return { center: [0, 0, 0], radius: 0 };
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   for (const tri of triangles) {

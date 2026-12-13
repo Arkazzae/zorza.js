@@ -1,5 +1,5 @@
 import { lockedVertices, triangleKey, triangleNormal, uvArea, type Triangle } from './geometry.ts';
-import type { PrismMesh } from './types.ts';
+import type { ClusterLodMesh } from './types.ts';
 
 interface Candidate {
   readonly remove: number;
@@ -15,7 +15,7 @@ function neighbours(vertex: number, faces: ReadonlySet<number>, triangles: reado
 
 /** End-point collapses change indices only. Every surviving vertex retains its source UV and normal. */
 export function simplify(
-  mesh: PrismMesh, source: readonly Triangle[], seams: ReadonlySet<number>, target: number, maxError: number,
+  mesh: ClusterLodMesh, source: readonly Triangle[], seams: ReadonlySet<number>, target: number, maxError: number,
 ): { indices: Uint32Array; error: number } {
   const locked = lockedVertices(source, seams);
   const triangles: (Triangle | null)[] = source.slice();

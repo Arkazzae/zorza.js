@@ -80,7 +80,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [GPU testing](development/gpu-testing.md) | Driving Chrome with `tools/shot.ts`, Linux gamescope setup, testable pages, example suite |
 | [Benchmarks and quality](development/benchmarks-and-quality.md) | What to run after a change, plus links into [`bench/`](../bench/README.md) |
 | [0.7.2 implementation and checks](development/status-0.7.2.md) | Available APIs, combined scene, measured costs and remaining release work |
-| [0.7.2 rendering plan](development/plan-0.7.2.md) | Dynamic GI, Prism streaming, water, atmosphere, per-view temporal rendering and adaptive displacement |
+| [0.7.2 rendering plan](development/plan-0.7.2.md) | Dynamic GI, cluster LOD streaming, water, atmosphere, per-view temporal rendering and adaptive displacement |
 | [0.7.1 verification record](development/status-0.7.1.md) | WebGPU and WebGL 2 results, compatibility, experiments and limits |
 | [0.7.1 plan](development/plan-0.7.1.md) | Eclipse workarounds, test scenes and release criteria for WebGPU and WebGL 2 |
 | [0.7.0 status](development/status-0.7.0.md) | [Release notes and upgrade from 0.6.0](development/release-notes-0.7.0.md), [audit](development/audit-0.7.0.md) and verification |

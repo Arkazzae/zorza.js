@@ -3,14 +3,14 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openPack } from '../../src/index.ts';
-import { auditPrismCut } from './audit.ts';
+import { auditClusterLodCut } from './audit.ts';
 import { readTree, type Manifest } from './inputs.ts';
 import { sharedRanges } from './ranges.ts';
-import { createPrismSelector, type PrismSelection } from './selector.ts';
+import { createClusterLodSelector, type ClusterLodSelection } from './selector.ts';
 import { frames, instances, viewpoint } from './track.ts';
-import type { PrismTree } from './types.ts';
+import type { ClusterLodTree } from './types.ts';
 
-export function checkRanges(tree: PrismTree, cut: PrismSelection, shared: ReturnType<typeof sharedRanges>) {
+export function checkRanges(tree: ClusterLodTree, cut: ClusterLodSelection, shared: ReturnType<typeof sharedRanges>) {
   const count = shared.choose(cut);
   if (!count || count > cut.count) throw Error('Empty or inflated shared cut');
   const expected = new Set(cut.nodes.subarray(0, cut.count));
@@ -32,24 +32,24 @@ export function checkRanges(tree: PrismTree, cut: PrismSelection, shared: Return
 }
 
 async function audit(root: string) {
-  const path = join(root, 'bench/prism');
+  const path = join(root, 'bench/cluster-lod');
   const manifest: Manifest = JSON.parse(await readFile(join(path, 'manifest.json'), 'utf8'));
   const packed = await openPack(await readFile(join(path, 'ridge.bin')));
   const mesh = (await packed.content()).meshes[0];
-  const tree = await readTree(mesh, await readFile(join(path, 'ridge.prism')), manifest);
-  const selector = createPrismSelector(tree), shared = sharedRanges(tree);
+  const tree = await readTree(mesh, await readFile(join(path, 'ridge.clusterlod')), manifest);
+  const selector = createClusterLodSelector(tree), shared = sharedRanges(tree);
   const seen = new Set<string>();
   let poses = 0, maxRanges = 0;
   for (const multi of [false, true]) for (const instance of instances(multi)) {
     for (const second of [false, true]) for (let f = 0; f < frames; f++) {
       const view = viewpoint(f, 1280, 720, multi, second);
-      for (const mode of ['object', 'prism'] as const) {
+      for (const mode of ['object', 'cluster'] as const) {
         const cut = selector.select(view, instance, 9, mode);
         poses++;
         const key = cut.nodes.subarray(0, cut.count).join();
         if (seen.has(key)) continue;
         seen.add(key);
-        const result = auditPrismCut(tree, cut);
+        const result = auditClusterLodCut(tree, cut);
         if (!result.valid) throw Error(key + ': ' + result.issues.join(', '));
         maxRanges = Math.max(maxRanges, checkRanges(tree, cut, shared));
       }

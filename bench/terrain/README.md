@@ -19,7 +19,7 @@ Use Node with the repository's development dependencies and Chrome with hardware
 node tools/build.ts --out .shots/terrain-dist
 node bench/terrain/prepare.ts .shots/terrain-dist
 node_modules/.bin/tsc -p bench/terrain
-node --test test/bench/terrain*.ts test/bench/prism-ridge.test.ts test/render/edit-statics.test.ts
+node --test test/bench/terrain*.ts test/bench/cluster-lod-ridge.test.ts test/render/edit-statics.test.ts
 for backend in webgpu webgl2; do
   for run in raw height pack stream stream-retry; do
     sourceName=$run
@@ -84,6 +84,6 @@ All ten runs restored the same full-detail pixels after the 512 → 128 → 512 
 
 ## Provenance and limits
 
-The generated `bench/terrain/manifest.json` in the output directory records the MIT generator revision and source digest, SHA-256 of each input, packed geometry identity and GI producer fingerprint. One metre per unit, +Y up, camera toward −Z, heights −0.335 to 7.995 m. Colour is sRGB RGBA8. UVs repeat with +U along +X and +V along +Z, row zero at V=0. The optional hierarchy uses the [Prism pilot](../prism/README.md) index domain. The GI file uses the [existing standalone bake](../gi/bake.ts), 48 probes and 32 rays per probe.
+The generated `bench/terrain/manifest.json` in the output directory records the MIT generator revision and source digest, SHA-256 of each input, packed geometry identity and GI producer fingerprint. One metre per unit, +Y up, camera toward −Z, heights −0.335 to 7.995 m. Colour is sRGB RGBA8. UVs repeat with +U along +X and +V along +Z, row zero at V=0. The optional hierarchy uses the [cluster LOD pilot](../cluster-lod/README.md) index domain. The GI file uses the [existing standalone bake](../gi/bake.ts), 48 probes and 32 rays per probe.
 
 This benchmark accepts one opaque static primitive with primary UVs, explicit tangents and 16-bit GPU indices. It fails on unsupported raw layouts, changed domains, truncation or bad indices. The tests exercise stale same-count geometry and GI, a missing optional hierarchy and backend filtering with a synthetic WebGPU-only bark entry. The terrain itself needs no bark texture. No additional asset format or loading policy is enabled in the engine.
