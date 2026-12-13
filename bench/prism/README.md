@@ -2,6 +2,8 @@
 
 This benchmark uses the fixed-border builder, selector, full-cut proof, audit and diagnostic archive from Zorza.js `d1476870` (MIT). Its generated [terrain and material](../../examples/terrain-check/ridge.ts) are original MIT fixtures. No production pack section or renderer option depends on Prism.
 
+For the optional `mode=paged` path, see [GPU selection, page budgets and fallback checks](../../docs/development/prism-0.7.2.md).
+
 ## Reproduce
 
 Run from the repository root with hardware Chrome available. The [standalone example](../../examples/terrain-check/index.html) needs only the first build command. Run the separate benchmark preparation after the build, which prunes its output directory.

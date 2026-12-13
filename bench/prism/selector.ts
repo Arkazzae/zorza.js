@@ -1,4 +1,12 @@
-import type { PrismTree, PrismNode } from './types.ts';
+import type { PrismNode } from './types.ts';
+
+/** The selector needs metadata only. Index payloads can be fetched after selection. */
+export interface PrismHierarchy {
+  readonly nodes: readonly Pick<PrismNode, 'bounds' | 'children' | 'error' | 'indexCount'>[];
+  readonly root: number;
+  readonly originalIndices: { readonly length: number };
+  readonly fallbackReason: string | null;
+}
 
 export interface PrismView {
   readonly position: ArrayLike<number>;
@@ -32,7 +40,7 @@ export interface PrismSelection {
 }
 
 /** Whole-object LOD cuts refine all branches to the same depth, with early leaves carried forward. */
-export function prismObjectLevels(tree: PrismTree): Uint32Array[] {
+export function prismObjectLevels(tree: PrismHierarchy): Uint32Array[] {
   const result: Uint32Array[] = [];
   if (tree.fallbackReason !== null) return result;
   const seen = new Uint8Array(tree.nodes.length);
@@ -64,7 +72,54 @@ export function prismObjectLevels(tree: PrismTree): Uint32Array[] {
 
 const EYE_X = 0, EYE_Y = 1, EYE_Z = 2, DIR_X = 3, DIR_Y = 4, DIR_Z = 5, SCALE = 6, PIXELS = 7, NEAR = 8;
 
-export function createPrismSelector(tree: PrismTree): {
+export function prepareView(viewData: Float64Array, view: PrismView, instance?: PrismInstance): boolean {
+  const { position, forward, outputWidth, outputHeight } = view;
+  const eyeX = position[0], eyeY = position[1], eyeZ = position[2];
+  const dirX = forward[0], dirY = forward[1], dirZ = forward[2];
+  const length = Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
+  const near = view.near;
+  if (!(length > 0) || !Number.isFinite(length) || !Number.isFinite(eyeX) || !Number.isFinite(eyeY) || !Number.isFinite(eyeZ)
+    || !(near > 0) || !Number.isFinite(near) || !(outputWidth > 0) || !(outputHeight > 0)) return false;
+  viewData[EYE_X] = eyeX; viewData[EYE_Y] = eyeY; viewData[EYE_Z] = eyeZ;
+  viewData[DIR_X] = dirX / length; viewData[DIR_Y] = dirY / length; viewData[DIR_Z] = dirZ / length;
+  viewData[NEAR] = near;
+  const aspect = view.aspect ?? outputWidth / outputHeight;
+  if (!(aspect > 0) || !Number.isFinite(aspect)) return false;
+  const pixelsPerVerticalSpan = Math.max(outputHeight, outputWidth / aspect);
+  const perspective = view.projection === 'perspective';
+  let pixels: number;
+  if (perspective) {
+    const fov = view.fovY ?? NaN;
+    if (!(fov > 0 && fov < Math.PI)) return false;
+    pixels = pixelsPerVerticalSpan / (2 * Math.tan(fov / 2));
+  } else {
+    const height = view.orthoHeight ?? NaN;
+    if (view.projection !== 'orthographic' || !(height > 0) || !Number.isFinite(height)) return false;
+    pixels = pixelsPerVerticalSpan / height;
+  }
+  if (!Number.isFinite(pixels) || !(pixels > 0)) return false;
+
+  const matrix = instance?.matrix;
+  viewData[PIXELS] = pixels;
+  viewData[SCALE] = 1;
+  if (!matrix) return true;
+  if (matrix.length !== 16 || matrix[3] !== 0 || matrix[7] !== 0 || matrix[11] !== 0 || matrix[15] !== 1) return false;
+  for (let i = 0; i < 16; i++) if (!Number.isFinite(matrix[i])) return false;
+  const ax = matrix[0], ay = matrix[1], az = matrix[2];
+  const bx = matrix[4], by = matrix[5], bz = matrix[6];
+  const cx = matrix[8], cy = matrix[9], cz = matrix[10];
+  // The operator norm is bounded by the square root of the largest absolute row sum of AᵀA.
+  // Orthogonal axes attain the bound, including rotation with nonuniform or negative scale.
+  const ab = Math.abs(ax * bx + ay * by + az * bz);
+  const ac = Math.abs(ax * cx + ay * cy + az * cz);
+  const bc = Math.abs(bx * cx + by * cy + bz * cz);
+  const scale = Math.sqrt(Math.max(ax * ax + ay * ay + az * az + ab + ac,
+    bx * bx + by * by + bz * bz + ab + bc, cx * cx + cy * cy + cz * cz + ac + bc));
+  viewData[SCALE] = scale;
+  return scale > 0 && Number.isFinite(scale);
+}
+
+export function createPrismSelector(tree: PrismHierarchy): {
   select(view: PrismView, instance?: PrismInstance, pixelError?: number, mode?: PrismMode): PrismSelection;
 } {
   const objectLevels = prismObjectLevels(tree);
@@ -82,54 +137,7 @@ export function createPrismSelector(tree: PrismTree): {
     return result;
   }
 
-  function prepare(view: PrismView, instance?: PrismInstance): boolean {
-    const { position, forward, outputWidth, outputHeight } = view;
-    const eyeX = position[0], eyeY = position[1], eyeZ = position[2];
-    const dirX = forward[0], dirY = forward[1], dirZ = forward[2];
-    const length = Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
-    const near = view.near;
-    if (!(length > 0) || !Number.isFinite(length) || !Number.isFinite(eyeX) || !Number.isFinite(eyeY) || !Number.isFinite(eyeZ)
-      || !(near > 0) || !Number.isFinite(near) || !(outputWidth > 0) || !(outputHeight > 0)) return false;
-    viewData[EYE_X] = eyeX; viewData[EYE_Y] = eyeY; viewData[EYE_Z] = eyeZ;
-    viewData[DIR_X] = dirX / length; viewData[DIR_Y] = dirY / length; viewData[DIR_Z] = dirZ / length;
-    viewData[NEAR] = near;
-    const aspect = view.aspect ?? outputWidth / outputHeight;
-    if (!(aspect > 0) || !Number.isFinite(aspect)) return false;
-    const pixelsPerVerticalSpan = Math.max(outputHeight, outputWidth / aspect);
-    perspective = view.projection === 'perspective';
-    let pixels: number;
-    if (perspective) {
-      const fov = view.fovY ?? NaN;
-      if (!(fov > 0 && fov < Math.PI)) return false;
-      pixels = pixelsPerVerticalSpan / (2 * Math.tan(fov / 2));
-    } else {
-      const height = view.orthoHeight ?? NaN;
-      if (view.projection !== 'orthographic' || !(height > 0) || !Number.isFinite(height)) return false;
-      pixels = pixelsPerVerticalSpan / height;
-    }
-    if (!Number.isFinite(pixels) || !(pixels > 0)) return false;
-
-    matrix = instance?.matrix;
-    viewData[PIXELS] = pixels;
-    viewData[SCALE] = 1;
-    if (!matrix) return true;
-    if (matrix.length !== 16 || matrix[3] !== 0 || matrix[7] !== 0 || matrix[11] !== 0 || matrix[15] !== 1) return false;
-    for (let i = 0; i < 16; i++) if (!Number.isFinite(matrix[i])) return false;
-    const ax = matrix[0], ay = matrix[1], az = matrix[2];
-    const bx = matrix[4], by = matrix[5], bz = matrix[6];
-    const cx = matrix[8], cy = matrix[9], cz = matrix[10];
-    // The operator norm is bounded by the square root of the largest absolute row sum of AᵀA.
-    // Orthogonal axes attain the bound, including rotation with nonuniform or negative scale.
-    const ab = Math.abs(ax * bx + ay * by + az * bz);
-    const ac = Math.abs(ax * cx + ay * cy + az * cz);
-    const bc = Math.abs(bx * cx + by * cy + bz * cz);
-    const scale = Math.sqrt(Math.max(ax * ax + ay * ay + az * az + ab + ac,
-      bx * bx + by * by + bz * bz + ab + bc, cx * cx + cy * cy + cz * cz + ac + bc));
-    viewData[SCALE] = scale;
-    return scale > 0 && Number.isFinite(scale);
-  }
-
-  function accepts(node: PrismNode, pixelError: number): boolean {
+  function accepts(node: PrismHierarchy['nodes'][number], pixelError: number): boolean {
     if (!node.children.length) return true;
     const scale = viewData[SCALE], pixels = viewData[PIXELS];
     const center = node.bounds.center, radius = node.bounds.radius * scale;
@@ -158,7 +166,9 @@ export function createPrismSelector(tree: PrismTree): {
 
   function select(view: PrismView, instance?: PrismInstance, pixelError = 1, mode: PrismMode = 'prism'): PrismSelection {
     if (mode === 'original' || tree.fallbackReason !== null || !Number.isFinite(pixelError) || pixelError < 0
-      || !prepare(view, instance)) return useOriginal();
+      || !prepareView(viewData, view, instance)) return useOriginal();
+    matrix = instance?.matrix;
+    perspective = view.projection === 'perspective';
     result.original = false;
     result.count = 0;
     result.triangles = 0;

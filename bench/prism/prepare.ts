@@ -5,6 +5,7 @@ import { buildMesh, openPack, type MeshDesc } from '../../src/index.ts';
 import { albedo, elevation, ridge, side, textureSize } from '../../examples/terrain-check/ridge.ts';
 import { buildPack } from '../../tools/pack/build.ts';
 import { rewriteSpecifiers, stripFile } from '../../tools/build.ts';
+import { makePages } from './pages.ts';
 import { buildPrism } from './builder.ts';
 import { encodePrismArchive } from './offline.ts';
 import { digest, fingerprint, type FileInfo } from './inputs.ts';
@@ -96,6 +97,8 @@ async function prepare(root: string) {
   await save('ridge.bin', pack);
   await save('ridge.rgba', albedo());
   await save('ridge.prism', encodePrismArchive(packed, tree));
+  const directory = await makePages(tree, source, async (id, bytes) => { await writeFile(join(out, 'detail-' + id + '.bin'), bytes); });
+  await save('pages.json', new TextEncoder().encode(JSON.stringify(directory)));
   const heights = new Int16Array(samples.buffer);
   const manifest = {
     revision: 'examples/terrain-check/ridge.ts@1', licence: 'MIT · Zorza.js contributors', pilot: 'd1476870',
@@ -105,7 +108,7 @@ async function prepare(root: string) {
     source, rawSource, files, options, triangles: src.indices.length / 3, nodes: tree.nodes.length,
   };
   await writeFile(join(out, 'manifest.json'), JSON.stringify(manifest, null, 2));
-  for (const name of ['page', 'selector', 'full-cut', 'geometry', 'archive', 'inputs', 'ranges', 'track']) {
+  for (const name of ['page', 'pages', 'project', 'paged', 'selector', 'full-cut', 'geometry', 'archive', 'inputs', 'ranges', 'track']) {
     const path = new URL('./' + name + '.ts', import.meta.url);
     const js = rewriteSpecifiers(stripFile(await readFile(path, 'utf8'), path.pathname));
     await writeFile(join(out, name + '.js'), js);

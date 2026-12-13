@@ -3,6 +3,7 @@ import { buildMesh, createEngine, fetchPackStream, lookAt, openPack, type MeshDe
 import { ridge, terrainContent } from '../../examples/terrain-check/ridge.ts';
 import { fail, harness } from '../../examples/lifecycle/harness.ts';
 import { digest, readTree, type Manifest } from './inputs.ts';
+import { pageDirectory, runPaged } from './paged.ts';
 import { prepareRanges, type Mode } from './ranges.ts';
 import { frames, viewpoint } from './track.ts';
 
@@ -16,7 +17,7 @@ async function main() {
   const source = params.get('source') ?? 'stream';
   const multi = params.get('scene') === 'three', shadows = params.get('shadow') !== '0';
   const pixels = Number(params.get('error') ?? 9);
-  if (!['original', 'prism', 'shared', 'object'].includes(requested) || !['pack', 'stream', 'raw'].includes(source)
+  if (!['original', 'prism', 'shared', 'object', 'paged'].includes(requested) || !['pack', 'stream', 'raw'].includes(source)
     || !(pixels >= 0 && Number.isFinite(pixels))) throw Error('Invalid comparison options');
   const canvas = document.querySelector('canvas')!;
   const engine = await createEngine(canvas, { backend, tier: 'medium', fixedDt: 1 / 60, onError: fail });
@@ -55,7 +56,18 @@ async function main() {
   const decodeMs = source === 'stream' ? null : assetMs - loads[source === 'raw' ? 'ridge.i16' : 'ridge.bin'].downloadMs!;
   let tree = null, fallback: string | null = null;
   const beforeTree = now();
-  if (requested !== 'original') {
+  if (requested === 'paged') {
+    let pages;
+    try {
+      const bytes = await load('pages.json');
+      if (params.has('corrupt')) bytes[0] ^= 1;
+      pages = await pageDirectory(mesh, manifest, bytes);
+    } catch (e) {
+      fallback = String(e);
+      if (params.has('verify')) throw e;
+    }
+    if (pages) return runPaged(engine, canvas, mesh, pixelsData, pages, params, multi, shadows, pixels);
+  } else if (requested !== 'original') {
     try {
       const bytes = await load(params.has('missing') ? 'missing.prism' : 'ridge.prism');
       if (params.has('corrupt')) bytes[0] ^= 1;
