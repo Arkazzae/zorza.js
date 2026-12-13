@@ -70,7 +70,9 @@ A target takes positive integer dimensions and either `baseColor` or `emissive` 
 
 Number targets from zero in their order among the scene's target textures. Give the first view `destination: 0` and a visibility mask that excludes the screen sampling it. Draw the consuming camera afterwards with the default canvas destination. A view's `rect` uses output pixels from the top left of its destination. Release the list with `list.release()` when finished.
 
-Prepared views have independent `list.framesSince(i)` counters. A resize of that view or `list.cut(i)` restarts its counter. A view list does not run temporal antialiasing and preserves the single-camera history between calls to `frame`. When the shot changes, call `engine.cut()` before resuming `frame`, even when reusing the same camera. See the [portal and split-screen checks](../../../examples/views-check/main.ts).
+Prepared views have independent `list.framesSince(i)` counters. A resize of that view or `list.cut(i)` restarts its counter. Views draw without jitter by default and preserve single-camera history between calls to `frame`. Set `temporalScale: 1` on an individual camera view to enable its own TAA. On a texture view, values from 0.5 to 1 select a fixed raster scale and reconstruct the full destination rectangle before a later camera samples it. A canvas view keeps the engine's render scale. Check `engine.caps.taa` first. The live `list.temporal(i)` reports history age, jitter and raster dimensions, or returns `null` for an unjittered view. See [temporal rendering and its costs](../../development/temporal-0.7.2.md).
+
+When the shot changes, call `engine.cut()` before resuming `frame`, even when reusing the same camera. See the [portal and split-screen checks](../../../examples/views-check/main.ts).
 
 ### Backends
 
@@ -325,6 +327,7 @@ scene.setScreenParam('strength', 4);
 | --- | --- |
 | `name` | Unique among screen hooks in the engine for its life: a later scene may give it again only with the same source and parameters, and shares its pipeline |
 | `wgsl` | Any of `fn distort(c: ScreenHookIn) -> vec2f`, `fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f` and `fn display(c: ScreenHookIn, color: vec3f) -> vec3f`, with any helper functions, structs and constants |
+| `depth` | Optional boolean, defaults to false. Enables [view depth and projection](#depth-in-a-screen-hook). |
 | `params` | Default none. Parameters the scene sets, by name and type (`'f32'`, `'vec2f'`, `'vec3f'` or `'vec4f'`), at most 16 floats with each parameter inside one `vec4f`. The hook reads them as `c.params.<name>` |
 
 The output pass runs the declared functions in this order.
@@ -333,13 +336,52 @@ The output pass runs the declared functions in this order.
 2. `grade` receives HDR colour after the bloom mix and returns it before vignette, exposure and tone mapping. With display-space fog (`fog.space: 'srgb'`), the forward pass already writes display colour, so `createScene` rejects a hook that declares `grade`.
 3. `display` receives sRGB colour after tone mapping and the colour LUT. Grain and dither follow it.
 
-`engine.frame` applies the hook to the whole canvas. With `engine.frameViews`, each canvas view runs it in its own output rectangle, sharing the scene's parameter values. A view that renders into a texture copies its resolved scene-linear colour directly to the target, skipping post-processing and the screen hook.
+`engine.frame` applies the hook to the whole canvas. With `engine.frameViews`, each canvas view runs it in its own output rectangle, sharing the scene's parameter values. A texture view copies scene-linear colour into the target after any requested temporal resolve. It skips lens effects, tone mapping and the screen hook.
 
 `ScreenHookIn.uv` spans the current view from the top left. `size` is the view's output size in pixels. `pixel` is the pixel centre measured from the top left of the **canvas**, including any view offset. The hook also receives `time` in seconds and `params` when declared.
 
-`sceneColorAt(uv)` samples the current view's scene colour with bilinear filtering, before the output pass mixes in depth of field and bloom. It returns straight colour on a transparent canvas. Screen hooks have no scene depth input.
+`sceneColorAt(uv)` samples the current view's scene colour with bilinear filtering, before the output pass mixes in depth of field and bloom. It returns straight colour on a transparent canvas.
 
 The engine compiles the hook's output pipeline or program while the scene loads. Names used by the output shader are reserved. On WebGPU, `createScene` reports shader compilation errors relative to the hook source.
+
+#### Depth in a screen hook
+
+Set `screen.depth` to `true` for these three functions. A hook's depth flag, parameters and source form one pipeline identity. Canvas views read their own rectangle. Texture views skip this hook.
+
+| Function | Contract |
+| --- | --- |
+| `sceneDepthAt(uv: vec2f) -> f32` | Read the nearest depth texel within the rendered rectangle, clamped to its edge. UV starts at the top left. The near plane is 1. Clear is 0. |
+| `sceneWorldAt(uv: vec2f, depth: f32) -> vec3f` | Unproject using the current view's inverse view-projection. Check for clear before treating the result as geometry. |
+| `sceneProject(world: vec3f) -> vec4f` | Return homogeneous screen coordinates. Reject `w <= 0`, then divide XYZ by W for top-left UV and reverse Z. Reject coordinates outside the unit cube before tracing a hit. |
+
+Depth comes from the forward pass after depth-writing surfaces. Blended particles and other materials that skip depth writes can still appear in the colour texture. WebGPU uses single-sample depth directly or takes the nearest MSAA sample in the shared resolve. WebGL 2 blits depth to a separate texture and the context chooses the MSAA sample. Expect differences at silhouettes. Hooks without depth keep their original bindings.
+
+#### Water over an opaque bed
+
+`createWaterScreen` is experimental. Supply an open bed, banks and opaque obstacles. The helper loads its shader on demand and returns both scene options. It uses the one available screen hook and requires scene-linear colour.
+
+```ts
+import { createWaterScreen } from 'zorzajs';
+
+const river = await createWaterScreen({
+  bounds: [-3, -18, 3, 10],
+  height: 0.4,
+  reach: 18,
+  absorption: [0.58, 0.16, 0.09],
+  sky: [0.32, 0.51, 0.74],
+  foam: 0.12,
+  slope: 0.035,
+});
+const scene = await engine.createScene(content, { ...river });
+// Change height, ray length, refraction and normal-incidence reflectance together.
+scene.setScreenParam('waterPlane', 0.5, 18, 0.65, 0.0204);
+```
+
+Bounds are minimum X, minimum Z, maximum X and maximum Z in world coordinates. The camera looks down onto a horizontal surface. The shader estimates optical thickness from the bed, applies RGB Beer–Lambert attenuation, tests the refracted point against foreground geometry and fades foam with vertical depth. The reflected ray takes at most 24 steps and five bisections. It fades towards the supplied linear sky colour at the screen edge and uses that colour for misses. Increasing `reach` spreads the same samples over a longer distance and can skip small objects.
+
+The four `vec4f` parameters are `shore` (bounds), `waterPlane` (see above), `extinction` (absorption per unit and foam width) and `environment` (sky RGB and wave slope). Zero slope gives a flat mirror normal. Zero foam disables the contact band. The default refraction strength is 0.65 and reflectance is 0.0204.
+
+Use the [water control](../../../examples/water-check/main.ts) for the mirrored marker, perspective, bed slope, resolution and per-view tests. A single depth layer cannot resolve an underwater camera, overlapping transparent surfaces, curved waterfall sheets or a hidden reflector. Output alpha is unchanged. For a reflection that must show objects outside the main view use a separate camera and a view texture.
 
 ### Scene edits
 
@@ -434,6 +476,43 @@ The pass clips the march at opaque scene depth, lights it with the scene's ambie
 For narrow point or spot lights in deep fog, try `localLights: true, localLightSteps: 24` on that box. The optional integer `localLightSteps` (1–64) sets the number of local lighting samples over each visible ray. Each sample represents the midpoint of an equal interval. The renderer averages those intervals across the density steps they overlap. A ray that becomes opaque early can stop before spending the full budget. Raising this count improves narrow beams at the cost of more light evaluations. It leaves the density march, directional shadows, resolution and temporal filter unchanged.
 
 Omit `localLightSteps` to retain the tier’s original cadence, which reuses a jittered density sample for several steps. A local light still has no volume shadow map. Very small lights can remain unresolved at the volume buffer’s half or quarter resolution.
+
+### Shared atmosphere
+
+`createAtmosphere` is an experimental producer for the existing volumetric pass. A single world-aligned density box spans ground fog and the cloud layer, so a ray crosses the base and top using one extinction coefficient and sun direction. The [two-front check](../../../examples/weather-check/fronts.ts) separates transmission, the sun and a moving flash into colour channels for measurement.
+
+```ts
+import { createAtmosphere } from 'zorzajs';
+
+const weather = createAtmosphere({
+  position: [0, 40, 0], halfSize: [100, 50, 100],
+  size: { width: 48, height: 32, depth: 48 },
+  medium: { scattering: [1, 0.98, 0.95], extinction: 0.06, anisotropy: 0.3 },
+  cloudBase: 22, cloudTop: 80, fog: 0.06, detailSize: 36,
+  coverage: 0.12, growth: 0.01, wind: [1.5, 0], acceleration: [-0.05, 0],
+  fronts: [
+    { center: [-50, 0], radius: 65, velocity: [2, 0], coverage: 0.8 },
+    { center: [50, 0], radius: 65, velocity: [-2, 0], coverage: 0.9 },
+  ],
+  sun: { kind: 'directional', direction: [0.4, -1, 0], intensity: 4, castShadows: true },
+  flash: { start: 25, duration: 0.3, velocity: [8, 0, 0],
+    light: { kind: 'point', position: [18, 40, 0], range: 25, intensity: 600 } },
+  localLightSteps: 24,
+});
+const scene = await engine.createScene({ ...content, lights: [...weather.lights, ...(content.lights ?? [])] },
+  { volumes: [weather.volume] });
+
+// Before engine.frame, including after a seek
+weather.update(seconds, scene);
+```
+
+All horizontal pairs are XZ. Front centres move by `(wind + velocity) × t + acceleration × t² / 2` in metres. Coverage grows independently as `clamp(coverage + growth × t, 0, 1)`. Up to two circular fronts reduce the remaining clear fraction with a smooth radial falloff. Ground fog is strongest at the bottom of the box and falls to zero at cloud base. Cloud density fades in and out over the bottom and top quarters of the layer. Positive `detailSize` adds two octaves of erosion carried by the wind. Wind, acceleration, growth, fog, coverage and detail all default to zero.
+
+`update(seconds, scene?, volumeIndex = 0, flashIndex = 1)` seeks directly from time zero and returns density bytes submitted. Omit the scene to compute the CPU field only. Keep the sun first among directional lights and reserve the supplied point slot for the optional flash. The point intensity follows a squared sine pulse, zero outside the interval. Use separate volumes for local spray. The ordinary volume pass handles opaque depth, tier-dependent directional shadows and optional local light sampling. Check `scene.volumeCaps?.receiveShadows` for cascade support.
+
+- Query `coverageAt(x, z)` for the continuous horizontal field or `densityAt(x, y, z)` for the shaped density inside the box. `transmittance(from, to, steps = 64)` clips the world segment to the volume and computes Beer–Lambert attenuation with 1–256 midpoint samples. These CPU queries exclude solid geometry, lighting, texture quantisation and temporal filtering.
+- The grid is limited to 128 texels per axis and 262,144 cells total. Motion can regenerate every cell on the CPU. The first update per scene uploads the entire R8 field, as do changes to the quantised density. A stationary field skips the transfer. Treat the owned light and volume slots as exclusive. Use a smaller grid or sample less frequently if updates exceed the frame budget.
+- The box clips all fog and cloud at its faces. This approximation uses one scattering medium and a fixed sun descriptor. Separate volumes retain the renderer's overlap and shadow limitations. The cloud coverage controls and flash are optional, and the engine allocates no weather resources without a volume.
 
 ## Camera and Orbit camera
 

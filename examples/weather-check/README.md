@@ -63,3 +63,9 @@ Fixture SHA-256 values for this run, using TypeScript files in alphabetical orde
 673530e11aad274dc5243df31534434c6e5d0832eefbbe5d4a52296ae73beee9  cat examples/weather-check/*.ts
 aba6d2ae4fb1fbf40346d488b8ce20094f13ba8b43964273c6d5c4d63052880d  examples/volume-light-check/main.ts
 ```
+
+### Two weather fronts
+
+The [0.7.2 control](fronts.ts) uses `createAtmosphere` to move two banks together, reverse the wind and separate them again. An orthographic camera samples ground fog, the inside of the cloud and the clear region above it. A red wall measures transmission. The sun contributes green and a moving point contributes blue. TAA is off for the backward seek.
+
+Running `node tools/gpu-pass.ts --only weather-check --frames 3 --out .shots/weather-072` after the build on Apple Metal 3 produced a maximum red error of **1** output step against a separate 1,024-step integral on both WebGPU and WebGL 2. On each, the flash peaked at 255 with zero blue after it ended. Backward seek restored the saved image exactly. Disabling the lights left no green or blue. Six updates submitted 497,664 bytes from a 48 × 36 × 48 field, then a repeated timestamp submitted zero bytes. This control disables procedural erosion for the analytical comparison. The Node tests separately check advection of world-space detail. Density generation and upload occur before the fixture's frame timer.
