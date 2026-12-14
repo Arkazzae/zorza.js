@@ -80,13 +80,14 @@ async function open(width: number, mode: Mode, part: 'both' | 'source' | 'front'
 const cameraHistory = (e: Engine) => e.stats.taa.historyFrames;
 
 // The 0.7.2 rail gate (docs/development/temporal-0.7.2.md): per temporal mode, a rail contrast the frames 5–9 average must
-// exceed and a variance it must not, so a resolve that sharpens by aliasing fails. The floors are the figures before
-// the Catmull-Rom upsample plus 1; the ceilings those figures, plus 2 at 50% (Apple Metal 3, Chrome 158, width 1920).
-// WebGPU's are the bilinear upsample's with its rg11b10ufloat take-back (taa-math.ts TAA_RG11B10_CHROMA). At 75% the
-// variance half waits for the unjittered portal lookup: the sharper upsample alone raises it on both backends.
+// exceed and a variance it must not, so a resolve that sharpens by aliasing fails. The figures are the 0.7.2 line's
+// before the clamped Catmull-Rom upsample, the rg11b10ufloat take-back and the unjittered portal lookup (1417913b):
+// contrast must rise at every scale, variance must not at 100% and 75% and may by 2 at 50% (each rounded up at the
+// fourth decimal, so an unchanged contrast fails and an unchanged variance passes). Apple Metal 3, Chrome 158,
+// width 1920: another GPU or browser rasterises the rails otherwise and measures other figures.
 const GATE: Record<'webgpu' | 'webgl2', Partial<Record<Mode, readonly [contrast: number, variance: number]>>> = {
-  webgpu: { upscale75: [56.68, Infinity], upscale50: [37.22, 8.35] },
-  webgl2: { upscale75: [57.21, Infinity], upscale50: [28.94, 4.08] },
+  webgpu: { native: [63.0719, 13.3871], upscale75: [55.8139, 4.5384], upscale50: [36.6652, 13.7614 + 2] },
+  webgl2: { native: [64.3769, 8.2254], upscale75: [56.2139, 3.3249], upscale50: [27.9384, 2.0776 + 2] },
 };
 
 async function compare(width: number, mode: Mode, output: CanvasRenderingContext2D) {
@@ -195,6 +196,7 @@ export async function history(width: number, native = false): Promise<void> {
     await (await import('./isolation.ts')).isolation();
     await (await import('./horizon.ts')).horizon();
     await (await import('./ringing.ts')).ringing();
+    await (await import('./unjitter.ts')).unjitter();
   }
   const modes: Mode[] = native ? ['portal', 'native', 'upscale75', 'upscale50'] : ['portal', 'split', 'temporal'];
   for (const mode of modes) await compare(width, mode, output);
