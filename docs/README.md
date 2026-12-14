@@ -64,6 +64,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [API reference](reference/api-reference.md) | Per-module signature tables under [`reference/api/`](reference/api/engine-and-scene.md) |
 | [2D renderer API](reference/api/2d.md) | Cameras, sprites, data textures, palettes, shape batches, tiled updates, bloom and capture |
 | [Diffuse GI API](reference/api/gi.md) | Experimental `zorzajs/gi` producer, overlapping probe grids and lit material hooks |
+| [Packer API](reference/api/pack.md) | Experimental `zorzajs/pack`: `buildPack` turns GLB files into a pack in a browser, a worker or Node |
 | [Volumetric media](reference/api/engine-and-scene.md#volumetric-media) | Experimental density fields, shadows, local light sampling, glass and packs |
 | [Physics 2D API](reference/api/physics2d.md) | `zorzajs/physics2d` XY rigid bodies, sensors, queries, CCD, and snapshots |
 | [CLI tools](reference/tools.md) | Flags, defaults, and exit codes for scripts in `tools/` |

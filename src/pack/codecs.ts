@@ -11,7 +11,10 @@ import { deflateRaw } from './deflate.ts';
 import { GlbError } from './glb.ts';
 import { inflate } from './inflate.ts';
 
-/** Compression settings in zlib's terms (level 0–9, memLevel 1–9, 15 window bits, the default strategy). */
+/**
+ * Compression settings in zlib's terms (level 0–9, memLevel 1–9, 15 window bits, the default strategy).
+ * @experimental
+ */
 export interface DeflateSettings {
   readonly level: number;
   readonly memLevel: number;
@@ -20,6 +23,7 @@ export interface DeflateSettings {
 /** Inflates a zlib stream (RFC 1950). */
 export type Inflate = (bytes: Uint8Array) => Uint8Array;
 
+/** @experimental The codecs buildPack compresses and decompresses with (BuildOptions.codecs). */
 export interface PackCodecs {
   /**
    * Raw DEFLATE (RFC 1951) of `bytes` with `settings`: deflate-raw sections, volume slice predictors, and the PNG

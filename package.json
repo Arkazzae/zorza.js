@@ -32,6 +32,7 @@
     "./geometry": "./src/asset/geometry.ts",
     "./core": "./src/core/index.ts",
     "./gi": "./src/gi/index.ts",
+    "./pack": "./src/pack/index.ts",
     "./package.json": "./package.json"
   },
   "files": [

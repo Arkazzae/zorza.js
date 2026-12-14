@@ -63,7 +63,7 @@ Import the 3D engine from `zorzajs` and the 2D renderer from `zorzajs/2d`. The [
 
 In 0.7.1, [`tessellate`](docs/reference/api/content-and-geometry.md#tessellation-and-height-displacement) in `zorzajs/geometry` can refine part of a static mesh and displace it with a height map. Run it at load time to give the mesh a new silhouette that also appears in its shadow. For finer details, a [material hook](docs/reference/api/engine-and-scene.md#portable-shader-hooks) can adjust the UVs shared by the material's maps.
 
-[Diffuse global illumination](docs/reference/api/gi.md) and [volumetric media](docs/reference/api/engine-and-scene.md#volumetric-media) remain experimental. The [verification record](docs/development/status-0.7.1.md) covers the tested configurations and limits.
+[Diffuse global illumination](docs/reference/api/gi.md) and [volumetric media](docs/reference/api/engine-and-scene.md#volumetric-media) remain experimental. So is the new [`zorzajs/pack`](docs/reference/api/pack.md), the packer as a library: it turns a GLB into a pack in the browser, without WebAssembly or anything to configure. The [verification record](docs/development/status-0.7.1.md) covers the tested configurations and limits.
 
 ## Try the examples locally
 

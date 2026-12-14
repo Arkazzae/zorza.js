@@ -21,6 +21,7 @@ export interface Glb {
 }
 
 /** What the packer refuses in its input: a PackError (ARCHITECTURE §1), whose message names the file and the problem. */
+/** @experimental The packer's refusal of its input: what is wrong, naming the file. */
 export class GlbError extends PackError {
   constructor(message: string) {
     super(message);

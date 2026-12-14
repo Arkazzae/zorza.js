@@ -95,6 +95,10 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `raycastPlanes`, `raycastSpheres`, `readSafeArea`, `recordingBytes`, `resetHit`, `setBox`, `setObb`, `setSphere`
 - `virtualModifierOf`
 
+## `zorzajs/pack`
+
+- `GlbError`, `PackError`, `buildPack`
+
 ## `zorzajs/package.json`
 
 The package manifest is available as the `default` export of a JSON import.

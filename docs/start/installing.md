@@ -37,6 +37,7 @@ The package has no dependencies and no install scripts. It ships compiled ES mod
 | `zorzajs/asset` | Streaming and buffer `.bin` pack reader alone | No |
 | `zorzajs/geometry` | Primitives (`box`, `sphere`, ...), curves, `createModel`, [`tessellate`](../reference/api/content-and-geometry.md#tessellation-and-height-displacement), `buildMesh`, `buildMeshes` | No |
 | `zorzajs/gi` | CPU diffuse-light producer for world-space irradiance grids. [Diffuse GI](../guides/global-illumination.md) | No |
+| `zorzajs/pack` | Experimental. The asset packer as a library: `buildPack` turns GLB files into a `.bin` pack in a browser, a worker or Node. [Packer API](../reference/api/pack.md) | No |
 | `zorzajs/core` | Allocation-free math (`vec2`, `vec3`, `vec4`, `quat`, `mat4`, `mat34`, `aabb`, `ray`, `color`, `scalar`) and `EngineError` | No |
 
 ```ts

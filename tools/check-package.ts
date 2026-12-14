@@ -23,16 +23,21 @@
 //              with every TypeScript version asked for, using @webgpu/types
 //              for browser code on TypeScript 5;
 //   node       plain Node imports every entry, steps a small physics world,
-//              calls the math, and runs body bindings and the follow camera
-//              through the update sequence and through a loop of its own;
+//              calls the math, runs body bindings and the follow camera
+//              through the update sequence and through a loop of its own,
+//              and packs a GLB with zorzajs/pack and no codecs, which
+//              zorzajs/asset reads, and whose refusal keeps its full text;
 //   cli        the installed bin builds and inspects a GLB pack, and the matching
 //              installed zorzajs/asset reads its compressed mesh; it packs a model with
 //              a selected node (--node), and zorzajs/anim and zorzajs look the node up,
 //              pose it through a clip and answer false for stale handles;
 //   audio      the installed audio CLI generates a manifest and diagnoses missing FFmpeg;
 //   vite       a Vite build of a page that imports only createEngine, of one
-//              that imports only createEngine2D, and of one that imports only
-//              createOrbit, EngineError and vec3, with their sizes; and two
+//              that imports only createEngine2D, of one that imports only
+//              createOrbit, EngineError and vec3, and of one that imports only
+//              zorzajs/pack, which must import no Node module (Vite's warnings
+//              and the bundle are scanned, and a page that imports node:zlib
+//              must be found), with their sizes; and two
 //              builds of a page that provokes the known error, one with the
 //              development condition set in resolve.conditions (it has the
 //              text and no code) and one without (the code and not the text);
@@ -297,6 +302,7 @@ import { boxShape, sphereShape, World, type BodyDef } from 'zorzajs/physics';
 import { openPack, type PackContent as AssetContent, type PackToc } from 'zorzajs/asset';
 import { mat4, quat, scalar, vec3, type Clock } from 'zorzajs/core';
 import { catmullRomCurve, cylinder, tube, type BuildOptions, type Geometry, type Model } from 'zorzajs/geometry';
+import { buildPack, GlbError, type PackBuildOptions, type PackCodecs, type PackInput, type PackResult } from 'zorzajs/pack';
 
 export async function inspectBackend(): Promise<Backend | null> {
   const check: typeof check2DBackendSupport = checkBackendSupport;
@@ -372,6 +378,17 @@ export function contentContract(scene: Scene): void {
   scene.setLight(0, { kind: 'spot', position: [0, 1, 0], range: 5, direction: [0, -1, 0], outerAngle: 0.7 });
 }
 
+export function packInPage(file: string, bytes: Uint8Array, codecs?: PackCodecs): PackResult | string {
+  const input: PackInput = { file, bytes };
+  const options: PackBuildOptions = codecs === undefined ? { compress: ['bc'] } : { compress: ['bc'], codecs };
+  try {
+    return buildPack([input], options);
+  } catch (e) {
+    if (e instanceof GlbError) return e.message;
+    throw e;
+  }
+}
+
 export function model(): MeshDesc {
   const options: BuildOptions = { flat: true };
   const body: Geometry = geometry.box(1, 2, 1);
@@ -415,6 +432,8 @@ import * as geometry from 'zorzajs/geometry';
 import { vec3 } from 'zorzajs/core';
 import { World, boxShape, cameraObstruction, sphereShape } from 'zorzajs/physics';
 import { World2D, boxShape2D, circleShape2D } from 'zorzajs/physics2d';
+import * as packer from 'zorzajs/pack';
+import { readFileSync } from 'node:fs';
 
 const cross = vec3.cross(vec3.create(), vec3.create(1, 0, 0), vec3.create(0, 1, 0));
 const world = new World();
@@ -453,7 +472,13 @@ const simulate = useHelper => {
   return { hash: sim.hash(), synced, arm: rig.distance, camera: Array.from(camera.position) };
 };
 const helper = simulate(true), own = simulate(false);
+// The packer with no codecs: its own deflate compresses the quad's vertices, and zorzajs/asset reads them back.
+const packed = packer.buildPack([{ file: 'level.glb', bytes: new Uint8Array(readFileSync('level.glb')) }]);
+const opened = await asset.openPack(packed.bytes, { verify: true });
+let refusal = '';
+try { packer.buildPack([{ file: 'x.glb', bytes: new Uint8Array(4) }]); } catch (e) { refusal = e instanceof packer.GlbError && e instanceof asset.PackError ? e.message : String(e); }
 process.stdout.write(JSON.stringify({
+  pack: { codecs: packed.toc.sections.map(s => s.codec), indices: (await opened.mesh(0)).submeshes[0].indexCount, refusal },
   cross: Array.from(cross), y: p[1], y2d, steps: world.stepCount, vertices: mesh.vertexCount, submeshes: mesh.submeshes.length,
   simulation: { same: JSON.stringify(helper) === JSON.stringify(own), synced: helper.synced, arm: helper.arm },
   functions: [root.createEngine, root.createModel, root.geometry.box, createEngine2D, anim.createAnimWorld, audio.createAudio, input.createInput, asset.openPack].map(f => typeof f),
@@ -462,7 +487,7 @@ process.stdout.write(JSON.stringify({
 
 const page = (script: string): string =>
   `<!doctype html>\n<html><head><meta charset="utf-8"><title>check</title></head>\n<body><canvas></canvas><script type="module" src="./${script}"></script></body></html>\n`;
-const VITE_PAGES: Readonly<Record<string, { what: string; main: string }>> = {
+const VITE_PAGES: Readonly<Record<string, { what: string; main: string; noNode?: boolean }>> = {
   '2d': {
     what: 'createEngine2D only',
     main: `import { createEngine2D } from 'zorzajs/2d';\nconst canvas = document.querySelector('canvas');\ncreateEngine2D(canvas).then(engine => console.log(engine.stats));\n`,
@@ -475,9 +500,33 @@ const VITE_PAGES: Readonly<Record<string, { what: string; main: string }>> = {
     what: 'createOrbit, EngineError and vec3',
     main: `import { createOrbit, EngineError } from 'zorzajs';\nimport { vec3 } from 'zorzajs/core';\nconsole.log(createOrbit(), new EngineError('x'), vec3.create(1, 2, 3));\n`,
   },
+  pack: {
+    what: 'zorzajs/pack only',
+    main: `import { buildPack } from 'zorzajs/pack';\nconst canvas = document.querySelector('canvas');\n`
+      + `canvas.addEventListener('drop', async (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; `
+      + `console.log(buildPack([{ file: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }]).bytes.length); });\n`,
+    noNode: true,
+  },
 };
 
 interface Outcome { name: string; ok: boolean; detail: string }
+
+/** The `node:` modules a bundle's JavaScript names in quotes (an import, an export or a dynamic import). */
+export function nodeSpecifiers(js: string): string[] {
+  return [...js.matchAll(/["'`](node:[A-Za-z0-9_/]+)["'`]/g)].map(m => m[1]!);
+}
+
+/**
+ * The modules a Vite build for the browser replaced with an empty stub, from its log: Vite 8 bundles no trace of a
+ * Node builtin a page imports (`node:zlib` becomes `{}`) and only warns that it "has been externalized for browser
+ * compatibility".
+ */
+export function externalizedModules(log: string): string[] {
+  return [...log.matchAll(/Module "([^"]+)" has been externalized for browser compatibility/g)].map(m => m[1]!);
+}
+
+/** A page whose build must report `node:zlib`: the control of the check that the zorzajs/pack page imports no Node module. */
+const NODE_CONTROL_PAGE = `import { deflateSync } from 'node:zlib';\nconst canvas = document.querySelector('canvas');\ncanvas.addEventListener('drop', () => console.log(deflateSync(new Uint8Array(4))));\n`;
 
 function run(command: string, args: readonly string[], cwd: string, env?: NodeJS.ProcessEnv): SpawnSyncReturns<string> {
   // npm is npm.cmd on Windows, which only a shell runs.
@@ -580,23 +629,31 @@ function checkTypes(consumer: string, temp: string, versions: readonly string[])
   return outcomes;
 }
 
+/** The refusal the Node check provokes from zorzajs/pack: the packer's messages keep their full text in production. */
+export const PACK_REFUSAL = 'x.glb: not a GLB (only 4 bytes)';
+
 function checkNode(consumer: string): Outcome {
+  writeCliFixture(join(consumer, 'level.glb'));
   writeFileSync(join(consumer, 'node-check.js'), NODE_CHECK);
   const r = run(process.execPath, ['node-check.js'], consumer);
   if (r.status !== 0) return { name: 'Node', ok: false, detail: `node-check.js failed:\n${r.stderr || r.stdout}` };
   const out = JSON.parse(r.stdout) as {
     cross: number[]; y: number; y2d: number; steps: number; vertices: number; submeshes: number; functions: string[];
     simulation: { same: boolean; synced: number; arm: number };
+    pack: { codecs: string[]; indices: number; refusal: string };
   };
   const sim = out.simulation;
+  const packed = out.pack.codecs.includes('deflate-raw') && out.pack.indices === 6 && out.pack.refusal === PACK_REFUSAL;
   const ok = out.cross.join() === '0,0,1' && out.steps === 120 && out.y > 0.45 && out.y < 0.55 && out.functions.every(f => f === 'function') &&
-    Math.abs(out.y2d - 0.5) < 0.005 && out.vertices === 24 + 9 * 5 && out.submeshes === 2 && sim.same && sim.synced === 60 && sim.arm < 3;
+    Math.abs(out.y2d - 0.5) < 0.005 && out.vertices === 24 + 9 * 5 && out.submeshes === 2 && sim.same && sim.synced === 60 && sim.arm < 3 && packed;
   return {
     name: 'Node', ok,
-    detail: `Node ${process.versions.node}: 10 entries imported. Cross [${out.cross.join(', ')}], resting heights after ${out.steps} steps: 3D ${out.y.toFixed(3)}, 2D ${out.y2d.toFixed(3)}. ` +
+    detail: `Node ${process.versions.node}: 11 entries imported. Cross [${out.cross.join(', ')}], resting heights after ${out.steps} steps: 3D ${out.y.toFixed(3)}, 2D ${out.y2d.toFixed(3)}. ` +
       `a model of a box and a sphere built into ${out.vertices} vertices in ${out.submeshes} submeshes. ` +
       `Body bindings and the follow camera ${sim.same ? 'agree' : 'disagree'} between the update sequence and a loop of its own ` +
-      `(${sim.synced} poses copied, the arm ${sim.arm.toFixed(2)} m at a wall)`,
+      `(${sim.synced} poses copied, the arm ${sim.arm.toFixed(2)} m at a wall). ` +
+      `zorzajs/pack packed a quad without codecs into sections ${out.pack.codecs.join(', ')}, read back as ${out.pack.indices} indices; ` +
+      `its refusal says "${out.pack.refusal}"`,
   };
 }
 
@@ -997,7 +1054,7 @@ function checkVite(tarball: string, temp: string, version: string, ratchet: Star
   const vite = join(project, 'node_modules', 'vite', 'bin', 'vite.js');
   const outcomes: Outcome[] = [];
   const starts: Partial<Record<StartField, Record<string, StartSize>>> = {};
-  for (const [name, { what, main }] of Object.entries(VITE_PAGES)) {
+  for (const [name, { what, main, noNode }] of Object.entries(VITE_PAGES)) {
     const root = join(project, name);
     mkdirSync(root, { recursive: true });
     writeFileSync(join(root, 'index.html'), page('main.js'));
@@ -1007,10 +1064,17 @@ function checkVite(tarball: string, temp: string, version: string, ratchet: Star
     if (r.status !== 0) { outcomes.push({ name: `Vite ${version}, ${name}`, ok: false, detail: `${what}: vite build failed:\n${r.stderr || r.stdout}` }); continue; }
     const scripts = existsSync(join(outDir, 'assets')) ? listFiles(join(outDir, 'assets')).filter(f => f.endsWith('.js')) : [];
     let bytes = 0, gzip = 0;
-    for (const f of scripts) { const code = readFileSync(f); bytes += statSync(f).size; gzip += gzipSync(code).length; }
+    const nodeImports = noNode ? externalizedModules(`${r.stdout ?? ''}${r.stderr ?? ''}`) : [];
+    for (const f of scripts) {
+      const code = readFileSync(f);
+      bytes += statSync(f).size;
+      gzip += gzipSync(code).length;
+      if (noNode) nodeImports.push(...nodeSpecifiers(code.toString('utf8')));
+    }
     outcomes.push({
-      name: `Vite ${version}, ${name}`, ok: scripts.length > 0,
-      detail: `${what}: ${scripts.length} script${scripts.length === 1 ? '' : 's'}, ${kB(bytes)} minified, ${kB(gzip)} with gzip`,
+      name: `Vite ${version}, ${name}`, ok: scripts.length > 0 && nodeImports.length === 0,
+      detail: `${what}: ${scripts.length} script${scripts.length === 1 ? '' : 's'}, ${kB(bytes)} minified, ${kB(gzip)} with gzip`
+        + (noNode ? (nodeImports.length === 0 ? ', no Node module imported' : `, imports ${[...new Set(nodeImports)].join(', ')}`) : ''),
     });
     const startPage = START_PAGES[name];
     if (startPage === undefined) continue;
@@ -1020,9 +1084,26 @@ function checkVite(tarball: string, temp: string, version: string, ratchet: Star
       outcomes.push({ name: `Vite ${version}, ${startPage.label}`, ok: false, detail: (error as Error).message });
     }
   }
+  outcomes.push(checkNodeControl(project, vite, version));
   outcomes.push(...checkViteConditions(project, vite, version));
   outcomes.push(...checkStarts(project, version, starts, ratchet));
   return outcomes;
+}
+
+/** A page that imports node:zlib must be found by the same scan, or the check of the zorzajs/pack page proves nothing. */
+function checkNodeControl(project: string, vite: string, version: string): Outcome {
+  const name = `Vite ${version}, node: control`, root = join(project, 'node-control'), outDir = join(project, 'out', 'node-control');
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, 'index.html'), page('main.js'));
+  writeFileSync(join(root, 'main.js'), NODE_CONTROL_PAGE);
+  const r = run(process.execPath, [vite, 'build', root, '--outDir', outDir, '--emptyOutDir', '--logLevel', 'warn'], project, VITE_ENV);
+  if (r.status !== 0) return { name, ok: false, detail: `vite build failed:
+${r.stderr || r.stdout}` };
+  const scripts = existsSync(join(outDir, 'assets')) ? listFiles(join(outDir, 'assets')).filter(f => f.endsWith('.js')) : [];
+  const found = [...externalizedModules(`${r.stdout ?? ''}${r.stderr ?? ''}`), ...scripts.flatMap(f => nodeSpecifiers(readFileSync(f, 'utf8')))];
+  return found.includes('node:zlib')
+    ? { name, ok: true, detail: 'a page that imports node:zlib is found by the scan the zorzajs/pack page passes' }
+    : { name, ok: false, detail: `a page that imports node:zlib was not found (found ${found.join(', ') || 'nothing'}): the scan of the zorzajs/pack page proves nothing` };
 }
 
 function main(): number {

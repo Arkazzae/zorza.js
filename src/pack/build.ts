@@ -63,6 +63,7 @@ import { extractLines, LINE_MODES, type SourceLines } from './lines.ts';
 
 export const GENERATOR = 'Zorza.js tools/pack.ts v1';
 
+/** @experimental One GLB file and what to make of it (buildPack). */
 export interface PackInput {
   /** File name used in messages and stored as the model source; pass a basename. */
   file: string;
@@ -175,6 +176,7 @@ export interface TextureVariantStats {
   image: boolean;
 }
 
+/** @experimental What went into a pack (PackResult.stats). */
 export interface PackStats {
   assets: AssetStats[];
   /** One entry per texture that needs a variant; empty without BuildOptions.compress. */
@@ -186,6 +188,7 @@ export interface PackStats {
 
 export type SectionOrder = 'priority' | 'input';
 
+/** @experimental The options of buildPack; zorzajs/pack exports them as PackBuildOptions. */
 export interface BuildOptions {
   order?: SectionOrder;
   /** Images up to this many bytes count as small and load with the geometry (default 256 KiB). */
@@ -239,6 +242,7 @@ interface PendingSection {
   seq: number;
 }
 
+/** @experimental A pack's bytes, its TOC, what went into it, and the warnings about its input. */
 export interface PackResult {
   bytes: Uint8Array;
   toc: PackToc;
@@ -346,6 +350,7 @@ function isUnderJoint(nodes: NodeInfo, node: number, skeletons: BuiltSkeleton[])
   return false;
 }
 
+/** @experimental Builds one pack from GLB files, in a browser, a worker or Node (zorzajs/pack). */
 export function buildPack(inputs: PackInput[], options: BuildOptions = {}): PackResult {
   const codecs = resolveCodecs(options.codecs);
   refuseMissingCodecs(inputs, codecs);

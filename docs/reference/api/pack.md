@@ -1,0 +1,92 @@
+# Packer API
+
+> [!WARNING]
+> `zorzajs/pack` is experimental in 0.7.2. Its names and options may change in a later minor release. The pack it writes is the stable `ZRZ1` format that `zorzajs/asset` reads.
+
+Import `buildPack` from `zorzajs/pack` (`src/pack/index.ts`). It is the packer the CLI runs (`npx zorzajs pack`), as a library: it turns GLB files into one `.bin` pack in a browser, a worker or Node, with nothing to install or configure and no WebAssembly. Open the result with [`openPack`](packs.md) from `zorzajs/asset` or `zorzajs`.
+
+## Exports
+
+| Export | Signature | Meaning |
+| --- | --- | --- |
+| `buildPack` | `(inputs: PackInput[], options?: PackBuildOptions) => PackResult` | Packs the GLB files of `inputs`, in their order, into one pack. Synchronous. Throws `GlbError` when an input cannot be packed. |
+| `PackInput` | interface | One GLB and what to make of it (below). |
+| `PackBuildOptions` | interface | Options for the whole pack (below). Named so because `zorzajs/geometry` exports its own `BuildOptions`. |
+| `PackResult` | interface | `{ bytes, toc, stats, warnings }` (below). |
+| `PackStats` | interface | What went into the pack (`PackResult.stats`). |
+| `PackCodecs`, `DeflateSettings` | interfaces | Compression codecs to use in place of the packer's own (below). |
+| `GlbError` | `class extends PackError` | The packer's refusal of an input. Its message names the file and what is wrong, as the CLI prints it. |
+| `PackError` | `class extends Error` | The class `zorzajs/asset` throws. `GlbError` extends it. |
+
+The types nested in these (a model's stats, a pre-encoded texture variant, a density volume) have no exported names in 0.7.2. Reach them through the exported ones, for example `PackStats['assets'][number]` or `NonNullable<PackInput['volumes']>[number]`.
+
+## `PackInput`
+
+| Field | Type | Meaning | CLI |
+| --- | --- | --- | --- |
+| `file` | `string` | The file's name, used in messages and stored as the model's source. Pass a basename. | the path's basename |
+| `bytes` | `Uint8Array` | The GLB file. | |
+| `nodes` | `(string \| number)[]` | Nodes the game addresses at run time, by unique name or glTF node index (`TocModel.nodes`). | `--node` |
+| `attributes` | `string[]` | Application vertex attributes to keep, without their leading `_` (`TocMesh.attributes`). | `--attribute` |
+| `impostor` | `{ grid, tile, kind? }` | Bakes the model as an impostor: `grid` × `grid` directions, `tile` texels each, over the sphere or (`kind: 'hemisphere'`) above the horizon. | `--impostor` |
+| `textureVariants` | `{ image, file, bytes }[]` | Pre-encoded BC7 or BC5 KTX2 files for images of this GLB, by image name or index. | `--texture-variant` |
+| `volumes` | `{ name, file, width, height, depth, bytes, codec? }[]` | Named density grids: raw R8 bytes, or a PNG of grayscale tiles. Not qualified in 0.7.0. | `--volume` |
+
+Each input becomes one model, named after the first `extras.name` of the GLB's `asset`, its root or its scene, else after `file` without `.glb`. Model names must be unique in a pack.
+
+## `PackBuildOptions`
+
+| Field | Default | Meaning | CLI |
+| --- | --- | --- | --- |
+| `order` | `'priority'` | Section order: `'priority'` puts every model's geometry and skeleton first, then small images and clips, then large images; `'input'` goes model by model. | `--order` |
+| `smallImageBytes` | 262,144 | Images up to this size load with the geometry. | |
+| `nodeAnimation` | `true` | `false` packs a model whose clips move plain nodes at rest, as static geometry. | `--no-node-animation` |
+| `compress` | none | `['bc']` stores BC7 and BC5 variants, with their mip chains, beside each PNG texture. | `--compress bc` |
+| `imageFallback` | `true` | `false` leaves out the image of a texture that has a variant for every way it is sampled. | `--no-image-fallback` |
+| `codecs` | the packer's own | Compression codecs (below). | Node's zlib |
+
+## `PackResult`
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `bytes` | `Uint8Array` | The pack. Pass it to `openPack`, save it, or upload it. |
+| `toc` | `PackToc` | Its table of contents, as `openPack` reads it (`PackToc` from `zorzajs/asset`). |
+| `stats` | `PackStats` | Per model (`assets`): its meshes with their vertex, index and byte counts, materials, joints, clips, node animation, selected nodes and texture transforms; per texture variant what was made (`textureVariants`); and per section its kind, raw and stored length and codec (`sections`), the TOC length and the total. `npx zorzajs pack --stats` prints these. |
+| `warnings` | `string[]` | What was left out or changed, each once, as the CLI prints it: an unsupported extension skipped, a texture that got no variant, an impostor that left out skinned parts. |
+
+The CLI also warns about a pack over 16 MiB; `buildPack` does not. Check `bytes.length` if you keep packs to that size.
+
+## Codecs
+
+The packer compresses and decompresses only through its codecs. Without `options.codecs` it uses its own, written for the packer from RFC 1950 and RFC 1951:
+
+- `deflateRaw` compresses sections (`deflate-raw` in the TOC) where that saves at least 1 % and 32 bytes, and the PNG files of impostor atlases. Sections use `{ level: 9, memLevel: 9 }`, atlases `{ level: 6, memLevel: 8 }`, as in zlib. The packer's compressor reads `level` as its search effort (0 stores the data, 1 to 3 match greedily, 4 to 9 match lazily with longer hash chains) and `memLevel` as the size of its hash table (2^(memLevel + 7) entries) and of its blocks (at most 2^(memLevel + 6) symbols).
+- `inflate` decodes the image data of PNG textures (for `compress`, impostors and PNG density grids) and zlib-supercompressed KTX2 levels.
+
+A pack made with the packer's own codecs reads the same as the one the CLI makes from the same GLB: the same models, meshes, materials, textures and decoded sections. Its bytes differ where compression differs: the stored sections, their CRCs and offsets, and an impostor atlas's PNG file and hash. Over the 42 glTF sample models of the quality suite, its compressed sections are 1.3 % smaller than Node's zlib at the same settings.
+
+Pass `codecs` to use others. Each codec you give replaces the packer's own; the others stay its own. Node's zlib gives the CLI's packs byte for byte:
+
+```ts
+import * as zlib from 'node:zlib';
+import { buildPack, type PackCodecs } from 'zorzajs/pack';
+
+const codecs: PackCodecs = {
+  deflateRaw: (bytes, { level, memLevel }) => new Uint8Array(zlib.deflateRawSync(bytes, { level, memLevel, windowBits: 15 })),
+  inflate: (bytes) => new Uint8Array(zlib.inflateSync(bytes)),
+  zstdDecompress: (bytes) => new Uint8Array(zlib.zstdDecompressSync(bytes)),
+};
+const pack = buildPack([{ file: 'level.glb', bytes }], { codecs });
+```
+
+| Codec | Signature | Used for |
+| --- | --- | --- |
+| `deflateRaw` | `(bytes: Uint8Array, settings: DeflateSettings) => Uint8Array` | Raw DEFLATE (RFC 1951): sections, density predictors, impostor atlases |
+| `inflate` | `(bytes: Uint8Array) => Uint8Array` | zlib streams (RFC 1950): PNG image data, zlib KTX2 levels |
+| `zstdDecompress` | `(bytes: Uint8Array) => Uint8Array` | Zstandard frames (RFC 8878): Zstandard KTX2 levels. The packer has none of its own: without it, a Zstandard KTX2 variant is refused before any input is read. |
+
+The codecs are synchronous because `buildPack` is.
+
+## Errors
+
+A `GlbError` describes the input: its message starts with the file and says what the packer could not use, for example `door.glb: not a GLB (missing 'glTF' magic)` or `room.glb: nodes[3] refers to missing mesh 7`. These messages keep their full text in every build, the production files of the npm package included: they are not replaced by error codes. A check the packer shares with the pack reader (the TOC it writes is validated before it returns) throws `PackError` or `EngineError` with a code in the production build, which the [error table](../errors.md) resolves.

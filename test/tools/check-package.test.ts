@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { errorCode, errorTable } from '../../tools/error-codes.ts';
 import {
   BROTLI_SLACK, bundleProblems, compareStart, conditionProblems, copyImportProblems, ENTRY_CONDITIONS, KNOWN_ERROR, knownProductionMessage, lowerCeiling,
-  ROLLDOWN_VERSION, START_BACKENDS, START_BACKENDS_2D, START_CEILING_FILE, START_PAGES, startFiles, VITE_VERSION, type ConditionRun, type StartCeiling,
+  externalizedModules, nodeSpecifiers, PACK_REFUSAL, ROLLDOWN_VERSION, START_BACKENDS, START_BACKENDS_2D, START_CEILING_FILE, START_PAGES, startFiles, VITE_VERSION, type ConditionRun, type StartCeiling,
   type ViteManifest,
 } from '../../tools/check-package.ts';
 
@@ -281,5 +281,29 @@ describe('the development copy', () => {
       `the text "${KNOWN_ERROR.fragment}" is missing`, `it holds error codes (${code}), so production modules are in it`, 'it holds the link of the production EngineError',
     ]);
     assert.deepEqual(bundleProblems(devBundle, false), [`it holds the text "${KNOWN_ERROR.fragment}"`, `the code ${code} is missing`]);
+  });
+});
+
+describe('the packer entry', () => {
+  test('a Node module a page imports is found in Vite\'s warnings, which is all Vite 8 leaves of it', () => {
+    // Vite 8.4.0 with rolldown 1.3.4, building a page that imports node:zlib and fs (the bundle holds an empty stub).
+    const log = '[plugin rolldown:vite-resolve] Module "node:zlib" has been externalized for browser compatibility, imported by "/p/main.js". '
+      + 'See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.\n'
+      + '[plugin rolldown:vite-resolve] Module "fs" has been externalized for browser compatibility, imported by "/p/main.js".\n';
+    assert.deepEqual(externalizedModules(log), ['node:zlib', 'fs']);
+    assert.deepEqual(externalizedModules('vite v8.4.0 building for production...\n'), []);
+  });
+
+  test('a bundle\'s node: modules are found in imports, exports and dynamic imports, and nowhere else', () => {
+    const js = 'import{a}from"node:fs";export*from\'node:zlib\';const m=import(`node:child_process`);const t="a node: module";';
+    assert.deepEqual(nodeSpecifiers(js), ['node:fs', 'node:zlib', 'node:child_process']);
+    assert.deepEqual(nodeSpecifiers('const s="nodes";function node(){}'), []);
+  });
+
+  test('the refusal the Node check expects is the packer\'s own text, which has no error code', async () => {
+    const glb = await readFile(join(ROOT, 'src', 'pack', 'glb.ts'), 'utf8');
+    assert.ok(glb.includes('`not a GLB (only ${bytes.length} bytes)`'), 'src/pack/glb.ts still says it');
+    assert.equal(PACK_REFUSAL, 'x.glb: not a GLB (only 4 bytes)');
+    for (const sites of errorTable(ROOT).values()) assert.ok(!sites.some((site) => site.file.startsWith('src/pack/')), 'src/pack has no coded message');
   });
 });

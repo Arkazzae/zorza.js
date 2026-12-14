@@ -32,6 +32,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './geometry': 'src/asset/geometry.ts',
   './core': 'src/core/index.ts',
   './gi': 'src/gi/index.ts',
+  './pack': 'src/pack/index.ts',
 };
 
 describe('the file map', () => {
@@ -361,6 +362,14 @@ describe('the published build of the entries', () => {
       assert.match(table.get(e.message.slice(0, 7))![0].template, /^pack: file is \{0\} bytes, shorter than/);
       return true;
     });
+
+    // The packer's refusals describe the user's input: in the production files they keep their full text, and the
+    // error is the package's own PackError, the class zorzajs/asset throws.
+    const packer = await load('./pack') as { buildPack(inputs: unknown[]): unknown; GlbError: new (m: string) => Error; PackError: new (m: string) => Error };
+    const refused = caught(() => packer.buildPack([{ file: 'x.glb', bytes: new Uint8Array(4) }]));
+    assert.ok(refused instanceof packer.GlbError && refused instanceof pack.PackError);
+    assert.equal(packer.PackError, pack.PackError);
+    assert.equal(refused.message, 'x.glb: not a GLB (only 4 bytes)');
 
     // Every code in the package's JavaScript is in the table, and none of the table's longer texts ships. The uncoded
     // modules (the packer) ship their own messages as written, some with the words of an engine message.

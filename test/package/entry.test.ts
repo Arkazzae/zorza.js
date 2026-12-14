@@ -35,6 +35,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './geometry': 'src/asset/geometry.ts',
   './core': 'src/core/index.ts',
   './gi': 'src/gi/index.ts',
+  './pack': 'src/pack/index.ts',
 };
 
 const specifier = (subpath: string): string => subpath === '.' ? pkg.name : pkg.name + subpath.slice(1);
@@ -121,6 +122,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   './gi': {
     values: ['createDiffuseGi'],
     types: ['DiffuseGi', 'DiffuseGiGrid', 'DiffuseGiLight', 'DiffuseGiMesh', 'DiffuseGiOptions', 'DiffuseGiUpdate', 'DiffuseGiVec3'],
+  },
+  './pack': {
+    values: ['buildPack', 'GlbError', 'PackError'],
+    types: ['PackInput', 'PackBuildOptions', 'PackResult', 'PackStats', 'PackCodecs', 'DeflateSettings'],
   },
   './core': {
     values: ['vec2', 'vec3', 'vec4', 'quat', 'mat4', 'mat34', 'aabb', 'ray', 'color', 'scalar', 'EngineError'],
@@ -249,7 +254,7 @@ test('physics shape factories use full dimensions and replace the old exports', 
 });
 
 test('the entries this package adds only re-export, so a bundler drops what a game does not import', () => {
-  for (const file of ['src/index.ts', 'src/2d/index.ts', 'src/core/index.ts', 'src/asset/geometry.ts']) {
+  for (const file of ['src/index.ts', 'src/2d/index.ts', 'src/core/index.ts', 'src/asset/geometry.ts', 'src/pack/index.ts']) {
     const source = parseSource(readFileSync(join(ROOT, file), 'utf8'));
     for (const statement of source.statements) {
       assert.ok(ts.isExportDeclaration(statement) && statement.moduleSpecifier, `${file}: only re-exports belong in this entry`);
@@ -281,6 +286,17 @@ test('the GI producer is independent of the renderer and both renderer entries',
   for (const entry of ['.', './2d']) {
     assert.ok([...reach(join(ROOT, ENTRIES[entry]))].map(rel).every(file =>
       !/^src\/gi\/(index|geometry)\.ts$/.test(file)));
+  }
+});
+
+test('the packer entry reaches neither renderer, and no other entry reaches the packer', () => {
+  const packer = [...reach(join(ROOT, ENTRIES['./pack']))].map(rel);
+  assert.ok(packer.every(file => !file.startsWith('src/gpu/') || file === 'src/gpu/texture-levels.ts'), 'only the texture level arithmetic of src/gpu');
+  assert.ok(packer.every(file => file !== 'src/engine.ts' && !file.startsWith('src/2d/') && !file.startsWith('shaders/')));
+  assert.ok(packer.filter(file => file.startsWith('src/render/')).every(file => file === 'src/render/lines.ts'), 'only the line kinds, as types');
+  for (const [entry, file] of Object.entries(ENTRIES)) {
+    if (entry === './pack') continue;
+    assert.ok([...reach(join(ROOT, file))].map(rel).every(f => !f.startsWith('src/pack/')), `${entry} reaches the packer`);
   }
 });
 
