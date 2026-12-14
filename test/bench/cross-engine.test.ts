@@ -255,3 +255,26 @@ test('a different commit and a truncated batch never count as completed launches
     assert.ok(resume.uncapped.includes('three-webgpu'));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('the h3 profile requires the actual Vulkan renderer on every launch, even after a working probe', () => {
+  const config = params({ backends: ['webgl2'], webglProfile: 'h3' });
+  const batches = nineReps('x', 'static10k', 'webgl2', engine => engine === 'three-webgl' ? 0.3 : 0.1);
+  for (const b of batches) for (const row of b.records) row.infoAtStart.glRenderer = HARDWARE_GL;
+  assert.equal(runStatus(config, batches).kept, 126);
+  assert.equal(analyse(config, batches).launches.kept, 126);
+  const rows = batches[0].records;
+  const renderer = (engine: string, value: string | null) => {
+    rows.find(r => r.engine === engine && r.mode === 'capped')!.infoAtStart.glRenderer = value;
+  };
+  renderer('three-webgl', null);
+  renderer('playcanvas-webgl', 'ANGLE (Mesa, llvmpipe)');
+  renderer('zorza-aa2:backend=webgl2', 'ANGLE (AMD, R9700, OpenGL)');
+  renderer('babylon-webgl', 'ANGLE (AMD, Vulkan RADV, GFX1100)');
+  assert.equal(runStatus(config, batches).kept, 122);
+  const report = analyse(config, batches, { renderers: PROBED });
+  assert.equal(report.launches.kept, 122);
+  assert.match(report.notes.find(n => n.engine === 'three-webgl')!.refused.join(), /not on record/);
+  assert.match(report.notes.find(n => n.engine === 'playcanvas-webgl')!.refused.join(), /software WebGL/);
+  assert.equal(report.comparisons.find(c => c.competitor === 'three-webgl' && c.metric === 'engine-cpu')!.verdict, 'undecided');
+  assert.equal(glRendererProblem('ANGLE (Apple, Metal)', 'hardware'), null);
+});

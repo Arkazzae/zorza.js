@@ -58,7 +58,9 @@ import { completeFrameMetrics, hashArtifact, hashServedTree, openRenderCheckpoin
 import { measuredInputs } from './bench/measured-inputs.ts';
 import { verifyReleaseVendors } from './bench/release-070-vendors.ts';
 import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench/trees.ts';
-import { chromeFlagsFor, isGlEngine, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, zorzaBackendParams } from './bench/engines.ts';
+import { chromeFlagsFor, isGlEngine, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, WEBGL_RENDERER_PROBE, zorzaBackendParams } from './bench/engines.ts';
+import { backendOf, glRendererProblem, type WebGlProfile } from './bench/cross-engine.ts';
+import { h3BrowserConfigured } from './bench/release-070-host.ts';
 import { build } from './build.ts';
 import { connectToChrome, type Cdp } from './cdp.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
@@ -118,7 +120,7 @@ const QUICK: Frames = { shot: 180, cpu: 300, gpu: 150, heap: 900 };
 
 /** The build being measured (engine tree hash and build time), stamped on every run record. */
 const currentBuild: BenchBuild = { engineHash: '?', builtAt: '?' };
-const launchOptions: { when?: string; cpuList?: string } = {};
+const launchOptions: { when?: string; cpuList?: string; webglProfile?: WebGlProfile } = {};
 
 // ---------------------------------------------------------------------------
 // small utilities
@@ -532,7 +534,7 @@ function browserFlags(width: number, height: number, uncapped: boolean, engine?:
     // Unquantised WebGPU timestamps (otherwise rounded to 100 µs); no other effect on rendering.
     '--enable-webgpu-developer-features',
     ...(uncapped ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []),
-    ...chromeFlagsFor(engine, CHROME_FLAGS, process.platform),
+    ...chromeFlagsFor(engine, CHROME_FLAGS, process.platform, launchOptions.webglProfile === 'h3'),
   ];
 }
 
@@ -811,6 +813,12 @@ async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMH
     record.setup = state.setup; record.infoAtStart = state.info; record.canvas = state.canvas;
     const softwareGl = softwareGlRenderer(state.info);
     if (softwareGl) throw new InvalidRun('software', `WebGL draws on a software renderer (${softwareGl}): its timings say nothing about this machine`);
+    if (launchOptions.webglProfile && backendOf(spec.engine) === 'webgl2') {
+      const glRenderer = await p.evaluate(WEBGL_RENDERER_PROBE);
+      record.infoAtStart = { ...state.info, glRenderer };
+      const problem = glRendererProblem(glRenderer, launchOptions.webglProfile);
+      if (problem) throw new InvalidRun('webgl-renderer', problem);
+    }
     record.crossOriginIsolated = state.coi; record.gpuTimer = state.gpuTimer;
     if (state.canvas?.width !== spec.width || state.canvas?.height !== spec.height) throw new Error(`canvas is ${state.canvas?.width}x${state.canvas?.height}, not ${spec.width}x${spec.height}`);
     probe.mark('reference');
@@ -1200,6 +1208,7 @@ async function main(): Promise<void> {
       retries: { type: 'string', default: '2' }, 'inject-fault': { type: 'string' },
       strict: { type: 'boolean', default: false }, requeue: { type: 'string', default: '1' }, 'quiet-wait': { type: 'string', default: '300' },
       'all-modes-every-res': { type: 'boolean', default: false }, 'macos-release': { type: 'boolean', default: false },
+      'webgl-profile': { type: 'string' },
       probe: { type: 'string' }, eval: { type: 'string', multiple: true }, params: { type: 'string', default: '' },
       merge: { type: 'string' },
       suite: { type: 'string' }, 'physics-engines': { type: 'string' }, 'physics-scenes': { type: 'string' }, 'no-browser': { type: 'boolean', default: false }, 'physics-phases': { type: 'string' },
@@ -1236,6 +1245,14 @@ async function main(): Promise<void> {
     if (rerun && gateMode !== 'release') throw new Error('--gate-rerun requires --gate release');
     gate = { mode: gateMode, marginsFile, columns, platform, rerun, strict: values.strict };
   }
+  const webglProfile = values['webgl-profile'];
+  if (webglProfile !== undefined && webglProfile !== 'hardware' && webglProfile !== 'h3') {
+    throw new Error('--webgl-profile expects hardware or h3');
+  }
+  if (webglProfile === 'h3' && (process.platform !== 'linux' || !h3BrowserConfigured(CHROME_FLAGS, CHROME_HEADLESS))) {
+    throw new Error('--webgl-profile h3 requires windowed Linux Chrome with Vulkan ANGLE and WebGPU enabled');
+  }
+  launchOptions.webglProfile = webglProfile;
   launchOptions.when = values['launch-when'];
   launchOptions.cpuList = values.cpus;
   if (values.cpus !== undefined) {
@@ -1470,6 +1487,12 @@ async function main(): Promise<void> {
       b = await launchChrome(width, height, false, undefined, engine);
       const p = await openPage(b, `${benchPageUrl(server.port, engine, scene, width, height)}${values.params ? '&' + values.params : ''}`, width, height);
       await waitReady(p, 300000);
+      if (webglProfile && backendOf(engine) === 'webgl2') {
+        const renderer = await p.evaluate(WEBGL_RENDERER_PROBE);
+        console.log(`bench: WebGL renderer: ${renderer ?? ''}`);
+        const problem = glRendererProblem(renderer, webglProfile);
+        if (problem) throw new StopRun(problem);
+      }
       await p.evaluate('__bench.run(30).then(() => 0)');
       for (const e of values.eval ?? []) console.log(`${e} =>`, JSON.stringify(await p.evaluate(e).catch((err: Error) => `ERROR ${err.message}`), null, 1)?.slice(0, 4000));
       await p.evaluate('__bench.run(5).then(() => 0)');

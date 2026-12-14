@@ -26,12 +26,20 @@ export function isGlEngine(engine: string): boolean {
 /**
  * Chrome's flags for one launch of `engine`. On Linux, `--use-angle=vulkan` (what Vulkan WebGPU needs) leaves no WebGL
  * context (docs/development/gpu-testing.md), so a WebGL row's launch takes GL-backed ANGLE instead: every launch is a
- * separate browser, so the two kinds of rows never share one.
+ * separate browser, so the two kinds of rows never share one. The explicit h3 profile preserves Vulkan for
+ * every row because Xvfb's GL renderer on that host is llvmpipe.
  */
-export function chromeFlagsFor(engine: string | undefined, flags: readonly string[], platform: string): string[] {
-  if (platform !== 'linux' || engine === undefined || !isGlEngine(engine)) return [...flags];
+export function chromeFlagsFor(engine: string | undefined, flags: readonly string[], platform: string, preserveAngle = false): string[] {
+  if (preserveAngle || platform !== 'linux' || engine === undefined || !isGlEngine(engine)) return [...flags];
   return flags.map((f) => (f === '--use-angle=vulkan' ? '--use-angle=gl' : f));
 }
+
+/** Read the context of the canvas that just drew frame zero, before any timed window. */
+export const WEBGL_RENDERER_PROBE = `(() => {
+  const gl = document.getElementById('c')?.getContext('webgl2');
+  const debug = gl?.getExtension('WEBGL_debug_renderer_info');
+  return debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : null;
+})()`;
 
 /**
  * Why a launch drew WebGL on a software rasteriser (null: it did not, or the adapter did not say): `info` is the

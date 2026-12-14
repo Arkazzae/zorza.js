@@ -22,6 +22,7 @@ import { BABYLON_SNAPSHOT, judgePairedRatios, noiseMargin, pairedRatio, STANDARD
   type PairedVerdict } from './gate.ts';
 
 export type CrossBackend = 'webgpu' | 'webgl2';
+export type WebGlProfile = 'hardware' | 'h3';
 export const CROSS_BACKENDS: readonly CrossBackend[] = ['webgpu', 'webgl2'];
 type Mode = 'capped' | 'uncapped';
 const MODES: readonly Mode[] = ['capped', 'uncapped'];
@@ -89,6 +90,8 @@ export interface CrossParams {
   reps: number;
   backends: CrossBackend[];
   extra: string[];
+  /** New campaigns require a renderer captured by every launch. Older runs used a probe per competitor. */
+  webglProfile?: WebGlProfile;
 }
 
 export type LaunchRecord = Record<string, any>;
@@ -134,7 +137,7 @@ export const MAX_FAILED = 2, MAX_LAUNCHES = 4;
 
 /** What a cell (repetition, scene, backend) still lacks, in its rotated row order. */
 export function missingLaunches(batches: readonly BatchRecords[], rep: number, scene: string, backend: CrossBackend,
-  extra: readonly string[] = []): MissingPlan {
+  extra: readonly string[] = [], webglProfile?: WebGlProfile): MissingPlan {
   const cell = batches.filter(b => b.id.rep === rep && b.id.backend === backend && b.id.slug === sceneSlug(scene));
   const records = cell.flatMap(b => b.records).filter(r => r.scene === scene);
   const plan: MissingPlan = {
@@ -145,7 +148,8 @@ export function missingLaunches(batches: readonly BatchRecords[], rep: number, s
     const lacking: Mode[] = [];
     for (const mode of MODES) {
       const launches = records.filter(r => r.engine === engine && r.mode === mode);
-      if (launches.some(kept)) continue;
+      if (launches.some(r => kept(r) && (backend !== 'webgl2' || (!webglProfile && !r.infoAtStart?.glRenderer)
+        || !glRendererProblem(r.infoAtStart?.glRenderer, webglProfile)))) continue;
       const failed = launches.filter(r => r.ok !== true).length;
       if (failed >= MAX_FAILED) plan.given.push({ engine, mode, reason: `${failed} failed launches: ${String(launches.find(r => r.ok !== true)?.error ?? '').split('\n')[0]}` });
       else if (launches.length >= MAX_LAUNCHES) plan.given.push({ engine, mode, reason: `${launches.length} launches, none clean` });
@@ -164,7 +168,7 @@ export function runStatus(params: CrossParams, batches: readonly BatchRecords[])
     for (const scene of params.scenes) {
       for (const backend of params.backends) {
         const rows = batchRows(backend, rep, params.extra);
-        const plan = missingLaunches(batches, rep, scene, backend, params.extra);
+        const plan = missingLaunches(batches, rep, scene, backend, params.extra, params.webglProfile);
         const lacking = plan.both.length * 2 + plan.capped.length + plan.uncapped.length;
         status.required += rows.length * 2;
         status.given += plan.given.length;
@@ -260,9 +264,13 @@ export function readQuality(state: string, commit: string): QualityCheck[] {
 const SOFTWARE_GL = /llvmpipe|softpipe|swiftshader|software|basic render driver|gdi generic|lavapipe|mesa offscreen/i;
 const MASKED_GL = /^(?:webgl(?: 2)?|webkit webgl|angle|unknown)$/i;
 
-export function glRendererProblem(gl: unknown): string | null {
+export function glRendererProblem(gl: unknown, profile?: WebGlProfile): string | null {
   if (typeof gl !== 'string' || !gl.trim() || MASKED_GL.test(gl.trim())) return 'WebGL renderer not on record';
-  return SOFTWARE_GL.test(gl) ? `software WebGL (${gl})` : null;
+  if (SOFTWARE_GL.test(gl)) return `software WebGL (${gl})`;
+  if (profile === 'h3' && (!/Vulkan/i.test(gl) || !/RADV/i.test(gl) || !/R9700|GFX1201|0x0*7551/i.test(gl))) {
+    return `expected h3 Vulkan RADV on the R9700, saw ${gl}`;
+  }
+  return null;
 }
 /** The WebGL renderer a launch drew with: its own report (Zorza rows) or the runner's probe of that row. */
 export function glRendererOf(record: LaunchRecord, renderers: Readonly<Record<string, string>> = {}): string | null {
@@ -280,7 +288,7 @@ export function judgeLaunches(batches: readonly BatchRecords[], options: Analyse
   return judged(batches, options).map(({ note }) => note);
 }
 
-function judged(batches: readonly BatchRecords[], options: AnalyseOptions): { note: LaunchNote; r: LaunchRecord }[] {
+function judged(batches: readonly BatchRecords[], options: AnalyseOptions, webglProfile?: WebGlProfile): { note: LaunchNote; r: LaunchRecord }[] {
   const all = batches.flatMap(b => b.records.filter(r => r.mode === 'capped' || r.mode === 'uncapped').map(r => ({ batch: b.id, r })));
   const strictRefs = all.map(({ r }) => r.strictReference).filter(Boolean);
   const refCpu = Math.min(...strictRefs.map((s: { cpu: number }) => s.cpu).filter(Number.isFinite));
@@ -324,9 +332,8 @@ function judged(batches: readonly BatchRecords[], options: AnalyseOptions): { no
       if (batch.backend === 'webgpu' && (r.gpuAdapter?.fallback || r.adapter?.fallback ||
           SOFTWARE_GL.test(String(r.gpuAdapter?.description ?? r.adapter?.description ?? '')))) refused.push('software WebGPU');
       if (batch.backend === 'webgl2') {
-        // A competitor's WebGL adapter does not report its renderer, and tools/bench.ts keeps such a launch even on
-        // a software rasteriser: without a hardware renderer on record the launch says nothing about the GPU.
-        const problem = glRendererProblem(glRendererOf(r, options.renderers));
+        // A preflight probe can only stand in for a launch in historical reports.
+        const problem = glRendererProblem(glRendererOf(r, webglProfile ? undefined : options.renderers), webglProfile);
         if (problem) refused.push(problem);
       }
       if (r.infoAtStart?.backend && r.infoAtStart.backend !== batch.backend) refused.push(`drew with ${r.infoAtStart.backend}, not ${batch.backend}`);
@@ -399,7 +406,7 @@ export interface CrossAnalysis {
 }
 
 export function analyse(params: CrossParams, batches: readonly BatchRecords[], options: AnalyseOptions = {}): CrossAnalysis {
-  const launches = judged(batches, options);
+  const launches = judged(batches, options, params.webglProfile);
   const notes = launches.map(({ note }) => note);
   const values = new Map<string, number>();
   for (const { note, r } of launches) {
@@ -557,7 +564,7 @@ export async function runCrossEngineCli(argv = process.argv.slice(2)): Promise<v
   if (command === 'missing') {
     const backend = values.backend as CrossBackend;
     if (!CROSS_BACKENDS.includes(backend) || values.rep === undefined || !values.scene) throw new Error('cross-engine missing: --rep, --scene and --backend are required');
-    const plan = missingLaunches(batches, Number(values.rep), values.scene, backend, params.extra);
+    const plan = missingLaunches(batches, Number(values.rep), values.scene, backend, params.extra, params.webglProfile);
     // One line per batch the runner should start, then what it no longer retries.
     console.log(`parts ${plan.parts} ${plan.next}`);
     if (plan.both.length) console.log(`both ${plan.both.join(',')}`);

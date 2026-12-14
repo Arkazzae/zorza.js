@@ -4,9 +4,11 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { batchRows } from '../../tools/bench/cross-engine.ts';
 import { buildScene } from '../../bench/shared/scenes.ts';
 import { specQuery } from '../../tools/bench.ts';
-import { chromeFlagsFor, isGlEngine, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, zorzaBackendParams } from '../../tools/bench/engines.ts';
+import { chromeFlagsFor, isGlEngine, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, WEBGL_RENDERER_PROBE, zorzaBackendParams } from '../../tools/bench/engines.ts';
 
 test('zorza-webgl2 is the Zorza bundle with backend=webgl2; zorza and the others are unchanged', () => {
   assert.equal(specQuery('zorza-webgl2', 'static10k'), 'engine=zorza&backend=webgl2&scene=static10k');
@@ -45,4 +47,26 @@ test('viewer-materials is a Zorza-only scene: an empty record that names the vie
   const s = await buildScene('viewer-materials', new URLSearchParams());
   assert.equal(s.viewer, 'materials');
   assert.equal(s.meshes.length + s.statics.count + s.lights.length, 0);
+});
+
+test('h3 keeps Vulkan ANGLE for every WebGL row and query alias', () => {
+  const flags = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan', '--ignore-gpu-blocklist'];
+  for (const row of batchRows('webgl2', 0, ['dev:backend=webgl2', 'three-webgl:tier=high'])) {
+    assert.deepEqual(chromeFlagsFor(row, flags, 'linux', true), flags, row);
+  }
+  assert.deepEqual(chromeFlagsFor('dev:backend=webgl2', flags, 'linux'), flags);
+});
+
+test('the renderer probe checks the benchmark canvas and needs the unmasked label', () => {
+  const renderer = 'ANGLE (AMD, Vulkan R9700 RADV)';
+  const probe = (debug: boolean) => runInNewContext(WEBGL_RENDERER_PROBE, {
+    document: { getElementById: (id: string) => id === 'c' ? {
+      getContext: (type: string) => type === 'webgl2' ? {
+        getExtension: (name: string) => name === 'WEBGL_debug_renderer_info' && debug ? { UNMASKED_RENDERER_WEBGL: 1 } : null,
+        getParameter: (key: number) => key === 1 ? renderer : 'WebKit WebGL',
+      } : null,
+    } : null },
+  });
+  assert.equal(probe(true), renderer);
+  assert.equal(probe(false), null);
 });
