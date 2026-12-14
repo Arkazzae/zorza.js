@@ -77,6 +77,11 @@ export interface PostChain {
   taa: TaaFrame | null;
   /** The resolve runs this frame (PostSettings.taa, loaded, a frame with a post chain). */
   taaOn: boolean;
+  /**
+   * The scene's screen hook that reads depth, which runs this frame (screen-depth-pass.ts; the renderer sets it before
+   * executePost): after the depth resolve, before the temporal resolve, depth of field and bloom. Null otherwise.
+   */
+  screenPass: { encode(encoder: GPUCommandEncoder, t: RenderTargets): void } | null;
   lut: GPUTexture;
   lutDesc: GPUTextureDescriptor;
   lutView: GPUTextureView;
@@ -120,7 +125,7 @@ export function createPostChain(
     settings: createPostSettings(), knobs, buffer, f32, u32: new Uint32Array(f32.buffer), frame: createPostFrame(), exposureState, black,
     dynres: createDynRes(maxScale),
     dynresConfig: { minScale: Math.min(knobs.minRenderScale, maxScale), maxScale, targetMs: 14 },
-    bloom: null, exposure: null, depth: null, dof: null, taa: null, taaOn: false,
+    bloom: null, exposure: null, depth: null, dof: null, taa: null, taaOn: false, screenPass: null,
     lut, lutDesc, lutView, lutSize: LUT_DEFAULT_SIZE, lutNeutral: true,
     inputs: { postBuffer: buffer, bloomView: black, lutView, dofView: black, exposureState },
     outputDirty: true, scale: maxScale, flags: 0, needsDepth: false, dynresOn: false, exposureOn: false, timerSamples: 0,
@@ -274,7 +279,8 @@ export function executePost(chain: PostChain, encoder: GPUCommandEncoder, t: Ren
   const flags = chain.flags, ts = chain.ts;
   const reps = Math.max(1, Math.min(64, chain.settings.passRepeat | 0));
   let mask = 0;
-  // The scene depth, then the temporal resolve (which writes the scene colour the later passes read), then depth of field.
+  // The scene depth, then a depth hook's pass and the temporal resolve (each writes the scene colour the later passes
+  // read), then depth of field.
   if (chain.needsDepth) {
     const depth = chain.depth;
     if (depth) {
@@ -286,6 +292,7 @@ export function executePost(chain: PostChain, encoder: GPUCommandEncoder, t: Ren
     }
     t.sceneDepthValid = true;
   }
+  if (chain.screenPass !== null) chain.screenPass.encode(encoder, t);
   if (chain.taaOn) chain.taa!.encode(encoder, t);
   if ((flags & FLAG_DOF) !== 0) {
     const dof = chain.dof!;

@@ -306,7 +306,7 @@ const dissolve = {
 
 ### Screen hooks
 
-A screen hook distorts, grades or recolours the image in the existing output draw. Use the same [portable WGSL subset](#portable-shader-hooks) on WebGPU and WebGL 2. The engine translates it to GLSL ES on WebGL 2. Set `SceneOptions.screen` when creating the scene.
+A screen hook distorts, grades or recolours the image in the existing output draw. A hook that reads depth runs as a draw of its own earlier in the frame instead (see [Depth in a screen hook](#depth-in-a-screen-hook)). Use the same [portable WGSL subset](#portable-shader-hooks) on WebGPU and WebGL 2. The engine translates it to GLSL ES on WebGL 2. Set `SceneOptions.screen` when creating the scene.
 
 ```ts
 import type { ScreenHookDesc } from 'zorzajs';
@@ -327,10 +327,10 @@ scene.setScreenParam('strength', 4);
 | --- | --- |
 | `name` | Unique among screen hooks in the engine for its life: a later scene may give it again only with the same source and parameters, and shares its pipeline |
 | `wgsl` | Any of `fn distort(c: ScreenHookIn) -> vec2f`, `fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f` and `fn display(c: ScreenHookIn, color: vec3f) -> vec3f`, with any helper functions, structs and constants |
-| `depth` | Optional boolean, defaults to false. Enables [view depth and projection](#depth-in-a-screen-hook). |
+| `depth` | Optional boolean, defaults to false. Enables [view depth and projection](#depth-in-a-screen-hook) and moves the hook before the temporal resolve, depth of field and bloom. A hook with depth cannot declare `display`. |
 | `params` | Default none. Parameters the scene sets, by name and type (`'f32'`, `'vec2f'`, `'vec3f'` or `'vec4f'`), at most 16 floats with each parameter inside one `vec4f`. The hook reads them as `c.params.<name>` |
 
-The output pass runs the declared functions in this order.
+The output pass runs the declared functions of a hook without depth in this order.
 
 1. `distort` returns the UV for the scene sample, its sharpening neighbourhood, depth of field and bloom. Vignette, grain and dither stay in place. Later hook functions still receive the original `c.uv`.
 2. `grade` receives HDR colour after the bloom mix and returns it before vignette, exposure and tone mapping. With display-space fog (`fog.space: 'srgb'`), the forward pass already writes display colour, so `createScene` rejects a hook that declares `grade`.
@@ -348,13 +348,22 @@ The engine compiles the hook's output pipeline or program while the scene loads.
 
 Set `screen.depth` to `true` for these three functions. A hook's depth flag, parameters and source form one pipeline identity. Canvas views read their own rectangle. Texture views skip this hook.
 
+A hook with depth does not run in the output pass. It runs in a draw of its own at render size, after the forward pass and before the temporal resolve, depth of field and bloom. The draw writes the scene colour that those stages and the output pass then read. The hook's functions therefore mean something different from the order above.
+
+- `grade` receives the scene radiance at render size, before the temporal resolve, depth of field, bloom, vignette, exposure and tone mapping.
+- `distort` returns the UV at which that draw reads the scene, before the same stages. Depth of field and bloom are applied to the result and do not follow the moved UV.
+- `uv` and `size` keep their meaning. `pixel` stays a position in output pixels from the top left of the canvas: the view's offset plus the render pixel's centre scaled to the output size.
+- `createScene` rejects a hook with depth that declares `display`, because `display` runs on display colour after all of those stages.
+
+With temporal antialiasing on, the hook sees the frame's jittered matrices and depth, and the temporal resolve accumulates its result with the rest of the scene. The draw reads a copy of the scene colour: one render target of the scene colour's size and format, counted in `stats.targetBytes`. It is made with the scene targets the first time a scene with such a hook draws, and stays with them, through resizes, until the engine or view is destroyed. Scenes and engines without a hook that reads depth allocate no copy and run no extra draw.
+
 | Function | Contract |
 | --- | --- |
 | `sceneDepthAt(uv: vec2f) -> f32` | Read the nearest depth texel within the rendered rectangle, clamped to its edge. UV starts at the top left. The near plane is 1. Clear is 0. |
 | `sceneWorldAt(uv: vec2f, depth: f32) -> vec3f` | Unproject using the current view's inverse view-projection. Check for clear before treating the result as geometry. |
 | `sceneProject(world: vec3f) -> vec4f` | Return homogeneous screen coordinates. Reject `w <= 0`, then divide XYZ by W for top-left UV and reverse Z. Reject coordinates outside the unit cube before tracing a hit. |
 
-Depth comes from the forward pass after depth-writing surfaces. Blended particles and other materials that skip depth writes can still appear in the colour texture. WebGPU uses single-sample depth directly or takes the nearest MSAA sample in the shared resolve. WebGL 2 blits depth to a separate texture and the context chooses the MSAA sample. Expect differences at silhouettes. Hooks without depth keep their original bindings.
+Depth comes from the forward pass after depth-writing surfaces. Everything the forward pass composites without writing depth is already in the colour the hook reads: blended surfaces, particles and volumetric media. The hook takes that colour as belonging to the depth behind it. WebGPU uses single-sample depth directly or takes the nearest MSAA sample in the shared resolve. WebGL 2 blits depth to a separate texture and the context chooses the MSAA sample. Expect differences at silhouettes. Hooks without depth keep their original bindings and run in the output pass as before.
 
 #### Water over an opaque bed
 
@@ -382,6 +391,11 @@ Bounds are minimum X, minimum Z, maximum X and maximum Z in world coordinates. T
 The four `vec4f` parameters are `shore` (bounds), `waterPlane` (see above), `extinction` (absorption per unit and foam width) and `environment` (sky RGB and wave slope). Zero slope gives a flat mirror normal. Zero foam disables the contact band. The default refraction strength is 0.65 and reflectance is 0.0204.
 
 Use the [water control](../../../examples/water-check/main.ts) for the mirrored marker, perspective, bed slope, resolution and per-view tests. A single depth layer cannot resolve an underwater camera, overlapping transparent surfaces, curved waterfall sheets or a hidden reflector. Output alpha is unchanged. For a reflection that must show objects outside the main view use a separate camera and a view texture.
+
+The water is a [hook with depth](#depth-in-a-screen-hook), so it runs before the temporal resolve, depth of field and bloom, and those stages treat it as part of the scene. This has two limits:
+
+- Blended surfaces, particles and volumetric media are drawn before the water and are part of the colour it reads. The water treats them as bed: it tints and refracts them as if they lay at the depth of the bed behind them.
+- The water writes no depth. Depth of field therefore blurs the water surface by the depth of the bed under it, not by the depth of the surface.
 
 ### Scene edits
 

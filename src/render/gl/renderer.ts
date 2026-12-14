@@ -178,6 +178,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
   let opaqueDepthFbo: WebGLFramebuffer | null = null;
   /** The glass mip chain's framebuffers (Targets.opaqueLevels), deleted with the rest. */
   const opaqueLevels: WebGLFramebuffer[] = [];
+  /** The engine's targets (a camera view's own are deleted with its state), for their screen hook framebuffer. */
+  let engineTargets: Targets | null = null;
   let output: WebGLProgram | null = null, studioSampler: WebGLSampler | null = null, shadowSampler: WebGLSampler | null = null;
   let lutSampler: WebGLSampler | null = null, sceneSampler: WebGLSampler | null = null, bloom: GlBloom | null = null;
   let opaqueSampler: WebGLSampler | null = null, mipSampler: WebGLSampler | null = null, particleSampler: WebGLSampler | null = null;
@@ -201,6 +203,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.deleteFramebuffer(opaqueFbo);
       gl.deleteFramebuffer(opaqueDepthFbo);
       for (const f of opaqueLevels) gl.deleteFramebuffer(f);
+      if (engineTargets?.screenFbo) gl.deleteFramebuffer(engineTargets.screenFbo);
       gl.deleteVertexArray(emptyVao);
       gl.deleteProgram(output);
       for (const p of screenPrograms.values()) gl.deleteProgram(p);
@@ -432,6 +435,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       viewTargetMaxSize: floatColor ? caps.maxTextureSize : 0,
     };
     let targets: Targets = { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels, opaqueBytes: 0, opaqueDepth: null };
+    engineTargets = targets;
     // Where the frame's targets and post textures are allocated: the engine's scope, or a camera view's while it draws.
     let frameMem: GpuMemory = mem;
     let mipsProbed = false;
@@ -444,8 +448,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       if (targets.width === width && targets.height === height && targets.color !== null) return;
       release(frameMem, targets.color); release(frameMem, targets.colorMs); release(frameMem, targets.depth); release(frameMem, targets.opaque);
       release(frameMem, targets.opaqueDepth);
+      release(frameMem, targets.screen ?? null);
+      if (targets.screenFbo) gl.deleteFramebuffer(targets.screenFbo);
       targets.color = null; targets.colorMs = null; targets.depth = null; targets.opaque = null; targets.opaqueBytes = 0;
-      targets.opaqueDepth = null;
+      targets.opaqueDepth = null; targets.screen = null; targets.screenFbo = null;
       for (const f of targets.opaqueLevels) gl.deleteFramebuffer(f);
       targets.opaqueLevels.length = 0;
       const color = createGlTexture(record, frameMem, { label: 'scene colour', width, height, internalFormat: colorFormat, bytesPerTexel: colorBytes }, 'target');
@@ -463,6 +469,15 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         gl.bindFramebuffer(gl.FRAMEBUFFER, resolveFbo);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color.handle, 0);
         checkTarget('resolve target', width, height);
+      }
+      // A depth hook's pass (gl/screen-depth-pass.ts) reads a copy of the scene colour, blitted through its framebuffer.
+      if (targets.screenHook) {
+        const copy = createGlTexture(record, frameMem, { label: 'screen hook copy', width, height, internalFormat: colorFormat, bytesPerTexel: colorBytes }, 'target');
+        targets.screen = copy;
+        targets.screenFbo = gl.createFramebuffer() ?? fail('WebGL could not create the screen hook framebuffer (context lost?)');
+        gl.bindFramebuffer(gl.FRAMEBUFFER, targets.screenFbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, copy.handle, 0);
+        checkTarget('screen hook copy', width, height);
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.bindRenderbuffer(gl.RENDERBUFFER, null);
@@ -873,6 +888,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // (gl/views-gl.ts) draws at its rectangle's size; one into a texture at full scale, its colour copied out as it is.
       const w = view === null ? gl.drawingBufferWidth : view.width, h = view === null ? gl.drawingBufferHeight : view.height;
       const intoTexture = view !== null && view.texture !== null;
+      // A screen hook that reads depth runs as its own pass (gl/screen-depth-pass.ts) on a copy made with the targets.
+      const screenPass = intoTexture ? null : (scene as { readonly screen?: GlScreen | null }).screen?.pass ?? null;
+      if (screenPass !== null && !targets.screenHook) { targets.screenHook = true; targets.width = 0; }
       fitTargets(intoTexture ? w : allocatedSize(w, maxScale), intoTexture ? h : allocatedSize(h, maxScale));
       const ps = post;
       dynresConfig.targetMs = ps.targetGpuMs > 0 ? ps.targetGpuMs : 14;
@@ -1124,6 +1142,16 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       }
       gl.bindVertexArray(emptyVao);
+      // A screen hook that reads depth: its pass writes the scene colour the temporal resolve, depth of field, bloom and
+      // the output pass read, with the frame's (jittered) matrices and depth. Opaque glass in part B writes depth after
+      // the split's first resolve.
+      if (screenPass !== null) {
+        if (opaqueDepth === null || (!skip && dyn.glassStart < dyn.opaqueEnd)) opaqueDepth = resolveOpaqueDepth(rw, rh);
+        const screen = (scene as { readonly screen?: GlScreen | null }).screen!;
+        uploadBytes += glHookTools().glScreen.bindGlScreen(gl, screen);
+        screenPass.draw(samples > 1 ? resolveFbo! : drawFbo!, targets.screenFbo!, targets.screen!.handle, opaqueDepth.handle, sceneSampler!, rw, rh,
+          view?.x ?? 0, view?.y ?? 0);
+      }
       // The temporal resolve, into the scene colour that depth of field, bloom and the output pass read (gl/taa.ts).
       if (taaOn) resolve!.encode(drawFbo!, samples > 1 ? resolveFbo! : drawFbo!, targets, rw, rh);
       const reps = Math.max(1, Math.min(64, ps.passRepeat | 0));
@@ -1140,10 +1168,6 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         copyViewColor(view!, w, h);
       } else {
         const screen = (scene as { readonly screen?: GlScreen | null }).screen ?? null;
-        // Opaque glass in part B writes depth after the split's first resolve.
-        if (screen?.values.def.depth && (opaqueDepth === null || (!skip && dyn.glassStart < dyn.opaqueEnd))) {
-          opaqueDepth = resolveOpaqueDepth(rw, rh);
-        }
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         if (view === null) gl.viewport(0, 0, w, h);
         else viewOutputRect(view);
@@ -1151,7 +1175,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         const outputProgram = screen?.program ?? output!;
         gl.useProgram(outputProgram);
         if (view !== null) viewOutputOrigin(outputProgram, view, h);
-        if (screen !== null) uploadBytes += glHookTools().glScreen.bindGlScreen(gl, screen, opaqueDepth?.handle);
+        if (screen !== null && screen.program !== null) uploadBytes += glHookTools().glScreen.bindGlScreen(gl, screen);
         gl.activeTexture(gl.TEXTURE0);
         // SplitRequest.show: opaqueColor in place of the scene colour (bloom and depth of field still read the scene).
         gl.bindTexture(gl.TEXTURE_2D, (shown ?? targets.color!).handle);
@@ -1291,7 +1315,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         const tools = options.screen !== undefined || options.screenParams !== undefined ? await loadGlHookTools() : null;
         checkOpen(mem, 'createScene');
         const makeScreen = tools === null ? null : await tools.glScreen.prepareGlScreen(
-          options, screenHooks, screenPrograms, linkOutput, outputFragment, programs,
+          options, screenHooks, screenPrograms, linkOutput, outputFragment, programs, gl, !floatColor, transparent,
         );
         checkOpen(mem, 'createScene');
         const environment = environments!.acquire(options.environment);

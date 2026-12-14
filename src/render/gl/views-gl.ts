@@ -55,6 +55,13 @@ export interface Targets {
   opaqueBytes: number;
   /** Part A's depth, single-sampled, for a part-B reader (a soft particle): made by the first frame one is in view. */
   opaqueDepth: GlTexture | null;
+  /**
+   * A screen hook that reads depth draws with these targets (gl/screen-depth-pass.ts): `screen`, a copy of the scene
+   * colour, and the framebuffer it is blitted through are made with them.
+   */
+  screenHook?: boolean;
+  screen?: GlTexture | null;
+  screenFbo?: WebGLFramebuffer | null;
 }
 
 /**
@@ -153,7 +160,7 @@ const viewDof = (d: GlDof): GlDof => ({ ...d, textures: [], framebuffers: [], ca
 function deleteViewState(record: Gl, v: GlViewState): void {
   if (record.lost) return;
   const gl = record.gl;
-  for (const f of [v.drawFbo, v.resolveFbo, v.opaqueFbo, v.opaqueDepthFbo, v.targetFbo, ...v.targets.opaqueLevels]) gl.deleteFramebuffer(f);
+  for (const f of [v.drawFbo, v.resolveFbo, v.opaqueFbo, v.opaqueDepthFbo, v.targetFbo, v.targets.screenFbo ?? null, ...v.targets.opaqueLevels]) gl.deleteFramebuffer(f);
   if (v.bloom !== null) for (const f of [...v.bloom.framebuffers, ...v.bloom.stateFramebuffers]) gl.deleteFramebuffer(f);
   if (v.dof !== null) for (const f of [...v.dof.framebuffers, v.dof.depthFramebuffer]) gl.deleteFramebuffer(f);
   v.targets.opaqueLevels.length = 0;

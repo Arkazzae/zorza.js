@@ -9,6 +9,9 @@
 // reads the scene at a canvas uv (GL rows: 1 − y). A distort hook that leaves a pixel's uv as it is keeps the texel
 // fetch of a full-size frame; one that moves it reads the scene, depth of field and bloom at the moved uv, filtered.
 // The parameters are one uniform block (SCREEN_PARAMS_BINDING) of vec4s, packed as WebGPU packs them.
+//
+// A hook that reads depth is not composed into the output program: it is a program of its own drawn before the
+// temporal resolve (gl/screen-depth-pass.ts, loaded only for such a hook), and the output pass draws with the engine's.
 
 import { editText } from '../../../shaders/edit-text.ts';
 import { createGlBuffer, type GlBuffer, type GlOwner, type GpuMemory } from '../../gpu/resources.ts';
@@ -20,6 +23,7 @@ import type { SceneOptions } from '../renderer.ts';
 import { checkScreenParamsHook, sceneScreenHook, screenParamValues, SCREEN_ENGINE_NAMES, type ScreenHookDef, type ScreenParamValues } from '../screen-hooks.ts';
 import { glslIdentifiers } from './hooks.ts';
 import { hookGlslNames } from '../../gpu/hooks/wgsl-glsl.ts';
+import type { GlScreenDepthPass } from './screen-depth-pass.ts';
 
 // The uniform buffer binding of a screen hook's parameter block (frame 0, post 1, line sets 2) and its block's name in
 // the GLSL: hook-core.ts, which the output program link reads without this module.
@@ -83,32 +87,44 @@ ScreenHookIn screenHookIn() {
   return editText(base, edits, `screen hook ${def.name}`);
 }
 
-/** A scene's screen hook on WebGL 2: its program, its parameter values and their uniform buffer (null without). */
+/**
+ * A scene's screen hook on WebGL 2: its output program (null for a hook that reads depth, whose scene draws the
+ * output with the engine's), its parameter values and their uniform buffer (null without), and the pass of a hook
+ * that reads depth (else null).
+ */
 export interface GlScreen {
-  readonly program: WebGLProgram;
+  readonly program: WebGLProgram | null;
   readonly values: ScreenParamValues;
   readonly buffer: GlBuffer | null;
-  readonly depth: WebGLUniformLocation | null;
+  /** A hook that reads depth: its own pass, drawn before the temporal resolve (program is then null). */
+  readonly pass: GlScreenDepthPass | null;
 }
 
-/** Validate before acquiring the scene's resources, then allocate parameters in its own scope. */
+/**
+ * Validate before acquiring the scene's resources, then allocate parameters in its own scope. A hook that reads depth
+ * links its pass's program (`gl`, an 8-bit scene target when `rangeCompressed`, the canvas variant) into `compiled`.
+ */
 export async function prepareGlScreen(
   options: SceneOptions, hooks: Map<string, ScreenHookDef>, compiled: Map<string, WebGLProgram>,
   link: (name: string, fragment: string) => WebGLProgram, base: string, programs: { linked: number },
+  gl: WebGL2RenderingContext, rangeCompressed: boolean, transparent: boolean,
 ): Promise<((owner: GlOwner, mem: GpuMemory) => GlScreen) | null> {
   checkScreenParamsHook(options);
   if (options.screen === undefined) return null;
+  const depthPass = options.screen?.depth === true ? await import('./screen-depth-pass.ts') : null;
   const def = await sceneScreenHook(hooks, options.screen, options.fog?.space ?? null, GL_SCREEN_ENGINE_NAMES, async hook => {
-    compiled.set(hook.name, link(`output.screen.${hook.name}`, composeGlScreenHook(base, hook)));
+    compiled.set(hook.name, hook.depth ? depthPass!.linkGlScreenDepthPass(gl, hook, rangeCompressed, transparent)
+      : link(`output.screen.${hook.name}`, composeGlScreenHook(base, hook)));
     programs.linked++;
   });
   const values = screenParamValues(def, options.screenParams);
   const program = compiled.get(def.name)!;
-  return (owner, mem) => createGlScreen(owner, mem, program, values);
+  const pass = def.depth ? depthPass!.glScreenDepthPass(gl, program) : null;
+  return (owner, mem) => createGlScreen(owner, mem, pass === null ? program : null, values, pass);
 }
 
 /** The scene's screen hook state, its parameter block written with the scene's values. */
-export function createGlScreen(owner: GlOwner, mem: GpuMemory, program: WebGLProgram, values: ScreenParamValues): GlScreen {
+export function createGlScreen(owner: GlOwner, mem: GpuMemory, program: WebGLProgram | null, values: ScreenParamValues, pass: GlScreenDepthPass | null = null): GlScreen {
   let buffer: GlBuffer | null = null;
   if (values.def.blocks > 0) {
     const gl = owner.gl;
@@ -117,19 +133,14 @@ export function createGlScreen(owner: GlOwner, mem: GpuMemory, program: WebGLPro
     gl.bindBuffer(gl.UNIFORM_BUFFER, null);
   }
   values.dirty = false;
-  const depth = values.def.depth ? owner.gl.getUniformLocation(program, 'screenDepth') : null;
-  return { program, values, buffer, depth };
+  return { program, values, buffer, pass };
 }
 
-/** Before the output pass draws with the scene's hook: its block bound, and written when Scene.setScreenParam changed it. */
-export function bindGlScreen(gl: WebGL2RenderingContext, screen: GlScreen, depth?: WebGLTexture): number {
-  if (screen.depth !== null && depth !== undefined) {
-    // Transforms rebind unit 1 at the start of every forward pass.
-    gl.activeTexture(gl.TEXTURE0 + 1);
-    gl.bindSampler(1, null);
-    gl.bindTexture(gl.TEXTURE_2D, depth);
-    gl.uniform1i(screen.depth, 1);
-  }
+/**
+ * Before the output pass (or a depth hook's pass) draws with the scene's hook: its block bound, and written when
+ * Scene.setScreenParam changed it.
+ */
+export function bindGlScreen(gl: WebGL2RenderingContext, screen: GlScreen): number {
   if (screen.buffer === null) return 0;
   gl.bindBufferBase(gl.UNIFORM_BUFFER, SCREEN_PARAMS_BINDING, screen.buffer.handle);
   if (!screen.values.dirty) return 0;

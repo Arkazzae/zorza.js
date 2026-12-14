@@ -18,6 +18,12 @@
 // scene's radiance at a canvas uv: bilinear, within the rendered sub-rectangle, straight colour on a transparent
 // canvas. A scene whose forward pass writes display colour (display-space fog) has no radiance to grade, so it takes
 // no `grade`.
+//
+// A hook that reads depth (`depth: true`) is not fused into the output pass: it runs as a pass of its own at render
+// size (screen-depth-pass.ts, gl/screen-depth-pass.ts) right after the depth resolve, before the temporal resolve,
+// depth of field and bloom, which read the scene colour it writes. Its `distort` and `grade` see the frame's jittered
+// matrices and depth there, so the temporal resolve accumulates the result with the scene. Such a hook declares no
+// `display`, which runs on display colour after all of those.
 
 import { editText } from '../../shaders/edit-text.ts';
 import { fail } from '../core/assert.ts';
@@ -79,7 +85,7 @@ const DEPTH_NAMES = ['sceneDepthAt', 'sceneWorldAt', 'sceneProject', 'screenDept
 const COMPOSED_NAMES = ['ScreenHookIn', 'ScreenHookParams', 'sceneColorAt', 'screenHookIn', 'screenParams'];
 
 /** The structs a screen hook's functions take, with its parameters' when it declares any. */
-function screenStructs(params: readonly HookParam[]): string {
+export function screenStructs(params: readonly HookParam[]): string {
   const p = params.length > 0;
   return `${p ? `struct ScreenHookParams { ${params.map((q) => `${q.name}: ${q.type}`).join(', ')} }\n` : ''}`
     + `struct ScreenHookIn { uv: vec2f, pixel: vec2f, size: vec2f, time: f32${p ? ', params: ScreenHookParams' : ''} }\n`;
@@ -123,6 +129,9 @@ export function checkScreenHookDesc(d: ScreenHookDesc, engineNames: ReadonlySet<
   const fn = (n: string): FnDecl | undefined => own.find((x): x is FnDecl => x.kind === 'fn' && x.name === n);
   const distort = fn('distort'), grade = fn('grade'), display = fn('display');
   if (distort === undefined && grade === undefined && display === undefined) fail(`${where}: declares none of fn distort, fn grade and fn display`);
+  if (d.depth === true && display !== undefined) {
+    fail(`${where}: ${display.pos.line}:${display.pos.col}: a hook that reads depth runs before the temporal resolve and tone mapping, so it cannot declare fn display`);
+  }
   const input = (module.decls.find((x) => x.kind === 'struct' && x.name === 'ScreenHookIn') as { type: WType }).type;
   const V2: WType = { k: 'vec', n: 2, s: 'f32' }, V3: WType = { k: 'vec', n: 3, s: 'f32' };
   const signature = (f: FnDecl, args: readonly WType[], ret: WType, text: string): void => {
@@ -221,6 +230,24 @@ export const OUTPUT_ENTRY_ANCHOR: string = '@fragment\nfn fs_output(';
 export { SCREEN_PARAMS_GROUP } from './hook-core.ts';
 
 /**
+ * A depth hook's three functions over `screenDepth` (the single-sample scene depth) and the frame uniform's viewport
+ * and matrices: the depth pass's (screen-depth-pass.ts), and the output pass's in composeScreenHook, which the engine
+ * no longer uses for such a hook.
+ */
+export const SCREEN_DEPTH_FUNCTIONS: string = `fn sceneDepthAt(uv: vec2f) -> f32 {
+  let pixel = clamp(vec2i(uv * frame.viewport.xy), vec2i(0), vec2i(frame.viewport.xy) - vec2i(1));
+  return textureLoad(screenDepth, pixel, 0);
+}
+fn sceneWorldAt(uv: vec2f, depth: f32) -> vec3f {
+  let p = frame.invViewProj * vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), depth, 1.0);
+  return p.xyz / max(p.w, 1e-8);
+}
+fn sceneProject(world: vec3f) -> vec4f {
+  let p = frame.viewProj * vec4f(world, 1.0);
+  return vec4f(p.xy * vec2f(0.5, -0.5) + vec2f(0.5 * p.w), p.zw);
+}`;
+
+/**
  * The output pass's module (`base`: shaders/output.wgsl.ts, either canvas variant) with `def` composed in. Every
  * anchor must occur as often as expected, or composing throws, so a change to the output shader cannot drop a stage.
  */
@@ -232,18 +259,7 @@ ${screenStructs(def.params)}${p ? `@group(${SCREEN_PARAMS_GROUP}) @binding(0) va
 // The scene's radiance at a canvas uv (the output pass's scene tap, on the scene texture's sub-rectangle).
 fn sceneColorAt(uv: vec2f) -> vec3f { return sceneTap(uv * post.sceneUv.xy); }
 ${def.depth ? `@group(${SCREEN_PARAMS_GROUP}) @binding(1) var screenDepth: texture_depth_2d;
-fn sceneDepthAt(uv: vec2f) -> f32 {
-  let pixel = clamp(vec2i(uv * frame.viewport.xy), vec2i(0), vec2i(frame.viewport.xy) - vec2i(1));
-  return textureLoad(screenDepth, pixel, 0);
-}
-fn sceneWorldAt(uv: vec2f, depth: f32) -> vec3f {
-  let p = frame.invViewProj * vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), depth, 1.0);
-  return p.xyz / max(p.w, 1e-8);
-}
-fn sceneProject(world: vec3f) -> vec4f {
-  let p = frame.viewProj * vec4f(world, 1.0);
-  return vec4f(p.xy * vec2f(0.5, -0.5) + vec2f(0.5 * p.w), p.zw);
-}` : ''}
+${SCREEN_DEPTH_FUNCTIONS}` : ''}
 
 fn screenHookIn(v: FullscreenOut) -> ScreenHookIn {
   return ScreenHookIn(v.uv, v.position.xy, frame.output.xy, frame.time.x${p ? `, ScreenHookParams(${fields.join(', ')})` : ''});

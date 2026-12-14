@@ -121,6 +121,8 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, r
   // A target view keeps its full size and copies its colour out (COPY_SRC); a canvas view renders at the render scale.
   const targets = createTargets(scene.colorFormat, sampleCount, toTarget ? 1 : knobs.maxRenderScale, temporal || knobs.depthOfField, toTarget);
   targets.copyDepth = temporal;
+  // A canvas view of a scene whose screen hook reads depth runs its pass (screen-depth-pass.ts) on these targets.
+  targets.screenHook = !toTarget && scene.screen?.values.def.depth === true;
   const timer = createGpuTimer(r.device, mem, false, PASS_COUNT);
   const fpass: ForwardPass = initForwardPass(undefined, r.transparent ? 0 : 1);
   // The bundle batch arrays are scratch the renderer sized for the scene (scene build): views draw one after another.
