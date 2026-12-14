@@ -24,7 +24,7 @@ export interface FrameAllocationOptions {
 }
 
 export interface FrameAllocations {
-  /** Whether two windows in a row stayed under the limit with no collection. */
+  /** Whether two windows in a row reported nonnegative growth under the limit with no full collection. */
   readonly settled: boolean;
   /** Bytes a frame: of the last window once settled, else of the last unclean window. */
   readonly perFrame: number;
@@ -75,7 +75,9 @@ export function measureFrameAllocations(run: (frames: number) => void, limit: nu
     window++;
     lastPerFrame = perFrame;
     reportProbeProgress(`window ${window}: ${perFrame.toFixed(3)} B/frame${full ? `, ${full} full collection(s)` : ''}`);
-    if (full === 0 && perFrame < limit) {
+    // Sweeping can outlive a collection and release memory in the next window. Negative growth is not
+    // an allocation rate. Break the streak and require two fresh windows within the same CPU deadline.
+    if (full === 0 && perFrame >= 0 && perFrame < limit) {
       clean++;
     } else {
       clean = 0;
