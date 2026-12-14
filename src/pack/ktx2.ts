@@ -80,6 +80,24 @@ export function readKtx2(bytes: Uint8Array, file: string, codecs: PackCodecs = {
   if (levelCount > most) fail(`has ${levelCount} levels; a ${width} × ${height} texture has at most ${most}`);
   if (80 + levelCount * 24 > bytes.length) fail('ends inside its level index');
 
+  // The data format descriptor, when the file has one (KTX 2.0 § 3.10): inside the file, its total size the length its
+  // index gives, a basic descriptor block first (Khronos Data Format 1.3 § 5), and a transfer function that is sRGB
+  // exactly when the format is an sRGB one (§ 5.8: 2 is KHR_DF_TRANSFER_SRGB). A descriptor that disagrees with the
+  // format would have the texture shown in other colours than the file means.
+  const dfdOffset = u32(48), dfdLength = u32(52);
+  if (dfdOffset + dfdLength > bytes.length) fail(`its data format descriptor, ${dfdLength} bytes at byte ${dfdOffset}, runs past the end of the file`);
+  if (dfdLength > 0) {
+    if (dfdLength < 28) fail(`its data format descriptor holds ${dfdLength} bytes, too few for a basic descriptor block`);
+    if (u32(dfdOffset) !== dfdLength) fail(`its data format descriptor says it holds ${u32(dfdOffset)} bytes; its index says ${dfdLength}`);
+    const block = dfdOffset + 4, vendorAndType = u32(block), blockSize = u32(block + 4) >>> 16;
+    if (vendorAndType !== 0) fail(`its data format descriptor starts with a block of vendor ${vendorAndType & 0x1ffff} and type ${vendorAndType >>> 17}, not a basic descriptor block`);
+    if (blockSize < 24 || 4 + blockSize > dfdLength) fail(`its basic descriptor block says it holds ${blockSize} bytes, in a descriptor of ${dfdLength}`);
+    const transfer = bytes[block + 10], srgb = (format as TextureBlockFormat).endsWith('-srgb');
+    if (srgb && transfer !== 2) fail(`its data format descriptor gives transfer function ${transfer} for ${format}, an sRGB format, which takes sRGB (2)`);
+    if (!srgb && transfer === 2) fail(`its data format descriptor gives the sRGB transfer function (2) for ${format}, which is not an sRGB format`);
+  }
+  if (u64(64) + u64(72) > bytes.length) fail(`its supercompression global data, ${u64(72)} bytes at byte ${u64(64)}, runs past the end of the file`);
+
   // Key/value data: KTXorientation says which way rows run.
   const kvdOffset = u32(56), kvdLength = u32(60);
   if (kvdOffset + kvdLength > bytes.length) fail('its key/value data runs past the end of the file');

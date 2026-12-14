@@ -104,6 +104,52 @@ test('levels that overlap each other or lie inside the header, index or descript
   assert.equal(readKtx2(file, 'x.ktx2').levels.length, 4);
 });
 
+/**
+ * `file` with a data format descriptor of one basic block placed after its level index (KHR_DF 1.3 § 5): `transfer`
+ * as its transfer function, and fields to break for a test.
+ */
+function withDescriptor(file: Uint8Array, transfer: number, change: { total?: number; vendorAndType?: number; blockSize?: number } = {}): Uint8Array {
+  const dv = new DataView(file.buffer, file.byteOffset, file.byteLength), count = Math.max(1, dv.getUint32(40, true)), at = 80 + count * 24;
+  const dfd = new Uint8Array(4 + 24 + 16), d = new DataView(dfd.buffer);
+  d.setUint32(0, change.total ?? dfd.length, true);
+  d.setUint32(4, change.vendorAndType ?? 0, true);
+  d.setUint32(8, 2 | ((change.blockSize ?? 40) << 16), true); // version 2, block size
+  dfd.set([128, 1, transfer, 0], 12); // colour model BC7, BT.709 primaries, the transfer function, no flags
+  dfd.set([3, 3, 0, 0], 16); // 4 × 4 texel blocks
+  dfd[20] = 16; // 16 bytes in plane 0
+  const out = new Uint8Array(file.length + dfd.length), o = new DataView(out.buffer);
+  out.set(file.subarray(0, at)); out.set(dfd, at); out.set(file.subarray(at), at + dfd.length);
+  o.setUint32(48, at, true); o.setUint32(52, dfd.length, true);
+  if (o.getUint32(56, true) !== 0) o.setUint32(56, o.getUint32(56, true) + dfd.length, true);
+  for (let k = 0; k < count; k++) o.setUint32(80 + k * 24, o.getUint32(80 + k * 24, true) + dfd.length, true);
+  return out;
+}
+
+test('a data format descriptor is checked: inside the file, a basic block first, and sRGB exactly when the format is', () => {
+  const unorm = encodeTestKtx2({ vkFormat: VK.unorm, width: 8, height: 8, levels: chain(pixels(8, 8, 4), 8, 8, 'unorm') });
+  const srgb = encodeTestKtx2({ vkFormat: VK.srgb, width: 8, height: 8, levels: chain(pixels(8, 8, 4), 8, 8, 'srgb') });
+  const bc5 = encodeTestKtx2({ vkFormat: VK.bc5, width: 8, height: 8, levels: chain(pixels(8, 8, 4), 8, 8, 'bc5') });
+  // Linear or unspecified on a linear format, sRGB on an sRGB one: read as the format says.
+  for (const [file, transfer] of [[unorm, 1], [unorm, 0], [bc5, 1], [srgb, 2]] as const) assert.equal(readKtx2(withDescriptor(file, transfer), 'x.ktx2').levels.length, 4);
+  const refused = (bytes: Uint8Array, message: RegExp): void => { assert.throws(() => readKtx2(bytes, 'x.ktx2'), message, message.source); };
+  refused(withDescriptor(unorm, 2), /^GlbError: x\.ktx2: its data format descriptor gives the sRGB transfer function \(2\) for bc7-rgba-unorm, which is not an sRGB format$/);
+  refused(withDescriptor(bc5, 2), /the sRGB transfer function \(2\) for bc5-rg-unorm, which is not an sRGB format$/);
+  refused(withDescriptor(srgb, 1), /^GlbError: x\.ktx2: its data format descriptor gives transfer function 1 for bc7-rgba-unorm-srgb, an sRGB format, which takes sRGB \(2\)$/);
+  refused(withDescriptor(srgb, 0), /gives transfer function 0 for bc7-rgba-unorm-srgb/);
+  refused(withDescriptor(unorm, 1, { total: 40 }), /^GlbError: x\.ktx2: its data format descriptor says it holds 40 bytes; its index says 44$/);
+  refused(withDescriptor(unorm, 1, { vendorAndType: 1 << 17 }), /starts with a block of vendor 0 and type 1, not a basic descriptor block$/);
+  refused(withDescriptor(unorm, 1, { blockSize: 48 }), /its basic descriptor block says it holds 48 bytes, in a descriptor of 44$/);
+  // Ranges past the end of the file.
+  const outside = (offset: number, field: number, value: number): Uint8Array => {
+    const f = unorm.slice(), dv = new DataView(f.buffer);
+    dv.setUint32(offset, value, true); dv.setUint32(field, 1000, true);
+    return f;
+  };
+  refused(outside(48, 52, 0xfffffff0), /^GlbError: x\.ktx2: its data format descriptor, 1000 bytes at byte 4294967280, runs past the end of the file$/);
+  refused(outside(64, 72, unorm.length - 10), /^GlbError: x\.ktx2: its supercompression global data, 1000 bytes at byte \d+, runs past the end of the file$/);
+  refused(outside(56, 60, unorm.length - 10), /its key\/value data runs past the end of the file$/);
+});
+
 test('a supercompressed level whose index declares another length than its size is refused before it is decompressed', () => {
   const levels = chain(pixels(8, 8, 2), 8, 8, 'srgb');
   for (const [scheme, declared] of [[3, 1 << 30], [2, 1 << 30], [3, 63], [2, 65]] as const) {
