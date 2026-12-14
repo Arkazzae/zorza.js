@@ -115,6 +115,10 @@ test('WebGL 2: immutable storage in the extension\'s format, each level by compr
   assert.deepEqual([colour.width, colour.height, mem.textureBytes], [8, 4, 32 + 16 * 3 + 16]);
   colour.destroy(); normal.destroy();
   assert.equal(fake.named('deleteTexture').length, 2);
+  // The fake's extension objects answer only the names their extensions define, so a misspelt one is no enum.
+  const named = createFakeGl({ extensions: EXTENSION.etc2 }).gl.getExtension('WEBGL_compressed_texture_etc') as unknown as Record<string, number | undefined>;
+  assert.equal(typeof named.COMPRESSED_RG11_EAC, 'number');
+  assert.equal(named.COMPRESSED_RG_11_EAC, undefined);
   // Without the extension: an EngineError naming it, before any texture is made.
   const plain = createFakeGl({ extensions: ['EXT_texture_compression_bptc'] });
   assert.throws(
@@ -239,6 +243,10 @@ test('WebGL 2: ASTC and ETC2/EAC internal formats come from their extension obje
     const ext = all.gl.getExtension(EXTENSION[f.family][format === 'bc5-rg-unorm' ? 1 : 0]) as unknown as Record<string, number>;
     assert.equal(all.named('texStorage2D')[0][3], ext[glEnumName(format)], format);
   }
+  // The fake's extension objects answer only the names their extensions define, so a misspelt one is no enum.
+  const named = createFakeGl({ extensions: EXTENSION.etc2 }).gl.getExtension('WEBGL_compressed_texture_etc') as unknown as Record<string, number | undefined>;
+  assert.equal(typeof named.COMPRESSED_RG11_EAC, 'number');
+  assert.equal(named.COMPRESSED_RG_11_EAC, undefined);
   // Without the extension: an EngineError naming it, before any texture is made.
   const bare = createFakeGl({ extensions: EXTENSION.bc });
   assert.throws(() => createGlCompressedTexture({ gl: bare.gl, lost: false }, createMemory(), 'leaf', chain('astc-4x4-unorm', 4, 4)),

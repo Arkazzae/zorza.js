@@ -27,6 +27,33 @@ export interface FakeGlOptions {
   compileError?: string;
 }
 
+const ASTC_FOOTPRINTS = ['4x4', '5x4', '5x5', '6x5', '6x6', '8x5', '8x6', '8x8', '10x5', '10x6', '10x8', '10x10', '12x10', '12x12'];
+
+/**
+ * The constants each WebGL extension defines, by name, that the fake's extension objects answer. ASTC and ETC2/EAC
+ * from the extensions' IDL (Khronos WebGL registry, WEBGL_compressed_texture_astc and WEBGL_compressed_texture_etc);
+ * BPTC, RGTC and the others as the registry lists them.
+ */
+export const EXTENSION_CONSTANTS: Readonly<Record<string, readonly string[]>> = {
+  WEBGL_compressed_texture_astc: [
+    ...ASTC_FOOTPRINTS.map((f) => `COMPRESSED_RGBA_ASTC_${f}_KHR`), ...ASTC_FOOTPRINTS.map((f) => `COMPRESSED_SRGB8_ALPHA8_ASTC_${f}_KHR`),
+  ],
+  WEBGL_compressed_texture_etc: [
+    'COMPRESSED_R11_EAC', 'COMPRESSED_SIGNED_R11_EAC', 'COMPRESSED_RG11_EAC', 'COMPRESSED_SIGNED_RG11_EAC', 'COMPRESSED_RGB8_ETC2',
+    'COMPRESSED_SRGB8_ETC2', 'COMPRESSED_RGB8_PUNCHTHROUGH_ALPHA1_ETC2', 'COMPRESSED_SRGB8_PUNCHTHROUGH_ALPHA1_ETC2', 'COMPRESSED_RGBA8_ETC2_EAC',
+    'COMPRESSED_SRGB8_ALPHA8_ETC2_EAC',
+  ],
+  EXT_texture_compression_bptc: [
+    'COMPRESSED_RGBA_BPTC_UNORM_EXT', 'COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT', 'COMPRESSED_RGB_BPTC_SIGNED_FLOAT_EXT', 'COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT_EXT',
+  ],
+  EXT_texture_compression_rgtc: [
+    'COMPRESSED_RED_RGTC1_EXT', 'COMPRESSED_SIGNED_RED_RGTC1_EXT', 'COMPRESSED_RED_GREEN_RGTC2_EXT', 'COMPRESSED_SIGNED_RED_GREEN_RGTC2_EXT',
+  ],
+  KHR_parallel_shader_compile: ['COMPLETION_STATUS_KHR'],
+  EXT_texture_filter_anisotropic: ['TEXTURE_MAX_ANISOTROPY_EXT', 'MAX_TEXTURE_MAX_ANISOTROPY_EXT'],
+  EXT_disjoint_timer_query_webgl2: ['QUERY_COUNTER_BITS_EXT', 'TIME_ELAPSED_EXT', 'TIMESTAMP_EXT', 'GPU_DISJOINT_EXT'],
+};
+
 export function createFakeGl(options: FakeGlOptions = {}): FakeGl {
   const calls: Call[] = [];
   const live = new Set<FakeObject>();
@@ -116,9 +143,10 @@ export function createFakeGl(options: FakeGlOptions = {}): FakeGl {
       calls.push(['getExtension', name]);
       if (name === 'WEBGL_debug_renderer_info') return debug;
       if (name === 'WEBGL_lose_context') return { loseContext: () => { fake.lost = true; } };
-      // An offered extension answers its constants (COMPRESSED_RGBA_BPTC_UNORM_EXT and the like) by name, as the context does.
+      // An offered extension answers its own constants by name, and no others (EXTENSION_CONSTANTS), as the context does:
+      // a misspelt name reads undefined.
       return (options.extensions ?? []).includes(name)
-        ? new Proxy({}, { get: (_target, property) => (typeof property === 'string' && /^[A-Z][A-Za-z0-9_]*$/.test(property) ? constant(property) : undefined) })
+        ? Object.fromEntries((EXTENSION_CONSTANTS[name] ?? []).map((c) => [c, constant(c)]))
         : null;
     },
     getShaderParameter: () => options.compileError === undefined,
