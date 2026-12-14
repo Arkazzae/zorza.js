@@ -68,6 +68,35 @@ function topology(dag: ClusterLodDag, indices: Uint32Array, label: string): { eu
   return { euler: vertices.size - uses.size + indices.length / 3, loops };
 }
 
+type Point = [number, number, number];
+
+/** The border of a triangle set as segments between welded positions: its edges used once. */
+function borderSegments(dag: ClusterLodDag, indices: Uint32Array): [Point, Point][] {
+  const { id, uses } = edges(dag, indices), at = [...id.keys()].map(key => key.split(',').map(Number) as Point);
+  const out: [Point, Point][] = [];
+  for (const [key, n] of uses) {
+    if (n !== 1) continue;
+    const [a, b] = key.split(':').map(Number);
+    out.push([at[a], at[b]]);
+  }
+  return out;
+}
+
+/** The largest distance from an end of a segment of `from` to the nearest point of the segments of `to`. */
+function borderGap(from: [Point, Point][], to: [Point, Point][]): number {
+  let worst = 0;
+  for (const segment of from) for (const p of segment) {
+    let best = Infinity;
+    for (const [a, b] of to) {
+      const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], qx = p[0] - a[0], qy = p[1] - a[1], qz = p[2] - a[2];
+      const length = dx * dx + dy * dy + dz * dz, s = length > 0 ? Math.min(1, Math.max(0, (qx * dx + qy * dy + qz * dz) / length)) : 0;
+      best = Math.min(best, Math.hypot(qx - s * dx, qy - s * dy, qz - s * dz));
+    }
+    worst = Math.max(worst, best);
+  }
+  return worst;
+}
+
 test('Cluster LOD cuts: every cut is watertight where the source is, and keeps the source orientation', () => {
   for (const name of names) {
     const { dag, cuts } = fixture(name);
@@ -83,6 +112,38 @@ test('Cluster LOD cuts: every cut is watertight where the source is, and keeps t
       assert.deepEqual(topology(dag, cut.indices, `${name}: cut ${k}`), source, `${name}: cut ${k} opens a crack or closes a border`);
     }
   }
+});
+
+test('Cluster LOD cuts: a cut\'s open border stays within its error of the source\'s, and a missing border cluster does not', () => {
+  // Loops and Euler characteristic do not change when a cut loses a cluster at an open border, so the border itself is
+  // compared: border vertices slide along the border, and both ways the two borders lie within the cut's error.
+  let open = 0;
+  for (const name of names) {
+    const { dag, cuts } = fixture(name);
+    const source = borderSegments(dag, dag.originalIndices);
+    if (source.length === 0) continue;
+    open++;
+    const gap = (border: [Point, Point][]) => Math.max(borderGap(border, source), borderGap(source, border));
+    const keyOf = ([a, b]: [Point, Point]) => { const x = a.join(','), y = b.join(','); return x < y ? `${x}|${y}` : `${y}|${x}`; };
+    for (const [k, cut] of cuts.entries()) {
+      const border = borderSegments(dag, cut.indices), onBorder = new Set(border.map(keyOf));
+      assert.ok(gap(border) <= cut.error, `${name}: cut ${k} border is ${gap(border)} from the source's, error ${cut.error}`);
+      // Every cluster that holds a border edge of the cut, removed alone, must move the border past the error. Without
+      // it the cut's border loses that cluster's border edges and gains the edges it shared with other clusters.
+      let removed = 0;
+      for (const c of cut.clusters) {
+        const { indexOffset, indexCount } = dag.clusters[c];
+        const own = borderSegments(dag, dag.indices.subarray(indexOffset, indexOffset + indexCount));
+        if (!own.some(segment => onBorder.has(keyOf(segment)))) continue;
+        removed++;
+        const ownKeys = new Set(own.map(keyOf));
+        const without = gap([...border.filter(segment => !ownKeys.has(keyOf(segment))), ...own.filter(segment => !onBorder.has(keyOf(segment)))]);
+        assert.ok(without > 2 * Math.max(cut.error, 1e-9), `${name}: cut ${k} without border cluster ${c} is ${without} from the source's border, error ${cut.error}`);
+      }
+      assert.ok(removed > 0, `${name}: cut ${k} has a border cluster`);
+    }
+  }
+  assert.ok(open > 0, 'a fixture has an open border');
 });
 
 test('Cluster LOD cuts: triangle counts fall by at least half from cut to cut, until the root clusters', () => {
