@@ -68,7 +68,20 @@ test('a KTX2 file the packer cannot store is refused, and the message names the 
   refused(corrupt, /level 0 does not decompress \(Zstandard: /);
   const short = encodeTestKtx2({ ...base, scheme: 3 });
   new DataView(short.buffer).setUint32(80 + 16, 1000, true);
-  refused(short, /level 0 decompresses to 128 bytes; its index says 1000$/);
+  refused(short, /level 0's index says 1000 bytes; a 16 × 8 level of bc7-rgba-unorm-srgb takes 128$/);
+});
+
+test('a supercompressed level whose index declares another length than its size is refused before it is decompressed', () => {
+  const levels = chain(pixels(8, 8, 2), 8, 8, 'srgb');
+  for (const [scheme, declared] of [[3, 1 << 30], [2, 1 << 30], [3, 63], [2, 65]] as const) {
+    const file = encodeTestKtx2({ vkFormat: VK.srgb, width: 8, height: 8, levels: [levels[0]], scheme });
+    new DataView(file.buffer).setUint32(80 + 16, declared, true);
+    let calls = 0;
+    const counted = (): Uint8Array => { calls++; return new Uint8Array(64); };
+    assert.throws(() => readKtx2(file, 'x.ktx2', { inflate: counted, zstdDecompress: counted }),
+      new RegExp(`^GlbError: x\\.ktx2: level 0's index says ${declared} bytes; a 8 × 8 level of bc7-rgba-unorm-srgb takes 64$`));
+    assert.equal(calls, 0, `scheme ${scheme}: nothing decompressed`);
+  }
 });
 
 /**
