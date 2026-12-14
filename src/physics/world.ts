@@ -659,13 +659,24 @@ export class World {
     const B = this.bodies;
     const m = this.invM;
     quatToMat3(B.rot, 4 * b, m, 0);
-    rotateSym(out, o, m, 0, B.invInertia, 6 * b);
     const L = B.locks[b];
-    if (L & (LOCK_RX | LOCK_RY | LOCK_RZ)) {
-      if (L & LOCK_RX) { out[o] = 0; out[o + 3] = 0; out[o + 4] = 0; }
-      if (L & LOCK_RY) { out[o + 1] = 0; out[o + 3] = 0; out[o + 5] = 0; }
-      if (L & LOCK_RZ) { out[o + 2] = 0; out[o + 4] = 0; out[o + 5] = 0; }
+    if (!(L & (LOCK_RX | LOCK_RY | LOCK_RZ))) {
+      rotateSym(out, o, m, 0, B.invInertia, 6 * b);
+      return;
     }
+    // Restrict inertia to the allowed world axes before taking the inverse.
+    // Zeroing the same rows after inversion loses the reaction torque of a
+    // lock on a tilted anisotropic body, so an impulse can add excess spin.
+    // Identity on locked axes keeps the reduced block invertible. Discard
+    // those diagonal entries once the free block has been inverted.
+    rotateSym(out, o, m, 0, B.inertia, 6 * b);
+    if (L & LOCK_RX) { out[o] = 1; out[o + 3] = 0; out[o + 4] = 0; }
+    if (L & LOCK_RY) { out[o + 1] = 1; out[o + 3] = 0; out[o + 5] = 0; }
+    if (L & LOCK_RZ) { out[o + 2] = 1; out[o + 4] = 0; out[o + 5] = 0; }
+    invertSym(out, o, out, o);
+    if (L & LOCK_RX) out[o] = 0;
+    if (L & LOCK_RY) out[o + 1] = 0;
+    if (L & LOCK_RZ) out[o + 2] = 0;
   }
 
   // ---- collider transforms ----------------------------------------------------

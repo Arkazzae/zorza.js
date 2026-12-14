@@ -240,3 +240,22 @@ test('a hinge keeps turning freely on a body whose other rotations are locked', 
     assert.ok(anchorGap(w, j) < 1e-6, `${name}: anchor gap ${anchorGap(w, j)}`);
   }
 });
+
+test('rotation locks preserve the inertia about each free world axis', () => {
+  // A 12 kg box with principal moments (2, 10, 10). At 45° about Z its
+  // world tensor has Iyy = 6 and Ixy = -4. With X locked, 6 N·m·s about
+  // Y must give 1 rad/s. Clearing X after inversion gives 1.8 instead.
+  const w = new World();
+  for (const locks of [LOCK_RX, LOCK_RX | LOCK_RZ, LOCK_RX | LOCK_RY | LOCK_RZ]) {
+    const body = w.createBody({
+      shape: S.boxShape(3, 1, 1), mass: 12, locks,
+      rotation: [0, 0, Math.sin(Math.PI / 8), Math.cos(Math.PI / 8)],
+    });
+    w.applyAngularImpulse(body, 8, 6, 10);
+    const v = new Float64Array(3);
+    w.getAngularVelocity(body, v);
+    assert.equal(v[0], 0);
+    assert.ok(Math.abs(v[1] - (locks & LOCK_RY ? 0 : 1)) < 1e-12, `Y spin ${v[1]}`);
+    assert.ok(Math.abs(v[2] - (locks & LOCK_RZ ? 0 : 1)) < 1e-12, `Z spin ${v[2]}`);
+  }
+});

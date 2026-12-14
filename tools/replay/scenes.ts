@@ -12,7 +12,7 @@
 // hash of all body state, events, query results, controller and stepper outputs) into a running
 // 32-bit FNV-1a digest, and a scene reports the digest every `every` steps.
 import {
-  World, RayHit, ShapeHit, PointHit, CharacterController, axisAngle, boxShape, capsuleShape, chain, compound, convexHull,
+  LOCK_TX, LOCK_TZ, LOCK_RY, LOCK_RZ, World, RayHit, ShapeHit, PointHit, CharacterController, axisAngle, boxShape, capsuleShape, chain, compound, convexHull,
   cylinderShape, halfSpace, heightfield, pyramid, ragdoll, sphereShape, stack, triangleMesh, type Shape,
 } from '../../src/physics/index.ts';
 import { World2D, RayHit2D, boxShape2D, circleShape2D, convexShape2D, type Shape2D } from '../../src/physics2d/index.ts';
@@ -223,6 +223,13 @@ const hingeScene: Scene = {
     const door = w.createBody({ shape: boxShape(1, 1.6, 0.06), position: [2.5, 0.85, 0] });
     w.createJoint({ type: 'hinge', bodyA: ground, bodyB: door, anchor: [2, 0.85, 0], axis: [0, 1, 0], lower: -1.2, upper: 1.2, enableLimit: true });
     const ball = w.createBody({ shape: sphereShape(0.15), position: [2.8, 1, 2], density: 3000, linearVelocity: [0, 1, -6] });
+    // A tilted pair that exercises the coupled hinge solve and the
+    // restricted inertia of bodies locked about different world axes.
+    const a = w.createBody({ shape: boxShape(0.99, 0.17, 0.6), mass: 8.33, position: [6, 4, 0], rotation: axisAngle(1, 2, 1, 0.9),
+      locks: LOCK_TX | LOCK_TZ | LOCK_RZ, angularVelocity: [0.57, -1.23, 0] });
+    const b = w.createBody({ shape: boxShape(0.5, 0.46, 0.2), mass: 8.14, position: [5.92, 3.66, -1.32], rotation: axisAngle(1, -1, 2, 1.2),
+      locks: LOCK_TZ | LOCK_RY, angularVelocity: [-0.32, 0, -0.45] });
+    w.createJoint({ type: 'hinge', bodyA: a, bodyB: b, anchor: [5.94, 3.54, -0.42], axis: [0.25, -0.97, -0.03] });
     // A pendulum that breaks off when it swings hard.
     const bob = w.createBody({ shape: boxShape(0.2, 0.8, 0.2), position: [-2, 2.4, 0.4], rotation: axisAngle(0, 0, 1, 0.9) });
     w.createJoint({ type: 'hinge', bodyA: ground, bodyB: bob, anchor: [-2, 2.8, 0.4], axis: [0, 0, 1], breakForce: 120 });

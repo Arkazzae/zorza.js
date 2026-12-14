@@ -4,7 +4,8 @@
 // passes as the contacts and warm started from the last substep:
 //   · point constraint as a 3×3 block (ball, hinge, fixed, cone-twist),
 //   · rotation lock as a 3×3 block (fixed, slider),
-//   · hinge axis alignment as a 2×2 block,
+//   · hinge axis alignment as a 2×2 block, coupled to the point block
+//     if either body locks an axis,
 //   · 1D rows for limits (speculative, like contacts), motors (velocity
 //     target, force-limited), springs (soft rows: an implicit spring–damper
 //     whose result does not depend on how many passes run), swing cone and
@@ -393,12 +394,12 @@ export class JointStore {
         // Two rows perpendicular to the hinge axis (frame y and z).
         relAngVel(a, b);
         angularMass(a, b);
-        const p1x = ax[3], p1y = ax[4], p1z = ax[5], p2x = ax[6], p2y = ax[7], p2z = ax[8];
-        const v1 = p1x * rw[0] + p1y * rw[1] + p1z * rw[2], v2 = p2x * rw[0] + p2y * rw[1] + p2z * rw[2];
-        symQ(ax, 3, 3, 0); symQ(ax, 3, 6, 1); symQ(ax, 6, 6, 2);
-        const k11 = Q[0], k12 = Q[1], k22 = Q[2];
-        const det = k11 * k22 - k12 * k12;
         if (!locked) {
+          const p1x = ax[3], p1y = ax[4], p1z = ax[5], p2x = ax[6], p2y = ax[7], p2z = ax[8];
+          const v1 = p1x * rw[0] + p1y * rw[1] + p1z * rw[2], v2 = p2x * rw[0] + p2y * rw[1] + p2z * rw[2];
+          symQ(ax, 3, 3, 0); symQ(ax, 3, 6, 1); symQ(ax, 6, 6, 2);
+          const k11 = Q[0], k12 = Q[1], k22 = Q[2];
+          const det = k11 * k22 - k12 * k12;
           // Positive definite: a thin body legitimately gives a tiny determinant.
           if (det > 0) {
             const l1 = -(k22 * v1 - k12 * v2) / det, l2 = -(k11 * v2 - k12 * v1) / det;
@@ -408,29 +409,9 @@ export class JointStore {
             applyAngular(a, b);
           }
         } else {
-          // Singularity is judged against the whole angular block, not against
-          // k11 and k22: with locked rotations a row that rounding tilts off a
-          // locked axis (frame axes carry 1/√2 terms) keeps a pivot near 1e-32
-          // of the block, and solving it would stop the hinge's own rotation.
-          const kt = K[0] + K[1] + K[2];
-          let l1 = 0, l2 = 0;
-          if (det > SINGULAR * kt * kt) {
-            l1 = -(k22 * v1 - k12 * v2) / det; l2 = -(k11 * v2 - k12 * v1) / det;
-          } else {
-            const lim = SINGULAR * kt;
-            if (k11 > lim && k22 > lim) {
-              if (det > SINGULAR * (k11 * k22)) { l1 = -(k22 * v1 - k12 * v2) / det; l2 = -(k11 * v2 - k12 * v1) / det; }
-              else {
-                // Rank 1: the block over its trace squared is its pseudo-inverse.
-                const t2 = (k11 + k22) * (k11 + k22);
-                l1 = -(k11 * v1 + k12 * v2) / t2; l2 = -(k12 * v1 + k22 * v2) / t2;
-              }
-            } else if (k11 > lim) l1 = -v1 / k11;
-            else if (k22 > lim) l2 = -v2 / k22;
-          }
-          const lx = p1x * l1 + p2x * l2, ly = p1y * l1 + p2y * l2, lz = p1z * l1 + p2z * l2;
-          I[o + I_A] += lx; I[o + I_A + 1] += ly; I[o + I_A + 2] += lz;
-          IMP[0] = lx; IMP[1] = ly; IMP[2] = lz;
+          anchorVel(a, b, rA);
+          solveLockedHinge(a, b, false);
+          I[o + I_A] += IMP[0]; I[o + I_A + 1] += IMP[1]; I[o + I_A + 2] += IMP[2];
           applyAngular(a, b);
         }
       }
@@ -653,11 +634,17 @@ export class JointStore {
           // Axis misalignment ax × bx, perpendicular to the axis.
           const ex = ax[1] * bx[2] - ax[2] * bx[1], ey = ax[2] * bx[0] - ax[0] * bx[2], ez = ax[0] * bx[1] - ax[1] * bx[0];
           angularMass(a, b);
-          // A shared rotation lock makes the world-space correction
-          // unreachable. Dropping just that component adds a turn about
-          // the hinge itself. Leave alignment to the two velocity rows in
-          // this case. The angle limits and point projection still run.
-          if (!locked || (K[0] !== 0 && K[1] !== 0 && K[2] !== 0)) {
+          if (locked) {
+            cv[0] = be * (pos[3 * b] + rB[0] - pos[3 * a] - rA[0]);
+            cv[1] = be * (pos[3 * b + 1] + rB[1] - pos[3 * a + 1] - rA[1]);
+            cv[2] = be * (pos[3 * b + 2] + rB[2] - pos[3 * a + 2] - rA[2]);
+            rw[0] = be * ex; rw[1] = be * ey; rw[2] = be * ez;
+            solveLockedHinge(a, b, true);
+            // Apply both torques in the same rotation. The point pass below
+            // also corrects the nonlinear remainder and any limit rotation.
+            moveLinear(a, b, rA, sol, IMP);
+            this.frames(w, j);
+          } else {
             sol[0] = -be * ex; sol[1] = -be * ey; sol[2] = -be * ez;
             solveSym(sol, 0, K, 0);
             IMP[0] = sol[0]; IMP[1] = sol[1]; IMP[2] = sol[2];
@@ -911,6 +898,80 @@ function anchorVel(a: number, b: number, ra: Float64Array): void {
   cv[2] = vel[6 * b + 2] + wbx * rB[1] - wby * rB[0] - vel[6 * a + 2] - (wax * ra[1] - way * ra[0]);
 }
 
+const arms = new Float64Array(6);
+
+function dotArm(o: number, x: Float64Array): number {
+  return arms[o] * x[0] + arms[o + 1] * x[1] + arms[o + 2] * x[2];
+}
+
+/**
+ * A lock can make the point and angular rows of a hinge nearly parallel.
+ * Solving the blocks independently then recycles a large impulse between
+ * substeps. Eliminate the point block K from the five-row system. The
+ * angular pair sees Q − Uᵀ K⁺ U and the corresponding relative velocity
+ * minus Uᵀ K⁺ cv. The usual point solve after the angular impulse is the
+ * back substitution, including for a rank-deficient K. For a position
+ * correction the two torques must be applied together, so also return the
+ * linear impulse in sol. In both paths IMP holds the angular impulse.
+ */
+function solveLockedHinge(a: number, b: number, project: boolean): void {
+  const kt = K[0] + K[1] + K[2];
+  const p1x = ax[3], p1y = ax[4], p1z = ax[5], p2x = ax[6], p2y = ax[7], p2z = ax[8];
+  symQ(ax, 3, 3, 0); symQ(ax, 3, 6, 1); symQ(ax, 6, 6, 2);
+  // Column of U: change of relative anchor velocity under one angular row.
+  for (let j = 0; j <= 3; j += 3) {
+    const x = ax[j + 3], y = ax[j + 4], z = ax[j + 5];
+    arms[j] = arms[j + 1] = arms[j + 2] = 0;
+    for (let i = 0; i < 2; i++) {
+      const o = 6 * (i === 0 ? a : b), r = i === 0 ? rA : rB;
+      const wx = iw[o] * x + iw[o + 3] * y + iw[o + 4] * z;
+      const wy = iw[o + 3] * x + iw[o + 1] * y + iw[o + 5] * z;
+      const wz = iw[o + 4] * x + iw[o + 5] * y + iw[o + 2] * z;
+      arms[j] += wy * r[2] - wz * r[1];
+      arms[j + 1] += wz * r[0] - wx * r[2];
+      arms[j + 2] += wx * r[1] - wy * r[0];
+    }
+  }
+  pointMass(a, b);
+  for (let j = 0; j <= 3; j += 3) {
+    sol[0] = arms[j]; sol[1] = arms[j + 1]; sol[2] = arms[j + 2];
+    solveSymLocked(sol, 0, K, 0, 0);
+    if (j === 0) Q[0] -= dotArm(0, sol);
+    else { Q[1] -= dotArm(0, sol); Q[2] -= dotArm(3, sol); }
+  }
+  sol[0] = cv[0]; sol[1] = cv[1]; sol[2] = cv[2];
+  solveSymLocked(sol, 0, K, 0, 0);
+  const v1 = p1x * rw[0] + p1y * rw[1] + p1z * rw[2] - dotArm(0, sol);
+  const v2 = p2x * rw[0] + p2y * rw[1] + p2z * rw[2] - dotArm(3, sol);
+  const k11 = Q[0], k12 = Q[1], k22 = Q[2];
+  const det = k11 * k22 - k12 * k12;
+  // Singularity is judged against the whole angular block, not against
+  // k11 and k22: with locked rotations a row that rounding tilts off a
+  // locked axis (frame axes carry 1/√2 terms) keeps a pivot near 1e-32
+  // of the block, and solving it would stop the hinge's own rotation.
+  let l1 = 0, l2 = 0;
+  if (det > SINGULAR * kt * kt) {
+    l1 = -(k22 * v1 - k12 * v2) / det; l2 = -(k11 * v2 - k12 * v1) / det;
+  } else {
+    const lim = SINGULAR * kt;
+    if (k11 > lim && k22 > lim) {
+      if (det > SINGULAR * (k11 * k22)) { l1 = -(k22 * v1 - k12 * v2) / det; l2 = -(k11 * v2 - k12 * v1) / det; }
+      else {
+        // Rank 1: the block over its trace squared is its pseudo-inverse.
+        const t2 = (k11 + k22) * (k11 + k22);
+        l1 = -(k11 * v1 + k12 * v2) / t2; l2 = -(k12 * v1 + k22 * v2) / t2;
+      }
+    } else if (k11 > lim) l1 = -v1 / k11;
+    else if (k22 > lim) l2 = -v2 / k22;
+  }
+  const lx = p1x * l1 + p2x * l2, ly = p1y * l1 + p2y * l2, lz = p1z * l1 + p2z * l2;
+  IMP[0] = lx; IMP[1] = ly; IMP[2] = lz;
+  if (project) {
+    for (let j = 0; j < 3; j++) sol[j] = -cv[j] - arms[j] * l1 - arms[j + 3] * l2;
+    solveSymLocked(sol, 0, K, 0, 0);
+  }
+}
+
 /** 3×3 point-constraint mass matrix into K (symmetric). */
 function pointMass(a: number, b: number): void {
   let k00 = mv[3 * a] + mv[3 * b], k11 = mv[3 * a + 1] + mv[3 * b + 1], k22 = mv[3 * a + 2] + mv[3 * b + 2];
@@ -1059,18 +1120,20 @@ function moveAngular(a: number, b: number): void {
   rotateBody(b);
 }
 
-/** Position projection with linear step IMP at B's anchor (A's arm ra). */
-function moveLinear(a: number, b: number, ra: Float64Array): void {
-  const px = IMP[0], py = IMP[1], pz = IMP[2];
+/** Linear projection at B's anchor (A's arm ra), optionally coupled to an angular correction. */
+function moveLinear(a: number, b: number, ra: Float64Array, impulse: Float64Array = IMP, torque?: Float64Array): void {
+  const px = impulse[0], py = impulse[1], pz = impulse[2];
   pos[3 * a] -= mv[3 * a] * px; pos[3 * a + 1] -= mv[3 * a + 1] * py; pos[3 * a + 2] -= mv[3 * a + 2] * pz;
   pos[3 * b] += mv[3 * b] * px; pos[3 * b + 1] += mv[3 * b + 1] * py; pos[3 * b + 2] += mv[3 * b + 2] * pz;
   delta[6 * a] -= mv[3 * a] * px; delta[6 * a + 1] -= mv[3 * a + 1] * py; delta[6 * a + 2] -= mv[3 * a + 2] * pz;
   delta[6 * b] += mv[3 * b] * px; delta[6 * b + 1] += mv[3 * b + 1] * py; delta[6 * b + 2] += mv[3 * b + 2] * pz;
   let tx = ra[1] * pz - ra[2] * py, ty = ra[2] * px - ra[0] * pz, tz = ra[0] * py - ra[1] * px;
+  if (torque) { tx += torque[0]; ty += torque[1]; tz += torque[2]; }
   let o = 6 * a;
   ROT[0] = -(iw[o] * tx + iw[o + 3] * ty + iw[o + 4] * tz); ROT[1] = -(iw[o + 3] * tx + iw[o + 1] * ty + iw[o + 5] * tz); ROT[2] = -(iw[o + 4] * tx + iw[o + 5] * ty + iw[o + 2] * tz);
   rotateBody(a);
   tx = rB[1] * pz - rB[2] * py; ty = rB[2] * px - rB[0] * pz; tz = rB[0] * py - rB[1] * px;
+  if (torque) { tx += torque[0]; ty += torque[1]; tz += torque[2]; }
   o = 6 * b;
   ROT[0] = iw[o] * tx + iw[o + 3] * ty + iw[o + 4] * tz; ROT[1] = iw[o + 3] * tx + iw[o + 1] * ty + iw[o + 5] * tz; ROT[2] = iw[o + 4] * tx + iw[o + 5] * ty + iw[o + 2] * tz;
   rotateBody(b);

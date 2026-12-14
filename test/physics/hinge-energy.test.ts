@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World, S } from './helpers.ts';
-import { LOCK_TX, LOCK_TY, LOCK_RX, LOCK_RZ } from '../../src/physics/store.ts';
+import { LOCK_TX, LOCK_TY, LOCK_TZ, LOCK_RX, LOCK_RY, LOCK_RZ } from '../../src/physics/store.ts';
 
 /** Kinetic energy of the bodies (slots): ½·m·v² + ½·ωᵀ·I·ω with ω taken into the body frame. */
 function kinetic(w: World, slots: number[]): number {
@@ -52,6 +52,12 @@ test('a hinge to a box locked about z does not gain kinetic energy', () => {
   assert.ok(max < 1.01 * e0, `kinetic energy grew x${(max / e0).toFixed(2)}`);
 });
 
+function rotate(q: ArrayLike<number>, v: number[]): number[] {
+  const [x, y, z, s] = [q[0], q[1], q[2], q[3]];
+  const tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]);
+  return [v[0] + s * tx + (y * tz - z * ty), v[1] + s * ty + (z * tx - x * tz), v[2] + s * tz + (x * ty - y * tx)];
+}
+
 test('a hinge between a body locked TX|RX|RZ and one locked TY|RX stays aligned', () => {
   // Both bodies lock world X. The hinge axis has a component along that axis.
   const axis = [-0.2446, 0.9695, 0.0185];
@@ -60,11 +66,6 @@ test('a hinge between a body locked TX|RX|RZ and one locked TY|RX stays aligned'
   const b = w.createBody({ shape: S.boxShape(0.94, 0.63, 0.53), position: [0.4, -1.13, 0.09], mass: 786.6, locks: LOCK_TY | LOCK_RX, linearVelocity: [-0.22, 0.85, -0.07], angularVelocity: [-1.08, -0.97, -1.66] });
   w.createJoint({ type: 'hinge', bodyA: a, bodyB: b, anchor: [0.1, -0.22, -0.19], axis });
   const B = w.bodies, sa = w.slotOf(a), sb = w.slotOf(b);
-  const rotate = (q: ArrayLike<number>, v: number[]): number[] => {
-    const [x, y, z, s] = [q[0], q[1], q[2], q[3]];
-    const tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]);
-    return [v[0] + s * tx + (y * tz - z * ty), v[1] + s * ty + (z * tx - x * tz), v[2] + s * tz + (x * ty - y * tx)];
-  };
   let tilt = 0;
   for (let i = 0; i < 600; i++) {
     w.fixedStep();
@@ -96,3 +97,71 @@ test('a loaded chain retains the corrective part of the warm start', () => {
     assert.ok(gap <= 1.05 * 0.0004384, `joint ${j}: anchor gap ${gap} m`);
   }
 });
+
+function localAxis(q: number[], axis: number[]): number[] {
+  return rotate([-q[0], -q[1], -q[2], q[3]], axis);
+}
+
+// The two largest final regressions in the seed-1 sweep of 1,500 hinge
+// pairs (box masses 1..1,000 kg, zero gravity, sleep off). Keep the exact
+// initial conditions so this test runs independently of the generator.
+test('locked hinge #1397 keeps its axis and anchor together without adding energy', () => {
+  const w = new World({ enableSleep: false, gravity: [0, 0, 0] });
+  const qa = [-0.6708026207377876, -0.500839295125186, -0.2620809623171209, 0.4801014618398434];
+  const qb = [0.23997316922062586, 0.6683214186432418, 0.5935958655460262, -0.3786862921252333];
+  const axis = [-0.8609798347920326, -0.38797116713733376, -0.32892567177339577];
+  const a = w.createBody({
+    shape: S.boxShape(0.4186141466023401, 0.7480789449298755, 0.29780729038175197), mass: 365.60442108752306,
+    locks: LOCK_TX | LOCK_TY | LOCK_RZ, rotation: qa,
+    linearVelocity: [-0.19416070822626352, -0.9260109504684806, 0.8955918741412461],
+    angularVelocity: [0.4309063469991088, 0.3989581698551774, -1.6929146274924278],
+  });
+  const b = w.createBody({
+    shape: S.boxShape(0.39140699873678386, 0.6489281015936286, 0.9096388934878632), mass: 5.375555134268259,
+    locks: LOCK_TX | LOCK_TY | LOCK_TZ | LOCK_RX, rotation: qb, position: [1.2058435482904315, -0.129377034958452, 0.5036112028174102],
+    linearVelocity: [-0.21201810846105218, 0.7500736289657652, 0.4482700559310615],
+    angularVelocity: [1.974655327387154, -1.7305270787328482, -0.2551724864169955],
+  });
+  const joint = w.createJoint({ type: 'hinge', bodyA: a, bodyB: b, axis,
+    anchor: [0.42005345365032554, 0.30097631900571287, -0.18742494215257466] });
+  checkLockedHinge(w, w.slotOf(a), w.slotOf(b), joint, localAxis(qa, axis), localAxis(qb, axis));
+});
+
+test('locked hinge #392 keeps its axis and anchor together without adding energy', () => {
+  const w = new World({ enableSleep: false, gravity: [0, 0, 0] });
+  const qa = [-0.3653156860626479, 0.5281115176308864, -0.4727572187161182, 0.6034428611011812];
+  const qb = [0.19727140327314724, 0.36633030089998, -0.7154171516422535, 0.5613059800405287];
+  const axis = [0.25201037923547326, -0.9673651649758607, -0.02637055837138847];
+  const a = w.createBody({
+    shape: S.boxShape(0.9895941048394888, 0.17363285725004973, 0.5986780179198832), mass: 8.334394797230974,
+    locks: LOCK_TX | LOCK_TZ | LOCK_RZ, rotation: qa,
+    linearVelocity: [0.5035521849058568, 0.9716648627072573, -0.9110652538947761],
+    angularVelocity: [0.5683913640677929, -1.2265929887071252, -0.3273363960906863],
+  });
+  const b = w.createBody({
+    shape: S.boxShape(0.503551887255162, 0.4606343121733517, 0.2001744434470311), mass: 8.135461461388504,
+    locks: LOCK_TZ | LOCK_RY, rotation: qb, position: [-0.08471268159337342, -0.34271701122634113, -1.323981394059956],
+    linearVelocity: [0.5322131216526031, -0.10981100937351584, 0.6786640188656747],
+    angularVelocity: [-0.32034006621688604, -1.2744308793917298, -0.4514431096613407],
+  });
+  const joint = w.createJoint({ type: 'hinge', bodyA: a, bodyB: b, axis,
+    anchor: [-0.06055709102656692, -0.46307221485767514, -0.422596026211977] });
+  checkLockedHinge(w, w.slotOf(a), w.slotOf(b), joint, localAxis(qa, axis), localAxis(qb, axis));
+});
+
+function checkLockedHinge(w: World, a: number, b: number, joint: number, xa: number[], xb: number[]): void {
+  const anchors = new Float64Array(6), q = w.bodies.rot;
+  const slots = [a, b], e0 = kinetic(w, slots);
+  let peakGap = 0, peakTilt = 0, peakEnergy = e0;
+  for (let i = 0; i < 600; i++) {
+    w.fixedStep();
+    w.getJointAnchors(joint, anchors);
+    peakGap = Math.max(peakGap, Math.hypot(anchors[3] - anchors[0], anchors[4] - anchors[1], anchors[5] - anchors[2]));
+    const u = rotate(q.subarray(4 * a, 4 * a + 4), xa), v = rotate(q.subarray(4 * b, 4 * b + 4), xb);
+    const dot = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+    peakTilt = Math.max(peakTilt, Math.acos(Math.min(1, dot / (Math.hypot(...u) * Math.hypot(...v)))));
+    peakEnergy = Math.max(peakEnergy, kinetic(w, slots));
+  }
+  const result = `gap ${peakGap} m, tilt ${peakTilt} rad, energy ×${peakEnergy / e0}`;
+  assert.ok(peakGap < 0.001 && peakTilt < 0.001 && peakEnergy <= 1.001 * e0, result);
+}

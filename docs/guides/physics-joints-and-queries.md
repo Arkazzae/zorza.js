@@ -113,7 +113,7 @@ To visualize colliders, contacts, or joints, call `debugDraw(world, outLines, ou
 
 ## Determinism, snapshots, and replays
 
-Keep the same engine build throughout a replay. The 0.7.2 changes to hinges and locked joints can change existing trajectories. A hinge now carries its previous alignment impulse only in the two directions perpendicular to its current axis. This prevents a turning hinge from gaining energy as if it had a motor. On bodies with a shared rotation lock the solver leaves axis alignment to the two velocity constraints and still corrects the anchor positions and angle limits. Attaching a collider also refreshes gyroscopic correction when it changes the body's inertia.
+Keep the same engine build throughout a replay. The 0.7.2 changes to hinges and locked joints can change existing trajectories. A hinge now carries its previous alignment impulse only in the two directions perpendicular to its current axis. This prevents a turning hinge from gaining energy as if it had a motor. On bodies with locked axes, the solver corrects hinge alignment and anchor separation together. A tilted body with a rotation lock responds to impulses according to its inertia about the remaining free axes. Attaching a collider also refreshes gyroscopic correction when it changes the body's inertia.
 
 Use the [browser replay runner](../reference/tools.md#replay-browsersts) to check these cases against the recorded simulation and another JavaScript engine.
 
