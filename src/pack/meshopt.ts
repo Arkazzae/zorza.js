@@ -25,8 +25,8 @@
 //  1. The literal run (version 1, control mode 3) of a block whose element
 //     count is not a multiple of 16 holds one byte per element of the block
 //     (blockElements bytes), not one per element of its rounded-up groups.
-//     Settled by vectors: 31 literal runs in partial blocks (of 37, 63 and
-//     91 elements) decode only this way.
+//     Settled by vectors: 33 literal runs in partial blocks (of 21, 37, 63
+//     and 91 elements) decode only this way.
 //  2. Version 1 channel mode 2 (XOR): the texts give rotate(v, r), a left
 //     rotation, as applied when the deltas are computed, and leave open which
 //     way the decoder turns. The decoder rotates the stored delta right by r
@@ -36,7 +36,7 @@
 //     bytes"; KHR puts the zero padding before the tail block, so the tail
 //     block (baseline, then channel modes in version 1) ends the stream.
 //     Taken from KHR for both, as KHR calls version 0 identical to EXT.
-//     Confirmed by vectors with 4-, 8-, 12- and 16-byte strides.
+//     Confirmed by vectors with 4-, 8-, 12-, 16- and 64-byte strides.
 //  4. EXT writes the 4-bit packing as (delta1 << 0) | (delta1 << 4); KHR and
 //     the worked example in both texts put delta0 in the high nibble.
 //  5. Bytes left between the last block, triangle or index and the tail: KHR

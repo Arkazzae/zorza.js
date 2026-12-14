@@ -77,7 +77,7 @@ test('reference streams from meshoptimizer 1.3.0 decode as its decoder does', ()
       }
     }
   }
-  assert.equal(streams, 35);
+  assert.equal(streams, 37);
 });
 
 test('the reference streams exercise the details the texts leave open', () => {
@@ -95,6 +95,14 @@ test('the reference streams exercise the details the texts leave open', () => {
   const first = unhex(VECTORS[0].decoded).subarray(0, 12);
   assert.deepEqual(positions.subarray(-32, -12), new Uint8Array(20));
   assert.deepEqual(positions.subarray(-12), first);
+  // A 64-byte stride: 16 control bytes a block, and tail blocks past the minimum, so no padding: version 0 ends in the
+  // baseline, version 1 in the baseline and 16 channel mode bytes (modes 0 and 1 here).
+  const vertex = unhex(VECTORS.find((v) => v.name === 'sphere vertices 64 bytes')!.decoded).subarray(0, 64);
+  assert.deepEqual(stream('sphere vertices 64 bytes', 0).subarray(-64), vertex);
+  const wide = stream('sphere vertices 64 bytes', 1);
+  assert.deepEqual(wide.subarray(-80, -16), vertex);
+  assert.ok(wide.subarray(-16).every((m) => m === 0 || m === 1) && wide.subarray(-16).includes(1));
+  assert.ok([...wide.subarray(1, 17)].some((c) => c !== 0x55), 'control modes other than 1 in the header');
 });
 
 test('version 0 attribute streams round trip for every stride, block boundary and group mode', () => {
