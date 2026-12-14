@@ -422,9 +422,10 @@ What the report shows:
 - **View centre.** The torus at 8 px, level 7, needs 11 pixels, so 5 pixels fall outside its band of 9. Elsewhere it needs at most 2.
 - **Comparison.** Whole view has the lower mean difference on every row, and 1.3 to 2.5 times fewer pixels over 8/255.
 
-**Why both sides.** Drawn one-sided, as the engine draws by default, this picture flagged the ridge at level 1 in both modes: 1 pixel at τ = 1 and 14 at τ = 8 in whole view. A CPU copy of the page's corner pose reproduces those counts exactly: the same camera, the 4× MSAA sample positions, and back faces culled as the page's one-sided material culls them. It gives 1 and 14, and 38 under `nocorner`, as the page did. For each such pixel it takes the cut triangle that covers it, the point on that triangle under the pixel, and the nearest point of the full mesh:
+**Why both sides.** Drawn one-sided, as the engine draws by default, this picture flagged the ridge at level 1 in both modes: 1 pixel at τ = 1 and 14 at τ = 8 in whole view. A CPU copy of the page's corner pose reproduces those counts exactly: the same camera, the 4× MSAA sample positions, and back faces culled as the page's one-sided material culls them. It gives 1 and 14, and 38 under `nocorner`, as the page did. For each such pixel it takes the cut triangle that covers it, a point on that triangle under the pixel, and the nearest point of the full mesh. The point is under the pixel centre when the triangle covers the centre; otherwise it is under the triangle's covered sample nearest the centre. At τ = 1 the triangle does not cover the centre, and the centre's ray meets the triangle's plane outside the triangle, 2.55 errors from the full mesh: that is a point of no drawn triangle.
 
 - **Facing.** Every such pixel is drawn by a cut triangle facing the eye: triangle 6121 for 14 of the 15, and 4397 for one. Its nearest full-mesh point lies on a triangle facing away, which the page culls.
+- **The two triangles.** Neither has an edge on the cut's open border. Over 861 points each, 6121 stays within 0.83 of the error from the source, and 4397 within 0.30.
 - **Distance.** The screen distance between the two points is 0.018 px at τ = 1, and 0.04 to 2.46 px (at most 0.31 τ) at τ = 8. The 3D distance is 0.03 of the level's error at τ = 1 and 0.01 to 0.77 of it at τ = 8.
 - **Coverage.** The full mesh drawn with both sides covers every one of those pixels. Drawn one-sided, its nearest covered pixel is 4 px away at τ = 1 and 12 to 16 px away at τ = 8.
 
@@ -432,16 +433,20 @@ So no point moved more than τ; the band was wrong for an open sheet seen from b
 
 - **One-sided.** Such a sheet covers only its faces turned to the eye, and the band is grown from that coverage, whose border follows the triangles' facing. A coarser triangle can face the eye where the finer triangles a few hundredths of the error away face from it, and no error bounds a normal.
 - **Closed meshes.** A closed mesh has no such border: its back faces lie behind its front faces, so its coverage is its outline either way.
-- **Both sides.** The copy finds no pixel off the band on the ridge at either τ. A copy of the close-up comparison gives the ridge 0 extra pixels both sides, against one-sided:
-  - hand-made levels: 24, 17, 1 and 2 at levels 1 to 4 (the page measured 23, 17, 2 and 2);
-  - cuts: 12, 10 and 5 at levels 1 to 3, as the page measured.
+- **Both sides.** The copy finds no pixel off the band on the ridge at either τ.
+- **Close up.** A copy of the close-up comparison, on the CPU and for the two open fixtures, gives 0 extra pixels both sides, for the cuts and the hand-made levels. One-sided it gives:
+  - ridge hand-made levels: 24, 17, 1 and 2 at levels 1 to 4 (the page measured 23, 17, 2 and 2);
+  - ridge cuts: 12, 10 and 5 at levels 1 to 3, as the page measured;
+  - tube hand-made levels: 3, 3,667 and 3,123 at levels 5 to 7, as the page measured.
+
+  The tube's hand-made levels 6 and 7 still leave about 80,000 to 92,000 pixels missing both sides: those are their open holes. The page's close-up and path comparisons still draw one-sided, as the engine does by default, so its close-up record keeps these extra pixels; they are not gated.
 
 **A report, not a check.** The `nocorner` fault (whole-view distances without K) puts only the torus at 8 px off the band: 5 pixels, where level 7 needs 11, as view centre already does. Elsewhere it raises the band needed by at most 2 pixels.
 
-- **Why it cannot tell.** The cuts' silhouettes move far less than their errors allow. Under the fault the bound at the corner is K · τ, 18 px at τ = 8, and the largest band needed is 11 at one level and 2 elsewhere. A band check cannot tell τ from K · τ when the movement it sees is a small part of either.
+- **Why it cannot tell.** At τ = 1, under the fault, the band needed is 0 at every level of all four fixtures, so no band width can catch it there. The cuts' silhouettes move far less than their errors allow. Under the fault the bound at the corner is K · τ, 18 px at τ = 8, and the largest band needed is 11 at one level and 2 elsewhere. A band check cannot tell τ from K · τ when the movement it sees is a small part of either.
 - **The gate.** Switch works from the errors and fails under `nocorner` on all 12 runs, so it is the gate of the whole-view promise.
 
-**Cost of the whole-view promise.** Both promises' levels are taken over the same instances, which are placed for whole view. The triangles are counted at the timing camera and summed over the path's cameras. The frame times of the two sets of levels come from the same interleaved rounds: medians of 90 frames, nine rounds of ten.
+**Cost of the whole-view promise.** This table, the gate and time tables below and the `accepts()` table above come from the default run of the page before the corner became a report; the gate and timing code did not change. Both promises' levels are taken over the same instances, which are placed for whole view. The triangles are counted at the timing camera and summed over the path's cameras. The frame times of the two sets of levels come from the same interleaved rounds: medians of 90 frames, nine rounds of ten.
 
 | Fixture | τ px | Levels | Triangles at the timing camera, whole view / view centre | Frame time ms, whole view / view centre | Time ratio | A/A margin | Triangles over the path, whole view / view centre |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
@@ -461,7 +466,9 @@ So no point moved more than τ; the band was wrong for an open sheet seen from b
 What the table shows:
 
 - **Triangles.** At 1 px, and on the ridge at both τ, whole view draws 1.17 to 1.67 times the view centre's triangles at the timing camera. At 8 px on the sphere, torus and tube it draws about the same or fewer: 0.86 to 1.06. There the first switch distances fall in the near field (D_1 at 1.0 to 1.2 radii), where `accepts()` is the stricter rule. Over the path whole view draws 1.07 to 2.04 times as many, except the tube's levels 0–5 at 8 px (0.92).
-- **Frame time.** Whole view is slower beyond the row's A/A margin on five of twelve rows, by 3.3% to 8.8%: the ridge at 1 px over all levels, the ridge at 8 px both ways, and the sphere and torus at 1 px. It is faster beyond the margin on one row (the tube at 1 px, levels 0–5, by 3.6%). The other six are within the margin.
+- **Frame time.** In this run whole view is slower beyond the row's A/A margin on five of twelve rows, by 3.3% to 8.8%: the ridge at 1 px over all levels, the ridge at 8 px both ways, and the sphere and torus at 1 px. It is faster beyond the margin on one row (the tube at 1 px, levels 0–5, by 3.6%).
+- **Second run.** The run of the page as committed (load 32 rising to 145) is slower beyond the margin on four rows: the ridge at 8 px both ways (1.064 each), the torus at 1 px (1.061) and the ridge at 1 px, levels 0–4 (1.037). It is faster beyond the margin on none.
+- **Both runs.** Only three rows are slower beyond the margin in both runs, by 3.3% to 8.8%: the ridge at 8 px both ways and the torus at 1 px. The others move across the margin between runs.
 - **Load.** The load average was 43 at the start of the run and 86 at the end, so the times are noisy. The triangle counts are exact.
 
 **Hand-made levels.** Nothing in the engine, its tools or its docs makes discrete levels for a user. So the hand-made levels are the old bench simplifier, `simplify.ts`, run on the whole mesh at each cut's triangle count (`hand.ts`, called as `quality/old.ts` calls it). It keeps open-border and seam vertices, so it stops at 576 triangles on the ridge for cuts of 287 and 144, and at 386 on the tube. On those two fixtures each τ runs twice: over all levels, and over the levels before the first unequal one (ridge 0 to 4, tube 0 to 5), which is the like-for-like row. A count within two triangles is equal, since `simplify()` removes two a collapse.
@@ -518,7 +525,7 @@ Absolute times at τ = 1 px, noisy, medians with p10 to p90:
 
 Close up, each level alone from eight sides at 6 radii, the cut has the lower mean difference at every level of every fixture. The hand-made tube at 386 triangles leaves up to 91,302 pixels open that the full mesh covers, and the torus's at 156 leaves 26; no cut leaves any.
 
-**Checks.** Each check has a deliberate fault (`break=`) that fails it. An unknown fault name stops the page with an error that lists the names, and so does an unknown promise. The `level0`, `crack`, `onecut` and `glerror` rows are from the runs before the promise was added; `switch` and `nocorner` were run on this page. The corner picture is a report, not a check (above).
+**Checks.** Each check has a deliberate fault (`break=`) that fails it. An unknown fault name stops the page with an error that lists the names, and so does an unknown promise. The `level0`, `crack`, `onecut` and `glerror` rows are from the runs before the promise was added; `switch` was run on the page before the corner became a report, and `nocorner` on the page as committed. The corner picture is a report, not a check (above).
 
 | Check | What it requires | Fault | Fails |
 | --- | --- | --- | --- |
