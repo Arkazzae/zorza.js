@@ -60,7 +60,7 @@ The [refraction control](../refraction-check/main.ts) preserves centre refractio
 Fixture SHA-256 values for this run, using TypeScript files in alphabetical order.
 
 ```text
-673530e11aad274dc5243df31534434c6e5d0832eefbbe5d4a52296ae73beee9  cat examples/weather-check/*.ts
+05e1ca5667d9923a78e5b633d0df75b798f6ef52e0b0fb06ded8fcde4a049d37  cat examples/weather-check/*.ts
 aba6d2ae4fb1fbf40346d488b8ce20094f13ba8b43964273c6d5c4d63052880d  examples/volume-light-check/main.ts
 ```
 
