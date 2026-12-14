@@ -31,8 +31,8 @@ test('triangleMesh refuses a non-finite vertex before its BVH sorts triangles by
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
-/** Where a replay starts: both package entries and the fixed-rate stepper. */
-const ENTRIES = ['src/physics/index.ts', 'src/physics2d/index.ts', 'src/core/stepper.ts'];
+/** Where a replay starts: both package entries, the fixed-rate stepper and the replay inputs. */
+const ENTRIES = ['src/physics/index.ts', 'src/physics2d/index.ts', 'src/core/stepper.ts', 'tools/replay/scenes.ts'];
 
 /**
  * Every sort in the closure, by file and the text of its call, with why its comparator is consistent.
@@ -107,6 +107,10 @@ function engineDependence(root: string, entries: readonly string[], sorts = SORT
         at(node, `${node.text} (${REFUSED_GLOBALS.get(node.text)})`);
       }
       if (ts.isPropertyAccessExpression(node) && REFUSED_MEMBERS.has(node.name.text)) at(node, `.${node.name.text} (${REFUSED_MEMBERS.get(node.name.text)})`);
+      if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) {
+        const name = node.argumentExpression.text;
+        if (REFUSED_MEMBERS.has(name) || name === 'sort' || name === 'toSorted') at(node, `unchecked bracket access to ${name}`);
+      }
       if (ts.isNumericLiteral(node)) {
         const readings = literalReadings(node.getText());
         if (readings.some(r => !Object.is(r, readings[0]))) at(node, `${node.getText()} (more than 20 significant digits, and ECMA-262 lets engines read it as ${readings.join(' or ')})`);
@@ -174,6 +178,8 @@ describe('the guard finds what an engine could read differently', () => {
       'export const label = (x: number) => x.toLocaleString();',
       'export const order = (a: number[]) => a.sort((p, q) => p < q ? -1 : 1);',
       'export const t0 = Date.now();',
+      "export const indirect = (a: number[]) => a['sort']();",
+      "export const localized = (x: number) => x['toLocaleString']();",
     ].join('\n'));
   });
   after(() => rmSync(root, { recursive: true, force: true }));
@@ -187,11 +193,13 @@ describe('the guard finds what an engine could read differently', () => {
     assert.ok(has('src/core/helper.ts', 4, 'toLocaleString'), found.join('\n'));
     assert.ok(has('src/core/helper.ts', 5, 'not in SORTS'), found.join('\n'));
     assert.ok(has('src/core/helper.ts', 6, 'Date'), found.join('\n'));
+    assert.ok(has('src/core/helper.ts', 7, 'bracket access to sort'), found.join('\n'));
+    assert.ok(has('src/core/helper.ts', 8, 'bracket access to toLocaleString'), found.join('\n'));
     assert.ok(has('src/physics/later.ts', 1, 'for…in'), found.join('\n'));
     // The 21-digit constant reads the same every way; a type-only import never runs.
     assert.ok(!found.some(f => f.startsWith('src/core/helper.ts:3:')), found.join('\n'));
     assert.ok(!found.some(f => f.startsWith('src/core/types-only.ts')), found.join('\n'));
-    assert.equal(found.length, 7, found.join('\n'));
+    assert.equal(found.length, 9, found.join('\n'));
   });
 
   test('a listed sort passes', () => {

@@ -169,7 +169,7 @@ node tools/replay-browsers.ts --browsers chrome,firefox --json replay.json
 node tools/replay-browsers.ts --browsers safari --scenes joint-,snapshot
 ```
 
-The runner checks Node against [the recorded hashes](../../test/physics/replay-hashes.json), then checks the selected browsers against Node. It compares all 17 scenes by default. A scene name or prefix selects a subset. The first mismatch triggers a second run at every step to locate the first difference. A mismatch, a missing browser or a timeout fails the command. Set `--timeout` in seconds per browser (default 110).
+The runner checks Node against [the recorded hashes](../../test/physics/replay-hashes.json), then checks the selected browsers against Node. It compares all 17 scenes by default. A scene name or prefix selects a subset. Each comma-separated prefix must match a scene, including on a partial write. Use `--browsers ''` for the Node check alone. The first mismatch triggers a second run at every step to locate the first difference. A mismatch, a missing browser or a timeout fails the command. Set `--timeout` in seconds per browser (default 110).
 
 Chrome runs headless with GPU acceleration disabled. Set `CHROME` to override the executable. Firefox needs GeckoDriver on the path or in `GECKODRIVER`. Set `FIREFOX` to select the binary. Safari needs Remote Automation enabled and a configured `safaridriver`.
 

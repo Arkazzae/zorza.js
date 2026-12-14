@@ -1,6 +1,5 @@
 // Runs the physics replay scenes (tools/replay/scenes.ts) in Node and in browsers and compares their
-// digests step by step: the evidence that zorzajs/physics and zorzajs/physics2d give bit-identical
-// results in V8 (Node, Chrome), SpiderMonkey (Firefox) and JavaScriptCore (Safari).
+// digests step by step. A report covers only the runtimes and scenes it actually checked.
 //
 //   node tools/replay-browsers.ts [--browsers chrome,firefox,safari] [--scenes a,b] [--timeout 110] [--json <file>]
 //   node tools/replay-browsers.ts --write [--scenes joint-]
@@ -283,28 +282,48 @@ async function runBrowser(name: BrowserName, url: string, dir: string, scenes: r
   }
 }
 
+/** Every requested prefix must match, even if a different prefix already selected some scenes. */
+export function selectReplayScenes(input?: string): readonly string[] {
+  if (input === undefined) return REPLAY_SCENES;
+  const prefixes = input.split(',');
+  for (const prefix of prefixes) {
+    if (!prefix || !REPLAY_SCENES.some(s => s.startsWith(prefix))) {
+      throw new Error(`no scene matches "${prefix}" (scenes: ${REPLAY_SCENES.join(', ')})`);
+    }
+  }
+  return REPLAY_SCENES.filter(s => prefixes.some(p => s.startsWith(p)));
+}
+
+export function selectReplayBrowsers(input: string): BrowserName[] {
+  if (input === '') return [];
+  const names = input.split(',');
+  for (const b of names) if (!(BROWSERS as readonly string[]).includes(b)) throw new Error(`unknown browser "${b}" (${BROWSERS.join(', ')})`);
+  return names as BrowserName[];
+}
+
 async function main(): Promise<number> {
   const { values } = parseArgs({ options: {
     browsers: { type: 'string', default: 'chrome' }, scenes: { type: 'string' }, timeout: { type: 'string', default: '110' },
     json: { type: 'string' }, write: { type: 'boolean', default: false },
   } });
-  const prefixes = values.scenes?.split(',').filter(s => s !== '');
-  const scenes = prefixes ? REPLAY_SCENES.filter(s => prefixes.some(p => s === p || s.startsWith(p))) : REPLAY_SCENES;
-  if (scenes.length === 0) throw new Error(`no scene matches ${values.scenes} (scenes: ${REPLAY_SCENES.join(', ')})`);
+  const scenes = selectReplayScenes(values.scenes);
+  const names = selectReplayBrowsers(values.browsers);
+  const partial = scenes.length < REPLAY_SCENES.length;
   const timeoutMs = Number(values.timeout) * 1000;
   if (!(timeoutMs > 0 && timeoutMs <= 2147483647)) throw new Error('--timeout takes positive seconds up to 2147483');
 
   const node = new Map(scenes.map(s => [s, replayScene(s)]));
   if (values.write) {
     const old = await readRecord().catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOENT' || prefixes) throw error;
+      if (error.code !== 'ENOENT' || partial) throw error;
       return { every: REPLAY_EVERY, scenes: {} } as ReplayRecord;
     });
-    if (prefixes && old.every !== REPLAY_EVERY) throw new Error('the sample interval changed, record all scenes together');
+    if (partial && old.every !== REPLAY_EVERY) throw new Error('the sample interval changed, record all scenes together');
     const record: ReplayRecord = { every: REPLAY_EVERY, scenes: {} };
     for (const s of REPLAY_SCENES) {
       const hashes = node.get(s)?.join(' ') ?? old.scenes[s];
-      if (hashes !== undefined) record.scenes[s] = hashes;
+      if (typeof hashes !== 'string' || !hashes) throw new Error(`missing record for ${s}, record all scenes together`);
+      record.scenes[s] = hashes;
     }
     await writeFile(RECORD, formatRecord(record));
     const changed = scenes.filter(s => old.scenes[s] !== record.scenes[s]);
@@ -314,14 +333,13 @@ async function main(): Promise<number> {
 
   let failed = false;
   const record = await readRecord();
+  if (record.every !== REPLAY_EVERY) throw new Error('the sample interval changed, record all scenes together');
   const stale = scenes.filter(s => record.scenes[s] !== node.get(s)!.join(' '));
   console.log(stale.length === 0
     ? `Node ${process.version}: ${scenes.length} scenes match test/physics/replay-hashes.json`
     : `Node ${process.version}: differs from test/physics/replay-hashes.json in ${stale.join(', ')}`);
   if (stale.length) failed = true;
 
-  const names = (values.browsers ?? '').split(',').filter(b => b !== '');
-  for (const b of names) if (!(BROWSERS as readonly string[]).includes(b)) throw new Error(`unknown browser ${b} (${BROWSERS.join(', ')})`);
   const results: BrowserResult[] = [];
   if (names.length) {
     const dir = await mkdtemp(join(tmpdir(), 'zorza-replay-'));
@@ -332,7 +350,7 @@ async function main(): Promise<number> {
       await writeFile(join(outDir, 'replay.html'), PAGE);
       server = await startServer({ root: outDir, mode: 'plain', port: 0 });
       const url = server.pageUrl('replay.html', values.scenes ? `scenes=${scenes.join(',')}` : '');
-      for (const b of names as BrowserName[]) {
+      for (const b of names) {
         let r: BrowserResult;
         try {
           r = await runBrowser(b, url, dir, scenes, node, timeoutMs);
