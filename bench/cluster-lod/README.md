@@ -131,6 +131,7 @@ On the ridge, the attribute terms cost meshopt 1.6 to 2.8 times the positions-on
   - (b): the fixed-error cuts of `cuts.ts`, picked per instance on the CPU with the arithmetic of `accepts()`.
   - (c): the cluster path.
   - (f): a diagnostic. It draws (a) without an index buffer.
+- `webgl2.html` is decision C7 on WebGL 2: the same cuts drawn as ordinary meshes through the engine's discrete LOD, `src/scene/lod.ts`. `switch.ts` turns a cut's error and τ into lod.ts's thresholds, `levels.ts` is its archive and `hand.ts` makes the hand-made levels it is compared with. See [C7 on WebGL 2](#c7-on-webgl-2).
 
 ```sh
 node tools/build.ts --out .shots/clod-gpu-dist
@@ -139,42 +140,45 @@ export CHROME_FLAGS=--enable-webgpu-developer-features
 node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/parity.html --size 256x256 --frames 2 --timeout 180
 node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/page.html --size 960x540 --frames 2 --timeout 900 \
   --url-params "run=check&cameras=210"
+node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/page.html --size 960x540 --frames 2 --timeout 900 \
+  --url-params "run=check&fixture=terrain&layout=terrain&cameras=200"
 node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/page.html --size 1920x1080 --frames 2 --timeout 900 \
   --url-params "run=time&msaa=4"
 node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/page.html --size 1920x1080 --frames 2 --timeout 900 \
   --url-params "run=time&msaa=4&fixture=terrain&layout=terrain"
+node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/webgl2.html --size 1920x1080 --frames 2 --timeout 900 \
+  --url-params "keep=1"
 ```
 
 The developer-features flag removes Chrome's 100 µs rounding of timestamps. Add `msaa=1` for one sample, and `clusterCull=0` to turn off (c)'s per-cluster frustum test. `break=` sets a deliberate fault. An unknown name, or a fault whose line no longer occurs exactly once in its shader, stops the page with an error. Every fault fails a check:
 
 | Fault | Check that fails |
 | --- | --- |
-| `decode`, `lastTriangle` | τ = 0 equals (a) |
-| `parentTau` | cracks |
+| `decode`, `lastTriangle` | τ = 0 equals (a); `decode` also with `layout=terrain` |
+| `parentTau` | cracks, on the field and at the terrain's border |
 | `shortcut`, `radial` | cull parity |
 | `nogrow` | overflow recovery |
-| `validation` | GPU error count |
+| `validation` | GPU error count, with either layout |
+| `radial`, `scale`, `near`, `parent`, on `parity.html` | the WGSL rule against the TypeScript selector, on the ridge, sphere and torus each: 6,148 to 218,107 cluster decisions differ |
 
 ### One run
 
 **Setup.**
-- Apple M5 (Metal 3), headless Chrome 158, 1920 × 1080, τ = 1 px.
+- Apple M5 (Metal 3), headless Chrome 158, 1920 × 1080, τ = 1 px, on the quadric simplifier's DAG.
 - Fixture `field`: a 1,000,000-triangle bumpy torus. There are 100 instances in a 10 × 10 grid 3.2 apart, and every tenth one turns.
 - The source triangles in the frustum outnumber the output pixels 48 to 1.
 - Each mode ran 120 frames: three rounds of 40, interleaved between modes, with no two frames overlapping.
-- Times are medians of timestamp-query GPU time, with p10 to p90 in brackets. No timestamp was rounded to 100 µs at 4× MSAA, and 1 of 960 was at one sample.
-- The machine was shared. The load average was 9 to 12 when the runs started, and desktop Chrome and Brave processes used up to 18% of a core. No other headless Chrome was seen.
+- Times are medians of timestamp-query GPU time, with p10 to p90 in brackets. No timestamp was rounded to 100 µs.
+- The machine was shared and busy: the load average was 10 when the 4× MSAA run started and 14 at the one-sample run. Absolute times are noisy; the ratios within a run are the result.
 
 | Mode | Triangles submitted / drawn | Draws | 4× MSAA ms | 1 sample ms |
 | --- | ---: | ---: | ---: | ---: |
-| (a) full | 100,000,000 | 1 | 31.12 (30.73–32.31) | 28.44 (28.18–30.65) |
-| (b) levels | 60,479,192 | 3 | 19.50 (18.79–20.78) | 16.08 (15.75–16.78) |
-| (c) cluster | 42,471,616 / 36,481,567 | 2 | 31.45 (30.62–32.41) | 26.05 (25.63–27.07) |
-| (c) cull pass | | | 0.168 (0.167–0.172) | 0.167 (0.167–0.179) |
+| (a) full | 100,000,000 | 1 | 37.92 (34.61–40.85) | 34.36 (30.63–36.97) |
+| (b) levels | 2,556,060 | 6 | 1.45 (1.27–1.54) | 1.22 (1.06–1.31) |
+| (c) cluster | 1,647,936 / 1,393,243 | 2 | 2.37 (2.26–2.50) | 2.02 (1.92–2.10) |
+| (c) cull pass | | | 0.132 (0.124–0.143) | 0.132 (0.124–0.158) |
 
-(c) submits 331,810 cluster instances, so 14% of its triangle slots are collapsed padding.
-
-An earlier 4× MSAA run with other GPU work on the machine was slower overall: 47.70, 27.21 and 45.72 ms. The ratios between modes were within 6% of this run.
+(b) puts its 100 instances on levels 0 to 7 as 0, 1, 0, 2, 5, 21, 47 and 24. (c) submits 12,875 cluster instances, so 15% of its triangle slots are collapsed padding. Two more 4× MSAA runs on the same DAG, at load 14 and 18, gave (a) 34.91 and 34.99 ms, (b) 1.35 and 1.34 ms and (c) 2.33 and 2.31 ms: (c) / (b) ran from 1.63 to 1.73 over the three runs.
 
 **Gates.**
 
@@ -182,53 +186,57 @@ An earlier 4× MSAA run with other GPU work on the machine was slower overall: 4
 | --- | --- |
 | No `mapAsync` on the frame path | **Pass**, reading C6 as no map that the frame waits for, because C6 asks for a delayed read. The only maps were the runtime's un-awaited stats reads, one per cluster frame. |
 | One draw per bucket | **Pass**, 2 draws for 2 buckets. |
-| Cull pass at most 0.5 ms | **Pass**, 0.168 ms. |
-| (c) at most half of (a) | **Fails.** (c) is 1.01 × (a) at 4× MSAA and 0.92 × at one sample. |
-| (c) below (b) | **Fails.** (c) is 1.61 × (b) at 4× MSAA and 1.62 × at one sample. |
+| Cull pass at most 0.5 ms | **Pass**, 0.132 ms. |
+| (c) at most half of (a) | **Pass.** (c) is 0.063 × (a) at 4× MSAA and 0.059 × at one sample. |
+| (c) below (b) | **Fails.** (c) is 1.63 × (b) at 4× MSAA and 1.66 × at one sample. |
 
-**Why (c) is slow.** A triangle slot in (c) costs about twice a triangle in (a). The diagnostic (f) draws the triangles of (a) without an index buffer, through the same vertex stage as (a). At τ = 0 and one sample:
-
-| Mode | Triangles | ms |
-| --- | ---: | ---: |
-| (a) | 100,000,000 | 29.46 |
-| (f) | 100,000,000 | 60.28 |
-| (c) | 100,675,520 slots | 59.47 |
-
-So the cost is the three unshared vertex runs per triangle that a 384-vertex instance has by construction. The pulling itself adds nothing.
-
-**Why the cut is large.** The builder's group error is the longest collapse distance. The first cut halves the triangles at error 0.0132, twice the source's mean edge length of 0.0065. At τ = 1 px that keeps edges below a pixel: 36.5 million triangles for 0.86 million covered pixels.
-
-**At τ = 4 px** (not the gate, 4× MSAA):
+**Why (c) loses to (b).** Both take their errors from the same groups, so the tighter errors shrank both: at τ = 1 px the first cut, at error 0.0000905 (1.4% of the source's mean edge length of 0.0065), is already accepted a short way from each instance. (c) submits 0.64 × the triangle slots of (b), but a slot's draw costs about 2.4 × an indexed triangle of (b), and the cull adds 0.13 ms. The diagnostic (f) draws the triangles of (a) without an index buffer, through the same vertex stage as (a). At τ = 0 and one sample (load 18):
 
 | Mode | Triangles | ms |
 | --- | ---: | ---: |
-| (a) | 100,000,000 | 32.63 |
-| (b) | 19,172,152 | 7.17 |
-| (c) | 9,849,585 drawn (12,074,176 slots) | 11.13 |
+| (a) | 100,000,000 | 36.03 |
+| (f) | 100,000,000 | 80.63 |
+| (c) | 100,453,568 slots | 66.87 |
 
-(c) takes 0.34 × the time of (a) but 1.55 × that of (b). A tighter builder error would shrink (b) as much as (c), because both use the same errors. (c) submits 0.70 × the triangles of (b) at τ = 1 px and 0.63 × at τ = 4 px, at about twice the cost per triangle. Beating (b) needs shared vertices in the draw, which is a change to C6.
+So the cost is the three unshared vertex runs per triangle that a 384-vertex instance has by construction; the pulling itself adds nothing. Beating (b) needs shared vertices in the draw, which is a change to C6.
 
-**Image difference against (a).** The comparison used three frames of the path and RGB channels. A one-pixel band around the silhouette of (a) was excluded from the coverage comparison.
+**At τ = 4 px** (not the gate, 4× MSAA, load 17):
+
+| Mode | Triangles | ms |
+| --- | ---: | ---: |
+| (a) | 100,000,000 | 38.70 |
+| (b) | 1,074,262 | 0.69 |
+| (c) | 400,045 drawn (474,880 slots) | 0.89 |
+
+(b) draws 89 of its instances at the coarsest level. (c) submits 0.44 × the slots of (b) and takes 1.29 × its time.
+
+**Image difference against (a).** The comparison used three frames of the path and RGB channels. A one-pixel band around the silhouette of (a), and the image's outermost pixels, were excluded from the coverage comparison.
 
 | Comparison | 4× MSAA mean difference (of 255) | 4× MSAA PSNR | 1 sample mean difference | 1 sample PSNR |
 | --- | ---: | ---: | ---: | ---: |
-| (c) against (a) | 0.103–0.111 | 50.7–50.9 dB | 0.053–0.058 | 52.1–53.4 dB |
-| (b) against (a) | 0.047–0.052 | 53.8–54.2 dB | 0.020–0.022 | 55.5–57.6 dB |
+| (c) against (a) | 0.321–0.348 | 45.3–45.6 dB | 0.255–0.276 | 43.6–44.0 dB |
+| (b) against (a) | 0.243–0.265 | 46.9–47.2 dB | 0.179–0.196 | 45.5–46.3 dB |
 
-Neither mode left a pixel uncovered, or covered an extra one, outside the band. (b) is closer to (a) because it picks a level for the nearest point of the whole instance.
+Neither mode covered an extra pixel outside the band. Both left the same single pixel of (a) uncovered in one frame at one sample, and again at τ = 4 px. (b) is closer to (a) because it picks a level for the nearest point of the whole instance.
 
-**Correctness** (`run=check`, 960 × 540, four instances, both buckets):
+**Correctness** (`run=check`, 960 × 540), on the field's four instances, both buckets:
 - At τ = 0, (c) is bit-identical to (a) at one sample and at 4× MSAA, at 4 cameras.
-- At 210 random cameras with τ from 0.3 to 1 px, 207 of which saw geometry, (c) leaves no pixel of (a) uncovered and covers none extra outside the band. At the median camera the cut held 38% of the four instances' source triangles.
-- The cull matches the TypeScript selector with culling off: 40 cameras, 160 instances, 68 of them on the coarse shortcut and 465,662 pairs, with no difference.
-- A 32-pair capacity overflows on frame 0 and grows to 20,096. From frame 1 the image equals a run with ample capacity. The case waits for each frame's work to finish, so the delayed read lands before the next frame. A loop that does not wait recovers a few frames later.
+- At 210 random cameras with τ from 0.3 to 1 px, 207 of which saw geometry, (c) leaves no pixel of (a) uncovered and covers none extra outside the band. At the median camera the cut held 2.3% of the four instances' source triangles, and at most 9.3%.
+- The cull matches the TypeScript selector with culling off: 40 cameras, 160 instances, 76 of them on the coarse shortcut and 101,861 pairs, with no difference.
+- A 32-pair capacity overflows on frame 0 and grows to 1,248. From frame 1 the image equals a run with ample capacity. The case waits for each frame's work to finish, so the delayed read lands before the next frame. A loop that does not wait recovers a few frames later.
 - The GPU error count is 0, read after two more draws 100 ms apart.
 
-**Sizes.**
-- The `field` pool takes 28,694,916 bytes, against 28,000,000 for the source at 32 bytes a vertex and 12 a triangle.
-- At the timing camera the visible list takes 2 × 379,616 × 8 bytes and the per-group accept bits 437,600 bytes.
+**The terrain's open border** (`layout=terrain`). The quadric simplifier lets open-border vertices slide along the border, and the field torus has no border. This case draws the terrain's one instance at 200 cameras that look at its border (`terrainBorderCameras` in `gpu/terrain.ts`): half stand 1 to 60 m outside it and half 2 to 150 m inside, 1 to 40 m above the ground, at τ from 0.3 to 1 px.
+- At τ = 0, (c) is bit-identical to (a) at a corner view and three of the cameras, at both sample counts.
+- (c) leaves no pixel of (a) uncovered outside the band. It covers 15 extra pixels at 6 cameras, 13 of them from outside the border and at most 7 at one camera. They are single pixels of sub-pixel slivers: at that camera the eye is 13 m outside the border at the border's height, and both images show distant slopes edge-on as scattered single pixels, which one sample per pixel catches differently. The check fails on missing pixels and reports extra ones, as on the field.
+- The cut held 4.5% of the terrain's triangles at the median camera, from 0.03% to 26%.
+- `break=parentTau` fails here as on the field. On the field (200 cameras) it leaves 3,871,388 pixels of (a) uncovered at 192 cameras; at the terrain's border it leaves 2,014,795 at 123 of the 200, 27,068 of them at the first camera, which stands outside the border. `decode` fails τ = 0 here too, at 213,254 pixels of the corner view, and `validation` fails the GPU error count.
 
-**Not built.** Shadow views, the stock forward material and the present pilot's number are not in this pilot. Mode (b) uses the fixed-error cuts, not `src/scene/lod.ts`.
+**Sizes.**
+- The `field` pool takes 29,194,464 bytes, against 28,000,000 for the source at 32 bytes a vertex and 12 a triangle. The DAG has 831,280 vertices to the source's 500,000, because each simplification adds the vertices it places.
+- At the timing camera the visible list takes 2 × 14,848 × 8 bytes.
+
+**Not built.** Shadow views, the stock forward material and the present pilot's number are not in this pilot. Mode (b) picks levels with the arithmetic of `accepts()`; `webgl2.html` draws the same cuts through `src/scene/lod.ts` (below).
 
 ### One large mesh
 
@@ -237,23 +245,118 @@ This is a measurement for the record, not a gate.
 **Setup.**
 - Fixture `terrain` (`gpu/terrain.ts`): 999,698 triangles, 707 × 707 squares of 1 m, with hills from 6 m to 320 m in wavelength.
 - One instance. The camera walks along the diagonal at 0.5 m a frame, its eye 3 m (three squares) above the ground and the target on the ground 150 m ahead.
-- Near plane 0.05 m. 1920 × 1080, τ = 1 px. Same protocol and machine as above: three interleaved rounds of 40 frames per mode, timestamp medians with p10 to p90 in brackets, a shared machine at load 4 to 8.
+- Near plane 0.05 m. 1920 × 1080, τ = 1 px. Same protocol as above: three interleaved rounds of 40 frames per mode, timestamp medians with p10 to p90 in brackets. The load average was 20 to 24.
 
 The camera is inside the mesh's sphere, so the one level that (b) picks for the whole mesh from its nearest point is the finest by construction. That makes (b) the same draw as (a).
 
 | (c) cluster test | Samples | (a) ms | (c) ms | (c) cull ms | (c) triangles drawn / slots |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| on | 4 | 0.895 (0.829–0.985) | 1.778 (1.638–2.209) | 0.029 | 816,107 / 859,392 |
-| on | 1 | 0.592 (0.561–0.948) | 1.303 (1.070–1.930) | 0.028 | 816,107 / 859,392 |
-| off | 4 | 1.219 (1.133–1.341) | 2.663 (2.505–2.859) | 0.036 | 999,698 / 1,053,312 |
-| off | 1 | 0.906 (0.850–1.195) | 1.996 (1.914–2.858) | 0.036 | 999,698 / 1,053,312 |
+| on | 4 | 1.309 (1.150–1.500) | 1.054 (0.961–1.190) | 0.034 | 226,987 / 264,896 |
+| on | 1 | 0.958 (0.877–1.109) | 0.928 (0.837–1.039) | 0.039 | 226,987 / 264,896 |
+| off | 4 | 1.230 (1.136–1.342) | 1.125 (1.107–1.163) | 0.029 | 337,053 / 385,408 |
+| off | 1 | 1.124 (0.941–1.581) | 1.224 (0.972–1.799) | 0.042 | 337,053 / 385,408 |
 
-Absolute times vary up to 50% between runs under this load. Within a run, (c) takes 1.99 to 2.20 times as long as (a).
+Under this load the rounds of one run differ by up to 80% (the last row's (c) had round medians of 1.00, 0.99 and 1.78 ms). Within a run, (c) takes 0.81 to 1.09 times as long as (a).
 
-At τ = 1 px today's builder gives this mesh no LOD at all. With the cluster test off, (c) draws every source triangle. Its image equals (a) to the bit, so the 18% that (c) saves with the test on is frustum culling alone.
+With the quadric DAG's errors the terrain has LOD at τ = 1 px. The first cut's error is 0.055 m, which at 988 pixels per unit of depth projects to 1 px at 54 m. (c) draws 23% of the source triangles with the cluster test on and 34% with it off. Its image differs from (a) by 0.038 to 0.053 of 255 on average at 4× MSAA (PSNR 56.2 to 57.6 dB) and 0.031 to 0.043 at one sample, and no pixel is lost or gained outside the band.
 
-The reason is the builder's error. The first cut's error is 2.27 m, 2.3 squares, and at 988 pixels per unit of depth it projects to 1 px only beyond 2,244 m, three times the terrain's width.
+At τ = 4 px (4× MSAA), (c) draws 134,086 triangles (158,848 slots) and takes 0.700 ms against 1.277 ms for (a), 0.55 ×. Its image differs from (a) by 0.065 to 0.082 of 255 on average.
 
-At τ = 4 px (4× MSAA), (c) draws 619,709 triangles with the cluster test on and 803,300 with it off. It still takes 1.73 times as long as (a): 2.216 against 1.284 ms. Its image differs from (a) by 0.003 to 0.008 of 255 on average, and no pixel is lost or gained outside the band.
+This is the case per-instance levels cannot serve: (b) draws all of it at level 0. (c) wins here because it draws a quarter of the triangles, while the C6 draw scheme, with no vertex sharing, still pays about twice per triangle.
 
-This is the case per-instance levels cannot serve. It needs a tighter group error before it can show what the cluster path saves. The C6 draw scheme, with no vertex sharing, also pays twice per triangle here.
+### C7 on WebGL 2
+
+`webgl2.html` runs the engine's WebGL 2 backend (here ANGLE on Metal, Apple M5) at 1920 × 1080 with 4× MSAA (tier medium). It draws the fixed-error cuts of `cuts.ts` as ordinary meshes and lets the engine's discrete LOD, `src/scene/lod.ts`, pick each instance's cut. For each fixture and τ it places instances three to a level, spread over each level's band of distances, and walks a camera back along a path. At each path camera it draws the full mesh, the cuts and the hand-made levels; one `LodState` picks the level for both sets, so every instance draws the same level index in both.
+
+**What lod.ts takes.** lod.ts switches on a sphere's projected height, h = H / tan(fov/2) · r / √(d² − r²), which depends only on the centre's distance d, against two thresholds per level (`switchUp`, and `switchDown` below it for hysteresis). C4's `accepts()` takes a cut whose error e projects to at most τ: e / c · P · √(1 + ρ²) ≤ τ, with c = depth − r the nearest depth, P = H / (2 tan(fov/2)) and ρ = (off-axis distance + r) / c. That depends on where the sphere is in the view, and τ = 0 has no finite threshold, so lod.ts cannot express C4 exactly. `switch.ts` converts on the view axis:
+
+- D_k is the distance at which cut k's error projects to exactly τ on the axis: c = D_k − r solves τ²c⁴ − e_k²P²c² − e_k²P²r² = 0, and is at least the near plane.
+- `switchUp[k − 1]` is lod.ts's own height at D_k, and `switchDown[k − 1]` is that over 1.1.
+- On the axis lod.ts then never draws a coarser cut than `accepts()` allows, and at most the 1.1 band finer. Off the axis `accepts()` is stricter and lod.ts is not, so lod.ts switches to a coarser cut earlier there.
+- τ = 0 cannot be given to lod.ts. With no finite switch distance, every instance stays at level 0.
+
+The page measures how far lod.ts's level strays from `accepts()` over the path's instances and over a sweep along the axis, out and back (801 steps per fixture). Each sphere is also moved, at its distance, to the view's centre, top edge, side edge and corner, where `accepts()` is stricter. "Coarser" counts samples where lod.ts drew a coarser cut than `accepts()` allows. Its worst is that cut's projected error by C4's measure, over τ, left out where the moved sphere reaches the near plane and `accepts()` takes level 0. "Finer" counts samples where lod.ts kept a finer cut than needed; the last column is the smallest projected error, over τ, of a cut it left unused. "As placed" pools the path's instances, which stand across the view, with the sweep's spheres on the axis. Default run, four fixtures; the sweep run below gave the same rows at τ = 1 and 8 px:
+
+| τ px | Sphere at | Samples | lod.ts coarser | at the near plane | worst, error / τ | levels | lod.ts finer | levels | unused cut, at least error / τ |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | as placed | 3,924 | 23 | 0 | 1.60 | 1 | 254 | 1 | 0.75 |
+| 1 | view centre | 3,924 | 0 | 0 | – | – | 287 | 1 | 0.75 |
+| 1 | top edge | 3,924 | 1,305 | 0 | 4.69 | 1 | 0 | – | – |
+| 1 | side edge | 3,924 | 3,168 | 2 | 573.58 | 2 | 0 | – | – |
+| 1 | corner | 3,924 | 3,355 | 14 | 550.83 | 2 | 0 | – | – |
+| 8 | as placed | 3,924 | 175 | 15 | 64.04 | 2 | 292 | 1 | 0.70 |
+| 8 | view centre | 3,924 | 0 | 0 | – | – | 417 | 1 | 0.70 |
+| 8 | top edge | 3,924 | 2,208 | 6 | 51.08 | 2 | 0 | – | – |
+| 8 | side edge | 3,924 | 3,656 | 127 | 418.63 | 3 | 0 | – | – |
+| 8 | corner | 3,924 | 3,664 | 205 | 463.49 | 3 | 0 | – | – |
+
+At the view's centre lod.ts is never coarser than `accepts()`, at any τ from 0.25 to 200 px in the sweep run, and at most one level finer, where the cut it left unused projects to at least 0.69 τ. Off the axis lod.ts switches to a coarser cut earlier, and by more the nearer the switch distances are. A far-field bound for the corner is 1 + tan²(fov/2) · (1 + aspect²) = 2.24 times τ, but the switch distances here are close. D_1 to D_K, in radii:
+
+| Fixture | τ = 1 px | τ = 8 px |
+| --- | --- | --- |
+| Ridge | 7.7, 18.2, 37.7, 68.1, 124.8, 172.4 | 2.1, 3.3, 5.7, 9.4, 16.5, 22.4 |
+| Sphere | 2, 3.3, 6.9, 19.8, 35.4, 65.9 | 1.3, 1.5, 2, 3.5, 5.4, 9.2 |
+| Torus | 2.1, 4, 7.1, 15.2, 27.3, 51.8, 88.9 | 1.3, 1.7, 2, 3, 4.4, 7.4, 12 |
+| Tube | 1.4, 2, 3.9, 7.4, 12.4, 22.7, 38 | 1.1, 1.3, 1.6, 2.1, 2.7, 3.9, 5.7 |
+
+At the nearest of these distances, a sphere moved to the side edge or the corner has its nearest point a fraction of its radius in front of the eye. C4's measure divides by that point's depth twice, once for the error and once in the radial term, so the worst ratio is set by how near the point gets: 574 τ at τ = 1 px, two levels, and up to 908 τ, five levels, at 64 px in the sweep. Where it reaches the near plane `accepts()` takes level 0 and the ratio has no finite value; those samples are counted apart. The instances as placed reach 1.60 τ at τ = 1 px, 64 τ at 8 px and 330 τ at 64 px. So the measured worst is the answer, not the bound: for near objects off the axis, a height that depends only on distance cannot express C4.
+
+**Hand-made levels.** Nothing in the engine, its tools or its docs makes discrete levels for a user. So the hand-made levels are the old bench simplifier, `simplify.ts`, run on the whole mesh at each cut's triangle count (`hand.ts`, called as `quality/old.ts` calls it). It keeps open-border and seam vertices, so it stops at 576 triangles on the ridge for cuts of 287 and 144, and at 386 on the tube. On those two fixtures each τ runs twice: over all levels, and over the levels before the first unequal one (ridge 0 to 4, tube 0 to 5), which is the like-for-like row. A count within two triangles is equal, since `simplify()` removes two a collapse.
+
+**Gate.** The cuts must beat the hand-made levels against the full mesh: a lower mean difference, and no more pixels over 8/255. Coverage outside the silhouette band, ceil(the largest projected error drawn) + 1 pixels wide, is reported as missing plus extra. The frame time of the cuts may be at most 1 + m times the hand-made levels', where m is the larger of 0.03 and twice the deviation from 1 of a second hand-made run against the first (A/A).
+
+Frame time is the median of 90 frames per set (nine interleaved rounds), each frame alone inside an `EXT_disjoint_timer_query_webgl2` query, after a one-pixel `readPixels` that waits for the GPU. On ANGLE's Metal backend a query around back-to-back frames also counts the queue ahead of it: in a batch of ten, the medians by position grew from 2.5 to 18.75 ms. `gl.finish()` returns before the GPU is done in Chrome, so CPU time around it read 0 to 0.1 ms. The batch clock, ten frames between two `readPixels`, is the cross-check.
+
+The machine was shared and busy: the load average went from 15 to 36 during the default run and from 36 to 25 during the sweep. Absolute times are noisy; the ratios within a run are the result.
+
+| Fixture | τ px | Levels | Triangles, cuts / hand-made | Mean difference | PSNR dB | Pixels over 8/255 | Off outside the band | Frame time, cuts / hand-made (A/A) | Result |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Ridge | 1 | 0–4 | 108,239 / 108,234 | 0.034 / 0.041 | 49.3 / 48.3 | 12,905 / 20,696 | 0 / 0 | 0.970 (0.972, margin 0.056) | **Pass** |
+| Ridge | 1 | all 7, 5 and 6 unequal | 109,386 / 111,110 | 0.029 / 0.035 | 49.8 / 48.4 | 12,424 / 18,495 | 0 / 0 | 0.985 (0.986, margin 0.03) | **Pass** |
+| Ridge | 8 | 0–4 | 110,543 / 110,538 | 0.586 / 0.792 | 34.5 / 33.2 | 151,521 / 379,039 | 0 / 12 | 1.002 (0.990, margin 0.03) | **Pass** |
+| Ridge | 8 | all 7, 5 and 6 unequal | 112,841 / 114,566 | 0.536 / 0.723 | 34.7 / 33.3 | 153,411 / 356,771 | 0 / 9 | 0.977 (0.973, margin 0.054) | **Pass** |
+| Sphere | 1 | all 7 | 118,690 / 118,690 | 0.021 / 0.051 | 49.9 / 45.7 | 8,828 / 17,924 | 0 / 0 | 0.895 (1.007, margin 0.03) | **Pass** |
+| Sphere | 8 | all 7 | 136,292 / 136,292 | 0.140 / 0.366 | 40.5 / 34.9 | 50,319 / 103,576 | 0 / 0 | 0.930 (1.010, margin 0.03) | **Pass** |
+| Torus | 1 | all 8 | 119,946 / 119,946 | 0.018 / 0.045 | 50.7 / 45.5 | 7,271 / 15,150 | 0 / 0 | 0.895 (1.000, margin 0.03) | **Pass** |
+| Torus | 8 | all 8 | 139,322 / 139,322 | 0.196 / 0.652 | 37.7 / 30.6 | 60,670 / 148,468 | 0 / 18 | 0.967 (1.010, margin 0.03) | **Pass** |
+| Tube | 1 | 0–5 | 110,558 / 110,556 | 0.014 / 0.045 | 53.8 / 47.1 | 3,630 / 13,025 | 0 / 0 | 1.001 (1.018, margin 0.036) | **Pass** |
+| Tube | 1 | all 8, 6 and 7 unequal | 111,707 / 112,484 | 0.013 / 0.050 | 54.1 / 44.1 | 3,410 / 13,154 | 0 / 298 | 1.002 (0.992, margin 0.03) | **Pass** |
+| Tube | 8 | 0–5 | 117,468 / 117,466 | 0.091 / 0.312 | 43.7 / 36.3 | 23,417 / 79,774 | 0 / 0 | 0.945 (1.016, margin 0.032) | **Pass** |
+| Tube | 8 | all 8, 6 and 7 unequal | 119,192 / 119,970 | 0.100 / 0.657 | 43.2 / 31.6 | 24,790 / 222,951 | 0 / 12,881 | 1.008 (1.024, margin 0.048) | **Pass** |
+
+Every row passes. On four rows the cuts' frame time is above the hand-made levels' by 0.1% to 0.8%, inside the A/A margin, so "no more frame time" holds within the measurement's noise, not strictly. The τ sweep (0.25, 1, 8, 64 and 200 px, three rounds of ten timed frames per set) passed the image gate on all 30 rows and the time gate on 28. The two that failed are on the ridge: levels 0–4 at 0.25 px, 1.046 against a margin of 0.03, and all levels at 1 px, 1.093 against 0.062. The ridge alone at those two τ, rerun with 15 rounds at load 7 to 8, passed all four rows: levels 0–4 at 0.991 and 0.984, all levels at 0.974 and 0.964, with margins of 0.03 to 0.054. At τ = 200 px on the tube the cuts' mean difference is 0.155 against 0.804 at equal counts. On one sweep row, the ridge's levels 0–4 at 200 px, the cuts have the lower mean difference and fewer pixels over 8/255 (1,404,668 against 2,176,249) but the lower PSNR, 23.3 against 23.6 dB; PSNR is reported, not gated.
+
+Absolute times at τ = 1 px, noisy, medians with p10 to p90:
+
+| Fixture | Levels | Full mesh ms | Cuts ms | Hand-made ms | Batch clock, cuts / hand-made |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Ridge | all | 1.49 (1.37–2.13) | 1.30 (1.21–1.67) | 1.32 (1.20–1.53) | 0.986 |
+| Ridge | 0–4 | 1.43 (1.22–2.06) | 1.29 (1.14–1.55) | 1.33 (1.20–1.45) | 0.953 |
+| Sphere | all | 4.68 (4.29–5.11) | 3.66 (3.26–3.93) | 4.09 (3.74–4.40) | 0.957 |
+| Torus | all | 3.66 (3.42–4.22) | 2.63 (2.36–3.17) | 2.94 (2.46–3.23) | 0.989 |
+| Tube | all | 4.00 (3.39–6.38) | 3.43 (3.02–6.03) | 3.42 (3.10–4.12) | 1.025 |
+| Tube | 0–5 | 3.81 (3.38–4.51) | 3.40 (2.74–4.46) | 3.39 (3.09–4.63) | 1.019 |
+
+**The cuts and the levels in use.** Errors are object-space distances; the timing camera is the first path camera.
+
+| Fixture | Radius | Cut triangles and error, from cut 1 | Hand-made triangles | Instances on each level from 0 at the timing camera, τ = 1 px; 8 px |
+| --- | ---: | --- | --- | --- |
+| Ridge | 17.259 | 9,211 at 0.116, 4,604 at 0.299, 2,300 at 0.640, 1,149 at 1.17, 287 at 2.16, 144 at 2.99 | 9,210, 4,604, 2,300, 1,148, 576, 576 | 3 3 3 3 4 3 2; 3 3 4 3 3 3 2 |
+| Sphere | 1.106 | 10,236 at 0.000741, 5,116 at 0.00237, 2,558 at 0.00649, 640 at 0.0210, 320 at 0.0384, 160 at 0.0726 | 10,236, 5,116, 2,558, 640, 320, 160 | 3 3 3 3 3 4 2; 4 3 2 4 3 3 2 |
+| Torus | 1.404 | 9,996 at 0.00112, 4,994 at 0.00409, 2,496 at 0.00852, 1,248 at 0.0202, 624 at 0.0374, 312 at 0.0722, 156 at 0.125 | 9,996, 4,994, 2,496, 1,248, 624, 312, 156 | 3 3 3 3 3 4 3 2; 4 3 3 3 3 3 3 2 |
+| Tube | 1.132 | 9,212 at 0.000161, 4,606 at 0.000805, 2,302 at 0.00316, 1,150 at 0.00723, 575 at 0.0131, 287 at 0.0249, 144 at 0.0424 | 9,212, 4,606, 2,302, 1,150, 574, 386, 386 | 3 3 3 4 2 4 3 2; 3 4 3 3 3 3 3 2 |
+
+Close up, each level alone from eight sides at 6 radii, the cut has the lower mean difference at every level of every fixture. The hand-made tube at 386 triangles leaves up to 91,302 pixels open that the full mesh covers, and the torus's at 156 leaves 26; no cut leaves any.
+
+**Checks.** Each has a deliberate fault (`break=`) that fails it. An unknown name stops the page with an error that lists the names.
+
+| Check | What it requires | Fault | Fails |
+| --- | --- | --- | --- |
+| τ = 0 | Level 0 everywhere equals the full mesh: to the bit close up, and pixel for pixel in coverage on the path. | `level0`: cut 0 loses its last cluster | τ = 0 and watertight, on all four fixtures |
+| Watertight | Each cut alone, close up, leaves no pixel open that the full mesh covers with every sample, outside the band of its projected error, which also takes in the open border's sliding. Every level of every fixture has at least 17,000 such pixels to test. | `crack`: past a plane at its clusters' mean x, each cut from 1 takes the finer cut's clusters, deciding per cluster rather than per group | Watertight, on all four fixtures at every level from 1, with 74 to 88,784 pixels open per level and none at level 0 |
+| Switch | Every lod.ts level on the path and on the sweep lies between the on-axis `accepts()` levels at h and at 1.1 h, computed from the errors. | `switch`: thresholds that halve per level, whatever the errors | Switch, on all 12 runs |
+| Levels | At least two cuts, and a hand-made level for each cut from 1. | `onecut`: the cut list ends after cut 0 | Levels, on all four fixtures |
+| Every level drawn | At least two cuts, and every level drawn somewhere on the path. | `switch` | Every level drawn, on all 12 runs |
+| GL errors | `gl.getError()` after the pixels and two settle draws 100 ms apart reports nothing. | `glerror`: an invalid call before the first settle draw | GL errors, on all 12 runs |
+
+On the path the colour of level 0 is not compared, because the engine draws two meshes of the same bytes apart at a few pixels of far instances. A second mesh built from the full mesh's own arrays differs from it on the sphere's path by 57 summed over the channels, at most 11 of 255; on the tube a mesh of the source's bytes and order, taken from the DAG's arrays, differs by 10, at most 4, where the copy does not. Close up both are exact.
