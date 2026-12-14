@@ -22,6 +22,7 @@ world.writePose(ball, pose); // x, y, angle
 | `createBody`, `destroyBody`, `createCollider`, `destroyCollider` | Static, kinematic or dynamic bodies with generation-checked handles. A body can carry multiple colliders. Destroying a body removes its colliders. Handles are scoped to one world and one object kind. |
 | `boxShape2D`, `circleShape2D`, `convexShape2D` | Boxes take full sizes, circles take radius, and polygons take `3`–`MAX_POLYGON_VERTICES_2D` (`8`) ordered XY pairs. Either winding is accepted. Vertices must form a strictly convex boundary. |
 | `setPose`, `writePose`, `setVelocity`, `writeVelocity` | Poses refer to the authored body origin. Linear velocity is at the center of mass. Reads write into caller-owned storage. |
+| `writePoses(bodies, out, count = bodies.length)` | Writes the poses of the first `count` handles as consecutive x, y, angle triples, the values `writePose` gives each, and returns `out`. `out` needs `3 × count` elements and is not grown. Allocates nothing. Fails on a stale handle. |
 | `applyForce`, `applyImpulse` | Apply an XY vector at an optional world point. The center of mass is the default point. A force is consumed at the next fixed tick. |
 | `getMass`, `getInertia`, `isSleeping`, `isBodyValid`, `isColliderValid` | Read mass, scalar inertia about the center of mass, island sleeping and handle validity. Infinite mass or inertia represents an immovable degree of freedom. |
 | `step(dt)`, `stepFixed()` | Advance with bounded catch-up or advance exactly one tick. Read `stats` for excess time dropped, candidate pairs, penetration, contact capacity pressure and CCD impacts. |
@@ -46,4 +47,4 @@ Read `world.events` (`Events2D`) after a step. It exposes `count`, `dropped`, an
 
 Enable `ccd: true` on a dynamic body with one centered solid circle to sweep it against static solids. This version resolves up to four impacts per tick. Sensors sample at fixed ticks, so a projectile can cross a sensor between samples.
 
-To display a physics pose with [`zorzajs/2d`](2d.md), map the physics Y and angle to the renderer's opposite signs. The playground combines both modules. [Playground](../../../examples/physics2d/index.html)
+To display physics poses with [`zorzajs/2d`](2d.md), pass the buffer from `writePoses` to `scene.setSpritePosesYUp`, which flips Y and the angle into the renderer's convention ([Coordinate systems](../../guides/2d.md#coordinate-systems-read-this-first)). The playground combines both modules. [Playground](../../../examples/physics2d/index.html)

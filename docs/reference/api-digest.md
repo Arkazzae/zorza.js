@@ -150,7 +150,8 @@ Scene.updateIrradianceGrid({ gridId?, firstProbe? = 0, probeCount?, irradiance, 
 // zorzajs/2d:        createEngine2D(canvas, { backend?: 'auto'|'webgpu'|'webgl2' }); engine.backend, skippedBackends; checkBackendSupport()
 //                   engine.createScene(), createTexture(), createCamera(), render(scene, camera);
 //                   scene.addSprite({ texture, x?, y?, width?, height?, angle?, ... }), setSpritePose(h, x, y, angle = 0)
-// zorzajs/physics2d: new World2D(opts?); world.createBody(def), createCollider(body, def), step(dt), stepFixed(), writePose(body, out)
+//                   setSpritePosesYUp(handles, poses, count, scale?, originX?, originY?): y-up poses, flipped for you
+// zorzajs/physics2d: new World2D(opts?); world.createBody(def), createCollider(body, def), step(dt), stepFixed(), writePose(body, out), writePoses(bodies, out, count?)
 
 // Standalone modules
 // zorzajs/core:    vec2, vec3, vec4, quat (fromEuler), mat4, mat34, aabb, ray, color (fromHex, rgbaFromHex), scalar, EngineError

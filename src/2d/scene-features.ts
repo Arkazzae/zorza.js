@@ -1,0 +1,165 @@
+// What a scene declares beyond the stock items, loaded by engine.ts once a scene declares one: batches that bind up
+// to 16 textures (SceneOptions2D.batchTextures). The scene keeps its items and their painter order (scene.ts); for a
+// scene with features, prepare() here replaces its gather. It writes the same batch tables, plus a word per drawn quad
+// (its texture's slot in the batch) and the textures each batch binds. A scene that declares nothing never loads this.
+
+import type { Renderer2D } from './renderer.ts';
+import { QUAD_BYTES, type DrawScene, type TextureRecord } from './scene.ts';
+import type { ColorMapRecord } from './color-map.ts';
+import type { SpriteHookRecord } from './sprite-hook-record.ts';
+
+/** Textures a batch binds at most: the sampled textures a fragment stage has on every WebGPU device and WebGL 2 context. */
+export const BATCH_TEXTURES = 16;
+
+/** Feature bits of a scene's declaration, which select its pipeline variants (SceneStyles2D.features). */
+export const FEATURE_TEXTURES = 1;
+
+const QUAD = QUAD_BYTES / 4;
+
+/** The item tables a scene lends its features (DrawScene.attach). */
+export interface SceneTables2D<R extends TextureRecord> {
+  readonly quads: Float32Array;
+  readonly order: Uint32Array;
+  readonly layers: Int32Array;
+  /** Creation ordinals; negative for a hidden item. */
+  readonly creation: Float64Array;
+  readonly textures: readonly (R | null)[];
+  readonly blends: Uint8Array | null;
+  readonly emissions: Float32Array | null;
+  readonly sortedShapes: readonly number[] | null;
+  /** Live items. */
+  readonly count: number;
+  readonly effects: readonly ({ readonly effect: ColorMapRecord<R> | SpriteHookRecord<R> } | null)[] | null;
+}
+
+export interface SceneFeatureOptions2D {
+  readonly textures: boolean;
+}
+
+export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknown> {
+  readonly scene: DrawScene<R, B>;
+  /** Whether plain quads on different textures share batches. */
+  readonly textures: boolean;
+  /** One word per drawn quad: the slot of its texture in its batch. */
+  readonly items: Uint32Array<ArrayBuffer>;
+  readonly itemBuffer!: B; // Only the texture-batching variant uses it.
+  /** Per batch: how many textures it binds; a batch of one draws as a stock batch does. */
+  readonly slotCounts: Uint8Array;
+  /** From each batchStart, one texture per distinct slot. Each batch has at least as many quads as slots. */
+  readonly slotTextures: (R | null)[];
+  /** The backend's objects for this scene, made at its first draw. */
+  gpu: unknown = null;
+  #tables: SceneTables2D<R> | null = null;
+
+  constructor(scene: DrawScene<R, B>, renderer: Pick<Renderer2D<R, B>, 'createQuadBuffer'>, options: SceneFeatureOptions2D) {
+    const capacity = scene.upload.length / QUAD, batches = scene.batchStart.length;
+    this.scene = scene;
+    this.textures = options.textures;
+    this.items = new Uint32Array(this.textures ? capacity : 0);
+    if (this.textures) this.itemBuffer = renderer.createQuadBuffer(scene.mem, Math.max(4, capacity * 4));
+    this.slotCounts = new Uint8Array(this.textures ? batches : 0);
+    this.slotTextures = Array<R | null>(this.textures ? capacity : 0).fill(null);
+  }
+
+  /** Called by DrawScene.attach. */
+  bind(tables: SceneTables2D<R>): void { this.#tables = tables; }
+
+  gather(x0: number, y0: number, x1: number, y1: number): void {
+    const scene = this.scene, t = this.#tables!, q = t.quads, order = t.order, creation = t.creation, layers = t.layers;
+    const sortedShapes = t.sortedShapes, shapeBatches = scene.shapeStream?.batches;
+    const blends = t.blends, effects = t.effects, emissions = t.emissions, upload = scene.upload, uploadEmission = scene.uploadEmission;
+    const batchStart = scene.batchStart, batchTexture = scene.batchTexture, batchEffects = scene.batchEffect;
+    const batchBlend = scene.batchBlend, batchShape = scene.batchShape;
+    const items = this.items, counts = this.slotCounts, slotTextures = this.slotTextures, mixing = this.textures;
+    let visible = 0, batches = 0, quads = 0, shapes = 0, used = 0, previousBlend = 0, lastSlot = 0;
+    // The texture that opened the batch, and the last quad's (whose slot repeats in runs of one texture).
+    let previous: R | null = null, last: R | null = null, previousEffect: ColorMapRecord<R> | SpriteHookRecord<R> | null = null;
+    // Whether the open batch takes plain quads on further textures.
+    let open = false;
+    if (mixing) slotTextures.fill(null, 0, scene.visible);
+    for (let i = 0, count = t.count; i < count; i++) {
+      const slot = order[i], o = slot * QUAD;
+      if (creation[slot] < 0) continue;
+      if (sortedShapes && shapeBatches) {
+        while (shapes < sortedShapes.length && shapeBatches[sortedShapes[shapes]].layer <= layers[slot]) {
+          batchStart[batches] = visible;
+          batchTexture[batches] = null;
+          if (batchEffects) batchEffects[batches] = null;
+          if (mixing) counts[batches] = 0;
+          batchShape![batches++] = sortedShapes[shapes++] + 1;
+          previous = last = null;
+          open = false;
+        }
+      }
+      const x = q[o], y = q[o + 1], xx = q[o + 2], xy = q[o + 3], yx = q[o + 4], yy = q[o + 5];
+      if (x + Math.max(0, xx) + Math.max(0, yx) < x0 || x + Math.min(0, xx) + Math.min(0, yx) > x1 ||
+        y + Math.max(0, xy) + Math.max(0, yy) < y0 || y + Math.min(0, xy) + Math.min(0, yy) > y1) continue;
+      const texture = t.textures[slot]!, blend = blends ? blends[slot] : 0, effect = effects?.[slot]?.effect ?? null;
+      let word = 0, joined = false;
+      if (open && effect === null && blend === previousBlend) {
+        // A plain quad joins the open batch on a texture it binds already, or on a free slot. Searching at most 16
+        // slots leaves the texture records, which scenes share, as they are.
+        if (texture === last) {
+          word = lastSlot;
+          joined = true;
+        } else {
+          const first = batchStart[batches - 1];
+          let k = 0;
+          while (k < used && slotTextures[first + k] !== texture) k++;
+          if (k < BATCH_TEXTURES) {
+            if (k === used) {
+              slotTextures[first + k] = texture;
+              counts[batches - 1] = ++used;
+            }
+            word = k;
+            joined = true;
+          }
+        }
+      }
+      // Otherwise the stock rule: a new batch where the texture, blend or effect changes, and after a full or
+      // closed batch that binds several.
+      if (!joined && (open || texture !== previous || blend !== previousBlend || effect !== previousEffect)) {
+        batchStart[batches] = visible;
+        batchTexture[batches] = texture;
+        if (batchEffects) batchEffects[batches] = effect;
+        if (batchBlend) batchBlend[batches] = blend;
+        if (batchShape) batchShape[batches] = 0;
+        if (mixing) { counts[batches] = 1; slotTextures[visible] = texture; }
+        batches++;
+        quads++;
+        previous = texture;
+        previousEffect = effect;
+        previousBlend = blend;
+        open = mixing && effect === null;
+        used = 1;
+      }
+      last = texture;
+      lastSlot = word;
+      if (mixing) items[visible] = word;
+      if (uploadEmission) uploadEmission[visible] = emissions![slot];
+      const start = visible++ * QUAD;
+      for (let j = 0; j < QUAD; j++) upload[start + j] = q[o + j];
+    }
+    if (sortedShapes) {
+      while (shapes < sortedShapes.length) {
+        batchStart[batches] = visible;
+        batchTexture[batches] = null;
+        if (batchEffects) batchEffects[batches] = null;
+        if (mixing) counts[batches] = 0;
+        batchShape![batches++] = sortedShapes[shapes++] + 1;
+      }
+    }
+    batchTexture.fill(null, batches, scene.batchCount);
+    batchEffects?.fill(null, batches, scene.batchCount);
+    scene.quadBatches = quads;
+    scene.batchCount = batches;
+    scene.visible = visible;
+  }
+}
+
+/** Loads a scene's features into it (engine.ts createScene, once this module has loaded). */
+export function attachFeatures<R extends TextureRecord, B>(
+  scene: DrawScene<R, B>, renderer: Pick<Renderer2D<R, B>, 'createQuadBuffer'>, options: SceneFeatureOptions2D,
+): void {
+  scene.attach(new SceneFeatures2D(scene, renderer, options));
+}

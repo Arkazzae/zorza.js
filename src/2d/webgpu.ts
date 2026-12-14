@@ -177,9 +177,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
         else waitingMaps.delete(map);
       },
       // A hook is declared at engine creation, which loaded the variants.
-      prepareSpriteHook(scope, hook) { variants!.prepareSpriteHook(scope, hook); },
-      writeSpriteHook(hook) { variants!.writeSpriteHook(hook); },
-      releaseSpriteHook(scope, hook) { variants!.releaseSpriteHook(scope, hook); },
+      hookBackend: variants,
       prepareStyles(styles) {
         if (variants) return variants.prepareStyles(styles);
         // The first scene that declares a variant loads them, and is ready once they are loaded and compiled.

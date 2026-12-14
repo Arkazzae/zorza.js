@@ -50,6 +50,8 @@ export interface GlBase2D {
   readonly camera: WebGLUniformLocation | null;
   readonly framebuffer: WebGLFramebuffer;
   compile(key: string, vertex: string, fragment: string, setup: (program: WebGLProgram) => void, waits: Promise<void>[]): void;
+  /** Runs `start`, which starts a scene's programs, counting them as started in time. */
+  inTime<T>(start: () => T): T;
   fitTarget(width: number, height: number): void;
   pointQuadAttributes(base: number): void;
   /** Copies the canvas frame's target to the canvas. */
@@ -267,7 +269,7 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
       get quad() { return quad; },
       get camera() { return camera; },
       get framebuffer() { return framebuffer!; },
-      compile, fitTarget, pointQuadAttributes, present: presentTarget, destroyed, lost,
+      compile, fitTarget, pointQuadAttributes, present: presentTarget, destroyed, lost, inTime,
     };
     /** Loads the variants once; a load that failed is tried again by the next scene that needs them. */
     function loadVariants(startup: Promise<void>[] = []): Promise<GlVariants2D> {
@@ -281,14 +283,17 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
       return loading;
     }
     /** Starts a scene's programs, counted as started in time. */
-    function prepare(loaded: GlVariants2D, styles: SceneStyles2D): Promise<void> | null {
+    function inTime<T>(start: () => T): T {
       checkActive();
       starting++;
       try {
-        return loaded.prepareStyles(styles);
+        return start();
       } finally {
         starting--;
       }
+    }
+    function prepare(loaded: GlVariants2D, styles: SceneStyles2D): Promise<void> | null {
+      return inTime(() => loaded.prepareStyles(styles));
     }
     // What an engine declares compiles with it: targets, bloom and hooks need the variants now.
     if (options.renderTargets || options.bloom || options.spriteHookDefinitions?.size) await loadVariants(startup);
@@ -337,13 +342,10 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
       prepareColorMap() {},
       writeColorMap() {},
       releaseColorMap() {},
-      prepareSpriteHook() {},
-      writeSpriteHook() {},
-      releaseSpriteHook() {},
       prepareStyles(styles) {
         // Blend modes are GL state. Only a scene that declares a program loads the variants and compiles one.
         let pending: Promise<void | null> | null = null;
-        if (styles.emission || styles.shapeBlends || styles.maps) {
+        if (styles.emission || styles.shapeBlends || styles.maps || styles.features) {
           pending = variants ? prepare(variants, styles) : loadVariants().then(loaded => prepare(loaded, styles));
         }
         return Promise.resolve(pending).then(checkActive);

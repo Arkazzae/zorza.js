@@ -2,7 +2,7 @@ import { fail } from '../core/assert.ts';
 import { finite32 } from './camera.ts';
 import type { ColorMap2D } from './color-map.ts';
 import type { Engine2D, PixelLayout2D } from './engine.ts';
-import type { Region2D, Scene2D, Texture2D } from './scene.ts';
+import { validRegion, type Region2D, type Scene2D, type Texture2D } from './scene.ts';
 import { checkTexturePixels, textureFormatInfo, type Pixels2D, type TextureFormat2D } from './texture-formats.ts';
 
 export interface ChunkedSurfaceOptions2D {
@@ -81,6 +81,7 @@ export function buildChunkedSurface(
   if (options.data) checkTexturePixels(data, width, height, format);
   const columns = Math.ceil(width / tileSize), rows = Math.ceil(height / tileSize);
   const tilesPerPage = Math.floor(pageLimit / tileSize);
+  const size = { width, height };
   const region: Region2D = { x: 0, y: 0, width: 0, height: 0 };
   const layout: PixelLayout2D = { offset: 0, bytesPerRow: stride };
   const dirty = new Uint32Array(Math.ceil(columns * rows / 32));
@@ -156,8 +157,7 @@ export function buildChunkedSurface(
     data, width, height, tileSize, pageCount: pages.length,
     markDirty(x, y, w, h) {
       checkOpen();
-      if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(w) || !Number.isInteger(h) ||
-        x < 0 || y < 0 || w < 0 || h < 0 || x + w > width || y + h > height) {
+      if (!validRegion(size, x, y, w, h, 0)) {
         fail('2D chunked surface: dirty rectangle lies outside the surface');
       }
       if (!w || !h) return;
