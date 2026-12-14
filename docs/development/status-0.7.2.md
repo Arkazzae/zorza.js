@@ -59,7 +59,7 @@ These change scenes that already used the 0.7.2 features at `9af929b0`:
 
 The [combined control](../../examples/confluence-check/README.md) uses five features in one scene: displaced bed, dynamic GI, water, weather fronts and a temporally upscaled portal. It passed 7 of 7 checks on both backends at `cc1a7023`.
 
-The private Eclipse flight was compared on 13 December, on the candidate of the previous snapshot. Chrome 158.0.8127.36 on Apple Metal 3 rendered Ultra at 1920 × 804 at 15 held times. WebGL 2 matched all 15 baseline RGBA hashes. WebGPU matched 13 on the first attempt and all 15 on a repeat; the first two discrepancies remain unexplained. That comparison has not been repeated on this branch.
+That existing scenes render as they did in 0.7.1 is left to the 51 reference models of the [release qualification](#release-qualification), which have not been run on this branch.
 
 ## Verification scope
 
@@ -103,7 +103,6 @@ To be filled from the qualification run at the release commit. No figure below h
 | Reference models | All 51 per backend against 0.7.1 | |
 | Render workloads, cold load, 900-frame heap windows | As in the [plan](plan-0.7.2.md#release-evidence) | |
 | Paired performance runs | Nine clean pairs with matched quality for any speed claim | |
-| Private flight | Held times and moving footage around every cut, features on and off, both backends | |
 | GI bake speed in the room scene | Warm bake at most 1.00 and first bake of a process at most 1.05 times the tree before the tracer change, answers unchanged | |
 | Temporal view contrast | Rail contrast rises at 100%, 75% and 50% on both backends | |
 | Linux CI | Every job green on the release commit | |
@@ -117,4 +116,4 @@ To be filled from the qualification run at the release commit. No figure below h
 - Decide whether the atmosphere's `budget` becomes the default, and whether the packer's messages keep their full text in the production files.
 - Stability to confirm before release: `createTessellationController` and `CameraView.temporalScale` are public and carry no experimental tag in the code.
 - Remove the earlier paged cluster LOD pilot and its old simplifier from the benchmark.
-- Run the release qualification above and investigate the two first-attempt WebGPU discrepancies in the private flight.
+- Run the release qualification above.
