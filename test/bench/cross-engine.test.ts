@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  analyse, backendOf, batchName, batchRows, CROSS_ROWS, judgeLaunches, MAX_FAILED, missingLaunches, parseBatchName, runStatus,
+  analyse, backendOf, batchName, batchRows, CROSS_ROWS, glRendererProblem, judgeLaunches, MAX_FAILED, missingLaunches, parseBatchName, readBatches, runStatus,
   verdictOf, type BatchRecords, type CrossBackend, type CrossParams, type LaunchRecord,
 } from '../../tools/bench/cross-engine.ts';
 import { judgePairedRatios } from '../../tools/bench/gate.ts';
@@ -18,7 +18,7 @@ const PROBED = { 'three-webgl': HARDWARE_GL, 'babylon-webgl': HARDWARE_GL, 'play
 function launch(engine: string, scene: string, mode: 'capped' | 'uncapped', cost: number, extra: LaunchRecord = {}): LaunchRecord {
   return {
     engine, scene, width: 1920, height: 1080, mode, rep: 0, ok: true, dirty: [], engineHash: 'build-a',
-    chrome: { version: 'Chrome/158.0.8127.107', flags: FLAGS }, strictReference: { cpu: 3, gpu: 0.05 },
+    chrome: { version: 'Chrome/158.0.8127.107', flags: mode === 'capped' ? FLAGS : [...FLAGS, '--disable-gpu-vsync', '--disable-frame-rate-limit'] }, strictReference: { cpu: 3, gpu: 0.05 },
     calibrationStart: { cpuMs: [3, 3.01, 3.02], gpuMs: [0.05, 0.05, 0.05] }, calibrationEnd: { cpuMs: [3, 3, 3], gpuMs: [0.05, 0.05, 0.05] },
     background: { loadavg: [1.5, 1.2, 1] }, machine: { foreignCpu: { cores: 0.1, top: [] }, idleGpuPercent: 3 },
     startedAt: '2026-12-14T20:00:00.000Z',
@@ -107,7 +107,7 @@ test('launches are refused for the harness verdict, a slow reference against the
   assert.deepEqual(reasons('zorza-aa1', 0), ['dirty: GPU 30 % busy before the launch']);
   assert.deepEqual(reasons('zorza', 1), ['CPU reference 13 % slower than the run\'s quiet reference']);
   assert.match(reasons('three-webgpu', 1)[0], /^build build-b is not the run's build-a$/);
-  assert.deepEqual(reasons('babylon-webgpu', 1), ['browser flags differ from the backend\'s other launches']);
+  assert.deepEqual(reasons('babylon-webgpu', 1), ['browser flags differ from the backend\'s other launches in this mode']);
   assert.deepEqual(reasons('zorza-aa2', 1), ['failed: device lost']);
   assert.deepEqual(reasons('playcanvas-webgpu', 1), []);
   assert.equal(notes.find(n => n.engine === 'playcanvas-webgpu')!.highLoad, true);
@@ -142,8 +142,8 @@ test('nine clean pairs give ahead, behind and tie verdicts against a validated A
   assert.equal(verdict('engine-cpu', 'playcanvas-webgpu').verdict, 'tie within margin');
   assert.equal(verdict('engine-cpu', 'playcanvas-webgpu').note, null);
   const fast = verdict('engine-cpu', 'babylon-webgpu:snapshot=fast');
-  assert.equal(fast.verdict, 'tie within margin');
-  assert.equal(fast.note, 'median favours the competitor beyond the margin, in 7 of 9 pairs');
+  assert.equal(fast.verdict, 'undecided');
+  assert.match(fast.note!, /matching image quality is unverified/);
   assert.deepEqual([fast.favourZorza, fast.favourCompetitor, fast.pairs], [2, 7, 9]);
   // Every capped p99 is the 60 Hz interval and no frame dropped: equal pairs, a tie.
   assert.equal(verdict('frame-p99', 'three-webgpu').equal, 9);
@@ -202,6 +202,7 @@ test('the command line plans, reports status and writes the analysis from a run 
     for (const batch of nineReps('cli', 'static10k', 'webgpu', engine => (engine === 'three-webgpu' ? 0.3 : 0.1))) {
       mkdirSync(join(runs, batch.id.name, 'render', 'raw'), { recursive: true });
       writeFileSync(join(runs, batch.id.name, 'render', 'raw', 'runs.json'), JSON.stringify(batch.records));
+      writeFileSync(join(runs, batch.id.name, 'commit'), params().commit + '\n');
     }
     const tool = fileURLToPath(new URL('../../tools/bench/cross-engine.ts', import.meta.url));
     const run = (...args: string[]) => spawnSync(process.execPath, [tool, ...args, '--state', state, '--runs', runs], { encoding: 'utf8' });
@@ -218,4 +219,39 @@ test('the command line plans, reports status and writes the analysis from a run 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('software, masked and absent renderer labels cannot qualify a WebGL pair', () => {
+  for (const gl of ['ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device), SwiftShader driver)', 'Microsoft Basic Render Driver', 'lavapipe']) {
+    assert.match(glRendererProblem(gl)!, /^software WebGL/);
+  }
+  for (const gl of ['WebKit WebGL', 'ANGLE', '', null]) assert.equal(glRendererProblem(gl), 'WebGL renderer not on record');
+  assert.equal(glRendererProblem(HARDWARE_GL), null);
+});
+
+test('a clean paired timing stays diagnostic when image quality differs', () => {
+  const col = { scene: 'static10k', backend: 'webgpu' as const, engine: 'three-webgpu', matches: false, evidence: 'frame 180' };
+  const batches = nineReps('x', col.scene, col.backend, engine => engine === col.engine ? 0.3 : 0.1);
+  const comparison = analyse(params(), batches, { quality: [col] }).comparisons.find(c => c.metric === 'engine-cpu' && c.competitor === col.engine)!;
+  assert.equal(comparison.pairs, 9);
+  assert.equal(comparison.verdict, 'undecided');
+  assert.match(comparison.note!, /image quality differs.*frame 180/);
+});
+
+test('a different commit and a truncated batch never count as completed launches on resume', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cross-resume-'));
+  try {
+    for (let part = 1; part <= 4; part++) {
+      const batch = join(dir, batchName('x', 0, 'webgpu', 'static10k', part));
+      mkdirSync(join(batch, 'render', 'raw'), { recursive: true });
+      const row = launch('three-webgpu', 'static10k', 'capped', 0.1);
+      if (part !== 3) writeFileSync(join(batch, 'commit'), part === 1 ? 'older' : 'current');
+      writeFileSync(join(batch, 'render', 'raw', 'runs.json'), part === 4 ? '[{' : JSON.stringify([row]));
+    }
+    const batches = readBatches(dir, 'x', 'current');
+    assert.deepEqual(batches.map(row => row.records.length), [0, 1, 0, 0]);
+    const resume = missingLaunches(batches, 0, 'static10k', 'webgpu');
+    assert.deepEqual([resume.parts, resume.next], [1, 5]);
+    assert.ok(resume.uncapped.includes('three-webgpu'));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

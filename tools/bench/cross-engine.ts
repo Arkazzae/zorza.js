@@ -94,15 +94,22 @@ export interface CrossParams {
 export type LaunchRecord = Record<string, any>;
 export interface BatchRecords { id: BatchId; records: LaunchRecord[] }
 
-/** Every batch of `run` under `runsDir` (tools/bench.ts writes `<name>/render/raw/runs.json` after each launch). */
-export function readBatches(runsDir: string, run: string): BatchRecords[] {
+/** Every named batch, accepting launches only from the commit pinned before its first browser starts. */
+export function readBatches(runsDir: string, run: string, commit: string): BatchRecords[] {
   if (!existsSync(runsDir)) return [];
   const batches: BatchRecords[] = [];
   for (const name of readdirSync(runsDir).sort()) {
     const id = parseBatchName(name);
     if (!id || id.run !== run) continue;
-    const file = join(runsDir, name, 'render', 'raw', 'runs.json');
-    const records = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as LaunchRecord[] : [];
+    const dir = join(runsDir, name);
+    let records: LaunchRecord[] = [];
+    // Older runs have no pin. Their part numbers still reserve their output paths.
+    try {
+      if (readFileSync(join(dir, 'commit'), 'utf8').trim() === commit) {
+        const raw = JSON.parse(readFileSync(join(dir, 'render', 'raw', 'runs.json'), 'utf8'));
+        if (Array.isArray(raw)) records = raw.filter(row => row && typeof row === 'object');
+      }
+    } catch { /* an interrupted launch can leave a truncated result */ }
     batches.push({ id, records });
   }
   return batches;
@@ -223,9 +230,40 @@ export interface AnalyseOptions {
   flagLoad?: number;
   /** WebGL renderer strings the runner probed per engine row, for rows whose adapter does not report its own. */
   renderers?: Readonly<Record<string, string>>;
+  quality?: readonly QualityCheck[];
 }
 
-const SOFTWARE_GL = /llvmpipe|softpipe|swiftshader|software/i;
+interface QualityCheck {
+  scene: string;
+  backend: CrossBackend;
+  engine: string;
+  matches: boolean;
+  evidence: string;
+}
+
+export function readQuality(state: string, commit: string): QualityCheck[] {
+  const path = join(state, 'quality.json');
+  if (!existsSync(path)) return [];
+  const quality = JSON.parse(readFileSync(path, 'utf8'));
+  if (quality.commit !== commit || !Array.isArray(quality.rows)) {
+    throw new Error('cross-engine: quality.json must name the measured commit and contain a rows array');
+  }
+  for (const row of quality.rows) {
+    if (!row || typeof row.scene !== 'string' || typeof row.engine !== 'string' ||
+      !CROSS_BACKENDS.includes(row.backend) || typeof row.matches !== 'boolean' || typeof row.evidence !== 'string' || !row.evidence.trim()) {
+      throw new Error('cross-engine: invalid quality row');
+    }
+  }
+  return quality.rows;
+}
+
+const SOFTWARE_GL = /llvmpipe|softpipe|swiftshader|software|basic render driver|gdi generic|lavapipe|mesa offscreen/i;
+const MASKED_GL = /^(?:webgl(?: 2)?|webkit webgl|angle|unknown)$/i;
+
+export function glRendererProblem(gl: unknown): string | null {
+  if (typeof gl !== 'string' || !gl.trim() || MASKED_GL.test(gl.trim())) return 'WebGL renderer not on record';
+  return SOFTWARE_GL.test(gl) ? `software WebGL (${gl})` : null;
+}
 /** The WebGL renderer a launch drew with: its own report (Zorza rows) or the runner's probe of that row. */
 export function glRendererOf(record: LaunchRecord, renderers: Readonly<Record<string, string>> = {}): string | null {
   const own = record.infoAtStart?.glRenderer;
@@ -259,8 +297,9 @@ function judged(batches: readonly BatchRecords[], options: AnalyseOptions): { no
   };
   const build = commonest(all.filter(({ r }) => r.ok).map(({ r }) => String(r.engineHash)));
   const chrome = commonest(all.filter(({ r }) => r.ok).map(({ r }) => String(r.chrome?.version)));
-  const flags = new Map(CROSS_BACKENDS.map(backend => [backend,
-    commonest(all.filter(({ batch, r }) => batch.backend === backend && r.ok).map(({ r }) => JSON.stringify(stripWindow(r.chrome?.flags))))]));
+  const flags = new Map(CROSS_BACKENDS.flatMap(backend => MODES.map(mode => [`${backend}/${mode}`,
+    commonest(all.filter(({ batch, r }) => batch.backend === backend && r.mode === mode && kept(r))
+      .map(({ r }) => JSON.stringify(stripWindow(r.chrome?.flags))))] as const)));
   const notes = all.map(({ batch, r }): { note: LaunchNote; r: LaunchRecord } => {
     const refused: string[] = [];
     if (r.ok !== true) refused.push(`failed: ${String(r.error ?? r.errors?.[0] ?? 'no result').split('\n')[0]}`);
@@ -280,13 +319,15 @@ function judged(batches: readonly BatchRecords[], options: AnalyseOptions): { no
       }
       if (String(r.engineHash) !== build) refused.push(`build ${r.engineHash} is not the run's ${build}`);
       if (String(r.chrome?.version) !== chrome) refused.push(`browser ${r.chrome?.version} is not the run's ${chrome}`);
-      if (JSON.stringify(stripWindow(r.chrome?.flags)) !== flags.get(batch.backend)) refused.push('browser flags differ from the backend\'s other launches');
+      if (JSON.stringify(stripWindow(r.chrome?.flags)) !== flags.get(`${batch.backend}/${r.mode}`)) refused.push('browser flags differ from the backend\'s other launches in this mode');
+      if (r.width !== 1920 || r.height !== 1080) refused.push('launch resolution differs from 1920×1080');
+      if (batch.backend === 'webgpu' && (r.gpuAdapter?.fallback || r.adapter?.fallback ||
+          SOFTWARE_GL.test(String(r.gpuAdapter?.description ?? r.adapter?.description ?? '')))) refused.push('software WebGPU');
       if (batch.backend === 'webgl2') {
         // A competitor's WebGL adapter does not report its renderer, and tools/bench.ts keeps such a launch even on
         // a software rasteriser: without a hardware renderer on record the launch says nothing about the GPU.
-        const gl = glRendererOf(r, options.renderers);
-        if (gl === null) refused.push('WebGL renderer not on record');
-        else if (SOFTWARE_GL.test(gl)) refused.push(`software WebGL (${gl})`);
+        const problem = glRendererProblem(glRendererOf(r, options.renderers));
+        if (problem) refused.push(problem);
       }
       if (r.infoAtStart?.backend && r.infoAtStart.backend !== batch.backend) refused.push(`drew with ${r.infoAtStart.backend}, not ${batch.backend}`);
     }
@@ -397,13 +438,19 @@ export function analyse(params: CrossParams, batches: readonly BatchRecords[], o
           const ratios = paired(a, other);
           const pairs = present(ratios);
           const judged = judgePairedRatios(pairs, margin, 9);
+          const quality = options.quality?.filter(row => row.scene === scene && row.backend === backend && row.engine === competitor) ?? [];
+          const mismatch = quality.find(row => !row.matches);
+          const diagnostic = mismatch ? `image quality differs (${mismatch.evidence})`
+            : !quality.some(row => row.matches) && (!CROSS_SCENES.includes(scene) || competitor === BABYLON_SNAPSHOT)
+              ? 'matching image quality is unverified for this scene or engine variant' : null;
           const both = a.map((v, i) => (v !== null && other[i] !== null ? [v, other[i]!] : null)).filter((p): p is number[] => p !== null);
           comparisons.push({
             scene, backend, metric: metric.id, competitor,
             zorzaMedian: finite(middle(both.map(p => p[0]))), competitorMedian: finite(middle(both.map(p => p[1]))),
             ratios, pairs: pairs.length, favourZorza: judged.higher, favourCompetitor: judged.lower,
             equal: pairs.length - judged.higher - judged.lower, medianRatio: judged.medianRatio ?? (pairs.length ? finiteOrInfinity(middle(pairs)) : null),
-            margin, protocol: judged.verdict, ...verdictOf(judged, margin, pairs.length),
+            margin, protocol: judged.verdict,
+            ...(diagnostic ? { verdict: 'undecided' as const, note: diagnostic } : verdictOf(judged, margin, pairs.length)),
           });
         }
       }
@@ -492,6 +539,11 @@ export function readParams(state: string): CrossParams {
 
 export async function runCrossEngineCli(argv = process.argv.slice(2)): Promise<void> {
   const [command, ...rest] = argv;
+  if (command === 'webgl-renderer') {
+    const problem = glRendererProblem(rest[0]);
+    if (problem) { console.error(problem); process.exitCode = 1; }
+    return;
+  }
   const { values } = parseArgs({
     args: rest,
     options: {
@@ -501,7 +553,7 @@ export async function runCrossEngineCli(argv = process.argv.slice(2)): Promise<v
   });
   if (!values.state || !values.runs) throw new Error('cross-engine: --state <run dir> and --runs <bench/.runs> are required');
   const params = readParams(values.state);
-  const batches = readBatches(values.runs, params.run);
+  const batches = readBatches(values.runs, params.run, params.commit);
   if (command === 'missing') {
     const backend = values.backend as CrossBackend;
     if (!CROSS_BACKENDS.includes(backend) || values.rep === undefined || !values.scene) throw new Error('cross-engine missing: --rep, --scene and --backend are required');
@@ -522,6 +574,7 @@ export async function runCrossEngineCli(argv = process.argv.slice(2)): Promise<v
     const options: AnalyseOptions = {
       maxLoad: values['max-load'] === undefined ? undefined : Number(values['max-load']),
       flagLoad: Number(values['flag-load']),
+      quality: readQuality(values.state, params.commit),
       renderers: existsSync(renderers) ? JSON.parse(readFileSync(renderers, 'utf8')) as Record<string, string> : {},
     };
     const result = analyse(params, batches, options);

@@ -55,7 +55,11 @@ while [ $# -gt 0 ]; do
     *) break ;;
   esac
 done
-[ "${cmd#_}" != "$cmd" ] || [ -n "$name" ] || { echo "cross-engine.sh: --name is required" >&2; exit 2; }
+if [ "${cmd#_}" = "$cmd" ]; then
+  case "$name" in
+    ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*--*|*-) echo "cross-engine.sh: invalid run name" >&2; exit 2 ;;
+  esac
+fi
 state=$XC_CLONE/.xc/runs/$name
 log() { echo "$(date -Is) $*" | tee -a "$state/progress.log"; }
 load() { cut -d' ' -f1-3 /proc/loadavg; }
@@ -63,9 +67,13 @@ load() { cut -d' ' -f1-3 /proc/loadavg; }
 # Inside the host lock: one tools/bench.ts batch, then clean-up of what a killed batch leaves behind.
 batch_in_lock() {
   local bname=$1 bscene=$2 bengines=$3 bmode=$4 bbackend=$5 bcommit=$6 flags
+  [[ $bname =~ ^[A-Za-z0-9][A-Za-z0-9._-]*--r[0-9]+--(webgpu|webgl2)--[A-Za-z0-9_]+--p[0-9]+$ ]] || return 93
   [ "$(pwd -P)" = "$CLONE_REAL" ] || { echo "wrong tree $(pwd -P)"; return 90; }
   [ "$(git rev-parse HEAD)" = "$bcommit" ] || { echo "HEAD $(git rev-parse HEAD) is not $bcommit"; return 91; }
   [ "$(cat .xc/built-commit 2>/dev/null)" = "$bcommit" ] || { echo "bench/.out was not built from $bcommit"; return 92; }
+  mkdir -p "$RUNS" || return 93
+  mkdir "$RUNS/$bname" || { echo "batch $bname already exists"; return 93; }
+  printf '%s\n' "$bcommit" > "$RUNS/$bname/commit" || return 93
   echo "lock taken $(date -Is), load $(load), head $(git rev-parse HEAD)"
   pgrep -af 'tools/bench.ts' | grep -v ' _batch ' || true
   flags=$WEBGPU_FLAGS; [ "$bbackend" = webgl2 ] && flags=$XC_GL_FLAGS
@@ -187,7 +195,11 @@ verify_gl() {
     console.log(rows.filter(e => /webgl/.test(e.split(":")[0]) && !e.startsWith("zorza")).join(" "));' "$extra")
   [ -f "$state/renderers.json" ] || echo '{}' > "$state/renderers.json"
   for e in $rows; do
-    if node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))[process.argv[2]]; process.exit(r ? 0 : 1)' "$state/renderers.json" "$e"; then continue; fi
+    renderer=$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))[process.argv[2]]; if (r) console.log(r);' "$state/renderers.json" "$e")
+    if [ -n "$renderer" ]; then
+      node "$TOOL" webgl-renderer "$renderer" || return 1
+      continue
+    fi
     wait_outside_lock || return 3
     out=$(flock "$XC_LOCK" "$SELF" _probe "$name--probe--$(sed 's/[^A-Za-z0-9]/_/g' <<< "$e")" "$e" "${scene_list[0]}" "$commit" 2>&1 < /dev/null)
     echo "$out" >> "$state/logs/probe.log"
@@ -196,7 +208,7 @@ verify_gl() {
     [ -n "$renderer" ] || return 1
     node -e 'const fs = require("fs"); const [file, e, r] = process.argv.slice(1); const all = JSON.parse(fs.readFileSync(file, "utf8")); all[e] = r; fs.writeFileSync(file, JSON.stringify(all, null, 1) + "\n");' \
       "$state/renderers.json" "$e" "$renderer"
-    if grep -qiE 'llvmpipe|softpipe|swiftshader|software' <<< "$renderer"; then return 1; fi
+    node "$TOOL" webgl-renderer "$renderer" || return 1
   done
 }
 
@@ -257,11 +269,12 @@ case "$cmd" in
     [ -n "$commit" ] || { echo "cross-engine.sh: --commit is required" >&2; exit 2; }
     git cat-file -e "$commit^{commit}" 2>/dev/null || git fetch -q github "$commit" || { echo "cross-engine.sh: cannot fetch $commit" >&2; exit 1; }
     commit=$(git rev-parse --verify "$commit^{commit}") || exit 1
-    mkdir -p "$state/logs"
-    if [ -f "$state/runner.pid" ] && kill -0 "$(cat "$state/runner.pid")" 2>/dev/null; then echo "cross-engine.sh: $name is running ($(cat "$state/runner.pid"))" >&2; exit 1; fi
+    mkdir -p "$state/logs" || exit 1
+    exec 8>"$state/runner.lock" || exit 1
+    flock -n 8 || { echo "cross-engine.sh: $name is already running" >&2; exit 1; }
+    write_params || exit 1
     echo $$ > "$state/runner.pid"
     rm -f "$state/DONE"
-    write_params || exit 1
     log "runner $$ started: $cmd $name, commit $commit, reps $reps, scenes $scenes, backends $backends, extra '${extra}'"
     log "runner sha256 $(sha256sum "$SELF" "$TOOL" "$TOOL_DIR/gate.ts" | awk '{ printf "%s %s; ", substr($1, 1, 12), $2 }')"
     if [ -n "$wait_for" ]; then
