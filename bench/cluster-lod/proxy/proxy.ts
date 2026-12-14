@@ -14,9 +14,18 @@ import { boundingSphere } from '../quality/measure.ts';
 /** Triangles the GI probe solver takes in one scene, all meshes together (MAX_TRIANGLES in src/gi/index.ts). */
 export const GI_MAX_TRIANGLES = 32_768;
 
+/**
+ * The default error, as a fraction of the bounding radius: the largest of the fractions 2^(-k/2) from 1/8 to 1/4096 at
+ * which it and every finer one pass the gate with margin 0.5 (gate.ts, passes) in all eight scenes of scenes.ts, at the
+ * solver's default 64 rays per probe (run.ts sweep and default; README.md). The gate is relative to the solver's
+ * sampling error, which falls as rays rise: at 256 rays this fraction fails on the 4-cell sphere (paired 1.87), and
+ * holding there takes about 1/724.
+ */
+export const DEFAULT_PROXY_FRACTION = 1 / 128;
+
 export interface ProxyOptions {
-  /** Requested error as a fraction of the bounding-sphere radius, positive and finite. */
-  readonly fraction: number;
+  /** Requested error as a fraction of the bounding-sphere radius, positive and finite. Default DEFAULT_PROXY_FRACTION. */
+  readonly fraction?: number;
   /**
    * Most triangles the proxy may hold. Default GI_MAX_TRIANGLES; a caller that shares the solver's limit with other
    * meshes passes what is left of it.
@@ -79,8 +88,8 @@ function compact(dag: ClusterLodDag, indices: Uint32Array): { positions: Float32
  * cut (the root clusters) does not fit, it throws. A DAG that fell back to the source (no clusters) gives the source
  * itself, at error 0, if it fits.
  */
-export function proxyCut(dag: ClusterLodDag, options: ProxyOptions): ProxyMesh {
-  const fraction = options.fraction, maxTriangles = options.maxTriangles ?? GI_MAX_TRIANGLES;
+export function proxyCut(dag: ClusterLodDag, options: ProxyOptions = {}): ProxyMesh {
+  const fraction = options.fraction ?? DEFAULT_PROXY_FRACTION, maxTriangles = options.maxTriangles ?? GI_MAX_TRIANGLES;
   if (!(fraction > 0 && Number.isFinite(fraction))) throw new RangeError('Cluster LOD proxy: fraction must be positive and finite');
   if (!(Number.isInteger(maxTriangles) && maxTriangles >= 1)) throw new RangeError('Cluster LOD proxy: maxTriangles must be a positive integer');
   const { radius } = boundingSphere(dag.positions, dag.originalIndices);

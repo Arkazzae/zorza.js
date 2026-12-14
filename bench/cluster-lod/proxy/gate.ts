@@ -79,11 +79,11 @@ export function gate({ full, proxy, turns, empty }: GateFields): GateResult {
 }
 
 /**
- * The gate: all four X / S at most `margin` (1 for the gate itself, 0.5 for the default), and no near probe further
- * from the reference than its own sampling error. The four figures alone pass the sphere's 160-triangle root cut:
- * S's worst probe is a bright probe the mesh barely touches, so a large change at a dim probe beside the mesh can stay
- * below it.
+ * The gate: all four X / S and the paired figure at most `margin` (1 for the gate itself, 0.5 for the default), so no
+ * near probe is further from the reference than `margin` times its own sampling error. The four figures alone pass the
+ * sphere's 160-triangle root cut: S's worst probe is a bright probe the mesh barely touches, so a large change at a dim
+ * probe beside the mesh can stay below it.
  */
 export function passes(result: GateResult, margin = 1): boolean {
-  return result.ratio <= margin && result.paired.worst <= 1;
+  return result.ratio <= margin && result.paired.worst <= margin;
 }

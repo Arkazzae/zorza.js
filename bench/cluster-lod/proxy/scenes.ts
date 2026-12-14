@@ -123,7 +123,7 @@ export const SCENES: readonly SceneSpec[] = [
   {
     name: 'sealed torus', mesh: 'torus', center: RING, span: 3 * PROBE_CELL, turn: Y_TO_Z, albedo: ORANGE,
     seal: { cap: { position: [-2.533, 0.56, 2 * 0.2291 - 0.02 + 0.025], size: [2.2, 2.2, 0.05] }, light: [-2.533, 0.56, 0.2291 - 0.01] },
-    why: 'expected to fail: the ring between the wall and a plate, each pressed 1 cm into it, with a light inside the hole; '
-      + 'a proxy farther than 1 cm inside the surface opens the seal and lets that light into the room',
+    why: 'the ring between the wall and a plate, each pressed 1 cm into it, with a light inside the hole: expected to fail, '
+      + 'since a proxy more than 1 cm inside the surface would open the seal; it did not, as no cut opens it (README)',
   },
 ];

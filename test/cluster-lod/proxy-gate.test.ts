@@ -4,7 +4,7 @@ import { buildClusterLodDag } from '../../bench/cluster-lod/dag/build.ts';
 import { fixtures } from '../../bench/cluster-lod/gpu/fixtures.ts';
 import { bakeField, type ProbeField } from '../../bench/cluster-lod/proxy/field.ts';
 import { gate, passes } from '../../bench/cluster-lod/proxy/gate.ts';
-import { proxyCut } from '../../bench/cluster-lod/proxy/proxy.ts';
+import { DEFAULT_PROXY_FRACTION, proxyCut } from '../../bench/cluster-lod/proxy/proxy.ts';
 import { placeMesh, SCENES, sceneOptions, sourceSphere, type SceneSpec } from '../../bench/cluster-lod/proxy/scenes.ts';
 import { createDiffuseGi, type DiffuseGiGrid } from '../../src/gi/index.ts';
 
@@ -34,7 +34,7 @@ test('Cluster LOD proxy gate: bakeField with the solver\'s rays is createDiffuse
   }
 });
 
-test('Cluster LOD proxy gate: the proxy passes on the 1.5-cell sphere; a flipped proxy and the root cut fail', () => {
+test('Cluster LOD proxy gate: the default proxy passes on the 1.5-cell sphere; a flipped proxy and the root cut fail', () => {
   const spec = scene('sphere 1.5 cells'), source = mesh.sphere, dag = buildClusterLodDag(source);
   const full = fieldOf(createDiffuseGi(placed(spec, source.positions, source.indices)).bake());
   const turns = [1, 2, 3].map(t => bakeField(placed(spec, source.positions, source.indices), t));
@@ -43,9 +43,14 @@ test('Cluster LOD proxy gate: the proxy passes on the 1.5-cell sphere; a flipped
     const proxy = fieldOf(createDiffuseGi(placed(spec, positions, indices)).bake());
     return gate({ full, proxy, turns, empty });
   };
-  const proxy = proxyCut(dag, { fraction: 1 / 256 }), result = check(proxy.positions, proxy.indices);
-  console.log(`proxy ${proxy.triangles} triangles: X/S ${result.ratios.map(r => r.toFixed(3)).join(' ')}, paired ${result.paired.worst.toFixed(2)}`);
+  // With no fraction given, the cut is taken at the default, which must pass with the margin it was chosen by.
+  const proxy = proxyCut(dag), result = check(proxy.positions, proxy.indices);
+  assert.equal(proxy.fraction, DEFAULT_PROXY_FRACTION);
+  console.log(`default proxy ${proxy.triangles} triangles: X/S ${result.ratios.map(r => r.toFixed(3)).join(' ')}, paired ${result.paired.worst.toFixed(2)}`);
   assert.ok(passes(result, 0.5), JSON.stringify(result));
+  // The margin holds for the paired figure as well: 0.8 of a probe's own sampling error passes the gate, not the default.
+  const close = { ...result, paired: { worst: 0.8, over: 0 } };
+  assert.ok(passes(close) && !passes(close, 0.5), 'the margin is not applied to the paired figure');
 
   // Faults: the proxy's winding reversed, so probes see its back faces, and the root clusters of 160 triangles.
   const flipped = Uint32Array.from(proxy.indices);
