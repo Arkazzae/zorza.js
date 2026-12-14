@@ -5,7 +5,8 @@
 // work with what this gives it (edit-webgpu.ts; src/render/gl/ for WebGL 2).
 
 import { fail } from '../core/assert.ts';
-import { blockBytes } from '../gpu/texture-levels.ts';
+import { blockFormatInfo, blockLevelBytes } from '../gpu/block-formats.ts';
+import type { BlockFormat } from '../gpu/texture-levels.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
 import { resolveTexture, type ResolvedTexture } from './content-defaults.ts';
 import { texelSize } from './texture-sources.ts';
@@ -48,15 +49,13 @@ export function addedTextures(plan: EditPlan): { readonly indices: number[]; rea
   return { indices: descs.map((_, k) => first + k), descs: descs.map((d, k) => resolveTexture(d, first + k)) };
 }
 
-const BLOCK_FORMATS: ReadonlySet<string> = new Set(['bc7-rgba-unorm', 'bc7-rgba-unorm-srgb', 'bc5-rg-unorm']);
-
 /**
- * The bytes uploading a texture writes (EditReport.uploadBytes): every level of a block-compressed one, as given; the
- * base level of any other, whose mips the GPU generates.
+ * The bytes uploading a texture writes (EditReport.uploadBytes): every level of a block-compressed one, as given, in
+ * whole blocks of its format (block-formats.ts); the base level of any other, whose mips the GPU generates.
  */
 export function uploadedTextureBytes(format: string, width: number, height: number, levels: number): number {
-  if (!BLOCK_FORMATS.has(format)) return width * height * texelSize(format as GPUTextureFormat);
+  if (blockFormatInfo(format) === undefined) return width * height * texelSize(format as GPUTextureFormat);
   let bytes = 0;
-  for (let l = 0; l < levels; l++) bytes += blockBytes(Math.max(1, width >> l), Math.max(1, height >> l));
+  for (let l = 0; l < levels; l++) bytes += blockLevelBytes(format as BlockFormat, Math.max(1, width >> l), Math.max(1, height >> l));
   return bytes;
 }

@@ -3,7 +3,8 @@
 // the steps that need a browser (decoding, reading a canvas, shrinking) are decodeTextures' (texture-decode.ts).
 
 import { fail } from '../core/assert.ts';
-import { checkCompressedLevels, type CompressedLevels } from '../gpu/texture-levels.ts';
+import { checkCompressedLevels } from '../gpu/block-formats.ts';
+import type { CompressedLevels } from '../gpu/texture-levels.ts';
 import type { TextureDesc, TexturePixels } from '../scene-contract/content-types.ts';
 
 /**

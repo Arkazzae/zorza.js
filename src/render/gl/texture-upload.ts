@@ -3,7 +3,8 @@ import type { TextureDecoder } from '../texture-decode.ts';
 import { checkSceneOpen } from '../backend.ts';
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
-import { createGlCompressedTexture, createGlTexture, mipCount, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { createGlCompressedTexture, glBlockSupport } from '../../gpu/block-textures-gl.ts';
+import { createGlTexture, mipCount, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import type { ResolvedTexture } from '../content-defaults.ts';
 import type { LightmapSetDesc } from '../../scene-contract/content-types.ts';
 import { isCompressed, isPixels, texelBytes } from '../texture-sources.ts';
@@ -36,15 +37,16 @@ export async function uploadGlTextureList(
   // View targets (TextureDesc.target) have no pixels: a float texture camera views copy their colour into (gl/views-gl.ts).
   const isTarget = (t: ResolvedTexture): boolean => t.target !== undefined;
   const plain = descs.some(isTarget) ? descs.filter((t) => !isTarget(t)) : descs;
-  const decoded = plain.length === 0 ? { sources: [], formats: [] }
-    : await (await (decoder ?? import('../texture-decode.ts'))).decodeTextures(plain, host.textureMaxSize, caps.maxTextureSize, format => format === 'bc5-rg-unorm'
-      ? (caps.rgtc ? null : 'EXT_texture_compression_rgtc') : (caps.bptc ? null : 'EXT_texture_compression_bptc'));
+  const decoded = plain.length === 0 ? { sources: [], formats: [], samples: [] }
+    : await (await (decoder ?? import('../texture-decode.ts'))).decodeTextures(plain, host.textureMaxSize, caps.maxTextureSize, glBlockSupport(caps));
   try {
     checkSceneOpen(mem, 'scene textures');
     let next = 0;
     const sources = descs.map((t) => (isTarget(t) ? null : decoded.sources[next++]));
     next = 0;
     const formats = descs.map((t): GPUTextureFormat => (isTarget(t) ? 'rgba16float' : decoded.formats[next++]));
+    next = 0;
+    const samples = descs.map((t) => (isTarget(t) ? undefined : decoded.samples[next++]));
     const gl = host.record.gl;
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
@@ -53,8 +55,9 @@ export async function uploadGlTextureList(
     const textures = descs.map((t, i) => {
       if (isTarget(t)) return createGlViewTarget(host.record, mem, t, !host.programs.rangeCompressed);
       const source = sources[i]!, format = formats[i];
-      // Block-compressed levels arrive with their mips: written as they are (createGlCompressedTexture binds it).
-      if (isCompressed(source)) return createGlCompressedTexture(host.record, mem, t.name, source);
+      // Block-compressed levels arrive with their mips: written as they are (createGlCompressedTexture binds it), with
+      // the format of the slot their use fills.
+      if (isCompressed(source)) return createGlCompressedTexture(host.record, mem, t.name, source, samples[i]);
       const [internal, upload, bytes] = GL_FORMATS[format] ?? fail(`texture ${t.name}: format ${format} has no WebGL 2 upload`);
       const { width, height } = source;
       const levels = t.mipmaps === false ? 1 : mipCount(width, height);

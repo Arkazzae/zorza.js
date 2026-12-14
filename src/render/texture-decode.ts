@@ -1,17 +1,17 @@
 // Decode texture sources only when a scene or edit adds textures.
 
 import { fail } from '../core/assert.ts';
-import { fitCompressedLevels, type BlockFormat, type CompressedLevels } from '../gpu/texture-levels.ts';
+import { BLOCK_FAMILIES, BLOCK_FORMAT_INFO, fitCompressedLevels, formatsServing, type BlockSupport, type BlockUse } from '../gpu/block-formats.ts';
+import type { CompressedLevels } from '../gpu/texture-levels.ts';
 import type { ResolvedTexture } from './content-defaults.ts';
 import type { TextureDesc, TexturePixels } from '../scene-contract/content-types.ts';
-import { BLOCK_SAMPLES_AS, sampledFormat } from './materials.ts';
 import { fitSize, textureSourceKind } from './texture-sources.ts';
 
 /**
- * What the device lacks to sample `format` (a feature or extension name, for the error), or null when it can. Given by
- * the renderer: WebGPU's texture-compression-bc, WebGL 2's EXT_texture_compression_bptc and _rgtc.
+ * What the device lacks to sample a block format (a feature or extension name, for the error), or null when it can.
+ * Given by the renderer: block-textures-webgpu.ts gpuBlockSupport, block-textures-gl.ts glBlockSupport.
  */
-export type BlockSupport = (format: BlockFormat) => string | null;
+export type { BlockSupport };
 
 export function formatFor(t: ResolvedTexture): GPUTextureFormat {
   switch (t.usage) {
@@ -34,13 +34,16 @@ export function formatFor(t: ResolvedTexture): GPUTextureFormat {
 }
 
 /**
- * The block format of a compressed texture (TextureDesc.compressed): checked against its usage, which must sample it as
- * formatFor's format, and against what the device offers. Load time.
+ * The block format of a compressed texture (TextureDesc.compressed): checked against its usage, whose use (sRGB colour,
+ * linear data or a normal map, sampled as formatFor's format) the format must serve (block-formats.ts), and against
+ * what the device offers. Load time.
  */
 export function blockFormatFor(t: ResolvedTexture, blocks: BlockSupport): GPUTextureFormat {
   const block = t.compressed!.format, wanted = formatFor(t);
-  if (sampledFormat(block) !== wanted) {
-    fail(`texture ${t.name}: ${t.usage} (${t.colorSpace}) needs ${blockFor(wanted)} blocks, got ${block}`);
+  const use: BlockUse = wanted === 'rg8unorm' ? 'normal' : wanted === 'rgba8unorm-srgb' ? 'srgb' : 'linear';
+  if (!BLOCK_FORMAT_INFO[block].uses.includes(use)) {
+    const serving = BLOCK_FAMILIES.flatMap((f) => formatsServing(f, use));
+    fail(`texture ${t.name}: ${t.usage} (${t.colorSpace}) needs ${serving.slice(0, -1).join(', ')} or ${serving.at(-1)} blocks, got ${block}`);
   }
   const missing = blocks(block);
   if (missing !== null) {
@@ -49,20 +52,18 @@ export function blockFormatFor(t: ResolvedTexture, blocks: BlockSupport): GPUTex
   return block;
 }
 
-/** The block format that samples as `format`, for messages. */
-function blockFor(format: GPUTextureFormat): string {
-  return (Object.keys(BLOCK_SAMPLES_AS) as BlockFormat[]).find(b => BLOCK_SAMPLES_AS[b] === format) ?? format;
-}
-
 export interface TextureDecoder { readonly decodeTextures: typeof decodeTextures }
 
 /**
  * A texture's pixels as uploadTextures (texture-upload.ts) receives them from decodeTextures, and the WebGPU format of
- * its usage: for block-compressed levels (fitted to the size, one level without mipmaps) their block format.
+ * its usage: for block-compressed levels (fitted to the size, one level without mipmaps) their block format. `samples`
+ * is the format each is sampled as (formatFor), which the upload records on a block-compressed texture for the
+ * material slot checks (TextureSampledAs).
  */
 export interface DecodedTextures {
   readonly sources: (ImageBitmap | TexturePixels | CompressedLevels)[];
   readonly formats: GPUTextureFormat[];
+  readonly samples: GPUTextureFormat[];
 }
 
 /**
@@ -82,7 +83,12 @@ export async function decodeTextures(
   descs.forEach((t, i) => {
     if (editable[i] && kinds[i] === 'compressed') fail(`texture ${t.name}: an editable texture is written as RGBA8; give it its image, not block-compressed levels`);
   });
-  const formats = descs.map((t, i) => kinds[i] === 'compressed' ? blockFormatFor(t, blocks) : formatFor(t));
+  // Each texture in turn: the format of its usage, then a block format against that use and the device.
+  const samples: GPUTextureFormat[] = [];
+  const formats = descs.map((t, i) => {
+    samples.push(formatFor(t));
+    return kinds[i] === 'compressed' ? blockFormatFor(t, blocks) : samples[i];
+  });
   const fitted = descs.map((t, i) => kinds[i] === 'compressed' ? fitBlocks(t, maxSize, deviceMax) : null);
   const decode: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
   const sources = await Promise.all(descs.map(async (t, i): Promise<ImageBitmap | TexturePixels | CompressedLevels> => {
@@ -119,7 +125,7 @@ export async function decodeTextures(
     }
     return bmp;
   }));
-  return { sources, formats };
+  return { sources, formats, samples };
 }
 
 /**
@@ -131,8 +137,9 @@ export async function decodeTextures(
 function fitBlocks(t: ResolvedTexture, maxSize: number, deviceMax: number): CompressedLevels {
   const src = t.compressed!, fit = fitCompressedLevels(src, Math.min(maxSize, deviceMax));
   if (Math.max(fit.width, fit.height) > deviceMax) {
+    const f = BLOCK_FORMAT_INFO[src.format];
     fail(`texture ${t.name}: its ${src.format} levels cannot start below ${fit.width} × ${fit.height} (the next level is missing or not `
-      + `whole 4 × 4 blocks), and this device's textures are at most ${deviceMax} texels a side`);
+      + `whole ${f.blockWidth} × ${f.blockHeight} blocks), and this device's textures are at most ${deviceMax} texels a side`);
   }
   return fit;
 }

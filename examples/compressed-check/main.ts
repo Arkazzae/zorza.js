@@ -1,7 +1,7 @@
 // GPU check of a pack's block-compressed textures (plan-0.6.0 row "GPU-compressed textures in packs") on a real device.
 // The example pack's masked leaf sheet (BC7 sRGB) and normal map (BC5) are loaded by the pack reader as the device
 // samples them (packLevel with the device's compression) and uploaded by the engine: texture-upload.ts on WebGPU;
-// decodeTextures and createGlCompressedTexture on WebGL 2, as gl/scene.ts does. Every level is then read back texel by
+// decodeTextures and createGlCompressedTexture (block-textures-gl.ts) on WebGL 2, as gl/texture-upload.ts does. Every level is then read back texel by
 // texel and compared with bench/gen/compressed-check.ts's expectations:
 //   - a variant's levels against the reference decoder's (src/pack/bc-decode.ts): BC7 within 1/255, BC5 within
 //     2/255 (a device interpolates BC5 with its own weights);
@@ -21,7 +21,8 @@ import { acquireGl, createGl, type Gl } from '../../src/gpu/gl.ts';
 import { createGpu } from '../../src/gpu/gpu.ts';
 import { createMipGenerator, type MipGenerator } from '../../src/gpu/mipmaps.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
-import { createGlCompressedTexture, createGlTexture, createMemory, mipCount, releaseScope, type GpuMemory } from '../../src/gpu/resources.ts';
+import { createGlCompressedTexture, glBlockSupport } from '../../src/gpu/block-textures-gl.ts';
+import { createGlTexture, createMemory, mipCount, releaseScope, type GpuMemory } from '../../src/gpu/resources.ts';
 import { resolveTexture, type ResolvedTexture } from '../../src/render/content-defaults.ts';
 import { decodeTextures } from '../../src/render/texture-decode.ts';
 import { isCompressed, isPixels, texelBytes } from '../../src/render/texture-sources.ts';
@@ -190,15 +191,14 @@ function startWebGl2(canvas: HTMLCanvasElement): Device {
     errors,
     async upload(descs, maxSize) {
       const mem = createMemory();
-      const { sources, formats } = await decodeTextures(descs, maxSize, caps.maxTextureSize, (format) => format === 'bc5-rg-unorm'
-        ? (caps.rgtc ? null : 'EXT_texture_compression_rgtc') : (caps.bptc ? null : 'EXT_texture_compression_bptc'));
+      const { sources, formats, samples } = await decodeTextures(descs, maxSize, caps.maxTextureSize, glBlockSupport(caps));
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
       const textures = descs.map((t, i) => {
         const source = sources[i], format = formats[i];
-        if (isCompressed(source)) return createGlCompressedTexture(record, mem, t.name, source);
+        if (isCompressed(source)) return createGlCompressedTexture(record, mem, t.name, source, samples[i]);
         // An image, as gl/scene.ts uploads it: its base level, then the mips the driver generates.
         const [internal, upload, bytes] = format === 'rg8unorm' ? [gl.RG8, gl.RG, 2] : format === 'rgba8unorm-srgb' ? [gl.SRGB8_ALPHA8, gl.RGBA, 4] : [gl.RGBA8, gl.RGBA, 4];
         const levels = t.mipmaps === false ? 1 : mipCount(source.width, source.height);

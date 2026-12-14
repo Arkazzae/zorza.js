@@ -7,7 +7,8 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
-import { blockBytes, mipCount } from '../../src/gpu/resources.ts';
+import { blockLevelBytes } from '../../src/gpu/block-formats.ts';
+import { mipCount } from '../../src/gpu/resources.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 
@@ -134,7 +135,7 @@ test('webgl2: Scene.pick reads the same dynamic set the GL renderer draws: stati
 });
 
 test('webgl2: block-compressed textures upload level by level with the BPTC and RGTC extensions, and fail at load without', async () => {
-  const levels = Array.from({ length: mipCount(8, 8) }, (_, i) => new Uint8Array(blockBytes(Math.max(1, 8 >> i), Math.max(1, 8 >> i))).fill(i + 1));
+  const levels = Array.from({ length: mipCount(8, 8) }, (_, i) => new Uint8Array(blockLevelBytes('bc7-rgba-unorm-srgb', Math.max(1, 8 >> i), Math.max(1, 8 >> i))).fill(i + 1));
   const texels = { name: 'texels', usage: 'baseColor', compressed: { format: 'bc7-rgba-unorm-srgb', width: 8, height: 8, levels } } as const;
   const withBlocks = (): SceneContent => ({ ...content(), textures: [texels] });
   {
@@ -163,7 +164,7 @@ test('webgl2: past MAX_TEXTURE_SIZE, block-compressed levels that cannot shrink 
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float', 'EXT_texture_compression_bptc', 'EXT_texture_compression_rgtc'], maxTextureSize: 64 });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', fixedDt: 1 / 60, onError: () => {} });
   // One level, 128 × 4: half of it (64 × 2) is not whole blocks, so the chain cannot start within the context's 64.
-  const wide = { name: 'wide', usage: 'baseColor', compressed: { format: 'bc7-rgba-unorm-srgb', width: 128, height: 4, levels: [new Uint8Array(blockBytes(128, 4))] } } as const;
+  const wide = { name: 'wide', usage: 'baseColor', compressed: { format: 'bc7-rgba-unorm-srgb', width: 128, height: 4, levels: [new Uint8Array(blockLevelBytes('bc7-rgba-unorm-srgb', 128, 4))] } } as const;
   await assert.rejects(engine.createScene({ ...content(), textures: [wide] }),
     (e: unknown) => e instanceof EngineError && /texture wide: .*cannot start below 128 × 4.*at most 64 texels a side/.test(e.message));
   // Joint rows of 1 024 texels, 3 a joint: 64 rows hold 21 845 joints.

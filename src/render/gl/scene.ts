@@ -18,6 +18,7 @@ import type { TextureDecoder } from '../texture-decode.ts';
 import { checkSceneOpen } from '../backend.ts';
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
+import type { TextureSampledAs } from '../../gpu/texture-levels.ts';
 import {
   createGlBuffer, type GlBuffer, type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
@@ -37,7 +38,7 @@ import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '..
 import {
   ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP,
   FEATURE_CLEARCOAT_ROUGHNESS_MAP, FEATURE_GLASS, FEATURE_THICKNESS_MAP,
-  FEATURE_TRANSMISSION_MAP, geometryFeatures, impostorFeatures, materialFeatures, materialGroupKeys, materialHookGroup, materialHookIds, materialHookTextures, materialSamplerState, sampledFormat, samplerKey, type MaterialHook, type MaterialSet,
+  FEATURE_TRANSMISSION_MAP, geometryFeatures, impostorFeatures, materialFeatures, materialGroupKeys, materialHookGroup, materialHookIds, materialHookTextures, materialSamplerState, samplerKey, type MaterialHook, type MaterialSet,
   type MaterialTables, type SamplerState,
 } from '../materials.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
@@ -265,7 +266,8 @@ export function makeGlMaterialGroup(
     if (texture === undefined || format === undefined) fail(`material ${m.name}: texture ${index} is not in the scene`);
     // A view target (TextureDesc.target) holds the scene colour's float format: a colour slot samples it as linear.
     const target = descs[index]?.target !== undefined && (usage === 'baseColor' || usage === 'emissive');
-    if (!target && sampledFormat(format) !== want) fail(`texture ${descs[index]?.name} (${descs[index]?.usage}, ${format}) cannot be used as ${usage} (${want})`);
+    // A block-compressed texture fills the slot its upload recorded (TextureSampledAs), any other one of its own format.
+    if (!target && ((texture as TextureSampledAs).sampledAs ?? format) !== want) fail(`texture ${descs[index]?.name} (${descs[index]?.usage}, ${format}) cannot be used as ${usage} (${want})`);
     return texture;
   };
   return {

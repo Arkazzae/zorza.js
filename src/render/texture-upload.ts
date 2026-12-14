@@ -4,8 +4,9 @@
 import type { TextureDecoder } from './texture-decode.ts';
 import { checkSceneOpen } from './backend.ts';
 import { fail } from '../core/assert.ts';
+import { createCompressedTexture, gpuBlockSupport } from '../gpu/block-textures-webgpu.ts';
 import { mipCount, type GpuMemory } from '../gpu/resources.ts';
-import { createCompressedTexture, createTexture } from '../gpu/resources-webgpu.ts';
+import { createTexture } from '../gpu/resources-webgpu.ts';
 import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import type { ResolvedTexture } from './content-defaults.ts';
 import { isCompressed, isPixels, texelBytes, texelSize } from './texture-sources.ts';
@@ -29,13 +30,12 @@ export async function uploadTextures(
   device: GPUDevice, mem: GpuMemory, mips: MipGenerator, descs: readonly ResolvedTexture[], maxSize: number,
   targetFormat: GPUTextureFormat | null = null, decoder?: Promise<TextureDecoder>,
 ): Promise<GPUTexture[]> {
-  const bc = device.features.has('texture-compression-bc');
   // View targets (TextureDesc.target) have no pixels to decode: a texture of the scene colour's format that camera
   // views copy their resolved colour into (views-webgpu.ts), cleared to transparent black.
   const isTarget = (t: ResolvedTexture): boolean => t.target !== undefined;
   const plain = descs.some(isTarget) ? descs.filter((t) => !isTarget(t)) : descs;
-  const { sources, formats } = plain.length === 0 ? { sources: [], formats: [] }
-    : await (await (decoder ?? import('./texture-decode.ts'))).decodeTextures(plain, maxSize, device.limits.maxTextureDimension2D, () => bc ? null : 'texture-compression-bc');
+  const { sources, formats, samples } = plain.length === 0 ? { sources: [], formats: [], samples: [] }
+    : await (await (decoder ?? import('./texture-decode.ts'))).decodeTextures(plain, maxSize, device.limits.maxTextureDimension2D, gpuBlockSupport(device));
   try {
     checkSceneOpen(mem, 'scene textures');
     const encoder = device.createCommandEncoder({ label: 'texture mips' });
@@ -44,8 +44,9 @@ export async function uploadTextures(
       if (isTarget(t)) return createViewTarget(device, mem, t, targetFormat);
       const i = next++;
       const source = sources[i], format = formats[i];
-      // Block-compressed levels arrive with their mips and cannot be rendered to: written as they are.
-      if (isCompressed(source)) return createCompressedTexture(device, mem, t.name, source);
+      // Block-compressed levels arrive with their mips and cannot be rendered to: written as they are, with the format
+      // of the slot their use fills.
+      if (isCompressed(source)) return createCompressedTexture(device, mem, t.name, source, samples[i]);
       const { width, height } = source;
       const levels = t.mipmaps === false ? 1 : mipCount(width, height);
       const texture = createTexture(device, mem, {

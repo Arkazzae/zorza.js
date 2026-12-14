@@ -291,7 +291,8 @@ test('the GI producer is independent of the renderer and both renderer entries',
 
 test('the packer entry reaches neither renderer, and no other entry reaches the packer', () => {
   const packer = [...reach(join(ROOT, ENTRIES['./pack']))].map(rel);
-  assert.ok(packer.every(file => !file.startsWith('src/gpu/') || file === 'src/gpu/texture-levels.ts'), 'only the texture level arithmetic of src/gpu');
+  const deviceFree = ['src/gpu/texture-levels.ts', 'src/gpu/block-formats.ts'];
+  assert.ok(packer.every(file => !file.startsWith('src/gpu/') || deviceFree.includes(file)), 'only the texture level arithmetic and the block-format table of src/gpu');
   assert.ok(packer.every(file => file !== 'src/engine.ts' && !file.startsWith('src/2d/') && !file.startsWith('shaders/')));
   assert.ok(packer.filter(file => file.startsWith('src/render/')).every(file => file === 'src/render/lines.ts'), 'only the line kinds, as types');
   for (const [entry, file] of Object.entries(ENTRIES)) {

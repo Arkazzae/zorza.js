@@ -1,0 +1,70 @@
+// Block-compressed textures on WebGL 2: immutable storage of the format's internal format, taken from its extension
+// object, with every level written as given; the ledger (resources.ts) counts their block bytes. A format's extension
+// is enabled (getExtension) when a texture of it is made. Only the WebGL 2 texture upload (render/gl/texture-upload.ts)
+// imports this module, so it and the format table (block-formats.ts) arrive with that dynamic import and no start
+// downloads them (tools/check-architecture.ts LAZY).
+
+import { EngineError } from '../core/assert.ts';
+import { checkCompressedLevels, compressedBytes, type BlockSupport } from './block-formats.ts';
+import type { GlCaps } from './gl.ts';
+import { COUNT_TEXTURE, checkOpen, record, type GlOwner, type GlTexture, type GpuMemory } from './resources.ts';
+import type { BlockFormat, CompressedLevels, TextureSampledAs } from './texture-levels.ts';
+
+/** The WebGL 2 extension a block format needs, with the GlCaps field that reports it. */
+function extensionOf(format: BlockFormat): readonly [name: string, cap: 'bptc' | 'rgtc'] {
+  return format === 'bc5-rg-unorm' ? ['EXT_texture_compression_rgtc', 'rgtc'] : ['EXT_texture_compression_bptc', 'bptc'];
+}
+
+/** The name of a block format's internal format on its extension object. */
+function enumName(format: BlockFormat): string {
+  return format === 'bc5-rg-unorm' ? 'COMPRESSED_RED_GREEN_RGTC2_EXT'
+    : format === 'bc7-rgba-unorm-srgb' ? 'COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT' : 'COMPRESSED_RGBA_BPTC_UNORM_EXT';
+}
+
+/** What a context of `caps` lacks to sample a block format: its extension (EXT_texture_compression_bptc, _rgtc), or null. */
+export function glBlockSupport(caps: GlCaps): BlockSupport {
+  return (format) => {
+    const [name, cap] = extensionOf(format);
+    return format.startsWith('bc') && caps[cap] ? null : name;
+  };
+}
+
+/**
+ * The GL internal format of a block format, from its extension (EXT_texture_compression_bptc for BC7,
+ * EXT_texture_compression_rgtc for BC5), which this enables, or null when the context does not offer it.
+ */
+export function glBlockFormat(gl: WebGL2RenderingContext, format: BlockFormat): GLenum | null {
+  if (!format.startsWith('bc')) return null;
+  const extension = gl.getExtension(extensionOf(format)[0]) as Record<string, GLenum> | null;
+  return extension === null ? null : extension[enumName(format)];
+}
+
+/**
+ * The WebGL 2 counterpart of block-textures-webgpu.ts createCompressedTexture: immutable storage of the block format
+ * (texStorage2D) with every level of `src` written by compressedTexSubImage2D, left bound to TEXTURE_2D on the active
+ * unit. Throws an EngineError when the context lacks the format's extension. `sampledAs` is recorded on it
+ * (TextureSampledAs): the format of the material slot it was uploaded for.
+ */
+export function createGlCompressedTexture(
+  owner: GlOwner, mem: GpuMemory, label: string, src: CompressedLevels, sampledAs?: GPUTextureFormat,
+): GlTexture & TextureSampledAs {
+  checkOpen(mem, label);
+  checkCompressedLevels(label, src);
+  const gl = owner.gl, internalFormat = glBlockFormat(gl, src.format);
+  if (internalFormat === null) {
+    throw new EngineError(`${label}: this WebGL 2 context cannot sample ${src.format} textures (no ${extensionOf(src.format)[0]})`);
+  }
+  const handle = gl.createTexture();
+  if (handle === null) throw new EngineError(`${label}: WebGL could not create a texture (context lost?)`);
+  gl.bindTexture(gl.TEXTURE_2D, handle);
+  gl.texStorage2D(gl.TEXTURE_2D, src.levels.length, internalFormat, src.width, src.height);
+  for (let i = 0; i < src.levels.length; i++) {
+    const w = Math.max(1, src.width >> i), h = Math.max(1, src.height >> i);
+    gl.compressedTexSubImage2D(gl.TEXTURE_2D, i, 0, 0, w, h, internalFormat, src.levels[i]);
+  }
+  const texture: GlTexture & TextureSampledAs = {
+    label, gl, handle, width: src.width, height: src.height, layers: 1, sampledAs,
+    destroy: () => { if (!owner.lost) gl.deleteTexture(handle); },
+  };
+  return record(mem, texture, COUNT_TEXTURE, compressedBytes(src));
+}

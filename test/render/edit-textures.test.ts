@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
-import { blockBytes } from '../../src/gpu/texture-levels.ts';
+import { blockLevelBytes } from '../../src/gpu/block-formats.ts';
 import type { SceneCore } from '../../src/render/backend.ts';
 import type { TextureDesc } from '../../src/scene-contract/content-types.ts';
 import { checkApplied } from '../../src/render/edit-apply.ts';
@@ -36,7 +36,7 @@ function content(textures: TextureDesc[] = [pixels('base', 2)]): SceneContent {
 
 /** A BC7 sRGB texture of 8 × 8 texels and its four levels (8, 4, 2, 1), of zeroed blocks. */
 function bc7(name: string): TextureDesc {
-  const levels = [8, 4, 2, 1].map((s) => new Uint8Array(blockBytes(s, s)));
+  const levels = [8, 4, 2, 1].map((s) => new Uint8Array(blockLevelBytes('bc7-rgba-unorm-srgb', s, s)));
   return { name, usage: 'baseColor', compressed: { format: 'bc7-rgba-unorm-srgb', width: 8, height: 8, levels } };
 }
 

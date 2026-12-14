@@ -244,6 +244,18 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/screen-hooks.ts', why: 'screen hooks (RFC 20)' },
   { path: 'src/render/line-hooks.ts', why: 'vertex hooks on points and lines (RFC 20)' },
   { path: 'src/render/texture-decode.ts', why: '3D texture decoding, fetched with the first scene runtime' },
+  // engine.ts reaches the pack format (buildMesh's vertex checks), whose TOC validator reads the block formats; the
+  // bundler leaves the validator and the table out of that start, which check-package measures. The backends' starts,
+  // which hold the texture code, must not reach them.
+  {
+    path: 'src/gpu/block-formats.ts', why: 'block-compressed texture formats, fetched with the texture upload',
+    from: ['src/render/webgpu-backend.ts', 'src/render/gl/renderer.ts', 'src/2d/index.ts', 'src/2d/webgpu.ts', 'src/2d/webgl2.ts'],
+  },
+  { path: 'src/gpu/block-textures-webgpu.ts', why: 'block-compressed textures on WebGPU, fetched with the texture upload' },
+  { path: 'src/gpu/block-textures-gl.ts', why: 'block-compressed textures on WebGL 2, fetched with the texture upload' },
+  { path: 'src/render/texture-sources.ts', why: '3D texture sources and their checks, fetched with the first scene runtime' },
+  { path: 'src/render/texture-upload.ts', why: '3D texture uploads on WebGPU, fetched when a scene has textures' },
+  { path: 'src/render/gl/texture-upload.ts', why: '3D texture uploads on WebGL 2, fetched when a scene has textures' },
   { path: 'src/render/material-shaders.ts', why: 'custom material definitions (RFC 20 rung 2)' },
   { path: 'src/engine-edits.ts', why: 'scene edits (RFC 22): the editor and its queue' },
   { path: 'src/engine-frame-queue.ts', why: 'optional submission pacing and GPU completion' },

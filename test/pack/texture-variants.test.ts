@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { PackError, validatePackToc } from '../../src/asset/pack-format.ts';
 import type { PackToc, TocTexture } from '../../src/asset/pack-format.ts';
 import { chooseTextureVariant, openPack, packLevel } from '../../src/asset/pack-reader.ts';
-import { checkCompressedLevels } from '../../src/gpu/texture-levels.ts';
+import { checkCompressedLevels } from '../../src/gpu/block-formats.ts';
 import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import type { BuildOptions, PackInput, PackResult } from '../../src/pack/build.ts';

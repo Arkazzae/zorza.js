@@ -66,8 +66,9 @@ test('merging benchmarks preserves the fixed calibration of each strict source',
   const cwd = await mkdtemp(join(tmpdir(), 'zorza-strict-merge-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
   await cp(new URL('../../tools', import.meta.url), join(cwd, 'tools'), { recursive: true });
-  // The PNG encoder shares the pack's portable CRC-32. Keep its source imports at their usual paths.
-  for (const file of ['src/asset/pack-format.ts', 'src/core/math/round-step.ts']) {
+  // The PNG encoder shares the pack's portable CRC-32. Keep its source imports at their usual paths: the pack format
+  // reads the block formats of its texture variants, which throw the engine's errors.
+  for (const file of ['src/asset/pack-format.ts', 'src/core/math/round-step.ts', 'src/gpu/block-formats.ts', 'src/core/assert.ts']) {
     await cp(new URL(`../../${file}`, import.meta.url), join(cwd, file));
   }
   for (const name of ['three', '@babylonjs/core', '@babylonjs/loaders', 'playcanvas', 'esbuild']) {

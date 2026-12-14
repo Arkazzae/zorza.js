@@ -121,7 +121,7 @@ export function readKtx2(bytes: Uint8Array, file: string, codecs: PackCodecs = {
   const levels: Uint8Array[] = [];
   for (let k = 0; k < levelCount; k++) {
     const at = 80 + k * 24, offset = u64(at), length = u64(at + 8), unpacked = u64(at + 16);
-    const w = Math.max(1, width >> k), h = Math.max(1, height >> k), want = textureLevelBytes(w, h);
+    const w = Math.max(1, width >> k), h = Math.max(1, height >> k), want = textureLevelBytes(format, w, h);
     if (offset < dataStart) fail(`level ${k} starts at byte ${offset}, inside the header, index and descriptors, which end at byte ${dataStart}`);
     if (offset + length > bytes.length) fail(`level ${k} runs past the end of the file`);
     for (const t of taken) {

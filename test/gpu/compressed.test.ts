@@ -1,15 +1,17 @@
-// Block-compressed textures in the GPU layer (src/gpu/resources.ts): the checks made before anything is created,
-// the chain cut to the tier's size, the upload on WebGPU and on WebGL 2 (fakes that record every call), and the
-// bytes the ledger counts. The blocks themselves are src/pack/bc.ts's (test/pack/bc.test.ts).
+// Block-compressed textures in the GPU layer (src/gpu/block-formats.ts, block-textures-webgpu.ts, block-textures-gl.ts):
+// the checks made before anything is created, the chain cut to the tier's size, the upload on WebGPU and on WebGL 2
+// (fakes that record every call), and the bytes the ledger counts. The blocks themselves are src/pack/bc.ts's
+// (test/pack/bc.test.ts).
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { EngineError } from '../../src/core/assert.ts';
 import { createGl } from '../../src/gpu/gl.ts';
-import {
-  blockBytes, checkCompressedLevels, createGlCompressedTexture, createMemory, fitCompressedLevels, mipCount, releaseTexture, type BlockFormat, type CompressedLevels,
-} from '../../src/gpu/resources.ts';
-import { createCompressedTexture } from '../../src/gpu/resources-webgpu.ts';
+import { blockLevelBytes, checkCompressedLevels, fitCompressedLevels } from '../../src/gpu/block-formats.ts';
+import { createGlCompressedTexture } from '../../src/gpu/block-textures-gl.ts';
+import { createCompressedTexture } from '../../src/gpu/block-textures-webgpu.ts';
+import { createMemory, mipCount, releaseTexture } from '../../src/gpu/resources.ts';
+import type { BlockFormat, CompressedLevels } from '../../src/gpu/texture-levels.ts';
 import { createFakeGl, FakeCanvas } from './fake-gl.ts';
 
 const g = globalThis as Record<string, unknown>;
@@ -18,15 +20,15 @@ g.GPUTextureUsage ??= { COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, STORAGE_BI
 /** A full or `count`-level chain of a w × h texture, each level filled with its own index. */
 function chain(format: BlockFormat, width: number, height: number, count = mipCount(width, height)): CompressedLevels {
   const levels: Uint8Array[] = [];
-  for (let i = 0; i < count; i++) levels.push(new Uint8Array(blockBytes(Math.max(1, width >> i), Math.max(1, height >> i))).fill(i));
+  for (let i = 0; i < count; i++) levels.push(new Uint8Array(blockLevelBytes(format, Math.max(1, width >> i), Math.max(1, height >> i))).fill(i));
   return { format, width, height, levels };
 }
 
 test('a level takes 16 bytes per 4 × 4 block, an edge block or a level smaller than a block counted whole', () => {
-  assert.equal(blockBytes(256, 128), 64 * 32 * 16);
-  assert.equal(blockBytes(6, 5), 2 * 2 * 16);
-  assert.equal(blockBytes(2, 1), 16);
-  assert.equal(blockBytes(1, 1), 16);
+  assert.equal(blockLevelBytes('bc7-rgba-unorm', 256, 128), 64 * 32 * 16);
+  assert.equal(blockLevelBytes('bc5-rg-unorm', 6, 5), 2 * 2 * 16);
+  assert.equal(blockLevelBytes('bc7-rgba-unorm-srgb', 2, 1), 16);
+  assert.equal(blockLevelBytes('bc7-rgba-unorm', 1, 1), 16);
 });
 
 test('a compressed texture is checked before anything is made: format, whole blocks, level count and each level\'s bytes', () => {
@@ -35,7 +37,7 @@ test('a compressed texture is checked before anything is made: format, whole blo
   const bad = (src: CompressedLevels, message: RegExp): void => {
     assert.throws(() => checkCompressedLevels('floor', src), (e: unknown) => e instanceof EngineError && message.test(e.message));
   };
-  bad({ ...chain('bc7-rgba-unorm', 8, 8), format: 'bc1-rgba-unorm' as BlockFormat }, /^floor: unknown block format bc1-rgba-unorm \(expected bc7-rgba-unorm, bc7-rgba-unorm-srgb, bc5-rg-unorm\)$/);
+  bad({ ...chain('bc7-rgba-unorm', 8, 8), format: 'bc1-rgba-unorm' as BlockFormat }, /^floor: unknown block format bc1-rgba-unorm \(expected bc7-rgba-unorm, bc7-rgba-unorm-srgb, bc5-rg-unorm, etc2-rgb8unorm, .*12x12\)$/);
   bad({ ...chain('bc7-rgba-unorm', 8, 8), width: 6 }, /^floor: a bc7-rgba-unorm texture must be a whole number of 4 × 4 blocks, got 6 × 8$/);
   bad({ ...chain('bc7-rgba-unorm', 8, 8), height: 2 }, /got 8 × 2$/);
   bad({ ...chain('bc7-rgba-unorm', 8, 8), levels: [] }, /^floor: 0 mip levels; a 8 × 8 texture has 1 to 4$/);
