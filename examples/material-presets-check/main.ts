@@ -134,7 +134,11 @@ async function render(content: SceneContent, options: SceneOptions, setup: Setup
       engine.frame(scene, camera, f * 1000 / 60);
       if (f === FRAMES - 1) px = readCanvas(canvas);
     }
-    late = engine.stats.lateCompiles;
+    await new Promise(resolve => setTimeout(resolve, 30));
+    engine.frame(scene, camera, FRAMES * 1000 / 60);
+    const { gpuErrors, lateCompiles } = engine.stats;
+    if (gpuErrors > 0) throw new Error(`material check reported ${gpuErrors} GPU validation errors`);
+    late = lateCompiles;
     const view = viewOf(camera);
     scene.destroy();
     return { px: px!, view };
@@ -181,6 +185,33 @@ const MATCAP_RAY: HookDesc = {
   return o;
 }`,
 };
+/** Computes the ramp without sampling a texture, using the surface actually drawn and the camera's known axes. */
+function matcapRampReference(view: View): HookDesc {
+  const up = view.up.map(value => value.toExponential(9)).join(', ');
+  return {
+    name: 'matcapRampReference', surfaceFrame: true,
+    wgsl: `fn rampTexel(i: f32) -> f32 {
+  let code = floor(255.0 * (clamp(i, 0.0, ${RAMP - 1}.0) + 0.5) / ${RAMP}.0 + 0.5) / 255.0;
+  return select(code / 12.92, pow((code + 0.055) / 1.055, 2.4), code > 0.04045);
+}
+fn rampFiltered(uv: f32) -> f32 {
+  let texel = uv * ${RAMP}.0 - 0.5;
+  let base = floor(texel);
+  return mix(rampTexel(base), rampTexel(base + 1.0), fract(texel));
+}
+fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
+  let up = vec3f(${up});
+  let rayUp = normalize(up - dot(up, s.view) * s.view);
+  let rayAcross = cross(rayUp, s.view);
+  let u = 0.5 + 0.495 * dot(s.normal, rayAcross);
+  let v = 0.5 - 0.495 * dot(s.normal, rayUp);
+  var o = s;
+  o.base = vec3f(rampFiltered(u), rampFiltered(v), ${decode(RAMP_B).toFixed(10)});
+  return o;
+}`,
+  };
+}
+
 /** The drawn normal, n × 0.5 + 0.5, on an unlit material: what the geometry gives the looks at each offset. */
 const NORMAL_PROBE: HookDesc = {
   name: 'normalProbe', castShadows: true,
@@ -217,7 +248,7 @@ function matcapContent(c: MatcapCase, hook: string): SceneContent {
   return {
     meshes: [c.radius === 1 ? BALL : SMALL_BALL],
     textures: [{ usage: 'baseColor', image: { width: RAMP, height: RAMP, data: rampPixels }, mipmaps: false }],
-    materials: [{ name: 'clay', unlit: true, hook, ...(hook === 'normalProbe' ? {} : { hookTextures: { matcap: 0 } }), wrap: 'clamp' }],
+    materials: [{ name: 'clay', unlit: true, hook, ...(['matcap', 'matcapRay'].includes(hook) ? { hookTextures: { matcap: 0 } } : {}), wrap: 'clamp' }],
     statics: [{ mesh: 0, position: c.centre }],
     lights: [],
   } as unknown as SceneContent;
@@ -286,6 +317,13 @@ async function matcapChecks(): Promise<void> {
     }
     const ray = await render(matcapContent(c, 'matcapRay'), { hooks: [MATCAP_RAY] }, setup);
     const probe = await render(matcapContent(c, 'normalProbe'), { hooks: [NORMAL_PROBE] }, setup);
+    const ramp = matcapRampReference(shot.view);
+    const reference = await render(matcapContent(c, ramp.name), { hooks: [ramp] }, setup);
+    const rampError = regions(map, c, covered, i => {
+      const p = i * 4;
+      return Math.max(Math.abs(shot.px[p] - reference.px[p]), Math.abs(shot.px[p + 1] - reference.px[p + 1]),
+        Math.abs(shot.px[p + 2] - reference.px[p + 2]));
+    }, i => `${shot.px.slice(i * 4, i * 4 + 3)} for ${reference.px.slice(i * 4, i * 4 + 3)}`);
     const axes = regions(map, c, covered, matcapCodeError(shot.px, map, 'axes'), matcapShow(shot.px, map, 'axes'));
     const dpdx = regions(map, c, covered, matcapCodeError(ray.px, map, 'ray'), matcapShow(ray.px, map, 'ray'));
     const drawn = regions(map, c, covered, normalCodeError(probe.px, map), (i) => `${probe.px[i * 4]},${probe.px[i * 4 + 1]},${probe.px[i * 4 + 2]}`);
@@ -296,11 +334,14 @@ async function matcapChecks(): Promise<void> {
       dpdxInterior: dpdx.interior.worst, dpdxOuter: dpdx.outer.worst, dpdxRing: dpdx.ring.worst,
       normalInterior: drawn.interior.worst, normalOuter: drawn.outer.worst, normalRing: drawn.ring.worst,
     });
-    // The look's own error, where the drawn surface itself is within a code of the sphere (the normal probe): within one
-    // code over the interior and the outer 5%. The silhouette ring and a surface drawn off its place are reported.
+    // The analytic sphere diagnoses geometry interpolation. The ramp reference tests the look even where limited
+    // world-position precision has moved the drawn surface away from that sphere.
     const surfaceExact = drawn.interior.worst <= 1 && drawn.outer.worst <= 1;
-    check(`matcap ${c.name}`, (!surfaceExact || (axes.interior.worst <= 1 && axes.outer.worst <= 1)) && coveredCount > 0.95 * disc && axes.outer.pixels > 100 && lateLook === 0, {
+    const geometryMatch = !surfaceExact || (axes.interior.worst <= 1 && axes.outer.worst <= 1);
+    check(`matcap ${c.name}`, geometryMatch && rampError.interior.worst <= 1 && rampError.outer.worst <= 1
+      && coveredCount > 0.95 * disc && axes.outer.pixels > 100 && lateLook === 0 && late === 0, {
       disc, covered: coveredCount, outerPixels: axes.outer.pixels, ringPixels: axes.ring.pixels, surfaceExact,
+      rampInterior: rampError.interior.worst, rampOuter: rampError.outer.worst, rampWorstAt: rampError.outer.at || rampError.interior.at,
       interior: axes.interior.worst, outer: axes.outer.worst, ring: axes.ring.worst, worstAt: axes.outer.worst > axes.interior.worst ? axes.outer.at : axes.interior.at,
       dpdxInterior: dpdx.interior.worst, dpdxOuter: dpdx.outer.worst, dpdxRing: dpdx.ring.worst,
       normalInterior: drawn.interior.worst, normalOuter: drawn.outer.worst, normalRing: drawn.ring.worst, late: lateLook,
