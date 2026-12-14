@@ -33,8 +33,8 @@
 //                 outside the band of the cut's projected error; levels whose band leaves fewer than TESTED pixels
 //                 are listed as untested (crack: past a plane each cut takes the finer cut's clusters, deciding per
 //                 cluster rather than per group);
-//   switch        every lod.ts level on the path and on the sweep lies between the on-axis accepts() levels at h
-//                 and at 1.1 h, computed from the errors (switch: thresholds that halve per level);
+//   switch        every lod.ts level on the path and on the sweep lies between the levels the whole-view promise
+//                 allows at h and at 1.1 h, computed from the errors (switch: thresholds that halve per level);
 //   levels        at least two cuts and a hand-made level for each from 1 (onecut: the cut list ends after cut 0),
 //                 and every level drawn somewhere on the path (switch);
 //   glErrors      gl.getError() after the pixels and two settle draws 100 ms apart reports nothing (glerror: an
@@ -51,7 +51,7 @@ import { delay, fail, failure, finish, harness } from './harness.ts';
 import { readLevels, type Levels } from './levels.ts';
 import { basis, type Camera } from './scene.ts';
 import {
-  acceptsLevel, cutSwitches, errorBlindSwitches, HYSTERESIS, levelWithinSwitch, projectedError, type CutSwitches,
+  acceptsLevel, cutSwitches, errorBlindSwitches, HYSTERESIS, levelWithinSwitch, projectedError, type CutSwitches, type SwitchView,
 } from './switch.ts';
 
 const params = new URLSearchParams(location.search);
@@ -485,7 +485,8 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
   const runs: Record<string, unknown>[] = [];
   for (const [si, { tau, ti, levels: Lv, variant }] of specs.entries()) {
     const errorsV = errors.slice(0, Lv), label = variant === 'all' ? `τ=${tau}` : `τ=${tau} levels 0-${Lv - 1}`;
-    const sw = cutSwitches(errorsV, r, H, FOV, NEAR * r, tau);
+    // The default conversion: no visible point of a drawn cut moves more than τ pixels.
+    const switchView: SwitchView = { width: W, height: H, fovY: FOV, near: NEAR * r }, sw = cutSwitches(errorsV, r, switchView, tau);
     const thresholds = FAULT === 'switch' ? errorBlindSwitches(Lv, H) : sw;
     const policy: LodPolicy = createLodPolicy({ switchDown: thresholds.switchDown, switchUp: thresholds.switchUp });
     const { list: placed, empty } = placements(sw, r, number('perLevel', 3), 0xc7 + ti);
@@ -603,7 +604,7 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
           const k = level[i], c = placed[i].centre;
           drawn[k]++;
           const h = projectedHeight(run.camera, H, centres[3 * i], centres[3 * i + 1], centres[3 * i + 2], r);
-          const within = levelWithinSwitch(k, h, errorsV, r, H, FOV, NEAR * r, tau);
+          const within = levelWithinSwitch(k, h, errorsV, r, switchView, tau);
           pathSamples++;
           if (!within.ok) pathOutside++;
           worstProjected = Math.max(worstProjected, projectedError(view, c, r, errorsV[k]));
@@ -637,7 +638,7 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
         sweepCentre[2] = d;
         selectLevels(policy, probe, H, sweepCentre, sweepRadius, 1, sweepState, sweepChanged);
         const h = projectedHeight(probe, H, 0, 0, sweepCentre[2], r);
-        if (!levelWithinSwitch(sweepState.level[0], h, errorsV, r, H, FOV, NEAR * r, tau).ok) sweepOutside++;
+        if (!levelWithinSwitch(sweepState.level[0], h, errorsV, r, switchView, tau).ok) sweepOutside++;
         tallySwitch(sweepTallies, probeView, [0, 0, sweepCentre[2]], r, sweepState.level[0], errorsV, tau);
       }
       const unused = drawn.reduce((n, c) => n + (c === 0 ? 1 : 0), 0);
