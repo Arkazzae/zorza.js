@@ -4,6 +4,10 @@
 // colour profile is applied, 16-bit samples are scaled to 8 bits (v · 255 / 65535, rounded) and samples of 1 to 4 bits
 // are scaled up to the full 8-bit range.
 //
+// The header is checked before anything is decoded: IHDR first and once, 13 bytes, and an image of at most
+// MAX_PNG_SIDE texels on a side and MAX_PNG_TEXELS in all (an 8,192 × 8,192 image; its RGBA8 is 256 MiB). Larger images
+// are refused rather than decoded: no texture a pack is meant for needs more, and the size bounds what decoding costs.
+//
 // Reference: PNG (Third Edition), W3C, chapters 7 to 11.
 
 import type { Inflate } from './codecs.ts';
@@ -17,6 +21,9 @@ export interface RgbaPixels {
 }
 
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+/** The largest image the packer decodes: 16,384 texels on a side, 2^26 texels in all. */
+export const MAX_PNG_SIDE = 16_384;
+export const MAX_PNG_TEXELS = 1 << 26;
 /** Channels per colour type: 0 grey, 2 RGB, 3 palette, 4 grey and alpha, 6 RGBA. */
 const CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 const DEPTHS: Record<number, readonly number[]> = { 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16] };
@@ -35,13 +42,19 @@ export function decodePngPixels(png: Uint8Array, inflate: Inflate): RgbaPixels {
     const length = dv.getUint32(o), name = String.fromCharCode(png[o + 4], png[o + 5], png[o + 6], png[o + 7]);
     if (o + 12 + length > png.length) throw new GlbError(`png: chunk ${name} runs past the end of the file`);
     const data = png.subarray(o + 8, o + 8 + length);
+    // PNG § 5.6: IHDR shall be first, and appears once.
+    if ((o === 8) !== (name === 'IHDR')) throw new GlbError(o === 8 ? `png: its first chunk is ${name}, not IHDR` : 'png: a second IHDR chunk');
     if (name === 'IHDR') {
+      if (length !== 13) throw new GlbError(`png: its IHDR chunk holds ${length} bytes, not 13`);
       width = dv.getUint32(o + 8); height = dv.getUint32(o + 12);
       depth = data[8]; type = data[9]; interlace = data[12];
       if (CHANNELS[type] === undefined) throw new GlbError(`png: unknown colour type ${type}`);
       if (!DEPTHS[type].includes(depth)) throw new GlbError(`png: bit depth ${depth} is not allowed for colour type ${type}`);
       if (data[10] !== 0 || data[11] !== 0 || interlace > 1) throw new GlbError('png: unknown compression, filter or interlace method');
       if (width === 0 || height === 0) throw new GlbError(`png: size ${width} × ${height}`);
+      if (width > MAX_PNG_SIDE || height > MAX_PNG_SIDE || width * height > MAX_PNG_TEXELS) {
+        throw new GlbError(`png: ${width} × ${height} is larger than the packer decodes (${MAX_PNG_SIDE} texels on a side, ${MAX_PNG_TEXELS} in all)`);
+      }
     } else if (name === 'PLTE') palette = data;
     else if (name === 'tRNS') trns = data;
     else if (name === 'IDAT') idat.push(data);

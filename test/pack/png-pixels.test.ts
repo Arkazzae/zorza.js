@@ -103,3 +103,25 @@ test('a file it cannot read is an Error that says why', () => {
   bad[24] = 4;
   assert.throws(() => decodePngPixels(bad, nodeCodecs.inflate), /png: bit depth 4 is not allowed for colour type 2/);
 });
+
+test('the header is checked before the image data: IHDR first, once and 13 bytes, and an image the packer decodes', () => {
+  const ok = encodeTestPng({ width: 4, height: 4, type: 6, depth: 8, pixel: () => [1, 2, 3, 4] });
+  // The chunks after the signature, as written: IHDR (25 bytes with length, name and CRC), then the rest.
+  const ihdr = ok.subarray(8, 33), rest = ok.subarray(33);
+  const join = (...parts: Uint8Array[]): Uint8Array => Uint8Array.from(parts.flatMap((p) => [...p]));
+  const text = Uint8Array.of(0, 0, 0, 1, 0x74, 0x45, 0x58, 0x74, 0x61, 0, 0, 0, 0);
+  const refuses = (png: Uint8Array, message: RegExp): void => { assert.throws(() => decodePngPixels(png, nodeCodecs.inflate), message); };
+  refuses(join(ok.subarray(0, 8), text, ihdr, rest), /^GlbError: png: its first chunk is tEXt, not IHDR$/);
+  refuses(join(ok.subarray(0, 8), ihdr, ihdr, rest), /^GlbError: png: a second IHDR chunk$/);
+  const long = join(ok.subarray(0, 8), Uint8Array.of(0, 0, 0, 14), ihdr.subarray(4, 21), Uint8Array.of(0), ihdr.subarray(21), rest);
+  refuses(long, /^GlbError: png: its IHDR chunk holds 14 bytes, not 13$/);
+  const sized = (width: number, height: number): Uint8Array => {
+    const png = ok.slice(), dv = new DataView(png.buffer);
+    dv.setUint32(16, width); dv.setUint32(20, height);
+    return png;
+  };
+  refuses(sized(16_385, 4), /^GlbError: png: 16385 × 4 is larger than the packer decodes \(16384 texels on a side, 67108864 in all\)$/);
+  refuses(sized(16_384, 4_097), /^GlbError: png: 16384 × 4097 is larger than the packer decodes/);
+  // The largest it decodes passes the header and fails only on its image data.
+  refuses(sized(16_384, 4_096), /png: its image data/);
+});
