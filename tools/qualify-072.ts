@@ -3,11 +3,12 @@
 //   2. the 51-model reference suite per backend (tools/bench.ts --suite quality) and the two Zorza digests,
 //      against the 0.7.1 digests in docs/development/status-0.7.1.md;
 //   3. the Node suite with the skinned Fox pack the reference suite writes.
-// Every step runs in groups, and each group takes the machine's shared heavy lock (/tmp/zorza-heavy.lock.d), so
-// the lock is held for a few minutes at a time and released between groups, also when a command fails.
+// Every step runs in small groups. Each group takes the machine's shared heavy lock (/tmp/zorza-heavy.lock.d) and
+// gives it up when it ends, also when a command fails, and the next group waits --yield seconds (at least 20) before
+// asking again, so the other waiters, which poll every 10 s, get their turn. No group is planned to need 8 minutes.
 //
 //   node tools/qualify-072.ts [--steps build,gpu,quality,node] [--frames 300] [--out .shots/qualify-072]
-//     [--budget 540] [--resume] [--dry-run]
+//     [--yield 30] [--resume] [--dry-run]
 //
 // Nothing here is timed: cold load, heap windows and the render workloads need a quiet machine and are not run.
 // The summary is <out>/summary.json and <out>/summary.md. The GPU groups write under <out>/gpu/<group>/, the
@@ -31,6 +32,8 @@ export const DIGESTS_071 = {
   webgl2: '8297c7cbdeb9cdee6e06ad632a0770f2b748a1da065781ee9da362b33a43b9e7',
 } as const;
 type QualityBackend = keyof typeof DIGESTS_071;
+/** The archived full reference run whose tolerance judges each small run (bench/results/g6-khronos-full-quality.json). */
+export const TOLERANCE_RUN = 'g6-khronos-full';
 
 // ---- the shared lock ----
 
@@ -58,8 +61,17 @@ export class HeavyLock {
   /** How long the current hold has lasted. */
   elapsed(): number { return this.held ? Date.now() - this.since : 0; }
 
+  /** Takes the lock, or names the next piece of work in `who` while it is held. */
   async acquire(what: string): Promise<void> {
-    if (this.held) return;
+    if (this.held) {
+      let who = '';
+      try { who = readFileSync(join(this.dir, 'who'), 'utf8').trim(); } catch { /* gone */ }
+      if (who === this.line) {
+        this.line = `${this.owner}: ${what}, pid ${process.pid}, held since ${new Date(this.since).toString()}`;
+        writeFileSync(join(this.dir, 'who'), this.line + '\n');
+      }
+      return;
+    }
     const t0 = Date.now();
     for (;;) {
       try {
@@ -178,17 +190,24 @@ const chunk = <T>(list: readonly T[], parts: number): T[][] => {
 const lock = new HeavyLock();
 let child: ChildProcess | null = null;
 
-function stopChild(): void {
-  if (child?.pid) {
-    try { process.kill(-child.pid, 'SIGTERM'); } catch { /* already gone */ }
-  }
-}
-
+// A stop ends the running group's whole process group (its pages and their browsers) and gives up the lock only
+// once they have exited, or after 15 s and a SIGKILL.
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
   process.on(signal, () => {
-    stopChild();
-    lock.release();
-    process.exit(130);
+    const p = child, finish = (): void => { lock.release(); process.exit(130); };
+    if (!p?.pid) return finish();
+    const group = -p.pid;
+    const timer = setTimeout(() => {
+      try { process.kill(group, 'SIGKILL'); } catch { /* already gone */ }
+      finish();
+    }, 15000);
+    p.once('close', () => {
+      clearTimeout(timer);
+      // The group's other members may outlive its leader.
+      try { process.kill(group, 'SIGKILL'); } catch { /* already gone */ }
+      finish();
+    });
+    try { process.kill(group, 'SIGTERM'); } catch { /* already gone */ }
   });
 }
 process.on('exit', () => lock.release());
@@ -217,22 +236,21 @@ async function main(): Promise<void> {
     steps: { type: 'string', default: 'build,gpu,quality,node' },
     frames: { type: 'string', default: '300' },
     out: { type: 'string', default: join(ROOT, '.shots', 'qualify-072') },
-    budget: { type: 'string', default: '540' },
-    'yield': { type: 'string', default: '20' },
-    'quality-chunk': { type: 'string', default: '7' },
-    'node-chunks': { type: 'string', default: '6' },
+    'yield': { type: 'string', default: '30' },
+    'quality-chunk': { type: 'string', default: '4' },
+    'node-chunks': { type: 'string', default: '10' },
     resume: { type: 'boolean' },
     'dry-run': { type: 'boolean' },
   } });
   const steps = new Set(values.steps.split(','));
   for (const s of steps) if (!['build', 'gpu', 'quality', 'node'].includes(s)) throw new Error(`qualify-072: unknown step ${s}`);
-  const budgetMs = Number(values.budget) * 1000, yieldMs = Number(values.yield) * 1000;
+  const yieldMs = Math.max(20, Number(values.yield)) * 1000;
   const out = resolve(values.out);
   const groups = gpuGroups();
   const { MODELS } = await import(pathToFileURL(join(ROOT, 'bench', 'quality', 'models.ts')).href) as { MODELS: readonly { name: string; calibration?: boolean }[] };
-  // The twelve calibration models run together, so their run derives the tolerance a full run would; the rest reuse it.
-  const calibration = MODELS.filter(m => m.calibration).map(m => m.name);
-  const qualityChunks = [calibration, ...chunk(MODELS.filter(m => !m.calibration).map(m => m.name), Math.ceil((MODELS.length - calibration.length) / Number(values['quality-chunk'])))];
+  // Small runs, each judged with the tolerance of the archived full run (TOLERANCE_RUN); the summary also derives the
+  // tolerance this pass's twelve calibration models give, as one full run would.
+  const qualityChunks = chunk(MODELS.map(m => m.name), Math.ceil(MODELS.length / Number(values['quality-chunk'])));
   const testFiles = globSync('test/**/*.test.ts', { cwd: ROOT }).sort();
   const nodeChunks = chunk(testFiles, Number(values['node-chunks']));
   if (values['dry-run']) {
@@ -249,59 +267,80 @@ async function main(): Promise<void> {
   const chrome = await import(pathToFileURL(join(ROOT, 'tools', 'chrome.ts')).href) as { CHROME: string };
   const chromeVersion = spawnSync(chrome.CHROME, ['--version'], { encoding: 'utf8' }).stdout?.trim() ?? '?';
   const stepLog: Step[] = [];
-
-  /** Runs one group under the lock: keeps the lock while the group fits the budget, else yields it first. */
-  const group = async (name: string, estimateMs: number, body: () => Promise<number | null>): Promise<number | null> => {
-    if (lock.held && lock.elapsed() + estimateMs > budgetMs) {
-      lock.release();
-      await sleep(yieldMs);
+  // What the results depend on: the committed trees of the engine, the pages and the harness, and any local edit there.
+  const measuredPaths = ['src', 'shaders', 'examples', 'bench/quality', 'bench/gen', 'bench/gi', 'bench/pages', 'bench/harness',
+    'tools/shot.ts', 'tools/gpu-pass.ts', 'tools/gpu-pass-cases.ts', 'tools/bench.ts', 'tools/pack.ts', 'tools/pack', 'tools/build.ts'];
+  const measured = {
+    trees: Object.fromEntries(measuredPaths.map(path => [path, git('rev-parse', `HEAD:${path}`)])),
+    edits: git('status', '--porcelain', '--', ...measuredPaths),
+  };
+  // A resumed run keeps the groups and lock time of the run it continues, at the same measured trees.
+  const earlier = values.resume ? readJson(join(out, 'steps.json')) : null;
+  if (earlier?.measured && JSON.stringify(earlier.measured) !== JSON.stringify(measured)) {
+    throw new Error(`qualify-072: ${out} was measured on other trees (commit ${earlier.commit}); choose another --out or run without --resume`);
+  }
+  if (!values.resume) {
+    // Fixed run names: results of an earlier pass of a step must not join this one's.
+    if (steps.has('quality')) {
+      for (const k of qualityChunks.keys()) for (const backend of ['webgpu', 'webgl2']) rmSync(join(ROOT, 'bench', '.runs', `q072-${backend}-${k}`), { recursive: true, force: true });
     }
+    if (steps.has('gpu')) rmSync(join(out, 'gpu'), { recursive: true, force: true });
+    if (steps.has('node')) rmSync(join(out, 'node'), { recursive: true, force: true });
+  }
+  if (earlier) {
+    stepLog.push(...earlier.steps);
+    lock.heldMs += earlier.lock.heldMs;
+    lock.waitedMs += earlier.lock.waitedMs;
+    lock.holds += earlier.lock.holds;
+  }
+
+  /** Runs one group under the lock, taken for the group alone, at least yieldMs after this run last gave it up. */
+  let released = 0;
+  const group = async (name: string, body: () => Promise<number | null>): Promise<number | null> => {
+    const wait = released + yieldMs - Date.now();
+    if (wait > 0) await sleep(wait);
     await lock.acquire(name);
     const t0 = Date.now(), load = loadavg().map(v => Math.round(v * 100) / 100), started = new Date().toISOString();
     let code: number | null = null;
     try {
       code = await body();
     } finally {
-      stepLog.push({ name, started, load, ms: Date.now() - t0, code });
-      console.log(`qualify-072: ${name}: exit ${code}, ${Math.round((Date.now() - t0) / 1000)} s of work, lock held ${Math.round(lock.elapsed() / 1000)} s so far in this hold, load ${load.join(' ')}`);
-      writeFileSync(join(out, 'steps.json'), JSON.stringify({ commit, steps: stepLog, lock: { heldMs: lock.heldMs + lock.elapsed(), waitedMs: lock.waitedMs, holds: lock.holds } }, null, 1));
+      const held = lock.elapsed();
+      lock.release();
+      released = Date.now();
+      stepLog.push({ name, started, load, ms: held, code });
+      console.log(`qualify-072: ${name}: exit ${code}, lock held ${Math.round(held / 1000)} s${held > 480000 ? ' (over 8 minutes)' : ''}, load ${load.join(' ')}`);
+      writeFileSync(join(out, 'steps.json'), JSON.stringify({ commit, measured, steps: stepLog, lock: { heldMs: lock.heldMs, waitedMs: lock.waitedMs, holds: lock.holds } }, null, 1));
     }
     return code;
   };
-  // Per-run time estimates, refined as runs finish.
-  let gpuRunMs = 30000, modelMs = 45000;
-
   try {
-    if (steps.has('build')) await group('build (node tools/build.ts)', 60000, async () => (await run(process.execPath, ['tools/build.ts'], join(out, 'build.log'))).code);
+    if (steps.has('build')) await group('build (node tools/build.ts)', async () => (await run(process.execPath, ['tools/build.ts'], join(out, 'build.log'))).code);
 
     if (steps.has('gpu')) {
       for (const g of groups) {
         const dir = join(out, 'gpu', g.name);
         if (values.resume && existsSync(join(dir, 'summary.json'))) continue;
-        await group(`GPU ${g.name}, ${g.runs.length} runs at ${values.frames} frames`, g.runs.length * gpuRunMs, async () => {
-          const t0 = Date.now();
+        await group(`GPU ${g.name}, ${g.runs.length} runs at ${values.frames} frames`, async () => {
           const r = await run(process.execPath, ['tools/gpu-pass.ts', '--only', g.ids.join(','), '--backend', g.backend, '--frames', values.frames, '--out', dir], join(dir, 'gpu-pass.log'));
-          gpuRunMs = Math.max(10000, (gpuRunMs + (Date.now() - t0) / g.runs.length) / 2);
           return r.code;
         });
       }
     }
 
     if (steps.has('quality')) {
+      // One build serves every run (the backend is a page parameter), in a group of its own.
+      if (!values.resume || !existsSync(join(ROOT, 'bench', '.out', 'build-info.json'))) {
+        await group('reference suite build (tools/bench.ts --build-only)', async () =>
+          (await run(process.execPath, ['tools/bench.ts', '--suite', 'quality', '--build-only'], join(out, 'quality', 'build.log'))).code);
+      }
       for (const backend of ['webgpu', 'webgl2'] as const) {
         for (const [k, models] of qualityChunks.entries()) {
           const name = `q072-${backend}-${k}`;
           if (values.resume && existsSync(join(ROOT, 'bench', '.runs', name, 'quality', 'report.json'))) continue;
-          await group(`reference suite ${name}, ${models.length} models`, models.length * modelMs, async () => {
-            const t0 = Date.now();
-            const args = ['tools/bench.ts', '--suite', 'quality', '--zorza-backend', backend, '--models', models.join(','), '--out', name];
-            if (k > 0) args.push('--tolerance-from', `q072-${backend}-0`);
-            // One build serves every run: the backend is a page parameter.
-            if (backend !== 'webgpu' || k > 0) args.push('--skip-build');
-            const r = await run(process.execPath, args, join(out, 'quality', `${name}.log`));
-            modelMs = Math.max(15000, (modelMs + (Date.now() - t0) / models.length) / 2);
-            return r.code;
-          });
+          await group(`reference suite ${name}, ${models.length} models`, async () => (await run(process.execPath, ['tools/bench.ts',
+            '--suite', 'quality', '--zorza-backend', backend, '--models', models.join(','), '--out', name,
+            '--tolerance-from', TOLERANCE_RUN, '--skip-build'], join(out, 'quality', `${name}.log`))).code);
         }
       }
     }
@@ -312,7 +351,7 @@ async function main(): Promise<void> {
       for (const [k, files] of nodeChunks.entries()) {
         const tap = join(out, 'node', `group-${k}.tap`);
         if (values.resume && existsSync(tap) && tapTotals(readFileSync(tap, 'utf8')).tests > 0) continue;
-        await group(`Node suite group ${k + 1}/${nodeChunks.length}, ${files.length} files`, 120000, async () =>
+        await group(`Node suite group ${k + 1}/${nodeChunks.length}, ${files.length} files`, async () =>
           (await run(process.execPath, ['--test', '--test-concurrency=3', '--test-reporter=tap', ...files], tap, { ...process.env, ZORZA_TEST_PACK: pack })).code);
       }
     }
@@ -366,22 +405,34 @@ function writeSummary(s: SummaryInput): void {
   for (const backend of ['webgpu', 'webgl2'] as QualityBackend[]) {
     const files = new Map<string, string>();
     const models: Record<string, { verdict: string; hash: string | null; pack: boolean }> = {};
-    let engineHash: string | null = null, toleranceSource: string | null = null;
+    let engineHash: string | null = null, used: unknown = null;
+    // The tolerance one full run would derive: the largest reference-to-reference distance on the calibration models.
+    const derived = { mean: 0, local: 0, models: 0 };
     for (const k of s.qualityChunks.keys()) {
       const dir = join(ROOT, 'bench', '.runs', `q072-${backend}-${k}`, 'quality');
       const report = readJson(join(dir, 'report.json'));
       if (!report) continue;
       engineHash ??= report.meta?.engineHash ?? null;
-      if (k === 0) toleranceSource = JSON.stringify(report.tolerance ? { mean: report.tolerance.mean, local: report.tolerance.local } : null);
-      for (const m of report.models ?? []) models[m.name] = { verdict: m.verdict?.overall ?? '?', hash: m.engines?.zorza?.hash ?? null, pack: m.pack?.ok === true };
-      const shots = join(dir, 'shots');
-      for (const name of existsSync(shots) ? readdirSync(shots) : []) {
-        const png = join(shots, name, 'zorza.png');
-        if (existsSync(png)) files.set(`${name}/zorza.png`, png);
+      used ??= report.tolerance ? { mean: report.tolerance.mean, local: report.tolerance.local, source: report.tolerance.source } : null;
+      // Only the pictures this run's reports took: a model without one leaves the digest incomplete.
+      for (const m of report.models ?? []) {
+        const z = m.engines?.zorza;
+        const refs = m.calibration ? m.comparisons?.['three-webgpu~babylon-webgpu'] : undefined;
+        if (refs && typeof refs.coveredMad === 'number') {
+          derived.mean = Math.max(derived.mean, refs.coveredMad);
+          derived.local = Math.max(derived.local, refs.worstTile);
+          derived.models++;
+        }
+        models[m.name] = { verdict: m.verdict?.overall ?? '?', hash: z?.hash ?? null, pack: m.pack?.ok === true };
+        if (z?.ok && z.shot && existsSync(join(ROOT, z.shot))) files.set(`${m.name}/zorza.png`, join(ROOT, z.shot));
       }
     }
+    const expected = s.qualityChunks.flat().length;
     const digest = files.size ? pictureDigest(files) : null;
-    quality[backend] = { pictures: files.size, digest, digest071: DIGESTS_071[backend], same: digest === DIGESTS_071[backend], engineHash, tolerance: toleranceSource, models };
+    quality[backend] = {
+      pictures: files.size, expected, complete: files.size === expected, digest, digest071: DIGESTS_071[backend],
+      same: files.size === expected && digest === DIGESTS_071[backend], engineHash, tolerance: { used, derived }, models,
+    };
   }
 
   // Node suite.
@@ -406,7 +457,9 @@ function writeSummary(s: SummaryInput): void {
   };
   writeFileSync(join(s.out, 'summary.json'), JSON.stringify(summary, null, 1));
 
-  const q = quality as Record<QualityBackend, { pictures: number; digest: string | null; same: boolean; models: Record<string, { verdict: string }> }>;
+  const q = quality as Record<QualityBackend, { pictures: number; expected: number; digest: string | null; same: boolean; models: Record<string, { verdict: string }> }>;
+  // Not judged by any rule here: the largest heap and backing store growth over the run, for a leak to be rerun at fewer frames.
+  const heapTop = outcomes.filter(o => typeof o.heapGrowth === 'number').sort((a, b) => b.heapGrowth - a.heapGrowth).slice(0, 10);
   const md = [
     `# 0.7.2 qualification, first pass`, '',
     `Commit \`${s.commit}\`${s.dirty ? ' with uncommitted changes' : ''}. ${s.chromeVersion}, ${summary.cpu}, Node ${process.version}. Finished ${summary.finished}.`,
@@ -417,9 +470,11 @@ function writeSummary(s: SummaryInput): void {
     ...Object.entries(gpu).map(([b, r]) => `| ${b} | ${r.passed}/${r.total} |`), '',
     ...(summary.gpu.failures.length ? ['Failures:', '', ...summary.gpu.failures.map((o: any) => `- \`${o.id}\` ${o.backend}: ${o.error}`), ''] : []),
     ...(notes.length ? ['Late compiles, pending or skipped checks reported in `stats`:', '', ...notes.map((n: any) => `- \`${n.id}\` ${n.backend}: ${[...n.late, ...n.pending].map((x: any) => `${x.path} = ${JSON.stringify(x.value).slice(0, 120)}`).join('; ')}`), ''] : []),
+    'Largest heap growth over the run (JS heap plus backing stores, between forced collections; not judged):', '',
+    ...heapTop.map((o: any) => `- \`${o.id}\` ${o.backend}: ${o.heapGrowth} B (backing stores ${o.backingGrowth} B)`), '',
     `## Reference suite`, '',
     '| Backend | Pictures | Digest | 0.7.1 digest | Same |', '| --- | ---: | --- | --- | --- |',
-    ...(['webgpu', 'webgl2'] as const).map(b => `| ${b} | ${q[b].pictures} | \`${q[b].digest ?? '–'}\` | \`${DIGESTS_071[b]}\` | ${q[b].same ? 'yes' : 'no'} |`), '',
+    ...(['webgpu', 'webgl2'] as const).map(b => `| ${b} | ${q[b].pictures}/${q[b].expected} | \`${q[b].digest ?? '–'}\` | \`${DIGESTS_071[b]}\` | ${q[b].same ? 'yes' : 'no'} |`), '',
     ...(['webgpu', 'webgl2'] as const).map(b => `Verdicts on ${b}: ${Object.entries(Object.values(q[b].models).reduce((acc: Record<string, number>, m) => ({ ...acc, [m.verdict]: (acc[m.verdict] ?? 0) + 1 }), {})).map(([v, n]) => `${n} ${v}`).join(', ') || 'none'}.`), '',
     `## Node suite`, '',
     `${node.files} files in ${node.groups.length}/${s.nodeChunks.length} groups: ${node.total.tests} tests, ${node.total.pass} passed, ${node.total.fail} failed, ${node.total.cancelled} cancelled, ${node.total.skipped} skipped, ${node.total.todo} todo.`,
