@@ -43,9 +43,10 @@ src/
   2d/        the 2D renderer: orthographic camera, sprites, data textures and colour maps, sprite hooks, shapes, lines,
              bloom, render targets and capture, chunked surfaces
   render/    forward PBR, shadows, clustering, ambient light and environments, post-processing and TAA, dynamic draws,
-             fog, shader hooks, lines, impostors, camera views, the scene-edit backend, volumetric media, the irradiance
-             grid, the atmosphere producer (`atmosphere.ts`), screen-space water (`water.ts`), stats; gl/ the WebGL 2
-             renderer
+             fog, shader hooks and the pass of screen hooks that read depth (`screen-depth-pass.ts`), lines, impostors,
+             camera views and their per-view temporal resolves (`temporal-view.ts`), the scene-edit backend, volumetric
+             media and their R8 density writes (`volume-density.ts`), the irradiance grid, the atmosphere producer
+             (`atmosphere.ts`), screen-space water (`water.ts`), stats; gl/ the WebGL 2 renderer
   scene-contract/   camera, views, shared scene content and edit records, geometry feature bits
   scene/     safe-area framing, orbit and follow cameras, instance lifecycle flush, attachments,
              picking, LOD, body bindings, scene edits (RFC 22), world streaming (RFC 24)
@@ -60,8 +61,9 @@ src/
   audio/     Web Audio buses, voices, spatializer, music, dialogue, reverb
   input/     frame-snapshotted devices, action maps, look, touch, gestures, picking, replay
   fx/        GPU billboard particles (a WebGPU and a WebGL 2 module)
-  gi/        CPU producer of diffuse irradiance grids (`zorzajs/gi`), traced on its own two-level BVH in gi/trace:
-             f32 triangle records and nodes, one buffer each, laid out for a WGSL traversal
+  gi/        CPU producers of diffuse irradiance grids (`zorzajs/gi`), the full sweep and the dynamic one that re-solves
+             what a change reaches (`schedule.ts`), traced on their own two-level BVH in gi/trace: f32 triangle records
+             and nodes, one buffer each, laid out for a WGSL traversal
   ui/        HTML anchors: instances and world points projected to CSS pixels from a 3D or 2D camera
   engine.ts  renderer orchestration and public engine entry; engine-scene.ts, engine-views.ts and engine-edits.ts
              hold the scene methods, view lists and scene edits it loads by dynamic import on first use
@@ -144,11 +146,11 @@ A 3D camera's `safeArea` moves the projection centre into a rectangle of its out
 
 ### Temporal antialiasing, volumes, and diffuse GI
 
-Temporal antialiasing (`engine.post.taa`, off by default; `engine.caps.taa` says whether the backend draws it) jitters the projection each frame and blends the frame with its history, reprojected by camera and instance motion, before depth of field and bloom. WebGL 2 draws it with float colour targets. Its code loads the first time it is on.
+Temporal antialiasing (`engine.post.taa`, off by default; `engine.caps.taa` says whether the backend draws it) jitters the projection each frame and blends the frame with its history, reprojected by camera and instance motion, before depth of field and bloom. WebGL 2 draws it with float colour targets. Its code loads the first time it is on. A camera view with `temporalScale` keeps a history and resolve of its own (`temporal-view.ts`, `views-webgpu.ts`, `gl/views-gl.ts`). A canvas view resolves at full scale; a view into a texture may rasterize at 50–100% of its rectangle on each axis, below full scale with a jitter cycle that lengthens with the upscale, and resolves into the full rectangle; on WebGL 2 the views share one set of TAA programs per renderer. A screen hook that reads depth (`ScreenHookDesc.depth`; water is one) draws as a pass of its own after the depth resolve and before the temporal resolve, depth of field and bloom (`screen-depth-pass.ts`, `gl/screen-depth-pass.ts`), so the resolve accumulates what it draws. That pass loads only for a scene that declares such a hook.
 
-Volumetric media (`SceneOptions.volumes`, not qualified in 0.7.0) are oriented boxes of `r8` density with a scattering medium. A pass marches them at reduced resolution, clipped at opaque depth and lit by the ambient cube and the first directional light (optionally its cascaded shadows and the scene's point and spot lights), and composites them into the scene colour between Part A and Part B, or after the main pass when nothing draws over them. Both backends draw them, and their code loads only in a scene that declares volumes.
+Volumetric media (`SceneOptions.volumes`, not qualified in 0.7.0) are oriented boxes of `r8` density with a scattering medium. A pass marches them at reduced resolution, clipped at opaque depth and lit by the ambient cube and the first directional light (optionally its cascaded shadows and the scene's point and spot lights), and composites them into the scene colour between Part A and Part B, or after the main pass when nothing draws over them. Both backends draw them, and their code loads only in a scene that declares volumes. `createAtmosphere` (experimental) is a CPU producer for one such box: each update fills its R8 density from shared wind, cloud base and top, coverage and up to two fronts, optionally a budget of cells at a time, writes the field with `scene.writeVolume`, and supplies the sun and an optional flash as scene lights.
 
-Diffuse GI (experimental): `createDiffuseGi` from `zorzajs/gi` traces one-bounce diffuse light on the CPU, from triangle meshes and lights into a regular probe grid, in a browser, a worker or Node. A scene created with `irradianceGrid` keeps the grid (group 0 binding 7 on WebGPU, a texture on WebGL 2), stock opaque and masked PBR materials add it to their diffuse light from the eight surrounding probes, and `scene.updateIrradianceGrid` replaces probes between frames.
+Diffuse GI (experimental): `createDiffuseGi` from `zorzajs/gi` traces diffuse light on the CPU, from triangle meshes, lights, per-mesh emission and an optional constant sky into a regular probe grid, in a browser, a worker or Node. `bounces` adds up to eight generations of light bounced off the previous field, and `createDynamicDiffuseGi` re-solves only the probes whose paths a change can reach. A probe inside closed geometry moves out by at most 0.45 of the spacing on each axis (the grid's `offsets`) or goes inactive. Both producers trace on `src/gi/trace`. A scene created with `irradianceGrid` keeps the grid (group 0 binding 7 on WebGPU, a texture on WebGL 2), stock opaque and masked PBR materials add it to their diffuse light from the eight surrounding probes, or use it in place of the ambient light when the grid includes the sky, and `scene.updateIrradianceGrid` replaces probes between frames.
 
 ### Shadows
 
@@ -184,7 +186,7 @@ Code always reads `engine.knobs`, never tier names:
 
 Full `ZRZ1` specification and glTF baking rules live in [Assets and packs internals](docs/architecture/assets-and-packs.md).
 
-Prepared `.glb` files pass through the packer (`src/pack/`, run by the CLI `tools/pack.ts`) into little-endian `.bin` packs (`ZRZ1`) read by `src/asset/pack-reader.ts`. A 32-byte header (magic `ZRZ1`, version 1, TOC offset/length, CRC-32s) sits immediately ahead of a UTF-8 JSON table of contents, followed by 8-byte aligned sections (`raw` or `deflate-raw`) in loading-priority order (recommended max 16 MiB per pack). Putting the TOC at byte 32 lets `ReadableStream` loads work in hosts that ignore HTTP `Range` requests. The packer quantizes vertices, expands `EXT_mesh_gpu_instancing`, turns node animation into a `nodes` skeleton, packs morph deltas, widens skinned/morphed bounds, and leaves images encoded (PNG, JPEG, WebP) for browser decoding, optionally beside BC7/BC5 copies (`--compress bc`, or pre-encoded KTX2). It also bakes impostor atlases (`--impostor`), keeps glTF points and lines as line sets, and attaches named `r8` density volumes to an input (`--volume`, stored as `volume` sections; not qualified in 0.7.0).
+Prepared `.glb` files pass through the packer (`src/pack/`, run by the CLI `tools/pack.ts`) into little-endian `.bin` packs (`ZRZ1`) read by `src/asset/pack-reader.ts`. A 32-byte header (magic `ZRZ1`, version 1, TOC offset/length, CRC-32s) sits immediately ahead of a UTF-8 JSON table of contents, followed by 8-byte aligned sections (`raw` or `deflate-raw`) in loading-priority order (recommended max 16 MiB per pack). Putting the TOC at byte 32 lets `ReadableStream` loads work in hosts that ignore HTTP `Range` requests. The packer decodes buffer views compressed with `EXT_meshopt_compression` or `KHR_meshopt_compression`, quantizes vertices, expands `EXT_mesh_gpu_instancing`, turns node animation into a `nodes` skeleton, packs morph deltas, widens skinned/morphed bounds, and leaves images encoded (PNG, JPEG, WebP) for browser decoding, optionally beside BC7/BC5 copies (`--compress bc`, or pre-encoded KTX2). It also bakes impostor atlases (`--impostor`), keeps glTF points and lines as line sets, and attaches named `r8` density volumes to an input (`--volume`, stored as `volume` sections; not qualified in 0.7.0).
 
 ## 9. Tools (`tools/`)
 
@@ -205,7 +207,7 @@ The TypeScript CLI scripts run directly on Node 24+ (full reference: [docs/refer
 
 Games never touch `GPUDevice` directly; all per-frame mutations go through engine-owned typed arrays and handles. The npm package `zorzajs` (`sideEffects: false`) exposes the root entry and `/2d`, `/anim`, `/audio`, `/input`, `/physics`, `/physics2d`, `/asset`, `/geometry`, `/core`, `/gi` and `/pack` as type-stripped JS and `.d.ts` declarations. `/core` includes `Stepper`, a fixed-rate loop for a caller-owned simulation (rate, tempo, a per-frame step cap, an optional wall-clock budget, pause and single step) that reports steps run, dropped time and the interpolation fraction, and needs no engine.
 
-`scene.destroy()` releases the scene resource scope (returning byte counters to their pre-scene values), invalidates all scene handles, and cleanly aborts if called inside `update`. `engine.destroy()` stops the loop, destroys all live scenes, releases shared GPU resources, and destroys the `GPUDevice`. Both calls are idempotent. Signatures: [API reference](docs/reference/api-reference.md) and the one-page [API digest](docs/reference/api-digest.md). The digest lists none of the 0.7.0 additions yet, and `Stepper` appears only in the [2D guide](docs/guides/2d.md), not in the reference.
+`scene.destroy()` releases the scene resource scope (returning byte counters to their pre-scene values), invalidates all scene handles, and cleanly aborts if called inside `update`. `engine.destroy()` stops the loop, destroys all live scenes, releases shared GPU resources, and destroys the `GPUDevice`. Both calls are idempotent. Signatures: [API reference](docs/reference/api-reference.md) and the one-page [API digest](docs/reference/api-digest.md), which opens with the 0.7.2 and 0.7.1 additions. `Stepper` is in the [modules reference](docs/reference/api/modules.md#fixed-rate-stepping).
 
 ## 11. Verification rules
 
