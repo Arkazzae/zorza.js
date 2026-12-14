@@ -207,7 +207,7 @@ The test runs at 256 rays per probe with 64 directions per lobe and seed. It mea
 
 ### Edges
 
-With inset 0 the walls lie on the grid's bounds, as `test/gi/bounce.test.ts` places them for its glowing room, and 32 probes sit on an edge between two faces. At such an edge the producer lights a hit through the other face. Its shadow ray starts on that face's plane with a minimum distance, and the core accepts only hits beyond the minimum. [The edge demonstration](edge-leak.ts) shows it on a floor and a wall. The probe on the edge reads the shaded floor as 0.41, the same as with no wall, and the probe 2⁻¹⁰ inside reads 0.
+With inset 0 the walls lie on the grid's bounds, as `test/gi/bounce.test.ts` places them for its glowing room, and 32 probes sit on an edge between two faces. At such an edge the producer lights a hit through the other face. Its shadow ray starts on that face's plane with a minimum distance, and the core accepts only hits beyond the minimum. [The edge test](../../test/gi/edge-leak.test.ts) shows it on a floor and a wall. The probe on the edge reads the shaded floor as 0.41, the same as with no wall, and the probe 2⁻¹⁰ inside reads 0.
 
 | Inset 0, RMS | All 125 probes | Off an edge (93) | On an edge (32) |
 | --- | ---: | ---: | ---: |

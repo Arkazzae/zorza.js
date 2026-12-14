@@ -78,7 +78,7 @@ export const INSET = 1 / 64;
  *
  * The 5 × 5 × 5 probes span the room from `inset` inside each wall, every 63/128 at the default 1/64, so no probe lies
  * on a face, no block holds one, and every lattice coordinate is exact. With inset 0 the boundary probes lie on the
- * walls, 32 of them on an edge between two faces, where index.ts lights a hit through the other face (edge-leak.ts).
+ * walls, 32 of them on an edge between two faces; pathTrace says what such a probe reads.
  * The inset costs the bounce gather little: a wall hit lies `inset` past the bounds, where the receiver fades a field
  * that holds the sky by 1 − smoothstep(inset / spacing), 0.3% at 1/64 (lookup.ts). Without a sky the receiver reads
  * nothing past the bounds, so every configuration with bounces has one.
