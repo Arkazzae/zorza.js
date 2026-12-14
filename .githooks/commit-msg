@@ -5,27 +5,39 @@ subject=$(printf '%s\n' "$message" | head -n 1)
 # An automatically generated merge subject may contain any branch name. Its body still follows the attribution rule.
 attribution="$message"
 case "$subject" in "Merge "*) attribution=$(printf '%s\n' "$message" | sed '1d') ;; esac
-if printf '%s\n' "$attribution" | grep -Eiq '(^|[^[:alnum:]])(chatgpt|openai|claude|anthropic|copilot|codex|gemini|cursor[ -]?(agent|bot)|dependabot-ai)([^[:alnum:]]|$)'; then
+if printf '%s\n' "$attribution" | grep -Eiq '(^|[^[:alnum:]])(chatgpt|gpt(-?[0-9][0-9a-z.]*)?|openai|claude|anthropic|copilot|codex|gemini|cursor[ -]?(agent|bot)|dependabot-ai|llms?|(large )?language models?)([^[:alnum:]]|$)'; then
   echo 'Remove assistant names, signatures and attribution from the commit message or pull request title.' >&2
   exit 1
 fi
-# A game names its opponents' AI, so the generic terms count only as attribution: on a -by: trailer, or beside words
-# saying what wrote or helped write the change. Under the C locale BSD and GNU grep both compare bytes, so the Polish
-# letters are literal alternatives and never sit in a bracket expression; the locale stays local to these greps
-# because ${#subject} below counts characters.
+# The generic terms. A game names its opponents' AI, so the subject may use them when they are not attribution; the
+# body keeps the original rule and refuses them anywhere, trailers included. Under the C locale BSD and GNU grep both
+# compare bytes, so the Polish letters are literal alternatives and never sit in a bracket expression; the locale stays
+# local to these greps because ${#subject} below counts characters.
 term='(AI|A\.I\.|artificial intelligence|sztuczn(a|ą|Ą|e|ej) inteligencj[^[:space:]]*)'
 before='(^|[^[:alnum:]])'
 after='([^[:alnum:]]|$)'
 s='[[:space:]]+'
-attributed() {
-  printf '%s\n' "$attribution" | LC_ALL=C grep -Eiq "$1"
+article="((a|an|the)$s)?"
+generic='Remove assistant attribution from the commit message: AI may name a game feature in the subject line only.'
+if printf '%s\n' "$message" | sed '1d' | LC_ALL=C grep -Eiq "$before$term$after"; then
+  echo "$generic" >&2
+  exit 1
+fi
+# The subject after its type and scope, so a scope such as (ai) is not read as a bracketed signature.
+said() {
+  case "$subject" in "Merge "*) return 1 ;; esac
+  printf '%s\n' "${subject#*: }" | LC_ALL=C grep -Eiq "$1"
 }
-if attributed "^[A-Za-z][A-Za-z-]*-by:(.*[^[:alnum:]])?$term$after" \
-  || attributed "$before(generated|written|authored|created|assisted|produced|drafted)$s(by|with|using)$s((a|an)$s)?$term$after" \
-  || attributed "$before$term-(generated|assisted|written|authored|created)$after" \
-  || attributed "${before}with${s}the$s(help|assistance)${s}of$s((a|an)$s)?$term$after" \
-  || attributed "$before(wygenerowan|napisan|stworzon)[^[:space:]]*$s(przez|z${s}pomoc(ą|Ą)|przy${s}pomocy|za${s}pomoc(ą|Ą))$s$term$after"; then
-  echo 'Remove assistant attribution (a -by: trailer naming AI, or wording such as "generated with AI") from the commit message or pull request title. AI as a game term is allowed.' >&2
+if said "$before(generated|written|authored|created|assisted|produced|drafted|made|coded)$s(by|with|using|via)$s((a|an)$s)?$term$after" \
+  || said "$before$term-(generated|assisted|written|authored|created|made)$after" \
+  || said "$before$term$s(wrote|writes|authored|drafted|helped|assisted)$after" \
+  || said "$before(thanks|thank${s}you|credits?|kudos)$s(to$s)?$article$term$after" \
+  || said "$before(paired|pairing|pair-programmed|collaborat[a-z]*)${s}with$s$article$term$after" \
+  || said "${before}with${s}the$s(help|assistance)${s}of$s$article$term$after" \
+  || said "[([]$term[])]" \
+  || said "$before(wygenerowan|napisan|stworzon)[^[:space:]]*$s(przez|z${s}pomoc(ą|Ą)|przy${s}pomocy|za${s}pomoc(ą|Ą))$s$term$after" \
+  || said "$before$term$s(napisa|wygenerowa|pomóg|pomog)[^[:space:]]*"; then
+  echo "$generic" >&2
   exit 1
 fi
 case "$subject" in "Merge "*) exit 0 ;; esac
