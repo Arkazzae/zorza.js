@@ -1,72 +1,128 @@
-// Portable screen hook. Work in world units until the final texture lookup.
-// A projected sample is in top-left UV and reverse Z. Negative w marks a rejected point.
+// Portable screen hook. Work in world units until the reflection march, which works on the ray's projection: top-left
+// UV and reverse Z, both affine along a projected segment.
 const water: string = `
 fn waterEdge(uv: vec2f) -> f32 {
   let border = min(uv, vec2f(1.0) - uv);
   return min(border.x, border.y);
 }
 
-// The surface at uv with depth as the ray's hit at distance t: its colour and weight, or a negative weight when the
-// ray only runs behind it (the surface is farther from the ray point than the tolerance), when it lies at or below
-// the water, or at the point of contact.
-fn waterHit(start: vec3f, ray: vec3f, t: f32, uv: vec2f, depth: f32, tolerance: f32) -> vec4f {
-  let hit = sceneWorldAt(uv, depth);
-  let error = length(hit - (start + t * ray));
-  if (hit.y <= start.y || t < 0.015 || error >= tolerance) { return vec4f(0.0, 0.0, 0.0, -1.0); }
-  let weight = smoothstep(0.002, 0.045, waterEdge(uv)) * (1.0 - smoothstep(0.5 * tolerance, tolerance, error));
-  return vec4f(sceneColorAt(uv), weight);
+// The largest t up to limit for which value + t * rate stays at or above zero (value is that at t = 0).
+fn waterBound(limit: f32, value: f32, rate: f32) -> f32 {
+  if (rate < 0.0) { return min(limit, value / -rate); }
+  return limit;
 }
 
-fn waterReflection(start: vec3f, ray: vec3f, reach: f32, sky: vec3f) -> vec3f {
+// The radiance reflected along ray from start, at most reach world units away; texel is the size of a depth texel in
+// uv. The ray is cut to its part in front of the near plane and inside the view, and marched along that part's
+// projection, where each step is one interpolation, one depth load and one comparison.
+fn waterReflection(start: vec3f, ray: vec3f, reach: f32, sky: vec3f, texel: vec2f) -> vec3f {
   if (ray.y <= 0.001) { return sky; }
   let origin = sceneProject(start);
   let delta = sceneProject(start + ray) - origin;
-  var lo = 0.0;
-  // Set while the ray runs behind a surface it did not hit, such as a post or trunk between the camera and the bank
-  // it reflects: the march carries on past it.
-  var hidden = false;
-  // Quadratic spacing keeps the smallest steps at the point of contact.
-  for (var i = 1; i <= 24; i = i + 1) {
-    let fraction = f32(i) / 24.0;
-    let hi = reach * fraction * fraction;
-    let clip = origin + hi * delta;
-    if (clip.w <= 0.0 || clip.z <= 0.0 || clip.z > clip.w) { break; }
-    let at = clip.xyz / clip.w;
-    if (waterEdge(at.xy) <= 0.0) { break; }
-    let depth = sceneDepthAt(at.xy);
-    if (depth < at.z) {
-      hidden = false;
-      lo = hi;
-      continue;
-    }
-    let tolerance = 0.025 + 0.018 * hi;
-    if (!hidden) {
-      // From a point in front, bisect the crossing.
-      var front = lo;
-      var end = hi;
-      for (var j = 0; j < 5; j = j + 1) {
-        let mid = 0.5 * (front + end);
-        let point = origin + mid * delta;
-        let probe = point.xyz / point.w;
-        if (sceneDepthAt(probe.xy) >= probe.z) { end = mid; }
-        else { front = mid; }
+  if (origin.w <= 0.0) { return sky; }
+  var limit = waterBound(reach, origin.w - origin.z, delta.w - delta.z);
+  limit = waterBound(limit, origin.z, delta.z);
+  limit = waterBound(limit, origin.x, delta.x);
+  limit = waterBound(limit, origin.w - origin.x, delta.w - delta.x);
+  limit = waterBound(limit, origin.y, delta.y);
+  limit = waterBound(limit, origin.w - origin.y, delta.w - delta.y);
+  if (limit <= 0.0) { return sky; }
+  let first = origin.xyz / origin.w;
+  let last = origin + limit * delta;
+  let span = last.xyz / last.w - first;
+  let pixels = length(span.xy / texel);
+  if (pixels < 0.5) { return sky; }
+  // Step k ends at (k / 24)^2 of the view's diagonal from the start: the smallest steps at the point of contact, the
+  // same places whatever the reach, and 24 steps for a ray across the whole view.
+  let rate = length(vec2f(1.0) / texel) / (576.0 * pixels);
+  // The ray's change of depth over one pixel.
+  let slack = abs(span.z) / pixels;
+  var lead = 0.0;
+  var leadDepth = first.z;
+  var leadSurface = 0.0;
+  var prior = 0.0;
+  var priorSurface = 0.0;
+  var open = true;
+  for (var k = 1; k <= 24; k = k + 1) {
+    let s = min(f32(k * k) * rate, 1.0);
+    let p = first + s * span;
+    let depth = sceneDepthAt(p.xy);
+    // A crossing to refine, from a point where the ray is in front to one where it is behind.
+    var ahead = lead;
+    var behind = -1.0;
+    if (depth >= p.z) {
+      if (open) {
+        behind = s;
+      } else {
+        // Behind a nearer surface since the last sample: where it leaves that surface's outline straight behind
+        // another, with no sample in front between, the sample is the hit if the ray is behind it by no more than the
+        // depth this step crossed.
+        let thickness = abs(p.z - leadDepth) + slack + 0.0000001;
+        let gap = depth - p.z;
+        if (gap <= thickness) {
+          let weight = smoothstep(0.002, 0.045, waterEdge(p.xy)) * (1.0 - smoothstep(0.5, 1.0, gap / thickness));
+          return mix(sky, sceneColorAt(p.xy), weight);
+        }
       }
-      let endPoint = origin + end * delta;
-      let uv = endPoint.xy / endPoint.w;
-      let found = waterHit(start, ray, end, uv, sceneDepthAt(uv), tolerance);
-      if (found.w >= 0.0) { return mix(sky, found.xyz, found.w); }
+    } else if (open && k > 2) {
+      // In front again, yet behind the surface the last two samples saw, carried on along the ray (a plane's depth
+      // changes linearly along it): the ray went through that surface's depth within the step, which skips a crossing
+      // close to its outline, such as the top of a thin panel. Look half a pixel past where the two meet, and once
+      // more from there if that point is still in front.
+      var slope = (leadSurface - priorSurface) / (lead - prior);
+      var known = leadSurface;
+      for (var j = 0; j < 2; j = j + 1) {
+        if (p.z >= known + (s - ahead) * slope) { break; }
+        let meet = clamp((known - ahead * slope - first.z) / (span.z - slope) + 0.5 / pixels, ahead, s);
+        let q = first + meet * span;
+        let seen = sceneDepthAt(q.xy);
+        if (seen >= q.z) { behind = meet; break; }
+        slope = (seen - known) / (meet - ahead);
+        known = seen;
+        ahead = meet;
+      }
     }
-    // Behind a surface already, or the bisection settled on the edge of a nearer one: the sample itself may still be
-    // the hit, as where the ray leaves a trunk's outline straight behind the bank.
-    let found = waterHit(start, ray, hi, at.xy, depth, tolerance);
-    if (found.w >= 0.0) { return mix(sky, found.xyz, found.w); }
-    hidden = true;
-    lo = hi;
+    if (behind >= 0.0) {
+      // Bisect the crossing to a quarter of a pixel, or six halvings. The surface there is the hit if the ray is behind
+      // it by no more than twice the depth that the ray and the surface change over the last interval (one pixel at
+      // least), which bounds a crossing between two texels of one surface. The edge of a nearer surface, a post or
+      // trunk between the camera and the bank, stands farther in front: it only hides the ray, and the march carries
+      // on past it.
+      for (var j = 0; j < 6; j = j + 1) {
+        if ((behind - ahead) * pixels <= 0.25) { break; }
+        let mid = 0.5 * (ahead + behind);
+        let q = first + mid * span;
+        if (sceneDepthAt(q.xy) >= q.z) { behind = mid; } else { ahead = mid; }
+      }
+      let h = first + behind * span;
+      let surface = sceneDepthAt(h.xy);
+      // The surface's change of depth over one texel along each axis, on the side that stays on it: at its outline the
+      // other side lands on whatever lies behind.
+      let dx = vec2f(texel.x, 0.0);
+      let dy = vec2f(0.0, texel.y);
+      let acrossX = min(abs(sceneDepthAt(h.xy + dx) - surface), abs(sceneDepthAt(h.xy - dx) - surface));
+      let acrossY = min(abs(sceneDepthAt(h.xy + dy) - surface), abs(sceneDepthAt(h.xy - dy) - surface));
+      let tolerance = (slack + acrossX + acrossY) * max((behind - ahead) * pixels, 1.0) + 0.0000001;
+      let gap = surface - h.z;
+      if (gap <= 2.0 * tolerance) {
+        let weight = smoothstep(0.002, 0.045, waterEdge(h.xy)) * (1.0 - smoothstep(1.0, 2.0, gap / tolerance));
+        return mix(sky, sceneColorAt(h.xy), weight);
+      }
+    }
+    open = depth < p.z;
+    if (s >= 1.0) { break; }
+    prior = lead;
+    priorSurface = leadSurface;
+    lead = s;
+    leadDepth = p.z;
+    leadSurface = depth;
   }
   return sky;
 }
 
 fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f {
+  // A depth texel in uv: the hook runs at render size, which a render scale makes smaller than the view.
+  let texel = abs(vec2f(dpdx(c.uv.x), dpdy(c.uv.y)));
   let waterPlane = c.params.waterPlane;
   let shore = c.params.shore;
   let nearPoint = sceneWorldAt(c.uv, 1.0);
@@ -91,7 +147,12 @@ fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f {
   ) * c.params.environment.w;
   let normal = normalize(vec3f(ripple.x, 1.0, ripple.y));
   let floorPoint = sceneWorldAt(c.uv, depth);
-  let path = min(waterPlane.y, length(floorPoint - surface));
+  // Through this much water the least absorbed channel keeps under 1/1024 of the bed's light (ln 1024 = 6.93), so a
+  // longer path changes nothing visible. It bounds the optical thickness and the refracted tap where the bed is far
+  // or missing; without absorption, at 69 km.
+  let absorption = c.params.extinction.xyz;
+  let opaque = 6.93 / max(min(absorption.x, min(absorption.y, absorption.z)), 0.0001);
+  let path = min(opaque, length(floorPoint - surface));
   var bottom = hdr;
   var thickness = path;
   // Refract towards the normal. A tap across the shoreline or on a foreground object is invalid.
@@ -104,17 +165,17 @@ fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f {
       let bed = sceneWorldAt(tap, sampleDepth);
       if (sampleDepth > 0.0 && bed.y < waterPlane.x) {
         bottom = sceneColorAt(tap);
-        thickness = min(waterPlane.y, length(bed - surface));
+        thickness = min(opaque, length(bed - surface));
       }
     }
   }
-  let transmittance = exp(-c.params.extinction.xyz * thickness);
+  let transmittance = exp(-absorption * thickness);
   let sky = c.params.environment.xyz;
   let scatter = sky * vec3f(0.04, 0.23, 0.21);
   let body = bottom * transmittance + scatter * (vec3f(1.0) - transmittance);
   let incidence = clamp(dot(-viewRay, normal), 0.0, 1.0);
   let fresnel = waterPlane.w + (1.0 - waterPlane.w) * pow(1.0 - incidence, 5.0);
-  let reflected = waterReflection(surface, reflect(viewRay, normal), waterPlane.y, sky);
+  let reflected = waterReflection(surface, reflect(viewRay, normal), waterPlane.y, sky, texel);
   let foamWidth = c.params.extinction.w;
   let contact = max(0.0, waterPlane.x - floorPoint.y);
   var foam = 0.0;

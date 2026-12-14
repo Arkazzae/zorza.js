@@ -6,9 +6,15 @@ export interface WaterScreenOptions {
   /** Minimum x, minimum z, maximum x and maximum z of the water surface. */
   readonly bounds: readonly [number, number, number, number];
   readonly height?: number;
-  /** Maximum reflection path and optical thickness, default 24. */
+  /**
+   * Farthest a reflected ray looks for a surface, in world units, default 24. It sets neither the steps nor the hit
+   * test, so surfaces within it reflect the same at any value.
+   */
   readonly reach?: number;
-  /** Absorption coefficients per world unit, in RGB order. */
+  /**
+   * Absorption coefficients per world unit, in RGB order. A path through the water longer than ln 1024 over the
+   * smallest of them lets less than 1/1024 of the bed's light through and counts as that long.
+   */
   readonly absorption?: readonly [number, number, number];
   /** Linear reflected radiance for rays leaving the screen. */
   readonly sky?: readonly [number, number, number];
