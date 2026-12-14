@@ -5,7 +5,9 @@ import type { ClusterLodDag } from '../../bench/cluster-lod/dag/types.ts';
 import { fixedErrorCuts, type FixedErrorCut } from '../../bench/cluster-lod/gpu/cuts.ts';
 import { fixtures } from '../../bench/cluster-lod/gpu/fixtures.ts';
 
-const names = ['ridge', 'sphere', 'torus'] as const;
+// The fixtures the WebGL 2 page draws; on screen it cannot test a cut whose error band covers the object, so this
+// test is what shows those cuts watertight.
+const names = ['ridge', 'sphere', 'torus', 'tube'] as const;
 const built = new Map<string, { dag: ClusterLodDag; cuts: FixedErrorCut[] }>();
 function fixture(name: string) {
   let entry = built.get(name);
