@@ -4,8 +4,8 @@
 // (EXT_mesh_gpu_instancing) are expanded into one baked placement per instance.
 // A model whose clips move plain nodes gets a skeleton made from those nodes.
 //
-// Compression and decompression go through BuildOptions.codecs (codecs.ts): without them every section is stored
-// raw, and an option that needs one is refused before any input is read.
+// Compression and decompression go through BuildOptions.codecs (codecs.ts), and the packer's own deflate and inflate
+// where the caller gives none; an option that needs a codec neither has is refused before any input is read.
 //
 // Section order is loading priority (ARCHITECTURE.md §8), since the reader
 // hands sections out as a sequential stream delivers them:
@@ -29,7 +29,7 @@ import type {
   Vec3,
   VertexLayoutName,
 } from '../asset/pack-format.ts';
-import { requireCodec, type CodecName, type PackCodecs } from './codecs.ts';
+import { requireCodec, resolveCodecs, type CodecName, type PackCodecs, type ResolvedCodecs } from './codecs.ts';
 import { GlbError, parseGlb, readFloatAccessor, readNodes } from './glb.ts';
 import type { Glb, NodeInfo } from './glb.ts';
 import { buildMesh } from './geometry.ts';
@@ -207,34 +207,24 @@ export interface BuildOptions {
    */
   imageFallback?: boolean;
   /**
-   * The compression codecs the packer may use (codecs.ts); the CLI passes Node's zlib. Without deflateRaw every
-   * section is stored raw. Options that need a codec it lacks are refused: `compress` (inflate, to decode PNG images),
-   * an impostor (deflateRaw for its PNG atlases, inflate for PNG base colour textures), a volume from a PNG sheet
-   * (inflate) or stored as deflate-raw (deflateRaw), and a texture variant supercompressed with Zstandard
-   * (zstdDecompress) or zlib (inflate). Default none.
+   * The compression codecs the packer uses (codecs.ts); the CLI passes Node's zlib, and its packs match it byte for
+   * byte. A codec left out is the packer's own: deflateRaw (src/pack/deflate.ts) and inflate (src/pack/inflate.ts),
+   * whose packs read the same and have other bytes. Zstandard has none of its own: a texture variant supercompressed
+   * with Zstandard is refused without zstdDecompress. Default: the packer's own codecs.
    */
   codecs?: PackCodecs;
 }
 
 /**
- * Refuses, before any input is read, an option that needs a codec `codecs` lacks: the decoders and encoders those
- * options reach would otherwise fail deep inside, or be caught and turned into a warning and a different pack.
+ * Refuses, before any input is read, an option that needs a codec `codecs` lacks (deflateRaw and inflate are never
+ * missing): the decoders those options reach would otherwise fail deep inside, or be caught and turned into a warning
+ * and a different pack.
  */
-function refuseMissingCodecs(inputs: readonly PackInput[], options: BuildOptions, codecs: PackCodecs): void {
+function refuseMissingCodecs(inputs: readonly PackInput[], codecs: ResolvedCodecs): void {
   const need = (what: string, names: readonly CodecName[]): void => {
     for (const name of names) requireCodec(codecs, name, what);
   };
-  if ((options.compress ?? []).length > 0) {
-    need(`BuildOptions.compress (${options.compress!.join(', ')}), which makes block-compressed variants from PNG images,`, ['inflate']);
-  }
   for (const input of inputs) {
-    if (input.impostor !== undefined) {
-      need(`${input.file}: PackInput.impostor, whose atlases are PNG images and which reads PNG base colour textures,`, ['deflateRaw', 'inflate']);
-    }
-    for (const v of input.volumes ?? []) {
-      if (/\.png$/i.test(v.file)) need(`${input.file}: PackInput.volumes '${v.name}', a PNG density sheet (${v.file}),`, ['inflate']);
-      if (v.codec === 'deflate-raw') need(`${input.file}: PackInput.volumes '${v.name}', stored as deflate-raw,`, ['deflateRaw']);
-    }
     for (const v of input.textureVariants ?? []) {
       const scheme = ktx2Supercompression(v.bytes), codec = SUPERCOMPRESSION_CODEC[scheme];
       if (codec !== undefined) need(`${input.file}: PackInput.textureVariants ${v.file}, supercompressed with ${SCHEMES[scheme]},`, [codec]);
@@ -357,8 +347,8 @@ function isUnderJoint(nodes: NodeInfo, node: number, skeletons: BuiltSkeleton[])
 }
 
 export function buildPack(inputs: PackInput[], options: BuildOptions = {}): PackResult {
-  const codecs = options.codecs ?? {};
-  refuseMissingCodecs(inputs, options, codecs);
+  const codecs = resolveCodecs(options.codecs);
+  refuseMissingCodecs(inputs, codecs);
   const warnings: string[] = [];
   const warn = (m: string): void => {
     if (!warnings.includes(m)) warnings.push(m);
@@ -962,9 +952,8 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           // Its checks of the option and of the geometry do not know the input's file.
           throw e instanceof GlbError ? new GlbError(`${input.file}: ${e.message}`) : e;
         }
-        const deflateRaw = requireCodec(codecs, 'deflateRaw', `${input.file}: PackInput.impostor, whose atlases are PNG images,`);
         const add = (rgba: Uint8Array, suffix: string, usage: 'impostorColor' | 'impostorNormal'): number => {
-          const index = images.add(encodeRgbaPng(baked.size, baked.size, rgba, deflateRaw), `${name}#${suffix}`, 'image/png', input.file, warn);
+          const index = images.add(encodeRgbaPng(baked.size, baked.size, rgba, codecs.deflateRaw), `${name}#${suffix}`, 'image/png', input.file, warn);
           images.use(index, usage);
           impostorGrid.set(index, grid);
           return index;
@@ -1282,7 +1271,7 @@ const decodedImages = new WeakMap<object, { width: number; height: number; rgba:
  */
 function impostorPart(
   part: PartInput, material: TocMaterial, fold: readonly number[] | null, images: ImageTable, warn: (m: string) => void, file: string,
-  codecs: PackCodecs,
+  codecs: ResolvedCodecs,
 ): ImpostorPart {
   const s = part.prim.streams;
   let uvs: Float32Array | null = s.uv0;
@@ -1297,9 +1286,7 @@ function impostorPart(
     if (!decodedImages.has(img)) {
       let pixels: { width: number; height: number; rgba: Uint8Array } | null = null;
       if (img.mimeType === 'image/png') {
-        // Resolved outside the try: a missing decoder is a refusal, not a reason to bake with the factor alone.
-        const inflate = requireCodec(codecs, 'inflate', `${file}: PackInput.impostor, which reads PNG base colour textures,`);
-        try { pixels = decodePngPixels(img.bytes, inflate); } catch (e) { warn(`${file}: impostor: image '${img.name}' could not be decoded (${(e as Error).message}); baked with its material's factor`); }
+        try { pixels = decodePngPixels(img.bytes, codecs.inflate); } catch (e) { warn(`${file}: impostor: image '${img.name}' could not be decoded (${(e as Error).message}); baked with its material's factor`); }
       } else {
         warn(`${file}: impostor: image '${img.name}' is ${img.mimeType}, which the packer does not decode; baked with its material's factor`);
       }

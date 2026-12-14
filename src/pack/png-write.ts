@@ -8,24 +8,13 @@
 import { crc32 } from '../asset/pack-format.ts';
 import { fail } from '../core/assert.ts';
 import type { DeflateSettings, PackCodecs } from './codecs.ts';
+import { adler32 } from './deflate-format.ts';
 
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 /** zlib's default compression (Z_DEFAULT_COMPRESSION) and memory level, which the zlib header below declares. */
 const DEFAULT_DEFLATE: DeflateSettings = { level: 6, memLevel: 8 };
 /** CMF: deflate with a 32 KiB window; FLG: the default level, no dictionary, and the check bits (RFC 1950 § 2.2). */
 const ZLIB_HEADER = [0x78, 0x9c];
-
-/** RFC 1950 § 8: two sums modulo 65521, folded at most every 5552 bytes so they stay exact in 32 bits. */
-function adler32(bytes: Uint8Array): number {
-  let a = 1, b = 0;
-  for (let o = 0; o < bytes.length;) {
-    const end = Math.min(bytes.length, o + 5552);
-    for (; o < end; o++) { a += bytes[o]; b += a; }
-    a %= 65521;
-    b %= 65521;
-  }
-  return ((b << 16) | a) >>> 0;
-}
 
 function u32(out: Uint8Array, at: number, v: number): void {
   out[at] = v >>> 24; out[at + 1] = v >>> 16; out[at + 2] = v >>> 8; out[at + 3] = v;
