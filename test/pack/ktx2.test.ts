@@ -2,7 +2,9 @@
 // variants it would make (PackInput.textureVariants). KTX2 files come from test/pack/ktx2-encode.ts.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BLOCK_FORMAT_INFO, validatePackToc, type TextureBlockFormat } from '../../src/asset/pack-format.ts';
+import { validatePackToc, type TextureBlockFormat } from '../../src/asset/pack-format.ts';
+import * as variantFormats from '../../src/asset/texture-variant-formats.ts';
+import { BLOCK_FORMAT_INFO } from '../../src/asset/texture-variant-formats.ts';
 import { openPack, type TextureCompression } from '../../src/asset/pack-reader.ts';
 import { blockLevelBytes } from '../../src/gpu/block-formats.ts';
 import { encodeBc5, encodeBc7 } from '../../src/pack/bc.ts';
@@ -248,7 +250,7 @@ test('given variants are stored as their files hold them, without --compress, by
   assert.deepEqual(byName.get('image1')!.variants!.map((v) => [v.format, v.levels.length]), [['bc5-rg-unorm', 3]]);
   for (const name of ['twin', 'leaf']) assert.ok(byName.get(name)!.section >= 0);
   assert.equal(byName.get('twin')!.variants, undefined);
-  assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(r.toc)), r.toc.sections[0].offset));
+  assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(r.toc)), r.toc.sections[0].offset, variantFormats));
   const pack = await openPack(r.bytes);
   assert.deepEqual(await pack.textureLevels(byName.get('leaf')!.variants![0]), LEAF_LEVELS);
   assert.deepEqual(await pack.textureLevels(byName.get('photo')!.variants![0]), PHOTO_LEVELS);
@@ -281,7 +283,7 @@ test('without the image fallback, an image whose every use has a given variant i
   const byName = new Map(r.toc.textures.map((t) => [t.name, t]));
   for (const name of ['leaf', 'photo', 'image1']) assert.equal(byName.get(name)!.section, -1, name);
   assert.ok(byName.get('twin')!.section >= 0);
-  assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(r.toc)), r.toc.sections[0].offset));
+  assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(r.toc)), r.toc.sections[0].offset, variantFormats));
   // The leaf alone given, without --compress: the normal map and the JPEG keep their images, and the packer says why.
   const partial = build(GIVEN.slice(0, 1), { imageFallback: false });
   assert.ok(partial.warnings.includes("image 'image1': no bc5-rg-unorm variant (not given, and not asked to make (--compress bc)); its image is stored and loads in its place"), partial.warnings.join('\n'));
@@ -360,7 +362,7 @@ test('given ASTC, ETC2 and EAC variants are stored as given, one per use in each
   assert.ok(byName.get('image1')!.section >= 0 && r.toc.textures.filter((t) => t.name === 'twin').every((t) => t.section >= 0));
   assert.ok(r.warnings.includes("image 'image1': no astc-<W>x<H>-unorm variant (not given); its image is stored and loads in its place"), r.warnings.join('\n'));
   assert.ok(r.warnings.includes("image 'twin': no etc2-rgb8unorm or etc2-rgba8unorm variant (not given); its image is stored and loads in its place"), r.warnings.join('\n'));
-  assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(r.toc)), r.toc.sections[0].offset));
+  assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(r.toc)), r.toc.sections[0].offset, variantFormats));
   const pack = await openPack(r.bytes);
   assert.deepEqual(await pack.textureLevels(byName.get('leaf')!.variants![1]), levelsOf('etc2-rgba8unorm-srgb', 32, 32, 2));
   const loaded = async (compression: TextureCompression): Promise<string[]> =>

@@ -13,7 +13,8 @@
 //     then small images and clips per model, then large images, smallest first;
 //   'input': model by model in input order (geometry, skeleton, images, clips).
 
-import { BLOCK_FAMILIES, BLOCK_FORMAT_INFO, formatsServing, PACK_VERSION, vertexAttributeNameProblem, type BlockFamily } from '../asset/pack-format.ts';
+import { PACK_VERSION, vertexAttributeNameProblem } from '../asset/pack-format.ts';
+import { BLOCK_FAMILIES, BLOCK_FORMAT_INFO, formatsServing, type BlockFamily } from '../asset/texture-variant-formats.ts';
 import { customSignature } from '../asset/vertex-streams.ts';
 import type {
   PackToc,

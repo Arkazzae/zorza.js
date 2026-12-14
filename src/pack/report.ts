@@ -1,6 +1,6 @@
 // Text output for `pack.ts --stats` and `pack.ts --inspect`.
 
-import { BLOCK_FAMILIES, BLOCK_FORMAT_INFO } from '../asset/pack-format.ts';
+import { BLOCK_FAMILIES, BLOCK_FORMAT_INFO } from '../asset/texture-variant-formats.ts';
 import { openPack } from '../asset/pack-reader.ts';
 import { fail } from '../core/assert.ts';
 import type { PackStats } from './build.ts';

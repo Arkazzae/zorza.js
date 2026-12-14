@@ -1,6 +1,6 @@
 // Pre-encoded texture variants (PackInput.textureVariants): the block-compressed mip chain of one 2D texture from a
 // KTX2 file, as an encoder such as Compressonator, the NVIDIA Texture Tools or the KTX tools writes it. The formats a
-// pack stores (TEXTURE_BLOCK_FORMATS) are taken, in sRGB or linear: BC7 and BC5, ETC2 RGB8 and RGBA8 and EAC RG11,
+// pack stores (texture-variant-formats.ts TEXTURE_BLOCK_FORMATS) are taken, in sRGB or linear: BC7 and BC5, ETC2 RGB8 and RGBA8 and EAC RG11,
 // and ASTC LDR in its 14 footprints; each level whole or supercompressed with Zstandard or zlib (through the
 // zstdDecompress and inflate codecs). Basis Universal files (BasisLZ, UASTC) need transcoding, which the packer does
 // not do. Vulkan format numbers are vk.xml's.
@@ -10,7 +10,8 @@
 //
 // Reference: the Khronos KTX File Format Specification, version 2.0.
 
-import { BLOCK_FORMAT_INFO, textureLevelBytes, textureLevelCount, type TextureBlockFormat } from '../asset/pack-format.ts';
+import { textureLevelCount, type TextureBlockFormat } from '../asset/pack-format.ts';
+import { BLOCK_FORMAT_INFO, textureLevelBytes } from '../asset/texture-variant-formats.ts';
 import type { PackCodecs } from './codecs.ts';
 import { GlbError } from './glb.ts';
 

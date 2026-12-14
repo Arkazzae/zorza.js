@@ -244,15 +244,12 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/screen-hooks.ts', why: 'screen hooks (RFC 20)' },
   { path: 'src/render/line-hooks.ts', why: 'vertex hooks on points and lines (RFC 20)' },
   { path: 'src/render/texture-decode.ts', why: '3D texture decoding, fetched with the first scene runtime' },
-  // engine.ts reaches the pack format (buildMesh's vertex checks), whose TOC validator reads the block formats; the
-  // bundler leaves the validator and the table out of that start, which check-package measures. The backends' starts,
-  // which hold the texture code, must not reach them.
-  {
-    path: 'src/gpu/block-formats.ts', why: 'block-compressed texture formats, fetched with the texture upload',
-    from: ['src/render/webgpu-backend.ts', 'src/render/gl/renderer.ts', 'src/2d/index.ts', 'src/2d/webgpu.ts', 'src/2d/webgl2.ts'],
-  },
-  { path: 'src/gpu/block-textures-webgpu.ts', why: 'block-compressed textures on WebGPU, fetched with the texture upload' },
-  { path: 'src/gpu/block-textures-gl.ts', why: 'block-compressed textures on WebGL 2, fetched with the texture upload' },
+  // Block-compressed textures: the format table, the checks and the uploads arrive only for content that has such a
+  // texture (beside the texture upload), or with a pack whose TOC has variants (the reader's lazy table).
+  { path: 'src/gpu/block-formats.ts', why: 'block-compressed texture formats, fetched for content or a pack that has them' },
+  { path: 'src/asset/texture-variant-formats.ts', why: 'the block formats of texture variants, fetched for a pack whose TOC has them' },
+  { path: 'src/gpu/block-textures-webgpu.ts', why: 'block-compressed textures on WebGPU, fetched for content that has one' },
+  { path: 'src/gpu/block-textures-gl.ts', why: 'block-compressed textures on WebGL 2, fetched for content that has one' },
   { path: 'src/render/texture-sources.ts', why: '3D texture sources and their checks, fetched with the first scene runtime' },
   { path: 'src/render/texture-upload.ts', why: '3D texture uploads on WebGPU, fetched when a scene has textures' },
   { path: 'src/render/gl/texture-upload.ts', why: '3D texture uploads on WebGL 2, fetched when a scene has textures' },

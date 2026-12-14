@@ -14,6 +14,7 @@ import {
   validatePackToc,
 } from '../asset/pack-format.ts';
 import type { PackToc, SectionCodec, SectionKind, TocSection } from '../asset/pack-format.ts';
+import * as variantFormats from '../asset/texture-variant-formats.ts';
 import { requireCodec, type DeflateSettings, type PackCodecs } from './codecs.ts';
 
 export interface SectionInput {
@@ -101,8 +102,8 @@ export function writePack(inputs: SectionInput[], body: Omit<PackToc, 'sections'
       dataStart = needed;
       continue;
     }
-    // Self-check: never write a pack the reader would reject.
-    validatePackToc(JSON.parse(new TextDecoder().decode(json)), PACK_HEADER_BYTES + json.length);
+    // Self-check: never write a pack the reader would reject. The packer carries the block-format table as it is.
+    validatePackToc(JSON.parse(new TextDecoder().decode(json)), PACK_HEADER_BYTES + json.length, variantFormats);
     const total = sections.length ? pos : dataStart;
     const out = new Uint8Array(total);
     out.set(

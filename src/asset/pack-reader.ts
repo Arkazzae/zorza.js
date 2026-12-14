@@ -13,8 +13,6 @@
 // in buffer mode.
 
 import {
-  BLOCK_FAMILIES,
-  BLOCK_FORMAT_INFO,
   CLIP_ENCODING_REDUCED_Q16,
   CLIP_ENCODING_SAMPLED_F32,
   CLIP_PATH_TEXTURE_OFFSET,
@@ -33,14 +31,17 @@ import {
   dequantizeQuat48,
   dequantizeUnorm16,
   packFileLength,
-  parsePackToc,
+  packTocJson,
   skeletonSectionLayout,
   tocEndOf,
+  tocHasVariants,
+  validatePackToc,
 } from './pack-format.ts';
 import type {
-  BlockUse, PackHeader, PackToc, ReducedClipFields, TocClearcoat, TocMaterial, TocSection, TocSpecular, TocTargetSlot, TocTexture,
-  TocTextureRef, TocTextureVariant,
+  PackHeader, PackToc, ReducedClipFields, TocClearcoat, TocMaterial, TocSection, TocSpecular, TocTargetSlot, TocTexture,
+  TocTextureRef, TocTextureVariant, VariantFormats,
 } from './pack-format.ts';
+import type { BlockUse } from './texture-variant-formats.ts';
 import { normalFrameTurns, placeMaterialUv, slotRefs, type UvPlacement } from './texture-transform.ts';
 import { isDefaultSampler, placeMaterialSampler } from './texture-sampler.ts';
 import type {
@@ -96,9 +97,22 @@ function assertLittleEndian(): void {
   }
 }
 
-function readToc(header: PackHeader, stored: Uint8Array): PackToc {
+/** The block-format table of texture variants, once a pack whose TOC has variants loaded it (loadVariantFormats). */
+let loadedFormats: VariantFormats | null = null;
+
+/**
+ * Loads the block-format table of texture variants (texture-variant-formats.ts): only for a pack whose TOC has
+ * variants, so an application whose packs have none downloads none of it.
+ */
+async function loadVariantFormats(): Promise<VariantFormats> {
+  return loadedFormats ??= await import('./texture-variant-formats.ts');
+}
+
+/** Checks and parses a stored TOC, validated with the block-format table when it has texture variants. */
+async function readToc(header: PackHeader, stored: Uint8Array): Promise<PackToc> {
   if (crc32(stored) !== header.tocCrc32) throw new PackError('pack: TOC checksum mismatch (the TOC is corrupt)');
-  return parsePackToc(stored, tocEndOf(header));
+  const value = packTocJson(stored);
+  return validatePackToc(value, tocEndOf(header), tocHasVariants(value) ? await loadVariantFormats() : undefined);
 }
 
 async function decodeSection(s: TocSection, stored: Uint8Array, verify: boolean): Promise<Uint8Array> {
@@ -172,7 +186,7 @@ export async function openPack(buffer: ArrayBuffer | Uint8Array, options: OpenPa
   if (bytes.length < tocEndOf(header)) {
     throw new PackError(`pack: file is ${bytes.length} bytes but its TOC ends at ${tocEndOf(header)} (truncated)`);
   }
-  const toc = readToc(header, bytes.subarray(header.tocOffset, tocEndOf(header)));
+  const toc = await readToc(header, bytes.subarray(header.tocOffset, tocEndOf(header)));
   const expected = packFileLength(header, toc);
   if (bytes.length !== expected) {
     throw new PackError(`pack: file is ${bytes.length} bytes, its TOC describes ${expected} bytes (${bytes.length < expected ? 'truncated' : 'trailing data'})`);
@@ -271,7 +285,7 @@ export async function openPackStream(stream: ReadableStream<Uint8Array>, options
           at += take;
           if (pos + take === t.length) {
             const h = header as PackHeader;
-            toc = readToc(h, t);
+            toc = await readToc(h, t);
             total = packFileLength(h, toc);
             const list = toc.sections;
             sections = list.map(() => deferred<Uint8Array>());
@@ -532,13 +546,20 @@ export type TextureUse = BlockUse;
  * the image is loaded (or, in a pack stored without one, the texture cannot be). Families are tried in the order
  * bc, astc, etc2, and in a family the variant whose format serves the use (one at most: validatePackToc): BC7 sRGB,
  * ASTC sRGB or ETC2 sRGB for sRGB colour; BC7, ASTC or ETC2 linear for data; BC5, ASTC linear or EAC RG11 for a normal
- * map.
+ * map. A texture with variants is judged by the block-format table, which opening a pack with variants loads;
+ * `formats` gives it for a texture of no opened pack.
  */
-export function chooseTextureVariant(texture: TocTexture, use: TextureUse, compression: TextureCompression): TocTextureVariant | null {
-  for (const family of BLOCK_FAMILIES) {
+export function chooseTextureVariant(
+  texture: TocTexture, use: TextureUse, compression: TextureCompression, formats: VariantFormats | null = loadedFormats,
+): TocTextureVariant | null {
+  if (texture.variants === undefined || texture.variants.length === 0) return null;
+  if (formats === null) {
+    throw new PackError(`pack: texture '${texture.name}' has variants, and their formats load with the first pack opened that has some; open its pack first`);
+  }
+  for (const family of formats.BLOCK_FAMILIES) {
     if (compression[family] !== true) continue;
-    const v = texture.variants?.find((variant) => {
-      const f = BLOCK_FORMAT_INFO[variant.format];
+    const v = texture.variants.find((variant) => {
+      const f = formats.BLOCK_FORMAT_INFO[variant.format];
       return f.family === family && f.uses.includes(use);
     });
     if (v !== undefined) return v;
@@ -554,7 +575,7 @@ function variantFormats(texture: TocTexture): string {
 /** The families a device must sample for `texture`'s variants, quoted, for the same message. */
 function variantFamilies(texture: TocTexture): string {
   const families = new Set<string>();
-  for (const v of texture.variants ?? []) families.add(`'${BLOCK_FORMAT_INFO[v.format].family}'`);
+  for (const v of texture.variants ?? []) families.add(`'${loadedFormats!.BLOCK_FORMAT_INFO[v.format].family}'`);
   return [...families].join(' or ');
 }
 
