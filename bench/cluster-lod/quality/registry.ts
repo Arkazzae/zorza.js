@@ -21,6 +21,9 @@
 // Adding a simplifier is one line in `simplifiers`, for example:
 //
 //   { name: 'quadric', load: async () => (await import('../simplify-quadric.ts')).simplifyQuadric },
+//
+// compare.ts judges every entry against the one marked 'gate' and prints the verdicts. Only the entries
+// marked 'tested' gate: a cell of theirs that fails a clause makes the script exit non-zero.
 
 import { BASELINE_OPTIONS, loadMeshopt, meshoptSimplifier, POSITIONS_ONLY_OPTIONS } from './baseline.ts';
 import { oldSimplifier } from './old.ts';
@@ -41,13 +44,17 @@ export interface SimplifierEntry {
   readonly name: string;
   /** Resolves to the simplifier once anything it needs (a module, WebAssembly) is loaded. */
   readonly load: () => Promise<Simplifier>;
-  /** 'gate' marks the C2 denominator; 'reference' entries are printed beside it and gated by nothing. */
-  readonly role?: 'gate' | 'reference';
+  /**
+   * 'gate' marks the baseline every other entry is judged against. 'tested' marks a simplifier under test,
+   * whose failing cells fail the run. 'reference' entries are also divisors in the printed "vs" columns. An
+   * entry with no role is judged and printed, and gates nothing.
+   */
+  readonly role?: 'gate' | 'tested' | 'reference';
 }
 
 export const simplifiers: readonly SimplifierEntry[] = [
   { name: 'old', load: async () => oldSimplifier },
-  { name: 'quadric', load: async () => (await import('../dag/simplify.ts')).simplifyMesh },
+  { name: 'quadric', role: 'tested', load: async () => (await import('../dag/simplify.ts')).simplifyMesh },
   { name: 'meshopt',role: 'gate', load: async () => meshoptSimplifier((await loadMeshopt()).api, BASELINE_OPTIONS) },
   { name: 'meshopt-pos', role: 'reference', load: async () => meshoptSimplifier((await loadMeshopt()).api, POSITIONS_ONLY_OPTIONS) },
 ];
