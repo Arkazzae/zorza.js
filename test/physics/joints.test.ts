@@ -110,6 +110,35 @@ test('fixed joint holds a cantilever under load', () => {
   void weight;
 });
 
+test('a fixed joint holds a thin rod lying along a diagonal, up to length over width 1e4', () => {
+  // A rod's inverse inertia has eigenvalues near (1, e, e) with e = 2·(w/L)²:
+  // positive definite, but from L/w 1200 (along (1, 1, 1)) the determinant test
+  // of 38795c5f called its angular block singular, dropped a real direction and
+  // the rod flew off (anchor gap 1e162 m). The solve before that commit holds it
+  // at 1.4e-5 rad and 4.2e-6 m along (1, 1, 1), 1.0e-5 rad and 3.1e-6 m along (1, 2, 3).
+  for (const dir of [[1, 1, 1], [1, 2, 3]]) {
+    const l = Math.hypot(dir[0], dir[1], dir[2]), n = dir.map(v => v / l);
+    // Shortest rotation from +z (the rod's length) to n.
+    const q = [-n[1], n[0], 0, 1 + n[2]], ql = Math.hypot(...q);
+    for (const aspect of [100, 1200, 1400, 3000, 1e4]) {
+      const w = new World({ enableSleep: false });
+      const post = w.createBody({ type: 'static', shape: S.sphereShape(0.05), position: [0, 3, 0] });
+      const rod = w.createBody({ shape: S.boxShape(1 / aspect, 1 / aspect, 1), position: [n[0] / 2, 3 + n[1] / 2, n[2] / 2], rotation: q.map(v => v / ql) });
+      const j = w.createJoint({ type: 'fixed', bodyA: post, bodyB: rod, anchor: [0, 3, 0] });
+      const q0 = [0, 0, 0, 1], qq = [0, 0, 0, 1];
+      w.getRotation(rod, q0);
+      let turn = 0, gap = 0;
+      run(w, 240, () => {
+        w.getRotation(rod, qq);
+        turn = Math.max(turn, 2 * Math.acos(Math.min(1, Math.abs(q0[0] * qq[0] + q0[1] * qq[1] + q0[2] * qq[2] + q0[3] * qq[3]))));
+        gap = Math.max(gap, anchorError(w, j));
+      });
+      assert.ok(turn < 1e-4, `along ${dir}, L/w ${aspect}: relative rotation ${turn} rad`);
+      assert.ok(gap < 1e-4, `along ${dir}, L/w ${aspect}: anchor gap ${gap} m`);
+    }
+  }
+});
+
 test('distance joint keeps its length; spring oscillates at its frequency', () => {
   const w = new World({ enableSleep: false });
   const anchor = w.staticBody();

@@ -112,7 +112,10 @@ export function rotateSym(out: Float64Array, oo: number, m: ArrayLike<number>, m
  * singular: its determinant against the product of its diagonal (a scale-free
  * ratio, 1 for a diagonal block and 0 for a singular one), or a pivot against
  * the block's trace. Joint blocks in real scenes measure above 1e-2; rounding
- * leaves a singular block near 1e-16.
+ * leaves a singular block near 1e-16. Only blocks of bodies with a locked axis
+ * are tested against it, and only where geometry decides their rank (a body
+ * that cannot translate, held at an arm): a block without locks is positive
+ * definite, and a thin body legitimately gives one far below this.
  */
 export const SINGULAR = 1e-10;
 
@@ -139,69 +142,137 @@ export function invertSym(out: Float64Array, oo: number, s: ArrayLike<number>, s
 }
 
 /**
- * Solves the symmetric positive semi-definite 3×3 system S·x = b in place:
- * b is read from out[oo..oo+3) and x written over it (the right-hand side
- * goes through the array because V8 boxes doubles passed to a call it does
- * not inline). The joint blocks that use it are singular more often than "both
- * bodies static": locks zero a body's rows of inverse mass and inertia, so a
- * planar body gives a block with an exactly zero row, and a body that cannot
- * translate, held at an anchor off its centre, gives one of rank 2 with no zero
- * row. A singular block gets the minimum-norm least-squares solution: rows the
- * bodies can satisfy are satisfied, directions they cannot move in get zero.
+ * Solves the symmetric 3×3 system S·x = b in place by Cramer's rule: b is
+ * read from out[oo..oo+3) and x written over it (the right-hand side goes
+ * through the array because V8 boxes doubles passed to a call it does not
+ * inline). For the joint blocks of bodies with no locked axis, which are
+ * positive definite by construction however thin or heavy the bodies are:
+ * the arithmetic is the one joints always used, so their states stay
+ * bit-identical, and an ill-conditioned block gets the answer Cramer's rule
+ * gives rather than being judged singular. Only a determinant whose
+ * reciprocal is zero, infinite or NaN (exactly singular, or out of the
+ * floating-point range), where the plain rule returned zeros, Infinity or
+ * NaN, goes on to solveSymSingular, which solves it at unit scale. Blocks of
+ * locked bodies go to solveSymLocked.
  */
 export function solveSym(out: Float64Array, oo: number, s: ArrayLike<number>, so: number): void {
   const bx = out[oo], by = out[oo + 1], bz = out[oo + 2];
   const a = s[so], d = s[so + 1], f = s[so + 2], b = s[so + 3], c = s[so + 4], e = s[so + 5];
   const A = d * f - e * e, B = c * e - b * f, C = b * e - c * d;
-  let det = a * A + b * B + c * C;
-  // Regular: the determinant is not negligible against the diagonal (false
-  // for NaN and for the tiny or negative determinant rounding leaves on a
-  // singular block) and its reciprocal is finite (a subnormal one is not).
-  if (det > SINGULAR * (a * d * f)) {
-    det = 1 / det;
-    if (det < Infinity) {
-      const E = a * f - c * c, F = b * c - a * e, G = a * d - b * b;
-      out[oo] = (A * bx + B * by + C * bz) * det;
-      out[oo + 1] = (B * bx + E * by + F * bz) * det;
-      out[oo + 2] = (C * bx + F * by + G * bz) * det;
-      return;
-    }
+  const det = 1 / (a * A + b * B + c * C);
+  // False for ±0 (an overflowed determinant), ±Infinity (a zero or subnormal one) and NaN.
+  if (det !== 0 && det - det === 0) {
+    const E = a * f - c * c, F = b * c - a * e, G = a * d - b * b;
+    out[oo] = (A * bx + B * by + C * bz) * det;
+    out[oo + 1] = (B * bx + E * by + F * bz) * det;
+    out[oo + 2] = (C * bx + F * by + G * bz) * det;
+    return;
   }
   solveSymSingular(out, oo, s, so);
 }
 
 /**
- * solveSym for a block that is singular or whose determinant left the
- * floating-point range. Works on S scaled to unit trace, so that the rank
- * tests are relative to the block's own size: a heavy pair has a legitimately
- * tiny block.
+ * Solves S·x = b in place (as solveSym) for the block of a joint one of whose
+ * bodies locks an axis. A lock zeroes a body's rows of inverse mass and
+ * inertia, so where both bodies lock an axis (or one is static and the other
+ * locks it) the block has an exactly zero row and column, with an exactly zero
+ * diagonal: x is zero there and the rest is solved as the smaller system it
+ * is. `definite` 1 says that system is positive definite by construction (an
+ * angular block: an axis neither body locks is one at least one of them turns
+ * about), and it is solved directly. `definite` 0 (a point block) says it may
+ * still be singular: a body that cannot translate, held at an anchor off its
+ * centre, gives a block of rank 2 with no zero row, null along its arm. That
+ * block gets the minimum-norm least-squares solution: rows the bodies can
+ * satisfy are satisfied, directions they cannot move in get zero.
+ */
+export function solveSymLocked(out: Float64Array, oo: number, s: ArrayLike<number>, so: number, definite: number): void {
+  const zx = s[so] === 0, zy = s[so + 1] === 0, zz = s[so + 2] === 0;
+  if (!zx && !zy && !zz) {
+    if (definite) { solveSym(out, oo, s, so); return; }
+    const bx = out[oo], by = out[oo + 1], bz = out[oo + 2];
+    const a = s[so], d = s[so + 1], f = s[so + 2], b = s[so + 3], c = s[so + 4], e = s[so + 5];
+    const A = d * f - e * e, B = c * e - b * f, C = b * e - c * d;
+    let det = a * A + b * B + c * C;
+    // Regular: the determinant is not negligible against the diagonal (false
+    // for NaN and for the tiny or negative determinant rounding leaves on a
+    // singular block) and its reciprocal is finite (a subnormal one is not).
+    if (det > SINGULAR * (a * d * f)) {
+      det = 1 / det;
+      if (det < Infinity) {
+        const E = a * f - c * c, F = b * c - a * e, G = a * d - b * b;
+        out[oo] = (A * bx + B * by + C * bz) * det;
+        out[oo + 1] = (B * bx + E * by + F * bz) * det;
+        out[oo + 2] = (C * bx + F * by + G * bz) * det;
+        return;
+      }
+    }
+    solveSymSingular(out, oo, s, so);
+    return;
+  }
+  if ((zx ? 1 : 0) + (zy ? 1 : 0) + (zz ? 1 : 0) > 1) {
+    // At most one axis left: a 1×1 block.
+    const at = !zx ? 0 : !zy ? 1 : 2, k = s[so + at], v = out[oo + at] / k;
+    out[oo] = 0; out[oo + 1] = 0; out[oo + 2] = 0;
+    if (k > 0 && v - v === 0) out[oo + at] = v;
+    return;
+  }
+  // One zero row leaves the 2×2 block [p q; q r] on the other two axes (i, j).
+  let i = 0, j = 1, p = s[so], q = s[so + 3], r = s[so + 1];
+  if (zx) { i = 1; j = 2; p = s[so + 1]; q = s[so + 5]; r = s[so + 2]; }
+  else if (zy) { i = 0; j = 2; p = s[so]; q = s[so + 4]; r = s[so + 2]; }
+  const bi = out[oo + i], bj = out[oo + j];
+  out[oo] = 0; out[oo + 1] = 0; out[oo + 2] = 0;
+  // Scaled to unit trace, so that the rank test is relative to the block's size.
+  const t = p + r;
+  if (!(t > 0 && t < Infinity)) return;
+  const u = 1 / t;
+  const P = p * u, Q = q * u, R = r * u;
+  const det = P * R - Q * Q;
+  let xi = 0, xj = 0;
+  if (definite ? det > 0 : det > SINGULAR * (P * R)) {
+    const m = u / det;
+    xi = (R * bi - Q * bj) * m; xj = (P * bj - Q * bi) * m;
+  } else {
+    // Rank 1: the block over its trace is u·uᵀ with |u| = 1, its own pseudo-inverse.
+    xi = (P * bi + Q * bj) * u; xj = (Q * bi + R * bj) * u;
+  }
+  if (xi - xi === 0 && xj - xj === 0) { out[oo + i] = xi; out[oo + j] = xj; }
+}
+
+/**
+ * The solve of a block that is singular or whose determinant left the
+ * floating-point range: a point block of locked bodies with no zero row that
+ * the determinant test judged singular, or a block of bodies without locks
+ * whose determinant has no usable reciprocal. Works on S scaled to unit trace,
+ * so that the rank tests are relative to the block's own size: a heavy pair
+ * has a legitimately tiny block. Regular after scaling, it is solved; else it
+ * gets the minimum-norm least-squares solution. The result is finite.
  */
 function solveSymSingular(out: Float64Array, oo: number, s: ArrayLike<number>, so: number): void {
   const bx = out[oo], by = out[oo + 1], bz = out[oo + 2];
+  out[oo] = 0; out[oo + 1] = 0; out[oo + 2] = 0;
   const tr = s[so] + s[so + 1] + s[so + 2];
   const k = 1 / tr;
   // A zero block (no row can move either body) or one beyond range gets no impulse.
-  if (!(tr > 0 && k > 0 && k < Infinity)) { out[oo] = 0; out[oo + 1] = 0; out[oo + 2] = 0; return; }
+  if (!(tr > 0 && k > 0 && k < Infinity)) return;
   const a = s[so] * k, d = s[so + 1] * k, f = s[so + 2] * k, b = s[so + 3] * k, c = s[so + 4] * k, e = s[so + 5] * k;
   const A = d * f - e * e, B = c * e - b * f, C = b * e - c * d;
   const E = a * f - c * c, F = b * c - a * e, G = a * d - b * b;
   const det = a * A + b * B + c * C;
+  let x = 0, y = 0, z = 0;
   if (det > SINGULAR * (a * d * f)) {
     // Regular after all: only the scale was out of range.
     const q = k / det;
-    out[oo] = (A * bx + B * by + C * bz) * q;
-    out[oo + 1] = (B * bx + E * by + F * bz) * q;
-    out[oo + 2] = (C * bx + F * by + G * bz) * q;
-    return;
-  }
-  // The principal 2×2 minors A, E, G sum to λ1λ2 + λ1λ3 + λ2λ3, here about λ1λ2.
-  if (A + E + G > SINGULAR) {
-    // Rank 2. The adjugate is (A + E + G)·n·nᵀ for the unit null vector n;
-    // its column with the largest diagonal gives n. Remove n from the
+    x = (A * bx + B * by + C * bz) * q;
+    y = (B * bx + E * by + F * bz) * q;
+    z = (C * bx + F * by + G * bz) * q;
+  } else if (A + E + G > SINGULAR) {
+    // The principal 2×2 minors A, E, G sum to λ1λ2 + λ1λ3 + λ2λ3, here about
+    // λ1λ2: rank 2. The adjugate is (A + E + G)·n·nᵀ for the unit null vector
+    // n; its column with the largest diagonal gives n. Remove n from the
     // right-hand side, solve the 2×2 principal block with the largest
     // determinant (the third row then holds too), and remove n from the
-    // result: that is the pseudo-inverse. With an exactly zero row, n is that
-    // axis exactly and both removals change nothing.
+    // result: that is the pseudo-inverse.
     const pick = A >= E && A >= G ? 0 : E >= G ? 1 : 2;
     let n0 = C, n1 = F, n2 = G;
     if (pick === 0) { n0 = A; n1 = B; n2 = C; } else if (pick === 1) { n0 = B; n1 = E; n2 = F; }
@@ -214,15 +285,17 @@ function solveSymSingular(out: Float64Array, oo: number, s: ArrayLike<number>, s
     else if (pick === 1) { x0 = (f * rx - c * rz) / E; x2 = (a * rz - c * rx) / E; }
     else { x0 = (d * rx - b * ry) / G; x1 = (a * ry - b * rx) / G; }
     nb = n0 * x0 + n1 * x1 + n2 * x2;
-    out[oo] = (x0 - n0 * nb) * k;
-    out[oo + 1] = (x1 - n1 * nb) * k;
-    out[oo + 2] = (x2 - n2 * nb) * k;
-    return;
+    x = (x0 - n0 * nb) * k;
+    y = (x1 - n1 * nb) * k;
+    z = (x2 - n2 * nb) * k;
+  } else {
+    // Rank 1: S scaled to unit trace is u·uᵀ with |u| = 1, its own pseudo-inverse.
+    x = (a * bx + b * by + c * bz) * k;
+    y = (b * bx + d * by + e * bz) * k;
+    z = (c * bx + e * by + f * bz) * k;
   }
-  // Rank 1: S scaled to unit trace is u·uᵀ with |u| = 1, its own pseudo-inverse.
-  out[oo] = (a * bx + b * by + c * bz) * k;
-  out[oo + 1] = (b * bx + d * by + e * bz) * k;
-  out[oo + 2] = (c * bx + e * by + f * bz) * k;
+  // An answer beyond the floating-point range (a block near 1e-300) is dropped, not returned as Infinity.
+  if (x - x === 0 && y - y === 0 && z - z === 0) { out[oo] = x; out[oo + 1] = y; out[oo + 2] = z; }
 }
 
 /**

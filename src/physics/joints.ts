@@ -15,7 +15,7 @@
 
 import { fail } from '../core/assert.ts';
 import { nextGeneration, type HandleSplit } from '../core/handle.ts';
-import { SINGULAR, atan2, quatMul, quatMulConjA, quatNormalize, quatRotate, quatRotateInv, solveSym } from './math.ts';
+import { SINGULAR, atan2, quatMul, quatMulConjA, quatNormalize, quatRotate, quatRotateInv, solveSym, solveSymLocked } from './math.ts';
 import type { StateRegistry } from './state.ts';
 import { BF_AWAKE, BODY_DYNAMIC } from './store.ts';
 import type { World } from './world.ts';
@@ -358,12 +358,14 @@ export class JointStore {
       const o = NIMP * j, po = NPARAM * j, t = this.type[j], f = this.flags[j];
       const a = this.bodyA[j], b = this.bodyB[j];
       const invH = SC[1], hh = SC[0];
+      // Bodies without locks have positive definite blocks: the plain solves.
+      const locked = lockBits(a) | lockBits(b);
       // Rotation lock (fixed, slider) or hinge axis alignment.
       if (t === JOINT_FIXED || t === JOINT_SLIDER) {
         relAngVel(a, b);
         angularMass(a, b);
         sol[0] = -rw[0]; sol[1] = -rw[1]; sol[2] = -rw[2];
-        solveSym(sol, 0, K, 0);
+        if (locked) solveSymLocked(sol, 0, K, 0, 1); else solveSym(sol, 0, K, 0);
         I[o + I_A] += sol[0]; I[o + I_A + 1] += sol[1]; I[o + I_A + 2] += sol[2];
         IMP[0] = sol[0]; IMP[1] = sol[1]; IMP[2] = sol[2];
         applyAngular(a, b);
@@ -375,37 +377,48 @@ export class JointStore {
         const v1 = p1x * rw[0] + p1y * rw[1] + p1z * rw[2], v2 = p2x * rw[0] + p2y * rw[1] + p2z * rw[2];
         const k11 = symQ(p1x, p1y, p1z, p1x, p1y, p1z), k12 = symQ(p1x, p1y, p1z, p2x, p2y, p2z), k22 = symQ(p2x, p2y, p2z, p2x, p2y, p2z);
         const det = k11 * k22 - k12 * k12;
-        // Singularity is judged against the whole angular block, not against
-        // k11 and k22: with locked rotations a row that rounding tilts off a
-        // locked axis (frame axes carry 1/√2 terms) keeps a pivot near 1e-32
-        // of the block, and solving it would stop the hinge's own rotation.
-        const kt = K[0] + K[1] + K[2];
-        let l1 = 0, l2 = 0;
-        if (det > SINGULAR * kt * kt) {
-          l1 = -(k22 * v1 - k12 * v2) / det; l2 = -(k11 * v2 - k12 * v1) / det;
+        if (!locked) {
+          // Positive definite: a thin body legitimately gives a tiny determinant.
+          if (det > 0) {
+            const l1 = -(k22 * v1 - k12 * v2) / det, l2 = -(k11 * v2 - k12 * v1) / det;
+            const lx = p1x * l1 + p2x * l2, ly = p1y * l1 + p2y * l2, lz = p1z * l1 + p2z * l2;
+            I[o + I_A] += lx; I[o + I_A + 1] += ly; I[o + I_A + 2] += lz;
+            IMP[0] = lx; IMP[1] = ly; IMP[2] = lz;
+            applyAngular(a, b);
+          }
         } else {
-          const lim = SINGULAR * kt;
-          if (k11 > lim && k22 > lim) {
-            if (det > SINGULAR * (k11 * k22)) { l1 = -(k22 * v1 - k12 * v2) / det; l2 = -(k11 * v2 - k12 * v1) / det; }
-            else {
-              // Rank 1: the block over its trace squared is its pseudo-inverse.
-              const t2 = (k11 + k22) * (k11 + k22);
-              l1 = -(k11 * v1 + k12 * v2) / t2; l2 = -(k12 * v1 + k22 * v2) / t2;
-            }
-          } else if (k11 > lim) l1 = -v1 / k11;
-          else if (k22 > lim) l2 = -v2 / k22;
+          // Singularity is judged against the whole angular block, not against
+          // k11 and k22: with locked rotations a row that rounding tilts off a
+          // locked axis (frame axes carry 1/√2 terms) keeps a pivot near 1e-32
+          // of the block, and solving it would stop the hinge's own rotation.
+          const kt = K[0] + K[1] + K[2];
+          let l1 = 0, l2 = 0;
+          if (det > SINGULAR * kt * kt) {
+            l1 = -(k22 * v1 - k12 * v2) / det; l2 = -(k11 * v2 - k12 * v1) / det;
+          } else {
+            const lim = SINGULAR * kt;
+            if (k11 > lim && k22 > lim) {
+              if (det > SINGULAR * (k11 * k22)) { l1 = -(k22 * v1 - k12 * v2) / det; l2 = -(k11 * v2 - k12 * v1) / det; }
+              else {
+                // Rank 1: the block over its trace squared is its pseudo-inverse.
+                const t2 = (k11 + k22) * (k11 + k22);
+                l1 = -(k11 * v1 + k12 * v2) / t2; l2 = -(k12 * v1 + k22 * v2) / t2;
+              }
+            } else if (k11 > lim) l1 = -v1 / k11;
+            else if (k22 > lim) l2 = -v2 / k22;
+          }
+          const lx = p1x * l1 + p2x * l2, ly = p1y * l1 + p2y * l2, lz = p1z * l1 + p2z * l2;
+          I[o + I_A] += lx; I[o + I_A + 1] += ly; I[o + I_A + 2] += lz;
+          IMP[0] = lx; IMP[1] = ly; IMP[2] = lz;
+          applyAngular(a, b);
         }
-        const lx = p1x * l1 + p2x * l2, ly = p1y * l1 + p2y * l2, lz = p1z * l1 + p2z * l2;
-        I[o + I_A] += lx; I[o + I_A + 1] += ly; I[o + I_A + 2] += lz;
-        IMP[0] = lx; IMP[1] = ly; IMP[2] = lz;
-        applyAngular(a, b);
       }
       // Point constraint.
       if (t === JOINT_FIXED || t === JOINT_BALL || t === JOINT_HINGE || t === JOINT_CONE) {
         anchorVel(a, b, rA);
         pointMass(a, b);
         sol[0] = -cv[0]; sol[1] = -cv[1]; sol[2] = -cv[2];
-        solveSym(sol, 0, K, 0);
+        if (locked) solveSymLocked(sol, 0, K, 0, 0); else solveSym(sol, 0, K, 0);
         I[o + I_P] += sol[0]; I[o + I_P + 1] += sol[1]; I[o + I_P + 2] += sol[2];
         IMP[0] = sol[0]; IMP[1] = sol[1]; IMP[2] = sol[2];
         applyLinear(a, b, rA);
@@ -594,12 +607,13 @@ export class JointStore {
         const t = this.type[j], po = NPARAM * j, f = this.flags[j];
         const a = this.bodyA[j], b = this.bodyB[j];
         const be = SC[2];
+        const locked = lockBits(a) | lockBits(b);
         this.frames(w, j);
         if (t === JOINT_FIXED || t === JOINT_SLIDER) {
           relRotationError();
           angularMass(a, b);
           sol[0] = -be * er[0]; sol[1] = -be * er[1]; sol[2] = -be * er[2];
-          solveSym(sol, 0, K, 0);
+          if (locked) solveSymLocked(sol, 0, K, 0, 1); else solveSym(sol, 0, K, 0);
           IMP[0] = sol[0]; IMP[1] = sol[1]; IMP[2] = sol[2];
           moveAngular(a, b);
           this.frames(w, j);
@@ -608,7 +622,7 @@ export class JointStore {
           const ex = ax[1] * bx[2] - ax[2] * bx[1], ey = ax[2] * bx[0] - ax[0] * bx[2], ez = ax[0] * bx[1] - ax[1] * bx[0];
           angularMass(a, b);
           sol[0] = -be * ex; sol[1] = -be * ey; sol[2] = -be * ez;
-          solveSym(sol, 0, K, 0);
+          if (locked) solveSymLocked(sol, 0, K, 0, 1); else solveSym(sol, 0, K, 0);
           IMP[0] = sol[0]; IMP[1] = sol[1]; IMP[2] = sol[2];
           moveAngular(a, b);
           this.frames(w, j);
@@ -633,7 +647,7 @@ export class JointStore {
           const cz = pos[3 * b + 2] + rB[2] - pos[3 * a + 2] - rA[2];
           pointMass(a, b);
           sol[0] = -be * cx; sol[1] = -be * cy; sol[2] = -be * cz;
-          solveSym(sol, 0, K, 0);
+          if (locked) solveSymLocked(sol, 0, K, 0, 0); else solveSym(sol, 0, K, 0);
           IMP[0] = sol[0]; IMP[1] = sol[1]; IMP[2] = sol[2];
           moveLinear(a, b, rA);
         } else if (t === JOINT_SLIDER) {
@@ -767,9 +781,21 @@ export class JointStore {
 
 let vel: Float64Array = new Float64Array(0), pos: Float64Array = new Float64Array(0), mv: Float64Array = new Float64Array(0), iw: Float64Array = new Float64Array(0), rot: Float64Array = new Float64Array(0);
 let delta: Float64Array = new Float64Array(0);
+let locks: Uint8Array = new Uint8Array(0), bflags: Uint8Array = new Uint8Array(0), btype: Uint8Array = new Uint8Array(0);
 function bind(w: World): void {
   const B = w.bodies;
   vel = B.vel; pos = B.pos; mv = B.invMassVec; iw = B.invInertiaWorld; rot = B.rot; delta = B.delta;
+  locks = B.locks; bflags = B.flags; btype = B.type;
+}
+
+/**
+ * Lock bits of a body that takes part in the solve (awake and dynamic); 0 for
+ * any other, whose rows are all zero and which a partner without locks makes
+ * positive definite. Either body's bits send the joint's blocks to the solves
+ * that allow for zero rows.
+ */
+function lockBits(b: number): number {
+  return (bflags[b] & BF_AWAKE) !== 0 && btype[b] === BODY_DYNAMIC ? locks[b] : 0;
 }
 
 /** Impulse (or projection step) vector. */
