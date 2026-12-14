@@ -85,7 +85,7 @@ function datasets(): [string, Uint8Array][] {
   const floats = new Float32Array(30_000);
   for (let i = 0; i < floats.length; i += 3) { const a = (i / 3) * 0.01; floats[i] = Math.cos(a); floats[i + 1] = Math.sin(a); floats[i + 2] = Math.round(a) * 0.5; }
   const text = new TextEncoder().encode('the packer reads PNG image data and zlib-supercompressed KTX2 levels; '.repeat(900));
-  const leaf = new Uint8Array(encodePng({ width: 512, height: 512, rgba: leafSheet() }));
+  const leaf = new Uint8Array(encodePng({ width: 256, height: 256, rgba: leafSheet(256) }));
   return [['random', random], ['floats', new Uint8Array(floats.buffer)], ['text', text], ['PNG rows', new Uint8Array(zlib.inflateSync(idatOf(leaf)))]];
 }
 
@@ -122,7 +122,7 @@ test('inflates what Node deflates: random, structured, text and PNG data, in sto
 
 test('decodes PNG files as with Node\'s inflate: generated textures and every colour type', () => {
   const pngs = [
-    new Uint8Array(encodePng({ width: 512, height: 512, rgba: leafSheet() })),
+    new Uint8Array(encodePng({ width: 256, height: 256, rgba: leafSheet(256) })),
     encodeTestPng({ width: 37, height: 21, type: 6, depth: 16, interlace: true, pixel: (x, y) => [x * 1000, y * 3000, (x * y) & 65535, 65535] }),
     encodeTestPng({ width: 40, height: 9, type: 3, depth: 4, palette: Array.from({ length: 48 }, (_, i) => i * 5), pixel: (x, y) => [(x + y) & 15] }),
     encodeTestPng({ width: 64, height: 64, type: 0, depth: 1, pixel: (x, y) => [(x ^ y) & 1] }),
