@@ -73,7 +73,8 @@ test('unsupported features fail with the file and feature named; sparse accessor
     return g.glb();
   };
   assert.throws(() => parseGlb(withExt(['KHR_draco_mesh_compression']), 'd.glb'), /d\.glb: requires KHR_draco_mesh_compression \(Draco mesh compression\)/);
-  assert.throws(() => parseGlb(withExt(['EXT_meshopt_compression']), 'm.glb'), /meshopt/);
+  // meshopt compression is decoded (test/pack/meshopt-glb.test.ts).
+  assert.deepEqual(parseGlb(withExt(['EXT_meshopt_compression', 'KHR_meshopt_compression']), 'm.glb').warnings, []);
   assert.throws(() => parseGlb(withExt(['KHR_texture_basisu']), 'b.glb'), /KTX2/);
   assert.throws(() => parseGlb(withExt(['VENDOR_thing']), 'v.glb'), /requires extension VENDOR_thing/);
   const ok = parseGlb(withExt(['EXT_texture_webp', 'KHR_texture_transform', 'KHR_mesh_quantization', 'EXT_mesh_gpu_instancing']), 'ok.glb');

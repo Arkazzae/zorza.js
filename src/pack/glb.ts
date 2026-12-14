@@ -5,6 +5,7 @@
 import { PackError } from '../asset/pack-format.ts';
 import { mat4FromArray, mat4FromTRS, mat4Mul, quatNormalized } from './math.ts';
 import type { Mat4 } from './math.ts';
+import { MESHOPT_EXTENSIONS, decodeMeshopt } from './meshopt.ts';
 
 /** Loosely typed glTF JSON; fields are validated where they are read. */
 export type GltfJson = Record<string, any>;
@@ -12,8 +13,10 @@ export type GltfJson = Record<string, any>;
 export interface Glb {
   file: string;
   json: GltfJson;
-  /** Resolved buffers (only the GLB BIN chunk is allowed). */
+  /** Resolved buffers: buffer 0 is the GLB BIN chunk; a meshopt fallback buffer is empty here. */
   buffers: Uint8Array[];
+  /** Indices of meshopt fallback buffers: placeholders without bytes, only the parents of compressed views. */
+  fallback?: ReadonlySet<number>;
   warnings: string[];
 }
 
@@ -46,12 +49,12 @@ export const SUPPORTED_EXTENSIONS: ReadonlySet<string> = new Set([
   'EXT_mesh_gpu_instancing',
   // Texture transform tracks become material channels of their clips (pointer.ts); other pointers are left out.
   'KHR_animation_pointer',
+  // Compressed buffer views are decoded when read (meshopt.ts, bufferViewBytes below).
+  ...MESHOPT_EXTENSIONS,
 ]);
 
 export const REJECTED_EXTENSIONS: Readonly<Record<string, string>> = {
   KHR_draco_mesh_compression: 'Draco mesh compression',
-  EXT_meshopt_compression: 'meshopt buffer compression',
-  KHR_meshopt_compression: 'meshopt buffer compression',
   KHR_texture_basisu: 'KTX2/Basis Universal textures',
 };
 
@@ -125,12 +128,21 @@ export function parseGlb(bytes: Uint8Array, file: string): Glb {
   }
 
   const buffers: Uint8Array[] = [];
+  const fallback = new Set<number>();
   const bufferDefs: any[] = j.buffers ?? [];
+  const meshoptRequired = MESHOPT_EXTENSIONS.some((name) => required.includes(name));
   for (let i = 0; i < bufferDefs.length; i++) {
     const b = bufferDefs[i];
     if (typeof b !== 'object' || b === null) fail(`buffers[${i}] is not an object`);
     if (b.uri !== undefined) {
       fail(`buffers[${i}] references '${String(b.uri).slice(0, 40)}': external and data URIs are not supported (embed buffers in the GLB)`);
+    }
+    // A meshopt fallback buffer: tagged `fallback: true`, or untagged where the extension is required. Never read.
+    if (i !== 0 && (meshoptRequired || MESHOPT_EXTENSIONS.some((name) => b.extensions?.[name]?.fallback === true))) {
+      if (!Number.isSafeInteger(b.byteLength) || b.byteLength < 0) fail(`buffers[${i}].byteLength ${b.byteLength} is not a length`);
+      fallback.add(i);
+      buffers.push(new Uint8Array(0));
+      continue;
     }
     if (i !== 0) fail(`buffers[${i}] has no URI; only buffer 0 may refer to the GLB BIN chunk`);
     if (!bin) throw new GlbError(`${file}: buffers[0] refers to the BIN chunk but the file has none`);
@@ -140,7 +152,7 @@ export function parseGlb(bytes: Uint8Array, file: string): Glb {
     }
     buffers.push(bin.subarray(0, byteLength));
   }
-  return { file, json: j, buffers, warnings };
+  return { file, json: j, buffers, ...(fallback.size > 0 ? { fallback } : {}), warnings };
 }
 
 // ---------------------------------------------------------------------------
@@ -162,17 +174,60 @@ export function bufferViewBytes(glb: Glb, index: unknown, what: string): Uint8Ar
   }
   const v = views[index as number];
   if (typeof v !== 'object' || v === null) glbFail(glb, `bufferViews[${index}] is not an object`);
-  if (v.extensions?.EXT_meshopt_compression || v.extensions?.KHR_meshopt_compression) {
-    glbFail(glb, `bufferViews[${index}] uses meshopt compression, which the packer does not support`);
-  }
   const buf = glb.buffers[v.buffer];
   if (!Number.isInteger(v.buffer) || !buf) glbFail(glb, `bufferViews[${index}] refers to missing buffer ${v.buffer}`);
+  const placeholder = glb.fallback?.has(v.buffer) === true;
+  const size: number = placeholder ? glb.json.buffers[v.buffer].byteLength : buf.length;
   const off = v.byteOffset ?? 0;
   const len = v.byteLength;
-  if (!Number.isInteger(off) || off < 0 || !Number.isInteger(len) || len < 0 || off + len > buf.length) {
-    glbFail(glb, `bufferViews[${index}] (offset ${off}, length ${len}) is outside buffer ${v.buffer} (${buf.length} bytes)`);
+  if (!Number.isInteger(off) || off < 0 || !Number.isInteger(len) || len < 0 || off + len > size) {
+    glbFail(glb, `bufferViews[${index}] (offset ${off}, length ${len}) is outside buffer ${v.buffer} (${size} bytes)`);
   }
+  const decoded = meshoptViewBytes(glb, index as number, v);
+  if (decoded) return decoded;
+  if (placeholder) glbFail(glb, `bufferViews[${index}] reads buffers[${v.buffer}], a meshopt fallback buffer without bytes, but is not compressed`);
   return buf.subarray(off, off + len);
+}
+
+/** Decoded meshopt views of each parsed file, so a view read by several accessors is decoded once. */
+const decodedViews = new WeakMap<Glb, Map<number, Uint8Array>>();
+
+/**
+ * The decoded bytes of a view compressed with EXT_ or KHR_meshopt_compression, null for any other view. The
+ * stream comes from the extension's own buffer range; meshopt.ts checks and decodes it.
+ */
+function meshoptViewBytes(glb: Glb, index: number, v: any): Uint8Array | null {
+  const names = MESHOPT_EXTENSIONS.filter((name) => v.extensions?.[name] !== undefined);
+  if (names.length === 0) return null;
+  const where = `bufferViews[${index}]`;
+  if (names.length > 1) glbFail(glb, `${where} uses both EXT_meshopt_compression and KHR_meshopt_compression`);
+  let cache = decodedViews.get(glb);
+  if (!cache) decodedViews.set(glb, (cache = new Map()));
+  const cached = cache.get(index);
+  if (cached) return cached;
+  const name = names[0];
+  const ext = v.extensions[name];
+  if (typeof ext !== 'object' || ext === null) glbFail(glb, `${where} ${name} is not an object`);
+  const source = glb.buffers[ext.buffer];
+  if (!Number.isInteger(ext.buffer) || !source) glbFail(glb, `${where} ${name} refers to missing buffer ${ext.buffer}`);
+  if (glb.fallback?.has(ext.buffer)) glbFail(glb, `${where} ${name} reads buffers[${ext.buffer}], a fallback buffer without bytes`);
+  const off = ext.byteOffset ?? 0;
+  const len = ext.byteLength;
+  if (!Number.isInteger(off) || off < 0 || !Number.isInteger(len) || len < 0 || off + len > source.length) {
+    glbFail(glb, `${where} ${name} (offset ${off}, length ${len}) is outside buffer ${ext.buffer} (${source.length} bytes)`);
+  }
+  const bytes = decodeMeshopt({
+    extension: name,
+    data: source.subarray(off, off + len),
+    count: ext.count,
+    byteStride: ext.byteStride,
+    mode: ext.mode,
+    filter: ext.filter,
+    viewByteLength: v.byteLength,
+    viewByteStride: v.byteStride,
+  }, (msg) => glbFail(glb, `${where} (${name}): ${msg}`));
+  cache.set(index, bytes);
+  return bytes;
 }
 
 interface AccessorInfo {
