@@ -1154,8 +1154,7 @@ function checkNodeControl(project: string, vite: string, version: string): Outco
   writeFileSync(join(root, 'index.html'), page('main.js'));
   writeFileSync(join(root, 'main.js'), NODE_CONTROL_PAGE);
   const r = run(process.execPath, [vite, 'build', root, '--outDir', outDir, '--emptyOutDir', '--logLevel', 'warn'], project, VITE_ENV);
-  if (r.status !== 0) return { name, ok: false, detail: `vite build failed:
-${r.stderr || r.stdout}` };
+  if (r.status !== 0) return { name, ok: false, detail: `vite build failed:\n${r.stderr || r.stdout}` };
   const scripts = existsSync(join(outDir, 'assets')) ? listFiles(join(outDir, 'assets')).filter(f => f.endsWith('.js')) : [];
   const found = [...externalizedModules(`${r.stdout ?? ''}${r.stderr ?? ''}`), ...scripts.flatMap(f => nodeSpecifiers(readFileSync(f, 'utf8')))];
   return found.includes('node:zlib')
