@@ -6,6 +6,7 @@ import { buildMesh, createTessellationController } from '../../src/asset/geometr
 import { createDynamicDiffuseGi } from '../../src/gi/index.ts';
 import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 import { bytes, plane } from '../flight-check/shared.ts';
+import { GpuObjects } from './gpu-objects.ts';
 
 const backend = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const width = 320, height = 180, portal = 1, main = 2;
@@ -31,7 +32,13 @@ function show(name: string, pixels: Uint8ClampedArray): void {
 async function run() {
   const canvas = document.createElement('canvas');
   canvas.width = width; canvas.height = height;
-  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, backend });
+  const census = new GpuObjects();
+  if (backend === 'webgl2') census.watchCanvas(canvas);
+  else census.watchWebGpu();
+  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, backend }).catch(error => {
+    census.restore();
+    throw error;
+  });
   harness.stats.backend = engine.backend;
   harness.stats.checks = checks;
   engine.post.toneMapper = 'none';
@@ -179,13 +186,27 @@ async function run() {
     show('Before cut', before);
     show('After cut', after);
     harness.stats.frames = metrics;
+    // Validation errors from submissions can arrive after the frame that caused them.
+    await new Promise(resolve => setTimeout(resolve, 100));
+    frame('validation drain');
     views.release();
+    const beforeScene = census.snapshot(), sceneBytes = bytes(engine);
     scene.destroy();
+    const afterScene = census.snapshot();
+    harness.stats.sceneObjects = { before: beforeScene, after: afterScene };
+    const released = Object.entries(beforeScene).reduce((n, [kind, count]) => n + count.live - afterScene[kind].live, 0);
+    check('scene destruction releases GPU objects', scene.destroyed && released > 0 && bytes(engine) < sceneBytes,
+      { released, sceneBytes, bytesAfter: bytes(engine) });
     check('requested backend and pipelines', engine.backend === backend && errors === 0 && late === 0, { errors, late, backend });
   } finally {
     terrain.destroy();
     engine.destroy();
-    check('renderer and terrain released', engine.destroyed && bytes(engine) === 0 && !terrain.current, { bytes: bytes(engine) });
+    const final = census.snapshot();
+    census.restore();
+    const live = Object.values(final).reduce((n, count) => n + count.live, 0);
+    harness.stats.engineObjects = final;
+    check('renderer and terrain released', engine.destroyed && bytes(engine) === 0 && live === 0 && !terrain.current,
+      { bytes: bytes(engine), live, programs: final.Program?.live ?? 0, framebuffers: final.Framebuffer?.live ?? 0 });
   }
   finishChecks();
   const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };
