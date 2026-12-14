@@ -1,12 +1,18 @@
 // A screen hook that reads depth (ScreenHookDesc.depth) as a pass of its own on WebGL 2: screen-depth-pass.ts's pass,
-// loaded by gl/screen-hooks.ts only for a scene that declares one. The hook's WGSL translated to GLSL (gl/wgsl-glsl.ts)
-// in a full-screen program at render size, drawn after the MSAA resolve and the depth copy, before the temporal
-// resolve, depth of field and bloom (gl/renderer.ts): the rendered rectangle of the scene colour is blitted into the
-// targets' screen copy, and the program reads that and the single-sample depth and writes the scene colour. GL rows: the
-// rectangle starts at the texture's first row, its bottom, so uv (top left) reads row height − 1 − y. An 8-bit target
-// holds c / (1 + max(c)) (forward.glsl.ts RANGE_COMPRESSED), decoded for the hook and encoded again after it.
+// loaded by gl/screen-hooks.ts only for a scene that declares one, so a page without one downloads none of this. The
+// hook's WGSL translated to GLSL (gl/wgsl-glsl.ts) in a full-screen program at render size, drawn after the MSAA
+// resolve and the depth copy, before the temporal resolve, depth of field and bloom (gl/renderer.ts): the rendered
+// rectangle of the scene colour is copied into a texture of the targets' size, and the program reads that and the
+// single-sample depth and writes the scene colour. GL rows: the rectangle starts at the texture's first row, its
+// bottom, so uv (top left) reads row height − 1 − y. An 8-bit target holds c / (1 + max(c)) (forward.glsl.ts
+// RANGE_COMPRESSED), decoded for the hook and encoded again after it.
+//
+// The copy belongs to the targets it is made for (the engine's, or a camera view's): made in their scope by the first
+// frame a depth hook draws with them, so it counts in their target bytes and goes with that scope, and made again the
+// first such frame after they are remade at another size.
 
 import { linkProgram } from '../../gpu/gl.ts';
+import { createGlTexture, release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import { hookGlslNames } from '../../gpu/hooks/wgsl-glsl.ts';
 import { FRAME_GLSL, GLSL_HEADER } from '../../../shaders/gl/common.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
@@ -15,6 +21,7 @@ import type { ScreenHookDef } from '../screen-hooks.ts';
 import { glslIdentifiers } from './hooks.ts';
 import { FRAME_BINDING } from './program-store.ts';
 import { glScreenDecls } from './screen-hooks.ts';
+import type { GlViewDestination, Targets } from './views-gl.ts';
 
 /** The pass's fragment stage. `rangeCompressed`: an 8-bit scene target; `transparent`: premultiplied colour. */
 export function composeGlScreenDepthPass(def: ScreenHookDef, rangeCompressed: boolean, transparent: boolean): string {
@@ -80,16 +87,21 @@ ${def.grade ? `  hdr = ${hook.name('grade')}(hc, hdr);\n` : ''}  fragColor = vec
 `;
 }
 
-/** A depth hook's program (one per hook for the engine's life) and its draw. */
+/** A depth hook's program (one per hook for the engine's life) and its draw (a scene's). */
 export interface GlScreenDepthPass {
   readonly program: WebGLProgram;
   /**
-   * The copy of the rendered `rw` × `rh` from `scene` (the framebuffer holding the scene colour) into `copyFbo`'s
-   * `copy`, then the hook's draw into `scene`, reading `copy` with `sampler` and `depth`; (x, y) the view's origin.
-   * The parameters' block is bound before (gl/screen-hooks.ts bindGlScreen). Leaves texture unit 0 active.
+   * The copy of the rendered `rw` × `rh` from `scene` (the framebuffer holding `targets`' scene colour), then the
+   * hook's draw into `scene`, reading the copy with `sampler` and `depth`, at `view`'s origin (null: the canvas's).
+   * `mem`: the scope `targets` are made in. Binds the parameters' block and returns the bytes it uploaded. Leaves
+   * texture unit 0 active.
    */
-  draw(scene: WebGLFramebuffer, copyFbo: WebGLFramebuffer, copy: WebGLTexture, depth: WebGLTexture, sampler: WebGLSampler, rw: number, rh: number, x: number, y: number): void;
+  draw(mem: GpuMemory, targets: Targets, scene: WebGLFramebuffer, depth: WebGLTexture, sampler: WebGLSampler, rw: number, rh: number,
+    view: GlViewDestination | null): number;
 }
+
+/** Each targets' copy, and the scene colour it was made beside (another one: the targets were remade). */
+const copies = new WeakMap<Targets, { color: GlTexture | null; copy: GlTexture }>();
 
 /** Links a depth hook's program, with its units and blocks (scene load, the first scene with the hook). */
 export function linkGlScreenDepthPass(gl: WebGL2RenderingContext, def: ScreenHookDef, rangeCompressed: boolean, transparent: boolean): WebGLProgram {
@@ -104,28 +116,40 @@ export function linkGlScreenDepthPass(gl: WebGL2RenderingContext, def: ScreenHoo
   return program;
 }
 
-/** The pass over a program linkGlScreenDepthPass made (each scene with the hook). */
-export function glScreenDepthPass(gl: WebGL2RenderingContext, program: WebGLProgram): GlScreenDepthPass {
-  const origin = gl.getUniformLocation(program, 'screenOrigin');
+/**
+ * The pass over a program linkGlScreenDepthPass made (each scene with the hook), for scene targets of the engine's
+ * format (8-bit when `rangeCompressed`, renderer.ts colorFormat); `bind` binds the parameters' block.
+ */
+export function glScreenDepthPass(owner: GlOwner, program: WebGLProgram, rangeCompressed: boolean, bind: () => number): GlScreenDepthPass {
+  const gl = owner.gl, origin = gl.getUniformLocation(program, 'screenOrigin');
+  const internalFormat = rangeCompressed ? gl.SRGB8_ALPHA8 : gl.RGBA16F, bytesPerTexel = rangeCompressed ? 4 : 8;
   return {
     program,
-    draw(scene, copyFbo, copy, depth, sampler, rw, rh, x, y) {
+    draw(mem, targets, scene, depth, sampler, rw, rh, view) {
+      let c = copies.get(targets);
+      if (c === undefined || c.color !== targets.color) {
+        if (c !== undefined) release(mem, c.copy);
+        const { width, height } = targets;
+        c = { color: targets.color, copy: createGlTexture(owner, mem, { label: 'screen hook copy', width, height, internalFormat, bytesPerTexel }, 'target') };
+        copies.set(targets, c);
+      }
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindSampler(0, sampler);
+      gl.bindTexture(gl.TEXTURE_2D, c.copy.handle);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, scene);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, copyFbo);
-      gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, rw, rh);
       gl.bindFramebuffer(gl.FRAMEBUFFER, scene);
       gl.viewport(0, 0, rw, rh);
       gl.useProgram(program);
-      gl.uniform2f(origin, x, y);
+      gl.uniform2f(origin, view?.x ?? 0, view?.y ?? 0);
       // Transforms rebind unit 1 at the start of every forward pass.
       gl.activeTexture(gl.TEXTURE0 + 1);
       gl.bindSampler(1, null);
       gl.bindTexture(gl.TEXTURE_2D, depth);
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindSampler(0, sampler);
-      gl.bindTexture(gl.TEXTURE_2D, copy);
+      const bytes = bind();
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      return bytes;
     },
   };
 }

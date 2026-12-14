@@ -17,7 +17,7 @@ import { editText } from '../../../shaders/edit-text.ts';
 import { createGlBuffer, type GlBuffer, type GlOwner, type GpuMemory } from '../../gpu/resources.ts';
 import {
   GL_OUTPUT_BLOOM_TAP, GL_OUTPUT_DISPLAY_ANCHOR, GL_OUTPUT_DOF_TAP, GL_OUTPUT_ENTRY_ANCHOR, GL_OUTPUT_FETCH_ANCHOR, GL_OUTPUT_GRADE_ANCHOR,
-  GL_OUTPUT_MAIN_ANCHOR, GL_OUTPUT_SCENE_TAP,
+  GL_OUTPUT_MAIN_ANCHOR, GL_OUTPUT_SCENE_TAP, outputFragmentGlsl,
 } from '../../../shaders/gl/output.glsl.ts';
 import type { SceneOptions } from '../renderer.ts';
 import { checkScreenParamsHook, sceneScreenHook, screenParamValues, SCREEN_ENGINE_NAMES, type ScreenHookDef, type ScreenParamValues } from '../screen-hooks.ts';
@@ -107,34 +107,40 @@ export interface GlScreen {
   readonly values: ScreenParamValues;
   readonly buffer: GlBuffer | null;
   /** A hook that reads depth: its own pass, drawn before the temporal resolve (program is then null). */
-  readonly pass: GlScreenDepthPass | null;
+  pass: GlScreenDepthPass | null;
 }
 
 /**
  * Validate before acquiring the scene's resources, then allocate parameters in its own scope. A hook that reads depth
- * links its pass's program (`gl`, an 8-bit scene target when `rangeCompressed`, the canvas variant) into `compiled`.
+ * links its pass's program into `compiled` (gl/screen-depth-pass.ts, loaded only then), for the engine's scene target
+ * (`programs`: its context and range) and canvas variant (`base`, the output stage's text).
  */
 export async function prepareGlScreen(
   options: SceneOptions, hooks: Map<string, ScreenHookDef>, compiled: Map<string, WebGLProgram>,
-  link: (name: string, fragment: string) => WebGLProgram, base: string, programs: { linked: number },
-  gl: WebGL2RenderingContext, rangeCompressed: boolean, transparent: boolean,
+  link: (name: string, fragment: string) => WebGLProgram, base: string,
+  programs: { linked: number; readonly gl: WebGL2RenderingContext; readonly rangeCompressed: boolean },
 ): Promise<((owner: GlOwner, mem: GpuMemory) => GlScreen) | null> {
   checkScreenParamsHook(options);
   if (options.screen === undefined) return null;
   const depthPass = options.screen?.depth === true ? await import('./screen-depth-pass.ts') : null;
+  const range = programs.rangeCompressed;
   const def = await sceneScreenHook(hooks, options.screen, options.fog?.space ?? null, GL_SCREEN_ENGINE_NAMES, async hook => {
-    compiled.set(hook.name, hook.depth ? depthPass!.linkGlScreenDepthPass(gl, hook, rangeCompressed, transparent)
+    compiled.set(hook.name, hook.depth
+      ? depthPass!.linkGlScreenDepthPass(programs.gl, hook, range, base === outputFragmentGlsl(range, true))
       : link(`output.screen.${hook.name}`, composeGlScreenHook(base, hook)));
     programs.linked++;
   });
   const values = screenParamValues(def, options.screenParams);
   const program = compiled.get(def.name)!;
-  const pass = def.depth ? depthPass!.glScreenDepthPass(gl, program) : null;
-  return (owner, mem) => createGlScreen(owner, mem, pass === null ? program : null, values, pass);
+  return (owner, mem) => {
+    const screen = createGlScreen(owner, mem, def.depth ? null : program, values);
+    if (def.depth) screen.pass = depthPass!.glScreenDepthPass(owner, program, range, () => bindGlScreen(owner.gl, screen));
+    return screen;
+  };
 }
 
 /** The scene's screen hook state, its parameter block written with the scene's values. */
-export function createGlScreen(owner: GlOwner, mem: GpuMemory, program: WebGLProgram | null, values: ScreenParamValues, pass: GlScreenDepthPass | null = null): GlScreen {
+export function createGlScreen(owner: GlOwner, mem: GpuMemory, program: WebGLProgram | null, values: ScreenParamValues): GlScreen {
   let buffer: GlBuffer | null = null;
   if (values.def.blocks > 0) {
     const gl = owner.gl;
@@ -143,7 +149,7 @@ export function createGlScreen(owner: GlOwner, mem: GpuMemory, program: WebGLPro
     gl.bindBuffer(gl.UNIFORM_BUFFER, null);
   }
   values.dirty = false;
-  return { program, values, buffer, pass };
+  return { program, values, buffer, pass: null };
 }
 
 /**

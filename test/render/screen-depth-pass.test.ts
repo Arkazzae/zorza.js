@@ -277,24 +277,19 @@ test('WebGL 2: the copy texture is counted in the target bytes and follows a res
   const canvas = new FakeCanvas(fake.gl, 64, 48).canvas;
   const engine = await createEngine(canvas, { backend: 'webgl2', tier: 'low' });
   const gl = fake.gl;
-  const framebuffers = () => new Set([...fake.live].filter((o) => o.kind === 'Framebuffer'));
-  /**
-   * Each framebuffer's colour texture, each texture's bytes, the blits into each framebuffer, and the depth textures
-   * attached since call `from`, from the calls so far.
-   */
-  const attached = (from: number) => {
-    const fbo = new Map<unknown, FakeObject>(), bytes = new Map<unknown, number>(), blits = new Map<unknown, number>();
-    const depths = new Set<FakeObject>();
-    let frame: unknown = null, texture: unknown = null;
+  const framebuffers = () => [...fake.live].filter((o) => o.kind === 'Framebuffer').length;
+  /** The textures copied into since call `from`, each texture's bytes, and the depth textures attached since `from`. */
+  const traced = (from: number) => {
+    const copied: FakeObject[] = [], bytes = new Map<unknown, number>(), depths = new Set<FakeObject>();
+    let texture: unknown = null;
     for (const [i, c] of fake.calls.entries()) {
-      if (i >= from && c[0] === 'framebufferTexture2D' && c[2] === gl.DEPTH_ATTACHMENT) depths.add(c[4] as FakeObject);
-      if (c[0] === 'bindFramebuffer' && (c[1] === gl.FRAMEBUFFER || c[1] === gl.DRAW_FRAMEBUFFER)) frame = c[2];
-      if (c[0] === 'blitFramebuffer') blits.set(frame, (blits.get(frame) ?? 0) + 1);
       if (c[0] === 'bindTexture' && c[1] === gl.TEXTURE_2D) texture = c[2];
-      if (c[0] === 'framebufferTexture2D' && c[2] === gl.COLOR_ATTACHMENT0) fbo.set(frame, c[4] as FakeObject);
       if (c[0] === 'texStorage2D') bytes.set(texture, (c[4] as number) * (c[5] as number) * (c[3] === gl.RGBA16F ? 8 : 4));
+      if (i < from) continue;
+      if (c[0] === 'copyTexSubImage2D' && c[1] === gl.TEXTURE_2D) copied.push(texture as FakeObject);
+      if (c[0] === 'framebufferTexture2D' && c[2] === gl.DEPTH_ATTACHMENT) depths.add(c[4] as FakeObject);
     }
-    return { fbo, bytes, blits, depths };
+    return { copied, bytes, depths };
   };
   try {
     const camera = engine.createCamera();
@@ -302,25 +297,25 @@ test('WebGL 2: the copy texture is counted in the target bytes and follows a res
     const plain = await engine.createScene(content());
     const graded = await engine.createScene(content(), { screen: PLAIN_HOOK });
     for (let f = 0; f < 2; f++) { engine.frame(plain, camera, f * 16); engine.frame(graded, camera, 32 + f * 16); }
+    assert.equal(traced(0).copied.length, 0, 'no copy without a depth hook');
     const fbos = framebuffers(), before = engine.stats.targetBytes, mark = fake.calls.length;
     const depth = await engine.createScene(content(), { screen: DEPTH_HOOK });
     engine.frame(depth, camera, 96);
     engine.frame(depth, camera, 112);
-    const added = [...framebuffers()].filter((f) => !fbos.has(f));
-    assert.equal(added.length, 1, 'one framebuffer for the copy');
-    const { fbo, bytes, blits, depths } = attached(mark), copy = fbo.get(added[0])!;
-    assert.equal(blits.get(added[0]), 2, 'one copy a frame');
-    assert.ok(copy !== undefined && bytes.get(copy)! > 0);
-    // The scene targets are remade at the same size; what is new is the copy and the single-sample depth the hook reads.
+    assert.equal(framebuffers(), fbos, 'the copy needs no framebuffer of its own');
+    const { copied, bytes, depths } = traced(mark), copy = copied[0];
+    assert.ok(copied.length === 2 && copied[1] === copy, 'one copy a frame, into one texture');
+    assert.ok(bytes.get(copy)! > 0);
+    // What is new is the copy and the single-sample depth the hook reads.
     const depth1 = [...depths].filter((t) => !t.deleted);
     assert.equal(depth1.length, 1);
     assert.equal(engine.stats.targetBytes - before, bytes.get(copy)! + bytes.get(depth1[0])!);
+    const resized = fake.calls.length;
     engine.resize(80, 60, 1);
     engine.frame(depth, camera, 128);
-    const now = [...framebuffers()].filter((f) => !fbos.has(f));
-    assert.equal(now.length, 1);
-    assert.notEqual(now[0], added[0]);
-    assert.equal(copy.deleted, true);
+    const [next] = traced(resized).copied;
+    assert.ok(next !== undefined && next !== copy && !next.deleted, 'a copy at the new size');
+    assert.equal(copy.deleted, true, 'the old copy is released');
     plain.destroy(); graded.destroy(); depth.destroy();
   } finally { engine.destroy(); }
   assert.deepEqual(fake.misuse, []);
@@ -342,6 +337,13 @@ test('WebGL 2: canvas views of a depth hook scene each draw its pass on their ow
       const start = fake.calls.length;
       engine.frameViews(scene, views, f * 16);
       assert.equal(fake.calls.slice(start).filter((c) => c[0] === 'useProgram' && c[1] === pass).length, 2, 'one pass a view');
+      let texture: unknown = null;
+      const copies = new Set<unknown>();
+      for (const c of fake.calls.slice(start)) {
+        if (c[0] === 'bindTexture' && c[1] === fake.gl.TEXTURE_2D) texture = c[2];
+        if (c[0] === 'copyTexSubImage2D') copies.add(texture);
+      }
+      assert.equal(copies.size, 2, 'each view copies into a texture of its own');
     }
     assert.equal(engine.stats.gpuErrors, 0);
     views.release();
