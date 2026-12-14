@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { Session } from 'node:inspector/promises';
 import test from 'node:test';
 import { box } from '../../src/asset/primitives.ts';
-import { createDiffuseGi } from '../../src/gi/index.ts';
+import { createDiffuseGi, createDynamicDiffuseGi } from '../../src/gi/index.ts';
 import type { Gl } from '../../src/gpu/gl.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { createGlIrradianceGrid } from '../../src/render/gl/irradiance-grid.ts';
@@ -58,6 +58,18 @@ test('a moving GI scene solves and uploads its probes without allocating once wa
     lights: [{ kind: 'point', position: [1, 1, 0], intensity: 30, range: 8 }],
   });
   const grid = producer.bake();
+  // A spatial producer with bounce generations, changed every 32 frames so that its direct solves and its gathers
+  // both run inside each measured window.
+  const spatial = createDynamicDiffuseGi({
+    bounds: { min: [-2, 0, -2], max: [2, 2, 2] }, size: [4, 3, 4], raysPerProbe: 32, maxRayDistance: 6, bounces: 2,
+    meshes: [
+      { ...relay, position: [-1.2, 0.95, 0], albedo: [0.85, 0.18, 0.08], emission: [0.35, 0.04, 0.015] },
+      { ...floor, position: [0, -0.05, 0], albedo: [0.65, 0.65, 0.65] },
+    ],
+    lights: [{ kind: 'point', position: [1, 1, 0], intensity: 30, range: 8 }], sky: [0.3, 0.45, 0.8],
+  });
+  spatial.bake();
+  let gathered = 0;
   const device = Object.assign(countingDevice().device, { limits: { maxStorageBufferBindingSize: 1 << 27, maxBufferSize: 1 << 28 } });
   const webgpu = createGpuIrradianceGrid(device, createMemory(), grid);
   const webgl = createGlIrradianceGrid(fakeGl(), createMemory(), grid);
@@ -87,6 +99,13 @@ test('a moving GI scene solves and uploads its probes without allocating once wa
         webgl.update(upload);
         uploads++;
       }
+      // The same values for 32 frames, so the setters run every frame but change the scene only then.
+      const j = (frame >> 5) & 1;
+      spatial.setMeshTransform(0, positions[j], rotations[j]);
+      spatial.setLight(0, lights[j]);
+      spatial.setSky(skies[j]);
+      const step = spatial.update(16);
+      if (step.complete && step.count > 0) gathered++;
     }
   };
   run(5 * WINDOW);
@@ -116,4 +135,5 @@ test('a moving GI scene solves and uploads its probes without allocating once wa
   }
   assert.equal(bytes, 0, `engine allocations in the last of ${windows} windows of ${WINDOW} frames`);
   assert.ok(webgpu.caps.uploadBytes > 0 && webgl.caps.uploadBytes > 0);
+  assert.ok(gathered > 0, 'the spatial producer finished its bounce generations between changes');
 });

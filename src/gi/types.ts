@@ -57,6 +57,11 @@ export interface DiffuseGiOptions {
    * finds no surface within maxRayDistance. Defaults to black.
    */
   readonly sky?: ArrayLike<number>;
+  /**
+   * Generations of bounced light after the direct one, from 0 (default, one bounce of direct light) to 8. Each
+   * generation lights every hit by albedo × the previous generation's field there, as the receiver reads it.
+   */
+  readonly bounces?: number;
 }
 
 /** @experimental */

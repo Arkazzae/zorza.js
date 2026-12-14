@@ -28,6 +28,11 @@ export class ProbeSchedule {
   readonly #open: Uint8Array;
   readonly #dirty: Uint8Array;
   readonly #changed: Uint8Array;
+  /** Per probe, bit k − 1 set while bounce generation k must be gathered again; the count per generation. */
+  readonly #generations: Uint8Array;
+  readonly #queued: Int32Array;
+  readonly #bounces: number;
+  #gatherCursor = 0;
   readonly #box = new Float64Array(6);
   readonly #result: { -readonly [K in keyof DynamicDiffuseGiUpdate]: DynamicDiffuseGiUpdate[K] };
   #offset = 0;
@@ -35,7 +40,7 @@ export class ProbeSchedule {
   #cursor = 0;
   pending: number;
 
-  constructor(grid: DiffuseGiGrid, stale: 'keep' | 'dark') {
+  constructor(grid: DiffuseGiGrid, stale: 'keep' | 'dark', bounces = 0) {
     if (stale !== 'keep' && stale !== 'dark') fail('GI stale probe policy must be keep or dark');
     const probes = grid.irradiance.length / 18;
     this.#grid = grid;
@@ -46,6 +51,9 @@ export class ProbeSchedule {
     this.#open = new Uint8Array(probes);
     this.#dirty = new Uint8Array(probes).fill(1);
     this.#changed = new Uint8Array(probes);
+    this.#bounces = bounces;
+    this.#generations = new Uint8Array(bounces ? probes : 0);
+    this.#queued = new Int32Array(bounces + 1);
     this.pending = probes;
     const capacity = Math.ceil(probes / 2);
     this.#result = { count: 0, changed: 0, complete: false, rays: 0, rangeCount: 0,
@@ -146,11 +154,12 @@ export class ProbeSchedule {
     this.#invalidate(this.#paths);
   }
 
-  light(position: readonly number[], range: number, enabled: boolean): void {
-    if (!enabled) return;
+  /** Takes the light record rather than its range: a double argument is boxed by a call V8 does not inline. */
+  light(light: { readonly vector: readonly number[]; readonly range: number; readonly intensity: number }): void {
+    if (!(light.intensity > 0)) return;
     for (let a = 0; a < 3; a++) {
-      this.#box[a] = position[a] - range;
-      this.#box[a + 3] = position[a] + range;
+      this.#box[a] = light.vector[a] - light.range;
+      this.#box[a + 3] = light.vector[a] + light.range;
     }
     this.#invalidate(this.#surfaces);
   }
@@ -174,6 +183,78 @@ export class ProbeSchedule {
     }
   }
 
+  /** Gathers still owed, one per probe and generation. */
+  get gathers(): number {
+    return this.#queued[0];
+  }
+
+  /**
+   * A probe's direct layer was solved. Its own generations all depend on it. Its neighbours' gathers read its first
+   * source, and at every generation its distance moments.
+   */
+  solved(probe: number, source: boolean, visibility: boolean): void {
+    const all = (1 << this.#bounces) - 1;
+    this.#flag(probe, all);
+    if (visibility) this.propagate(probe, all);
+    else if (source) this.propagate(probe, 1);
+  }
+
+  /**
+   * Probe q's source for the given generations changed. A gather reads the eight probes around each bounce point, so
+   * re-queue every clean probe whose bounce points lie within one cell of q, with a margin for the gather's offset.
+   */
+  propagate(q: number, generations: number): void {
+    const grid = this.#grid, size = grid.size, box = this.#box;
+    for (let a = 0, rest = q; a < 3; a++) {
+      const index = rest % size[a];
+      rest = (rest - index) / size[a];
+      const lo = grid.bounds.min[a], spacing = (grid.bounds.max[a] - lo) / (size[a] - 1), at = lo + index * spacing;
+      box[a] = at - spacing * 1.01;
+      box[a + 3] = at + spacing * 1.01;
+    }
+    const s = this.#surfaces;
+    for (let p = 0, o = 0; p < this.#dirty.length; p++, o += 6) {
+      if (this.#dirty[p] || s[o] > s[o + 3]) continue;
+      if (s[o] > box[3] || s[o + 3] < box[0] || s[o + 1] > box[4] || s[o + 4] < box[1] || s[o + 2] > box[5] || s[o + 5] < box[2]) continue;
+      this.#flag(p, generations);
+    }
+  }
+
+  /** The gather of the last generation changed the published value. */
+  touched(probe: number): void {
+    this.#changed[probe] = 1;
+  }
+
+  #flag(probe: number, generations: number): void {
+    const added = generations & ~this.#generations[probe];
+    if (added === 0) return;
+    this.#generations[probe] |= added;
+    for (let k = 1; k <= this.#bounces; k++) {
+      if ((added >> (k - 1)) & 1) { this.#queued[k]++; this.#queued[0]++; }
+    }
+  }
+
+  /**
+   * Spends what the direct solves left of the budget on gathers, the lowest generation first, once no direct solve is
+   * pending: a generation reads the sources of the one before, so it waits for them.
+   */
+  regather(budget: number, gather: (probe: number, generation: number) => void): void {
+    const n = this.#generations.length, queued = this.#queued;
+    let done = 0;
+    while (this.#result.count + done < budget && this.pending === 0 && queued[0] > 0) {
+      let k = 1;
+      while (queued[k] === 0) k++;
+      const bit = 1 << (k - 1);
+      while (!(this.#generations[this.#gatherCursor] & bit)) this.#gatherCursor = (this.#gatherCursor + 1) % n;
+      const p = this.#gatherCursor;
+      this.#generations[p] &= ~bit;
+      queued[k]--; queued[0]--;
+      gather(p, k);
+      done++;
+    }
+    this.#result.count += done;
+  }
+
   solve(budget: number, solve: (probe: number) => void): void {
     const n = this.#dirty.length, count = Math.min(budget, this.pending);
     for (let i = 0; i < count; i++) {
@@ -191,7 +272,7 @@ export class ProbeSchedule {
   publish(rays: number): DynamicDiffuseGiUpdate {
     const r = this.#result;
     r.rays = rays;
-    r.complete = this.pending === 0;
+    r.complete = this.pending === 0 && this.#queued[0] === 0;
     r.changed = r.rangeCount = 0;
     for (let p = 0; p < this.#changed.length;) {
       if (!this.#changed[p]) { p++; continue; }
@@ -205,7 +286,9 @@ export class ProbeSchedule {
   }
 
   baked(): void {
-    this.#cursor = this.pending = 0;
+    this.#cursor = this.pending = this.#gatherCursor = 0;
+    this.#generations.fill(0);
+    this.#queued.fill(0);
     this.#dirty.fill(0);
     this.#changed.fill(0);
   }

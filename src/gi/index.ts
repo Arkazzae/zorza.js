@@ -1,6 +1,7 @@
 import { fail } from '../core/assert.ts';
 import { DIELECTRIC_F0, IRRADIANCE_GRID_MAX_PROBES as MAX_PROBES } from '../core/shading-constants.ts';
 import { crossesMeshBox, DiffuseMesh, DiffuseRayQuery, FLOAT32_LIMIT, hypotInto, vector } from './geometry.ts';
+import { GridLookup } from './lookup.ts';
 import { ProbeSchedule } from './schedule.ts';
 import type { DynamicDiffuseGi, DynamicDiffuseGiOptions } from './types.ts';
 export type { DynamicDiffuseGi, DynamicDiffuseGiOptions, DynamicDiffuseGiUpdate } from './types.ts';
@@ -13,6 +14,12 @@ const MAX_MESHES = 64, MAX_LIGHTS = 32, MAX_RADIANCE = 3.402823466e38;
 const WHITE: DiffuseGiVec3 = [1, 1, 1], BLACK: DiffuseGiVec3 = [0, 0, 0];
 // Primary-hit cache codes: (triangle << 8) | (mesh << 2) | rounded << 1 | front for a hit, or one of these.
 const MISS = -1, STALE = -2;
+// A bounce source keeps this many mantissa bits of each lobe: a relative step of 2^-8, so a stored value is within
+// 0.2% of the field it stands for. A change that leaves every stored value of a probe the same does not reach its
+// neighbours. Rounding is a pure function, so an incremental field and a fresh bake read the same sources.
+const SOURCE_BITS = 8, SOURCE_ROUND = 1 << (22 - SOURCE_BITS), SOURCE_KEEP = ~((1 << (23 - SOURCE_BITS)) - 1);
+// Below float32's largest value by more than half a step, so rounding never reaches infinity.
+const SOURCE_MAX = 3e38;
 // Poses kept per mesh for checking cached hits of probes solved before the mesh last moved. A probe solved more moves
 // ago than this retraces all its rays.
 const POSE_HISTORY = 16;
@@ -132,6 +139,8 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
   if (!(inverseDistance > 0) || !Number.isFinite(inverseDistance)) fail('GI maximum ray distance must be finite and positive');
   checkMeshes(options.meshes);
   if (options.lights.length > MAX_LIGHTS) fail('GI supports up to 32 lights');
+  const bounces = options.bounces ?? 0;
+  if (!Number.isInteger(bounces) || bounces < 0 || bounces > 8) fail('GI bounces must be an integer from 0 to 8');
   // Radiance of a ray that leaves the scene. setSky writes it in place.
   const sky = Float64Array.from(vector(options.sky ?? BLACK, 'sky radiance', 0));
   const meshes = options.meshes.map(mesh => new DiffuseMesh(mesh));
@@ -149,7 +158,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
   // position, while the published bounds describe the float32 grid used by the receiver.
   const probeX = probeCoordinates(lower[0], upper[0], nx), probeY = probeCoordinates(lower[1], upper[1], ny);
   const probeZ = probeCoordinates(lower[2], upper[2], nz);
-  const schedule = dynamic ? new ProbeSchedule(grid, options.stale ?? 'keep') : null;
+  const schedule = dynamic ? new ProbeSchedule(grid, options.stale ?? 'keep', bounces) : null;
   const rays = directions(raysPerProbe);
   const primary = new DiffuseRayQuery(meshes.length), shadow = new DiffuseRayQuery();
   const totals = new Float64Array(36);
@@ -159,7 +168,23 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
   const ray = new Float64Array(8), lightRay = new Float64Array(8);
   ray[6] = maxRayDistance;
   lightRay[7] = bias;
-  let cursor = 0, remaining = probes, rayCount = 0;
+  // The sweep of the plain producer: generation 0 (the direct solve) of every probe, then each bounce generation.
+  const cycle = (bounces + 1) * probes;
+  let cursor = 0, remaining = cycle, rayCount = 0, baking = false;
+
+  // Bounce layers, allocated only with bounces. Per probe: the direct lobes D (what bounces = 0 publishes), the last
+  // generation's bounce lobes, and one source per earlier generation k, S_k = round(D + bounce_k) with S_0 = round(D).
+  // Generation k gathers from S_k−1, and the grid publishes D + bounce_bounces. Every layer is a function of the
+  // current scene alone, so an incremental field keeps the bits of a fresh bake with the same number of generations.
+  const direct = new Float64Array(bounces ? probes * 18 : 0), bounced = new Float64Array(bounces ? probes * 18 : 0);
+  const sources: Float32Array[] = [];
+  for (let k = 0; k < bounces; k++) sources.push(new Float32Array(probes * 18));
+  const lookup = bounces ? new GridLookup(grid) : null;
+  // The hit point, shading and geometric normal of a gather, and its result. A gather reads the field a hair off the
+  // surface, so a wall lying on the grid's bounds stays inside them whichever way its hit point rounds.
+  const query = new Float64Array(9), gathered = new Float64Array(3);
+  const lift = 1e-3 * Math.min((max[0] - min[0]) / (nx - 1), (max[1] - min[1]) / (ny - 1), (max[2] - min[2]) / (nz - 1));
+  const rounding = new Float32Array(1), roundingBits = new Uint32Array(rounding.buffer);
 
   // Primary-hit cache, allocated once: 4 bytes per primary ray. A light change then re-runs only the lighting of each
   // cached hit, and a moved mesh retraces only the rays it can affect. Every cached hit that survives the checks below
@@ -338,13 +363,98 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
       }
     }
     // Normalizing by the finite quadrature's weight preserves constant incident radiance exactly.
+    let source = false, visible = false;
     for (let i = 0; i < 6; i++) {
       const o = i * 6, norm = 1 / totals[o + 5], color = probe * 18 + i * 3, distance = probe * 12 + i * 2;
-      for (let c = 0; c < 3; c++) grid.irradiance[color + c] = Math.min(MAX_RADIANCE, totals[o + c] * norm);
+      if (bounces === 0) {
+        for (let c = 0; c < 3; c++) grid.irradiance[color + c] = Math.min(MAX_RADIANCE, totals[o + c] * norm);
+      } else {
+        // Publish the new direct light with the bounce last gathered, until the bounce generations catch up.
+        const from = sources[0];
+        for (let c = 0; c < 3; c++) {
+          const value = direct[color + c] = totals[o + c] * norm;
+          grid.irradiance[color + c] = Math.min(MAX_RADIANCE, value + bounced[color + c]);
+          rounding[0] = Math.min(SOURCE_MAX, value);
+          roundingBits[0] = (roundingBits[0] + SOURCE_ROUND) & SOURCE_KEEP;
+          if (from[color + c] !== rounding[0]) { from[color + c] = rounding[0]; source = true; }
+        }
+      }
+      const mean = grid.visibility[distance], second = grid.visibility[distance + 1];
       grid.visibility[distance] = totals[o + 3] * norm;
       grid.visibility[distance + 1] = totals[o + 4] * norm;
+      if (grid.visibility[distance] !== mean || grid.visibility[distance + 1] !== second) visible = true;
     }
     solvedAt[probe] = epoch;
+    if (bounces && schedule && !baking) schedule.solved(probe, source, visible);
+  }
+
+  /**
+   * Generation k ≥ 1 of a probe's bounce. Replays the probe's cached hits, which a solve has made current, and lights
+   * each front or double-sided hit by albedo × the receiver's reading of source k − 1 along the hit normal. Traces no
+   * ray. Bake and incremental updates both come here, so they agree bit for bit.
+   */
+  function gather(probe: number, k: number): void {
+    ray[0] = probeX[probe % nx];
+    ray[1] = probeY[Math.floor(probe / nx) % ny];
+    ray[2] = probeZ[Math.floor(probe / (nx * ny))];
+    primary.preparePrimary(meshes, ray);
+    const phase = probe * GOLDEN_ANGLE, cos = Math.cos(phase), sin = Math.sin(phase), from = sources[k - 1];
+    totals.fill(0);
+    for (let i = 0, index = probe * raysPerProbe; i < rays.length; i += 3, index++) {
+      ray[3] = cos * rays[i] - sin * rays[i + 2];
+      ray[4] = rays[i + 1];
+      ray[5] = sin * rays[i] + cos * rays[i + 2];
+      let red = 0, green = 0, blue = 0;
+      const code = hits[index];
+      if (code >= 0) {
+        const hit = (code >> 2) & 63, mesh = meshes[hit], albedo = mesh.albedo;
+        primary.replay(meshes, ray, hit, code >> 8, (code & 1) === 1, (code & 2) !== 0);
+        if ((primary.front || mesh.doubleSided) && (albedo[0] !== 0 || albedo[1] !== 0 || albedo[2] !== 0)) {
+          const distance = Math.max(primary.distance, 0), t = primary.triangle * 3, n = mesh.normals, r = mesh.rotation;
+          const side = primary.front ? 1 : -1;
+          const normalX = side * (r[0] * n[t] + r[1] * n[t + 1] + r[2] * n[t + 2]);
+          const normalY = side * (r[3] * n[t] + r[4] * n[t + 1] + r[5] * n[t + 2]);
+          const normalZ = side * (r[6] * n[t] + r[7] * n[t + 1] + r[8] * n[t + 2]);
+          let x = ray[0] + ray[3] * distance, y = ray[1] + ray[4] * distance, z = ray[2] + ray[5] * distance;
+          if (primary.rounded) {
+            const shifted = primary.originOffset;
+            x += shifted[0]; y += shifted[1]; z += shifted[2];
+          }
+          query[0] = x + normalX * lift; query[1] = y + normalY * lift; query[2] = z + normalZ * lift;
+          query[3] = query[6] = normalX; query[4] = query[7] = normalY; query[5] = query[8] = normalZ;
+          lookup!.sample(from, query, gathered);
+          red = albedo[0] * gathered[0]; green = albedo[1] * gathered[1]; blue = albedo[2] * gathered[2];
+        }
+      }
+      for (let axis = 0; axis < 3; axis++) {
+        const direction = ray[3 + axis], weight = Math.abs(direction);
+        const start = (axis * 2 + (direction >= 0 ? 0 : 1)) * 6;
+        totals[start] += red * weight; totals[start + 1] += green * weight; totals[start + 2] += blue * weight;
+        totals[start + 5] += weight;
+      }
+    }
+    const last = k === bounces, to = last ? from : sources[k];
+    let changed = false;
+    for (let i = 0; i < 6; i++) {
+      const o = i * 6, norm = 1 / totals[o + 5], color = probe * 18 + i * 3;
+      for (let c = 0; c < 3; c++) {
+        const value = direct[color + c] + totals[o + c] * norm;
+        if (last) {
+          bounced[color + c] = totals[o + c] * norm;
+          const published = grid.irradiance[color + c];
+          grid.irradiance[color + c] = Math.min(MAX_RADIANCE, value);
+          if (grid.irradiance[color + c] !== published) changed = true;
+        } else {
+          rounding[0] = Math.min(SOURCE_MAX, value);
+          roundingBits[0] = (roundingBits[0] + SOURCE_ROUND) & SOURCE_KEEP;
+          if (to[color + c] !== rounding[0]) { to[color + c] = rounding[0]; changed = true; }
+        }
+      }
+    }
+    if (schedule && !baking && changed) {
+      if (last) schedule.touched(probe);
+      else schedule.propagate(probe, 1 << k);
+    }
   }
 
   /**
@@ -369,16 +479,27 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
 
   function update(maxProbes = 8, out?: DiffuseGiUpdateTarget): DiffuseGiUpdate {
     if (!Number.isInteger(maxProbes) || maxProbes < 0) fail('GI update budget must be a nonnegative integer');
-    const start = cursor, count = Math.min(maxProbes, remaining, probes - cursor);
+    // One range within one generation. With no bounces this is the probe range of the old sweep.
+    const generation = Math.floor(cursor / probes), start = cursor - generation * probes;
+    const count = Math.min(maxProbes, remaining, probes - start);
     if (!primed && count > 0) prime();
     rayCount = 0;
-    for (let i = start; i < start + count; i++) solve(i);
-    cursor = (start + count) % probes;
+    if (generation === 0) for (let i = start; i < start + count; i++) solve(i);
+    else for (let i = start; i < start + count; i++) gather(i, generation);
+    cursor = (cursor + count) % cycle;
     remaining -= count;
     const complete = remaining === 0;
     if (out === undefined) return { start, count, complete, rays: rayCount };
     out.start = start; out.count = count; out.complete = complete; out.rays = rayCount;
     return out;
+  }
+
+  /**
+   * After a change the plain sweep runs one full cycle. Without bounces every probe stands alone, so the cycle can
+   * start anywhere. With bounces a generation must follow a complete generation 0, so the cycle starts at the next one.
+   */
+  function restart(): void {
+    remaining = bounces === 0 ? probes : (cycle - cursor) % cycle + cycle;
   }
 
   const producer: DiffuseGi = {
@@ -387,7 +508,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
       if (!Number.isInteger(index) || index < 0 || index >= meshes.length) fail('GI mesh index is outside the scene');
       meshes[index].setTransform(position, rotation);
       // Keep the cursor moving so frequent invalidation does not starve probes later in the grid.
-      remaining = probes;
+      restart();
       if (samePose(index)) return;
       if (schedule) schedule.mesh(meshes[index].cacheBox, poses, (index * POSE_HISTORY + poseHead[index]) * 12);
       const slot = (poseHead[index] + 1) % POSE_HISTORY;
@@ -406,15 +527,15 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
         if (old.point === replacement.point && old.range === replacement.range && old.intensity === replacement.intensity
           && old.vector[0] === replacement.vector[0] && old.vector[1] === replacement.vector[1] && old.vector[2] === replacement.vector[2]
           && old.color[0] === replacement.color[0] && old.color[1] === replacement.color[1] && old.color[2] === replacement.color[2]) return;
-        schedule.light(old.vector, old.range, old.intensity > 0);
-        schedule.light(replacement.vector, replacement.range, replacement.intensity > 0);
+        schedule.light(old);
+        schedule.light(replacement);
         lights[index] = replacement;
         replacement = old;
         return;
       }
       writeLight(lights[index], light);
       // Lighting is re-run for every cached hit, so a light change needs no epoch.
-      remaining = probes;
+      restart();
     },
     setSky(radiance) {
       // Runs per frame: check into locals with inline comparisons, then commit.
@@ -427,7 +548,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
         if (red === sky[0] && green === sky[1] && blue === sky[2]) return;
         schedule.sky();
       } else {
-        remaining = probes;
+        restart();
       }
       // Cached misses take the new sky when their probe is solved again, so a sky change needs no epoch.
       sky[0] = red; sky[1] = green; sky[2] = blue;
@@ -435,8 +556,11 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
     update,
     bake() {
       cursor = 0;
-      remaining = probes;
-      update(probes);
+      remaining = cycle;
+      // The schedule's bounce bookkeeping is moot while every probe is solved in order.
+      baking = true;
+      while (remaining > 0) update(probes);
+      baking = false;
       if (schedule) schedule.baked();
       return grid;
     },
@@ -448,13 +572,15 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
     setMeshTransform: producer.setMeshTransform,
     setSky: producer.setSky,
     bake: producer.bake,
-    get pendingProbes() { return schedule.pending; },
+    get pendingProbes() { return schedule.pending + schedule.gathers; },
     isProbeValid(index: number) { return schedule.valid(index); },
     update(maxProbes = 8) {
       if (!Number.isInteger(maxProbes) || maxProbes < 0) fail('GI update budget must be a nonnegative integer');
       rayCount = 0;
       // Do not run the legacy JIT warm-up here. Every query must fit the first frame's budget too.
       schedule.solve(maxProbes, solve);
+      // Bounce generations wait for the direct solves and share the budget, one gather per probe and generation.
+      if (bounces) schedule.regather(maxProbes, gather);
       return schedule.publish(rayCount);
     },
   };
