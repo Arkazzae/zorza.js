@@ -173,6 +173,46 @@ test('spawn fails at load for meshes that were merged away or have too many subm
   assert.throws(() => spawnDynamic(set, arena, materials, 1), /255/);
 });
 
+test('dynamic set: hiding, moving and culling instances keep the order of the rest of their draw', () => {
+  // The order inside an instanced draw is not spawn order (docs/guides/scenes-and-instances.md, "Draw order of
+  // instances"): a spawn into an earlier draw moves the first instance of each later draw to its end. What the guide
+  // promises is that only spawns, removals and material changes move it, never visibility, transforms or the camera.
+  const { device } = fakeDevice();
+  const { arena, materials } = fakeContent();
+  // Room for every item, so no growth rebuilds the list in spawn order.
+  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 16, 32);
+  // Mesh 0 and mesh 1 spawned in turn, each placed apart along x: mesh 1's opaque draw (geometry 1) comes after mesh
+  // 0's, so every spawn of mesh 0 reorders it.
+  const spawned: number[] = [];
+  for (let i = 0; i < 8; i++) for (const mesh of [0, 1]) {
+    const h = spawnDynamic(set, arena, materials, mesh);
+    set.transforms[h * 8] = i - 4;
+    set.transforms[h * 8 + 1] = mesh;
+    markDirty(set, h);
+    if (mesh === 1) spawned.push(h);
+  }
+  const drawOf = (planes: Float32Array): number[] => {
+    prepareDynamic(set, arena, planes, 0, 0, 10);
+    const o = 1 * DRAW_FIELDS, first = set.list.data[o + D_FIRST_INSTANCE], n = set.list.data[o + D_INSTANCE_COUNT];
+    assert.equal(set.list.data[o + D_GEOMETRY], 1);
+    return Array.from(set.drawOrder.subarray(first, first + n), it => set.recordsU32[it * INSTANCE_FLOATS + I_TRANSFORM]);
+  };
+  const before = drawOf(frustum());
+  assert.deepEqual([...before].sort((x, y) => x - y), spawned, 'every instance of mesh 1 in its draw');
+  assert.notDeepEqual(before, spawned, 'not in spawn order');
+  const hidden = new Set([before[3], before[6]]);
+  for (const h of hidden) set.visible[h] = 0;
+  for (const h of [before[0], before[4], before[7]]) { set.transforms[h * 8 + 2] = -3; markDirty(set, h); }
+  // Behind both cameras: culled.
+  hidden.add(before[5]);
+  set.transforms[before[5] * 8 + 2] = 40;
+  markDirty(set, before[5]);
+  const view = mat4.lookAt(mat4.create(), [3, 4, 12], [0, 1, 0], [0, 1, 0]);
+  const turned = mat4.frustumPlanes(new Float32Array(24), mat4.mul(mat4.create(), mat4.perspectiveReverseZ(mat4.create(), Math.PI / 2, 1, 0.1), view));
+  assert.deepEqual(drawOf(turned), before.filter(h => !hidden.has(h)), 'the order of the instances still drawn');
+  assert.equal(set.culled, 2, 'both items of the instance behind the camera');
+});
+
 test('dynamic set: the cull keeps exactly the scattered instances whose spheres touch the frustum', () => {
   // The cull loop has no branch on its outcome (it reads signs); this compares it with the plain
   // comparison on instances scattered in and out of view in no order, hidden ones, scales that
