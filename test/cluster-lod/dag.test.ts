@@ -4,8 +4,10 @@ import { elevation, ridge } from '../../examples/terrain-check/ridge.ts';
 import { buildClusterLodDag, MAX_GROUP_CLUSTERS, MIN_GROUP_CLUSTERS } from '../../bench/cluster-lod/dag/build.ts';
 import { clusterScratch, splitClusters } from '../../bench/cluster-lod/dag/clusters.ts';
 import { groupClusters } from '../../bench/cluster-lod/dag/groups.ts';
+import { createClusterLodDagSelector } from '../../bench/cluster-lod/dag/select.ts';
 import { sourceProblem, triangleAdjacency, weldPositions } from '../../bench/cluster-lod/dag/mesh.ts';
 import type { ClusterLodDag, ClusterLodDagTiming } from '../../bench/cluster-lod/dag/types.ts';
+import type { ClusterLodInstance, ClusterLodView } from '../../bench/cluster-lod/selector.ts';
 import type { ClusterLodMesh } from '../../bench/cluster-lod/types.ts';
 
 // ---------------------------------------------------------------------------------------------------------
@@ -347,4 +349,204 @@ test('Cluster LOD DAG: a generated mesh of 100,000 triangles builds in near-line
   const dag = buildClusterLodDag(mesh, { timing });
   console.log(`torus 100k: built in ${timing.totalMilliseconds.toFixed(0)} ms, ${timing.simplifyMilliseconds.toFixed(0)} ms in ${timing.simplifyCalls} calls to simplify() for ${dag.groups.length} groups; levels ${dag.levels.map(l => l.triangles).join(' > ')}`);
   checkStructure('torus 100k', mesh, dag);
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// The selection rule and its cuts
+
+/**
+ * Checks a drawn set against the source by positions, independently of the builder's own weld. Triangles are
+ * compared through vertex positions so UV seams are interior. A valid cut:
+ * - uses every directed edge at most once, so no edge carries more than two triangles or two same-facing ones;
+ * - has exactly the source's open edges: every other edge is matched by its reverse;
+ * - has a single fan around every vertex, so no area is covered by two sheets that only meet at vertices.
+ */
+function cutChecker(mesh: ClusterLodMesh, dag: ClusterLodDag): (drawn: ArrayLike<number>, count: number) => string | null {
+  const ids = new Map<string, number>(), id = new Uint32Array(mesh.positions.length / 3);
+  for (let v = 0; v < id.length; v++) {
+    const key = Array.from(mesh.positions.subarray(3 * v, 3 * v + 3), x => x + 0).join();
+    let at = ids.get(key);
+    if (at === undefined) ids.set(key, at = ids.size);
+    id[v] = at;
+  }
+  const W = ids.size;
+  const directedOf = (triangles: Iterable<number>) => {
+    const set = new Set<number>(), list = Array.from(triangles);
+    for (let t = 0; t < list.length; t += 3) for (let k = 0; k < 3; k++) set.add(list[t + k] * W + list[t + (k + 1) % 3]);
+    return set;
+  };
+  const sourceDirected = directedOf(Array.from(mesh.indices, v => id[v]));
+  const sourceOpen = new Set([...sourceDirected].filter(key => !sourceDirected.has((key % W) * W + Math.floor(key / W))));
+  const welded = dag.clusters.map(c => Uint32Array.from(dag.indices.subarray(c.indexOffset, c.indexOffset + c.indexCount), v => id[v]));
+  const fanCount = new Uint32Array(W + 1), fanA = new Uint32Array(dag.indices.length), fanB = new Uint32Array(dag.indices.length);
+
+  return (drawn, count) => {
+    const directed = new Set<number>();
+    fanCount.fill(0);
+    let corners = 0;
+    for (let i = 0; i < count; i++) {
+      const tri = welded[drawn[i]];
+      for (let t = 0; t < tri.length; t += 3) {
+        if (tri[t] === tri[t + 1] || tri[t + 1] === tri[t + 2] || tri[t + 2] === tri[t]) return 'a drawn triangle has coincident corners';
+        for (let k = 0; k < 3; k++) {
+          const key = tri[t + k] * W + tri[t + (k + 1) % 3];
+          if (directed.has(key)) return 'a directed edge is drawn twice';
+          directed.add(key);
+          fanCount[tri[t + k] + 1]++;
+        }
+        corners += 3;
+      }
+    }
+    let open = 0;
+    for (const key of directed) {
+      if (directed.has((key % W) * W + Math.floor(key / W))) continue;
+      if (!sourceOpen.has(key)) return 'an open edge that the source does not have';
+      open++;
+    }
+    if (open !== sourceOpen.size) return `${sourceOpen.size - open} open edges of the source are missing`;
+    // Link of every vertex: for each corner w of (w, a, b), the edge a to b. It must be one path or one cycle.
+    for (let w = 0; w < W; w++) fanCount[w + 1] += fanCount[w];
+    const fill = fanCount.slice(0, W);
+    for (let i = 0; i < count; i++) {
+      const tri = welded[drawn[i]];
+      for (let t = 0; t < tri.length; t += 3) {
+        for (let k = 0; k < 3; k++) {
+          const at = fill[tri[t + k]]++;
+          fanA[at] = tri[t + (k + 1) % 3];
+          fanB[at] = tri[t + (k + 2) % 3];
+        }
+      }
+    }
+    for (let w = 0; w < W; w++) {
+      const first = fanCount[w], end = fanCount[w + 1], edges = end - first;
+      if (!edges) continue;
+      const next = (a: number) => { for (let e = first; e < end; e++) if (fanA[e] === a) return fanB[e]; return -1; };
+      let start = fanA[first];
+      for (let e = first; e < end; e++) {
+        let entered = false;
+        for (let f = first; f < end; f++) if (fanB[f] === fanA[e]) { entered = true; break; }
+        if (!entered) { start = fanA[e]; break; }
+      }
+      let steps = 0;
+      for (let a = next(start); a >= 0 && steps < edges; a = a === start ? -1 : next(a)) steps++;
+      if (steps !== edges) return 'a vertex fan has more than one sheet';
+    }
+    return corners ? null : 'nothing drawn';
+  };
+}
+
+/** Every upward path from a leaf cluster passes exactly one drawn cluster. */
+function pathsHitOnce(dag: ClusterLodDag, drawn: Uint8Array): boolean {
+  const low = new Float64Array(dag.groups.length), high = new Float64Array(dag.groups.length);
+  for (let g = dag.groups.length - 1; g >= 0; g--) {
+    low[g] = Infinity; high[g] = -Infinity;
+    for (const o of dag.groups[g].outputs) {
+      const up = dag.clusters[o].belongsTo;
+      low[g] = Math.min(low[g], drawn[o] + (up < 0 ? 0 : low[up]));
+      high[g] = Math.max(high[g], drawn[o] + (up < 0 ? 0 : high[up]));
+    }
+  }
+  return dag.clusters.every((c, i) => c.level > 0 || (c.belongsTo < 0
+    ? drawn[i] === 1
+    : drawn[i] + low[c.belongsTo] === 1 && drawn[i] + high[c.belongsTo] === 1));
+}
+
+function randomCase(random: () => number, mesh: ClusterLodMesh): { view: ClusterLodView; instance?: ClusterLodInstance; tau: number } {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  mesh.positions.forEach((x, i) => { min[i % 3] = Math.min(min[i % 3], x); max[i % 3] = Math.max(max[i % 3], x); });
+  const centre = [0, 1, 2].map(a => (min[a] + max[a]) / 2), size = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2;
+  const between = (a: number, b: number) => a + (b - a) * random(), logBetween = (a: number, b: number) => Math.exp(between(Math.log(a), Math.log(b)));
+  const unit = () => { const z = between(-1, 1), a = between(0, 2 * Math.PI), r = Math.sqrt(1 - z * z); return [r * Math.cos(a), r * Math.sin(a), z]; };
+  let matrix: number[] | undefined, scale = 1;
+  if (random() < 0.4) {
+    // Rotation about a random axis, a scale per axis and a translation.
+    const [x, y, z] = unit(), angle = between(0, 2 * Math.PI), c = Math.cos(angle), s = Math.sin(angle), t = 1 - c;
+    const rotation = [t * x * x + c, t * x * y + s * z, t * x * z - s * y, t * x * y - s * z, t * y * y + c, t * y * z + s * x,
+      t * x * z + s * y, t * y * z - s * x, t * z * z + c];
+    const scales = [logBetween(0.3, 3), logBetween(0.3, 3), logBetween(0.3, 3)];
+    scale = Math.max(...scales);
+    matrix = [...rotation.slice(0, 3).map(v => v * scales[0]), 0, ...rotation.slice(3, 6).map(v => v * scales[1]), 0,
+      ...rotation.slice(6, 9).map(v => v * scales[2]), 0, between(-5, 5) * size, between(-5, 5) * size, between(-5, 5) * size, 1];
+  }
+  const place = (p: number[]) => matrix ? [0, 1, 2].map(a => matrix[a] * p[0] + matrix[4 + a] * p[1] + matrix[8 + a] * p[2] + matrix[12 + a]) : p;
+  const radius = size * scale, target = place(centre.map(c => c + between(-0.5, 0.5) * size));
+  const direction = unit(), distance = radius * logBetween(0.2, 300), worldCentre = place(centre);
+  const position = worldCentre.map((c, a) => c + direction[a] * distance);
+  const forward = target.map((c, a) => c - position[a]);
+  const perspective = random() < 0.85;
+  const view: ClusterLodView = {
+    position, forward, outputWidth: Math.round(between(320, 2560)), outputHeight: Math.round(between(240, 1440)),
+    near: radius * logBetween(1e-4, 1e-1), projection: perspective ? 'perspective' : 'orthographic',
+    ...(perspective ? { fovY: between(0.3, 1.8) } : { orthoHeight: radius * logBetween(0.1, 20) }),
+  };
+  return { view, instance: matrix ? { matrix } : undefined, tau: logBetween(0.05, 64) };
+}
+
+test('Cluster LOD DAG: random cameras and thresholds draw valid cuts', () => {
+  const cases = 300;
+  for (const [index, { name }] of fixtures.entries()) {
+    const mesh = fixture(name), dag = dagOf(name), check = cutChecker(mesh, dag);
+    const selector = createClusterLodDagSelector(dag), random = seeded(0xc07 + index);
+    const drawn = new Uint8Array(dag.clusters.length);
+    let mixed = 0, leaves = 0, roots = 0, smallest = Infinity, largest = 0, tested = 0;
+    const rootCount = dag.clusters.filter(c => c.belongsTo < 0).length;
+    for (let n = 0; n < cases; n++) {
+      const { view, instance, tau: free } = randomCase(random, mesh);
+      let tau = free;
+      if (n % 2) {
+        // Half the cases sit close to the switch of a random group: bisect τ in log space for the flip.
+        const g = Math.floor(random() * dag.groups.length);
+        let low = Math.log(1e-6), high = Math.log(1e9);
+        if (selector.select(view, instance, Math.exp(high)).original || !selector.accepted[g]) continue;
+        for (let step = 0; step < 40; step++) {
+          const mid = (low + high) / 2;
+          selector.select(view, instance, Math.exp(mid));
+          if (selector.accepted[g]) high = mid; else low = mid;
+        }
+        tau = Math.exp(high) * Math.exp((random() - 0.5) * 0.5);
+      }
+      tested++;
+      const cut = selector.select(view, instance, tau);
+      assert.equal(cut.original, false, `${name} case ${n}`);
+      drawn.fill(0);
+      for (let i = 0; i < cut.count; i++) drawn[cut.clusters[i]] = 1;
+      // The accepted groups are closed downwards: errors and spheres grow along the DAG.
+      dag.groups.forEach((g, id) => {
+        if (selector.accepted[id]) for (const child of g.children) assert.equal(selector.accepted[child], 1, `${name} case ${n}: group ${id} over ${child}`);
+      });
+      assert.ok(pathsHitOnce(dag, drawn), `${name} case ${n}: every leaf-to-root path has one drawn cluster`);
+      const problem = check(cut.clusters, cut.count);
+      assert.equal(problem, null, `${name} case ${n}: ${problem}`);
+      const levels = new Set(Array.from(cut.clusters.subarray(0, cut.count), c => dag.clusters[c].level));
+      if (levels.size > 1) mixed++;
+      if (cut.triangles === mesh.indices.length / 3) leaves++;
+      if (cut.count === rootCount && Array.from(cut.clusters.subarray(0, cut.count)).every(c => dag.clusters[c].belongsTo < 0)) roots++;
+      smallest = Math.min(smallest, cut.triangles);
+      largest = Math.max(largest, cut.triangles);
+    }
+    console.log(`${name}: ${tested} cuts, ${mixed} mixing levels, ${leaves} full detail, ${roots} coarsest, ${smallest} to ${largest} triangles`);
+    assert.ok(tested >= 200, `${name}: only ${tested} cases`);
+    assert.ok(mixed >= tested / 4, `${name}: only ${mixed} cuts mix levels`);
+    assert.ok(leaves > 0 && roots > 0, `${name}: the cases reach both ends`);
+  }
+});
+
+test('Cluster LOD DAG: rule edges, the near plane and rejected input', () => {
+  const dag = dagOf('sphere'), selector = createClusterLodDagSelector(dag);
+  const view = (distance: number, near = 0.01): ClusterLodView => ({
+    position: [0, 0, distance], forward: [0, 0, -1], outputWidth: 1280, outputHeight: 720, near, projection: 'perspective', fovY: 1,
+  });
+  const leaves = dag.clusters.filter(c => c.producedBy < 0).length, roots = dag.clusters.filter(c => c.belongsTo < 0).length;
+  assert.equal(selector.select(view(3), undefined, 0).count, leaves, 'τ = 0 keeps full detail');
+  assert.equal(selector.select(view(1e6), undefined, 1).count, roots, 'far away draws the parentless clusters');
+  assert.equal(selector.select(view(1e6, 1e6), undefined, 1).count, leaves, 'groups crossing the near plane never coarsen');
+  assert.equal(selector.select(view(3), undefined, NaN).original, true);
+  assert.equal(selector.select(view(3), undefined, -1).original, true);
+  assert.equal(selector.select({ ...view(3), fovY: 0 }).original, true);
+  assert.equal(selector.select(view(3), { matrix: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0] }).original, true, 'projective instance');
+  // Doubling the instance scale is the same as halving the distance.
+  const scaled = selector.select(view(8), { matrix: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1] }, 1);
+  const kept = Array.from(scaled.clusters.subarray(0, scaled.count));
+  const near = selector.select(view(4), undefined, 1);
+  assert.deepEqual(kept, Array.from(near.clusters.subarray(0, near.count)));
 });
