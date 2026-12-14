@@ -25,7 +25,7 @@
 //  1. The literal run (version 1, control mode 3) of a block whose element
 //     count is not a multiple of 16 holds one byte per element of the block
 //     (blockElements bytes), not one per element of its rounded-up groups.
-//     Settled by vectors: 12 literal runs in partial blocks (37, 61, 63 and
+//     Settled by vectors: 31 literal runs in partial blocks (of 37, 63 and
 //     91 elements) decode only this way.
 //  2. Version 1 channel mode 2 (XOR): the texts give rotate(v, r), a left
 //     rotation, as applied when the deltas are computed, and leave open which
@@ -53,12 +53,15 @@
 //     operation, which double arithmetic followed by rounding reproduces
 //     exactly for +, −, ×, ÷ and sqrt). QUATERNION does too, except its
 //     final `x * 32767.0`, a float times a double literal, which C forms in
-//     doubles; the vectors agree with that reading more often (40 against 70
-//     values off by one in 80,000). `round` rounds halves away from zero, as
-//     KHR states and as C's round does. The texts allow one unit in the last
-//     place for these three filters, and the 1.3.0 reference uses it: about
-//     one 16-bit value in a thousand differs from ours by one, where ours is
-//     the pseudocode evaluated exactly (8-bit outputs agree). EXPONENTIAL is
+//     doubles; the 1.3.0 decoder, run as a black box on 20,000 random valid
+//     inputs, agrees with that reading more often (40 against 70 of 80,000
+//     values off by one). `round` rounds halves away from zero, as KHR states
+//     and as C's round does. The texts allow one unit in the last place for
+//     these three filters, and the 1.3.0 reference uses it: on the same kind
+//     of inputs at most one 16-bit value in a thousand differs from ours by
+//     one, where ours is the pseudocode evaluated exactly; 8-bit outputs
+//     agree. One vector shows such a value (test/pack/meshopt.test.ts lists
+//     it). EXPONENTIAL is
 //     exact, as KHR requires: 2^e × m is formed in doubles and fits a
 //     float32 for every e in the valid range [−100, 100].
 //  9. Filter inputs whose result the texts leave unspecified (a zero "one",
