@@ -15,7 +15,7 @@
 | `a8fdcc54` | Includes GI settlement and worker benchmarks, a PixiJS fixture, moving portal controls, live sprite event routing and recovery from failed glyph uploads. All 53 installed-package checks passed. |
 | `852d20b8` | Lowered all four [startup limits](status-0.7.2.md#startup-bytes) and added first-frame limits for ten workloads per backend using measurements from `a8fdcc54`. |
 | `77358218` | Coupled cone corrections to the anchor reaction. All 59 focused tests passed, including the seven prior failures. Node and Chrome matched 539 replay digests across 17 scenes. |
-| `57af1c49` | Exercises active cone limits in allocation checks. Full qualification is still open. |
+| `57af1c49` | The macOS Node suite recorded 3,277 passes, six skips and no failures. The six skipped tests passed separately with `--expose-gc`. All 53 installed-package checks passed. GPU and release qualification remain open. |
 
 ## Work to verify
 
@@ -32,8 +32,7 @@ Use the [qualification procedure](status-0.7.2.md#release-qualification) on one 
 ### Packer and package
 
 - Replay malformed and over-budget inputs across Draco, Basis, Zstandard, KTX2 and meshopt. Exercise cancelled encoder jobs and verify alpha-preserving variants on both backends. Compare output bytes, warnings, statistics and contents with the available reference corpus.
-- Keep package tests for readable CLI errors, full development messages and production codes. Check the [ten first-frame workloads](status-0.7.2.md#first-frame) using the same grouped fixture and async entry point on each revision.
-- Verify the new startup and first-frame limits on the final tree. Retain the positive and negative checks for optional GPU block uploads.
+- The four starts and [ten first-frame workloads per backend](status-0.7.2.md#first-frame) at `57af1c49` exactly match their limits. Recheck after changes with the same async entry point and the controls for optional GPU block uploads. Verify package diagnostics and exports in Linux CI.
 
 ### 2D, physics and device coverage
 
