@@ -130,6 +130,37 @@ Two limits apply when reading the gate:
 - **Sampling.** The guaranteed bound on a maximum is the spacing, 0.78% of R, which exceeds 37 of the 64 measured maxima. In practice, halving the spacing moved any single maximum by at most 8.7%: `meshopt-pos` on the ridge at 25%. The next largest move was 3.7%. RMS, mean normal and mean UV deviation moved by at most 0.13%. Every ratio of the gate moved by at most 0.038 on the maximum and 0.002 on the other three.
 - **Baseline sensitivity.** Running meshoptimizer on positions scaled by 10 changes only the float32 rounding of its input. With one such run per cell, its maximum moved by a factor of 0.75 to 1.04 and RMS by 0.95 to 1.01. RMS is the stable figure, which is why the maximum's clause allows 1.5 times where the others allow 1.15.
 
+## Selection parity
+
+Two pages compare a selection made on the GPU with the TypeScript selector. They run on different hierarchies.
+
+- The paged pilot, `index.html` with `mode=paged&verify=1&serial=1` (see [its note](../../docs/development/cluster-lod-0.7.2.md)), compares the cut that `project.ts` selects on WebGPU with the cut of `selector.ts`, per placement, at each of a flight's 24 warm-up steps and 120 frames, and adds three projection probes per placement. Its hierarchy is the 63-node tree that `builder.ts` builds with the earlier simplifier, `simplify.ts`. The quadric simplifier did not rebuild it: since the recorded run of 1,152 selections and 24 probes, the two files have changed only in names (the pilot was called Prism then), and the tree still has 63 nodes. On WebGL 2 the pilot selects on the CPU, so it compares nothing there.
+- `gpu/parity.html` compares the WGSL rule, `gpu/rule.wgsl.ts`, with `dag/select.ts` on the quadric simplifier's DAG, for 1,000 seeded cameras per fixture. It counts group and cluster decisions that differ, excusing those whose group projects to within 0.01% of τ. It needs WebGPU.
+
+```sh
+node tools/build.ts --out .shots/clod-dist
+node bench/cluster-lod/prepare.ts .shots/clod-dist
+node bench/cluster-lod/gpu/prepare.ts .shots/clod-dist --fixtures ridge,sphere,torus
+for flight in '' '&second=1' '&scene=three' '&scene=three&second=1'; do
+  node tools/shot.ts --root .shots/clod-dist --page bench/cluster-lod/index.html --size 1280x720 --frames 3 --timeout 200 \
+    --url-params "backend=webgpu&mode=paged&verify=1&serial=1$flight"
+done
+node tools/shot.ts --root .shots/clod-dist --page bench/cluster-lod/gpu/parity.html --size 256x256 --frames 2 --timeout 200
+```
+
+Run on `bbe98b7c`, 2026-12-14, where nothing either page loads differs from `8a092763`: headless Chrome through `tools/shot.ts` on an Apple M5 (Metal 3). The machine was shared, at a 1-minute load average of 131 to 157.
+
+- **Paged pilot, WebGPU.** The four flights compared 1,152 selections, 144 on each ridge flight and 432 on each flight of three placements, and 24 projection probes; none differed. Replacement and fallback draws were 23 and 49, 24 and 48, 35 and 198, and 30 and 202, the counts in the note's table. On WebGL 2 (`backend=webgl2`) the ridge flight selected on the CPU and compared nothing.
+- **`parity.html`, WebGPU**, 1,000 cameras per fixture. No decision differed outside the band, and the page reported no GPU error:
+
+| Fixture | Groups / clusters | Group decisions | Differing within the band, of those in it | Cluster decisions | Differing, excused by the band | Differing outside the band |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ridge | 22 / 317 | 22,000 | 99 of 223 | 317,000 | 2,086 | 0 |
+| Sphere | 24 / 355 | 24,000 | 96 of 216 | 355,000 | 2,219 | 0 |
+| Torus | 24 / 340 | 24,000 | 80 of 219 | 340,000 | 1,757 | 0 |
+
+Moving the paged pilot onto the DAG is a rewrite of the pilot, not a rerun. Its pages are 16-bit index lists into the source's vertices, one per tree node, and each placement draws through a slot that shares those vertices; the DAG adds the vertices each simplification places (6,448 on the ridge), so its pages would have to carry vertices as well. Its selector and its WGSL walk a node and its ancestors, where a DAG cluster is drawn by the decisions of two groups, the group that produced it and the group it belongs to. `pages.ts`, `project.ts`, `paged.ts` and `prepare.ts` would change; `dag/select.ts` and `gpu/rule.wgsl.ts` already hold the DAG's selection on each side.
+
 ## GPU runtime
 
 `gpu/` is the measured WebGPU pilot of decisions C4 to C6 in the 0.7.2 rendering decisions. It reads the DAG only through the result of `buildClusterLodDag()`.
