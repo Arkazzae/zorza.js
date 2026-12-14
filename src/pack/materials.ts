@@ -178,12 +178,14 @@ function samplerOf(glb: Glb, index: unknown, where: string, warn: (m: string) =>
     throw new GlbError(`${glb.file}: ${where} refers to missing sampler ${String(index)}`);
   }
   const d = samplers[index as number];
+  if (typeof d !== 'object' || d === null) throw new GlbError(`${glb.file}: ${where}: samplers[${String(index)}] is not an object`);
   const unknown = (key: string, fallback: string): void => {
     warn(`${glb.file}: samplers[${String(index)}] has ${key} ${JSON.stringify(d[key])}, which glTF does not define; read as ${fallback}`);
   };
   for (const [key, axis] of [['wrapS', 'addressModeU'], ['wrapT', 'addressModeV']] as const) {
     if (d[key] === undefined) continue;
-    const mode = WRAP[d[key]];
+    // Own keys only: a wrap mode named after an inherited property ('constructor') is one glTF does not define.
+    const mode = typeof d[key] === 'number' && Object.hasOwn(WRAP, d[key]) ? WRAP[d[key]] : undefined;
     if (mode) s[axis] = mode;
     else unknown(key, 'repeat');
   }
@@ -232,6 +234,7 @@ function textureRef(ctx: MaterialContext, info: any, usage: TextureUsage, where:
   const ti = info.index;
   if (!Number.isInteger(ti) || ti < 0 || ti >= textures.length) fail(`refers to missing texture ${ti}`);
   const tex = textures[ti];
+  if (typeof tex !== 'object' || tex === null) fail(`texture ${ti} is not an object`);
   // Prefer the WebP source: smaller downloads, and every WebGPU browser decodes it.
   let source: unknown = tex.extensions?.EXT_texture_webp?.source ?? tex.source;
   if (source === undefined) {
@@ -243,6 +246,7 @@ function textureRef(ctx: MaterialContext, info: any, usage: TextureUsage, where:
     fail(`texture ${ti} refers to missing image ${String(source)}`);
   }
   const imageDef = imagesDef[source as number];
+  if (typeof imageDef !== 'object' || imageDef === null) fail(`image ${source} is not an object`);
   if (imageDef.uri !== undefined) {
     fail(`image ${source} uses a URI; external and data URIs are not supported (embed images in the GLB)`);
   }
@@ -394,8 +398,9 @@ export function buildMaterial(
     return { material, normalMapped: false, uv: placeMaterialUv(material) };
   }
   const mats: any[] = glb.json.materials ?? [];
-  if (index >= mats.length) throw new GlbError(`${glb.file}: a primitive refers to missing material ${index}`);
+  if (!Number.isInteger(index) || index >= mats.length) throw new GlbError(`${glb.file}: a primitive refers to missing material ${JSON.stringify(index)}`);
   const m = mats[index];
+  if (typeof m !== 'object' || m === null) throw new GlbError(`${glb.file}: materials[${index}] is not an object`);
   const where = `materials[${index}] ('${m.name ?? ''}')`;
   const fail = (msg: string): never => {
     throw new GlbError(`${glb.file}: ${where}: ${msg}`);
@@ -412,8 +417,8 @@ export function buildMaterial(
     return v as number;
   };
   const alphaModes: Record<string, 'opaque' | 'mask' | 'blend'> = { OPAQUE: 'opaque', MASK: 'mask', BLEND: 'blend' };
-  const alphaMode = alphaModes[m.alphaMode ?? 'OPAQUE'];
-  if (!alphaMode) fail(`unknown alphaMode ${m.alphaMode}`);
+  const alphaMode = Object.hasOwn(alphaModes, m.alphaMode ?? 'OPAQUE') ? alphaModes[m.alphaMode ?? 'OPAQUE'] : undefined;
+  if (!alphaMode) return fail(`unknown alphaMode ${m.alphaMode}`);
   for (const ext of Object.keys(m.extensions ?? {})) {
     if (!SUPPORTED_MATERIAL_EXTENSIONS.has(ext)) {
       warn(`${glb.file}: ${where} ignores ${ext}`);

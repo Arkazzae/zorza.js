@@ -70,3 +70,11 @@ The CLI also does what a page does with its own code: it reads and writes files 
 | The 13 MiB GLB with `compress: ['bc']` | 17.7 MiB | 11 s | 309 MiB |
 
 Memory added is the rise of the process's peak resident memory while it packed. The page in `examples/pack-in-browser-check` (three small GLBs, with BC variants and an impostor) packs in about 0.6 s in Chrome. Block compression is the slow part: it decodes every PNG texture to 4 bytes a texel (64 MiB for a 4096² texture) and encodes BC7 or BC5 for each level of its mip chain. For large files, run `buildPack` in a worker of your own and post the pack's bytes back (transfer `packed.bytes.buffer`): the packer uses no DOM and no engine. Each pack section holds at most 1 GiB, and an inflated PNG at most 1 GiB.
+
+A small file can ask for far more than its size: a count with no bytes behind it, nodes that place one mesh thousands of times, a PNG of one flat colour, a clip whose last key is years away. The packer charges each file for what it allocates and loops over, and refuses it with a `GlbError` past its [budget](../reference/api/pack.md#budget). By default the budget grows with the file, from 256 MiB and 8.4 million steps up to 2 GiB and 2^30 steps. A page that packs files from users should set its own, smaller one:
+
+```js
+const packed = buildPack([{ file: file.name, bytes }], { budget: { bytes: 160 * 2 ** 20, steps: 2 ** 25 } });
+```
+
+That keeps one file under 160 MiB of arrays and 33.5 million loop iterations. Measured under Node 26, a step of block compression takes about 0.3 µs (BoomBox's BC variants: 50 million steps in 16 s) and a step of geometry about 0.1 µs (MetalRoughSpheresNoTextures: 31 million steps in 2.7 s), so such a file takes about 10 s at most. That budget packs every glTF sample model of the quality suite without options: the most any needed was 149 MiB and 31.5 million steps (MetalRoughSpheres and MetalRoughSpheresNoTextures). BC variants of large textures, or an impostor, need more: the [reference](../reference/api/pack.md#budget) lists what the sample models needed. Catch the `GlbError` and show its message, which names the file, what asked for how much, and the option to raise.

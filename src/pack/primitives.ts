@@ -3,7 +3,8 @@
 // mesh (bind) space as glTF requires. Also: triangle-list conversion, flat
 // normals when NORMAL is missing, top-4 skin influences renormalised to 255.
 
-import { GlbError, accessorFormat, readFloatAccessor, readUintAccessor } from './glb.ts';
+import { GlbError, accessorFormat, chargeBytes, chargeSteps, readFloatAccessor, readUintAccessor } from './glb.ts';
+import { streamBytesPerVertex } from './budget.ts';
 import { vertexAttributeListProblem } from '../asset/pack-format.ts';
 import type { Glb } from './glb.ts';
 import { bakeFrame } from '../core/math/bake-frame.ts';
@@ -54,6 +55,7 @@ function triangleList(glb: Glb, mode: number, idx: Uint32Array, where: string): 
   }
   const n = idx.length;
   if (n < 3) return new Uint32Array(0);
+  chargeBytes(glb, (n - 2) * 12, `listing the triangles of ${where}`);
   const out = new Uint32Array((n - 2) * 3);
   for (let i = 0; i < n - 2; i++) {
     if (mode === 5) {
@@ -119,6 +121,7 @@ export function extractPrimitive(
       if (indices[i] >= count) fail(glb, `${where} index ${indices[i]} at ${i} is out of range (${count} vertices)`);
     }
   } else {
+    chargeBytes(glb, count * 4, `numbering the vertices of ${where}`);
     indices = new Uint32Array(count);
     for (let i = 0; i < count; i++) indices[i] = i;
   }
@@ -159,6 +162,7 @@ export function extractPrimitive(
       fail(glb, `${where} COLOR_0 has componentType ${ct}${acc.normalized ? ' normalized' : ''}; glTF allows float or normalized unsigned byte or short`);
     }
     sameCount('COLOR_0', a.count);
+    chargeBytes(glb, count * 16, `the COLOR_0 of ${where}`);
     color = new Float32Array(count * 4);
     for (let v = 0; v < count; v++) {
       for (let c = 0; c < a.components; c++) color[v * 4 + c] = a.data[v * a.components + c];
@@ -190,6 +194,8 @@ export function extractPrimitive(
       sets.push({ j: j.data, w: w.data });
     }
     if (sets.length === 0) fail(glb, `${where} is on a skinned node but has no JOINTS_0/WEIGHTS_0`);
+    chargeBytes(glb, count * 8, `unpacking the skin influences of ${where}`);
+    chargeSteps(glb, count * sets.length, `unpacking the skin influences of ${where}`);
     joints = new Uint8Array(count * 4);
     weights = new Uint8Array(count * 4);
     const jv = new Array<number>(sets.length * 4);
@@ -241,6 +247,8 @@ export function extractPrimitive(
   };
   let flatNormals = false;
   if (!normal) {
+    // Every corner gets a vertex of its own: its streams, a normal and an index.
+    chargeBytes(glb, indices.length * (streamBytesPerVertex(streams) + 16), `flat shading of ${where}`);
     // glTF: without NORMAL the client must use flat normals, which needs unshared vertices.
     streams = unweld(streams, indices);
     indices = sequential(streams.count);
@@ -258,6 +266,8 @@ export function extractPrimitive(
       }
     }
   }
+  chargeBytes(glb, streams.count * 24, `checking the normals of ${where}`);
+  chargeSteps(glb, streams.count + indices.length, `checking the normals of ${where}`);
   const fixedNormals = fixNormals(streams, indices);
 
   return {
@@ -286,6 +296,9 @@ function readTargets(
   glb: Glb, targets: unknown[], count: number, where: string, hasNormal: boolean, hasTangent: boolean, warn: (m: string) => void,
 ): MorphStreams {
   const T = targets.length;
+  // Targets cost the file a few bytes each ({} is a target that moves nothing), and every one takes a delta per vertex.
+  chargeBytes(glb, count * T * MORPH_FLOATS * 4, `reading ${T} morph targets of ${where}`);
+  chargeSteps(glb, count * T, `reading ${T} morph targets of ${where}`);
   const data = new Float32Array(count * T * MORPH_FLOATS);
   let normals = false, tangents = false;
   const ignored = new Set<string>();

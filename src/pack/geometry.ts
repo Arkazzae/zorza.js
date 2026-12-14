@@ -646,10 +646,14 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
 
   // 4. Parts grouped by material (first appearance), then split into chunks
   //    of at most 65 535 vertices so every chunk keeps uint16 indices.
-  const materialOrder: number[] = [];
-  for (const p of prepared) if (!materialOrder.includes(p.material)) materialOrder.push(p.material);
-  const ordered: PreparedPart[] = [];
-  for (const m of materialOrder) for (const p of prepared) if (p.material === m) ordered.push(p);
+  // One pass into a map (insertion order is first appearance): parts and materials can both number in the thousands.
+  const byMaterial = new Map<number, PreparedPart[]>();
+  for (const p of prepared) {
+    const list = byMaterial.get(p.material);
+    if (list) list.push(p);
+    else byMaterial.set(p.material, [p]);
+  }
+  const ordered: PreparedPart[] = [...byMaterial.values()].flat();
   const groups: PreparedPart[][] = [];
   let current: PreparedPart[] = [];
   let currentVertices = 0;

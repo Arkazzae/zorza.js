@@ -60,7 +60,7 @@ export function ktx2Supercompression(bytes: Uint8Array): number {
 export const SUPERCOMPRESSION_CODEC: Readonly<Record<number, 'zstdDecompress' | 'inflate'>> = { 2: 'zstdDecompress', 3: 'inflate' };
 
 /** The texture a KTX2 file holds; `file` names it in messages. Throws a GlbError that says what is wrong with it. */
-export function readKtx2(bytes: Uint8Array, file: string, codecs: PackCodecs = {}): Ktx2Texture {
+export function readKtx2(bytes: Uint8Array, file: string, codecs: PackCodecs = {}, charge?: (bytes: number) => void): Ktx2Texture {
   const fail = (message: string): never => {
     throw new GlbError(`${file}: ${message}`);
   };
@@ -153,6 +153,7 @@ export function readKtx2(bytes: Uint8Array, file: string, codecs: PackCodecs = {
       if (!decompress) return fail(`uses ${SCHEMES[scheme]} supercompression, which needs the ${name} codec (BuildOptions.codecs.${name}); without it, give its levels whole`);
       // The length the index declares is checked before anything is decompressed.
       if (unpacked !== want) fail(`level ${k}'s index says ${unpacked} bytes; a ${w} × ${h} level of ${format} takes ${want}`);
+      charge?.(want);
       try {
         level = decompress(stored, want);
       } catch (e) {

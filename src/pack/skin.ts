@@ -16,7 +16,7 @@ import {
 import type { TocClipTarget } from '../asset/pack-format.ts';
 import type { ClipData } from '../asset/pack-reader.ts';
 import { compressClip, type CompressionReport, type CompressOptions } from '../anim/compress.ts';
-import { GlbError, readFloatAccessor } from './glb.ts';
+import { GlbError, chargeBytes, readFloatAccessor } from './glb.ts';
 import type { Glb, NodeInfo } from './glb.ts';
 import { mat4Decompose, mat4Equal, mat4Identity, mat4Mul } from './math.ts';
 import type { Mat4 } from './math.ts';
@@ -285,6 +285,7 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
   const clips: BuiltClip[] = [];
   for (let animIndex = 0; animIndex < animations.length; animIndex++) {
     const anim = animations[animIndex];
+    if (typeof anim !== 'object' || anim === null) throw new GlbError(`${glb.file}: animations[${animIndex}] is not an object`);
     const name = typeof anim.name === 'string' && anim.name ? anim.name : `animation${animIndex}`;
     const where = `animations[${animIndex}] ('${name}')`;
     const fail = (msg: string): never => {
@@ -293,6 +294,8 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
     const channels: any[] = Array.isArray(anim.channels) ? anim.channels : fail('has no channels array');
     const samplers: any[] = Array.isArray(anim.samplers) ? anim.samplers : fail('has no samplers array');
     const perSkeleton = new Map<number, PendingChannel[]>();
+    // Joint and path of each channel kept, per skeleton, in a set: an animation can hold many channels.
+    const keptOf = new Map<number, Set<string>>();
     let unmorphed = 0;
     let nonJoint = 0;
     for (let ci = 0; ci < channels.length; ci++) {
@@ -305,13 +308,15 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
         continue;
       }
       const weights = target.path === 'weights';
-      const path = weights ? CLIP_PATH_WEIGHTS : PATHS[target.path];
-      if (path === undefined) fail(`channel ${ci} has unknown path ${target.path}`);
+      // Own keys only: a path or interpolation named after an inherited property ('constructor') is unknown.
+      const path = weights ? CLIP_PATH_WEIGHTS : Object.hasOwn(PATHS, target.path) ? PATHS[target.path] : undefined;
+      if (path === undefined) return fail(`channel ${ci} has unknown path ${target.path}`);
       const si = ch.sampler;
       if (!Number.isInteger(si) || si < 0 || si >= samplers.length) fail(`channel ${ci} refers to missing sampler ${si}`);
       const sampler = samplers[si];
-      const interpolation = INTERPOLATIONS[sampler.interpolation ?? 'LINEAR'];
-      if (interpolation === undefined) fail(`sampler ${si} has unknown interpolation ${sampler.interpolation}`);
+      if (typeof sampler !== 'object' || sampler === null) fail(`sampler ${si} is not an object`);
+      const interpolation = Object.hasOwn(INTERPOLATIONS, sampler.interpolation ?? 'LINEAR') ? INTERPOLATIONS[sampler.interpolation ?? 'LINEAR'] : undefined;
+      if (interpolation === undefined) return fail(`sampler ${si} has unknown interpolation ${sampler.interpolation}`);
       let found = -1;
       for (let s = 0; s < skeletons.length && found < 0; s++) {
         // A weights channel goes to the skeleton that carries that node's morph weights (build.ts).
@@ -320,9 +325,12 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
         if (j !== undefined) {
           found = s;
           const list = perSkeleton.get(s) ?? [];
-          if (list.some((c) => c.joint === j && c.path === path)) {
+          const kept = keptOf.get(s) ?? new Set<string>();
+          keptOf.set(s, kept);
+          if (kept.has(`${j} ${path}`)) {
             warn(`${glb.file}: ${where} animates ${target.path} of ${weights ? `node ${target.node}` : `joint ${j}`} twice; kept the first`);
           } else {
+            kept.add(`${j} ${path}`);
             list.push({ joint: j, path, interpolation, input: sampler.input, output: sampler.output, count: range ? range.count : 0 });
           }
           perSkeleton.set(s, list);
@@ -351,6 +359,9 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
       for (const c of list) {
         if (trackOf.has(c.input)) continue;
         const t = readFloatAccessor(glb, c.input, `${where} sampler input`, ['SCALAR']).data;
+        // glTF 2.0 § 3.11: key times are float32. Integers read as seconds would let 4 bytes name a clip of 136 years.
+        const inputType = glb.json.accessors[c.input].componentType;
+        if (inputType !== 5126) fail(`sampler input accessor ${c.input} has componentType ${inputType}; glTF requires float key times`);
         for (let i = 0; i < t.length; i++) {
           if (!Number.isFinite(t[i])) fail(`sampler input accessor ${c.input} has a non-finite time`);
           if (i > 0 && t[i] < t[i - 1]) fail(`sampler input accessor ${c.input} times decrease at key ${i}`);
@@ -378,6 +389,7 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
       const channelCount = list.length;
       const layout = clipSectionLayout(trackCount, channelCount);
       const floatCount = times.reduce((n, t) => n + t.length, 0) + values.reduce((n, v) => n + v.length, 0);
+      chargeBytes(glb, layout.dataByteOffset + floatCount * 4, `the clip of ${where}`);
       const data = new Uint8Array(layout.dataByteOffset + floatCount * 4);
       const dv = new DataView(data.buffer);
       dv.setUint32(0, trackCount, true);

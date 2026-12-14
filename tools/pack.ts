@@ -2,6 +2,7 @@
 //
 //   node tools/pack.ts <a.glb> [--node <name>|#<index> …] [--attribute <name> …] [--impostor <grid>x<tile>[:hemisphere]] [--texture-variant <image>=<file.ktx2> …] [b.glb …] --out <file.bin>
 //                      [--stats] [--order priority|input] [--no-node-animation] [--compress bc] [--no-image-fallback]
+//                      [--budget-bytes <n>] [--budget-steps <n>]
 //   node tools/pack.ts --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--compress bc]
 //   node tools/pack.ts --inspect <file.bin>
 //
@@ -30,6 +31,10 @@
 // smaller pack, which a device without those formats cannot load. A device downloads a pack whole, every
 // family in it included: deliver one family per pack and pick its URL from engine.caps.
 //
+// --budget-bytes and --budget-steps replace the defaults of BuildOptions.budget for every input: the bytes of arrays
+// and the steps of loops packing one file may cost beyond its own bytes (src/pack/glb.ts defaultBudget, the same
+// defaults the library uses). A file past either is refused, naming what it asked for.
+//
 // --group splits the output into one pack per asset group (<dir>/<name>.bin),
 // so a game can fetch them in priority order. Each pack is standalone, so an
 // image shared by two groups is stored in both (reported as a warning).
@@ -49,9 +54,9 @@ const PACK_BUDGET_BYTES = 16 * 1024 * 1024;
 export function packUsage(pack: string, inspect: string): string {
   return `usage:
   ${pack} <a.glb> [--node <name>|#<index> …] [--attribute <name> …] [--impostor <grid>x<tile>[:hemisphere]] [--texture-variant <image>=<file.ktx2> …] [b.glb …] --out <file.bin>
-      [--stats] [--order priority|input] [--no-node-animation] [--compress bc] [--no-image-fallback]
+      [--stats] [--order priority|input] [--no-node-animation] [--compress bc] [--no-image-fallback] [--budget-bytes <n>] [--budget-steps <n>]
   ${pack} --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--order priority|input] [--no-node-animation]
-      [--compress bc] [--no-image-fallback]
+      [--compress bc] [--no-image-fallback] [--budget-bytes <n>] [--budget-steps <n>]
   ${inspect} <file.bin>
   --node selects a node of the input before it, by unique name or #<glTF node index>
   --attribute keeps the glTF vertex attribute _<name> of the input before it, as the mesh attribute <name>
@@ -59,7 +64,9 @@ export function packUsage(pack: string, inspect: string): string {
   --volume <name>:<width>x<height>x<depth>[:raw|deflate-raw]=<file> attaches an R8 grid to the input before it
   --compress bc stores BC7 and BC5 copies of PNG textures; --texture-variant gives one pre-encoded (KTX2: BC7, BC5, ETC2,
       EAC RG11 or ASTC) for an image of the input before it, by name or #<glTF image index>; --no-image-fallback leaves
-      out images they fully replace`;
+      out images they fully replace
+  --budget-bytes and --budget-steps set what packing each input may cost (bytes of arrays, steps of loops) in place of
+      the defaults, which grow with the input's size`;
 }
 
 /**
@@ -97,6 +104,7 @@ async function main(argv: string[], help: string): Promise<number> {
   let order: SectionOrder = 'priority';
   const compress: TextureCompressionName[] = [];
   let imageFallback = true;
+  const budget: { bytes?: number; steps?: number } = {};
   const usage = (msg: string): number => {
     console.error(`pack: ${msg}\n${help}`);
     return 2;
@@ -109,6 +117,11 @@ async function main(argv: string[], help: string): Promise<number> {
     else if (a === '--stats') stats = true;
     else if (a === '--no-node-animation') nodeAnimation = false;
     else if (a === '--no-image-fallback') imageFallback = false;
+    else if (a === '--budget-bytes' || a === '--budget-steps') {
+      const v = argv[++i];
+      if (v === undefined || !/^\d+$/.test(v) || !Number.isSafeInteger(Number(v))) return usage(`${a} needs a whole number, got ${v}`);
+      budget[a === '--budget-bytes' ? 'bytes' : 'steps'] = Number(v);
+    }
     else if (a === '--compress') {
       const v = argv[++i];
       if (!TEXTURE_COMPRESSION_NAMES.includes(v as TextureCompressionName)) return usage(`--compress must be ${TEXTURE_COMPRESSION_NAMES.join(' or ')}, got ${v}`);
@@ -200,7 +213,10 @@ async function main(argv: string[], help: string): Promise<number> {
           : {}),
         ...(f.volumes.length > 0 ? { volumes: f.volumes.map(({ path, ...v }) => ({ ...v, file: basename(path), bytes: new Uint8Array(readFileSync(path)) })) } : {}),
       })),
-      { order, nodeAnimation, ...(compress.length > 0 ? { compress } : {}), ...(imageFallback ? {} : { imageFallback }), codecs: nodeCodecs },
+      {
+        order, nodeAnimation, ...(compress.length > 0 ? { compress } : {}), ...(imageFallback ? {} : { imageFallback }), codecs: nodeCodecs,
+        ...(Object.keys(budget).length > 0 ? { budget } : {}),
+      },
     );
     mkdirSync(dirname(job.path), { recursive: true });
     writeFileSync(job.path, result.bytes);

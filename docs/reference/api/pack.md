@@ -15,6 +15,7 @@ Import `buildPack` from `zorzajs/pack` (`src/pack/index.ts`). It is the packer t
 | `PackResult` | interface | `{ bytes, toc, stats, warnings }` (below). |
 | `PackStats` | interface | What went into the pack (`PackResult.stats`). |
 | `PackCodecs`, `DeflateSettings` | interfaces | Compression codecs to use in place of the packer's own (below). |
+| `PackBudget` | interface | `{ bytes?, steps? }`: what packing one input file may cost (`PackBuildOptions.budget`, below). |
 | `GlbError` | `class extends PackError` | The packer's refusal of an input. Its message names the file and what is wrong, as the CLI prints it. |
 | `PackError` | `class extends Error` | The class `zorzajs/asset` throws. `GlbError` extends it. |
 
@@ -44,6 +45,7 @@ Each input becomes one model, named after the first `extras.name` of the GLB's `
 | `compress` | none | `['bc']` stores BC7 and BC5 variants, with their mip chains, beside each PNG texture. | `--compress bc` |
 | `imageFallback` | `true` | `false` leaves out the image of a texture that has a variant for every way it is sampled. | `--no-image-fallback` |
 | `codecs` | the packer's own | Compression codecs (below). | Node's zlib |
+| `budget` | grows with each file | What packing each input file may cost, in bytes and steps (below). | `--budget-bytes`, `--budget-steps` |
 
 ## `PackResult`
 
@@ -88,6 +90,42 @@ const pack = buildPack([{ file: 'level.glb', bytes }], { codecs });
 | `zstdDecompress` | `(bytes: Uint8Array, maxBytes: number) => Uint8Array` | Zstandard frames (RFC 8878): Zstandard KTX2 levels. At most `maxBytes` bytes of output; data that would give more is refused. The packer has none of its own: without it, a Zstandard KTX2 variant is refused before any input is read. |
 
 The codecs are synchronous because `buildPack` is.
+
+## Budget
+
+A file's own bytes do not bound what packing it costs. An accessor without a buffer view, sparse storage over implicit zeros, an instance count, the nodes that place one mesh, a morph target, a PNG of one flat colour, the last key time of a clip and an impostor's atlas all make the packer allocate and loop in proportion to a number, not to bytes. So the packer charges each input file for its work before doing it, and refuses the file with a `GlbError` when a total would pass that file's budget:
+
+- `bytes`: the arrays it allocates for the file. These are the accessors it reads, decoded meshopt views, extracted and placed geometry, and what the mesh builder keeps of every part with the work arrays of its largest. They also include decoded images with their mip chains and block-compressed variants, impostor atlases, density grids and decompressed KTX2 levels.
+- `steps`: the iterations of the loops the file sizes. These cover vertices, indices and texels, the cache optimiser's rescoring, posed clips (60 a second of a clip's duration), the nodes of the hierarchy and an impostor's supersamples.
+
+The counters are cumulative and belong to one file, its GLB together with the volume and KTX2 files it brings. Each input starts afresh. Texture variants are made after every input is read and are charged to the file of the model that first used the image. A scene whose meshes, as its nodes place them, would cost more than the budget is refused before any of them is extracted, and an instanced node at its first instance.
+
+The defaults grow with the file:
+
+| | Per byte of the file | Floor | Cap |
+| --- | ---: | ---: | ---: |
+| `bytes` | 1,024 | 256 MiB | 2 GiB |
+| `steps` | 1,024 | 8,388,608 (2^23) | 1,073,741,824 (2^30) |
+
+These numbers come from the 42 glTF sample models of the quality suite, packed with and without `compress: ['bc']`, an 8 × 64 impostor and `nodeAnimation: false`, and from the inputs of the packer's tests and benchmark generators (595 packed inputs in all). Each limit stands above the most any of them needed:
+
+| Limit | Most needed | By | Margin |
+| --- | ---: | --- | ---: |
+| bytes per byte of the file | 660 | MetalRoughSpheresNoTextures (0.3 MiB) with an impostor and BC variants: one sphere's accessors placed 102 times | 1.55× |
+| bytes, file under 256 KiB | 156 MiB | MultiUVTest (42 KiB) with an impostor and BC variants: PNGs that compress well | 1.64× |
+| bytes in all | 967 MiB | BoomBox (10 MiB) with an impostor and BC variants of its 2048² textures | 2.1× |
+| steps per byte of the file | 466 | MetalRoughSpheresNoTextures with an impostor and BC variants | 2.2× |
+| steps, file under 8 KiB | 4.6 million | InterpolationTest (7.8 KiB) with an impostor and BC variants | 1.83× |
+| steps in all | 136 million | MetalRoughSpheresNoTextures with an impostor and BC variants | 7.9× |
+ The floor also admits one image of 2,048 × 2,048 texels of any file size with one block-compressed format, at 56 bytes a texel decoded, filtered and encoded. A larger image has to bring bytes in proportion, or a larger budget. An impostor's atlas is sized by its option, not by the file: 16 × 128 with BC variants needs about 580 MB and 63 million steps for any model, more than the defaults of a small file, so give a budget with it.
+
+`budget` replaces the defaults with absolute numbers for every input, and a field left out keeps its default. A value that is not a non-negative integer is refused with a `PackError` before any input is read. A refusal names the file, what asked, how much, the running total and the budget:
+
+```text
+x.glb: placing the scene's meshes needs 301990400 bytes, bringing the file's total to 301990400, over its budget of 268435456 bytes (BuildOptions.budget.bytes)
+```
+
+Some counts have limits of their own, whatever the budget: the vertices that instances or nodes sharing a mesh bake (2^26 in all), the morph targets of a mesh (65,535, what a clip's weights channel can count) and the distinct warnings a pack lists (1,000, then one that says how many more there were).
 
 ## Errors
 

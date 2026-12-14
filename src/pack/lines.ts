@@ -6,7 +6,7 @@
 // segment k (indices 2k and 2k + 1), strip segment k (indices k and k + 1).
 
 import type { PrimitiveKind } from '../render/lines.ts';
-import { GlbError, readFloatAccessor, readUintAccessor, type Glb } from './glb.ts';
+import { GlbError, chargeBytes, readFloatAccessor, readUintAccessor, type Glb } from './glb.ts';
 import { transformPoint, type Mat4 } from './math.ts';
 
 /** glTF primitive modes the line path takes. */
@@ -43,6 +43,8 @@ export function extractLines(
     if (key !== 'POSITION' && key !== 'COLOR_0') warn(`${glb.file}: ${where} attribute ${key} is ignored (points and lines keep POSITION and COLOR_0)`);
   }
   const pos = readFloatAccessor(glb, attrs.POSITION, `${where} POSITION`, ['VEC3']);
+  // Placed positions, colours, and an index list that closes a loop or numbers the vertices.
+  chargeBytes(glb, pos.count * (12 + (attrs.COLOR_0 !== undefined ? 16 : 0) + 8), `placing the points or lines of ${where}`);
   const count = pos.count, positions = new Float32Array(count * 3), p = [0, 0, 0];
   for (let v = 0; v < count; v++) {
     const x = pos.data[v * 3], y = pos.data[v * 3 + 1], z = pos.data[v * 3 + 2];

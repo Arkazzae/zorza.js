@@ -63,6 +63,8 @@ export function readPointerChannels(glb: Glb, warn: (m: string) => void): Pointe
     const name = typeof anim?.name === 'string' && anim.name ? anim.name : `animation${a}`;
     const where = `animations[${a}] ('${name}')`;
     const out: PointerChannel[] = [];
+    // Channels kept so far, by material, slot and path, in a set: an animation can hold one per material of the file.
+    const kept = new Set<string>();
     if (!Array.isArray(anim?.channels) || !Array.isArray(anim.samplers)) return out;
     anim.channels.forEach((ch: any, ci: number) => {
       if (ch?.target?.path !== 'pointer') return;
@@ -78,13 +80,15 @@ export function readPointerChannels(glb: Glb, warn: (m: string) => void): Pointe
       }
       if (target.material >= materialCount) throw new GlbError(`${glb.file}: ${where} channel ${ci}: ${pointer} names missing material ${target.material}`);
       const sampler = anim.samplers[ch.sampler];
-      if (!Number.isInteger(ch.sampler) || sampler === undefined) throw new GlbError(`${glb.file}: ${where} channel ${ci} refers to missing sampler ${ch.sampler}`);
-      const interpolation = INTERPOLATIONS[sampler.interpolation ?? 'LINEAR'];
+      if (!Number.isInteger(ch.sampler) || typeof sampler !== 'object' || sampler === null) throw new GlbError(`${glb.file}: ${where} channel ${ci} refers to missing sampler ${ch.sampler}`);
+      // Own keys only: an interpolation named after an inherited property ('valueOf') is unknown.
+      const interpolation = Object.hasOwn(INTERPOLATIONS, sampler.interpolation ?? 'LINEAR') ? INTERPOLATIONS[sampler.interpolation ?? 'LINEAR'] : undefined;
       if (interpolation === undefined) throw new GlbError(`${glb.file}: ${where} sampler ${ch.sampler} has unknown interpolation ${sampler.interpolation}`);
-      if (out.some((c) => c.material === target.material && c.slot === target.slot && c.path === target.path)) {
+      if (kept.has(`${target.material} ${target.slot} ${target.path}`)) {
         warn(`${glb.file}: ${where} animates ${pointer} twice; kept the first`);
         return;
       }
+      kept.add(`${target.material} ${target.slot} ${target.path}`);
       out.push({ ...target, interpolation, input: sampler.input, output: sampler.output });
     });
     return out;

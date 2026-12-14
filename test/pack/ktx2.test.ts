@@ -155,6 +155,18 @@ test('a data format descriptor is checked: inside the file, a basic block first,
   refused(outside(56, 60, unorm.length - 10), /its key\/value data runs past the end of the file$/);
 });
 
+test('a supercompressed level charges its format and footprint before any decoding', () => {
+  for (const [vkFormat, width, length] of [[145, 8, 64], [147, 8, 32], [171, 8, 16]] as const) {
+    const file = encodeTestKtx2({ vkFormat, width, height: 8, levels: [new Uint8Array(length)], scheme: 3 });
+    let calls = 0;
+    assert.throws(() => readKtx2(file, 'map.ktx2', { inflate: () => { calls++; return new Uint8Array(length); } }, (bytes) => {
+      assert.equal(bytes, length);
+      throw new Error('budget exhausted');
+    }), /budget exhausted/);
+    assert.equal(calls, 0);
+  }
+});
+
 test('a supercompressed level whose index declares another length than its size is refused before it is decompressed', () => {
   const levels = chain(pixels(8, 8, 2), 8, 8, 'srgb');
   for (const [scheme, declared] of [[3, 1 << 30], [2, 1 << 30], [3, 63], [2, 65]] as const) {

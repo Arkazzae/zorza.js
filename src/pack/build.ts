@@ -31,8 +31,11 @@ import type {
   VertexLayoutName,
 } from '../asset/pack-format.ts';
 import { requireCodec, resolveCodecs, type CodecName, type PackCodecs, type ResolvedCodecs } from './codecs.ts';
-import { GlbError, parseGlb, readFloatAccessor, readNodes } from './glb.ts';
-import type { Glb, NodeInfo } from './glb.ts';
+import { GlbError, chargeBytes, chargeSteps, parseGlb, readFloatAccessor, readNodes } from './glb.ts';
+import type { Glb, NodeInfo, PackBudget } from './glb.ts';
+import {
+  budgetLimits, chargeDecode, chargeImpostor, chargeMesh, chargePoses, chargeVariants, chargeVolume, checkBudgetOption, meshCost, refuseBeyond,
+} from './budget.ts';
 import { buildMesh } from './geometry.ts';
 import type { MeshBuildStats, PartInput } from './geometry.ts';
 import { INSTANCING_EXTENSION, MAX_EXPANDED_VERTICES, readNodeInstances } from './instancing.ts';
@@ -219,6 +222,14 @@ export interface BuildOptions {
    * with Zstandard is refused without zstdDecompress. Default: the packer's own codecs.
    */
   codecs?: PackCodecs;
+  /**
+   * What packing each input file may cost beyond reading its bytes: `bytes` of arrays sized by counts the file
+   * declares (accessors, instances, morph targets, decoded images and their mips, impostor atlases, the mesh builder's
+   * work) and `steps` of loops whose lengths it sets. Each file has its own; a file past either is refused with a
+   * GlbError naming it, what it asked for and the totals. Absolute numbers that replace the defaults, which grow with
+   * the file (its GLB and the sidecar files it brings) between a floor and a cap (glb.ts defaultBudget). Default: those.
+   */
+  budget?: PackBudget;
 }
 
 /**
@@ -274,8 +285,26 @@ function targetCountOf(file: string, meshDefs: any[], meshIndex: number): number
         `(${counts.join(', ')}); glTF requires the same number in every primitive of a mesh`,
     );
   }
+  // A clip's weights channel counts the weights it drives in 16 bits of its path word (skin.ts), so 65,536 would wrap.
+  if ((counts[0] ?? 0) > MAX_MORPH_TARGETS) {
+    throw new GlbError(
+      `${file}: meshes[${meshIndex}]${typeof mesh.name === 'string' ? ` ('${mesh.name}')` : ''}: has ${counts[0]} morph targets; ` +
+        `a pack holds at most ${MAX_MORPH_TARGETS} for a mesh`,
+    );
+  }
   return counts[0] ?? 0;
 }
+
+/** Morph targets a mesh may have in a pack: what a clip's weights channel can count (bits 16–31 of its path word). */
+const MAX_MORPH_TARGETS = 65535;
+
+/** Distinct warnings a pack lists; a file can give one per primitive, and thousands help no one. */
+const MAX_WARNINGS = 1000;
+
+/** What a part costs beyond its arrays: its records, its name and its place in the group lists. */
+const PART_RECORD_BYTES = 512;
+/** Primitive modes extracted as triangles (primitives.ts): list, strip and fan. */
+const TRIANGLE_MODES: readonly unknown[] = [4, 5, 6];
 
 /** Hermite basis functions h10 and h11 reach at most 4/27 in magnitude on [0, 1]. */
 const HERMITE_TANGENT_REACH = 4 / 27;
@@ -346,20 +375,30 @@ function weightRangesOf(defaults: readonly number[], keys: Float64Array | undefi
   return r;
 }
 
-function isUnderJoint(nodes: NodeInfo, node: number, skeletons: BuiltSkeleton[]): boolean {
-  for (let p = nodes.parent[node]; p !== -1; p = nodes.parent[p]) {
-    if (skeletons.some((s) => s.nodeToJoint.has(p))) return true;
+/** Per node, 1 when an ancestor is a joint of one of `skeletons`: one pass, parents first, no walk to the root per node. */
+function underJoints(nodes: NodeInfo, skeletons: BuiltSkeleton[]): Uint8Array {
+  const under = new Uint8Array(nodes.parent.length);
+  for (const i of nodes.order) {
+    const p = nodes.parent[i];
+    if (p !== -1 && (under[p] === 1 || skeletons.some((s) => s.nodeToJoint.has(p)))) under[i] = 1;
   }
-  return false;
+  return under;
 }
 
 /** @experimental Builds one pack from GLB files, in a browser, a worker or Node (zorzajs/pack). */
 export function buildPack(inputs: PackInput[], options: BuildOptions = {}): PackResult {
   const codecs = resolveCodecs(options.codecs);
   refuseMissingCodecs(inputs, codecs);
+  checkBudgetOption(options.budget);
   const warnings: string[] = [];
+  // Each warning once, found in a set; past MAX_WARNINGS distinct ones only their number is kept.
+  const warned = new Set<string>();
+  let unlisted = 0;
   const warn = (m: string): void => {
-    if (!warnings.includes(m)) warnings.push(m);
+    if (warned.has(m)) return;
+    warned.add(m);
+    if (warnings.length < MAX_WARNINGS) warnings.push(m);
+    else unlisted++;
   };
   const images = new ImageTable();
   // Sections get provisional indices here and are reordered before writing.
@@ -385,18 +424,28 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   const clips: TocClip[] = [];
   const densityVolumes: TocVolume[] = [];
   const assets: AssetStats[] = [];
+  /**
+   * Per model, its file as work after every input is read (texture variants) charges it: the budget alone, without the
+   * JSON, buffers and decoded views the rest of the build no longer needs.
+   */
+  const modelFiles: Glb[] = [];
 
   function packInput(input: PackInput): void {
-      const glb = parseGlb(input.bytes, input.file);
+      // The input's own bytes: its GLB and the sidecar files it brings.
+      const inputBytes = input.bytes.length + (input.volumes ?? []).reduce((n, v) => n + v.bytes.length, 0)
+        + (input.textureVariants ?? []).reduce((n, v) => n + v.bytes.length, 0);
+      const glb = parseGlb(input.bytes, input.file, { budget: budgetLimits(inputBytes, options.budget) });
       for (const w of glb.warnings) warn(w);
       const json = glb.json;
       const name = modelNameOf(json, input.file);
       if (models.some((m) => m.name === name)) throw new GlbError(`${input.file}: model name '${name}' is already used by another input`);
       const modelIndex = models.length;
       currentModel = modelIndex;
+      modelFiles[modelIndex] = { file: glb.file, json: {}, buffers: [], warnings: [], budget: glb.budget };
       for (const volume of input.volumes ?? []) {
         const { name: id, width, height, depth } = volume;
         if (id.length === 0 || densityVolumes.some(v => v.name === id)) throw new GlbError(`${input.file}: volume name '${id}' must be nonempty and unique`);
+        chargeVolume(glb, volume, `volume '${id}' (${volume.file})`);
         const payload = prepareVolumeSection(volume, codecs);
         const section = addSection(payload.section);
         densityVolumes.push({ name: id, model: modelIndex, section, width, height, depth, ...(payload.predictor === undefined ? {} : { predictor: payload.predictor }) });
@@ -421,6 +470,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         }
       }
       const built = [...skinsUsed].sort((a, b) => a - b).map((s) => buildSkeleton(glb, s, nodes, warn));
+      const underJoint = underJoints(nodes, built);
       const skinToLocal = new Map<number, number>();
       built.forEach((b, k) => skinToLocal.set(b.skin, k));
 
@@ -486,7 +536,12 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         const n = nodeDefs[i];
         if (n.mesh === undefined) continue;
         const count = targetCountOf(input.file, meshDefs, n.mesh);
-        if (count > 0) morphTargets.set(i, count);
+        if (count === 0) continue;
+        // Each node of a morphed mesh carries a weight per target (defaults, ranges, its skeleton's weights), before any
+        // vertex is read: a mesh of 65,535 targets placed by many nodes multiplies them.
+        chargeBytes(glb, count * 64, `keeping ${count} morph weights for nodes[${i}]`);
+        chargeSteps(glb, count, `keeping ${count} morph weights for nodes[${i}]`);
+        morphTargets.set(i, count);
       }
       const weightKeys = scanWeightKeys(glb, morphTargets);
 
@@ -587,7 +642,28 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       let instancedNodes = 0;
       let instanceCount = 0;
       let expandedVertices = 0;
-      const customInstanceAttributes: string[] = [];
+      const customInstanceAttributes = new Set<string>();
+      // The scene's plain placements, from the counts its JSON states, before any is extracted: each placement of a
+      // triangle primitive is charged at least a part record and 96 bytes a vertex later on (its POSITION read, its
+      // normals' work array, and the record the mesh builder keeps twice), so a scene its budget cannot pay is refused
+      // now. Instanced nodes are weighed at their first instance.
+      let placedBytes = 0, placedSteps = 0, placedVertices = 0;
+      for (const i of nodes.order) {
+        const n = nodeDefs[i];
+        if (n.mesh === undefined || n.extensions?.[INSTANCING_EXTENSION] !== undefined) continue;
+        for (const p of Array.isArray(meshDefs[n.mesh]?.primitives) ? meshDefs[n.mesh].primitives : []) {
+          const count = json.accessors?.[p?.attributes?.POSITION]?.count;
+          if (!TRIANGLE_MODES.includes(p?.mode ?? 4) || !Number.isSafeInteger(count) || count < 1) continue;
+          placedBytes += PART_RECORD_BYTES + count * 96;
+          placedSteps += 1 + count;
+          placedVertices += count;
+        }
+        // Nodes that share a mesh bake it once each, as instances do (instancing.ts), under the same limit.
+        if (placedVertices > MAX_EXPANDED_VERTICES) {
+          throw new GlbError(`${input.file}: its nodes place meshes of over ${MAX_EXPANDED_VERTICES} vertices in all (reached at node '${n.name ?? i}'); the packer bakes every placement into the mesh`);
+        }
+      }
+      refuseBeyond(glb, placedBytes, placedSteps, `placing the scene's meshes`);
       for (const i of nodes.order) {
         const n = nodeDefs[i];
         if (n.mesh === undefined) {
@@ -597,10 +673,10 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           continue;
         }
         const mesh = meshDefs[n.mesh];
-        if (!Array.isArray(mesh.primitives)) throw new GlbError(`${input.file}: meshes[${n.mesh}] has no primitives array`);
+        if (!Array.isArray(mesh?.primitives)) throw new GlbError(`${input.file}: meshes[${n.mesh}] has no primitives array`);
         const skinned = n.skin !== undefined;
         const key = skinned ? (skinToLocal.get(n.skin) as number) : unskinnedKey;
-        if (!skinned && isUnderJoint(nodes, i, built)) {
+        if (!skinned && underJoint[i] === 1) {
           warn(`${input.file}: static mesh node '${n.name ?? i}' is parented to a joint; baked at its rest position (it will not follow animation)`);
         }
         const baseName = typeof n.name === 'string' && n.name ? n.name : typeof mesh.name === 'string' && mesh.name ? mesh.name : `node${i}`;
@@ -618,7 +694,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           }
           instancedNodes++;
           instanceCount += placements;
-          for (const name of instances.custom) if (!customInstanceAttributes.includes(name)) customInstanceAttributes.push(name);
+          for (const name of instances.custom) customInstanceAttributes.add(name);
         }
         // In a rigidly animated model every placement is baked at the rest pose like static geometry and
         // then follows one joint: that of the node's nearest animated ancestor (or the node itself), else the root.
@@ -626,6 +702,10 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         for (let k = 0; k < placements; k++) {
           const world = instances ? instances.world(k) : skinned ? null : nodes.world[i];
           let extracted = 0, lined = 0;
+          // Each placement of each primitive is a part of its own (records and names), extracted anew.
+          const used = { bytes: glb.budget.bytes, steps: glb.budget.steps }, placed: PartInput[] = [];
+          chargeBytes(glb, mesh.primitives.length * PART_RECORD_BYTES, `placement ${k} of nodes[${i}] ('${baseName}')`);
+          chargeSteps(glb, mesh.primitives.length, `placement ${k} of nodes[${i}] ('${baseName}')`);
           for (let p = 0; p < mesh.primitives.length; p++) {
             // Warnings name the node, not the instance: one line for a problem every instance shares.
             const primName = mesh.primitives.length > 1 ? `${baseName}#${p}` : baseName;
@@ -672,7 +752,10 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
                 }
               }
             }
-            if (joint >= 0) bindToJoint(prim.streams, joint);
+            if (joint >= 0) {
+              chargeBytes(glb, prim.streams.count * 8, `binding part '${primName}' to its joint`);
+              bindToJoint(prim.streams, joint);
+            }
             const m = materialOf(prim.material, world);
             // The share of the material's texture placement that only the UVs can carry (uv.ts).
             const bake = materials[m.index].uvBake;
@@ -680,6 +763,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
               const set = bake?.texCoord === 1 ? 0 : 1;
               const alternate = set === 1 ? prim.streams.uv1 : prim.streams.uv0;
               if (!alternate) warn(`${input.file}: part '${primName}' has no TEXCOORD_${set} for the material's second UV set; it samples a single texel`);
+              if (!alternate) chargeBytes(glb, prim.streams.count * 8, `part '${primName}' second UV set`);
               prim.streams.secondaryUv = alternate ?? new Float32Array(prim.streams.count * 2);
             }
             if (bake && !bakeUv(prim.streams, bake)) {
@@ -698,6 +782,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
               );
             }
             const part: PartInput = { prim, material: m.index, normalMapped: m.normalMapped, instanced: instances !== null, moving: joint > 0 };
+            placed.push(part);
             if (morphTargets.has(i)) {
               const g = morphGroups.get(i) ?? { key, parts: [] as PartInput[], baseName };
               g.parts.push(part);
@@ -711,11 +796,18 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           // Whether a primitive can be used does not depend on where it is placed: a mesh that gives
           // nothing for one instance gives nothing for the rest, however many the file claims.
           if (extracted === 0 && lined === 0) break;
+          if (k === 0 && placements > 1) {
+            // Every other instance costs what the first did, and its parts what the mesh builder charges for them: an
+            // instance count with no bytes behind it is refused here, not after the instances are extracted.
+            const mesh0 = meshCost(placed);
+            refuseBeyond(glb, (glb.budget.bytes - used.bytes + mesh0.bytes) * (placements - 1), (glb.budget.steps - used.steps + mesh0.steps) * (placements - 1),
+              `expanding ${placements} instances of nodes[${i}] ('${baseName}') (${INSTANCING_EXTENSION})`);
+          }
         }
       }
-      if (customInstanceAttributes.length > 0) {
+      if (customInstanceAttributes.size > 0) {
         warn(
-          `${input.file}: ${INSTANCING_EXTENSION} per-instance attributes ${customInstanceAttributes.join(', ')} are ignored ` +
+          `${input.file}: ${INSTANCING_EXTENSION} per-instance attributes ${[...customInstanceAttributes].join(', ')} are ignored ` +
             `(only TRANSLATION, ROTATION and SCALE are baked)`,
         );
       }
@@ -767,16 +859,20 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           plan.push({ key, meshName: groupCount === 1 ? base : `${base}${suffixOf(signature)}`, parts, node: -1 });
         }
       });
+      // Names taken so far, in a set: a model can have a morphed node per node of the file.
+      const planned = new Set(plan.map((p) => p.meshName));
       for (const [node, g, list] of splitMorph) {
         for (const [signature, parts] of list) {
           let meshName = groupCount === 1 ? name : `${name}#morph:${g.baseName}${suffixOf(signature)}`;
-          if (plan.some((p) => p.meshName === meshName)) meshName = `${meshName}#${node}`;
+          if (planned.has(meshName)) meshName = `${meshName}#${node}`;
+          planned.add(meshName);
           plan.push({ key: g.key, meshName, parts, node });
         }
       }
       for (const { key, meshName, parts, node } of plan) {
         const layout: VertexLayoutName = key < 0 ? 'static' : 'skinned';
         const mo = node >= 0 ? (morphOf.get(node) as NonNullable<ReturnType<typeof morphOf.get>>) : null;
+        chargeMesh(glb, parts, `building mesh '${meshName}'`);
         const mesh = buildMesh(layout, parts, (m) => warn(`${input.file}: mesh '${meshName}': ${m}`), mo ? { weightRanges: weightRangesOf(mo.defaults, weightKeys.get(node)) } : {});
         if (!mesh) {
           warn(`${input.file}: mesh '${meshName}' has no triangles left; skipped`);
@@ -949,10 +1045,11 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         for (const { key, parts: group } of plan) {
           // Skinned geometry is in its mesh's space at bind; static and rigid geometry is in the model's.
           if (key >= 0 && rigid === null) { skipped += group.length; continue; }
-          for (const part of group) parts.push(impostorPart(part, materials[part.material], builtMaterials[part.material].uv.fold, images, warn, input.file, codecs));
+          for (const part of group) parts.push(impostorPart(part, materials[part.material], builtMaterials[part.material].uv.fold, images, warn, input.file, codecs, glb));
         }
         if (skipped > 0) warn(`${input.file}: the impostor leaves out ${skipped} skinned part${skipped === 1 ? '' : 's'}`);
         if (parts.length === 0) throw new GlbError(`${input.file}: impostor: the model has no static geometry to bake`);
+        chargeImpostor(glb, grid, tile, parts, `impostor ${grid}x${tile}`);
         let baked: ReturnType<typeof bakeImpostor>;
         try {
           baked = bakeImpostor(parts, { grid, tile, kind });
@@ -1000,7 +1097,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         if (ti === undefined) throw new GlbError(`${where}: image '${nameOf(gi)}' is not sampled by any material packed from this file`);
         let k: Ktx2Texture;
         try {
-          k = readKtx2(v.bytes, v.file, codecs);
+          k = readKtx2(v.bytes, v.file, codecs, (size) => chargeBytes(glb, size, `texture variant ${v.file}`));
         } catch (e) {
           throw new GlbError(`${input.file}: texture variant ${(e as Error).message}`);
         }
@@ -1012,6 +1109,8 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       const materialChannels = pointers.map((list, a): MaterialChannels | null => {
         if (list.length === 0) return null;
         const out: MaterialChannels = { targets: [], channels: [] };
+        // Target of each material and slot, found in a map: an animation can move every material of the file.
+        const targetOf = new Map<string, number>();
         for (const c of list) {
           const built = materialMap.get(c.material);
           if (built === undefined) {
@@ -1025,8 +1124,8 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           }
           for (const variant of volumes.get(c.material)?.values() ?? [built]) {
             const local = variant.index - firstMaterial;
-            let target = out.targets.findIndex((t) => t.material === local && t.slot === c.slot);
-            if (target < 0) target = out.targets.push({ material: local, slot: c.slot }) - 1;
+            let target = targetOf.get(`${local} ${c.slot}`) ?? -1;
+            if (target < 0) targetOf.set(`${local} ${c.slot}`, (target = out.targets.push({ material: local, slot: c.slot }) - 1));
             out.channels.push({ target, path: c.path, interpolation: c.interpolation, input: c.input, output: c.output });
           }
         }
@@ -1062,6 +1161,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         const rigClips = builtClips.filter((c) => c.skeleton === k);
         const rigChunks = skinnedChunks.filter((c) => c.rig === k);
         if (rigClips.length === 0 || rigChunks.length === 0) continue;
+        chargePoses(glb, rigClips, rigs[k].jointCount, rigChunks.length, `sampling the clips of skeleton '${rigs[k].name}'`);
         const posed = poseBounds(rigs[k], rigClips, rigChunks.map((c) => c.chunk));
         rigChunks.forEach((c, i) => {
           const toc = meshes[c.mesh];
@@ -1103,6 +1203,10 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         const seed = meshIndices.length > 0;
         modelMin = [0, 1, 2].map((c) => Math.min(seed ? modelMin[c] : Infinity, ...lines.map((l) => l.boundsMin[c]))) as Vec3;
         modelMax = [0, 1, 2].map((c) => Math.max(seed ? modelMax[c] : -Infinity, ...lines.map((l) => l.boundsMax[c]))) as Vec3;
+      }
+      // A position or node transform past float32's range leaves the box infinite, which no TOC holds.
+      if (![...modelMin, ...modelMax].every(Number.isFinite)) {
+        throw new GlbError(`${input.file}: the model's bounds are not finite numbers; a node transform or a position is past the range of float32`);
       }
       models.push({
         name,
@@ -1213,7 +1317,18 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       const grid = impostorGrid.get(i);
       const chain: MipChainBuilder | undefined = grid === undefined ? undefined
         : (rgba, w, _h, srgb) => impostorMipChain(rgba, w, grid, img.usages.includes('impostorColor') ? IMPOSTOR_CUTOFF : 0, srgb);
-      const built = buildTextureVariants(img, make, codecs, chain);
+      // Made from the pixels of a PNG whose sides are multiples of 4 (buildTextureVariants), charged to the file of the
+      // model that first used the image.
+      if (make.length > 0 && img.mimeType === 'image/png' && img.width % 4 === 0 && img.height % 4 === 0) {
+        chargeVariants(modelFiles[imageModel[i]], img.width, img.height, make.length, `block compression of image '${img.name}'`);
+      }
+      let built: ReturnType<typeof buildTextureVariants>;
+      try {
+        built = buildTextureVariants(img, make, codecs, chain);
+      } catch (e) {
+        // A refusal past the input loop still names the file whose image it is.
+        throw e instanceof GlbError ? e : new GlbError(`${modelFiles[imageModel[i]].file}: image '${img.name}': ${e instanceof Error ? e.message : String(e)}`);
+      }
       const filled = slots.map(({ family, use }) => {
         const format = madeFormat(family, use);
         return givenFor(family, use) ?? built.variants.find((b) => b.format === format);
@@ -1286,7 +1401,8 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
     dropped.has(imageSection[i]) ? -1 : finalIndex[imageSection[i]],
     (variantSections[i] ?? []).map((v) => ({ format: v.format, section: finalIndex[v.seq], width: v.width, height: v.height, levels: v.levels })),
   ));
-  const written = writePack(sorted.map((p) => p.input), {
+  if (unlisted > 0) warnings.push(`${unlisted} more warnings are not listed; the first ${MAX_WARNINGS} are`);
+  const written = writtenFor(inputs, () => writePack(sorted.map((p) => p.input), {
     format: 'zorza-pack',
     version: PACK_VERSION,
     generator: GENERATOR,
@@ -1300,7 +1416,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
     nodes: [],
     lights: [],
     probes: [],
-  }, codecs);
+  }, codecs));
   return {
     bytes: written.bytes,
     toc: written.toc,
@@ -1315,6 +1431,19 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   };
 }
 
+/**
+ * Runs the writer, whose TOC check refuses a pack the reader would refuse: what gets there is an input the packer let
+ * through, so the refusal names the input files as every other refusal of buildPack names its file.
+ */
+function writtenFor(inputs: readonly PackInput[], write: () => ReturnType<typeof writePack>): ReturnType<typeof writePack> {
+  try {
+    return write();
+  } catch (e) {
+    if (e instanceof GlbError) throw e;
+    throw new GlbError(`${inputs.map((input) => input.file).join(', ')}: the pack fails its own check (${e instanceof Error ? e.message : String(e)})`);
+  }
+}
+
 /** The alpha an impostor is drawn alpha-tested at: its colour atlas's mips keep the coverage at it. */
 const IMPOSTOR_CUTOFF = 0.5;
 
@@ -1327,7 +1456,7 @@ const decodedImages = new WeakMap<object, { width: number; height: number; rgba:
  */
 function impostorPart(
   part: PartInput, material: TocMaterial, fold: readonly number[] | null, images: ImageTable, warn: (m: string) => void, file: string,
-  codecs: ResolvedCodecs,
+  codecs: ResolvedCodecs, glb: Glb,
 ): ImpostorPart {
   const s = part.prim.streams;
   let uvs: Float32Array | null = s.uv0;
@@ -1342,6 +1471,7 @@ function impostorPart(
     if (!decodedImages.has(img)) {
       let pixels: { width: number; height: number; rgba: Uint8Array } | null = null;
       if (img.mimeType === 'image/png') {
+        chargeDecode(glb, img.width, img.height, `the impostor's decode of image '${img.name}'`);
         try { pixels = decodePngPixels(img.bytes, codecs.inflate); } catch (e) { warn(`${file}: impostor: image '${img.name}' could not be decoded (${(e as Error).message}); baked with its material's factor`); }
       } else {
         warn(`${file}: impostor: image '${img.name}' is ${img.mimeType}, which the packer does not decode; baked with its material's factor`);

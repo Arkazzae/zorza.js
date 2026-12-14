@@ -86,7 +86,7 @@ export function readNodeInstances(glb: Glb, nodeIndex: number, nodeWorld: Mat4):
     const float = def.componentType === 5126;
     const signedNormalized = (def.componentType === 5120 || def.componentType === 5122) && def.normalized === true;
     if (!(float || (key === 'ROTATION' && signedNormalized))) {
-      const found = `${def.normalized === true ? 'normalized ' : ''}${COMPONENT_NAMES[def.componentType]}`;
+      const found = `${def.normalized === true ? 'normalized ' : ''}${Object.hasOwn(COMPONENT_NAMES, def.componentType) ? COMPONENT_NAMES[def.componentType] : def.componentType}`;
       const allowed = key === 'ROTATION' ? 'FLOAT, normalized BYTE or normalized SHORT' : 'FLOAT';
       fail(`${key} is stored as ${found}; the extension allows ${allowed}`);
     }

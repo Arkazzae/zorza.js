@@ -9,4 +9,5 @@ export { buildPack } from './build.ts';
 export type { BuildOptions as PackBuildOptions, PackInput, PackResult, PackStats } from './build.ts';
 export type { DeflateSettings, PackCodecs } from './codecs.ts';
 export { GlbError } from './glb.ts';
+export type { PackBudget } from './glb.ts';
 export { PackError } from '../asset/pack-format.ts';

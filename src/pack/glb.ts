@@ -18,6 +18,46 @@ export interface Glb {
   /** Indices of meshopt fallback buffers: placeholders without bytes, only the parents of compressed views. */
   fallback?: ReadonlySet<number>;
   warnings: string[];
+  /** What packing this file may still cost (chargeBytes, chargeSteps). */
+  budget: GlbBudget;
+}
+
+/**
+ * Limits on what packing one input file may cost beyond reading its own bytes (BuildOptions.budget): `bytes` of
+ * arrays whose sizes come from counts the file declares, `steps` of loops whose lengths it sets. Absent fields take
+ * the defaults for the file's size (defaultBudget).
+ * @experimental
+ */
+export interface PackBudget {
+  readonly bytes?: number;
+  readonly steps?: number;
+}
+
+/** One parsed file's limits and what it has been charged so far, cumulatively (the counters only grow). */
+export interface GlbBudget {
+  readonly maxBytes: number;
+  readonly maxSteps: number;
+  bytes: number;
+  steps: number;
+}
+
+/** Charges `bytes` about to be allocated for `what` (a short noun phrase) to the file's budget; refuses the file past it. */
+export function chargeBytes(glb: Glb, bytes: number, what: string): void {
+  const budget = glb.budget, total = budget.bytes + bytes;
+  // A NaN or negative amount is a fault in the caller's arithmetic, never a free pass.
+  if (!(bytes >= 0 && total <= budget.maxBytes)) {
+    throw new GlbError(`${glb.file}: ${what} needs ${bytes} bytes, bringing the file's total to ${total}, over its budget of ${budget.maxBytes} bytes (BuildOptions.budget.bytes)`);
+  }
+  budget.bytes = total;
+}
+
+/** Charges `steps` of a loop about to run for `what` (a short noun phrase) to the file's budget; refuses the file past it. */
+export function chargeSteps(glb: Glb, steps: number, what: string): void {
+  const budget = glb.budget, total = budget.steps + steps;
+  if (!(steps >= 0 && total <= budget.maxSteps)) {
+    throw new GlbError(`${glb.file}: ${what} needs ${steps} steps, bringing the file's total to ${total}, over its budget of ${budget.maxSteps} steps (BuildOptions.budget.steps)`);
+  }
+  budget.steps = total;
 }
 
 /**
@@ -61,7 +101,28 @@ export const REJECTED_EXTENSIONS: Readonly<Record<string, string>> = {
   KHR_texture_basisu: 'KTX2/Basis Universal textures',
 };
 
-export function parseGlb(bytes: Uint8Array, file: string): Glb {
+/**
+ * The budget of a file of `inputBytes` (with its sidecars): clamp(floor, ratio × bytes, cap) for bytes and for steps.
+ * The ratios stand above the most any legitimate model needed per byte of its file, the floors let a small file decode
+ * one large image, and the caps keep a large file from asking for more than a page can give.
+ */
+export function defaultBudget(inputBytes: number): { bytes: number; steps: number } {
+  const clamp = (floor: number, value: number, cap: number): number => Math.min(cap, Math.max(floor, Math.ceil(value)));
+  return {
+    bytes: clamp(BUDGET_BYTES_FLOOR, BUDGET_BYTES_PER_BYTE * inputBytes, BUDGET_BYTES_CAP),
+    steps: clamp(BUDGET_STEPS_FLOOR, BUDGET_STEPS_PER_BYTE * inputBytes, BUDGET_STEPS_CAP),
+  };
+}
+
+export const BUDGET_BYTES_PER_BYTE = 1024;
+export const BUDGET_BYTES_FLOOR = 256 * 2 ** 20;
+export const BUDGET_BYTES_CAP = 2 * 2 ** 30;
+export const BUDGET_STEPS_PER_BYTE = 1024;
+export const BUDGET_STEPS_FLOOR = 2 ** 23;
+export const BUDGET_STEPS_CAP = 2 ** 30;
+
+/** Parses a GLB; `budget` limits what packing it may cost (default: defaultBudget of its length). */
+export function parseGlb(bytes: Uint8Array, file: string, options: { budget?: { bytes: number; steps: number } } = {}): Glb {
   const fail = (msg: string): never => {
     throw new GlbError(`${file}: ${msg}`);
   };
@@ -117,7 +178,7 @@ export function parseGlb(bytes: Uint8Array, file: string): Glb {
   const used: unknown[] = Array.isArray(j.extensionsUsed) ? j.extensionsUsed : [];
   for (const ext of required) {
     const name = String(ext);
-    if (name in REJECTED_EXTENSIONS) fail(`requires ${name} (${REJECTED_EXTENSIONS[name]}), which the packer does not support`);
+    if (Object.hasOwn(REJECTED_EXTENSIONS, name)) fail(`requires ${name} (${REJECTED_EXTENSIONS[name]}), which the packer does not support`);
     if (!SUPPORTED_EXTENSIONS.has(name)) fail(`requires extension ${name}, which the packer does not support`);
   }
   for (const ext of used) {
@@ -155,12 +216,16 @@ export function parseGlb(bytes: Uint8Array, file: string): Glb {
     }
     buffers.push(bin.subarray(0, byteLength));
   }
-  return { file, json: j, buffers, ...(fallback.size > 0 ? { fallback } : {}), warnings };
+  const limits = options.budget ?? defaultBudget(bytes.length);
+  const budget: GlbBudget = { maxBytes: limits.bytes, maxSteps: limits.steps, bytes: 0, steps: 0 };
+  return { file, json: j, buffers, ...(fallback.size > 0 ? { fallback } : {}), warnings, budget };
 }
 
 // ---------------------------------------------------------------------------
 // Buffer views and accessors
 
+// The tables below are looked up with values from the file only through their own keys (Object.hasOwn): an inherited
+// name such as 'constructor' must find nothing, as an unknown value does.
 const COMPONENT_SIZE: Record<number, number> = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
 const TYPE_COMPONENTS: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
 /** No accessor in a prepared asset comes close; guards allocations from hostile counts. */
@@ -192,8 +257,11 @@ export function bufferViewBytes(glb: Glb, index: unknown, what: string): Uint8Ar
   return buf.subarray(off, off + len);
 }
 
-/** Decoded meshopt views of each parsed file, so a view read by several accessors is decoded once. */
-const decodedViews = new WeakMap<Glb, Map<number, Uint8Array>>();
+/**
+ * Decoded meshopt streams of each parsed file, by the stream's range and the parameters it is decoded with: a view read
+ * by several accessors, and every view that names the same stream the same way, is decoded and charged once.
+ */
+const decodedViews = new WeakMap<Glb, Map<string, Uint8Array>>();
 
 /**
  * The decoded bytes of a view compressed with EXT_ or KHR_meshopt_compression, null for any other view. The
@@ -204,10 +272,6 @@ function meshoptViewBytes(glb: Glb, index: number, v: any): Uint8Array | null {
   if (names.length === 0) return null;
   const where = `bufferViews[${index}]`;
   if (names.length > 1) glbFail(glb, `${where} uses both EXT_meshopt_compression and KHR_meshopt_compression`);
-  let cache = decodedViews.get(glb);
-  if (!cache) decodedViews.set(glb, (cache = new Map()));
-  const cached = cache.get(index);
-  if (cached) return cached;
   const name = names[0];
   const ext = v.extensions[name];
   if (typeof ext !== 'object' || ext === null) glbFail(glb, `${where} ${name} is not an object`);
@@ -219,6 +283,14 @@ function meshoptViewBytes(glb: Glb, index: number, v: any): Uint8Array | null {
   if (!Number.isInteger(off) || off < 0 || !Number.isInteger(len) || len < 0 || off + len > source.length) {
     glbFail(glb, `${where} ${name} (offset ${off}, length ${len}) is outside buffer ${ext.buffer} (${source.length} bytes)`);
   }
+  let cache = decodedViews.get(glb);
+  if (!cache) decodedViews.set(glb, (cache = new Map()));
+  // The view's own length and stride are in the key: a view that differs from the stream's is checked by the decoder.
+  const key = JSON.stringify([name, ext.buffer, off, len, ext.count, ext.byteStride, ext.mode, ext.filter, v.byteLength, v.byteStride]);
+  const cached = cache.get(key);
+  if (cached) return cached;
+  // The view's byteLength (an integer, checked by bufferViewBytes) is what the decoder allocates, or it refuses.
+  chargeBytes(glb, v.byteLength, `${where} (${name})`);
   const bytes = decodeMeshopt({
     extension: name,
     data: source.subarray(off, off + len),
@@ -229,7 +301,7 @@ function meshoptViewBytes(glb: Glb, index: number, v: any): Uint8Array | null {
     viewByteLength: v.byteLength,
     viewByteStride: v.byteStride,
   }, (msg) => glbFail(glb, `${where} (${name}): ${msg}`));
-  cache.set(index, bytes);
+  cache.set(key, bytes);
   return bytes;
 }
 
@@ -296,9 +368,10 @@ function accessorInfo(glb: Glb, index: unknown, what: string, options: AccessorR
   const a = accessors[index as number];
   const where = `accessors[${index}] (${what})`;
   if (typeof a !== 'object' || a === null) glbFail(glb, `${where} is not an object`);
-  const size = COMPONENT_SIZE[a.componentType];
+  // A component type is a number: the string '5121' is not one, though it names a key of the table.
+  const size = typeof a.componentType === 'number' && Object.hasOwn(COMPONENT_SIZE, a.componentType) ? COMPONENT_SIZE[a.componentType] : 0;
   if (!size) glbFail(glb, `${where} has unknown componentType ${a.componentType}`);
-  const components = TYPE_COMPONENTS[a.type];
+  const components = typeof a.type === 'string' && Object.hasOwn(TYPE_COMPONENTS, a.type) ? TYPE_COMPONENTS[a.type] : 0;
   if (!components) glbFail(glb, `${where} has unknown type ${a.type}`);
   if (a.type.startsWith('MAT') && a.componentType !== 5126) {
     glbFail(glb, `${where} is a ${a.type} with non-float components, which the packer does not support`);
@@ -382,6 +455,7 @@ export function readFloatAccessor(glb: Glb, index: unknown, what: string, types:
   const type = glb.json.accessors[index as number].type;
   if (!types.includes(type)) glbFail(glb, `accessors[${index}] (${what}) is ${type}, expected ${types.join(' or ')}`);
   const n = info.components;
+  chargeAccessor(glb, info, index, what);
   const out = new Float32Array(info.count * n);
   const size = COMPONENT_SIZE[info.componentType];
   const read = (view: DataView, base: number, at: number): void => {
@@ -397,6 +471,15 @@ export function readFloatAccessor(glb: Glb, index: unknown, what: string, types:
   return { data: out, count: info.count, components: n };
 }
 
+/**
+ * An accessor read into 4-byte elements: its count is the file's word, backed by bytes or not (sparse storage over
+ * implicit zeros, zero-filled targets), and every read is a fresh array.
+ */
+function chargeAccessor(glb: Glb, info: AccessorInfo, index: unknown, what: string): void {
+  chargeBytes(glb, info.count * info.components * 4, `accessors[${index}] (${what})`);
+  chargeSteps(glb, info.count, `accessors[${index}] (${what})`);
+}
+
 /** Reads an unsigned-integer accessor (indices, joints). */
 export function readUintAccessor(glb: Glb, index: unknown, what: string, types: readonly string[]): { data: Uint32Array; count: number; components: number } {
   const info = accessorInfo(glb, index, what);
@@ -407,6 +490,7 @@ export function readUintAccessor(glb: Glb, index: unknown, what: string, types: 
   }
   if (info.normalized) glbFail(glb, `accessors[${index}] (${what}) must not be normalized`);
   const n = info.components;
+  chargeAccessor(glb, info, index, what);
   const out = new Uint32Array(info.count * n);
   const size = COMPONENT_SIZE[info.componentType];
   if (info.view) {
@@ -484,14 +568,15 @@ export function readNodes(glb: Glb): NodeInfo {
       trs.push({ t: [...t], r: rn, s: [...s] });
     }
   }
-  // Cycle check: walking up from any node must reach a root within n steps.
+  // Cycle check: walking up from any node must reach a root. Each node is walked once (1 on the current walk, 2 once
+  // it is known to reach a root), so a chain costs its length and not its length squared.
+  chargeSteps(glb, n, `the hierarchy of ${n} nodes`);
+  const state = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
-    let p = parent[i];
-    let steps = 0;
-    while (p !== -1) {
-      if (++steps > n) glbFail(glb, `node hierarchy has a cycle through nodes[${i}]`);
-      p = parent[p];
-    }
+    let p = i;
+    while (p !== -1 && state[p] === 0) { state[p] = 1; p = parent[p]; }
+    if (p !== -1 && state[p] === 1) glbFail(glb, `node hierarchy has a cycle through nodes[${i}]`);
+    for (let q = i; q !== -1 && state[q] === 1; q = parent[q]) state[q] = 2;
   }
 
   const scenes: any[] = glb.json.scenes ?? [];
@@ -499,6 +584,7 @@ export function readNodes(glb: Glb): NodeInfo {
   if (scenes.length > 0) {
     const si = glb.json.scene ?? 0;
     if (!Number.isInteger(si) || si < 0 || si >= scenes.length) glbFail(glb, `scene ${si} does not exist`);
+    if (typeof scenes[si] !== 'object' || scenes[si] === null) glbFail(glb, `scenes[${si}] is not an object`);
     roots = scenes[si].nodes ?? [];
     if (!Array.isArray(roots)) glbFail(glb, `scenes[${si}].nodes is not an array`);
     for (const r of roots) {

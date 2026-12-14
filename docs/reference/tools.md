@@ -67,7 +67,7 @@ URLs: `http://localhost:4180/examples/viewer/index.html` (`plain`) or `http://lo
 
 ```sh
 node tools/pack.ts <a.glb> [--node <name>|#<index> ...] [--attribute <name> ...] [--impostor <grid>x<tile>[:hemisphere]] [--texture-variant <image>=<file.ktx2> ...] [b.glb...] --out <file.bin>
-    [--stats] [--order priority|input] [--no-node-animation] [--compress bc] [--no-image-fallback]
+    [--stats] [--order priority|input] [--no-node-animation] [--compress bc] [--no-image-fallback] [--budget-bytes <n>] [--budget-steps <n>]
 node tools/pack.ts --out-dir <dir> --group <name> <a.glb...> [--group <name> <b.glb...>] [--stats] ...
 node tools/pack.ts --inspect <file.bin>
 ```
@@ -84,6 +84,7 @@ node tools/pack.ts --inspect <file.bin>
 - `--texture-variant <image>=<file.ktx2>`: after a `.glb`, give one of its images a pre-encoded variant, by glTF image name (`image<index>` when it has none) or `#<index>`. The KTX2 file holds the levels of one [variant format](pack-format.md#texture-variants), sRGB or linear, whole or supercompressed with Zstandard or zlib: BC7 or BC5 (`VK_FORMAT_BC7_*_BLOCK` 145 and 146, `BC5_UNORM_BLOCK` 141), ETC2 RGB8 or RGBA8 (147, 148, 151, 152), EAC RG11 (`EAC_R11G11_UNORM_BLOCK` 155), or ASTC LDR in any of its 14 footprints (`ASTC_4x4_UNORM_BLOCK` 157 to `ASTC_12x12_SRGB_BLOCK` 184), its level 0 whole blocks of the format. It is stored as given, in place of the variant `--compress` would make. It must serve a use of its image (sRGB colour, linear data or a normal map), and an image takes one variant per use in each family. An ASTC variant of a normal map is refused for now: a KTX2 file does not say which channels hold the normal's X and Y, and ASTC encoders commonly store them where the shader does not read them (X in R, Y in G); give a BC5 or EAC RG11 variant, or let the image load. Repeat the flag for more images or formats. With `--stats` and `--inspect`, a pack whose variants are in more than one family says so: a device downloads them all, so deliver [one family per pack](pack-format.md#one-family-per-pack).
 - `--volume <name>:<width>x<height>x<depth>[:raw|deflate-raw]=<file>` attaches a named density grid to the preceding `.glb`. Density volumes are not qualified in 0.7.0 ([Volumetric media](api/engine-and-scene.md#volumetric-media)). Use raw R8 bytes or a `.png` of opaque grayscale tiles, ordered left to right and then down. Raw bytes use x-fastest order, then y, then z. The codec defaults to the packer's size-based choice.
 - `--no-image-fallback`: leave out the image of a texture that has a variant for every way its materials sample it, in every family the pack holds. The pack is smaller, but a device without those families cannot load it. Needs `--compress` or `--texture-variant`.
+- `--budget-bytes <n>`, `--budget-steps <n>`: what packing each input may cost, in bytes of arrays and steps of loops, in place of the defaults, which grow with the input's size (1,024 a byte, from 256 MiB to 2 GiB and from 2^23 to 2^30 steps). A file past either is refused and named, with what asked for how much ([budget](api/pack.md#budget)).
 - `--inspect <file.bin>`: print header, TOC, and models, verifying every section length and CRC-32.
 
 Exit codes: `0` success, `1` refused input (prints the file and feature), `2` usage error. Warns on packs over 16 MiB.
