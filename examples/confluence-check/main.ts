@@ -1,6 +1,7 @@
 // A small integrated renderer check. Camera A sees two colour-coded skies through a cut.
 // Camera B sees its texture on the wall over a displaced riverbed.
 import { createAtmosphere, createEngine, createWaterScreen, lookAt, updateCamera } from '../../src/index.ts';
+import type { AtmosphereOptions } from '../../src/render/atmosphere.ts';
 import { buildMesh, createTessellationController } from '../../src/asset/geometry.ts';
 import { createDynamicDiffuseGi } from '../../src/gi/index.ts';
 import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
@@ -54,7 +55,7 @@ async function run() {
     const reused = !await terrain.update(projection);
     check('projected riverbed is reused', reused && terrain.triangles > 2 && terrain.triangles <= 1024,
       { triangles: terrain.triangles, reused });
-    const weather = createAtmosphere({
+    const weatherOptions: AtmosphereOptions = {
       position: [0, 1, 0], halfSize: [4, 2, 3], size: { width: 24, height: 16, depth: 24 },
       medium: { scattering: [1, 1, 1], extinction: 0.38 }, cloudBase: 0.3, cloudTop: 2.5,
       coverage: 0.03, growth: 0.07, fog: 0.1, wind: [0.2, 0], detailSize: 1.5,
@@ -63,7 +64,8 @@ async function run() {
       sun: { kind: 'directional', direction: [0, -1, -0.4], intensity: 1.5, castShadows: true },
       flash: { start: 1, duration: 2, light: { kind: 'point', position: [0, 1, 0], intensity: 8, range: 2 } },
       localLightSteps: 16,
-    });
+    };
+    const weather = createAtmosphere(weatherOptions);
     const gi = createDynamicDiffuseGi({
       bounds: { min: [-4, -0.9, -1.1], max: [4, 2.4, 3] }, size: [8, 4, 3], maxRayDistance: 6, raysPerProbe: 48,
       meshes: [{ ...bed, albedo: [0.8, 0.8, 0.8] }],
@@ -129,15 +131,36 @@ async function run() {
     const moved = frame('cool bounce', true);
     const relit = diffImages(wet, moved, width, 8).pixels;
     check('ranged GI writes move the indirect light', pending > 0 && solved === pending && relit > 300, { pending, solved, relit });
-    // The first update for a scene publishes the field unconditionally: take it at the creation time, so the next
-    // upload counts only if the fronts changed the field.
     const initial = weather.update(0, scene);
     const uploaded = weather.update(2, scene);
     const storm = frame('collision', true);
-    const changed = diffImages(moved, storm, width, 8).pixels, field = weather.volume.density.byteLength;
-    check('two fronts and flash reach the canvas', initial === field && uploaded === field && changed > 500,
-      { initial, uploaded, changed });
     show('Fronts meet', storm);
+    // Match the camera, growth and wind at the same weather time. Use neither temporal jitter nor animated water in
+    // these comparisons, so disabling a feature can only change its own contribution.
+    scene.setScreenParam('shore', 20, 20, 30, 30);
+    const referenceViews = await engine.prepareViews(scene, [
+      { camera: other, mask: portal, destination: 0 }, { camera, mask: main },
+    ]);
+    const weatherFrame = (): Uint8ClampedArray => {
+      engine.frameViews(scene, referenceViews, now += 1000 / 60);
+      errors += engine.stats.gpuErrors;
+      late += engine.stats.lateCompiles;
+      return readCanvas(canvas);
+    };
+    try {
+      const active = weatherFrame();
+      const withoutFronts = createAtmosphere({ ...weatherOptions, fronts: [] });
+      withoutFronts.update(2, scene);
+      const fronts = diffImages(active, weatherFrame(), width, 8).pixels;
+      scene.writeVolume(0, weather.volume.density);
+      scene.setLight(1, { ...weatherOptions.flash!.light, intensity: 0 });
+      const flash = diffImages(active, weatherFrame(), width, 8).pixels;
+      const field = weather.volume.density.byteLength;
+      check('fronts change the canvas independently of growth and wind', initial === field && uploaded === field && fronts > 500,
+        { initial, uploaded, fronts });
+      check('flash lights the canvas with the same density field', flash > 100, { flash });
+    } finally { referenceViews.release(); }
+    scene.setScreenParam('shore', -4, -1, 4, 8);
     weather.update(0, scene);
     frame('before cut', true);
     frame('accumulate');
