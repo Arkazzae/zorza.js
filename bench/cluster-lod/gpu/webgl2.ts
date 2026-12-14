@@ -40,9 +40,10 @@
 // "levels 0-K"), so the gate also has a row at equal triangle counts.
 // Checks, each with a fault that fails it (`break=`); `keep=1` lists failures in the stats instead of failing:
 //   tau0          lod.ts cannot express τ = 0 (its thresholds are finite heights), where no switch distance is
-//                 finite and every instance draws level 0; that image must equal the full mesh's to the bit close
-//                 up, and in coverage on the path, where colour is compared with a copy of the full mesh instead
-//                 (level0: cut 0 loses its last cluster);
+//                 finite and every instance draws level 0; that image must equal the full mesh's to the bit, close
+//                 up and on the path, where a second mesh of the full mesh's bytes must too (level0: cut 0 loses
+//                 its last cluster; interleave: the meshes spawned in turn per instance, which orders each mesh's
+//                 draw differently, so where two instances meet the copy or cut 0 can show the other one);
 //   watertight    each cut alone, close up: no pixel the full mesh covers with every sample is left partly open
 //                 outside the band of the cut's projected error; levels whose band leaves fewer than TESTED pixels
 //                 are listed as untested (crack: past a plane each cut takes the finer cut's clusters, deciding per
@@ -72,7 +73,7 @@ import {
 
 const params = new URLSearchParams(location.search);
 const number = (key: string, fallback: number) => { const v = Number(params.get(key)); return params.has(key) && Number.isFinite(v) ? v : fallback; };
-const FAULTS = ['level0', 'crack', 'onecut', 'switch', 'nocorner', 'glerror'];
+const FAULTS = ['level0', 'interleave', 'crack', 'onecut', 'switch', 'nocorner', 'glerror'];
 const FAULT = params.get('break');
 const PROMISES: readonly SwitchPromise[] = ['wholeView', 'viewCentre'];
 const PROMISE = (params.get('promise') ?? 'wholeView') as SwitchPromise;
@@ -587,14 +588,27 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
       // Handles: per instance the full mesh, every cut and every hand-made level, all hidden until shown.
       const quat = (yaw: number): [number, number, number, number] => [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
       // Indexed by mesh. pick() turns mesh −1 (an empty cut) into handle −1, which show() draws as nothing.
-      const spawnAll = (at: (mesh: number) => number) => descs.map((_, m) => at(m));
       const pick = (list: readonly number[], mesh: number) => mesh < 0 ? -1 : list[mesh];
-      const handles = placed.map(p => {
-        const q = quat(p.yaw), c = rotateY(centre, p.yaw);
-        const position: [number, number, number] = [p.centre[0] - c[0], p.centre[1] - c[1], p.centre[2] - c[2]];
-        return spawnAll(mesh => { const h = scene.spawn(mesh, { position, quaternion: q }); scene.setVisible(h, false); return h; });
+      const poses = placed.map(p => {
+        const c = rotateY(centre, p.yaw);
+        return { position: [p.centre[0] - c[0], p.centre[1] - c[1], p.centre[2] - c[2]] as [number, number, number], quaternion: quat(p.yaw) };
       });
-      const solo = spawnAll(mesh => { const h = scene.spawn(mesh, { position: [-centre[0], -centre[1], -centre[2]] }); scene.setVisible(h, false); return h; });
+      const soloPose = { position: [-centre[0], -centre[1], -centre[2]] as [number, number, number] };
+      const hidden = (mesh: number, pose: typeof soloPose) => { const h = scene.spawn(mesh, pose); scene.setVisible(h, false); return h; };
+      const handles: number[][] = placed.map(() => []), solo: number[] = [];
+      // Mesh by mesh, the solo instance first, so every mesh's instanced draw lists the instances in one order. Where
+      // two instances interpenetrate, the samples where they meet lie at exactly equal depth and go to the one later in
+      // the draw; the engine does not fix that order, and a spawn moves the instances of the meshes listed after it.
+      // Spawned in turn, as the fault does, the meshes' draws differ in order and so in colour where instances meet.
+      if (FAULT === 'interleave') {
+        poses.forEach((pose, i) => { handles[i] = descs.map((_, m) => hidden(m, pose)); });
+        descs.forEach((_, m) => solo.push(hidden(m, soloPose)));
+      } else {
+        descs.forEach((_, m) => {
+          solo.push(hidden(m, soloPose));
+          poses.forEach((pose, i) => handles[i].push(hidden(m, pose)));
+        });
+      }
       const centres = new Float32Array(3 * count), radii = new Float32Array(count).fill(r);
       placed.forEach((p, i) => centres.set(p.centre, 3 * i));
       const hideInstances = () => { for (let i = 0; i < count; i++) show(run, i, -1); };
@@ -652,11 +666,10 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
         const tau0 = { closeDiffering: tau0Close.overEight, closeMax: tau0Close.maxChannel, closeMissing: tau0Close.missing + tau0Close.extra,
           closeSum: round(tau0Close.sum, 1), pathMissing: tau0Path.missing + tau0Path.extra, pathSum: round(tau0Path.sum, 1),
           pathMax: tau0Path.maxChannel, copySum: round(copyPath.sum, 1), copyMax: copyPath.maxChannel };
-        // Close up the cut must equal the full mesh to the bit, and on the path its coverage pixel for pixel. Colour on
-        // the path is reported, not checked: a second mesh of the full mesh's own bytes (the copy) also differs from it
-        // there, at a few pixels of far instances (sphere: 57 summed, at most 11 of 255), and on the tube a mesh of
-        // the source's bytes and order, made from the DAG's arrays, differed by 10 (at most 4) where the copy did not.
-        check(`${name} tau0`, tau0Close.sum === 0 && tau0Close.holes === 0 && tau0Path.missing + tau0Path.extra === 0 && tau0Path.holes === 0, tau0);
+        // The cut must equal the full mesh to the bit, close up and on the path, and so must the copy, a second mesh of
+        // the full mesh's own bytes: it differs only where the instances' order in the draws does (see the spawns).
+        check(`${name} tau0`, tau0Close.sum === 0 && tau0Close.holes === 0 && tau0Path.missing + tau0Path.extra === 0 && tau0Path.holes === 0
+          && tau0Path.sum === 0 && copyPath.sum === 0, tau0);
         hideInstances();
       }
 
