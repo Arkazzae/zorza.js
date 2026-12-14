@@ -221,8 +221,11 @@ export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, f
         continue;
       }
       size = (size - 1) | 0;
+      // Read at every pop, not only for an entry still worth visiting, which early rays rarely meet: V8 turns a load
+      // that has never run into a return to the interpreter, and would compile this function again.
+      const next = stack[size];
       if (stackNear[size] <= best) {
-        node = stack[size];
+        node = next;
         break;
       }
     }
