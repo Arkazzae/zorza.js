@@ -38,7 +38,7 @@ export const HOOK_ENVIRONMENT: string = environmentText('');
 /** The environment's text; `fields` is appended to the fields of VertexHookIn and SurfaceHookIn. */
 function environmentText(fields: string, frame = false): string {
   const inputs = `world: vec3f, uv: vec2f, time: f32, user: vec3f${fields}`
-    + (frame ? ', eye: vec3f, view: vec3f, geometricNormal: vec3f, tangent: vec4f' : '');
+    + (frame ? ', eye: vec3f, view: vec3f, geometricNormal: vec3f, tangent: vec4f, cameraRight: vec3f, cameraUp: vec3f' : '');
   return /* wgsl */ `
 struct VertexHookIn { position: vec3f, normal: vec3f, tangent: vec3f, uv: vec2f, time: f32, user: vec3f${fields} }
 struct VertexHookOut { position: vec3f, normal: vec3f, tangent: vec3f }
@@ -322,6 +322,12 @@ function replaceAll(text: string, anchor: string, by: string, expected: number, 
 export const BLOCK_FIELDS = ['baseColor', 'emissive', 'pbr'];
 
 /**
+ * The active camera's right and up axes in world space (UvHookIn and a surface frame's cameraRight and cameraUp): the
+ * first two rows of the frame's view matrix, which viewDirection reads the third of.
+ */
+const CAMERA_AXES = 'vec3f(frame.view[0][0], frame.view[1][0], frame.view[2][0]), vec3f(frame.view[0][1], frame.view[1][1], frame.view[2][1])';
+
+/**
  * The hook's source with its environment, and the functions that call it from the engine's code. `time`: the
  * expression of the frame's time; `stride`: that of the material stride N, of which block REGION_HOOK·N + material
  * holds a material's parameters (materials.ts).
@@ -383,7 +389,7 @@ fn hookVertexApply(local: vec3f, n: vec3f, t: vec3f, uv: vec4f, user: vec3f${ext
   }
   // What a surface or light hook sees of the fragment's surface s0.
   const inputs = `in.world, in.uv.xy, ${time}, in.hookUser${params ? ', hookParamsOf(in.ids.x, frame.counts.w)' : ''}${attributes ? `, HookAttributes(${def.attributes.map((_, k) => `in.hookAttr${k}`).join(', ')})` : ''}${instance ? `, hookInstanceOf(${Array.from({ length: def.instanceBlocks }, (_, k) => `in.hookInst${k}`).join(', ')})` : ''}`;
-  const frame = def.surfaceFrame ? ', frame.camera.xyz, viewDirection(in.world), s0.ng, hookTangent(in, s0.ng)' : '';
+  const frame = def.surfaceFrame ? `, frame.camera.xyz, viewDirection(in.world), s0.ng, hookTangent(in, s0.ng), ${CAMERA_AXES}` : '';
   if (surfaceApply && def.surfaceFrame) text += `
 fn hookTangent(in: VsOut, ng: vec3f) -> vec4f {
   let t = in.tangent.xyz - ng * dot(in.tangent.xyz, ng);
@@ -394,7 +400,7 @@ fn hookTangent(in: VsOut, ng: vec3f) -> vec4f {
   if (surfaceApply && def.adjustUv) text += `
 fn hookUv(in: VsOut, front: bool) -> vec2f {
   let ng = normalize(in.normal) * select(-1.0, 1.0, front);
-  return adjustUv(UvHookIn(${inputs}, frame.camera.xyz, viewDirection(in.world), ng, hookTangent(in, ng)));
+  return adjustUv(UvHookIn(${inputs}, frame.camera.xyz, viewDirection(in.world), ng, hookTangent(in, ng), ${CAMERA_AXES}));
 }
 `;
   const surfaceIn = `SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, ${inputs}${frame})`;
