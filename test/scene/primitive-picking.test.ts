@@ -4,12 +4,12 @@
 // ratio and internal render scale; and an indexed strip whose indices are edited.
 
 import { strict as assert } from 'node:assert';
-import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene-contract/camera.ts';
 import { createPrimitiveHit, pickPrimitives, pickSetOfLines, type PickPrimitiveSet, type PickViewport, type PrimitiveKind } from '../../src/scene/primitive-picking.ts';
+import { runProbe } from '../support/probe-process.ts';
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const VIEW: PickViewport = { x: 0, y: 0, width: 800, height: 600 };
@@ -199,10 +199,9 @@ test('a drawn set (LinesDesc) picks with the drawing\'s defaults; square points 
   assert.equal(pickPrimitives(cam, VIEW, x + 4.1, y, [square], 1, hit), false);
 });
 
-test('picking allocates nothing', () => {
+test('picking allocates nothing', async () => {
   const script = fileURLToPath(new URL('./primitive-picking-alloc-probe.ts', import.meta.url));
   const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
-  const run = spawnSync(process.execPath, [...flags, script], { encoding: 'utf8', timeout: 120_000 });
-  assert.ifError(run.error);
+  const run = await runProbe([...flags, script]);
   assert.equal(run.status, 0, run.stderr || run.signal || 'primitive picking allocation probe failed');
 });

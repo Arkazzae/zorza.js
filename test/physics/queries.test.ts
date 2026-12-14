@@ -3,11 +3,11 @@
 // without the broad phase.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { World, S, rng, axisAngle } from './helpers.ts';
 import { PointHit, QueryFilter, RayHit, ShapeHit, rayCastCollider } from '../../src/physics/queries.ts';
 import type { Shape } from '../../src/physics/shapes.ts';
+import { runProbe } from '../support/probe-process.ts';
 
 test('a rounded shape cast reports a point on the half-space surface', () => {
   const w = new World();
@@ -253,11 +253,10 @@ test('box cast lands flat on a plane and an AABB overlap matches brute force', (
   assert.deepEqual(Array.from(out.subarray(0, n)).sort((x, y) => x - y), want.sort((x, y) => x - y));
 });
 
-test('ray casts that hit boxes, rounded and round shapes, triangle meshes and heightfields allocate nothing', () => {
+test('ray casts that hit boxes, rounded and round shapes, triangle meshes and heightfields allocate nothing', async () => {
   // In a process of its own with synchronous V8 tiering, so warmup does not race background compilation.
   const script = fileURLToPath(new URL('./ray-alloc-probe.ts', import.meta.url));
   const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
-  const run = spawnSync(process.execPath, [...flags, script], { encoding: 'utf8', timeout: 120_000 });
-  assert.ifError(run.error);
+  const run = await runProbe([...flags, script]);
   assert.equal(run.status, 0, run.stderr || run.signal || 'ray allocation probe failed');
 });

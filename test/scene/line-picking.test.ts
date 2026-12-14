@@ -3,7 +3,6 @@
 // and a steady pick allocates nothing.
 
 import { strict as assert } from 'node:assert';
-import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -11,6 +10,7 @@ import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/cam
 import { createLinePicker, pickLineSets, type PickableLineSet, type PickableLineSets } from '../../src/scene/line-picking.ts';
 import type { LineRenderer } from '../../src/render/line-pass.ts';
 import { createPrimitiveHit, type PickLinesSource } from '../../src/scene/primitive-picking.ts';
+import { runProbe } from '../support/probe-process.ts';
 
 const VIEW = { x: 0, y: 0, width: 800, height: 600 };
 
@@ -65,10 +65,9 @@ test('an update is seen through the version; a new world matrix in place; a dest
   assert.deepEqual([...picker.entries.keys()], [2]);
 });
 
-test('a steady pick allocates nothing', () => {
+test('a steady pick allocates nothing', async () => {
   const script = fileURLToPath(new URL('./line-picking-alloc-probe.ts', import.meta.url));
   const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
-  const run = spawnSync(process.execPath, [...flags, script], { encoding: 'utf8', timeout: 120_000 });
-  assert.ifError(run.error);
+  const run = await runProbe([...flags, script]);
   assert.equal(run.status, 0, run.stderr || run.signal || 'line picking allocation probe failed');
 });

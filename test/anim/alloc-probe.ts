@@ -4,7 +4,8 @@
 // root motion, IK, look-at, springs, invisibility), warms it up, then runs
 // thousands of updates and prints the heap growth and the GC count as JSON.
 
-import { PerformanceObserver } from 'node:perf_hooks';
+import { GCProfiler } from 'node:v8';
+import { reportProbeProgress } from '../support/probe-process.ts';
 import { createSkeleton } from '../../src/anim/skeleton.ts';
 import { createClip } from '../../src/anim/clip.ts';
 import { compileGraph } from '../../src/anim/graph.ts';
@@ -79,20 +80,19 @@ function run(n: number): void {
 }
 run(2000);
 run(2000);
-let gcs = 0;
-const obs = new PerformanceObserver((list) => { gcs += list.getEntries().length; });
-obs.observe({ entryTypes: ['gc'] });
+reportProbeProgress('warmed up: 4000 updates');
 gc();
 await new Promise((r) => setTimeout(r, 20));
-gcs = 0;
+// The profiler records each collection as it ends, on the main thread, so the count holds the window's collections
+// and no other. (Performance entries arrive later, from the event loop: on a loaded machine the 20 ms timer can fire
+// before the entry of the collection above is delivered, and that collection was counted as one in the window.)
+const profiler = new GCProfiler();
+profiler.start();
 const before = process.memoryUsage().heapUsed;
 const updates = 5000;
 run(updates);
 const after = process.memoryUsage().heapUsed;
-// GC entries are delivered asynchronously; let them arrive before reading the count.
-await new Promise((r) => setTimeout(r, 50));
-const gcsDuringRun = gcs;
-obs.disconnect();
+const gcsDuringRun = profiler.stop()?.statistics.length ?? 0;
 gc();
 const retained = process.memoryUsage().heapUsed;
 process.stdout.write(JSON.stringify({

@@ -3,12 +3,12 @@
 // drawing, cancelling on reversal, a failed upload tried again, a teleport during a load and during a swap, and the
 // distance policy's rings.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { EngineError } from '../../src/core/assert.ts';
 import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene-contract/camera.ts';
 import { createWorldStreamer, distancePolicy, heightPolicy, type StreamOptions, type StreamPolicy, type StreamRegionDesc, type WorldStreamer } from '../../src/scene/streaming.ts';
+import { runProbe } from '../support/probe-process.ts';
 
 interface Deferred<T> { promise: Promise<T>; resolve(v: T): void; reject(e: unknown): void; settled: boolean }
 function deferred<T>(): Deferred<T> {
@@ -405,11 +405,10 @@ test('bad regions, options, policy answers and update arguments are refused, nam
   assert.throws(() => t.update(cam, 1080, 1 / 60), /destroyed/);
 });
 
-test('updates allocate nothing while the regions stay as they are', () => {
+test('updates allocate nothing while the regions stay as they are', async () => {
   const script = fileURLToPath(new URL('./streaming-alloc-probe.ts', import.meta.url));
   const flags = ['--expose-gc', '--allow-natives-syntax', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug', '--trace-turbo-inlining'];
-  const run = spawnSync(process.execPath, [...flags, script], { encoding: 'utf8', timeout: 240_000, maxBuffer: 256 * 1024 * 1024 });
-  assert.ifError(run.error);
+  const run = await runProbe([...flags, script]);
   assert.equal(run.status, 0, run.stderr || run.signal || 'streaming allocation probe failed');
   // What the actions make must stay out of update's optimised code (streaming.ts, act): the probe checks that the code
   // survives a collection, and this checks why.

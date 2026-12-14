@@ -9,7 +9,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   BLEND_MOVES, createDynamicSet, despawnDynamic, handleEpoch, isAliveSince, itemOf, liveSlot, markDirty, MAX_GENERATION, NULL_SLOT, prepareDynamic,
@@ -22,6 +21,7 @@ import { D_BIND_GROUP, D_GEOMETRY, D_FIRST_INSTANCE, D_INSTANCE_COUNT, D_PIPELIN
 import { INSTANCE_FLOATS, I_MATERIAL, I_TINT } from '../../src/render/instance-layout.ts';
 import { handleSplit } from '../../src/core/handle.ts';
 import { countingDevice, fakeContent, fakeMaterials, frustum } from './fakes.ts';
+import { runProbe } from '../support/probe-process.ts';
 
 const probe = fileURLToPath(new URL('./churn-probe.ts', import.meta.url));
 
@@ -641,9 +641,9 @@ test('despawn is O(1) and the flush O(1) per instance: their time per instance d
   assert.ok(large.flush < flushBound, `flush ${small.flush} → ${large.flush} ns (bound ${flushBound} ns)`);
 });
 
-test('steady churn: 50 000 instances, 2 000 despawned and spawned per frame for 600 frames', (t) => {
+test('steady churn: 50 000 instances, 2 000 despawned and spawned per frame for 600 frames', async (t) => {
   // A long warm-up: functions used a few times per frame (attach, detach) are optimised late, and compiling allocates.
-  const r = spawnSync(process.execPath, ['--expose-gc', probe, '--warmup', '1000'], { encoding: 'utf8', timeout: 300000 });
+  const r = await runProbe(['--expose-gc', probe, '--warmup', '1000']);
   assert.equal(r.status, 0, r.stderr);
   const p = JSON.parse(r.stdout.trim().split('\n').pop() as string);
   t.diagnostic(`${p.bytesPerFrame.toFixed(1)} B per frame, ${p.gcs} GCs; ${p.staleChecked} stale handles checked; generations up to ${p.maxGeneration}; `

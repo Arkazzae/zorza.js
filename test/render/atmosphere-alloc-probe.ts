@@ -17,13 +17,16 @@ const generic: unknown[] = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, null];
 generic.pop();
 const times = generic as number[];
 const scene = { writeVolume() {}, setLight() {} };
+// Windows of 50 000 updates: one that allocated the limit's 4 B would show as 200 kB, and the settled windows read
+// 0.01-0.09 B an update, so a quarter of the default 200 000 updates measures as well in a quarter of the time.
+const frames = 50_000;
 for (const budget of [undefined, 10]) {
   const air = createAtmosphere({ ...options, budget });
   const name = budget === undefined ? 'whole field' : 'budget ' + budget;
   checkFrameAllocations(name + ', time changing every update', frames => {
     for (let i = 0; i < frames; i++) air.update(times[i & 7], scene);
-  }, 4);
+  }, 4, { frames });
   checkFrameAllocations(name + ', time held', frames => {
     for (let i = 0; i < frames; i++) air.update(times[0], scene);
-  }, 4);
+  }, 4, { frames });
 }

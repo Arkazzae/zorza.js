@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createAtmosphere, type AtmosphereOptions } from '../../src/render/atmosphere.ts';
+import { runProbe } from '../support/probe-process.ts';
 
 // Detail, two fronts on their own courses, growth and a wind that reverses, so every time step changes the field.
 const weather: AtmosphereOptions = {
@@ -131,11 +131,10 @@ test('budget: true selects the default slice and invalid budgets fail at creatio
   }
 });
 
-test('updates allocate nothing, with or without a budget, as time advances or holds', () => {
+test('updates allocate nothing, with or without a budget, as time advances or holds', async () => {
   // Synchronous V8 tiering, so warmup does not race background compilation.
   const script = fileURLToPath(new URL('./atmosphere-alloc-probe.ts', import.meta.url));
   const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
-  const run = spawnSync(process.execPath, [...flags, script], { encoding: 'utf8', timeout: 120_000 });
-  assert.ifError(run.error);
+  const run = await runProbe([...flags, script]);
   assert.equal(run.status, 0, run.stderr || run.signal || 'atmosphere allocation probe failed');
 });

@@ -10,7 +10,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { Scene } from '../../src/engine.ts';
 import { createBodyBindings } from '../../src/scene/body-bindings.ts';
@@ -23,6 +22,7 @@ import {
 import { InputScript, Key, type Input } from '../../src/input/index.ts';
 import { headless } from '../input/fake-dom.ts';
 import { transformOf, withEngine } from './scene-rig.ts';
+import { runProbe } from '../support/probe-process.ts';
 
 type Room = 'doorway of boxes' | 'doorway of triangles' | 'heightfield hillside' | 'top-down under a roof';
 const ROOMS: Room[] = ['doorway of boxes', 'doorway of triangles', 'heightfield hillside', 'top-down under a roof'];
@@ -303,12 +303,11 @@ test('the helper follows a pose function or a body, copies poses as of the last 
   });
 });
 
-test('a frame through the helper allocates nothing: input, step, pose copies, follow camera and its probe', () => {
+test('a frame through the helper allocates nothing: input, step, pose copies, follow camera and its probe', async () => {
   // In a process of its own with synchronous V8 tiering, so warmup does not race background compilation and the
   // fixtures above have not shaped the code it measures.
   const script = fileURLToPath(new URL('./simulation-alloc-probe.ts', import.meta.url));
   const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
-  const run = spawnSync(process.execPath, [...flags, script], { encoding: 'utf8', timeout: 120_000 });
-  assert.ifError(run.error);
+  const run = await runProbe([...flags, script]);
   assert.equal(run.status, 0, run.stderr || run.signal || 'simulation allocation probe failed');
 });

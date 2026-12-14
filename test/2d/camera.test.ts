@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createEngine2D } from '../../src/2d/index.ts';
 import { A_DEPTH, A_VISIBLE, A_X, A_Y, addInstanceAnchor, addWorldAnchor, anchorOffset, createAnchors, projectAnchors2D, removeAnchor, setAnchorPosition } from '../../src/ui/anchors.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { runProbe } from '../support/probe-process.ts';
 
 async function rig(width: number, height: number, dpr: number) {
   const { gl } = createFakeGl();
@@ -136,12 +136,11 @@ test('numeric origin placement and nested output setters keep camera coordinates
   engine.destroy();
 });
 
-test('fractional camera transforms have no sampled steady-state allocations', () => {
+test('fractional camera transforms have no sampled steady-state allocations', async () => {
   const script = fileURLToPath(new URL('./camera-alloc-probe.ts', import.meta.url));
   const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
   for (const extra of [[], ['--max-inlined-bytecode-size=100'], ['--max-inlined-bytecode-size-cumulative=0']]) {
-    const run = spawnSync(process.execPath, [...flags, ...extra, script], { encoding: 'utf8', timeout: 60_000 });
-    assert.ifError(run.error);
+    const run = await runProbe([...flags, ...extra, script]);
     assert.equal(run.status, 0, `${extra.join(' ') || 'default flags'}: ${run.stderr || run.signal || 'camera allocation probe failed'}`);
   }
 });

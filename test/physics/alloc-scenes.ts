@@ -6,6 +6,7 @@
 import { GCProfiler } from 'node:v8';
 import { LOCK_RX, LOCK_RY, LOCK_RZ, LOCK_TX, LOCK_TY, LOCK_TZ } from '../../src/physics/store.ts';
 import { World, S, ground, table, discStack, axisAngle, rng } from './helpers.ts';
+import { reportProbeProgress } from '../support/probe-process.ts';
 
 declare const gc: () => void;
 
@@ -93,6 +94,7 @@ if (typeof gc === 'function') {
     const w = sc.world;
     let i = 0;
     for (; i < warm; i++) { sc.tick?.(w, i); w.step(1 / 60); }
+    reportProbeProgress(`${sc.name}: warmed up on ${warm} steps`);
     gc(); gc();
     const start = process.memoryUsage().heapUsed;
     const out: number[] = [];
@@ -107,6 +109,7 @@ if (typeof gc === 'function') {
       const collections = profiler.stop()?.statistics.length ?? 0;
       if (collections > 0) discarded++;
       else out.push(h1 - h0);
+      reportProbeProgress(`${sc.name}: window ${k + 1}, ${h1 - h0} B${collections > 0 ? ', discarded' : ''}`);
     }
     gc(); gc();
     results[sc.name] = { windows: out, stepsPerWindow: per, discarded, retained: process.memoryUsage().heapUsed - start };
