@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { planGpuPass } from '../../tools/gpu-pass-cases.ts';
-import { findNonZero, gpuGroups, HeavyLock, pictureDigest, tapTotals } from '../../tools/qualify-072.ts';
+import { completeGpuGroup, completeTap, resumeState, findNonZero, gpuGroups, HeavyLock, pictureDigest, tapTotals } from '../../tools/qualify-072.ts';
 
 test('the GPU groups select every manifest run once, WebGPU before WebGL 2, and keep pages and GI together', () => {
   const groups = gpuGroups();
@@ -79,3 +79,39 @@ test('the heavy lock is removed only while it still names its holder', async () 
 function dirname(path: string): string {
   return path.slice(0, path.lastIndexOf('/'));
 }
+
+test('resuming a qualification requires complete metadata from the same commit, browser and plan', () => {
+  const inputs = { commit: 'new', frames: '300', chrome: 'same browser', gpu: ['example'], models: [['Fox']], tests: [['test.ts']] };
+  const checkpoint = { version: 1, id: '8577316ad891', inputs, steps: [], lock: { heldMs: 0, waitedMs: 0, holds: 0 } };
+  assert.equal(resumeState(checkpoint, inputs), checkpoint);
+  assert.throws(() => resumeState(null, inputs), /no compatible checkpoint/);
+  assert.throws(() => resumeState({ ...checkpoint, inputs: { ...inputs, commit: 'old' } }, inputs), /measured at old/);
+  for (const changed of [{ ...inputs, frames: '30' }, { ...inputs, chrome: 'new browser' }, { ...inputs, tests: [] }]) {
+    assert.throws(() => resumeState(checkpoint, changed), /different browser or group plan/);
+  }
+});
+
+test('partial, missing and duplicate records do not complete a qualification group', () => {
+  const full = '# tests 2\n# pass 1\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n';
+  assert.equal(completeTap(full), true);
+  assert.equal(completeTap(full.replace('# fail 1', '# fail 0')), false);
+  assert.equal(completeTap(full.replace('# todo 0\n', '')), false);
+  const group = gpuGroups().find(g => g.runs.length > 1)!;
+  const [first, ...rest] = group.runs;
+  assert.equal(completeGpuGroup({ outcomes: rest, skipped: [first] }, group), true);
+  assert.equal(completeGpuGroup({ outcomes: rest, skipped: [] }, group), false);
+  assert.equal(completeGpuGroup({ outcomes: [first, ...rest], skipped: [first] }, group), false);
+});
+
+test('a qualification runner cannot reuse a replaced lock', async () => {
+  const temp = mkdtempSync(join(tmpdir(), 'qualify-072-lost-'));
+  try {
+    const dir = join(temp, 'lock');
+    const lock = new HeavyLock(dir, 'runner', 1);
+    await lock.acquire('first group');
+    writeFileSync(join(dir, 'who'), 'another holder\n');
+    await assert.rejects(lock.acquire('next group'), /heavy lock changed hands/);
+    assert.equal(lock.release(), false);
+    assert.equal(existsSync(dir), true);
+  } finally { rmSync(temp, { recursive: true, force: true }); }
+});

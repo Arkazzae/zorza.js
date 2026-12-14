@@ -13,11 +13,11 @@
 //
 // Nothing here is timed: cold load, heap windows and the render workloads need a quiet machine and are not run.
 // The summary is <out>/summary.json and <out>/summary.md. The GPU groups write under <out>/gpu/<group>/, the
-// reference runs under bench/.runs/q072-<backend>-<k>/quality/, and the Node groups under <out>/node/.
+// reference runs under bench/.runs/q072-<run-id>-<backend>-<k>/quality/, and the Node groups under <out>/node/.
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync, globSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { createWriteStream, existsSync, globSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg, totalmem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -67,10 +67,10 @@ export class HeavyLock {
     if (this.held) {
       let who = '';
       try { who = readFileSync(join(this.dir, 'who'), 'utf8').trim(); } catch { /* gone */ }
-      if (who === this.line) {
-        this.line = `${this.owner}: ${what}, pid ${process.pid}, held since ${new Date(this.since).toString()}`;
-        writeFileSync(join(this.dir, 'who'), this.line + '\n');
-      }
+      if (who !== this.line) throw new Error('qualify-072: the heavy lock changed hands during a hold');
+      const line = `${this.owner}: ${what}, pid ${process.pid}, held since ${new Date(this.since).toString()}`;
+      writeFileSync(join(this.dir, 'who'), line + '\n');
+      this.line = line;
       return;
     }
     const t0 = Date.now();
@@ -226,11 +226,70 @@ function run(file: string, args: string[], log: string, env: NodeJS.ProcessEnv =
     p.stdout!.on('data', (c: Buffer) => copy(c, process.stdout));
     p.stderr!.on('data', (c: Buffer) => copy(c, process.stderr));
     p.on('error', (error) => { output += `\n${error.message}\n`; });
-    p.on('close', (code) => { child = null; out.end(); done({ code, output }); });
+    p.on('close', (code) => { child = null; out.end(() => done({ code, output })); });
   });
 }
 
 interface Step { name: string; started: string; load: number[]; ms: number; code: number | null }
+
+interface RunInputs {
+  commit: string;
+  frames: string;
+  chrome: string;
+  gpu: string[];
+  models: string[][];
+  tests: string[][];
+}
+interface RunState {
+  version: 1;
+  id: string;
+  inputs: RunInputs;
+  steps: Step[];
+  lock: { heldMs: number; waitedMs: number; holds: number };
+}
+
+/** A run only reuses evidence from its own complete, pinned checkpoint. */
+export function resumeState(saved: unknown, inputs: RunInputs): RunState {
+  const state = saved as Partial<RunState> | null;
+  if (state?.version !== 1 || typeof state.id !== 'string' || !/^[a-f0-9]{12}$/.test(state.id)
+      || !Array.isArray(state.steps) || !state.lock) {
+    throw new Error('qualify-072: no compatible checkpoint; start a fresh run in another --out');
+  }
+  if (state.inputs?.commit !== inputs.commit) {
+    throw new Error(`qualify-072: checkpoint was measured at ${state.inputs?.commit ?? 'an unknown commit'}, current HEAD is ${inputs.commit}`);
+  }
+  if (JSON.stringify(state.inputs) !== JSON.stringify(inputs)) {
+    throw new Error('qualify-072: checkpoint has a different browser or group plan; start a fresh run in another --out');
+  }
+  return state as RunState;
+}
+
+/** A truncated TAP stream never stands in for a finished Node group. */
+export function completeTap(tap: string): boolean {
+  const summaries = ['tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo'];
+  if (!summaries.every(key => new RegExp(`^# ${key} \\d+$`, 'm').test(tap))) return false;
+  const totals = tapTotals(tap);
+  return totals.tests > 0 && totals.tests === totals.pass + totals.fail + totals.cancelled + totals.skipped + totals.todo;
+}
+
+/** Hardware preflight skips are terminal outcomes too, but every manifest case must appear exactly once. */
+export function completeGpuGroup(report: any, group: GpuGroup): boolean {
+  if (!Array.isArray(report?.outcomes) || !Array.isArray(report.skipped)) return false;
+  const actual = [...report.outcomes, ...report.skipped].map(runKey).sort();
+  const expected = group.runs.map(runKey).sort();
+  return actual.length === expected.length && actual.every((key, index) => key === expected[index]);
+}
+
+function completeQuality(report: any, models: readonly string[]): boolean {
+  if (!Array.isArray(report?.models)) return false;
+  const actual = report.models.map((m: { name: string }) => m.name).sort();
+  const expected = [...models].sort();
+  return actual.length === expected.length && actual.every((name, i) => name === expected[i]);
+}
+
+function qualityRun(id: string, backend: string, chunk: number): string {
+  return `q072-${id}-${backend}-${chunk}`;
+}
 
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: {
@@ -246,6 +305,10 @@ async function main(): Promise<void> {
   } });
   const steps = new Set(values.steps.split(','));
   for (const s of steps) if (!['build', 'gpu', 'quality', 'node'].includes(s)) throw new Error(`qualify-072: unknown step ${s}`);
+  for (const [key, number] of Object.entries({
+    frames: Number(values.frames), hold: Number(values.hold), yield: Number(values.yield),
+    'quality-chunk': Number(values['quality-chunk']), 'node-chunks': Number(values['node-chunks']),
+  })) if (!Number.isSafeInteger(number) || number < 1) throw new Error(`qualify-072: --${key} must be a positive integer`);
   const yieldMs = Math.max(20, Number(values.yield)) * 1000, holdMs = Math.min(420, Number(values.hold)) * 1000;
   const out = resolve(values.out);
   const groups = gpuGroups();
@@ -263,38 +326,47 @@ async function main(): Promise<void> {
     return;
   }
   mkdirSync(out, { recursive: true });
-  const git = (...args: string[]): string => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
+  const git = (...args: string[]): string => {
+    const result = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' });
+    if (result.status !== 0) throw new Error(result.error?.message ?? result.stderr.trim());
+    return result.stdout.trim();
+  };
   const commit = git('rev-parse', 'HEAD');
   const dirty = git('status', '--porcelain', '--untracked-files=no');
   const chrome = await import(pathToFileURL(join(ROOT, 'tools', 'chrome.ts')).href) as { CHROME: string };
   const chromeVersion = spawnSync(chrome.CHROME, ['--version'], { encoding: 'utf8' }).stdout?.trim() ?? '?';
-  const stepLog: Step[] = [];
-  // What the results depend on: the committed trees of the engine, the pages and the harness, and any local edit there.
-  const measuredPaths = ['src', 'shaders', 'examples', 'bench/quality', 'bench/gen', 'bench/gi', 'bench/pages', 'bench/harness',
-    'tools/shot.ts', 'tools/gpu-pass.ts', 'tools/gpu-pass-cases.ts', 'tools/bench.ts', 'tools/pack.ts', 'tools/pack', 'tools/build.ts'];
-  const measured = {
-    trees: Object.fromEntries(measuredPaths.map(path => [path, git('rev-parse', `HEAD:${path}`)])),
-    edits: git('status', '--porcelain', '--', ...measuredPaths),
+  const measuredPaths = ['src', 'shaders', 'examples', 'bench', 'tools', 'test', 'package.json', 'package-lock.json'];
+  if (git('status', '--porcelain', '--', ...measuredPaths, ':(exclude)*.md', ':(exclude)bench/results')) {
+    throw new Error('qualify-072: commit the engine, fixture, test and harness inputs before measuring');
+  }
+  const inputs: RunInputs = {
+    commit, frames: values.frames, chrome: chromeVersion, gpu: groups.flatMap(group => group.runs.map(runKey)),
+    models: qualityChunks, tests: nodeChunks,
   };
-  // A resumed run keeps the groups and lock time of the run it continues, at the same measured trees.
-  const earlier = values.resume ? readJson(join(out, 'steps.json')) : null;
-  if (earlier?.measured && JSON.stringify(earlier.measured) !== JSON.stringify(measured)) {
-    throw new Error(`qualify-072: ${out} was measured on other trees (commit ${earlier.commit}); choose another --out or run without --resume`);
-  }
+  const path = join(out, 'steps.json');
+  const checkpoint = values.resume ? resumeState(readJson(path), inputs) : {
+    version: 1 as const, id: randomUUID().replaceAll('-', '').slice(0, 12), inputs, steps: [],
+    lock: { heldMs: 0, waitedMs: 0, holds: 0 },
+  };
+  const stepLog: Step[] = checkpoint.steps;
   if (!values.resume) {
-    // Fixed run names: results of an earlier pass of a step must not join this one's.
-    if (steps.has('quality')) {
-      for (const k of qualityChunks.keys()) for (const backend of ['webgpu', 'webgl2']) rmSync(join(ROOT, 'bench', '.runs', `q072-${backend}-${k}`), { recursive: true, force: true });
+    // GPU and Node artifacts are private to the output directory. Quality invocations have run-specific names.
+    for (const dir of ['gpu', 'node', 'quality']) {
+      if (steps.has(dir)) rmSync(join(out, dir), { recursive: true, force: true });
     }
-    if (steps.has('gpu')) rmSync(join(out, 'gpu'), { recursive: true, force: true });
-    if (steps.has('node')) rmSync(join(out, 'node'), { recursive: true, force: true });
+    for (const file of ['summary.json', 'summary.md']) rmSync(join(out, file), { force: true });
   }
-  if (earlier) {
-    stepLog.push(...earlier.steps);
-    lock.heldMs += earlier.lock.heldMs;
-    lock.waitedMs += earlier.lock.waitedMs;
-    lock.holds += earlier.lock.holds;
-  }
+  lock.heldMs = checkpoint.lock.heldMs;
+  lock.waitedMs = checkpoint.lock.waitedMs;
+  lock.holds = checkpoint.lock.holds;
+  const writeCheckpoint = (): void => {
+    checkpoint.lock = { heldMs: lock.heldMs + lock.elapsed(), waitedMs: lock.waitedMs, holds: lock.holds };
+    const pending = `${path}.tmp-${process.pid}`;
+    writeFileSync(pending, JSON.stringify(checkpoint, null, 1));
+    renameSync(pending, path);
+  };
+  const finished = (name: string): boolean => stepLog.some(step => step.name === name && step.code !== null);
+  writeCheckpoint();
 
   /**
    * Runs one group under the lock. The current hold continues only if the group is expected to end within holdMs of
@@ -319,36 +391,48 @@ async function main(): Promise<void> {
       const ms = Date.now() - t0, held = lock.elapsed();
       stepLog.push({ name, started, load, ms, code });
       console.log(`qualify-072: ${name}: exit ${code}, ${Math.round(ms / 1000)} s; lock held ${Math.round(held / 1000)} s in this hold${held > 480000 ? ' (over 8 minutes)' : ''}; load ${load.join(' ')}`);
-      writeFileSync(join(out, 'steps.json'), JSON.stringify({ commit, measured, steps: stepLog, lock: { heldMs: lock.heldMs + held, waitedMs: lock.waitedMs, holds: lock.holds } }, null, 1));
+      writeCheckpoint();
     }
     return Date.now() - t0;
   };
   // The longest time seen per page run, reference model and Node group: a group's estimate.
   let pageMs = 30000, modelMs = 60000, nodeMs = 180000;
   try {
-    if (steps.has('build')) await group('build (node tools/build.ts)', 60000, async () => (await run(process.execPath, ['tools/build.ts'], join(out, 'build.log'))).code);
+    if (steps.has('build') || steps.has('gpu')) {
+      await group('build (node tools/build.ts)', 60000, async () => (await run(process.execPath, ['tools/build.ts'], join(out, 'build.log'))).code);
+      if (stepLog.at(-1)?.code !== 0) throw new Error('qualify-072: the build failed, see build.log');
+    }
 
     if (steps.has('gpu')) {
       for (const g of groups) {
         const dir = join(out, 'gpu', g.name);
-        if (values.resume && existsSync(join(dir, 'summary.json'))) continue;
-        const ms = await group(`GPU ${g.name}, ${g.runs.length} runs at ${values.frames} frames`, g.runs.length * pageMs, async () =>
+        const name = `GPU ${g.name}, ${g.runs.length} runs at ${values.frames} frames`;
+        const saved = readJson(join(dir, 'summary.json'));
+        if (finished(name) && saved?.commit === commit && completeGpuGroup(saved, g)) continue;
+        rmSync(join(dir, 'summary.json'), { force: true });
+        const ms = await group(name, g.runs.length * pageMs, async () =>
           (await run(process.execPath, ['tools/gpu-pass.ts', '--only', g.ids.join(','), '--backend', g.backend, '--frames', values.frames, '--out', dir], join(dir, 'gpu-pass.log'))).code);
         pageMs = Math.max(pageMs, ms / g.runs.length);
       }
     }
 
     if (steps.has('quality')) {
-      // One build serves every run (the backend is a page parameter), in a group of its own.
-      if (!values.resume || !existsSync(join(ROOT, 'bench', '.out', 'build-info.json'))) {
-        await group('reference suite build (tools/bench.ts --build-only)', 180000, async () =>
-          (await run(process.execPath, ['tools/bench.ts', '--suite', 'quality', '--build-only'], join(out, 'quality', 'build.log'))).code);
-      }
+      // Build once before this invocation's first pending group. The shared build directory may have changed.
+      let built = false;
       for (const backend of ['webgpu', 'webgl2'] as const) {
         for (const [k, models] of qualityChunks.entries()) {
-          const name = `q072-${backend}-${k}`;
-          if (values.resume && existsSync(join(ROOT, 'bench', '.runs', name, 'quality', 'report.json'))) continue;
-          const ms = await group(`reference suite ${name}, ${models.length} models`, models.length * modelMs, async () => (await run(process.execPath, ['tools/bench.ts',
+          const name = qualityRun(checkpoint.id, backend, k);
+          const title = `reference suite ${name}, ${models.length} models`;
+          const report = join(ROOT, 'bench', '.runs', name, 'quality', 'report.json');
+          if (finished(title) && completeQuality(readJson(report), models)) continue;
+          if (!built) {
+            await group('reference suite build (tools/bench.ts --build-only)', 180000, async () =>
+              (await run(process.execPath, ['tools/bench.ts', '--suite', 'quality', '--build-only'], join(out, 'quality', 'build.log'))).code);
+            if (stepLog.at(-1)?.code !== 0) throw new Error('qualify-072: the reference build failed, see quality/build.log');
+            built = true;
+          }
+          rmSync(report, { force: true });
+          const ms = await group(title, models.length * modelMs, async () => (await run(process.execPath, ['tools/bench.ts',
             '--suite', 'quality', '--zorza-backend', backend, '--models', models.join(','), '--out', name,
             '--tolerance-from', TOLERANCE_RUN, '--skip-build'], join(out, 'quality', `${name}.log`))).code);
           modelMs = Math.max(modelMs, ms / models.length);
@@ -361,8 +445,9 @@ async function main(): Promise<void> {
       if (!existsSync(pack)) throw new Error(`qualify-072: ${pack} is missing; run the quality step first`);
       for (const [k, files] of nodeChunks.entries()) {
         const tap = join(out, 'node', `group-${k}.tap`);
-        if (values.resume && existsSync(tap) && tapTotals(readFileSync(tap, 'utf8')).tests > 0) continue;
-        nodeMs = Math.max(nodeMs, await group(`Node suite group ${k + 1}/${nodeChunks.length}, ${files.length} files`, nodeMs, async () =>
+        const title = `Node suite group ${k + 1}/${nodeChunks.length}, ${files.length} files`;
+        if (finished(title) && existsSync(tap) && completeTap(readFileSync(tap, 'utf8'))) continue;
+        nodeMs = Math.max(nodeMs, await group(title, nodeMs, async () =>
           (await run(process.execPath, ['--test', '--test-concurrency=3', '--test-reporter=tap', ...files], tap, { ...process.env, ZORZA_TEST_PACK: pack })).code));
       }
     }
@@ -370,25 +455,28 @@ async function main(): Promise<void> {
     lock.release();
   }
 
-  writeSummary({ out, commit, dirty, chromeVersion, groups, qualityChunks, nodeChunks, steps: stepLog });
+  writeCheckpoint();
+  writeSummary({ id: checkpoint.id, out, commit, dirty, frames: values.frames, chromeVersion, groups, qualityChunks, nodeChunks, steps: stepLog });
 }
 
 // ---- the summary ----
 
 interface SummaryInput {
-  out: string; commit: string; dirty: string; chromeVersion: string;
+  id: string; out: string; commit: string; dirty: string; frames: string; chromeVersion: string;
   groups: GpuGroup[]; qualityChunks: string[][]; nodeChunks: string[][]; steps: Step[];
 }
 
 const readJson = (file: string): any => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; } };
 
 function writeSummary(s: SummaryInput): void {
-  // GPU: every outcome, and what the pass itself does not judge.
+  const finished = (name: string): boolean => s.steps.some(step => step.name === name && step.code !== null);
+  // GPU: every completed outcome, and what the pass itself does not judge.
   const outcomes: any[] = [], notes: any[] = [];
   const missingGroups: string[] = [];
   for (const g of s.groups) {
     const summary = readJson(join(s.out, 'gpu', g.name, 'summary.json'));
-    if (!summary) { missingGroups.push(g.name); continue; }
+    if (!finished(`GPU ${g.name}, ${g.runs.length} runs at ${s.frames} frames`) || summary?.commit !== s.commit ||
+        !completeGpuGroup(summary, g)) { missingGroups.push(g.name); continue; }
     for (const o of summary.outcomes) {
       const report = readJson(o.report) ?? {};
       const late = findNonZero(report.stats, 'lateCompiles');
@@ -420,9 +508,11 @@ function writeSummary(s: SummaryInput): void {
     // The tolerance one full run would derive: the largest reference-to-reference distance on the calibration models.
     const derived = { mean: 0, local: 0, models: 0 };
     for (const k of s.qualityChunks.keys()) {
-      const dir = join(ROOT, 'bench', '.runs', `q072-${backend}-${k}`, 'quality');
+      const name = qualityRun(s.id, backend, k);
+      if (!finished(`reference suite ${name}, ${s.qualityChunks[k].length} models`)) continue;
+      const dir = join(ROOT, 'bench', '.runs', name, 'quality');
       const report = readJson(join(dir, 'report.json'));
-      if (!report) continue;
+      if (!completeQuality(report, s.qualityChunks[k])) continue;
       engineHash ??= report.meta?.engineHash ?? null;
       used ??= report.tolerance ? { mean: report.tolerance.mean, local: report.tolerance.local, source: report.tolerance.source } : null;
       // Only the pictures this run's reports took: a model without one leaves the digest incomplete.
@@ -450,8 +540,11 @@ function writeSummary(s: SummaryInput): void {
   const node = { files: s.nodeChunks.flat().length, groups: [] as (TapTotals & { group: number })[], total: { tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0, todo: 0 } };
   for (const k of s.nodeChunks.keys()) {
     const tap = join(s.out, 'node', `group-${k}.tap`);
-    if (!existsSync(tap)) continue;
-    const t = tapTotals(readFileSync(tap, 'utf8'));
+    const title = `Node suite group ${k + 1}/${s.nodeChunks.length}, ${s.nodeChunks[k].length} files`;
+    if (!finished(title) || !existsSync(tap)) continue;
+    const raw = readFileSync(tap, 'utf8');
+    if (!completeTap(raw)) continue;
+    const t = tapTotals(raw);
     node.groups.push({ group: k, ...t });
     for (const key of ['tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo'] as const) node.total[key] += t[key];
   }

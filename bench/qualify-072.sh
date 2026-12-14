@@ -14,6 +14,18 @@
 set -eu
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
+steps='build,gpu,quality,node'
+option=''
+for arg in "$@"; do
+  [ "$arg" != '--dry-run' ] || exec node tools/qualify-072.ts "$@"
+  if [ "$option" = '--steps' ]; then steps="$arg"; fi
+  case "$arg" in --steps=*) steps="${arg#--steps=}";; esac
+  option="$arg"
+done
+case ",$steps," in
+  *,quality,*|*,node,*) ;;
+  *) exec node tools/qualify-072.ts "$@";;
+esac
 for dir in .models .vendor; do
   if [ -e "bench/$dir" ]; then continue; fi
   if [ -n "${QUALIFY_DATA:-}" ] && [ -d "$QUALIFY_DATA/$dir" ]; then
