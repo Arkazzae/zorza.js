@@ -382,7 +382,7 @@ This is C4's measure, not the displacement of visible points:
 
 - It charges the sphere's radial extent, √(1 + ρ²) with ρ = (off-axis distance + r) / c, and divides by the nearest depth c twice.
 - A sphere moved to the side edge or the corner at the nearest switch distances has its nearest point a fraction of its radius in front of the eye. So under either promise the ratio there reaches hundreds of τ: at 1 px on the side edge, 412 τ in whole view and 574 τ in view centre. Where the sphere reaches the near plane the ratio has no finite value; those samples are counted apart.
-- The bound above is what the whole-view promise holds, and the corner check below measures it on screen.
+- The bound above is what the whole-view promise holds, and the corner report below shows it on screen.
 - With the view-centre conversion, lod.ts is never coarser than `accepts()` at the view's centre and at most one level finer.
 - With the whole-view conversion it is finer there, except in the near field: 5 samples at 1 px and 75 at 8 px. `accepts()` charges √(1 + (r/c)²), which exceeds K once c < r / √(K² − 1), about half the radius at 16:9 and 1 rad. Near the eye, the whole-view distance is therefore the nearer one.
 
@@ -395,35 +395,51 @@ D_1 to D_K, in radii:
 | Torus | 2.8, 7.5, 14.4, 32.8, 60.0, 114.9, 198.1 | 2.1, 4.0, 7.1, 15.2, 27.3, 51.8, 88.9 | 1.2, 1.8, 2.7, 5.0, 8.4, 15.2, 25.6 | 1.3, 1.7, 2.0, 3.0, 4.4, 7.4, 12.0 |
 | Tube | 1.3, 2.6, 7.2, 15.2, 26.6, 49.7, 83.9 | 1.4, 2.0, 3.9, 7.4, 12.4, 22.7, 38.0 | 1.0, 1.2, 1.8, 2.8, 4.2, 7.1, 11.4 | 1.1, 1.3, 1.6, 2.1, 2.7, 3.9, 5.7 |
 
-**At the view's corner.** The camera sits at the origin. For each promise and each level k from 1, an instance is moved onto the ray through 0.99 of the corner's half-angles, at D_k · (1 + 10⁻⁴), just beyond its own switch distance. lod.ts picks the level coming from far, and the full mesh and the drawn cut are each drawn alone there. By the bound above, the whole-view placements reach 0.997 to 1.000 τ and the view-centre ones 0.30 to 2.24 τ.
+**At the view's corner, a report.** The camera sits at the origin. For each promise and each level k from 1, an instance is moved onto the ray through 0.99 of the corner's half-angles, at D_k · (1 + 10⁻⁴), just beyond its own switch distance. lod.ts picks the level coming from far, and the full mesh and the drawn cut are each drawn alone there, with both sides (why below). By the bound above, the whole-view placements reach 0.997 to 1.000 τ and the view-centre ones 0.30 to 2.24 τ.
 
-The check: outside a band of ceil(τ) + 1 pixels around the full mesh's silhouette, the cut covers no pixel the full mesh leaves empty and leaves none empty that it covers. A covered pixel on the image's edge counts as silhouette. The check is required of the whole-view promise, and the same numbers are reported for the view-centre one.
+For each promise the report gives:
 
-| Fixture | τ px | Band px | Whole view: off the band, total and by level from 1 | mean difference | pixels over 8/255 | View centre: off the band, total and by level from 1 | mean difference | pixels over 8/255 | View centre: bound / τ, by level from 1 |
-| --- | ---: | ---: | --- | ---: | ---: | --- | ---: | ---: | --- |
-| Ridge | 1 | 2 | 1: 1 0 0 0 0 0 | 0.002 | 605 | 5: 5 0 0 0 0 0 | 0.009 | 1,903 | 2.22 2.24 2.24 2.24 2.24 2.24 |
-| Ridge | 8 | 9 | 14: 14 0 0 0 0 0 | 0.064 | 9,619 | 23: 23 0 0 0 0 0 | 0.152 | 19,546 | 1.67 2.06 2.19 2.23 2.24 2.24 |
-| Sphere | 1 | 2 | 0: 0 0 0 0 0 0 | 0.001 | 413 | 0: 0 0 0 0 0 0 | 0.003 | 874 | 1.55 2.06 2.21 2.24 2.24 2.24 |
-| Sphere | 8 | 9 | 0: 0 0 0 0 0 0 | 0.015 | 3,050 | 0: 0 0 0 0 0 0 | 0.026 | 4,922 | 0.63 1.08 1.60 2.08 2.19 2.23 |
-| Torus | 1 | 2 | 0: 0 0 0 0 0 0 0 | 0.001 | 364 | 0: 0 0 0 0 0 0 0 | 0.002 | 880 | 1.64 2.13 2.21 2.24 2.24 2.24 2.24 |
-| Torus | 8 | 9 | 0: 0 0 0 0 0 0 0 | 0.010 | 3,415 | 5: 0 0 0 0 0 0 5 | 0.019 | 5,230 | 0.69 1.23 1.62 2.00 2.15 2.21 2.23 |
-| Tube | 1 | 2 | 0: 0 0 0 0 0 0 0 | 0.001 | 221 | 0: 0 0 0 0 0 0 0 | 0.003 | 490 | 0.81 1.58 2.12 2.21 2.23 2.24 2.24 |
-| Tube | 8 | 9 | 0: 0 0 0 0 0 0 0 | 0.011 | 1,788 | 0: 0 0 0 0 0 0 0 | 0.018 | 2,281 | 0.30 0.65 1.21 1.64 1.92 2.12 2.19 |
+- the pixels outside a band of ceil(τ) + 1 pixels around the full mesh's silhouette, where the cut covers what the full mesh leaves empty or the other way round (a covered pixel on the image's edge counts as silhouette);
+- the band each level would need: the largest Chebyshev distance from a pixel where the two differ to that silhouette;
+- the mean difference and the pixels over 8/255.
 
-**What the corner check shows.**
+Default run of the page as committed, load 32 rising to 145:
 
-- Whole view stays inside the band on the sphere, torus and tube at both τ, at every level.
-- The ridge fails at level 1 in both modes, so the check fails twice in the default run:
-  - whole view: 1 pixel at τ = 1 (band 2) and 14 at τ = 8 (band 9);
-  - view centre: 5 and 23.
-  - All are extra coverage; none is missing.
-- The cause is not identified. A CPU check found no sign that the cut leaves its error. It measures one way, from the cut to the source surface:
-  - at the first corner and first edge midpoint of every level-1 triangle (18,422 points), the distance is at most 0.90 of the error, 0.116;
-  - at 1,500 random points of each cut from 1, it is at most 0.20 to 0.52 of the cut's error;
-  - no triangle of level 1 faces down on this height field.
-- The ridge is the one open mesh. Close up, the same band measure finds extra pixels on its hand-made levels too: 23, 17 and 2 at levels 1 to 3, against 12, 10 and 5 for its cuts. It finds none on the cuts of the three closed fixtures.
-- The `nocorner` fault (whole-view distances without K) turns one of the six corner rows that pass red: the torus at 8 px, with 5 pixels at level 7. It raises the ridge at 8 px from 14 to 38 pixels (36 at level 1, 2 at level 2) and leaves the ridge at 1 px at 1. So the band measure barely separates τ from K · τ on these meshes; on the ridge, the cuts' measured distance to the source is 0.20 to 0.90 of their error. The check that catches the fault on every run is Switch, which works from the errors.
-- What does hold on all four fixtures is the comparison of the two promises: whole view has the lower mean difference on every row, and 1.3 to 3.1 times fewer pixels over 8/255.
+| Fixture | τ px | Band px | Whole view: off the band | band needed, by level from 1 | mean difference | pixels over 8/255 | View centre: off the band | band needed, by level from 1 | mean difference | pixels over 8/255 | View centre: bound / τ, by level from 1 |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- | ---: | ---: | --- |
+| Ridge | 1 | 2 | 0 | 0 0 0 0 0 0 | 0.002 | 663 | 0 | 0 0 0 0 0 0 | 0.005 | 1,580 | 2.22 2.24 2.24 2.24 2.24 2.24 |
+| Ridge | 8 | 9 | 0 | 1 1 0 0 0 0 | 0.025 | 7,370 | 0 | 2 2 1 1 1 1 | 0.056 | 18,131 | 1.67 2.06 2.19 2.23 2.24 2.24 |
+| Sphere | 1 | 2 | 0 | 0 0 0 0 0 0 | 0.001 | 413 | 0 | 0 0 0 0 0 0 | 0.003 | 874 | 1.55 2.06 2.21 2.24 2.24 2.24 |
+| Sphere | 8 | 9 | 0 | 0 0 0 0 1 1 | 0.015 | 3,050 | 0 | 0 0 0 1 2 2 | 0.026 | 4,922 | 0.63 1.08 1.60 2.08 2.19 2.23 |
+| Torus | 1 | 2 | 0 | 0 0 0 0 0 0 0 | 0.001 | 364 | 0 | 0 0 0 0 0 0 0 | 0.002 | 880 | 1.64 2.13 2.21 2.24 2.24 2.24 2.24 |
+| Torus | 8 | 9 | 0 | 0 0 0 0 0 0 1 | 0.010 | 3,415 | 5 | 0 0 0 0 1 1 11 | 0.019 | 5,230 | 0.69 1.23 1.62 2.00 2.15 2.21 2.23 |
+| Tube | 1 | 2 | 0 | 0 0 0 0 0 0 0 | 0.001 | 237 | 0 | 0 0 0 0 0 0 0 | 0.003 | 515 | 0.81 1.58 2.12 2.21 2.23 2.24 2.24 |
+| Tube | 8 | 9 | 0 | 0 0 0 0 0 0 1 | 0.011 | 1,847 | 0 | 0 0 0 0 0 0 1 | 0.019 | 2,341 | 0.30 0.65 1.21 1.64 1.92 2.12 2.19 |
+
+What the report shows:
+
+- **Whole view.** No pixel is outside the band on any fixture at either τ, and no level needs more than 1 pixel.
+- **View centre.** The torus at 8 px, level 7, needs 11 pixels, so 5 pixels fall outside its band of 9. Elsewhere it needs at most 2.
+- **Comparison.** Whole view has the lower mean difference on every row, and 1.3 to 2.5 times fewer pixels over 8/255.
+
+**Why both sides.** Drawn one-sided, as the engine draws by default, this picture flagged the ridge at level 1 in both modes: 1 pixel at τ = 1 and 14 at τ = 8 in whole view. A CPU copy of the page's corner pose reproduces those counts exactly: the same camera, the 4× MSAA sample positions, and back faces culled as the page's one-sided material culls them. It gives 1 and 14, and 38 under `nocorner`, as the page did. For each such pixel it takes the cut triangle that covers it, the point on that triangle under the pixel, and the nearest point of the full mesh:
+
+- **Facing.** Every such pixel is drawn by a cut triangle facing the eye: triangle 6121 for 14 of the 15, and 4397 for one. Its nearest full-mesh point lies on a triangle facing away, which the page culls.
+- **Distance.** The screen distance between the two points is 0.018 px at τ = 1, and 0.04 to 2.46 px (at most 0.31 τ) at τ = 8. The 3D distance is 0.03 of the level's error at τ = 1 and 0.01 to 0.77 of it at τ = 8.
+- **Coverage.** The full mesh drawn with both sides covers every one of those pixels. Drawn one-sided, its nearest covered pixel is 4 px away at τ = 1 and 12 to 16 px away at τ = 8.
+
+So no point moved more than τ; the band was wrong for an open sheet seen from behind.
+
+- **One-sided.** Such a sheet covers only its faces turned to the eye, and the band is grown from that coverage, whose border follows the triangles' facing. A coarser triangle can face the eye where the finer triangles a few hundredths of the error away face from it, and no error bounds a normal.
+- **Closed meshes.** A closed mesh has no such border: its back faces lie behind its front faces, so its coverage is its outline either way.
+- **Both sides.** The copy finds no pixel off the band on the ridge at either τ. A copy of the close-up comparison gives the ridge 0 extra pixels both sides, against one-sided:
+  - hand-made levels: 24, 17, 1 and 2 at levels 1 to 4 (the page measured 23, 17, 2 and 2);
+  - cuts: 12, 10 and 5 at levels 1 to 3, as the page measured.
+
+**A report, not a check.** The `nocorner` fault (whole-view distances without K) puts only the torus at 8 px off the band: 5 pixels, where level 7 needs 11, as view centre already does. Elsewhere it raises the band needed by at most 2 pixels.
+
+- **Why it cannot tell.** The cuts' silhouettes move far less than their errors allow. Under the fault the bound at the corner is K · τ, 18 px at τ = 8, and the largest band needed is 11 at one level and 2 elsewhere. A band check cannot tell τ from K · τ when the movement it sees is a small part of either.
+- **The gate.** Switch works from the errors and fails under `nocorner` on all 12 runs, so it is the gate of the whole-view promise.
 
 **Cost of the whole-view promise.** Both promises' levels are taken over the same instances, which are placed for whole view. The triangles are counted at the timing camera and summed over the path's cameras. The frame times of the two sets of levels come from the same interleaved rounds: medians of 90 frames, nine rounds of ten.
 
@@ -471,7 +487,7 @@ The machine was shared and busy: the load average went from 43 to 86 during the 
 | Tube | 8 | 0–5 | 110,558 / 110,556 | 0.056 / 0.115 | 46.1 / 41.8 | 14,359 / 25,132 | 0 / 0 | 1.004 (0.998, margin 0.03) | **Pass** |
 | Tube | 8 | all 8, 6 and 7 unequal | 112,282 / 113,060 | 0.059 / 0.141 | 45.9 / 39.5 | 15,250 / 29,461 | 0 / 516 | 1.005 (0.999, margin 0.03) | **Pass** |
 
-Every gate row passes with the whole-view promise. On four rows the cuts' frame time is above the hand-made levels' by 0.4% to 1.5%, inside the A/A margin, so "no more frame time" holds within the measurement's noise, not strictly. The run as a whole passed 54 checks and failed 2, the ridge's corner checks above. With `promise=viewCentre` (two rounds, load 77 to 72) the page passes the same 54 and fails the same 2.
+Every gate row passes with the whole-view promise. On four rows the cuts' frame time is above the hand-made levels' by 0.4% to 1.5%, inside the A/A margin, so "no more frame time" holds within the measurement's noise, not strictly. That run passed 54 checks and failed 2: the ridge's corner checks, from the one-sided picture that is now a report drawn with both sides. With `promise=viewCentre` (two rounds, load 77 to 72) that page passed the same 54 and failed the same 2. The page as committed, rerun at load 32 rising to 145, passed all 48 of its checks. It reproduced every image number in this table to within one pixel and passed all 12 time gates.
 
 Earlier runs, with what is now the view-centre conversion:
 
@@ -502,14 +518,13 @@ Absolute times at τ = 1 px, noisy, medians with p10 to p90:
 
 Close up, each level alone from eight sides at 6 radii, the cut has the lower mean difference at every level of every fixture. The hand-made tube at 386 triangles leaves up to 91,302 pixels open that the full mesh covers, and the torus's at 156 leaves 26; no cut leaves any.
 
-**Checks.** Each check has a deliberate fault (`break=`) that fails it. An unknown fault name stops the page with an error that lists the names, and so does an unknown promise. The `level0`, `crack`, `onecut` and `glerror` rows are from the runs before the promise was added; `switch` and `nocorner` were run on this page.
+**Checks.** Each check has a deliberate fault (`break=`) that fails it. An unknown fault name stops the page with an error that lists the names, and so does an unknown promise. The `level0`, `crack`, `onecut` and `glerror` rows are from the runs before the promise was added; `switch` and `nocorner` were run on this page. The corner picture is a report, not a check (above).
 
 | Check | What it requires | Fault | Fails |
 | --- | --- | --- | --- |
 | τ = 0 | Level 0 everywhere equals the full mesh: to the bit close up, and pixel for pixel in coverage on the path. | `level0`: cut 0 loses its last cluster | τ = 0 and watertight, on all four fixtures |
 | Watertight | Each cut alone, close up, leaves no pixel open that the full mesh covers with every sample, outside the band of its projected error. That band also takes in the open border's sliding. Every level of every fixture has at least 17,000 such pixels to test. | `crack`: past a plane at its clusters' mean x, each cut from 1 takes the finer cut's clusters, deciding per cluster rather than per group | Watertight, on all four fixtures at every level from 1, with 74 to 88,784 pixels open per level and none at level 0 |
-| Switch | For both promises, every lod.ts level on the path and on the sweep lies between the levels that promise allows at h and at 1.1 h, computed from the errors. | `switch`: both promises' thresholds halve per level, whatever the errors | Switch, on all 12 runs: 150 to 376 path samples and 739 to 1,564 of 1,602 sweep samples outside. `nocorner` fails it on all 12 runs too (93 to 166 and 447 to 728) |
-| Corner | At the view's corner, each whole-view level just beyond its switch distance covers what the full mesh covers, outside a band of ceil(τ) + 1 pixels. | `nocorner`: the whole-view distances without K | Corner on 3 of the 8 runs it covers: the ridge at both τ (1 and 38 pixels), which fails without the fault too, and the torus at 8 px (5 pixels) |
+| Switch, the gate of the whole-view promise | For both promises, every lod.ts level on the path and on the sweep lies between the levels that promise allows at h and at 1.1 h, computed from the errors. | `switch`: both promises' thresholds halve per level, whatever the errors. `nocorner`: the whole-view distances without K | Switch, on all 12 runs under each fault. With `switch`, 150 to 376 path samples and 739 to 1,564 of 1,602 sweep samples fall outside; with `nocorner`, 93 to 166 and 447 to 728 |
 | Levels | At least two cuts, and a hand-made level for each cut from 1. | `onecut`: the cut list ends after cut 0 | Levels, on all four fixtures |
 | Every level drawn | At least two cuts, and every level drawn somewhere on the path. | `switch` | Every level drawn, on 9 of the 12 runs; the ridge's levels 0–4 at 8 px and the sphere and torus at 1 px still draw every level |
 | GL errors | `gl.getError()` after the pixels and two settle draws 100 ms apart reports nothing. | `glerror`: an invalid call before the first settle draw | GL errors, on all 12 runs |
