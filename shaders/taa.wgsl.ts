@@ -160,10 +160,12 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   let mean = m1 / 9.0;
   let dev = sqrt(max(m2 / 9.0 - mean * mean, vec3f(0.0)));
   let cy = toYCoCg(c.rgb);
-  let boxLo = min(mean - GAMMA * dev, cy) - 1.0e-6;
-  let boxHi = max(mean + GAMMA * dev, cy) + 1.0e-6;
+  let rangeLo = min(mean - GAMMA * dev, cy);
+  let rangeHi = max(mean + GAMMA * dev, cy);
+  let boxLo = rangeLo - 1.0e-6;
+  let boxHi = rangeHi + 1.0e-6;
   var hy = toYCoCg(h.rgb);
-  let past = hy.yz - clamp(hy.yz, boxLo.yz, boxHi.yz);
+  let past = hy.yz - clamp(hy.yz, rangeLo.yz, rangeHi.yz);
   let spare = CHROMA * max(hy.x, 0.0);
   hy = vec3f(hy.x, hy.yz - clamp(dot(past, vec2f(0.8, 0.4)), -spare, spare) * vec2f(1.0, 0.5));
   let d = hy - cy;

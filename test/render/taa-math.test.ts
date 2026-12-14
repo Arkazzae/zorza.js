@@ -231,7 +231,7 @@ test('over exact greys, history a grey kept through rg11b10ufloat survives the c
   const kept = [round(0.87, 6), round(0.87, 6), round(0.87, 5), 1];
   assert.notEqual(kept[0], kept[2]);
   const [r, g, b] = resolve(kept, TAA_RG11B10_CHROMA);
-  assert.ok(r > 0.6 && Math.abs(r - g) < 1e-5 && Math.abs(r - b) < 1e-5, `kept: ${r}, ${g}, ${b}`);
+  assert.ok(r > 0.75 && Math.abs(r - g) < 1e-6 && Math.abs(r - b) < 1e-6, `kept: ${r}, ${g}, ${b}`);
   // Without it the box has no chroma width, and the clip took the current grey alone.
   for (const v of resolve(kept, 0)) assert.ok(Math.abs(v - 0.2) < 1e-3, `without: ${v}`);
   // Red against green is no rounding of blue: such a tint is clipped to the grey the pixel shows, as without.

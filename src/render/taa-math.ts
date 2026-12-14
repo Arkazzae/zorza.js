@@ -340,9 +340,10 @@ function fromYCoCg(y: number, co: number, cg: number): [number, number, number] 
  */
 function clipToBox(y: number[], mean: number[], dev: number[], c: number[], chroma: number): number[] {
   let t = 1;
-  const lo = [0, 1, 2].map((k) => Math.min(mean[k] - TAA_GAMMA * dev[k], c[k]) - 1e-6);
-  const hi = [0, 1, 2].map((k) => Math.max(mean[k] + TAA_GAMMA * dev[k], c[k]) + 1e-6);
-  const past = (k: number): number => y[k] - Math.min(Math.max(y[k], lo[k]), hi[k]);
+  const rangeLo = [0, 1, 2].map((k) => Math.min(mean[k] - TAA_GAMMA * dev[k], c[k]));
+  const rangeHi = [0, 1, 2].map((k) => Math.max(mean[k] + TAA_GAMMA * dev[k], c[k]));
+  const lo = rangeLo.map((v) => v - 1e-6), hi = rangeHi.map((v) => v + 1e-6);
+  const past = (k: number): number => y[k] - Math.min(Math.max(y[k], rangeLo[k]), rangeHi[k]);
   const spare = chroma * Math.max(y[0], 0), back = Math.min(Math.max(0.8 * past(1) + 0.4 * past(2), -spare), spare);
   const h = [y[0], y[1] - back, y[2] - back * 0.5];
   for (let k = 0; k < 3; k++) {

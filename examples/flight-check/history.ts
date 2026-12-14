@@ -82,9 +82,10 @@ const cameraHistory = (e: Engine) => e.stats.taa.historyFrames;
 // The 0.7.2 rail gate (docs/development/temporal-0.7.2.md): per temporal mode, a rail contrast the frames 5–9 average must
 // exceed and a variance it must not, so a resolve that sharpens by aliasing fails. The floors are the figures before
 // the Catmull-Rom upsample plus 1; the ceilings those figures, plus 2 at 50% (Apple Metal 3, Chrome 158, width 1920).
-// At 75% the variance half waits for the unjittered portal lookup: the sharper upsample alone raises it on WebGL 2.
+// WebGPU's are the bilinear upsample's with its rg11b10ufloat take-back (taa-math.ts TAA_RG11B10_CHROMA). At 75% the
+// variance half waits for the unjittered portal lookup: the sharper upsample alone raises it on both backends.
 const GATE: Record<'webgpu' | 'webgl2', Partial<Record<Mode, readonly [contrast: number, variance: number]>>> = {
-  webgpu: { upscale75: [56.81, Infinity], upscale50: [37.67, 15.76] },
+  webgpu: { upscale75: [56.68, Infinity], upscale50: [37.22, 8.35] },
   webgl2: { upscale75: [57.21, Infinity], upscale50: [28.94, 4.08] },
 };
 
