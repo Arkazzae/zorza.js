@@ -164,6 +164,25 @@ test('a mesh leaving the clip box re-queues the probes whose shadow rays left th
   finish(fresh, { ...scene, meshes: [ground, sunk] });
 });
 
+test('a sun ray cut at a side face re-queues its probe when a mesh grows that face', () => {
+  // A sun 3° above the horizon along +x: a shadow ray climbs 1 in 20, so from ground east of x = 4 it leaves the
+  // scene through the +x face at x = 24 before it reaches the crate's height.
+  const grazing = { kind: 'directional', direction: [-1, -0.05, 0], intensity: 3 } as const;
+  const crate = { ...box(1, 1, 1), position: [12, 0.5, 12], albedo: [0.5, 0.5, 0.5] };
+  const scene = { ...field, lights: [grazing], meshes: [ground, crate] };
+  // Beyond the ground's edge the crate shades the strip |z| ≤ 0.5 from x ≈ 10 to 24, which probes near x = 12 see
+  // through paths that end at x ≤ 24.
+  const east = { ...crate, position: [30, 0.5, 0] };
+  const gi = createDynamicDiffuseGi(scene);
+  const before = gi.bake().irradiance.slice();
+  gi.setMeshTransform(1, east.position);
+  assert.ok(gi.pendingProbes > 0 && gi.pendingProbes < 162, `${gi.pendingProbes} of 162 probes dirtied`);
+  finish(gi, { ...scene, meshes: [ground, east] });
+  assert.ok(gi.grid.irradiance.some((v, i) => v < before[i]), 'the crate beyond the edge shades probes');
+  gi.setMeshTransform(1, crate.position);
+  finish(gi, scene);
+});
+
 test('unchanged, rejected and irrelevant edits leave valid probes alone, full bake clears pending uploads', () => {
   const gi = createDynamicDiffuseGi({ ...options, stale: 'dark' });
   gi.bake();
