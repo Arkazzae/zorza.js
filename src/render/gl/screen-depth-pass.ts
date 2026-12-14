@@ -14,13 +14,11 @@ import { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK } from '../hook-core.ts';
 import type { ScreenHookDef } from '../screen-hooks.ts';
 import { glslIdentifiers } from './hooks.ts';
 import { FRAME_BINDING } from './program-store.ts';
-
-const GLSL_TYPE = { f32: 'float', vec2f: 'vec2', vec3f: 'vec3', vec4f: 'vec4' } as const;
+import { glScreenDecls } from './screen-hooks.ts';
 
 /** The pass's fragment stage. `rangeCompressed`: an 8-bit scene target; `transparent`: premultiplied colour. */
 export function composeGlScreenDepthPass(def: ScreenHookDef, rangeCompressed: boolean, transparent: boolean): string {
-  const p = def.params.length > 0;
-  const fields = def.params.map((q) => `screenParams[${q.offset >> 2}].${'xyzw'.slice(q.offset & 3, (q.offset & 3) + q.width)}`);
+  const decls = glScreenDecls(def);
   const straight = transparent ? '(c.a > 0.0 ? c.rgb / c.a : vec3(0.0))' : 'c.rgb';
   const base = `${GLSL_HEADER}${rangeCompressed ? '#define RANGE_COMPRESSED\n' : ''}// ---- screen depth pass ${def.name}
 ${FRAME_GLSL}
@@ -30,13 +28,7 @@ uniform highp sampler2D screenDepth;
 uniform vec2 screenOrigin;
 in vec2 v_uv;
 out vec4 fragColor;
-${p ? `struct ScreenHookParams {\n${def.params.map((q) => `  ${GLSL_TYPE[q.type]} ${q.name};\n`).join('')}};\n` : ''}struct ScreenHookIn {
-  vec2 uv;
-  vec2 pixel;
-  vec2 size;
-  float time;
-${p ? '  ScreenHookParams params;\n' : ''}};
-${p ? `layout(std140) uniform ${SCREEN_PARAMS_BLOCK} { vec4 screenParams[${def.blocks}]; };\n` : ''}
+${decls.text}
 vec3 decodeScene(vec3 c) {
 #ifdef RANGE_COMPRESSED
   c /= max(1.0 - max(c.r, max(c.g, c.b)), 1.0 / 256.0);
@@ -72,7 +64,7 @@ vec4 sceneProject(vec3 world) {
 }
 ScreenHookIn screenHookIn() {
   vec2 pixel = screenOrigin + vec2(gl_FragCoord.x, frame.viewport.y - gl_FragCoord.y) * frame.output_.xy / frame.viewport.xy;
-  return ScreenHookIn(v_uv, pixel, frame.output_.xy, frame.time.x${p ? `, ScreenHookParams(${fields.join(', ')})` : ''});
+  return ScreenHookIn(v_uv, pixel, frame.output_.xy, frame.time.x${decls.params});
 }
 `;
   // The hook's own names keep clear of everything the text declares (a clash takes another spelling).

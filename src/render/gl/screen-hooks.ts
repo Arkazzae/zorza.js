@@ -36,21 +36,31 @@ export const GL_SCREEN_ENGINE_NAMES: ReadonlySet<string> = new Set(SCREEN_ENGINE
 const GLSL_TYPE = { f32: 'float', vec2f: 'vec2', vec3f: 'vec3', vec4f: 'vec4' } as const;
 
 /**
- * The output fragment stage (`base`: outputFragmentGlsl, either canvas variant) with `def` composed in. Every anchor
- * must occur once, or composing throws, so a change to output.glsl.ts cannot drop a stage.
+ * A screen hook's input struct and parameter block in GLSL (the output program's and a depth hook's pass's,
+ * gl/screen-depth-pass.ts), and the arguments after `time` that fill ScreenHookIn: its parameters, read from the block.
  */
-export function composeGlScreenHook(base: string, def: ScreenHookDef): string {
+export function glScreenDecls(def: ScreenHookDef): { readonly text: string; readonly params: string } {
   const p = def.params.length > 0;
   const fields = def.params.map((q) => `screenParams[${q.offset >> 2}].${'xyzw'.slice(q.offset & 3, (q.offset & 3) + q.width)}`);
-  const glue = `
-// ---- screen hook ${def.name}
-${p ? `struct ScreenHookParams {\n${def.params.map((q) => `  ${GLSL_TYPE[q.type]} ${q.name};\n`).join('')}};\n` : ''}struct ScreenHookIn {
+  const text = `${p ? `struct ScreenHookParams {\n${def.params.map((q) => `  ${GLSL_TYPE[q.type]} ${q.name};\n`).join('')}};\n` : ''}struct ScreenHookIn {
   vec2 uv;
   vec2 pixel;
   vec2 size;
   float time;
 ${p ? '  ScreenHookParams params;\n' : ''}};
-${p ? `layout(std140) uniform ${SCREEN_PARAMS_BLOCK} { vec4 screenParams[${def.blocks}]; };\n` : ''}
+${p ? `layout(std140) uniform ${SCREEN_PARAMS_BLOCK} { vec4 screenParams[${def.blocks}]; };\n` : ''}`;
+  return { text, params: p ? `, ScreenHookParams(${fields.join(', ')})` : '' };
+}
+
+/**
+ * The output fragment stage (`base`: outputFragmentGlsl, either canvas variant) with `def` composed in. Every anchor
+ * must occur once, or composing throws, so a change to output.glsl.ts cannot drop a stage.
+ */
+export function composeGlScreenHook(base: string, def: ScreenHookDef): string {
+  const decls = glScreenDecls(def);
+  const glue = `
+// ---- screen hook ${def.name}
+${decls.text}
 // The scene's radiance at a canvas uv (the output pass's scene tap, on the scene texture's rows).
 vec3 sceneColorAt(vec2 uv) { return sceneTap(vec2(uv.x, 1.0 - uv.y) * post.sceneUv.xy); }
 ${def.depth ? `uniform highp sampler2D screenDepth;
@@ -68,7 +78,7 @@ vec4 sceneProject(vec3 world) {
 }` : ''}
 
 ScreenHookIn screenHookIn() {
-  return ScreenHookIn(v_uv, vec2(gl_FragCoord.x, (outputTop > 0.0 ? outputTop : frame.output_.y) - gl_FragCoord.y), frame.output_.xy, frame.time.x${p ? `, ScreenHookParams(${fields.join(', ')})` : ''});
+  return ScreenHookIn(v_uv, vec2(gl_FragCoord.x, (outputTop > 0.0 ? outputTop : frame.output_.y) - gl_FragCoord.y), frame.output_.xy, frame.time.x${decls.params});
 }
 `;
   // The hook's own names keep clear of everything the joined text declares (a clash takes another spelling).

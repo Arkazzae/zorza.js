@@ -33,13 +33,12 @@ export function composeScreenDepthPass(def: ScreenHookDef, transparent: boolean)
   return `// ---- screen depth pass ${def.name}
 ${FRAME_WGSL}
 ${fullscreen}
-// The view's origin in output pixels (xy).
-struct Post { origin: vec4f }
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var sceneColor: texture_2d<f32>;
 @group(0) @binding(2) var linearSampler: sampler;
 @group(0) @binding(3) var screenDepth: texture_depth_2d;
-@group(0) @binding(4) var<uniform> post: Post;
+// The view's origin in output pixels (xy): a name the output pass declares, so a hook cannot take it.
+@group(0) @binding(4) var<uniform> post: vec4f;
 ${p ? `@group(0) @binding(5) var<uniform> screenParams: array<vec4f, ${def.blocks}>;\n` : ''}${screenStructs(def.params)}
 // The copy at a uv over the view, bilinear, within the rendered rectangle (the output pass's scene tap).
 fn sceneTap(uv: vec2f) -> vec4f {
@@ -53,7 +52,7 @@ fn sceneColorAt(uv: vec2f) -> vec3f {
 ${SCREEN_DEPTH_FUNCTIONS}
 
 fn screenHookIn(v: FullscreenOut) -> ScreenHookIn {
-  let pixel = post.origin.xy + v.position.xy * frame.output.xy / frame.viewport.xy;
+  let pixel = post.xy + v.position.xy * frame.output.xy / frame.viewport.xy;
   return ScreenHookIn(v.uv, pixel, frame.output.xy, frame.time.x${p ? `, ScreenHookParams(${fields.join(', ')})` : ''});
 }
 
