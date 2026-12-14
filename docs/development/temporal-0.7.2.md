@@ -69,12 +69,13 @@ The [horizon probe](../../examples/flight-check/horizon.ts) looks along a stripe
 
 ### The rail gate
 
-The portal probe checks a gate for each scale below full size, on each backend, at width 1920. Rail contrast must exceed the figure before the Catmull-Rom upsample by 1. Variance must not exceed that figure, plus 2 at 50%. A sharper resolve therefore cannot pass by aliasing. At 75% the variance half is not checked yet, because the upsample alone raises it on WebGL 2 (4.28 against 3.32). The figures below come from one build on Chrome 158.0.8127.108, Apple Metal 3, on 14 December 2026, before Catmull-Rom and with it. Each entry is contrast / variance. Point-sampling the current frame instead of filtering it raised WebGPU's contrast at 50% to 49.43, but variance rose to 29.60, so the gate failed.
+The portal probe checks a gate for each scale below full size, on each backend, at width 1920. Rail contrast must exceed the figure before the Catmull-Rom upsample by 1. Variance must not exceed that figure, plus 2 at 50%. A sharper resolve therefore cannot pass by aliasing. At 75% the variance half is not checked yet, because the upsample alone raises it on WebGL 2 (4.28 against 3.32). Stage D measured 1.9 there with the portal lookup without jitter added, so that half is switched on with it. Clamping to the range of the 3 × 3 neighbourhood instead of the four texels around the point moved no figure by more than 0.05 (WebGL 2 at 75%: 58.39 / 4.30), so the resolve keeps the four texels it already loads. The figures below come from one build on Chrome 158.0.8127.108, Apple Metal 3, on 14 December 2026, before Catmull-Rom and with it. Each entry is contrast / variance. Point-sampling the current frame instead of filtering it raised WebGPU's contrast at 50% to 49.43, but variance rose to 29.60, so the gate failed.
 
 | Backend | 75% before | 75% Catmull-Rom | 50% before | 50% Catmull-Rom |
 | --- | --- | --- | --- | --- |
 | WebGPU | 55.81 / 4.54 | 58.03 / 4.45 | 36.67 / 13.76 | 41.16 / 13.93 |
 | WebGL 2 | 56.21 / 3.32 | 58.39 / 4.28 | 27.94 / 2.08 | 36.46 / 2.24 |
+| WebGPU, with the rg11b10ufloat fix below | | 58.16 / 3.20 | | 40.49 / 7.90 |
 
 At 50% WebGL 2's contrast sits below WebGPU's because of rasterization, not the resolve. Both backends give the same jitter on every frame. The gap already appears on the first frame after a cut, before any history exists. With 4× MSAA off, contrast is 22.61 against 22.95, though variance still differs (108.6 against 88.2).
 
