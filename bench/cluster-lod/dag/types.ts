@@ -48,7 +48,7 @@ export interface ClusterLodDagGroup {
   readonly error: number;
   /**
    * Error reported by the simplifier for this group alone: at least the two-sided distance between the group's input
-   * triangles and its output triangles, in object units, and at most 1.25 times simplifyLowerError (or a millionth of
+   * triangles and its output triangles, in object units, and at most 1.1 times simplifyLowerError (or a millionth of
    * the group's extent when that is larger).
    */
   readonly simplifyError: number;

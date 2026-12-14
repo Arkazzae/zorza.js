@@ -64,7 +64,7 @@ export interface SimplifiedGroup {
   readonly weld: Uint32Array;
   /**
    * At least the two-sided distance between the input and output triangles, in object units: every point of either
-   * surface lies within this distance of the other. At most 1.25 times `lowerError`, or a millionth of the group's
+   * surface lies within this distance of the other. At most 1.1 times `lowerError`, or a millionth of the group's
    * extent when that is larger, unless refinement reached its depth limit.
    */
   readonly error: number;
@@ -775,8 +775,8 @@ export function simplifyGroup(input: GroupInput, options: SimplifyOptions = {}):
       if (!faceAlive[f]) continue;
       for (let k = 0; k < 3; k++) result[o++] = wedgePos[faceW[3 * f + k]];
     }
-    // Refinement stops within a quarter of the largest distance found, or at a millionth of the group's size.
-    const bound = twoSidedDistance(px.subarray(0, 3 * positions), source, result, { slack: 0.25, floor: 1e-6 * extent });
+    // Refinement stops within a tenth of the largest distance found, or at a millionth of the group's size.
+    const bound = twoSidedDistance(px.subarray(0, 3 * positions), source, result, { slack: 0.1, floor: 1e-6 * extent });
     // Rounding in the distance arithmetic stays far below these margins, relative and absolute.
     error = bound.upper * (1 + 1e-9) + 1e-12 * extent;
     lowerError = bound.lower;
@@ -789,13 +789,24 @@ function uvArea(lanes: Float64Array, a: number, b: number, c: number): number {
   return (lanes[b + 3] - lanes[a + 3]) * (lanes[c + 4] - lanes[a + 4]) - (lanes[b + 4] - lanes[a + 4]) * (lanes[c + 3] - lanes[a + 3]);
 }
 
+export interface SimplifiedMesh {
+  readonly indices: Uint32Array;
+  readonly positions: Float32Array;
+  readonly normals: Float32Array;
+  readonly uvs: Float32Array;
+  /** With `measure`: at least the two-sided distance between the input and output surfaces, as in SimplifiedGroup. */
+  readonly error?: number;
+  readonly lowerError?: number;
+}
+
 /**
  * Simplifies a whole indexed mesh to `targetTriangles`, keeping the vertices of `locked` and every vertex at their
  * positions unchanged. Returns the new triangles over the input vertices followed by the new ones; the inputs are not
- * modified. This is the entry point for comparing the simplifier on its own, without the cluster DAG around it.
+ * modified. This is the entry point for comparing the simplifier on its own, without the cluster DAG around it. The
+ * error bound is measured only when the options ask for it.
  */
 export function simplifyMesh(positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint32Array,
-  locked: ReadonlySet<number>, targetTriangles: number): { indices: Uint32Array; positions: Float32Array; normals: Float32Array; uvs: Float32Array } {
+  locked: ReadonlySet<number>, targetTriangles: number, options: SimplifyOptions = {}): SimplifiedMesh {
   const count = positions.length / 3, weld = new Uint32Array(count);
   // Equal positions by their bits, in an open-addressing table of vertex numbers.
   const bits = new Uint32Array(positions.buffer, positions.byteOffset, 3 * count);
@@ -810,11 +821,13 @@ export function simplifyMesh(positions: Float32Array, normals: Float32Array, uvs
       slot = (slot + 1) & (size - 1);
     }
   }
-  const reduced = simplifyGroup({ pool: { positions, normals, uvs, count }, weld, triangles: indices, locked, target: targetTriangles }, { measure: false });
+  const reduced = simplifyGroup({ pool: { positions, normals, uvs, count }, weld, triangles: indices, locked, target: targetTriangles },
+    { ...options, measure: options.measure ?? false });
   const added = reduced.weld.length, all = count + added;
   const outPositions = new Float32Array(3 * all), outNormals = new Float32Array(3 * all), outUvs = new Float32Array(2 * all);
   outPositions.set(positions); outPositions.set(reduced.positions, 3 * count);
   outNormals.set(normals); outNormals.set(reduced.normals, 3 * count);
   outUvs.set(uvs); outUvs.set(reduced.uvs, 2 * count);
-  return { indices: reduced.indices, positions: outPositions, normals: outNormals, uvs: outUvs };
+  const measured = options.measure ? { error: reduced.error, lowerError: reduced.lowerError } : {};
+  return { indices: reduced.indices, positions: outPositions, normals: outNormals, uvs: outUvs, ...measured };
 }
