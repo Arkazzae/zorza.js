@@ -89,6 +89,8 @@ export interface DiffuseGi {
   setLight(index: number, light: DiffuseGiLight): void;
   /** Replace the sky radiance and invalidate the grid. Allocates nothing, so it can run every frame. */
   setSky(radiance: ArrayLike<number>): void;
+  /** Replace a mesh's emission, linear outgoing radiance, and invalidate the grid. Allocates nothing. */
+  setMeshEmission(index: number, emission: ArrayLike<number>): void;
   /**
    * Solve one contiguous range, up to 8 probes by default. Cursor wraps between calls. Without `out` the result is a
    * new object, a convenience for occasional calls; a frame loop passes a record made once and allocates nothing.
@@ -116,11 +118,13 @@ export interface DynamicDiffuseGiUpdate extends Omit<DiffuseGiUpdate, 'start'> {
 }
 
 /** One-bounce probe field with automatic spatial invalidation. @experimental */
-export interface DynamicDiffuseGi extends Omit<DiffuseGi, 'update' | 'setMeshTransform' | 'setSky'> {
+export interface DynamicDiffuseGi extends Omit<DiffuseGi, 'update' | 'setMeshTransform' | 'setSky' | 'setMeshEmission'> {
   /** Replace the rigid pose and invalidate intersecting primary and shadow paths at either pose. */
   setMeshTransform(index: number, position: ArrayLike<number>, rotation?: ArrayLike<number>): void;
   /** Replace the sky radiance and invalidate the probes with a ray that left the scene. An unchanged sky does nothing. */
   setSky(radiance: ArrayLike<number>): void;
+  /** Replace a mesh's emission and invalidate the probes with a ray that hit its lit side. Unchanged does nothing. */
+  setMeshEmission(index: number, emission: ArrayLike<number>): void;
   /** False before the first solve and after a potentially relevant change, even if stale irradiance was retained. */
   isProbeValid(index: number): boolean;
   /** Solve at most maxProbes pending probes (default 8). Zero only publishes pending blackouts. */

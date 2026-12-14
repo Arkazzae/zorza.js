@@ -1,4 +1,4 @@
-// The documented GI frame allocates nothing once warm: a rigid mesh, a light and the sky that change every frame, a budgeted
+// The documented GI frame allocates nothing once warm: a rigid mesh, its emission, a light and the sky that change every frame, a budgeted
 // update into a caller-owned record, and the ranged upload of the solved probes into both backends' receivers
 // through one reused descriptor. The V8 heap sampler counts allocations of every lifetime, so an object that a
 // minor collection frees still shows up; a positive control proves the sampler is on during each window.
@@ -83,6 +83,7 @@ test('a moving GI scene solves and uploads its probes without allocating once wa
     { kind: 'directional', direction: [-0.3, -1, 0.2], intensity: 2, color: [1, 0.9, 0.8] },
   ] as const;
   const skies = [[0.3, 0.45, 0.8], [0.32, 0.44, 0.78]];
+  const glows = [[0.35, 0.04, 0.015], [0.3, 0.06, 0.02]];
   const solved = { start: 0, count: 0, complete: false, rays: 0 };
   const upload = { irradiance: grid.irradiance, visibility: grid.visibility, firstProbe: 0, probeCount: 0 };
   let frame = 0, uploads = 0;
@@ -92,6 +93,7 @@ test('a moving GI scene solves and uploads its probes without allocating once wa
       producer.setMeshTransform(0, positions[k], rotations[k]);
       producer.setLight(0, lights[k]);
       producer.setSky(skies[k]);
+      producer.setMeshEmission(0, glows[k]);
       producer.update(8, solved);
       if (solved.count > 0) {
         upload.firstProbe = solved.start; upload.probeCount = solved.count;
@@ -104,6 +106,7 @@ test('a moving GI scene solves and uploads its probes without allocating once wa
       spatial.setMeshTransform(0, positions[j], rotations[j]);
       spatial.setLight(0, lights[j]);
       spatial.setSky(skies[j]);
+      spatial.setMeshEmission(0, glows[j]);
       const step = spatial.update(16);
       if (step.complete && step.count > 0) gathered++;
     }

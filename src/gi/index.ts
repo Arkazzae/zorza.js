@@ -294,6 +294,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
       x += shifted[0]; y += shifted[1]; z += shifted[2];
     }
     sample[0] = mesh.emission[0]; sample[1] = mesh.emission[1]; sample[2] = mesh.emission[2];
+    if (schedule) schedule.hit(primary.mesh);
     if (mesh.albedo[0] === 0 && mesh.albedo[1] === 0 && mesh.albedo[2] === 0) return;
     if (schedule) {
       lightRay[0] = x; lightRay[1] = y; lightRay[2] = z;
@@ -553,6 +554,24 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
       // Cached misses take the new sky when their probe is solved again, so a sky change needs no epoch.
       sky[0] = red; sky[1] = green; sky[2] = blue;
     },
+    setMeshEmission(index, emission) {
+      if (!Number.isInteger(index) || index < 0 || index >= meshes.length) fail('GI mesh index is outside the scene');
+      // Runs per frame: check into locals with inline comparisons, then commit.
+      if (emission.length !== 3) fail('GI emission must have three components');
+      const red = emission[0], green = emission[1], blue = emission[2];
+      if (!(red >= 0 && red < FLOAT32_LIMIT && green >= 0 && green < FLOAT32_LIMIT && blue >= 0 && blue < FLOAT32_LIMIT)) {
+        fail('GI emission contains an invalid component');
+      }
+      const current = meshes[index].emission;
+      if (schedule) {
+        if (red === current[0] && green === current[1] && blue === current[2]) return;
+        schedule.emission(index);
+      } else {
+        restart();
+      }
+      // Emission is added at each cached hit when its probe is solved again, so it needs no epoch.
+      current[0] = red; current[1] = green; current[2] = blue;
+    },
     update,
     bake() {
       cursor = 0;
@@ -571,6 +590,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
     setLight: producer.setLight,
     setMeshTransform: producer.setMeshTransform,
     setSky: producer.setSky,
+    setMeshEmission: producer.setMeshEmission,
     bake: producer.bake,
     get pendingProbes() { return schedule.pending + schedule.gathers; },
     isProbeValid(index: number) { return schedule.valid(index); },

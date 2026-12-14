@@ -45,7 +45,8 @@ export class DiffuseMesh {
   readonly triangles: Float64Array;
   readonly normals: Float64Array;
   readonly albedo: DiffuseGiVec3;
-  readonly emission: DiffuseGiVec3;
+  /** Written in place by setMeshEmission. */
+  readonly emission: Float64Array;
   readonly doubleSided: boolean;
   readonly float32Positions: boolean;
   readonly cacheBox: Float64Array;
@@ -56,7 +57,7 @@ export class DiffuseMesh {
 
   constructor(input: DiffuseGiMesh) {
     this.albedo = vector(input.albedo, 'albedo', 0, 1);
-    this.emission = vector(input.emission ?? ZERO, 'emission', 0);
+    this.emission = Float64Array.from(vector(input.emission ?? ZERO, 'emission', 0));
     this.doubleSided = input.doubleSided === true;
     this.float32Positions = Object.prototype.toString.call(input.positions) === '[object Float32Array]';
     const positions = Float64Array.from(input.positions);

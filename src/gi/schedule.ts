@@ -26,6 +26,8 @@ export class ProbeSchedule {
   readonly #scene = new Float64Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
   /** Per probe, 1 when a primary ray left the scene, so the solve depends on the sky. */
   readonly #open: Uint8Array;
+  /** Per probe, two words with bit m set when a primary ray hit the emitting side of mesh m. */
+  readonly #emitters: Uint32Array;
   readonly #dirty: Uint8Array;
   readonly #changed: Uint8Array;
   /** Per probe, bit k − 1 set while bounce generation k must be gathered again; the count per generation. */
@@ -49,6 +51,7 @@ export class ProbeSchedule {
     this.#surfaces = new Float64Array(probes * 6);
     this.#cut = new Uint8Array(probes);
     this.#open = new Uint8Array(probes);
+    this.#emitters = new Uint32Array(probes * 2);
     this.#dirty = new Uint8Array(probes).fill(1);
     this.#changed = new Uint8Array(probes);
     this.#bounces = bounces;
@@ -69,6 +72,7 @@ export class ProbeSchedule {
     const o = this.#offset = probe * 6;
     this.#probe = probe;
     this.#cut[probe] = this.#open[probe] = 0;
+    this.#emitters[probe * 2] = this.#emitters[probe * 2 + 1] = 0;
     for (let a = 0; a < 3; a++) {
       this.#paths[o + a] = this.#paths[o + a + 3] = ray[a];
       this.#surfaces[o + a] = Infinity;
@@ -110,6 +114,17 @@ export class ProbeSchedule {
   /** The current probe's ray left the scene. */
   miss(): void {
     this.#open[this.#probe] = 1;
+  }
+
+  /** The current probe's ray hit a side of mesh m that emits and reflects. */
+  hit(mesh: number): void {
+    this.#emitters[this.#probe * 2 + (mesh >> 5)] |= 1 << (mesh & 31);
+  }
+
+  /** Mesh m's emission changed: only probes with a ray that hit it saw it. */
+  emission(mesh: number): void {
+    const word = mesh >> 5, bit = 1 << (mesh & 31);
+    for (let p = 0; p < this.#dirty.length; p++) if (!this.#dirty[p] && (this.#emitters[p * 2 + word] & bit) !== 0) this.#mark(p);
   }
 
   /** The sky changed: only probes with a ray that left the scene saw it. */
