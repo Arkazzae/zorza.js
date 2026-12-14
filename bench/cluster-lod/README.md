@@ -64,6 +64,28 @@ Locally, the 18,818-byte elevation input took 10.7–11.6 ms to fetch, validate 
 
 Keep cluster LOD experimental. Sharing reduced geometry bytes and draw ranges versus copying nodes. The small timing differences give no paired, matched-error win against object LOD. A representative scene profile, multiple distinct mesh assets and the [M5 promotion gate](../../docs/development/plan-0.7.0-cluster-lod.md#proposed-experiment-after-070) remain open.
 
+## Cluster DAG
+
+`dag/build.ts` turns a welded indexed mesh into a DAG of clusters of up to 128 triangles. Each level groups 8 to 32 adjacent clusters, locks each group's outer border, halves the group with the simplifier in `dag/simplify.ts` and splits the result into new clusters. A group that keeps more than 85% of its triangles stops, and its clusters stay drawable at any distance. The paged pilot still uses `simplify.ts` and `builder.ts`.
+
+The simplifier collapses edges in order of their quadric error (Garland and Heckbert 1997), with a normal and UV term for each wedge (Hoppe 1999). A lazy binary heap holds the candidates. Each new vertex goes to the minimum of the merged quadric, or to the best point of the edge when that minimum is ill-determined or far away, or onto the better end. New vertices take the attributes the quadric prefers there, with normals renormalised, and are appended after the source vertices, which stay bit for bit. Locked vertices never move, and a collapse with one locked end lands on it. Open borders and UV seams are not locked: constraint planes hold them, they move only along themselves, and both sides of a seam move together. A collapse is refused when it would change the topology, join two locked vertices without an existing edge, turn a triangle against its previous or its input normal, fold a UV triangle or leave a triangle without area.
+
+Errors are object-space distances:
+
+- `simplifyError` is at least the two-sided distance between a group's input and output triangles: every point of either lies within it of the other. `dag/distance.ts` proves it by cutting each triangle of one side into parts that each have one nearest triangle of the other side. The distance to one triangle is convex, so its maximum over a part is at the part's corners. Parts are split until the bound is within 1.1 times a distance found at an actual point, `simplifyLowerError`.
+- `error` adds the largest error of the groups below. Every point of an output cluster lies within it of the source, and every source point that the cluster replaces lies within it of the cluster, so a cut is within the largest error of the groups that produced its clusters. The largest term alone is not a bound: the ridge's 144-triangle root is 1.00 from the source, against 0.83 for that term.
+
+`test/cluster-lod/surface.ts` measures distances densely without this code. On the ridge, sphere and torus, `simplifyError` is 1.00 to 1.29 times the measured distance of each group, and `error` is 1.51 to 1.76 times the measured distance of a cut of about 7,500 triangles and 2.15 to 2.99 times at the root.
+
+| Mesh | Triangles per level | Added vertices | Build, median of 5 |
+| --- | --- | ---: | ---: |
+| Ridge | 18,432 > 9,211 > 4,604 > 2,300 > 1,149 > 575 > 287 > 144 | 6,448 | 193 ms (294 ms before) |
+| Sphere | 20,480 > 10,236 > 5,116 > 2,558 > 1,280 > 640 > 320 > 160 | 7,530 | |
+| Torus | 20,000 > 9,996 > 4,994 > 2,496 > 1,248 > 624 > 312 > 156 | 6,897 | |
+| Torus | 100,000 > 49,988 > … > 390 > 194 | 33,417 | 1,080 ms (1,636 ms before) |
+
+The previous builder stopped the ridge at 622 triangles in 5 clusters, called its simplifier 47 times for 21 groups, and reported errors up to 5.04 times the measured distance. Bounding the error takes about 45% of the build time. `simplifyMesh` runs the simplifier on a whole mesh, for comparisons outside the DAG.
+
 ## Simplifier quality
 
 Decision C2 gates the project's own simplifier on surface distance: at equal triangle counts, its two-sided distance to the source may be at most 1.15 times meshoptimizer's. [`quality/compare.ts`](quality/compare.ts) measures that. It needs the pinned meshoptimizer under `bench/.vendor`, which is never a dependency of the package:
