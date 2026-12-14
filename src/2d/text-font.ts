@@ -47,7 +47,8 @@ export interface Face<R> {
 }
 
 export interface FontHost<R extends TextureRecord> {
-  readonly engine: Engine2D;
+  readonly engine: Pick<Engine2D, 'writeTextureRegion' | 'destroyTexture'>;
+  readonly allocatePage: Engine2D['createTexture'];
   readonly textures: ReadonlyMap<Texture2D, R>;
   /** Largest texture edge. */
   readonly limit: number;
@@ -346,7 +347,7 @@ export class DynamicFont<R extends TextureRecord> {
   }
 
   #addPage(): void {
-    const texture = this.#host.engine.createTexture({ width: this.pageSize, height: this.pageSize });
+    const texture = this.#host.allocatePage({ width: this.pageSize, height: this.pageSize });
     this.pages.push(texture);
     this.records.push(this.#host.textures.get(texture)!);
     this.records[this.records.length - 1].users++;

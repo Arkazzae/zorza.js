@@ -24,11 +24,13 @@ export function attachText<R extends TextureRecord>(
 ): TextSystem<R> {
   const fonts = new Map<Font2D, TextFont<R>>();
   const dynamic: DynamicFont<R>[] = [];
-  const placeholder = textures.get(engine.createTexture({ width: 1, height: 1 }))!;
+  // Both the placeholder and atlas pages use the engine factory, whose textures belong to the renderer ledger.
+  const allocatePage = engine.createTexture;
+  const placeholder = textures.get(allocatePage({ width: 1, height: 1 }))!;
   const segmenter = typeof Intl === 'object' && typeof Intl.Segmenter === 'function'
     ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
   const shared: TextShared<R> = { fonts, dynamic, placeholder, scratch: new LayoutScratch<Glyph<R>>(), segmenter, resets: 0 };
-  const host: FontHost<R> = { engine, textures, limit };
+  const host: FontHost<R> = { engine, allocatePage, textures, limit };
   let canvas: GlyphRasterizer2D | null | undefined;
 
   engine.createFont = options => {
