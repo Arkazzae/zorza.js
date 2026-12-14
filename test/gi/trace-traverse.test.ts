@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { Session } from 'node:inspector/promises';
 import test from 'node:test';
+import { box } from '../../src/asset/primitives.ts';
 import { DiffuseMesh } from '../../src/gi/geometry.ts';
 import type { DiffuseGiMesh } from '../../src/gi/types.ts';
 import { buildBottomTree } from '../../src/gi/trace/bottom.ts';
@@ -163,6 +164,28 @@ test('closest hits visit the nearer child first and cull the farther', () => {
   // child first finds the same hits after 25.1 nodes around the torus; the room's few small trees barely notice.
   assert.ok(visits.room < 17, `room: ${visits.room} nodes per ray`);
   assert.ok(visits.torus < 20, `torus: ${visits.torus} nodes per ray`);
+});
+
+test('shadow rays take the farther top-tree child first, past the mesh they leave', () => {
+  // The probe solver's shadow rays start 1e-6 above the surface they leave, inside that mesh's padded box, and are
+  // blocked by a plate near the light. Measured: 10.0 nodes and 1.5 triangles per ray; with the nearer child first in
+  // the top tree as well, 16.9 nodes and 5.5 triangles, most of them in the floor the rays leave.
+  const slab = (w: number, h: number, d: number) => { const b = box(w, h, d); return buildBottomTree(b.positions, b.indices); };
+  const placed: [number, number[]][] = [[0, [0, -0.05, 0]], [2, [0, 3, 0]]];
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) placed.push([1, [-3.5 + i, 0.1, -3.5 + j]]);
+  const scene = new TraceScene([slab(10, 0.1, 10), slab(0.2, 0.2, 0.2), slab(2, 0.05, 2)], placed.map(([mesh]) => mesh));
+  placed.forEach(([, position], i) => scene.setTransform(i, position, [0, 0, 0, 1], [1, 1, 1]));
+  const query = new TraceQuery(scene), ray = new Float64Array(8), rays = 1000;
+  let blocked = 0;
+  for (let k = 0; k < rays; k++) {
+    const x = -0.6 + 1.2 * ((k * 0.618034) % 1), z = -0.6 + 1.2 * ((k * 0.754878) % 1);
+    const dx = -x, dy = 4 - 1e-6, dz = -z, d = Math.hypot(dx, dy, dz);
+    ray.set([x, 1e-6, z, dx / d, dy / d, dz / d, d, 1e-6]);
+    if (trace(scene, ray, query, ANY_HIT)) blocked++;
+  }
+  assert.equal(blocked, rays);
+  assert.ok(query.counters[0] / rays < 12, `${query.counters[0] / rays} nodes per ray`);
+  assert.ok(query.counters[1] / rays < 2, `${query.counters[1] / rays} triangles per ray`);
 });
 
 test('instance maps and setters are validated', () => {

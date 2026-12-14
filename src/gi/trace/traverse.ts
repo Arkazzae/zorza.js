@@ -62,7 +62,9 @@ export function prepareOrigins(scene: TraceScene, ray: Float64Array, query: Trac
  *
  * The loop is written to be transliterated to WGSL: no recursion, no closure, no call but Math.min and Math.max (WGSL
  * min and max), one fixed stack of STACK_SIZE entries (node index and entry distance), integer node words, and the
- * nearer child first. The stack cannot overflow: see STACK_SIZE in layout.ts.
+ * nearer child first, except where an ANY_HIT ray chooses between two top-tree children: it takes the farther first.
+ * A shadow ray starts on a surface, so the nearest instance box is usually the mesh it leaves, which rarely blocks
+ * it. The stack cannot overflow: see STACK_SIZE in layout.ts.
  */
 export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, flags: number): boolean {
   if (scene.dirty) scene.commit();
@@ -127,7 +129,7 @@ export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, f
       farR = Math.min(farR, (nodes[r + 8 - nz] - oz) * iz);
       const hitL = nearL <= farL * SLAB_FAR, hitR = nearR <= farR * SLAB_FAR;
       if (hitL && hitR) {
-        if (nearL <= nearR) {
+        if (any && instance < 0 ? nearL > nearR : nearL <= nearR) {
           stack[size] = first + 1; stackNear[size] = nearR; size++;
           node = first;
         } else {
