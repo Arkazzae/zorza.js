@@ -102,12 +102,12 @@ test('stepHeight bounds ledges independently of the capsule radius', () => {
 });
 
 test('horizontal input with gravity walks up a gentle ramp and stops at a steep one', () => {
-  for (const [angle, plane] of [[Math.PI / 9, false], [Math.PI / 9, true], [Math.PI / 3, false]] as const) {
+  for (const stepHeight of [0, 0.3]) for (const [angle, plane] of [[Math.PI / 9, false], [Math.PI / 9, true], [Math.PI / 3, false], [Math.PI / 3, true]] as const) {
     const w = new World();
     ground(w);
     if (plane) w.createBody({ type: 'static', shape: S.halfSpace(-Math.sin(angle), Math.cos(angle), 0, -3 * Math.sin(angle)) });
     else w.createBody({ type: 'static', shape: S.boxShape(8, 0.2, 4), position: [3, -0.2, 0], rotation: axisAngle(0, 0, 1, angle) });
-    const ch = new CharacterController(w, { radius: 0.3, halfHeight: 0.6, position: [0, 0.91, 0], stepHeight: 0 });
+    const ch = new CharacterController(w, { radius: 0.3, halfHeight: 0.6, position: [0, 0.91, 0], stepHeight });
     const dt = 1 / 60;
     run(w, 70, () => ch.move(4 * dt, -9.81 * dt * dt, 0, dt));
     if (angle < 0.8) assert.ok(ch.position[1] > 1.2, `walked up the ramp: y=${ch.position[1]}`);
