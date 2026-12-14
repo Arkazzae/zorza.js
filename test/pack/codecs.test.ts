@@ -88,7 +88,7 @@ test('a codec the caller gives replaces the packer\'s own, and the others stay i
   assert.deepEqual(buildPack(inputs(), { codecs: { deflateRaw: nodeCodecs.deflateRaw } }).bytes, buildPack(inputs(), { codecs: nodeCodecs }).bytes);
   // Node's inflate alone: the variants come from the same pixels, the sections from the packer's own deflate.
   let inflated = 0;
-  const counting = (bytes: Uint8Array): Uint8Array => { inflated++; return nodeCodecs.inflate(bytes); };
+  const counting = (bytes: Uint8Array, maxBytes: number): Uint8Array => { inflated++; return nodeCodecs.inflate(bytes, maxBytes); };
   const foliage = [{ file: 'foliage.glb', bytes: foliageGlb() }];
   const withNode = buildPack(foliage, { compress: ['bc'], codecs: { inflate: counting } });
   assert.equal(inflated, 2, 'both PNG textures decoded by the given inflate');

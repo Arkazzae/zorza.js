@@ -41,7 +41,7 @@ function make(): [string, Uint8Array][] {
 /** Both Node's inflate and the packer's give `data` back from `raw`. */
 function roundTrips(raw: Uint8Array, data: Uint8Array, what: string): void {
   assert.deepEqual(new Uint8Array(zlib.inflateRawSync(raw)), data, `${what}: Node's inflate`);
-  assert.deepEqual(inflateRaw(raw), data, `${what}: the packer's inflate`);
+  assert.deepEqual(inflateRaw(raw, data.length), data, `${what}: the packer's inflate`);
 }
 
 test('Node inflates what it writes back exactly, at every level and memory level', () => {

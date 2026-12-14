@@ -107,9 +107,10 @@ export function readKtx2(bytes: Uint8Array, file: string, codecs: PackCodecs = {
       // The length the index declares is checked before anything is decompressed.
       if (unpacked !== want) fail(`level ${k}'s index says ${unpacked} bytes; a ${w} × ${h} level of ${format} takes ${want}`);
       try {
-        level = decompress(stored);
+        level = decompress(stored, want);
       } catch (e) {
-        return fail(`level ${k} does not decompress (${SCHEMES[scheme]}: ${(e as Error).message})`);
+        // Whatever the codec throws, the packer's own or the caller's (Node's limit is a RangeError).
+        return fail(`level ${k} (${length} bytes of ${SCHEMES[scheme]} data) does not decompress to its ${want} bytes (${(e as Error).message})`);
       }
       if (level.length !== unpacked) fail(`level ${k} decompresses to ${level.length} bytes; its index says ${unpacked}`);
     }

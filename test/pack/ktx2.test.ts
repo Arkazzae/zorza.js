@@ -8,6 +8,8 @@ import { encodeBc5, encodeBc7 } from '../../src/pack/bc.ts';
 import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import type { BuildOptions, PackInput, TextureVariantInput } from '../../src/pack/build.ts';
+import { deflateSync, zstdCompressSync } from 'node:zlib';
+import { inflate } from '../../src/pack/inflate.ts';
 import { readKtx2 } from '../../src/pack/ktx2.ts';
 import { mipChain } from '../../src/pack/mips.ts';
 import { formatStats } from '../../src/pack/report.ts';
@@ -65,7 +67,7 @@ test('a KTX2 file the packer cannot store is refused, and the message names the 
   refused(truncated.subarray(0, truncated.length - 40), /level 0 runs past the end of the file$/);
   const corrupt = encodeTestKtx2({ ...base, scheme: 2 }), dv = new DataView(corrupt.buffer);
   corrupt.fill(0x55, dv.getUint32(80, true), dv.getUint32(80, true) + 8);
-  refused(corrupt, /level 0 does not decompress \(Zstandard: /);
+  refused(corrupt, /level 0 \(\d+ bytes of Zstandard data\) does not decompress to its 128 bytes \(/);
   const short = encodeTestKtx2({ ...base, scheme: 3 });
   new DataView(short.buffer).setUint32(80 + 16, 1000, true);
   refused(short, /level 0's index says 1000 bytes; a 16 × 8 level of bc7-rgba-unorm-srgb takes 128$/);
@@ -82,6 +84,33 @@ test('a supercompressed level whose index declares another length than its size 
       new RegExp(`^GlbError: x\\.ktx2: level 0's index says ${declared} bytes; a 8 × 8 level of bc7-rgba-unorm-srgb takes 64$`));
     assert.equal(calls, 0, `scheme ${scheme}: nothing decompressed`);
   }
+});
+
+test('a supercompressed level is decompressed into its size and no further, by either codec, or refused with both sizes', () => {
+  // An 8 × 8 BC7 level takes 64 bytes; the stream holds 128 (or 1 MiB) of zeros, and the index says 64.
+  const flooded = (scheme: 2 | 3, n: number): Uint8Array => {
+    const file = encodeTestKtx2({ vkFormat: VK.srgb, width: 8, height: 8, levels: [new Uint8Array(64)], scheme }), dv = new DataView(file.buffer);
+    const stored = new Uint8Array(scheme === 2 ? zstdCompressSync(new Uint8Array(n)) : deflateSync(new Uint8Array(n)));
+    const out = new Uint8Array(dv.getUint32(80, true) + stored.length);
+    out.set(file.subarray(0, dv.getUint32(80, true)));
+    out.set(stored, dv.getUint32(80, true));
+    new DataView(out.buffer).setUint32(88, stored.length, true);
+    return out;
+  };
+  const codecs: [string, 2 | 3, Parameters<typeof readKtx2>[2]][] = [
+    ['zlib, the packer\'s inflate', 3, { inflate }], ['zlib, Node\'s', 3, nodeCodecs], ['Zstandard, Node\'s', 2, nodeCodecs],
+  ];
+  for (const [name, scheme, given] of codecs) {
+    const label = scheme === 2 ? 'Zstandard' : 'zlib';
+    for (const n of [128, 1 << 20]) {
+      assert.throws(() => readKtx2(flooded(scheme, n), 'x.ktx2', given),
+        new RegExp(`^GlbError: x\\.ktx2: level 0 \\(\\d+ bytes of ${label} data\\) does not decompress to its 64 bytes \\(.+\\)$`), `${name}, ${n}`);
+    }
+    assert.equal(readKtx2(flooded(scheme, 64), 'x.ktx2', given).levels[0].length, 64, name);
+  }
+  // A codec that ignores the limit is still held to the level's length.
+  const careless = (): Uint8Array => new Uint8Array(128);
+  assert.throws(() => readKtx2(flooded(3, 128), 'x.ktx2', { inflate: careless }), /^GlbError: x\.ktx2: level 0 decompresses to 128 bytes; its index says 64$/);
 });
 
 /**

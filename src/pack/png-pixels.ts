@@ -63,26 +63,37 @@ export function decodePngPixels(png: Uint8Array, inflate: Inflate): RgbaPixels {
   }
   if (type < 0) throw new GlbError('png: no IHDR chunk');
   if (type === 3 && palette === null) throw new GlbError('png: a palette image without a PLTE chunk');
-  // The IDAT chunks' data, in order, is one zlib stream.
+  // The IDAT chunks' data, in order, is one zlib stream. It "decompresses to filtered image data" (PNG § 10.2): every
+  // non-empty pass's rows, each a filter byte and its packed samples (§ 7.3, § 9.1). That is exactly what the header
+  // gives, so the stream is inflated into that many bytes and no more: longer data is refused, and so is shorter.
+  // (The "unused trailing bytes at the end of the final IDAT chunk", which "a decoder should ignore" (§ 11.2.3), follow
+  // the zlib stream and are not inflated.)
   const stream = new Uint8Array(idat.reduce((n, d) => n + d.length, 0));
   let filled = 0;
   for (const d of idat) { stream.set(d, filled); filled += d.length; }
+  const channels = CHANNELS[type], bitsPerPixel = channels * depth, bpp = Math.max(1, bitsPerPixel >> 3);
+  const passes = interlace === 1 ? ADAM7 : [[0, 0, 1, 1]];
+  let expected = 0;
+  for (const [x0, y0, dx, dy] of passes) {
+    const pw = Math.ceil((width - x0) / dx), ph = Math.ceil((height - y0) / dy);
+    if (pw > 0 && ph > 0) expected += ph * (1 + Math.ceil((pw * bitsPerPixel) / 8));
+  }
   let raw: Uint8Array;
   try {
-    raw = inflate(stream);
+    raw = inflate(stream, expected);
   } catch (e) {
-    throw new GlbError(`png: its image data does not inflate (${(e as Error).message})`);
+    throw new GlbError(`png: its image data (${stream.length} bytes) for ${width} × ${height} texels does not inflate to the ${expected} bytes they take (${(e as Error).message})`);
+  }
+  if (raw.length !== expected) {
+    throw new GlbError(`png: its image data (${stream.length} bytes) for ${width} × ${height} texels inflates to ${raw.length} bytes; they take ${expected}`);
   }
 
-  const channels = CHANNELS[type], bitsPerPixel = channels * depth, bpp = Math.max(1, bitsPerPixel >> 3);
   const rgba = new Uint8Array(width * height * 4);
-  const passes = interlace === 1 ? ADAM7 : [[0, 0, 1, 1]];
   let at = 0;
   for (const [x0, y0, dx, dy] of passes) {
     const pw = Math.ceil((width - x0) / dx), ph = Math.ceil((height - y0) / dy);
     if (pw <= 0 || ph <= 0) continue;
     const stride = Math.ceil((pw * bitsPerPixel) / 8);
-    if (at + ph * (stride + 1) > raw.length) throw new GlbError('png: its image data is shorter than its size needs');
     let prev = new Uint8Array(stride), row = new Uint8Array(stride);
     for (let y = 0; y < ph; y++) {
       const filter = raw[at];

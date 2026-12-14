@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as zlib from 'node:zlib';
 import { GlbError } from '../../src/pack/glb.ts';
-import { inflate, inflateRaw } from '../../src/pack/inflate.ts';
+import { inflate, inflateRaw, MAX_INFLATED_BYTES } from '../../src/pack/inflate.ts';
 import { decodePngPixels } from '../../src/pack/png-pixels.ts';
 import { encodePng } from '../../tools/bench/png.ts';
 import { leafSheet } from '../../bench/gen/compressed-pack.ts';
@@ -75,7 +75,7 @@ function dynamicHeader(nLiterals: number, nDistances: number, codeLengths: Recor
 }
 
 const refuses = (bytes: Uint8Array, message: RegExp, what: string, raw = true): void => {
-  assert.throws(() => (raw ? inflateRaw : inflate)(bytes), (e: unknown) => e instanceof GlbError && message.test(e.message), what);
+  assert.throws(() => (raw ? inflateRaw : inflate)(bytes, 1 << 16), (e: unknown) => e instanceof GlbError && message.test(e.message), what);
 };
 
 function datasets(): [string, Uint8Array][] {
@@ -113,8 +113,8 @@ test('inflates what Node deflates: random, structured, text and PNG data, in sto
       if (how === 'stored') assert.equal(blockType(raw), 0, `${name}: level 0 stores`);
       // Random data is stored at every setting: a stored block is the smallest.
       if (how === 'fixed' && name !== 'random') assert.equal(blockType(raw), 1, `${name}: Z_FIXED uses the fixed codes`);
-      assert.deepEqual(inflateRaw(raw), data, `${name}, ${how}, raw`);
-      assert.deepEqual(inflate(wrapped), data, `${name}, ${how}, zlib`);
+      assert.deepEqual(inflateRaw(raw, data.length), data, `${name}, ${how}, raw`);
+      assert.deepEqual(inflate(wrapped, data.length), data, `${name}, ${how}, zlib`);
     }
   }
   assert.deepEqual([...kinds].sort(), [0, 1, 2], 'every block type was read');
@@ -133,21 +133,44 @@ test('decodes PNG files as with Node\'s inflate: generated textures and every co
 test('inflates empty and one-byte streams, and outputs far larger than their input', () => {
   for (const data of [new Uint8Array(0), new Uint8Array([42])]) {
     for (const level of [0, 6]) {
-      assert.deepEqual(inflateRaw(new Uint8Array(zlib.deflateRawSync(data, { level }))), data);
-      assert.deepEqual(inflate(new Uint8Array(zlib.deflateSync(data, { level }))), data);
+      assert.deepEqual(inflateRaw(new Uint8Array(zlib.deflateRawSync(data, { level })), data.length), data);
+      assert.deepEqual(inflate(new Uint8Array(zlib.deflateSync(data, { level })), data.length), data);
     }
   }
   // Stored blocks hold at most 65,535 bytes: three of them.
   const big = new Uint8Array(150_000).map((_, i) => (i * 7919) & 255);
   const stored = new Uint8Array(zlib.deflateRawSync(big, { level: 0 }));
   assert.ok(stored.length > big.length + 10, 'several stored blocks');
-  assert.deepEqual(inflateRaw(stored), big);
+  assert.deepEqual(inflateRaw(stored, big.length), big);
   // 4 MiB of zeros from about 4 KiB: the output grows many times over.
   const zeros = new Uint8Array(4 << 20);
-  assert.deepEqual(inflate(new Uint8Array(zlib.deflateSync(zeros, { level: 9 }))), zeros);
+  assert.deepEqual(inflate(new Uint8Array(zlib.deflateSync(zeros, { level: 9 })), zeros.length), zeros);
   // Bytes after the stream are not part of it.
   const tail = new Uint8Array([...zlib.deflateSync(big.subarray(0, 100)), 1, 2, 3]);
-  assert.deepEqual(inflate(tail), big.subarray(0, 100));
+  assert.deepEqual(inflate(tail, 100), big.subarray(0, 100));
+});
+
+test('inflates into the size its caller expects and no further: one buffer of that size, returned without a copy', () => {
+  const data = new Uint8Array(70_000).map((_, i) => (i * 31) & 255 ^ (i >> 9));
+  for (const [how, options] of [['stored', { level: 0 }], ['fixed', { strategy: zlib.constants.Z_FIXED }], ['dynamic', { level: 9 }]] as const) {
+    const wrapped = new Uint8Array(zlib.deflateSync(data, options)), raw = new Uint8Array(zlib.deflateRawSync(data, options));
+    // Exactly the size: the buffer allocated for it, whole.
+    const exact = inflate(wrapped, data.length);
+    assert.deepEqual(exact, data, how);
+    assert.equal(exact.buffer.byteLength, data.length, `${how}: one buffer of the expected size`);
+    // More room than it needs: a view of that buffer, still without a copy.
+    const roomy = inflateRaw(raw, data.length + 1000);
+    assert.deepEqual(roomy, data, how);
+    assert.equal(roomy.buffer.byteLength, data.length + 1000, `${how}: a view of the buffer`);
+    // One byte less than it gives: refused, by our error and with the size.
+    for (const run of [() => inflate(wrapped, data.length - 1), () => inflateRaw(raw, data.length - 1), () => inflateRaw(raw, 0)]) {
+      assert.throws(run, (e: unknown) => e instanceof GlbError && /^inflate: the data inflates to more than the \d+ bytes expected$/.test(e.message), how);
+    }
+  }
+  for (const limit of [-1, 1.5, Number.NaN, MAX_INFLATED_BYTES + 1]) {
+    assert.throws(() => inflate(new Uint8Array(zlib.deflateSync(data)), limit),
+      new RegExp(`^GlbError: inflate: a limit of ${limit} bytes, not a whole number from 0 to ${MAX_INFLATED_BYTES}$`), String(limit));
+  }
 });
 
 test('refuses malformed blocks with the packer\'s error, naming what is wrong', () => {
@@ -195,7 +218,7 @@ test('refuses malformed code definitions of a dynamic block', () => {
   refuses(header([[2], ...zeros(255), [2], [0]]), /^inflate: the literal\/length code lengths leave part of the code undefined$/, 'literal code incomplete');
   // A one-symbol literal/length code (the end code, one bit) is read; its other bit pattern is undefined.
   const endOnly = (bit: number): Uint8Array => { const b = dynamicHeader(257, 1, four, [...zeros(256), [1], [0]]); return b.put(bit, 1).done(); };
-  assert.deepEqual(inflateRaw(endOnly(0)), new Uint8Array(0));
+  assert.deepEqual(inflateRaw(endOnly(0), 0), new Uint8Array(0));
   refuses(endOnly(1), /^inflate: an undefined literal\/length code$/, 'the undefined half');
   // Codes for the end and for a match of three, and no distance code: a block of literals only, until a match comes.
   refuses(dynamicHeader(258, 1, four, [...zeros(256), [1], [1], [0]]).put(1, 1).done(), /^inflate: an undefined distance code$/, 'no distance code');
@@ -221,10 +244,10 @@ test('every truncation of a stream is refused, within bounds and without looping
     for (let n = 0; n < wrapped.length; n++) {
       // A copy of exactly n bytes: a read past it would see undefined, not the rest of the stream.
       const cut = wrapped.slice(0, n);
-      assert.throws(() => inflate(cut), GlbError, `${n} of ${wrapped.length} bytes`);
+      assert.throws(() => inflate(cut, data.length), GlbError, `${n} of ${wrapped.length} bytes`);
     }
     const raw = new Uint8Array(zlib.deflateRawSync(data, options));
-    for (let n = 0; n < raw.length; n++) assert.throws(() => inflateRaw(raw.slice(0, n)), GlbError, `raw: ${n} of ${raw.length} bytes`);
+    for (let n = 0; n < raw.length; n++) assert.throws(() => inflateRaw(raw.slice(0, n), data.length), GlbError, `raw: ${n} of ${raw.length} bytes`);
   }
 });
 
@@ -241,7 +264,7 @@ test('damaged streams are refused with the packer\'s error exactly when Node ref
     }
     let node: Uint8Array | null = null, ours: Uint8Array | null = null;
     try { node = new Uint8Array(zlib.inflateSync(bytes)); } catch { /* refused */ }
-    try { ours = inflate(bytes); } catch (e) { assert.ok(e instanceof GlbError, String(e)); refused++; }
+    try { ours = inflate(bytes, 1 << 20); } catch (e) { assert.ok(e instanceof GlbError, String(e)); refused++; }
     assert.equal(ours === null, node === null, `trial ${trial}: ${ours === null ? 'only ours refused' : 'only Node refused'}`);
     if (ours !== null) assert.deepEqual(ours, node);
   }

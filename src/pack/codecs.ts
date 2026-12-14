@@ -20,8 +20,11 @@ export interface DeflateSettings {
   readonly memLevel: number;
 }
 
-/** Inflates a zlib stream (RFC 1950). */
-export type Inflate = (bytes: Uint8Array) => Uint8Array;
+/**
+ * Inflates a zlib stream (RFC 1950) into at most `maxBytes` bytes of output; data that would give more is refused. The
+ * caller passes what it expects, from headers it has validated.
+ */
+export type Inflate = (bytes: Uint8Array, maxBytes: number) => Uint8Array;
 
 /** @experimental The codecs buildPack compresses and decompresses with (BuildOptions.codecs). */
 export interface PackCodecs {
@@ -30,10 +33,16 @@ export interface PackCodecs {
    * atlases of impostors. Another compressor gives a pack that reads the same but has other bytes.
    */
   readonly deflateRaw?: (bytes: Uint8Array, settings: DeflateSettings) => Uint8Array;
-  /** Inflates a zlib stream (RFC 1950): the image data of PNG files, and zlib-supercompressed KTX2 levels. */
+  /**
+   * Inflates a zlib stream (RFC 1950) into at most `maxBytes` bytes of output; data that would give more is refused. The
+   * image data of PNG files, and zlib-supercompressed KTX2 levels.
+   */
   readonly inflate?: Inflate;
-  /** Decompresses a Zstandard frame (RFC 8878): Zstandard-supercompressed KTX2 levels. */
-  readonly zstdDecompress?: (bytes: Uint8Array) => Uint8Array;
+  /**
+   * Decompresses a Zstandard frame (RFC 8878) into at most `maxBytes` bytes of output; data that would give more is
+   * refused. Zstandard-supercompressed KTX2 levels.
+   */
+  readonly zstdDecompress?: (bytes: Uint8Array, maxBytes: number) => Uint8Array;
 }
 
 export type CodecName = keyof PackCodecs;

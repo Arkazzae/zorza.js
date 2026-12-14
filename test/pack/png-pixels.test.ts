@@ -3,6 +3,8 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { crc32, deflateSync } from 'node:zlib';
+import { inflate } from '../../src/pack/inflate.ts';
 import { decodePngPixels } from '../../src/pack/png-pixels.ts';
 import { mulberry32 } from './fixtures.ts';
 import { encodeTestPng, type TestPng } from './png-encode.ts';
@@ -124,4 +126,32 @@ test('the header is checked before the image data: IHDR first, once and 13 bytes
   refuses(sized(16_384, 4_097), /^GlbError: png: 16384 × 4097 is larger than the packer decodes/);
   // The largest it decodes passes the header and fails only on its image data.
   refuses(sized(16_384, 4_096), /png: its image data/);
+});
+
+/** A 4 × 4 RGBA8 PNG whose IDAT holds `idat`; its header gives 4 rows of 1 + 16 bytes. */
+function rgba4x4(idat: Uint8Array): Uint8Array {
+  const chunk = (name: string, data: Uint8Array): number[] => {
+    const out = new Uint8Array(12 + data.length), dv = new DataView(out.buffer);
+    dv.setUint32(0, data.length);
+    for (let i = 0; i < 4; i++) out[4 + i] = name.charCodeAt(i);
+    out.set(data, 8);
+    dv.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+    return [...out];
+  };
+  const ihdr = Uint8Array.of(0, 0, 0, 4, 0, 0, 0, 4, 8, 6, 0, 0, 0);
+  return Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...chunk('IHDR', ihdr), ...chunk('IDAT', idat), ...chunk('IEND', new Uint8Array(0))]);
+}
+
+test('image data must inflate to exactly the rows its header gives: more or fewer bytes are refused, by either inflate', () => {
+  const rows = (n: number): Uint8Array => rgba4x4(new Uint8Array(deflateSync(new Uint8Array(n))));
+  for (const [name, codec] of [['the packer\'s inflate', inflate], ['Node\'s', nodeCodecs.inflate]] as const) {
+    assert.deepEqual(decodePngPixels(rows(68), codec).rgba, new Uint8Array(64), name);
+    assert.throws(() => decodePngPixels(rows(69), codec),
+      /^GlbError: png: its image data \(\d+ bytes\) for 4 × 4 texels does not inflate to the 68 bytes they take \(.+\)$/, name);
+    assert.throws(() => decodePngPixels(rows(1 << 20), codec), /does not inflate to the 68 bytes they take/, name);
+    assert.throws(() => decodePngPixels(rows(67), codec), /^GlbError: png: its image data \(\d+ bytes\) for 4 × 4 texels inflates to 67 bytes; they take 68$/, name);
+  }
+  // An inflate that ignores the limit is still held to the header's size.
+  const careless = (bytes: Uint8Array): Uint8Array => nodeCodecs.inflate(bytes, 1 << 20);
+  assert.throws(() => decodePngPixels(rows(100), careless), /inflates to 100 bytes; they take 68$/);
 });

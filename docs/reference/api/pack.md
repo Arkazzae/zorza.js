@@ -63,6 +63,8 @@ The packer compresses and decompresses only through its codecs. Without `options
 - `deflateRaw` compresses sections (`deflate-raw` in the TOC) where that saves at least 1 % and 32 bytes, and the PNG files of impostor atlases. Sections use `{ level: 9, memLevel: 9 }`, atlases `{ level: 6, memLevel: 8 }`, as in zlib. The packer's compressor reads `level` as its search effort (0 stores the data, 1 to 3 match greedily, 4 to 9 match lazily with longer hash chains) and `memLevel` as the size of its hash table (2^(memLevel + 7) entries) and of its blocks (at most 2^(memLevel + 6) symbols).
 - `inflate` decodes the image data of PNG textures (for `compress`, impostors and PNG density grids) and zlib-supercompressed KTX2 levels.
 
+Every decompression is told how many bytes its caller expects (`maxBytes`), from headers the packer has already checked: a PNG's rows from its IHDR (each row a filter byte and its samples, over the seven Adam7 passes for an interlaced image), a KTX2 level's length from its format and size. A codec gives at most that many bytes and refuses data that would give more. The packer then holds the output to exactly that length, so a small file whose data expands beyond its headers is refused with a `GlbError` that names the file, what was decompressed and both sizes, whatever codec is used. PNG images larger than 16,384 texels on a side or 2^26 texels in all are refused before they are decoded.
+
 A pack made with the packer's own codecs reads the same as the one the CLI makes from the same GLB: the same models, meshes, materials, textures and decoded sections. Its bytes differ where compression differs: the stored sections, their CRCs and offsets, and an impostor atlas's PNG file and hash. Over the 42 glTF sample models of the quality suite, its compressed sections are 1.3 % smaller than Node's zlib at the same settings.
 
 Pass `codecs` to use others. Each codec you give replaces the packer's own; the others stay its own. Node's zlib gives the CLI's packs byte for byte:
@@ -73,8 +75,8 @@ import { buildPack, type PackCodecs } from 'zorzajs/pack';
 
 const codecs: PackCodecs = {
   deflateRaw: (bytes, { level, memLevel }) => new Uint8Array(zlib.deflateRawSync(bytes, { level, memLevel, windowBits: 15 })),
-  inflate: (bytes) => new Uint8Array(zlib.inflateSync(bytes)),
-  zstdDecompress: (bytes) => new Uint8Array(zlib.zstdDecompressSync(bytes)),
+  inflate: (bytes, maxBytes) => new Uint8Array(zlib.inflateSync(bytes, { maxOutputLength: Math.max(1, maxBytes) })),
+  zstdDecompress: (bytes, maxBytes) => new Uint8Array(zlib.zstdDecompressSync(bytes, { maxOutputLength: Math.max(1, maxBytes) })),
 };
 const pack = buildPack([{ file: 'level.glb', bytes }], { codecs });
 ```
@@ -82,8 +84,8 @@ const pack = buildPack([{ file: 'level.glb', bytes }], { codecs });
 | Codec | Signature | Used for |
 | --- | --- | --- |
 | `deflateRaw` | `(bytes: Uint8Array, settings: DeflateSettings) => Uint8Array` | Raw DEFLATE (RFC 1951): sections, density predictors, impostor atlases |
-| `inflate` | `(bytes: Uint8Array) => Uint8Array` | zlib streams (RFC 1950): PNG image data, zlib KTX2 levels |
-| `zstdDecompress` | `(bytes: Uint8Array) => Uint8Array` | Zstandard frames (RFC 8878): Zstandard KTX2 levels. The packer has none of its own: without it, a Zstandard KTX2 variant is refused before any input is read. |
+| `inflate` | `(bytes: Uint8Array, maxBytes: number) => Uint8Array` | zlib streams (RFC 1950): PNG image data, zlib KTX2 levels. At most `maxBytes` bytes of output; data that would give more is refused. |
+| `zstdDecompress` | `(bytes: Uint8Array, maxBytes: number) => Uint8Array` | Zstandard frames (RFC 8878): Zstandard KTX2 levels. At most `maxBytes` bytes of output; data that would give more is refused. The packer has none of its own: without it, a Zstandard KTX2 variant is refused before any input is read. |
 
 The codecs are synchronous because `buildPack` is.
 

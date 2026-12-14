@@ -5,8 +5,12 @@
 // Every malformed or truncated input ends in a GlbError naming what is wrong: a reserved block type or symbol, code
 // lengths that over-subscribe their code, a distance before the start of the data, a zlib header or Adler-32 that does
 // not check, or data that ends early. Reads past the end of the input see zero bits and are counted, so a truncated
-// stream stops within four bytes of its end instead of looping or reading out of bounds; the output grows as needed
-// up to MAX_INFLATED_BYTES.
+// stream stops within four bytes of its end instead of looping or reading out of bounds.
+//
+// The caller says how many bytes it expects (`maxBytes`, at most MAX_INFLATED_BYTES): the output is allocated once at
+// that size, data that would give more is refused at the first byte beyond it, and the output is returned without a
+// copy (a view of it when the data gives fewer bytes). A small hostile stream therefore costs no more memory than its
+// header honestly asks for.
 //
 // Huffman codes are decoded through one table per code, indexed by the code's next bits as they arrive (least
 // significant first): each entry holds the symbol and its code length, and an entry of length 0 is a code the block
@@ -18,7 +22,7 @@ import {
   adler32, fixedLengths, reversedCodes,
 } from './deflate-format.ts';
 
-/** The most bytes one stream may inflate to: the largest section a pack holds (pack-format.ts PACK_MAX_SECTION_BYTES). */
+/** The most bytes a caller may ask one stream to inflate to: the largest section a pack holds (PACK_MAX_SECTION_BYTES). */
 export const MAX_INFLATED_BYTES = 1024 * 1024 * 1024;
 
 /** Bits past the end of the input a reader may see as zeros before the stream counts as truncated. */
@@ -61,15 +65,10 @@ function take(r: Reader, n: number): number {
   return v;
 }
 
-/** Room for `n` more bytes of output, growing it by at least half. */
+/** Room for `n` more bytes of output: the output has the size the caller expects and never grows. */
 function reserve(o: Output, n: number): Uint8Array {
-  const want = o.at + n;
-  if (want <= o.out.length) return o.out;
-  if (want > MAX_INFLATED_BYTES) fail(`the data inflates to more than ${MAX_INFLATED_BYTES} bytes`);
-  const grown = new Uint8Array(Math.min(MAX_INFLATED_BYTES, Math.max(want, o.out.length + (o.out.length >> 1), 1024)));
-  grown.set(o.out.subarray(0, o.at));
-  o.out = grown;
-  return grown;
+  if (o.at + n > o.out.length) fail(`the data inflates to more than the ${o.out.length} bytes expected`);
+  return o.out;
 }
 
 /** A decoding table of a code and the number of bits it is indexed by (the code's longest length, at least 1). */
@@ -229,12 +228,15 @@ function decodeBlock(r: Reader, o: Output, literals: Table, distances: Table): v
 }
 
 /**
- * Inflates the raw DEFLATE data of `src[start ..]`; returns the data and the offset of the first byte after it (the
- * rest of its last byte is padding).
+ * Inflates the raw DEFLATE data of `src[start ..]` into at most `maxBytes` bytes; returns the data and the offset of the
+ * first byte after it (the rest of its last byte is padding).
  */
-function inflateFrom(src: Uint8Array, start: number): { bytes: Uint8Array; next: number } {
+function inflateFrom(src: Uint8Array, start: number, maxBytes: number): { bytes: Uint8Array; next: number } {
+  if (!Number.isInteger(maxBytes) || maxBytes < 0 || maxBytes > MAX_INFLATED_BYTES) {
+    fail(`a limit of ${maxBytes} bytes, not a whole number from 0 to ${MAX_INFLATED_BYTES}`);
+  }
   const r: Reader = { src, end: src.length, pos: start, bits: 0, count: 0 };
-  const o: Output = { out: new Uint8Array(Math.min(MAX_INFLATED_BYTES, Math.max(1024, (src.length - start) * 4))), at: 0 };
+  const o: Output = { out: new Uint8Array(maxBytes), at: 0 };
   const literals = newTable(), distances = newTable(), lengthsTable = newTable(), lengths = new Uint8Array(LITERAL_CODES + 32);
   for (let last = 0; !last;) {
     last = take(r, 1);
@@ -266,27 +268,31 @@ function inflateFrom(src: Uint8Array, start: number): { bytes: Uint8Array; next:
   // Whole bytes still buffered were read ahead and belong to what follows the data.
   const next = r.pos - (r.count >> 3);
   if (next > r.end) fail('the data ends before its last block');
-  return { bytes: o.at === o.out.length ? o.out : o.out.slice(0, o.at), next };
-}
-
-/** Inflates raw DEFLATE data (RFC 1951). Bytes after its last block are ignored. */
-export function inflateRaw(bytes: Uint8Array): Uint8Array {
-  return inflateFrom(bytes, 0).bytes;
+  return { bytes: o.at === o.out.length ? o.out : o.out.subarray(0, o.at), next };
 }
 
 /**
- * Inflates a zlib stream (RFC 1950): its header must name deflate with a window of at most 32 KiB, pass its check and
- * use no preset dictionary (no format the packer reads defines one), and its Adler-32 must match the data. Bytes after
- * the checksum are not part of the stream and are ignored.
+ * Inflates raw DEFLATE data (RFC 1951) into at most `maxBytes` bytes; data that would give more is refused. Bytes after
+ * its last block are ignored.
  */
-export function inflate(bytes: Uint8Array): Uint8Array {
+export function inflateRaw(bytes: Uint8Array, maxBytes: number): Uint8Array {
+  return inflateFrom(bytes, 0, maxBytes).bytes;
+}
+
+/**
+ * Inflates a zlib stream (RFC 1950) into at most `maxBytes` bytes; data that would give more is refused. Its header must
+ * name deflate with a window of at most 32 KiB, pass its check and use no preset dictionary (no format the packer reads
+ * defines one), and its Adler-32 must match the data. Bytes after the checksum are not part of the stream and are
+ * ignored.
+ */
+export function inflate(bytes: Uint8Array, maxBytes: number): Uint8Array {
   if (bytes.length < 2) fail('the zlib stream ends in its header');
   const cmf = bytes[0], flg = bytes[1];
   if ((cmf & 15) !== 8) fail(`the zlib stream's compression method is ${cmf & 15}, not 8 (deflate)`);
   if (cmf >> 4 > 7) fail(`the zlib stream's window is 2^${(cmf >> 4) + 8} bytes, more than 32 KiB`);
   if (((cmf << 8) | flg) % 31 !== 0) fail('the zlib header fails its check bits');
   if (flg & 0x20) fail('the zlib stream needs a preset dictionary, which no format the packer reads defines');
-  const { bytes: data, next } = inflateFrom(bytes, 2);
+  const { bytes: data, next } = inflateFrom(bytes, 2, maxBytes);
   if (next + 4 > bytes.length) fail('the zlib stream ends before its Adler-32 checksum');
   const stored = ((bytes[next] << 24) | (bytes[next + 1] << 16) | (bytes[next + 2] << 8) | bytes[next + 3]) >>> 0;
   const actual = adler32(data);
