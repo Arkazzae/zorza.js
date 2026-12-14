@@ -10,7 +10,7 @@ export type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiMesh, DiffuseGi
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const MAX_TRIANGLES = 32_768, MAX_VERTICES = MAX_TRIANGLES * 3;
 const MAX_MESHES = 64, MAX_LIGHTS = 32, MAX_RADIANCE = 3.402823466e38;
-const WHITE: DiffuseGiVec3 = [1, 1, 1];
+const WHITE: DiffuseGiVec3 = [1, 1, 1], BLACK: DiffuseGiVec3 = [0, 0, 0];
 // Primary-hit cache codes: (triangle << 8) | (mesh << 2) | rounded << 1 | front for a hit, or one of these.
 const MISS = -1, STALE = -2;
 // Poses kept per mesh for checking cached hits of probes solved before the mesh last moved. A probe solved more moves
@@ -132,6 +132,8 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
   if (!(inverseDistance > 0) || !Number.isFinite(inverseDistance)) fail('GI maximum ray distance must be finite and positive');
   checkMeshes(options.meshes);
   if (options.lights.length > MAX_LIGHTS) fail('GI supports up to 32 lights');
+  // Radiance of a ray that leaves the scene. setSky writes it in place.
+  const sky = Float64Array.from(vector(options.sky ?? BLACK, 'sky radiance', 0));
   const meshes = options.meshes.map(mesh => new DiffuseMesh(mesh));
   const newLight = (): Light => ({ point: false, vector: [0, 0, 0], color: [0, 0, 0], intensity: 0, range: Infinity });
   let replacement = dynamic ? newLight() : null;
@@ -247,11 +249,13 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
   }
 
   function bounce(index: number, full: boolean, moved: number): void {
-    sample[0] = sample[1] = sample[2] = 0;
     if (primaryHit(index, full, moved) === MISS) {
+      sample[0] = sky[0]; sample[1] = sky[1]; sample[2] = sky[2];
       sample[3] = 1;
+      if (schedule) schedule.miss();
       return;
     }
+    sample[0] = sample[1] = sample[2] = 0;
     const distance = Math.max(primary.distance, 0), mesh = meshes[primary.mesh];
     sample[3] = distance / maxRayDistance;
     if (!primary.front && !mesh.doubleSided) return;
@@ -412,6 +416,22 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
       // Lighting is re-run for every cached hit, so a light change needs no epoch.
       remaining = probes;
     },
+    setSky(radiance) {
+      // Runs per frame: check into locals with inline comparisons, then commit.
+      if (radiance.length !== 3) fail('GI sky radiance must have three components');
+      const red = radiance[0], green = radiance[1], blue = radiance[2];
+      if (!(red >= 0 && red < FLOAT32_LIMIT && green >= 0 && green < FLOAT32_LIMIT && blue >= 0 && blue < FLOAT32_LIMIT)) {
+        fail('GI sky radiance contains an invalid component');
+      }
+      if (schedule) {
+        if (red === sky[0] && green === sky[1] && blue === sky[2]) return;
+        schedule.sky();
+      } else {
+        remaining = probes;
+      }
+      // Cached misses take the new sky when their probe is solved again, so a sky change needs no epoch.
+      sky[0] = red; sky[1] = green; sky[2] = blue;
+    },
     update,
     bake() {
       cursor = 0;
@@ -426,6 +446,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
     grid, raysPerProbe,
     setLight: producer.setLight,
     setMeshTransform: producer.setMeshTransform,
+    setSky: producer.setSky,
     bake: producer.bake,
     get pendingProbes() { return schedule.pending; },
     isProbeValid(index: number) { return schedule.valid(index); },

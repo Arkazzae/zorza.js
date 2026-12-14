@@ -52,6 +52,11 @@ export interface DiffuseGiOptions {
   readonly raysPerProbe?: number;
   readonly meshes: readonly DiffuseGiMesh[];
   readonly lights: readonly DiffuseGiLight[];
+  /**
+   * Linear RGB radiance of a ray that leaves the scene, the same in every direction. A ray leaves the scene when it
+   * finds no surface within maxRayDistance. Defaults to black.
+   */
+  readonly sky?: ArrayLike<number>;
 }
 
 /** @experimental */
@@ -77,6 +82,8 @@ export interface DiffuseGi {
   /** Replace the rigid pose and invalidate the grid. Omitted rotation retains the current orientation. */
   setMeshTransform(index: number, position: ArrayLike<number>, rotation?: ArrayLike<number>): void;
   setLight(index: number, light: DiffuseGiLight): void;
+  /** Replace the sky radiance and invalidate the grid. Allocates nothing, so it can run every frame. */
+  setSky(radiance: ArrayLike<number>): void;
   /**
    * Solve one contiguous range, up to 8 probes by default. Cursor wraps between calls. Without `out` the result is a
    * new object, a convenience for occasional calls; a frame loop passes a record made once and allocates nothing.
@@ -104,9 +111,11 @@ export interface DynamicDiffuseGiUpdate extends Omit<DiffuseGiUpdate, 'start'> {
 }
 
 /** One-bounce probe field with automatic spatial invalidation. @experimental */
-export interface DynamicDiffuseGi extends Omit<DiffuseGi, 'update' | 'setMeshTransform'> {
+export interface DynamicDiffuseGi extends Omit<DiffuseGi, 'update' | 'setMeshTransform' | 'setSky'> {
   /** Replace the rigid pose and invalidate intersecting primary and shadow paths at either pose. */
   setMeshTransform(index: number, position: ArrayLike<number>, rotation?: ArrayLike<number>): void;
+  /** Replace the sky radiance and invalidate the probes with a ray that left the scene. An unchanged sky does nothing. */
+  setSky(radiance: ArrayLike<number>): void;
   /** False before the first solve and after a potentially relevant change, even if stale irradiance was retained. */
   isProbeValid(index: number): boolean;
   /** Solve at most maxProbes pending probes (default 8). Zero only publishes pending blackouts. */

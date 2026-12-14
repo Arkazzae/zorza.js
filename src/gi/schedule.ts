@@ -24,6 +24,8 @@ export class ProbeSchedule {
   /** Per probe, bit f set when a shadow segment was cut at face f of the scene box (f = axis, + 3 for the maximum). */
   readonly #cut: Uint8Array;
   readonly #scene = new Float64Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
+  /** Per probe, 1 when a primary ray left the scene, so the solve depends on the sky. */
+  readonly #open: Uint8Array;
   readonly #dirty: Uint8Array;
   readonly #changed: Uint8Array;
   readonly #box = new Float64Array(6);
@@ -41,6 +43,7 @@ export class ProbeSchedule {
     this.#paths = new Float64Array(probes * 6);
     this.#surfaces = new Float64Array(probes * 6);
     this.#cut = new Uint8Array(probes);
+    this.#open = new Uint8Array(probes);
     this.#dirty = new Uint8Array(probes).fill(1);
     this.#changed = new Uint8Array(probes);
     this.pending = probes;
@@ -57,7 +60,7 @@ export class ProbeSchedule {
   begin(probe: number, ray: Float64Array): void {
     const o = this.#offset = probe * 6;
     this.#probe = probe;
-    this.#cut[probe] = 0;
+    this.#cut[probe] = this.#open[probe] = 0;
     for (let a = 0; a < 3; a++) {
       this.#paths[o + a] = this.#paths[o + a + 3] = ray[a];
       this.#surfaces[o + a] = Infinity;
@@ -94,6 +97,16 @@ export class ProbeSchedule {
       b[o] = Math.min(b[o], start, end);
       b[o + 3] = Math.max(b[o + 3], start, end);
     }
+  }
+
+  /** The current probe's ray left the scene. */
+  miss(): void {
+    this.#open[this.#probe] = 1;
+  }
+
+  /** The sky changed: only probes with a ray that left the scene saw it. */
+  sky(): void {
+    for (let p = 0; p < this.#dirty.length; p++) if (!this.#dirty[p] && this.#open[p]) this.#mark(p);
   }
 
   surface(position: Float64Array): void {
