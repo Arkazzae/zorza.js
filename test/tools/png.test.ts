@@ -89,3 +89,17 @@ test('decodePng refuses what it cannot read', () => {
   png[24] = 16; // bit depth
   assert.throws(() => decodePng(png), /unsupported depth 16/);
 });
+
+test('decodePng inflates the image data into its rows and no further', () => {
+  // A 2 × 2 RGB file whose image data inflates to 1 MiB: refused at its 14 bytes of rows, not inflated whole.
+  const png = encodePng(picture(2, 2)), parts = chunks(png);
+  const idat = deflateSync(new Uint8Array(1 << 20));
+  const chunk = (name: string, data: Uint8Array): Buffer => {
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length, 0); out.write(name, 4, 'latin1'); out.set(data, 8);
+    out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length);
+    return out;
+  };
+  const flood = Buffer.concat([png.subarray(0, 8), chunk('IHDR', parts[0].data), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))]);
+  assert.throws(() => decodePng(flood), (e: unknown) => e instanceof RangeError && /larger than 14 bytes/.test(e.message));
+});

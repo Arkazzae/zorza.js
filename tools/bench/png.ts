@@ -26,8 +26,9 @@ export function decodePng(png: Buffer): Rgb8 {
     if (name === 'IDAT') idat.push(png.subarray(o + 8, o + 8 + len));
     o += 12 + len;
   }
-  const raw = inflateSync(Buffer.concat(idat));
   const stride = width * bpp;
+  // The rows, each a filter byte and its samples, are all the image data holds: inflate no further.
+  const raw = inflateSync(Buffer.concat(idat), { maxOutputLength: Math.max(1, (stride + 1) * height) });
   const cur = new Uint8Array(stride), prev = new Uint8Array(stride);
   const rgb = new Uint8Array(width * height * 3);
   for (let y = 0; y < height; y++) {
