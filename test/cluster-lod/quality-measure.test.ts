@@ -87,8 +87,13 @@ test('Simplifier quality: a mesh against itself measures zero, including across 
       assert.ok(value <= 1e-12 * q.radius, `${name}: ${what} ${value}`);
     }
     assert.ok(q.normal!.max < 1e-4, `${name}: normal ${q.normal!.max} degrees`);
-    if (hasUvs) assert.ok(q.uv!.max < 1e-12, `${name}: UV ${q.uv!.max}; a seam picked the other chart`);
-    else assert.equal(q.uv, null);
+    if (hasUvs) {
+      assert.ok(q.uv!.max < 1e-12, `${name}: UV ${q.uv!.max}`);
+      // Without wrapping, a seam vertex is nearest to both charts at distance zero: only the tie rule keeps
+      // it from reading the other chart, a whole repeat away.
+      const plain = surfaceDistance(mesh, mesh, { uvs: true, wrapUvs: false });
+      assert.ok(plain.uv!.max < 1e-12, `${name}: UV ${plain.uv!.max} without wrapping; a seam picked the other chart`);
+    } else assert.equal(q.uv, null);
   }
 });
 
