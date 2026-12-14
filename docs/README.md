@@ -24,6 +24,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | --- | --- |
 | [Scenes and instances](guides/scenes-and-instances.md) | Statics vs. dynamics, spawning, handles, bulk transforms, scale and mirrors, morphs, UV animation, material swaps, teardown |
 | [Attachments and anchors](guides/attachments-and-anchors.md) | Parent-child hierarchies, joint attachments, and HTML overlay labels |
+| [Materials](guides/materials.md) | The material object and its defaults, alpha modes, textures and placement, glass and specular, and three ways further: hooks, ready-made looks (`zorzajs/materials`), custom definitions |
 | [Materials and textures](guides/materials-and-textures.md) | PBR shading, `MaterialDesc`, alpha and additive modes, specular, unlit, samplers, texture transforms, glTF packing |
 | [Procedural textures](guides/procedural-textures.md) | Canvas, `ImageData`, raw pixel uploads, and `normalMapFromHeight` |
 | [Lights and shadows](guides/lights-and-shadows.md) | Point, spot, and directional lights, layers, channels, shadow cascades and cache, clustered lighting |

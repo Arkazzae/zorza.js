@@ -53,6 +53,8 @@ src/
   anim/      skeletons, clips, layered state graphs, IK, look-at, springs, clip compression, material tracks
   asset/     ZRZ1 pack format and reader, vertex streams, RGBE images; mesh builder, primitives, outlines, curves,
              tessellation and models (the `zorzajs/geometry` entry)
+  materials/ ready-made looks as portable shader hooks (`zorzajs/materials`, experimental): hook descriptions only,
+             which the renderer composes like any hook
   pack/      the glTF packer (`zorzajs/pack`, experimental): prepared GLBs in, one ZRZ1 pack out, with its own inflate
              and deflate or the codecs its caller passes (the CLI, tools/pack.ts, passes Node's zlib); no other
              package entry reaches it
@@ -205,7 +207,7 @@ The TypeScript CLI scripts run directly on Node 24+ (full reference: [docs/refer
 
 ## 10. Public API shape
 
-Games never touch `GPUDevice` directly; all per-frame mutations go through engine-owned typed arrays and handles. The npm package `zorzajs` (`sideEffects: false`) exposes the root entry and `/2d`, `/anim`, `/audio`, `/input`, `/physics`, `/physics2d`, `/asset`, `/geometry`, `/core`, `/gi` and `/pack` as type-stripped JS and `.d.ts` declarations. `/core` includes `Stepper`, a fixed-rate loop for a caller-owned simulation (rate, tempo, a per-frame step cap, an optional wall-clock budget, pause and single step) that reports steps run, dropped time and the interpolation fraction, and needs no engine.
+Games never touch `GPUDevice` directly; all per-frame mutations go through engine-owned typed arrays and handles. The npm package `zorzajs` (`sideEffects: false`) exposes the root entry and `/2d`, `/anim`, `/audio`, `/input`, `/physics`, `/physics2d`, `/asset`, `/geometry`, `/core`, `/gi`, `/pack` and `/materials` as type-stripped JS and `.d.ts` declarations. `/core` includes `Stepper`, a fixed-rate loop for a caller-owned simulation (rate, tempo, a per-frame step cap, an optional wall-clock budget, pause and single step) that reports steps run, dropped time and the interpolation fraction, and needs no engine.
 
 `scene.destroy()` releases the scene resource scope (returning byte counters to their pre-scene values), invalidates all scene handles, and cleanly aborts if called inside `update`. `engine.destroy()` stops the loop, destroys all live scenes, releases shared GPU resources, and destroys the `GPUDevice`. Both calls are idempotent. Signatures: [API reference](docs/reference/api-reference.md) and the one-page [API digest](docs/reference/api-digest.md), which opens with the 0.7.2 and 0.7.1 additions. `Stepper` is in the [modules reference](docs/reference/api/modules.md#fixed-rate-stepping).
 
@@ -258,4 +260,5 @@ States: built, experimental, not qualified in 0.7.0 (the code ships and passes i
 | — | Volumetric media (`SceneOptions.volumes`, §7) | Not qualified in 0.7.0 | [Volumetric media API](docs/reference/api/engine-and-scene.md#volumetric-media) |
 | — | Diffuse GI (`zorzajs/gi`, `SceneOptions.irradianceGrid`, §7) | Experimental | [Global illumination guide](docs/guides/global-illumination.md), [Diffuse GI API](docs/reference/api/gi.md) |
 | — | The packer as a library (`zorzajs/pack`, §8) | Experimental | [Packer API](docs/reference/api/pack.md) |
+| — | Ready-made material looks (`zorzajs/materials`, §20 rung 1 hooks) | Experimental | [Material looks API](docs/reference/api/materials.md), [Materials guide](docs/guides/materials.md) |
 | — | Owner Decisions 1–27 ledger | Ledger | [Decisions](docs/architecture/decisions.md) |

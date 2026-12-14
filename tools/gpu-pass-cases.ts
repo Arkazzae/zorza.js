@@ -33,6 +33,13 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('dof-check-gl', 'webgl2'),
   example('exposure-check', 'webgpu'),
   example('compressed-check', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/compressed-check.ts', 'dist/examples/compressed-check'] }),
+  ...['astc', 'etc2', 'fallback'].map(name => example('compressed-' + name, 'both', {
+    params: name === 'fallback' ? 'fallback=1' : 'family=' + name,
+    prepare: ['bench/gen/compressed-check.ts', 'dist/examples/compressed-check'],
+  }, 'compressed-check')),
+  example('identical-meshes-check', 'both'),
+  example('material-presets-check', 'both'),
+  example('glass-scale-check', 'both'),
   example('pack-in-browser-check', 'auto', { prepare: ['bench/gen/pack-in-browser-check.ts', 'dist/examples/pack-in-browser-check'] }),
   example('stream-check', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/stream-check.ts', 'dist/examples/stream-check'] }),
   example('rooms-check', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/rooms-check.ts', 'dist/examples/rooms-check'] }),

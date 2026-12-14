@@ -18,6 +18,7 @@ For the export names available from each package entry, see the [runtime export 
 | [Volumetric media](api/engine-and-scene.md#volumetric-media) | `zorzajs` | **Experimental. Unqualified in 0.7.0.** Density fields, `createAtmosphere`, shadows, local lights, glass and volume packs |
 | [Particles](api/particles.md) | `zorzajs` | `Particles`, `EmitterOptions`, `ParticleKindDesc` |
 | [World streaming](api/streaming.md) | `zorzajs` | `createWorldStreamer`, `distancePolicy`, `heightPolicy`, `createSceneStreamTarget`, `WorldStreamer`, `EditStreamTarget` |
+| [Material looks](api/materials.md) | `zorzajs/materials` | **Experimental.** `matcap`, `toon` and `rim`: ready-made looks as portable shader hooks |
 | [Packer](api/pack.md) | `zorzajs/pack` | **Experimental.** `buildPack`, `PackInput`, `PackBuildOptions`, `PackResult`, `PackCodecs`, `GlbError` |
 | [Pack Reader](api/packs.md) | `zorzajs`, `zorzajs/asset` | `fetchPackStream`, `openPack`, `openPackStream`, `placeModel`, `packLevel`, `Pack`, `PackContent`, `PackLevel`, `PackError` |
 | [Physics](api/physics.md) | `zorzajs/physics` | `World`, bodies, colliders, shapes, joints, queries, events, `CharacterController`, builders, `debugDraw` |
