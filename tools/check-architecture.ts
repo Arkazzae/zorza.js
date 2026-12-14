@@ -231,6 +231,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/2d/targets.ts', why: 'optional 2D capture and render targets loaded at engine creation' },
   { path: 'src/2d/bloom-options.ts', why: 'optional 2D bloom controls loaded at engine creation' },
   { path: 'src/2d/optional.ts', why: 'optional 2D engine declarations' },
+  { path: 'src/2d/sprite-tools.ts', why: 'optional 2D sprite composition tools' },
   { path: 'src/2d/pointer-events.ts', why: 'optional 2D pointer listeners installed on request' },
   { path: 'src/2d/text.ts', why: 'optional 2D text loaded at engine creation' },
   { path: 'src/2d/text-font.ts', why: 'optional 2D text loaded at engine creation' },

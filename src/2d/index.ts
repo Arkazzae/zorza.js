@@ -15,4 +15,5 @@ export type { SpriteHookBinding2D, SpriteHookDesc2D, SpriteHookParamType2D } fro
 export type { BloomMode2D, BloomOptions2D } from './bloom-options.ts';
 export type * from './text-types.ts';
 export type { PointerEvents2D, PointerOptions2D, SpritePointerEvent2D } from './pointer-events.ts';
-export { createPointerEvents2D } from './tools.ts';
+export type { GroupOptions2D, SpriteGroup2D } from './sprite-tools.ts';
+export { createPointerEvents2D, loadSpriteTools2D } from './tools.ts';
