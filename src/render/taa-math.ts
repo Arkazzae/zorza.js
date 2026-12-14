@@ -118,14 +118,28 @@ export const TAA_ALPHA = 0.1;
 export const TAA_GAMMA = 1.0;
 /**
  * The scene colour format's rounding of blue apart from red and green, as Co per unit of the history's luma, that the
- * clip takes back before it tests the box: rg11b10ufloat keeps 6 mantissa bits for red and green and 5 for blue, so a
- * grey it stores keeps red equal to green and moves only along Co = 2 · Cg, by up to 3 · 2⁻⁸ of its luma; history
- * blended from such texels keeps that share. Over a neighbourhood of exact greys the box has no chroma width, and the
- * clip cut that history away entirely, leaving the current colour alone at a still edge. A tint off that line (red
- * against green) is clipped as before. Formats that round every channel alike (rgba16float and WebGL 2's) keep a grey
- * grey and take back none.
+ * clip takes back before it tests the box. Over a neighbourhood of exact greys the box has no chroma width, and the
+ * clip cut a history of rounded greys away entirely, leaving the current colour alone at a still edge. A tint off the
+ * line below (red against green) is clipped as before. Formats that round every channel alike (rgba16float and WebGL
+ * 2's) keep a grey grey and take back none.
+ *
+ * The bound, for a grey g in the binade [2^e, 2^(e+1)) stored once in rg11b10ufloat, rounded to nearest or toward
+ * zero (the GPU's conversion may do either; taa-velocity.wgsl.ts): red and green keep 6 mantissa bits and land on the
+ * grid of step 2^(e-6), equal; blue keeps 5 and lands on the grid of step 2^(e-5), every point of which is on red's.
+ * Rounded the same way, red and blue end less than one blue step apart, so R - B is 0 or 2^(e-6), and chroma moves
+ * only along Co = 2 · Cg (Co = (R - B) / 2, Cg = Co / 2 when R = G). With every channel at least 2^e the luma is too,
+ * so Co ≤ 2^(e-7) ≤ 2⁻⁷ · luma. The worst grey, B = 2^e and R = G = 2^e + 2^(e-6), reaches 2⁻⁷ · 256 / 259. History
+ * holds blends of such texels (the blend over frames, the bilinear and Catmull-Rom taps), and a blend with positive
+ * weights keeps Co within 2⁻⁷ of its luma, both being linear. The copy back into the scene colour (fs_copy_rg11b10)
+ * rounds again, but nothing reads it into history: the next frame draws its scene colour afresh, and the resolve
+ * reads its own rgba16float history.
+ *
+ * Past the bound, and not taken back (the clip handles the excess as for any colour): an MSAA pixel whose samples
+ * differ, stored once per sample and again by the multisample resolve (up to about 2⁻⁶ rounding to nearest, under
+ * 3 · 2⁻⁷ toward zero); Catmull-Rom's negative lobes; the rgba16float history's own steps. examples/flight-check's
+ * still edge (4× MSAA, Catmull-Rom at 50%) holds with 2⁻⁷.
  */
-export const TAA_RG11B10_CHROMA = 2 ** -6;
+export const TAA_RG11B10_CHROMA = 2 ** -7;
 /** A velocity x at or above this marks a pixel without a valid previous position. */
 export const TAA_INVALID_VELOCITY = 1e4;
 /** Length of the jitter sequence at native size, where the resolve outputs as many pixels as it rasterizes. */

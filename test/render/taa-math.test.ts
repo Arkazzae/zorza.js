@@ -240,3 +240,23 @@ test('over exact greys, history a grey kept through rg11b10ufloat survives the c
     for (let k = 0; k < 3; k++) assert.ok(Math.abs(off[k] - 0.2) < 1e-3 && Math.abs(off[k] - plain[k]) < 1e-4, `${tint}: ${off} against ${plain}`);
   }
 });
+
+test('the rg11b10ufloat take-back reaches the worst grey one store makes and no tint past it on the same line', () => {
+  // The same probe. The worst grey a single store makes: blue at the bottom of its binade, red and green one 6-bit step
+  // above it, at 2⁻⁷ · 256 / 259 of its luma in Co (taa-math.ts). A wider allowance would let a tint along the same
+  // line through, blue against yellow, that no rounding of a grey makes.
+  const paint = (_x: number, y: number): [number, number, number, number] => (y >= 6 ? [16, 16, 16, 1] : [0.2, 0.2, 0.2, 1]);
+  const at = (5 * W + 8) * 4, resolve = (h: number[]): number[] => {
+    const history = frame(paint).color, out = new Float32Array(W * H * 4);
+    history.set(h, at);
+    taaResolve(frame(paint, { chroma: TAA_RG11B10_CHROMA }), { color: history, renderWidth: W, renderHeight: H }, false, out);
+    return [...out.subarray(at, at + 3)];
+  };
+  const worst = [1 + 2 ** -6, 1 + 2 ** -6, 1, 1], luma = (worst[0] + 2 * worst[1] + worst[2]) / 4;
+  assert.equal((worst[0] - worst[2]) / 2 / luma, 2 ** -7 * 256 / 259);
+  const [r, g, b] = resolve(worst);
+  assert.ok(r > 0.8 && Math.abs(r - g) < 1e-6 && Math.abs(r - b) < 1e-6, `worst grey kept: ${r}, ${g}, ${b}`);
+  // Half the bound again along Co = 2 · Cg at the same luma (red = green, blue below): clipped to the grey the pixel shows.
+  const co = 1.5 * 2 ** -7 * luma, tint = [luma + co / 2, luma + co / 2, luma - 1.5 * co, 1];
+  for (const v of resolve(tint)) assert.ok(Math.abs(v - 0.2) < 1e-3, `tint past the bound: ${resolve(tint)}`);
+});
