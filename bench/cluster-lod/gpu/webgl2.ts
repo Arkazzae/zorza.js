@@ -829,6 +829,31 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
         pathTriangles: pathTriangles, otherTimingLevels: otherTimingLevels.join(' '),
       };
 
+      if (si === 0) {
+        // Check a deliberate equal-depth tie in addition to the overlaps on the path. Coincident copies with
+        // different tints make the order visible even if the driver resolves the path's incidental ties identically.
+        point(run, closeCamera(0, r));
+        const tintA = [1, 0.18, 0.12, 1] as const, tintB = [0.12, 0.25, 1, 1] as const;
+        const drawPair = (mesh: number, reverse = false) => {
+          const a = scene.spawn(mesh, { ...soloPose, tint: reverse ? tintB : tintA });
+          const b = scene.spawn(mesh, { ...soloPose, tint: reverse ? tintA : tintB });
+          const image = render(run);
+          scene.setVisible(a, false);
+          scene.setVisible(b, false);
+          return image;
+        };
+        const first = drawPair(full.mesh), band = silhouetteBand(first, W, H, 0);
+        const reverse = compare(first, drawPair(full.mesh, true), band);
+        const copyTie = compare(first, drawPair(copy.mesh, FAULT === 'interleave'), band);
+        const cutTie = compare(first, drawPair(meshOfCut(0)), band);
+        check(`${name} equal-depth order`,
+          reverse.overEight >= TESTED && reverse.missing + reverse.extra === 0
+          && copyTie.sum === 0 && copyTie.missing + copyTie.extra === 0 && cutTie.sum === 0 && cutTie.missing + cutTie.extra === 0, {
+            reverseOverEight: reverse.overEight, copyMax: copyTie.maxChannel, cutMax: cutTie.maxChannel,
+            covered: reverse.covered, reverseCoverageDelta: reverse.missing + reverse.extra,
+          });
+      }
+
       // Settle draws, then the GL error count: errors the context raised since the last read.
       await delay(100);
       if (FAULT === 'glerror') gl.bindBuffer(0x1234, null);
