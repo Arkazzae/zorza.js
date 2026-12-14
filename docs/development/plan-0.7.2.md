@@ -2,7 +2,7 @@
 
 [Implementation and checks](status-0.7.2.md) · [Baseline and limitations](status-0.7.1.md) · [Hardware testing](gpu-testing.md) · [Performance rules](plan-0.7.0.md#performance-gates)
 
-The reference is [v0.7.1](https://github.com/Arkazzae/zorza.js/tree/v0.7.1). Development started from `38795c5f` on dev, which also includes three fixes to physics and the local server. All six work areas belong to this cycle. An early implementation in a fixture is useful evidence. Promotion to a public renderer default requires the separate checks below.
+The reference is [v0.7.1](https://github.com/Arkazzae/zorza.js/tree/v0.7.1). Development started from `38795c5f` on dev, which also includes three fixes to physics and the local server. All six work areas belong to this cycle, and [section 7](#7-added-during-the-cycle-packing-and-decoders) lists the scope added to it. An early implementation in a fixture is useful evidence. Promotion to a public renderer default requires the separate checks below.
 
 ## Delivery sequence
 
@@ -24,15 +24,21 @@ Keep the existing package readable and the 0.7.1 default path stable. Choose eff
 - Track stale probes and reject invalid contributions while the update converges. Keep valid neighbouring samples and upload only changed ranges. Match full recomputation after movement stops.
 - Compare a changing wall, a moving light, a camera crossing two grids, an empty cell and a stationary control. Measure first response, time to converge, direct-light leaks, CPU work, texture writes and number of rays. Check a 702-probe room at 72 probes per frame against a fresh bake after ten updates.
 - Keep the atlas for unsupported receivers. Record limitations for deforming meshes, multiple bounces and dynamic shadows. A rigid proxy update alone cannot establish whole-scene dynamic GI.
+- Return a constant sky radiance for rays that leave the scene, add up to eight generations of light bounced off the previous field, a constant emission per mesh, and shadow segments that end at the scene box. Move probes out of closed geometry, or leave them out where they cannot move. A grid solved with a sky replaces the scene's ambient instead of adding to it.
+- Trace the probes on a ray-tracing core of our own (`src/gi/trace`): a two-level bounding volume hierarchy with f32 records laid out for the WGSL traversal of the next release. Remove the old tracer only when the probe data of every GI test stays within 1e-4 relative of it. The room scene's warm bake may be no slower than before the change, and the first bake of a process at most 1.05 times as long.
+- Dropped by measurement: a temporal blend of probe updates, because the solver has no noise between updates and a blend only delays real changes; and octahedral visibility maps, because the leak test passes without them.
 
-## 2. Cluster LOD selection and detail streaming
+## 2. Cluster LOD hierarchy and selection
 
-**Problem.** The original flight submitted 11.6% fewer terrain triangles but needed 52 extra draws. The old comparison used unequal silhouette errors. [Earlier measurements](status-0.7.1.md#cluster-lod-in-the-original-flight) cannot justify enabling cluster LOD automatically.
+**Problem.** The original flight submitted 11.6% fewer terrain triangles but needed 52 extra draws. The old comparison used unequal silhouette errors. [Earlier measurements](status-0.7.1.md#cluster-lod-in-the-original-flight) cannot justify enabling cluster LOD automatically. The benchmark's pilot builds a tree whose patch borders never collapse, reads its selection back from the GPU every frame, and pages indices while every vertex stays resident.
 
-- Give WebGPU the hierarchy and projected error test. Compare the chosen cut with the CPU selector on WebGL 2, including ties, near-plane crossings and cameras inside a bound.
-- Fetch an independently drawable base first. Demand-load detail pages under separate resident and per-update byte limits. Publish only complete cuts. Hold a valid parent during delays, failures and cancellation. Protect in-use pages from eviction and dispose resources on scene changes.
-- Reproduce the [ridge and second scene](../../bench/cluster-lod/README.md). Compare full geometry, ordinary object LOD, CPU cluster LOD and GPU cluster LOD at the same projected error. Include transfer, readback, selection, submission, CPU and GPU cost, draw count and peak bytes. Test page loss, fast reversal and low memory.
-- Keep the existing fallback until both silhouette and end-to-end cost pass. A reduction in submitted triangles by itself is insufficient.
+- Build a hierarchy of clusters of up to 128 triangles and groups of 8 to 32 adjacent clusters. Simplify each group to half its triangles with only its outer border locked, and find the borders again at every level. A group that cannot get below 85% of its triangles stops.
+- Simplify with a quadric error simplifier of our own, with normal and UV terms and an error that bounds the two-sided distance to the source. At equal triangle counts on four fixtures and four ratios, its maximum and RMS two-sided distance to the source may be at most 1.15 times those of meshoptimizer's attribute-aware simplifier. meshoptimizer is a benchmark reference only, never a dependency. The stated error of every fixed-error cut must be at least its measured distance to the source.
+- Select per cluster: draw a cluster when the error of the group that made it projects to at most τ pixels and the error of the group it belongs to projects to more. The WGSL rule and the TypeScript selector must agree for 1,000 random cameras, except within 0.01% of τ.
+- On WebGPU, cull in a compute pass and issue one indirect draw per bucket, with no map the frame waits for. On 100 instances of a one-million-triangle mesh the GPU time must be at most half that of the full mesh, and the cull at most 0.5 ms. Beating per-instance discrete levels needs shared vertices in the draw, a change of the draw scheme that moves to the next release.
+- On WebGL 2, write fixed-error cuts of the hierarchy as ordinary meshes and draw them through the engine's discrete LOD (`src/scene/lod.ts`). Against the full mesh they must beat hand-made levels of equal triangle count with a lower mean difference and no more pixels over 8/255, at a frame time no more than an A/A margin above theirs.
+- Streaming moves to the next release. Index paging that keeps the full vertex buffer resident saves no geometry memory and is not reported as streaming.
+- Keep everything in [`bench/cluster-lod`](../../bench/cluster-lod/README.md) for 0.7.2, outside the package and the renderer. A reduction in submitted triangles by itself is insufficient for a default.
 
 ## 3. Water, depth and reflections
 
@@ -59,6 +65,7 @@ Keep the existing package readable and the 0.7.1 default path stable. Choose eff
 - Isolate histories by prepared view and sequence. Keep jitter, motion, depth rejection and history age independent. Explicit cuts, projection changes, camera replacement and incompatible resize must reset the relevant history. Release storage when a view goes away.
 - Resolve a lower-resolution scene into the destination grid. Reproject previous samples, reject disocclusions, clamp neighbourhood history and reduce confidence for thin geometry. Preserve alpha and the unaffected view. Keep ordinary single-camera TAA and spatial scaling available.
 - Compare isolated views with interleaved views, static high-frequency lines, fast motion, near/far occlusion, a portal cut and 50%, 75% and 100% render scales. Measure ghosting, temporal variance, edge contrast, target bytes and pass time. Verify clean teardown after repeated size and profile changes.
+- Re-scoped after measurement: this release takes fixes only. Lengthen the jitter cycle below full scale, allow for a depth slope across one pixel, run depth screen hooks before the resolve, and share per-view programs. Single-sample temporal views stay out. Two fixes remain for the contrast loss: a Catmull-Rom reconstruction in the view upsample, and an unjittered lookup when an opaque material samples a view target under a temporal camera. Gate: the rail contrast of `flight-temporal` rises at 100%, 75% and 50% on both backends, and temporal variance is no higher at 100% and 75% and at most 2 higher at 50%. A new upscaler belongs to the next release.
 
 ## 6. Camera-adaptive displacement
 
@@ -69,9 +76,16 @@ Keep the existing package readable and the 0.7.1 default path stable. Choose eff
 - Verify identical shared positions across chart boundaries, near-plane safety, forward and reverse flyovers, camera teleports and displacement bounds. Compare near and far cross-sections with a high-detail control. Measure build time, bytes uploaded, active triangles and frame-time spikes separately.
 - Per-mesh adaptation does not imply crack-free changes across separately authored tiles. Require a common boundary policy and a moving-camera seam test before promising terrain-wide continuity.
 
+## 7. Added during the cycle: packing and decoders
+
+- Move the packer's core from `tools/pack/` to `src/pack/` and publish it as the experimental `zorzajs/pack` entry. It takes its codecs from the caller, and without them uses its own inflate and deflate, written from RFC 1950 and RFC 1951, and its own SHA-256. The CLI keeps Node's zlib and its packs keep their bytes. A browser page packs three GLB files with no codecs and matches the CLI's pack in content.
+- Decode compressed GLB content with decoders of our own, written from the specifications: meshopt buffer views, Draco meshes and Basis Universal textures. Refuse broken streams with a message naming the file and the view, and bound the bytes each buffer view may decode.
+- Add ASTC and ETC2/EAC texture variants beside BC, with their encoders in the CLI. A pack with variants opens in as many rounds as one without, and the block-format code loads only for content that has it.
+
 ## Release evidence
 
 - Run Node tests with the skinned Fox fixture, type checking, architecture validation, the offline shader corpus, the package build and all installed-consumer checks. Compare minified and compressed startup bytes with the previous release. Explain every increase and keep optional code lazy.
+- Measure startup bytes minified and as Brotli with every chunk hash zeroed, since start files name each other by content hash and a lazy chunk's change otherwise moves the served size. Compare both with `tools/start-ceiling.json` without slack. A lazily loaded module may not import from a module the start holds unless a build shows the start unchanged. Return the 3D starts to the cycle's base (`9af929b0`: 366,507 and 232,579 B minified) before release by moving what the render core gained into lazily loaded modules.
 - Run the full GPU case list at 300 intervals on WebGPU and WebGL 2. Count the current manifest, including new cases. Capture unexpected errors, late compiles, backing stores and resource lifetimes. Compare all 51 reference models per backend with 0.7.1.
 - Run the five render workloads, cold load and 900-frame heap windows. Repeat at 1920 × 804 and 3840 × 1608 for the flight. Preserve noisy runs. Require nine clean paired runs with matched quality, eight wins and a median above the A/A noise floor for any speed claim.
 - Compare the private flight at 2, 7, 9.2, 11.5, 14, 24, 31, 38.2, 47.8, 67.5 and 84 seconds plus restart. Inspect moving footage around every cut. Compare enabled and disabled features separately on both backends.
