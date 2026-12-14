@@ -27,7 +27,7 @@ function corner(a: number, b: number, h: number): number {
 
 const cube = { bounds: { min: [-0.5, -0.5, -0.5], max: [0.5, 0.5, 0.5] }, size: [2, 2, 2], maxRayDistance: 8, raysPerProbe: 64 } as const;
 
-test('the reference reads the sky through an opening by its view factor and sums a glowing room\'s series', () => {
+test('the reference reads the sky through an opening by its view factor', () => {
   // An open black box under a sky: every +Y lobe is the sky times the cosine-weighted share of the opening, the
   // quantity a lobe holds, and every −Y lobe sees black. Measured worst error at 4,096 samples: 0.24%.
   const sky: Vec3 = [0.6, 0.75, 1.2];
@@ -42,6 +42,9 @@ test('the reference reads the sky through an opening by its view factor and sums
       assert.equal(lobes[p * 18 + 9 + c], 0);
     }
   }
+});
+
+test('the reference sums a glowing room\'s series', () => {
   // A closed room whose faces emit e and reflect half: paths of d vertices carry e/2^(d−1), every lobe e/(1 − 1/2).
   // A point drawn on the face next to the one a vertex lies on can be arbitrarily close to it, so single lobes scatter
   // widely (16% to 53% at 256 samples) and so do means; at 256 samples seeds 1 to 4 put the mean over all 144 values
@@ -62,35 +65,60 @@ test('the reference reads the sky through an opening by its view factor and sums
 
 // The producer at 256 rays per probe, a quarter of the bench's, and a reference of 64 stratified first directions per
 // lobe and seed, to keep the test fast. At these settings the two seeds differ by RMS 13.4% (max 72%) of the mean
-// lobe, so their average errs by about half that, and the steps measure 91.6%, 59.1%, 24.4% and 8.1%: each falls by
-// at least 16%, more than the seeds differ, which is the margin asserted. The final 8.1% is the producer's error at
-// 256 rays together with the reference's noise; bench/gi/cornell.ts measures the producer alone, at 1,024 rays and
-// with the reference's own error taken out, as 2.1% to 2.4%. The ceiling is 23% above the measured value. The direct
-// solve measures 5.7% from the reference's one-vertex paths, which hold the same integral.
+// lobe, so their average errs by about half that, and the steps measure 91.6%, 59.1%, 24.4% and 8.1%: each falls by at
+// least 16%, more than the seeds differ, which is the margin asserted. The final 8.1% is the producer's error at 256
+// rays together with the reference's noise; bench/gi/cornell.ts measures the producer alone at 1,024 rays, with the
+// reference's own error taken out. The ceiling is 23% above the measured value. The direct solve measures 5.7% from
+// the reference's one-vertex paths, which hold the same integral. Seed pairs (3, 4), (5, 6) and (7, 8) give a final
+// error of 7.8%, 7.8% and 8.3% and a direct solve of 5.6%, 5.6% and 5.9%.
 const RAYS = 256, SAMPLES = 64;
 const CEILING = 0.1, DIRECT = 0.07;
 
-test('on the Cornell room the error against the path trace falls with each of sky, bounces and emission', () => {
-  const room = { ...cornellRoom(), raysPerProbe: RAYS };
-  const grids = STEPS.map(step => createDiffuseGi(stepOptions(room, step)).bake());
-  // No probe lies inside a block, so every probe traces from its lattice point.
-  const active = activeProbes(grids[3]);
+/** The producer at each step and the reference, measured once for the tests below. */
+const measure = (() => {
+  let result: { active: Uint8Array; offsets: Float32Array; noise: number; direct: number; errors: number[] } | undefined;
+  return () => {
+    if (result) return result;
+    const room = { ...cornellRoom(), raysPerProbe: RAYS };
+    const grids = STEPS.map(step => createDiffuseGi(stepOptions(room, step)).bake());
+    const active = activeProbes(grids[3]);
+    const [a, b] = [1, 2].map(seed => pathTrace(room, grids[3], { samples: SAMPLES, seed }));
+    const reference = average(a.irradiance, b.irradiance), mean = difference(reference, reference, active).mean;
+    // The direct solve and the reference's paths of one vertex estimate the same integral.
+    const direct = createDiffuseGi({ ...room, bounces: 0 }).bake().irradiance;
+    result = {
+      active, offsets: grids[3].offsets!, noise: difference(a.irradiance, b.irradiance, active, mean).rms,
+      direct: difference(direct, average(upToLength(a, 1), upToLength(b, 1)), active, mean).rms,
+      errors: grids.map(grid => difference(grid.irradiance, reference, active, mean).rms),
+    };
+    return result;
+  };
+})();
+
+test('every probe of the Cornell room traces from its lattice point, and the reference is as precise as stated', t => {
+  const { active, offsets, noise, direct, errors } = measure();
+  const show = (x: number) => `${(x * 100).toFixed(2)}%`;
+  t.diagnostic(`RMS errors ${STEPS.map((step, i) => `${step.name} ${show(errors[i])}`).join(', ')}; direct solve ${show(direct)}; `
+    + `seeds differ by ${show(noise)}`);
+  // No probe lies inside a block.
   assert.equal(active.reduce((sum, v) => sum + v, 0), 125);
-  assert.ok(grids[3].offsets!.every(v => v === 0));
-
-  const [a, b] = [1, 2].map(seed => pathTrace(room, grids[3], { samples: SAMPLES, seed }));
-  const reference = average(a.irradiance, b.irradiance), mean = difference(reference, reference, active).mean;
-  const noise = difference(a.irradiance, b.irradiance, active, mean).rms;
+  assert.ok(offsets.every(v => v === 0));
   assert.ok(noise > 0.05 && noise < 0.2, `the reference's seeds differ by ${noise}`);
+});
 
-  // The direct solve and the reference's paths of one vertex estimate the same integral.
-  const direct = createDiffuseGi({ ...room, bounces: 0 }).bake().irradiance;
-  const first = difference(direct, average(upToLength(a, 1), upToLength(b, 1)), active, mean);
-  assert.ok(first.rms <= DIRECT, `the direct solve differs from one-vertex paths by ${first.rms}`);
+test('the direct solve matches the reference\'s paths of one vertex', () => {
+  const { direct } = measure();
+  assert.ok(direct <= DIRECT, `the direct solve differs from one-vertex paths by ${direct}`);
+});
 
-  const errors = grids.map(grid => difference(grid.irradiance, reference, active, mean).rms);
-  for (let i = 1; i < STEPS.length; i++) {
+for (let i = 1; i < STEPS.length; i++) {
+  test(`the error against the path trace falls at ${STEPS[i].name}`, () => {
+    const { errors, noise } = measure();
     assert.ok(errors[i] < errors[i - 1] - noise, `${STEPS[i].name}: ${errors[i]} after ${errors[i - 1]}, seeds differ by ${noise}`);
-  }
+  });
+}
+
+test('the error with every fix stays under the ceiling', () => {
+  const { errors } = measure();
   assert.ok(errors[3] <= CEILING, `final error ${errors[3]} above ${CEILING}`);
 });
