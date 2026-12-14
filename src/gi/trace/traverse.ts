@@ -1,8 +1,19 @@
 import {
-  DETERMINANT_NOISE, INSTANCE_DOUBLES, INSTANCE_IDENTITY, INSTANCE_MIRRORED, INSTANCE_WORDS, NODE_COUNT, NODE_FIRST,
-  NODE_WORDS, SLAB_FAR, STACK_SIZE, TINY_DIRECTION, TRIANGLE_INDEX, TRIANGLE_WORDS,
+  DETERMINANT_NOISE as LAYOUT_DETERMINANT_NOISE, INSTANCE_DOUBLES as LAYOUT_INSTANCE_DOUBLES,
+  INSTANCE_IDENTITY as LAYOUT_INSTANCE_IDENTITY, INSTANCE_MIRRORED as LAYOUT_INSTANCE_MIRRORED,
+  INSTANCE_WORDS as LAYOUT_INSTANCE_WORDS, NODE_COUNT as LAYOUT_NODE_COUNT, NODE_FIRST as LAYOUT_NODE_FIRST,
+  NODE_WORDS as LAYOUT_NODE_WORDS, SLAB_FAR as LAYOUT_SLAB_FAR, TINY_DIRECTION as LAYOUT_TINY_DIRECTION,
+  TRIANGLE_INDEX as LAYOUT_TRIANGLE_INDEX, TRIANGLE_WORDS as LAYOUT_TRIANGLE_WORDS, STACK_SIZE,
 } from './layout.ts';
 import type { TraceScene } from './scene.ts';
+
+// V8's optimizing compiler reads an imported binding through its module cell at every use, with a check that it is
+// initialized, but folds a constant of this module into the code. The loops read the layout through these copies.
+const DETERMINANT_NOISE = LAYOUT_DETERMINANT_NOISE, INSTANCE_DOUBLES = LAYOUT_INSTANCE_DOUBLES,
+  INSTANCE_IDENTITY = LAYOUT_INSTANCE_IDENTITY, INSTANCE_MIRRORED = LAYOUT_INSTANCE_MIRRORED,
+  INSTANCE_WORDS = LAYOUT_INSTANCE_WORDS, NODE_COUNT = LAYOUT_NODE_COUNT, NODE_FIRST = LAYOUT_NODE_FIRST,
+  NODE_WORDS = LAYOUT_NODE_WORDS, SLAB_FAR = LAYOUT_SLAB_FAR, TINY_DIRECTION = LAYOUT_TINY_DIRECTION,
+  TRIANGLE_INDEX = LAYOUT_TRIANGLE_INDEX, TRIANGLE_WORDS = LAYOUT_TRIANGLE_WORDS;
 
 /** Return at the first hit in (minimum, maximum): a shadow ray. Without it the query finds the closest hit. */
 export const ANY_HIT = 1;
@@ -83,10 +94,8 @@ export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, f
   const wox = ray[0], woy = ray[1], woz = ray[2], wdx = ray[3], wdy = ray[4], wdz = ray[5], minimum = ray[7];
   let best = ray[6];
   const prepared = (flags & PREPARED) !== 0, atOrigin = (flags & ORIGIN_FRONT) !== 0 && minimum === 0;
-  // Reciprocal directions for the slab tests only. Near-zero components become TINY_DIRECTION. An imported constant
-  // that is not a small integer is a tagged value to V8's optimizing compiler, and a conditional merging it with a
-  // double boxes that double on every call; unary plus reads it once as a plain double.
-  const tiny = +TINY_DIRECTION;
+  // Reciprocal directions for the slab tests only. Near-zero components become TINY_DIRECTION.
+  const tiny = TINY_DIRECTION;
   const wix = 1 / (wdx > -tiny && wdx < tiny ? tiny : wdx);
   const wiy = 1 / (wdy > -tiny && wdy < tiny ? tiny : wdy);
   const wiz = 1 / (wdz > -tiny && wdz < tiny ? tiny : wdz);
@@ -238,7 +247,7 @@ export function traceAny(scene: TraceScene, ray: Float64Array, query: TraceQuery
   const transforms = scene.instances, instanceWords = scene.instanceWords, stack = query.stack;
   const wox = ray[0], woy = ray[1], woz = ray[2], wdx = ray[3], wdy = ray[4], wdz = ray[5], best = ray[6], minimum = ray[7];
   // Reciprocals and slab planes as in trace.
-  const tiny = +TINY_DIRECTION;
+  const tiny = TINY_DIRECTION;
   const wix = 1 / (wdx > -tiny && wdx < tiny ? tiny : wdx);
   const wiy = 1 / (wdy > -tiny && wdy < tiny ? tiny : wdy);
   const wiz = 1 / (wdz > -tiny && wdz < tiny ? tiny : wdz);

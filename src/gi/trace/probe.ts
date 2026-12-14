@@ -1,9 +1,18 @@
 import type { DiffuseMesh } from '../geometry.ts';
 import type { DiffuseGiMesh } from '../types.ts';
 import { buildBottomTree, type BottomTree } from './bottom.ts';
-import { NODE_COUNT, NODE_FIRST, NODE_WORDS, SLAB_FAR, STACK_SIZE, TINY_DIRECTION, TRIANGLE_INDEX, TRIANGLE_WORDS } from './layout.ts';
+import {
+  NODE_COUNT as LAYOUT_NODE_COUNT, NODE_FIRST as LAYOUT_NODE_FIRST, NODE_WORDS as LAYOUT_NODE_WORDS,
+  SLAB_FAR as LAYOUT_SLAB_FAR, TINY_DIRECTION as LAYOUT_TINY_DIRECTION, TRIANGLE_INDEX as LAYOUT_TRIANGLE_INDEX,
+  TRIANGLE_WORDS as LAYOUT_TRIANGLE_WORDS, STACK_SIZE,
+} from './layout.ts';
 import { TraceScene } from './scene.ts';
 import { ORIGIN_FRONT, PREPARED, prepareOrigins, trace, traceAny, TraceQuery } from './traverse.ts';
+
+// Copies that V8 folds into optimized code, where it reads an import at each use (see traverse.ts).
+const NODE_COUNT = LAYOUT_NODE_COUNT, NODE_FIRST = LAYOUT_NODE_FIRST, NODE_WORDS = LAYOUT_NODE_WORDS,
+  SLAB_FAR = LAYOUT_SLAB_FAR, TINY_DIRECTION = LAYOUT_TINY_DIRECTION, TRIANGLE_INDEX = LAYOUT_TRIANGLE_INDEX,
+  TRIANGLE_WORDS = LAYOUT_TRIANGLE_WORDS;
 
 /**
  * The probe solver's geometry on the tracing core: one bottom tree and one instance per GI mesh, in mesh order, so an
@@ -122,7 +131,7 @@ export function crossesMeshBox(box: Float64Array, poses: Float64Array, offset: n
     dy = poses[r + 1] * wx + poses[r + 4] * wy + poses[r + 7] * wz;
     dz = poses[r + 2] * wx + poses[r + 5] * wy + poses[r + 8] * wz;
   }
-  const tiny = +TINY_DIRECTION;
+  const tiny = TINY_DIRECTION;
   const ix = 1 / (dx > -tiny && dx < tiny ? tiny : dx);
   const iy = 1 / (dy > -tiny && dy < tiny ? tiny : dy);
   const iz = 1 / (dz > -tiny && dz < tiny ? tiny : dz);
