@@ -2,7 +2,7 @@
 
 [Implementation and checks](status-0.7.2.md) · [Plan](plan-0.7.2.md) · [Release notes](release-notes-0.7.2.md) · [Hardware testing](gpu-testing.md)
 
-**15 December 2026. Candidate under test at `57af1c49`.** The checkout still declares 0.7.1. The release decision, version change, tag and publication remain separate.
+**15 December 2026. Integration through `567b3dab`.** The checkout still declares 0.7.1. The release decision, version change, tag and publication remain separate.
 
 ## Where we are
 
@@ -15,11 +15,13 @@
 | `a8fdcc54` | Includes GI settlement and worker benchmarks, a PixiJS fixture, moving portal controls, live sprite event routing and recovery from failed glyph uploads. All 53 installed-package checks passed. |
 | `852d20b8` | Lowered all four [startup limits](status-0.7.2.md#startup-bytes) and added first-frame limits for ten workloads per backend using measurements from `a8fdcc54`. |
 | `77358218` | Coupled cone corrections to the anchor reaction. All 59 focused tests passed, including the seven prior failures. Node and Chrome matched 539 replay digests across 17 scenes. |
-| `57af1c49` | The macOS Node suite recorded 3,277 passes, six skips and no failures. The six skipped tests passed separately with `--expose-gc`. All 53 installed-package checks passed. GPU and release qualification remain open. |
+| `57af1c49` | The macOS Node suite recorded 3,277 passes, six skips and no failures. The six skipped tests passed separately with `--expose-gc`. All 53 installed-package checks passed. |
+| `4c3f61b9` | On macOS, the combined digest of 51 WebGPU images matched 0.7.1. All six focused GPU runs passed for 2D, worker GI and Confluence. |
+| `06d6f639` and `567b3dab` | The corrected TAA fixture passed 22 checks. The hook fixture now warms its readback context on a painted image. The 16.67 ms first-frame check still fails intermittently. |
 
 ## Work to verify
 
-Use the [qualification procedure](status-0.7.2.md#release-qualification) on one clean revision. Keep the fixture, camera, inputs, backend and hardware with each result. The matched WebGL 2 model comparison is still missing.
+Use the [qualification procedure](status-0.7.2.md#release-qualification) on one clean revision. Keep the fixture, camera, inputs, backend and hardware with each result. The earlier full GPU run and the macOS WebGL 2 comparison are still in progress.
 
 ### Rendering and geometry
 
@@ -32,7 +34,7 @@ Use the [qualification procedure](status-0.7.2.md#release-qualification) on one 
 ### Packer and package
 
 - Replay malformed and over-budget inputs across Draco, Basis, Zstandard, KTX2 and meshopt. Exercise cancelled encoder jobs and verify alpha-preserving variants on both backends. Compare output bytes, warnings, statistics and contents with the available reference corpus.
-- The four starts and [ten first-frame workloads per backend](status-0.7.2.md#first-frame) at `57af1c49` exactly match their limits. Recheck after changes with the same async entry point and the controls for optional GPU block uploads. The Linux package and shader checks passed. Confirm the remaining CI jobs before qualification.
+- The four starts and [ten first-frame workloads per backend](status-0.7.2.md#first-frame) at `57af1c49` exactly match their limits. Recheck after changes with the same async entry point and the controls for optional GPU block uploads. Linux CI passed at both `57af1c49` and `06d6f639`.
 
 ### 2D, physics and device coverage
 

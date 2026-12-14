@@ -2,7 +2,7 @@
 
 [Release notes](release-notes-0.7.2.md) · [Integration record](state-0.7.2.md) · [Plan](plan-0.7.2.md) · [0.7.1 baseline](status-0.7.1.md) · [Hardware procedure](gpu-testing.md)
 
-**15 December 2026. Development candidate `57af1c49`.** The version field is still 0.7.1. Results below belong to the named revisions. The [release requirements](plan-0.7.2.md#release-evidence) still apply to the final candidate.
+**15 December 2026. Integration through `567b3dab`.** The version field is still 0.7.1. Results below belong to the named revisions. The [release requirements](plan-0.7.2.md#release-evidence) still apply to the final candidate.
 
 ## What can be used today
 
@@ -61,8 +61,12 @@ At `9ae49cf0` an ordinary scene took three import rounds and 26 files on WebGPU 
 | `57af1c49`, macOS, Node 26.13.0 | With the Fox pack and vendor fixtures, 3,277 of 3,283 tests passed and none failed. The six skipped retention tests passed in a separate run with `--expose-gc`. The suite exercised allocations with active cone limits and passed all seven tests that failed at `9ae49cf0`. |
 | `57af1c49`, macOS, source | Both TypeScript projects and `bench/cluster-lod` passed type checking. Architecture reported zero violations across 1,598 files and 9,017 imports. The diagnostic codes matched the reference table. |
 | `57af1c49`, macOS, package and shaders | All 53 installed-package checks passed. The tarball contained 1,574 files and measured 2,858,633 bytes packed and 14,016,847 bytes unpacked. Offline shader checks validated 22 WGSL modules and compiled and linked 24 GLSL ES programs. |
-| `57af1c49`, [Linux CI](https://github.com/Arkazzae/zorza.js/actions/runs/49419030712/job/152114234248) | Node 26.13.1 matched the recorded replays. Chrome 158.0.8127.88 and Firefox 161.0 each matched all 539 digests across 17 scenes. Safari was not run. On software renderers, Chrome passed 7/7 smoke tests and Firefox passed 7/7 WebGPU tests and 1/1 WebGL 2 test (`2d-check`). Package and shader checks passed. The full workflow was still running at this checkpoint. |
+| `57af1c49`, [Linux CI](https://github.com/Arkazzae/zorza.js/actions/runs/49419030712/job/152114234248) | Node 26.13.1 matched the recorded replays. Chrome 158.0.8127.88 and Firefox 161.0 each matched all 539 digests across 17 scenes. Safari was not run. On software renderers, Chrome passed 7/7 smoke tests and Firefox passed 7/7 WebGPU tests and 1/1 WebGL 2 test (`2d-check`). The [full workflow](https://github.com/Arkazzae/zorza.js/actions/runs/49419030712) passed. |
 | `4c3f61b9`, benchmark tooling | The [runner](../../bench/render.md#cross-engine-comparison-on-a-shared-linux-host) probes each WebGL row at startup and on resume. Each timed launch checks its own renderer. Tests used a recorded h3 renderer description and dry runs. A live h3 run with the new profile is still required. |
+| `4c3f61b9`, macOS | Node passed 3,282 tests with no failures. The six skipped tests passed separately with `--expose-gc`. Three TypeScript projects passed and architecture found no violations in 1,599 files. All 53 package checks passed. The tarball was byte-identical to `57af1c49`. |
+| `4c3f61b9`, Metal | The combined digest of 51 WebGPU images matched 0.7.1. All six runs of 2D features, worker GI and Confluence passed across WebGPU and WebGL 2. |
+| `06d6f639`, [CI](https://github.com/Arkazzae/zorza.js/actions/runs/49422834387) | The full workflow passed. In a separate Mac test the corrected TAA bindings passed 22/22 checks. Reversing motion in WGSL failed four checks. |
+| `567b3dab`, hook fixture | Reusing a warmed readback context eliminated the uninitialized `SharedImage` warning in all three trials. Two of three runs passed both before and after the change. The 16.67 ms limit remains open. |
 
 The temporal allocation probe failed at `8d380b9e` and produced a negative baseline in one repeat at `832bf4ab`. The renderer now reuses the validated texture-view scale and skips unchanged clear-colour writes. The probe rejects negative windows and requires two fresh clean windows. At both `77358218` and `57af1c49` the heap sampler recorded zero bytes in 1,000 temporal frames and 3,816 bytes in the positive control.
 
@@ -118,8 +122,8 @@ Compare all 51 successful Zorza images per backend by model name and `engines.zo
 
 | Evidence still required on the candidate | Acceptance criteria |
 | --- | --- |
-| Source, package and CI | Confirm the remaining Linux CI results and review any failures or skips. Include Fox via `ZORZA_TEST_PACK`, pinned vendors and explicit GC checks. Compare tarball size with 0.7.1 and recheck all byte limits after any changes. |
-| GPU and images | Complete the manifest at 300 intervals, including GPU errors, late compiles, backing stores and resource lifetimes. Repeat the WebGPU comparison and obtain the missing WebGL 2 comparison against 0.7.1 for all 51 models. Inspect every changed result. |
+| Source, package and CI | Repeat CI on the final revision and review any failures or skips. Include Fox via `ZORZA_TEST_PACK`, pinned vendors and explicit GC checks. Compare tarball size with 0.7.1 and recheck all byte limits after any changes. |
+| GPU and images | Complete the manifest at 300 intervals, including GPU errors, late compiles, backing stores and resource lifetimes. Check both backends against 0.7.1 for all 51 models on the final revision. Inspect every changed result. |
 | Temporal views | Run `flight-temporal` at 1920 × 804 and 3840 × 1608. Rail contrast must rise at 100%, 75% and 50% on both backends. Temporal variance may rise by at most 2 at 50% and must hold or fall at the other two scales. |
 | GI | Verify the 702-probe room against a fresh bake after ten updates at 72 probes per frame. Relative to the pre-tracer tree, warm bake time must be at most 1.00× and first bake time at most 1.05× with equivalent results. |
 | Combined scene | Inspect moving footage around every cut with displacement, GI, water, fronts, flash and the portal switched independently on both backends. |
