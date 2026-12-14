@@ -245,3 +245,23 @@ test('a cone joint corrects an existing swing or twist violation without motion'
     assert.equal(Math.hypot(...v), 0);
   }
 });
+
+test('cone swing and twist return within limits without pulling a long arm off its pivot', () => {
+  for (const swing of [true, false]) {
+    const w = new World({ enableSleep: false, gravity: [0, 0, 0] });
+    const a = w.staticBody(), b = w.createBody({ shape: S.boxShape(0.3, 0.2, 0.25), position: swing ? [1, 0, 0] : [0, 1, 0] });
+    const j = w.createJoint({ type: 'cone', bodyA: a, bodyB: b, anchor: [0, 0, 0], axis: [1, 0, 0],
+      coneAngle: 0.4, twistLower: -0.2, twistUpper: 0.3 });
+    // Rotate around the pivot. Initially only the angular row is violated.
+    const s = Math.sin(1.1), c = Math.cos(1.1);
+    w.setTransform(b, swing ? [c, s, 0] : [0, c, s], swing ? axisAngle(0, 0, 1, 1.1) : axisAngle(1, 0, 0, 1.1));
+    let peak = anchorError(w, j);
+    assert.ok(peak < 1e-12);
+    run(w, 300, () => { peak = Math.max(peak, anchorError(w, j)); });
+    const q = new Float64Array(4);
+    w.getRotation(b, q);
+    const angle = swing ? Math.acos(1 - 2 * (q[1] ** 2 + q[2] ** 2)) : w.getJointValue(j);
+    assert.ok(Math.abs(angle - (swing ? 0.4 : 0.3)) < 1e-6, `final angle ${angle} rad`);
+    assert.ok(peak < 1e-5, `peak gap ${peak} m`);
+  }
+});

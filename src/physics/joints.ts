@@ -675,27 +675,18 @@ export class JointStore {
           const swing = ANG[0], cone = P[po + J_CONE];
           if (swing > cone) {
             swingAxis();
-            angularMass(a, b);
-            symQ(sw, 0, 0, 0);
-            const k = Q[0];
-            const l = k > 0 ? be * (swing - cone) / k : 0;
-            IMP[0] = -sw[0] * l; IMP[1] = -sw[1] * l; IMP[2] = -sw[2] * l;
-            moveAngular(a, b);
+            ANG[0] = -be * (swing - cone);
+            projectConeLimit(a, b, sw);
             this.frames(w, j);
           }
-          // A cone also participates in the point solve below. Restore
-          // angular limits first, then correct the displaced anchors.
           const lo = P[po + J_TWIST_LO], hi = P[po + J_TWIST_HI];
           if (lo > -Math.PI || hi < Math.PI) {
             twistAngle();
             const twist = ANG[0];
             const error = twist < lo ? twist - lo : twist > hi ? twist - hi : 0;
             if (error !== 0) {
-              angularMass(a, b);
-              symQ(bx, 0, 0, 0);
-              const l = Q[0] > 0 ? -be * error / Q[0] : 0;
-              IMP[0] = bx[0] * l; IMP[1] = bx[1] * l; IMP[2] = bx[2] * l;
-              moveAngular(a, b);
+              ANG[0] = -be * error;
+              projectConeLimit(a, b, bx);
               this.frames(w, j);
             }
           }
@@ -921,6 +912,51 @@ function dotArm(o: number, x: Float64Array): number {
   return arms[o] * x[0] + arms[o + 1] * x[1] + arms[o + 2] * x[2];
 }
 
+/** Column of U. Change of relative anchor velocity under one angular row. */
+function armColumn(a: number, b: number, axis: Float64Array, offset: number, j: number): void {
+  const x = axis[offset], y = axis[offset + 1], z = axis[offset + 2];
+  arms[j] = arms[j + 1] = arms[j + 2] = 0;
+  for (let i = 0; i < 2; i++) {
+    const o = 6 * (i === 0 ? a : b), r = i === 0 ? rA : rB;
+    const wx = iw[o] * x + iw[o + 3] * y + iw[o + 4] * z;
+    const wy = iw[o + 3] * x + iw[o + 1] * y + iw[o + 5] * z;
+    const wz = iw[o + 4] * x + iw[o + 5] * y + iw[o + 2] * z;
+    arms[j] += wy * r[2] - wz * r[1];
+    arms[j + 1] += wz * r[0] - wx * r[2];
+    arms[j + 2] += wx * r[1] - wy * r[0];
+  }
+}
+
+/**
+ * Correct a cone limit around the shared anchor. A pure rotation separates
+ * the anchors by U times the torque, particularly on a long arm. Project
+ * out that motion with the point impulse −K⁺ U before measuring the
+ * angular response. A redundant row (no motion left) needs no impulse.
+ * Keep the original torque from the free angular mass, since dividing
+ * by the smaller constrained response would amplify near-dependent rows.
+ * Iterations then reduce the angle more gradually on a long arm.
+ * ANG[0] holds the requested correction in radians. The normal point pass
+ * addresses any existing drift and the nonlinear remainder.
+ */
+function projectConeLimit(a: number, b: number, axis: Float64Array): void {
+  angularMass(a, b);
+  const scale = K[0] + K[1] + K[2];
+  symQ(axis, 0, 0, 0);
+  armColumn(a, b, axis, 0, 0);
+  pointMass(a, b);
+  sol[0] = arms[0]; sol[1] = arms[1]; sol[2] = arms[2];
+  if (lockBits(a) | lockBits(b)) solveSymLocked(sol, 0, K, 0, 0);
+  else solveSym(sol, 0, K, 0);
+  const k = Q[0] - dotArm(0, sol);
+  if (!(k > SINGULAR * scale) || !(Q[0] > 0)) return;
+  const l = ANG[0] / Q[0];
+  for (let i = 0; i < 3; i++) {
+    sol[i] *= -l;
+    IMP[i] = axis[i] * l;
+  }
+  moveLinear(a, b, rA, sol, IMP);
+}
+
 /**
  * A lock can make the point and angular rows of a hinge nearly parallel.
  * Solving the blocks independently then recycles a large impulse between
@@ -935,20 +971,8 @@ function solveLockedHinge(a: number, b: number, project: boolean): void {
   const kt = K[0] + K[1] + K[2];
   const p1x = ax[3], p1y = ax[4], p1z = ax[5], p2x = ax[6], p2y = ax[7], p2z = ax[8];
   symQ(ax, 3, 3, 0); symQ(ax, 3, 6, 1); symQ(ax, 6, 6, 2);
-  // Column of U: change of relative anchor velocity under one angular row.
-  for (let j = 0; j <= 3; j += 3) {
-    const x = ax[j + 3], y = ax[j + 4], z = ax[j + 5];
-    arms[j] = arms[j + 1] = arms[j + 2] = 0;
-    for (let i = 0; i < 2; i++) {
-      const o = 6 * (i === 0 ? a : b), r = i === 0 ? rA : rB;
-      const wx = iw[o] * x + iw[o + 3] * y + iw[o + 4] * z;
-      const wy = iw[o + 3] * x + iw[o + 1] * y + iw[o + 5] * z;
-      const wz = iw[o + 4] * x + iw[o + 5] * y + iw[o + 2] * z;
-      arms[j] += wy * r[2] - wz * r[1];
-      arms[j + 1] += wz * r[0] - wx * r[2];
-      arms[j + 2] += wx * r[1] - wy * r[0];
-    }
-  }
+  armColumn(a, b, ax, 3, 0);
+  armColumn(a, b, ax, 6, 3);
   pointMass(a, b);
   for (let j = 0; j <= 3; j += 3) {
     sol[0] = arms[j]; sol[1] = arms[j + 1]; sol[2] = arms[j + 2];
