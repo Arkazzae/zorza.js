@@ -73,6 +73,21 @@ test('a KTX2 file the packer cannot store is refused, and the message names the 
   refused(short, /level 0's index says 1000 bytes; a 16 × 8 level of bc7-rgba-unorm-srgb takes 128$/);
 });
 
+test('a side above the pack format\'s 65,536 texels is refused before any level size is worked out, naming the file', () => {
+  const cases: [number, number, number][] = [[2 ** 31, 4, 16], [2 ** 32 - 4, 4, 16], [4, 2 ** 31, 16], [70_000, 4, 17_500 * 16], [65_540, 4, 16_385 * 16]];
+  for (const [width, height, bytes] of cases) {
+    const file = encodeTestKtx2({ vkFormat: VK.unorm, width, height, levels: [new Uint8Array(bytes)] });
+    assert.throws(() => readKtx2(file, 'big.ktx2', nodeCodecs),
+      new RegExp(`^GlbError: big\\.ktx2: level 0 is ${width} × ${height}; a pack takes textures of at most 65536 texels on a side$`), `${width} × ${height}`);
+  }
+  // The limit itself is a texture the reader takes.
+  assert.equal(readKtx2(encodeTestKtx2({ vkFormat: VK.unorm, width: 65_536, height: 4, levels: [new Uint8Array(16_384 * 16)] }), 'wide.ktx2').width, 65_536);
+  // Through buildPack the refusal names the input and the variant's file.
+  const variant = encodeTestKtx2({ vkFormat: VK.srgb, width: 2 ** 31, height: 4, levels: [new Uint8Array(16)] });
+  assert.throws(() => buildPack([{ file: 'x.glb', bytes: glb(), textureVariants: [{ image: 'leaf', file: 'big.ktx2', bytes: variant }] }]),
+    /^GlbError: x\.glb: texture variant big\.ktx2: level 0 is 2147483648 × 4; a pack takes textures of at most 65536 texels on a side$/);
+});
+
 test('a supercompressed level whose index declares another length than its size is refused before it is decompressed', () => {
   const levels = chain(pixels(8, 8, 2), 8, 8, 'srgb');
   for (const [scheme, declared] of [[3, 1 << 30], [2, 1 << 30], [3, 63], [2, 65]] as const) {

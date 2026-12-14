@@ -72,6 +72,9 @@ export function readKtx2(bytes: Uint8Array, file: string, codecs: PackCodecs = {
   if (scheme !== 0 && scheme !== 2 && scheme !== 3) {
     fail(`is supercompressed with ${SCHEMES[scheme] ?? `scheme ${scheme}`}, which needs transcoding; give its levels whole, or Zstandard or zlib`);
   }
+  // The pack format's limit, checked before any level's size is worked out from the header's (a side of 2^31 would
+  // turn negative under >>).
+  if (width > 65536 || height > 65536) fail(`level 0 is ${width} × ${height}; a pack takes textures of at most 65536 texels on a side`);
   if (width < 4 || height < 4 || width % 4 !== 0 || height % 4 !== 0) fail(`level 0 is ${width} × ${height}, not a whole number of 4 × 4 blocks`);
   const most = textureLevelCount(width, height);
   if (levelCount > most) fail(`has ${levelCount} levels; a ${width} × ${height} texture has at most ${most}`);
