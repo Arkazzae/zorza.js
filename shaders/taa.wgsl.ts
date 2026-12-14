@@ -57,7 +57,8 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   if (taa.prev.w > 0.5) {
     return c;
   }
-  // 1–2: neighbourhood moments in YCoCg, alpha range, the nearest neighbour's velocity (reverse-Z: largest depth).
+  // 1–2: neighbourhood moments in YCoCg, alpha range, the nearest neighbour's velocity (reverse-Z: largest depth), and
+  // the depths of the centre and its four neighbours (a view's depth test).
   var m1 = vec3f(0.0);
   var m2 = vec3f(0.0);
   var amin = 3.0e38;
@@ -65,6 +66,9 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   var nearest = -1.0;
   var farthest = 1.0;
   var vel = vec2f(0.0);
+  var dc = 0.0;
+  var dx0 = vec2f(0.0);
+  var dy0 = vec2f(0.0);
   for (var dy = -1; dy <= 1; dy++) {
     for (var dx = -1; dx <= 1; dx++) {
       let q = clamp(p + vec2i(dx, dy), vec2i(0), hi);
@@ -76,6 +80,11 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
       amax = max(amax, s.a);
       let d = textureLoad(depthTex, q, 0);
       farthest = min(farthest, d);
+      if (dy == 0) {
+        if (dx == 0) { dc = d; } else if (dx < 0) { dx0.x = d; } else { dx0.y = d; }
+      } else if (dx == 0) {
+        if (dy < 0) { dy0.x = d; } else { dy0.y = d; }
+      }
       if (d > nearest) {
         nearest = d;
         vel = textureLoad(velocityTex, q, 0).xy;
@@ -103,12 +112,18 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   if (view) {
     // Reproject centre depth through the previous lens. XY motion includes movers.
     // Reject mismatched surfaces, and trust thin silhouettes less at depth discontinuities.
-    let z = textureLoad(depthTex, p, 0);
     let ndc = v.position.xy / taa.rect.xy * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0);
-    let clip = taa.reproject * vec4f(ndc, z, 1.0);
+    let clip = taa.reproject * vec4f(ndc, dc, 1.0);
     let old = textureLoad(previousDepth, clamp(vec2i(prev * scale), vec2i(0), hi), 0);
-    if (clip.w <= 0.0 || abs(old - clip.z / clip.w) > max(1.0e-6, 0.01 * max(z, old))) { return c; }
-    if (nearest - farthest > max(1.0e-6, 0.01 * nearest)) { alpha = max(alpha, 0.35); }
+    // Last frame sampled the surface under another jitter, up to a raster pixel away on each axis, so its depth may
+    // differ by the surface's own step to a neighbour on each axis: the smaller step where depth runs through the
+    // centre (a slope), none at a ridge or a silhouette, whose far side is another surface.
+    let sx = dx0 - dc;
+    let sy = dy0 - dc;
+    let slope = select(0.0, min(abs(sx.x), abs(sx.y)), sx.x * sx.y < 0.0) + select(0.0, min(abs(sy.x), abs(sy.y)), sy.x * sy.y < 0.0);
+    if (clip.w <= 0.0 || abs(old - clip.z / clip.w) > max(1.0e-6, 0.01 * max(dc, old)) + slope) { return c; }
+    // The neighbourhood's depth range beyond what that slope spans across it.
+    if (nearest - farthest - 2.0 * slope > max(1.0e-6, 0.01 * nearest)) { alpha = max(alpha, 0.35); }
   }
   let lo = vec2f(0.5) / taa.rect.zw;
   let uvHi = (taa.prev.xy - 0.5) / taa.rect.zw;

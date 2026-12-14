@@ -82,7 +82,8 @@ void main() {
     fragColor = c;
     return;
   }
-  // 1–2: neighbourhood moments in YCoCg, alpha range, the nearest neighbour's velocity (reverse-Z: largest depth).
+  // 1–2: neighbourhood moments in YCoCg, alpha range, the nearest neighbour's velocity (reverse-Z: largest depth), and
+  // the depths of the centre and its four neighbours (a view's depth test).
   vec3 m1 = vec3(0.0);
   vec3 m2 = vec3(0.0);
   float amin = 3.0e38;
@@ -90,6 +91,9 @@ void main() {
   float nearest = -1.0;
   float farthest = 1.0;
   vec2 vel = vec2(0.0);
+  float dc = 0.0;
+  vec2 dx0 = vec2(0.0);
+  vec2 dy0 = vec2(0.0);
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
       ivec2 q = texel(clamp(p + ivec2(dx, dy), ivec2(0), hi));
@@ -101,6 +105,11 @@ void main() {
       amax = max(amax, s.a);
       float d = texelFetch(sceneDepth, q, 0).r;
       farthest = min(farthest, d);
+      if (dy == 0) {
+        if (dx == 0) dc = d; else if (dx < 0) dx0.x = d; else dx0.y = d;
+      } else if (dx == 0) {
+        if (dy < 0) dy0.x = d; else dy0.y = d;
+      }
       if (d > nearest) {
         nearest = d;
         vel = texelFetch(velocityTex, q, 0).xy;
@@ -127,15 +136,21 @@ void main() {
   }
   float alpha = taa.prev.z;
   if (view) {
-    float z = texelFetch(sceneDepth, texel(p), 0).r;
     vec2 ndc = pos / taa.rect.xy * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
-    vec4 clip = taa.reproject * vec4(ndc, z, 1.0);
+    vec4 clip = taa.reproject * vec4(ndc, dc, 1.0);
     float old = texelFetch(previousDepth, texel(clamp(ivec2(prev * scale), ivec2(0), hi)), 0).r;
-    if (clip.w <= 0.0 || abs(old - clip.z / clip.w) > max(1.0e-6, 0.01 * max(z, old))) {
+    // Last frame sampled the surface under another jitter, up to a raster pixel away on each axis, so its depth may
+    // differ by the surface's own step to a neighbour on each axis: the smaller step where depth runs through the
+    // centre (a slope), none at a ridge or a silhouette, whose far side is another surface.
+    vec2 sx = dx0 - dc;
+    vec2 sy = dy0 - dc;
+    float slope = (sx.x * sx.y < 0.0 ? min(abs(sx.x), abs(sx.y)) : 0.0) + (sy.x * sy.y < 0.0 ? min(abs(sy.x), abs(sy.y)) : 0.0);
+    if (clip.w <= 0.0 || abs(old - clip.z / clip.w) > max(1.0e-6, 0.01 * max(dc, old)) + slope) {
       fragColor = c;
       return;
     }
-    if (nearest - farthest > max(1.0e-6, 0.01 * nearest)) alpha = max(alpha, 0.35);
+    // The neighbourhood's depth range beyond what that slope spans across it.
+    if (nearest - farthest - 2.0 * slope > max(1.0e-6, 0.01 * nearest)) alpha = max(alpha, 0.35);
   }
   vec2 at = clamp(prev, vec2(0.5), taa.prev.xy - 0.5);
   vec4 h = textureLod(historyTex, vec2(at.x, taa.prev.y - at.y) / taa.rect.zw, 0.0);

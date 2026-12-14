@@ -2,7 +2,7 @@
 
 ## Native temporal views in 0.7.2
 
-Run with `?native=1&backend=webgpu&width=1920` or `?native=1&backend=webgl2&width=3840`. Both backends accept either width. The [native comparison](history.ts) tests one renderer, two camera histories, a scene-linear portal and 100%, 75% and 50% source raster scales. The [perspective probe](isolation.ts) compares RGBA pixels with a camera alone and after a moving second view. See [measurement details and limits](../../docs/development/temporal-0.7.2.md). Peak target accounting at 3840 × 1608 can exceed 1 GB.
+Run with `?native=1&backend=webgpu&width=1920` or `?native=1&backend=webgl2&width=3840`. Both backends accept either width. The [native comparison](history.ts) tests one renderer, two camera histories, a scene-linear portal and 100%, 75% and 50% source raster scales. The [perspective probe](isolation.ts) compares RGBA pixels with a camera alone and after a moving second view. The [horizon probe](horizon.ts) checks that a still temporal view keeps its history on a ground running to the horizon. See [measurement details and limits](../../docs/development/temporal-0.7.2.md). Peak target accounting at 3840 × 1608 can exceed 1 GB.
 
 ## Original 0.7.1 comparisons
 

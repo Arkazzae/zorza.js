@@ -177,7 +177,10 @@ export async function history(width: number, native = false): Promise<void> {
   canvas.width = width; canvas.height = height(width);
   document.body.append(canvas);
   const output = canvas.getContext('2d', { willReadFrequently: true, alpha: false })!;
-  if (native) await (await import('./isolation.ts')).isolation();
+  if (native) {
+    await (await import('./isolation.ts')).isolation();
+    await (await import('./horizon.ts')).horizon();
+  }
   const modes: Mode[] = native ? ['portal', 'native', 'upscale75', 'upscale50'] : ['portal', 'split', 'temporal'];
   for (const mode of modes) await compare(width, mode, output);
 }
