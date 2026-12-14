@@ -93,7 +93,7 @@ WebGPU keeps the scene colour in rg11b10ufloat, with 6 mantissa bits for red and
 
 The rg11b10ufloat resolve now handles this rounding before the box test. Rounding blue alone moves chroma along Co = 2 · Cg. The resolve takes back up to 2⁻⁷ of the history's luma along that line (`TAA_RG11B10_CHROMA`). That is the most one store gives, whether the GPU rounds to nearest or toward zero; `taa-math.ts` derives it. A tint along the same line past it, blue against yellow, is clipped, as is a tint off the line, red against green. WebGL 2 and an rgba16float scene colour run the unchanged resolve.
 
-Some texels go past the bound and are clipped like any colour. These are an MSAA pixel whose samples differ (stored once per sample and again by the resolve: about 2⁻⁶ rounding to nearest, under 3 · 2⁻⁷ toward zero), Catmull-Rom's negative lobes, and the history's own rgba16float steps. The probe runs with 4× MSAA, and its edge row holds still within 7 levels on WebGPU and 6 on WebGL 2. With the take-back off, the check fails at 115 on WebGPU.
+Some texels go past the bound and are clipped like any colour. These are an MSAA pixel whose samples differ (stored once per sample and again by the resolve: about 2⁻⁶ rounding to nearest, more toward zero), Catmull-Rom's negative lobes, and the history's own rgba16float steps. The probe runs with 4× MSAA, and its edge row holds still within 7 levels on WebGPU and 6 on WebGL 2. With the take-back off, the check fails at 115 on WebGPU.
 
 Against integration's head (1417913b), the WebGPU rail figures with the Catmull-Rom upsample and this take-back are:
 

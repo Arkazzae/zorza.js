@@ -129,15 +129,15 @@ export const TAA_GAMMA = 1.0;
  * Rounded the same way, red and blue end less than one blue step apart, so R - B is 0 or 2^(e-6), and chroma moves
  * only along Co = 2 · Cg (Co = (R - B) / 2, Cg = Co / 2 when R = G). With every channel at least 2^e the luma is too,
  * so Co ≤ 2^(e-7) ≤ 2⁻⁷ · luma. The worst grey, B = 2^e and R = G = 2^e + 2^(e-6), reaches 2⁻⁷ · 256 / 259. History
- * holds blends of such texels (the blend over frames, the bilinear and Catmull-Rom taps), and a blend with positive
+ * holds blends of such texels (the blend over frames, a bilinear tap), and a blend with positive
  * weights keeps Co within 2⁻⁷ of its luma, both being linear. The copy back into the scene colour (fs_copy_rg11b10)
  * rounds again, but nothing reads it into history: the next frame draws its scene colour afresh, and the resolve
  * reads its own rgba16float history.
  *
  * Past the bound, and not taken back (the clip handles the excess as for any colour): an MSAA pixel whose samples
- * differ, stored once per sample and again by the multisample resolve (up to about 2⁻⁶ rounding to nearest, under
- * 3 · 2⁻⁷ toward zero); Catmull-Rom's negative lobes; the rgba16float history's own steps. examples/flight-check's
- * still edge (4× MSAA, Catmull-Rom at 50%) holds with 2⁻⁷.
+ * differ, stored once per sample and again by the multisample resolve (about 2⁻⁶ rounding to nearest, more toward
+ * zero); Catmull-Rom's negative lobes; the rgba16float history's own steps. examples/flight-check's still edge (4×
+ * MSAA, Catmull-Rom at 50%) holds with 2⁻⁷.
  */
 export const TAA_RG11B10_CHROMA = 2 ** -7;
 /** A velocity x at or above this marks a pixel without a valid previous position. */
