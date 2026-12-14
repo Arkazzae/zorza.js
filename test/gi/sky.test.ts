@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { box } from '../../src/asset/primitives.ts';
-import { createDiffuseGi, createDynamicDiffuseGi, type DiffuseGiMesh, type DiffuseGiOptions } from '../../src/gi/index.ts';
+import { GridLookup } from '../../src/gi/lookup.ts';
+import { createDiffuseGi, createDynamicDiffuseGi, type DiffuseGiGrid, type DiffuseGiMesh, type DiffuseGiOptions } from '../../src/gi/index.ts';
 
 const BLACK = [0, 0, 0];
 const sky = [0.6, 0.75, 1.2];
@@ -56,19 +57,22 @@ test('the +Y lobe in an open black box is the sky times the view factor of the o
   }
 });
 
+// The solved field alone: whether a grid replaces the ambient is fixed when its producer is made.
+const field = (grid: DiffuseGiGrid) => ({ irradiance: grid.irradiance, visibility: grid.visibility });
+
 test('a closed box keeps every bit under any sky, and the default sky is black', () => {
   const lit: DiffuseGiOptions = {
     ...open, raysPerProbe: 64, meshes: room(0, true, [0.6, 0.5, 0.4]),
     lights: [{ kind: 'point', position: [0.2, 0.6, -0.1], intensity: 2 }],
   };
-  const reference = createDiffuseGi({ ...lit, sky: undefined }).bake();
+  const reference = field(createDiffuseGi({ ...lit, sky: undefined }).bake());
   assert.ok(reference.irradiance.some(v => v > 0));
-  assert.deepEqual(createDiffuseGi(lit).bake(), reference);
+  assert.deepEqual(field(createDiffuseGi(lit).bake()), reference);
   const gi = createDiffuseGi({ ...lit, sky: BLACK });
-  assert.deepEqual(gi.bake(), reference);
+  assert.deepEqual(field(gi.bake()), reference);
   gi.setSky([5, 5, 5]);
-  assert.deepEqual(gi.bake(), reference);
-  assert.notDeepEqual(createDiffuseGi(open).bake(), createDiffuseGi({ ...open, sky: undefined }).bake());
+  assert.deepEqual(field(gi.bake()), reference);
+  assert.notDeepEqual(field(createDiffuseGi(open).bake()), field(createDiffuseGi({ ...open, sky: undefined }).bake()));
 });
 
 test('a changed sky re-queues only the probes that saw it, and both producers converge to a fresh bake', () => {
@@ -94,7 +98,7 @@ test('a changed sky re-queues only the probes that saw it, and both producers co
     assert.equal(step.changed, stale === 'dark' ? 4 : 0);
     assert.deepEqual(gi.grid.irradiance.subarray(0, 18), before.subarray(0, 18));
     while (gi.pendingProbes) gi.update(1);
-    assert.deepEqual(gi.grid, createDiffuseGi({ ...scene, sky: dusk }).bake());
+    assert.deepEqual(field(gi.grid), field(createDiffuseGi({ ...scene, sky: dusk }).bake()));
     assert.ok(gi.grid.irradiance[1 * 18 + 6] > before[1 * 18 + 6]);
   }
 
@@ -103,6 +107,27 @@ test('a changed sky re-queues only the probes that saw it, and both producers co
   plain.setSky(dusk);
   assert.equal(plain.pendingProbes, 8);
   while (plain.pendingProbes) plain.update(3);
-  assert.deepEqual(plain.grid, createDiffuseGi({ ...scene, sky: dusk }).bake());
+  assert.deepEqual(field(plain.grid), field(createDiffuseGi({ ...scene, sky: dusk }).bake()));
   assert.throws(() => createDiffuseGi({ ...scene, sky: [0, Infinity, 0] }), /GI sky radiance contains an invalid component/);
+});
+
+test('a grid given a sky replaces an ambient equal to that sky, so an unoccluded receiver reads the sky once', () => {
+  // A white plate facing +z under a uniform sky. Above it every probe's +z lobe sees only sky, and the plate turns the
+  // probes below it away. The scene's ambient stands for the same sky: E/π = L on every side.
+  const sky = [0.25, 0.5, 0.125];
+  const plate: DiffuseGiMesh = { positions: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], indices: [0, 1, 2, 0, 2, 3],
+    albedo: [1, 1, 1] };
+  const scene: DiffuseGiOptions = { bounds: { min: [-1, -1, -1], max: [1, 1, 1] }, size: [2, 2, 2], maxRayDistance: 4,
+    raysPerProbe: 64, meshes: [plate], lights: [] };
+  const solved = createDiffuseGi({ ...scene, sky }).bake();
+  assert.equal(solved.includesSky, true);
+  assert.equal('includesSky' in createDiffuseGi(scene).bake(), false);
+  const read = (grid: DiffuseGiGrid) => {
+    const out = new Float64Array(4);
+    new GridLookup(grid).sample(grid.irradiance, Float64Array.from([0.1, -0.2, 0, 0, 0, 1, 0, 0, 1]), out);
+    return sky.map((ambient, c) => ambient * (1 - out[3]) + out[c]);
+  };
+  assert.deepEqual(read(solved), sky);
+  // The same field without the flag adds the sky to the ambient: twice the unoccluded value.
+  assert.deepEqual(read({ ...solved, includesSky: false }), sky.map(v => 2 * v));
 });

@@ -16,6 +16,13 @@ export interface IrradianceGridDesc {
   /** Optional mean and second moment of first-hit distance, normalized by maxRayDistance, in the same lobe order. */
   readonly visibility?: Float32Array;
   readonly maxRayDistance?: number;
+  /**
+   * The field already holds the light of the sky, as a producer given a sky radiance does. Inside the grid it then
+   * replaces the scene's ambient diffuse (hemisphere and environment) instead of adding to it, so the sky counts once.
+   * It replaces less where its probes are hidden, and past the bounds it fades out to the ambient over one probe
+   * spacing. Default false: the grid adds to the ambient.
+   */
+  readonly includesSky?: boolean;
 }
 
 /** Multiple local grids share one GPU allocation. IDs remain stable across probe and weight updates.
@@ -125,11 +132,17 @@ export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Ar
     fail(`irradianceGrid.irradiance: expected ${probes * RGB_PER_PROBE} floats`);
   }
   const data = storage ?? new Float32Array(HEADER_FLOATS + probes * PROBE_FLOATS);
+  if (desc.includesSky !== undefined && typeof desc.includesSky !== 'boolean') fail('irradianceGrid.includesSky: expected a boolean');
   data.set(min, 0);
   data.set(inverseSpan, 4);
   data.set(size, 8);
   data[11] = visibility ? inverseDistance : 0;
   data.set(max, 12);
+  if (desc.includesSky) {
+    // The fade's reach past the bounds, the smallest probe spacing, and the flag the receiver blends by.
+    data[7] = Math.fround(1 / Math.max(...inverseSpan));
+    data[15] = 1;
+  }
   function write(update: IrradianceGridChange): void {
     if ('weight' in update) fail('irradianceGrid.update: a weight requires a grid set');
     if (storage === undefined && update.gridId !== undefined) fail('irradianceGrid.update: gridId requires a grid set');

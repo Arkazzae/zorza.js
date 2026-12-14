@@ -1,6 +1,6 @@
 // The CPU twin of the irradiance-grid receiver against values worked out by hand from the shader's formulas
 // (shaders/irradiance-grid.wgsl.ts): lobe selection, trilinear weights, the front-side fade, the 1/8 weight floor,
-// Chebyshev visibility and the bounds test.
+// Chebyshev visibility, the bounds test, and for a grid that holds the sky the share of the ambient it replaces.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GridLookup } from '../../src/gi/lookup.ts';
@@ -14,14 +14,15 @@ function grid(lobes: (probe: number, lobe: number) => readonly number[]): Diffus
     visibility: new Float32Array(8 * 12).fill(1), maxRayDistance: 4 };
 }
 
+/** E/π and, fourth, the share of the ambient the grid replaces. */
 function sample(field: DiffuseGiGrid, point: readonly number[], normal: readonly number[], geometric = normal): number[] {
-  const out = new Float64Array(3);
+  const out = new Float64Array(4);
   new GridLookup(field).sample(field.irradiance, Float64Array.from([...point, ...normal, ...geometric]), out);
   return [...out];
 }
 
 function close(actual: readonly number[], expected: readonly number[], tolerance = 1e-12): void {
-  assert.ok(actual.every((v, i) => Math.abs(v - expected[i]) <= tolerance), `${actual} against ${expected}`);
+  assert.ok(expected.every((v, i) => Math.abs(actual[i] - v) <= tolerance), `${actual} against ${expected}`);
 }
 
 test('a uniform field returns its value, and the normal blends lobes by its squared components', () => {
@@ -67,4 +68,40 @@ test('points outside the bounds read zero, and the bounds themselves are inside'
   close(sample(field, [2.0000001, 1, 1], [-1, 0, 0]), [0, 0, 0]);
   close(sample(field, [1, -1e-9, 1], [0, 1, 0]), [0, 0, 0]);
   close(sample(field, [2, 1, 1], [-1, 0, 0]), [1, 1, 1]);
+});
+
+/** What the forward pass makes of the ambient's E/π and a sample: ambient × (1 − alpha) + E/π. */
+const blend = (ambient: number, [red, , , alpha]: readonly number[]) => ambient * (1 - alpha) + red;
+
+test('a grid that holds the sky replaces the ambient by the weight its probes keep, and others replace none', () => {
+  const split = grid(p => (p & 1 ? [1, 1, 1] : [5, 5, 5])), sky = { ...split, includesSky: true };
+  // Facing +x at x = 0.5 the x = 2 probes keep 4 × 0.25 × 0.25 = 0.25, twice the floor: the grid replaces all of it.
+  close(sample(sky, [0.5, 1, 1], [1, 0, 0]), [1, 1, 1, 1]);
+  // At x = 0.2 only 0.1 remains. The floor dims the light to 0.8 and the ambient fills the other 0.2: with an ambient
+  // of 1, the light of these probes, the dimming disappears.
+  close(sample(sky, [0.2, 1, 1], [1, 0, 0]), [0.8, 0.8, 0.8, 0.8]);
+  assert.equal(blend(1, sample(sky, [0.2, 1, 1], [1, 0, 0])), 1);
+  // Without the flag the alpha is 0, and the ambient is added to the light in full, as before.
+  close(sample(split, [0.2, 1, 1], [1, 0, 0]), [0.8, 0.8, 0.8, 0]);
+  close(sample(split, [0.5, 1, 1], [1, 0, 0]), [1, 1, 1, 0]);
+});
+
+test('past its bounds a grid that holds the sky fades out over one probe spacing and meets the ambient', () => {
+  // Spacing 2: the field reaches x = 4. Facing −x, beyond x = 2 the receiver reads the x = 2 probes, faded.
+  const sky = { ...grid(() => [1, 1, 1]), includesSky: true }, ambient = 0.25;
+  close(sample(sky, [2, 1, 1], [-1, 0, 0]), [1, 1, 1, 1]);
+  close(sample(sky, [3, 1, 1], [-1, 0, 0]), [0.5, 0.5, 0.5, 0.5]);
+  close(sample(sky, [4, 1, 1], [-1, 0, 0]), [0, 0, 0, 0]);
+  close(sample(sky, [4.0000001, 1, 1], [-1, 0, 0]), [0, 0, 0, 0]);
+  // The blend runs from the field's 1 to the ambient without a step: smoothstep's steepest slope is 1.5 / 2 a unit.
+  let previous = blend(ambient, sample(sky, [1.9, 1, 1], [-1, 0, 0])), steepest = 0;
+  for (let x = 1.9; x <= 4.2; x += 1e-3) {
+    const value = blend(ambient, sample(sky, [x, 1, 1], [-1, 0, 0]));
+    steepest = Math.max(steepest, Math.abs(value - previous));
+    previous = value;
+  }
+  assert.ok(steepest <= 0.75 * 0.75 * 1e-3 * 1.01, `${steepest}`);
+  assert.equal(previous, ambient);
+  // The same point on a grid without the flag ends at its bounds.
+  close(sample(grid(() => [1, 1, 1]), [3, 1, 1], [-1, 0, 0]), [0, 0, 0, 0]);
 });

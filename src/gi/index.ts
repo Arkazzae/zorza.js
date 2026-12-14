@@ -153,6 +153,8 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
   });
   const grid: DiffuseGiGrid = {
     bounds: { min, max }, size, irradiance: new Float32Array(probes * 18), visibility: new Float32Array(probes * 12).fill(1), maxRayDistance,
+    // Only a producer given a sky marks its grid, so a grid without one keeps the shape of a loaded bake.
+    ...(options.sky === undefined ? {} : { includesSky: true }),
   };
   // Rounding a probe before tracing can move it across an opaque face. Keep the CPU trace at its authored
   // position, while the published bounds describe the float32 grid used by the receiver.
@@ -182,7 +184,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
   const lookup = bounces ? new GridLookup(grid) : null;
   // The hit point, shading and geometric normal of a gather, and its result. A gather reads the field a hair off the
   // surface, so a wall lying on the grid's bounds stays inside them whichever way its hit point rounds.
-  const query = new Float64Array(9), gathered = new Float64Array(3);
+  const query = new Float64Array(9), gathered = new Float64Array(4);
   const lift = 1e-3 * Math.min((max[0] - min[0]) / (nx - 1), (max[1] - min[1]) / (ny - 1), (max[2] - min[2]) / (nz - 1));
   const rounding = new Float32Array(1), roundingBits = new Uint32Array(rounding.buffer);
 

@@ -13,6 +13,11 @@ export interface DiffuseGiGrid {
   /** x-fast, six (mean distance, second moment) pairs, normalized to maxRayDistance. */
   readonly visibility: Float32Array;
   readonly maxRayDistance: number;
+  /**
+   * True when the producer was given a sky: the field holds the sky's light, so the receiver replaces the scene's
+   * ambient diffuse with it instead of adding the sky a second time.
+   */
+  readonly includesSky?: boolean;
 }
 
 /** @experimental */

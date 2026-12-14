@@ -1,6 +1,7 @@
 import { createEngine, type IrradianceGridDesc, type SceneContent } from '../../../src/index.ts';
 import { box, buildMesh } from '../../../src/asset/geometry.ts';
 import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../../../examples/lifecycle/harness.ts';
+import { createDiffuseGi } from '../../../src/gi/index.ts';
 
 const args = new URLSearchParams(location.search);
 const backend = args.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -173,10 +174,40 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }`,
   check('baked diffuse takes precedence over the grid on a hook', bakedRgb.every((v, i) => v === clear[i]), { rgb: bakedRgb.join(',') });
   baked.destroy();
 
+  // A grid solved under a uniform sky L, with an ambient hemisphere that stands for the same sky (E/π = L on every
+  // side). The plate faces only sky, so it reads L once; the same field without the flag adds L to the ambient's L.
+  const skyRadiance = [0.25, 0.5, 0.125];
+  const hemisphere = { sky: skyRadiance, ground: skyRadiance, intensity: Math.PI };
+  const solved = createDiffuseGi({ bounds: grid.bounds, size: [2, 2, 2], maxRayDistance: 4, raysPerProbe: 64, lights: [],
+    meshes: [{ positions: receiver.positions, indices: receiver.indices, albedo: [1, 1, 1], position: [0, 0, -0.125] }],
+    sky: skyRadiance }).bake();
+  // FNV-1a of whole images: a grid without the flag must keep the bits it had before the flag existed.
+  const fnv = (bytes: Uint8ClampedArray) => {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 0x01000193) >>> 0;
+    return h.toString(16);
+  };
+  const hashes: Record<string, string> = {}, skyRgb = [];
+  for (const includesSky of [true, false]) {
+    const lit = await engine.createScene(content, { ambient: hemisphere, irradianceGrid: { ...solved, includesSky } });
+    lit.envIntensity = 0;
+    const image = await frame(lit), center = 4 * (32 + 65 * 32);
+    skyRgb.push([...image.slice(center, center + 3)]);
+    if (!includesSky) hashes.sky = fnv(image);
+    lit.destroy();
+  }
+  check('a grid solved with the sky replaces an ambient that stands for it, so the sky counts once',
+    skyRgb[0].every((code, i) => Math.abs(code - [137, 188, 99][i]) <= 2) && skyRgb[1].every((code, i) => Math.abs(code - [188, 255, 137][i]) <= 2),
+    { once: skyRgb[0].join(','), twice: skyRgb[1].join(',') });
+
+  // Errors are counted after the device has had two more frames to report them.
+  await frame(off);
+  await frame(off);
+
   check('grid frame has no GPU errors or late compiles', engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0,
     { errors: engine.stats.gpuErrors, late: engine.stats.lateCompiles });
   harness.stats.backend = engine.backend;
-  harness.stats.irradiance = { black, clear, frontOnly, reverse, partial, blocked, tangentRgb, caps: { ...caps } };
+  harness.stats.irradiance = { black, clear, frontOnly, reverse, partial, blocked, tangentRgb, skyRgb, hashes, caps: { ...caps } };
   harness.stats.checks = checks;
   finishChecks();
   const animate = (now: number): void => {

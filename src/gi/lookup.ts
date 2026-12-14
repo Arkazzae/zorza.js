@@ -16,6 +16,8 @@ export class GridLookup {
   readonly #visibility: Float32Array;
   readonly #inverseDistance: number;
   readonly #maxInverse: number;
+  /** A grid that holds the sky: its reach past the bounds, the smallest float32 probe spacing; otherwise 0. */
+  readonly #reach: number;
 
   constructor(grid: DiffuseGiGrid) {
     for (let a = 0; a < 3; a++) {
@@ -26,17 +28,20 @@ export class GridLookup {
     this.#visibility = grid.visibility;
     this.#inverseDistance = Math.fround(1 / grid.maxRayDistance);
     this.#maxInverse = Math.max(this.#inverse[0], this.#inverse[1], this.#inverse[2]);
+    this.#reach = grid.includesSky ? Math.fround(1 / this.#maxInverse) : 0;
   }
 
   /**
-   * Writes the receiver's E/π at a point to `out[0..2]`. `query` holds the point, the shading normal and the
-   * geometric normal (nine numbers); `irradiance` holds 18 values per probe in the grid's layout.
+   * Writes the receiver's E/π at a point to `out[0..2]` and the share of the ambient it replaces to `out[3]`, 0 unless
+   * the grid holds the sky. `query` holds the point, the shading normal and the geometric normal (nine numbers);
+   * `irradiance` holds 18 values per probe in the grid's layout.
    */
   sample(irradiance: Float32Array | Float64Array, query: Float64Array, out: Float64Array): void {
-    out[0] = out[1] = out[2] = 0;
-    const lo = this.#lo, hi = this.#hi, inverse = this.#inverse, dims = this.#dims;
+    out[0] = out[1] = out[2] = out[3] = 0;
+    const lo = this.#lo, hi = this.#hi, inverse = this.#inverse, dims = this.#dims, reach = this.#reach;
     const px = query[0], py = query[1], pz = query[2];
-    if (px < lo[0] || py < lo[1] || pz < lo[2] || px > hi[0] || py > hi[1] || pz > hi[2]) return;
+    if (px < lo[0] - reach || py < lo[1] - reach || pz < lo[2] - reach || px > hi[0] + reach || py > hi[1] + reach
+      || pz > hi[2] + reach) return;
     const nx = query[3], ny = query[4], nz = query[5], gx = query[6], gy = query[7], gz = query[8];
     const qx = Math.min(Math.max((px - lo[0]) * inverse[0], 0), dims[0] - 1);
     const qy = Math.min(Math.max((py - lo[1]) * inverse[1], 0), dims[1] - 1);
@@ -80,5 +85,11 @@ export class GridLookup {
     }
     const norm = 1 / Math.max(valid, 0.125);
     out[0] = red * norm; out[1] = green * norm; out[2] = blue * norm;
+    if (reach === 0) return;
+    // Past the bounds a grid that holds the sky fades out over its reach, and alpha falls with the weight floor.
+    const outside = Math.max(lo[0] - px, px - hi[0], lo[1] - py, py - hi[1], lo[2] - pz, pz - hi[2], 0);
+    const t = Math.min(outside / reach, 1), fade = 1 - t * t * (3 - 2 * t);
+    out[0] *= fade; out[1] *= fade; out[2] *= fade;
+    out[3] = Math.min(1, valid * 8) * fade;
   }
 }
