@@ -79,6 +79,15 @@ async function open(width: number, mode: Mode, part: 'both' | 'source' | 'front'
 
 const cameraHistory = (e: Engine) => e.stats.taa.historyFrames;
 
+// The 0.7.2 rail gate (docs/development/temporal-0.7.2.md): per temporal mode, a rail contrast the frames 5–9 average must
+// exceed and a variance it must not, so a resolve that sharpens by aliasing fails. The floors are the figures before
+// the Catmull-Rom upsample plus 1; the ceilings those figures, plus 2 at 50% (Apple Metal 3, Chrome 158, width 1920).
+// At 75% the variance half waits for the unjittered portal lookup: the sharper upsample alone raises it on WebGL 2.
+const GATE: Record<'webgpu' | 'webgl2', Partial<Record<Mode, readonly [contrast: number, variance: number]>>> = {
+  webgpu: { upscale75: [56.81, Infinity], upscale50: [37.67, 15.76] },
+  webgl2: { upscale75: [57.21, Infinity], upscale50: [28.94, 4.08] },
+};
+
 async function compare(width: number, mode: Mode, output: CanvasRenderingContext2D) {
   const native = rasterScale(mode) !== undefined;
   const both = native || mode === 'portal', temporal = native || mode === 'temporal';
@@ -162,6 +171,10 @@ async function compare(width: number, mode: Mode, output: CanvasRenderingContext
     harness.stats[mode] = { width, height: h, targets, resident, wallWithProbesMs: times,
       timestamps: layers.map(l => l.gpu.result) };
     check(mode + ' moving foreground', Math.min(red, green) > width / 2 && ghost === 0, { red, green, ghost, ghostAt, variance, contrast, stationaryDelta: drift / samples });
+    const gate = width === 1920 ? GATE[backend][mode] : undefined;
+    if (gate !== undefined) {
+      check(mode + ' rail gate', contrast > gate[0] && variance <= gate[1], { contrast, variance, contrastFloor: gate[0], varianceCeiling: gate[1] });
+    }
     // A native portal has two successive half-float histories. Allow one 8-bit display step
     // on flat areas after the foreground's second resolve. Keep the split baseline byte-exact.
     check(mode + ' destination cut', cutError <= (native ? 1 : 0) && (!temporal || before === cut - 2 && after === 0 && other === cut),
@@ -180,6 +193,7 @@ export async function history(width: number, native = false): Promise<void> {
   if (native) {
     await (await import('./isolation.ts')).isolation();
     await (await import('./horizon.ts')).horizon();
+    await (await import('./ringing.ts')).ringing();
   }
   const modes: Mode[] = native ? ['portal', 'native', 'upscale75', 'upscale50'] : ['portal', 'split', 'temporal'];
   for (const mode of modes) await compare(width, mode, output);

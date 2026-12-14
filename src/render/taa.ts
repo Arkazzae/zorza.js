@@ -84,7 +84,9 @@ export async function initTaaPass(cache: PipelineCache, mem: GpuMemory, options:
     ({ binding, visibility: FRAGMENT, texture: { sampleType, viewDimension: '2d' } });
   const layout = bindGroupLayout(cache, 'post.taa', [
     { binding: 0, visibility: FRAGMENT, buffer: { type: 'uniform' } },
-    texture(1, 'unfilterable-float'), texture(2, 'depth'), texture(3, 'unfilterable-float'), texture(4),
+    // The current colour is filtered by the upscaling resolve of a view below full scale (taa.wgsl.ts): rgba16float or
+    // rg11b10ufloat, both filterable.
+    texture(1), texture(2, 'depth'), texture(3, 'unfilterable-float'), texture(4),
     { binding: 5, visibility: FRAGMENT, sampler: { type: 'filtering' } }, texture(6, 'depth'),
   ]);
   const pipeline = await renderPipeline(cache, 'post.taa', {

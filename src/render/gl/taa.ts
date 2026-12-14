@@ -652,7 +652,9 @@ function buildGlTaa(
       gl.bindBuffer(gl.UNIFORM_BUFFER, resolveParams.handle);
       gl.bufferSubData(gl.UNIFORM_BUFFER, 0, resolveData);
       gl.bindBufferBase(gl.UNIFORM_BUFFER, GL_TAA_BINDING, resolveParams.handle);
-      bindUnit(0, scene.color!.handle, null);
+      // LINEAR for the upscaling resolve's filtered taps (taa.glsl.ts); texelFetch ignores it. RGBA16F and SRGB8_ALPHA8
+      // filter in WebGL 2 without an extension.
+      bindUnit(0, scene.color!.handle, sampler);
       bindUnit(1, t.depth!.handle, null);
       bindUnit(2, t.velocity!.handle, null);
       bindUnit(3, t.history[w === 0 ? 1 : 0]!.handle, sampler);

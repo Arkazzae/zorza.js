@@ -8,7 +8,7 @@
 // Every value is WebGPU's: velocities are pixels counted from the top (current minus previous, y down), depth is
 // reverse-Z z / w, and `reproject` maps NDC with y up, so the twin and the WebGPU fixtures serve both backends.
 //
-// Inputs: the TaaParams block (TAA_PARAMS, the bytes WebGPU's uniform holds), currentTex (scene colour, RGBA16F),
+// Inputs: the TaaParams block (TAA_PARAMS, the bytes WebGPU's uniform holds), currentTex (scene colour, RGBA16F, LINEAR),
 // sceneDepth (texelFetch .r), velocityTex (rg), historyTex (RGBA16F, LINEAR filtering, clamped to the edge). Output:
 // the resolved colour, which is next frame's history.
 
@@ -71,12 +71,36 @@ void main() {
   ivec2 p = clamp(ivec2(sourcePos), ivec2(0), hi);
   vec4 c = texelFetch(currentTex, texel(p), 0);
   if (any(notEqual(size, taa.rect.xy))) {
+    // taa.wgsl.ts: Catmull-Rom in nine bilinear taps held to the raster's texel centres, kept to the range of the four
+    // texels around the point. currentTex is filtered through the LINEAR sampler bound with it; a tap at top-down
+    // position y reads GL row position size.y − y.
     ivec2 a = ivec2(floor(sourcePos - 0.5));
     ivec2 b = clamp(a + 1, ivec2(0), hi);
     ivec2 l = clamp(a, ivec2(0), hi);
     vec2 f = fract(sourcePos - 0.5);
-    c = mix(mix(texelFetch(currentTex, texel(l), 0), texelFetch(currentTex, texel(ivec2(b.x, l.y)), 0), f.x),
-            mix(texelFetch(currentTex, texel(ivec2(l.x, b.y)), 0), texelFetch(currentTex, texel(b), 0), f.x), f.y);
+    vec4 q0 = texelFetch(currentTex, texel(l), 0);
+    vec4 q1 = texelFetch(currentTex, texel(ivec2(b.x, l.y)), 0);
+    vec4 q2 = texelFetch(currentTex, texel(ivec2(l.x, b.y)), 0);
+    vec4 q3 = texelFetch(currentTex, texel(b), 0);
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w12 = w1 + w2;
+    vec2 ta = vec2(a) + 0.5;
+    vec2 edge = size - 0.5;
+    vec2 inv = 1.0 / vec2(textureSize(currentTex, 0));
+    vec3 tx = vec3(clamp(ta.x - 1.0, 0.5, edge.x), clamp(ta.x + w2.x / w12.x, 0.5, edge.x), clamp(ta.x + 2.0, 0.5, edge.x)) * inv.x;
+    vec3 ty = (size.y - vec3(clamp(ta.y - 1.0, 0.5, edge.y), clamp(ta.y + w2.y / w12.y, 0.5, edge.y), clamp(ta.y + 2.0, 0.5, edge.y))) * inv.y;
+    vec3 wx = vec3(w0.x, w12.x, w3.x);
+    vec3 wy = vec3(w0.y, w12.y, w3.y);
+    vec4 cr = vec4(0.0);
+    for (int j = 0; j < 3; j++) {
+      for (int i = 0; i < 3; i++) {
+        cr += textureLod(currentTex, vec2(tx[i], ty[j]), 0.0) * (wx[i] * wy[j]);
+      }
+    }
+    c = clamp(cr, min(min(q0, q1), min(q2, q3)), max(max(q0, q1), max(q2, q3)));
   }
   if (taa.prev.w > 0.5) {
     fragColor = c;

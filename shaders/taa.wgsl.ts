@@ -47,12 +47,37 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   let p = clamp(vec2i(pos), vec2i(0), hi);
   var c = textureLoad(currentTex, p, 0);
   if (any(size != taa.rect.xy)) {
+    // A view below full scale: Catmull-Rom at the projected centre, in nine bilinear taps (the two inner texels of each
+    // axis share one tap at w2 / (w1 + w2), as their weights have one sign), each tap held to the raster's texel centres
+    // (clamp to edge). Its negative lobes would ring around a highlight and take scene-linear colour below zero, so the
+    // result keeps to the range of the four texels around the point.
     let a = vec2i(floor(pos - 0.5));
     let b = clamp(a + 1, vec2i(0), hi);
     let l = clamp(a, vec2i(0), hi);
     let f = fract(pos - 0.5);
-    c = mix(mix(textureLoad(currentTex, l, 0), textureLoad(currentTex, vec2i(b.x, l.y), 0), f.x),
-            mix(textureLoad(currentTex, vec2i(l.x, b.y), 0), textureLoad(currentTex, b, 0), f.x), f.y);
+    let q0 = textureLoad(currentTex, l, 0);
+    let q1 = textureLoad(currentTex, vec2i(b.x, l.y), 0);
+    let q2 = textureLoad(currentTex, vec2i(l.x, b.y), 0);
+    let q3 = textureLoad(currentTex, b, 0);
+    let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    let w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    let w3 = f * f * (-0.5 + 0.5 * f);
+    let w12 = w1 + w2;
+    let ta = vec2f(a) + 0.5;
+    let edge = size - 0.5;
+    let inv = 1.0 / vec2f(textureDimensions(currentTex));
+    let tx = vec3f(clamp(ta.x - 1.0, 0.5, edge.x), clamp(ta.x + w2.x / w12.x, 0.5, edge.x), clamp(ta.x + 2.0, 0.5, edge.x)) * inv.x;
+    let ty = vec3f(clamp(ta.y - 1.0, 0.5, edge.y), clamp(ta.y + w2.y / w12.y, 0.5, edge.y), clamp(ta.y + 2.0, 0.5, edge.y)) * inv.y;
+    let wx = vec3f(w0.x, w12.x, w3.x);
+    let wy = vec3f(w0.y, w12.y, w3.y);
+    var cr = vec4f(0.0);
+    for (var j = 0; j < 3; j++) {
+      for (var i = 0; i < 3; i++) {
+        cr += textureSampleLevel(currentTex, linearSampler, vec2f(tx[i], ty[j]), 0.0) * (wx[i] * wy[j]);
+      }
+    }
+    c = clamp(cr, min(min(q0, q1), min(q2, q3)), max(max(q0, q1), max(q2, q3)));
   }
   if (taa.prev.w > 0.5) {
     return c;
