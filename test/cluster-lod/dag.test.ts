@@ -94,8 +94,12 @@ function sphereMesh(subdivisions: number, seed: number): ClusterLodMesh {
   return shuffledMesh(positions, triangles, random);
 }
 
-/** A closed, index-welded, bumpy torus grid: 2 · around · across triangles. */
-function torusMesh(around: number, across: number, seed: number): ClusterLodMesh {
+/**
+ * A closed, bumpy torus grid: 2 · around · across triangles, index-welded except that the triangles of the first
+ * `band` rings get private vertices. Those are all seam vertices, which the simplifier keeps, so groups inside the
+ * band stop while their neighbours keep reducing.
+ */
+function torusMesh(around: number, across: number, seed: number, band = 0): ClusterLodMesh {
   const random = seeded(seed), height = bumps(random, 8, 5), positions: number[] = [], triangles: number[] = [];
   for (let i = 0; i < around; i++) {
     for (let j = 0; j < across; j++) {
@@ -107,6 +111,11 @@ function torusMesh(around: number, across: number, seed: number): ClusterLodMesh
       const c = ((i + 1) % around) * across + (j + 1) % across, d = i * across + (j + 1) % across;
       triangles.push(a, d, c, a, c, b);
     }
+  }
+  for (let t = 0; t < band * across * 6; t++) {
+    const v = triangles[t];
+    triangles[t] = positions.length / 3;
+    positions.push(positions[3 * v], positions[3 * v + 1], positions[3 * v + 2]);
   }
   return shuffledMesh(positions, triangles, random);
 }
@@ -342,7 +351,7 @@ test('Cluster LOD DAG: each level keeps at most 60% of the triangles of the leve
   }
 });
 
-test('Cluster LOD DAG: a generated mesh of 100,000 triangles builds in near-linear time', () => {
+test('Cluster LOD DAG: a generated mesh of 100,000 triangles builds with the same structure (timing printed)', () => {
   const mesh = torusMesh(250, 200, 0x100c);
   assert.equal(mesh.indices.length / 3, 100000);
   const timing: ClusterLodDagTiming = { simplifyMilliseconds: 0, totalMilliseconds: 0 };
@@ -482,53 +491,66 @@ function randomCase(random: () => number, mesh: ClusterLodMesh): { view: Cluster
   return { view, instance: matrix ? { matrix } : undefined, tau: logBetween(0.05, 64) };
 }
 
-test('Cluster LOD DAG: random cameras and thresholds draw valid cuts', () => {
-  const cases = 300;
-  for (const [index, { name }] of fixtures.entries()) {
-    const mesh = fixture(name), dag = dagOf(name), check = cutChecker(mesh, dag);
-    const selector = createClusterLodDagSelector(dag), random = seeded(0xc07 + index);
-    const drawn = new Uint8Array(dag.clusters.length);
-    let mixed = 0, leaves = 0, roots = 0, smallest = Infinity, largest = 0, tested = 0;
-    const rootCount = dag.clusters.filter(c => c.belongsTo < 0).length;
-    for (let n = 0; n < cases; n++) {
-      const { view, instance, tau: free } = randomCase(random, mesh);
-      let tau = free;
-      if (n % 2) {
-        // Half the cases sit close to the switch of a random group: bisect τ in log space for the flip.
-        const g = Math.floor(random() * dag.groups.length);
-        let low = Math.log(1e-6), high = Math.log(1e9);
-        if (selector.select(view, instance, Math.exp(high)).original || !selector.accepted[g]) continue;
-        for (let step = 0; step < 40; step++) {
-          const mid = (low + high) / 2;
-          selector.select(view, instance, Math.exp(mid));
-          if (selector.accepted[g]) high = mid; else low = mid;
-        }
-        tau = Math.exp(high) * Math.exp((random() - 0.5) * 0.5);
+/** Seeded camera and τ pairs; half of them sit close to the switch of a random group. Returns cut statistics. */
+function checkCuts(name: string, mesh: ClusterLodMesh, dag: ClusterLodDag, seed: number, cases: number) {
+  const check = cutChecker(mesh, dag), selector = createClusterLodDagSelector(dag), random = seeded(seed);
+  const drawn = new Uint8Array(dag.clusters.length), rootCount = dag.clusters.filter(c => c.belongsTo < 0).length;
+  let mixed = 0, leaves = 0, roots = 0, smallest = Infinity, largest = 0, tested = 0;
+  for (let n = 0; n < cases; n++) {
+    const { view, instance, tau: free } = randomCase(random, mesh);
+    let tau = free;
+    if (n % 2) {
+      // Bisect τ in log space for the flip of a random group, then perturb it slightly.
+      const g = Math.floor(random() * dag.groups.length);
+      let low = Math.log(1e-6), high = Math.log(1e9);
+      if (selector.select(view, instance, Math.exp(high)).original || !selector.accepted[g]) continue;
+      for (let step = 0; step < 40; step++) {
+        const mid = (low + high) / 2;
+        selector.select(view, instance, Math.exp(mid));
+        if (selector.accepted[g]) high = mid; else low = mid;
       }
-      tested++;
-      const cut = selector.select(view, instance, tau);
-      assert.equal(cut.original, false, `${name} case ${n}`);
-      drawn.fill(0);
-      for (let i = 0; i < cut.count; i++) drawn[cut.clusters[i]] = 1;
-      // The accepted groups are closed downwards: errors and spheres grow along the DAG.
-      dag.groups.forEach((g, id) => {
-        if (selector.accepted[id]) for (const child of g.children) assert.equal(selector.accepted[child], 1, `${name} case ${n}: group ${id} over ${child}`);
-      });
-      assert.ok(pathsHitOnce(dag, drawn), `${name} case ${n}: every leaf-to-root path has one drawn cluster`);
-      const problem = check(cut.clusters, cut.count);
-      assert.equal(problem, null, `${name} case ${n}: ${problem}`);
-      const levels = new Set(Array.from(cut.clusters.subarray(0, cut.count), c => dag.clusters[c].level));
-      if (levels.size > 1) mixed++;
-      if (cut.triangles === mesh.indices.length / 3) leaves++;
-      if (cut.count === rootCount && Array.from(cut.clusters.subarray(0, cut.count)).every(c => dag.clusters[c].belongsTo < 0)) roots++;
-      smallest = Math.min(smallest, cut.triangles);
-      largest = Math.max(largest, cut.triangles);
+      tau = Math.exp(high) * Math.exp((random() - 0.5) * 0.5);
     }
-    console.log(`${name}: ${tested} cuts, ${mixed} mixing levels, ${leaves} full detail, ${roots} coarsest, ${smallest} to ${largest} triangles`);
+    tested++;
+    const cut = selector.select(view, instance, tau);
+    assert.equal(cut.original, false, `${name} case ${n}`);
+    drawn.fill(0);
+    for (let i = 0; i < cut.count; i++) drawn[cut.clusters[i]] = 1;
+    // The accepted groups are closed downwards: errors and spheres grow along the DAG.
+    dag.groups.forEach((g, id) => {
+      if (selector.accepted[id]) for (const child of g.children) assert.equal(selector.accepted[child], 1, `${name} case ${n}: group ${id} over ${child}`);
+    });
+    assert.ok(pathsHitOnce(dag, drawn), `${name} case ${n}: every leaf-to-root path has one drawn cluster`);
+    const problem = check(cut.clusters, cut.count);
+    assert.equal(problem, null, `${name} case ${n}: ${problem}`);
+    const levels = new Set(Array.from(cut.clusters.subarray(0, cut.count), c => dag.clusters[c].level));
+    if (levels.size > 1) mixed++;
+    if (cut.triangles === mesh.indices.length / 3) leaves++;
+    if (cut.count === rootCount && Array.from(cut.clusters.subarray(0, cut.count)).every(c => dag.clusters[c].belongsTo < 0)) roots++;
+    smallest = Math.min(smallest, cut.triangles);
+    largest = Math.max(largest, cut.triangles);
+  }
+  console.log(`${name}: ${tested} cuts, ${mixed} mixing levels, ${leaves} full detail, ${roots} coarsest, ${smallest} to ${largest} triangles`);
+  return { tested, mixed, leaves, roots };
+}
+
+test('Cluster LOD DAG: random cameras and thresholds draw valid cuts', () => {
+  for (const [index, { name }] of fixtures.entries()) {
+    const { tested, mixed, leaves, roots } = checkCuts(name, fixture(name), dagOf(name), 0xc07 + index, 300);
     assert.ok(tested >= 200, `${name}: only ${tested} cases`);
     assert.ok(mixed >= tested / 4, `${name}: only ${mixed} cuts mix levels`);
     assert.ok(leaves > 0 && roots > 0, `${name}: the cases reach both ends`);
   }
+});
+
+test('Cluster LOD DAG: groups that stop between reducing neighbours stay drawable in every cut', () => {
+  const mesh = torusMesh(100, 50, 0xba4d, 30), dag = buildClusterLodDag(mesh);
+  const mixedLevels = dag.levels.filter(l => l.reducedGroups > 0 && l.rootTriangles > 0);
+  console.log(`banded torus: levels ${dag.levels.map(l => `${l.triangles} (${l.rootTriangles} stopped)`).join(' > ')}`);
+  assert.ok(mixedLevels.length > 0, 'some level has both stopped and reducing groups');
+  checkStructure('banded torus', mesh, dag);
+  const { tested, mixed } = checkCuts('banded torus', mesh, dag, 0xba4e, 300);
+  assert.ok(tested >= 200 && mixed >= tested / 4, `banded torus: ${mixed} of ${tested} cuts mix levels`);
 });
 
 test('Cluster LOD DAG: rule edges, the near plane and rejected input', () => {
