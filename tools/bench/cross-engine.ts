@@ -297,7 +297,7 @@ function judged(batches: readonly BatchRecords[], options: AnalyseOptions): { no
   };
   const build = commonest(all.filter(({ r }) => r.ok).map(({ r }) => String(r.engineHash)));
   const chrome = commonest(all.filter(({ r }) => r.ok).map(({ r }) => String(r.chrome?.version)));
-  const flags = new Map(CROSS_BACKENDS.flatMap(backend => MODES.map(mode => [`${backend}/${mode}`,
+  const flags = new Map<string, string | undefined>(CROSS_BACKENDS.flatMap(backend => MODES.map(mode => [`${backend}/${mode}`,
     commonest(all.filter(({ batch, r }) => batch.backend === backend && r.mode === mode && kept(r))
       .map(({ r }) => JSON.stringify(stripWindow(r.chrome?.flags))))] as const)));
   const notes = all.map(({ batch, r }): { note: LaunchNote; r: LaunchRecord } => {

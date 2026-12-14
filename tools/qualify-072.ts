@@ -282,7 +282,7 @@ export function completeGpuGroup(report: any, group: GpuGroup): boolean {
 
 function completeQuality(report: any, models: readonly string[]): boolean {
   if (!Array.isArray(report?.models)) return false;
-  const actual = report.models.map((m: { name: string }) => m.name).sort();
+  const actual: string[] = report.models.map((m: { name: string } | null) => m?.name ?? '').sort();
   const expected = [...models].sort();
   return actual.length === expected.length && actual.every((name, i) => name === expected[i]);
 }
