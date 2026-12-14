@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildMesh, createTessellationController, tessellate, type MeshInput } from '../../src/asset/geometry.ts';
+import { buildMesh, createTessellationController, plane, tessellate, type MeshInput } from '../../src/asset/geometry.ts';
 import { create, perspectiveReverseZ } from '../../src/core/math/mat4.ts';
 import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 
@@ -112,49 +112,167 @@ test('controller avoids rebuilding on identical views and inside the hysteresis 
   await assert.rejects(controller.update(projection), /destroyed/);
 });
 
-test('controller keeps a published resource through supersession, failure, reversal and teardown', async () => {
-  const jobs: { signal: AbortSignal; resolve: (resource: string) => void; reject: (error: Error) => void }[] = [];
+type Job = { signal: AbortSignal; resolve: (resource: string) => void; reject: (error: Error) => void };
+/** A prepare that resolves only when the test says so. */
+function slow(jobs: Job[]) {
+  return (_: MeshInput, signal: AbortSignal) => new Promise<string>((resolve, reject) => jobs.push({ signal, resolve, reject }));
+}
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+test('controller runs one prepare at a time, publishes it and lets only the newest view wait', { timeout: 5000 }, async () => {
+  const jobs: Job[] = [];
   const released: string[] = [];
-  const controller = createTessellationController(quad, { levels: 4,
-    prepare: (_, signal) => new Promise<string>((resolve, reject) => jobs.push({ signal, resolve, reject })),
-    release: value => released.push(value),
-  });
+  const controller = createTessellationController(quad, { levels: 4, prepare: slow(jobs), release: value => released.push(value) });
   const base = controller.update(view(200));
-  await Promise.resolve();
+  await flush();
   jobs[0].resolve('base');
   assert.equal(await base, true);
-  const pending = controller.update(view(20));
-  await Promise.resolve();
+  // Newer views neither cancel the plan in flight nor start a second preparation.
+  const middle = controller.update(view(20));
+  const dropped = controller.update(view(5));
   const near = controller.update(view(3));
-  const duplicate = controller.update(view(3));
-  await Promise.resolve();
+  assert.equal(controller.update(view(3)), near);
+  await flush();
+  assert.equal(jobs.length, 2);
+  assert.equal(await dropped, false);
+  // The plan in flight is closer to the newest view than the surface on screen, so it is published.
+  jobs[1].resolve('middle');
+  assert.equal(await middle, true);
+  assert.equal(controller.current, 'middle');
+  await flush();
   assert.equal(jobs.length, 3);
-  assert.equal(controller.current, 'base');
-  assert.ok(jobs[1].signal.aborted);
   jobs[2].resolve('near');
-  assert.ok(await near && await duplicate);
-  jobs[1].resolve('stale');
-  assert.equal(await pending, false);
+  assert.equal(await near, true);
   assert.equal(controller.current, 'near');
-  assert.deepEqual(released, ['base', 'stale']);
+  assert.deepEqual(released, ['base', 'middle']);
+  assert.ok(jobs.every(job => !job.signal.aborted));
+  // A failed preparation keeps the surface on screen.
   const failed = controller.update(view(200));
-  await Promise.resolve();
+  await flush();
   jobs[3].reject(Error('upload'));
   await assert.rejects(failed, /upload/);
   assert.equal(controller.current, 'near');
-  const retry = controller.update(view(200));
-  await Promise.resolve();
+  // A result for a view the camera has left, back to the surface on screen, is retired unpublished.
+  const reversed = controller.update(view(200));
   assert.equal(await controller.update(view(3)), false);
+  await flush();
   jobs[4].resolve('reversed');
-  assert.equal(await retry, false);
+  assert.equal(await reversed, false);
+  assert.equal(controller.current, 'near');
+  // Teardown aborts the work in flight and releases its late result.
   const teardown = controller.update(view(200));
-  await Promise.resolve();
+  await flush();
   controller.destroy();
   controller.destroy();
+  assert.ok(jobs[5].signal.aborted);
   jobs[5].resolve('late');
   assert.equal(await teardown, false);
   assert.equal(controller.current, undefined);
-  assert.deepEqual(released, ['base', 'stale', 'reversed', 'near', 'late']);
+  assert.deepEqual(released, ['base', 'middle', 'reversed', 'near', 'late']);
+  await assert.rejects(controller.update(view(3)), /destroyed/);
+});
+
+test('a view oscillating across a band edge starts one rebuild, not one per crossing', { timeout: 5000 }, async () => {
+  const jobs: Job[] = [];
+  const controller = createTessellationController(quad, { prepare: slow(jobs) });
+  const base = controller.update(view(150));
+  await flush();
+  jobs[0].resolve('whole');
+  assert.equal(await base, true);
+  assert.equal(controller.triangles, 2);
+  // The 141-pixel diagonal leaves the band of the published plan at 128 pixels and is back inside at 129.
+  const requests = [];
+  for (let i = 0; i < 10; i++) {
+    requests.push(controller.update(view(128)));
+    await flush();
+    requests.push(controller.update(view(129)));
+    await flush();
+  }
+  assert.equal(jobs.length, 2);
+  jobs[1].resolve('split');
+  assert.ok((await Promise.all(requests)).every(Boolean));
+  assert.equal(controller.current, 'split');
+  assert.equal(controller.triangles, 4);
+  for (let i = 0; i < 10; i++) assert.equal(await controller.update(view(i % 2 ? 128 : 129)), false);
+  assert.equal(jobs.length, 2);
+  controller.destroy();
+});
+
+test('a rebuild that throws leaves the plan in flight and the published surface alone', { timeout: 5000 }, async () => {
+  // At 2^23 a unit edge has no float32 midpoint, so splitting it fails. The other edges split cleanly.
+  const far = 2 ** 23;
+  const mesh: MeshInput = {
+    name: 'offset', positions: [0, 0, 0, 2, 0, 0, 2, 2, 0, 0, 2, 0, far, 0, 0, far + 1, 0, 0, far, 1, 0],
+    indices: [0, 1, 2, 0, 2, 3, 4, 5, 6],
+  };
+  const jobs: Job[] = [];
+  const controller = createTessellationController(mesh, { prepare: slow(jobs) });
+  const base = controller.update(view(300));
+  await flush();
+  jobs[0].resolve('base');
+  assert.equal(await base, true);
+  const healthy = controller.update(view(250));
+  const failing = controller.update(view(90));
+  await flush();
+  jobs[1]?.resolve('healthy');
+  assert.equal(await healthy, true);
+  assert.equal(controller.current, 'healthy');
+  assert.equal(controller.triangles, 5);
+  await assert.rejects(failing, /float32 precision/);
+  assert.equal(controller.current, 'healthy');
+  assert.equal(jobs.length, 2);
+  await assert.rejects(controller.update(view(90)), /float32 precision/);
+  assert.equal(controller.current, 'healthy');
+  controller.destroy();
+});
+
+test('a steady approach keeps replacing the surface while every update outruns prepare', { timeout: 5000 }, async () => {
+  const jobs: Job[] = [];
+  const controller = createTessellationController({ name: 'ground', ...plane(4, 4) }, { levels: 5, prepare: slow(jobs) });
+  const cam = createCamera({ near: 0.1 });
+  const frame = (distance: number) => {
+    lookAt(cam, 0.3, -0.5 * distance, distance, 0, 0, 0);
+    updateCamera(cam, 640, 480);
+    return controller.update({ clipFromLocal: cam.viewProj, width: 640, height: 480, maxEdgePixels: 12 });
+  };
+  const first = frame(24);
+  await flush();
+  jobs[0].resolve('0');
+  assert.equal(await first, true);
+  const start = controller.triangles;
+  const published = new Set([controller.current]);
+  // Every step leaves the hysteresis band, and each preparation finishes only after two more updates.
+  let settled = 0;
+  const settleNext = async () => {
+    jobs[++settled].resolve(String(settled));
+    await flush();
+    published.add(controller.current);
+  };
+  for (let step = 1; step <= 30; step++) {
+    void frame(24 * 0.88 ** step);
+    await flush();
+    if (step % 3 === 0 && jobs.length - 1 > settled) await settleNext();
+  }
+  while (jobs.length - 1 > settled) await settleNext();
+  assert.ok(published.size >= 6, `${published.size} surfaces published`);
+  assert.ok(jobs.length <= published.size + 1, `${jobs.length} preparations for ${published.size} publications`);
+  assert.ok(controller.triangles > 4 * start, `${start} to ${controller.triangles} triangles`);
+  controller.destroy();
+});
+
+test('controller keeps a published resource through failure and teardown', { timeout: 5000 }, async () => {
+  const jobs: Job[] = [];
+  const controller = createTessellationController(quad, { levels: 4, prepare: slow(jobs) });
+  const base = controller.update(view(200));
+  await flush();
+  jobs[0].reject(Error('first upload'));
+  await assert.rejects(base, /first upload/);
+  assert.equal(controller.current, undefined);
+  const retry = controller.update(view(200));
+  await flush();
+  jobs[1].resolve('base');
+  assert.equal(await retry, true);
+  controller.destroy();
 });
 
 test('controller validates the mesh and every option at creation', () => {

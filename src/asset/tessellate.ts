@@ -420,9 +420,12 @@ function sameView(p: TessellationProjection, v: TessellationProjection): boolean
 export interface TessellationControllerOptions<T> extends Omit<TessellationOptions, 'projection'> {
   /** Relative dead band for a complete mesh rebuild, in [0, 1). Default 0.1. */
   readonly hysteresis?: number;
-  /** Prepare a fresh resource before publication. Aborted work may still resolve. */
+  /**
+   * Prepare a fresh resource before publication. At most one call is in flight. Its signal aborts on
+   * destroy, and aborted work may still resolve.
+   */
   readonly prepare: (mesh: MeshInput, signal: AbortSignal) => T | Promise<T>;
-  /** Release superseded, stale or destroyed resources. */
+  /** Release replaced, stale or destroyed resources. */
   readonly release?: (resource: T) => void;
 }
 
@@ -431,8 +434,9 @@ export interface TessellationController<T> {
   readonly current: T | undefined;
   readonly triangles: number;
   /**
-   * Call outside rendering. Resolves true on publication, false on reuse or cancellation. An unchanged view
-   * allocates nothing and returns the same settled promise while nothing is in flight.
+   * Call outside rendering. Resolves true when a surface that fits this view is published, false on reuse, on a
+   * newer view taking its place in the queue, or on destroy. An unchanged view allocates nothing and returns the
+   * same settled promise while nothing is in flight.
    */
   update(projection: TessellationProjection): Promise<boolean>;
   destroy(): void;
@@ -440,8 +444,8 @@ export interface TessellationController<T> {
 
 /**
  * Track one immutable source mesh. The mesh and options are validated here, once. Subdivision runs
- * synchronously on update, before optional asynchronous resource preparation. The renderer never sees
- * half a rebuild.
+ * synchronously, before optional asynchronous resource preparation, and only while no preparation is in
+ * flight. The renderer never sees half a rebuild.
  */
 export function createTessellationController<T>(
   input: MeshInput, options: TessellationControllerOptions<T>,
@@ -460,11 +464,15 @@ export function createTessellationController<T>(
   }
   type View = { clipFromLocal: Float64Array; width: number; height: number; maxEdgePixels: number };
   type Plan = { decisions: Decisions; view: View };
-  let active: (Plan & { resource: T; triangles: number }) | undefined;
-  let pending: (Plan & { stop: AbortController; result: Promise<boolean> }) | undefined;
+  type Pending = { plan: Plan; stop: AbortController; result: Promise<boolean> };
+  let active: { plan: Plan; resource: T; triangles: number } | undefined;
+  // The one preparation in flight, and the newest view that fits neither it nor the surface on screen.
+  let pending: Pending | undefined;
+  let queued: { result: Promise<boolean>; settle: (value: boolean | Promise<boolean>) => void } | undefined;
   let destroyed = false;
   const idle = Promise.resolve(false);
   // The last validated view, and the answer given for it. Any change of state advances the epoch.
+  // A queued request always belongs to this view: every later view either replaces or drops it.
   const last: View = { clipFromLocal: new Float64Array(16), width: 0, height: 0, maxEdgePixels: 0 };
   let seen = false, answer = idle, answered = -1, epoch = 0;
   const destroyedError = async (): Promise<never> => fail('tessellate: controller is destroyed');
@@ -486,18 +494,26 @@ export function createTessellationController<T>(
     return true;
   }
 
-  function cancel(): void {
-    const previous = pending;
-    if (!previous) return;
-    pending = undefined;
+  function drop(): void {
+    const waiting = queued;
+    if (!waiting) return;
+    queued = undefined;
     epoch++;
-    previous.stop.abort();
+    waiting.settle(false);
   }
 
-  function decide(): Promise<boolean> {
-    if (active && fits(active, last)) { cancel(); return idle; }
-    if (pending && fits(pending, last)) return pending.result;
-    cancel();
+  function enqueue(): Promise<boolean> {
+    drop();
+    let settle!: (value: boolean | Promise<boolean>) => void;
+    const result = new Promise<boolean>(resolve => { settle = resolve; });
+    queued = { result, settle };
+    epoch++;
+    return result;
+  }
+
+  // Subdivide for the last view and start its preparation. Only called with nothing in flight, so a
+  // rebuild that throws rejects its own request and touches nothing else.
+  function start(): Promise<boolean> {
     let view: View, decisions: Decisions, mesh: MeshInput;
     try {
       view = { ...last, clipFromLocal: last.clipFromLocal.slice() };
@@ -506,29 +522,57 @@ export function createTessellationController<T>(
     } catch (error) {
       return Promise.reject(error);
     }
-    const stop = new AbortController();
-    const result = Promise.resolve().then(async () => {
-      if (stop.signal.aborted) return false;
-      let resource: T;
-      try {
-        resource = await prepare(mesh, stop.signal);
-      } catch (error) {
-        if (stop.signal.aborted) return false;
-        pending = undefined;
-        epoch++;
-        throw error;
-      }
-      if (stop.signal.aborted) { release?.(resource); return false; }
-      const previous = active;
-      pending = undefined;
-      active = { view, decisions, resource, triangles: mesh.indices.length / 3 };
-      epoch++;
-      if (previous) release?.(previous.resource);
-      return true;
-    });
-    pending = { view, decisions, stop, result };
+    const entry: Pending = { plan: { view, decisions }, stop: new AbortController(), result: idle };
+    pending = entry;
     epoch++;
-    return result;
+    entry.result = run(entry, mesh);
+    return entry.result;
+  }
+
+  async function run(entry: Pending, mesh: MeshInput): Promise<boolean> {
+    let resource: T;
+    try {
+      resource = await prepare(mesh, entry.stop.signal);
+    } catch (error) {
+      if (pending !== entry) return false;
+      pending = undefined;
+      epoch++;
+      advance(false);
+      throw error;
+    }
+    if (pending !== entry) {
+      release?.(resource);
+      return false;
+    }
+    pending = undefined;
+    epoch++;
+    // The newest view decides. The result is closer to it than the surface on screen unless the view
+    // has returned to that surface.
+    const previous = active;
+    const publish = !previous || fits(entry.plan, last) || !fits(previous.plan, last);
+    if (publish) active = { plan: entry.plan, resource, triangles: mesh.indices.length / 3 };
+    advance(publish);
+    if (!publish) release?.(resource);
+    else if (previous) release?.(previous.resource);
+    return publish;
+  }
+
+  // Serve the waiting view once nothing is in flight.
+  function advance(published: boolean): void {
+    const waiting = queued;
+    if (!waiting) return;
+    queued = undefined;
+    waiting.settle(active && fits(active.plan, last) ? published : start());
+  }
+
+  function decide(): Promise<boolean> {
+    if (pending) {
+      if (fits(pending.plan, last)) { drop(); return pending.result; }
+      if (active && fits(active.plan, last)) { drop(); return idle; }
+      return enqueue();
+    }
+    if (active && fits(active.plan, last)) return idle;
+    return start();
   }
 
   function update(projection: TessellationProjection): Promise<boolean> {
@@ -561,11 +605,14 @@ export function createTessellationController<T>(
     destroy() {
       if (destroyed) return;
       destroyed = true;
-      cancel();
       epoch++;
-      const last = active;
+      const inFlight = pending, waiting = queued, shown = active;
+      pending = undefined;
+      queued = undefined;
       active = undefined;
-      if (last) release?.(last.resource);
+      inFlight?.stop.abort();
+      waiting?.settle(false);
+      if (shown) release?.(shown.resource);
     },
   };
 }
