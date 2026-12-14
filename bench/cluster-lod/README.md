@@ -2,8 +2,6 @@
 
 This benchmark uses the fixed-border builder, selector, full-cut proof, audit and diagnostic archive from Zorza.js `d1476870` (MIT). Its generated [terrain and material](../../examples/terrain-check/ridge.ts) are original MIT fixtures. No production pack section or renderer option depends on cluster LOD.
 
-For the optional `mode=paged` path, see [GPU selection, page budgets and fallback checks](../../docs/development/cluster-lod-0.7.2.md).
-
 ## Reproduce
 
 Run from the repository root with hardware Chrome available. The [standalone example](../../examples/terrain-check/index.html) needs only the first build command. Run the separate benchmark preparation after the build, which prunes its output directory.
@@ -66,7 +64,7 @@ Keep cluster LOD experimental. Sharing reduced geometry bytes and draw ranges ve
 
 ## Cluster DAG
 
-`dag/build.ts` turns a welded indexed mesh into a DAG of clusters of up to 128 triangles. Each level groups 8 to 32 adjacent clusters, locks each group's outer border, halves the group with the simplifier in `dag/simplify.ts` and splits the result into new clusters. A group that keeps more than 85% of its triangles stops, and its clusters stay drawable at any distance. The paged pilot still uses `simplify.ts` and `builder.ts`.
+`dag/build.ts` turns a welded indexed mesh into a DAG of clusters of up to 128 triangles. Each level groups 8 to 32 adjacent clusters, locks each group's outer border, halves the group with the simplifier in `dag/simplify.ts` and splits the result into new clusters. A group that keeps more than 85% of its triangles stops, and its clusters stay drawable at any distance. The resident terrain diagnostic uses the fixed-border builder in `builder.ts`.
 
 The simplifier collapses edges in order of their quadric error (Garland and Heckbert 1997), with a normal and UV term for each wedge (Hoppe 1999). A lazy binary heap holds the candidates. Each new vertex goes to the minimum of the merged quadric, or to the best point of the edge when that minimum is ill-determined or far away, or onto the better end. New vertices take the attributes the quadric prefers there, with normals renormalised, and are appended after the source vertices, which stay bit for bit. Locked vertices never move, and a collapse with one locked end lands on it. Open borders and UV seams are not locked: constraint planes hold them, they move only along themselves, and both sides of a seam move together. A collapse is refused when it would change the topology, join two locked vertices without an existing edge, turn a triangle against its previous or its input normal, fold a UV triangle or leave a triangle without area.
 
@@ -132,26 +130,15 @@ Two limits apply when reading the gate:
 
 ## Selection parity
 
-Two pages compare a selection made on the GPU with the TypeScript selector. They run on different hierarchies.
-
-- The paged pilot, `index.html` with `mode=paged&verify=1&serial=1` (see [its note](../../docs/development/cluster-lod-0.7.2.md)), compares the cut that `project.ts` selects on WebGPU with the cut of `selector.ts`, per placement, at each of a flight's 24 warm-up steps and 120 frames, and adds three projection probes per placement. Its hierarchy is the 63-node tree that `builder.ts` builds with the earlier simplifier, `simplify.ts`. The quadric simplifier did not rebuild it: since the recorded run of 1,152 selections and 24 probes, the two files have changed only in names (the pilot was called Prism then), and the tree still has 63 nodes. On WebGL 2 the pilot selects on the CPU, so it compares nothing there.
-- `gpu/parity.html` compares the WGSL rule, `gpu/rule.wgsl.ts`, with `dag/select.ts` on the quadric simplifier's DAG, for 1,000 seeded cameras per fixture. It counts group and cluster decisions that differ, excusing those whose group projects to within 0.01% of τ. It needs WebGPU.
+`gpu/parity.html` compares the WGSL rule, `gpu/rule.wgsl.ts`, with `dag/select.ts` on the quadric simplifier's DAG for 1,000 seeded cameras per fixture. It counts group and cluster decisions that differ, excusing those whose group projects to within 0.01% of τ. It needs WebGPU.
 
 ```sh
 node tools/build.ts --out .shots/clod-dist
-node bench/cluster-lod/prepare.ts .shots/clod-dist
 node bench/cluster-lod/gpu/prepare.ts .shots/clod-dist --fixtures ridge,sphere,torus
-for flight in '' '&second=1' '&scene=three' '&scene=three&second=1'; do
-  node tools/shot.ts --root .shots/clod-dist --page bench/cluster-lod/index.html --size 1280x720 --frames 3 --timeout 200 \
-    --url-params "backend=webgpu&mode=paged&verify=1&serial=1$flight"
-done
 node tools/shot.ts --root .shots/clod-dist --page bench/cluster-lod/gpu/parity.html --size 256x256 --frames 2 --timeout 200
 ```
 
-Run on `bbe98b7c`, 2026-12-14, where nothing either page loads differs from `8a092763`: headless Chrome through `tools/shot.ts` on an Apple M5 (Metal 3). The machine was shared, at a 1-minute load average of 131 to 157.
-
-- **Paged pilot, WebGPU.** The four flights compared 1,152 selections, 144 on each ridge flight and 432 on each flight of three placements, and 24 projection probes; none differed. Replacement and fallback draws were 23 and 49, 24 and 48, 35 and 198, and 30 and 202, the counts in the note's table. On WebGL 2 (`backend=webgl2`) the ridge flight selected on the CPU and compared nothing.
-- **`parity.html`, WebGPU**, 1,000 cameras per fixture. No decision differed outside the band, and the page reported no GPU error:
+On `bbe98b7c` in headless Chrome on Apple M5, no decision differed outside the band and the page reported no GPU error.
 
 | Fixture | Groups / clusters | Group decisions | Differing within the band, of those in it | Cluster decisions | Differing, excused by the band | Differing outside the band |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -159,7 +146,7 @@ Run on `bbe98b7c`, 2026-12-14, where nothing either page loads differs from `8a0
 | Sphere | 24 / 355 | 24,000 | 96 of 216 | 355,000 | 2,219 | 0 |
 | Torus | 24 / 340 | 24,000 | 80 of 219 | 340,000 | 1,757 | 0 |
 
-Moving the paged pilot onto the DAG is a rewrite of the pilot, not a rerun. Its pages are 16-bit index lists into the source's vertices, one per tree node, and each placement draws through a slot that shares those vertices; the DAG adds the vertices each simplification places (6,448 on the ridge), so its pages would have to carry vertices as well. Its selector and its WGSL walk a node and its ancestors, where a DAG cluster is drawn by the decisions of two groups, the group that produced it and the group it belongs to. `pages.ts`, `project.ts`, `paged.ts` and `prepare.ts` would change; `dag/select.ts` and `gpu/rule.wgsl.ts` already hold the DAG's selection on each side.
+The [earlier index-paging experiment](../../docs/development/cluster-lod-0.7.2.md#earlier-paged-pilot) used a fixed-border tree and kept all source vertices resident. The current DAG adds vertices when it simplifies a group, so streaming its cuts requires delivery of those vertices as well as indices.
 
 ## GPU runtime
 

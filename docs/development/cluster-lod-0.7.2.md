@@ -7,7 +7,7 @@ Cluster LOD stays a benchmark in 0.7.2. Nothing in the package or the renderer d
 - **A hierarchy of clusters and groups** (`dag/build.ts`). Clusters hold up to 128 triangles. Each level groups 8 to 32 adjacent clusters, locks only each group's outer border, halves the group and splits the result into new clusters. Borders are found again at every level, so a border locked at one level can collapse at the next. A group that keeps more than 85% of its triangles stops, and its clusters stay drawable at any distance. The 18,432-triangle ridge reduces level by level to a 144-triangle root. The 100,000-triangle torus builds in 1,080 ms, median of five, against 1,636 ms with the earlier simplifier. See [Cluster DAG](../../bench/cluster-lod/README.md#cluster-dag).
 - **A quadric simplifier of the benchmark's own** (`dag/simplify.ts`). It collapses edges in order of quadric error, with a normal and a UV term per wedge, and refuses collapses that change topology, flip triangles or fold UVs. A group's own error bounds the two-sided distance between its input and output triangles, and a group's error adds the largest error below it, so every cut lies within the largest error of the groups that made its clusters. Measured densely on the ridge, sphere and torus, the own bound is 1.00 to 1.29 times the measured distance of each group. The [comparison with meshoptimizer](../../bench/cluster-lod/README.md#simplifier-quality) at equal triangle counts is in the repository; its recorded table is for the earlier simplifier.
 - **A WebGPU pilot** (`gpu/`). A compute pass culls instances, groups and clusters, appends to buckets with atomics and issues one `drawIndirect` per bucket, at 384 vertices per cluster instance. The frame never waits for a map; a stats read mapped a few frames later grows the capacity. `gpu/parity.html` checks that the WGSL rule selects what the TypeScript selector selects for 1,000 seeded cameras per fixture, outside a band of 0.01% around τ. At `645b9e6d`, on the hierarchy as built before the quadric simplifier, the ridge, sphere and torus agreed on every group and cluster outside the band.
-- **Fixed-error cuts on WebGL 2** (`gpu/webgl2.html`). The hierarchy's cuts are written as ordinary meshes and drawn through the engine's discrete LOD, `src/scene/lod.ts`. `gpu/switch.ts` turns a cut's error and τ into the discrete LOD's thresholds, exactly on the view axis.
+- **Fixed-error cuts on WebGL 2** (`gpu/webgl2.html`). The hierarchy's cuts are written as ordinary meshes and drawn through the engine's discrete LOD, `src/scene/lod.ts`. `gpu/switch.ts` turns a cut's error and τ into discrete LOD thresholds. The default `wholeView` mode uses the visible-corner bound. The `viewCentre` mode uses the axis bound.
 
 ## What it measured
 
@@ -25,35 +25,14 @@ Apple M5 (Metal 3), headless Chrome 158, 1920 × 1080, τ = 1 px, on a shared an
 ## Limits
 
 - Benchmark only: no pack section, renderer option or public API.
-- No streaming. The hierarchy is fully resident; the paged pilot below pages indices only.
+- The hierarchy is fully resident. Streaming is deferred.
 - The WebGPU pilot has no shadow views and does not use the stock forward material.
-- On WebGL 2 the discrete LOD switches on distance alone. Off the view axis, near objects can take a coarser cut than the per-cluster rule allows: up to 574 times τ at the side edge at τ = 1 px.
-- The earlier paged pilot (`simplify.ts`, `builder.ts`, `pages.ts`, `paged.ts`) is still in the tree, and the earlier simplifier also makes the hand-made levels for the WebGL 2 comparison.
+- WebGL 2 switches on object distance. C7 checks the threshold conversion against the whole-view or view-center promise. The separate per-cluster diagnostic can report much larger errors close to the eye because it evaluates individual bounds near the depth plane.
+- The earlier fixed-border simplifier makes the hand-made levels for the WebGL 2 comparison and the fixed-border tree for the resident terrain diagnostic.
 
 ## Earlier paged pilot
 
-The benchmark keeps an opt-in `mode=paged` path from before the hierarchy above. It reads a 13,060-byte metadata directory and independently addressed index pages. It keeps the original packed geometry resident, including the source indices. The extra pages can reduce submitted triangles. They do not reduce the initial cost of the base mesh.
-
-### Reproduce the paged pilot
-
-Run from the repository root with hardware Chrome.
-
-```sh
-node tools/build.ts --out .shots/cluster-lod-072-dist
-node bench/cluster-lod/prepare.ts .shots/cluster-lod-072-dist
-node_modules/.bin/tsc -p bench/cluster-lod
-node --test test/cluster-lod/*.test.ts test/bench/cluster-lod-ridge.test.ts
-node tools/shot.ts --root .shots/cluster-lod-072-dist --page bench/cluster-lod/index.html \
-  --size 1280x720 --frames 3 --timeout 120 \
-  --url-params 'backend=webgpu&mode=paged&verify=1&serial=1' \
-  --out .shots/cluster-lod-072.png > .shots/cluster-lod-072.json
-```
-
-- WebGPU dispatches one invocation per placement and hierarchy node. It tests the projected error of the node and its ancestors. Each invocation writes one flag. The CPU reads the flags in traversal order and submits one index span per placement. The mapping waits for the GPU each frame. WebGL 2 uses the CPU selector, as does WebGPU with `select=cpu`.
-- `verify=1` compares the ordered IDs and triangle counts against the CPU at every step. Three extra views cover an orthographic tie, an eye inside the root and a sphere crossing the near plane. The probes are reported separately. Float32 decisions may still differ at other thresholds.
-- The default mode streams in the background. The frame uses the original draw while an entire cut is unavailable. Each placement keeps a separate GPU copy of its last complete cut so CPU eviction never invalidates a draw. `serial=1` waits for each batch to finish, making held frames and byte accounting reproducible. Waiting affects timing.
-- The defaults in bytes are `cache=98304` for decoded CPU pages, `fetch=32768` for new requests per batch and `upload=131072` for replacement index data per frame. An in-flight batch protects the pages it needs. Each request checks length, SHA-256 and vertex bounds. A failed page stays quarantined until reload. Leaving the page aborts pending requests. Use `corruptPage=1`, `cache=8` or `upload=8` to exercise fallback.
-- `stats.cache` counts payload bytes separately from render resources. HTTP headers, browser cache, temporary decoding and JS objects are outside that budget. Fixed extra index slots cost 110,592 bytes per ridge placement plus one CPU staging array of the same size. `selectorMs`, `streamingMs`, `readbackBytes` and `uploadBytes` are totals including 24 warm-up steps and excluding projection probes. `cpuFrameMs` is elapsed time, including waits and optional verification. Like `encodeMs` and `draws` it is averaged over measured frames. `renderGpuMs` covers sampled renderer work only and needs nonzero `gpuSamples`.
+The retired index-paging experiment remains reproducible from `c7905336`. It read a 13,060-byte metadata directory and independently addressed index pages. It kept the original vertex and index buffers resident, added a separate index slot per placement and waited for a GPU readback of its selection. The readings below describe that earlier revision.
 
 ### One diagnostic replay of the paged pilot
 

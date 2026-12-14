@@ -1,6 +1,6 @@
 import type { ClusterLodNode } from './types.ts';
 
-/** The selector needs metadata only. Index payloads can be fetched after selection. */
+/** Tree metadata used for selection. */
 export interface ClusterLodHierarchy {
   readonly nodes: readonly Pick<ClusterLodNode, 'bounds' | 'children' | 'error' | 'indexCount'>[];
   readonly root: number;

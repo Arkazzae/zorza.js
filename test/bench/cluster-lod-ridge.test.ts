@@ -89,3 +89,22 @@ test('Cluster LOD: verified source, exact shortcut, near plane, mixed and far cu
   const all = prepareRanges(mesh, tree, 'cluster', true);
   assert.ok(prepareRanges(mesh, tree, 'shared', true).geometryBytes < all.geometryBytes);
 });
+
+test('the resident terrain selector handles a projection tie, a near-plane crossing and invalid views', () => {
+  const bounds = { center: [0, 0, 0], radius: 2 } as const;
+  const selector = createClusterLodSelector({
+    nodes: [
+      { bounds, error: 1, children: [1, 2], indexCount: 3 },
+      { bounds, error: 0, children: [], indexCount: 3 },
+      { bounds, error: 0, children: [], indexCount: 3 },
+    ],
+    originalIndices: { length: 6 }, root: 0, fallbackReason: null,
+  });
+  const view = { position: [0, 0, 3], forward: [0, 0, -1], outputWidth: 100, outputHeight: 100, near: 0.1,
+    projection: 'orthographic' as const, orthoHeight: 100 };
+  assert.equal(selector.select(view, undefined, 1).count, 1);
+  assert.equal(selector.select(view, undefined, 0.99).count, 2);
+  for (const z of [0, 2.05]) assert.equal(selector.select({ ...view, position: [0, 0, z] }).count, 2);
+  assert.ok(selector.select({ ...view, orthoHeight: 0 }).original);
+  assert.ok(selector.select({ ...view, forward: [0, 0, 0] }).original);
+});
