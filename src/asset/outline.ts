@@ -7,9 +7,17 @@
 // from that point along +x to the nearest edge, then the visible vertex nearest that ray. Every boundary point is a
 // corner of the cap (a point on a straight edge too), so the cap and the walls meet without T-junctions. Cost grows
 // with the square of the point count.
+//
+// extrude takes three.js's ExtrudeGeometry options: steps, a bevel and a path. The bevel is three's: a quarter
+// ellipse sampled at bevelSegments + 1 rows, from the cap's rim (the outline moved out by bevelOffset, bevelThickness
+// past the end) to the walls (moved out by bevelSize + bevelOffset, at the end). Moving out is along each corner's
+// mitre, so the edges beside a corner of a right angle or wider move by exactly the offset; a sharper corner moves √2
+// times the offset along its bisector, as three's does. A path places the outline's x along the frames' normal and y
+// along their binormal, the frames the tube computes (curves.ts).
 
 import { fail } from '../core/assert.ts';
-import { finite, Surface, vec2Of, type Geometry, type Vec2Like } from './primitives.ts';
+import { curveFrames, type Curve, type CurveFrames } from './curves.ts';
+import { count, finite, Surface, vec2Of, type Geometry, type Vec2Like } from './primitives.ts';
 
 export interface OutlineOptions {
   /** Rings strictly inside the outer ring, apart from it and from each other: the openings. Default none. */
@@ -17,8 +25,26 @@ export interface OutlineOptions {
 }
 
 export interface ExtrudeOptions extends OutlineOptions {
-  /** How far the solid reaches along +z from z = 0; positive (default 1). */
+  /** How far the solid reaches along +z from z = 0; positive (default 1). Leave it out with `extrudePath`. */
   depth?: number;
+  /** Bands the walls are cut into along the extrusion, at least 1 (default 1, three.js's). */
+  steps?: number;
+  /** Bevel the rims of both caps (default false; three.js's default is true). The other bevel options need it. */
+  bevelEnabled?: boolean;
+  /** How far the bevel reaches past each end; positive (default 0.2, three.js's). */
+  bevelThickness?: number;
+  /** How far out the walls are moved from the outline (default bevelThickness − 0.1, three.js's); may be negative. */
+  bevelSize?: number;
+  /** How far out the caps are moved from the outline (default 0); may be negative. */
+  bevelOffset?: number;
+  /** Bands of the bevel, at least 1 (default 3, three.js's). */
+  bevelSegments?: number;
+  /**
+   * A curve to extrude along in place of +z: any object with getPoint(t), as the tube takes. The outline's x runs
+   * along the frames' normal and y along their binormal, `steps` rows at equal distances along it; its length takes
+   * the place of `depth`. A bevel reaches past its ends along its tangent there (three.js bevels no path).
+   */
+  extrudePath?: Curve;
 }
 
 /** A ring as given, without its closing point: its name in messages and its points' place in the vertex arrays. */
@@ -108,6 +134,21 @@ function validate(fn: string, o: Outline): void {
       }
     }
   }
+  const met = meeting(o);
+  if (met !== null) {
+    if (met.cross) fail(`${fn}: ${label(met.e)} crosses ${label(met.f)}`);
+    fail(`${fn}: ${label(met.e)} touches ${label(met.f)}`);
+  }
+  const out = misplaced(o);
+  if (out !== null) {
+    if (out.g === 0) fail(`${fn}: ${rings[out.h].name} lies outside outer`);
+    fail(`${fn}: ${rings[out.h].name} lies inside ${rings[out.g].name}`);
+  }
+}
+
+/** The first two edges, not neighbours, that cross (`cross`) or touch, in sweep order; null when no two meet. */
+function meeting(o: Outline): { e: Edge; f: Edge; cross: boolean } | null {
+  const { x, y, rings } = o;
   const edges: Edge[] = [];
   rings.forEach((r, ring) => {
     for (let k = 0; k < r.count; k++) {
@@ -133,15 +174,20 @@ function validate(fn: string, o: Outline): void {
       const d2 = orient(x[f.a], y[f.a], x[f.b], y[f.b], x[e.b], y[e.b]);
       const d3 = orient(x[e.a], y[e.a], x[e.b], y[e.b], x[f.a], y[f.a]);
       const d4 = orient(x[e.a], y[e.a], x[e.b], y[e.b], x[f.b], y[f.b]);
-      if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
-        fail(`${fn}: ${label(e)} crosses ${label(f)}`);
-      }
-      if ((d1 === 0 && on(e.a, f)) || (d2 === 0 && on(e.b, f)) || (d3 === 0 && on(f.a, e)) || (d4 === 0 && on(f.b, e))) {
-        fail(`${fn}: ${label(e)} touches ${label(f)}`);
-      }
+      if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return { e, f, cross: true };
+      if ((d1 === 0 && on(e.a, f)) || (d2 === 0 && on(e.b, f)) || (d3 === 0 && on(f.a, e)) || (d4 === 0 && on(f.b, e))) return { e, f, cross: false };
     }
   }
-  // No two boundaries meet, so a ring lies wholly inside or wholly outside another: one point decides.
+  return null;
+}
+
+/**
+ * The first hole out of place, h, with g 0 when it is not inside the outer ring, else the hole it lies in; null when
+ * every hole is in place. No two boundaries meet (meeting), so a ring lies wholly inside or wholly outside another:
+ * one point decides.
+ */
+function misplaced(o: Outline): { h: number; g: number } | null {
+  const { x, y, rings } = o;
   const box = rings.map(r => {
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (let i = r.first; i < r.first + r.count; i++) {
@@ -160,11 +206,12 @@ function validate(fn: string, o: Outline): void {
   const within = (h: number, r: number): boolean =>
     box[h][0] >= box[r][0] && box[h][1] <= box[r][1] && box[h][2] >= box[r][2] && box[h][3] <= box[r][3] && inside(rings[h].first, rings[r]);
   for (let h = 1; h < rings.length; h++) {
-    if (!within(h, 0)) fail(`${fn}: ${rings[h].name} lies outside outer`);
+    if (!within(h, 0)) return { h, g: 0 };
     for (let g = 1; g < rings.length; g++) {
-      if (g !== h && within(h, g)) fail(`${fn}: ${rings[h].name} lies inside ${rings[g].name}`);
+      if (g !== h && within(h, g)) return { h, g };
     }
   }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -323,6 +370,91 @@ function triangulate(fn: string, o: Outline): number[] {
 }
 
 // ---------------------------------------------------------------------------
+// Bevel: rings moved out along their corners' mitres
+
+/**
+ * Per point, how its corner moves for an offset of 1 away from the solid (x, y each): the edges beside it move by 1
+ * where the corner is a right angle or wider; a sharper corner moves √2 along its bisector, as three.js's does.
+ */
+function mitres(o: Outline): Float64Array {
+  const { x, y, rings } = o;
+  const m = new Float64Array(x.length * 2);
+  rings.forEach((r, k) => {
+    // The right of an edge faces away from the solid where the solid is on its left: outer counter-clockwise,
+    // holes clockwise.
+    const side = (k === 0) === (r.area2 > 0) ? 1 : -1;
+    for (let j = 0; j < r.count; j++) {
+      const p = r.first + (j + r.count - 1) % r.count, i = r.first + j, q = r.first + (j + 1) % r.count;
+      const l1 = Math.hypot(x[i] - x[p], y[i] - y[p]), l2 = Math.hypot(x[q] - x[i], y[q] - y[i]);
+      const ax = side * (y[i] - y[p]) / l1, ay = side * (x[p] - x[i]) / l1;
+      const bx = side * (y[q] - y[i]) / l2, by = side * (x[i] - x[q]) / l2;
+      // Validation leaves no corner that turns straight back, so 1 + a · b > 0.
+      const scale = 1 / (1 + ax * bx + ay * by);
+      let vx = (ax + bx) * scale, vy = (ay + by) * scale;
+      const l = Math.hypot(vx, vy);
+      if (l > Math.SQRT2) { vx *= Math.SQRT2 / l; vy *= Math.SQRT2 / l; }
+      m[2 * i] = vx;
+      m[2 * i + 1] = vy;
+    }
+  });
+  return m;
+}
+
+/** The outline with every point moved by `d` along its mitre: the same rings, their area again. */
+function offsetBy(o: Outline, m: Float64Array, d: number): Outline {
+  const x = o.x.map((v, i) => v + d * m[2 * i]), y = o.y.map((v, i) => v + d * m[2 * i + 1]);
+  const rings = o.rings.map(r => {
+    let area2 = 0;
+    for (let k = 0; k < r.count; k++) {
+      const a = r.first + k, b = r.first + (k + 1) % r.count;
+      area2 += x[a] * y[b] - x[b] * y[a];
+    }
+    return { ...r, area2 };
+  });
+  return { x, y, rings };
+}
+
+/**
+ * A ring moved by `d` for the bevel must still make an outline: every edge pointing the way it did, no two edges
+ * meeting, the holes in place. Checked at the caps' offset and at the walls'; the rows between lie between them.
+ */
+function checkBevel(fn: string, o: Outline, s: Outline, d: number): void {
+  for (const r of o.rings) {
+    for (let k = 0; k < r.count; k++) {
+      const a = r.first + k, b = r.first + (k + 1) % r.count;
+      if ((o.x[b] - o.x[a]) * (s.x[b] - s.x[a]) + (o.y[b] - o.y[a]) * (s.y[b] - s.y[a]) <= 0) {
+        fail(`${fn}: offset by ${d} for the bevel, the edge from ${r.name}[${k}] to ${r.name}[${(k + 1) % r.count}] turns round; the bevel is too wide for it`);
+      }
+    }
+  }
+  const met = meeting(s);
+  if (met !== null) {
+    const p = s.rings[met.e.ring], q = s.rings[met.f.ring];
+    fail(`${fn}: offset by ${d} for the bevel, the edge from ${p.name}[${met.e.k}] to ${p.name}[${(met.e.k + 1) % p.count}] meets the edge from ${q.name}[${met.f.k}] to ${q.name}[${(met.f.k + 1) % q.count}]`);
+  }
+  const out = misplaced(s);
+  if (out !== null) fail(`${fn}: offset by ${d} for the bevel, ${s.rings[out.h].name} no longer lies inside outer and outside the other holes`);
+}
+
+/** A row of vertices along every wall strip, from the back cap's rim to the front cap's. */
+interface Row {
+  /** The ring at this row. */
+  readonly x: readonly number[];
+  readonly y: readonly number[];
+  /** Straight: its z. Along a path: its frame and how far past it along the tangent. */
+  readonly z: number;
+  readonly frame: number;
+  readonly past: number;
+  /** Its normal: `out` times the edge's outward normal plus `up` along the extrusion. */
+  readonly out: number;
+  readonly up: number;
+  /** Its v before the flip: the distance along the walls from the back end of the walls. */
+  readonly v: number;
+  /** Whether quads join it to the row before (not across a seam). */
+  readonly join: boolean;
+}
+
+// ---------------------------------------------------------------------------
 // Public builders
 
 /**
@@ -347,51 +479,161 @@ export function outline(outer: readonly Vec2Like[], options: OutlineOptions = {}
   return mesh.finish();
 }
 
+
 /**
- * The outline (see `outline`) extruded straight along +z from z = 0 to z = `depth`: a closed solid. Group 0 holds
- * both caps, the front (z = depth, facing +z) then the back (z = 0, facing −z); group 1 the walls round every
- * ring, facing out of the solid on the outer ring and into the opening on each hole.
+ * The outline (see `outline`) extruded into a closed solid: straight along +z from z = 0 to z = `depth`, or along
+ * `extrudePath`, in `steps` bands, with a bevel round both caps when `bevelEnabled` (three.js's ExtrudeGeometry
+ * options; see the file's head). Group 0 holds both caps, the front (at the end: z = depth plus the bevel's
+ * thickness, facing +z or along the path) then the back (at the start, facing back); group 1 the walls and the
+ * bevel round every ring, facing out of the solid on the outer ring and into the opening on each hole.
  *
- * Vertices: the front cap's (as `outline`'s, at z = depth), the back cap's in the same order, then four per wall
- * edge (its start and end at z = 0, then at z = depth), each ring in turn from its first point, outer counter-
- * clockwise and holes clockwise seen from +z. Each wall edge has its own vertices, so the edges between walls are
- * sharp. Both caps take `outline`'s uv; a wall has u the distance along its ring from the first point and v from
- * its z (flipped, 1 − z), so an image stands upright seen from outside the wall.
+ * Vertices: the front cap's (one per point, as `outline`'s), the back cap's in the same order, then a strip per wall
+ * edge, each ring in turn from its first point, outer counter-clockwise and holes clockwise seen from +z: rows of
+ * two vertices (the edge's start and end) from the back to the front, the back bevel's segments + 1 rows, the walls'
+ * steps + 1 and the front bevel's segments + 1. Each edge has its own vertices, so the edges between walls are
+ * sharp, and the seams between a bevel and the walls have two rows, so they are sharp too; inside a bevel a row's
+ * normal is the mean of the two bands beside it. Both caps take `outline`'s uv (of the ring the caps are made of);
+ * a strip has u the distance along its ring (as moved for the walls) from the first point and v the distance along
+ * the walls and bevels from the back end of the walls (flipped, 1 − v), so an image stands upright seen from outside.
+ * Without a bevel, steps or path the mesh is the one 0.7.1 made.
  */
 export function extrude(outer: readonly Vec2Like[], options: ExtrudeOptions = {}): Geometry {
   const fn = 'extrude';
-  const { holes, depth = 1 } = options;
+  const { holes, depth = 1, extrudePath: path, bevelEnabled } = options;
   finite(fn, 'depth', depth);
   if (depth <= 0) fail(`${fn}: depth is ${depth}; it needs to be positive`);
+  const steps = count(fn, 'steps', options.steps ?? 1);
+  if (path !== undefined) {
+    if (!path || typeof path.getPoint !== 'function') fail(`${fn}: extrudePath is not a curve (an object with getPoint(t))`);
+    if (options.depth !== undefined) fail(`${fn}: depth and extrudePath are both given; the path sets the length, so leave depth out`);
+  }
+  if (bevelEnabled !== undefined && bevelEnabled !== true && bevelEnabled !== false) fail(`${fn}: bevelEnabled is ${bevelEnabled}, not true or false`);
+  if (bevelEnabled === undefined && (options.bevelThickness !== undefined || options.bevelSize !== undefined
+    || options.bevelOffset !== undefined || options.bevelSegments !== undefined)) {
+    fail(`${fn}: bevel options need bevelEnabled: true (unlike three.js, extrude bevels only when asked)`);
+  }
+  let thickness = 0, size = 0, offset = 0, segments = 0;
+  if (bevelEnabled === true) {
+    thickness = finite(fn, 'bevelThickness', options.bevelThickness ?? 0.2);
+    if (thickness <= 0) fail(`${fn}: bevelThickness is ${thickness}; it needs to be positive`);
+    size = finite(fn, 'bevelSize', options.bevelSize ?? thickness - 0.1);
+    offset = finite(fn, 'bevelOffset', options.bevelOffset ?? 0);
+    segments = count(fn, 'bevelSegments', options.bevelSegments ?? 3);
+  }
   const o = readRings(fn, outer, holes);
   validate(fn, o);
-  const triangles = triangulate(fn, o);
+
+  let frames: CurveFrames | null = null, length = depth;
+  if (path !== undefined) {
+    frames = curveFrames(path, steps, false);
+    length = frames.length;
+    if (!(length > 0)) fail(`${fn}: extrudePath has no length`);
+    frames.tangents.forEach((t, s) => {
+      if (!(t[0] * t[0] + t[1] * t[1] + t[2] * t[2] > 0.5)) fail(`${fn}: extrudePath has no direction at step ${s} of ${steps}`);
+    });
+  }
+
+  // The caps' ring (moved out by bevelOffset), the walls' (by bevelSize + bevelOffset) and the bevel's profile from
+  // the cap's rim (k = 0) to the walls (k = segments): how far out (along), how far past the end (past), the
+  // normal in (out, up) and the distance along the profile from the walls.
+  let cap = o, body = o, mitre: Float64Array | null = null;
+  const along: number[] = [], past: number[] = [], normal: [number, number][] = [], arc: number[] = [];
+  if (segments > 0) {
+    mitre = mitres(o);
+    const capD = offset, bodyD = size + offset;
+    if (capD !== 0) { cap = offsetBy(o, mitre, capD); checkBevel(fn, o, cap, capD); }
+    if (bodyD === capD) body = cap;
+    else if (bodyD !== 0) { body = offsetBy(o, mitre, bodyD); checkBevel(fn, o, body, bodyD); }
+    for (let k = 0; k <= segments; k++) {
+      const a = (k / segments) * Math.PI / 2;
+      along.push(k === 0 ? capD : k === segments ? bodyD : size * Math.sin(a) + offset);
+      past.push(k === 0 ? thickness : k === segments ? 0 : thickness * Math.cos(a));
+    }
+    const facets = Array.from({ length: segments }, (_, k) => {
+      const u = past[k] - past[k + 1], w = along[k + 1] - along[k], l = Math.hypot(u, w);
+      return [u / l, w / l] as const;
+    });
+    for (let k = 0; k <= segments; k++) {
+      if (k === 0 || k === segments) {
+        const f = facets[Math.min(k, segments - 1)];
+        normal.push([f[0], f[1]]);
+        continue;
+      }
+      const u = facets[k - 1][0] + facets[k][0], w = facets[k - 1][1] + facets[k][1], l = Math.hypot(u, w);
+      normal.push([u / l, w / l]);
+    }
+    arc[segments] = 0;
+    for (let k = segments - 1; k >= 0; k--) arc[k] = arc[k + 1] + Math.hypot(along[k + 1] - along[k], past[k] - past[k + 1]);
+  }
+  const triangles = triangulate(fn, cap);
+
+  const ringAt: { x: readonly number[]; y: readonly number[] }[] = along.map(d => {
+    if (d === along[0]) return cap;
+    if (d === along[segments]) return body;
+    return { x: o.x.map((v, i) => v + d * mitre![2 * i]), y: o.y.map((v, i) => v + d * mitre![2 * i + 1]) };
+  });
+  const rows: Row[] = [];
+  for (let k = 0; k <= segments && segments > 0; k++) {
+    rows.push({ x: ringAt[k].x, y: ringAt[k].y, z: 0 - past[k], frame: 0, past: 0 - past[k], out: normal[k][0], up: 0 - normal[k][1], v: 0 - arc[k], join: k > 0 });
+  }
+  for (let s = 0; s <= steps; s++) {
+    rows.push({ x: body.x, y: body.y, z: depth * (s / steps), frame: s, past: 0, out: 1, up: 0, v: length * (s / steps), join: s > 0 });
+  }
+  for (let k = segments; k >= 0 && segments > 0; k--) {
+    rows.push({ x: ringAt[k].x, y: ringAt[k].y, z: depth + past[k], frame: steps, past: past[k], out: normal[k][0], up: normal[k][1], v: length + arc[k], join: k < segments });
+  }
+
   const n = o.x.length;
-  const mesh = new Surface();
-  for (let i = 0; i < n; i++) mesh.vertex([o.x[i], o.y[i], depth], [0, 0, 1], o.x[i], o.y[i]);
-  for (let i = 0; i < n; i++) mesh.vertex([o.x[i], o.y[i], 0], [0, 0, -1], o.x[i], o.y[i]);
-  for (const i of triangles) mesh.indices.push(i);
-  for (let t = 0; t < triangles.length; t += 3) mesh.indices.push(n + triangles[t], n + triangles[t + 2], n + triangles[t + 1]);
-  mesh.group(0, 0);
-  const walls = mesh.indices.length;
+  const joins = rows.reduce((sum, r) => sum + Number(r.join), 0);
+  const vertices = 2 * n + 2 * n * rows.length;
+  const positions = new Float32Array(vertices * 3), normals = new Float32Array(vertices * 3), uvs = new Float32Array(vertices * 2);
+  const indices = new Uint32Array(2 * triangles.length + 6 * n * joins);
+  let p = 0, q = 0;
+  /** Writes a vertex: (x, y) of the outline at frame f and `ahead` along it, normal (nx, ny) in the outline plus nz along it. */
+  const put = (x: number, y: number, z: number, f: number, ahead: number, nx: number, ny: number, nz: number, u: number, v: number): void => {
+    if (frames === null) {
+      positions[p * 3] = x; positions[p * 3 + 1] = y; positions[p * 3 + 2] = z;
+      normals[p * 3] = nx; normals[p * 3 + 1] = ny; normals[p * 3 + 2] = nz;
+    } else {
+      const c = frames.points[f], N = frames.normals[f], B = frames.binormals[f], T = frames.tangents[f];
+      for (let k = 0; k < 3; k++) {
+        positions[p * 3 + k] = c[k] + x * N[k] + y * B[k] + ahead * T[k];
+        normals[p * 3 + k] = nx * N[k] + ny * B[k] + nz * T[k];
+      }
+    }
+    uvs[p * 2] = u;
+    uvs[p * 2 + 1] = 1 - Math.fround(v);
+    p++;
+  };
+  for (let i = 0; i < n; i++) put(cap.x[i], cap.y[i], depth + thickness, steps, thickness, 0, 0, 1, cap.x[i], cap.y[i]);
+  for (let i = 0; i < n; i++) put(cap.x[i], cap.y[i], 0 - thickness, 0, 0 - thickness, 0, 0, -1, cap.x[i], cap.y[i]);
+  for (const i of triangles) indices[q++] = i;
+  for (let t = 0; t < triangles.length; t += 3) {
+    indices[q++] = n + triangles[t]; indices[q++] = n + triangles[t + 2]; indices[q++] = n + triangles[t + 1];
+  }
+  const capCount = q;
   o.rings.forEach((r, k) => {
     const order = walk(r, k === 0);
     let u = 0;
     for (let e = 0; e < order.length; e++) {
       const a = order[e], b = order[(e + 1) % order.length];
-      const ax = o.x[a], ay = o.y[a], bx = o.x[b], by = o.y[b];
+      const ax = body.x[a], ay = body.y[a], bx = body.x[b], by = body.y[b];
       const length = Math.hypot(bx - ax, by - ay);
       // The edge's right-hand side: away from the solid on both kinds of ring.
       const nx = (by - ay) / length, ny = (ax - bx) / length;
-      const first = mesh.positions.length / 3;
-      mesh.vertex([ax, ay, 0], [nx, ny, 0], u, 0);
-      mesh.vertex([bx, by, 0], [nx, ny, 0], u + length, 0);
-      mesh.vertex([ax, ay, depth], [nx, ny, 0], u, depth);
-      mesh.vertex([bx, by, depth], [nx, ny, 0], u + length, depth);
-      mesh.indices.push(first, first + 1, first + 3, first, first + 3, first + 2);
+      for (const row of rows) {
+        if (row.join) {
+          indices[q++] = p - 2; indices[q++] = p - 1; indices[q++] = p + 1;
+          indices[q++] = p - 2; indices[q++] = p + 1; indices[q++] = p;
+        }
+        put(row.x[a], row.y[a], row.z, row.frame, row.past, row.out * nx, row.out * ny, row.up, u, row.v);
+        put(row.x[b], row.y[b], row.z, row.frame, row.past, row.out * nx, row.out * ny, row.up, u + length, row.v);
+      }
       u += length;
     }
   });
-  mesh.group(1, walls);
-  return mesh.finish();
+  return {
+    positions, normals, uvs, indices,
+    groups: [{ start: 0, count: capCount, materialIndex: 0 }, { start: capCount, count: q - capCount, materialIndex: 1 }],
+  };
 }

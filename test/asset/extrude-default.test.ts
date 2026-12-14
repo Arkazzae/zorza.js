@@ -103,6 +103,7 @@ test('without steps, bevel or path, extrude writes the 0.7.1 bytes', () => {
     const options = { ...(c.holes ? { holes: c.holes } : {}), ...(c.depth !== undefined ? { depth: c.depth } : {}) };
     const variants: [string, Geometry][] = [
       ['as 0.7.1 called it', extrude(c.outer, options)],
+      ['with steps and bevelEnabled at their defaults', extrude(c.outer, { ...options, steps: 1, bevelEnabled: false })],
     ];
     for (const [how, got] of variants) {
       for (const k of ['positions', 'normals', 'uvs', 'indices'] as const) {

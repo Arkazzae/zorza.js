@@ -165,6 +165,8 @@ export interface CurveFrames {
   readonly tangents: V3[];
   readonly normals: V3[];
   readonly binormals: V3[];
+  /** The curve's length, as its arcLengthDivisions measure it. */
+  readonly length: number;
 }
 
 /** Transport the normal by the shortest rotation between successive tangents.
@@ -203,5 +205,5 @@ export function curveFrames(curve: Curve, segments: number, closed: boolean): Cu
       binormals[i] = cross(tangents[i], normals[i]);
     }
   }
-  return { points, tangents, normals, binormals };
+  return { points, tangents, normals, binormals, length: lengths[lengths.length - 1] };
 }
