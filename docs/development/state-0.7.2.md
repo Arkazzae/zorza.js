@@ -32,15 +32,15 @@ Use the [qualification procedure](status-0.7.2.md#release-qualification) on one 
 ### Packer and package
 
 - Replay malformed and over-budget inputs across Draco, Basis, Zstandard, KTX2 and meshopt. Exercise cancelled encoder jobs and verify alpha-preserving variants on both backends. Compare output bytes, warnings, statistics and contents with the available reference corpus.
-- The four starts and [ten first-frame workloads per backend](status-0.7.2.md#first-frame) at `57af1c49` exactly match their limits. Recheck after changes with the same async entry point and the controls for optional GPU block uploads. Verify package diagnostics and exports in Linux CI.
+- The four starts and [ten first-frame workloads per backend](status-0.7.2.md#first-frame) at `57af1c49` exactly match their limits. Recheck after changes with the same async entry point and the controls for optional GPU block uploads. The Linux package and shader checks passed. Confirm the remaining CI jobs before qualification.
 
 ### 2D, physics and device coverage
 
 - **2D.** Compare one texture, 16 and 17 textures, label edits, groups, clipped panels, masks, camera-aware input and pose sync. Measure upload bytes for a single changed label as well as allocations and draws. Repeat the [PixiJS comparison](../../bench/render2d/pixi-compare/README.md) on the final build.
 - **Physics.** Recheck energy, locks, thin bodies and joint allocations. Review the [larger peak anchor gap and final body overlap](status-0.7.2.md#physics-diagnostics) alongside the lower angular errors. The five added benchmark scenes have single-seed diagnostics for all 22 supported adapter combinations.
-- **Replays.** Node and Chrome matched at `77358218`. Firefox and Safari remain unverified. Run `node tools/replay-browsers.ts --browsers chrome,firefox,safari` where those browsers and their automation drivers are available. Compare the 539 recorded hashes from 17 scenes. Name the engines actually run.
+- **Replays.** At `57af1c49`, [Linux CI](status-0.7.2.md#verification-scope) matched all 539 digests from 17 scenes in Node, Chrome and Firefox. Safari remains unverified. Run `node tools/replay-browsers.ts --browsers safari` on a Mac with Safari automation enabled.
 - **Devices.** `tools/shot.ts` supports `--cdp` and `--device android` with adb. After a build, run `node tools/gpu-pass.ts --only compressed-check --device android --case-timeout 120` on a connected phone. A fake endpoint or an adb shim provides no hardware evidence. The Android path does not cover iOS.
-- **Cross-engine measurements.** Review PlayCanvas per-instance colour against the grouped control. Verify parity and the hardware renderer before using the [paired analysis](../../tools/bench/cross-engine.ts) for three.js, Babylon.js and PlayCanvas. Reject software-rendered WebGL results.
+- **Cross-engine measurements.** Review PlayCanvas per-instance colour against the grouped control. Verify parity and the hardware renderer before using the [paired analysis](../../tools/bench/cross-engine.ts) for three.js, Babylon.js and PlayCanvas. Run the [WebGL 2 pilot](../../bench/render.md#cross-engine-comparison-on-a-shared-linux-host) with `XC_GL_PROFILE=h3` on h3. The renderer checks through `4c3f61b9` have only been exercised with recorded data and dry runs.
 
 ## Before release
 
