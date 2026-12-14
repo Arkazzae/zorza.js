@@ -63,3 +63,36 @@ Terrain counters precede renderer culling and batching. CPU times include select
 Locally, the 18,818-byte elevation input took 10.7–11.6 ms to fetch, validate and convert. The 211,423-byte pack took 3.6–4.1 ms to fetch and decode. The same pack streamed in 3.8–4.0 ms in the original runs. All used a separate 1,048,576-byte RGBA image. The full audit archive added 1,756,076 bytes and roughly 17–20 ms of loading and validation on the single ridge. The three delivery paths and the damaged-archive fallback produced the same held original image on each backend.
 
 Keep cluster LOD experimental. Sharing reduced geometry bytes and draw ranges versus copying nodes. The small timing differences give no paired, matched-error win against object LOD. A representative scene profile, multiple distinct mesh assets and the [M5 promotion gate](../../docs/development/plan-0.7.0-cluster-lod.md#proposed-experiment-after-070) remain open.
+
+## Simplifier quality
+
+Decision C2 gates the project's own simplifier on surface distance: at equal triangle counts, its two-sided distance to the source may be at most 1.15 times meshoptimizer's. [`quality/compare.ts`](quality/compare.ts) measures that. It needs the pinned meshoptimizer under `bench/.vendor`, which is never a dependency of the package:
+
+```sh
+sh bench/fetch-vendors.sh
+node bench/cluster-lod/quality/compare.ts [--runs 5] [--spacing 128] [--fixtures ridge,tube] [--ratios 0.5,0.25,0.1,0.05] [--check-spacing] [--json out.json]
+```
+
+Every simplifier in [`quality/registry.ts`](quality/registry.ts) reduces four generated fixtures to 50%, 25%, 10% and 5% of their triangles: the ridge above (two UV charts, open borders), a closed bumpy icosphere, a closed bumpy torus, and an open bumpy tube whose UV seam meets both open ends. When one simplifier stops above the requested count, all are asked for the count it reached. The registry's header documents the adapter, `(positions, normals, uvs, indices, locked, targetTriangles)` returning new indices and, when vertices move, new vertex arrays. Adding a simplifier is one line.
+
+The measure is in [`quality/measure.ts`](quality/measure.ts). Each triangle is cut into k² sub-triangles, with k = ceil(longest edge / spacing). Each sub-triangle gets one seeded random point weighted by its area, and every vertex is added. The default spacing is R/128, where R is the source's bounding-sphere radius. Distances to the other surface are exact closest points. The maximum covers both sides; RMS and mean are pooled over both areas. A one-sided maximum is low by at most the spacing. Normal deviation is the shading-normal angle, and UV deviation is taken modulo one texture repeat. Both are measured at the simplified samples against the nearest source point. Tests in `test/cluster-lod/quality-*.test.ts` check the measure against closed forms.
+
+The gate divides by meshoptimizer 1.3.0 `simplifyWithAttributes` with normals and UVs at weight 1, no flags and error limit 1, because the simplifier under test keeps normal and UV terms. `meshopt-pos` is the same call on positions only; the "vs" columns divide by it for comparison. The options and the black-box checks behind them are written in [`quality/baseline.ts`](quality/baseline.ts).
+
+First run, 2026-12-14, Node 26.13.0, Apple M5, shared machine. Cells give the old simplifier's ratios at the same count, maximum / RMS, against meshopt, then against meshopt-pos in brackets:
+
+| Fixture | 50% | 25% | 10% | 5% |
+| --- | ---: | ---: | ---: | ---: |
+| ridge | 1.53 / 1.31 (2.47 / 2.27) | 0.85 / 1.13 (2.33 / 1.84) | 1.98 / 1.56 (5.00 / 2.34) | 1.92 / 2.03 (4.49 / 2.90) |
+| sphere | 1.21 / 1.06 (1.46 / 1.07) | 1.60 / 1.07 (1.91 / 1.06) | 1.26 / 1.13 (1.30 / 1.10) | 1.07 / 1.10 (1.32 / 1.10) |
+| torus | 1.76 / 1.05 (1.49 / 1.11) | 1.90 / 1.80 (2.07 / 1.97) | 2.17 / 1.43 (2.17 / 1.63) | 2.03 / 1.57 (2.80 / 1.94) |
+| tube | 2.27 / 0.91 (2.45 / 0.87) | 4.72 / 7.42 (4.63 / 7.56) | 5.89 / 5.05 (6.69 / 5.78) | 4.77 / 5.50 (7.89 / 6.80) |
+
+Every entry reached the requested count within one triangle, so no comparison moved to another count. Median call times were 78 to 174 ms for the old simplifier, 3.4 to 6.6 ms for meshopt and 1.7 to 5.8 ms for meshopt-pos.
+
+Two limits apply when reading the gate:
+
+- **Sampling.** At half the sample spacing every ratio moved by at most 0.038 on the maximum and 0.0014 on RMS.
+- **Baseline sensitivity.** Running meshopt on positions scaled by 10 changes only the float32 rounding of its input. Its maximum then moved by a factor of 0.75 to 1.04, and RMS by 0.95 to 1.01. A maximum ratio within about 25% of 1.15 is therefore inside the baseline's own variation; RMS is the stable figure.
+
+On the ridge, the attribute terms cost meshopt 1.6 to 2.8 times the positions-only maximum distance and 1.4 to 1.7 times its RMS, so the gate is correspondingly looser there.

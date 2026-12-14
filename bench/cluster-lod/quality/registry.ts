@@ -23,6 +23,7 @@
 //   { name: 'quadric', load: async () => (await import('../simplify-quadric.ts')).simplifyQuadric },
 
 import { BASELINE_OPTIONS, loadMeshopt, meshoptSimplifier, POSITIONS_ONLY_OPTIONS } from './baseline.ts';
+import { oldSimplifier } from './old.ts';
 
 export interface SimplifiedMesh {
   readonly indices: Uint32Array;
@@ -45,6 +46,7 @@ export interface SimplifierEntry {
 }
 
 export const simplifiers: readonly SimplifierEntry[] = [
-  { name: 'meshopt', role: 'gate', load: async () => meshoptSimplifier((await loadMeshopt()).api, BASELINE_OPTIONS) },
+  { name: 'old', load: async () => oldSimplifier },
+  { name: 'meshopt',role: 'gate', load: async () => meshoptSimplifier((await loadMeshopt()).api, BASELINE_OPTIONS) },
   { name: 'meshopt-pos', role: 'reference', load: async () => meshoptSimplifier((await loadMeshopt()).api, POSITIONS_ONLY_OPTIONS) },
 ];
