@@ -1,0 +1,70 @@
+// The CPU twin of the irradiance-grid receiver against values worked out by hand from the shader's formulas
+// (shaders/irradiance-grid.wgsl.ts): lobe selection, trilinear weights, the front-side fade, the 1/8 weight floor,
+// Chebyshev visibility and the bounds test.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { GridLookup } from '../../src/gi/lookup.ts';
+import type { DiffuseGiGrid } from '../../src/gi/types.ts';
+
+/** A 2 × 2 × 2 grid over [0, 2]³ (spacing 2) whose probes all see far: mean and second moment 1 in every lobe. */
+function grid(lobes: (probe: number, lobe: number) => readonly number[]): DiffuseGiGrid {
+  const irradiance = new Float32Array(8 * 18);
+  for (let p = 0; p < 8; p++) for (let l = 0; l < 6; l++) irradiance.set(lobes(p, l), p * 18 + l * 3);
+  return { bounds: { min: [0, 0, 0], max: [2, 2, 2] }, size: [2, 2, 2], irradiance,
+    visibility: new Float32Array(8 * 12).fill(1), maxRayDistance: 4 };
+}
+
+function sample(field: DiffuseGiGrid, point: readonly number[], normal: readonly number[], geometric = normal): number[] {
+  const out = new Float64Array(3);
+  new GridLookup(field).sample(field.irradiance, Float64Array.from([...point, ...normal, ...geometric]), out);
+  return [...out];
+}
+
+function close(actual: readonly number[], expected: readonly number[], tolerance = 1e-12): void {
+  assert.ok(actual.every((v, i) => Math.abs(v - expected[i]) <= tolerance), `${actual} against ${expected}`);
+}
+
+test('a uniform field returns its value, and the normal blends lobes by its squared components', () => {
+  close(sample(grid(() => [0.25, 0.5, 0.125]), [0.6, 1.2, 0.4], [1 / 3, 2 / 3, 2 / 3]), [0.25, 0.5, 0.125], 1e-7);
+  // Lobes +X, −X, +Y, −Y, +Z, −Z hold 1, 2, … 6 in red. n = (0.6, −0.8, 0) weighs +X by 0.36 and −Y by 0.64.
+  const ramp = grid((_, l) => [l + 1, 0, 0]);
+  close(sample(ramp, [1, 1, 1], [0.6, -0.8, 0], [0, 0, 1]), [0.36 * 1 + 0.64 * 4, 0, 0]);
+  close(sample(ramp, [1, 1, 1], [0, 0, -1], [0, 0, 1]), [6, 0, 0]);
+});
+
+test('trilinear weights, the front-side fade and the weight floor', () => {
+  // Probes at x = 0 hold 5 and those at x = 2 hold 1. A surface facing +x at x = 0.5: the x = 0 probes are 0.5 behind
+  // it, −0.25 cells after scaling by the inverse spacing 0.5, past the fade's −0.1, so only x = 2 counts.
+  const split = grid(p => (p & 1 ? [1, 1, 1] : [5, 5, 5]));
+  close(sample(split, [0.5, 1, 1], [1, 0, 0]), [1, 1, 1]);
+  // At x = 0.1 the x = 2 probes keep weight 0.05 × 0.5 × 0.5 each, 0.05 in all, under the floor of 1/8, while the
+  // x = 0 probes sit −0.05 cells behind: smoothstep(−0.1, 0, −0.05) = 0.5, weight 0.95 × 0.25 × 0.5 each.
+  const near = 4 * 0.95 * 0.25 * 0.5, far = 4 * 0.05 * 0.25;
+  close(sample(split, [0.1, 1, 1], [1, 0, 0]), Array(3).fill((near * 5 + far * 1) / (near + far)));
+  // With the x = 0 probes fully behind (x = 0.25, −0.125 cells), only 4 × 0.125 × 0.25 = 0.125 remains: no floor.
+  close(sample(split, [0.25, 1, 1], [1, 0, 0]), [1, 1, 1]);
+  // At x = 0.2 only 0.1 remains: the floor scales the result to 0.1 / 0.125.
+  close(sample(split, [0.2, 1, 1], [1, 0, 0]), [0.8, 0.8, 0.8]);
+  // Only probe 1 (x = 2, y = 0, z = 0) is lit; at (1.5, 0.5, 0.5) facing +x its weight is 0.75³ of 0.75.
+  const single = grid(p => (p === 1 ? [1, 1, 1] : [0, 0, 0]));
+  close(sample(single, [1.5, 0.5, 0.5], [1, 0, 0]), Array(3).fill(0.75 ** 3 / 0.75));
+});
+
+test('Chebyshev visibility cuts a probe whose first hits lie nearer than the point', () => {
+  // At the centre every corner is √3 away, 0.433 of maxRayDistance, seen along lobes weighted 1/3 each. Facing +y,
+  // only the upper corners count, each with trilinear weight 1/8. Probe 2 (x = 0, y = 2, z = 0) is lit and its
+  // first hits average 0.2 with second moment 0.05: variance 0.01, excess √3/4 − 0.2.
+  const field = grid(p => (p === 2 ? [1, 1, 1] : [0, 0, 0]));
+  for (let lobe = 0; lobe < 6; lobe++) { field.visibility[2 * 12 + lobe * 2] = 0.2; field.visibility[2 * 12 + lobe * 2 + 1] = 0.05; }
+  const excess = Math.sqrt(3) / 4 - 0.2, chebyshev = (0.01 / (0.01 + excess * excess)) ** 3;
+  // Float32 storage of 0.2 and 0.05 shifts the cubed ratio in the seventh digit.
+  close(sample(field, [1, 1, 1], [0, 1, 0]), Array(3).fill(chebyshev / (chebyshev + 3)), 1e-6);
+  assert.ok(chebyshev < 0.004);
+});
+
+test('points outside the bounds read zero, and the bounds themselves are inside', () => {
+  const field = grid(() => [1, 1, 1]);
+  close(sample(field, [2.0000001, 1, 1], [-1, 0, 0]), [0, 0, 0]);
+  close(sample(field, [1, -1e-9, 1], [0, 1, 0]), [0, 0, 0]);
+  close(sample(field, [2, 1, 1], [-1, 0, 0]), [1, 1, 1]);
+});
