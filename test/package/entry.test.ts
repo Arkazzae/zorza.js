@@ -116,7 +116,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'createModel', 'buildMesh', 'buildMeshes',
     ],
     types: [
-      'Geometry', 'GeometryGroup', 'OutlineOptions', 'ExtrudeOptions', 'Curve', 'CatmullRomCurve', 'CurveType', 'Model', 'GeometryInput', 'PartOptions', 'BuildOptions', 'Transform',
+      'Geometry', 'GeometryGroup', 'OutlineOptions', 'ExtrudeOptions', 'Path', 'OutlineShape', 'Curve', 'CatmullRomCurve', 'CurveType', 'Model', 'GeometryInput', 'PartOptions', 'BuildOptions', 'Transform',
       'ColorLike', 'EulerOrder', 'MeshInput', 'SubmeshInput', 'MeshDesc',
     ],
   },

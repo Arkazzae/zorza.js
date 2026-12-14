@@ -38,7 +38,7 @@ export interface Path {
 }
 
 /** An outer ring and its holes (three.js's Shape): pass it to outline or extrude in place of the outer ring. */
-export interface Shape extends Path {
+export interface OutlineShape extends Path {
   /** The openings: paths, or rings of points. Push to it, as to three.js's `shape.holes`. */
   readonly holes: (Path | readonly Vec2Like[])[];
   /** The outer ring's points and each hole's, as getPoints samples them. */
@@ -65,7 +65,7 @@ function onEllipse(v: readonly number[], a: number): [number, number] {
   return [cx + px * c - py * s, cy + px * s + py * c];
 }
 
-class Drawing implements Shape {
+class Drawing implements OutlineShape {
   readonly holes: (Path | readonly Vec2Like[])[] = [];
   readonly #name: string;
   readonly #segments: Segment[] = [];
@@ -229,6 +229,6 @@ export function path(points?: readonly Vec2Like[]): Path {
 }
 
 /** An empty shape, or one through `points`, as three.js's `new Shape(points)`; push its openings to `holes`. */
-export function shape(points?: readonly Vec2Like[]): Shape {
+export function shape(points?: readonly Vec2Like[]): OutlineShape {
   return drawn('shape', points);
 }
