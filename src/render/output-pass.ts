@@ -79,7 +79,7 @@ export interface ScreenOutput {
   readonly pipeline: GPURenderPipeline;
   readonly values: ScreenParamValues;
   readonly buffer: GPUBuffer | null;
-  group(depth: GPUTextureView | null): GPUBindGroup | null;
+  readonly group: GPUBindGroup | null;
 }
 
 /** Where a camera view's output goes on the canvas (renderer.ts ViewDestination). */
@@ -96,7 +96,7 @@ export interface OutputRect {
  * `screen`: the scene's screen hook, which replaces the engine's pipeline for this frame (group 0 is the same).
  * `rect`: a camera view's rectangle, which the pass draws into alone (viewport and scissor); absent, the whole canvas.
  */
-export function executeOutputPass(pass: OutputPass, encoder: GPUCommandEncoder, target: GPUTextureView, screen: ScreenOutput | null = null, rect?: OutputRect, depth: GPUTextureView | null = null): void {
+export function executeOutputPass(pass: OutputPass, encoder: GPUCommandEncoder, target: GPUTextureView, screen: ScreenOutput | null = null, rect?: OutputRect): void {
   pass.color.view = target;
   if (rect !== undefined) pass.color.loadOp = rect.clear ? 'clear' : 'load';
   const p = encoder.beginRenderPass(pass.desc);
@@ -106,7 +106,7 @@ export function executeOutputPass(pass: OutputPass, encoder: GPUCommandEncoder, 
   }
   p.setPipeline(screen === null ? pass.pipeline : screen.pipeline);
   p.setBindGroup(0, pass.bindGroup!);
-  const group = screen?.group(depth);
+  const group = screen?.group;
   if (group) p.setBindGroup(SCREEN_PARAMS_GROUP, group);
   p.draw(3);
   p.end();

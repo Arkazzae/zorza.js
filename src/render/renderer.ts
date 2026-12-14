@@ -1226,7 +1226,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     encoder.copyTextureToTexture(viewCopySrc, viewCopyDst, viewCopySize);
   } else {
     executePost(r.post, encoder, targets);
-    executeOutputPass(r.output, encoder, canvasView(r), screen, view, targets.sceneDepthView);
+    executeOutputPass(r.output, encoder, canvasView(r), screen, view);
   }
   // Timer slots written this frame; a pass that did not run must not feed the span.
   r.timer.frameMask = (1 << PASS_MAIN) | (output || direct ? 0 : (1 << PASS_OUTPUT) | r.post.passMask) | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0)

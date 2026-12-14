@@ -31,7 +31,7 @@ export async function screenOutputPipeline(
     return (mem) => {
       const buffer = def.blocks === 0 ? null : createBufferWithData(device, mem, 'screen.params', values.data, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
       values.dirty = false;
-      return { pipeline: pass.pipeline, values, buffer, group: () => null, depthPass: make(mem, pass.frameBuffer, buffer) };
+      return { pipeline: pass.pipeline, values, buffer, group: null, depthPass: make(mem, pass.frameBuffer, buffer) };
     };
   }
   const variant = pass.transparent ? '.transparent' : '';
@@ -50,6 +50,6 @@ export async function screenOutputPipeline(
     const buffer = def.blocks === 0 ? null : createBufferWithData(device, mem, 'screen.params', values.data, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     values.dirty = false;
     const params = layout && buffer ? device.createBindGroup({ label: `screen.${def.name}`, layout, entries: [{ binding: 0, resource: { buffer } }] }) : null;
-    return { pipeline, values, buffer, group: () => params, depthPass: null };
+    return { pipeline, values, buffer, group: params, depthPass: null };
   };
 }
