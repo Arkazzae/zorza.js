@@ -96,6 +96,7 @@ export interface RepoManifest {
   name: string;
   version: string;
   exports: Record<string, string>;
+  sideEffects?: false | readonly string[];
   [field: string]: unknown;
 }
 
@@ -170,7 +171,12 @@ export function publishedManifest(repo: RepoManifest): Record<string, unknown> {
   out.exports = exports;
   out.bin = { zorzajs: `./${devJsPathOf(CLI_ENTRY)}` };
   out.files = [DIST];
-  out.sideEffects = false;
+  out.sideEffects = repo.sideEffects
+    ? repo.sideEffects.flatMap(source => {
+      const path = source.replace(/^\.\//, '');
+      return [`./${jsPathOf(path)}`, `./${devJsPathOf(path)}`];
+    })
+    : false;
   return out;
 }
 

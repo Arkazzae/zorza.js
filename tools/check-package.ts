@@ -40,7 +40,8 @@
 //              createOrbit, EngineError and vec3, and of one that imports only
 //              zorzajs/pack, which must import no Node module (Vite's warnings
 //              and the bundle are scanned, and a page that imports node:zlib
-//              must be found), with their sizes; and two
+//              must be found), with their sizes; the GI module worker's message
+//              handler surviving bundling; and two
 //              builds of a page that provokes the known error, one with the
 //              development condition set in resolve.conditions (it has the
 //              text and no code) and one without (the code and not the text);
@@ -91,9 +92,10 @@
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, posix, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { runInNewContext } from 'node:vm';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 import { copyCrossing, DEV_DIST, DEVELOPMENT_CONDITION, DIST, PACKAGE_DIR, reachedFiles, ROOT_FILES } from './build-package.ts';
 import { CODE_PATTERN, errorCode } from './error-codes.ts';
@@ -456,6 +458,19 @@ export function run(): number {
 }
 `;
 
+const CONSUMER_NODE_GI_TS = `
+import { createWorkerDynamicDiffuseGi, type DiffuseGiWorkerPort, type DynamicDiffuseGiOptions } from 'zorzajs/gi';
+import { serveDiffuseGi, type DiffuseGiWorkerScope } from 'zorzajs/gi/worker';
+
+export function pool(options: DynamicDiffuseGiOptions, port: DiffuseGiWorkerPort) {
+  return createWorkerDynamicDiffuseGi(options, [port]);
+}
+
+export function startWorker(scope: DiffuseGiWorkerScope): void {
+  serveDiffuseGi(scope);
+}
+`;
+
 // Plain Node: every entry at module load, then the math and a physics step.
 const NODE_CHECK = `import * as root from 'zorzajs';
 import { createEngine2D } from 'zorzajs/2d';
@@ -626,7 +641,8 @@ function checkTypes(consumer: string, temp: string, versions: readonly string[])
   writeFileSync(join(consumer, 'readme.ts'), example);
   writeFileSync(join(consumer, 'all-exports.ts'), exports);
   writeFileSync(join(consumer, 'consumer.ts'), CONSUMER_TS);
-  writeFileSync(join(consumer, 'consumer-node.ts'), CONSUMER_NODE_TS);
+  const nodeGi = manifest.exports['./gi/worker'] === undefined ? '' : CONSUMER_NODE_GI_TS;
+  writeFileSync(join(consumer, 'consumer-node.ts'), CONSUMER_NODE_TS + nodeGi);
   const outcomes: Outcome[] = [];
   for (const version of versions) {
     const prefix = join(temp, `typescript-${version}`);
@@ -655,7 +671,8 @@ function checkTypes(consumer: string, temp: string, versions: readonly string[])
       const r = run(process.execPath, [tsc, '-p', config, '--pretty', 'false'], consumer);
       const output = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
       const errors = errorCount(output);
-      const coverage = browser ? `${what}, README first mesh and shared export names` : what;
+      const coverage = browser ? `${what}, README first mesh and shared export names`
+        : nodeGi ? `${what}, GI pool and worker port` : what;
       outcomes.push({
         name: `TypeScript ${installed}, ${name}`, ok: r.status === 0 && errors === 0,
         detail: `${coverage}${withWebGpuTypes ? `, ${WEBGPU_TYPES}@${WEBGPU_TYPES_VERSION}` : ''}: ${errors} error${errors === 1 ? '' : 's'}${r.status !== 0 && output ? `\n${output.split('\n').slice(0, 30).join('\n')}` : ''}`,
@@ -1174,7 +1191,7 @@ function checkViteConditions(project: string, vite: string, version: string): Ou
   });
 }
 
-function checkVite(tarball: string, temp: string, version: string, ratchet: StartRatchet): Outcome[] {
+function checkVite(tarball: string, temp: string, version: string, ratchet: StartRatchet, requireGiWorker: boolean): Outcome[] {
   const project = join(temp, 'vite');
   mkdirSync(project, { recursive: true });
   writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'zorza-package-check-vite', version: '0.0.0', private: true, type: 'module' }));
@@ -1217,9 +1234,41 @@ function checkVite(tarball: string, temp: string, version: string, ratchet: Star
     }
   }
   outcomes.push(checkNodeControl(project, vite, version));
+  const installed = JSON.parse(readFileSync(join(project, 'node_modules', 'zorzajs', 'package.json'), 'utf8')) as {
+    exports: Record<string, unknown>;
+  };
+  if (requireGiWorker || installed.exports['./gi/worker'] !== undefined) outcomes.push(checkGiWorker(project, vite, version));
   outcomes.push(...checkViteConditions(project, vite, version));
   outcomes.push(...checkStarts(project, version, starts, ratchet));
   return outcomes;
+}
+
+/** A worker whose only import has a side effect must still register a handler after Vite tree shaking. */
+function checkGiWorker(project: string, vite: string, version: string): Outcome {
+  const name = `Vite ${version}, GI worker`, root = join(project, 'gi-worker'), outDir = join(project, 'out', 'gi-worker');
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, 'index.html'), page('main.js'));
+  writeFileSync(join(root, 'main.js'), "new Worker(new URL('./gi-worker.js', import.meta.url), { type: 'module' });\n");
+  writeFileSync(join(root, 'gi-worker.js'), "import 'zorzajs/gi/worker';\n");
+  const r = run(process.execPath, [vite, 'build', root, '--outDir', outDir, '--emptyOutDir', '--logLevel', 'warn'], project, VITE_ENV);
+  if (r.status !== 0) return { name, ok: false, detail: `vite build failed:\n${r.stderr || r.stdout}` };
+  const assets = join(outDir, 'assets');
+  const scripts = existsSync(assets) ? listFiles(assets).filter(f => /^gi-worker-.+\.js$/.test(basename(f))) : [];
+  if (scripts.length !== 1) return { name, ok: false, detail: `expected one worker script, found ${scripts.length}` };
+  let handlers = 0;
+  try {
+    runInNewContext(readFileSync(scripts[0]!, 'utf8'), {
+      DedicatedWorkerGlobalScope: class {
+        static [Symbol.hasInstance](): boolean { return true; }
+      },
+      addEventListener(type: string, listener: unknown) {
+        if (type === 'message' && typeof listener === 'function') handlers++;
+      },
+    }, { timeout: 1_000 });
+  } catch (error) {
+    return { name, ok: false, detail: `worker bundle failed to start: ${error}` };
+  }
+  return { name, ok: handlers === 1, detail: `the application module worker registered ${handlers} message handlers` };
 }
 
 /** A page that imports node:zlib must be found by the same scan, or the check of the zorzajs/pack page proves nothing. */
@@ -1816,7 +1865,7 @@ function main(): number {
     report(checkConditions(consumer));
     for (const o of checkCli(consumer, values['cli-node'])) report(o);
     for (const o of checkTypes(consumer, temp, values.typescript.split(',').map(v => v.trim()).filter(Boolean))) report(o);
-    for (const o of checkVite(tarball, temp, values.vite, ratchet)) report(o);
+    for (const o of checkVite(tarball, temp, values.vite, ratchet, registryVersion === undefined)) report(o);
     const firstFrame: StartRatchet = !compared ? 'report' : values['write-first-frame-ceiling'] ? 'write' : 'compare';
     for (const o of registryVersion === undefined ? checkFirstFrame(temp, values.vite, firstFrame) : [FIRST_FRAME_FROM_NPM]) report(o);
   } catch (error) {

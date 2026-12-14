@@ -35,6 +35,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './geometry': 'src/asset/geometry.ts',
   './core': 'src/core/index.ts',
   './gi': 'src/gi/index.ts',
+  './gi/worker': 'src/gi/worker.ts',
   './pack': 'src/pack/index.ts',
   './materials': 'src/materials/index.ts',
 };
@@ -121,9 +122,11 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     ],
   },
   './gi': {
-    values: ['createDiffuseGi'],
-    types: ['DiffuseGi', 'DiffuseGiGrid', 'DiffuseGiLight', 'DiffuseGiMesh', 'DiffuseGiOptions', 'DiffuseGiUpdate', 'DiffuseGiVec3'],
+    values: ['createDiffuseGi', 'createDynamicDiffuseGi', 'createWorkerDiffuseGi', 'createWorkerDynamicDiffuseGi'],
+    types: ['DiffuseGi', 'DiffuseGiGrid', 'DiffuseGiLight', 'DiffuseGiMesh', 'DiffuseGiOptions', 'DiffuseGiUpdate', 'DiffuseGiVec3',
+      'DiffuseGiWorkerOptions', 'DiffuseGiWorkerPort', 'WorkerDiffuseGi', 'WorkerDynamicDiffuseGi'],
   },
+  './gi/worker': { values: ['serveDiffuseGi'], types: ['DiffuseGiWorkerScope'] },
   './pack': {
     values: ['buildPack', 'GlbError', 'PackError', 'encodeJob'],
     types: ['PackInput', 'PackBuildOptions', 'PackResult', 'PackStats', 'PackCodecs', 'DeflateSettings', 'EncodeJob', 'EncodeRunner'],
@@ -186,7 +189,7 @@ test('package.json: the exports map on the sources, nothing run at install, no r
   for (const script of ['preinstall', 'install', 'postinstall', 'prepare', 'prepack']) {
     assert.equal(pkg.scripts?.[script], undefined, `scripts.${script}`);
   }
-  assert.equal(pkg.sideEffects, false);
+  assert.deepEqual(pkg.sideEffects, ['./src/gi/worker.ts']);
   assert.deepEqual([...pkg.files].sort(), ['shaders', 'src']);
 });
 
@@ -285,12 +288,14 @@ test('the 2D and 3D package entry graphs stay independent', () => {
   assert.ok(solver.every(file => file.startsWith('src/physics2d/') || file.startsWith('src/core/')));
 });
 
-test('the GI producer is independent of the renderer and both renderer entries', () => {
+test('the GI producers and worker are independent of both renderer entries', () => {
   const producer = [...reach(join(ROOT, ENTRIES['./gi']))].map(rel);
-  assert.ok(producer.every(file => file.startsWith('src/gi/') || file.startsWith('src/core/')));
+  const worker = [...reach(join(ROOT, ENTRIES['./gi/worker']))].map(rel);
+  assert.ok([...producer, ...worker].every(file => file.startsWith('src/gi/') || file.startsWith('src/core/')));
+  assert.ok(!producer.includes(ENTRIES['./gi/worker']), 'the importing thread leaves the worker entry unloaded');
   for (const entry of ['.', './2d']) {
     assert.ok([...reach(join(ROOT, ENTRIES[entry]))].map(rel).every(file =>
-      !/^src\/gi\/(index|geometry)\.ts$/.test(file)));
+      !file.startsWith('src/gi/')));
   }
 });
 

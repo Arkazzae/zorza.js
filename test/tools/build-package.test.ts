@@ -33,6 +33,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './geometry': 'src/asset/geometry.ts',
   './core': 'src/core/index.ts',
   './gi': 'src/gi/index.ts',
+  './gi/worker': 'src/gi/worker.ts',
   './pack': 'src/pack/index.ts',
   './materials': 'src/materials/index.ts',
 };
@@ -115,7 +116,7 @@ describe('the published package.json', () => {
   test('ships dist/ with a CLI and no install scripts', () => {
     assert.deepEqual(published.files, [DIST]);
     assert.deepEqual(published.bin, { zorzajs: './dist/dev/tools/cli.js' });
-    assert.equal(published.sideEffects, false);
+    assert.deepEqual(published.sideEffects, ['./dist/src/gi/worker.js', './dist/dev/src/gi/worker.js']);
     for (const field of ['scripts', 'dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'engines', 'private']) {
       assert.equal(published[field], undefined, field);
     }

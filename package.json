@@ -32,6 +32,7 @@
     "./geometry": "./src/asset/geometry.ts",
     "./core": "./src/core/index.ts",
     "./gi": "./src/gi/index.ts",
+    "./gi/worker": "./src/gi/worker.ts",
     "./pack": "./src/pack/index.ts",
     "./materials": "./src/materials/index.ts",
     "./package.json": "./package.json"
@@ -40,7 +41,7 @@
     "src",
     "shaders"
   ],
-  "sideEffects": false,
+  "sideEffects": ["./src/gi/worker.ts"],
   "engines": {
     "node": ">=24"
   },
