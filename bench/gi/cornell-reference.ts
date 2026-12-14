@@ -165,6 +165,8 @@ export interface ReferenceOptions {
   /** Vertices before Russian roulette starts (default 3), and the hard cap on vertices (default 64). */
   readonly roulette?: number;
   readonly cap?: number;
+  /** The probes to trace, 1 per probe traced (default every active probe); the others read 0. */
+  readonly probes?: Uint8Array;
 }
 
 export interface Reference {
@@ -233,6 +235,44 @@ function emitters(options: DiffuseGiOptions, meshes: readonly DiffuseMesh[]): Em
 }
 
 /**
+ * The side a point on faces is open to: the unit sum of the distinct unit normals of every triangle the point lies on
+ * (inside its edges, within rounding of its plane), written to `out`. Returns false when it lies on none, or when the
+ * sum points behind one of them. Brute force over the authored triangles.
+ */
+function openSide(options: DiffuseGiOptions, meshes: readonly DiffuseMesh[], x: number, y: number, z: number, out: Float64Array): boolean {
+  const normals: number[][] = [], slack = 1e-12 * Math.max(1, Math.abs(x), Math.abs(y), Math.abs(z));
+  for (let m = 0; m < meshes.length; m++) {
+    const r = meshes[m].rotation, t = meshes[m].position, source = options.meshes[m];
+    const world = (i: number): number[] => {
+      const px = +source.positions[i * 3], py = +source.positions[i * 3 + 1], pz = +source.positions[i * 3 + 2];
+      return [r[0] * px + r[1] * py + r[2] * pz + t[0], r[3] * px + r[4] * py + r[5] * pz + t[1], r[6] * px + r[7] * py + r[8] * pz + t[2]];
+    };
+    for (let k = 0; k < source.indices.length; k += 3) {
+      const corners = [world(source.indices[k]), world(source.indices[k + 1]), world(source.indices[k + 2])];
+      const [a, b, c] = corners;
+      const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      const length = Math.hypot(n[0], n[1], n[2]);
+      if (Math.abs((x - a[0]) * n[0] + (y - a[1]) * n[1] + (z - a[2]) * n[2]) > slack * length) continue;
+      // Inside every edge: the point lies on the inner side of each edge within the face's plane.
+      let inside = true;
+      for (let e = 0; e < 3 && inside; e++) {
+        const p = corners[e], q = corners[(e + 1) % 3], ex = q[0] - p[0], ey = q[1] - p[1], ez = q[2] - p[2];
+        const wx = x - p[0], wy = y - p[1], wz = z - p[2];
+        const side = (ey * wz - ez * wy) * n[0] + (ez * wx - ex * wz) * n[1] + (ex * wy - ey * wx) * n[2];
+        inside = side >= -slack * length * Math.hypot(ex, ey, ez);
+      }
+      const unit = n.map(v => v / length);
+      if (inside && !normals.some(u => u[0] * unit[0] + u[1] * unit[1] + u[2] * unit[2] > 1 - 1e-9)) normals.push(unit);
+    }
+  }
+  const sum = [0, 1, 2].map(a => normals.reduce((total, u) => total + u[a], 0)), length = Math.hypot(sum[0], sum[1], sum[2]);
+  if (normals.length === 0 || length === 0) return false;
+  for (let a = 0; a < 3; a++) out[a] = sum[a] / length;
+  return normals.every(u => u[0] * out[0] + u[1] * out[1] + u[2] * out[2] > 0);
+}
+
+/**
  * Path-traces the lobes of every active probe of `grid`, which a producer made from `options`: the grid gives the
  * probes' offsets and which probes are active. Reads lights, sky, emission and albedo from `options`; ignores its
  * `bounces`, which the reference does not have.
@@ -253,17 +293,20 @@ export function pathTrace(options: DiffuseGiOptions, grid: DiffuseGiGrid, settin
   });
   const glow = emitters(options, meshes), glowCount = glow.mesh.length;
   const sky = options.sky ?? [0, 0, 0], maxDistance = Math.fround(options.maxRayDistance);
-  // Every ray that leaves a surface starts index.ts's shadow-ray offset off it along the normal, with minimum distance
-  // 0: the closest-hit query then counts a front face through its origin as a hit at 0 (ORIGIN_FRONT in traverse.ts).
-  // A probe on the edge between two walls hits one of them at 0, at a point on the other; a ray from there into the
-  // other wall must stop at it, as it would from any point inside the room near the edge. index.ts's shadow rays keep
-  // a minimum distance of `bias` and pass a face through their origin.
+  // Every ray that leaves a surface starts index.ts's shadow-ray offset off it, with minimum distance 0: the closest-hit
+  // query then counts a front face through its origin as a hit at 0 (ORIGIN_FRONT in traverse.ts). It leaves along the
+  // normal, except at a vertex on the probe that lies on faces (the probe's ray hit one at distance 0): there along the
+  // probe's open side, the unit sum of the normals of the faces it lies on. A hit at a probe on an edge or corner is
+  // then lit as the points approaching it along that sum are, which is what index.ts publishes there. Along the normal
+  // instead, the facing at the origin decides where a face's extent ends at the probe. That matters at the two probes
+  // on the rim of the room's opening, (−1, 0, 1) and (1, 2, 1), where the sun's reach on the faces beside them changes
+  // with the side a point comes from: along the normal the sun is blocked at both, and the open side lights both.
   const bias = Math.min(maxDistance, 1) * 1e-6;
-  const probes = grid.irradiance.length / 18, origins = probeOrigins(options, grid), active = activeProbes(grid);
+  const probes = grid.irradiance.length / 18, origins = probeOrigins(options, grid), active = settings.probes ?? activeProbes(grid);
   const irradiance = new Float64Array(probes * 18), lengths = new Float64Array(cap * probes * 18);
   const ray = new Float64Array(8), shadow = new Float64Array(8), normal = new Float64Array(3), basis = new Float64Array(6);
   const axes = new Float64Array([1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1]);
-  const weight = new Float64Array(3);
+  const weight = new Float64Array(3), open = new Float64Array(3);
   let rays = 0, paths = 0, backfaces = 0, state = 0;
   const random = (): number => {
     state = (state + 0x9e3779b9) >>> 0;
@@ -274,6 +317,7 @@ export function pathTrace(options: DiffuseGiOptions, grid: DiffuseGiGrid, settin
     if (!active[p]) continue;
     ray[0] = origins[p * 3]; ray[1] = origins[p * 3 + 1]; ray[2] = origins[p * 3 + 2];
     primary.preparePrimary(meshes, ray);
+    const onFaces = openSide(options, meshes, ray[0], ray[1], ray[2], open);
     for (let lobe = 0; lobe < 6; lobe++) {
       const ax = axes[lobe * 3], ay = axes[lobe * 3 + 1], az = axes[lobe * 3 + 2];
       for (let s = 0; s < settings.samples; s++) {
@@ -313,7 +357,8 @@ export function pathTrace(options: DiffuseGiOptions, grid: DiffuseGiGrid, settin
           const survival = Math.max(albedo[0], albedo[1], albedo[2]);
           if (survival === 0) break;
           const offset = Math.max(bias, 1e-12 * Math.max(Math.abs(x), Math.abs(y), Math.abs(z)));
-          const sx = x + offset * normal[0], sy = y + offset * normal[1], sz = z + offset * normal[2];
+          const away = depth === 1 && distance === 0 && onFaces ? open : normal;
+          const sx = x + offset * away[0], sy = y + offset * away[1], sz = z + offset * away[2];
           for (const light of lights) {
             const lx = light.toward[0], ly = light.toward[1], lz = light.toward[2];
             const cosine = normal[0] * lx + normal[1] * ly + normal[2] * lz;
@@ -383,6 +428,11 @@ export function pathTrace(options: DiffuseGiOptions, grid: DiffuseGiGrid, settin
   }
   for (let d = 0; d < cap; d++) for (let i = 0; i < stride; i++) irradiance[i] += lengths[d * stride + i];
   return { irradiance, lengths, cap, rays, paths, backfaces };
+}
+
+/** How many walls of cornellRoom (x = ±1, y = 0 and 2, z = −1) a point lies on: 2 or 3 on an edge or corner. */
+export function walls(x: number, y: number, z: number): number {
+  return +(x === -1) + +(x === 1) + +(y === 0) + +(y === 2) + +(z === -1);
 }
 
 /** The sum of path lengths 1 … `last` of a reference: what a producer with last − 1 bounces approximates. */

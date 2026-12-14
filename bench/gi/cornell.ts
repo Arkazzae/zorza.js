@@ -13,7 +13,7 @@ import { parseArgs } from 'node:util';
 import { createDiffuseGi, type DiffuseGiOptions } from '../../src/gi/index.ts';
 import {
   activeProbes, average, cornellRoom, difference, MAX_BOUNCES, pathTrace, probeOrigins, STEPS, stepOptions, upToLength,
-  type Difference, type Reference,
+  walls, type Difference, type Reference,
 } from './cornell-reference.ts';
 
 const { values } = parseArgs({ options: { samples: { type: 'string', default: '16384' }, out: { type: 'string' } } });
@@ -144,7 +144,7 @@ report.lambert = timed('Lambert and engine along the same paths', () => {
   return { samples: pairedSamples, shift, producer: d };
 });
 
-// Inset 0: the producer's own convention, the walls on the grid's bounds. 32 boundary probes lie on two faces.
+// Inset 0: the producer's own convention, the walls on the grid's bounds. 32 boundary probes lie on two or three faces.
 const edgeSamples = Math.max(1, Math.round(Math.sqrt(samples / 4))) ** 2;
 console.log(`\nInset 0, the walls on the grid's bounds (reference ${edgeSamples} per lobe and seed):`);
 report.inset0 = timed('inset 0', () => {
@@ -152,10 +152,7 @@ report.inset0 = timed('inset 0', () => {
   const flatActive = activeProbes(steps[3]), origins = probeOrigins(flat, steps[3]);
   const [c, d] = [1, 2].map(seed => pathTrace(flat, steps[3], { samples: edgeSamples, seed }));
   const flatReference = average(c.irradiance, d.irradiance), flatMean = difference(flatReference, flatReference, flatActive).mean;
-  const faces = (p: number) => {
-    const x = origins[p * 3], y = origins[p * 3 + 1], z = origins[p * 3 + 2];
-    return +(x === -1) + +(x === 1) + +(y === 0) + +(y === 2) + +(z === -1);
-  };
+  const faces = (p: number) => walls(origins[p * 3], origins[p * 3 + 1], origins[p * 3 + 2]);
   const classes: [string, Uint8Array][] = [
     ['all', flatActive], ['off edges', flatActive.map((v, p) => (v && faces(p) < 2 ? 1 : 0))], ['on an edge', flatActive.map((v, p) => (v && faces(p) >= 2 ? 1 : 0))],
   ];

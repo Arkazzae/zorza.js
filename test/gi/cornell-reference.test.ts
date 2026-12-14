@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDiffuseGi, type DiffuseGiMesh, type DiffuseGiOptions } from '../../src/gi/index.ts';
 import {
-  activeProbes, average, cornellRoom, difference, pathTrace, rectangle, STEPS, stepOptions, upToLength, type Vec3,
+  activeProbes, average, cornellRoom, difference, pathTrace, probeOrigins, rectangle, STEPS, stepOptions, upToLength, walls,
+  type Vec3,
 } from '../../bench/gi/cornell-reference.ts';
 
 /** Inward faces of the box [−1, 1]³, in the order −x, +x, −y, +y, −z, +z, leaving out `skip`. */
@@ -121,4 +122,59 @@ for (let i = 1; i < STEPS.length; i++) {
 test('the error with every fix stays under the ceiling', () => {
   const { errors } = measure();
   assert.ok(errors[3] <= CEILING, `final error ${errors[3]} above ${CEILING}`);
+});
+
+// The walls on the grid's bounds (inset 0): 32 probes lie on an edge or corner of two or three walls, where a hit at
+// the probe is lit from the probe's open side, as index.ts lights it (pathTrace). The reference traces those probes
+// only, at 1,024 first directions per lobe and seed, and the errors are relative to their mean lobe. The seeds differ
+// by 3.6%; the steps measure 87.1%, 68.6%, 19.6% and 12.3%, falling by 18.5%, 49.0% and 7.3%, each more than the seeds
+// differ, which is the margin asserted. Seed pairs (3, 4), (5, 6) and (7, 8) give final errors of 12.3%, 12.2% and
+// 12.1% with seeds differing by 3.3% to 3.6%. The ceiling is 22% above the measured value. The direct solve measures
+// 3.1% from one-vertex paths (3.0% to 3.2% for the other pairs). Before the producer lit a hit at an edge from the open
+// side, the steps measured 88.2%, 74.3%, 80.3% and 83.5% and the direct solve 63.5%. Lighting the hits at the two
+// probes on the rim of the opening along their normal, as the reference did before (pathTrace), the direct solve
+// measures 29.3% and the last step falls by less than the seeds differ. These tests take about 2.4 s of CPU, the rest
+// of the file 1.7 s.
+const EDGE_SAMPLES = 1024, EDGE_CEILING = 0.15, EDGE_DIRECT = 0.04;
+
+const measureEdges = (() => {
+  let result: { count: number; noise: number; direct: number; errors: number[] } | undefined;
+  return () => {
+    if (result) return result;
+    const room = { ...cornellRoom(0), raysPerProbe: RAYS };
+    const grids = STEPS.map(step => createDiffuseGi(stepOptions(room, step)).bake());
+    const origins = probeOrigins(room, grids[3]);
+    const edges = activeProbes(grids[3]).map((v, p) => (v && walls(origins[p * 3], origins[p * 3 + 1], origins[p * 3 + 2]) >= 2 ? 1 : 0));
+    const [a, b] = [1, 2].map(seed => pathTrace(room, grids[3], { samples: EDGE_SAMPLES, seed, probes: edges }));
+    const reference = average(a.irradiance, b.irradiance), mean = difference(reference, reference, edges).mean;
+    const direct = createDiffuseGi({ ...room, bounces: 0 }).bake().irradiance;
+    result = {
+      count: edges.reduce((sum, v) => sum + v, 0), noise: difference(a.irradiance, b.irradiance, edges, mean).rms,
+      direct: difference(direct, average(upToLength(a, 1), upToLength(b, 1)), edges, mean).rms,
+      errors: grids.map(grid => difference(grid.irradiance, reference, edges, mean).rms),
+    };
+    return result;
+  };
+})();
+
+test('with the walls on the grid\'s bounds, the probes on their edges match the reference\'s one-vertex paths', t => {
+  const { count, noise, direct, errors } = measureEdges();
+  const show = (x: number) => `${(x * 100).toFixed(2)}%`;
+  t.diagnostic(`edge probes ${count}: RMS errors ${STEPS.map((step, i) => `${step.name} ${show(errors[i])}`).join(', ')}; `
+    + `direct solve ${show(direct)}; seeds differ by ${show(noise)}`);
+  assert.equal(count, 32);
+  assert.ok(noise > 0.02 && noise < 0.06, `the reference's seeds differ by ${noise}`);
+  assert.ok(direct <= EDGE_DIRECT, `the direct solve differs from one-vertex paths by ${direct} at the edge probes`);
+});
+
+for (let i = 1; i < STEPS.length; i++) {
+  test(`with the walls on the grid's bounds, the error at the edge probes falls at ${STEPS[i].name}`, () => {
+    const { errors, noise } = measureEdges();
+    assert.ok(errors[i] < errors[i - 1] - noise, `${STEPS[i].name}: ${errors[i]} after ${errors[i - 1]}, seeds differ by ${noise}`);
+  });
+}
+
+test('with the walls on the grid\'s bounds, the error at the edge probes stays under its ceiling', () => {
+  const { errors } = measureEdges();
+  assert.ok(errors[3] <= EDGE_CEILING, `final error ${errors[3]} above ${EDGE_CEILING}`);
 });
