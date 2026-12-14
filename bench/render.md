@@ -347,16 +347,33 @@ Use the default engine list with five frame repetitions for R2. Use `--engines "
 
 `tools/bench/cross-engine.sh` collects the nine-repetition comparison of the five standard frame scenes and S5 `particles` at 1920×1080 on a host that other sessions share, such as h3. Each batch is one `tools/bench.ts` launch group with `--strict --reps 1 --no-heap --requeue 0` for one repetition, scene and backend, run under the host's lock with a 19-minute limit. The WebGPU batch holds `null`, `zorza` (A), `zorza-aa1` (B), `zorza-aa2` (C), `zorza-aa3` (D) and the four WebGPU competitors. The WebGL 2 batch holds `zorza-webgl2` and its three controls with `backend=webgl2`, and the three WebGL competitors. The rows rotate by repetition. Before each batch the runner waits outside the lock until no other session's `tools/bench.ts` runs and the harness's quiet check passes. A repetition's refused launches run again at its end, and once more after the last repetition. A resumed run starts only the launches it has not kept. Create `STOP` in the run directory to stop before the next batch. The run ends with a `DONE` file that gives the final status and any missing launches.
 
-```sh
-# Copy the runner, tools/bench/cross-engine.ts and tools/bench/gate.ts into one directory outside the measured clone.
-XC_CLONE=~/zorza-bench/x072 .xc/tool/cross-engine.sh run --name xc-<commit> --commit <commit> [--wait-for FILE:TEXT]
-.xc/tool/cross-engine.sh status --name xc-<commit>
-.xc/tool/cross-engine.sh analyse --name xc-<commit> --json out.json --markdown out.md
+Use Bash in a clean, dedicated clone containing the target commit and its pinned `bench/.vendor` dependencies. The runner can switch that clone to the requested commit and reuse its build. Copy the three runner files outside it. Give the run a private scratch directory because cleanup covers every `zorza-bench-*` profile there. On a configured h3 host the following commands check a single capped launch before a one-scene WebGL 2 pilot.
+
+```bash
+export XC_HOME="$HOME/zorza-bench" XC_CLONE="$(pwd -P)"
+export XC_ENV="$XC_HOME/env-gpuperf.sh" XC_LOCK="$XC_HOME/bench.lock"
+export XC_GL_PROFILE=h3
+tool=$(mktemp -d "$XC_HOME/xc-tools-XXXXXXXX")
+export XC_TMP="$tool/profiles"
+cp tools/bench/{cross-engine.sh,cross-engine.ts,gate.ts} "$tool/"
+runner="$tool/cross-engine.sh"
+sha=$(git rev-parse HEAD)
+name="pilot-gl-${sha:0:12}"
+state="$XC_CLONE/.xc/runs/$name"
+
+"$runner" diag --name "check-gl-${sha:0:12}" --scene static10k --engine three-webgl &&
+  "$runner" run --name "$name" --commit "$sha" --backends webgl2 --scenes static10k --reps 1
+"$runner" status --name "$name"
+"$runner" analyse --name "$name" --json "$state/paired.json" --markdown "$state/paired.md"
 ```
 
-`--scenes`, `--backends`, `--reps` and `--extra-engines` (adapter variants, such as `playcanvas-webgpu:<option>`) select a smaller run. Raw launches are stored in `bench/.runs/<run>--r<rep>--<backend>--<scene>--p<part>/` in the clone. `progress.log`, `params.json`, `batches.jsonl`, per-batch logs and `DONE` are in `.xc/runs/<run>/`.
+Check for 14 clean pilot launches and inspect the renderer labels in `renderers.json` and the raw records. A one-repetition pilot gives no timing verdict. For the full comparison use a fresh name and run `"$runner" run --name "paired-${sha:0:12}" --commit "$sha" --backends webgpu,webgl2 --reps 9`. Use that name for status and analysis. To pause, create `STOP` in the run directory and wait for `DONE`. Remove `STOP` and repeat the same command with the original profile, flags and device selection to resume.
 
-A WebGL row of three.js, Babylon.js or PlayCanvas does not report its renderer, so `tools/bench.ts` cannot refuse it on a software rasteriser. On h3, Xvfb gives GL-backed ANGLE only on llvmpipe: `three-webgl` on static10k drew 25 frames a second with 477 dropped frames and was still recorded as clean. Before its first WebGL batch the runner therefore opens each competitor's WebGL row once with the WebGL flags (`XC_GL_FLAGS`) and stores its renderer in `renderers.json`. A software renderer leaves WebGL 2 out of the run.
+`--scenes`, `--backends`, `--reps` and `--extra-engines` select workloads and adapter variants. Raw launches are stored in `bench/.runs/<run>--r<rep>--<backend>--<scene>--p<part>/render/raw/runs.json` in the clone. `progress.log`, `params.json`, `batches.jsonl`, per-batch logs and `DONE` are in `.xc/runs/<run>/`.
+
+On h3, GL-backed ANGLE under Xvfb can select llvmpipe. Set `XC_GL_PROFILE=h3` to preserve `--use-angle=vulkan` across all WebGL rows, including query aliases. The host's `CHROME_FLAGS` (or `XC_GL_FLAGS` for WebGL batches) must enable Vulkan and WebGPU in windowed Chrome. This profile requires the unmasked Vulkan RADV renderer on the R9700. The default `hardware` profile retains the host's normal ANGLE selection. The same options work directly with `tools/bench.ts --webgl-profile h3` or `--webgl-profile hardware`.
+
+On each start and resume the runner probes every WebGL row. If any probe fails, a WebGL-only run exits with an error. A mixed run continues with the requested WebGPU rows and records the missing WebGL rows. Each timed launch independently checks the active canvas before calibration and records `infoAtStart.glRenderer`. Missing, masked and software labels invalidate the launch even when the probe passed.
 
 The analysis (`tools/bench/cross-engine.ts analyse`) assigns each launch to its batch's repetition. It refuses failed, superseded and dirty launches. It also refuses a launch whose calibration is more than 10% (CPU) or 15% (GPU) slower than the quietest strict reference of the whole run, a launch with a different build, browser or flags, and a WebGL launch without a recorded hardware renderer. The host load at the start of each launch is reported, and `--max-load` refuses launches above a chosen load. For each scene, backend and metric, the first five A/B pairs set the margin with `noiseMargin`. C/D validates it over five pairs and replays it over nine, as in `browser-pair-gate.ts`. Each competitor is then judged against A with `judgePairedRatios` over nine pairs. A win is reported as `ahead`, a loss as `behind` and a tie as `tie within margin`; a tie whose median lies beyond the margin with too few favourable pairs says so. Missing pairs or an unvalidated margin give `undecided`. The metrics are capped engine CPU, uncapped GPU busy (WebGPU only), uncapped frame time, the capped p99 frame interval and capped dropped frames.
 

@@ -11,7 +11,7 @@
 //     [--max-load N] [--flag-load N]
 //
 // The run directory holds params.json (written by the runner) and renderers.json, the WebGL renderer the runner's
-// probe found for each competitor WebGL row.
+// latest preflight found for each WebGL row.
 //
 // It reads records and never launches anything.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -546,8 +546,12 @@ export function readParams(state: string): CrossParams {
 
 export async function runCrossEngineCli(argv = process.argv.slice(2)): Promise<void> {
   const [command, ...rest] = argv;
+  if (command === 'webgl-rows') {
+    console.log(batchRows('webgl2', 0, rest[0] ? rest[0].split(',') : []).join('\n'));
+    return;
+  }
   if (command === 'webgl-renderer') {
-    const problem = glRendererProblem(rest[0]);
+    const problem = glRendererProblem(rest[0], rest[1] === 'h3' ? 'h3' : 'hardware');
     if (problem) { console.error(problem); process.exitCode = 1; }
     return;
   }

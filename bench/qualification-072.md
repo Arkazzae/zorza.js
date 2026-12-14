@@ -18,15 +18,14 @@ Each group runs under the shared heavy lock. The estimated hold is 300 seconds b
 
 ## Paired cross-engine timing
 
-The Linux bench runner in `tools/bench/cross-engine.sh` uses its host lock and records the commit before each batch. Run it from a configured bench host. A typical run pins the release commit, uses nine repetitions and starts with WebGPU.
+The Linux bench runner in `tools/bench/cross-engine.sh` uses its host lock and records the commit before each batch. Use the [dedicated clone and runner setup](render.md#cross-engine-comparison-on-a-shared-linux-host) on a configured bench host. A typical WebGPU run pins the release commit and uses nine repetitions.
 
 ```sh
-bash tools/bench/cross-engine.sh run --name release-072 --commit RELEASE_SHA --backends webgpu
-node tools/bench/cross-engine.ts analyse --state /path/to/bench/.xc/runs/release-072 \
-  --runs /path/to/bench/bench/.runs --json paired.json --markdown paired.md
+"$runner" run --name release-072 --commit "$sha" --backends webgpu
+"$runner" analyse --name release-072 --json "$XC_CLONE/paired.json" --markdown "$XC_CLONE/paired.md"
 ```
 
-The planner keeps clean launches and retries only missing cells. The report pairs one clean launch per repetition, scene, backend, engine and timing mode. Independent A/A rows validate a noise margin before the report gives a timing verdict. Capped and uncapped Chrome flags are checked within their own mode. WebGL rows require a recorded hardware renderer. The runner checks cached renderer probes again on resume and leaves a software backend out. Batches from another commit, old batches with no pin, and truncated raw results cannot complete a cell.
+The planner keeps clean launches and retries only missing cells. The report pairs one clean launch per repetition, scene, backend, engine and timing mode. Independent A/A rows validate a noise margin before the report gives a timing verdict. Capped and uncapped Chrome flags are checked within their own mode. WebGL rows require a recorded hardware renderer. On h3 use `XC_GL_PROFILE=h3` for WebGL 2. Every resume runs fresh probes. Timed launches record their own renderer. Batches from another commit, old batches with no pin, and truncated raw results cannot complete a cell.
 
 The standard workloads use the common render settings described in [Render benchmarks](render.md). For optional scenes and Babylon.js FAST, add frame evidence before giving a paired verdict. A known mismatch keeps the timings visible and makes the verdict undecided in any scene. Put this evidence beside `params.json` in `quality.json`, with the same full commit and one row per comparison.
 

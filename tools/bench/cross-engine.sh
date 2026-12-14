@@ -14,7 +14,8 @@
 # Copy this script with cross-engine.ts and gate.ts into one directory outside the measured tree. Environment (the
 # defaults are the h3 layout): XC_HOME (~/zorza-bench), XC_CLONE (the measured clone, $XC_HOME/x072), XC_ENV (the
 # host's Chrome and Node set-up, sourced first), XC_LOCK (the host lock), XC_GL_FLAGS (CHROME_FLAGS for the WebGL 2
-# batches; default the WebGPU flags), XC_QUIET_WAIT (seconds tools/bench.ts waits for quiet, 120), XC_BATCH_LIMIT
+# batches; default the WebGPU flags), XC_GL_PROFILE (hardware, or h3 for Vulkan ANGLE on the R9700),
+# XC_QUIET_WAIT (seconds tools/bench.ts waits for quiet, 120), XC_BATCH_LIMIT
 # (hard limit of one batch inside the lock, 19m). Create $state/STOP to stop before the next batch.
 set -u
 XC_HOME=${XC_HOME:-$HOME/zorza-bench}
@@ -34,6 +35,7 @@ TIMING_LOCK=/tmp/zorzajs-bench-timing.lock
 source "$XC_ENV" || { echo "cannot source $XC_ENV" >&2; exit 1; }
 WEBGPU_FLAGS=$CHROME_FLAGS
 XC_GL_FLAGS=${XC_GL_FLAGS:-$CHROME_FLAGS}
+XC_GL_PROFILE=${XC_GL_PROFILE:-hardware}
 cd "$XC_CLONE" || exit 1
 CLONE_REAL=$(pwd -P)
 export CHROME="$CLONE_REAL/tools/chrome-xvfb.sh" CHROME_HEADLESS=0
@@ -78,6 +80,7 @@ batch_in_lock() {
   pgrep -af 'tools/bench.ts' | grep -v ' _batch ' || true
   flags=$WEBGPU_FLAGS; [ "$bbackend" = webgl2 ] && flags=$XC_GL_FLAGS
   local modeflag=(); [ "$bmode" = capped ] && modeflag=(--capped-only); [ "$bmode" = uncapped ] && modeflag=(--uncapped-only)
+  [ "$bbackend" != webgl2 ] || modeflag+=(--webgl-profile "$XC_GL_PROFILE")
   mkdir -p "$XC_TMP"
   local started; started=$(date +%s)
   echo "CHROME_FLAGS=$flags"
@@ -95,18 +98,14 @@ batch_in_lock() {
   return $rc
 }
 
-# Inside the host lock: one probe launch that reads the WebGL renderer of a competitor row, whose adapter does not
-# report it (tools/bench.ts keeps such a row's launches even on a software rasteriser).
+# Inside the host lock: open a WebGL row with the same profile as the measured launches.
 probe_in_lock() {
   local pname=$1 pengine=$2 pscene=$3 pcommit=$4
   [ "$(pwd -P)" = "$CLONE_REAL" ] && [ "$(git rev-parse HEAD)" = "$pcommit" ] && [ "$(cat .xc/built-commit 2>/dev/null)" = "$pcommit" ] || { echo "wrong tree"; return 90; }
   echo "lock taken $(date -Is), load $(load); CHROME_FLAGS=$XC_GL_FLAGS"
   mkdir -p "$XC_TMP"
   timeout -k 30 5m env TMPDIR="$XC_TMP" CHROME_FLAGS="$XC_GL_FLAGS" node tools/bench.ts --suite render --probe "$pengine,$pscene" \
-    --res 1920x1080 --skip-build --out "$pname" --eval '"RENDERER=" + [...document.querySelectorAll("canvas")].map(c => {
-      const g = c.getContext("webgl2"); if (!g) return null;
-      const e = g.getExtension("WEBGL_debug_renderer_info"); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER);
-    }).filter(Boolean).join(" | ")'
+    --res 1920x1080 --skip-build --out "$pname" --webgl-profile "$XC_GL_PROFILE"
   local rc=$?
   pkill -KILL -f "$XC_TMP/zorza-bench-" 2>/dev/null
   rm -rf "${XC_TMP:?}"/zorza-bench-* 2>/dev/null
@@ -157,7 +156,12 @@ run_batch() {
   launches=$(node -e '
     try {
       const rows = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-      if (process.argv[2] === "diag" && !rows.some(r => r.ok && !r.superseded && !r.dirty?.length)) process.exitCode = 1;
+      if (!Array.isArray(rows)) throw new Error("expected launch records");
+      if (process.argv[2] === "diag") {
+        const kept = rows.find(r => r.ok === true && !r.superseded && !r.dirty?.length);
+        if (!kept) process.exitCode = 1;
+        if (kept?.infoAtStart?.glRenderer) console.error("WebGL renderer:", kept.infoAtStart.glRenderer);
+      }
       console.log(rows.length);
     } catch { console.log(0); process.exitCode = 1; }' "$RUNS/$bname/render/raw/runs.json" "$cmd") || {
     if [ "$cmd" = diag ] && [ "$rc" = 0 ]; then rc=1; fi
@@ -194,31 +198,24 @@ run_cell() {
   done
 }
 
-# Each competitor WebGL row, probed once per run with the WebGL flags: its renderer goes to renderers.json, which the
-# analysis requires for every WebGL launch. A software renderer leaves WebGL 2 out of the run.
+# Probe all WebGL variants afresh on resume. Each timed launch also checks its own canvas.
 verify_gl() {
-  local e out renderer rows
-  rows=$(node -e '
-    const [extra] = process.argv.slice(1);
-    const rows = ["three-webgl", "babylon-webgl", "playcanvas-webgl", ...(extra ? extra.split(",") : [])];
-    console.log(rows.filter(e => /webgl/.test(e.split(":")[0]) && !e.startsWith("zorza")).join(" "));' "$extra")
-  [ -f "$state/renderers.json" ] || echo '{}' > "$state/renderers.json"
-  for e in $rows; do
-    renderer=$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))[process.argv[2]]; if (r) console.log(r);' "$state/renderers.json" "$e")
-    if [ -n "$renderer" ]; then
-      node "$TOOL" webgl-renderer "$renderer" || return 1
-      continue
-    fi
+  local e out renderer rows rc
+  rows=$(node "$TOOL" webgl-rows "$extra") || return 1
+  [ -n "$rows" ] || return 1
+  echo '{}' > "$state/renderers.json" || return 1
+  while IFS= read -r e; do
     wait_outside_lock || return 3
     out=$(flock "$XC_LOCK" bash "$SELF" _probe "$name--probe--$(sed 's/[^A-Za-z0-9]/_/g' <<< "$e")" "$e" "${scene_list[0]}" "$commit" 2>&1 < /dev/null)
+    rc=$?
     echo "$out" >> "$state/logs/probe.log"
-    renderer=$(grep -o 'RENDERER=[^"]\+' <<< "$out" | head -1 | cut -d= -f2-)
-    log "WebGL renderer of $e: ${renderer:-none}"
-    [ -n "$renderer" ] || return 1
+    renderer=$(sed -n 's/^bench: WebGL renderer: //p' <<< "$out")
+    log "WebGL renderer of $e (exit $rc): ${renderer:-none}"
+    [ "$rc" = 0 ] && [ -n "$renderer" ] || return 1
+    node "$TOOL" webgl-renderer "$renderer" "$XC_GL_PROFILE" || return 1
     node -e 'const fs = require("fs"); const [file, e, r] = process.argv.slice(1); const all = JSON.parse(fs.readFileSync(file, "utf8")); all[e] = r; fs.writeFileSync(file, JSON.stringify(all, null, 1) + "\n");' \
-      "$state/renderers.json" "$e" "$renderer"
-    node "$TOOL" webgl-renderer "$renderer" || return 1
-  done
+      "$state/renderers.json" "$e" "$renderer" || return 1
+  done <<< "$rows"
 }
 
 finish() {
@@ -257,10 +254,11 @@ prepare_commit() {
 write_params() {
   local params
   params=$(node -e '
-    const [run, commit, scenes, reps, backends, extra, gl, webgpu] = process.argv.slice(1);
+    const [run, commit, scenes, reps, backends, extra, gl, webgpu, webglProfile, driPrime] = process.argv.slice(1);
     const list = s => (s ? s.split(",") : []);
     console.log(JSON.stringify({ run, commit, scenes: list(scenes), reps: Number(reps), backends: list(backends), extra: list(extra),
-      chromeFlags: { webgpu, webgl2: gl } }));' "$name" "$commit" "$scenes" "$reps" "$backends" "$extra" "$XC_GL_FLAGS" "$WEBGPU_FLAGS")
+      chromeFlags: { webgpu, webgl2: gl }, ...(list(backends).includes("webgl2") ? { webglProfile, driPrime } : {}) }));' \
+      "$name" "$commit" "$scenes" "$reps" "$backends" "$extra" "$XC_GL_FLAGS" "$WEBGPU_FLAGS" "$XC_GL_PROFILE" "${DRI_PRIME:-}")
   if [ -f "$state/params.json" ]; then
     [ "$(cat "$state/params.json")" = "$params" ] || { echo "cross-engine.sh: $name was started with other parameters: $(cat "$state/params.json")" >&2; return 1; }
   else
@@ -274,6 +272,13 @@ case "$cmd" in
     if [ "$cmd" = diag ]; then
       commit=$(git rev-parse HEAD); reps=1; scenes=$scene; backends=webgpu
       case "$engine" in *webgl*|*backend=webgl2*) backends=webgl2 ;; esac
+    fi
+    case "$backends" in
+      webgl2|webgpu|webgpu,webgl2|webgl2,webgpu) ;;
+      *) echo "cross-engine.sh: invalid backends" >&2; exit 2 ;;
+    esac
+    if [[ ",$backends," == *,webgl2,* && "$XC_GL_PROFILE" != hardware && "$XC_GL_PROFILE" != h3 ]]; then
+      echo "cross-engine.sh: XC_GL_PROFILE expects hardware or h3" >&2; exit 2
     fi
     [ -n "$commit" ] || { echo "cross-engine.sh: --commit is required" >&2; exit 2; }
     git cat-file -e "$commit^{commit}" 2>/dev/null || git fetch -q github "$commit" || { echo "cross-engine.sh: cannot fetch $commit" >&2; exit 1; }
@@ -308,8 +313,11 @@ case "$cmd" in
       verify_gl; rc=$?
       [ $rc = 3 ] && { finish stopped; exit 0; }
       if [ $rc -ne 0 ]; then
-        echo "WebGL 2 not measured: a competitor's WebGL row has no hardware renderer with these flags (renderers.json, logs/probe.log)" | tee -a "$state/notes"
+        echo "WebGL 2 preflight failed for profile $XC_GL_PROFILE (logs/probe.log)" | tee "$state/notes"
+        if [ "$backends" = webgl2 ]; then finish "error: WebGL 2 preflight failed"; exit 1; fi
         backend_list=(webgpu)
+      else
+        rm -f "$state/notes"
       fi
     fi
     for rep in $(seq 0 $((reps - 1))); do
