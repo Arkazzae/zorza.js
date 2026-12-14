@@ -10,16 +10,15 @@ const helper = JSON.stringify(new URL('../support/probe-process.ts', import.meta
 const probe = (body: string): string[] => ['--input-type=module', '-e', `import { reportProbeProgress } from ${helper};\n${body}`];
 
 test('a probe that keeps reporting runs past the silence limit', async () => {
-  // Twelve steps 250 ms apart, each reported: 3 s in all against a limit of 2 s without progress (which also covers the
-  // child's start on a loaded machine).
+  // Deliberately start later than the idle deadline, then keep reporting for longer than that deadline.
   const run = await runProbe(probe(`
+    await new Promise(resolve => setTimeout(resolve, 2100));
     for (let step = 1; step <= 12; step++) {
-      const end = Date.now() + 250;
-      while (Date.now() < end);
+      await new Promise(resolve => setTimeout(resolve, 250));
       reportProbeProgress('step ' + step);
     }
     console.log('done');
-    console.error('a line of its own');`), { idleMs: 2000 });
+    console.error('a line of its own');`), { idleMs: 2000, startupMs: 30_000 });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(run.stalled, false);
   assert.equal(run.stdout, 'done\n');
@@ -31,7 +30,7 @@ test('a probe that goes quiet is killed and says where it stopped', async () => 
   const run = await runProbe(probe(`
     reportProbeProgress('window 1');
     reportProbeProgress('window 2');
-    for (;;);`), { idleMs: 2000 });
+    for (;;);`), { idleMs: 2000, startupMs: 30_000 });
   assert.equal(run.stalled, true);
   assert.equal(run.status, null);
   assert.equal(run.signal, 'SIGKILL');
@@ -55,4 +54,11 @@ test('a probe run on its own writes no progress', () => {
   const run = spawnSync(process.execPath, probe(`reportProbeProgress('window 1');`), { encoding: 'utf8', env });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(run.stderr, '');
+});
+
+test('a probe that never produces output is killed at its startup deadline', async () => {
+  const run = await runProbe(probe('for (;;);'), { startupMs: 500, idleMs: 2000 });
+  assert.equal(run.stalled, true);
+  assert.equal(run.signal, 'SIGKILL');
+  assert.match(run.stderr, /killed after 0\.5 s without progress; last progress: none$/);
 });
