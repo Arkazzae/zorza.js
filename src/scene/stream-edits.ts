@@ -20,7 +20,7 @@
 
 import { EngineError, fail } from '../core/assert.ts';
 import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '../scene-contract/content-types.ts';
-import { mapMaterialTextures } from './edit-ledger.ts';
+import { mapMaterialTextures } from './material-slots.ts';
 import type { EditIndices } from '../scene-contract/edit-plan.ts';
 import type { EditReport, SceneEdit, SceneEditor } from './edits.ts';
 import type { StreamTarget } from './streaming.ts';

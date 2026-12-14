@@ -7,9 +7,10 @@ import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import type { MaterialDesc, MeshDesc, SceneContent, TextureDesc } from '../../src/scene-contract/content-types.ts';
 import {
-  addMeshes, addStatics, cloneLedger, countReferences, ledgerFromContent, mapMaterialTextures, release, releaseGroup, replaceMesh, SCENE_OWNER,
+  addMeshes, addStatics, cloneLedger, countReferences, ledgerFromContent, release, releaseGroup, replaceMesh, SCENE_OWNER,
   type EditLedger,
 } from '../../src/scene/edit-ledger.ts';
+import { mapMaterialTextures } from '../../src/scene/material-slots.ts';
 import type { EditPlan, EditStaticDesc, EditTextureDesc } from '../../src/scene-contract/edit-plan.ts';
 import { countDynamicReferences } from '../../src/scene/edit-references.ts';
 import { createEditQueue, createSceneEditor, publishEdits, type EditApplier, type EditQueue, type SceneEditor } from '../../src/scene/edits.ts';
