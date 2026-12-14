@@ -2,7 +2,7 @@
 
 [Changes for existing scenes](#changes-for-existing-scenes) · [Implementation and checks](status-0.7.2.md) · [Plan](plan-0.7.2.md) · [Previous release](release-notes-0.7.1.md)
 
-**Development preview, 14 December 2026.** The checkout still declares 0.7.1. These notes describe the local 0.7.2 integration. See the [integration record](state-0.7.2.md) for revisions and outstanding checks.
+**Development preview, 15 December 2026.** The checkout still declares 0.7.1. These notes cover the local integration through `57af1c49`. See the [integration record](state-0.7.2.md) for revisions and outstanding checks.
 
 ## Try a local build
 
@@ -22,6 +22,7 @@ Install the resulting tarball in a test project with `npm install --no-save --pa
 - **GI grids.** Probes inside closed geometry can move by up to 0.45 of the grid spacing per axis. Probes that cannot escape are excluded from interpolation. Pass `offsets: gi.grid.offsets` when calling `scene.updateIrradianceGrid` after moving geometry. Omitting it retains the previous offsets. Precomputed probes with zero distance moments on both X lobes count as inactive. Tracing uses f32 triangle data and rejects non-finite positions, magnitudes of 2¹²⁶ or more and meshes with no remaining triangle of nonzero area.
 - **Rendering.** Rough glass now samples mips built from the rendered rectangle, including offset views. Volume silhouettes use consistent depth texels. Destroyed scenes are released from temporal state and prepared views. At equal depth, the order in which instances enter a draw can affect the visible colour.
 - **Physics.** Hinges on locked bodies solve anchor separation and alignment together. A rotation lock restricts inertia to the free axes before inversion. Hinge alignment impulses leave the free axis alone, which can change replay results even on bodies without locks. An overridden centre of mass shifts inertia from the centroid. Anisotropic bodies regain gyroscopic correction. Character step-up checks respect the slope limit, and mesh colliders reject non-finite vertices.
+- **Cone joints.** Angular corrections also act at the anchor. The [ragdoll diagnostic](status-0.7.2.md#physics-diagnostics) showed lower angular errors alongside a larger peak anchor gap and greater final body overlap. Check settling and contact depth in scenes that rely on these joints.
 - **Local server.** `tools/serve.ts` processes byte ranges on GET requests only. Unknown units and reversed ranges return the full body.
 
 ## Pack a model
@@ -53,7 +54,7 @@ The installed command is `npx zorzajs pack`. BC, ASTC LDR and ETC2/EAC variants 
 | [Water](../reference/api/engine-and-scene.md#water-over-an-opaque-bed) | Spread the `screen` and `screenParams` returned by `await createWaterScreen({ bounds, height })` into scene options. Supply an opaque bed and banks. `reach` limits reflection distance. |
 | [Atmosphere](../reference/api/engine-and-scene.md#shared-atmosphere) | Call `createAtmosphere(options)` and then `update(seconds, scene)` with absolute time. Ground fog and clouds share wind and up to two fronts. Set `budget: true` to spread CPU work over updates. `fieldTime` reports the last complete field. |
 | [Diffuse GI](../reference/api/gi.md) | `createDynamicDiffuseGi` updates affected probes under a work budget. Static and dynamic producers support mesh emission, `bounces` from 0 to 8, and a constant `sky`. A grid solved with a sky replaces scene ambient light. |
-| [GI workers](../reference/api/gi.md#worker-backed-producers) | Import `zorzajs/gi/worker` in a dedicated module worker. Pass workers to `createWorkerDiffuseGi` or `createWorkerDynamicDiffuseGi` from `zorzajs/gi`. Await `settle()` for a complete field. Call `dispose()` and terminate the application-owned workers. |
+| [GI workers](../reference/api/gi.md#worker-backed-producers) | Import `zorzajs/gi/worker` in a dedicated module worker. Pass workers to `createWorkerDiffuseGi` or `createWorkerDynamicDiffuseGi` from `zorzajs/gi`. Await `settle()` for a complete field. After an edit, call it again to wait for the new work. Call `dispose()` and terminate the application-owned workers. |
 | [Temporal camera views](temporal-0.7.2.md) | Check `engine.caps.taa`. Set `temporalScale: 1` on a prepared canvas view or 0.5–1 on a texture view. Each has its own history. Use `list.temporal(i)` to inspect it and `list.cut(i)` to reset it. Lower scales use clamped Catmull–Rom reconstruction. Opaque view-target lookups use unjittered coordinates. |
 | Material presets | Import `matcap`, `toon` or `rim` from `zorzajs/materials`. Register the returned hook in `SceneOptions.hooks` and select it through `MaterialDesc.hook`. Surface hooks have access to the camera's right and up axes. |
 | Paths and extrusion | `zorzajs/geometry` exports `path` and `shape`. The outline type is `OutlineShape`. `extrude` supports `steps`, `bevelEnabled` and `extrudePath`. Leave out `depth` when using a path. Bevels are off by default. Acute corners use bounded mitres. A direction that cannot be represented is rejected. |
@@ -61,8 +62,8 @@ The installed command is `npx zorzajs pack`. BC, ASTC LDR and ETC2/EAC variants 
 
 ## 2D scenes
 
-- Set `text: true` on `createEngine2D`, then reserve `textCapacity` and `glyphCapacity` on the scene for bitmap or canvas fonts. Changing a label uploads the span between the first and last changed quad. A single changed glyph uses 56 bytes plus four each for texture batching and emission when enabled. Atlas uploads count separately. A scene with `batchTextures: true` can batch adjacent sprites and lines across up to 16 textures.
-- Set `picking: true` on both engine and scene for `pick`, `pickAll` and `pickRect`. Use `await createPointerEvents2D(...)` for camera-aware pointer routing and destroy the subscription when done.
+- Set `text: true` on `createEngine2D`, then reserve `textCapacity` and `glyphCapacity` on the scene for bitmap or canvas fonts. Changing a label uploads the span between the first and last changed quad. A single changed glyph uses 56 bytes plus four each for texture batching and emission when enabled. Atlas uploads count separately. A failed glyph upload throws and the affected atlas rebuilds on demand. Scenes using other fonts can continue rendering. A scene with `batchTextures: true` can batch adjacent sprites and lines across up to 16 textures.
+- Set `picking: true` on both engine and scene for `pick`, `pickAll` and `pickRect`. Use `await createPointerEvents2D(...)` for camera-aware pointer routing. A removed sprite loses its captures. With `capture: false`, releasing over empty space sends no `up` event. Destroy the subscription when done.
 - `await loadSpriteTools2D()` exposes `createGroup`, `nineSlice`, `tile` and `createMask`. A group can rotate, but `setClip` needs axis-aligned children in group space. `setHitMask` affects picking only. `createMask` can share coverage between the drawn texture and picking.
 - For Y-up physics poses, pair `World2D.writePoses` with `Scene2D.setSpritePosesYUp`, or use `setSpritePoseYUp` for one sprite.
 

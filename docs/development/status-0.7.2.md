@@ -2,7 +2,7 @@
 
 [Release notes](release-notes-0.7.2.md) · [Integration record](state-0.7.2.md) · [Plan](plan-0.7.2.md) · [0.7.1 baseline](status-0.7.1.md) · [Hardware procedure](gpu-testing.md)
 
-**14 December 2026. Development candidate `832bf4ab`.** The version field is still 0.7.1. Results below belong to the named revisions. The [release requirements](plan-0.7.2.md#release-evidence) still apply to the final candidate.
+**15 December 2026. Development candidate `57af1c49`.** The version field is still 0.7.1. Results below belong to the named revisions. The [release requirements](plan-0.7.2.md#release-evidence) still apply to the final candidate.
 
 ## What can be used today
 
@@ -20,22 +20,22 @@ The [GI proxy experiment](../../bench/cluster-lod/proxy/README.md) chose a cut e
 
 ## Startup bytes
 
-Each cell gives minified bytes / Brotli bytes for the installed package with Vite 8.4.0 and Rolldown 1.3.4. The Brotli comparison zeroes chunk hashes to remove changes caused by file names. The middle column records the limits in [the configuration](../../tools/start-ceiling.json) at `41979141`. No startup measurement is attributed to that commit.
+Each cell gives minified bytes / Brotli bytes for the installed package with Vite 8.4.0 and Rolldown 1.3.4. The Brotli comparison zeroes chunk hashes. The measurements at `9ae49cf0` and `a8fdcc54` agree. Commit `852d20b8` set the [startup limits](../../tools/start-ceiling.json) to the values measured at `a8fdcc54`.
 
-| Entry | 0.7.1 (`94ae80be`) | Ceiling at `41979141` | Measured at `832bf4ab` |
+| Entry | 0.7.1 (`94ae80be`) | Measured at `832bf4ab` | Limit at `852d20b8` |
 | --- | ---: | ---: | ---: |
-| WebGPU | 366,940 / 113,987 | 366,986 / 114,084 | 364,827 / 113,305 |
-| WebGL 2 | 232,939 / 77,099 | 232,628 / 77,046 | 230,493 / 76,460 |
-| 2D WebGPU | 54,869 / 19,868 | 54,869 / 19,868 | 53,322 / 19,826 |
-| 2D WebGL 2 | 49,299 / 17,562 | 49,299 / 17,562 | 47,875 / 17,561 |
+| WebGPU | 366,940 / 113,987 | 364,827 / 113,305 | 364,896 / 113,355 |
+| WebGL 2 | 232,939 / 77,099 | 230,493 / 76,460 | 230,493 / 76,460 |
+| 2D WebGPU | 54,869 / 19,868 | 53,322 / 19,826 | 53,322 / 19,826 |
+| 2D WebGL 2 | 49,299 / 17,562 | 47,875 / 17,561 | 47,875 / 17,561 |
 
-At `832bf4ab` the 3D starts were below the `9af929b0` targets of 366,507 and 232,579 minified bytes. Compare the actual figures with both limits without slack, including Brotli. A pass from a tool with a compression tolerance is insufficient by itself. Lower limits only with a recorded measurement on the target tree.
+Both 3D starts at `a8fdcc54` were below the `9af929b0` targets of 366,507 and 232,579 minified bytes. Compare the final measurements with both limits without slack, including Brotli.
 
 ### First frame
 
-`tools/check-package.ts` also traces the installed application's first frame for ten workloads per backend. At `832bf4ab` the ordinary scene took three import rounds and 26 files on WebGPU or 28 on WebGL 2. A plain pack took four rounds and 27 or 29 files. A pack with variants took four rounds and 28 or 30 files. The check distinguishes pack metadata that names block formats from the GPU block upload modules. It requires the latter in the positive controls and excludes them from plain packs.
+Commit `852d20b8` also set [first-frame limits](../../tools/first-frame-ceiling.json) on minified bytes, Brotli bytes and import rounds for ten workloads per backend. The installed-package fixture traces an ordinary scene, PNG, direct block uploads, TAA, a depth hook, a GI receiver, a plain pack, a pack with variants, a GI bake and a 2D sprite. The trace measures module loading. Display latency requires a separate run.
 
-The other workloads cover PNG, direct block uploads, TAA, depth hooks, a GI receiver, a GI bake and a 2D sprite. These records count module loads and bytes. They do not measure display latency. The first-frame workloads had no byte ceilings at this checkpoint.
+At `9ae49cf0` an ordinary scene took three import rounds and 26 files on WebGPU or 28 on WebGL 2. A plain pack took four rounds and 27 or 29 files. A pack with variants took four rounds and 28 or 30 files. Scan controls distinguish metadata naming block formats from actual GPU upload modules. They require those modules for direct block uploads and packs with variants and exclude them from plain packs.
 
 ## Verification scope
 
@@ -50,14 +50,22 @@ The other workloads cover PNG, direct block uploads, TAA, depth hooks, a GI rece
 | `832bf4ab`, AMD | Eight focused runs passed. Each backend passed 18 material preset checks, 34 weather checks, seven GI worker checks and ten 2D feature checks. The corrected matcap reference samples the analytical ramp with bilinear filtering. |
 | `832bf4ab`, package and shaders | All 53 installed-package checks passed. Offline validation covered 22 WGSL modules and compiled and linked 24 GLSL ES programs. |
 | `832bf4ab`, replay | Node 26.13.0 matched the recorded data. After an Xauthority startup failure, Chrome 158.0.8127.107 matched all 539 digests from 17 scenes. This comparison covers those two engines only. |
+| `9ae49cf0`, h3 | Of 3,264 Node tests, 3,251 passed, seven physics tests failed and six GC tests were skipped. The six passed separately with `--expose-gc`. Architecture reported zero violations in 1,588 files. All 53 installed-package checks passed. Shader validation covered 22 WGSL modules and 24 linked GLSL ES programs. |
+| `9ae49cf0`, focused GPU | All 16 runs on h3 passed across WebGPU and WebGL 2. They covered 2D features, material presets, weather, the combined scene, temporal flight, views, TAA and worker GI. |
+| `9ae49cf0` vs `94ae80be`, h3 | All 51 Zorza WebGPU image hashes matched by model on Linux, AMD Radeon AI Pro R9700 and Chrome 158.0.8127.107. The corresponding WebGL 2 comparison is unavailable. |
+| `77a05ab2` | All 56 focused tests passed. The [motion fixture](../../examples/confluence-check/README.md) captures the portal cut with six controls on both backends. |
+| `a8fdcc54` | All 53 installed-package checks passed. The measured startup and first-frame sizes informed the limits added in `852d20b8`. |
+| `77358218` | All 59 focused tests passed, including text recovery, temporal allocations and the seven physics regressions. Offline validation covered 22 WGSL modules and 24 linked GLSL ES programs. Node 26.13.0 matched the replay records and Chrome 158.0.8127.108 matched all 539 digests from 17 scenes. |
 
-The temporal view allocation probe failed at `8d380b9e`. Isolated repeats at `832bf4ab` included both passes and a failure with a negative control measurement. The per-frame allocation result remains unresolved.
+The temporal allocation probe failed at `8d380b9e` and produced a negative baseline in one repeat at `832bf4ab`. The renderer now reuses the validated texture-view scale and skips unchanged clear-colour writes. The probe rejects negative windows and requires two fresh clean windows. At `77358218` the heap sampler recorded zero bytes in 1,000 temporal frames and 3,816 bytes in the positive control.
 
 ### Physics diagnostics
 
 The [locked-hinge tests](../../test/physics/hinge-energy.test.ts) preserve cases 1397 and 392 from a seed-1 sweep of 1,500 pairs. The solver branch examined 1,421 pairs with locks over 600 steps. No corrected pair produced a non-finite result, violated its locks or exceeded the energy limit. Five earlier results were non-finite, leaving 1,416 comparable pairs. The worst final error among nine previously flagged cases was 0.00000470 in case 296.
 
-The five new benchmark scenes have 22 supported combinations across six adapters. The physics branch passed 28 fixture tests, including geometry, body counts and initial poses. These checks do not establish throughput. Keep unsupported combinations explicit.
+The seven failures at `9ae49cf0` covered a ragdoll settling test and six cone anchor cases. Commit `77358218` restores angular limits with a reaction at the anchor. The [seed-1 ragdoll diagnostic](../../bench/physics/README.md#coverage-checks-and-accuracy) compared the original solver with the coupled correction on the physics branch (`84f566e9`). Over 900 steps, final swing and twist excess fell from 0.3341 and 2.1429 radians to 0.000155 and 0.000112. Peak anchor separation rose from 1.52 to 6.92 mm and deepest final body overlap from 0.039 to 0.190 mm. Both runs ended with 363 of 440 bodies awake.
+
+The physics branch passed 28 fixture tests. Seed-1 analyses completed all 24,000 steps across the 22 supported combinations below. No bodies were lost. Eight combinations are unsupported. These checks establish fixture coverage only.
 
 | Adapter | Supported scenes |
 | --- | --- |
@@ -91,7 +99,7 @@ sh bench/qualify-072.sh --steps build,gpu,quality,node --frames 300 --out .shots
 
 Keep the output directory and its `summary.json` and `summary.md`. Use `--resume` with the same revision, Chrome version, frame count and group plan. Preserve `steps.json` with the reports and inspect failures even when the runner exits successfully. As of `853fb72c` the [manifest](../../tools/gpu-pass-cases.ts) plans 91 cases and 162 runs (78 WebGPU, 76 WebGL 2 and 8 automatic), including `gi-worker-check` on both backends. Count it again before release.
 
-The archived 0.7.1 image digests came from Apple M5 and Metal. On a different GPU, run the following in both the 0.7.1 checkout and the candidate with the same hardware, Chrome, vendors and assets.
+For a matched comparison, run the following in both the 0.7.1 checkout and the candidate with the same hardware, Chrome, vendors and assets. Keep the original Apple M5 and Metal archive separate from the h3 results.
 
 ```sh
 for backend in webgpu webgl2; do
@@ -104,7 +112,7 @@ Compare all 51 successful Zorza images per backend by model name and `engines.zo
 | Evidence still required on the candidate | Acceptance criteria |
 | --- | --- |
 | Source, package and CI | Account for every failure and skip. Include Fox via `ZORZA_TEST_PACK`, pinned vendors and explicit GC checks. Verify Linux CI, package exports and both diagnostic conditions. Compare tarball size and startup bytes with 0.7.1. |
-| GPU and images | Complete the manifest at 300 intervals, including GPU errors, late compiles, backing stores and resource lifetimes. Compare all 51 reference models per backend with 0.7.1 and inspect each changed result. |
+| GPU and images | Complete the manifest at 300 intervals, including GPU errors, late compiles, backing stores and resource lifetimes. Repeat the WebGPU comparison and obtain the missing WebGL 2 comparison against 0.7.1 for all 51 models. Inspect every changed result. |
 | Temporal views | Run `flight-temporal` at 1920 × 804 and 3840 × 1608. Rail contrast must rise at 100%, 75% and 50% on both backends. Temporal variance may rise by at most 2 at 50% and must hold or fall at the other two scales. |
 | GI | Verify the 702-probe room against a fresh bake after ten updates at 72 probes per frame. Relative to the pre-tracer tree, warm bake time must be at most 1.00× and first bake time at most 1.05× with equivalent results. |
 | Combined scene | Inspect moving footage around every cut with displacement, GI, water, fronts, flash and the portal switched independently on both backends. |
