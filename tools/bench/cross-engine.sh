@@ -151,11 +151,20 @@ run_batch() {
   printf '{"event":"start","name":"%s","rep":%s,"scene":"%s","backend":"%s","part":%s,"modes":"%s","engines":%s,"at":"%s","load":"%s"}\n' \
     "$bname" "$rep" "$bscene" "$bbackend" "$part" "$bmode" "$(json_list "$bengines")" "$(date -Is)" "$(load)" >> "$state/batches.jsonl"
   log "start $bname ($bmode: $bengines), load $(load)"
-  flock "$XC_LOCK" "$SELF" _batch "$bname" "$bscene" "$bengines" "$bmode" "$bbackend" "$commit" >> "$state/logs/$bname.log" 2>&1 < /dev/null
+  flock "$XC_LOCK" bash "$SELF" _batch "$bname" "$bscene" "$bengines" "$bmode" "$bbackend" "$commit" >> "$state/logs/$bname.log" 2>&1 < /dev/null
   rc=$?
-  local launches; launches=$(node -e 'try { console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).length) } catch { console.log(0) }' "$RUNS/$bname/render/raw/runs.json")
+  local launches
+  launches=$(node -e '
+    try {
+      const rows = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+      if (process.argv[2] === "diag" && !rows.some(r => r.ok && !r.superseded && !r.dirty?.length)) process.exitCode = 1;
+      console.log(rows.length);
+    } catch { console.log(0); process.exitCode = 1; }' "$RUNS/$bname/render/raw/runs.json" "$cmd") || {
+    if [ "$cmd" = diag ] && [ "$rc" = 0 ]; then rc=1; fi
+  }
   printf '{"event":"end","name":"%s","exit":%s,"launches":%s,"at":"%s","load":"%s"}\n' "$bname" "$rc" "$launches" "$(date -Is)" "$(load)" >> "$state/batches.jsonl"
   log "end $bname: exit $rc, $launches launch records, $(grep -c ' rep 0: FAILED\|DIRTY' "$state/logs/$bname.log") failed or dirty lines, load $(load)"
+  [ "$cmd" != diag ] || return "$rc"
   if [ "$launches" = 0 ]; then
     empty_batches=$((empty_batches + 1))
     if [ "$empty_batches" -ge 12 ]; then log "12 batches in a row recorded no launch: stopping"; return 4; fi
@@ -201,7 +210,7 @@ verify_gl() {
       continue
     fi
     wait_outside_lock || return 3
-    out=$(flock "$XC_LOCK" "$SELF" _probe "$name--probe--$(sed 's/[^A-Za-z0-9]/_/g' <<< "$e")" "$e" "${scene_list[0]}" "$commit" 2>&1 < /dev/null)
+    out=$(flock "$XC_LOCK" bash "$SELF" _probe "$name--probe--$(sed 's/[^A-Za-z0-9]/_/g' <<< "$e")" "$e" "${scene_list[0]}" "$commit" 2>&1 < /dev/null)
     echo "$out" >> "$state/logs/probe.log"
     renderer=$(grep -o 'RENDERER=[^"]\+' <<< "$out" | head -1 | cut -d= -f2-)
     log "WebGL renderer of $e: ${renderer:-none}"
@@ -290,8 +299,9 @@ case "$cmd" in
     if [ "$cmd" = diag ]; then
       part=$(( $(ls -d "$RUNS/$name--r0--$backends--"* 2>/dev/null | wc -l) + 1 ))
       run_batch "$name--r0--$backends--$(sed 's/[^A-Za-z0-9]/_/g' <<< "$scene")--p$part" "$scene" "$engine" capped "$backends" 0 "$part"
+      rc=$?
       tail -n 25 "$state/logs/$name--r0--$backends--$(sed 's/[^A-Za-z0-9]/_/g' <<< "$scene")--p$part.log"
-      rm -f "$state/runner.pid"; exit 0
+      rm -f "$state/runner.pid"; exit "$rc"
     fi
     IFS=, read -r -a scene_list <<< "$scenes"; IFS=, read -r -a backend_list <<< "$backends"
     if [[ ",$backends," == *,webgl2,* ]]; then
