@@ -96,14 +96,19 @@ fn waterReflection(start: vec3f, ray: vec3f, reach: f32, sky: vec3f, texel: vec2
       }
       let h = first + behind * span;
       let surface = sceneDepthAt(h.xy);
-      // The surface's change of depth over one texel along each axis, on the side that stays on it: at its outline the
-      // other side lands on whatever lies behind.
-      let dx = vec2f(texel.x, 0.0);
-      let dy = vec2f(0.0, texel.y);
-      let acrossX = min(abs(sceneDepthAt(h.xy + dx) - surface), abs(sceneDepthAt(h.xy - dx) - surface));
-      let acrossY = min(abs(sceneDepthAt(h.xy + dy) - surface), abs(sceneDepthAt(h.xy - dy) - surface));
-      let tolerance = (slack + acrossX + acrossY) * max((behind - ahead) * pixels, 1.0) + 0.0000001;
+      let interval = max((behind - ahead) * pixels, 1.0);
       let gap = surface - h.z;
+      // Within the ray's own change the hit is certain and the surface's slope cannot change its weight.
+      var tolerance = slack * interval + 0.0000001;
+      if (gap > tolerance) {
+        // The surface's change of depth over one texel along each axis, on the side that stays on it: at its outline
+        // the other side lands on whatever lies behind.
+        let dx = vec2f(texel.x, 0.0);
+        let dy = vec2f(0.0, texel.y);
+        let acrossX = min(abs(sceneDepthAt(h.xy + dx) - surface), abs(sceneDepthAt(h.xy - dx) - surface));
+        let acrossY = min(abs(sceneDepthAt(h.xy + dy) - surface), abs(sceneDepthAt(h.xy - dy) - surface));
+        tolerance = tolerance + (acrossX + acrossY) * interval;
+      }
       if (gap <= 2.0 * tolerance) {
         let weight = smoothstep(0.002, 0.045, waterEdge(h.xy)) * (1.0 - smoothstep(1.0, 2.0, gap / tolerance));
         return mix(sky, sceneColorAt(h.xy), weight);
@@ -175,12 +180,20 @@ fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f {
   let body = bottom * transmittance + scatter * (vec3f(1.0) - transmittance);
   let incidence = clamp(dot(-viewRay, normal), 0.0, 1.0);
   let fresnel = waterPlane.w + (1.0 - waterPlane.w) * pow(1.0 - incidence, 5.0);
-  let reflected = waterReflection(surface, reflect(viewRay, normal), waterPlane.y, sky, texel);
   let foamWidth = c.params.extinction.w;
   let contact = max(0.0, waterPlane.x - floorPoint.y);
   var foam = 0.0;
   if (foamWidth > 0.0 && depth > 0.0) {
     foam = 1.0 - smoothstep(0.0, foamWidth * (1.0 + 0.2 * sin(surface.x * 17.0 + c.time)), contact);
+  }
+  // The reflection's share of the pixel. Under 1/32, as looking steeply down at plain water, the sky stands in for the
+  // march; up to 1/16 the march fades in. The pixel moves by at most 0.034 of the difference between the reflected
+  // surface and the sky, and no edge marks the switch.
+  let share = fresnel * (1.0 - foam);
+  var reflected = sky;
+  if (share > 0.03125) {
+    let marched = waterReflection(surface, reflect(viewRay, normal), waterPlane.y, sky, texel);
+    reflected = mix(sky, marched, smoothstep(0.03125, 0.0625, share));
   }
   return mix(mix(body, reflected, fresnel), vec3f(0.87, 0.94, 0.96), foam);
 }
