@@ -240,12 +240,13 @@ export async function startServer(options: ServeOptions): Promise<ServeHandle> {
       JSON.stringify({ status, title: titles[status] ?? 'Error', ...(detail ? { detail } : {}) }), head);
   }
 
-  // A served file: ranges for media types only, or for every file when allRanges.
+  // A served file: ranges for media types only, or for every file when allRanges. Only a GET
+  // reads Range (RFC 9110 §14.2), so a HEAD gets the whole file's headers.
   function asset(req: IncomingMessage, res: ServerResponse, headers: Record<string, string | string[]>, type: string, bytes: Buffer): Sent {
     const head = req.method === 'HEAD';
     const media = allRanges || type.startsWith('audio/') || type.startsWith('video/');
     const rangeHeader = req.headers.range;
-    const range: Range = media && req.headers['if-range'] === undefined ? rangeFor(rangeHeader, bytes.length) : { whole: true };
+    const range: Range = media && req.method === 'GET' && req.headers['if-range'] === undefined ? rangeFor(rangeHeader, bytes.length) : { whole: true };
     let status = 200;
     let body = bytes;
     if ('unsatisfiable' in range) {

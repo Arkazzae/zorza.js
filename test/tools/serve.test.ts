@@ -77,6 +77,30 @@ test('the server answers the whole file for a range it must ignore', async () =>
   } finally { await server.close(); }
 });
 
+test('a HEAD request ignores its Range header', async () => {
+  // RFC 9110 §14.2: GET is the only method for which range handling is defined, and a server
+  // must ignore Range on any other. Plain mode serves ranges for every file, so package.json
+  // stands in for a media file.
+  const root = fileURLToPath(new URL('../..', import.meta.url));
+  const server = await startServer({ root, mode: 'plain', port: 0 });
+  try {
+    const plain = await fetch(server.pageUrl('package.json'), { method: 'HEAD' });
+    const length = plain.headers.get('content-length');
+    assert.equal(plain.status, 200);
+    assert.ok(Number(length) > 100, `content-length ${length}`);
+    for (const range of ['bytes=0-9', 'bytes=-5', 'bytes=999999-']) {
+      const r = await fetch(server.pageUrl('package.json'), { method: 'HEAD', headers: { Range: range } });
+      assert.equal(r.status, 200, `${range}: status ${r.status}, Content-Range ${r.headers.get('content-range')}`);
+      assert.equal(r.headers.get('content-range'), null, range);
+      assert.equal(r.headers.get('content-length'), length, range);
+    }
+    // GET keeps its ranges.
+    const part = await fetch(server.pageUrl('package.json'), { headers: { Range: 'bytes=0-9' } });
+    assert.equal(part.status, 206);
+    assert.equal((await part.arrayBuffer()).byteLength, 10);
+  } finally { await server.close(); }
+});
+
 test('only opt-in plain local responses isolate the browser clock', async () => {
   const root = fileURLToPath(new URL('../..', import.meta.url));
   for (const isolatedClock of [false, true]) {
