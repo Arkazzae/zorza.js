@@ -79,6 +79,21 @@ The tests pin the eleven original scene definitions at three seeds under determi
 
 `--analyze` records joint gaps in mm and peak swing and twist violations in radians. Linked parts that intentionally intersect are excluded from pair depth. Surfaces are tested separately against the input triangles. Terrain and mesh pass when all dynamic centres remain in bounds and above the surface at the end. `maxSurfaceDepthMm` measures nominal penetration independently of this verdict. A low final gap or depth alone does not establish accuracy throughout a run.
 
+### Coverage checks and accuracy
+
+With all six adapters installed, the five extra scenes produce 22 supported combinations and eight explicit exclusions. A seed-1 Node run of `--analyze` completed all 24,000 fixed steps across the supported combinations. The final retention checks found no lost bodies. The adapter tests also compare short timing and analysis runs at two steps, or all 1,500 steps for the character course.
+
+In the 900-step Zorza `ragdolls` run, projecting cone limits before the anchors reduced angular drift. The peak anchor separation and final body overlap both increased.
+
+| Seed 1, default settings | Before cone projection | With cone projection |
+| --- | ---: | ---: |
+| Final swing excess (rad) | 0.3341 | 0.000190 |
+| Final twist excess (rad) | 2.1429 | 0.000046 |
+| Peak anchor gap (mm) | 1.52 | 6.96 |
+| Deepest final body overlap (mm) | 0.039 | 0.139 |
+
+These are single-seed diagnostics. The O9.2 joint-gap criterion applies to `chain20`. The ragdoll workload has no qualifying gap threshold.
+
 A stack counts as standing when top sideways drift stays under `0.5r` (cylinders) or `1/8` width (boxes), height loss is under 2 elements, and max tilt is `≤ 10°`. `disc-ccd` passes if the disc center doesn't cross the plate's far face.
 
 > [!NOTE]
