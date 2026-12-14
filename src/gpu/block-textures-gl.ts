@@ -5,38 +5,55 @@
 // downloads them (tools/check-architecture.ts LAZY).
 
 import { EngineError } from '../core/assert.ts';
-import { checkCompressedLevels, compressedBytes, type BlockSupport } from './block-formats.ts';
+import { BLOCK_FORMAT_INFO, checkCompressedLevels, compressedBytes, type BlockSupport } from './block-formats.ts';
 import type { GlCaps } from './gl.ts';
 import { COUNT_TEXTURE, checkOpen, record, type GlOwner, type GlTexture, type GpuMemory } from './resources.ts';
 import type { BlockFormat, CompressedLevels, TextureSampledAs } from './texture-levels.ts';
 
-/** The WebGL 2 extension a block format needs, with the GlCaps field that reports it. */
-function extensionOf(format: BlockFormat): readonly [name: string, cap: 'bptc' | 'rgtc'] {
-  return format === 'bc5-rg-unorm' ? ['EXT_texture_compression_rgtc', 'rgtc'] : ['EXT_texture_compression_bptc', 'bptc'];
+/**
+ * The WebGL 2 extension a block format needs, with the GlCaps field that reports it: EXT_texture_compression_bptc for
+ * BC7, EXT_texture_compression_rgtc for BC5, WEBGL_compressed_texture_astc for ASTC, WEBGL_compressed_texture_etc for
+ * ETC2 and EAC.
+ */
+function extensionOf(format: BlockFormat): readonly [name: string, cap: 'bptc' | 'rgtc' | 'astc' | 'etc2'] {
+  const family = BLOCK_FORMAT_INFO[format].family;
+  return family === 'astc' ? ['WEBGL_compressed_texture_astc', 'astc'] : family === 'etc2' ? ['WEBGL_compressed_texture_etc', 'etc2']
+    : format === 'bc5-rg-unorm' ? ['EXT_texture_compression_rgtc', 'rgtc'] : ['EXT_texture_compression_bptc', 'bptc'];
 }
 
-/** The name of a block format's internal format on its extension object. */
+/** ETC2 and EAC internal formats by name on WEBGL_compressed_texture_etc. */
+const ETC_ENUMS: Readonly<Record<string, string>> = {
+  'etc2-rgb8unorm': 'COMPRESSED_RGB8_ETC2', 'etc2-rgb8unorm-srgb': 'COMPRESSED_SRGB8_ETC2', 'etc2-rgba8unorm': 'COMPRESSED_RGBA8_ETC2_EAC',
+  'etc2-rgba8unorm-srgb': 'COMPRESSED_SRGB8_ALPHA8_ETC2_EAC', 'eac-rg11unorm': 'COMPRESSED_RG11_EAC',
+};
+
+/**
+ * The name of a block format's internal format on its extension object: COMPRESSED_RGBA_ASTC_<W>x<H>_KHR and
+ * COMPRESSED_SRGB8_ALPHA8_ASTC_<W>x<H>_KHR for ASTC, the ETC2 and EAC names of WEBGL_compressed_texture_etc, BPTC's
+ * and RGTC's for BC.
+ */
 function enumName(format: BlockFormat): string {
-  return format === 'bc5-rg-unorm' ? 'COMPRESSED_RED_GREEN_RGTC2_EXT'
-    : format === 'bc7-rgba-unorm-srgb' ? 'COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT' : 'COMPRESSED_RGBA_BPTC_UNORM_EXT';
+  const f = BLOCK_FORMAT_INFO[format];
+  if (f.family === 'astc') return `COMPRESSED_${f.srgb ? 'SRGB8_ALPHA8' : 'RGBA'}_ASTC_${f.blockWidth}x${f.blockHeight}_KHR`;
+  if (f.family === 'etc2') return ETC_ENUMS[format];
+  return format === 'bc5-rg-unorm' ? 'COMPRESSED_RED_GREEN_RGTC2_EXT' : f.srgb ? 'COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT' : 'COMPRESSED_RGBA_BPTC_UNORM_EXT';
 }
 
-/** What a context of `caps` lacks to sample a block format: its extension (EXT_texture_compression_bptc, _rgtc), or null. */
+/** What a context of `caps` lacks to sample a block format: its extension, or null when the context offers it. */
 export function glBlockSupport(caps: GlCaps): BlockSupport {
   return (format) => {
     const [name, cap] = extensionOf(format);
-    return format.startsWith('bc') && caps[cap] ? null : name;
+    return caps[cap] ? null : name;
   };
 }
 
 /**
- * The GL internal format of a block format, from its extension (EXT_texture_compression_bptc for BC7,
- * EXT_texture_compression_rgtc for BC5), which this enables, or null when the context does not offer it.
+ * The GL internal format of a block format, read from its extension object (extensionOf), which this enables, or null
+ * when the context does not offer the extension.
  */
 export function glBlockFormat(gl: WebGL2RenderingContext, format: BlockFormat): GLenum | null {
-  if (!format.startsWith('bc')) return null;
   const extension = gl.getExtension(extensionOf(format)[0]) as Record<string, GLenum> | null;
-  return extension === null ? null : extension[enumName(format)];
+  return extension === null ? null : extension[enumName(format)] ?? null;
 }
 
 /**

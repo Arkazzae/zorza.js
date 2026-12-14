@@ -1,7 +1,7 @@
 // Decode texture sources only when a scene or edit adds textures.
 
 import { fail } from '../core/assert.ts';
-import { BLOCK_FAMILIES, BLOCK_FORMAT_INFO, fitCompressedLevels, formatsServing, type BlockSupport, type BlockUse } from '../gpu/block-formats.ts';
+import { BLOCK_FORMAT_INFO, fitCompressedLevels, type BlockSupport, type BlockUse } from '../gpu/block-formats.ts';
 import type { CompressedLevels } from '../gpu/texture-levels.ts';
 import type { ResolvedTexture } from './content-defaults.ts';
 import type { TextureDesc, TexturePixels } from '../scene-contract/content-types.ts';
@@ -41,9 +41,13 @@ export function formatFor(t: ResolvedTexture): GPUTextureFormat {
 export function blockFormatFor(t: ResolvedTexture, blocks: BlockSupport): GPUTextureFormat {
   const block = t.compressed!.format, wanted = formatFor(t);
   const use: BlockUse = wanted === 'rg8unorm' ? 'normal' : wanted === 'rgba8unorm-srgb' ? 'srgb' : 'linear';
+  // The formats that serve each use written out (block-formats.ts formatsServing), as a production build drops them.
   if (!BLOCK_FORMAT_INFO[block].uses.includes(use)) {
-    const serving = BLOCK_FAMILIES.flatMap((f) => formatsServing(f, use));
-    fail(`texture ${t.name}: ${t.usage} (${t.colorSpace}) needs ${serving.slice(0, -1).join(', ')} or ${serving.at(-1)} blocks, got ${block}`);
+    if (use === 'srgb') {
+      fail(`texture ${t.name}: ${t.usage} (${t.colorSpace}) needs bc7-rgba-unorm-srgb, astc-<W>x<H>-unorm-srgb, etc2-rgb8unorm-srgb or etc2-rgba8unorm-srgb blocks, got ${block}`);
+    }
+    if (use === 'linear') fail(`texture ${t.name}: ${t.usage} (${t.colorSpace}) needs bc7-rgba-unorm, astc-<W>x<H>-unorm, etc2-rgb8unorm or etc2-rgba8unorm blocks, got ${block}`);
+    fail(`texture ${t.name}: ${t.usage} (${t.colorSpace}) needs bc5-rg-unorm, astc-<W>x<H>-unorm or eac-rg11unorm blocks, got ${block}`);
   }
   const missing = blocks(block);
   if (missing !== null) {

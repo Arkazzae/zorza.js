@@ -94,11 +94,6 @@ export function blockFormatInfo(format: string): BlockFormatInfo | undefined {
   return Object.hasOwn(BLOCK_FORMAT_INFO, format) ? BLOCK_FORMAT_INFO[format as BlockFormat] : undefined;
 }
 
-/** The block formats, as messages name them. */
-export const BLOCK_FORMAT_LIST = 'bc7-rgba-unorm, bc7-rgba-unorm-srgb, bc5-rg-unorm, etc2-rgb8unorm, etc2-rgb8unorm-srgb, '
-  + 'etc2-rgba8unorm, etc2-rgba8unorm-srgb, eac-rg11unorm, or astc-<W>x<H>-unorm and astc-<W>x<H>-unorm-srgb for the footprints '
-  + ASTC_FOOTPRINTS.map(([w, h]) => `${w}x${h}`).join(', ');
-
 /**
  * The formats of `family` that serve `use`, for messages: BC and ETC2 by name, ASTC's 14 footprints as one pattern
  * (astc-<W>x<H>-unorm-srgb, astc-<W>x<H>-unorm).
@@ -138,7 +133,12 @@ function chainLength(width: number, height: number): number {
  */
 export function checkCompressedLevels(label: string, src: CompressedLevels): void {
   const f = blockFormatInfo(src.format);
-  if (f === undefined) throw new EngineError(`${label}: unknown block format ${String(src.format)} (expected ${BLOCK_FORMAT_LIST})`);
+  // The formats written out in the message, which a production build replaces with its code.
+  if (f === undefined) {
+    throw new EngineError(`${label}: unknown block format ${String(src.format)} (expected bc7-rgba-unorm, bc7-rgba-unorm-srgb, bc5-rg-unorm, `
+      + 'etc2-rgb8unorm, etc2-rgb8unorm-srgb, etc2-rgba8unorm, etc2-rgba8unorm-srgb, eac-rg11unorm, or astc-<W>x<H>-unorm and '
+      + 'astc-<W>x<H>-unorm-srgb for the footprints 4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10, 12x12)');
+  }
   const { width, height, levels } = src, bw = f.blockWidth, bh = f.blockHeight;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < bw || height < bh || width % bw !== 0 || height % bh !== 0) {
     throw new EngineError(`${label}: a ${src.format} texture must be a whole number of ${bw} × ${bh} blocks, got ${width} × ${height}`);

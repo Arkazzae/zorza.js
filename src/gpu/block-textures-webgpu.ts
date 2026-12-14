@@ -7,11 +7,14 @@ import { BLOCK_FORMAT_INFO, checkCompressedLevels, compressedBytes, type BlockSu
 import { COUNT_TEXTURE, checkOpen, record, type GpuMemory } from './resources.ts';
 import type { CompressedLevels, TextureSampledAs } from './texture-levels.ts';
 
-/** What `device` lacks to sample a block format: its family's feature (texture-compression-bc), or null. */
+/**
+ * What `device` lacks to sample a block format: its family's feature (texture-compression-bc, -astc or -etc2), or null.
+ * The engine requests each of them when the adapter offers it (caps.ts OPTIONAL_FEATURES).
+ */
 export function gpuBlockSupport(device: GPUDevice): BlockSupport {
   return (format) => {
-    const family = BLOCK_FORMAT_INFO[format].family, feature = `texture-compression-${family}`;
-    return family === 'bc' && device.features.has(feature as GPUFeatureName) ? null : feature;
+    const feature = `texture-compression-${BLOCK_FORMAT_INFO[format].family}`;
+    return device.features.has(feature as GPUFeatureName) ? null : feature;
   };
 }
 

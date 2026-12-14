@@ -424,8 +424,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     environments = createGlEnvironmentStore(record, mem, studio, knobs.environmentSize, floatColor);
     const studioHandle: Environment = environments.studio;
     const gpuCaps: Caps = {
-      // BC7 and BC5, the block formats packs carry (gpu/resources.ts BlockFormat), need both extensions.
-      bc: caps.bptc && caps.rgtc, astc: false, etc2: false, timestampQuery: false, hdrCompact: false, floatFilter: caps.floatLinear,
+      // The block families packs carry (gpu/block-formats.ts): BC7 and BC5 need both their extensions; ASTC and ETC2/EAC
+      // one each, enabled when a texture needs it (gpu/block-textures-gl.ts).
+      bc: caps.bptc && caps.rgtc, astc: caps.astc, etc2: caps.etc2, timestampQuery: false, hdrCompact: false, floatFilter: caps.floatLinear,
       vendor: caps.vendor, architecture: caps.renderer, isFallbackAdapter: caps.isSoftware,
       // Temporal antialiasing with float colour targets (gl/taa.ts).
       taa: floatColor,
