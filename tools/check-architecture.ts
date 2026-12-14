@@ -528,7 +528,8 @@ function memberOf(node: ts.Identifier): string | undefined {
   return ts.isPropertyAccessExpression(p) && p.expression === node ? p.name.text : undefined;
 }
 
-function determinismIssue(node: ts.Node): string | undefined {
+/** The determinism rule for one node of type-stripped code (test/physics/engine-independence.test.ts reuses it). */
+export function determinismIssue(node: ts.Node): string | undefined {
   if (node.kind === ts.SyntaxKind.AsteriskAsteriskToken || node.kind === ts.SyntaxKind.AsteriskAsteriskEqualsToken) {
     return `\`${node.getText()}\` (Math.pow: approximated differently by each engine)`;
   }

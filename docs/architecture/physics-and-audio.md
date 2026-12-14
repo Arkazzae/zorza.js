@@ -27,6 +27,10 @@ Unlike scene instances (FIFO), physics reuses free slots **LIFO** to keep iterat
 
 `src/physics/math.ts` supplies double-precision Taylor/Horner `sin`/`cos` (within 1 ULP on `±2π`, 2 ULP to 20k rad) and arithmetic `atan2`. `test/physics/determinism.test.ts` checks repeated runs and a restore mid-pour in Node.
 
+[The replay suite](../../tools/replay/scenes.ts) exercises 3D and 2D stacks, piles, continuous collision, rays, snapshot restoration, joints, the character controller, water and the fixed stepper. It records digests at step zero and every ten steps. On 14 December 2026 Node 26.13.0 and headless Chrome 158.0.8127.108 agreed on all 539 digests in 17 scenes. The hinge correction changed two recorded sequences, `joint-ragdoll` and `snapshot`. Run [the comparison](../reference/tools.md#replay-browsersts) to check another build or browser.
+
+[The determinism test](../../test/physics/engine-independence.test.ts) checks the imported runtime code, including shared core modules, for host-dependent operations, ambiguous literals and unreviewed sorts. A triangle mesh now rejects non-finite vertex coordinates before building its hierarchy.
+
 On 12 December 2026 Linux replays on h3 compared the trees at `e06f34ca` and `38e18926` separately under Node 26.13.0 and Chrome 158.0.8127.107. The earlier Apple M5 run used `383c7f38` and Chrome 158.0.8127.36. The 11 [benchmark scenes](../../bench/physics/scenes.ts) used the default engine settings and their full step counts. Node generated the seed-1 inputs once, including all ray directions and signed zeros, so both runtimes started with identical numbers. This isolates differences in the solver from native trigonometry in the scene generator.
 
 All 6,431 initial and per-step `hash()` values (32-bit FNV-1a) matched. The initial, midpoint and final snapshots in each scene matched byte for byte across runtimes (33 comparisons, 119,777,968 bytes). Each runtime also restored each midpoint in the same world, checked the restored bytes, repeated the remaining 3,210 steps across the scenes and reproduced every hash and the final snapshots. Each run covers one seed on one machine.

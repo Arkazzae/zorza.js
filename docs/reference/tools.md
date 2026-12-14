@@ -12,6 +12,7 @@
 | [`shot.ts`](#shotts) | Run a page in Chrome via CDP, capture screenshot & JSON stats |
 | [`bench.ts`](#benchts) | Render, physics, and visual quality benchmark driver |
 | [`bench-physics.ts`](#bench-physicsts) | Standalone Zorza physics phase micro-benchmark |
+| [`replay-browsers.ts`](#replay-browsersts) | Compare physics replays across Node and browsers |
 | [`check-architecture.ts`](#check-architecturets) | Enforce import map, erasable TS, zero runtime dependencies, and determinism |
 | [`npm run typecheck`](#type-checking) | Strict type-checking of browser and Node code |
 | [`build-package.ts`](#build-packagets) | Build the publishable npm package into `package/` |
@@ -121,6 +122,19 @@ node tools/bench-physics.ts [--scene name] [--steps n] [--json] [--options '<Wor
 ```
 
 Runs Zorza's physics module standalone in Node (240-step JIT warmup copy, then timed run) across 6 scenes (`pour`, `bin`, `columns`, `pen`, `resting`, `rays`), reporting active vs. settled wall/CPU medians, per-phase timings (`World.setClock`), and deterministic `World.counters`.
+
+## `replay-browsers.ts`
+
+```sh
+node tools/replay-browsers.ts --browsers chrome,firefox --json replay.json
+node tools/replay-browsers.ts --browsers safari --scenes joint-,snapshot
+```
+
+The runner checks Node against [the recorded hashes](../../test/physics/replay-hashes.json), then checks the selected browsers against Node. It compares all 17 scenes by default. A scene name or prefix selects a subset. The first mismatch triggers a second run at every step to locate the first difference. A mismatch, a missing browser or a timeout fails the command. Set `--timeout` in seconds per browser (default 110).
+
+Chrome runs headless with GPU acceleration disabled. Set `CHROME` to override the executable. Firefox needs GeckoDriver on the path or in `GECKODRIVER`. Set `FIREFOX` to select the binary. Safari needs Remote Automation enabled and a configured `safaridriver`.
+
+After an intentional change to solver results, use `node tools/replay-browsers.ts --write --scenes joint-ragdoll` to update the selected record. Check the diff and run the comparison again. A write runs only Node.
 
 ## `check-architecture.ts`
 

@@ -24,6 +24,9 @@ export function triangleMesh(vertices: ArrayLike<number>, indices: ArrayLike<num
   const vc = Math.floor(vertices.length / 3), tc = Math.floor(indices.length / 3);
   if (tc === 0) fail('physics: a mesh needs at least one triangle');
   const V = Float64Array.from(vertices as ArrayLike<number>);
+  // A NaN centroid makes the BVH sort's comparator inconsistent, and the order an
+  // inconsistent comparator gives is left to each JavaScript engine.
+  for (let i = 0; i < V.length; i++) if (!Number.isFinite(V[i])) fail(`physics: mesh vertex component ${i} is not finite`);
   const I = Int32Array.from(indices as ArrayLike<number>);
   for (let i = 0; i < I.length; i++) if (I[i] < 0 || I[i] >= vc) fail(`physics: mesh index ${I[i]} out of range`);
   const N = new Float64Array(3 * tc);

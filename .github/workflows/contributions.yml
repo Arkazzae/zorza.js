@@ -97,6 +97,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Build browser fixtures
         run: node tools/build.ts
+      - name: Compare physics replays across V8 and SpiderMonkey
+        run: node tools/replay-browsers.ts --browsers chrome,firefox
       - name: Set up Mesa Vulkan
         run: |
           sudo apt-get update

@@ -113,6 +113,10 @@ To visualize colliders, contacts, or joints, call `debugDraw(world, outLines, ou
 
 ## Determinism, snapshots, and replays
 
+Keep the same engine build throughout a replay. The 0.7.2 changes to hinges and locked joints can change existing trajectories. A hinge now carries its previous alignment impulse only in the two directions perpendicular to its current axis. This prevents a turning hinge from gaining energy as if it had a motor. On bodies with a shared rotation lock the solver leaves axis alignment to the two velocity constraints and still corrects the anchor positions and angle limits. Attaching a collider also refreshes gyroscopic correction when it changes the body's inertia.
+
+Use the [browser replay runner](../reference/tools.md#replay-browsersts) to check these cases against the recorded simulation and another JavaScript engine.
+
 `src/physics/` sticks strictly to exact IEEE-754 arithmetic, `Math.sqrt`, and its own double-precision trig (enforced by `tools/check-architecture.ts`). Given identical starting numbers and engine versions, a simulation replays bit-for-bit identically across machines, Node, and Chrome.
 
 Replay a recording on the same engine version if you need bit-identical hashes.
