@@ -83,16 +83,18 @@ The tests pin the eleven original scene definitions at three seeds under determi
 
 With all six adapters installed, the five extra scenes produce 22 supported combinations and eight explicit exclusions. A seed-1 Node run of `--analyze` completed all 24,000 fixed steps across the supported combinations. The final retention checks found no lost bodies. The adapter tests also compare short timing and analysis runs at two steps, or all 1,500 steps for the character course.
 
-In the 900-step Zorza `ragdolls` run, projecting cone limits before the anchors reduced angular drift. The peak anchor separation and final body overlap both increased.
+In the 900-step Zorza `ragdolls` run, applying the cone correction together with a reaction at the anchor reduced angular drift. Compared with the original solver, the peak anchor separation and final body overlap both increased. Of 440 dynamic bodies, 363 were still awake at the end in both runs.
 
-| Seed 1, default settings | Before cone projection | With cone projection |
+| Seed 1, default settings | Before cone projection | Coupled cone and anchor correction |
 | --- | ---: | ---: |
-| Final swing excess (rad) | 0.3341 | 0.000190 |
-| Final twist excess (rad) | 2.1429 | 0.000046 |
-| Peak anchor gap (mm) | 1.52 | 6.96 |
-| Deepest final body overlap (mm) | 0.039 | 0.139 |
+| Final swing excess (rad) | 0.3341 | 0.000155 |
+| Final twist excess (rad) | 2.1429 | 0.000112 |
+| Peak swing excess (rad) | 0.3341 | 0.1963 |
+| Peak twist excess (rad) | 2.3404 | 0.2518 |
+| Peak anchor gap (mm) | 1.52 | 6.92 |
+| Deepest final body overlap (mm) | 0.039 | 0.190 |
 
-These are single-seed diagnostics. The O9.2 joint-gap criterion applies to `chain20`. The ragdoll workload has no qualifying gap threshold.
+These are single-seed diagnostics. The O9.2 joint-gap criterion applies to `chain20`. The ragdoll workload has no qualifying gap threshold. The separate joint tests check anchor separation under gravity with eight lock configurations, a one-metre arm initially outside its angular limit, and a single ragdoll coming to rest after an impulse.
 
 A stack counts as standing when top sideways drift stays under `0.5r` (cylinders) or `1/8` width (boxes), height loss is under 2 elements, and max tilt is `≤ 10°`. `disc-ccd` passes if the disc center doesn't cross the plate's far face.
 
