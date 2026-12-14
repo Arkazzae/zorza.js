@@ -95,6 +95,10 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `raycastPlanes`, `raycastSpheres`, `readSafeArea`, `recordingBytes`, `resetHit`, `setBox`, `setObb`, `setSphere`
 - `virtualModifierOf`
 
+## `zorzajs/materials`
+
+- `matcap`, `rim`, `toon`
+
 ## `zorzajs/pack`
 
 - `GlbError`, `PackError`, `buildPack`

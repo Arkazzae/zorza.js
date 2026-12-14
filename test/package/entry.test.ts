@@ -36,6 +36,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './core': 'src/core/index.ts',
   './gi': 'src/gi/index.ts',
   './pack': 'src/pack/index.ts',
+  './materials': 'src/materials/index.ts',
 };
 
 const specifier = (subpath: string): string => subpath === '.' ? pkg.name : pkg.name + subpath.slice(1);
@@ -126,6 +127,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   './pack': {
     values: ['buildPack', 'GlbError', 'PackError'],
     types: ['PackInput', 'PackBuildOptions', 'PackResult', 'PackStats', 'PackCodecs', 'DeflateSettings'],
+  },
+  './materials': {
+    values: ['matcap', 'toon', 'rim'],
+    types: ['MatcapOptions', 'ToonOptions', 'RimOptions'],
   },
   './core': {
     values: ['vec2', 'vec3', 'vec4', 'quat', 'mat4', 'mat34', 'aabb', 'ray', 'color', 'scalar', 'EngineError'],
@@ -254,7 +259,7 @@ test('physics shape factories use full dimensions and replace the old exports', 
 });
 
 test('the entries this package adds only re-export, so a bundler drops what a game does not import', () => {
-  for (const file of ['src/index.ts', 'src/2d/index.ts', 'src/core/index.ts', 'src/asset/geometry.ts', 'src/pack/index.ts']) {
+  for (const file of ['src/index.ts', 'src/2d/index.ts', 'src/core/index.ts', 'src/asset/geometry.ts', 'src/pack/index.ts', 'src/materials/index.ts']) {
     const source = parseSource(readFileSync(join(ROOT, file), 'utf8'));
     for (const statement of source.statements) {
       assert.ok(ts.isExportDeclaration(statement) && statement.moduleSpecifier, `${file}: only re-exports belong in this entry`);
@@ -298,6 +303,25 @@ test('the packer entry reaches neither renderer, and no other entry reaches the 
   for (const [entry, file] of Object.entries(ENTRIES)) {
     if (entry === './pack') continue;
     assert.ok([...reach(join(ROOT, file))].map(rel).every(f => !f.startsWith('src/pack/')), `${entry} reaches the packer`);
+  }
+});
+
+test('the materials entry loads only core at run time, and no other entry reaches it', () => {
+  // Type-only imports are erased: what an application loads with zorzajs/materials is its own module and core's.
+  const runtime = new Set<string>();
+  const queue = [join(ROOT, ENTRIES['./materials'])];
+  while (queue.length > 0) {
+    const file = queue.shift()!;
+    if (runtime.has(file)) continue;
+    runtime.add(file);
+    for (const r of findImports(parseSource(readFileSync(file, 'utf8')))) {
+      if (!r.typeOnly && (r.specifier.startsWith('./') || r.specifier.startsWith('../'))) queue.push(resolve(dirname(file), r.specifier));
+    }
+  }
+  assert.deepEqual([...runtime].map(rel).filter(f => !f.startsWith('src/materials/')), ['src/core/assert.ts']);
+  for (const [entry, file] of Object.entries(ENTRIES)) {
+    if (entry === './materials') continue;
+    assert.ok([...reach(join(ROOT, file))].map(rel).every(f => !f.startsWith('src/materials/')), `${entry} reaches the materials entry`);
   }
 });
 

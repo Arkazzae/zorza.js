@@ -97,6 +97,10 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/anim', why: '§8: the packer compresses clips and samples their poses for skinned bounds' },
     { to: 'src/render/lines.ts', typeOnly: true, why: 'point and line sets are packed with the renderer\'s primitive kinds' },
   ],
+  'src/materials': [
+    { to: 'src/core', why: 'ready-made looks (zorzajs/materials) refuse bad options with the load-time error class' },
+    { to: 'src/render/hook-core.ts', typeOnly: true, why: 'each look is a portable hook description, HookDesc (RFC 20 rung 1)' },
+  ],
   'src/physics': [
     { to: 'src/core', why: '§12: the module depends on src/core/ only' },
   ],

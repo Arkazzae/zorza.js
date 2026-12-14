@@ -33,6 +33,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './core': 'src/core/index.ts',
   './gi': 'src/gi/index.ts',
   './pack': 'src/pack/index.ts',
+  './materials': 'src/materials/index.ts',
 };
 
 describe('the file map', () => {
