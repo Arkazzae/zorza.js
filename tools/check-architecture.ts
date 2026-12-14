@@ -9,6 +9,8 @@
 //   browser      a browser-only global in tools/, or a module tools/ reaches that uses one (§3)
 //   backend      a package entry (package.json "exports") or WebGL 2 code that loads a WGSL module through static
 //                imports (§3: the WebGPU renderers and their shaders arrive by dynamic import once chosen)
+//   lazy         a start (START: the package's main entry, engine.ts, the backends) that loads an opt-in subsystem
+//                (LAZY) through static imports, or the other backend's own code
 //   erasable     TypeScript that type stripping cannot erase (enum, namespace, parameter properties, …), or a decorator (§1)
 //   extension    a relative import that does not end in `.ts`, or names no file (§1)
 //   shader-edit  a string replacement in shader or render variant code outside the counted shader edits helper
@@ -192,11 +194,17 @@ export const WEBGPU_2D_CODE: readonly string[] = ['src/2d/webgpu.ts', 'src/2d/qu
 /** GLSL modules: the shared WebGL 2 shaders, the 2D renderer's own GLSL modules and its hook translation. */
 const GLSL_MODULE = /^shaders\/gl\/.*\.glsl\.ts$|^src\/2d\/.*(-gl-shaders|-glsl)\.ts$/;
 
-/** Entry points and the backends each engine may load without optional features. */
+/**
+ * Entry points and the backends each engine may load without optional features. src/index.ts is the package's main
+ * entry (package.json "exports" "."): a bundler drops what a game does not import from it, but a page that imports it
+ * natively fetches every module its exports reach, so it is held to what engine.ts is held to.
+ */
 export const START: readonly string[] = [
-  'src/engine.ts', 'src/render/webgpu-backend.ts', 'src/render/gl/renderer.ts',
+  'src/index.ts', 'src/engine.ts', 'src/render/webgpu-backend.ts', 'src/render/gl/renderer.ts',
   'src/2d/index.ts', 'src/2d/webgpu.ts', 'src/2d/webgl2.ts',
 ];
+/** The 3D starts that load before a backend is chosen, and WebGL 2's: a WebGPU backend's own module stays out of them. */
+const NOT_WEBGPU: readonly string[] = ['src/index.ts', 'src/engine.ts', 'src/render/gl/renderer.ts'];
 /** An opt-in subsystem's module; `pending` names who is moving it behind a dynamic import, while a static path remains. */
 export interface LazyModule {
   readonly path: string;
@@ -295,14 +303,14 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/environment-bake.ts', why: 'custom environments on WebGPU (Engine.createEnvironment): the bake' },
   { path: 'src/render/hook-streams.ts', why: 'portable hooks (RFC 20): the vertex streams of hooks that read mesh attributes' },
   // A backend's own code that the other backend's start must not load.
-  { path: 'src/gpu/gpu.ts', why: "the WebGPU device's start", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
-  { path: 'src/render/materials-webgpu.ts', why: "WebGPU's material bind groups and set", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
-  { path: 'src/render/environment-webgpu.ts', why: "WebGPU's frame environment textures and lightmaps", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
-  { path: 'src/gpu/resources-webgpu.ts', why: "WebGPU's textures, query sets and buffers with data", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
-  { path: 'src/render/meshes-webgpu.ts', why: "WebGPU's mesh arena buffers", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
-  { path: 'src/render/frame-uniforms-webgpu.ts', why: "WebGPU's frame uniform buffer", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
-  { path: 'src/render/lights-webgpu.ts', why: "WebGPU's light list buffer", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
-  { path: 'src/render/draw-list-webgpu.ts', why: "WebGPU's draw encoding", from: ['src/engine.ts', 'src/render/gl/renderer.ts'] },
+  { path: 'src/gpu/gpu.ts', why: "the WebGPU device's start", from: NOT_WEBGPU },
+  { path: 'src/render/materials-webgpu.ts', why: "WebGPU's material bind groups and set", from: NOT_WEBGPU },
+  { path: 'src/render/environment-webgpu.ts', why: "WebGPU's frame environment textures and lightmaps", from: NOT_WEBGPU },
+  { path: 'src/gpu/resources-webgpu.ts', why: "WebGPU's textures, query sets and buffers with data", from: NOT_WEBGPU },
+  { path: 'src/render/meshes-webgpu.ts', why: "WebGPU's mesh arena buffers", from: NOT_WEBGPU },
+  { path: 'src/render/frame-uniforms-webgpu.ts', why: "WebGPU's frame uniform buffer", from: NOT_WEBGPU },
+  { path: 'src/render/lights-webgpu.ts', why: "WebGPU's light list buffer", from: NOT_WEBGPU },
+  { path: 'src/render/draw-list-webgpu.ts', why: "WebGPU's draw encoding", from: NOT_WEBGPU },
 ];
 /**
  * Code whose results must be bit-identical on every machine and browser (§12). Not listed, though
