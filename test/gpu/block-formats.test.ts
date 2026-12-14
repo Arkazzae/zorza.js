@@ -115,13 +115,11 @@ test('the chain is cut to the tier\'s size where its sides stay whole blocks of 
   assert.deepEqual([fitCompressedLevels(chain('astc-4x4-unorm', 64, 64, 2), 8)].map((c) => [c.width, c.levels.length]), [[32, 1]]);
 });
 
-test('a scene edit counts the upload bytes of a compressed texture in whole blocks of its format, every level', async () => {
+test('a scene edit counts what a compressed texture\'s upload recorded, every level; any other texture its base level', async () => {
   const { uploadedTextureBytes } = await import('../../src/render/edit-apply.ts');
-  assert.equal(uploadedTextureBytes('bc7-rgba-unorm-srgb', 16, 8, 5), 128 + 32 + 16 * 3);
-  assert.equal(uploadedTextureBytes('etc2-rgb8unorm', 16, 8, 5), 64 + 16 + 8 * 3);
-  assert.equal(uploadedTextureBytes('astc-8x8-unorm', 32, 16, 6), compressedBytes(chain('astc-8x8-unorm', 32, 16)));
-  assert.equal(uploadedTextureBytes('astc-12x10-unorm-srgb', 24, 20, 1), 4 * 16);
+  const src = chain('astc-8x8-unorm', 32, 16);
+  assert.equal(uploadedTextureBytes({ uploadBytes: compressedBytes(src) }, 'astc-8x8-unorm', 32, 16), 128 + 32 + 16 * 4);
   // Any other format: the base level's texels, whose mips the GPU generates.
-  assert.equal(uploadedTextureBytes('rgba8unorm-srgb', 16, 8, 5), 16 * 8 * 4);
-  assert.equal(uploadedTextureBytes('rg8unorm', 16, 8, 5), 16 * 8 * 2);
+  assert.equal(uploadedTextureBytes({}, 'rgba8unorm-srgb', 16, 8), 16 * 8 * 4);
+  assert.equal(uploadedTextureBytes({}, 'rg8unorm', 16, 8), 16 * 8 * 2);
 });

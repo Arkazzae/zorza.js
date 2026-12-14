@@ -59,8 +59,8 @@ export function glBlockFormat(gl: WebGL2RenderingContext, format: BlockFormat): 
 /**
  * The WebGL 2 counterpart of block-textures-webgpu.ts createCompressedTexture: immutable storage of the block format
  * (texStorage2D) with every level of `src` written by compressedTexSubImage2D, left bound to TEXTURE_2D on the active
- * unit. Throws an EngineError when the context lacks the format's extension. `sampledAs` is recorded on it
- * (TextureSampledAs): the format of the material slot it was uploaded for.
+ * unit. Throws an EngineError when the context lacks the format's extension. Recorded on it (TextureSampledAs):
+ * `sampledAs`, the format of the material slot it was uploaded for, and the bytes its levels took.
  */
 export function createGlCompressedTexture(
   owner: GlOwner, mem: GpuMemory, label: string, src: CompressedLevels, sampledAs?: GPUTextureFormat,
@@ -79,9 +79,10 @@ export function createGlCompressedTexture(
     const w = Math.max(1, src.width >> i), h = Math.max(1, src.height >> i);
     gl.compressedTexSubImage2D(gl.TEXTURE_2D, i, 0, 0, w, h, internalFormat, src.levels[i]);
   }
+  const uploadBytes = compressedBytes(src);
   const texture: GlTexture & TextureSampledAs = {
-    label, gl, handle, width: src.width, height: src.height, layers: 1, sampledAs,
+    label, gl, handle, width: src.width, height: src.height, layers: 1, sampledAs, uploadBytes,
     destroy: () => { if (!owner.lost) gl.deleteTexture(handle); },
   };
-  return record(mem, texture, COUNT_TEXTURE, compressedBytes(src));
+  return record(mem, texture, COUNT_TEXTURE, uploadBytes);
 }

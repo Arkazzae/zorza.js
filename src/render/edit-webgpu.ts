@@ -466,7 +466,7 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
     const made = added.descs.length > 0 ? await uploadTextures(r.device, mem, r.mips, added.descs, r.knobs.textureMaxSize) : [];
     signal.throwIfAborted();
     let uploadBytes = updates.bytes;
-    for (const t of made) uploadBytes += uploadedTextureBytes(t.format, t.width, t.height, t.mipLevelCount);
+    for (const t of made) uploadBytes += uploadedTextureBytes(t, t.format, t.width, t.height);
     const textures = made.map((texture, k) => ({ index: added.indices[k], texture, desc: added.descs[k] }));
     // The rectangles written to editable textures: to one this edit adds, now; to a live one, at the publish point.
     const writes = prepareTextureWrites(r, scene, plan, textures);

@@ -37,11 +37,17 @@ export interface CompressedLevels {
 }
 
 /**
- * What the texture upload records on a block-compressed texture it makes (a GPUTexture, or a GlTexture): the format a
- * material slot of its use samples (rgba8unorm-srgb for colour, rgba8unorm for data, rg8unorm for a normal map), which
- * the slot checks read in place of the texture's own format. One linear ASTC format serves the data and the normal
- * use, so what it samples as comes from the use it was uploaded for, not from its format. Absent on other textures.
+ * What the texture upload records on a block-compressed texture it makes (a GPUTexture, or a GlTexture), so that code
+ * which must not carry the block formats (the starts, the scene edit applier) reads it instead of a format table.
+ * Absent on other textures.
  */
 export interface TextureSampledAs {
+  /**
+   * The format a material slot of its use samples (rgba8unorm-srgb for colour, rgba8unorm for data, rg8unorm for a
+   * normal map), which the slot checks read in place of the texture's own format. One linear ASTC format serves the
+   * data and the normal use, so what it samples as comes from the use it was uploaded for, not from its format.
+   */
   readonly sampledAs?: GPUTextureFormat;
+  /** The bytes its levels took to write: every level, as given (EditReport.uploadBytes). */
+  readonly uploadBytes?: number;
 }

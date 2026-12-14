@@ -302,7 +302,8 @@ async function prepareGlNow(scene: GlRenderScene, plan: EditPlan): Promise<GlPre
     signal.throwIfAborted();
     let uploadBytes = updates.bytes;
     const textures = up.textures.map((texture, k) => {
-      uploadBytes += uploadedTextureBytes(up.formats[k], texture.width, texture.height, 1);
+      // Every level of a block-compressed texture, as its upload recorded them; the base level of any other.
+      uploadBytes += uploadedTextureBytes(texture, up.formats[k], texture.width, texture.height);
       return { index: added.indices[k], texture, format: up.formats[k], desc: added.descs[k] };
     });
     // The rectangles written to editable textures: to one this edit adds or replaces, now; to a live one, at the publish point.

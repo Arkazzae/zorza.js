@@ -5,8 +5,7 @@
 // work with what this gives it (edit-webgpu.ts; src/render/gl/ for WebGL 2).
 
 import { fail } from '../core/assert.ts';
-import { blockFormatInfo, blockLevelBytes } from '../gpu/block-formats.ts';
-import type { BlockFormat } from '../gpu/texture-levels.ts';
+import type { TextureSampledAs } from '../gpu/texture-levels.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
 import { resolveTexture, type ResolvedTexture } from './content-defaults.ts';
 import { texelSize } from './texture-sources.ts';
@@ -50,12 +49,10 @@ export function addedTextures(plan: EditPlan): { readonly indices: number[]; rea
 }
 
 /**
- * The bytes uploading a texture writes (EditReport.uploadBytes): every level of a block-compressed one, as given, in
- * whole blocks of its format (block-formats.ts); the base level of any other, whose mips the GPU generates.
+ * The bytes uploading `texture` wrote (EditReport.uploadBytes): every level of a block-compressed one, as its upload
+ * recorded them (TextureSampledAs.uploadBytes); the base level of any other, of `format` at width × height, whose mips
+ * the GPU generates.
  */
-export function uploadedTextureBytes(format: string, width: number, height: number, levels: number): number {
-  if (blockFormatInfo(format) === undefined) return width * height * texelSize(format as GPUTextureFormat);
-  let bytes = 0;
-  for (let l = 0; l < levels; l++) bytes += blockLevelBytes(format as BlockFormat, Math.max(1, width >> l), Math.max(1, height >> l));
-  return bytes;
+export function uploadedTextureBytes(texture: object, format: string, width: number, height: number): number {
+  return (texture as TextureSampledAs).uploadBytes ?? width * height * texelSize(format as GPUTextureFormat);
 }

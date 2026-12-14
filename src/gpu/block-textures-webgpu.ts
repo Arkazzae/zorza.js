@@ -21,8 +21,8 @@ export function gpuBlockSupport(device: GPUDevice): BlockSupport {
 /**
  * A sampled texture of a block format with every level of `src` written (checkCompressedLevels first), each level in
  * whole blocks of the format, a level smaller than a block as the block it occupies. The device must have the
- * format's feature. Counted as an asset texture at its block bytes. `sampledAs` is recorded on it
- * (TextureSampledAs): the format of the material slot it was uploaded for.
+ * format's feature. Counted as an asset texture at its block bytes. Recorded on it (TextureSampledAs): `sampledAs`, the
+ * format of the material slot it was uploaded for, and the bytes its levels took.
  */
 export function createCompressedTexture(
   device: GPUDevice, mem: GpuMemory, label: string, src: CompressedLevels, sampledAs?: GPUTextureFormat,
@@ -42,6 +42,7 @@ export function createCompressedTexture(
       [across * f.blockWidth, down * f.blockHeight],
     );
   }
-  if (sampledAs !== undefined) Object.assign(texture, { sampledAs });
-  return record(mem, texture, COUNT_TEXTURE, compressedBytes(src));
+  const uploadBytes = compressedBytes(src);
+  Object.assign(texture, sampledAs === undefined ? { uploadBytes } : { sampledAs, uploadBytes });
+  return record(mem, texture, COUNT_TEXTURE, uploadBytes);
 }

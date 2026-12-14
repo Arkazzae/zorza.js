@@ -25,8 +25,8 @@ const content = (): SceneContent => ({
   statics: [{ mesh: 0 }],
 });
 
-async function start(): Promise<{ fake: FakeGl; engine: Awaited<ReturnType<typeof createEngine>> }> {
-  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+async function start(extensions: string[] = []): Promise<{ fake: FakeGl; engine: Awaited<ReturnType<typeof createEngine>> }> {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float', ...extensions] });
   const canvas = new FakeCanvas(fake.gl, 64, 48);
   return { fake, engine: await createEngine(canvas.canvas, { backend: 'webgl2', fixedDt: 1 / 60, onError: () => {} }) };
 }
@@ -251,5 +251,21 @@ test('webgl2: a vertex update of an attribute a hook reads writes the run into t
   assert.equal(report.uploadBytes, 4);
   assert.equal(engine.stats.lateCompiles, 0);
   assert.deepEqual(fake.misuse, []);
+  engine.destroy();
+});
+
+test('webgl2: an edit that adds a block-compressed texture counts the bytes of every level it wrote', async () => {
+  const { fake, engine } = await start(['WEBGL_compressed_texture_etc', 'EXT_texture_compression_bptc', 'EXT_texture_compression_rgtc']);
+  const scene = await engine.createScene(content(), { editable: true });
+  engine.frame(scene, engine.createCamera(), 0);
+  // ETC2 RGBA8 at 16 × 8: levels of 128, 32, 16, 16 and 16 bytes; BC7 at 8 × 8: 64, 16, 16, 16.
+  const etc = [128, 32, 16, 16, 16].map((n) => new Uint8Array(n)), bc = [64, 16, 16, 16].map((n) => new Uint8Array(n));
+  const report = await publish(engine, scene, (e) => e.addTextures([
+    { name: 'etc', usage: 'baseColor', compressed: { format: 'etc2-rgba8unorm-srgb', width: 16, height: 8, levels: etc } },
+    { name: 'bc', usage: 'orm', compressed: { format: 'bc7-rgba-unorm', width: 8, height: 8, levels: bc } },
+    pixels('plain', 4),
+  ]), { t: 0 });
+  assert.equal(fake.named('compressedTexSubImage2D').length, 9);
+  assert.equal(report.uploadBytes, (128 + 32 + 16 * 3) + (64 + 16 * 3) + 4 * 4 * 4);
   engine.destroy();
 });
