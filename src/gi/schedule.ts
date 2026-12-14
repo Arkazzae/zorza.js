@@ -284,8 +284,9 @@ export class ProbeSchedule {
     this.#result.count = count;
   }
 
-  publish(rays: number): DynamicDiffuseGiUpdate {
+  publish(rays: number, count = this.#result.count): DynamicDiffuseGiUpdate {
     const r = this.#result;
+    r.count = count;
     r.rays = rays;
     r.complete = this.pending === 0 && this.#queued[0] === 0;
     r.changed = r.rangeCount = 0;
@@ -307,4 +308,78 @@ export class ProbeSchedule {
     this.#dirty.fill(0);
     this.#changed.fill(0);
   }
+
+  // A solver that runs elsewhere (gi/pool.ts and gi/worker.ts) moves a solve's records between two schedules and
+  // finishes probes outside solve().
+
+  /**
+   * Copies what the last solve of a probe recorded, RECORD_WORDS numbers from `offset`: its path box, its surface
+   * box, its cut faces, whether a ray left the scene, and its two emitter words.
+   */
+  save(probe: number, out: Float64Array, offset: number): void {
+    const o = probe * 6;
+    for (let k = 0; k < 6; k++) { out[offset + k] = this.#paths[o + k]; out[offset + 6 + k] = this.#surfaces[o + k]; }
+    out[offset + 12] = this.#cut[probe];
+    out[offset + 13] = this.#open[probe];
+    out[offset + 14] = this.#emitters[probe * 2];
+    out[offset + 15] = this.#emitters[probe * 2 + 1];
+  }
+
+  /** Takes the records save wrote for a probe solved elsewhere, then finishes the probe. */
+  load(probe: number, input: Float64Array, offset: number): void {
+    const o = probe * 6;
+    for (let k = 0; k < 6; k++) { this.#paths[o + k] = input[offset + k]; this.#surfaces[o + k] = input[offset + 6 + k]; }
+    this.#cut[probe] = input[offset + 12];
+    this.#open[probe] = input[offset + 13];
+    this.#emitters[probe * 2] = input[offset + 14];
+    this.#emitters[probe * 2 + 1] = input[offset + 15];
+    this.finish(probe);
+  }
+
+  /** A probe solved outside solve() is valid again, and its values are to be uploaded. */
+  finish(probe: number): void {
+    if (this.#dirty[probe]) { this.#dirty[probe] = 0; this.pending--; }
+    this.#changed[probe] = 1;
+  }
+
+  /**
+   * Queues a valid probe for a solve again: as a change that reaches it does when `stale` (under 'dark' its irradiance
+   * goes black), or keeping its values when they are current and only the solver moved.
+   */
+  invalidate(probe: number, stale: boolean): void {
+    if (this.#dirty[probe]) return;
+    if (stale) { this.#mark(probe); return; }
+    this.#dirty[probe] = 1;
+    this.pending++;
+  }
+
+  /** First pending gather generation, or zero when no gather remains. */
+  nextGeneration(): number {
+    for (let k = 1; k <= this.#bounces; k++) if (this.#queued[k] > 0) return k;
+    return 0;
+  }
+
+  /** Select a batch in probe order without clearing work until the results arrive. */
+  select(generation: number, budget: number, out: Int32Array): number {
+    const n = this.#dirty.length, mask = generation === 0 ? 1 : 1 << (generation - 1);
+    const queued = generation === 0 ? this.#dirty : this.#generations;
+    let p = generation === 0 ? this.#cursor : this.#gatherCursor;
+    let count = 0;
+    for (let visited = 0; visited < n && count < budget; visited++) {
+      if (queued[p] & mask) out[count++] = p;
+      p = (p + 1) % n;
+    }
+    if (generation === 0) this.#cursor = p;
+    else this.#gatherCursor = p;
+    return count;
+  }
+
+  finishGather(probe: number, generation: number): void {
+    this.#generations[probe] &= ~(1 << (generation - 1));
+    this.#queued[generation]--;
+    this.#queued[0]--;
+  }
 }
+
+/** Numbers per probe in ProbeSchedule.save and load. */
+export const RECORD_WORDS = 16;
