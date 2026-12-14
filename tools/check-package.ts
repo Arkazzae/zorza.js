@@ -1243,7 +1243,7 @@ function checkNodeControl(project: string, vite: string, version: string): Outco
 /** The committed ceiling on each kind's first frame (FIRST_FRAME_KINDS); it only moves down (--write-first-frame-ceiling). */
 export const FIRST_FRAME_CEILING_FILE = 'tools/first-frame-ceiling.json';
 /** What the first-frame ceiling's brotli figures measure: the files with the content hash of every chunk name zeroed. */
-export const FIRST_FRAME_BROTLI = 'chunk hashes zeroed';
+export const FIRST_FRAME_BROTLI = START_BROTLI;
 
 /**
  * Features whose code a kind of content may only download when it uses them, each with names its code holds that no
@@ -1490,48 +1490,6 @@ export function firstFrameFiles(manifest: ViteManifest, modules: ChunkModules, e
   return { files: [...new Set([...loaded].map(key => manifest[key]!.file))].sort(), rounds };
 }
 
-/** The content hash Vite puts in a script's name: `name-hash.js`, eight characters of the URL-safe base64 alphabet. */
-const FIRST_FRAME_HASH = /^(.*-)[A-Za-z0-9_-]{8}(\.js)$/;
-
-/**
- * Rewrites a file so that every script name of the build has its content hash zeroed, in place, keeping its length:
- * the brotli figure then depends on the file's own bytes and on which chunks it names, not on the hashes of chunks it
- * names. Throws when a script of the build has no hash in its name. The same as the start's hashlessChunks on the
- * integration line, which replaces it there.
- */
-export function zeroChunkHashes(manifest: ViteManifest): (code: Buffer) => Buffer {
-  const plain = new Map<string, string>();
-  for (const { file } of Object.values(manifest)) {
-    if (!file.endsWith('.js')) continue;
-    const name = file.slice(file.lastIndexOf('/') + 1);
-    if (!FIRST_FRAME_HASH.test(name)) throw new Error(`the Vite build names the script ${file} without a content hash`);
-    plain.set(name, name.replace(FIRST_FRAME_HASH, '$100000000$2'));
-  }
-  // Longest first: a name that ends another must not be taken out of it.
-  const names = [...plain.keys()].sort((a, b) => b.length - a.length || (a < b ? -1 : 1));
-  if (names.length === 0) return code => code;
-  const any = new RegExp(names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
-  // latin1 keeps every byte as one character, and the names are ASCII.
-  return code => Buffer.from(code.toString('latin1').replace(any, name => plain.get(name)!), 'latin1');
-}
-
-/**
- * Minified bytes and brotli bytes at quality 11, each file compressed on its own: with the chunk hashes zeroed
- * (`brotli`, what the ceiling holds) and as a server sends the file (`served`). The start's startSize on the
- * integration line, which replaces it there.
- */
-export function chunkSize(dir: string, files: readonly string[], hashless: (code: Buffer) => Buffer): { minified: number; brotli: number; served: number } {
-  const compressed = (code: Buffer): number => brotliCompressSync(code, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 } }).length;
-  let minified = 0, brotli = 0, served = 0;
-  for (const file of files) {
-    const code = readFileSync(join(dir, file));
-    minified += code.length;
-    served += compressed(code);
-    brotli += compressed(hashless(code));
-  }
-  return { minified, brotli, served };
-}
-
 const firstFrameBytes = (n: number): string => `${n.toLocaleString('en-US')} B`;
 
 /** A name of a feature (FIRST_FRAME_FEATURES) that a file holds, with the file's bytes. */
@@ -1547,6 +1505,36 @@ export function featureNames(dir: string, files: readonly string[]): FeatureName
     }
   }
   return found;
+}
+
+/** Implementations kept behind the import of texture-blocks. The pack reader knows format names on its own. */
+const BLOCK_IMPLEMENTATION = [
+  'src/gpu/block-formats.ts', 'src/gpu/block-textures-gl.ts', 'src/gpu/block-textures-webgpu.ts',
+  'src/render/texture-blocks.ts', 'src/asset/texture-variant-formats.ts',
+] as const;
+
+/**
+ * Check the module IDs of the chunks actually fetched. This catches a shared chunk that statically imports a block
+ * upload even if no format survives minification. Compressed pages must fetch the format table, so a change to the
+ * plugin's module IDs cannot silently disable this check.
+ */
+export function blockModuleProblems(kind: string, files: readonly string[], modules: ChunkModules, uses: readonly FirstFrameFeature[]): string[] {
+  const found = new Set<string>(), problems: string[] = [];
+  for (const file of files) {
+    const ids = modules[file];
+    if (!ids) { problems.push(`no module list for ${file}`); continue; }
+    for (const id of ids) {
+      const path = id.replaceAll('\\', '/');
+      const source = BLOCK_IMPLEMENTATION.find(s => path.endsWith(`/node_modules/${packageModule(s)}`));
+      if (!source) continue;
+      found.add(source);
+      if (!uses.includes('blocks')) problems.push(`${file} loads ${source}, which ${kind} does not use`);
+    }
+  }
+  if (uses.includes('blocks') && !found.has('src/gpu/block-formats.ts')) {
+    problems.push(`${kind} uses block textures but its chunks do not include src/gpu/block-formats.ts`);
+  }
+  return problems;
 }
 
 /** Each name of a feature a kind does not use that a file it fetches holds: the file, its bytes, the name and the feature. */
@@ -1697,11 +1685,11 @@ function checkFirstFrame(temp: string, version: string, ratchet: StartRatchet): 
       outcomes.push({ name: `${name} of ${kinds.join(', ')}`, ok: false, detail: `the build of ${group} wrote no manifest: ${(error as Error).message}` });
       continue;
     }
-    // The kinds of a build fetch mostly the same chunks: each file is measured once (chunkSize) and its figures summed.
+    // The kinds of a build fetch mostly the same chunks: each file is measured once (startSize) and its figures summed.
     let sizeOf: (file: string) => { minified: number; brotli: number; served: number };
     try {
-      const hashless = zeroChunkHashes(manifest), sizes = new Map<string, { minified: number; brotli: number; served: number }>();
-      sizeOf = (file) => sizes.get(file) ?? sizes.set(file, chunkSize(outDir, [file], hashless)).get(file)!;
+      const hashless = hashlessChunks(manifest), sizes = new Map<string, { minified: number; brotli: number; served: number }>();
+      sizeOf = (file) => sizes.get(file) ?? sizes.set(file, startSize(outDir, [file], hashless)).get(file)!;
     } catch (error) {
       outcomes.push({ name: `${name} of ${kinds.join(', ')}`, ok: false, detail: (error as Error).message });
       continue;
@@ -1723,7 +1711,7 @@ function checkFirstFrame(temp: string, version: string, ratchet: StartRatchet): 
           }
           measured[kind][backend] = { ...size, rounds, files };
           const found = featureNames(outDir, files);
-          scans[kind][backend] = featureProblems(kind, found, uses);
+          scans[kind][backend] = [...featureProblems(kind, found, uses), ...blockModuleProblems(kind, files, modules, uses)];
           scanned.push({ kind, backend, uses, found });
         }
       } catch (error) {

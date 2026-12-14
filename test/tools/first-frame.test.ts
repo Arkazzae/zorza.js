@@ -9,9 +9,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  chunkSize, compareFirstFrame, featureControl, featureNames, featureProblems, firstFrameGroups, FIRST_FRAME_BROTLI, FIRST_FRAME_CEILING_FILE, FIRST_FRAME_FEATURES,
+  blockModuleProblems, startSize, compareFirstFrame, featureControl, featureNames, featureProblems, firstFrameGroups, FIRST_FRAME_BROTLI, FIRST_FRAME_CEILING_FILE, FIRST_FRAME_FEATURES,
   FIRST_FRAME_KINDS, firstFrameFiles, lowerFirstFrameCeiling, ROLLDOWN_VERSION, START_BACKENDS, START_BACKENDS_2D, VITE_VERSION,
-  zeroChunkHashes, type ChunkModules, type FirstFrameCeiling, type FirstFrameFeature, type ViteManifest,
+  hashlessChunks, type ChunkModules, type FirstFrameCeiling, type FirstFrameFeature, type ViteManifest,
 } from '../../tools/check-package.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -55,6 +55,29 @@ describe('the files of a first frame', () => {
         'assets/shared-AAAAAAAA.js', 'assets/texture-upload-AAAAAAAA.js', 'assets/webgpu-backend-AAAAAAAA.js'],
       rounds: 4,
     });
+  });
+
+  test('a plain pack keeps the block modules lazy, even if a shared chunk has no format names', () => {
+    const lazy = 'assets/blocks-AAAAAAAA.js';
+    const modules = { ...plain.modules, [lazy]: [id('src/gpu/block-formats.js'), id('src/render/texture-blocks.js')] };
+    const manifest = { ...plain.manifest, '_blocks.js': { file: lazy, isDynamicEntry: true } };
+    const files = firstFrameFiles(manifest, modules, 'index.html', []).files;
+    assert.deepEqual(blockModuleProblems('pack', files, modules, ['blockNames']), []);
+    assert.deepEqual(blockModuleProblems('pack-variants', files, modules, ['blocks', 'blockNames']),
+      ['pack-variants uses block textures but its chunks do not include src/gpu/block-formats.ts']);
+    const used = firstFrameFiles(manifest, modules, 'index.html', [['src/render/texture-blocks.ts']]);
+    assert.deepEqual(blockModuleProblems('pack-variants', used.files, modules, ['blocks', 'blockNames']), []);
+
+    // Only the static import changes. The same bytes must now fail the plain pack even with no format strings.
+    const eager = { ...manifest, '_shared.js': { file: 'assets/shared-AAAAAAAA.js', imports: ['_blocks.js'] } };
+    const leaked = firstFrameFiles(eager, modules, 'index.html', []).files;
+    assert.deepEqual(blockModuleProblems('pack', leaked, modules, ['blockNames']), [
+      `${lazy} loads src/gpu/block-formats.ts, which pack does not use`,
+      `${lazy} loads src/render/texture-blocks.ts, which pack does not use`,
+    ]);
+    const gl = { ...modules, [lazy]: [id('src/gpu/block-textures-gl.js').replaceAll('/', '\\')] };
+    assert.deepEqual(blockModuleProblems('png', leaked, gl, []), [`${lazy} loads src/gpu/block-textures-gl.ts, which png does not use`]);
+    assert.deepEqual(blockModuleProblems('png', leaked, plain.modules, []), [`no module list for ${lazy}`]);
   });
 
   test('a module that is no entry is found in the chunk that holds it', () => {
@@ -105,7 +128,7 @@ describe('the bytes of a first frame', () => {
   const imports = [['src/render/webgpu-backend.ts'], ['src/engine-scene.ts']];
   const measure = (dir: string, b: ReturnType<typeof build>): { minified: number; brotli: number; served: number; rounds: number } => {
     const { files, rounds } = firstFrameFiles(b.manifest, b.modules, 'index.html', imports);
-    return { ...chunkSize(dir, files, zeroChunkHashes(b.manifest)), rounds };
+    return { ...startSize(dir, files, hashlessChunks(b.manifest)), rounds };
   };
 
   test('two builds that differ only in the hashes of chunk names measure the same, and one more byte fails the kind', () => {
@@ -136,7 +159,7 @@ describe('the bytes of a first frame', () => {
 
   test('a script of the build without a hash in its name is refused', () => {
     const named = { ...plain.manifest, '_plain.js': { file: 'assets/plain.js' } };
-    assert.throws(() => zeroChunkHashes(named), /names the script assets\/plain\.js without a content hash/);
+    assert.throws(() => hashlessChunks(named), /names the script assets\/plain\.js without a content hash/);
   });
 
   test('a name that ends another keeps its own hash zeroed, not the longer name\'s', () => {
@@ -145,7 +168,7 @@ describe('the bytes of a first frame', () => {
       '_b.js': { file: 'assets/b-12345678.js' },
     };
     const code = Buffer.from('import"./a-b-12345678.js";import"./b-12345678.js"');
-    assert.equal(zeroChunkHashes(manifest)(code).toString(), 'import"./a-b-00000000.js";import"./b-00000000.js"');
+    assert.equal(hashlessChunks(manifest)(code).toString(), 'import"./a-b-00000000.js";import"./b-00000000.js"');
   });
 });
 
