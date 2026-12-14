@@ -143,6 +143,8 @@ export function simplifyGroup(input: GroupInput, options: SimplifyOptions = {}):
   const wedgePos = new Int32Array(wCap), wedgePool = new Int32Array(wCap).fill(-1);
   const lanes = new Float64Array(LANES * wCap), attr = new Float64Array(ATTR * wCap);
   const faceAlive = new Uint8Array(faces).fill(1);
+  // Each triangle's unit normal in the input: a triangle may turn a little with every collapse, never past these.
+  const faceNormal = new Float64Array(3 * faces);
   let positions = P0, wedges = W0, aliveFaces = faces;
 
   for (let p = 0; p < P0; p++) {
@@ -196,6 +198,7 @@ export function simplifyGroup(input: GroupInput, options: SimplifyOptions = {}):
     const length = Math.hypot(nx, ny, nz);
     if (!(length > 0)) continue;
     const area = length / 2, ux = nx / length, uy = ny / length, uz = nz / length;
+    faceNormal[3 * f] = ux; faceNormal[3 * f + 1] = uy; faceNormal[3 * f + 2] = uz;
     const d = -(ux * corner[0] + uy * corner[1] + uz * corner[2]);
     for (let k = 0; k < 3; k++) addPlane(geo, GEO * wedgePos[faceW[3 * f + k]], ux, uy, uz, d, area);
     if (faceAttributes(corner, cornerLanes, area, face, 0)) {
@@ -581,6 +584,8 @@ export function simplifyGroup(input: GroupInput, options: SimplifyOptions = {}):
             (px[p2] - px[p1]) ** 2 + (px[p2 + 1] - px[p1 + 1]) ** 2 + (px[p2 + 2] - px[p1 + 2]) ** 2);
           // The new normal must keep the old one's side, and the triangle some area.
           if (!(nx * mx + ny * my + nz * mz > 0) || !(mx * mx + my * my + mz * mz > 1e-14 * longest * longest)) return false;
+          // Turns that each pass the test above can add up to a fold, so the input normal must hold as well.
+          if (!(faceNormal[3 * f] * mx + faceNormal[3 * f + 1] * my + faceNormal[3 * f + 2] * mz > 0)) return false;
         }
         if (checkUv) {
           // A triangle without UV area has no orientation to keep.
