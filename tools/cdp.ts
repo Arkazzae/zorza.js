@@ -67,6 +67,11 @@ export class Cdp {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
+
+  /** Closes the connection only: a browser this process did not start keeps running. */
+  close(): void {
+    this.socket.close();
+  }
 }
 
 /** Chrome writes its debugger port and browser WebSocket path into the new profile. */

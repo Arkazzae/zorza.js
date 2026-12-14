@@ -95,11 +95,14 @@ Exit codes: `0` success, `1` refused input (prints the file and feature), `2` us
 node tools/shot.ts --page <path-in-dist> [--out <png>] [--frames 300] [--mode opaque|origin|plain]
                    [--size 1920x1080] [--dpr 1] [--url-params "a=1&b=2"] [--timeout 60]
                    [--root dist] [--ranges media|all] [--headful]
+                   [--device android[:<serial>] | --cdp <endpoint>]
 ```
 
 Serves `--root`, launches Chrome via CDP, waits for `globalThis.__zorza.ready`, runs `--frames`, saves a screenshot of the largest canvas (default `.shots/<page>-<mode>.png`), and prints one JSON object (`ok`, `error`, `adapter`, `frameIntervalMs`, `stats`, `heap.growthBytes`, `requests`, `gpuErrors`, `console`, `exceptions`, `screenshot`).
 
 Exits `0` if `ok === true`, else `1` (failing on exceptions, console errors, GPU errors, `__zorza.error`, stalled frames for 5 s, or timeout). Set `SHOT_DEBUG=1` for stderr diagnostics.
+
+With `--device android` (or `android:<serial>` when several phones are attached) the page runs in Chrome on a phone over USB: `tools/device/adb.ts` finds `adb` on `PATH` or under `ANDROID_HOME`, keeps the phone awake while plugged in, starts Chrome if it is not running, forwards its DevTools socket and reverses the server port, so the phone loads `http://localhost:<port>` as a local run does. With `--cdp <endpoint>` (`9222`, `host:9222` or the browser's `ws://` address) it attaches to a Chrome already running with `--remote-debugging-port`. A remote run opens and closes only its own tabs and never closes the browser; it keeps the browser's own viewport unless `--size` or `--dpr` is given, and refuses `--headful`, `--opaque-fallback` and `--timing-health`. The result then also carries `target`, `chrome.endpoint`, `viewport: "device"` and `device`: a `label` for the run, the phone's model, Android, Chrome, GPU vendor and renderer per backend, the compressed-texture families each backend offers, whether WebGL 2 float readback works, the limits the engine reads, the display, and battery and thermal state before and after the run. Every forward, reverse and setting the run changed on the phone is undone on every exit path; anything that could not be undone is listed in `cleanupFailed`. [Running on a phone](../development/gpu-testing.md#running-on-a-phone) has the set-up.
 
 ## `bench.ts`
 
