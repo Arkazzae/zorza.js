@@ -8,6 +8,8 @@ import { irradianceGridWgsl } from '../../shaders/irradiance-grid.wgsl.ts';
 import { createWaterScreen } from '../../src/render/water.ts';
 import { checkScreenHookDesc, composeScreenHook, SCREEN_ENGINE_NAMES } from '../../src/render/screen-hooks.ts';
 import { composeGlScreenHook } from '../../src/render/gl/screen-hooks.ts';
+import { composeScreenDepthPass } from '../../src/render/screen-depth-pass.ts';
+import { composeGlScreenDepthPass } from '../../src/render/gl/screen-depth-pass.ts';
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
 import { volumeMarchWgsl, volumeCompositeWgsl } from '../../shaders/volume.wgsl.ts';
 import { volumeGlassWgsl } from '../../shaders/volume-glass.wgsl.ts';
@@ -78,6 +80,11 @@ async function main(): Promise<void> {
   const hook = checkScreenHookDesc(water.screen, new Set(SCREEN_ENGINE_NAMES));
   wgsl.push({ id: 'output-water', wgsl: composeScreenHook(outputWgsl, hook) });
   glsl.push({ id: 'output-water', vertex: OUTPUT_VERTEX_GLSL, fragment: composeGlScreenHook(outputFragmentGlsl(false), hook) });
+  // The water hook reads depth, so the engine draws it as a pass of its own before the temporal resolve.
+  wgsl.push({ id: 'screen-depth-water', wgsl: composeScreenDepthPass(hook, false) },
+    { id: 'screen-depth-water-transparent', wgsl: composeScreenDepthPass(hook, true) });
+  glsl.push({ id: 'screen-depth-water', vertex: OUTPUT_VERTEX_GLSL, fragment: composeGlScreenDepthPass(hook, false, false) },
+    { id: 'screen-depth-water-transparent-sdr', vertex: OUTPUT_VERTEX_GLSL, fragment: composeGlScreenDepthPass(hook, true, true) });
   try {
     for (const shader of wgsl) {
       const file = join(dir, `${shader.id}.wgsl`);
