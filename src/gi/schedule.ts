@@ -1,22 +1,35 @@
 import { fail } from '../core/assert.ts';
 import type { DiffuseGiGrid, DynamicDiffuseGiUpdate } from './types.ts';
 
+// Relative overshoot of a shadow segment's exit from the scene box: far above the few ulps of its rounding.
+const OVERSHOOT = 2 ** -20;
+
 /**
  * The old solve bounds the paths whose answers could change. If a primary hit changes, either the
  * previous mesh left its old hit or a new one entered the segment to that hit (or the full miss).
  * A shadow ray must cover the entire segment to its light even when the previous trace was blocked.
  * Light changes only affect diffuse bounce points. Keep those bounds separate from path bounds.
+ *
+ * Only a mesh can block a shadow ray, so a shadow segment is recorded up to where it leaves the scene box: the box
+ * around every pose any mesh has held. A directional light's segment is infinite and would otherwise reach out of
+ * the scene on every axis it moves along. The rest of the segment lies beyond one face of the scene box, recorded
+ * per probe. The box only grows, when a mesh is placed outside it, and growing a face re-queues every probe with a
+ * segment cut at that face. So the part of a valid probe's segment past the cut stays outside every mesh's box.
  */
 export class ProbeSchedule {
   readonly #grid: DiffuseGiGrid;
   readonly #dark: boolean;
   readonly #paths: Float64Array;
   readonly #surfaces: Float64Array;
+  /** Per probe, bit f set when a shadow segment was cut at face f of the scene box (f = axis, + 3 for the maximum). */
+  readonly #cut: Uint8Array;
+  readonly #scene = new Float64Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
   readonly #dirty: Uint8Array;
   readonly #changed: Uint8Array;
   readonly #box = new Float64Array(6);
   readonly #result: { -readonly [K in keyof DynamicDiffuseGiUpdate]: DynamicDiffuseGiUpdate[K] };
   #offset = 0;
+  #probe = 0;
   #cursor = 0;
   pending: number;
 
@@ -27,6 +40,7 @@ export class ProbeSchedule {
     this.#dark = stale === 'dark';
     this.#paths = new Float64Array(probes * 6);
     this.#surfaces = new Float64Array(probes * 6);
+    this.#cut = new Uint8Array(probes);
     this.#dirty = new Uint8Array(probes).fill(1);
     this.#changed = new Uint8Array(probes);
     this.pending = probes;
@@ -42,6 +56,8 @@ export class ProbeSchedule {
 
   begin(probe: number, ray: Float64Array): void {
     const o = this.#offset = probe * 6;
+    this.#probe = probe;
+    this.#cut[probe] = 0;
     for (let a = 0; a < 3; a++) {
       this.#paths[o + a] = this.#paths[o + a + 3] = ray[a];
       this.#surfaces[o + a] = Infinity;
@@ -51,12 +67,29 @@ export class ProbeSchedule {
 
   // The trace uses unboxed arrays throughout, including the shadow origins and normalized primary distances.
   segment(ray: Float64Array, sample?: Float64Array): void {
-    const length = sample ? sample[3] * ray[6] : ray[6];
+    let length = sample ? sample[3] * ray[6] : ray[6];
+    if (!sample) {
+      // A shadow segment leaves the scene box through the far face it reaches first. An origin already past that
+      // face, as one lifted off the top of the scene, leaves at once. Overshoot far beyond the rounding of the exit.
+      const scene = this.#scene;
+      let exit = Infinity, face = 0;
+      for (let a = 0; a < 3; a++) {
+        const d = ray[3 + a];
+        if (d === 0) continue;
+        const far = d > 0 ? a + 3 : a, t = (scene[far] - ray[a]) / d;
+        if (t < exit) { exit = t; face = far; }
+      }
+      exit = exit > 0 ? exit + exit * OVERSHOOT : 0;
+      if (exit < length) {
+        length = exit;
+        this.#cut[this.#probe] |= 1 << face;
+      }
+    }
     const b = this.#paths;
     for (let a = 0; a < 3; a++) {
       const o = this.#offset + a;
       const start = ray[a], d = ray[3 + a];
-      // A directional light has an infinite shadow interval. A zero direction component stays constant.
+      // A zero direction component stays constant.
       const end = d === 0 ? start : start + d * length;
       b[o] = Math.min(b[o], start, end);
       b[o + 3] = Math.max(b[o + 3], start, end);
@@ -87,6 +120,16 @@ export class ProbeSchedule {
       box[a] = lo - pad;
       box[a + 3] = hi + pad;
     }
+    // Grow the scene box around the pose. The first call per mesh seeds it while every probe is still pending.
+    const scene = this.#scene;
+    let grown = 0;
+    for (let a = 0; a < 3; a++) {
+      if (box[a] < scene[a]) { scene[a] = box[a]; grown |= 1 << a; }
+      if (box[a + 3] > scene[a + 3]) { scene[a + 3] = box[a + 3]; grown |= 1 << (a + 3); }
+    }
+    if (grown !== 0) {
+      for (let p = 0; p < this.#dirty.length; p++) if (!this.#dirty[p] && (this.#cut[p] & grown) !== 0) this.#mark(p);
+    }
     this.#invalidate(this.#paths);
   }
 
@@ -105,12 +148,16 @@ export class ProbeSchedule {
       if (this.#dirty[p] || bounds[o] > bounds[o + 3]) continue;
       if (bounds[o] > b[3] || bounds[o + 3] < b[0] || bounds[o + 1] > b[4] ||
           bounds[o + 4] < b[1] || bounds[o + 2] > b[5] || bounds[o + 5] < b[2]) continue;
-      this.#dirty[p] = 1;
-      this.pending++;
-      if (this.#dark) {
-        this.#grid.irradiance.fill(0, p * 18, p * 18 + 18);
-        this.#changed[p] = 1;
-      }
+      this.#mark(p);
+    }
+  }
+
+  #mark(p: number): void {
+    this.#dirty[p] = 1;
+    this.pending++;
+    if (this.#dark) {
+      this.#grid.irradiance.fill(0, p * 18, p * 18 + 18);
+      this.#changed[p] = 1;
     }
   }
 

@@ -176,6 +176,8 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
   // The meshes moved since the probe being solved was last solved, and their pose slots at that time.
   const movedMesh = new Int32Array(meshCount), movedSlot = new Int32Array(meshCount), bound = new Float64Array(1);
   for (let m = 0; m < meshCount; m++) storePose(m, 0);
+  // Seed the schedule's scene box, which bounds shadow paths. Every probe is still pending, so nothing is re-queued.
+  if (schedule) for (let m = 0; m < meshCount; m++) schedule.mesh(meshes[m].cacheBox, poses, m * POSE_HISTORY * 12);
 
   function storePose(m: number, slot: number): void {
     const mesh = meshes[m], o = (m * POSE_HISTORY + slot) * 12;
