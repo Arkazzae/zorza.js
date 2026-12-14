@@ -11,14 +11,14 @@ The reference is [v0.7.1](https://github.com/Arkazzae/zorza.js/tree/v0.7.1). Dev
 | 1. Reproduce | Freeze cameras, original assets, lighting, colour transform, quality, seeds and disocclusion masks. Keep the 0.7.1 controls available. | A deterministic control and at least one failing case for each change. |
 | 2. Shared inputs | Expose resolved view depth to opted-in screen effects. Define view identity, discontinuities, update budgets and resource ownership. | Reverse-Z, MSAA, orientation, subrect, resize and release tests on both backends. No new pass for an ordinary scene. |
 | 3. Independent implementations | Work on GI, cluster LOD, water, weather, per-view temporal rendering and adaptive surfaces in parallel. Land focused tests beside each implementation. | A real rendered or numerical comparison, a fallback, and a documented limit per feature. |
-| 4. Integrate | Run the waterfall, portal and two weather fronts together. Compare each switch individually, then the combined run. | Frame captures at both sides of each cut, matching timestamps, and a per-pass breakdown. |
+| 4. Integrate | Run displaced ground, dynamic GI, water, a portal and two weather fronts together in one scene. Compare each switch individually, then the combined run. | Frame captures at both sides of each cut, matching timestamps, and a per-pass breakdown. |
 | 5. Qualify | Check compatibility, steady state, peak residency, installed package, reference models, regressions and API docs. | Record what passed, what remains experimental and the exact code revisions in a separate verification record. |
 
-Keep the existing package readable and the 0.7.1 default path stable. Choose effects per scene. Make unsupported configurations explicit and retain the previous rendering path. Allocate persistent resources on creation or resize, cap work and storage, and release them on destruction. Never use a private Eclipse asset as a public CI prerequisite.
+Keep the existing package readable and the 0.7.1 default path stable. Choose effects per scene. Make unsupported configurations explicit and retain the previous rendering path. Allocate persistent resources on creation or resize, cap work and storage, and release them on destruction. Never make an asset from outside the repository a prerequisite of a public check.
 
 ## 1. Dynamic diffuse GI
 
-**Problem.** The canyon can receive probes, but moving a wall leaves old light behind. The forest uses an atlas made from simplified geometry. The [GI experiments](../../bench/gi/README.md) already show why a static bake leaks light.
+**Problem.** A baked probe grid keeps old light after a wall moves: in the [GI room](../../bench/gi/README.md#diagnostic-results), closing an 8 cm partition left about 47 red codes on the opposite patch with a fixed bake. The [GI experiments](../../bench/gi/README.md) show why a static bake leaks light.
 
 - Schedule updates from old and new occluder bounds and light changes. Bound per-frame probe work. Support a full invalidation when the producer cannot establish local influence.
 - Track stale probes and reject invalid contributions while the update converges. Keep valid neighbouring samples and upload only changed ranges. Match full recomputation after movement stops.
@@ -30,7 +30,7 @@ Keep the existing package readable and the 0.7.1 default path stable. Choose eff
 
 ## 2. Cluster LOD hierarchy and selection
 
-**Problem.** The original flight submitted 11.6% fewer terrain triangles but needed 52 extra draws. The old comparison used unequal silhouette errors. [Earlier measurements](status-0.7.1.md#cluster-lod-in-the-original-flight) cannot justify enabling cluster LOD automatically. The benchmark's pilot builds a tree whose patch borders never collapse, reads its selection back from the GPU every frame, and pages indices while every vertex stays resident.
+**Problem.** In the benchmark's [diagnostic run](../../bench/cluster-lod/README.md#one-diagnostic-run) the cluster path drew 14,056 of the ridge's 18,432 terrain triangles in 5.62 ranges a frame against one, and in a scene of three textured placements 40,322 of 55,296 triangles in 8.65 draws a frame against one. Its timing differences gave no paired, matched-error win against object LOD, so they cannot justify enabling cluster LOD automatically. The benchmark's pilot builds a tree whose patch borders never collapse, reads its selection back from the GPU every frame, and pages indices while every vertex stays resident.
 
 - Build a hierarchy of clusters of up to 128 triangles and groups of 8 to 32 adjacent clusters. Simplify each group to half its triangles with only its outer border locked, and find the borders again at every level. A group that cannot get below 85% of its triangles stops.
 - Simplify with a quadric error simplifier of our own, with normal and UV terms and an error that bounds the two-sided distance to the source. At equal triangle counts on four fixtures and four ratios, against meshoptimizer's attribute-aware simplifier, its RMS two-sided distance to the source may be at most 1.15 times the baseline's, its mean normal deviation at most 1.15 times or within 0.05°, its mean UV deviation at most 1.15 times or within 1e-5, and its maximum distance at most 1.5 times. meshoptimizer is a benchmark reference only, never a dependency. The stated error of every fixed-error cut must be at least its measured distance to the source.
@@ -44,7 +44,7 @@ Keep the existing package readable and the 0.7.1 default path stable. Choose eff
 
 ## 3. Water, depth and reflections
 
-**Problem.** The current river uses a texture for the canopy, separate foam and animated refraction. Its screen sample assumes a known shoreline.
+**Problem.** Water built without the scene depth needs a texture for what it reflects, separate foam and animated refraction, and its screen sample assumes a known shoreline.
 
 - Reuse the resolved opaque depth when available. Specify the visible render rectangle, top-left UVs, reverse-Z clear value, camera matrices and multisample rule. Never sample the attachment being written.
 - Trace a reflected ray against that depth, refine a crossing and reject self-hits and offscreen hits. Retain the environment or planar view for misses. Compute water thickness from the underlying geometry, attenuate by optical path and use a separate shallow band for foam. Validate refraction against foreground objects.
@@ -53,7 +53,7 @@ Keep the existing package readable and the 0.7.1 default path stable. Choose eff
 
 ## 4. Atmosphere, clouds and shafts
 
-**Problem.** Near mist, the storm front and the cloud deck used independent motion and lighting. Abrupt transitions and light sampling show through the camera.
+**Problem.** Mist, a storm front and a cloud deck drawn as independent layers move and light independently, so transitions and light sampling show through the camera. The [weather controls](../../examples/weather-check/README.md) measure the error of independent layers against shared ones.
 
 - Share world-space wind, cloud base and top, evolving coverage, extinction and sun direction. Integrate front motion from absolute time. Blend advection and weather growth separately. Use the same state for fog, low cloud, upper deck and local illumination.
 - Transport light through the density field with Beer–Lambert attenuation. Keep opaque occlusion for shafts, a shadowed spray volume for the near plane and separate support for brief local flashes. Preserve stable detail at rest.
@@ -71,7 +71,7 @@ Keep the existing package readable and the 0.7.1 default path stable. Choose eff
 
 ## 6. Camera-adaptive displacement
 
-**Problem.** Static tessellation on the river bank, roots and rocks stays equally dense after the camera leaves.
+**Problem.** Static tessellation stays equally dense after the camera leaves.
 
 - Reuse the 0.7.1 edge splitter and height sampler. Determine detail from projected size, validate perspective and orthographic inputs, share decisions on coincident edges and preserve UV seams, material groups and winding.
 - Bound subdivision rounds and triangle count. Prevent threshold chatter and rebuilds on unchanged views. Prepare changes outside the draw call, preserve the old surface until the new one is ready and reject out-of-order results. Keep a static fallback for constrained devices.
@@ -89,6 +89,6 @@ Keep the existing package readable and the 0.7.1 default path stable. Choose eff
 - Run Node tests with the skinned Fox fixture, type checking, architecture validation, the offline shader corpus, the package build and all installed-consumer checks. Compare minified and compressed startup bytes with the previous release. Explain every increase and keep optional code lazy.
 - Measure startup bytes minified and as Brotli with every chunk hash zeroed, since start files name each other by content hash and a lazy chunk's change otherwise moves the served size. Compare both with `tools/start-ceiling.json` without slack. A lazily loaded module may not import from a module the start holds unless a build shows the start unchanged. Return the 3D starts to their size at `9af929b0`, 366,507 and 232,579 B minified and below 0.7.1, before release by moving what the render core gained into lazily loaded modules.
 - Run the full GPU case list at 300 intervals on WebGPU and WebGL 2. Count the current manifest, including new cases. Capture unexpected errors, late compiles, backing stores and resource lifetimes. Compare all 51 reference models per backend with 0.7.1.
-- Run the five render workloads, cold load and 900-frame heap windows. Repeat at 1920 × 804 and 3840 × 1608 for the flight. Preserve noisy runs. Require nine clean paired runs with matched quality, eight wins and a median above the A/A noise floor for any speed claim.
-- Compare the private flight at 2, 7, 9.2, 11.5, 14, 24, 31, 38.2, 47.8, 67.5 and 84 seconds plus restart. Inspect moving footage around every cut. Compare enabled and disabled features separately on both backends.
+- Run the five render workloads, cold load and 900-frame heap windows. Repeat the temporal view comparison of `examples/flight-check` at 1920 × 804 and 3840 × 1608. Preserve noisy runs. Require nine clean paired runs with matched quality, eight wins and a median above the A/A noise floor for any speed claim.
+- In the combined scene, inspect moving footage around every cut and compare each feature enabled and disabled on both backends.
 - Review API stability, fallback behaviour and evidence with the release owner. Keep public package publication separate from implementation.
