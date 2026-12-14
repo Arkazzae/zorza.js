@@ -222,3 +222,26 @@ test('a joint breaks above its force threshold and reports it', () => {
   assert.ok(!w.isJointBroken(j1) && w.isJointBroken(j2));
   assert.ok(pos(w, heavy)[1] < 0.9, 'the heavy box fell');
 });
+
+test('a cone joint corrects an existing swing or twist violation without motion', () => {
+  // A contact can leave the orientation outside a limit with zero relative
+  // velocity. The speculative velocity rows alone cannot undo that error.
+  const w = new World({ enableSleep: false, gravity: [0, 0, 0] });
+  const a = w.staticBody(), b = w.createBody({ shape: S.sphereShape(0.1) });
+  const j = w.createJoint({ type: 'cone', bodyA: a, bodyB: b, anchor: [0, 0, 0], axis: [1, 0, 0],
+    coneAngle: 0.4, twistLower: -0.2, twistUpper: 0.3 });
+  const q = new Float64Array(4), v = new Float64Array(3);
+  const violations = [
+    axisAngle(0, 1, 0, 1.1), [0, 1, 0, 0], axisAngle(1, 0, 0, 1.2), axisAngle(1, 0, 0, -0.9),
+  ];
+  for (const rotation of violations) {
+    w.setTransform(b, [0, 0, 0], rotation);
+    run(w, 60);
+    w.getRotation(b, q);
+    const swing = Math.acos(Math.max(-1, 1 - 2 * (q[1] ** 2 + q[2] ** 2))), twist = w.getJointValue(j);
+    assert.ok(swing <= 0.400001, `swing ${swing}`);
+    assert.ok(twist >= -0.200001 && twist <= 0.300001, `twist ${twist}`);
+    w.getAngularVelocity(b, v);
+    assert.equal(Math.hypot(...v), 0);
+  }
+});

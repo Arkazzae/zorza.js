@@ -667,6 +667,38 @@ export class JointStore {
               this.frames(w, j);
             }
           }
+        } else if (t === JOINT_CONE) {
+          const c = ax[0] * bx[0] + ax[1] * bx[1] + ax[2] * bx[2];
+          const sx = ax[1] * bx[2] - ax[2] * bx[1], sy = ax[2] * bx[0] - ax[0] * bx[2], sz = ax[0] * bx[1] - ax[1] * bx[0];
+          const s = Math.sqrt(sx * sx + sy * sy + sz * sz);
+          ANG[0] = s; ANG[1] = c; atan2Into(ANG, 0);
+          const swing = ANG[0], cone = P[po + J_CONE];
+          if (swing > cone) {
+            swingAxis();
+            angularMass(a, b);
+            symQ(sw, 0, 0, 0);
+            const k = Q[0];
+            const l = k > 0 ? be * (swing - cone) / k : 0;
+            IMP[0] = -sw[0] * l; IMP[1] = -sw[1] * l; IMP[2] = -sw[2] * l;
+            moveAngular(a, b);
+            this.frames(w, j);
+          }
+          // A cone also participates in the point solve below. Restore
+          // angular limits first, then correct the displaced anchors.
+          const lo = P[po + J_TWIST_LO], hi = P[po + J_TWIST_HI];
+          if (lo > -Math.PI || hi < Math.PI) {
+            twistAngle();
+            const twist = ANG[0];
+            const error = twist < lo ? twist - lo : twist > hi ? twist - hi : 0;
+            if (error !== 0) {
+              angularMass(a, b);
+              symQ(bx, 0, 0, 0);
+              const l = Q[0] > 0 ? -be * error / Q[0] : 0;
+              IMP[0] = bx[0] * l; IMP[1] = bx[1] * l; IMP[2] = bx[2] * l;
+              moveAngular(a, b);
+              this.frames(w, j);
+            }
+          }
         }
         if (t === JOINT_FIXED || t === JOINT_BALL || t === JOINT_HINGE || t === JOINT_CONE) {
           const cx = pos[3 * b] + rB[0] - pos[3 * a] - rA[0];
@@ -724,21 +756,6 @@ export class JointStore {
             const l = k > 0 ? -be * C / k : 0;
             IMP[0] = AX[0] * l; IMP[1] = AX[1] * l; IMP[2] = AX[2] * l;
             moveLinear(a, b, raFar);
-          }
-        } else if (t === JOINT_CONE) {
-          const c = ax[0] * bx[0] + ax[1] * bx[1] + ax[2] * bx[2];
-          const sx = ax[1] * bx[2] - ax[2] * bx[1], sy = ax[2] * bx[0] - ax[0] * bx[2], sz = ax[0] * bx[1] - ax[1] * bx[0];
-          const s = Math.sqrt(sx * sx + sy * sy + sz * sz);
-          ANG[0] = s; ANG[1] = c; atan2Into(ANG, 0);
-          const swing = ANG[0], cone = P[po + J_CONE];
-          if (swing > cone && s > 1e-9) {
-            swingAxis();
-            angularMass(a, b);
-            symQ(sw, 0, 0, 0);
-            const k = Q[0];
-            const l = k > 0 ? be * (swing - cone) / k : 0;
-            IMP[0] = -sw[0] * l; IMP[1] = -sw[1] * l; IMP[2] = -sw[2] * l;
-            moveAngular(a, b);
           }
         }
       }
