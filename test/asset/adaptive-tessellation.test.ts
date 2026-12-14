@@ -157,6 +157,47 @@ test('controller keeps a published resource through supersession, failure, rever
   assert.deepEqual(released, ['base', 'stale', 'reversed', 'near', 'late']);
 });
 
+test('controller validates the mesh and every option at creation', () => {
+  const prepare = (mesh: MeshInput) => mesh;
+  const displacement = { width: 1, height: 1, data: Float32Array.of(0), scale: 1 };
+  const cases: [MeshInput, object, RegExp][] = [
+    [{ ...quad, indices: [0, 1, 9] }, {}, /indices\[2\] is 9/],
+    [quad, { levels: 9 }, /levels must be an integer/],
+    [quad, { maxTriangles: 0 }, /invalid maxTriangles/],
+    [quad, { maxTriangles: 1 }, /already exceeds maxTriangles/],
+    [quad, { maxEdgeLength: -1 }, /maxEdgeLength must be positive/],
+    [quad, { region: [0, 0, 0, -1, 1, 1] }, /region must give/],
+    [{ ...quad, uvs: undefined }, { displacement }, /needs primary UVs/],
+    [{ ...quad, ranges: { aabbMin: [0, 0], aabbMax: [1, 1, 1] } }, {}, /ranges.aabbMin needs 3 numbers/],
+  ];
+  for (const [mesh, options, message] of cases) {
+    assert.throws(() => createTessellationController(mesh, { ...options, prepare }), message);
+  }
+});
+
+test('an unchanged view returns the same settled promise without validating again', async () => {
+  let reads = 0;
+  const clipFromLocal = new Proxy(create(), {
+    get(target, key) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      const value = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  const controller = createTessellationController(quad, { prepare: mesh => mesh });
+  const projection = { clipFromLocal, width: 200, height: 200, maxEdgePixels: 150 };
+  assert.equal(await controller.update(projection), true);
+  const settled = controller.update(projection);
+  reads = 0;
+  for (let i = 0; i < 100; i++) assert.equal(controller.update(projection), settled);
+  // One comparison reads each element once. Finite checks plus an inverse read each of them many times.
+  assert.ok(reads <= 16 * 100, `${reads} matrix reads for 100 unchanged updates`);
+  assert.equal(await settled, false);
+  clipFromLocal[0] = 2;
+  assert.notEqual(controller.update(projection), settled);
+  controller.destroy();
+});
+
 test('invalid projections and hysteresis fail explicitly', () => {
   for (const invalid of [{ width: 0 }, { height: 3.1 }, { maxEdgePixels: Infinity }, { maxEdgePixels: 0 },
     { clipFromLocal: [] }, { clipFromLocal: new Float32Array(16) }, { clipFromLocal: create().fill(NaN) }]) {

@@ -142,7 +142,7 @@ const ready = controller.current;
 // Reuse the controller for later views. At teardown call controller.destroy().
 ```
 
-- Call `update` outside submission. It performs CPU subdivision synchronously when needed. The callback `prepare(mesh, signal)` may return a value or a promise. Only a successful current request replaces `current`. Superseded requests receive an abort signal. A late resource goes straight to `release`. A failed current request rejects the promise and retains the last valid resource.
+- `createTessellationController` validates the mesh and every option once and throws there. Call `update` outside submission. An unchanged view costs one comparison of its numbers, allocates nothing and returns the same settled promise. It performs CPU subdivision synchronously when needed. The callback `prepare(mesh, signal)` may return a value or a promise. Only a successful current request replaces `current`. Superseded requests receive an abort signal. A late resource goes straight to `release`. A failed current request rejects the promise and retains the last valid resource.
 - `hysteresis` defaults to 0.1. The controller reuses the whole mesh while no previously split edge falls to 90% of the threshold and no previously unsplit edge exceeds 110%. A rebuild uses the requested threshold. The controller caches per-level decisions and undisplaced positions, so moving views still cost CPU time and memory. `triangles` reports the published geometry. Call `destroy()` to cancel work and retire it.
 - Shared edge decisions apply within a single input. Separate terrain tiles need a common boundary policy. Use static tessellation when CPU preparation or temporary memory would exceed the available budget.
 

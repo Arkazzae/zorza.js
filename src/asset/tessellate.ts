@@ -3,7 +3,7 @@
 // therefore make the same decision. No GPU extension or extra draw is needed.
 import { assertFiniteArray, fail } from '../core/assert.ts';
 import { invert } from '../core/math/mat4.ts';
-import { pinRanges, readMeshStreams, type MeshInput, type SubmeshInput } from './mesh-builder.ts';
+import { pinRanges, readMeshStreams, type MeshInput, type MeshRanges, type SubmeshInput } from './mesh-builder.ts';
 import { fixNormals, type VertexStreams } from './vertex-streams.ts';
 import type { VertexAttributeInput } from './vertex-attributes.ts';
 
@@ -47,6 +47,9 @@ export interface TessellationProjection {
   readonly maxEdgePixels: number;
 }
 
+// Validation runs synchronously, so one scratch inverse serves every caller.
+const inverse = new Float32Array(16);
+
 function checkProjection(p: TessellationProjection): void {
   if (!p || !Number.isSafeInteger(p.width) || p.width < 1 || !Number.isSafeInteger(p.height) || p.height < 1
     || !(p.maxEdgePixels > 0) || !Number.isFinite(p.maxEdgePixels)) {
@@ -54,7 +57,7 @@ function checkProjection(p: TessellationProjection): void {
   }
   const m = p.clipFromLocal;
   assertFiniteArray(m, 16, 'tessellate: clipFromLocal');
-  if (m.length !== 16 || !invert(new Float32Array(16), m)) {
+  if (m.length !== 16 || !invert(inverse, m)) {
     fail('tessellate: clipFromLocal must be a finite invertible 4x4 matrix');
   }
 }
@@ -304,57 +307,114 @@ function displace(s: VertexStreams, indices: Uint32Array, map: HeightDisplacemen
   }
 }
 
+
 /**
  * Subdivide a static triangle mesh at load time. Returns fresh arrays suitable for buildMesh or buildMeshes.
  * The builder generates tangents and bounds from the new geometry. Use separate calls for independent surfaces
  * whose coincident vertices ought to move independently, or opt out of stitching.
  */
 export function tessellate(input: MeshInput, options: TessellationOptions = {}): MeshInput {
-  return subdivide(input, options);
+  if (!options || typeof options !== 'object') fail('tessellate: options must be an object');
+  const { projection } = options;
+  if (projection !== undefined) checkProjection(projection);
+  const config = readOptions(options);
+  return subdivide(readSource(input, config), config, false, projection);
 }
 
-function subdivide(input: MeshInput, options: TessellationOptions, decisions?: Decisions): MeshInput {
+interface Config {
+  readonly levels: number;
+  /** Squared maxEdgeLength, 0 without one. */
+  readonly limit: number;
+  readonly maxTriangles: number;
+  readonly region: TessellationOptions['region'];
+  readonly displacement: HeightDisplacement | undefined;
+}
+
+/** A validated source mesh. Nothing writes to its streams. */
+interface Source {
+  readonly name: string;
+  readonly streams: VertexStreams;
+  readonly indices: Uint32Array;
+  readonly submeshes: readonly SubmeshInput[];
+  readonly hasSubmeshes: boolean;
+  readonly material: number;
+  readonly wideIndices: boolean | undefined;
+  readonly mutable: boolean | undefined;
+  readonly ranges: MeshRanges | undefined;
+}
+
+function readOptions(options: Omit<TessellationOptions, 'projection'>): Config {
   if (!options || typeof options !== 'object') fail('tessellate: options must be an object');
-  const { levels = 1, maxEdgeLength, maxTriangles = 1_048_576, displacement, region, projection } = options;
-  if (projection !== undefined) checkProjection(projection);
+  const { levels = 1, maxEdgeLength, maxTriangles = 1_048_576, displacement, region } = options;
   if (!Number.isInteger(levels) || levels < 0 || levels > 8) fail('tessellate: levels must be an integer from 0 to 8');
   if (maxEdgeLength !== undefined && !(Number.isFinite(maxEdgeLength) && maxEdgeLength > 0)) fail('tessellate: maxEdgeLength must be positive and finite');
   if (!Number.isSafeInteger(maxTriangles) || maxTriangles < 1 || maxTriangles > 16_777_216) fail('tessellate: invalid maxTriangles');
-  if (input?.indices?.length > maxTriangles * 3) fail('tessellate: mesh already exceeds maxTriangles');
-  if (input?.positions?.length >= 3 * 2 ** 26) fail('tessellate: too many input vertices');
-  if (input?.weights !== undefined || input?.joints !== undefined) fail('tessellate: skinned meshes are unsupported');
+  let box: TessellationOptions['region'];
   if (region !== undefined) {
     const message = 'tessellate: region must give three finite minima followed by three maxima';
     if (!region || region.length !== 6) fail(message);
     for (let i = 0; i < 3; i++) {
       if (!Number.isFinite(region[i]) || !Number.isFinite(region[i + 3]) || region[i] > region[i + 3]) fail(message);
     }
+    box = [region[0], region[1], region[2], region[3], region[4], region[5]];
   }
-  const prepared = readMeshStreams(input, 'tessellate');
-  const s = prepared.streams;
-  if (displacement !== undefined) checkHeight(s, displacement);
-  const groups = prepared.submeshes.map(g => ({ ...g }));
-  let indices = prepared.indices;
-  const limit = (maxEdgeLength ?? 0) ** 2;
+  return { levels, limit: (maxEdgeLength ?? 0) ** 2, maxTriangles, region: box, displacement };
+}
+
+function readSource(input: MeshInput, config: Config): Source {
+  if (input?.indices?.length > config.maxTriangles * 3) fail('tessellate: mesh already exceeds maxTriangles');
+  if (input?.positions?.length >= 3 * 2 ** 26) fail('tessellate: too many input vertices');
+  if (input?.weights !== undefined || input?.joints !== undefined) fail('tessellate: skinned meshes are unsupported');
+  const { streams, indices, submeshes } = readMeshStreams(input, 'tessellate');
+  if (config.displacement !== undefined) checkHeight(streams, config.displacement);
+  return {
+    name: input.name, streams, indices, submeshes, hasSubmeshes: !!input.submeshes, material: input.material ?? 0,
+    wideIndices: input.wideIndices, mutable: input.mutable, ranges: input.ranges,
+  };
+}
+
+/** `retained` keeps the source intact for later builds and hands the caller arrays of its own. */
+function subdivide(
+  src: Source, config: Config, retained: boolean, projection?: TessellationProjection, decisions?: Decisions,
+): MeshInput {
+  const base = src.streams;
+  // Rounds replace the arrays they extend, but displacement and normal repair write in place.
+  const s: VertexStreams = retained ? {
+    ...base, position: base.position.slice(), normal: base.normal.slice(),
+    uv0: base.uv0 && base.uv0.slice(), uv1: base.uv1 && base.uv1.slice(), color: base.color && base.color.slice(),
+    custom: base.custom && base.custom.map(c => ({ name: c.name, size: c.size, values: c.values.slice() })),
+  } : base;
+  const groups = src.submeshes.map(g => ({ ...g }));
+  const { levels, limit, maxTriangles, region, displacement } = config;
+  let indices = src.indices;
   for (let level = 0; level < levels; level++) {
     const next = splitLevel(s, indices, groups, limit, maxTriangles, region, projection, decisions);
     if (next === indices) break;
     indices = next;
   }
   if (decisions) decisions.positions = s.position.slice();
+  if (retained) indices = indices.slice();
   if (displacement) displace(s, indices, displacement);
-  const pinned = input.ranges === undefined ? null : pinRanges(`tessellate: mesh '${input.name}'`, input.ranges, s);
+  const pinned = src.ranges === undefined ? null : pinRanges(`tessellate: mesh '${src.name}'`, src.ranges, s);
   return {
-    name: input.name, positions: s.position, normals: s.normal, indices,
-    ...(input.submeshes ? { submeshes: groups } : { material: input.material ?? 0 }),
+    name: src.name, positions: s.position, normals: s.normal, indices,
+    ...(src.hasSubmeshes ? { submeshes: groups } : { material: src.material }),
     ...(s.uv0 ? { uvs: s.uv0 } : {}), ...(s.uv1 ? { lightmapUvs: s.uv1 } : {}), ...(s.color ? { colors: s.color } : {}),
     ...(s.custom ? { attributes: s.custom as VertexAttributeInput[] } : {}),
-    wideIndices: input.wideIndices, mutable: input.mutable,
+    wideIndices: src.wideIndices, mutable: src.mutable,
     ranges: pinned ? {
       aabbMin: pinned.aabbMin, aabbMax: pinned.aabbMax,
       ...(pinned.uvMin && pinned.uvMax ? { uvMin: pinned.uvMin, uvMax: pinned.uvMax } : {}),
     } : undefined,
   };
+}
+
+function sameView(p: TessellationProjection, v: TessellationProjection): boolean {
+  if (!p || p.width !== v.width || p.height !== v.height || p.maxEdgePixels !== v.maxEdgePixels) return false;
+  const a = p.clipFromLocal, b = v.clipFromLocal;
+  if (!a || a.length !== 16) return false;
+  for (let i = 0; i < 16; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 export interface TessellationControllerOptions<T> extends Omit<TessellationOptions, 'projection'> {
@@ -370,43 +430,55 @@ export interface TessellationController<T> {
   /** The last successfully prepared resource. Undefined until first publication or after destroy. */
   readonly current: T | undefined;
   readonly triangles: number;
-  /** Call outside rendering. Resolves true on publication, false on reuse or cancellation. */
+  /**
+   * Call outside rendering. Resolves true on publication, false on reuse or cancellation. An unchanged view
+   * allocates nothing and returns the same settled promise while nothing is in flight.
+   */
   update(projection: TessellationProjection): Promise<boolean>;
   destroy(): void;
 }
 
 /**
- * Track one immutable source mesh. Subdivision runs synchronously on update, before
- * optional asynchronous resource preparation. The renderer never sees half a rebuild.
+ * Track one immutable source mesh. The mesh and options are validated here, once. Subdivision runs
+ * synchronously on update, before optional asynchronous resource preparation. The renderer never sees
+ * half a rebuild.
  */
 export function createTessellationController<T>(
   input: MeshInput, options: TessellationControllerOptions<T>,
 ): TessellationController<T> {
+  if (!options || typeof options !== 'object') fail('tessellate: options must be an object');
   const { hysteresis = 0.1, prepare, release } = options;
   if (!Number.isFinite(hysteresis) || hysteresis < 0 || hysteresis >= 1) fail('tessellate: hysteresis must be in [0, 1)');
   if (typeof prepare !== 'function' || (release !== undefined && typeof release !== 'function')) {
     fail('tessellate: expected prepare and optional release callbacks');
   }
-  const lengthLimit = (options.maxEdgeLength ?? 0) ** 2;
-  type Plan = { decisions: Decisions; view: TessellationProjection };
+  const config = readOptions(options);
+  const source = readSource(input, config);
+  // Check the shape of pinned ranges now. Whether they enclose the displaced surface depends on each build.
+  if (source.ranges !== undefined) {
+    pinRanges(`tessellate: mesh '${source.name}'`, source.ranges, { ...source.streams, position: new Float32Array(0), uv0: null });
+  }
+  type View = { clipFromLocal: Float64Array; width: number; height: number; maxEdgePixels: number };
+  type Plan = { decisions: Decisions; view: View };
   let active: (Plan & { resource: T; triangles: number }) | undefined;
   let pending: (Plan & { stop: AbortController; result: Promise<boolean> }) | undefined;
   let destroyed = false;
+  const idle = Promise.resolve(false);
+  // The last validated view, and the answer given for it. Any change of state advances the epoch.
+  const last: View = { clipFromLocal: new Float64Array(16), width: 0, height: 0, maxEdgePixels: 0 };
+  let seen = false, answer = idle, answered = -1, epoch = 0;
+  const destroyedError = async (): Promise<never> => fail('tessellate: controller is destroyed');
 
-  function fits(plan: Plan, view: TessellationProjection): boolean {
-    const last = plan.view;
-    if (view.width === last.width && view.height === last.height && view.maxEdgePixels === last.maxEdgePixels) {
-      let same = true;
-      for (let i = 0; i < 16; i++) if (view.clipFromLocal[i] !== last.clipFromLocal[i]) { same = false; break; }
-      if (same) return true;
-    }
+  function fits(plan: Plan, view: View): boolean {
+    if (sameView(view, plan.view)) return true;
     const low = (view.maxEdgePixels * (1 - hysteresis)) ** 2;
     const high = (view.maxEdgePixels * (1 + hysteresis)) ** 2;
     const { positions, levels } = plan.decisions;
-    for (const { indices, mid, tested } of levels) {
+    for (let l = 0; l < levels.length; l++) {
+      const { indices, mid, tested } = levels[l];
       for (let i = 0; i < tested; i++) {
         const a = indices[i], b = indices[i % 3 === 2 ? i - 2 : i + 1];
-        if ((options.region && outside(positions, a, b, options.region)) || lengthSquared(positions, a, b) <= lengthLimit) continue;
+        if ((config.region && outside(positions, a, b, config.region)) || lengthSquared(positions, a, b) <= config.limit) continue;
         const length = pixelLengthSquared(positions, a, b, view);
         if (mid[i] ? length <= low : length > high) return false;
       }
@@ -416,19 +488,24 @@ export function createTessellationController<T>(
 
   function cancel(): void {
     const previous = pending;
+    if (!previous) return;
     pending = undefined;
-    previous?.stop.abort();
+    epoch++;
+    previous.stop.abort();
   }
 
-  async function update(projection: TessellationProjection): Promise<boolean> {
-    if (destroyed) fail('tessellate: controller is destroyed');
-    checkProjection(projection);
-    if (active && fits(active, projection)) { cancel(); return false; }
-    if (pending && fits(pending, projection)) return pending.result;
+  function decide(): Promise<boolean> {
+    if (active && fits(active, last)) { cancel(); return idle; }
+    if (pending && fits(pending, last)) return pending.result;
     cancel();
-    const view = { ...projection, clipFromLocal: Float64Array.from(projection.clipFromLocal) };
-    const decisions: Decisions = { positions: new Float32Array(0), levels: [] };
-    const mesh = subdivide(input, { ...options, projection: view }, decisions);
+    let view: View, decisions: Decisions, mesh: MeshInput;
+    try {
+      view = { ...last, clipFromLocal: last.clipFromLocal.slice() };
+      decisions = { positions: new Float32Array(0), levels: [] };
+      mesh = subdivide(source, config, true, view, decisions);
+    } catch (error) {
+      return Promise.reject(error);
+    }
     const stop = new AbortController();
     const result = Promise.resolve().then(async () => {
       if (stop.signal.aborted) return false;
@@ -438,17 +515,43 @@ export function createTessellationController<T>(
       } catch (error) {
         if (stop.signal.aborted) return false;
         pending = undefined;
+        epoch++;
         throw error;
       }
       if (stop.signal.aborted) { release?.(resource); return false; }
       const previous = active;
       pending = undefined;
       active = { view, decisions, resource, triangles: mesh.indices.length / 3 };
+      epoch++;
       if (previous) release?.(previous.resource);
       return true;
     });
     pending = { view, decisions, stop, result };
+    epoch++;
     return result;
+  }
+
+  function update(projection: TessellationProjection): Promise<boolean> {
+    if (destroyed) return destroyedError();
+    // Compare before validating: an unchanged view costs one pass over its numbers.
+    const unchanged = seen && sameView(projection, last);
+    if (unchanged && answered === epoch) return answer;
+    if (!unchanged) {
+      try {
+        checkProjection(projection);
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const m = projection.clipFromLocal;
+      for (let i = 0; i < 16; i++) last.clipFromLocal[i] = m[i];
+      last.width = projection.width;
+      last.height = projection.height;
+      last.maxEdgePixels = projection.maxEdgePixels;
+      seen = true;
+    }
+    answer = decide();
+    answered = epoch;
+    return answer;
   }
 
   return {
@@ -459,6 +562,7 @@ export function createTessellationController<T>(
       if (destroyed) return;
       destroyed = true;
       cancel();
+      epoch++;
       const last = active;
       active = undefined;
       if (last) release?.(last.resource);
