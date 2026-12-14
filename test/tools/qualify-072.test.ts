@@ -16,7 +16,12 @@ test('the GPU groups select every manifest run once, WebGPU before WebGL 2, and 
   for (const g of groups) assert.deepEqual(planGpuPass(g.ids).filter(r => r.backend === g.backend), g.runs, g.name);
   const firstGl = groups.findIndex(g => g.backend === 'webgl2');
   assert.ok(groups.slice(firstGl).every(g => g.backend === 'webgl2'));
-  assert.deepEqual(groups.filter(g => g.name.startsWith('gi-')).map(g => g.name), ['gi-webgpu', 'gi-webgl2']);
+  assert.deepEqual(groups.filter(g => g.runs.some(run => run.gi)).map(g => g.name), ['gi-webgpu', 'gi-webgl2']);
+  const workerGroups = groups.filter(g => g.ids.includes('gi-worker-check'));
+  assert.deepEqual(workerGroups.map(g => [g.name, g.runs.map(run => run.mode)]), [
+    ['gi-worker-check-webgpu', ['origin']],
+    ['gi-worker-check-webgl2', ['origin']],
+  ]);
   const volume = groups.find(g => g.name === 'volume-check-webgpu')!;
   assert.ok(volume.ids.includes('volume-shadow') && volume.ids.includes('volume-check'));
 });

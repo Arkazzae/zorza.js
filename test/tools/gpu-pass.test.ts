@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -50,12 +51,33 @@ test('release coverage fixes backend choices and independently schedules exercis
   both('weather-map-orthographic', 'exercise=1&projection=orthographic');
   both('gi-room', 'mode=gi');
   both('gi-crossing');
+  both('gi-worker-check');
   both('gi-response');
   assert.deepEqual(actual('gi-receiver-limited'), [['webgl2', 'limited=1&backend=webgl2']]);
   assert.equal(planGpuPass(['volume-check']).length, 17);
   assert.equal(planGpuPass(['volume-shadow']).length, 2);
   assert.equal(planGpuPass(['rooms-check'])[0].prepare?.[0], 'bench/gen/rooms-check.ts');
   assert.ok(plan.every(run => Number.isSafeInteger(run.timeout) && run.timeout > 0));
+});
+
+test('only the GI worker example uses origin mode on both release backends', () => {
+  const cases = planGpuPass().filter(run => run.mode !== undefined);
+  assert.deepEqual(cases.map(({ id, backend, mode }) => [id, backend, mode]), [
+    ['gi-worker-check', 'webgpu', 'origin'],
+    ['gi-worker-check', 'webgl2', 'origin'],
+  ]);
+  const dryRun = (mode?: string): string[] => execFileSync(process.execPath, [
+    'tools/gpu-pass.ts', '--dry-run', '--only', 'gi-worker-check,gi-receiver',
+    ...(mode ? ['--mode', mode] : []),
+  ], { cwd: new URL('../../', import.meta.url), encoding: 'utf8' }).trim().split('\n');
+  for (const [defaultMode, lines] of [['opaque', dryRun()], ['plain', dryRun('plain')]] as const) {
+    for (const backend of ['webgpu', 'webgl2']) {
+      assert.ok(lines.some(line => line.startsWith(`gi-worker-check examples/gi-worker-check/index.html ${backend} `)
+        && line.endsWith(' mode origin')));
+      assert.ok(lines.some(line => line.startsWith(`gi-receiver bench/gi/receiver/index.html ${backend} `)
+        && line.endsWith(` mode ${defaultMode}`)));
+    }
+  }
 });
 
 test('portable browser smoke requires both backends across 2D and 3D feature checks', () => {

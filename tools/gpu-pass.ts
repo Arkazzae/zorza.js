@@ -57,18 +57,21 @@ async function main(): Promise<void> {
   } });
   const frames = values.frames ?? (values.smoke ? '2' : '300');
   if (!/^\d+$/.test(frames) || !Number.isSafeInteger(Number(frames)) || Number(frames) < 1) throw new Error('--frames expects a positive integer');
-  if (!['opaque', 'plain', 'origin'].includes(values.mode)) throw new Error('--mode expects opaque, plain or origin');
+  const mode = values.mode;
+  if (mode !== 'opaque' && mode !== 'plain' && mode !== 'origin') throw new Error('--mode expects opaque, plain or origin');
   const only = values.only?.split(',').map(s => s.trim()).filter(Boolean);
-  const plan = planGpuPass(only, values.smoke).filter(run => !values.backend || run.backend === values.backend);
+  const plan = planGpuPass(only, values.smoke)
+    .filter(run => !values.backend || run.backend === values.backend)
+    .map(run => ({ ...run, mode: run.mode ?? mode }));
   if (!['chrome', 'firefox'].includes(values.browser) || plan.length === 0) throw new Error('Invalid browser or empty backend selection');
-  if (values.browser === 'firefox' && (values.mode !== 'plain' || plan.some(run => run.backend === 'auto'))) {
+  if (values.browser === 'firefox' && plan.some(run => run.mode !== 'plain' || run.backend === 'auto')) {
     throw new Error('Firefox requires plain mode and explicit backends');
   }
   if (values['chrome-ci'] && (!values.smoke || values.browser !== 'chrome' || values.mode !== 'plain' || values.backend)) {
     throw new Error('--chrome-ci requires an unfiltered Chrome backend smoke in plain mode');
   }
   if (values['dry-run']) {
-    for (const r of plan) console.log(`${r.id} ${r.page} ${r.backend} ${r.params ? `"${r.params}"` : '(none)'} timeout ${r.timeout}${r.prepare ? ` prepare node ${r.prepare.join(' ')}` : ''}`);
+    for (const r of plan) console.log(`${r.id} ${r.page} ${r.backend} ${r.params ? `"${r.params}"` : '(none)'} timeout ${r.timeout}${r.prepare ? ` prepare node ${r.prepare.join(' ')}` : ''} mode ${r.mode}`);
     return;
   }
   mkdirSync(values.out, { recursive: true });
@@ -113,7 +116,7 @@ async function main(): Promise<void> {
       const reportPath = join(values.out, `${name}.json`);
       const args = values.browser === 'firefox'
         ? [join(ROOT, 'tools', 'firefox-smoke.ts'), '--page', run.page, '--backend', run.backend, '--frames', frames, '--timeout', String(run.timeout)]
-        : [join(ROOT, 'tools', 'shot.ts'), '--page', run.page, '--frames', frames, '--mode', values.mode,
+        : [join(ROOT, 'tools', 'shot.ts'), '--page', run.page, '--frames', frames, '--mode', run.mode,
           '--timeout', String(run.timeout), '--out', join(values.out, `${name}.png`)];
       if (run.params) args.push(values.browser === 'firefox' ? '--params' : '--url-params', run.params);
       if (run.gi) args.push('--root', giRoot!);
