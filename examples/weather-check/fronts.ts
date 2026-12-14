@@ -18,7 +18,7 @@ function reference(t: number, x: number, height: number, near: number): number {
       const f = Math.max(0, 1 - d * d);
       clear *= 1 - 0.8 * (3 * f ** 2 - 2 * f ** 3);
     }
-    const density = height > 1.5 ? 0 : height < -0.5 ? 0.5 * (3 * fog ** 2 - 2 * fog ** 3) * (1 - 0.5 * clear) : 1 - clear;
+    const density = height > 1.5 ? 0 : height < -0.5 ? 0.5 * (3 * fog ** 2 - 2 * fog ** 3) : 1 - clear;
     transmission *= Math.exp(-0.4 * density * ds);
   }
   return toSrgbByte(transmission);

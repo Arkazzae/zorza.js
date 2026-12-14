@@ -18,7 +18,7 @@ test('two fronts converge and separate independently of growth and a reversal of
   air.update(2);
   close(air.coverageAt(2, 0), 1 - 0.8 * 0.2 * 0.5);
   close(air.coverageAt(-3, 0), 0.2);
-  close(air.densityAt(2, -4, 0), 0.2 * (0.5 + 0.5 * 0.92));
+  close(air.densityAt(2, -4, 0), 0.2);
   close(air.densityAt(2, 1.5, 0), 0.92);
   const bytes = air.volume.density.slice();
   air.update(4);
@@ -26,6 +26,14 @@ test('two fronts converge and separate independently of growth and a reversal of
   close(air.coverageAt(2, 0), 1 - 0.7 * 0.2);
   air.update(2);
   assert.deepEqual(air.volume.density, bytes);
+});
+
+test('ground fog keeps its documented density under a clear sky', () => {
+  const air = createAtmosphere({ ...options, coverage: 0 });
+  // The bottom cell centre is 1/6 m above the floor: smoothstep(23/24) * 0.2 * 255 = 50.7.
+  assert.equal(air.volume.density[0], 51);
+  close(air.densityAt(0, -4, 0), 0.2);
+  close(air.densityAt(0, -2, 0), 0.1);
 });
 
 test('world detail follows the integrated wind without a camera or a frame counter', () => {

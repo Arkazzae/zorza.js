@@ -147,9 +147,10 @@ export function createAtmosphere(options: AtmosphereOptions): Atmosphere {
   }
 
   function sample(x: number, y: number, z: number): number {
+    if (y < cloudBase) return fog * smooth(clamp((cloudBase - y) / (cloudBase - low[1])));
+    if (y >= cloudTop) return 0;
     const cover = coverageAt(x, z);
-    if (y < cloudBase) return fog * smooth(clamp((cloudBase - y) / (cloudBase - low[1]))) * (0.5 + 0.5 * cover);
-    if (y >= cloudTop || cover === 0) return 0;
+    if (cover === 0) return 0;
     const h = (y - cloudBase) / (cloudTop - cloudBase);
     const profile = smooth(Math.min(1, Math.min(h, 1 - h) * 4));
     if (detailSize === 0) return profile * cover;
