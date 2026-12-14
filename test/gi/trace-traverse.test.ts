@@ -281,7 +281,7 @@ test('the probe solver\'s queries and mesh moves allocate nothing once warm', as
         ray[3] = next() - 0.5; ray[4] = next() - 0.5; ray[5] = next() - 0.5;
         if (primary.trace(meshes, ray, false)) {
           found++;
-          primary.replay(meshes, ray, primary.mesh, primary.triangle, primary.front, primary.rounded);
+          primary.replay(meshes, ray, primary.mesh, primary.record, primary.front, primary.rounded);
         }
         if (shadow.trace(meshes, ray, true)) found++;
       }

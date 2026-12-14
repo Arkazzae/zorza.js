@@ -13,7 +13,7 @@ const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const MAX_TRIANGLES = 32_768, MAX_VERTICES = MAX_TRIANGLES * 3;
 const MAX_MESHES = 64, MAX_LIGHTS = 32, MAX_RADIANCE = 3.402823466e38;
 const WHITE: DiffuseGiVec3 = [1, 1, 1], BLACK: DiffuseGiVec3 = [0, 0, 0];
-// Primary-hit cache codes: (triangle << 8) | (mesh << 2) | rounded << 1 | front for a hit, or one of these.
+// Primary-hit cache codes: (triangle record << 8) | (mesh << 2) | rounded << 1 | front for a hit, or one of these.
 const MISS = -1, STALE = -2;
 // A bounce source keeps this many mantissa bits of each lobe: a relative step of 2^-8, so a stored value is within
 // 0.2% of the field it stands for. A change that leaves every stored value of a probe the same does not reach its
@@ -284,7 +284,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
     }
     if (code === STALE) {
       rayCount++;
-      code = primary.trace(meshes, ray, false) ? (primary.triangle << 8) | (primary.mesh << 2) | (primary.rounded ? 2 : 0) | (primary.front ? 1 : 0) : MISS;
+      code = primary.trace(meshes, ray, false) ? (primary.record << 8) | (primary.mesh << 2) | (primary.rounded ? 2 : 0) | (primary.front ? 1 : 0) : MISS;
       hits[index] = code;
     }
     return code;

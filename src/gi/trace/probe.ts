@@ -11,9 +11,6 @@ import { ORIGIN_FRONT, PREPARED, prepareOrigins, trace, traceAny, TraceQuery } f
  */
 export class ProbeScene {
   readonly scene: TraceScene;
-  /** Per mesh, from its first entry in `records`: the triangle record of each source triangle, or −1. */
-  readonly recordStart: Int32Array;
-  readonly records: Int32Array;
   /** Per mesh, the exact box of its f32 triangle records in mesh space (6 numbers). */
   readonly bounds: Float64Array;
   /** Per mesh, 1 when its records hold the mesh's double v0, e1 and e2 bit for bit: f32 changed nothing. */
@@ -35,7 +32,6 @@ export class ProbeScene {
   constructor(meshes: readonly DiffuseMesh[], sources: readonly DiffuseGiMesh[]) {
     this.#meshes = meshes;
     const trees: BottomTree[] = [];
-    this.recordStart = new Int32Array(meshes.length + 1);
     this.bounds = new Float64Array(meshes.length * 6);
     this.exact = new Uint8Array(meshes.length).fill(1);
     for (let m = 0; m < meshes.length; m++) {
@@ -60,17 +56,8 @@ export class ProbeScene {
         indices[t * 3] = t * 3; indices[t * 3 + 1] = t * 3 + 1; indices[t * 3 + 2] = t * 3 + 2;
       }
       trees.push(buildBottomTree(positions, indices, { doubleSided: meshes[m].doubleSided }));
-      this.recordStart[m + 1] = this.recordStart[m] + count;
     }
     this.scene = new TraceScene(trees, meshes.map((_, m) => m));
-    this.records = new Int32Array(this.recordStart[meshes.length]).fill(-1);
-    for (let m = 0; m < meshes.length; m++) {
-      const first = this.scene.meshTriangles[m];
-      for (let r = 0; r < trees[m].triangleCount; r++) {
-        const source = this.scene.triangleWords[(first + r) * TRIANGLE_WORDS + TRIANGLE_INDEX];
-        this.records[this.recordStart[m] + source] = first + r;
-      }
-    }
     const nodes = this.scene.nodes;
     this.cacheBoxes = meshes.map((_, m) => {
       const o = this.scene.meshRoots[m] * NODE_WORDS, box = new Float64Array(6);
@@ -166,10 +153,16 @@ export class ProbeRayQuery {
   /** Local origin in double, before any rounding, per mesh. */
   readonly #exact: Float64Array;
   readonly #stack = new Int32Array(STACK_SIZE);
+  /** The scene's triangle records and the query's local origins, held directly for replay. */
+  readonly #triangles: Float32Array;
+  readonly #triangleWords: Uint32Array;
+  readonly #origins: Float64Array;
   readonly originOffset = new Float64Array(3);
   rounded = false;
   distance = Infinity;
+  /** The hit's source triangle in its mesh, and its triangle record in the scene, which replay takes. */
   triangle = -1;
+  record = -1;
   mesh = -1;
   front = false;
 
@@ -183,6 +176,9 @@ export class ProbeRayQuery {
     this.#rounded = new Float32Array(probe.scene.instanceCount * 3);
     this.#fromRounded = new Uint8Array(probe.scene.instanceCount);
     this.#exact = new Float64Array(probe.scene.instanceCount * 3);
+    this.#triangles = probe.scene.triangles;
+    this.#triangleWords = probe.scene.triangleWords;
+    this.#origins = this.#query.origins;
   }
 
   /**
@@ -262,6 +258,7 @@ export class ProbeRayQuery {
     if (!trace(this.#scene, ray, query, this.#closest)) return false;
     const hit = query.hitWords;
     this.mesh = hit[0];
+    this.record = hit[1];
     this.triangle = hit[2];
     this.front = hit[3] === 1;
     this.distance = query.hit[0];
@@ -289,12 +286,13 @@ export class ProbeRayQuery {
   }
 
   /**
-   * Sets the result to a hit that trace found for this probe and pose, recomputing its distance with trace's
-   * arithmetic from the same local origin.
+   * Sets the result to a hit that trace found for this probe and pose, given by its triangle record, recomputing its
+   * distance with trace's arithmetic from the same local origin.
    */
-  replay(meshes: readonly DiffuseMesh[], ray: Float64Array, mesh: number, triangle: number, front: boolean, rounded: boolean): void {
-    const item = meshes[mesh], r = item.rotation, o = mesh * 3, origins = this.#query.origins;
-    this.mesh = mesh; this.triangle = triangle; this.front = front; this.rounded = rounded;
+  replay(meshes: readonly DiffuseMesh[], ray: Float64Array, mesh: number, record: number, front: boolean, rounded: boolean): void {
+    const item = meshes[mesh], triangles = this.#triangles, tr = record * TRIANGLE_WORDS;
+    this.mesh = mesh; this.record = record; this.triangle = this.#triangleWords[tr + TRIANGLE_INDEX] | 0;
+    this.front = front; this.rounded = rounded;
     if (rounded) {
       this.#setOriginOffset(item, mesh);
       this.distance = 0;
@@ -302,12 +300,12 @@ export class ProbeRayQuery {
     }
     let dx = ray[3], dy = ray[4], dz = ray[5];
     if (item.rotated) {
-      const wx = ray[3], wy = ray[4], wz = ray[5];
+      const r = item.rotation, wx = dx, wy = dy, wz = dz;
       dx = r[0] * wx + r[3] * wy + r[6] * wz;
       dy = r[1] * wx + r[4] * wy + r[7] * wz;
       dz = r[2] * wx + r[5] * wy + r[8] * wz;
     }
-    const triangles = this.#probe.scene.triangles, tr = this.#probe.records[this.#probe.recordStart[mesh] + triangle] * TRIANGLE_WORDS;
+    const origins = this.#origins, o = mesh * 3;
     const ax = triangles[tr + 4], ay = triangles[tr + 5], az = triangles[tr + 6];
     const bx = triangles[tr + 8], by = triangles[tr + 9], bz = triangles[tr + 10];
     const px = dy * bz - dz * by;
