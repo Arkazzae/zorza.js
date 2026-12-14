@@ -1,1 +1,1 @@
-{ "extends": "../../tsconfig.node.json", "include": ["*.ts", "dag/*.ts", "quality/*.ts", "gpu/*.ts", "../../test/cluster-lod/*.ts"], "compilerOptions": { "noUnusedLocals": true, "noUnusedParameters": true } }
+{ "extends": "../../tsconfig.node.json", "include": ["*.ts", "dag/*.ts", "quality/*.ts", "gpu/*.ts", "proxy/*.ts", "../../test/cluster-lod/*.ts"], "compilerOptions": { "noUnusedLocals": true, "noUnusedParameters": true } }
