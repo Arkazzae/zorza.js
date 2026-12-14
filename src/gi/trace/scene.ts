@@ -6,8 +6,11 @@ import {
   storeDown, storeUp, TRIANGLE_MESH, TRIANGLE_WORDS,
 } from './layout.ts';
 
-/** Largest magnitude accepted for a position or scale component: below f32's largest value. */
-const LIMIT = 3.4028234663852886e38;
+/**
+ * Bound on the magnitude of a position or scale component: 2^128 − 2^103, below which rounding to f32 stays finite,
+ * as the GI producer checks its poses (FLOAT32_LIMIT in gi/geometry.ts).
+ */
+const LIMIT = 3.4028235677973366e38;
 
 /**
  * Two-level scene: bottom trees concatenated into one node array and one triangle array, then a top tree over

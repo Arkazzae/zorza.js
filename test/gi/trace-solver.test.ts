@@ -1,8 +1,8 @@
-// The tracing core side by side with today's GI tracer on every solver ray of the other GI tests. Each
-// DiffuseRayQuery call is mirrored into a ProbeRayQuery on the same meshes, poses and ray; the solver keeps today's
-// result, so the tests run unchanged. A closest hit must agree on hit or miss, mesh, side and the rounded-origin flag,
-// with distances equal at zero and within 1e-4 relative elsewhere; a shadow ray must agree on hit or miss; a replay
-// of a current hit must give the same distance within 1e-4 relative.
+// The tracing core side by side with the GI tracer it replaced, on every solver ray of the other GI tests. Each
+// ProbeRayQuery call the solver makes is mirrored into a DiffuseRayQuery on the same meshes, poses and ray; the solver
+// keeps the core's result. A closest hit must agree on hit or miss, mesh, side and the rounded-origin flag, with
+// distances equal at zero and within 1e-4 relative elsewhere; a shadow ray must agree on hit or miss; a replay of a
+// current hit must give the same distance within 1e-4 relative.
 //
 // The records hold every mesh in f32. A ray from a probe on the edge where two faces of double meshes meet, when f32
 // moves those faces, may see a face at 0 that the other tracer passes (`edges`): neither answer is the right one
@@ -32,82 +32,77 @@ const tally = (): Tally => {
   return entry;
 };
 
-const scenes = new WeakMap<readonly DiffuseMesh[], { scene: ProbeScene; meshes: DiffuseMesh[] }>();
-const mirrors = new WeakMap<DiffuseRayQuery, { query: ProbeRayQuery; scene: ProbeScene; prepared: boolean }>();
+const mirrors = new WeakMap<ProbeRayQuery, { query: DiffuseRayQuery; prepared: boolean }>();
 
-/** The core's scene for this mesh array, rebuilt if the array's meshes changed, with today's poses. */
-function sceneFor(meshes: readonly DiffuseMesh[]): ProbeScene {
-  let entry = scenes.get(meshes);
-  if (entry === undefined || entry.meshes.length !== meshes.length || entry.meshes.some((mesh, i) => mesh !== meshes[i])) {
-    entry = { scene: new ProbeScene(meshes), meshes: [...meshes] };
-    scenes.set(meshes, entry);
-  }
-  entry.scene.sync();
-  return entry.scene;
-}
-
-function mirrorFor(query: DiffuseRayQuery, meshes: readonly DiffuseMesh[], prepared: boolean): ProbeRayQuery {
-  const scene = sceneFor(meshes);
+/** Today's tracer beside a core query; DiffuseRayQuery reads the meshes' poses itself. */
+function mirrorFor(query: ProbeRayQuery, meshes: readonly DiffuseMesh[], prepared: boolean): DiffuseRayQuery {
   let entry = mirrors.get(query);
-  if (entry === undefined || entry.scene !== scene || (prepared && !entry.prepared)) {
-    entry = { query: new ProbeRayQuery(scene, prepared ? meshes.length : 0), scene, prepared: prepared || entry?.prepared === true };
+  if (entry === undefined || (prepared && !entry.prepared)) {
+    entry = { query: new DiffuseRayQuery(prepared ? meshes.length : 0), prepared };
     mirrors.set(query, entry);
   }
   return entry.query;
+}
+
+const exact = new WeakMap<readonly DiffuseMesh[], Uint8Array>();
+/** Per mesh, 1 when f32 holds its triangles exactly (ProbeScene.exact). */
+function exactness(meshes: readonly DiffuseMesh[]): Uint8Array {
+  let flags = exact.get(meshes);
+  if (flags === undefined) exact.set(meshes, flags = new ProbeScene(meshes).exact);
+  return flags;
 }
 
 const close = (a: number, b: number): boolean => a === b || Math.abs(a - b) <= 1e-4 * Math.max(Math.abs(a), Math.abs(b));
 const describe = (q: { mesh: number; triangle: number; front: boolean; distance: number; rounded: boolean }, hit: boolean): string =>
   hit ? `mesh ${q.mesh} triangle ${q.triangle} ${q.front ? 'front' : 'back'} at ${q.distance}${q.rounded ? ' rounded' : ''}` : 'miss';
 
-const proto = DiffuseRayQuery.prototype;
+const proto = ProbeRayQuery.prototype;
 const original = { prepare: proto.preparePrimary, trace: proto.trace, replay: proto.replay };
-proto.preparePrimary = function (this: DiffuseRayQuery, meshes: readonly DiffuseMesh[], ray: Float64Array): void {
+proto.preparePrimary = function (this: ProbeRayQuery, meshes: readonly DiffuseMesh[], ray: Float64Array): void {
   original.prepare.call(this, meshes, ray);
   mirrorFor(this, meshes, true).preparePrimary(meshes, ray);
 };
-proto.trace = function (this: DiffuseRayQuery, meshes: readonly DiffuseMesh[], ray: Float64Array, any: boolean): boolean {
+proto.trace = function (this: ProbeRayQuery, meshes: readonly DiffuseMesh[], ray: Float64Array, any: boolean): boolean {
   const before = Float64Array.from(ray);
-  const hit = original.trace.call(this, meshes, ray, any);
-  const entry = mirrors.get(this), mirror = entry !== undefined && entry.scene === sceneFor(meshes) ? entry.query : mirrorFor(this, meshes, false);
-  const found = mirror.trace(meshes, before, any);
+  const found = original.trace.call(this, meshes, ray, any), core = this;
+  const today = mirrors.get(this)?.query ?? mirrorFor(this, meshes, false), hit = today.trace(meshes, before, any);
   const counts = tally();
   if (any) {
     counts.shadow++;
     if (found !== hit) counts.disagreements.push(`shadow ray [${[...before]}]: today ${hit ? 'hit' : 'miss'}, core ${found ? 'hit' : 'miss'}`);
-    return hit;
+    return found;
   }
   counts.closest++;
-  const same = found === hit && (!hit || (mirror.mesh === this.mesh && mirror.front === this.front && mirror.rounded === this.rounded
-    && (this.distance === 0 || mirror.distance === 0 ? this.distance === mirror.distance : close(this.distance, mirror.distance))
-    && (!this.rounded || [0, 1, 2].every(k => close(this.originOffset[k], mirror.originOffset[k])))));
+  const same = found === hit && (!hit || (core.mesh === today.mesh && core.front === today.front && core.rounded === today.rounded
+    && (today.distance === 0 || core.distance === 0 ? today.distance === core.distance : close(today.distance, core.distance))
+    && (!today.rounded || [0, 1, 2].every(k => close(today.originOffset[k], core.originOffset[k])))));
   if (!same) {
     // A probe on the edge where faces of two meshes meet decides a ray leaving along the edge by the sign of a
     // barycentric that is zero up to rounding. When f32 records move a double mesh's edge, that decision can go
     // either way: one tracer sees a face at 0, the other passes it.
     const atZero = (h: boolean, q: { distance: number }): boolean => !h || q.distance === 0;
-    const inexact = (h: boolean, q: { mesh: number }): boolean => !h || (!meshes[q.mesh].float32Positions && sceneFor(meshes).exact[q.mesh] === 0);
-    const edge = atZero(hit, this) && atZero(found, mirror) && inexact(hit, this) && inexact(found, mirror) && (hit || found);
+    const inexact = (h: boolean, q: { mesh: number }): boolean => !h || (!meshes[q.mesh].float32Positions && exactness(meshes)[q.mesh] === 0);
+    const edge = atZero(hit, today) && atZero(found, core) && inexact(hit, today) && inexact(found, core) && (hit || found);
     // Faces of two meshes in one plane: the same distance to a rounding, on different meshes.
-    const coincident = hit && found && mirror.mesh !== this.mesh && this.distance > 0
-      && Math.abs(this.distance - mirror.distance) <= 1e-9 * Math.max(this.distance, mirror.distance);
+    const coincident = hit && found && core.mesh !== today.mesh && today.distance > 0
+      && Math.abs(today.distance - core.distance) <= 1e-9 * Math.max(today.distance, core.distance);
     if (coincident) counts.coincident++;
-    else (edge ? counts.edges : counts.disagreements).push(`closest ray [${[...before]}]: today ${describe(this, hit)}, core ${describe(mirror, found)}`);
-  } else if (hit && mirror.triangle !== this.triangle) counts.triangle++;
-  return hit;
+    else (edge ? counts.edges : counts.disagreements).push(`closest ray [${[...before]}]: today ${describe(today, hit)}, core ${describe(core, found)}`);
+  } else if (hit && core.triangle !== today.triangle) counts.triangle++;
+  return found;
 };
-proto.replay = function (this: DiffuseRayQuery, meshes: readonly DiffuseMesh[], ray: Float64Array, mesh: number, triangle: number, front: boolean, rounded: boolean): void {
+proto.replay = function (this: ProbeRayQuery, meshes: readonly DiffuseMesh[], ray: Float64Array, mesh: number, triangle: number, front: boolean, rounded: boolean): void {
   // The solver replays a cached hit before it knows whether a moved mesh made it stale, and traces again if so. Only
-  // a replay of the hit that today's tracer finds now is compared; tracing here and replaying again leaves the query
-  // as the solver expects it.
-  const counts = tally(), mirror = mirrorFor(this, meshes, true);
+  // a replay of the hit that the core finds now is compared; tracing here and replaying again leaves the query as the
+  // solver expects it.
+  const counts = tally(), today = mirrorFor(this, meshes, true);
   const current = original.trace.call(this, meshes, ray, false) && this.mesh === mesh && this.triangle === triangle
     && this.front === front && this.rounded === rounded;
   original.replay.call(this, meshes, ray, mesh, triangle, front, rounded);
   if (!current) { counts.stale++; return; }
-  mirror.replay(meshes, ray, mesh, triangle, front, rounded);
+  today.replay(meshes, ray, mesh, triangle, front, rounded);
   counts.replay++;
-  if (!close(this.distance, mirror.distance)) counts.disagreements.push(`replay of mesh ${mesh} triangle ${triangle}: today ${this.distance}, core ${mirror.distance}`);
+  if (!close(today.distance, this.distance)) counts.disagreements.push(`replay of mesh ${mesh} triangle ${triangle}: today ${today.distance}, core ${this.distance}`);
 };
 
 beforeEach(context => { current = context.fullName; });

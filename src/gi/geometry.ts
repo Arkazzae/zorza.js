@@ -49,7 +49,6 @@ export class DiffuseMesh {
   readonly emission: Float64Array;
   readonly doubleSided: boolean;
   readonly float32Positions: boolean;
-  readonly cacheBox: Float64Array;
   readonly position = new Float64Array(3);
   readonly rotation = new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
   rotated = false;
@@ -61,7 +60,8 @@ export class DiffuseMesh {
     this.doubleSided = input.doubleSided === true;
     this.float32Positions = Object.prototype.toString.call(input.positions) === '[object Float32Array]';
     const positions = Float64Array.from(input.positions);
-    if (!positions.every(value => Number.isFinite(Math.fround(value)))) fail('GI mesh positions must be finite');
+    // The tracing core keeps f32 edges between vertices, which stay finite below 2^126 (trace/bottom.ts).
+    if (!positions.every(value => value > -(2 ** 126) && value < 2 ** 126)) fail('GI mesh positions must be finite and below 2^126 in magnitude');
     const indices = new Int32Array(input.indices.length);
     for (let i = 0; i < indices.length; i++) {
       const index = input.indices[i];
@@ -86,15 +86,6 @@ export class DiffuseMesh {
       normals[i] = nx / length; normals[i + 1] = ny / length; normals[i + 2] = nz / length;
     }
     this.tree = buildTriangleBvh(positions, indices, 4);
-    const box = this.tree.nodeBox;
-    // A conservative round-to-float32 enclosure for cache invalidation. The actual origin test uses the real box.
-    this.cacheBox = this.float32Positions ? new Float64Array(6) : box;
-    if (this.float32Positions) {
-      for (let i = 0; i < 6; i++) {
-        const margin = Math.max(2 ** -150, Math.abs(box[i]) * 2 ** -24);
-        this.cacheBox[i] = box[i] + (i < 3 ? -margin : margin);
-      }
-    }
     this.setTransform(input.position ?? ZERO, input.rotation);
   }
 
@@ -127,8 +118,7 @@ export class DiffuseMesh {
 
 function hitsBox(boxes: Float64Array, box: number, x: number, y: number, z: number,
   dx: number, dy: number, dz: number, near: number, far: number): boolean {
-  // Keep the slab divisions and the inclusive interval used by the original traversal. crossesMeshBox repeats this
-  // body for the root box: change both together.
+  // Keep the slab divisions and the inclusive interval used by the original traversal.
   const minX = boxes[box], maxX = boxes[box + 3];
   if (dx === 0) {
     if (x < minX || x > maxX) return false;
@@ -146,52 +136,6 @@ function hitsBox(boxes: Float64Array, box: number, x: number, y: number, z: numb
     if (near > far) return false;
   }
   const minZ = boxes[box + 2], maxZ = boxes[box + 5];
-  if (dz === 0) return z >= minZ && z <= maxZ;
-  const a = (minZ - z) / dz, b = (maxZ - z) / dz;
-  return Math.max(near, dz > 0 ? a : b) <= Math.min(far, dz > 0 ? b : a);
-}
-
-/**
- * Whether the ray's interval from its minimum distance to `bound[0]` meets the root box of `mesh` placed at the pose
- * stored in `poses` (position at `offset`, rotation at `offset + 3`). The arithmetic is trace's own root test at that
- * pose, bit for bit, so a false result proves that trace would skip the mesh for any closest distance up to the bound.
- * It takes no double argument and makes no call, because V8 boxes the doubles of a call it does not inline, and
- * whether it inlines this one depends on the feedback the producer happened to collect first.
- */
-export function crossesMeshBox(mesh: DiffuseMesh, poses: Float64Array, offset: number, rotated: boolean,
-  ray: Float64Array, bound: Float64Array): boolean {
-  const wx = ray[3], wy = ray[4], wz = ray[5];
-  const x0 = ray[0] - poses[offset], y0 = ray[1] - poses[offset + 1], z0 = ray[2] - poses[offset + 2];
-  let x = x0, y = y0, z = z0, dx = wx, dy = wy, dz = wz;
-  if (rotated) {
-    const r = offset + 3;
-    x = poses[r] * x0 + poses[r + 3] * y0 + poses[r + 6] * z0;
-    y = poses[r + 1] * x0 + poses[r + 4] * y0 + poses[r + 7] * z0;
-    z = poses[r + 2] * x0 + poses[r + 5] * y0 + poses[r + 8] * z0;
-    dx = poses[r] * wx + poses[r + 3] * wy + poses[r + 6] * wz;
-    dy = poses[r + 1] * wx + poses[r + 4] * wy + poses[r + 7] * wz;
-    dz = poses[r + 2] * wx + poses[r + 5] * wy + poses[r + 8] * wz;
-  }
-  // The float32 enclosure also covers hits exactly at a rounded origin.
-  const boxes = mesh.cacheBox;
-  let near = ray[7], far = bound[0];
-  const minX = boxes[0], maxX = boxes[3];
-  if (dx === 0) {
-    if (x < minX || x > maxX) return false;
-  } else {
-    const a = (minX - x) / dx, b = (maxX - x) / dx;
-    near = Math.max(near, dx > 0 ? a : b); far = Math.min(far, dx > 0 ? b : a);
-    if (near > far) return false;
-  }
-  const minY = boxes[1], maxY = boxes[4];
-  if (dy === 0) {
-    if (y < minY || y > maxY) return false;
-  } else {
-    const a = (minY - y) / dy, b = (maxY - y) / dy;
-    near = Math.max(near, dy > 0 ? a : b); far = Math.min(far, dy > 0 ? b : a);
-    if (near > far) return false;
-  }
-  const minZ = boxes[2], maxZ = boxes[5];
   if (dz === 0) return z >= minZ && z <= maxZ;
   const a = (minZ - z) / dz, b = (maxZ - z) / dz;
   return Math.max(near, dz > 0 ? a : b) <= Math.min(far, dz > 0 ? b : a);

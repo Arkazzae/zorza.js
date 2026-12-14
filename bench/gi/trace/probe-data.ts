@@ -1,7 +1,7 @@
-// Probe data of every GI test with today's tracer and with the tracing core answering every DiffuseRayQuery call.
+// Probe data of every GI test with the tracing core and with the GI tracer it replaced answering every ProbeRayQuery call.
 //
-//   node bench/gi/trace/probe-data.ts           today against the core
-//   node bench/gi/trace/probe-data.ts hybrid    today against the core with today's answer where they disagree on a hit
+//   node bench/gi/trace/probe-data.ts           today's tracer against the core
+//   node bench/gi/trace/probe-data.ts hybrid    today's tracer against the core with today's answer where they disagree on a hit
 //
 // Each test file runs twice in its own process with capture.ts preloaded, which records the irradiance and visibility
 // grids after every bake and update. The grids are compared value by value: a value differs when it is more than 1e-4

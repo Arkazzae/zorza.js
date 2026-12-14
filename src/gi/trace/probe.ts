@@ -1,6 +1,6 @@
 import type { DiffuseMesh } from '../geometry.ts';
 import { buildBottomTree, type BottomTree } from './bottom.ts';
-import { NODE_COUNT, NODE_FIRST, NODE_WORDS, STACK_SIZE, TRIANGLE_INDEX, TRIANGLE_WORDS } from './layout.ts';
+import { NODE_COUNT, NODE_FIRST, NODE_WORDS, SLAB_FAR, STACK_SIZE, TINY_DIRECTION, TRIANGLE_INDEX, TRIANGLE_WORDS } from './layout.ts';
 import { TraceScene } from './scene.ts';
 import { ANY_HIT, ORIGIN_FRONT, PREPARED, prepareOrigins, trace, TraceQuery } from './traverse.ts';
 
@@ -18,6 +18,13 @@ export class ProbeScene {
   readonly bounds: Float64Array;
   /** Per mesh, 1 when its records hold today's v0, e1 and e2 bit for bit: f32 changed nothing. */
   readonly exact: Uint8Array;
+  /**
+   * Per mesh, the box that bounds where it can change a probe's rays (6 numbers, mesh space): the box of its bottom
+   * root, which the traversal tests before any of its triangles, widened by twice the f32 rounding of its largest
+   * coordinate, since a primary ray may start from its origin rounded to f32 (preparePrimary). The hit cache tests it
+   * with crossesMeshBox, and the spatial schedule places it at each pose.
+   */
+  readonly cacheBoxes: readonly Float64Array[];
   readonly #meshes: readonly DiffuseMesh[];
   readonly #poses: Float64Array;
 
@@ -59,25 +66,82 @@ export class ProbeScene {
         this.records[this.recordStart[m] + source] = first + r;
       }
     }
+    const nodes = this.scene.nodes;
+    this.cacheBoxes = meshes.map((_, m) => {
+      const o = this.scene.meshRoots[m] * NODE_WORDS, box = new Float64Array(6);
+      let largest = 0;
+      for (let a = 0; a < 3; a++) largest = Math.max(largest, -nodes[o + a], nodes[o + 4 + a]);
+      // Rounding to f32 moves a coordinate by at most 2^-24 of it; the rounded origin lies in the root box.
+      const margin = 2 ** -23 * largest + 2 ** -149;
+      for (let a = 0; a < 3; a++) { box[a] = nodes[o + a] - margin; box[a + 3] = nodes[o + 4 + a] + margin; }
+      return box;
+    });
     this.#poses = new Float64Array(meshes.length * 13).fill(NaN);
     this.sync();
   }
 
-  /** Copies every mesh pose that changed since the last call into its instance. */
+  /** Copies mesh m's pose into its instance. Allocates nothing: the producer calls it for each moved mesh. */
+  move(m: number): void {
+    const mesh = this.#meshes[m], p = mesh.position, r = mesh.rotation, poses = this.#poses, o = m * 13;
+    for (let k = 0; k < 3; k++) poses[o + k] = p[k];
+    for (let k = 0; k < 9; k++) poses[o + 3 + k] = r[k];
+    poses[o + 12] = mesh.rotated ? 1 : 0;
+    this.scene.setRigid(m, p, r, mesh.rotated);
+  }
+
+  /**
+   * Copies every mesh pose that changed since the last move or sync into its instance. Equal means the same bits: the
+   * same sign of zero, and a NaN, which no pose holds, never equal.
+   */
   sync(): void {
     const poses = this.#poses;
     for (let m = 0; m < this.#meshes.length; m++) {
       const mesh = this.#meshes[m], p = mesh.position, r = mesh.rotation, o = m * 13;
       let same = poses[o + 12] === (mesh.rotated ? 1 : 0);
-      for (let k = 0; k < 3 && same; k++) same = Object.is(poses[o + k], p[k]);
-      for (let k = 0; k < 9 && same; k++) same = Object.is(poses[o + 3 + k], r[k]);
-      if (same) continue;
-      for (let k = 0; k < 3; k++) poses[o + k] = p[k];
-      for (let k = 0; k < 9; k++) poses[o + 3 + k] = r[k];
-      poses[o + 12] = mesh.rotated ? 1 : 0;
-      this.scene.setRigid(m, p, r, mesh.rotated);
+      for (let k = 0; k < 12 && same; k++) {
+        const value = k < 3 ? p[k] : r[k - 3], kept = poses[o + k];
+        same = value === kept && (value !== 0 || 1 / value === 1 / kept);
+      }
+      if (!same) this.move(m);
     }
   }
+}
+
+/**
+ * Whether the ray's interval from its minimum distance to `bound[0]` meets `box`, a ProbeScene cache box, with the mesh
+ * at the pose stored in `poses` (position at `offset`, row-major rotation at `offset + 3`, as DiffuseMesh keeps them).
+ * It maps the ray as prepareOrigins and trace do and repeats trace's slab test of a bottom root: reciprocals with
+ * TINY_DIRECTION, Math.max and Math.min, the far distance times SLAB_FAR. The cache box holds the root box and every
+ * rounded origin, and rounding is monotonic, so where this returns false trace rejects the root for any closest
+ * distance up to the bound, and the mesh has no hit there. It takes no double argument and calls only Math.min and
+ * Math.max, because V8 boxes the doubles of a call it does not inline.
+ */
+export function crossesMeshBox(box: Float64Array, poses: Float64Array, offset: number, rotated: boolean,
+  ray: Float64Array, bound: Float64Array): boolean {
+  const wx = ray[3], wy = ray[4], wz = ray[5];
+  const x0 = ray[0] - poses[offset], y0 = ray[1] - poses[offset + 1], z0 = ray[2] - poses[offset + 2];
+  let ox = x0, oy = y0, oz = z0, dx = wx, dy = wy, dz = wz;
+  if (rotated) {
+    const r = offset + 3;
+    ox = poses[r] * x0 + poses[r + 3] * y0 + poses[r + 6] * z0;
+    oy = poses[r + 1] * x0 + poses[r + 4] * y0 + poses[r + 7] * z0;
+    oz = poses[r + 2] * x0 + poses[r + 5] * y0 + poses[r + 8] * z0;
+    dx = poses[r] * wx + poses[r + 3] * wy + poses[r + 6] * wz;
+    dy = poses[r + 1] * wx + poses[r + 4] * wy + poses[r + 7] * wz;
+    dz = poses[r + 2] * wx + poses[r + 5] * wy + poses[r + 8] * wz;
+  }
+  const tiny = +TINY_DIRECTION;
+  const ix = 1 / (dx > -tiny && dx < tiny ? tiny : dx);
+  const iy = 1 / (dy > -tiny && dy < tiny ? tiny : dy);
+  const iz = 1 / (dz > -tiny && dz < tiny ? tiny : dz);
+  let near = ray[7], far = bound[0];
+  near = Math.max(near, ((ix >= 0 ? box[0] : box[3]) - ox) * ix);
+  far = Math.min(far, ((ix >= 0 ? box[3] : box[0]) - ox) * ix);
+  near = Math.max(near, ((iy >= 0 ? box[1] : box[4]) - oy) * iy);
+  far = Math.min(far, ((iy >= 0 ? box[4] : box[1]) - oy) * iy);
+  near = Math.max(near, ((iz >= 0 ? box[2] : box[5]) - oz) * iz);
+  far = Math.min(far, ((iz >= 0 ? box[5] : box[2]) - oz) * iz);
+  return near <= far * SLAB_FAR;
 }
 
 /**
@@ -133,15 +197,20 @@ export class ProbeRayQuery {
       const rx = rounded[o], ry = rounded[o + 1], rz = rounded[o + 2], b = m * 6;
       if (rx === origins[o] && ry === origins[o + 1] && rz === origins[o + 2]) continue;
       if (!(rx >= bounds[b] && rx <= bounds[b + 3] && ry >= bounds[b + 1] && ry <= bounds[b + 4] && rz >= bounds[b + 2] && rz <= bounds[b + 5])) continue;
-      if (!this.#onFace(m, rx, ry, rz)) continue;
+      if (!this.#onFace(m)) continue;
       this.#fromRounded[m] = 1;
       origins[o] = rx; origins[o + 1] = ry; origins[o + 2] = rz;
     }
   }
 
-  /** Whether (x, y, z) lies exactly on a triangle of mesh m: zero plane distance and inside its edges. */
-  #onFace(m: number, x: number, y: number, z: number): boolean {
+  /**
+   * Whether mesh m's rounded origin lies exactly on one of its triangle records: zero plane distance and inside its
+   * edges. It reads the point from storage rather than taking it as arguments: V8 boxes the doubles of a call it does
+   * not inline.
+   */
+  #onFace(m: number): boolean {
     const scene = this.#probe.scene, nodes = scene.nodes, words = scene.nodeWords, triangles = scene.triangles;
+    const x = this.#rounded[m * 3], y = this.#rounded[m * 3 + 1], z = this.#rounded[m * 3 + 2];
     const stack = this.#stack;
     let size = 1;
     stack[0] = scene.meshRoots[m];

@@ -4,10 +4,13 @@
 // today's double tracer, for which the probe lies on both faces, answers many of these rays differently. What the core
 // guarantees is checked here: a face through the probe is a front hit at exactly 0, passed, or met within the f32
 // rounding of the probe's coordinates from its authored plane; and every answer is a function of the scene and the ray
-// alone, the same from a fresh scene, in any ray order and after a mesh moves away and back.
+// alone, the same from a fresh scene, in any ray order and after a mesh moves away and back, so a grid with such a
+// probe is the same in every bake and an incremental solve equals a fresh one.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { box } from '../../src/asset/primitives.ts';
 import { DiffuseMesh } from '../../src/gi/geometry.ts';
+import { createDiffuseGi, createDynamicDiffuseGi, type DiffuseGiOptions } from '../../src/gi/index.ts';
 import { ProbeRayQuery, ProbeScene } from '../../src/gi/trace/probe.ts';
 import type { DiffuseGiMesh } from '../../src/gi/types.ts';
 
@@ -90,4 +93,23 @@ test('a probe on an edge of meshes f32 rounds meets each face through it at 0, a
   meshes[0].setTransform([0, 0, 0]);
   scene.sync();
   assert.deepEqual(answers(meshes, scene, forward), first, 'the wall moved away and back');
+});
+
+test('a grid with a probe on that edge is the same in every bake, and incrementally as in a fresh bake', () => {
+  // Probe 6 of the 3 × 3 × 2 grid is the probe above; a crate moves inside the room.
+  const crate = { ...box(0.3, 0.3, 0.3), albedo: [0.9, 0.5, 0.1] as const, position: [2.2, -0.6, 0.2] };
+  const scene = (position: readonly number[]): DiffuseGiOptions => ({
+    bounds: { min: [1.2, -0.9, 0.3], max: [3, 1.1, 0.9] }, size: [3, 3, 2], maxRayDistance: 6, raysPerProbe: 128,
+    meshes: [...inputs, { ...crate, position }], lights: [{ kind: 'point', position: [2.4, 0.6, -0.3], intensity: 3 }], bounces: 1,
+  });
+  const first = createDiffuseGi(scene(crate.position)).bake();
+  assert.deepEqual(createDiffuseGi(scene(crate.position)).bake(), first, 'two bakes');
+  const gi = createDynamicDiffuseGi(scene(crate.position));
+  assert.deepEqual(gi.bake(), first, 'the spatial producer\'s bake');
+  for (const position of [[1.6, -0.6, 0.6], crate.position]) {
+    gi.setMeshTransform(inputs.length, position);
+    while (gi.pendingProbes > 0) gi.update(4);
+    assert.deepEqual(gi.grid, createDiffuseGi(scene(position)).bake(), `the crate at ${position}`);
+  }
+  assert.deepEqual(gi.grid, first, 'the crate back where it started');
 });

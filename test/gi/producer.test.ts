@@ -312,6 +312,14 @@ test('geometry, budgets and grids are bounded and validated', () => {
   assert.throws(() => createDiffuseGi({ ...options, raysPerProbe: 4 }), /rays per probe/);
   assert.throws(() => createDiffuseGi({ ...options, meshes: [{ ...floor, indices: [0, 0, 0] }] }), /degenerate/);
   assert.throws(() => createDiffuseGi({ ...options, meshes: [{ ...floor, indices: [0, 1.5, 2] }] }), /mesh index/);
+  // The tracing core keeps f32 edges between vertices, finite below 2^126; a mesh that f32 collapses to no area at all
+  // has nothing to trace.
+  const reaching = (x: number): DiffuseGiMesh => ({ ...floor, positions: [x, ...Array.from(floor.positions).slice(1)] });
+  assert.throws(() => createDiffuseGi({ ...options, meshes: [reaching(2 ** 126)] }), /GI mesh positions must be finite and below 2\^126 in magnitude/);
+  assert.throws(() => createDiffuseGi({ ...options, meshes: [reaching(Number.NaN)] }), /GI mesh positions must be finite/);
+  assert.deepEqual(createDiffuseGi({ ...options, meshes: [reaching(-(2 ** 125))] }).grid.size, options.size);
+  const speck: DiffuseGiMesh = { positions: [1e7, 1e7, 1e7, 1e7 + 1e-4, 1e7, 1e7, 1e7, 1e7 + 1e-4, 1e7], indices: [0, 1, 2], albedo: [1, 1, 1] };
+  assert.throws(() => createDiffuseGi({ ...options, meshes: [speck] }), /Trace mesh has no triangle with area/);
   const producer = createDiffuseGi(options);
   assert.throws(() => producer.setLight(5, options.lights[0]), /light index/);
   assert.throws(() => producer.update(-1), /nonnegative/);

@@ -1,8 +1,9 @@
 import { fail } from '../core/assert.ts';
 import { DIELECTRIC_F0, IRRADIANCE_GRID_MAX_PROBES as MAX_PROBES } from '../core/shading-constants.ts';
-import { crossesMeshBox, DiffuseMesh, DiffuseRayQuery, FLOAT32_LIMIT, hypotInto, vector } from './geometry.ts';
+import { DiffuseMesh, FLOAT32_LIMIT, hypotInto, vector } from './geometry.ts';
 import { GridLookup } from './lookup.ts';
 import { ProbeSchedule } from './schedule.ts';
+import { crossesMeshBox, ProbeRayQuery, ProbeScene } from './trace/probe.ts';
 import type { DynamicDiffuseGi, DynamicDiffuseGiOptions } from './types.ts';
 export type { DynamicDiffuseGi, DynamicDiffuseGiOptions, DynamicDiffuseGiUpdate } from './types.ts';
 import type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiOptions, DiffuseGiUpdate, DiffuseGiUpdateTarget, DiffuseGiVec3 } from './types.ts';
@@ -148,6 +149,8 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
   // Radiance of a ray that leaves the scene. setSky writes it in place.
   const sky = Float64Array.from(vector(options.sky ?? BLACK, 'sky radiance', 0));
   const meshes = options.meshes.map(mesh => new DiffuseMesh(mesh));
+  // The meshes' bottom trees and instances on the tracing core, in mesh order.
+  const tracing = new ProbeScene(meshes);
   const newLight = (): Light => ({ point: false, vector: [0, 0, 0], color: [0, 0, 0], intensity: 0, range: Infinity });
   let replacement = dynamic ? newLight() : null;
   const lights = options.lights.map(input => {
@@ -168,7 +171,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
   const probeZ = probeCoordinates(lower[2], upper[2], nz);
   const schedule = dynamic ? new ProbeSchedule(grid, options.stale ?? 'keep', bounces) : null;
   const rays = directions(raysPerProbe);
-  const primary = new DiffuseRayQuery(meshes.length), shadow = new DiffuseRayQuery();
+  const primary = new ProbeRayQuery(tracing, meshes.length), shadow = new ProbeRayQuery(tracing);
   const totals = new Float64Array(36);
   // Keep the RGB and normalized hit distance unboxed across the ray solve.
   const sample = new Float64Array(4);
@@ -218,7 +221,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
   const movedMesh = new Int32Array(meshCount), movedSlot = new Int32Array(meshCount), bound = new Float64Array(1);
   for (let m = 0; m < meshCount; m++) storePose(m, 0);
   // Seed the schedule's scene box, which bounds shadow paths. Every probe is still pending, so nothing is re-queued.
-  if (schedule) for (let m = 0; m < meshCount; m++) schedule.mesh(meshes[m].cacheBox, poses, m * POSE_HISTORY * 12);
+  if (schedule) for (let m = 0; m < meshCount; m++) schedule.mesh(tracing.cacheBoxes[m], poses, m * POSE_HISTORY * 12);
 
   function storePose(m: number, slot: number): void {
     const mesh = meshes[m], o = (m * POSE_HISTORY + slot) * 12;
@@ -250,21 +253,21 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
 
   /**
    * Whether a moved mesh can change the cached result of the current ray, given its hit mesh (-1 for a miss) and exact
-   * distance. Trace visits meshes in order with its closest distance so far as the far bound of each root box test.
-   * A mesh after the hit mesh is reached with the final distance, so it matters only if its new pose's box meets the
-   * ray before that distance. A mesh before the hit mesh, or any mesh on a miss, is reached with an unknown distance
-   * up to the maximum, and a hit of its own at either pose could change the bound later meshes are culled with; it
-   * cannot matter only if neither pose's box meets the ray up to the maximum distance.
+   * distance. The core's closest hit is the least (distance, mesh, triangle) over every mesh, in whatever order its
+   * trees are visited, and where crossesMeshBox returns false the mesh has no hit up to its bound. A mesh after the hit
+   * mesh loses a tie, so it matters only if its new pose's box meets the ray up to that distance. A mesh before the hit
+   * mesh, or any mesh on a miss, is tested at both poses out to the maximum distance, which covers it with room to
+   * spare.
    */
   function affected(hitMesh: number, moved: number): boolean {
     for (let k = 0; k < moved; k++) {
-      const m = movedMesh[k], mesh = meshes[m];
+      const m = movedMesh[k], box = tracing.cacheBoxes[m];
       if (m === hitMesh) return true;
       const current = m * POSE_HISTORY + poseHead[m], old = m * POSE_HISTORY + movedSlot[k];
       const final = hitMesh >= 0 && hitMesh < m;
       bound[0] = final ? primary.distance : maxRayDistance;
-      if (crossesMeshBox(mesh, poses, current * 12, poseRotated[current] === 1, ray, bound)) return true;
-      if (!final && crossesMeshBox(mesh, poses, old * 12, poseRotated[old] === 1, ray, bound)) return true;
+      if (crossesMeshBox(box, poses, current * 12, poseRotated[current] === 1, ray, bound)) return true;
+      if (!final && crossesMeshBox(box, poses, old * 12, poseRotated[old] === 1, ray, bound)) return true;
     }
     return false;
   }
@@ -605,12 +608,13 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
       // Keep the cursor moving so frequent invalidation does not starve probes later in the grid.
       restart();
       if (samePose(index)) return;
-      if (schedule) schedule.mesh(meshes[index].cacheBox, poses, (index * POSE_HISTORY + poseHead[index]) * 12);
+      tracing.move(index);
+      if (schedule) schedule.mesh(tracing.cacheBoxes[index], poses, (index * POSE_HISTORY + poseHead[index]) * 12);
       const slot = (poseHead[index] + 1) % POSE_HISTORY;
       poseHead[index] = slot;
       poseCount[index] = Math.min(POSE_HISTORY, poseCount[index] + 1);
       storePose(index, slot);
-      if (schedule) schedule.mesh(meshes[index].cacheBox, poses, (index * POSE_HISTORY + slot) * 12);
+      if (schedule) schedule.mesh(tracing.cacheBoxes[index], poses, (index * POSE_HISTORY + slot) * 12);
       poseEpoch[index * POSE_HISTORY + slot] = movedAt[index] = ++epoch;
     },
     setLight(index, light) {
