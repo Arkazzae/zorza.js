@@ -1,20 +1,22 @@
 // The start ratchet in tools/check-package.ts: which files a backend's start loads
-// in a Vite build manifest, how a measured start compares with its ceiling, and
+// in a Vite build manifest, how its bytes are measured apart from the hashes in
+// chunk names, how a measured start compares with its ceiling, and
 // how --write-ceiling lowers the committed ceiling without raising it, for the
 // createEngine page and the createEngine2D page. Then the checks of the
 // development copy: imports that cross between it and the production files, and
 // what Node and a bundle must show with the development condition and without it.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { errorCode, errorTable } from '../../tools/error-codes.ts';
 import {
-  BROTLI_SLACK, bundleProblems, compareStart, conditionProblems, copyImportProblems, ENTRY_CONDITIONS, KNOWN_ERROR, knownProductionMessage, lowerCeiling,
-  externalizedModules, nodeSpecifiers, PACK_REFUSAL, ROLLDOWN_VERSION, START_BACKENDS, START_BACKENDS_2D, START_CEILING_FILE, START_PAGES, startFiles, VITE_VERSION, type ConditionRun, type StartCeiling,
-  type ViteManifest,
+  BROTLI_SLACK, bundleProblems, compareStart, conditionProblems, copyImportProblems, ENTRY_CONDITIONS, externalizedModules, hashlessChunks, KNOWN_ERROR,
+  knownProductionMessage, lowerCeiling, nodeSpecifiers, PACK_REFUSAL, ROLLDOWN_VERSION, START_BACKENDS, START_BACKENDS_2D, START_BROTLI, START_CEILING_FILE,
+  START_PAGES, startFiles, startSize, VITE_VERSION, type ConditionRun, type StartCeiling, type ViteManifest,
 } from '../../tools/check-package.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -102,8 +104,95 @@ describe('the files of each start', () => {
   });
 });
 
+describe('the start measure', () => {
+  // One start file that names six chunks loaded later, as two builds write it: every byte alike but the hashes.
+  const LATER = ['taa', 'post', 'shadow', 'views', 'gl-taa', 'edit'];
+  const HASHES = [
+    ['DkP3x9aB', 'B1x2y3z4', 'C_aQ-9fL', 'x7Yw0PqR', 'Zm4-kT_e', 'h2JvN8sU'],
+    ['Qe81LmZt', 'u-0RkV3c', 'W9d_iYb2', 'a5GfHx7n', 'oC6pTz1M', 'S3jEw-4_'],
+  ];
+  const body = (n: number): string => Array.from({ length: n }, (_, i) => `function f${i}(a,b){return a*${i % 97}+b>>${i % 5}}`).join(';');
+  const build = (hashes: readonly string[], extra = ''): { manifest: ViteManifest; start: string } => ({
+    manifest: {
+      'index.html': { file: 'assets/index-Aa0_Bb1-.js', isEntry: true },
+      ...Object.fromEntries(LATER.map((name, i) => [`_${name}.js`, { file: `assets/${name}-${hashes[i]}.js` }])),
+    },
+    start: `${LATER.map((name, i) => `const ${name.replace('-', '')}=()=>import("./${name}-${hashes[i]}.js")`).join(';')};${body(300)}${extra}`,
+  });
+  const measure = (b: { manifest: ViteManifest; start: string }): { minified: number; brotli: number; served: number } => {
+    const dir = mkdtempSync(join(tmpdir(), 'zorza-start-'));
+    try {
+      mkdirSync(join(dir, 'assets'));
+      writeFileSync(join(dir, 'assets', 'index-Aa0_Bb1-.js'), b.start);
+      return startSize(dir, ['assets/index-Aa0_Bb1-.js'], hashlessChunks(b.manifest));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test('two builds that differ only in the hashes of chunks loaded later measure alike', () => {
+    const [a, b] = HASHES.map(h => measure(build(h)));
+    assert.equal(a!.minified, b!.minified);
+    assert.equal(a!.brotli, b!.brotli);
+    // The hashes are paid for as served, and not in the figure the ceiling holds.
+    assert.ok(a!.served > a!.brotli && b!.served > b!.brotli, `${a!.served} and ${b!.served} as served, ${a!.brotli} without hashes`);
+  });
+
+  test('a byte added to the start still shows, whatever the hashes', () => {
+    const base = measure(build(HASHES[0]!));
+    for (const hashes of HASHES) {
+      const grown = measure(build(hashes, ';f0(1,2)'));
+      assert.equal(grown.minified, base.minified + 8);
+      assert.ok(grown.brotli > base.brotli, `${grown.brotli} against ${base.brotli}`);
+    }
+  });
+
+  test('a chunk the start newly names shows too', () => {
+    const base = measure(build(HASHES[0]!));
+    const b = build(HASHES[0]!, ';const more=()=>import("./more-Tt5_Uu6-.js")');
+    const more = measure({ manifest: { ...b.manifest, '_more.js': { file: 'assets/more-Tt5_Uu6-.js' } }, start: b.start });
+    assert.ok(more.minified > base.minified && more.brotli > base.brotli);
+  });
+
+  test('every hash is zeroed in place: the length holds, and nothing else moves', () => {
+    const b = build(HASHES[0]!);
+    const plain = hashlessChunks(b.manifest)(Buffer.from(b.start)).toString('latin1');
+    assert.equal(plain.length, b.start.length);
+    for (const hash of HASHES[0]!) assert.ok(!plain.includes(hash), hash);
+    assert.ok(plain.includes('import("./gl-taa-00000000.js")') && plain.includes('import("./taa-00000000.js")'));
+    let restored = plain;
+    LATER.forEach((name, i) => { restored = restored.replace(`./${name}-00000000.js`, `./${name}-${HASHES[0]![i]}.js`); });
+    assert.equal(restored, b.start);
+  });
+
+  test('bytes that are not text pass through untouched', () => {
+    const b = build(HASHES[0]!);
+    const code = Buffer.concat([Buffer.from([0xff, 0xc3, 0x28, 0x00]), Buffer.from('"é ż 界"'), Buffer.from('import("./taa-DkP3x9aB.js")')]);
+    const plain = hashlessChunks(b.manifest)(code);
+    assert.equal(plain.length, code.length);
+    assert.deepEqual(plain.subarray(0, code.length - 27), code.subarray(0, code.length - 27));
+    assert.equal(plain.subarray(code.length - 27).toString(), 'import("./taa-00000000.js")');
+  });
+
+  test('a script named without a hash is refused, and files that are not scripts are left out', () => {
+    assert.throws(() => hashlessChunks({ 'index.html': { file: 'assets/index.js', isEntry: true } }), /names the script assets\/index\.js without a content hash/);
+    assert.throws(() => hashlessChunks({ 'a.js': { file: 'assets/a-short.js' } }), /without a content hash/);
+    const style = hashlessChunks({ 'a.css': { file: 'assets/a-DkP3x9aB.css' } });
+    assert.equal(style(Buffer.from('url(a-DkP3x9aB.css)')).toString(), 'url(a-DkP3x9aB.css)');
+  });
+});
+
 describe('the ceiling', () => {
   const ceiling = { minified: 400_000, brotli: 120_000 };
+
+  test('the as-served figure is reported beside the two that are compared', () => {
+    const r = compareStart('webgl2', { minified: 400_000, brotli: 120_000, served: 120_431 }, ceiling);
+    assert.equal(r.ok, true);
+    assert.ok(r.detail.endsWith('120,000 B brotli (ceiling 120,000 B), 120,431 B brotli as served'), r.detail);
+    // It is not compared: a start over the ceiling only as served passes, and one under it only as served fails.
+    assert.equal(compareStart('webgl2', { minified: 400_000, brotli: 120_000, served: 130_000 }, ceiling).ok, true);
+    assert.equal(compareStart('webgl2', { minified: 400_000, brotli: 121_000, served: 119_000 }, ceiling).ok, false);
+  });
 
   test('a start at its ceiling passes and asks for nothing', () => {
     const r = compareStart('webgpu', ceiling, ceiling);
@@ -163,6 +252,28 @@ describe('the ceiling', () => {
     assert.deepEqual(lowered.starts2d, { webgpu: { minified: 30, brotli: 11 }, webgl2: { minified: 24, brotli: 10 } });
   });
 
+  test('--write-ceiling takes brotli as measured from a ceiling held in another unit, and still only lowers minified', () => {
+    // A ceiling written before the unit was recorded holds brotli as served, hashes included: larger than the measure
+    // for the same files, so a minimum would keep it as room the start does not have.
+    const served: StartCeiling = {
+      vite: '8.4.0', rolldown: '1.3.4',
+      starts: { webgpu: { minified: 100, brotli: 50 }, webgl2: { minified: 90, brotli: 40 } },
+      starts2d: { webgpu: { minified: 30, brotli: 12 }, webgl2: { minified: 25, brotli: 10 } },
+    };
+    const measured: StartCeiling = {
+      vite: '8.4.0', rolldown: '1.3.4', brotli: START_BROTLI,
+      starts: { webgpu: { minified: 99, brotli: 48 }, webgl2: { minified: 95, brotli: 41 } },
+      starts2d: { webgpu: { minified: 30, brotli: 11 }, webgl2: { minified: 24, brotli: 10 } },
+    };
+    const converted = lowerCeiling(served, measured);
+    assert.equal(converted.brotli, START_BROTLI);
+    assert.deepEqual(converted.starts, { webgpu: { minified: 99, brotli: 48 }, webgl2: { minified: 90, brotli: 41 } });
+    assert.deepEqual(converted.starts2d, { webgpu: { minified: 30, brotli: 11 }, webgl2: { minified: 24, brotli: 10 } });
+    // Once both are in the unit, brotli only moves down again.
+    const again = lowerCeiling(converted, { ...measured, starts: { webgpu: { minified: 99, brotli: 49 }, webgl2: { minified: 90, brotli: 39 } } });
+    assert.deepEqual(again.starts, { webgpu: { minified: 99, brotli: 48 }, webgl2: { minified: 90, brotli: 39 } });
+  });
+
   test('--write-ceiling takes the measurement whole when there is no ceiling or the toolchain changed', () => {
     const measured: StartCeiling = {
       vite: '8.5.0', rolldown: '1.4.0', starts: { webgpu: { minified: 120, brotli: 60 } }, starts2d: { webgpu: { minified: 40, brotli: 15 } },
@@ -188,7 +299,8 @@ describe('the ceiling', () => {
     const committed = JSON.parse(await readFile(join(ROOT, START_CEILING_FILE), 'utf8')) as StartCeiling;
     assert.equal(committed.vite, VITE_VERSION);
     assert.equal(committed.rolldown, ROLLDOWN_VERSION);
-    assert.deepEqual(Object.keys(committed).sort(), ['rolldown', 'starts', 'starts2d', 'vite']);
+    assert.equal(committed.brotli, START_BROTLI, 'the brotli figures are held with chunk hashes zeroed');
+    assert.deepEqual(Object.keys(committed).sort(), ['brotli', 'rolldown', 'starts', 'starts2d', 'vite']);
     for (const { field, backends } of Object.values(START_PAGES)) {
       assert.deepEqual(Object.keys(committed[field]).sort(), Object.keys(backends).sort(), field);
       for (const size of Object.values(committed[field])) {

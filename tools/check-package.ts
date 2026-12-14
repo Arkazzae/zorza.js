@@ -45,6 +45,10 @@
 //              createEngine2D build: the page's entry and the backend's dynamic
 //              entry with every chunk they import statically, minified and with
 //              brotli per file, held under the ceiling in tools/start-ceiling.json.
+//              The brotli figure it holds is taken with the content hash in
+//              every chunk name zeroed, so it moves with the start's own bytes
+//              and not with the hash of a chunk loaded later; the figure for
+//              the files as a server sends them is printed beside it.
 //              This measures the stock path of the selected backend. Auto
 //              fallback can also fetch WebGPU probe code before WebGL 2 starts.
 //              Vite merges chunks that esbuild keeps apart, so these figures run
@@ -83,7 +87,7 @@ const WEBGPU_TYPES_VERSION = '0.1.74';
 export const VITE_VERSION = '8.4.0';
 /** Vite 8.4.0 takes rolldown ~1.3.2, and a patch can change the minified bytes: the start ratchet installs this one. */
 export const ROLLDOWN_VERSION = '1.3.4';
-/** The committed ceiling on each backend's start; it only moves down (--write-ceiling). */
+/** The committed ceiling on each backend's start (brotli in the unit START_BROTLI); it only moves down (--write-ceiling). */
 export const START_CEILING_FILE = 'tools/start-ceiling.json';
 /** Where each backend's start begins in the Vite build of the engine page: the dynamic import createEngine makes. */
 export const START_BACKENDS: Readonly<Record<string, string>> = {
@@ -883,9 +887,17 @@ function checkAudioCli(consumer: string, cli: InstalledCli, name: string): Outco
 
 export interface ViteChunk { file: string; isEntry?: boolean; isDynamicEntry?: boolean; imports?: readonly string[] }
 export type ViteManifest = Readonly<Record<string, ViteChunk>>;
+/** A start's bytes: minified, and brotli with the content hash of every chunk name zeroed (hashlessChunks). */
 export interface StartSize { minified: number; brotli: number }
-/** The ceiling file: the toolchain it was measured with, and each page's starts by backend (START_PAGES). */
-export interface StartCeiling { vite: string; rolldown: string; starts: Record<string, StartSize>; starts2d: Record<string, StartSize> }
+/** A measured start: the two figures the ceiling holds, and brotli of the files as a server sends them. */
+export interface MeasuredStart extends StartSize { served: number }
+/** What a ceiling's brotli figures measure: the start files with the content hash of every chunk name zeroed (hashlessChunks). */
+export const START_BROTLI = 'chunk hashes zeroed';
+/**
+ * The ceiling file: the toolchain it was measured with, what its brotli figures measure (START_BROTLI; a file without
+ * it holds them as served, hashes included), and each page's starts by backend (START_PAGES).
+ */
+export interface StartCeiling { vite: string; rolldown: string; brotli?: string; starts: Record<string, StartSize>; starts2d: Record<string, StartSize> }
 
 /**
  * The files a start of each backend loads, from a Vite build manifest: the page's entry and the
@@ -914,24 +926,57 @@ export function startFiles(manifest: ViteManifest, backends: Readonly<Record<str
   return files;
 }
 
-/** Minified bytes and brotli bytes at quality 11, each file compressed on its own as a server sends it. */
-export function startSize(dir: string, files: readonly string[]): StartSize {
-  let minified = 0, brotli = 0;
+/** The content hash Vite puts in a script's name: `name-hash.js`, eight characters of the URL-safe base64 alphabet. */
+const CHUNK_HASH = /^(.*-)[A-Za-z0-9_-]{8}(\.js)$/;
+
+/**
+ * Rewrites a start file so that every script name of the build has its content hash zeroed. A start file names the
+ * chunks it imports, the ones loaded later included, and a name carries the hash of that chunk's content: a change
+ * to a chunk loaded later leaves every byte of the start in place but for those eight characters, and brotli then
+ * moves by tens of bytes either way. With the hashes zeroed the compressed size depends on the start's own bytes
+ * and on which chunks it names. The length is unchanged. Throws when a script of the build has no hash in its name,
+ * so a build that names chunks another way cannot pass as measured.
+ */
+export function hashlessChunks(manifest: ViteManifest): (code: Buffer) => Buffer {
+  const plain = new Map<string, string>();
+  for (const { file } of Object.values(manifest)) {
+    if (!file.endsWith('.js')) continue;
+    const name = file.slice(file.lastIndexOf('/') + 1);
+    if (!CHUNK_HASH.test(name)) throw new Error(`the Vite build names the script ${file} without a content hash`);
+    plain.set(name, name.replace(CHUNK_HASH, '$100000000$2'));
+  }
+  // Longest first: a name that ends another must not be taken out of it.
+  const names = [...plain.keys()].sort((a, b) => b.length - a.length || (a < b ? -1 : 1));
+  if (names.length === 0) return code => code;
+  const any = new RegExp(names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
+  // latin1 keeps every byte as one character, and the names are ASCII.
+  return code => Buffer.from(code.toString('latin1').replace(any, name => plain.get(name)!), 'latin1');
+}
+
+/**
+ * Minified bytes and brotli bytes at quality 11, each file compressed on its own: with the chunk hashes zeroed
+ * (`brotli`, what the ceiling holds) and as a server sends the file (`served`).
+ */
+export function startSize(dir: string, files: readonly string[], hashless: (code: Buffer) => Buffer): MeasuredStart {
+  const compressed = (code: Buffer): number => brotliCompressSync(code, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 } }).length;
+  let minified = 0, brotli = 0, served = 0;
   for (const file of files) {
     const code = readFileSync(join(dir, file));
     minified += code.length;
-    brotli += brotliCompressSync(code, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 } }).length;
+    served += compressed(code);
+    brotli += compressed(hashless(code));
   }
-  return { minified, brotli };
+  return { minified, brotli, served };
 }
 
 /** Whether one backend's start fits its ceiling, and what to do when it does not or when the ceiling could come down. */
-export function compareStart(backend: string, measured: StartSize, ceiling: StartSize | undefined): { ok: boolean; detail: string } {
+export function compareStart(backend: string, measured: StartSize & { served?: number }, ceiling: StartSize | undefined): { ok: boolean; detail: string } {
   const bytes = (n: number): string => `${n.toLocaleString('en-US')} B`;
+  const served = measured.served === undefined ? '' : `, ${bytes(measured.served)} brotli as served`;
   if (ceiling === undefined) {
-    return { ok: false, detail: `${bytes(measured.minified)} minified, ${bytes(measured.brotli)} brotli; ${START_CEILING_FILE} has no ceiling for ${backend}: add it with --write-ceiling` };
+    return { ok: false, detail: `${bytes(measured.minified)} minified, ${bytes(measured.brotli)} brotli${served}; ${START_CEILING_FILE} has no ceiling for ${backend}: add it with --write-ceiling` };
   }
-  const sizes = `${bytes(measured.minified)} minified (ceiling ${bytes(ceiling.minified)}), ${bytes(measured.brotli)} brotli (ceiling ${bytes(ceiling.brotli)})`;
+  const sizes = `${bytes(measured.minified)} minified (ceiling ${bytes(ceiling.minified)}), ${bytes(measured.brotli)} brotli (ceiling ${bytes(ceiling.brotli)})${served}`;
   const over = [
     measured.minified > ceiling.minified ? `${bytes(measured.minified - ceiling.minified)} minified` : null,
     measured.brotli > Math.floor(ceiling.brotli * (1 + BROTLI_SLACK)) ? `${bytes(measured.brotli - ceiling.brotli)} brotli` : null,
@@ -944,14 +989,18 @@ export function compareStart(backend: string, measured: StartSize, ceiling: Star
 /**
  * The ceiling --write-ceiling writes: each figure lowered to what was measured, never raised unless the toolchain
  * changed. A page or backend the previous ceiling lacks (a ceiling older than the 2D page) takes the measurement.
+ * Brotli figures held in another unit (a ceiling written as served, before START_BROTLI) cannot be compared with the
+ * measured ones, so each takes the measurement, while its minified figure is still only lowered.
  */
 export function lowerCeiling(previous: StartCeiling | null, measured: StartCeiling): StartCeiling {
   if (previous === null || previous.vite !== measured.vite || previous.rolldown !== measured.rolldown) return measured;
+  const sameUnit = previous.brotli === measured.brotli;
   const lower = (field: StartField): Record<string, StartSize> => {
     const starts: Record<string, StartSize> = {};
     for (const [backend, size] of Object.entries(measured[field])) {
       const old = previous[field]?.[backend];
-      starts[backend] = old === undefined ? size : { minified: Math.min(old.minified, size.minified), brotli: Math.min(old.brotli, size.brotli) };
+      starts[backend] = old === undefined ? size
+        : { minified: Math.min(old.minified, size.minified), brotli: sameUnit ? Math.min(old.brotli, size.brotli) : size.brotli };
     }
     return starts;
   };
@@ -967,13 +1016,14 @@ function readCeiling(): StartCeiling | null {
 }
 
 /** Each backend's start in a page's Vite build, from its manifest. */
-function measureStarts(outDir: string, backends: Readonly<Record<string, string>>): Record<string, StartSize> {
-  const files = startFiles(JSON.parse(readFileSync(join(outDir, '.vite', 'manifest.json'), 'utf8')) as ViteManifest, backends);
-  return Object.fromEntries(Object.entries(files).map(([b, f]) => [b, startSize(outDir, f)]));
+function measureStarts(outDir: string, backends: Readonly<Record<string, string>>): Record<string, MeasuredStart> {
+  const manifest = JSON.parse(readFileSync(join(outDir, '.vite', 'manifest.json'), 'utf8')) as ViteManifest;
+  const files = startFiles(manifest, backends), hashless = hashlessChunks(manifest);
+  return Object.fromEntries(Object.entries(files).map(([b, f]) => [b, startSize(outDir, f, hashless)]));
 }
 
 /** Holds the measured starts of every page in START_PAGES under the ceiling, after writing it when asked. */
-function checkStarts(project: string, version: string, starts: Partial<Record<StartField, Record<string, StartSize>>>, ratchet: StartRatchet): Outcome[] {
+function checkStarts(project: string, version: string, starts: Partial<Record<StartField, Record<string, MeasuredStart>>>, ratchet: StartRatchet): Outcome[] {
   const name = `Vite ${version}, starts`;
   let rolldown: string;
   try {
@@ -990,7 +1040,10 @@ function checkStarts(project: string, version: string, starts: Partial<Record<St
     if (starts.starts === undefined || starts.starts2d === undefined) {
       return [{ name, ok: false, detail: `--write-ceiling needs the start of every page; ${START_CEILING_FILE} is unchanged` }];
     }
-    const next = lowerCeiling(previous, { vite: version, rolldown, starts: starts.starts, starts2d: starts.starts2d });
+    // The ceiling holds the two figures that are compared, not the as-served one.
+    const held = (page: Record<string, MeasuredStart>): Record<string, StartSize> =>
+      Object.fromEntries(Object.entries(page).map(([backend, { minified, brotli }]) => [backend, { minified, brotli }]));
+    const next = lowerCeiling(previous, { vite: version, rolldown, brotli: START_BROTLI, starts: held(starts.starts), starts2d: held(starts.starts2d) });
     writeFileSync(join(ENGINE_ROOT, START_CEILING_FILE), `${JSON.stringify(next, null, 2)}\n`);
     console.log(`check-package: wrote ${START_CEILING_FILE}`);
   }
@@ -998,10 +1051,14 @@ function checkStarts(project: string, version: string, starts: Partial<Record<St
   const toolchain = ceiling !== null && ceiling.vite === version && ceiling.rolldown === rolldown;
   return Object.values(START_PAGES).flatMap(({ field, label }) => Object.entries(starts[field] ?? {}).map(([backend, size]) => {
     const what = `Vite ${version}, ${label}, ${backend}`;
-    if (ratchet === 'report') return { name: what, ok: true, detail: `${size.minified} B minified, ${size.brotli} B brotli (not compared with ${START_CEILING_FILE})` };
+    if (ratchet === 'report') return { name: what, ok: true, detail: `${size.minified} B minified, ${size.brotli} B brotli, ${size.served} B brotli as served (not compared with ${START_CEILING_FILE})` };
     if (!toolchain) {
       const why = ceiling === null ? 'is missing' : `was measured with Vite ${ceiling.vite} and rolldown ${ceiling.rolldown}`;
       return { name: what, ok: false, detail: `${START_CEILING_FILE} ${why}: measure it with --write-ceiling` };
+    }
+    if (ceiling.brotli !== START_BROTLI) {
+      // Comparing would give the start the hashes' bytes as room it does not have.
+      return { name: what, ok: false, detail: `${START_CEILING_FILE} holds brotli ${ceiling.brotli === undefined ? 'as served' : `as "${ceiling.brotli}"`}, not with ${START_BROTLI}: measure it with --write-ceiling` };
     }
     const where = field === 'starts' ? backend : `${field}.${backend}`;
     return { name: what, ...compareStart(where, size, ceiling[field]?.[backend]) };
@@ -1053,7 +1110,7 @@ function checkVite(tarball: string, temp: string, version: string, ratchet: Star
   }
   const vite = join(project, 'node_modules', 'vite', 'bin', 'vite.js');
   const outcomes: Outcome[] = [];
-  const starts: Partial<Record<StartField, Record<string, StartSize>>> = {};
+  const starts: Partial<Record<StartField, Record<string, MeasuredStart>>> = {};
   for (const [name, { what, main, noNode }] of Object.entries(VITE_PAGES)) {
     const root = join(project, name);
     mkdirSync(root, { recursive: true });
