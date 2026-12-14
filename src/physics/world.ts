@@ -53,6 +53,13 @@ import { WaterStore, type WaterDef } from './water.ts';
 
 const IDENTITY_ROTATION = [0, 0, 0, 1] as const;
 
+/**
+ * Body flag beside store.ts's BF_ bits: the body was created with gyroscopic: false. BF_GYRO
+ * itself is cleared while the tensor is isotropic, so this keeps the user's choice for
+ * updateMass when colliders change the tensor later.
+ */
+const BF_GYRO_OFF = 32;
+
 export type BodyType = 'static' | 'kinematic' | 'dynamic';
 
 export interface ColliderDef extends ColliderMaterial {
@@ -291,7 +298,7 @@ export class World {
     if (def.allowSleep !== false) flags |= BF_ALLOW_SLEEP;
     if (type !== BODY_STATIC && def.awake !== false) flags |= BF_AWAKE;
     if (def.ccd) flags |= BF_CCD | BF_BULLET;
-    if (def.gyroscopic !== false) flags |= BF_GYRO;
+    if (def.gyroscopic !== false) flags |= BF_GYRO; else flags |= BF_GYRO_OFF;
     B.flags[b] = flags;
     let locks = def.locks ?? 0;
     if (def.planar === 'xy') locks |= LOCK_TZ | LOCK_RX | LOCK_RY;
@@ -553,8 +560,13 @@ export class World {
       let ixy = acc[7] + m * cx * cy, ixz = acc[8] + m * cx * cz, iyz = acc[9] + m * cy * cz;
       if (B.massOverride[2 * b + 1] === 1) {
         // The body turns about the overridden centre, so its inertia is about that point: the
-        // parallel axis from the centroid adds m·(|d|²·1 − d·dᵀ) and the tensor stays positive
-        // definite wherever the point is.
+        // parallel axis from the centroid adds m·(|d|²·1 − d·dᵀ). In exact arithmetic the tensor
+        // stays positive definite wherever the point is; in doubles the m·|d|² terms swamp the
+        // centroidal ones, and the inverse along the arm loses about 2⁻⁵²·|d|²/r² of its value,
+        // r the body's size. Measured on a sphere: within 1e-3 up to 3e6 radii, off by up to 80%
+        // between 1e7 and 1e8, and from about 1e8 radii the determinant is gone, so invertSym
+        // stores a zero inverse (nothing changes the body's spin any more) or the inverse comes
+        // out indefinite along the arm (an impulse turns the body the wrong way).
         const px = B.comOverride[3 * b], py = B.comOverride[3 * b + 1], pz = B.comOverride[3 * b + 2];
         const dx = px - cx, dy = py - cy, dz = pz - cz;
         ixx += m * (dy * dy + dz * dz); iyy += m * (dx * dx + dz * dz); izz += m * (dx * dx + dy * dy);
@@ -574,7 +586,10 @@ export class World {
       I[o6] = ixx; I[o6 + 1] = iyy; I[o6 + 2] = izz; I[o6 + 3] = ixy; I[o6 + 4] = ixz; I[o6 + 5] = iyz;
       invertSym(B.invInertia, o6, I, o6);
       const iso = Math.abs(ixx - iyy) <= 1e-9 * ixx && Math.abs(ixx - izz) <= 1e-9 * ixx && ixy === 0 && ixz === 0 && iyz === 0;
+      // An isotropic tensor needs no gyroscopic term; a collider added or removed later can change
+      // that either way, so the flag follows the tensor unless the body was created without it.
       if (iso) B.flags[b] &= ~BF_GYRO;
+      else if (!(B.flags[b] & BF_GYRO_OFF)) B.flags[b] |= BF_GYRO;
     } else {
       B.mass[b] = 0; B.invMass[b] = 0;
       for (let i = 0; i < 6; i++) { I[o6 + i] = 0; B.invInertia[o6 + i] = 0; }

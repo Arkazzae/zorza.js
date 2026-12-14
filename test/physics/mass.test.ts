@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World, S, ground, run, pos, upY, speed, slot, axisAngle, rng } from './helpers.ts';
 import type { BodyDef } from '../../src/physics/world.ts';
+import { BF_GYRO } from '../../src/physics/store.ts';
 
 /** Stored inertia [xx, yy, zz, xy, xz, yz] (tensor elements) of a body (handle). */
 function inertia(w: World, b: number): number[] {
@@ -189,4 +190,69 @@ test('a ball weighted low rocks with bounded speed and settles upright', () => {
       }
     }
   }
+});
+
+/** World angular momentum R·I·Rᵀ·ω of the body in slot s. */
+function momentum(w: World, s: number): number[] {
+  const q = w.bodies.rot.subarray(4 * s, 4 * s + 4), I = w.bodies.inertia.subarray(6 * s, 6 * s + 6), v = w.bodies.vel, o = 6 * s;
+  const R = [
+    [1 - 2 * (q[1] ** 2 + q[2] ** 2), 2 * (q[0] * q[1] - q[3] * q[2]), 2 * (q[0] * q[2] + q[3] * q[1])],
+    [2 * (q[0] * q[1] + q[3] * q[2]), 1 - 2 * (q[0] ** 2 + q[2] ** 2), 2 * (q[1] * q[2] - q[3] * q[0])],
+    [2 * (q[0] * q[2] - q[3] * q[1]), 2 * (q[1] * q[2] + q[3] * q[0]), 1 - 2 * (q[0] ** 2 + q[1] ** 2)],
+  ];
+  const M = [[I[0], I[3], I[4]], [I[3], I[1], I[5]], [I[4], I[5], I[2]]];
+  const wb = [0, 1, 2].map(k => R[0][k] * v[o + 3] + R[1][k] * v[o + 4] + R[2][k] * v[o + 5]);
+  const Lb = M.map(r => r[0] * wb[0] + r[1] * wb[1] + r[2] * wb[2]);
+  return R.map(r => r[0] * Lb[0] + r[1] * Lb[1] + r[2] * Lb[2]);
+}
+
+/** Largest relative change of the world angular momentum over the given steps of a free body. */
+function momentumDrift(w: World, b: number, steps: number): number {
+  const s = slot(w, b), L0 = momentum(w, s);
+  let worst = 0;
+  for (let i = 0; i < steps; i++) {
+    w.fixedStep();
+    const L = momentum(w, s);
+    worst = Math.max(worst, Math.hypot(L[0] - L0[0], L[1] - L0[1], L[2] - L0[2]) / Math.hypot(L0[0], L0[1], L0[2]));
+  }
+  return worst;
+}
+
+test('the gyroscopic term follows the tensor when colliders are added and removed', () => {
+  const rod = S.boxShape(0.8, 0.1, 0.1), spin: [number, number, number] = [0.4, 3, 0.2];
+  const free = (): World => new World({ gravity: [0, 0, 0], enableSleep: false });
+  const gyro = (w: World, b: number): boolean => (w.bodies.flags[slot(w, b)] & BF_GYRO) !== 0;
+
+  // Reference: a sphere and an off-centre rod created as one body keep their angular momentum.
+  let w = free();
+  let b = w.createBody({ shape: S.compound([{ shape: S.sphereShape(0.3) }, { shape: rod, position: [0.5, 0, 0] }]), angularVelocity: spin });
+  const together = momentumDrift(w, b, 2000);
+  assert.ok(together < 1e-9, `created together: angular momentum drifted by ${together}`);
+
+  // A sphere starts isotropic, so it is integrated without the term; the rod added later makes the
+  // tensor anisotropic and the term must come back, or the body drifts like a gyroscope-free one.
+  w = free();
+  b = w.createBody({ shape: S.sphereShape(0.3), angularVelocity: spin });
+  assert.equal(gyro(w, b), false, 'an isotropic sphere needs no gyroscopic term');
+  const c = w.addCollider(b, rod, { position: [0.5, 0, 0] });
+  const late = momentumDrift(w, b, 2000);
+  assert.ok(late < 1e-9, `rod added later: angular momentum drifted by ${(100 * late).toFixed(2)} %`);
+  assert.equal(gyro(w, b), true, 'the rod makes the tensor anisotropic');
+
+  // Removing the rod makes it isotropic again: the spin stays exactly constant and the term is off.
+  assert.ok(w.removeCollider(c));
+  assert.equal(gyro(w, b), false, 'isotropic again after the rod is removed');
+  const s = slot(w, b), v = w.bodies.vel, w0 = Array.from(v.subarray(6 * s + 3, 6 * s + 6));
+  run(w, 200);
+  assert.deepEqual(Array.from(v.subarray(6 * s + 3, 6 * s + 6)), w0, 'an isotropic body spins at a constant rate');
+  w.addCollider(b, rod, { position: [0, 0.5, 0] });
+  assert.equal(gyro(w, b), true, 'anisotropic again after a second rod');
+
+  // A body created with gyroscopic: false keeps the term off whatever its colliders do.
+  w = free();
+  b = w.createBody({ shape: S.sphereShape(0.3), angularVelocity: spin, gyroscopic: false });
+  w.addCollider(b, rod, { position: [0.5, 0, 0] });
+  assert.equal(gyro(w, b), false, 'gyroscopic: false holds after addCollider');
+  const off = w.createBody({ shape: S.compound([{ shape: S.sphereShape(0.3) }, { shape: rod, position: [0.5, 0, 0] }]), gyroscopic: false });
+  assert.equal(gyro(w, off), false, 'gyroscopic: false holds on an anisotropic body');
 });
