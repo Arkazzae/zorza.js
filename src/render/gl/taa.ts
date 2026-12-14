@@ -89,6 +89,7 @@ export interface GlTaa extends TaaClock {
    * resolves once they are in, rejects if one fails to link.
    */
   forScene(scene: object): Promise<void>;
+  releaseScene(scene: GlRenderScene): void;
   /**
    * Deletes its framebuffers and targets, and the programs and sampler if no other resolve of the renderer uses them
    * (`lost`: the context is gone, so only the memory counts).
@@ -684,9 +685,15 @@ function buildGlTaa(
       await Promise.all(askScene(scene as GlRenderScene, false));
     },
 
+    releaseScene(scene) {
+      if (taa.scene === scene) taa.scene = null;
+      if (moversScene === scene) moversScene = null;
+    },
+
     destroy(lost) {
       if (destroyed) return;
       destroyed = true;
+      taa.scene = moversScene = null;
       free(lost);
       if (!lost) {
         gl.deleteFramebuffer(copyRead);

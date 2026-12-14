@@ -59,7 +59,7 @@ interface ViewSlot {
 }
 
 export interface RenderViews {
-  readonly scene: RenderScene;
+  scene: RenderScene | null;
   readonly specs: readonly RenderViewSpec[];
   plan: ViewPlan;
   readonly slots: readonly ViewSlot[];
@@ -178,8 +178,8 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, r
  * before drawing if the list no longer holds. Allocation-free on frames that plan nothing.
  */
 export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void {
-  if (views.released) fail('frameViews: the view list was released');
   const scene = views.scene;
+  if (scene === null) fail('frameViews: the view list was released');
   const canvas = r.gpu.canvas, dyn = scene.dynamic;
   if (canvas.width !== views.canvasWidth || canvas.height !== views.canvasHeight || dyn.targetBitsVersion !== views.bitsVersion) {
     const plan = planFor(r, scene, views.specs);
@@ -251,5 +251,10 @@ export function renderViewHistory(views: RenderViews, index: number): Readonly<V
 export function releaseRenderViews(views: RenderViews): void {
   if (views.released) return;
   views.released = true;
+  views.scene = null;
+  for (const slot of views.slots) {
+    const taa = slot.r.post.taa;
+    if (taa !== null) taa.scene = null;
+  }
   releaseScope(views.mem);
 }

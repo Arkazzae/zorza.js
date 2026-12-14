@@ -117,7 +117,7 @@ interface GlViewSlot {
 }
 
 interface GlViews extends ViewListCore {
-  readonly scene: GlRenderScene;
+  scene: GlRenderScene | null;
   readonly specs: readonly ViewSpec[];
   plan: ViewPlan;
   readonly slots: readonly GlViewSlot[];
@@ -214,8 +214,9 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
 
     render(list, t) {
       const views = list as GlViews;
-      if (views.released) fail('frameViews: the view list was released');
-      const scene = views.scene, gl = host.record.gl, dyn = scene.dynamic;
+      const scene = views.scene;
+      if (scene === null) fail('frameViews: the view list was released');
+      const gl = host.record.gl, dyn = scene.dynamic;
       const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
       if (width !== views.canvasWidth || height !== views.canvasHeight || dyn.targetBitsVersion !== views.bitsVersion) {
         const plan = planFor(host.record, scene, views.specs);
@@ -281,6 +282,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
 function releaseViews(record: Gl, views: GlViews): void {
   if (views.released) return;
   views.released = true;
+  views.scene = null;
   for (const slot of views.slots) {
     slot.dest.taa?.destroy(record.lost);
     deleteViewState(record, slot.state);

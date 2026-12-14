@@ -1356,6 +1356,7 @@ export function finishFrameStats(r: Renderer, clock: { frame: number; frameMs: n
  */
 export function releaseRenderScene(r: Renderer, scene: RenderScene): void {
   if (scene.mem.released) return;
+  if (r.post.taa?.scene === scene) r.post.taa.scene = null;
   releaseBundleBatches(r.fpass);
   r.fpass.late = null;
   r.fpass.lines = null;

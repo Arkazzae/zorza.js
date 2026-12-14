@@ -1252,6 +1252,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
 
     function releaseScene(scene: GlRenderScene): void {
       if (scene.mem.released) return;
+      taa?.releaseScene(scene);
       if (!record.lost) for (const vao of scene.vaos) if (vao !== null) gl.deleteVertexArray(vao);
       scene.vaos.fill(null);
       if (scene.lines !== null) destroyGlLineRenderer(scene.lines);
