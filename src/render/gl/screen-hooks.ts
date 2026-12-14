@@ -45,19 +45,6 @@ export function composeGlScreenHook(base: string, def: ScreenHookDef): string {
 ${decls.text}
 // The scene's radiance at a canvas uv (the output pass's scene tap, on the scene texture's rows).
 vec3 sceneColorAt(vec2 uv) { return sceneTap(vec2(uv.x, 1.0 - uv.y) * post.sceneUv.xy); }
-${def.depth ? `uniform highp sampler2D screenDepth;
-float sceneDepthAt(vec2 uv) {
-  ivec2 pixel = clamp(ivec2(uv * frame.viewport.xy), ivec2(0), ivec2(frame.viewport.xy) - ivec2(1));
-  return texelFetch(screenDepth, ivec2(pixel.x, int(frame.viewport.y) - 1 - pixel.y), 0).r;
-}
-vec3 sceneWorldAt(vec2 uv, float depth) {
-  vec4 p = frame.invViewProj * vec4(uv * vec2(2.0, -2.0) + vec2(-1.0, 1.0), depth, 1.0);
-  return p.xyz / max(p.w, 1e-8);
-}
-vec4 sceneProject(vec3 world) {
-  vec4 p = frame.viewProj * vec4(world, 1.0);
-  return vec4(p.xy * vec2(0.5, -0.5) + vec2(0.5 * p.w), p.zw);
-}` : ''}
 
 ScreenHookIn screenHookIn() {
   return ScreenHookIn(v_uv, vec2(gl_FragCoord.x, (outputTop > 0.0 ? outputTop : frame.output_.y) - gl_FragCoord.y), frame.output_.xy, frame.time.x${decls.params});

@@ -231,8 +231,7 @@ export { SCREEN_PARAMS_GROUP } from './hook-core.ts';
 
 /**
  * A depth hook's three functions over `screenDepth` (the single-sample scene depth) and the frame uniform's viewport
- * and matrices: the depth pass's (screen-depth-pass.ts), and the output pass's in composeScreenHook, which the engine
- * no longer uses for such a hook.
+ * and matrices, used by screen-depth-pass.ts before temporal resolve.
  */
 export const SCREEN_DEPTH_FUNCTIONS: string = `fn sceneDepthAt(uv: vec2f) -> f32 {
   let pixel = clamp(vec2i(uv * frame.viewport.xy), vec2i(0), vec2i(frame.viewport.xy) - vec2i(1));
@@ -258,8 +257,6 @@ export function composeScreenHook(base: string, def: ScreenHookDef): string {
 ${screenStructs(def.params)}${p ? `@group(${SCREEN_PARAMS_GROUP}) @binding(0) var<uniform> screenParams: array<vec4f, ${def.blocks}>;\n` : ''}
 // The scene's radiance at a canvas uv (the output pass's scene tap, on the scene texture's sub-rectangle).
 fn sceneColorAt(uv: vec2f) -> vec3f { return sceneTap(uv * post.sceneUv.xy); }
-${def.depth ? `@group(${SCREEN_PARAMS_GROUP}) @binding(1) var screenDepth: texture_depth_2d;
-${SCREEN_DEPTH_FUNCTIONS}` : ''}
 
 fn screenHookIn(v: FullscreenOut) -> ScreenHookIn {
   return ScreenHookIn(v.uv, v.position.xy, frame.output.xy, frame.time.x${p ? `, ScreenHookParams(${fields.join(', ')})` : ''});

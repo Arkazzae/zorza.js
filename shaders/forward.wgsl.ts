@@ -576,7 +576,7 @@ const glassRay = (ior: string): string => /* wgsl */ `  // Refract from the fron
       else if (edge < width) { weightExit = smoothstep(0.0, width, edge); }
     }
   }
-  let lod = log2(frame.viewport.x) * s.transmissionRoughness * clamp(2.0 * ${ior} - 2.0, 0.0, 1.0);
+  let lod = log2(f32(textureDimensions(opaqueColor, 0).x)) * s.transmissionRoughness * clamp(2.0 * ${ior} - 2.0, 0.0, 1.0);
   var background = glassBackground(in, pixel, lod, display);
   if (weightExit < 1.0) {
     background = mix(glassBackground(in, in.clip.xy, lod, display), background, weightExit);
@@ -616,8 +616,17 @@ ${bindingsWgsl(3, TARGETS_GROUP)}
 // Each tap gets the same roughness, colour conversion and optional volume transport (volume-glass.wgsl.ts).
 fn glassBackground(in: VsOut, pixel: vec2f, lod: f32, display: bool) -> vec3f {
   // With dynamic resolution only the viewport-sized rectangle of the allocation holds this frame.
-  let uv = clamp(pixel, vec2f(0.5), frame.viewport.xy - 0.5) / vec2f(textureDimensions(opaqueColor, 0));
-  var background = textureSampleLevel(opaqueColor, opaqueSampler, uv, lod).rgb;
+  let p = clamp(pixel, vec2f(0.5), frame.viewport.xy - 0.5);
+  let size = vec2f(textureDimensions(opaqueColor, 0));
+  var background: vec3f;
+  if (lod >= 1.0 || all(size == frame.viewport.xy)) {
+    background = textureSampleLevel(opaqueColor, opaqueSampler, p / frame.viewport.xy, lod).rgb;
+  } else {
+    background = textureSampleLevel(opaqueColor, opaqueSampler, p / size, 0.0).rgb;
+    if (lod > 0.0) {
+      background = mix(background, textureSampleLevel(opaqueColor, opaqueSampler, p / frame.viewport.xy, 1.0).rgb, lod);
+    }
+  }
   if (display) { background = linearizeGlassColor(background); }
   return background;
 }

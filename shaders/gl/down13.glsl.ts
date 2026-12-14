@@ -17,13 +17,12 @@ layout(location = 0) out vec4 fragColor;
 
 /**
  * glass-mip.wgsl.ts fs_glass_down: level i − 1 of opaqueColor (the texture's base level while the pass draws) into
- * level i. Only level 0 has texels past the rendered rectangle (bottom-left here), so its taps are clamped to it and
- * every smaller level is filled, the edge colour extended, so one uv reads every level of the glass's tap alike.
+ * level i. Level zero holds the rendered rectangle at bottom left. Level one resamples it to fill the texture.
  */
 export const GLASS_MIP_FRAGMENT_GLSL: string = `${POST_PASS_PREFIX}${DOWN13_GLSL}
 void main() {
   vec2 size = vec2(textureSize(src, 0));
-  vec2 uvMax = all(equal(size, post.sceneSize.xy)) ? post.sceneUv.zw : vec2(1.0);
-  fragColor = vec4(down13(vec2(v_uv.x, 1.0 - v_uv.y), 1.0 / size, uvMax, false), 1.0);
+  vec4 rect = all(equal(size, post.sceneSize.xy)) ? post.sceneUv : vec4(1.0);
+  fragColor = vec4(down13(vec2(v_uv.x, 1.0 - v_uv.y) * rect.xy, rect.xy / size, rect.zw, false), 1.0);
 }
 `;
