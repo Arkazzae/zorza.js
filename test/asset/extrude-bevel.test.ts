@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { curveFrames, type Curve } from '../../src/asset/curves.ts';
 import { extrude } from '../../src/asset/outline.ts';
 import { tube, type Geometry } from '../../src/asset/primitives.ts';
-import { area, bounds, normalProblems, openEdges, volume, vtx, type V3 } from './solid-checks.ts';
+import { area, bounds, normalProblems, openEdges, volume, vtx, type V3 } from '../../bench/geometry/solid-checks.ts';
 
 type P2 = [number, number];
 

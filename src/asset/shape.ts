@@ -19,9 +19,9 @@ export interface Path {
   moveTo(x: number, y: number): this;
   /** A straight segment from the current point to (x, y). */
   lineTo(x: number, y: number): this;
-  /** A quadratic Bézier segment through the control point (cpX, cpY) to (x, y). */
+  /** A quadratic Bézier segment with control point (cpX, cpY) to (x, y). */
   quadraticCurveTo(cpX: number, cpY: number, x: number, y: number): this;
-  /** A cubic Bézier segment through two control points to (x, y). */
+  /** A cubic Bézier segment with two control points to (x, y). */
   bezierCurveTo(cp1X: number, cp1Y: number, cp2X: number, cp2Y: number, x: number, y: number): this;
   /** A circular arc round the current point plus (x, y), from `startAngle` to `endAngle` (radians, counter-clockwise from +x; `clockwise` the other way round). */
   arc(x: number, y: number, radius: number, startAngle: number, endAngle: number, clockwise?: boolean): this;
@@ -141,11 +141,14 @@ class Drawing implements OutlineShape {
     this.#number(m, 'x', x); this.#number(m, 'y', y);
     this.#number(m, 'xRadius', rx); this.#number(m, 'yRadius', ry);
     this.#number(m, 'startAngle', start); this.#number(m, 'endAngle', end); this.#number(m, 'rotation', rotation);
-    let sweep = end - start;
-    const same = Math.abs(sweep) < Number.EPSILON;
-    sweep -= TAU * Math.floor(sweep / TAU);
-    if (sweep < Number.EPSILON) sweep = same ? 0 : TAU;
-    if (clockwise === true && !same) sweep = sweep === TAU ? -TAU : sweep - TAU;
+    const delta = this.#number(m, 'sweep', end - start);
+    let sweep = 0;
+    if (Math.abs(delta) >= Number.EPSILON) {
+      sweep = delta % TAU;
+      if (sweep < 0) sweep += TAU;
+      if (sweep < Number.EPSILON) sweep = TAU;
+      if (clockwise === true) sweep = sweep === TAU ? -TAU : sweep - TAU;
+    }
     const v = [x, y, rx, ry, start, sweep, rotation];
     const [sx, sy] = onEllipse(v, start);
     if (this.#segments.length === 0) {

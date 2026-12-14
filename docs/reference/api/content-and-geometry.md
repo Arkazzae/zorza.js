@@ -111,7 +111,7 @@ const mesh = buildMesh(ridge);
 - Each round splits eligible edges at the midpoint. The two sides share the decision even across material ranges. `levels` defaults to 1 and accepts 0–8. Unrestricted subdivision multiplies the triangle count by four per round. `maxTriangles` defaults to 1,048,576. Static builds fail before emitting an oversized level.
 - Set `maxEdgeLength` in local units to leave shorter edges alone. `region` is an optional local box `[minX, minY, minZ, maxX, maxY, maxZ]`. Edges whose bounds miss that box stay intact. The test precedes displacement. The height field still applies across the entire mesh.
 - Use one **linear** height sample per texel, top row first. Byte arrays encode 0–1, `Float32Array` supplies raw values. Bilinear sampling uses UV0 with `repeat` by default. Motion along the unit normal is `(height - reference) * scale`, with reference 0.5 by default. Split UVs keep independent coordinates. Coincident positions share the average offset unless `stitch: false` is set. Use that option for a continuous chart or coincident surfaces that should separate. Matching input normals at a stitched position share an area-weighted geometric normal across UV seams. Hard edges keep separate normals.
-- Start with matching edge endpoints in float32 and a conforming mesh. Existing T-junctions and nearly coincident seams require repair before subdivision. If a midpoint rounds to an endpoint, recenter the mesh locally or reduce `levels`. Every float height must be finite.
+- Start with matching edge endpoints in float32 and a conforming mesh. Existing T-junctions and nearly coincident seams require repair before subdivision. If a midpoint rounds to an endpoint or a child triangle collapses or reverses in float32, recenter the mesh locally or reduce `levels`. Every float height must be finite.
 - Static meshes retain UVs, lightmap UVs, colours, custom fields and draw ranges. Displacement recomputes geometric normals. The builder regenerates tangents and bounds. If supplying pinned `ranges`, enclose the displaced shape. Skinning is unsupported. For a large result pass `wideIndices: true` to `buildMesh` or use `buildMeshes` for 16-bit sections.
 
 ### Camera-adaptive subdivision
@@ -120,7 +120,7 @@ Pass a `projection` containing `clipFromLocal`, `width`, `height` and `maxEdgePi
 
 Eligible edges are split when their projected length exceeds the pixel threshold. The test clips each edge against the depth planes before the perspective divide. It measures the undisplaced surface and still applies the local length and region filters. It does not cull off-screen edges or bound the final silhouette error. Every projected length is clamped to the viewport diagonal, so the visible part of an edge that crosses the near plane counts as at most one edge across the whole view.
 
-If a round would exceed `maxTriangles`, a projected build splits only that round's longest edges that fit, longest first, and stops there. Copies of one edge, across a UV seam or a material boundary, split together. Equal lengths otherwise go in order of position. Detail therefore does not fall as the camera approaches. At the cap the count can step between the cap and one below it, because an interior edge adds two triangles. Input above the budget still fails.
+If a round would exceed `maxTriangles`, a projected build considers its eligible edges longest first and skips any group of coincident half-edges that exceeds the remaining budget. Equal-length groups go in order of position. The result can leave unused capacity when every remaining edge costs more triangles than are available. Several coincident charts can give one edge more than two half-edges. Input above the budget still fails.
 
 For repeated updates, keep the source mesh and options immutable. The following controller prepares packed meshes for a world-space ridge. In a scene, the preparation callback can instead return a fresh resource that has finished uploading. Provide `release` to retire each obsolete resource. The [GPU example](../../../examples/tessellation-check/main.ts) shows this with complete scenes.
 
@@ -144,9 +144,9 @@ const ready = controller.current;
 // Reuse the controller for later views. At teardown call controller.destroy().
 ```
 
-- `createTessellationController` validates the mesh and every option once and throws there. Call `update` outside submission. An unchanged view costs one comparison of its numbers, allocates nothing and returns the same settled promise. It performs CPU subdivision synchronously when needed, and only while no preparation is in flight. The callback `prepare(mesh, signal)` may return a value or a promise.
-- At most one `prepare` runs at a time. A newer view does not cancel it. The newest view that fits neither the plan in flight nor the surface on screen waits behind it, and an older waiting view resolves `false`. When the preparation finishes, the result replaces `current` unless the camera has returned to the published surface, in which case it goes to `release`. A steady approach therefore replaces the surface once per preparation, and a view oscillating across a threshold starts at most one rebuild while one is in flight. A failed preparation or rebuild rejects its own request and leaves `current` and the work in flight alone. `destroy()` aborts the signal, and a resource that arrives afterwards goes to `release`. `buildMesh` needs `wideIndices: true` above 65,535 vertices.
-- `hysteresis` defaults to 0.1. The controller reuses the whole mesh while no previously split edge falls to 90% of the threshold and no previously unsplit edge exceeds 110%. In a round the cap cut short, it also reuses the mesh while no unsplit edge outgrows the shortest split one by more than the band and the cap would still cut the round, so approaching a capped mesh does not rebuild. A rebuild uses the requested threshold. A rebuild whose splits match the published surface keeps that surface without preparing or publishing anything. The controller caches per-level decisions and undisplaced positions, so moving views still cost CPU time and memory. `triangles` reports the published geometry. Call `destroy()` to abort work and retire it.
+- Call `update` outside submission. A moving view can reuse the surface through a conservative projected-length bound. If a band check reaches its half-edge budget, the current surface stays visible while later updates finish the check. Once the view and answer have settled, unchanged updates return the same promise without allocating.
+- At most one `prepare(mesh, signal)` runs at a time. The newest view supersedes an older queued view. A finished resource may publish if it fits the latest view or moves the detail in the direction that view needs. Stale resources go to `release`. A failed attempt rejects its request and keeps the published surface. A later call can retry the same view. `destroy()` aborts the preparation and releases any result that arrives after teardown.
+- With `hysteresis: 0.1` (the default), a previously split edge can shrink to 90% of the requested threshold and an unsplit edge can grow to 110%. For a small camera reversal, a rebuild can use the crossed edge of the band as its threshold to avoid alternating between two plans. At the cap, the check also accounts for a previously unsplit edge overtaking a split edge. An unchanged set of splits reuses the surface. `triangles` reports the published geometry. `buildMesh` needs `wideIndices: true` above 65,535 vertices.
 - Shared edge decisions apply within a single input. Separate terrain tiles need a common boundary policy. Use static tessellation when CPU preparation or temporary memory would exceed the available budget.
 
 ## Primitives and curves (`geometry.*` / `zorzajs/geometry`)
@@ -174,18 +174,33 @@ Positional parameters, order, and defaults match Three.js r187 (with `v = 1 - th
 | `catmullRomCurve` | `(points: Vec3Like[], closed = false, curveType = 'centripetal', tension = 0.5)` |
 | `quadraticBezierCurve`, `cubicBezierCurve` | `(v0, v1, v2)`, `(v0, v1, v2, v3)` |
 
-### Outlines (`outline`, `extrude`)
-
-These two builders have no Three.js counterpart with the same parameters. Both return `Geometry`.
+### Drawn outlines and extrusion
 
 | Export | Signature | Result |
 | --- | --- | --- |
-| `outline` | `(outer: Vec2Like[], options?: { holes?: Vec2Like[][] })` | A flat mesh in the XY plane facing `+Z`. Vertex `k` is the `k`-th point given (outer ring, then each hole, closing points left out). It has `n + 2h - 2` counter-clockwise triangles for `n` points and `h` holes, every point is a corner, and there are no groups. |
-| `extrude` | `(outer: Vec2Like[], options?: { holes?: Vec2Like[][], depth = 1 })` | A closed solid from `z = 0` to `z = depth`. Vertices: the front cap (`z = depth`), the back cap in the same order, then four per wall edge. Group 0 holds the front then the back cap, and group 1 the walls. Walls face out of the solid and into each hole. |
+| `path` | `(points?: readonly Vec2Like[]) => Path` | A chainable drawing of one ring. |
+| `shape` | `(points?: readonly Vec2Like[]) => OutlineShape` | A path with a `holes` array. Use `shape.holes.push(path(...))` or pass a ring of points. |
+| `outline` | `(outer: OutlineInput, options?: OutlineOptions) => Geometry` | A flat mesh in the XY plane facing `+Z`. One vertex per point, outer ring first, followed by holes, with closing points omitted. For `n` points and `h` holes, the mesh has `n + 2h - 2` counter-clockwise triangles and no material groups. |
+| `extrude` | `(outer: OutlineInput, options?: ExtrudeOptions) => Geometry` | A closed solid. Group 0 holds the front cap followed by the back cap. Group 1 holds the walls and any bevels. |
 
-A ring has at least three points in either winding, with an optional closing point. Holes lie strictly inside the outer ring and outside each other. No edge may cross or touch another, and no ring may turn straight back on itself. `depth` must be positive. Invalid input throws `EngineError` with the ring and point index, such as `holes[1][3]`.
+`Path` supports `moveTo`, `lineTo`, `quadraticCurveTo`, `bezierCurveTo`, `arc`, `absarc`, `ellipse`, `absellipse`, `closePath` and `getPoints(divisions)`. Arc angles are in radians and run counter-clockwise by default. Relative `arc` and `ellipse` add the current point to the center. A path describes a single ring. Set its starting point before adding segments.
 
-Cap UVs are `(x, 1 - y)` in world units. Wall UVs are the distance along the ring from its first point and `1 - z`. `buildMesh` quantizes UVs to 16 bits over the mesh's UV range, which spans the outline's extent and, for walls, the longest ring's length. The outer ring is walked counter-clockwise and holes clockwise seen from `+Z`, so wall images are upright and unmirrored from outside. Validation and triangulation run in float64 under Node or the browser. Cost grows with the square of the point count.
+`OutlineInput` accepts a ring or an object with `extractPoints(divisions)` that returns `{ shape, holes }`. A `RingInput` is an array of 2D points or an object with `getPoints(divisions)`. `OutlineOptions.holes` adds rings after those returned by `extractPoints`. `curveSegments` defaults to 12 and counts the samples per Bézier segment. Circular and elliptic arcs take twice that many, and each straight segment contributes its endpoint.
+
+A ring has at least three points in either winding. An optional closing point repeats the first. Holes lie strictly inside the outer ring and outside each other. Crossed or touching edges and rings that double back produce an `EngineError` that identifies the offending ring or point.
+
+| Extrusion option | Default and behavior |
+| --- | --- |
+| `depth` | 1. Extrudes along `+Z` and must be positive. Omit it when supplying `extrudePath`. |
+| `steps` | 1. Divides the walls into equal bands along the extrusion. |
+| `extrudePath` | Omit for a straight extrusion. Accepts a `Curve` with `getPoint(t)` and samples it at equal distances. The cross-section's X and Y follow the curve frame's normal and binormal. |
+| `bevelEnabled` | `false`. Set it to `true` to shape both cap rims. |
+| `bevelThickness` | 0.2. Positive distance the bevel extends beyond each end, along the end tangent on a path. |
+| `bevelSize` | `bevelThickness - 0.1`. Amount the wall outline moves outward from the cap outline. |
+| `bevelOffset` | 0. Outward offset of the cap outline. |
+| `bevelSegments` | 3. Number of bands in each bevel. |
+
+Cap UVs are `(x, 1 - y)` in outline units. Wall U follows the ring from its first point, and V is one minus the distance along the extrusion, including the bevel profile. Sharp corners receive separate normals on each wall. Ring validation and triangulation run in float64 under Node or in the browser, then geometry is stored in float32. Prepare large outlines at load time because the triangulation cost grows with the square of the point count.
 
 ## Models (`createModel`)
 

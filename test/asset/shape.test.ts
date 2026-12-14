@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { extrude, outline } from '../../src/asset/outline.ts';
 import { path, shape } from '../../src/asset/shape.ts';
-import { area, normalProblems, openEdges, volume } from './solid-checks.ts';
+import { area, normalProblems, openEdges, volume } from '../../bench/geometry/solid-checks.ts';
 
 type P2 = [number, number];
 
@@ -64,6 +64,13 @@ test('arcs: 2 · curveSegments points, counter-clockwise by default, relative to
   assert.equal(path().moveTo(1, 0).absarc(0, 0, 1, 0, 0).getPoints(4).length, 1);
   assert.equal(path().absarc(0, 0, 1, 1, 1 + 4 * Math.PI).getPoints(4).length, 9);
   close(path().absarc(0, 0, 1, 0, 3 * Math.PI).getPoints(1).at(-1)!, [-1, 0], 'three half turns are one', 1e-15);
+});
+
+test('arcs handle a nearly zero clockwise sweep and reject an unrepresentable angular span', () => {
+  const start = 1e-20;
+  const ring = path().absarc(0, 0, 1, start, 0, true);
+  assert.deepEqual(ring.getPoints(8), [[1, start]]);
+  assert.throws(() => path().absarc(0, 0, 1, -Number.MAX_VALUE, Number.MAX_VALUE), /sweep is Infinity/);
 });
 
 test('a shape feeds outline and extrude; its winding does not matter; the closing point of a full arc is dropped', () => {
