@@ -1,11 +1,11 @@
 // A probe exactly on the edge where two faces of double meshes meet, at coordinates f32 cannot hold. The records keep
 // the faces in f32, which moves each face's plane and edges by a rounding, so a ray leaving the probe near a face can
 // see it at distance 0, pass it, or meet it a rounding off its authored plane. None of these is the right answer, and
-// today's double tracer, for which the probe lies on both faces, answers many of these rays differently. What the core
-// guarantees is checked here: a face through the probe is a front hit at exactly 0, passed, or met within the f32
-// rounding of the probe's coordinates from its authored plane; and every answer is a function of the scene and the ray
-// alone, the same from a fresh scene, in any ray order and after a mesh moves away and back, so a grid with such a
-// probe is the same in every bake and an incremental solve equals a fresh one.
+// the double tracer the core replaced, for which the probe lay on both faces, answered many of these rays differently.
+// What the core guarantees is checked here: a face through the probe is a front hit at exactly 0, passed, or met within
+// the f32 rounding of the probe's coordinates from its authored plane; and every answer is a function of the scene and
+// the ray alone, the same from a fresh scene, in any ray order and after a mesh moves away and back, so a grid with
+// such a probe is the same in every bake and an incremental solve equals a fresh one.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { box } from '../../src/asset/primitives.ts';

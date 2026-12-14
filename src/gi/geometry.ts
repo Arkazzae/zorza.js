@@ -1,5 +1,4 @@
 import { fail } from '../core/assert.ts';
-import { buildTriangleBvh, type TriangleBvh } from '../core/triangle-bvh.ts';
 import type { DiffuseGiMesh, DiffuseGiVec3 } from './types.ts';
 
 const ZERO: DiffuseGiVec3 = [0, 0, 0];
@@ -41,7 +40,6 @@ export function vector(value: ArrayLike<number>, name: string, low = -Infinity, 
 }
 
 export class DiffuseMesh {
-  readonly tree: TriangleBvh;
   readonly triangles: Float64Array;
   readonly normals: Float64Array;
   readonly albedo: DiffuseGiVec3;
@@ -85,7 +83,6 @@ export class DiffuseMesh {
       if (length === 0) fail('GI mesh contains a degenerate triangle');
       normals[i] = nx / length; normals[i + 1] = ny / length; normals[i + 2] = nz / length;
     }
-    this.tree = buildTriangleBvh(positions, indices, 4);
     this.setTransform(input.position ?? ZERO, input.rotation);
   }
 
@@ -113,221 +110,5 @@ export class DiffuseMesh {
     }
     const p = this.position;
     p[0] = px; p[1] = py; p[2] = pz;
-  }
-}
-
-function hitsBox(boxes: Float64Array, box: number, x: number, y: number, z: number,
-  dx: number, dy: number, dz: number, near: number, far: number): boolean {
-  // Keep the slab divisions and the inclusive interval used by the original traversal.
-  const minX = boxes[box], maxX = boxes[box + 3];
-  if (dx === 0) {
-    if (x < minX || x > maxX) return false;
-  } else {
-    const a = (minX - x) / dx, b = (maxX - x) / dx;
-    near = Math.max(near, dx > 0 ? a : b); far = Math.min(far, dx > 0 ? b : a);
-    if (near > far) return false;
-  }
-  const minY = boxes[box + 1], maxY = boxes[box + 4];
-  if (dy === 0) {
-    if (y < minY || y > maxY) return false;
-  } else {
-    const a = (minY - y) / dy, b = (maxY - y) / dy;
-    near = Math.max(near, dy > 0 ? a : b); far = Math.min(far, dy > 0 ? b : a);
-    if (near > far) return false;
-  }
-  const minZ = boxes[box + 2], maxZ = boxes[box + 5];
-  if (dz === 0) return z >= minZ && z <= maxZ;
-  const a = (minZ - z) / dz, b = (maxZ - z) / dz;
-  return Math.max(near, dz > 0 ? a : b) <= Math.min(far, dz > 0 ? b : a);
-}
-
-/** Reusable closest-hit traversal. Rigid transforms preserve the distance along the ray. */
-export class DiffuseRayQuery {
-  readonly #stack = new Int32Array(64);
-  readonly #localRay = new Float64Array(10);
-  readonly #origins: Float64Array;
-  readonly #rounded: Float32Array;
-  readonly #canRound: Uint8Array;
-
-  constructor(meshCount = 0) {
-    this.#origins = new Float64Array(meshCount * 3);
-    this.#rounded = new Float32Array(meshCount * 3);
-    this.#canRound = new Uint8Array(meshCount);
-  }
-
-  /** Cache the local origin for each mesh once before tracing or replaying a probe's rays. */
-  preparePrimary(meshes: readonly DiffuseMesh[], ray: Float64Array): void {
-    const origins = this.#origins, rounded = this.#rounded;
-    for (let index = 0; index < meshes.length; index++) {
-      const item = meshes[index], p = item.position, r = item.rotation, o = index * 3;
-      const x = ray[0] - p[0], y = ray[1] - p[1], z = ray[2] - p[2];
-      origins[o] = item.rotated ? r[0] * x + r[3] * y + r[6] * z : x;
-      origins[o + 1] = item.rotated ? r[1] * x + r[4] * y + r[7] * z : y;
-      origins[o + 2] = item.rotated ? r[2] * x + r[5] * y + r[8] * z : z;
-      if (!item.float32Positions) continue;
-      rounded[o] = origins[o]; rounded[o + 1] = origins[o + 1]; rounded[o + 2] = origins[o + 2];
-      const rx = rounded[o], ry = rounded[o + 1], rz = rounded[o + 2], box = item.tree.nodeBox;
-      this.#canRound[index] = (rx !== origins[o] || ry !== origins[o + 1] || rz !== origins[o + 2])
-        && rx >= box[0] && rx <= box[3] && ry >= box[1] && ry <= box[4] && rz >= box[2] && rz <= box[5] ? 1 : 0;
-    }
-  }
-  readonly originOffset = new Float64Array(3);
-  rounded = false;
-  distance = Infinity;
-  triangle = -1;
-  mesh = -1;
-  front = false;
-
-  /**
-   * Trace from reusable storage in the order origin, direction, maximum and minimum distance.
-   * A primary ray can start on a front face. A ray leaving that face at zero distance passes it.
-   */
-  trace(meshes: readonly DiffuseMesh[], ray: Float64Array, any: boolean): boolean {
-    const ox = ray[0], oy = ray[1], oz = ray[2], dx = ray[3], dy = ray[4], dz = ray[5], minimum = ray[7];
-    this.distance = ray[6];
-    this.mesh = -1;
-    const primary = !any && this.#origins.length !== 0;
-    for (let index = 0; index < meshes.length; index++) {
-      const item = meshes[index], p = item.position, r = item.rotation, o = index * 3;
-      let localX: number, localY: number, localZ: number;
-      let localDx = dx, localDy = dy, localDz = dz;
-      if (primary) {
-        localX = this.#origins[o]; localY = this.#origins[o + 1]; localZ = this.#origins[o + 2];
-      } else {
-        const x = ox - p[0], y = oy - p[1], z = oz - p[2];
-        localX = item.rotated ? r[0] * x + r[3] * y + r[6] * z : x;
-        localY = item.rotated ? r[1] * x + r[4] * y + r[7] * z : y;
-        localZ = item.rotated ? r[2] * x + r[5] * y + r[8] * z : z;
-      }
-      if (item.rotated) {
-        localDx = r[0] * dx + r[3] * dy + r[6] * dz;
-        localDy = r[1] * dx + r[4] * dy + r[7] * dz;
-        localDz = r[2] * dx + r[5] * dy + r[8] * dz;
-      }
-      const local = this.#localRay;
-      const boxes = item.tree.nodeBox;
-      const round = primary && minimum === 0 && this.#canRound[index] === 1;
-      if (round) {
-        local[7] = this.#rounded[o]; local[8] = this.#rounded[o + 1]; local[9] = this.#rounded[o + 2];
-      }
-      if (!round && !hitsBox(boxes, 0, localX, localY, localZ, localDx, localDy, localDz, minimum, this.distance)) continue;
-      local[0] = localX; local[1] = localY; local[2] = localZ;
-      local[3] = localDx; local[4] = localDy; local[5] = localDz; local[6] = minimum;
-      const hit = this.#visit(item, local, any, round);
-      if (hit) {
-        if (this.rounded) this.#setOriginOffset(item, local);
-        this.mesh = index;
-        if (any) return true;
-      }
-    }
-    return this.mesh !== -1;
-  }
-
-  #setOriginOffset(mesh: DiffuseMesh, local: Float64Array): void {
-    const x = local[7] - local[0], y = local[8] - local[1], z = local[9] - local[2], offset = this.originOffset;
-    if (mesh.rotated) {
-      const r = mesh.rotation;
-      offset[0] = r[0] * x + r[1] * y + r[2] * z;
-      offset[1] = r[3] * x + r[4] * y + r[5] * z;
-      offset[2] = r[6] * x + r[7] * y + r[8] * z;
-    } else {
-      offset[0] = x; offset[1] = y; offset[2] = z;
-    }
-  }
-
-  /**
-   * Sets the result to a hit found by trace for this probe and pose. For a regular hit the triangle's distance uses
-   * trace's arithmetic in the same order. A rounded origin hit has zero distance and a reconstructed shading offset.
-   */
-  replay(meshes: readonly DiffuseMesh[], ray: Float64Array, mesh: number, triangle: number, front: boolean, rounded: boolean): void {
-    const item = meshes[mesh], r = item.rotation, o = mesh * 3;
-    const x = this.#origins[o], y = this.#origins[o + 1], z = this.#origins[o + 2];
-    let dx = ray[3], dy = ray[4], dz = ray[5];
-    if (item.rotated) {
-      const wx = ray[3], wy = ray[4], wz = ray[5];
-      dx = r[0] * wx + r[3] * wy + r[6] * wz;
-      dy = r[1] * wx + r[4] * wy + r[7] * wz;
-      dz = r[2] * wx + r[5] * wy + r[8] * wz;
-    }
-    this.mesh = mesh; this.triangle = triangle; this.front = front; this.rounded = rounded;
-    if (rounded) {
-      const local = this.#localRay;
-      local[0] = x; local[1] = y; local[2] = z;
-      local[7] = this.#rounded[o]; local[8] = this.#rounded[o + 1]; local[9] = this.#rounded[o + 2];
-      this.#setOriginOffset(item, local);
-      this.distance = 0;
-      return;
-    }
-    const triangles = item.triangles, offset = triangle * 9;
-    const ax = triangles[offset + 3], ay = triangles[offset + 4], az = triangles[offset + 5];
-    const bx = triangles[offset + 6], by = triangles[offset + 7], bz = triangles[offset + 8];
-    const px = dy * bz - dz * by;
-    const py = dz * bx - dx * bz;
-    const pz = dx * by - dy * bx;
-    const det = ax * px + ay * py + az * pz;
-    const sx = x - triangles[offset], sy = y - triangles[offset + 1], sz = z - triangles[offset + 2];
-    const qx = sy * az - sz * ay, qy = sz * ax - sx * az, qz = sx * ay - sy * ax;
-    this.distance = (bx * qx + by * qy + bz * qz) / det;
-  }
-
-  #visit(mesh: DiffuseMesh, local: Float64Array, any: boolean, round: boolean): boolean {
-    const x = local[0], y = local[1], z = local[2], dx = local[3], dy = local[4], dz = local[5], minimum = local[6];
-    const { nodeBox, nodeA, nodeB, triOrder } = mesh.tree, { triangles } = mesh, stack = this.#stack;
-    const includeOrigin = !any && minimum === 0;
-    const rx = local[7], ry = local[8], rz = local[9];
-    let size = 1, found = false;
-    stack[0] = 0;
-    while (size > 0) {
-      const node = stack[--size], box = node * 6;
-      const roundedInNode = round && rx >= nodeBox[box] && rx <= nodeBox[box + 3] && ry >= nodeBox[box + 1]
-        && ry <= nodeBox[box + 4] && rz >= nodeBox[box + 2] && rz <= nodeBox[box + 5];
-      if (node !== 0 && !roundedInNode && !hitsBox(nodeBox, box, x, y, z, dx, dy, dz, minimum, this.distance)) continue;
-      const branch = nodeA[node];
-      if (branch >= 0) {
-        stack[size++] = nodeB[node];
-        stack[size++] = branch;
-        continue;
-      }
-      const first = -1 - branch;
-      for (let i = first; i < first + nodeB[node]; i++) {
-        const triangle = triOrder[i], offset = triangle * 9;
-        const ax = triangles[offset + 3], ay = triangles[offset + 4], az = triangles[offset + 5];
-        const bx = triangles[offset + 6], by = triangles[offset + 7], bz = triangles[offset + 8];
-        const px = dy * bz - dz * by;
-        const py = dz * bx - dx * bz;
-        const pz = dx * by - dy * bx;
-        const det = ax * px + ay * py + az * pz;
-        if (det === 0) continue;
-        // A Float32 mesh may round a face away from its authored plane. Reconcile only if the
-        // locally rounded origin lies on this triangle, without a ray-distance or spacing skin.
-        if (roundedInNode) {
-          const sx = rx - triangles[offset], sy = ry - triangles[offset + 1], sz = rz - triangles[offset + 2];
-          const qx = sy * az - sz * ay, qy = sz * ax - sx * az, qz = sx * ay - sy * ax;
-          if (bx * qx + by * qy + bz * qz === 0) {
-            const u = (sx * px + sy * py + sz * pz) / det;
-            const v = (dx * qx + dy * qy + dz * qz) / det;
-            if (u >= 0 && v >= 0 && u + v <= 1) {
-              if (det > 0 && this.distance > 0) {
-                this.distance = 0; this.triangle = triangle; this.front = true; this.rounded = true;
-                found = true;
-              }
-              continue;
-            }
-          }
-        }
-        const sx = x - triangles[offset], sy = y - triangles[offset + 1], sz = z - triangles[offset + 2];
-        const u = (sx * px + sy * py + sz * pz) / det;
-        if (u < 0 || u > 1) continue;
-        const qx = sy * az - sz * ay, qy = sz * ax - sx * az, qz = sx * ay - sy * ax;
-        const v = (dx * qx + dy * qy + dz * qz) / det;
-        if (v < 0 || u + v > 1) continue;
-        const t = (bx * qx + by * qy + bz * qz) / det;
-        if (!(t < this.distance) || (t <= minimum && (!includeOrigin || t !== 0 || det < 0))) continue;
-        this.distance = t; this.triangle = triangle; this.front = det > 0; this.rounded = false;
-        found = true;
-        if (any) return true;
-      }
-    }
-    return found;
   }
 }

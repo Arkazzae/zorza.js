@@ -1,7 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { createDiffuseGi, type DiffuseGiMesh, type DiffuseGiOptions, type DiffuseGiVec3 } from '../../src/gi/index.ts';
-import { DiffuseMesh, DiffuseRayQuery, FLOAT32_LIMIT, hypotInto } from '../../src/gi/geometry.ts';
+import { DiffuseMesh, FLOAT32_LIMIT, hypotInto } from '../../src/gi/geometry.ts';
+import { ProbeRayQuery, ProbeScene } from '../../src/gi/trace/probe.ts';
 import { DIELECTRIC_F0, IRRADIANCE_GRID_MAX_PROBES } from '../../src/core/shading-constants.ts';
 
 const floor: DiffuseGiMesh = {
@@ -20,7 +21,7 @@ function channel(data: Float32Array, probe: number, lobe: number, color: number)
 
 test('GI ray traversal preserves parallel bounds and strict ray distances across rigid transforms', () => {
   const mesh = new DiffuseMesh({ positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], albedo: [1, 1, 1] });
-  const ray = new DiffuseRayQuery(), meshes = [mesh];
+  const meshes = [mesh], scene = new ProbeScene(meshes), ray = new ProbeRayQuery(scene);
   const trace = (values: number[], any: boolean) => ray.trace(meshes, Float64Array.from(values), any);
   assert.ok(trace([0, 0.5, 1, -0, 0, -1, 2, 0], false));
   assert.equal(ray.distance, 1);
@@ -29,10 +30,13 @@ test('GI ray traversal preserves parallel bounds and strict ray distances across
   assert.ok(!trace([0, 0.5, 1, 0, 0, -1, 2, 1], true));
 
   mesh.setTransform([1, 0, 0], [0, 0, 1, 1]);
+  scene.sync();
   assert.ok(trace([0.75, 0.25, 1, 0, 0, -1, 2, 0], true));
   mesh.setTransform([2, 0, 0]);
+  scene.sync();
   assert.ok(trace([1.75, 0.25, 1, 0, 0, -1, 2, 0], true));
   mesh.setTransform([2, 0, 0], [0, 0, 0, -1]);
+  scene.sync();
   assert.ok(!trace([1.75, 0.25, 1, 0, 0, -1, 2, 0], true));
   assert.ok(trace([2.25, 0.25, 1, 0, 0, -1, 2, 0], true));
 });
@@ -43,7 +47,7 @@ test('a rounded local origin stays on the face even for a grazing ray', () => {
     positions: Float32Array.from([-2, localY, -2, -2, localY, 2, 2, localY, -2]),
     indices: [0, 1, 2], position: [0, -localY, 0], albedo: [1, 1, 1],
   });
-  const primary = new DiffuseRayQuery(1), meshes = [mesh];
+  const meshes = [mesh], primary = new ProbeRayQuery(new ProbeScene(meshes), 1);
   const ray = new Float64Array([-1, 0, -1, 1, -1e-12, 0, 20, 0]);
   primary.preparePrimary(meshes, ray);
   assert.ok(primary.trace(meshes, ray, false));

@@ -1,4 +1,4 @@
-// Rays per second of the tracing core against today's DiffuseRayQuery, on the probe solver's own rays.
+// Rays per second of the tracing core on the probe solver's own rays, and its build time and size.
 //
 //   node bench/gi/trace/speed.ts                  every case, five runs each, one process per run; prints medians
 //   node bench/gi/trace/speed.ts <case> <tracer>  one run; prints one JSON line
@@ -6,35 +6,52 @@
 //
 // Room cases replay the calls a bake of one bench/gi room state makes (preparePrimary, closest primary rays, shadow
 // rays), recorded once and replayed in order. Torus cases trace uniform random rays through the 32,768-triangle proxy:
-// closest hits without prepared origins, and shadow rays with a random maximum. Tracers: `today` (DiffuseRayQuery),
-// `core` (ProbeRayQuery, the swap's adapter) and, for the torus, `raw` (trace on a one-instance TraceScene). The
-// tracers agree on every hit: each case prints one hit count and distance sum, or several if they differ.
+// closest hits without prepared origins, and shadow rays with a random maximum. Tracers: `core` (ProbeRayQuery, the
+// probe solver's adapter) and, for the torus, `raw` (trace on a one-instance TraceScene). The two agree on every hit:
+// each torus case prints one hit count and distance sum, or several if they differ. RECORDED holds the last figures of
+// the double tracer the core replaced, measured interleaved with the core on one machine; compare ratios, not rates.
 import { execFileSync } from 'node:child_process';
 import { cpus, loadavg } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { box } from '../../../src/asset/primitives.ts';
-import { DiffuseMesh, DiffuseRayQuery } from '../../../src/gi/geometry.ts';
+import { DiffuseMesh } from '../../../src/gi/geometry.ts';
 import { createDiffuseGi } from '../../../src/gi/index.ts';
 import { buildBottomTree } from '../../../src/gi/trace/bottom.ts';
 import { ProbeRayQuery, ProbeScene } from '../../../src/gi/trace/probe.ts';
-import { TraceScene } from '../../../src/gi/trace/scene.ts';
 import { ANY_HIT, ORIGIN_FRONT, trace, TraceQuery } from '../../../src/gi/trace/traverse.ts';
 import { boxesFor, gridBounds, gridSize, maxRayDistance, states } from '../rig.ts';
 import { random, torusProxy } from './fixtures.ts';
 
+/**
+ * The replaced double tracer (DiffuseRayQuery over a median-split BVH of leaf size 4) against the core, from the
+ * interleaved runs before its removal: core rate over its rate per case, and its build time over the core's.
+ */
+const RECORDED: {
+  note: string;
+  coreOverReplaced: Record<string, number>;
+  build: Record<number, { timeRatio: number; bytesPerTriangle: number }>;
+} = {
+  note: 'DiffuseRayQuery against the core of commit 8140f712, five interleaved runs each, Apple M5, load 13.2 to 10.6',
+  coreOverReplaced: {
+    room0: 1.23, room1: 1.36, room2: 1.43, room3: 1.41, room4: 1.25, room5: 1.19, 'torus-closest': 1.57, 'torus-shadow': 1.23,
+  },
+  // Its double v0, e1, e2 per triangle and its tree: 104 bytes per triangle.
+  build: { 32768: { timeRatio: 1.05, bytesPerTriangle: 104 }, 1048576: { timeRatio: 2.63, bytesPerTriangle: 104 } },
+};
+
 const PREPARE = 0, CLOSEST = 1, SHADOW = 2;
 interface Calls { meshes: readonly DiffuseMesh[]; kinds: Uint8Array; rays: Float64Array; count: number }
 
-/** The DiffuseRayQuery calls of one bake of a room state, in order. */
+/** The ProbeRayQuery calls of one bake of a room state, in order. */
 function recordRoom(state: number): Calls {
   const kinds: number[] = [], rays: number[] = [];
   let meshes: readonly DiffuseMesh[] = [];
-  const proto = DiffuseRayQuery.prototype, original = { prepare: proto.preparePrimary, trace: proto.trace };
-  proto.preparePrimary = function (this: DiffuseRayQuery, list, ray) {
+  const proto = ProbeRayQuery.prototype, original = { prepare: proto.preparePrimary, trace: proto.trace };
+  proto.preparePrimary = function (this: ProbeRayQuery, list, ray) {
     meshes = list; kinds.push(PREPARE); rays.push(...ray);
     original.prepare.call(this, list, ray);
   };
-  proto.trace = function (this: DiffuseRayQuery, list, ray, any) {
+  proto.trace = function (this: ProbeRayQuery, list, ray, any) {
     meshes = list; kinds.push(any ? SHADOW : CLOSEST); rays.push(...ray);
     return original.trace.call(this, list, ray, any);
   };
@@ -69,16 +86,6 @@ function recordTorus(any: boolean): Calls {
 interface Tracer { prepare(ray: Float64Array): void; closest(ray: Float64Array): boolean; shadow(ray: Float64Array): boolean; distance(): number }
 
 function tracer(name: string, meshes: readonly DiffuseMesh[]): Tracer {
-  if (name === 'today') {
-    const primary = new DiffuseRayQuery(meshes.length), plain = new DiffuseRayQuery(), shadow = new DiffuseRayQuery();
-    let prepared = false;
-    return {
-      prepare: ray => { primary.preparePrimary(meshes, ray); prepared = true; },
-      closest: ray => (prepared ? primary : plain).trace(meshes, ray, false),
-      shadow: ray => shadow.trace(meshes, ray, true),
-      distance: () => (prepared ? primary : plain).distance,
-    };
-  }
   if (name === 'core') {
     const probe = new ProbeScene(meshes);
     const primary = new ProbeRayQuery(probe, meshes.length), plain = new ProbeRayQuery(probe), shadow = new ProbeRayQuery(probe);
@@ -128,20 +135,14 @@ function run(name: string, tracerName: string): void {
   console.log(JSON.stringify({ case: name, tracer: tracerName, rays: check.traced * 5, ms, raysPerSecond: check.traced * 5 / ms * 1000, hits: check.hits, distanceSum: check.sum }));
 }
 
-/** Build time and bytes per triangle of the core's bottom tree and of today's DiffuseMesh, for a torus of 2 × rings × segments triangles. */
+/** Build time and bytes per triangle of the core's bottom tree, for a torus of 2 × rings × segments triangles. */
 function build(rings: number, segments: number): void {
   const mesh = torusProxy(rings, segments).meshes[0], triangles = mesh.indices.length / 3;
-  let start = performance.now();
+  const start = performance.now();
   const tree = buildBottomTree(mesh.positions, mesh.indices);
-  const coreMs = performance.now() - start;
-  start = performance.now();
-  const today = new DiffuseMesh({ positions: mesh.positions, indices: mesh.indices, albedo: [0.5, 0.5, 0.5] });
-  const todayMs = performance.now() - start;
-  // Today's tracer reads the triangles (v0, e1, e2 in double) and the tree; its normals serve shading, not tracing.
-  const t = today.tree, todayBytes = today.triangles.byteLength + t.nodeBox.byteLength + t.nodeA.byteLength + t.nodeB.byteLength + t.triOrder.byteLength;
   console.log(JSON.stringify({
-    triangles, coreMs, todayMs, coreNodes: tree.nodeCount, coreDepth: tree.depth,
-    coreBytesPerTriangle: (tree.nodes.byteLength + tree.triangles.byteLength) / triangles, todayBytesPerTriangle: todayBytes / triangles,
+    triangles, coreMs: performance.now() - start, coreNodes: tree.nodeCount, coreDepth: tree.depth,
+    coreBytesPerTriangle: (tree.nodes.byteLength + tree.triangles.byteLength) / triangles,
   }));
 }
 
@@ -152,10 +153,11 @@ else if (process.argv.length > 2) run(process.argv[2], process.argv[3]);
 else {
   const self = fileURLToPath(import.meta.url), runs = 5;
   const cases: [string, string[]][] = [
-    ...states.map((state, i) => [`room${i}`, ['today', 'core']] as [string, string[]]),
-    ['torus-closest', ['today', 'core', 'raw']], ['torus-shadow', ['today', 'core', 'raw']],
+    ...states.map((state, i) => [`room${i}`, ['core']] as [string, string[]]),
+    ['torus-closest', ['core', 'raw']], ['torus-shadow', ['core', 'raw']],
   ];
   console.log(`${cpus()[0]?.model}, ${cpus().length} cores, Node ${process.version}, load average ${loadavg().map(v => v.toFixed(1)).join(' ')}`);
+  console.log(`recorded: ${RECORDED.note}`);
   for (const [name, tracers] of cases) {
     // Rounds interleave the tracers, so a change in the machine's load reaches each of them alike.
     const rates: Record<string, number[]> = {}, hits = new Set<string>();
@@ -169,15 +171,18 @@ else {
       }
     }
     const result = Object.fromEntries(Object.entries(rates).map(([k, v]) => [k, median(v)]));
+    const recorded = RECORDED.coreOverReplaced[name];
     console.log(`${name}${name.startsWith('room') ? ` (${states[Number(name.slice(4))].name})` : ''}, ${rays} rays per pass: `
-      + `${Object.entries(result).map(([k, v]) => `${k} ${(v / 1e6).toFixed(2)}`).join(', ')} M rays/s; core/today ${(result.core / result.today).toFixed(2)}`
-      + `${result.raw ? `, raw/today ${(result.raw / result.today).toFixed(2)}` : ''}; ${[...hits].join(' | ')}`);
+      + `${Object.entries(result).map(([k, v]) => `${k} ${(v / 1e6).toFixed(2)}`).join(', ')} M rays/s`
+      + `${result.raw ? `; core/raw ${(result.core / result.raw).toFixed(2)}` : ''}`
+      + `${recorded ? `; recorded core/replaced ${recorded.toFixed(2)}` : ''}; ${[...hits].join(' | ')}`);
   }
   for (const [rings, segments] of [[128, 128], [1024, 512]]) {
     const lines = Array.from({ length: runs }, () => JSON.parse(execFileSync(process.execPath, [self, 'build', String(rings), String(segments)], { encoding: 'utf8' })));
-    const first = lines[0];
+    const first = lines[0], recorded = RECORDED.build[first.triangles];
     console.log(`build, ${first.triangles} triangles: core ${median(lines.map(l => l.coreMs)).toFixed(1)} ms (${first.coreNodes} nodes, depth ${first.coreDepth}, `
-      + `${first.coreBytesPerTriangle.toFixed(1)} B per triangle), today ${median(lines.map(l => l.todayMs)).toFixed(1)} ms (${first.todayBytesPerTriangle.toFixed(1)} B per triangle)`);
+      + `${first.coreBytesPerTriangle.toFixed(1)} B per triangle)`
+      + `${recorded ? `; recorded replaced/core build time ${recorded.timeRatio.toFixed(2)}, replaced ${recorded.bytesPerTriangle.toFixed(1)} B per triangle` : ''}`);
   }
   console.log(`load average after ${loadavg().map(v => v.toFixed(1)).join(' ')}`);
 }

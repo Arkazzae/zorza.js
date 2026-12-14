@@ -16,7 +16,7 @@ export class ProbeScene {
   readonly records: Int32Array;
   /** Per mesh, the exact box of its f32 triangle records in mesh space (6 numbers). */
   readonly bounds: Float64Array;
-  /** Per mesh, 1 when its records hold today's v0, e1 and e2 bit for bit: f32 changed nothing. */
+  /** Per mesh, 1 when its records hold the mesh's double v0, e1 and e2 bit for bit: f32 changed nothing. */
   readonly exact: Uint8Array;
   /**
    * Per mesh, the box that bounds where it can change a probe's rays (6 numbers, mesh space): the box of its bottom
@@ -145,8 +145,8 @@ export function crossesMeshBox(box: Float64Array, poses: Float64Array, offset: n
 }
 
 /**
- * DiffuseRayQuery's interface on the tracing core, for the probe solver (index.ts): the same ray layout, the same
- * result fields and the same rules, including the float32 origin reconciliation described at preparePrimary.
+ * The probe solver's ray queries (index.ts) on the tracing core: rays in reusable storage, results in fields, and the
+ * float32 origin reconciliation described at preparePrimary.
  */
 export class ProbeRayQuery {
   readonly #probe: ProbeScene;
@@ -185,9 +185,9 @@ export class ProbeRayQuery {
    * probe that lies on it. When the probe's local position rounded to f32 lies exactly on a triangle record of such a
    * mesh (zero plane distance, inside it), that mesh's primary rays start from the rounded position, so the face
    * passes through their origin: a ray into its front hits it at distance 0 and a ray out through its back passes it.
-   * Today's tracer keeps other meshes in double; the records keep them in f32, so the same rule covers a double mesh
-   * whose records differ from its triangles, and its hit at 0 is reported as today's plain hit at the probe. A double
-   * mesh that f32 represents exactly needs no rounding.
+   * The records keep every mesh in f32, so the same rule covers a double mesh whose records differ from its
+   * triangles, and its hit at 0 is reported as a plain hit at the probe. A double mesh that f32 represents exactly needs
+   * no rounding.
    */
   preparePrimary(meshes: readonly DiffuseMesh[], ray: Float64Array): void {
     const scene = this.#probe.scene, query = this.#query, origins = query.origins;
@@ -246,7 +246,7 @@ export class ProbeRayQuery {
     return false;
   }
 
-  /** Traces from reusable storage: origin, direction, maximum and minimum distance, as DiffuseRayQuery.trace. */
+  /** Traces the ray in reusable storage: origin, direction, maximum and minimum distance. */
   trace(meshes: readonly DiffuseMesh[], ray: Float64Array, any: boolean): boolean {
     const query = this.#query;
     // A shadow ray answers only whether it hit: no result field changes.
@@ -260,8 +260,8 @@ export class ProbeRayQuery {
     this.triangle = hit[2];
     this.front = hit[3] === 1;
     this.distance = query.hit[0];
-    // A float32 mesh shades a hit at its rounded origin on the face, as today. A double mesh's probe lies on the
-    // authored face, so its hit at 0 shades at the probe, also as today: only the records needed the rounding.
+    // A float32 mesh shades a hit at its rounded origin on the face. A double mesh's probe lies on the authored face,
+    // so its hit at 0 shades at the probe: only the records needed the rounding.
     if (this.#prepared && this.#fromRounded[this.mesh] === 1 && this.distance === 0 && this.front && meshes[this.mesh].float32Positions) {
       this.rounded = true;
       this.#setOriginOffset(meshes[this.mesh], this.mesh);
@@ -285,7 +285,7 @@ export class ProbeRayQuery {
 
   /**
    * Sets the result to a hit that trace found for this probe and pose, recomputing its distance with trace's
-   * arithmetic from the same local origin, as DiffuseRayQuery.replay.
+   * arithmetic from the same local origin.
    */
   replay(meshes: readonly DiffuseMesh[], ray: Float64Array, mesh: number, triangle: number, front: boolean, rounded: boolean): void {
     const item = meshes[mesh], r = item.rotation, o = mesh * 3, origins = this.#query.origins;
