@@ -1,6 +1,6 @@
 // GPU check of the ready-made looks of zorzajs/materials (src/materials/presets.ts) on WebGPU and, with
-// ?backend=webgl2, on WebGL 2. Every expected pixel comes from the look's definition, computed here from the analytic
-// shape under the pixel centre's ray (the camera's own position, axes and field of view), never from a stored picture.
+// ?backend=webgl2, on WebGL 2. The references come from each look's definition. The sphere model predicts the
+// analytic image. The matcap probe also compares the preset and the expected ramp on the same interpolated surface.
 // Tier medium (full render size, 4× MSAA, shadow maps), tone mapper 'none', no dither: a displayed code is the sRGB
 // encoding of the linear colour. On WebGPU the HDR target is rgba16float (rg11b10ufloat would round the radiance to
 // 6-bit mantissas first). Pixels whose 3 × 3 neighbourhood crosses a sphere's silhouette are left out where MSAA blends
@@ -185,12 +185,13 @@ const MATCAP_RAY: HookDesc = {
   return o;
 }`,
 };
-/** Computes the ramp without sampling a texture, using the surface actually drawn and the camera's known axes. */
-function matcapRampReference(view: View): HookDesc {
+/** Runs the preset and an analytic ramp at the same fragment, so the two see identical MSAA interpolation. */
+function matcapRampProbe(look: HookDesc, view: View): HookDesc {
   const up = view.up.map(value => value.toExponential(9)).join(', ');
   return {
-    name: 'matcapRampReference', surfaceFrame: true,
-    wgsl: `fn rampTexel(i: f32) -> f32 {
+    ...look, name: 'matcapRampProbe',
+    wgsl: `${look.wgsl.replace('fn surface(', 'fn matcapSurface(')}
+fn rampTexel(i: f32) -> f32 {
   let code = floor(255.0 * (clamp(i, 0.0, ${RAMP - 1}.0) + 0.5) / ${RAMP}.0 + 0.5) / 255.0;
   return select(code / 12.92, pow((code + 0.055) / 1.055, 2.4), code > 0.04045);
 }
@@ -199,14 +200,25 @@ fn rampFiltered(uv: f32) -> f32 {
   let base = floor(texel);
   return mix(rampTexel(base), rampTexel(base + 1.0), fract(texel));
 }
+fn outputCode(value: vec2f) -> vec2f {
+  let rgb = clamp(value, vec2f(0.0), vec2f(1.0));
+  let srgb = select(rgb * 12.92, 1.055 * pow(rgb, vec2f(1.0 / 2.4)) - 0.055, rgb > vec2f(0.0031308));
+  return floor(srgb * 255.0 + 0.5);
+}
 fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
   let up = vec3f(${up});
   let rayUp = normalize(up - dot(up, s.view) * s.view);
   let rayAcross = cross(rayUp, s.view);
   let u = 0.5 + 0.495 * dot(s.normal, rayAcross);
   let v = 0.5 - 0.495 * dot(s.normal, rayUp);
+  let expected = vec2f(rampFiltered(u), rampFiltered(v));
+  let actual = matcapSurface(s).base.rg;
+  let mismatch = abs(outputCode(actual) - outputCode(expected));
+  let codes = max(mismatch.x, mismatch.y);
   var o = s;
-  o.base = vec3f(rampFiltered(u), rampFiltered(v), ${decode(RAMP_B).toFixed(10)});
+  // Red detects any shaded sample outside the one-code bound, even after MSAA resolve. Green reports the measured
+  // error (up to eight codes), while blue independently identifies pixels covered by the probe.
+  o.base = vec3f(select(0.0, 1.0, codes > 1.0), min(codes, 8.0) / 8.0, ${decode(RAMP_B).toFixed(10)});
   return o;
 }`,
   };
@@ -248,7 +260,7 @@ function matcapContent(c: MatcapCase, hook: string): SceneContent {
   return {
     meshes: [c.radius === 1 ? BALL : SMALL_BALL],
     textures: [{ usage: 'baseColor', image: { width: RAMP, height: RAMP, data: rampPixels }, mipmaps: false }],
-    materials: [{ name: 'clay', unlit: true, hook, ...(['matcap', 'matcapRay'].includes(hook) ? { hookTextures: { matcap: 0 } } : {}), wrap: 'clamp' }],
+    materials: [{ name: 'clay', unlit: true, hook, ...(hook !== 'normalProbe' ? { hookTextures: { matcap: 0 } } : {}), wrap: 'clamp' }],
     statics: [{ mesh: 0, position: c.centre }],
     lights: [],
   } as unknown as SceneContent;
@@ -317,13 +329,13 @@ async function matcapChecks(): Promise<void> {
     }
     const ray = await render(matcapContent(c, 'matcapRay'), { hooks: [MATCAP_RAY] }, setup);
     const probe = await render(matcapContent(c, 'normalProbe'), { hooks: [NORMAL_PROBE] }, setup);
-    const ramp = matcapRampReference(shot.view);
-    const reference = await render(matcapContent(c, ramp.name), { hooks: [ramp] }, setup);
-    const rampError = regions(map, c, covered, i => {
-      const p = i * 4;
-      return Math.max(Math.abs(shot.px[p] - reference.px[p]), Math.abs(shot.px[p + 1] - reference.px[p + 1]),
-        Math.abs(shot.px[p + 2] - reference.px[p + 2]));
-    }, i => `${shot.px.slice(i * 4, i * 4 + 3)} for ${reference.px.slice(i * 4, i * 4 + 3)}`);
+    const ramp = matcapRampProbe(look, shot.view);
+    const comparison = await render(matcapContent(c, ramp.name), { hooks: [ramp] }, setup);
+    const compared = Uint8Array.from(map.hit, (hit, i) => hit && Math.abs(comparison.px[i * 4 + 2] - RAMP_B) <= 1 ? 1 : 0);
+    const rampError = regions(map, c, compared, i => {
+      const p = i * 4, codes = Math.round(decode(comparison.px[p + 1]) * 8);
+      return comparison.px[p] > 0 ? Math.max(2, codes) : codes;
+    }, i => `violation code ${comparison.px[i * 4]}, error code ${comparison.px[i * 4 + 1]}`);
     const axes = regions(map, c, covered, matcapCodeError(shot.px, map, 'axes'), matcapShow(shot.px, map, 'axes'));
     const dpdx = regions(map, c, covered, matcapCodeError(ray.px, map, 'ray'), matcapShow(ray.px, map, 'ray'));
     const drawn = regions(map, c, covered, normalCodeError(probe.px, map), (i) => `${probe.px[i * 4]},${probe.px[i * 4 + 1]},${probe.px[i * 4 + 2]}`);
@@ -334,14 +346,16 @@ async function matcapChecks(): Promise<void> {
       dpdxInterior: dpdx.interior.worst, dpdxOuter: dpdx.outer.worst, dpdxRing: dpdx.ring.worst,
       normalInterior: drawn.interior.worst, normalOuter: drawn.outer.worst, normalRing: drawn.ring.worst,
     });
-    // The analytic sphere diagnoses geometry interpolation. The ramp reference tests the look even where limited
-    // world-position precision has moved the drawn surface away from that sphere.
+    // The analytic sphere diagnoses geometry interpolation. The fragment probe tests the look even where different
+    // pipelines need not interpolate a position far from the origin identically.
     const surfaceExact = drawn.interior.worst <= 1 && drawn.outer.worst <= 1;
     const geometryMatch = !surfaceExact || (axes.interior.worst <= 1 && axes.outer.worst <= 1);
+    const probeCount = rampError.interior.pixels + rampError.outer.pixels + rampError.ring.pixels;
     check(`matcap ${c.name}`, geometryMatch && rampError.interior.worst <= 1 && rampError.outer.worst <= 1
-      && coveredCount > 0.95 * disc && axes.outer.pixels > 100 && lateLook === 0 && late === 0, {
+      && coveredCount > 0.95 * disc && axes.outer.pixels > 100 && probeCount > 0.95 * disc
+      && rampError.outer.pixels > 100 && lateLook === 0 && late === 0, {
       disc, covered: coveredCount, outerPixels: axes.outer.pixels, ringPixels: axes.ring.pixels, surfaceExact,
-      rampInterior: rampError.interior.worst, rampOuter: rampError.outer.worst, rampWorstAt: rampError.outer.at || rampError.interior.at,
+      probeCount, rampInterior: rampError.interior.worst, rampOuter: rampError.outer.worst, rampWorstAt: rampError.outer.at || rampError.interior.at,
       interior: axes.interior.worst, outer: axes.outer.worst, ring: axes.ring.worst, worstAt: axes.outer.worst > axes.interior.worst ? axes.outer.at : axes.interior.at,
       dpdxInterior: dpdx.interior.worst, dpdxOuter: dpdx.outer.worst, dpdxRing: dpdx.ring.worst,
       normalInterior: drawn.interior.worst, normalOuter: drawn.outer.worst, normalRing: drawn.ring.worst, late: lateLook,
