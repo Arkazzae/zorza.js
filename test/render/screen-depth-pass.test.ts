@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/index.ts';
 import { textureBytes } from '../../src/gpu/resources.ts';
+import { composeScreenDepthPass } from '../../src/render/screen-depth-pass.ts';
 import { checkScreenHookDesc, SCREEN_ENGINE_NAMES } from '../../src/render/screen-hooks.ts';
 import { createFakeGl, FakeCanvas, type FakeObject } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
@@ -37,6 +38,24 @@ test('a screen hook that reads depth cannot declare display, which runs after th
     await assert.rejects(engine.createScene(content(), { screen: { name: 'late', depth: true, wgsl: display } }), /display/);
     engine.destroy();
   } finally { fake.restore(); }
+});
+
+test('every name the WebGPU pass declares at module scope is one a hook may not take', () => {
+  const names = new Set(SCREEN_ENGINE_NAMES);
+  const withParams = { ...DEPTH_HOOK, params: { strength: 'f32' as const } };
+  for (const desc of [DEPTH_HOOK, withParams]) {
+    const def = checkScreenHookDesc(desc, names);
+    for (const transparent of [false, true]) {
+      const text = composeScreenDepthPass(def, transparent);
+      const engine = text.slice(0, text.indexOf(def.wgsl));
+      const declared = [...engine.matchAll(/^(?:@\S+\s+)*(?:struct|fn|const|alias|override|var(?:<[^>]*>)?)\s+([A-Za-z_]\w*)/gm)].map((m) => m[1]);
+      assert.ok(declared.includes('frame') && declared.includes('sceneTap') && declared.includes('screenHookIn'), declared.join());
+      checkScreenHookDesc({ ...desc, wgsl: `const freeName: f32 = 1.0;\n${desc.wgsl}` }, names);
+      for (const name of [...declared, 'fs_output']) {
+        assert.throws(() => checkScreenHookDesc({ ...desc, wgsl: `const ${name}: f32 = 1.0;\n${desc.wgsl}` }, names), new RegExp(`\\b${name}\\b`), name);
+      }
+    }
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -99,7 +118,7 @@ for (const tier of ['low', 'high'] as const) {
       lookAt(camera, 0, 3, 5, 0, 0, 0);
       engine.post.taa = true;
       const scene = await engine.createScene(content(), { screen: DEPTH_HOOK });
-      const { events } = record(fake);
+      const { events, descs } = record(fake);
       for (let f = 0; f < 4; f++) engine.frame(scene, camera, f * 16);
       assert.ok(engine.stats.taa.historyFrames > 0, 'the resolve ran');
       events.length = 0;
@@ -111,6 +130,10 @@ for (const tier of ['low', 'high'] as const) {
       const h = events[hook] as Extract<Event, { kind: 'pass' }>, r = events[resolve] as Extract<Event, { kind: 'pass' }>;
       assert.equal((events[copy] as Extract<Event, { kind: 'copy' }>).fromTexture, h.color, 'the copy is of the colour the pass writes');
       assert.equal(h.color?.label, 'scene colour');
+      // What a copy needs on a real device (the fake does not check usage).
+      const copyTexture = [...descs.keys()].find((t) => t.label === 'screen hook copy')!;
+      assert.ok((descs.get(h.color!)!.usage & GPUTextureUsage.COPY_SRC) !== 0, 'the scene colour is a copy source');
+      assert.ok((descs.get(copyTexture)!.usage & (GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING)) === (GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING));
       assert.ok(copy < hook && hook < resolve && resolve < output);
       if (tier === 'high') assert.ok(at(events, (e) => e.kind === 'pass' && e.label === 'depth resolve', 'the depth resolve') < hook);
       assert.ok(r.groups.some((g) => reads(g, h.color!)), 'the resolve reads the colour the hook pass wrote');
@@ -299,6 +322,31 @@ test('WebGL 2: the copy texture is counted in the target bytes and follows a res
     assert.notEqual(now[0], added[0]);
     assert.equal(copy.deleted, true);
     plain.destroy(); graded.destroy(); depth.destroy();
+  } finally { engine.destroy(); }
+  assert.deepEqual(fake.misuse, []);
+  assert.deepEqual([...fake.live].map((o) => o.kind), []);
+});
+
+test('WebGL 2: canvas views of a depth hook scene each draw its pass on their own targets, and release them', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const canvas = new FakeCanvas(fake.gl, 64, 48).canvas;
+  const engine = await createEngine(canvas, { backend: 'webgl2', tier: 'high' });
+  try {
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 3, 5, 0, 0, 0);
+    const scene = await engine.createScene(content(), { screen: DEPTH_HOOK });
+    engine.frame(scene, camera, 0);
+    const pass = [...programs(fake)].find(([, s]) => s.includes('---- screen depth pass readDepth'))![0];
+    const views = await engine.prepareViews(scene, [0, 32].map((x) => ({ camera, rect: { x, y: 0, width: 32, height: 48 } })));
+    for (let f = 1; f < 4; f++) {
+      const start = fake.calls.length;
+      engine.frameViews(scene, views, f * 16);
+      assert.equal(fake.calls.slice(start).filter((c) => c[0] === 'useProgram' && c[1] === pass).length, 2, 'one pass a view');
+    }
+    assert.equal(engine.stats.gpuErrors, 0);
+    views.release();
+    engine.frame(scene, camera, 64);
+    scene.destroy();
   } finally { engine.destroy(); }
   assert.deepEqual(fake.misuse, []);
   assert.deepEqual([...fake.live].map((o) => o.kind), []);
