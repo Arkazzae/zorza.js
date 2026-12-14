@@ -91,8 +91,9 @@ export interface PackInput {
    */
   impostor?: { readonly grid: number; readonly tile: number; readonly kind?: ImpostorGridKind };
   /**
-   * Pre-encoded block-compressed variants of this model's images (TocTexture.variants): KTX2 files of BC7 or BC5
-   * levels (ktx2.ts), each stored as given in place of the variant BuildOptions.compress would make in its format.
+   * Pre-encoded block-compressed variants of this model's images (TocTexture.variants): KTX2 files of BC7, BC5, ETC2,
+   * EAC RG11 or ASTC LDR levels (ktx2.ts), each stored as given in place of the variant BuildOptions.compress would
+   * make for its use.
    */
   textureVariants?: readonly TextureVariantInput[];
   /** Named density grids attached to this glTF input. */
@@ -205,8 +206,9 @@ export interface BuildOptions {
    */
   compress?: readonly TextureCompressionName[];
   /**
-   * False leaves out the image of a texture that got a variant for every way it is sampled: a smaller pack that a
-   * device without those formats cannot load. Default true: every texture keeps its image.
+   * False leaves out the image of a texture that got a variant for every way it is sampled, in every family the pack
+   * holds (those asked for and those given): a smaller pack that a device without those families cannot load. Default
+   * true: every texture keeps its image.
    */
   imageFallback?: boolean;
   /**
@@ -1145,8 +1147,8 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   const textureVariants: TextureVariantStats[] = [];
   const families = options.compress ?? [];
   const leaveOut = options.imageFallback === false;
-  // The families the pack holds variants in: those asked for and those given. An image given none and asked for none
-  // is said to lack these when images are left out (BC when the pack has none).
+  // The families the pack holds variants in: those asked for and those given. When images are to be left out, every
+  // image should have a variant for each use in each of them, so a device that samples any family of the pack loads it.
   const givenFamilies = new Set(givenVariants.flat().map((v) => BLOCK_FORMAT_INFO[v.format].family));
   const packFamilies = BLOCK_FAMILIES.filter((f) => (families as readonly string[]).includes(f) || givenFamilies.has(f));
   const a = (format: string): string => `${/^[ae]/.test(format) ? 'an' : 'a'} ${format}`;
@@ -1177,11 +1179,10 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           warn(`${v.where}: ${v.width} × ${v.height} is not the shape of image '${img.name}' (${img.width} × ${img.height}); devices that load it sample it stretched`);
         }
       }
-      // The variants it should have: one per use in each family asked for or given for it, or when images are to be
-      // left out, in the pack's families.
+      // The variants it should have: one per use in each family asked for or given for it, or in each of the pack's
+      // families when images are to be left out (an image is left out only when they are all there).
       const own = new Set(given.map((v) => BLOCK_FORMAT_INFO[v.format].family));
-      let active = BLOCK_FAMILIES.filter((f) => (families as readonly string[]).includes(f) || own.has(f));
-      if (active.length === 0 && leaveOut) active = packFamilies.length > 0 ? packFamilies : ['bc'];
+      const active = leaveOut ? packFamilies : BLOCK_FAMILIES.filter((f) => (families as readonly string[]).includes(f) || own.has(f));
       const slots = active.flatMap((family) => uses.map((use) => ({ family, use })));
       if (slots.length === 0) continue;
       const givenFor = (family: BlockFamily, use: string): (typeof given)[number] | undefined =>

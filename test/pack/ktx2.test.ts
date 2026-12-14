@@ -354,8 +354,12 @@ test('given ASTC, ETC2 and EAC variants are stored as given, one per use in each
   const byName = new Map(r.toc.textures.map((t) => [t.name, t]));
   assert.deepEqual(byName.get('leaf')!.variants!.map((v) => [v.format, v.width, v.levels.length]), [['astc-8x8-unorm-srgb', 32, 6], ['etc2-rgba8unorm-srgb', 32, 6]]);
   assert.deepEqual(byName.get('image1')!.variants!.map((v) => v.format), ['eac-rg11unorm']);
-  // Every use of the leaf has a variant in both its families: its image is left out. The twin and the normal map have one family each.
+  // Every use of the leaf has a variant in both families of the pack: its image is left out. The normal map and the
+  // twin have a variant in one of them: they keep their images, so a device of either family loads them.
   assert.equal(byName.get('leaf')!.section, -1);
+  assert.ok(byName.get('image1')!.section >= 0 && r.toc.textures.filter((t) => t.name === 'twin').every((t) => t.section >= 0));
+  assert.ok(r.warnings.includes("image 'image1': no astc-<W>x<H>-unorm variant (not given); its image is stored and loads in its place"), r.warnings.join('\n'));
+  assert.ok(r.warnings.includes("image 'twin': no etc2-rgb8unorm or etc2-rgba8unorm variant (not given); its image is stored and loads in its place"), r.warnings.join('\n'));
   assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(r.toc)), r.toc.sections[0].offset));
   const pack = await openPack(r.bytes);
   assert.deepEqual(await pack.textureLevels(byName.get('leaf')!.variants![1]), levelsOf('etc2-rgba8unorm-srgb', 32, 32, 2));
