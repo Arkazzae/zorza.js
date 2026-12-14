@@ -10,6 +10,8 @@
 | [`serve.ts`](#servets) | Dev server simulating restrictive iframe sandboxes |
 | [`pack.ts`](#packts) | Pack GLB files into `.bin` packs; inspect/verify packs. The packer itself is `src/pack/`, also the `zorzajs/pack` entry |
 | [`shot.ts`](#shotts) | Run a page in Chrome via CDP, capture screenshot & JSON stats |
+| [`gpu-pass.ts`](#gpu-passts) | Run the GPU page manifest locally or on a Chrome target |
+| [`qualify-072.ts`](#qualify-072ts) | Collect resumable release qualification evidence |
 | [`bench.ts`](#benchts) | Render, physics, and visual quality benchmark driver |
 | [`bench-physics.ts`](#bench-physicsts) | Standalone Zorza physics phase micro-benchmark |
 | [`replay-browsers.ts`](#replay-browsersts) | Compare physics replays across Node and browsers |
@@ -110,7 +112,37 @@ Serves `--root`, launches Chrome via CDP, waits for `globalThis.__zorza.ready`, 
 
 Exits `0` if `ok === true`, else `1` (failing on exceptions, console errors, GPU errors, `__zorza.error`, stalled frames for 5 s, or timeout). Set `SHOT_DEBUG=1` for stderr diagnostics.
 
-With `--device android` (or `android:<serial>` when several phones are attached) the page runs in Chrome on a phone over USB: `tools/device/adb.ts` finds `adb` on `PATH` or under `ANDROID_HOME`, keeps the phone awake while plugged in, starts Chrome if it is not running, forwards its DevTools socket and reverses the server port, so the phone loads `http://localhost:<port>` as a local run does. With `--cdp <endpoint>` (`9222`, `host:9222` or the browser's `ws://` address) it attaches to a Chrome already running with `--remote-debugging-port`. A remote run opens and closes only its own tabs and never closes the browser; it keeps the browser's own viewport unless `--size` or `--dpr` is given, and refuses `--headful`, `--opaque-fallback` and `--timing-health`. The result then also carries `target`, `chrome.endpoint`, `viewport: "device"` and `device`: a `label` for the run, the phone's model, Android, Chrome, GPU vendor and renderer per backend, the compressed-texture families each backend offers, whether WebGL 2 float readback works, the limits the engine reads, the display, and battery and thermal state before and after the run. Every forward, reverse and setting the run changed on the phone is undone on every exit path; anything that could not be undone is listed in `cleanupFailed`. [Running on a phone](../development/gpu-testing.md#running-on-a-phone) has the set-up.
+With `--device android`, the page runs in Chrome on a phone over USB. Use `android:<serial>` to choose among several phones. The runner finds `adb` on `PATH` or under `ANDROID_HOME`, keeps the phone awake while plugged in, starts Chrome when needed, and sets up the DevTools forward and page-server reverse.
+
+With `--cdp <endpoint>` (`9222`, `host:9222`, or the browser's `ws://` or `wss://` address), the runner attaches to a Chrome already listening for DevTools. It opens and closes its own tabs, keeps the browser viewport unless you give `--size` or `--dpr`, and refuses `--headful`, `--opaque-fallback` and `--timing-health`.
+
+A remote report adds `target`, `chrome.endpoint`, `viewport` and `device` when available. Device facts include the GPU vendor and renderer, supported compression families, WebGL 2 float readback, engine limits and display. An Android report adds the model, system version, battery and thermal readings. The runner restores its forwards, reverses and screen settings on exit. Rollback failures appear in `cleanupFailed`.
+
+### Android and DevTools targets
+
+Connect an Android phone over USB, turn on USB debugging, and approve this computer on the phone. Check that `adb devices -l` lists the serial as `device`. Unlock the phone and leave Chrome available. The runner refuses an existing reverse mapping instead of replacing it. Failed cases retain the JSON error and any device facts collected before it.
+
+For a Chrome already running on this computer, launch it with a separate user data directory and a loopback debugging port, then pass that port to `--cdp`. The browser must be able to reach the page server at its own `localhost`. Android gets that route through adb automatically. This runner covers Chrome and Android. A physical phone and Safari on iOS require separate hardware verification.
+
+## `gpu-pass.ts`
+
+```sh
+node tools/build.ts
+node tools/gpu-pass.ts --only compressed-check --device android --case-timeout 120
+node tools/gpu-pass.ts --only compressed-check --cdp 9222 --dry-run
+```
+
+`--only compressed-check` selects the BC, ASTC, ETC2 and fallback cases on both backends. `--case-timeout` replaces each selected case's default timeout in seconds. Remote targets use the regular Chrome pass. Each case keeps the screenshot and device report emitted by `shot.ts`. A dry run prints the plan without opening a browser or contacting adb.
+
+## `qualify-072.ts`
+
+```sh
+node tools/qualify-072.ts --dry-run
+sh bench/qualify-072.sh --out .shots/qualify-072
+sh bench/qualify-072.sh --out .shots/qualify-072 --resume
+```
+
+The runner records GPU results, reference model quality, and the Node suite. Resume checks the commit, Chrome version, and group plan in `steps.json` before using completed groups. See the [0.7.2 qualification guide](../../bench/qualification-072.md) for the shared lock, the separate cross-engine timing report and the treatment of archived logs.
 
 ## `bench.ts`
 
