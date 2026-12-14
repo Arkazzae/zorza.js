@@ -7,8 +7,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildBottomTree, type BottomTree } from '../../src/gi/trace/bottom.ts';
 import { TraceScene } from '../../src/gi/trace/scene.ts';
-import { ANY_HIT, ORIGIN_FRONT, trace, TraceQuery } from '../../src/gi/trace/traverse.ts';
-import { bruteForce, worldCorners } from '../../bench/gi/trace/brute.ts';
+import { INSTANCE_WORDS } from '../../src/gi/trace/layout.ts';
+import { ANY_HIT, blocks, ORIGIN_FRONT, trace, TraceQuery } from '../../src/gi/trace/traverse.ts';
+import { bruteForce, meshRecords, worldCorners } from '../../bench/gi/trace/brute.ts';
 import { closedRoom, random, scaledInstances, slivers, thinWalls, torusProxy, type Fixture } from '../../bench/gi/trace/fixtures.ts';
 
 function sceneOf(fixture: Fixture): { scene: TraceScene; trees: BottomTree[] } {
@@ -108,4 +109,49 @@ test('closest and any hit agree with brute force on one million rays over five f
       { misses: 0, extras: 0, different: 0, anyDisagree: 0 }, fixture.name);
   }
   assert.ok(total >= 1_000_000);
+});
+
+test('a triangle tested before a shadow ray blocks it only where the ray\'s own trace finds a blocker', () => {
+  // The probe solver tests the triangle that blocked a light's previous shadow ray before tracing the next (blocks,
+  // then traceAny). blocks must accept a triangle exactly as traceAny's leaf does: the blocker traceAny reports, never
+  // a hit at or beyond the maximum or at or before the minimum, and never a record of another instance's mesh.
+  let reported = 0, sampled = 0, edges = 0, foreign = 0;
+  for (const make of [closedRoom, thinWalls, slivers, scaledInstances]) {
+    const fixture = make(), { scene } = sceneOf(fixture), world = worldCorners(scene);
+    const query = new TraceQuery(scene), next = random(4321), ray = new Float64Array(8);
+    const meshOf = (instance: number) => scene.instanceWords[instance * INSTANCE_WORDS + 1];
+    const pick = (mesh: number) => { const [first, end] = meshRecords(scene, mesh); return first + Math.floor(next() * (end - first)); };
+    for (let n = 0; n < 25_000; n++) {
+      drawRay(next, fixture, world, ray);
+      const found = trace(scene, ray, query, ANY_HIT);
+      if (found) {
+        assert.ok(blocks(scene, ray, query, query.blocker[0], query.blocker[1]), `${fixture.name} ray ${n}: reported blocker`);
+        reported++;
+      }
+      const instance = Math.floor(next() * scene.instanceCount), record = pick(meshOf(instance));
+      if (blocks(scene, ray, query, instance, record)) {
+        assert.ok(found, `${fixture.name} ray ${n}: instance ${instance} record ${record} blocks where traceAny finds nothing`);
+        sampled++;
+      }
+      // The closest hit beyond the minimum, at its own distance t: a maximum of t or a minimum of t excludes it.
+      ray[7] = 0;
+      if (!trace(scene, ray, query, 0) || !(query.hit[0] > 0)) continue;
+      const t = query.hit[0], hitInstance = query.hitWords[0], hitRecord = query.hitWords[1], maximum = ray[6];
+      assert.ok(blocks(scene, ray, query, hitInstance, hitRecord), `${fixture.name} ray ${n}: closest hit`);
+      ray[6] = t;
+      assert.ok(!blocks(scene, ray, query, hitInstance, hitRecord), `${fixture.name} ray ${n}: hit at the maximum`);
+      ray[6] = maximum; ray[7] = t;
+      assert.ok(!blocks(scene, ray, query, hitInstance, hitRecord), `${fixture.name} ray ${n}: hit at the minimum`);
+      ray[7] = 0;
+      edges++;
+      // The same record under an instance of another mesh is no triangle of that instance.
+      for (let other = 0; other < scene.instanceCount; other++) {
+        if (meshOf(other) === meshOf(hitInstance)) continue;
+        assert.ok(!blocks(scene, ray, query, other, hitRecord), `${fixture.name} ray ${n}: record of another mesh`);
+        foreign++;
+        break;
+      }
+    }
+  }
+  assert.ok(reported > 20_000 && sampled > 500 && edges > 20_000 && foreign > 10_000, JSON.stringify({ reported, sampled, edges, foreign }));
 });

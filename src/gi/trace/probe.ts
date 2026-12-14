@@ -7,7 +7,7 @@ import {
   TRIANGLE_WORDS as LAYOUT_TRIANGLE_WORDS, STACK_SIZE,
 } from './layout.ts';
 import { TraceScene } from './scene.ts';
-import { ORIGIN_FRONT, PREPARED, prepareOrigins, trace, traceAny, TraceQuery } from './traverse.ts';
+import { blocks, ORIGIN_FRONT, PREPARED, prepareOrigins, trace, traceAny, TraceQuery } from './traverse.ts';
 
 // Copies that V8 folds into optimized code, where it reads an import at each use (see traverse.ts).
 const NODE_COUNT = LAYOUT_NODE_COUNT, NODE_FIRST = LAYOUT_NODE_FIRST, NODE_WORDS = LAYOUT_NODE_WORDS,
@@ -162,6 +162,8 @@ export class ProbeRayQuery {
   /** Local origin in double, before any rounding, per mesh. */
   readonly #exact: Float64Array;
   readonly #stack = new Int32Array(STACK_SIZE);
+  /** The blocker of shadow rays traced without one of the caller's (see blocked). */
+  readonly #blocker = new Int32Array([-1, -1]);
   /** The scene's triangle records and the query's local origins, held directly for replay. */
   readonly #triangles: Float32Array;
   readonly #triangleWords: Uint32Array;
@@ -264,9 +266,18 @@ export class ProbeRayQuery {
     return any ? this.blocked(ray) : this.closest(meshes, ray);
   }
 
-  /** Whether a shadow ray hits anything between its minimum and maximum distance; no result field changes. */
-  blocked(ray: Float64Array): boolean {
-    return traceAny(this.#scene, ray, this.#query);
+  /**
+   * Whether a shadow ray hits anything between its minimum and maximum distance; no result field changes. `blocker`
+   * holds the instance and triangle record that blocked the caller's previous shadow ray, or −1: it is tested first and
+   * then holds the blocker found. Neighbouring hit points mostly share the triangle between them and a light, and
+   * testing it first gives the same answer (see blocks).
+   */
+  blocked(ray: Float64Array, blocker: Int32Array = this.#blocker): boolean {
+    const scene = this.#scene, query = this.#query;
+    if (blocker[0] >= 0 && blocks(scene, ray, query, blocker[0], blocker[1])) return true;
+    if (!traceAny(scene, ray, query)) return false;
+    blocker[0] = query.blocker[0]; blocker[1] = query.blocker[1];
+    return true;
   }
 
   /**

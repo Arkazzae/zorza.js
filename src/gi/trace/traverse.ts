@@ -3,7 +3,8 @@ import {
   INSTANCE_IDENTITY as LAYOUT_INSTANCE_IDENTITY, INSTANCE_MIRRORED as LAYOUT_INSTANCE_MIRRORED,
   INSTANCE_WORDS as LAYOUT_INSTANCE_WORDS, NODE_COUNT as LAYOUT_NODE_COUNT, NODE_FIRST as LAYOUT_NODE_FIRST,
   NODE_WORDS as LAYOUT_NODE_WORDS, SLAB_FAR as LAYOUT_SLAB_FAR, TINY_DIRECTION as LAYOUT_TINY_DIRECTION,
-  TRIANGLE_INDEX as LAYOUT_TRIANGLE_INDEX, TRIANGLE_WORDS as LAYOUT_TRIANGLE_WORDS, STACK_SIZE,
+  TRIANGLE_INDEX as LAYOUT_TRIANGLE_INDEX, TRIANGLE_MESH as LAYOUT_TRIANGLE_MESH, TRIANGLE_WORDS as LAYOUT_TRIANGLE_WORDS,
+  STACK_SIZE,
 } from './layout.ts';
 import type { TraceScene } from './scene.ts';
 
@@ -13,7 +14,7 @@ const DETERMINANT_NOISE = LAYOUT_DETERMINANT_NOISE, INSTANCE_DOUBLES = LAYOUT_IN
   INSTANCE_IDENTITY = LAYOUT_INSTANCE_IDENTITY, INSTANCE_MIRRORED = LAYOUT_INSTANCE_MIRRORED,
   INSTANCE_WORDS = LAYOUT_INSTANCE_WORDS, NODE_COUNT = LAYOUT_NODE_COUNT, NODE_FIRST = LAYOUT_NODE_FIRST,
   NODE_WORDS = LAYOUT_NODE_WORDS, SLAB_FAR = LAYOUT_SLAB_FAR, TINY_DIRECTION = LAYOUT_TINY_DIRECTION,
-  TRIANGLE_INDEX = LAYOUT_TRIANGLE_INDEX, TRIANGLE_WORDS = LAYOUT_TRIANGLE_WORDS;
+  TRIANGLE_INDEX = LAYOUT_TRIANGLE_INDEX, TRIANGLE_MESH = LAYOUT_TRIANGLE_MESH, TRIANGLE_WORDS = LAYOUT_TRIANGLE_WORDS;
 
 /** Return at the first hit in (minimum, maximum): a shadow ray. Without it the query finds the closest hit. */
 export const ANY_HIT = 1;
@@ -37,6 +38,8 @@ export class TraceQuery {
   readonly hitWords = new Int32Array(4);
   /** Nodes visited and triangles tested, summed over every trace. */
   readonly counters = new Float64Array(2);
+  /** Instance and triangle record of the last hit traceAny found, or −1: a triangle worth testing first (see blocks). */
+  readonly blocker = new Int32Array([-1, -1]);
 
   constructor(scene: TraceScene) {
     this.origins = new Float64Array(scene.instanceCount * 3);
@@ -85,6 +88,10 @@ export function prepareOrigins(scene: TraceScene, ray: Float64Array, query: Trac
  * plain 32-bit operations, where it checks a JavaScript sum or product for overflow before every load. They fit while
  * each of the scene's arrays holds fewer than 2^31 words (8 GiB). Closest-hit and any-hit rays take separate
  * functions, so V8 optimizes each on the feedback of its own rays and neither carries the other's branches.
+ *
+ * A shadow ray may first test one remembered triangle with blocks (traceAny's leaf test for that triangle alone) and
+ * take traceAny only when that triangle does not block it. The answer is traceAny's either way, so the port may keep
+ * this step or drop it; the probe solver keeps the last blocker of each light (ProbeRayQuery.blocked).
  */
 export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, flags: number): boolean {
   if ((flags & ANY_HIT) !== 0) return traceAny(scene, ray, query);
@@ -348,6 +355,7 @@ export function traceAny(scene: TraceScene, ray: Float64Array, query: TraceQuery
           + Math.abs(az) * (Math.abs(dx * by) + Math.abs(dy * bx));
         if (!(Math.abs(det) > DETERMINANT_NOISE * noise)) continue;
         found = true;
+        query.blocker[0] = instance; query.blocker[1] = record;
         break;
       }
       if (found) break;
@@ -368,4 +376,52 @@ export function traceAny(scene: TraceScene, ray: Float64Array, query: TraceQuery
   query.counters[0] += visits;
   query.counters[1] += tests;
   return found;
+}
+
+/**
+ * Whether triangle record `record` of instance `instance` blocks the ray (as in traceAny), by traceAny's own instance
+ * map and triangle test: what traceAny's leaf would answer for that triangle. A true answer is traceAny's answer too,
+ * whichever triangle traceAny would meet first, since a triangle that blocks the ray lies in boxes the ray meets
+ * before its maximum (layout.ts, Padding) and traceAny culls no other box. So a caller may test a likely blocker, such
+ * as query.blocker, before traceAny; the answer is the same. Counts one triangle test.
+ */
+export function blocks(scene: TraceScene, ray: Float64Array, query: TraceQuery, instance: number, record: number): boolean {
+  if (scene.dirty) scene.commit();
+  query.counters[1]++;
+  const transforms = scene.instances, instanceWords = scene.instanceWords, triangles = scene.triangles;
+  const x = instance * INSTANCE_DOUBLES, w = instance * INSTANCE_WORDS, tr = Math.imul(record, TRIANGLE_WORDS);
+  // A record of another mesh, or none, answers nothing.
+  if (!(instance >= 0 && instance < scene.instanceCount && record >= 0 && tr < triangles.length)) return false;
+  if (scene.triangleWords[(tr + TRIANGLE_MESH) | 0] !== instanceWords[w + 1]) return false;
+  const wox = ray[0], woy = ray[1], woz = ray[2], wdx = ray[3], wdy = ray[4], wdz = ray[5];
+  const best = ray[6], minimum = ray[7];
+  const px = wox - transforms[x + 9], py = woy - transforms[x + 10], pz = woz - transforms[x + 11];
+  let ox = px, oy = py, oz = pz, dx = wdx, dy = wdy, dz = wdz;
+  if ((instanceWords[w + 2] & INSTANCE_IDENTITY) === 0) {
+    ox = transforms[x] * px + transforms[x + 1] * py + transforms[x + 2] * pz;
+    oy = transforms[x + 3] * px + transforms[x + 4] * py + transforms[x + 5] * pz;
+    oz = transforms[x + 6] * px + transforms[x + 7] * py + transforms[x + 8] * pz;
+    dx = transforms[x] * wdx + transforms[x + 1] * wdy + transforms[x + 2] * wdz;
+    dy = transforms[x + 3] * wdx + transforms[x + 4] * wdy + transforms[x + 5] * wdz;
+    dz = transforms[x + 6] * wdx + transforms[x + 7] * wdy + transforms[x + 8] * wdz;
+  }
+  const ax = triangles[(tr + 4) | 0], ay = triangles[(tr + 5) | 0], az = triangles[(tr + 6) | 0];
+  const bx = triangles[(tr + 8) | 0], by = triangles[(tr + 9) | 0], bz = triangles[(tr + 10) | 0];
+  const px2 = dy * bz - dz * by;
+  const py2 = dz * bx - dx * bz;
+  const pz2 = dx * by - dy * bx;
+  const det = ax * px2 + ay * py2 + az * pz2;
+  if (det === 0) return false;
+  const sx = ox - triangles[tr], sy = oy - triangles[(tr + 1) | 0], sz = oz - triangles[(tr + 2) | 0];
+  const u = (sx * px2 + sy * py2 + sz * pz2) / det;
+  if (u < 0 || u > 1) return false;
+  const qx = sy * az - sz * ay, qy = sz * ax - sx * az, qz = sx * ay - sy * ax;
+  const v = (dx * qx + dy * qy + dz * qz) / det;
+  if (v < 0 || u + v > 1) return false;
+  const t = (bx * qx + by * qy + bz * qz) / det;
+  if (!(t < best && t > minimum)) return false;
+  const noise = Math.abs(ax) * (Math.abs(dy * bz) + Math.abs(dz * by))
+    + Math.abs(ay) * (Math.abs(dz * bx) + Math.abs(dx * bz))
+    + Math.abs(az) * (Math.abs(dx * by) + Math.abs(dy * bx));
+  return Math.abs(det) > DETERMINANT_NOISE * noise;
 }

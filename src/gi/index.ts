@@ -35,6 +35,8 @@ interface Light {
   readonly color: [number, number, number];
   intensity: number;
   range: number;
+  /** Instance and triangle record that blocked the last shadow ray toward this light, or −1 (ProbeRayQuery.blocked). */
+  readonly blocker: Int32Array;
 }
 
 // Scratch for a directional light's length. setLight runs per frame for a moving light, and writeLight checks with
@@ -151,7 +153,9 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
   const meshes = options.meshes.map(mesh => new DiffuseMesh(mesh));
   // The meshes' bottom trees and instances on the tracing core, in mesh order.
   const tracing = new ProbeScene(meshes, options.meshes);
-  const newLight = (): Light => ({ point: false, vector: [0, 0, 0], color: [0, 0, 0], intensity: 0, range: Infinity });
+  const newLight = (): Light => ({
+    point: false, vector: [0, 0, 0], color: [0, 0, 0], intensity: 0, range: Infinity, blocker: new Int32Array([-1, -1]),
+  });
   let replacement = dynamic ? newLight() : null;
   const lights = options.lights.map(input => {
     const light = newLight();
@@ -360,7 +364,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
       lightRay[0] = startX; lightRay[1] = startY; lightRay[2] = startZ;
       lightRay[3] = lx; lightRay[4] = ly; lightRay[5] = lz; lightRay[6] = d - offset;
       if (schedule) schedule.segment(lightRay);
-      if (shadow.blocked(lightRay)) continue;
+      if (shadow.blocked(lightRay, light.blocker)) continue;
       // The engine's dielectric diffuse lobe as the probe sees it (brdfTerms in shaders/pbr.wgsl.ts):
       // (1 − F0)(1 − (1 − V·H)⁵) albedo / π with V = −ray direction, where V·H = √((1 + V·L) / 2).
       const m = 1 - Math.sqrt(Math.min(1, Math.max(0, 0.5 - 0.5 * (ray[3] * lx + ray[4] * ly + ray[5] * lz))));
