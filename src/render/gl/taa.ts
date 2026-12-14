@@ -47,7 +47,7 @@ import { F_COUNTS, F_INV_VIEW_PROJ, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW_PROJ 
 import type { PostSettings } from '../post-settings.ts';
 import type { Stats } from '../stats.ts';
 import {
-  MV_BLOCKS, MV_COUNTS, MV_CURRENT, MV_HOOK, MV_JITTERED, MV_PREVIOUS, MV_RECT, TAA_MOVERS_VIEW, TAA_PARAMS, TAA_VELOCITY_PARAMS,
+  F_JITTER, MV_BLOCKS, MV_COUNTS, MV_CURRENT, MV_HOOK, MV_JITTERED, MV_PREVIOUS, MV_RECT, TAA_MOVERS_VIEW, TAA_PARAMS, TAA_VELOCITY_PARAMS,
   taaBeginFrame, taaEndFrame, taaSource, TP_PREV, TP_RECT, TP_REPROJECT, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, type TaaClock,
 } from '../taa-math.ts';
 
@@ -579,6 +579,7 @@ function buildGlTaa(
     begin(scene, camera, rw, rh, f, st, on) {
       if (!on) {
         st.historyFrames = st.jitterX = st.jitterY = 0;
+        f[F_JITTER] = f[F_JITTER + 1] = 0;
         // Turned off: its targets and table copies go, and the next frame with it on starts afresh.
         if (!settings.taa && t.width !== 0) {
           free(owner.lost);
@@ -591,6 +592,9 @@ function buildGlTaa(
       f.set(taa.viewProj, F_VIEW_PROJ);
       f.set(taa.proj, F_PROJ);
       f.set(taa.invViewProj, F_INV_VIEW_PROJ);
+      // The jitter in raster pixels, for a material that samples a view target (view-unjitter.ts): non-zero only from
+      // here to encode, after the frame's upload, so a later view of the frame without a resolve reads 0.
+      f[F_JITTER] = taa.jitterX; f[F_JITTER + 1] = taa.jitterY;
       st.historyFrames = taa.frames; st.jitterX = taa.jitterX; st.jitterY = taa.jitterY;
       // The velocity pass: the rectangle, the jitter in NDC, this frame's unjittered inverse and last frame's view-projection.
       const d = velocityData;
@@ -611,6 +615,8 @@ function buildGlTaa(
     },
 
     encode(drawFbo, sceneFbo, scene, rw, rh) {
+      // The frame uploaded its jitter (begin): the next frame drawn with the renderer's uniform starts from 0.
+      if (frame !== null) frame[F_JITTER] = frame[F_JITTER + 1] = 0;
       fit(scene.width, scene.height);
       // The single-sample scene depth over the rendered rectangle (under MSAA the context picks the sample: gl/dof.ts).
       if (t.previousDepthFbo && t.valid && !taa.reset) {

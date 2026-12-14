@@ -190,22 +190,24 @@ test('WebGL 2 temporal views and the canvas resolve link one set of TAA programs
     const made = () => fake.created.Program ?? 0;
     const live = () => [...fake.live].filter((o) => o.kind === 'Program').length;
     const start = made(), alive = live();
-    // The velocity and resolve programs and the plain and skinned movers': the scene's meshes need no other kind.
+    // The velocity and resolve programs and the plain and skinned movers': the scene's meshes need no other kind. The
+    // first temporal list also links material 1's variant without the jitter (view-unjitter.ts), which the scene keeps.
+    const portal = 1;
     const two = await engine.prepareViews(scene, [
       { camera: engine.createCamera(), destination: 0, mask: 1, temporalScale: 0.5 },
       { camera, mask: 2, temporalScale: 1 },
     ]);
-    assert.equal(made() - start, 4, 'two temporal views link one set');
+    assert.equal(made() - start, 4 + portal, 'two temporal views link one set');
     const one = await engine.prepareViews(scene, [{ camera, destination: 0, mask: 1, temporalScale: 0.75 }]);
-    assert.equal(made() - start, 4, 'another list links none');
+    assert.equal(made() - start, 4 + portal, 'another list links none');
     two.release();
-    assert.equal(live() - alive, 4, 'the other list still holds them');
+    assert.equal(live() - alive, 4 + portal, 'the other list still holds them');
     // It draws with them (the fake context throws on a deleted program).
     engine.frameViews(scene, one, 16);
     engine.frameViews(scene, one, 24);
     assert.equal(one.temporal(0)!.historyFrames, 1);
     one.release();
-    assert.equal(live(), alive, 'deleted with the last list');
+    assert.equal(live(), alive + portal, 'deleted with the last list');
     // The canvas's resolve shares them with the views too.
     engine.post.taa = true;
     for (let i = 0; i < 50 && engine.stats.taa.jitterX === 0; i++) {
@@ -213,13 +215,13 @@ test('WebGL 2 temporal views and the canvas resolve link one set of TAA programs
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
     assert.notEqual(engine.stats.taa.jitterX, 0, 'the canvas resolve loaded');
-    assert.equal(made() - start, 8);
+    assert.equal(made() - start, 8 + portal);
     const three = await engine.prepareViews(scene, [{ camera, mask: 2, temporalScale: 1 }]);
-    assert.equal(made() - start, 8, 'a list beside the canvas resolve links none');
+    assert.equal(made() - start, 8 + portal, 'a list beside the canvas resolve links none');
     engine.frameViews(scene, three, 1000);
     three.release();
     engine.frame(scene, camera, 1016);
-    assert.equal(live() - alive, 4, 'the canvas resolve still holds them');
+    assert.equal(live() - alive, 4 + portal, 'the canvas resolve still holds them');
     assert.deepEqual(fake.misuse, []);
     scene.destroy();
   } finally { engine.destroy(); }

@@ -128,6 +128,11 @@ export interface HookDef {
   readonly surface: boolean;
   readonly surfaceFrame?: boolean;
   readonly adjustUv?: boolean;
+  /**
+   * The engine's own mark, never a user's hook (view-unjitter.ts): the base colour sample taken back by the frame's
+   * jitter, nothing else of the text changed. Not in byName, so no material can name it.
+   */
+  readonly unjitter?: boolean;
   /** It declares `fn light`: both light loops of its materials call it (hookForwardWgsl). */
   readonly light: boolean;
   readonly maxDisplacement: number;

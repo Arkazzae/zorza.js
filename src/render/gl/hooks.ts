@@ -180,6 +180,14 @@ function withVertexHook(
 
 /** A forward program's vertex and fragment texts with the hook composed in (forward.glsl.ts's, without it). */
 export function hookForwardGlsl(vertex: string, fragment: string, def: HookDef): { vertex: string; fragment: string } {
+  // hooks.ts hookForwardWgsl: the base colour of a view target sampled where the unjittered frame would. The jitter's y
+  // points down the raster and window y up, so it goes against dFdy.
+  if (def.unjitter === true) {
+    return {
+      vertex, fragment: editText(fragment, [['  baseTex = texture(baseColorTex, uv);\n',
+        '  baseTex = texture(baseColorTex, uv + dFdx(uv) * frame.jitter.x - dFdy(uv) * frame.jitter.y);\n', 1]], 'hooks: the unjittered base colour'),
+    };
+  }
   const problem = glHookProblem(def);
   if (problem !== null) fail(`hook '${def.name}' has ${problem}, which the WebGL 2 renderer does not draw yet`);
   let v = vertex;

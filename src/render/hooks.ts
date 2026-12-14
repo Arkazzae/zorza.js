@@ -457,6 +457,14 @@ function withLightHook(text: string): string {
  * of the BRDF term at the end of both light loops of shadeSurface. A hook without one of them leaves its place as it is.
  */
 export function hookForwardWgsl(module: string, def: HookDef): string {
+  // A material whose base colour is a view target, in a scene with a temporal view (view-unjitter.ts): its base colour
+  // sampled where the unjittered frame would, the frame's jitter (frame.jitter, raster pixels, y down) taken back along
+  // the UV's screen derivatives. At a jitter of 0 the coordinate and its derivatives are the stock text's.
+  if (def.unjitter === true) {
+    return replaceAll(module, '  if (MAP_BASE) { baseTex = textureSample(baseColorTex, materialSampler, uv); }',
+      '  if (MAP_BASE) { baseTex = textureSample(baseColorTex, materialSampler, uv + dpdx(uv) * frame.jitter.x + dpdy(uv) * frame.jitter.y); }', 1,
+      'the unjittered base colour');
+  }
   let text = module;
   const attributes = def.attributes.length > 0, instance = def.instance.length > 0;
   // A surface hook's attributes and instance fields reach the fragment stage through varyings the vertex entry points

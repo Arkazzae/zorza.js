@@ -33,7 +33,7 @@ import type { Stats } from './stats.ts';
 import type { RenderTargets } from './targets.ts';
 import { encodeTaaPass, initTaaPass, prepareTaaResolve, releaseTaaPass, resizeTaaPass, type TaaInputs, type TaaPass } from './taa.ts';
 import {
-  TAA_VELOCITY_PARAMS, TAA_VELOCITY_VIEW, taaBeginFrame, taaEndFrame, taaSource, TP_PREV, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, VV_CURRENT,
+  F_JITTER, TAA_VELOCITY_PARAMS, TAA_VELOCITY_VIEW, taaBeginFrame, taaEndFrame, taaSource, TP_PREV, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, VV_CURRENT,
   VV_HOOK, VV_JITTERED, VV_PREVIOUS, VV_RECT, VV_REGIONS,
 } from './taa-math.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
@@ -94,6 +94,8 @@ export interface TaaFrame {
   readonly invViewProj: Float32Array;
   /** Moving instances' velocity (shaders/taa-velocity-draw.wgsl.ts), once made (createTaaMovers); null before. */
   movers: TaaMovers | null;
+  /** The frame uniform the last jittered frame wrote its jitter into (beginTaaFrame), which encodeTaaFrame zeroes. */
+  frame: Float32Array | null;
   /**
    * What the start calls, on this frame: prepareTaaChain, encodeTaaFrame, beginTaaFrame and a cut (Engine.cut). The
    * renderer, the post chain and the backend reach them through the object they hold, so the start names none of
@@ -145,7 +147,7 @@ export async function createTaaFrame(cache: PipelineCache, mem: GpuMemory, alpha
     copyGroups: [null, null], copyFrom: [null, null], copyDesc: null, copyTarget: null,
     width: 0, height: 0, frames: 0, reset: true, scene: null, camera: null, ortho: false, renderWidth: 0, renderHeight: 0,
     prevViewProj: new Float32Array(16), reproject: new Float32Array(16), jitter: new Float32Array(2), jitterX: 0, jitterY: 0,
-    scratch: new Float32Array(16), proj: new Float32Array(16), viewProj: new Float32Array(16), invViewProj: new Float32Array(16), movers: null,
+    scratch: new Float32Array(16), proj: new Float32Array(16), viewProj: new Float32Array(16), invViewProj: new Float32Array(16), movers: null, frame: null,
     prepare: (d, m, s, t) => prepareTaaChain(tf, d, m, s, t),
     encode: (encoder, t) => encodeTaaFrame(tf, encoder, t),
     begin: (scene, camera, rw, rh, f, st, on) => beginTaaFrame(tf, scene, camera, rw, rh, f, st, on),
@@ -571,6 +573,7 @@ export function beginTaaFrame(
 ): void {
   if (!on) {
     st.historyFrames = st.jitterX = st.jitterY = 0;
+    f[F_JITTER] = f[F_JITTER + 1] = 0;
     // Turned off, its targets go also when the frame skips the post chain (the direct way), which frees them otherwise.
     if (!tf.settings!.taa && tf.width !== 0) releaseTaaFrame(tf.mem, tf);
     return;
@@ -581,6 +584,10 @@ export function beginTaaFrame(
   f.set(tf.viewProj, F_VIEW_PROJ);
   f.set(tf.proj, F_PROJ);
   f.set(tf.invViewProj, F_INV_VIEW_PROJ);
+  // The jitter in raster pixels, for a material that samples a view target (view-unjitter.ts): non-zero only from here
+  // to encodeTaaFrame, after the frame's upload, so a later view of the frame without a resolve reads 0.
+  f[F_JITTER] = tf.jitterX; f[F_JITTER + 1] = tf.jitterY;
+  tf.frame = f;
   st.historyFrames = tf.frames; st.jitterX = tf.jitterX; st.jitterY = tf.jitterY;
   // The velocity pass: the rectangle, the jitter in NDC, this frame's unjittered inverse and last frame's view-projection.
   const d = tf.velocityData;
@@ -607,6 +614,8 @@ export function beginTaaFrame(
  */
 export function encodeTaaFrame(tf: TaaFrame, encoder: GPUCommandEncoder, t: RenderTargets): void {
   const device = tf.device, scene = t.sceneView!, format = t.colorFormat, depth = t.sceneDepthView!, rw = t.renderWidth, rh = t.renderHeight;
+  // The frame uploaded its jitter (beginTaaFrame): the next frame drawn with this renderer's uniform starts from 0.
+  if (tf.frame !== null) tf.frame[F_JITTER] = tf.frame[F_JITTER + 1] = 0;
   device.queue.writeBuffer(tf.velocityParams, 0, tf.velocityData.buffer, tf.velocityData.byteOffset, tf.velocityData.byteLength);
   if (tf.velocityGroup === null || tf.velocityDepth !== depth) {
     tf.velocityGroup = device.createBindGroup({

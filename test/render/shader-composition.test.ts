@@ -8,6 +8,7 @@ import { irradianceGridGlsl } from '../../shaders/gl/irradiance-grid.glsl.ts';
 import { impostorForwardGlsl } from '../../shaders/gl/impostor-draw.glsl.ts';
 import { linesGlsl } from '../../shaders/gl/lines.glsl.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
+import { undoJitterSlot } from './jitter-slot-lines.ts';
 import {
   FEATURE_CLEARCOAT, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS,
   FEATURE_IMPOSTOR, FEATURE_MORPH, FEATURE_SECONDARY_UV, FEATURE_STRETCH, TEX_ALL, TEX_ORM,
@@ -39,7 +40,8 @@ test('forward shader composition preserves every stock module family and its com
         for (const placement of [0, MODULE_PLACED, MODULE_BASE_UV, MODULE_PLACED | MODULE_BASE_UV]) {
           for (const uv of [0, MODULE_SECONDARY_UV]) {
             const features = geometry | fog | material | placement | uv;
-            digest.update(forward.forwardModuleName(features)).update('\0').update(forward.forwardModuleWgsl(features)).update('\0');
+            const name = forward.forwardModuleName(features);
+            digest.update(name).update('\0').update(undoJitterSlot(forward.forwardModuleWgsl(features), name)).update('\0');
             variants++;
           }
         }
@@ -47,7 +49,7 @@ test('forward shader composition preserves every stock module family and its com
     }
   }
   for (const fog of [0, MODULE_FOG, MODULE_DISPLAY_COLOR, MODULE_FOG | MODULE_DISPLAY_COLOR]) {
-    digest.update(forward.forwardModuleWgsl(MODULE_IMPOSTOR | fog)).update('\0');
+    digest.update(undoJitterSlot(forward.forwardModuleWgsl(MODULE_IMPOSTOR | fog), 'impostor')).update('\0');
     variants++;
   }
   assert.equal(variants, 1284);
@@ -56,7 +58,7 @@ test('forward shader composition preserves every stock module family and its com
 
 test('GLSL line, irradiance and impostor variants match the reviewed compositions', () => {
   const digest = createHash('sha256');
-  const hash = (text: string): void => { digest.update(text).update('\0'); };
+  const hash = (text: string): void => { digest.update(undoJitterSlot(text, 'glsl')).update('\0'); };
   for (const range of [false, true]) {
     for (const [fog, display] of [[false, false], [true, false], [false, true], [true, true]]) {
       for (const shape of ['square', 'round', 'segment'] as const) {

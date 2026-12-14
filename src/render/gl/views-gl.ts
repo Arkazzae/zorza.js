@@ -201,6 +201,10 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
           taa.viewProjection = new Float32Array(16);
           await taa.forScene(scene);
         }
+        // A list with a temporal view: the materials showing a view target sample it without the frame's jitter.
+        if (scene.viewTargets.length > 0 && specs.some((v) => v.temporalScale !== undefined)) {
+          await (await import('./view-unjitter-gl.ts')).unjitterGlScene(host.programs, scene);
+        }
         return views;
       } catch (error) {
         releaseViews(host.record, views);

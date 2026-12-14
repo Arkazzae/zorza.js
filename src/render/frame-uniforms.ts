@@ -39,8 +39,11 @@ const FRAME_FIELDS: readonly FieldDef[] = [
   // x atlas page size, y 1/size, z the instance fields' stride in vec4f (instance-fields.ts; read by hooks that read
   // fields, written only by scenes that declare them), w unused
   ['shadowAtlas', 'vec4f'],
-  // Reserved slots retained to keep the shared WGSL/GLSL frame block layout. Irradiance grids use a separate buffer.
-  ['probeGrid', 'vec4f'],
+  // xy the temporal resolve's jitter this frame in raster pixels (x right, y down), 0 on a frame it does not jitter:
+  // what a material whose base colour is a view target takes back where it samples it (view-unjitter.ts). zw unused.
+  // Written by the resolve (taa-frame.ts, gl/taa.ts) and read by no other text; an upscaler that jitters reads it too.
+  ['jitter', 'vec4f'],
+  // Reserved: keeps the shared WGSL/GLSL frame block layout. Irradiance grids use a separate buffer.
   ['probeDims', 'vec4u'],
   // clustered lighting: grid dimensions xyz, w = 1 when clusterGrid is valid this frame (else the flat loop)
   ['clusterDims', 'vec4u'],

@@ -163,10 +163,12 @@ async function prepareMeshes(
   const all = Array.from({ length: materials?.n ?? edits.materials.length }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
   materials?.descs.forEach((m, k) => { all[materials.indices[k]] = m; });
   // Each slot's hook as the edit leaves it: a slot this edit gives a material has its hook, not the one a released
-  // material had there, and a slot no live material holds has none.
-  const hooks = materials?.tables.hookOf ?? scene.materials.hookOf;
-  const live = (i: number): boolean => edits.materials[i] !== undefined || (materials?.indices.includes(i) ?? false);
-  const hookOf = hooks === undefined ? undefined : Uint8Array.from(all, (_, i) => (live(i) ? hooks[i] : 0));
+  // material had there, and a slot no live material holds has none. The others keep the set's, which names the engine's
+  // unjitter hook for a material the scene's descriptions give none (view-unjitter.ts).
+  const hooks = scene.materials.hookOf;
+  const added = (i: number): boolean => materials?.indices.includes(i) ?? false;
+  const hookOf = hooks === undefined ? undefined
+    : Uint8Array.from(all, (_, i) => (added(i) ? materials!.tables.hookOf[i] : edits.materials[i] !== undefined ? hooks[i] : 0));
   const variants = forwardVariantsFor({ meshes: descs, materials: all }, r.forward, edits.fogSpace, undefined, edits.glassFallback, hookOf);
   beginLoad(r.cache);
   try {

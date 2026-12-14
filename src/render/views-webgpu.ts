@@ -102,6 +102,10 @@ export async function prepareRenderViews(r: Renderer, scene: RenderScene, specs:
     beginLoad(r.cache);
     try {
       for (let i = 0; i < specs.length; i++) slots.push(await makeSlot(r, scene, specs[i], plan.rects[i], mem));
+      // A list with a temporal view: the materials showing a view target sample it without the frame's jitter.
+      if (scene.viewTargets.length > 0 && specs.some((v) => v.temporalScale !== undefined)) {
+        await (await import('./view-unjitter-webgpu.ts')).unjitterScene(r, scene);
+      }
     } finally {
       endLoad(r.cache);
     }

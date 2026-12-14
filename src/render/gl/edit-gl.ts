@@ -513,7 +513,12 @@ async function prepareGlMeshes(
     // The programs the scene's materials, and this edit's, draw the added meshes with (a kind the scene had none of).
     const all = Array.from({ length: materials?.n ?? edits.materials.length }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
     materials?.descs.forEach((m, k) => { all[materials.indices[k]] = m; });
-    await compileVariants(scene, host, plan.cancellation.signal, [...forwardVariantsFor({ meshes: descs, materials: all }, host, edits.fogSpace, undefined, edits.glassFallback)],
+    // Each live slot's hook as the set holds it, as on WebGPU (edit-webgpu.ts): a hooked material's words on the added
+    // meshes get its custom programs, the engine's unjitter hook's among them (view-unjitter.ts). This edit's own
+    // materials name none (prepareMaterials refuses a hook).
+    const hooks = scene.materials.hookOf!;
+    const hookOf = Uint8Array.from(all, (_, i) => (edits.materials[i] !== undefined && !(materials?.indices.includes(i) ?? false) ? hooks[i] : 0));
+    await compileVariants(scene, host, plan.cancellation.signal, [...forwardVariantsFor({ meshes: descs, materials: all }, host, edits.fogSpace, undefined, edits.glassFallback, hookOf)],
       `scene edit: meshes ${first} to ${first + descs.length - 1}`);
   }
   plan.cancellation.signal.throwIfAborted();

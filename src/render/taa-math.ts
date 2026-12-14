@@ -25,6 +25,7 @@
 // jitter is not in them.
 
 import * as mat4 from '../core/math/mat4.ts';
+import { F_SHADOW_ATLAS } from './frame-uniforms.ts';
 import { defineStruct, f32Index } from './struct-layout.ts';
 
 /**
@@ -111,6 +112,12 @@ export function taaSource(data: Float32Array, clock: TaaClock, width: number, he
   data[TP_SOURCE] = width; data[TP_SOURCE + 1] = height;
   data[TP_SOURCE + 2] = upscale ? clock.jitterX : 0; data[TP_SOURCE + 3] = upscale ? clock.jitterY : 0;
 }
+
+/**
+ * The frame block's jitter (frame-uniforms.ts), the vec4f after shadowAtlas: an index both resolves reach from a constant
+ * the start chunks already export, so its name costs no byte there.
+ */
+export const F_JITTER = F_SHADOW_ATLAS + 4;
 
 /** Weight of the current frame in the blend. */
 export const TAA_ALPHA = 0.1;
