@@ -293,7 +293,7 @@ export class AndroidDevice {
 
   /** Makes the phone's localhost:`port` this machine's localhost:`port`; removed on close. */
   async reverse(port: number): Promise<void> {
-    await this.run(['reverse', `tcp:${port}`, `tcp:${port}`]);
+    await this.run(['reverse', '--no-rebind', `tcp:${port}`, `tcp:${port}`]);
     this.undo.push({ what: `reverse tcp:${port}`, run: () => this.run(['reverse', '--remove', `tcp:${port}`]) });
   }
 

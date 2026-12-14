@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build } from './build.ts';
+import { parseTarget } from './device/remote.ts';
 import { planGpuPass, type PlannedRun } from './gpu-pass-cases.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -54,7 +55,17 @@ async function main(): Promise<void> {
     out: { type: 'string', default: join(ROOT, '.shots', 'gpu-pass') }, only: { type: 'string' }, frames: { type: 'string' },
     browser: { type: 'string', default: 'chrome' }, backend: { type: 'string' }, 'chrome-ci': { type: 'boolean' },
     mode: { type: 'string', default: 'opaque' }, smoke: { type: 'boolean' }, 'dry-run': { type: 'boolean' },
+    device: { type: 'string' }, cdp: { type: 'string' }, 'case-timeout': { type: 'string' },
   } });
+  const target = parseTarget(values.device, values.cdp);
+  if (target.kind !== 'local' && (values.browser !== 'chrome' || values['chrome-ci'])) {
+    throw new Error('Remote targets require Chrome and the regular GPU pass');
+  }
+  const overrideTimeout = values['case-timeout'];
+  if (overrideTimeout !== undefined && (!/^\d+$/.test(overrideTimeout) || !Number.isSafeInteger(Number(overrideTimeout)) || Number(overrideTimeout) < 1)) {
+    throw new Error('--case-timeout expects a positive integer in seconds');
+  }
+  const transport = values.device !== undefined ? ['--device', values.device] : values.cdp !== undefined ? ['--cdp', values.cdp] : [];
   const frames = values.frames ?? (values.smoke ? '2' : '300');
   if (!/^\d+$/.test(frames) || !Number.isSafeInteger(Number(frames)) || Number(frames) < 1) throw new Error('--frames expects a positive integer');
   const mode = values.mode;
@@ -71,7 +82,7 @@ async function main(): Promise<void> {
     throw new Error('--chrome-ci requires an unfiltered Chrome backend smoke in plain mode');
   }
   if (values['dry-run']) {
-    for (const r of plan) console.log(`${r.id} ${r.page} ${r.backend} ${r.params ? `"${r.params}"` : '(none)'} timeout ${r.timeout}${r.prepare ? ` prepare node ${r.prepare.join(' ')}` : ''} mode ${r.mode}`);
+    for (const r of plan) console.log(`${r.id} ${r.page} ${r.backend} ${r.params ? `"${r.params}"` : '(none)'} timeout ${overrideTimeout ?? r.timeout}${r.prepare ? ` prepare node ${r.prepare.join(' ')}` : ''} mode ${r.mode}`);
     return;
   }
   mkdirSync(values.out, { recursive: true });
@@ -115,12 +126,13 @@ async function main(): Promise<void> {
       const name = `${run.id}-${run.backend}`;
       const reportPath = join(values.out, `${name}.json`);
       const args = values.browser === 'firefox'
-        ? [join(ROOT, 'tools', 'firefox-smoke.ts'), '--page', run.page, '--backend', run.backend, '--frames', frames, '--timeout', String(run.timeout)]
+        ? [join(ROOT, 'tools', 'firefox-smoke.ts'), '--page', run.page, '--backend', run.backend, '--frames', frames, '--timeout', overrideTimeout ?? String(run.timeout)]
         : [join(ROOT, 'tools', 'shot.ts'), '--page', run.page, '--frames', frames, '--mode', run.mode,
-          '--timeout', String(run.timeout), '--out', join(values.out, `${name}.png`)];
+          '--timeout', overrideTimeout ?? String(run.timeout), '--out', join(values.out, `${name}.png`)];
+      args.push(...transport);
       if (run.params) args.push(values.browser === 'firefox' ? '--params' : '--url-params', run.params);
       if (run.gi) args.push('--root', giRoot!);
-      if (run.gi && values.browser === 'chrome') args.push('--size', '384x288');
+      if (run.gi && values.browser === 'chrome' && target.kind === 'local') args.push('--size', '384x288');
       const webglFlags = process.env.GPU_PASS_CHROME_WEBGL_FLAGS;
       const env = webglFlags !== undefined && run.backend === 'webgl2'
         ? { ...process.env, CHROME_FLAGS: webglFlags }
@@ -136,7 +148,7 @@ async function main(): Promise<void> {
     if (giRoot) rmSync(giRoot, { recursive: true, force: true });
   }
   const failed = outcomes.filter((o) => !o.ok).length;
-  writeFileSync(join(values.out!, 'summary.json'), JSON.stringify({ commit, browser: values.browser, outcomes, skipped }, null, 1));
+  writeFileSync(join(values.out!, 'summary.json'), JSON.stringify({ commit, browser: values.browser, target, outcomes, skipped }, null, 1));
   const tableCell = (value: string): string => value.replace(/[&\\|<>]/g, c => `&#${c.charCodeAt(0)};`);
   const md = [
     `${values.browser} GPU page pass at ${commit}: ${outcomes.length - failed}/${outcomes.length} runs passed. ${skipped.length} skipped after canvas preflight.`, '',

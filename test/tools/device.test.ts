@@ -115,7 +115,7 @@ function phone(options: { forwardPort?: number; chromeRunning?: boolean; locked?
     { match: `${s}shell am start -n com.android.chrome/com.google.android.apps.chrome.Main$`, stdout: 'Starting: Intent\n' },
     { match: `${s}forward tcp:0 localabstract:chrome_devtools_remote$`, stdout: `${options.forwardPort ?? 41234}\n` },
     { match: `${s}forward --remove tcp:\\d+$` },
-    { match: `${s}reverse tcp:(\\d+) tcp:\\1$` },
+    { match: `${s}reverse --no-rebind tcp:(\\d+) tcp:\\1$` },
     { match: `${s}reverse --remove tcp:\\d+$` },
     { match: `${s}shell getprop$`, stdout: GETPROP },
     { match: `${s}shell wm size$`, stdout: 'Physical size: 1080x2400\n' },
@@ -382,9 +382,10 @@ function shot(args: string[], env: NodeJS.ProcessEnv, onStart?: (child: ReturnTy
     let stdout = '', stderr = '';
     child.stdout.on('data', d => { stdout += d; });
     child.stderr.on('data', d => { stderr += d; });
-    const kill = setTimeout(() => child.kill('SIGKILL'), 60000);
+    // This watchdog covers the fake adb process launches too. The timeout under test belongs to shot itself.
+    const kill = setTimeout(() => child.kill('SIGKILL'), 120000);
     child.once('error', reject);
-    child.once('exit', (code, signal) => {
+    child.once('close', (code, signal) => {
       clearTimeout(kill);
       let json: Record<string, any> | null = null;
       try { json = JSON.parse(stdout); } catch { /* no report */ }
@@ -396,7 +397,7 @@ function shot(args: string[], env: NodeJS.ProcessEnv, onStart?: (child: ReturnTy
 
 /** What a run must leave on the phone: its forward and reverse removed, and the screen setting put back. */
 function assertUndone(calls: string[], forwardPort: number): void {
-  const reverse = calls.find(c => /reverse tcp:(\d+) tcp:\1$/.test(c));
+  const reverse = calls.find(c => /reverse --no-rebind tcp:(\d+) tcp:\1$/.test(c));
   assert.ok(reverse, calls.join('\n'));
   const port = /tcp:(\d+)$/.exec(reverse)![1];
   for (const expected of [`-s ${SERIAL} forward tcp:0 localabstract:chrome_devtools_remote`, `-s ${SERIAL} reverse --remove tcp:${port}`,
@@ -446,7 +447,7 @@ test('a page error, a timeout and SIGTERM each leave the phone as it was', async
       const s = shim(phone({ forwardPort: cdp.port }));
       const { root, out } = pageRoot();
       const run = await shot(['--page', 'page.html', '--root', root, '--mode', 'plain', '--timeout', '1', '--out', out, '--device', `android:${SERIAL}`], s.env);
-      assert.equal(run.code, 1);
+      assert.equal(run.code, 1, `exit signal ${run.signal}; ${run.stderr}`);
       assert.match(run.json!.error, state === 'error' ? /page reported __zorza\.error: boom/ : /timed out after 1 s waiting for __zorza\.ready/);
       assert.equal(run.json!.device.thermal.after.thermal.status, 1);
       assert.deepEqual(browser.closed, ['T1', 'T2']);
@@ -460,8 +461,9 @@ test('a page error, a timeout and SIGTERM each leave the phone as it was', async
     const { root, out } = pageRoot();
     const run = await shot(['--page', 'page.html', '--root', root, '--mode', 'plain', '--timeout', '60', '--out', out, '--device', 'android'], s.env, child => {
       const poll = setInterval(() => { if (browser.navigated.length >= 2) { clearInterval(poll); child.kill('SIGTERM'); } }, 20);
+      child.once('exit', () => clearInterval(poll));
     });
-    assert.equal(run.code, 130);
+    assert.equal(run.code, 130, `exit signal ${run.signal}; ${run.stderr}`);
     assert.deepEqual(browser.closed, ['T1', 'T2']);
     assertUndone(s.calls(), cdp.port);
   } finally { await cdp.close(); }
@@ -530,4 +532,23 @@ test('connectEndpoint uses the address it was given, and browserFacts closes its
   try {
     await assert.rejects(connectEndpoint(String(bare.port)), /\/json\/version names no browser WebSocket/);
   } finally { await bare.close(); }
+});
+
+test('a failed adb reverse does not remove another application’s existing mapping', async () => {
+  const match = `^-s ${SERIAL} reverse --no-rebind tcp:4180 tcp:4180$`;
+  const s = shim([{ match, code: 1, stderr: 'error: cannot rebind the existing reverse' }, ...phone()]);
+  s.use();
+  const device = await AndroidDevice.open({ env: s.env });
+  await assert.rejects(device.reverse(4180), /cannot rebind/);
+  assert.deepEqual(await device.close(), []);
+  assert.ok(!s.calls().some(call => call.includes('reverse --remove')));
+});
+
+test('a silent Browser.getVersion closes its DevTools connection after the command deadline', async () => {
+  const cdp = await startFakeCdp(() => new Promise<never>(() => {}));
+  try {
+    await assert.rejects(connectEndpoint(`ws://127.0.0.1:${cdp.port}/devtools/browser/fake-id`, 1000),
+      /Browser.getVersion: no DevTools reply within 1000 ms/);
+    assert.deepEqual(cdp.received.map(command => command.method), ['Browser.getVersion']);
+  } finally { await cdp.close(); }
 });

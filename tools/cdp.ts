@@ -17,6 +17,7 @@ interface CdpReply {
 
 interface PendingCommand {
   method: string;
+  timer?: ReturnType<typeof setTimeout>;
   resolve(value: Record<string, any>): void;
   reject(error: Error): void;
 }
@@ -35,6 +36,7 @@ export class Cdp {
         const request = this.pending.get(message.id);
         if (!request) return;
         this.pending.delete(message.id);
+        clearTimeout(request.timer);
         if (message.error) request.reject(new Error(`${request.method}: ${message.error.message}`));
         else request.resolve(message.result ?? {});
       } else {
@@ -42,25 +44,48 @@ export class Cdp {
       }
     };
     socket.onclose = () => {
-      for (const request of this.pending.values()) request.reject(new Error(`${request.method}: DevTools connection closed`));
+      for (const request of this.pending.values()) {
+        clearTimeout(request.timer);
+        request.reject(new Error(`${request.method}: DevTools connection closed`));
+      }
       this.pending.clear();
       this.listeners.clear();
     };
   }
 
-  static connect(url: string): Promise<Cdp> {
+  static connect(url: string, signal?: AbortSignal): Promise<Cdp> {
     return new Promise((resolve, reject) => {
+      signal?.throwIfAborted();
       const socket = new WebSocket(url);
-      socket.onopen = () => resolve(new Cdp(socket));
-      socket.onerror = () => reject(new Error(`cannot connect to DevTools at ${url}`));
+      function abort(): void {
+        socket.close();
+        reject(signal?.reason);
+      }
+      function failed(): void {
+        signal?.removeEventListener('abort', abort);
+        reject(new Error(`cannot connect to DevTools at ${url}`));
+      }
+      signal?.addEventListener('abort', abort, { once: true });
+      socket.onopen = () => {
+        signal?.removeEventListener('abort', abort);
+        resolve(new Cdp(socket));
+      };
+      socket.onerror = failed;
+      socket.onclose = failed;
     });
   }
 
-  async send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<Record<string, any>> {
+  async send(method: string, params: Record<string, unknown> = {}, sessionId?: string, timeoutMs?: number): Promise<Record<string, any>> {
     if (this.socket.readyState !== WebSocket.OPEN) throw new Error(`${method}: DevTools connection closed`);
     const id = ++this.nextId;
     this.socket.send(JSON.stringify({ id, method, params, sessionId }));
-    return new Promise((resolve, reject) => this.pending.set(id, { method, resolve, reject }));
+    return new Promise((resolve, reject) => {
+      const timer = timeoutMs === undefined ? undefined : setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`${method}: no DevTools reply within ${timeoutMs} ms`));
+      }, timeoutMs).unref();
+      this.pending.set(id, { method, timer, resolve, reject });
+    });
   }
 
   on(listener: (event: CdpEvent) => void): () => void {

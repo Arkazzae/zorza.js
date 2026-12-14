@@ -208,7 +208,7 @@ async function main(): Promise<number> {
       chrome = {
         cdp: browser.cdp, stderr: () => '',
         async close() {
-          for (const targetId of ourTargets) await browser.cdp.send('Target.closeTarget', { targetId }).catch(() => {});
+          for (const targetId of ourTargets) await browser.cdp.send('Target.closeTarget', { targetId }, undefined, 2000).catch(() => {});
           browser.cdp.close();
         },
       };

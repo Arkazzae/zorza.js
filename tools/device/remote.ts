@@ -24,11 +24,14 @@ export interface Endpoint {
 export function parseEndpoint(value: string): Endpoint {
   const text = value.trim();
   if (/^\d+$/.test(text)) return { http: `http://127.0.0.1:${text}`, ws: null };
-  if (/^wss?:\/\//.test(text)) return { http: `http://${new URL(text).host}`, ws: text };
+  if (/^wss?:\/\//.test(text)) {
+    const ws = new URL(text);
+    return { http: `${ws.protocol === 'wss:' ? 'https' : 'http'}://${ws.host}`, ws: text };
+  }
   let url: URL;
   try { url = new URL(/^https?:\/\//.test(text) ? text : `http://${text}`); } catch { url = new URL('http://invalid'); }
   if (!url.port) throw new Error(`--cdp ${value}: expected a DevTools address such as 127.0.0.1:9222`);
-  return { http: `http://${url.host}`, ws: null };
+  return { http: url.origin, ws: null };
 }
 
 export interface RemoteBrowser {
@@ -57,11 +60,13 @@ export async function connectEndpoint(value: string, timeoutMs = 10000): Promise
     }
     if (typeof version.webSocketDebuggerUrl !== 'string') throw new Error(`${endpoint.http}/json/version names no browser WebSocket (webSocketDebuggerUrl)`);
     // The browser names its own host and port; through a forwarded port only the address asked for reaches it.
-    ws = `ws://${new URL(endpoint.http).host}${new URL(version.webSocketDebuggerUrl).pathname}`;
+    const advertised = new URL(version.webSocketDebuggerUrl);
+    const requested = new URL(endpoint.http);
+    ws = `${requested.protocol === 'https:' ? 'wss' : 'ws'}://${requested.host}${advertised.pathname}${advertised.search}`;
   }
   const cdp = await connectSocket(ws, timeoutMs);
   try {
-    const v = await cdp.send('Browser.getVersion');
+    const v = await cdp.send('Browser.getVersion', {}, undefined, timeoutMs);
     return { cdp, endpoint: endpoint.http, ws, product: String(v.product ?? ''), userAgent: String(v.userAgent ?? '') };
   } catch (error) {
     cdp.close();
@@ -71,12 +76,13 @@ export async function connectEndpoint(value: string, timeoutMs = 10000): Promise
 
 /** A DevTools connection to `ws`, refused after `timeoutMs`. */
 export async function connectSocket(ws: string, timeoutMs = 10000): Promise<Cdp> {
-  const pending = Cdp.connect(ws);
-  const timer = sleep(timeoutMs, 'timeout' as const, { ref: false });
-  const first = await Promise.race([pending, timer]);
-  if (first !== 'timeout') return first;
-  pending.then(cdp => cdp.close(), () => {});
-  throw new Error(`No DevTools connection to ${ws} within ${timeoutMs / 1000} s`);
+  const signal = AbortSignal.timeout(timeoutMs);
+  try {
+    return await Cdp.connect(ws, signal);
+  } catch (error) {
+    if (!signal.aborted) throw error;
+    throw new Error(`No DevTools connection to ${ws} within ${timeoutMs / 1000} s`);
+  }
 }
 
 /** WebGPU limits the engine reads or asks the device for (src/gpu/gpu.ts, src/render). */
@@ -218,7 +224,7 @@ export async function browserFacts(cdp: Cdp, url: string, timeoutMs = 30000): Pr
     if (reply.exceptionDetails) throw new Error(`the device facts probe threw: ${reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text}`);
     return reply.result.value as BrowserFacts;
   } finally {
-    await cdp.send('Target.closeTarget', { targetId }).catch(() => {});
+    await cdp.send('Target.closeTarget', { targetId }, undefined, 2000).catch(() => {});
   }
 }
 
@@ -328,8 +334,14 @@ export async function openTarget(spec: Exclude<TargetSpec, { kind: 'local' }>, o
   if (spec.kind === 'cdp') return { spec, endpoint: spec.endpoint, device: null, android: null };
   const device = await AndroidDevice.open({ serial: spec.serial });
   onDevice?.(device);
-  await device.keepAwake();
-  await device.ensureChrome();
-  const port = await device.forwardDevtools();
-  return { spec, endpoint: `127.0.0.1:${port}`, device, android: await device.facts() };
+  try {
+    await device.keepAwake();
+    await device.ensureChrome();
+    const port = await device.forwardDevtools();
+    return { spec, endpoint: `127.0.0.1:${port}`, device, android: await device.facts() };
+  } catch (error) {
+    // When the caller retained the device, its single cleanup also reports rollback failures.
+    if (!onDevice) await device.close();
+    throw error;
+  }
 }

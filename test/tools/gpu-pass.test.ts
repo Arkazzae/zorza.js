@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { chromeReadbackStatus, outcomeOf } from '../../tools/gpu-pass.ts';
 import { GPU_CASES, planGpuPass } from '../../tools/gpu-pass-cases.ts';
 
@@ -139,4 +140,17 @@ test('numeric and named fixture checks report counts and any failure prevents a 
       assert.equal(outcomeOf(run, path, 0).ok, true);
     }
   } finally { rmSync(temp, { recursive: true, force: true }); }
+});
+
+test('a remote dry run can plan all compressed variants without a device and validates its timeout and target', () => {
+  const script = fileURLToPath(new URL('../../tools/gpu-pass.ts', import.meta.url));
+  const run = (...args: string[]) => spawnSync(process.execPath, [script, '--dry-run', '--only', 'compressed-check', ...args], { encoding: 'utf8' });
+  const result = run('--device', 'android:fake-serial', '--case-timeout', '123');
+  assert.equal(result.status, 0, result.stderr);
+  const cases = result.stdout.trim().split('\n');
+  assert.equal(cases.length, 8);
+  assert.ok(cases.every(line => line.includes('timeout 123')));
+  assert.match(run('--device', 'android', '--cdp', '9222').stderr, /Give either --device or --cdp/);
+  assert.match(run('--cdp', '9222', '--browser', 'firefox').stderr, /Remote targets require Chrome/);
+  assert.match(run('--case-timeout', '0').stderr, /--case-timeout expects a positive integer in seconds/);
 });
