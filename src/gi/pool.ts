@@ -541,19 +541,25 @@ class WorkerPool {
   }
 
   #settle(): Promise<DiffuseGiGrid> {
-    this.#settling ??= this.#drain().finally(() => { this.#settling = undefined; });
+    // Register the shared promise before starting a drain that might finish without awaiting a worker.
+    this.#settling ??= Promise.resolve().then(() => this.#drain());
     return this.#settling;
   }
 
   async #drain(): Promise<DiffuseGiGrid> {
-    this.#active();
-    while (this.pending || this.#batchSize) {
-      this.#step(this.#total);
-      if (!this.schedule && this.#completed) this.#fullPublication = true;
-      if (this.#outstanding) await new Promise<void>(resolve => { this.#wake = resolve; });
+    try {
       this.#active();
+      while (this.pending || this.#batchSize) {
+        this.#step(this.#total);
+        if (!this.schedule && this.#completed) this.#fullPublication = true;
+        if (this.#outstanding) await new Promise<void>(resolve => { this.#wake = resolve; });
+        this.#active();
+      }
+      return this.#grid;
+    } finally {
+      // A new call must be able to start a drain as soon as this one finishes or fails.
+      this.#settling = undefined;
     }
-    return this.#grid;
   }
 
   #dispose(): void {

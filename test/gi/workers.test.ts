@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as tick } from 'node:timers/promises';
+import { MessageChannel } from 'node:worker_threads';
 import { box } from '../../src/asset/primitives.ts';
 import {
   createDiffuseGi, createDynamicDiffuseGi, createWorkerDiffuseGi, createWorkerDynamicDiffuseGi,
@@ -8,6 +9,7 @@ import {
 } from '../../src/gi/index.ts';
 import { NodeGiPort } from '../../bench/gi/worker-adapter.ts';
 import { FIELD_WORDS, PROTOCOL, REPLY_HEADER, REQUEST_HEADER } from '../../src/gi/protocol.ts';
+import { serveDiffuseGi } from '../../src/gi/worker.ts';
 
 function workers(t: TestContext, count: number): NodeGiPort[] {
   const ports = Array.from({ length: count }, () => new NodeGiPort());
@@ -40,6 +42,67 @@ function equalGrid(actual: DiffuseGiGrid, expected: DiffuseGiGrid): void {
     assert.ok(actual[field] !== undefined && expected[field] !== undefined, `${field} is present`);
     assert.equal(Buffer.compare(bytes(actual[field]), bytes(expected[field])), 0, `${field} is bit-identical`);
   }
+}
+
+const channelOptions = { ...skyOnly, size: [2, 2, 2], sky: [0.2, 0.2, 0.2] } satisfies DiffuseGiOptions;
+
+for (const [producer, create] of [
+  ['sweep', createWorkerDiffuseGi], ['spatial', createWorkerDynamicDiffuseGi],
+] as const) {
+  function producerOnChannel(t: TestContext) {
+    const { port1, port2 } = new MessageChannel();
+    serveDiffuseGi(port2);
+    const gi = create(channelOptions, [port1]);
+    t.after(() => {
+      gi.dispose();
+      port1.close();
+      port2.close();
+    });
+    return { gi, port: port1 };
+  }
+
+  test(`${producer} settles a sky change queued just after an idle settle`, workerTest, async t => {
+    const { gi } = producerOnChannel(t);
+    const initial = await gi.settle();
+    assert.equal(initial.irradiance[0], Math.fround(0.2));
+
+    void gi.settle();
+    const sky = [1, 1, 1];
+    gi.setSky(sky);
+    const result = await gi.settle();
+
+    assert.equal(gi.pendingProbes, 0);
+    equalGrid(result, createDiffuseGi({ ...channelOptions, sky }).bake());
+  });
+
+  test(`${producer} bakes the full field just after an idle settle`, workerTest, async t => {
+    const { gi } = producerOnChannel(t);
+    await gi.settle();
+    void gi.settle();
+    const result = await gi.bake();
+
+    assert.equal(gi.pendingProbes, 0);
+    equalGrid(result, createDiffuseGi(channelOptions).bake());
+  });
+
+  test(`${producer} starts another settle in the microtask after the final reply`, workerTest, async t => {
+    const { gi, port } = producerOnChannel(t);
+    const sky = [1, 1, 1];
+    const changed = new Promise<DiffuseGiGrid>(resolve => {
+      port.addEventListener('message', () => {
+        // The pool registered its reply listener first and has already queued the drain continuation.
+        queueMicrotask(() => {
+          gi.setSky(sky);
+          resolve(gi.settle());
+        });
+      }, { once: true });
+    });
+    void gi.settle();
+    const result = await changed;
+
+    assert.equal(gi.pendingProbes, 0);
+    equalGrid(result, createDiffuseGi({ ...channelOptions, sky }).bake());
+  });
 }
 
 function copyGrid(grid: DiffuseGiGrid): DiffuseGiGrid {
