@@ -210,6 +210,12 @@ async function main(): Promise<void> {
         if (Math.max(Math.abs(p[i] - p[0]), Math.abs(p[i + 1] - p[1]), Math.abs(p[i + 2] - p[2])) > 8) differ++;
       }
       const history = views.temporal(0)?.historyFrames ?? -1;
+      // A validation error reaches the engine asynchronously, and the statistics take the count at the next frame: wait
+      // for the device and draw again, twice, before reading it. The pixels are read above, while the canvas holds them.
+      for (let f = 4; f < 6; f++) {
+        await new Promise((r) => setTimeout(r, 100));
+        engine.frameViews(scene, views, f * 16);
+      }
       check('display fog temporal view', history > 0 && differ > 0.05 * W * H && errors(engine).late === 0 && errors(engine).gpu === 0,
         { history, differ, ...errors(engine) });
       views.release();
