@@ -4,10 +4,10 @@
 // with distances equal at zero and within 1e-4 relative elsewhere; a shadow ray must agree on hit or miss; a replay
 // of a current hit must give the same distance within 1e-4 relative.
 //
-// One difference follows from the records holding every mesh in f32 and is counted, not failed: a ray from a probe
-// on the edge where two faces of double meshes meet, when f32 moves those faces, may see a face at 0 that the other
-// tracer passes (`edges`). On fixtures whose double meshes f32 represents exactly the count is zero and the probe
-// data are equal bit for bit.
+// The records hold every mesh in f32. A ray from a probe on the edge where two faces of double meshes meet, when f32
+// moves those faces, may see a face at 0 that the other tracer passes (`edges`): neither answer is the right one
+// (trace-edge.test.ts). The GI fixtures keep their double meshes at coordinates f32 holds exactly, so there are none,
+// and the probe data are equal bit for bit.
 //
 // A second difference is counted, not failed: where faces of two meshes lie in one plane (a wall standing on a floor,
 // seen from inside the wall), both tracers find the two faces at distances a rounding apart and each keeps the one its
@@ -139,6 +139,6 @@ test('the tracing core agrees with today\'s tracer on every solver ray of the GI
   for (const line of disagreements) console.log(`DISAGREE ${line}`);
   assert.ok(closest > 10_000 && shadow > 1000 && replay > 100, 'the mirror saw the solver rays');
   assert.deepEqual(disagreements, []);
-  assert.ok(edges.size <= 1e-4 * closest, `${edges.size} rays along an edge of a double mesh that f32 moves`);
+  assert.deepEqual([...edges], [], 'rays along an edge of a double mesh that f32 moves');
   assert.ok(coincident <= 1e-3 * closest, `${coincident} closest hits on the other of two coincident faces`);
 });

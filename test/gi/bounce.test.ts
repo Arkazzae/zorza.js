@@ -53,11 +53,11 @@ test('a closed emissive room of albedo 0.5 sums the series 1 + 1/2 + … and con
 });
 
 test('bounced light leaks less than 2% into a dark room behind a wall', () => {
-  // Room A (x from −1 to 1) is lit; room B (1.2 to 3.2) has no light or emission. Probes every 0.6 along x skip the
-  // wall, and probes of A sit 0.4 behind B's wall face, where the receiver's side test drops them. Floor and ceiling
+  // Room A (x from −1 to 1) is lit; room B (1.25 to 3.25) has no light or emission. Probes every 0.6 along x skip the
+  // wall, and probes of A sit 0.45 behind B's wall face, where the receiver's side test drops them. Floor and ceiling
   // points beside the wall still read probes across it, which six lobe-averaged distance moments cannot always see
-  // through: 0.8% of A's brightest lobe reaches B. Without bounces B is exactly black.
-  const lit = room([-1, -1, -1], [1, 1, 1], [0.8, 0.8, 0.8]), dark = room([1.2, -1, -1], [3.2, 1, 1], [0.8, 0.8, 0.8]);
+  // through: 0.5% of A's brightest lobe reaches B. Without bounces B is exactly black.
+  const lit = room([-1, -1, -1], [1, 1, 1], [0.8, 0.8, 0.8]), dark = room([1.25, -1, -1], [3.25, 1, 1], [0.8, 0.8, 0.8]);
   const scene: DiffuseGiOptions = {
     bounds: { min: [-1, -1, -1], max: [3.2, 1, 1] }, size: [8, 3, 3], maxRayDistance: 6, raysPerProbe: 128,
     meshes: [...lit, ...dark], lights: [{ kind: 'point', position: [0, 0.3, 0.1], intensity: 6 }], bounces: 4,
@@ -119,9 +119,9 @@ test('the spatial producer reaches the bits of a fresh bake through moves, light
 });
 
 test('a change in one room re-solves and re-gathers only that room\'s probes', () => {
-  // Two closed rooms 1.6 apart; probes every 0.8 along x: three planes in A (x ≤ 0.6), two in the gap, three in B
+  // Two closed rooms 1.625 apart; probes every 0.8 along x: three planes in A (x ≤ 0.6), two in the gap, three in B
   // (x ≥ 3). Gap probes see only the rooms' backs, so they gather nothing and B's changes cannot reach A through them.
-  const lit = room([-1, -1, -1], [1, 1, 1], [0.8, 0.8, 0.8]), dark = room([2.6, -1, -1], [4.6, 1, 1], [0.8, 0.8, 0.8]);
+  const lit = room([-1, -1, -1], [1, 1, 1], [0.8, 0.8, 0.8]), dark = room([2.625, -1, -1], [4.625, 1, 1], [0.8, 0.8, 0.8]);
   const crate: DiffuseGiMesh = { ...box(0.3, 0.3, 0.3), position: [3.5, -0.5, 0.35], albedo: [0.5, 0.5, 0.5] };
   const scene: DiffuseGiOptions = {
     bounds: { min: [-1, -1, -1], max: [4.6, 1, 1] }, size: [8, 3, 3], maxRayDistance: 6, raysPerProbe: 64,

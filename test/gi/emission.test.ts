@@ -55,11 +55,11 @@ test('a glowing ceiling over a black cube lights the +Y lobe by its view factor'
 });
 
 test('a changed emission re-queues only the probes that hit the mesh, and bounces follow it', () => {
-  // Two closed rooms 1.6 apart, probes every 0.8 along x: room A's ceiling (mesh 3) changes; room B's probes, and the
+  // Two closed rooms 1.625 apart, probes every 0.8 along x: room A's ceiling (mesh 3) changes; room B's probes, and the
   // gap's, have no ray that reaches it.
   const scene: DiffuseGiOptions = {
     bounds: { min: [-1, -1, -1], max: [4.6, 1, 1] }, size: [8, 3, 3], maxRayDistance: 6, raysPerProbe: 64,
-    meshes: [...room([-1, -1, -1], [1, 1, 1], [0.6, 0.6, 0.6]), ...room([2.6, -1, -1], [4.6, 1, 1], [0.6, 0.6, 0.6])],
+    meshes: [...room([-1, -1, -1], [1, 1, 1], [0.6, 0.6, 0.6]), ...room([2.625, -1, -1], [4.625, 1, 1], [0.6, 0.6, 0.6])],
     lights: [{ kind: 'point', position: [3.6, 0.3, 0.1], intensity: 4 }], bounces: 1,
   };
   for (const stale of ['keep', 'dark'] as const) {
