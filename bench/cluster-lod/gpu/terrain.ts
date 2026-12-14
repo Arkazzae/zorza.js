@@ -58,6 +58,49 @@ export function terrainMesh(): ClusterLodMesh {
   return { positions, normals, uvs, indices, material: 0 };
 }
 
+/** A camera of the crack check, the τ it runs at, and whether its eye is outside the terrain's square. */
+export interface BorderCamera { readonly camera: Camera; readonly tau: number; readonly outside: boolean }
+
+/**
+ * Cameras that look at the terrain's open border, for the crack check: the quadric simplifier lets border vertices
+ * slide along the border, and only the border's silhouette against the empty background shows a slide that left
+ * it. Each camera picks a side and a point on it (one in eight near a corner) and looks at the border near that
+ * point. Half stand 1 to 60 m outside the border, at 1 to 40 m above its ground, looking back across it; half
+ * stand 2 to 150 m inside, above the ground beneath them, looking out over it. τ is 0.3 to 1 px, log-uniform.
+ */
+export function terrainBorderCameras(count: number, seed: number, width: number, height: number): BorderCamera[] {
+  const random = seeded(seed), list: BorderCamera[] = [];
+  const between = (a: number, b: number) => a + (b - a) * random(), logBetween = (a: number, b: number) => Math.exp(between(Math.log(a), Math.log(b)));
+  for (let k = 0; k < count; k++) {
+    const side = Math.floor(4 * random()), outside = k % 2 === 0;
+    // The side's outward normal (nx, nz) and its direction along the border (tx, tz).
+    const [nx, nz] = [[1, 0], [-1, 0], [0, 1], [0, -1]][side], tx = -nz, tz = nx;
+    const u = random() < 0.125 ? Math.sign(between(-1, 1)) * between(HALF - 15, HALF) : between(-HALF + 15, HALF - 15);
+    const px = nx * HALF + tx * u, pz = nz * HALF + tz * u;
+    const offset = outside ? logBetween(1, 60) : -logBetween(2, 150);
+    const ex = px + nx * offset + tx * between(-20, 20), ez = pz + nz * offset + tz * between(-20, 20);
+    const inside = Math.abs(ex) <= HALF && Math.abs(ez) <= HALF;
+    const ground = inside ? Math.max(terrainHeight(ex, ez), terrainHeight(px, pz)) : terrainHeight(px, pz);
+    const eye = [ex, ground + logBetween(1, 40), ez].map(Math.fround);
+    // Outside: a point up to 80 m in from the border; inside: a point on it. Either way near the border point.
+    const back = outside ? between(0, 80) : 0, lateral = between(-30, 30);
+    const qx = px - nx * back + tx * lateral, qz = pz - nz * back + tz * lateral;
+    const cx = Math.max(-HALF, Math.min(HALF, qx)), cz = Math.max(-HALF, Math.min(HALF, qz));
+    const target = [cx, terrainHeight(cx, cz), cz].map(Math.fround);
+    list.push({ camera: { eye, target, fovY: between(0.6, 1.2), near: Math.fround(0.05), width, height }, tau: Math.fround(logBetween(0.3, 1)), outside });
+  }
+  return list;
+}
+
+/** A view of one corner from 30 m outside both of its sides and 50 m above it, for the τ = 0 check. */
+export function terrainCorner(width: number, height: number): Camera {
+  const c = -HALF, e = c - 30, t = c + 100;
+  return {
+    eye: [e, terrainHeight(c, c) + 50, e].map(Math.fround), target: [t, terrainHeight(t, t), t].map(Math.fround),
+    fovY: 1.0, near: Math.fround(0.05), width, height,
+  };
+}
+
 /**
  * The timing path: from near one corner along the diagonal, half a metre a frame, the eye 3 m (three squares)
  * above the ground and the target on the ground 150 m ahead.

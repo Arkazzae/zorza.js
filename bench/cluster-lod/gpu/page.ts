@@ -13,12 +13,13 @@
 // run=time: GPU time of each mode from timestamp queries, the frames of the three modes interleaved in rounds
 //   along one camera path; the queries are resolved into one buffer and read once, after the last frame.
 // run=check: the correctness cases: τ = 0 equals (a), no cracks over random cameras, the cull equals the
-//   TypeScript selector, a too-small capacity recovers, and no GPU errors.
+//   TypeScript selector, a too-small capacity recovers, and no GPU errors. With layout=terrain only τ = 0, the
+//   cracks and the GPU errors, on the terrain's one instance, at cameras that look at its open border.
 //
 // Parameters: run=check|time  fixture=field  instances=100  size=WxH  msaa=4  tau=1  frames=120  capacity=4096
 //   modes=a,b,c (time; f adds the diagnostic)  cameras=200  seed=  break=<a fault of draw.wgsl.ts or rule.wgsl.ts>|nogrow|validation
-//   layout=field|terrain (time: the field of instances, or one terrain instance under terrain.ts's walking camera,
-//   with fixture=terrain)  clusterCull=1|0 (time: the per-cluster frustum test of (c))
+//   layout=field|terrain (the field of instances, or with fixture=terrain its one instance: under terrain.ts's
+//   walking camera for time, at its border cameras for check)  clusterCull=1|0 (time: the per-cluster frustum test of (c))
 import { createClusterLodDagSelector } from '../dag/select.ts';
 import type { ClusterLodView } from '../selector.ts';
 import { readBaseline, type Baseline } from './baseline.ts';
@@ -31,7 +32,7 @@ import {
   basis, fieldInstances, frustumPlanes, gpuMatrix, instanceSphere, packFrame, packInstances, pathCamera, projectsWithin,
   SPACING, sphereVisible, type Camera, type FieldInstance,
 } from './scene.ts';
-import { terrainCamera } from './terrain.ts';
+import { terrainBorderCameras, terrainCamera, terrainCorner } from './terrain.ts';
 
 const params = new URLSearchParams(location.search);
 const fault = params.get('break');
@@ -43,6 +44,9 @@ const BAND = 1e-4;
 const CLUSTER_CULL = params.get('clusterCull') !== '0';
 
 type Mode = 'a' | 'b' | 'c' | 'f';
+type Layout = 'field' | 'terrain';
+/** The terrain is one instance where the mesh was made: no turn, no tilt, static. */
+const TERRAIN_INSTANCE: FieldInstance = { x: 0, z: 0, yaw: 0, tilt: 0, moving: false };
 
 interface Assets {
   readonly device: GPUDevice;
@@ -342,17 +346,23 @@ async function settledErrors(device: GPUDevice, frame: GPUBuffer, draw: () => Pr
   return harness.gpuErrors.length;
 }
 
-async function runChecks(device: GPUDevice, assets: Assets, width: number, height: number): Promise<void> {
+async function runChecks(device: GPUDevice, assets: Assets, width: number, height: number, layout: Layout): Promise<void> {
   const { pool } = assets;
-  // Four instances in a square, the second one moving: both buckets in use.
-  const list = fieldInstances(4).map((inst, k) => ({ ...inst, moving: k === 1 }));
+  // Field: four instances in a square, the second one moving, so both buckets are in use. Terrain: the one static
+  // instance, and cameras at its open border (terrain.ts), where the simplifier's border vertices slide.
+  const terrain = layout === 'terrain';
+  const list = terrain ? [TERRAIN_INSTANCE] : fieldInstances(4).map((inst, k) => ({ ...inst, moving: k === 1 }));
   const scene = createScene(assets, list);
   const runtime = createClusterRuntime(device, { pool, instances: scene.instances, instanceCount: list.length, frame: scene.frame, buckets: BUCKETS, capacity: 65536, fault });
   const single = createTarget(device, width, height, 1), multi = createTarget(device, width, height, 4);
   const centre = [SPACING / 2, 0, SPACING / 2], reach = SPACING / Math.SQRT2 + pool.sphere.radius;
   const seed = number('seed', 0xc6c6);
-  const cameras = randomCameras(number('cameras', 200), seed, centre, reach, width, height, [0.5, 12], [0.3, 1]);
-  const overview: { camera: Camera; tau: number } = { camera: { eye: [-2.5, 2, -2.5].map(Math.fround), target: centre, fovY: 1, near: Math.fround(0.01), width, height }, tau: 1 };
+  const cameras: { camera: Camera; tau: number; outside?: boolean }[] = terrain
+    ? terrainBorderCameras(number('cameras', 200), seed, width, height)
+    : randomCameras(number('cameras', 200), seed, centre, reach, width, height, [0.5, 12], [0.3, 1]);
+  const overview: { camera: Camera; tau: number } = terrain
+    ? { camera: terrainCorner(width, height), tau: 1 }
+    : { camera: { eye: [-2.5, 2, -2.5].map(Math.fround), target: centre, fovY: 1, near: Math.fround(0.01), width, height }, tau: 1 };
   let frameNumber = 0;
   const render = async (mode: Mode, view: View, target: Target, r: ClusterRuntime = runtime) => {
     const { encoder } = encodeFrame(scene, r, mode, view, target, frameNumber++);
@@ -374,8 +384,10 @@ async function runChecks(device: GPUDevice, assets: Assets, width: number, heigh
 
   // Cracks: coverage of (c) against (a) at random cameras and τ ≤ 1 pixel, outside a one-pixel silhouette band.
   runtime.history = [];
-  const cracks = { cameras: cameras.length, width, height, covered: 0, band: 0, missing: 0, extra: 0, camerasMissing: 0, camerasExtra: 0,
-    worstMissing: { camera: -1, pixels: 0 }, worstExtra: { camera: -1, pixels: 0 }, overEight: 0, meanAbs: 0, triangleShare: [] as number[], camerasEmpty: 0 };
+  const cracks = { layout, cameras: cameras.length, width, height, covered: 0, band: 0, missing: 0, extra: 0, camerasMissing: 0, camerasExtra: 0,
+    worstMissing: { camera: -1, pixels: 0 }, worstExtra: { camera: -1, pixels: 0 }, overEight: 0, meanAbs: 0, triangleShare: [] as number[], camerasEmpty: 0,
+    // Terrain only: the cameras outside the border, apart.
+    outside: terrain ? { cameras: 0, covered: 0, band: 0, missing: 0, extra: 0 } : null };
   const sourceTriangles = pool.sourceTriangles * list.length;
   for (const [k, cam] of cameras.entries()) {
     const view: View = { camera: cam.camera, tau: cam.tau, t: k, culls: true };
@@ -386,6 +398,10 @@ async function runChecks(device: GPUDevice, assets: Assets, width: number, heigh
     if (d.extra) cracks.camerasExtra++;
     if (d.missing > cracks.worstMissing.pixels) cracks.worstMissing = { camera: k, pixels: d.missing };
     if (d.extra > cracks.worstExtra.pixels) cracks.worstExtra = { camera: k, pixels: d.extra };
+    if (cracks.outside && cam.outside) {
+      const o = cracks.outside;
+      o.cameras++; o.covered += d.covered; o.band += d.band; o.missing += d.missing; o.extra += d.extra;
+    }
   }
   await delay(50);
   const shares = (runtime.history ?? []).map(h => (h.triangles[0] + h.triangles[1]) / sourceTriangles).sort((x, y) => x - y);
@@ -394,6 +410,13 @@ async function runChecks(device: GPUDevice, assets: Assets, width: number, heigh
   runtime.history = null;
   harness.stats.cracks = cracks;
   if (cracks.missing) fail(`cracks: ${cracks.missing} pixels covered by (a) are uncovered by (c) outside the silhouette band, at ${cracks.camerasMissing} of ${cameras.length} cameras`);
+  if (terrain) {
+    // Cull parity and overflow recovery do not depend on the border; they run on the field layout.
+    const errors = await settledErrors(device, scene.frame, async () => { await render('c', { camera: overview.camera, tau: 1, t: 0, culls: true }, single); });
+    if (errors) fail(`GPU errors: ${errors} (${harness.gpuErrors[0]})`);
+    present(device, output(single));
+    return;
+  }
 
   // Cull parity: the pairs the cull appends equal the TypeScript selector's cut per instance, culling off,
   // at the first cameras and at far ones where whole instances take the coarse shortcut.
@@ -516,14 +539,11 @@ function spy() {
   return { counts, remove() { names.forEach((n, k) => { pass[n] = saved[k]; }); buffer.mapAsync = map; } };
 }
 
-async function runTiming(device: GPUDevice, assets: Assets, width: number, height: number): Promise<void> {
+async function runTiming(device: GPUDevice, assets: Assets, width: number, height: number, layout: Layout): Promise<void> {
   if (!device.features.has('timestamp-query')) throw new Error('timestamp-query is not available on this adapter');
   const { pool } = assets;
   const samples = number('msaa', 4), tau = number('tau', 1), frames = number('frames', 120), rounds = 3;
-  const layout = params.get('layout') ?? 'field';
-  if (layout !== 'field' && layout !== 'terrain') throw new Error(`Unknown layout ${layout}`);
-  // The terrain is one instance where the mesh was made: no turn, no tilt, static.
-  const list = layout === 'terrain' ? [{ x: 0, z: 0, yaw: 0, tilt: 0, moving: false }] : fieldInstances(number('instances', 100));
+  const list = layout === 'terrain' ? [TERRAIN_INSTANCE] : fieldInstances(number('instances', 100));
   const scene = createScene(assets, list);
   const runtime = createClusterRuntime(device, { pool, instances: scene.instances, instanceCount: list.length, frame: scene.frame, buckets: BUCKETS, capacity: number('capacity', 4096), fault });
   const target = createTarget(device, width, height, samples);
@@ -645,6 +665,9 @@ async function main(): Promise<void> {
   const run = params.get('run') ?? 'check';
   const [width, height] = (params.get('size') ?? (run === 'time' ? '1920x1080' : '960x540')).split('x').map(Number);
   const name = params.get('fixture') ?? 'field';
+  const layout = params.get('layout') ?? 'field';
+  if (layout !== 'field' && layout !== 'terrain') throw new Error(`Unknown layout ${layout}`);
+  if (layout === 'terrain' && name !== 'terrain') throw new Error('layout=terrain needs fixture=terrain: its cameras stand on that ground');
   const assets = await loadAssets(device, name);
   const { pool, baseline } = assets;
   harness.stats.fault = fault;
@@ -652,8 +675,8 @@ async function main(): Promise<void> {
     name, sourceTriangles: pool.sourceTriangles, groups: pool.groupCount, clusters: pool.clusterCount, roots: pool.roots.length, radius: pool.sphere.radius,
     poolBytes: pool.words.byteLength, levels: baseline.levels.map(l => ({ triangles: l.indexCount / 3, error: l.error })),
   };
-  if (run === 'time') await runTiming(device, assets, width, height);
-  else await runChecks(device, assets, width, height);
+  if (run === 'time') await runTiming(device, assets, width, height, layout);
+  else await runChecks(device, assets, width, height, layout);
   finish();
 }
 
