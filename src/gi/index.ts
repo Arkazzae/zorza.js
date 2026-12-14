@@ -275,16 +275,13 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
   /** Puts the current ray's closest hit in `primary`, from the cache when it is still valid, and returns its code. */
   function primaryHit(index: number, full: boolean, moved: number): number {
     let code = full ? STALE : hits[index];
-    if (code >= 0) {
-      const mesh = (code >> 2) & 63;
-      primary.replay(meshes, ray, mesh, code >> 8, (code & 1) === 1, (code & 2) !== 0);
-      if (moved > 0 && affected(mesh, moved)) code = STALE;
-    } else if (code === MISS && moved > 0 && affected(-1, moved)) {
-      code = STALE;
-    }
+    if (code >= 0) primary.replay(meshes, ray, (code >> 2) & 63, code >> 8, (code & 1) === 1, (code & 2) !== 0);
+    // One call of affected for a hit or a miss: V8 inlines each call site that has run, and a second one took
+    // primaryHit past the size V8 inlines into bounce.
+    if (code !== STALE && moved > 0 && affected(code >= 0 ? (code >> 2) & 63 : -1, moved)) code = STALE;
     if (code === STALE) {
       rayCount++;
-      code = primary.trace(meshes, ray, false) ? (primary.record << 8) | (primary.mesh << 2) | (primary.rounded ? 2 : 0) | (primary.front ? 1 : 0) : MISS;
+      code = primary.closest(meshes, ray) ? (primary.record << 8) | (primary.mesh << 2) | (primary.rounded ? 2 : 0) | (primary.front ? 1 : 0) : MISS;
       hits[index] = code;
     }
     return code;
@@ -342,7 +339,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
       lightRay[0] = x + offset * normalX; lightRay[1] = y + offset * normalY; lightRay[2] = z + offset * normalZ;
       lightRay[3] = lx; lightRay[4] = ly; lightRay[5] = lz; lightRay[6] = d - offset;
       if (schedule) schedule.segment(lightRay);
-      if (shadow.trace(meshes, lightRay, true)) continue;
+      if (shadow.blocked(lightRay)) continue;
       // The engine's dielectric diffuse lobe as the probe sees it (brdfTerms in shaders/pbr.wgsl.ts):
       // (1 − F0)(1 − (1 − V·H)⁵) albedo / π with V = −ray direction, where V·H = √((1 + V·L) / 2).
       const m = 1 - Math.sqrt(Math.min(1, Math.max(0, 0.5 - 0.5 * (ray[3] * lx + ray[4] * ly + ray[5] * lz))));
@@ -391,7 +388,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
       ray[5] = sin * rays[i] + cos * rays[i + 2];
       rayCount++;
       sample[3] = 1;
-      if (primary.trace(meshes, ray, false)) {
+      if (primary.closest(meshes, ray)) {
         const distance = Math.max(primary.distance, 0);
         sample[3] = distance / maxRayDistance;
         if (!primary.front && !meshes[primary.mesh].doubleSided) {

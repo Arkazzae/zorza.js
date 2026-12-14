@@ -247,11 +247,27 @@ export class ProbeRayQuery {
     return false;
   }
 
-  /** Traces the ray in reusable storage: origin, direction, maximum and minimum distance. */
+  /**
+   * Traces the ray in reusable storage: origin, direction, maximum and minimum distance. A shadow ray (`any`) answers
+   * only whether it hit, as blocked does.
+   */
   trace(meshes: readonly DiffuseMesh[], ray: Float64Array, any: boolean): boolean {
+    return any ? this.blocked(ray) : this.closest(meshes, ray);
+  }
+
+  /** Whether a shadow ray hits anything between its minimum and maximum distance; no result field changes. */
+  blocked(ray: Float64Array): boolean {
+    return traceAny(this.#scene, ray, this.#query);
+  }
+
+  /**
+   * The closest hit of a ray, as trace without `any`. The solver calls this and blocked directly, and the rare hit at
+   * a rounded origin is handled out of line: V8 inlines a callee only while the callee and everything it has inlined
+   * stay within a budget, and these small calls keep the solver's primaryHit within it, so primaryHit runs inside
+   * bounce instead of as a call per ray.
+   */
+  closest(meshes: readonly DiffuseMesh[], ray: Float64Array): boolean {
     const query = this.#query;
-    // A shadow ray answers only whether it hit: no result field changes.
-    if (any) return traceAny(this.#scene, ray, query);
     this.distance = ray[6];
     this.mesh = -1;
     this.rounded = false;
@@ -262,13 +278,20 @@ export class ProbeRayQuery {
     this.triangle = hit[2];
     this.front = hit[3] === 1;
     this.distance = query.hit[0];
-    // A float32 mesh shades a hit at its rounded origin on the face. A double mesh's probe lies on the authored face,
-    // so its hit at 0 shades at the probe: only the records needed the rounding.
-    if (this.#prepared && this.#fromRounded[this.mesh] === 1 && this.distance === 0 && this.front && meshes[this.mesh].float32Positions) {
-      this.rounded = true;
-      this.#setOriginOffset(meshes[this.mesh], this.mesh);
-    }
+    if (this.distance === 0 && this.#prepared) this.#atRounded(meshes);
     return true;
+  }
+
+  /**
+   * A float32 mesh shades a hit at its rounded origin on the face. A double mesh's probe lies on the authored face, so
+   * its hit at 0 shades at the probe: only the records needed the rounding.
+   */
+  #atRounded(meshes: readonly DiffuseMesh[]): void {
+    const m = this.mesh;
+    if (this.#fromRounded[m] === 1 && this.front && meshes[m].float32Positions) {
+      this.rounded = true;
+      this.#setOriginOffset(meshes[m], m);
+    }
   }
 
   /** The world-space shift from the probe to its rounded origin on mesh m. */
