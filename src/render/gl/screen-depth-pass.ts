@@ -19,9 +19,16 @@ import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK } from '../hook-core.ts';
 import type { ScreenHookDef } from '../screen-hooks.ts';
 import { glslIdentifiers } from './hooks.ts';
-import { FRAME_BINDING } from './program-store.ts';
 import { glScreenDecls } from './screen-decls.ts';
 import type { GlViewDestination, Targets } from './views-gl.ts';
+
+/**
+ * The uniform buffer binding of the frame block: gl/program-store.ts's FRAME_BINDING, repeated here and held equal by
+ * a test. This pass loads lazily, and an import of program-store.ts from it makes the bundler split the chunk every
+ * WebGL 2 page starts with in two (measured with Vite 8.4.0: 171 B minified and one more request on that start, and
+ * 38 B on the WebGPU start).
+ */
+export const DEPTH_PASS_FRAME_BINDING = 0;
 
 /** The pass's fragment stage. `rangeCompressed`: an 8-bit scene target; `transparent`: premultiplied colour. */
 export function composeGlScreenDepthPass(def: ScreenHookDef, rangeCompressed: boolean, transparent: boolean): string {
@@ -109,7 +116,7 @@ export function linkGlScreenDepthPass(gl: WebGL2RenderingContext, def: ScreenHoo
   gl.useProgram(program);
   gl.uniform1i(gl.getUniformLocation(program, 'sceneColor'), 0);
   gl.uniform1i(gl.getUniformLocation(program, 'screenDepth'), 1);
-  gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, 'Frame'), FRAME_BINDING);
+  gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, 'Frame'), DEPTH_PASS_FRAME_BINDING);
   const params = gl.getUniformBlockIndex(program, SCREEN_PARAMS_BLOCK);
   if (params !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, params, SCREEN_PARAMS_BINDING);
   gl.useProgram(null);

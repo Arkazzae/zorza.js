@@ -3,10 +3,13 @@
 // the output pass runs no stage of it. Hooks without depth stay in the output pass. On the fake devices, which record
 // what each pass reads and writes.
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/index.ts';
 import { textureBytes } from '../../src/gpu/resources.ts';
+import { FRAME_BINDING } from '../../src/render/gl/program-store.ts';
+import { DEPTH_PASS_FRAME_BINDING } from '../../src/render/gl/screen-depth-pass.ts';
 import { composeScreenDepthPass } from '../../src/render/screen-depth-pass.ts';
 import { checkScreenHookDesc, SCREEN_ENGINE_NAMES } from '../../src/render/screen-hooks.ts';
 import { createFakeGl, FakeCanvas, type FakeObject } from '../gpu/fake-gl.ts';
@@ -38,6 +41,16 @@ test('a screen hook that reads depth cannot declare display, which runs after th
     await assert.rejects(engine.createScene(content(), { screen: { name: 'late', depth: true, wgsl: display } }), /display/);
     engine.destroy();
   } finally { fake.restore(); }
+});
+
+test('WebGL 2: the lazy pass binds the frame block where the programs do, without importing the program store', () => {
+  assert.equal(DEPTH_PASS_FRAME_BINDING, FRAME_BINDING);
+  // An import of the store (or of programs.ts, which imports it) from this lazily loaded module splits the chunk
+  // every WebGL 2 page starts with: the constant is repeated instead, and tools/start-ceiling.json holds the start.
+  const source = readFileSync(new URL('../../src/render/gl/screen-depth-pass.ts', import.meta.url), 'utf8');
+  const imported = [...source.matchAll(/^import\s[^;]*?from\s*'([^']+)';/gm)].map(m => m[1]!);
+  assert.ok(imported.length > 5, 'the import list was read');
+  assert.deepEqual(imported.filter(path => /\/(program-store|programs)\.ts$/.test(path)), []);
 });
 
 test('every name the WebGPU pass declares at module scope is one a hook may not take', () => {
