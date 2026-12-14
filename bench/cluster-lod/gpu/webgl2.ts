@@ -4,7 +4,7 @@
 // sets of levels are drawn at the level index one LodState chooses, so every instance draws the same level in both.
 // `promise` picks the conversion the run is gated with: 'wholeView' (default: no visible point of a drawn cut moves
 // more than τ pixels) or 'viewCentre' (accepts() on the view axis: τ at the centre, up to K · τ at the corner). The
-// other one is drawn alongside for the corner check and the cost.
+// other one is drawn alongside for the corner report and the cost.
 //
 //   node tools/build.ts --out .shots/clod-gpu-dist
 //   node bench/cluster-lod/gpu/prepare.ts .shots/clod-gpu-dist --fixtures ridge,sphere,torus,tube
@@ -27,7 +27,14 @@
 //                 for both promises (accepts() charges the whole sphere, so this measures the conversion against it,
 //                 not what any visible point does);
 //   cost          the same instances at the first path camera drawn with the other promise's levels, timed in the
-//                 same interleaved rounds: triangles and frame time of each promise.
+//                 same interleaved rounds: triangles and frame time of each promise;
+//   corner        a report, not a check: each cut from 1 alone just past its switch distance (where lod.ts first
+//                 draws it), its sphere's centre on the ray to the top corner of the view, against the full mesh at
+//                 the same place, both drawn double-sided. Pixels outside a band of ceil(τ) + 1 around the full
+//                 mesh's silhouette (the image's edge counted as silhouette, since the object runs off it), and the
+//                 band each level would need. It cannot tell τ from K · τ: the cuts' silhouettes move far less than
+//                 their errors allow, so `nocorner` leaves it inside the band but for one level of one fixture, and
+//                 Switch is what fails.
 // Where a hand-made level stops above its cut's count (the old simplifier keeps open borders: ridge, tube), each τ
 // runs a second time over levels 0 … K only, the levels before the first such one (variant 'equal', checks named
 // "levels 0-K"), so the gate also has a row at equal triangle counts.
@@ -41,14 +48,10 @@
 //                 are listed as untested (crack: past a plane each cut takes the finer cut's clusters, deciding per
 //                 cluster rather than per group);
 //   switch        every lod.ts level on the path and on the sweep lies between the levels its promise allows at h
-//                 and at 1.1 h, computed from the errors, for both promises (switch: thresholds that halve per level);
+//                 and at 1.1 h, computed from the errors, for both promises (switch: thresholds that halve per level;
+//                 nocorner: whole-view switch distances without K). This is the gate of the whole-view promise;
 //   levels        at least two cuts and a hand-made level for each from 1 (onecut: the cut list ends after cut 0),
 //                 and every level drawn somewhere on the path (switch);
-//   corner        each cut from 1 alone, at its whole-view switch distance (where lod.ts first draws it) with its
-//                 sphere's centre on the ray to the top corner of the view: no pixel of the cut or of the full mesh
-//                 outside a band of ceil(τ) + 1 pixels around the full mesh's silhouette (the image's edge counted
-//                 as silhouette, since the object runs off it); the view-centre promise is measured the same way and
-//                 reported (nocorner: whole-view switch distances without K);
 //   glErrors      gl.getError() after the pixels and two settle draws 100 ms apart reports nothing (glerror: an
 //                 invalid call during the first settle draw).
 import { buildMesh, type MeshRanges } from '../../../src/asset/mesh-builder.ts';
@@ -74,8 +77,10 @@ const FAULT = params.get('break');
 const PROMISES: readonly SwitchPromise[] = ['wholeView', 'viewCentre'];
 const PROMISE = (params.get('promise') ?? 'wholeView') as SwitchPromise;
 const OTHER: SwitchPromise = PROMISE === 'wholeView' ? 'viewCentre' : 'wholeView';
-/** Where the corner check puts a sphere's centre: this fraction of the way to the top corner, in each direction. */
+/** Where the corner report puts a sphere's centre: this fraction of the way to the top corner, in each direction. */
 const CORNER = 0.99;
+/** Material indices: the page draws one-sided as the engine does by default; the corner report draws both sides. */
+const ONE_SIDED = 0, TWO_SIDED = 1;
 const W = 1920, H = 1080, FOV = 1.0;
 /** The near plane, as a fraction of the fixture's radius. */
 const NEAR = 0.02;
@@ -146,6 +151,37 @@ function silhouetteBand(reference: Uint8ClampedArray, width: number, height: num
     }
   }
   return out;
+}
+
+/**
+ * The band an image needs against the reference: the largest Chebyshev distance, in pixels, from a pixel where the
+ * two differ in coverage (over half the samples or not) to the reference's silhouette as silhouetteBand finds it with
+ * the image's edge counted; 0 when they differ only on it. Two passes of an 8-neighbour distance transform.
+ */
+function neededBand(reference: Uint8ClampedArray, image: Uint8ClampedArray, width: number, height: number): number {
+  const edge = silhouetteBand(reference, width, height, 0, true), far = width + height, dist = new Int32Array(width * height);
+  for (let p = 0; p < dist.length; p++) dist[p] = edge[p] ? 0 : far;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const p = y * width + x;
+    if (x > 0) dist[p] = Math.min(dist[p], dist[p - 1] + 1);
+    if (y > 0) {
+      dist[p] = Math.min(dist[p], dist[p - width] + 1);
+      if (x > 0) dist[p] = Math.min(dist[p], dist[p - width - 1] + 1);
+      if (x + 1 < width) dist[p] = Math.min(dist[p], dist[p - width + 1] + 1);
+    }
+  }
+  for (let y = height - 1; y >= 0; y--) for (let x = width - 1; x >= 0; x--) {
+    const p = y * width + x;
+    if (x + 1 < width) dist[p] = Math.min(dist[p], dist[p + 1] + 1);
+    if (y + 1 < height) {
+      dist[p] = Math.min(dist[p], dist[p + width] + 1);
+      if (x + 1 < width) dist[p] = Math.min(dist[p], dist[p + width + 1] + 1);
+      if (x > 0) dist[p] = Math.min(dist[p], dist[p + width - 1] + 1);
+    }
+  }
+  let needed = 0;
+  for (let p = 0, i = 3; p < dist.length; p++, i += 4) if ((reference[i] > 127) !== (image[i] > 127)) needed = Math.max(needed, dist[p]);
+  return needed;
 }
 
 /**
@@ -466,8 +502,8 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
 
   // Meshes: the full one first, then cuts 0 … L−1 and hand-made 1 … L−1 (hand-made level 0 is the full mesh). An
   // empty index list has no mesh and draws nothing.
-  const ranges = sharedRanges(levels), material = 0, descs: MeshDesc[] = [];
-  const add = (name: string, positions: Float32Array, normals: Float32Array, uvs: Float32Array, list: ArrayLike<number>) => {
+  const ranges = sharedRanges(levels), descs: MeshDesc[] = [];
+  const add = (name: string, positions: Float32Array, normals: Float32Array, uvs: Float32Array, list: ArrayLike<number>, material = ONE_SIDED) => {
     if (list.length === 0) return { mesh: -1, vertices: 0, split: 0 };
     const { positions: p, normals: n, uvs: t, indices, vertices } = compact(positions, normals, uvs, list);
     const desc = buildMesh({ name, positions: p, normals: n, uvs: t, indices, material, ranges });
@@ -480,13 +516,21 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
   const handMeshes = hand.map((h, k) => add(`hand${k + 1}`, source.positions, source.normals, source.uvs, h.indices));
   // A second mesh built from the full mesh's own bytes, the control of the τ = 0 check's colour on the path.
   const copy = add('full copy', source.positions, source.normals, source.uvs, source.indices);
+  // Double-sided copies for the corner. Drawn one-sided, an open sheet seen from behind covers only its faces that turn
+  // to the eye, and a coarser triangle can face the eye where the finer ones under it, a few hundredths of the error
+  // away, face from it: coverage then follows the normals, which no error bounds. Both sides draw the surface itself.
+  const cornerFull = add('full, both sides', source.positions, source.normals, source.uvs, source.indices, TWO_SIDED);
+  const cornerCuts = cuts.map((c, k) => add(`cut${k}, both sides`, dag.positions, dag.normals, dag.uvs, c.indices, TWO_SIDED));
   result.vertices = {
     full: full.vertices, cuts: cutMeshes.map(m => m.vertices), hand: handMeshes.map(m => m.vertices),
     split: { full: full.split, cuts: cutMeshes.map(m => m.split), hand: handMeshes.map(m => m.split) },
   };
   const content = {
     meshes: descs,
-    materials: [{ name: 'clay', baseColorFactor: [0.72, 0.68, 0.6, 1], roughnessFactor: 0.75, metallicFactor: 0 }],
+    materials: [
+      { name: 'clay', baseColorFactor: [0.72, 0.68, 0.6, 1], roughnessFactor: 0.75, metallicFactor: 0 },
+      { name: 'clay, both sides', baseColorFactor: [0.72, 0.68, 0.6, 1], roughnessFactor: 0.75, metallicFactor: 0, doubleSided: true },
+    ],
     textures: [], statics: [],
     lights: [{ kind: 'directional', direction: [-0.45, -0.75, 0.5], color: [1, 0.97, 0.92], intensity: 2.5, castShadows: false }],
   } as unknown as SceneContent;
@@ -714,28 +758,24 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
               selectLevels(policyFor[promise], run.camera, H, at, radius, 1, st, ch);
             }
             const level = st.level[0];
-            place(solo[full.mesh], c);
-            place(pick(solo, meshOfCut(level)), c);
-            show(run, count, solo[full.mesh]);
+            const fullHandle = solo[cornerFull.mesh], cutHandle = pick(solo, cornerCuts[level].mesh);
+            place(fullHandle, c);
+            place(cutHandle, c);
+            show(run, count, fullHandle);
             const reference = render(run), mask = silhouetteBand(reference, W, H, band, true);
-            show(run, count, pick(solo, meshOfCut(level)));
-            const diff = compare(reference, render(run), mask);
+            show(run, count, cutHandle);
+            const image = render(run), diff = compare(reference, image, mask), needed = neededBand(reference, image, W, H);
             for (const key of Object.keys(total) as (keyof Difference)[]) total[key] = key === 'maxChannel' ? Math.max(total[key], diff[key]) : total[key] + diff[key];
             const one = summary(diff, 1);
             rows.push({
               level, distanceInRadii: round(d / r, 2), visibleBoundOverTau: round(promisedError(errorsV[level], r, d, view, 'wholeView') / tau),
-              covered: diff.covered, off: diff.missing + diff.extra, missing: diff.missing, extra: diff.extra, meanAbs: one.meanAbs, overEight: diff.overEight,
+              covered: diff.covered, off: diff.missing + diff.extra, missing: diff.missing, extra: diff.extra, needed, meanAbs: one.meanAbs, overEight: diff.overEight,
             });
           }
-          corner[promise] = { off: total.missing + total.extra, ...summary(total, Lv - 1), rows };
+          corner[promise] = { off: total.missing + total.extra, needed: Math.max(0, ...rows.map(x => x.needed as number)), ...summary(total, Lv - 1), rows };
         }
         show(run, count, -1);
         for (const handle of moved) run.scene.setPosition(handle, -centre[0], -centre[1], -centre[2]);
-        const whole = corner.wholeView as { off: number; rows: { off: number }[] }, centred = corner.viewCentre as { off: number; rows: { off: number }[] };
-        check(`${name} ${label} corner`, whole.off === 0, {
-          band, wholeView: whole.off, wholeViewByLevel: whole.rows.map(x => x.off).join(' '),
-          viewCentre: centred.off, viewCentreByLevel: centred.rows.map(x => x.off).join(' '),
-        });
       }
 
       // Frame time at the first path camera.
