@@ -36,6 +36,9 @@ async function main(): Promise<void> {
   const label = batch.addText({ text: 'Zorza 16', size: 23, x: 10, y: 80, font });
   const before = await engine.capture(batch, camera, { width, height });
   batch.setText(label, 'Zorza 17');
+  engine.render(batch, camera);
+  check('one changed digit uploads one quad and its texture slot', engine.stats.instanceUploadBytes === 60,
+    { bytes: engine.stats.instanceUploadBytes });
   const after = await engine.capture(batch, camera, { width, height });
   engine.render(batch, camera);
   engine.render(batch, camera);

@@ -362,7 +362,10 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
         clear[0] = c.r; clear[1] = c.g; clear[2] = c.b; clear[3] = c.a;
         gl.clearBufferfv(gl.COLOR, 0, clear);
         gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
-        if (upload > 0) gl.bufferSubData(gl.ARRAY_BUFFER, 0, scene.upload, 0, upload / 4);
+        if (upload > 0) {
+          const start = scene.firstUpload * QUAD_BYTES;
+          gl.bufferSubData(gl.ARRAY_BUFFER, start, scene.upload, start / 4, upload / 4);
+        }
         if (scene.batchCount > 0) {
           gl.useProgram(quad);
           gl.uniform4f(camera, projection[0], projection[1], projection[2], projection[3]);

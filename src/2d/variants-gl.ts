@@ -250,13 +250,16 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
       const baseQuad = glowFrame?.emissive ? quadSdr! : quad;
       const baseCamera = glowFrame?.emissive ? cameraSdr : camera;
       gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
-      if (upload > 0) gl.bufferSubData(gl.ARRAY_BUFFER, 0, scene.upload, 0, upload / 4);
+      if (upload > 0) {
+        const start = scene.firstUpload * QUAD_BYTES;
+        gl.bufferSubData(gl.ARRAY_BUFFER, start, scene.upload, start / 4, upload / 4);
+      }
       let extraUpload = 0;
       const shapes = scene.shapeStream, emission = scene.emissionBuffer;
       if (emission && upload > 0) {
         gl.bindBuffer(gl.ARRAY_BUFFER, emission.handle);
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, scene.uploadEmission!, 0, scene.visible);
-        extraUpload += scene.visible * 4;
+        gl.bufferSubData(gl.ARRAY_BUFFER, scene.firstUpload * 4, scene.uploadEmission!, scene.firstUpload, scene.uploadCount);
+        extraUpload += scene.uploadCount * 4;
       }
       const batching = scene.features;
       if (batching && upload > 0) extraUpload += features!.upload(scene);

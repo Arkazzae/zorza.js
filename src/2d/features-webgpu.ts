@@ -60,8 +60,8 @@ export function createGpuFeatures2D({ base, compile, blend, emissionBuffer }: Gp
     },
     /** Uploads the slot words of the quads the scene just gathered; returns the bytes. */
     upload(scene: DrawScene<GpuTextureRecord, GPUBuffer>): number {
-      const features = scene.features!, bytes = scene.visible * 4;
-      if (bytes) queue.writeBuffer(features.itemBuffer, 0, features.items.buffer, 0, bytes);
+      const features = scene.features!, bytes = scene.uploadCount * 4, start = scene.firstUpload * 4;
+      if (bytes) queue.writeBuffer(features.itemBuffer, start, features.items.buffer, start, bytes);
       return bytes;
     },
     /** The bind group of a batch's textures: one the scene made before for the same views, or a new one it keeps. */

@@ -16,7 +16,7 @@ import { SHAPE_WGSL } from './shape-webgpu-shaders.ts';
 import { SHAPE_BYTES } from './shapes.ts';
 import { spriteHookArguments, type SpriteHookDef2D, type SpriteHookRecord } from './sprite-hook-record.ts';
 import type { SceneStyles2D } from './renderer.ts';
-import type { DrawScene } from './scene.ts';
+import { QUAD_BYTES, type DrawScene } from './scene.ts';
 import type { GpuBase2D, GpuTextureRecord } from './webgpu.ts';
 import type { GpuFeatures2D } from './features-webgpu.ts';
 
@@ -245,13 +245,16 @@ export async function createGpuVariants2D(base: GpuBase2D) {
       target?: GpuTextureRecord, pixelWorld = 1,
     ): number {
       queue.writeBuffer(uniform, 0, projection as Float32Array<ArrayBuffer>);
-      if (upload > 0) queue.writeBuffer(scene.buffer, 0, scene.upload.buffer, 0, upload);
+      if (upload > 0) {
+        const start = scene.firstUpload * QUAD_BYTES;
+        queue.writeBuffer(scene.buffer, start, scene.upload.buffer, start, upload);
+      }
       let extraUpload = 0;
       const shapes = scene.shapeStream, batching = scene.features;
       if (batching && upload > 0) extraUpload += features!.upload(scene);
       if (scene.uploadEmission && upload > 0) {
-        const emissiveBytes = scene.visible * 4;
-        queue.writeBuffer(scene.emissionBuffer!, 0, scene.uploadEmission.buffer, 0, emissiveBytes);
+        const start = scene.firstUpload * 4, emissiveBytes = scene.uploadCount * 4;
+        queue.writeBuffer(scene.emissionBuffer!, start, scene.uploadEmission.buffer, start, emissiveBytes);
         extraUpload += emissiveBytes;
       }
       if (shapes) {

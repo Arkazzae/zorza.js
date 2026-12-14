@@ -290,7 +290,7 @@ function engineOn<R extends TextureRecord, B>(
     projection[0] = 2 * zoom / width; projection[1] = -2 * zoom / height;
     projection[2] = 2 * x / width - 1; projection[3] = 1 - 2 * y / height;
     const changed = scene.prepare(-x / zoom, -y / zoom, (width - x) / zoom, (height - y) / zoom, zoom, pixelsX / width);
-    const upload = changed ? scene.visible * QUAD_BYTES : 0;
+    const upload = changed ? scene.uploadCount * QUAD_BYTES : 0;
     const pixelWorld = scene.shapeStream ? width / (pixelsX * zoom) : undefined;
     return upload + renderer.draw(scene, projection, upload, last.frame + 1, target, pixelWorld);
   }
@@ -496,13 +496,7 @@ function engineOn<R extends TextureRecord, B>(
       last.passCount = renderer.passCount;
       last.visibleItems = drawScene.visible;
       last.droppedShapes = 0;
-      const shapes = drawScene.shapeBatches;
-      for (let i = 0; i < shapes.length; i++) {
-        const batch = shapes[i];
-        if (batch.count) last.drawCalls++;
-        last.visibleItems += batch.count;
-        last.droppedShapes += batch.dropped;
-      }
+      drawScene.styles?.countShapes(last);
       last.textureUploadBytes = textureUploadBytes;
       textureUploadBytes = 0;
     },

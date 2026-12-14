@@ -56,9 +56,9 @@ export function createGlFeatures2D(base: GlBase2D, sdr: boolean) {
     },
     /** Uploads the slot words of the quads the scene just gathered; returns the bytes. */
     upload(scene: DrawScene<GlTextureRecord, GlBuffer>): number {
-      const features = scene.features!, count = scene.visible;
+      const features = scene.features!, count = scene.uploadCount, first = scene.firstUpload;
       gl.bindBuffer(gl.ARRAY_BUFFER, features.itemBuffer.handle);
-      if (count) gl.bufferSubData(gl.ARRAY_BUFFER, 0, features.items, 0, count);
+      if (count) gl.bufferSubData(gl.ARRAY_BUFFER, first * 4, features.items, first, count);
       return count * 4;
     },
     /** Points the item word at the batch's first quad and binds its textures, one per unit (spares: its first). */

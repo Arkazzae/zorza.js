@@ -234,6 +234,9 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   batchCount = 0;
   quadBatches = 0;
   visible = 0;
+  /** Changed range of the gathered stream, in whole quads. */
+  firstUpload = 0;
+  uploadCount = 0;
   /** What the scene declared beyond the stock items (scene-features.ts), once it has loaded; null in a stock scene. */
   features: SceneFeatures2D<R, B> | null = null;
   #destroyed = false;
@@ -253,7 +256,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   readonly #layers: Int32Array;
   // A negative ordinal marks a hidden item; its magnitude preserves creation order.
   readonly #creation: Float64Array;
-  #styled: SceneFeatures2D<R, B> | null = null;
+  styles: SceneFeatures2D<R, B> | null = null;
   readonly #blendModes: number;
   readonly #mapFormats: readonly TextureFormat2D[];
   readonly #effectBackend?: EffectBackend<R>;
@@ -757,11 +760,6 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     };
   }
 
-  attach(features: SceneFeatures2D<R, B>): void {
-    this.#styled = features;
-    if (features.textures) this.features = features;
-  }
-
   /** `zoom` and `ratio` (backing pixels per CSS pixel) place a text scene's glyphs on the device pixel grid. */
   prepare(x0: number, y0: number, x1: number, y1: number, zoom?: number, ratio?: number): boolean;
   prepare(x0: number, y0: number, x1: number, y1: number): boolean {
@@ -769,8 +767,9 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     if (!this.#dirty && bounds[0] === x0 && bounds[1] === y0 && bounds[2] === x1 && bounds[3] === y1) return false;
     bounds[0] = x0; bounds[1] = y0; bounds[2] = x1; bounds[3] = y1;
     this.#dirty = false;
-    if (this.#styled) this.#styled.gather(x0, y0, x1, y1);
+    if (this.styles) this.styles.gather(x0, y0, x1, y1);
     else this.#gatherQuads(x0, y0, x1, y1);
+    this.uploadCount = this.visible;
     return true;
   }
 
@@ -797,7 +796,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   destroy(): void {
     if (this.#destroyed) return;
     this.#destroyed = true;
-    this.pickIndex = this.#styled = this.features = null;
+    this.pickIndex = this.styles = this.features = null;
     for (let i = 0; i < this.#slots.count; i++) {
       const slot = this.#order[i], effect = this.#effects?.[slot];
       this.#textures[slot]!.users--;

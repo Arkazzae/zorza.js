@@ -64,6 +64,16 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
     this.slotTextures = Array<R | null>(this.textures ? capacity : 0).fill(null);
   }
 
+  countShapes(last: { drawCalls: number; visibleItems: number; droppedShapes: number }): void {
+    const shapes = this.scene.shapeBatches;
+    for (let i = 0; i < shapes.length; i++) {
+      const batch = shapes[i];
+      if (batch.count) last.drawCalls++;
+      last.visibleItems += batch.count;
+      last.droppedShapes += batch.dropped;
+    }
+  }
+
   gather(x0: number, y0: number, x1: number, y1: number): void {
     const scene = this.scene, t = this.#tables, q = t.quads, order = t.order, creation = t.creation, layers = t.layers;
     const sortedShapes = this.#sortedShapes, shapeBatches = scene.shapeStream?.batches;
@@ -161,5 +171,6 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
 export function attachFeatures<R extends TextureRecord, B>(
   scene: DrawScene<R, B>, renderer: Pick<Renderer2D<R, B>, 'createQuadBuffer'>, options: SceneFeatureOptions2D,
 ): void {
-  scene.attach(new SceneFeatures2D(scene, renderer, options));
+  scene.styles = new SceneFeatures2D(scene, renderer, options);
+  if (options.textures) scene.features = scene.styles;
 }

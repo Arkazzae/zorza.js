@@ -82,6 +82,13 @@ interface Labels<R extends TextureRecord> {
 /** A scene that declared `textCapacity`. */
 export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> extends DrawScene<R, B> implements TextScene2D {
   #t!: Labels<R>;
+  // Only a text scene keeps a shadow of the last submitted instance stream.
+  // Compare integer words so signed zero and every float bit are preserved.
+  readonly #words = new Uint32Array(this.upload.buffer);
+  readonly #previous = new Uint32Array(this.#words.length);
+  #previousSlots: Uint32Array | undefined;
+  #previousEmission: Float32Array | undefined;
+  #previousCount = 0;
 
   /** Engine creation: sets up the label tables (the constructor's arguments are the stock scene's). */
   attachText(shared: TextShared<R>, spriteCapacity: number, textCapacity: number, glyphCapacity: number): void {
@@ -365,7 +372,39 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
       this.#markAll(false);
       throw error;
     }
-    return super.prepare(x0, y0, x1, y1);
+    if (!super.prepare(x0, y0, x1, y1)) return false;
+    return this.#changes();
+  }
+
+  /** Preserve matching prefix and suffix records in the GPU buffers. Check the
+   * final gathered order so reflow, culling, layering and atlas changes agree. */
+  #changes(): boolean {
+    const words = this.#words, previous = this.#previous, count = this.visible;
+    const slots = this.features?.items, emission = this.uploadEmission;
+    if (slots) this.#previousSlots ??= new Uint32Array(slots.length);
+    if (emission) this.#previousEmission ??= new Float32Array(emission.length);
+    const oldSlots = this.#previousSlots, oldEmission = this.#previousEmission;
+    let first = count, end = 0;
+    for (let i = 0; i < count; i++) {
+      const start = i * QUAD_FLOATS;
+      let changed = i >= this.#previousCount || (slots && slots[i] !== oldSlots![i]) ||
+        (emission && emission[i] !== oldEmission![i]);
+      if (!changed) {
+        for (let j = start; j < start + QUAD_FLOATS; j++) {
+          if (previous[j] !== words[j]) { changed = true; break; }
+        }
+        if (!changed) continue;
+      }
+      if (first === count) first = i;
+      end = i + 1;
+      for (let j = start; j < start + QUAD_FLOATS; j++) previous[j] = words[j];
+      if (slots) oldSlots![i] = slots[i];
+      if (emission) oldEmission![i] = emission[i];
+    }
+    this.#previousCount = count;
+    this.firstUpload = first;
+    this.uploadCount = end ? end - first : 0;
+    return end !== 0;
   }
 
   override destroy(): void {

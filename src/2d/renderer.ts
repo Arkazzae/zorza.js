@@ -73,8 +73,8 @@ export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown
    */
   prepareStyles(styles: SceneStyles2D): Promise<void> | null;
   /**
-   * Clears the canvas to the scene's colour and draws its prepared batches; the first `upload` bytes of
-   * scene.upload changed since the last draw of this scene. `frame` is the number this frame will have.
+   * Clears the canvas to the scene's colour and draws its prepared batches; the `upload` bytes starting at
+   * scene.firstUpload in the quad stream changed since the last draw of this scene. `frame` is the number this frame will have.
    * Returns additional bytes uploaded for shape and emission records.
    */
   draw(scene: DrawScene<R, B>, projection: Float32Array, upload: number, frame: number, target?: R, pixelWorld?: number): number;
