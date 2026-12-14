@@ -76,6 +76,12 @@ The portal probe checks a gate for each scale below full size, on each backend, 
 | WebGPU | 55.81 / 4.54 | 58.03 / 4.45 | 36.67 / 13.76 | 41.16 / 13.93 |
 | WebGL 2 | 56.21 / 3.32 | 58.39 / 4.28 | 27.94 / 2.08 | 36.46 / 2.24 |
 
+At 50% the WebGL 2 figures sit below WebGPU's because of rasterization, not the resolve. Both backends give the same jitter on every frame. The gap already appears on the first frame after a cut, before any history exists. With 4× MSAA off, the two backends give 22.61 and 22.95.
+
+A probe that covered strips of one pixel showed which samples each backend uses. In the engine's top-down image, WebGPU covers the standard pattern (0.375, 0.125), (0.875, 0.375), (0.125, 0.625), (0.625, 0.875). WebGL 2 covers the same pattern mirrored vertically: (0.375, 0.875), (0.875, 0.625), (0.125, 0.375), (0.625, 0.125). Its rows count from the bottom, and the hardware places the samples in its own row order.
+
+The rails are 0.6 raster pixels wide at 50% and run 24.6 pixels across per pixel down. Each sample row therefore meets the rails at its own phase, and mirroring those rows changes the coverage pattern. Mirroring the rails had the same effect on WebGPU: at 50% its contrast fell to 35.83 and its variance to 2.67, close to WebGL 2's figures. The resolve twin is correct, and the 50% gate keeps each backend's own figures.
+
 Chrome 158.0.8127.36, Apple Metal 3, DPR 1, 13 December 2026. Each run passed the 17 checks the page had then, with zero GPU errors and late compiles. The entries in each group follow the order **unjittered / 100% / 75% / 50%**. The resolutions are 1920 × 804 and 3840 × 1608.
 
 | Backend and width | Target MB | Rail variance | Rail contrast | Wall ms with probes | GL draw ms |
