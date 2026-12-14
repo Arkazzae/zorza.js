@@ -2,7 +2,7 @@
 
 [Implementation and checks](status-0.7.2.md) · [Plan](plan-0.7.2.md) · [Release notes](release-notes-0.7.2.md) · [Hardware testing](gpu-testing.md)
 
-**Integration checkpoint through `8d380b9e`.** The checkout still declares 0.7.1. The release decision, version change, tag and publication remain separate.
+**14 December 2026. Candidate under test at `832bf4ab`.** The checkout still declares 0.7.1. The release decision, version change, tag and publication remain separate.
 
 ## Where we are
 
@@ -12,7 +12,8 @@
 | `41979141` | The [previous handoff](https://github.com/Arkazzae/zorza.js/blob/41979141/docs/development/state-0.7.2.md). It already included whole-view cluster cuts, the benchmark GI proxy, temporal fixes, texture runtime support and initial decoder limits. Its historical tests covered several earlier revisions. |
 | `c8b72c66` | Integration of worker GI, pack budgets, decoders, texture encoding, production diagnostics, first-frame checks, material presets, glass and volume fixes, tessellation, extrusion, physics, 2D and test infrastructure. [Results at this revision](status-0.7.2.md#verification-scope) include a stale diagnostics table and a failed WebGPU matcap check. |
 | `98eefbb8` | Regenerated diagnostics, tighter KTX2 and block checks, five additional physics scenes, 2D panels, tiling, clipping and masks, shader coverage, and a deterministic cluster LOD equal-depth control. |
-| `8d380b9e` | The GPU manifest includes the worker GI fixture. The revised matcap check compares samples on the same shaded fragment. It still fails on AMD on both backends. |
+| `8d380b9e` | The GPU manifest includes the worker GI fixture. The revised matcap check compares samples on the same shaded fragment. It failed on AMD on both backends at this revision. |
+| `832bf4ab` | Changed label uploads cover only the modified span. The matcap comparison now accounts for bilinear sampling, and the weather fixture checks silhouettes at both march resolutions. Acute bevels, locked hinges and replay selection have new guards. The qualification runner checks its inputs on resume and remote device setup preserves existing Android mappings. |
 
 ## Work to verify
 
@@ -20,7 +21,7 @@ Use the [qualification procedure](status-0.7.2.md#release-qualification) for the
 
 ### Rendering and geometry
 
-- **Matcap.** Investigate the 10 km fixture on AMD. Separate geometry coverage, quantisation and the hook's calculation. Keep a nonempty independent reference and the one-code tolerance. Rerun toon, rim, masking, shadows and normal maps.
+- **Material presets.** The revised 10 km matcap reference passed in the [focused AMD run](status-0.7.2.md#verification-scope). Keep the independent ramp, nonempty coverage and one-code tolerance in the full pass.
 - **Glass, atmosphere and temporal views.** Measure roughness 0, 0.5 and 1 across scales and odd viewports. Allow at most three codes from full scale and four between backends. Check depth edges, resource counts after teardown, the combined scene's moving cuts and the two-resolution rail comparison.
 - **GI.** Compare the serial and worker fields, including visibility and probe offsets, with changing lights and geometry, bounce generations and stale replies. Keep setup, transfer and solve costs separate. Repeat the Cornell edge tests and the [room measurements](../../bench/gi/README.md).
 - **Geometry.** Measure moving-camera updates on the 84,000-triangle fixture inside a hysteresis band. The target is zero allocation and a median cost at most 10% of rebuilding. Check delayed and failed preparations, convergence and cap behaviour. Retain the 0.7.1 extrusion byte fixture and the three.js shape comparison.
@@ -36,8 +37,8 @@ Use the [qualification procedure](status-0.7.2.md#release-qualification) for the
 
 - **2D.** Compare one texture, 16 and 17 textures, label edits, groups, clipped panels, masks, camera-aware input and pose sync. Measure upload bytes for a single changed label as well as allocations and draws. Compare the same image against PixiJS.
 - **Physics.** Check hinge energy, locked axes, thin bodies and allocations for each joint. Run the eleven original scenes plus terrain, triangle mesh, compound, ragdoll and character scenes. Record adapter gaps and compare like-for-like geometry, body counts and steps.
-- **Replays.** Run `node tools/replay-browsers.ts --browsers chrome,firefox,safari` where those browsers and their automation drivers are available. Compare the 539 recorded hashes from 17 scenes. Name the engines actually run.
-- **Devices.** `tools/shot.ts` supports `--cdp` and `--device android` with adb. Start with `compressed-check` on a physical device. A fake endpoint or an adb shim provides no hardware evidence. The Android path does not cover iOS.
+- **Replays.** Node and Chrome matched on the candidate. Firefox and Safari remain unverified. Run `node tools/replay-browsers.ts --browsers chrome,firefox,safari` where those browsers and their automation drivers are available. Compare the 539 recorded hashes from 17 scenes. Name the engines actually run.
+- **Devices.** `tools/shot.ts` supports `--cdp` and `--device android` with adb. After a build, run `node tools/gpu-pass.ts --only compressed-check --device android --case-timeout 120` on a connected phone. A fake endpoint or an adb shim provides no hardware evidence. The Android path does not cover iOS.
 - **Cross-engine measurements.** Review PlayCanvas per-instance colour against the grouped control. Verify parity and the hardware renderer before using the [paired analysis](../../tools/bench/cross-engine.ts) for three.js, Babylon.js and PlayCanvas. Reject software-rendered WebGL results.
 
 ## Before release
