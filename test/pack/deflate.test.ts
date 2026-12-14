@@ -1,7 +1,9 @@
 // The packer's own compressor (src/pack/deflate.ts): Node's zlib inflates everything it writes back exactly, at every
 // level and memory level, on random, structured, text and PNG data and at the size limits of the format (nothing, one
 // byte, the largest stored block, a match of the longest length at the largest distance, more than one window); its
-// blocks take the cheapest form; and a pack made with it is within 3 % of one made with Node's zlib.
+// blocks take the cheapest form; its codes keep to the format's 15-bit limit where the counts of a block need a deeper
+// code, for literals and lengths and for distances (inputs from test/pack/deep-codes.ts); and a pack made with it is
+// within 3 % of one made with Node's zlib.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -15,6 +17,7 @@ import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { foliageGlb, leafSheet } from '../../bench/gen/compressed-pack.ts';
 import { buildGlassAssets } from '../../bench/gen/glass-glb.ts';
 import { roomGlb } from '../../bench/gen/rooms-check.ts';
+import { deepDistanceCodes, deepLengthCodes, huffmanDepth, readDeflateBlocks, type DeflateBlock } from './deep-codes.ts';
 import { mulberry32 } from './fixtures.ts';
 
 const ours = { deflateRaw, inflate: nodeCodecs.inflate };
@@ -105,6 +108,29 @@ test('each block takes the cheapest form: stored for noise, fixed codes for a fe
   const halves = deflateRaw(random.subarray(0, 40_000), { level: 9, memLevel: 9 }).length + deflateRaw(floats.subarray(0, 40_000), { level: 9, memLevel: 9 }).length;
   assert.ok(both.length < halves + 200, `${both.length} bytes, the halves ${halves}`);
   assert.ok(both.length <= zlib.deflateRawSync(mixed, { level: 9, memLevel: 9 }).length);
+});
+
+/**
+ * Compresses `data` at the packer's section settings and checks the 15-bit limit on one code of the blocks: Node and
+ * the packer inflate the output exactly, no block declares a longer code, and at least one block codes counts whose
+ * optimal code without a limit is deeper than 15 bits and declares a 15-bit code for them.
+ */
+function holdsLimit(data: Uint8Array, code: (b: DeflateBlock) => { lengths: number[]; counts: number[] }, what: string): void {
+  const raw = deflateRaw(data, { level: 9, memLevel: 9 });
+  roundTrips(raw, data, what);
+  const blocks = readDeflateBlocks(raw);
+  for (const b of blocks) assert.ok(Math.max(...code(b).lengths) <= 15, `${what}: a block declares a code longer than 15 bits`);
+  const deep = blocks.filter((b) => huffmanDepth(code(b).counts) > 15);
+  assert.ok(deep.length > 0, `${what}: no block needs a code deeper than 15 bits (depths ${blocks.map((b) => huffmanDepth(code(b).counts)).join(', ')})`);
+  for (const b of deep) assert.equal(Math.max(...code(b).lengths), 15, `${what}: a block that needs ${huffmanDepth(code(b).counts)} bits`);
+}
+
+test('a block whose literal/length counts need a code deeper than 15 bits gets one of 15, which Node reads', () => {
+  holdsLimit(deepLengthCodes(), (b) => ({ lengths: b.literalLengths, counts: b.literals }), 'length codes');
+});
+
+test('a block whose distance counts need a code deeper than 15 bits gets one of 15, which Node reads', () => {
+  holdsLimit(deepDistanceCodes(), (b) => ({ lengths: b.distanceLengths, counts: b.distances }), 'distance codes');
 });
 
 test('the same bytes and settings give the same output; settings outside zlib\'s ranges are refused', () => {
