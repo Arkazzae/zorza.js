@@ -178,3 +178,50 @@ test('WebGL 2 rejects temporal views before allocating floating-point histories 
     scene.destroy();
   } finally { engine.destroy(); }
 });
+
+test('WebGL 2 temporal views and the canvas resolve link one set of TAA programs, deleted with their last user', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  try {
+    const scene = await engine.createScene(content());
+    scene.spawn(0, { visibility: 1 });
+    scene.spawn(0, { visibility: 2, materials: [1] });
+    const camera = engine.createCamera();
+    const made = () => fake.created.Program ?? 0;
+    const live = () => [...fake.live].filter((o) => o.kind === 'Program').length;
+    const start = made(), alive = live();
+    // The velocity and resolve programs and the plain and skinned movers': the scene's meshes need no other kind.
+    const two = await engine.prepareViews(scene, [
+      { camera: engine.createCamera(), destination: 0, mask: 1, temporalScale: 0.5 },
+      { camera, mask: 2, temporalScale: 1 },
+    ]);
+    assert.equal(made() - start, 4, 'two temporal views link one set');
+    const one = await engine.prepareViews(scene, [{ camera, destination: 0, mask: 1, temporalScale: 0.75 }]);
+    assert.equal(made() - start, 4, 'another list links none');
+    two.release();
+    assert.equal(live() - alive, 4, 'the other list still holds them');
+    // It draws with them (the fake context throws on a deleted program).
+    engine.frameViews(scene, one, 16);
+    engine.frameViews(scene, one, 24);
+    assert.equal(one.temporal(0)!.historyFrames, 1);
+    one.release();
+    assert.equal(live(), alive, 'deleted with the last list');
+    // The canvas's resolve shares them with the views too.
+    engine.post.taa = true;
+    for (let i = 0; i < 50 && engine.stats.taa.jitterX === 0; i++) {
+      engine.frame(scene, camera, 32 + 16 * i);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    assert.notEqual(engine.stats.taa.jitterX, 0, 'the canvas resolve loaded');
+    assert.equal(made() - start, 8);
+    const three = await engine.prepareViews(scene, [{ camera, mask: 2, temporalScale: 1 }]);
+    assert.equal(made() - start, 8, 'a list beside the canvas resolve links none');
+    engine.frameViews(scene, three, 1000);
+    three.release();
+    engine.frame(scene, camera, 1016);
+    assert.equal(live() - alive, 4, 'the canvas resolve still holds them');
+    assert.deepEqual(fake.misuse, []);
+    scene.destroy();
+  } finally { engine.destroy(); }
+  assert.equal([...fake.live].filter((o) => o.kind === 'Program').length, 0);
+});
