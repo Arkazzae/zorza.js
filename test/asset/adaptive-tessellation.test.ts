@@ -155,10 +155,20 @@ test('projection clips both depth planes and handles a point exactly on the eye 
   assert.equal(tessellate(triangle(0, 1, -0.01), { projection }).indices.length, 3);
   assert.equal(tessellate(triangle(2, 2, 2), { projection: view(1) }).indices.length, 3);
   assert.equal(tessellate(triangle(-1, -1, -1), { projection: view(1) }).indices.length, 3);
-  for (const z of [-0.05, 0, 1]) {
+  // One corner sits between the eye and the near plane, on the eye plane, or behind the eye. Each edge from it
+  // is measured from where it crosses the near plane at z = -0.1: 47 pixels for z = -0.05, nothing for z = 0
+  // (seen end-on), and 450 pixels clamped to the 283-pixel diagonal for z = 1. The far edge is 141 pixels.
+  for (const [z, first] of [[-0.05, 4], [0, 2], [1, 4]]) {
+    assert.equal(tessellate(triangle(z, -1, -1), { projection }).indices.length / 3, first, `level 1 with a corner at z = ${z}`);
     const split = tessellate(triangle(z, -1, -1), { levels: 3, projection });
-    assert.ok(split.indices.length > 3 && Array.from(split.positions).every(Number.isFinite));
+    assert.ok(split.indices.length > 3 * first && Array.from(split.positions).every(Number.isFinite));
     assert.equal(signedArea(split), 0.5);
+    if (z !== 0) continue;
+    // Every edge from a corner at the eye is a ray through the eye, so no round ever splits one.
+    for (let i = 3; i < split.positions.length; i += 3) {
+      const [x, y] = [split.positions[i], split.positions[i + 1]];
+      assert.ok(!(y === 0 && x > 0 && x < 1) && !(x === 0 && y > 0 && y < 1), `vertex ${i / 3} splits an edge from the eye`);
+    }
   }
   // Both edges leaving the eye are viewed end-on. Only the third edge has nonzero projected length.
   const source = { name: 'vertical', positions: [0, 0, 0, 0, 0, -1, 1, 0, -1], indices: [0, 1, 2] };
@@ -204,13 +214,15 @@ test('controller avoids rebuilding on identical views and inside the hysteresis 
   assert.equal(await controller.update(view(124)), true);
   assert.equal(controller.triangles, 4);
   assert.equal(await controller.update(view(150)), false);
-  assert.equal(await controller.update(view(160)), true);
+  // A camera writes its matrix in place, so the published plan must not share the caller's array.
+  const camera = view(160);
+  assert.equal(await controller.update(camera), true);
   assert.equal(controller.triangles, 2);
-  projection.clipFromLocal[0] = 4;
-  assert.equal(await controller.update(projection), true);
+  camera.clipFromLocal[0] = 4;
+  assert.equal(await controller.update(camera), true);
   assert.ok(controller.triangles > 2);
   controller.destroy();
-  await assert.rejects(controller.update(projection), /destroyed/);
+  await assert.rejects(controller.update(camera), /destroyed/);
 });
 
 type Job = { signal: AbortSignal; resolve: (resource: string) => void; reject: (error: Error) => void };
@@ -219,6 +231,27 @@ function slow(jobs: Job[]) {
   return (_: MeshInput, signal: AbortSignal) => new Promise<string>((resolve, reject) => jobs.push({ signal, resolve, reject }));
 }
 const flush = () => new Promise(resolve => setImmediate(resolve));
+
+test('under perspective a camera jitter inside the band reuses the surface and a larger move rebuilds', async () => {
+  let builds = 0;
+  const controller = createTessellationController({ name: 'ground', ...plane(4, 4, 3, 3) }, {
+    levels: 5, prepare(mesh) { builds++; return mesh; },
+  });
+  const cam = createCamera({ near: 0.1 });
+  const at = (distance: number) => {
+    lookAt(cam, 0.4, -0.7 * distance, distance, 0, 0, 0);
+    updateCamera(cam, 640, 480);
+    return controller.update({ clipFromLocal: cam.viewProj, width: 640, height: 480, maxEdgePixels: 8 });
+  };
+  assert.equal(await at(6), true);
+  const triangles = controller.triangles;
+  for (const distance of [6.03, 5.97, 6.02, 6]) assert.equal(await at(distance), false, `distance ${distance}`);
+  assert.equal(builds, 1);
+  assert.equal(await at(4), true);
+  assert.equal(builds, 2);
+  assert.ok(controller.triangles > triangles);
+  controller.destroy();
+});
 
 test('controller runs one prepare at a time, publishes it and lets only the newest view wait', { timeout: 5000 }, async () => {
   const jobs: Job[] = [];
