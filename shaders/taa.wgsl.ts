@@ -22,6 +22,8 @@ ${TAA_PARAMS.wgsl}
 
 const GAMMA: f32 = ${float(TAA_GAMMA)};
 const INVALID: f32 = ${float(TAA_INVALID_VELOCITY)};
+// The scene colour format's rounding of blue, per unit of luma (taa-math.ts TAA_RG11B10_CHROMA for rg11b10ufloat, else 0).
+override CHROMA: f32 = 0.0;
 
 fn toYCoCg(c: vec3f) -> vec3f {
   return vec3f(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b);
@@ -153,13 +155,17 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   let lo = vec2f(0.5) / taa.rect.zw;
   let uvHi = (taa.prev.xy - 0.5) / taa.rect.zw;
   let h = textureSampleLevel(historyTex, linearSampler, clamp(prev / taa.rect.zw, lo, uvHi), 0.0);
-  // 4: clip toward the pixel's own colour, into mean ± GAMMA · deviation widened to hold it (taa-math.ts step 4).
+  // 4: clip toward the pixel's own colour, into mean ± GAMMA · deviation widened to hold it, after taking back what the
+  // scene colour format's rounding of blue can explain of the history's chroma past the box (taa-math.ts step 4).
   let mean = m1 / 9.0;
   let dev = sqrt(max(m2 / 9.0 - mean * mean, vec3f(0.0)));
   let cy = toYCoCg(c.rgb);
   let boxLo = min(mean - GAMMA * dev, cy) - 1.0e-6;
   let boxHi = max(mean + GAMMA * dev, cy) + 1.0e-6;
-  let hy = toYCoCg(h.rgb);
+  var hy = toYCoCg(h.rgb);
+  let past = hy.yz - clamp(hy.yz, boxLo.yz, boxHi.yz);
+  let spare = CHROMA * max(hy.x, 0.0);
+  hy = vec3f(hy.x, hy.yz - clamp(dot(past, vec2f(0.8, 0.4)), -spare, spare) * vec2f(1.0, 0.5));
   let d = hy - cy;
   var t = 1.0;
   for (var k = 0; k < 3; k++) {

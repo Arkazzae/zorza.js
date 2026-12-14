@@ -2,7 +2,7 @@
 // negative lobes overshoot beside an edge 80 times brighter than its surroundings. Kept to the range of the four texels
 // around each point, the grey beside the edge stays grey; without that clamp the undershoot went below zero and the
 // grey beside the edge turned black. The target is shown 1:1 through an unjittered camera, so the canvas holds the
-// resolved texels.
+// resolved texels. Over the last frames the rows across the horizontal edge must also hold still.
 import { createEngine, type MaterialDesc, type SceneContent } from '../../src/engine.ts';
 import { check } from '../lifecycle/harness.ts';
 import { backend, destroy, plane } from './shared.ts';
@@ -46,6 +46,7 @@ export async function ringing(): Promise<void> {
     const below = Math.floor((1 - level) * height / 2), column = Math.round((1.125 + units / 2) * width / units);
     let grey = 0, darkest = 255, darkestAt = -1, bright = 255, above = 255, aboveAt = -1;
     let profile: number[] = [];
+    const low = new Array<number>(8).fill(255), high = new Array<number>(8).fill(0);
     for (let f = 0; f < frames; f++) {
       await new Promise(requestAnimationFrame);
       engine.frameViews(scene, views, f * 1000 / 60);
@@ -63,6 +64,7 @@ export async function ringing(): Promise<void> {
       }
       for (let y = below + 1; y < height - 8; y++) bright = Math.min(bright, col[y * 4]);
       profile = Array.from({ length: 8 }, (_, k) => col[(below - 5 + k) * 4]);
+      profile.forEach((v, k) => { low[k] = Math.min(low[k], v); high[k] = Math.max(high[k], v); });
     }
     const history = views.temporal(0)?.historyFrames ?? -1;
     for (let f = frames; f < frames + 2; f++) {
@@ -70,8 +72,12 @@ export async function ringing(): Promise<void> {
       engine.frameViews(scene, views, f * 1000 / 60);
     }
     const errors = engine.stats.gpuErrors, late = engine.stats.lateCompiles;
+    const flicker = Math.max(...high.map((v, k) => v - low[k]));
     check('upsampled bright edge keeps its range', history > 0 && grey > 100 && Math.min(darkest, above) >= grey - 1 && bright === 255 && errors === 0 && late === 0,
       { grey, darkest, darkestAt, edgeAt: at, above, aboveAt, edgeRow: below, profile: profile.join(' '), bright, history, errors, late });
+    // Still, the edge's rows keep their history: in rg11b10ufloat (WebGPU) the clip once cut it away at the edge on the
+    // frames whose neighbourhood held exact greys, and the edge row swung by 115 levels between frames.
+    check('upsampled still edge holds still', history > 0 && flicker <= 16, { flicker, low: low.join(' '), high: high.join(' ') });
     views.release();
   } finally { destroy(engine, canvas); }
 }

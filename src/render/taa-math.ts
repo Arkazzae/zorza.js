@@ -116,6 +116,16 @@ export function taaSource(data: Float32Array, clock: TaaClock, width: number, he
 export const TAA_ALPHA = 0.1;
 /** Deviations either side of the mean the history may stay within. */
 export const TAA_GAMMA = 1.0;
+/**
+ * The scene colour format's rounding of blue apart from red and green, as Co per unit of the history's luma, that the
+ * clip takes back before it tests the box: rg11b10ufloat keeps 6 mantissa bits for red and green and 5 for blue, so a
+ * grey it stores keeps red equal to green and moves only along Co = 2 · Cg, by up to 3 · 2⁻⁸ of its luma; history
+ * blended from such texels keeps that share. Over a neighbourhood of exact greys the box has no chroma width, and the
+ * clip cut that history away entirely, leaving the current colour alone at a still edge. A tint off that line (red
+ * against green) is clipped as before. Formats that round every channel alike (rgba16float and WebGL 2's) keep a grey
+ * grey and take back none.
+ */
+export const TAA_RG11B10_CHROMA = 2 ** -6;
 /** A velocity x at or above this marks a pixel without a valid previous position. */
 export const TAA_INVALID_VELOCITY = 1e4;
 /** Length of the jitter sequence at native size, where the resolve outputs as many pixels as it rasterizes. */
@@ -245,6 +255,8 @@ export interface TaaFrame {
   readonly velocity: Float32Array;
   /** Last frame's view-projection times this frame's inverse view-projection, both without jitter (column-major). */
   readonly reproject: ArrayLike<number>;
+  /** The scene colour format's rounding of blue: TAA_RG11B10_CHROMA for rg11b10ufloat, else 0 (the default). */
+  readonly chroma?: number;
 }
 
 export interface TaaHistory {
@@ -299,7 +311,7 @@ export function taaResolve(frame: TaaFrame, history: TaaHistory | null, reset: b
       const h = bilinear(history.color, width, history.renderWidth, history.renderHeight, px, py);
       // 4: clip toward the current colour.
       const mean = m1.map((s) => s / 9), dev = m2.map((s, k) => Math.sqrt(Math.max(s / 9 - mean[k] * mean[k], 0)));
-      const hy = clipToBox(toYCoCg(h[0], h[1], h[2]), mean, dev, toYCoCg(cr, cg, cb));
+      const hy = clipToBox(toYCoCg(h[0], h[1], h[2]), mean, dev, toYCoCg(cr, cg, cb), frame.chroma ?? 0);
       const hc = fromYCoCg(hy[0], hy[1], hy[2]);
       const ha = Math.min(Math.max(h[3], amin), amax);
       // 5: blend, each side weighted by 1 / (1 + luma).
@@ -323,15 +335,20 @@ function fromYCoCg(y: number, co: number, cg: number): [number, number, number] 
 
 /**
  * `h` moved along the segment to the current colour `c` until it is inside the box mean ± TAA_GAMMA · dev widened to
- * hold `c` (per channel; `c` is inside by construction, so the segment always meets the box).
+ * hold `c` (per channel; `c` is inside by construction, so the segment always meets the box), after its chroma past the
+ * box along Co = 2 · Cg is taken back by up to `chroma` of its luma (TAA_RG11B10_CHROMA).
  */
-function clipToBox(h: number[], mean: number[], dev: number[], c: number[]): number[] {
+function clipToBox(y: number[], mean: number[], dev: number[], c: number[], chroma: number): number[] {
   let t = 1;
+  const lo = [0, 1, 2].map((k) => Math.min(mean[k] - TAA_GAMMA * dev[k], c[k]) - 1e-6);
+  const hi = [0, 1, 2].map((k) => Math.max(mean[k] + TAA_GAMMA * dev[k], c[k]) + 1e-6);
+  const past = (k: number): number => y[k] - Math.min(Math.max(y[k], lo[k]), hi[k]);
+  const spare = chroma * Math.max(y[0], 0), back = Math.min(Math.max(0.8 * past(1) + 0.4 * past(2), -spare), spare);
+  const h = [y[0], y[1] - back, y[2] - back * 0.5];
   for (let k = 0; k < 3; k++) {
-    const lo = Math.min(mean[k] - TAA_GAMMA * dev[k], c[k]) - 1e-6, hi = Math.max(mean[k] + TAA_GAMMA * dev[k], c[k]) + 1e-6;
     const d = h[k] - c[k];
-    if (d > 0 && h[k] > hi) t = Math.min(t, (hi - c[k]) / d);
-    else if (d < 0 && h[k] < lo) t = Math.min(t, (lo - c[k]) / d);
+    if (d > 0 && h[k] > hi[k]) t = Math.min(t, (hi[k] - c[k]) / d);
+    else if (d < 0 && h[k] < lo[k]) t = Math.min(t, (lo[k] - c[k]) / d);
   }
   return [c[0] + (h[0] - c[0]) * t, c[1] + (h[1] - c[1]) * t, c[2] + (h[2] - c[2]) * t];
 }

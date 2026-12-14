@@ -7,7 +7,7 @@ import { test } from 'node:test';
 
 import * as mat4 from '../../src/core/math/mat4.ts';
 import {
-  TAA_ALPHA, TAA_INVALID_VELOCITY, TAA_JITTER_LENGTH, taaBeginFrame, taaEndFrame, taaJitter, taaJitterLength, taaResolve, type TaaClock, type TaaFrame,
+  TAA_ALPHA, TAA_INVALID_VELOCITY, TAA_JITTER_LENGTH, TAA_RG11B10_CHROMA, taaBeginFrame, taaEndFrame, taaJitter, taaJitterLength, taaResolve, type TaaClock, type TaaFrame,
 } from '../../src/render/taa-math.ts';
 
 const W = 16, H = 12;
@@ -214,5 +214,29 @@ test('beside thin dark detail, a history off the box in chroma alone keeps the p
         assert.ok(r >= Math.min(c, v) - 1e-4 && r <= Math.max(c, v) + 1e-4, `case ${i} pixel ${p} channel ${k}: ${r} outside [${c}, ${v}]`);
       }
     }
+  }
+});
+
+test('over exact greys, history a grey kept through rg11b10ufloat survives the clip, and a tint off its rounding does not', () => {
+  // examples/flight-check's bright-edge probe: grey rows over a bright one, and a pixel whose history, blended from edge
+  // texels the format rounded (6 mantissa bits for red and green, 5 for blue), is a lighter grey with a little chroma.
+  const round = (v: number, bits: number): number => { const q = 2 ** (bits - Math.floor(Math.log2(v))); return Math.round(v * q) / q; };
+  const grey: [number, number, number, number] = [0.2, 0.2, 0.2, 1], paint = (_x: number, y: number): [number, number, number, number] => (y >= 6 ? [16, 16, 16, 1] : grey);
+  const at = (5 * W + 8) * 4, resolve = (h: number[], chroma: number): number[] => {
+    const history = frame(paint).color, out = new Float32Array(W * H * 4);
+    history.set(h, at);
+    taaResolve(frame(paint, { chroma }), { color: history, renderWidth: W, renderHeight: H }, false, out);
+    return [...out.subarray(at, at + 3)];
+  };
+  const kept = [round(0.87, 6), round(0.87, 6), round(0.87, 5), 1];
+  assert.notEqual(kept[0], kept[2]);
+  const [r, g, b] = resolve(kept, TAA_RG11B10_CHROMA);
+  assert.ok(r > 0.6 && Math.abs(r - g) < 1e-5 && Math.abs(r - b) < 1e-5, `kept: ${r}, ${g}, ${b}`);
+  // Without it the box has no chroma width, and the clip took the current grey alone.
+  for (const v of resolve(kept, 0)) assert.ok(Math.abs(v - 0.2) < 1e-3, `without: ${v}`);
+  // Red against green is no rounding of blue: such a tint is clipped to the grey the pixel shows, as without.
+  for (const tint of [[0.9, 0.87, 0.87, 1], [0.87, 0.9, 0.87, 1], [1, 0.87, 0.6, 1]]) {
+    const off = resolve(tint, TAA_RG11B10_CHROMA), plain = resolve(tint, 0);
+    for (let k = 0; k < 3; k++) assert.ok(Math.abs(off[k] - 0.2) < 1e-3 && Math.abs(off[k] - plain[k]) < 1e-4, `${tint}: ${off} against ${plain}`);
   }
 });

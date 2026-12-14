@@ -31,7 +31,7 @@ import type { PostSettings } from './post-settings.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import type { Stats } from './stats.ts';
 import type { RenderTargets } from './targets.ts';
-import { encodeTaaPass, initTaaPass, releaseTaaPass, resizeTaaPass, type TaaInputs, type TaaPass } from './taa.ts';
+import { encodeTaaPass, initTaaPass, prepareTaaResolve, releaseTaaPass, resizeTaaPass, type TaaInputs, type TaaPass } from './taa.ts';
 import {
   TAA_VELOCITY_PARAMS, TAA_VELOCITY_VIEW, taaBeginFrame, taaEndFrame, taaSource, TP_PREV, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, VV_CURRENT,
   VV_HOOK, VV_JITTERED, VV_PREVIOUS, VV_RECT, VV_REGIONS,
@@ -117,8 +117,8 @@ export interface TaaFrame {
   readonly forScene: (scene: RenderScene) => Promise<void>;
 }
 
-/** Creates the passes (load time; the first scene or frame with TAA on). */
-export async function createTaaFrame(cache: PipelineCache, mem: GpuMemory, alpha?: number): Promise<TaaFrame> {
+/** Creates the passes, the resolve for scene colour `format` (load time; the first scene or frame with TAA on). */
+export async function createTaaFrame(cache: PipelineCache, mem: GpuMemory, alpha: number | undefined, format: GPUTextureFormat): Promise<TaaFrame> {
   const device = cache.device;
   const module = shaderModule(cache, 'post.taa.velocity', velocityWgsl);
   const velocityLayout = bindGroupLayout(cache, 'post.taa.velocity', [
@@ -129,7 +129,7 @@ export async function createTaaFrame(cache: PipelineCache, mem: GpuMemory, alpha
     { binding: 2, visibility: FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '2d' } },
   ]);
   const [pass, velocityPipeline] = await Promise.all([
-    initTaaPass(cache, mem, alpha === undefined ? {} : { alpha }),
+    initTaaPass(cache, mem, alpha === undefined ? { format } : { alpha, format }),
     renderPipeline(cache, 'post.taa.velocity', {
       layout: pipelineLayout(cache, 'post.taa.velocity', [velocityLayout]),
       vertex: { module, entryPoint: 'vs_fullscreen' },
@@ -150,7 +150,7 @@ export async function createTaaFrame(cache: PipelineCache, mem: GpuMemory, alpha
     encode: (encoder, t) => encodeTaaFrame(tf, encoder, t),
     begin: (scene, camera, rw, rh, f, st, on) => beginTaaFrame(tf, scene, camera, rw, rh, f, st, on),
     viewScale: 0, outputWidth: 0, previousDepth: null,
-    inputs: { color: null!, depth: null!, velocity: null!, renderWidth: 0, renderHeight: 0, reproject: null!, reset: false },
+    inputs: { color: null!, format: 'rgba16float', depth: null!, velocity: null!, renderWidth: 0, renderHeight: 0, reproject: null!, reset: false },
     depthCopy: { from: { texture: null! }, to: { texture: null! }, size: [0, 0] },
     snapshot: (scene) => { if (tf.movers !== null) snapshotTaaPrevious(tf, tf.movers, scene); },
     cut: () => { tf.reset = true; },
@@ -210,7 +210,7 @@ export async function loadTaaFrame(r: Renderer, format: GPUTextureFormat): Promi
   const cache = r.cache;
   beginLoad(cache);
   try {
-    const tf = await createTaaFrame(cache, r.mem, r.post.settings.taaBlend);
+    const tf = await createTaaFrame(cache, r.mem, r.post.settings.taaBlend, format);
     if (r.mem.released) return;
     await Promise.all([prepareTaaCopy(tf, format), createTaaMovers(tf, r.mem, r.forward)]);
     tf.settings = r.post.settings;
@@ -461,15 +461,19 @@ function drawMovers(
   }
 }
 
-/** The copy into a scene colour format: made once per format, rounding to nearest into rg11b10ufloat (fs_copy_rg11b10). */
+/**
+ * The resolve for a scene colour format and the copy into it: made once per format, rounding to nearest into
+ * rg11b10ufloat (fs_copy_rg11b10).
+ */
 export async function prepareTaaCopy(tf: TaaFrame, format: GPUTextureFormat): Promise<void> {
   if (tf.copyPipelines.has(format)) return;
-  tf.copyPipelines.set(format, await renderPipeline(tf.cache, `post.taa.copy.${format}`, {
+  const [copy] = await Promise.all([renderPipeline(tf.cache, `post.taa.copy.${format}`, {
     layout: pipelineLayout(tf.cache, 'post.taa.copy', [tf.copyLayout]),
     vertex: { module: tf.copyModule, entryPoint: 'vs_fullscreen' },
     fragment: { module: tf.copyModule, entryPoint: format === 'rg11b10ufloat' ? 'fs_copy_rg11b10' : 'fs_copy', targets: [{ format }] },
     primitive: { topology: 'triangle-list' },
-  }));
+  }), prepareTaaResolve(tf.cache, tf.pass.pipelines, format)]);
+  tf.copyPipelines.set(format, copy);
 }
 
 /**
@@ -622,7 +626,7 @@ export function encodeTaaFrame(tf: TaaFrame, encoder: GPUCommandEncoder, t: Rend
   const ow = up ? t.canvasWidth : rw, oh = up ? t.canvasHeight : rh;
   if (tf.viewScale) taaSource(tf.pass.data, tf, rw, rh, up);
   const inputs = tf.inputs;
-  inputs.color = scene; inputs.depth = depth; inputs.velocity = tf.velocityView!; inputs.renderWidth = ow; inputs.renderHeight = oh;
+  inputs.color = scene; inputs.format = format; inputs.depth = depth; inputs.velocity = tf.velocityView!; inputs.renderWidth = ow; inputs.renderHeight = oh;
   inputs.reproject = tf.reproject; inputs.reset = tf.reset;
   const resolved = encodeTaaPass(tf.pass, encoder, inputs);
   if (tf.previousDepth !== null) {

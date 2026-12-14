@@ -178,7 +178,8 @@ void main() {
   }
   vec2 at = clamp(prev, vec2(0.5), taa.prev.xy - 0.5);
   vec4 h = textureLod(historyTex, vec2(at.x, taa.prev.y - at.y) / taa.rect.zw, 0.0);
-  // 4: clip toward the pixel's own colour, into mean ± GAMMA · deviation widened to hold it (taa-math.ts step 4).
+  // 4: clip toward the pixel's own colour, into mean ± GAMMA · deviation widened to hold it (taa-math.ts step 4). The
+  // chroma allowance of taa.wgsl.ts is 0 here: WebGL 2's colour formats round every channel alike, so a grey stays grey.
   vec3 mean = m1 / 9.0;
   vec3 dev = sqrt(max(m2 / 9.0 - mean * mean, vec3(0.0)));
   vec3 cy = toYCoCg(c.rgb);

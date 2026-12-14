@@ -76,20 +76,23 @@ The portal probe checks a gate for each scale below full size, on each backend, 
 | WebGPU | 55.81 / 4.54 | 58.03 / 4.45 | 36.67 / 13.76 | 41.16 / 13.93 |
 | WebGL 2 | 56.21 / 3.32 | 58.39 / 4.28 | 27.94 / 2.08 | 36.46 / 2.24 |
 
-At 50% the WebGL 2 figures sit below WebGPU's because of rasterization, not the resolve. Both backends give the same jitter on every frame. The gap already appears on the first frame after a cut, before any history exists. With 4× MSAA off, contrast is 22.61 against 22.95, though variance still differs (108.6 against 88.2).
+At 50% WebGL 2's contrast sits below WebGPU's because of rasterization, not the resolve. Both backends give the same jitter on every frame. The gap already appears on the first frame after a cut, before any history exists. With 4× MSAA off, contrast is 22.61 against 22.95, though variance still differs (108.6 against 88.2).
 
 A probe that covered strips of one pixel showed which samples each backend uses. In the engine's top-down image, WebGPU covers the standard pattern (0.375, 0.125), (0.875, 0.375), (0.125, 0.625), (0.625, 0.875). WebGL 2 covers the same pattern mirrored vertically: (0.375, 0.875), (0.875, 0.625), (0.125, 0.375), (0.625, 0.125). Its rows count from the bottom, and the hardware places the samples in its own row order.
 
 The rails are 0.6 raster pixels wide at 50% and run 24.6 pixels across per pixel down. Each sample row therefore meets the rails at its own phase, and mirroring those rows changes the coverage pattern. Mirroring the rails moved WebGPU close to WebGL 2's figures: at 50% its contrast fell to 35.83 and its variance to 2.67. The swap is not exact, since WebGL 2 with mirrored rails gave 38.97 / 2.5, not WebGPU's 41.16 / 13.93. The jitter was not mirrored with the rails, which may explain the rest, but that was not tested.
 
-The [bright-edge probe](../../examples/flight-check/ringing.ts) also has a horizontal edge, where both backends cover the same samples. It shows a second difference, and its cause is still open.
+The [bright-edge probe](../../examples/flight-check/ringing.ts) also has a horizontal edge, where both backends cover the same samples. It showed a second difference, which came from the scene colour format.
 
-- The two backends give the same current frame at every jitter, and the same first frame after a cut.
-- Once history is blended, WebGPU's edge row takes the current colour alone on the frames where that colour is grey. WebGL 2 keeps the history there.
-- Converged, the WebGL 2 edge sits one output row (half a raster row) higher.
-- The view's depth test rejects nothing there on either backend, and the difference predates the Catmull-Rom upsample.
+- The two backends gave the same current frame at every jitter, and the same first frame after a cut.
+- Once history was blended, WebGPU's edge row took the current colour alone on the frames where that colour was grey, and WebGL 2 kept the history. Over the last four frames WebGPU's edge row swung by 115 levels and WebGL 2's by 6.
+- On such a frame both resolves read the same history luma and the same box luma, but WebGPU's clip factor was 0.001 against WebGL 2's 1.
 
-So one of the two resolves handles history differently at an upscaled edge, and it is not yet known which one. The 50% gate therefore keeps each backend's own figures.
+WebGPU keeps the scene colour in rg11b10ufloat, with 6 mantissa bits for red and green and 5 for blue. A grey it stores keeps red equal to green, but blue may differ by up to 3 · 2⁻⁸ of its luma, so a partly covered edge texel between grey and bright carries a little chroma. History blended from such texels keeps it. Over a neighbourhood of exact greys the YCoCg box has no chroma width, so the clip cut that history away. With the scene colour forced to rgba16float, WebGPU's edge matched WebGL 2's row for row, and its variance at 50% fell from 13.93 to 7.47.
+
+The rg11b10ufloat resolve now handles this rounding before the box test. Rounding blue alone moves chroma along Co = 2 · Cg. The resolve takes back up to 2⁻⁶ of the history's luma along that line (`TAA_RG11B10_CHROMA`). A tint off that line, red against green, is clipped as before. WebGL 2 and an rgba16float scene colour run the unchanged resolve. The edge row now holds still within 7 levels on WebGPU, and the probe's check fails at 115 with the take-back off. taa-check and views-check give the same measured values and screenshots as before. On WebGPU, variance fell from 13.39 to 12.91 at 100%, from 4.45 to 3.20 at 75% and from 13.93 to 7.90 at 50%. Contrast stayed at 63.07 at 100%, rose from 58.03 to 58.16 at 75%, and fell from 41.16 to 40.49 at 50%.
+
+The remaining gap at 50% comes from the mirrored sample pattern, so the 50% gate keeps each backend's own figures.
 
 Chrome 158.0.8127.36, Apple Metal 3, DPR 1, 13 December 2026. Each run passed the 17 checks the page had then, with zero GPU errors and late compiles. The entries in each group follow the order **unjittered / 100% / 75% / 50%**. The resolutions are 1920 × 804 and 3840 × 1608.
 

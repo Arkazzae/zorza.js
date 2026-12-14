@@ -48,7 +48,9 @@ test('taa: nothing at a stock start; a scene created with it on loads its passes
     plain.destroy();
     engine.post.taa = true;
     const scene = await engine.createScene(content());
-    for (const name of ['post.taa', 'post.taa.velocity']) assert.ok(labels.includes(name), `${name}: ${labels.join()}`);
+    // The resolve made for the scene colour format alone: rg11b10ufloat here, which the fake device renders.
+    for (const name of ['post.taa.rg11b10ufloat', 'post.taa.velocity']) assert.ok(labels.includes(name), `${name}: ${labels.join()}`);
+    assert.ok(!labels.includes('post.taa'), labels.join());
     assert.ok(labels.some((l) => l.startsWith('post.taa.copy.')), 'the copy into the scene colour format');
     engine.frame(scene, camera, 16);
     assert.equal(engine.stats.lateCompiles, 0);
