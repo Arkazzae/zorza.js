@@ -9,6 +9,8 @@ import { MESHOPT_EXTENSIONS, decodeMeshopt } from './meshopt.ts';
 import { DT_INT16, DT_INT32, DT_INT8, DT_UINT16, DT_UINT32, DT_UINT8, decodeDraco } from './draco.ts';
 import type { DracoAttribute, DracoMesh } from './draco.ts';
 
+const separator = ' or ';
+
 /** Loosely typed glTF JSON; fields are validated where they are read. */
 export type GltfJson = Record<string, any>;
 
@@ -466,7 +468,7 @@ export interface FloatAccessor {
 export function readFloatAccessor(glb: Glb, index: unknown, what: string, types: readonly string[], options: AccessorReadOptions = {}): FloatAccessor {
   const info = accessorInfo(glb, index, what, options);
   const type = glb.json.accessors[index as number].type;
-  if (!types.includes(type)) glbFail(glb, `accessors[${index}] (${what}) is ${type}, expected ${types.join(' or ')}`);
+  if (!types.includes(type)) glbFail(glb, `accessors[${index}] (${what}) is ${type}, expected ${types.join(separator)}`);
   const n = info.components;
   chargeAccessor(glb, info, index, what);
   const out = new Float32Array(info.count * n);
@@ -499,7 +501,7 @@ export function readUintAccessor(
 ): { data: Uint32Array; count: number; components: number } {
   const info = accessorInfo(glb, index, what, options);
   const acc = glb.json.accessors[index as number];
-  if (!types.includes(acc.type)) glbFail(glb, `accessors[${index}] (${what}) is ${acc.type}, expected ${types.join(' or ')}`);
+  if (!types.includes(acc.type)) glbFail(glb, `accessors[${index}] (${what}) is ${acc.type}, expected ${types.join(separator)}`);
   if (info.componentType !== 5121 && info.componentType !== 5123 && info.componentType !== 5125) {
     glbFail(glb, `accessors[${index}] (${what}) has componentType ${info.componentType}, expected an unsigned integer type`);
   }

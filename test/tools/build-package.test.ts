@@ -8,14 +8,15 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { build, rewriteSpecifiers } from '../../tools/build.ts';
-import { CODE_PATTERN, UNCODED, errorTable } from '../../tools/error-codes.ts';
+import ts from 'typescript';
+import { build, rewriteSpecifiers, stripFile } from '../../tools/build.ts';
+import { CODE_PATTERN, errorTable } from '../../tools/error-codes.ts';
 import { commentIndex, productionModule } from '../../tools/production.ts';
 import {
   buildPackage, copyCrossing, declarationPathOf, DEV_DIST, devJsPathOf, DIST, entriesOf, jsPathOf, leftoverTsSpecifiers, multilineLiteralTypes,
   publishedManifest, reachedFiles, referenceDirectives, rewriteReadmeForNpm, type PackageResult, type RepoManifest,
 } from '../../tools/build-package.ts';
-import { allowedInTarball, copyImportProblems, knownProductionMessage, tarballProblems } from '../../tools/check-package.ts';
+import { allowedInTarball, commandOnly, copyImportProblems, knownProductionMessage, packProductionRefusal, tarballProblems } from '../../tools/check-package.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const repo = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')) as RepoManifest;
@@ -57,20 +58,21 @@ describe('the file map', () => {
     assert.throws(() => jsPathOf('src/gpu/webgpu-constants.d.ts'));
   });
 
-  test('the development copy mirrors the same tree under dist/dev/, for library modules only', () => {
+  test('the development copy includes the library and command under dist/dev/', () => {
     assert.equal(DEV_DIST, `${DIST}/dev`);
     assert.equal(devJsPathOf('src/index.ts'), `${DIST}/dev/src/index.js`);
     assert.equal(devJsPathOf('shaders/pbr.wgsl.ts'), `${DIST}/dev/shaders/pbr.wgsl.js`);
-    for (const source of ['tools/cli.ts', 'src/gpu/webgpu-constants.d.ts']) assert.throws(() => devJsPathOf(source), source);
+    assert.equal(devJsPathOf('tools/cli.ts'), `${DIST}/dev/tools/cli.js`);
+    for (const source of ['test/cli.ts', 'src/gpu/webgpu-constants.d.ts']) assert.throws(() => devJsPathOf(source), source);
   });
 
   test('an import that crosses between the development copy and the rest is refused, either way', () => {
     assert.equal(copyCrossing('dist/dev/src/index.js', 'dist/dev/shaders/pbr.wgsl.js'), null);
     assert.equal(copyCrossing('dist/src/index.js', 'dist/shaders/pbr.wgsl.js'), null);
-    assert.equal(copyCrossing('dist/tools/cli.js', 'dist/src/asset/pack-format.js'), null);
+    assert.equal(copyCrossing('dist/dev/tools/cli.js', 'dist/dev/src/asset/pack-format.js'), null);
     assert.equal(copyCrossing('dist/dev/src/index.js', 'dist/src/core/assert.js'), 'leaves the development copy for dist/src/core/assert.js');
     assert.equal(copyCrossing('dist/src/index.js', 'dist/dev/src/core/assert.js'), 'names dist/dev/src/core/assert.js of the development copy');
-    assert.equal(copyCrossing('dist/tools/cli.js', 'dist/dev/src/asset/pack-format.js'), 'names dist/dev/src/asset/pack-format.js of the development copy');
+    assert.equal(copyCrossing('dist/dev/tools/cli.js', 'dist/src/asset/pack-format.js'), 'leaves the development copy for dist/src/asset/pack-format.js');
   });
 
   test('the entries reach the WebGPU flag declarations and the shaders, and nothing outside src/ and shaders/', () => {
@@ -112,7 +114,7 @@ describe('the published package.json', () => {
 
   test('ships dist/ with a CLI and no install scripts', () => {
     assert.deepEqual(published.files, [DIST]);
-    assert.deepEqual(published.bin, { zorzajs: './dist/tools/cli.js' });
+    assert.deepEqual(published.bin, { zorzajs: './dist/dev/tools/cli.js' });
     assert.equal(published.sideEffects, false);
     for (const field of ['scripts', 'dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'engines', 'private']) {
       assert.equal(published[field], undefined, field);
@@ -124,7 +126,7 @@ describe('the published package.json', () => {
       assert.ok(allowedInTarball(p), p);
     }
     for (const p of ['src/index.ts', 'test/package/entry.test.ts', 'tools/build.ts', 'examples/viewer/main.ts', 'dist/src/index.ts', 'dist/x.map',
-      'dist/dev/src/index.d.ts', 'dist/dev/tools/cli.js', 'dist/dev/index.js', 'dist/dev/src/index.ts']) {
+      'dist/dev/src/index.d.ts', 'dist/dev/tools/cli.ts', 'dist/dev/index.js', 'dist/dev/src/index.ts']) {
       assert.ok(!allowedInTarball(p), p);
     }
   });
@@ -133,7 +135,7 @@ describe('the published package.json', () => {
     const exportsMap = {
       '.': { types: './dist/src/index.d.ts', development: './dist/dev/src/index.js', default: './dist/src/index.js' }, './package.json': './package.json',
     };
-    const full = ['package.json', 'README.md', 'LICENSE', 'dist/src/index.js', 'dist/src/index.d.ts', 'dist/dev/src/index.js', 'dist/tools/cli.js'];
+    const full = ['package.json', 'README.md', 'LICENSE', 'dist/src/index.js', 'dist/src/index.d.ts', 'dist/dev/src/index.js', 'dist/dev/tools/cli.js'];
     assert.deepEqual(tarballProblems(full, exportsMap), []);
     for (const file of ['LICENSE', 'README.md']) {
       assert.deepEqual(tarballProblems(full.filter(p => p !== file), exportsMap), [`missing ${file}`], file);
@@ -223,22 +225,23 @@ describe('the published build of the entries', () => {
   after(async () => { await rm(dir, { recursive: true, force: true }); });
 
   test('writes JavaScript, library declarations, the development copy of what the entries reach, and package metadata', () => {
-    const reached = reachedFiles(ROOT, Object.values(ENTRIES)).filter(s => !s.endsWith('.d.ts'));
-    const expected = ['LICENSE', 'README.md', 'package.json', ...result.sources.filter(s => !s.endsWith('.d.ts')).map(jsPathOf),
-      ...result.sources.filter(s => !s.startsWith('tools/')).map(declarationPathOf), ...reached.map(devJsPathOf)].sort();
+    const library = reachedFiles(ROOT, Object.values(ENTRIES));
+    const expected = ['LICENSE', 'README.md', 'package.json', ...library.filter(s => !s.endsWith('.d.ts')).map(jsPathOf),
+      ...library.map(declarationPathOf), ...result.sources.filter(s => !s.endsWith('.d.ts')).map(devJsPathOf)].sort();
     assert.deepEqual(result.files, expected);
     assert.deepEqual(JSON.parse(JSON.stringify(result.manifest)), publishedManifest(repo));
-    // The CLI alone reaches some library modules: they ship in production form only.
-    assert.ok(result.sources.some(s => /^(src|shaders)\//.test(s) && !s.endsWith('.d.ts') && !reached.includes(s)));
-    assert.deepEqual(tarballProblems(result.files, result.manifest.exports as Record<string, Record<string, string> | string>), []);
+    const entries = result.manifest.exports as Record<string, Record<string, string> | string>;
+    const command = commandOnly(result.outDir, './dist/dev/tools/cli.js', entries);
+    assert.ok(command.includes('dist/dev/src/pack/report.js'));
+    assert.ok(result.files.includes('dist/dev/tools/pack/encode-worker.js'));
+    assert.deepEqual(tarballProblems(result.files, entries, command), []);
   });
 
   test('every .js keeps the line and column of its production form (tools/production.ts), and no relative .ts specifier is left', async () => {
     const index = commentIndex(ROOT);
-    for (const source of result.sources.filter(s => !s.endsWith('.d.ts'))) {
+    for (const source of reachedFiles(ROOT, Object.values(ENTRIES)).filter(s => !s.endsWith('.d.ts'))) {
       const original = await readFile(join(ROOT, source), 'utf8');
-      const library = source.startsWith('src/') || source.startsWith('shaders/');
-      const ts = library ? productionModule(original, source, index) : original;
+      const ts = productionModule(original, source, index);
       const js = await readFile(join(result.outDir, jsPathOf(source)), 'utf8');
       assert.equal(js.length, ts.length, source);
       assert.deepEqual(js.split('\n').map(l => l.length), ts.split('\n').map(l => l.length), source);
@@ -364,23 +367,29 @@ describe('the published build of the entries', () => {
       return true;
     });
 
-    // The packer's refusals describe the user's input: in the production files they keep their full text, and the
-    // error is the package's own PackError, the class zorzajs/asset throws.
+    // A packer refusal uses the PackError class of zorzajs/asset and carries the input file and byte count.
     const packer = await load('./pack') as { buildPack(inputs: unknown[]): unknown; GlbError: new (m: string) => Error; PackError: new (m: string) => Error };
     const refused = caught(() => packer.buildPack([{ file: 'x.glb', bytes: new Uint8Array(4) }]));
     assert.ok(refused instanceof packer.GlbError && refused instanceof pack.PackError);
     assert.equal(packer.PackError, pack.PackError);
-    assert.equal(refused.message, 'x.glb: not a GLB (only 4 bytes)');
+    assert.match(refused.message, packProductionRefusal());
 
-    // Every code in the package's JavaScript is in the table, and none of the table's longer texts ships. The uncoded
-    // modules (the packer) ship their own messages as written, some with the words of an engine message.
+    // Every code in the package's JavaScript is in the table, and none of the table's longer texts ships.
     const codes = new Set<string>();
     const texts = [...table.values()].map((sites) => sites[0].template.split(/\{\d+\}/).sort((a, b) => b.length - a.length)[0]).filter((t) => t.length >= 32);
-    for (const source of result.sources.filter((s) => (s.startsWith('src/') || s.startsWith('shaders/')) && !s.endsWith('.d.ts'))) {
+    for (const source of reachedFiles(ROOT, Object.values(ENTRIES)).filter(s => !s.endsWith('.d.ts'))) {
       const js = await readFile(join(result.outDir, jsPathOf(source)), 'utf8');
       for (const c of js.matchAll(CODE_PATTERN)) codes.add(c[0]);
-      if (UNCODED.some((prefix) => source.startsWith(prefix))) continue;
-      for (const t of texts) assert.ok(!js.includes(t), `${source} still has "${t}"`);
+      // Comments can describe the same behaviour as a message. Check the actual string and template literals.
+      const file = ts.createSourceFile(source, js, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
+      const literals: string[] = [];
+      function visit(n: ts.Node): void {
+        if (ts.isStringLiteralLike(n) || ts.isTemplateLiteralToken(n)) literals.push(n.text);
+        ts.forEachChild(n, visit);
+      }
+      visit(file);
+      const text = literals.join('\0');
+      for (const t of texts) assert.ok(!text.includes(t), `${source} still has "${t}"`);
     }
     assert.ok(codes.size > 1000, `${codes.size} codes`);
     for (const c of codes) assert.ok(table.has(c), `${c} is not in the table`);
@@ -390,11 +399,16 @@ describe('the published build of the entries', () => {
     const devBuild = join(dir, 'dev-build');
     await build({ root: ROOT, outDir: devBuild, dirs: ['src', 'shaders'] });
     const developed = result.files.filter(f => f.startsWith(`${DEV_DIST}/`));
-    assert.equal(developed.length, reachedFiles(ROOT, Object.values(ENTRIES)).filter(s => !s.endsWith('.d.ts')).length);
+    assert.equal(developed.length, result.sources.filter(s => !s.endsWith('.d.ts')).length);
     let shaderComments = 0;
     for (const file of developed) {
       const js = await readFile(join(result.outDir, file), 'utf8');
-      assert.equal(js, await readFile(join(devBuild, file.slice(DEV_DIST.length + 1)), 'utf8'), `${file} is the dev build of its source`);
+      if (file.startsWith(`${DEV_DIST}/tools/`)) {
+        const source = file.slice(DEV_DIST.length + 1, -3) + '.ts';
+        assert.equal(js, rewriteSpecifiers(stripFile(await readFile(join(ROOT, source), 'utf8'), source)));
+      } else {
+        assert.equal(js, await readFile(join(devBuild, file.slice(DEV_DIST.length + 1)), 'utf8'), `${file} is the dev build of its source`);
+      }
       assert.deepEqual(js.match(CODE_PATTERN), null, `${file} holds an error code`);
       assert.ok(!js.includes('errors.md'), `${file} links to the error table`);
       if (file.startsWith(`${DEV_DIST}/shaders/`) && js !== await readFile(join(result.outDir, file.replace(`${DEV_DIST}/`, `${DIST}/`)), 'utf8')) shaderComments++;
@@ -430,6 +444,8 @@ describe('the published build of the entries', () => {
     assert.equal(caught(() => geometry.createModel().add(geometry.box(1, 1, 1)).build('')).message, 'model.build: the mesh needs a name (a non-empty string)');
     const physics = await load('./physics', 'development') as { boxShape(x: number, y: number, z: number): unknown };
     assert.equal(caught(() => physics.boxShape(0, 4, 6)).message, 'physics: box width must be a positive number, got 0');
+    const packer = await load('./pack', 'development') as { buildPack(inputs: unknown[]): unknown };
+    assert.equal(caught(() => packer.buildPack([{ file: 'x.glb', bytes: new Uint8Array(4) }])).message, 'x.glb: not a GLB (only 4 bytes)');
     const pack = await load('./asset', 'development') as { PackError: new (m: string) => Error; openPack(data: Uint8Array): Promise<unknown> };
     await assert.rejects(pack.openPack(new Uint8Array(0)), e => {
       assert.ok(e instanceof pack.PackError);

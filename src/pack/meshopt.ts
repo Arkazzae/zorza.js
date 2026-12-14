@@ -92,6 +92,7 @@ export interface MeshoptView {
 /** The most bytes one view may decode to: an accessor of 2^26 elements (the reader's limit) of 16 bytes. */
 export const MAX_DECODED_BYTES = 1 << 30;
 
+const separator = ' or ';
 const MODES = ['ATTRIBUTES', 'TRIANGLES', 'INDICES'];
 const FILTERS: Record<MeshoptExtension, readonly string[]> = {
   EXT_meshopt_compression: ['NONE', 'OCTAHEDRAL', 'QUATERNION', 'EXPONENTIAL'],
@@ -139,7 +140,7 @@ export function decodeMeshopt(view: MeshoptView, fail: Fail): Uint8Array {
     if (mode === 'TRIANGLES' && n % 3 !== 0) fail(`count ${n} is not a multiple of 3, as TRIANGLES requires`);
   }
   const strides = FILTER_STRIDES[filter as string];
-  if (strides && !strides.includes(s)) fail(`filter ${filter} needs byteStride ${strides.join(' or ')}, not ${s}`);
+  if (strides && !strides.includes(s)) fail(`filter ${filter} needs byteStride ${strides.join(separator)}, not ${s}`);
   if (extension === 'EXT_meshopt_compression' && view.viewByteStride !== undefined && view.viewByteStride !== s) {
     fail(`byteStride ${s} differs from the bufferView's byteStride ${show(view.viewByteStride)}`);
   }

@@ -412,10 +412,11 @@ describe('the packer entry', () => {
     assert.deepEqual(nodeSpecifiers('const s="nodes";function node(){}'), []);
   });
 
-  test('the refusal the Node check expects is the packer\'s own text, which has no error code', async () => {
+  test('the Node check expects the file and length in both builds', async () => {
     const glb = await readFile(join(ROOT, 'src', 'pack', 'glb.ts'), 'utf8');
     assert.ok(glb.includes('`not a GLB (only ${bytes.length} bytes)`'), 'src/pack/glb.ts still says it');
-    assert.equal(PACK_REFUSAL, 'x.glb: not a GLB (only 4 bytes)');
-    for (const sites of errorTable(ROOT).values()) assert.ok(!sites.some((site) => site.file.startsWith('src/pack/')), 'src/pack has no coded message');
+    assert.equal(PACK_REFUSAL.text, 'x.glb: not a GLB (only 4 bytes)');
+    const table = errorTable(ROOT);
+    for (const t of PACK_REFUSAL.templates) assert.ok(table.get(errorCode(t))?.some(site => site.file === 'src/pack/glb.ts'));
   });
 });

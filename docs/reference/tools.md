@@ -65,6 +65,8 @@ URLs: `http://localhost:4180/examples/viewer/index.html` (`plain`) or `http://lo
 
 ## `pack.ts`
 
+Both `node tools/pack.ts` and the installed `npx zorzajs pack` command print full messages. The installed command runs from `dist/dev/tools/cli.js`. For a script that imports [`zorzajs/pack`](api/pack.md#errors), use `node --conditions=development pack-level.mjs` to print the same text. With the default condition the script gets codes, values and links to the [error table](errors.md).
+
 ```sh
 node tools/pack.ts <a.glb> [--node <name>|#<index> ...] [--attribute <name> ...] [--impostor <grid>x<tile>[:hemisphere]] [--texture-variant <image>=<file.ktx2> ...] [b.glb...] --out <file.bin>
     [--stats] [--order priority|input] [--no-node-animation] [--compress bc] [--no-image-fallback] [--budget-bytes <n>] [--budget-steps <n>]
@@ -163,7 +165,7 @@ The pinned compiler checks `src/`, `shaders/` and `examples/` with the browser c
 node tools/build-package.ts [--out <dir>]
 ```
 
-Builds the publishable npm package into `package/` (or `--out`): type-stripped `.js` in production form (error codes, shader text without comments), `tsc` `.d.ts` declarations with `.ts` to `.js` rewrites, `webgpu-constants.d.ts`, `package.json`, `README.md`, and `LICENSE`. A development copy of the library modules goes to `dist/dev/` as `build.ts` writes them, with messages as written, and every entry names it under the `development` export condition, between `types` and `default`. Verifies every export target, fails if any declaration embeds a multiline WGSL string, and fails if an import crosses between the development copy and the other files. Requires TypeScript 6.0+.
+Builds the publishable npm package into `package/` (or `--out`): type-stripped `.js` in production form (error codes, shader text without comments), `tsc` `.d.ts` declarations with `.ts` to `.js` rewrites, `webgpu-constants.d.ts`, `package.json`, `README.md`, and `LICENSE`. A development copy of the library modules and the CLI goes to `dist/dev/` as `build.ts` writes them, with messages as written, and every entry names it under the `development` export condition, between `types` and `default`. Verifies every export target, fails if any declaration embeds a multiline WGSL string, and fails if an import crosses between the development copy and the other files. Requires TypeScript 6.0+.
 
 ## `check-package.ts`
 
@@ -171,7 +173,7 @@ Builds the publishable npm package into `package/` (or `--out`): type-stripped `
 node tools/check-package.ts [--package <dir> | --from-npm <tag-or-version>] [--out <dir>] [--typescript 6.0.3,7.0.2] [--vite 8.4.0] [--keep]
 ```
 
-Packs `--package` (`package/`) with `npm pack` and installs the tarball into a temporary directory. It verifies the tarball contents, imports all package entries in Node, packs a GLB with the installed `zorzajs/pack` and no codecs (its sections compressed by the packer's own deflate, read back by `zorzajs/asset`, and a refusal with its full text), and runs the installed pack and audio commands. A Vite build of a page that imports only `zorzajs/pack` must import no Node module: Vite's warnings and the bundle are scanned, and the same scan must find `node:zlib` in a control page that imports it. It also checks Vite production bundling and strict `tsc --noEmit` under `bundler` and `nodenext`, including `core`, `physics` and `physics2d` without `lib.dom`. For the development copy it checks that every entry has the `development` condition, that no import crosses between the two copies, and that one known error reports its code under plain Node and a default Vite build, and its full text under `node --conditions=development` and a Vite build with that condition. `--out` keeps the verified tarball and `--keep` preserves the temp directory.
+Packs `--package` (`package/`) with `npm pack` and installs the tarball into a temporary directory. It verifies the tarball contents, imports all package entries in Node, packs a GLB with the installed `zorzajs/pack` and no codecs (its sections compressed by the packer's own deflate, read back by `zorzajs/asset`, and a refusal with its code and values by default and its full text in development), and runs the installed pack and audio commands. A Vite build of a page that imports only `zorzajs/pack` must import no Node module: Vite's warnings and the bundle are scanned, and the same scan must find `node:zlib` in a control page that imports it. It also checks Vite production bundling and strict `tsc --noEmit` under `bundler` and `nodenext`, including `core`, `physics` and `physics2d` without `lib.dom`. For the development copy it checks that every entry has the `development` condition, that no import crosses between the two copies, and that one known error reports its code under plain Node and a default Vite build, and its full text under `node --conditions=development` and a Vite build with that condition. `--out` keeps the verified tarball and `--keep` preserves the temp directory.
 
 ## `chrome-gamescope.sh`
 

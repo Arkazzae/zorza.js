@@ -18,7 +18,7 @@ Import `buildPack` from `zorzajs/pack` (`src/pack/index.ts`). It is the packer t
 | `PackBudget` | interface | `{ bytes?, steps? }`: what packing one input file may cost (`PackBuildOptions.budget`, below). |
 | `encodeJob` | `(job: EncodeJob) => Uint8Array` | The blocks of one mip level, by the packer's encoder of its format: what a runner given as `PackBuildOptions.encode` calls, in whatever thread it runs (below). |
 | `EncodeJob`, `EncodeRunner` | types | One level to encode, `{ format, rgba, width, height, channels, name?, level? }` (the image's name and the level, for messages), and a function that encodes a list of them (below). |
-| `GlbError` | `class extends PackError` | The packer's refusal of an input. Its message names the file and what is wrong, as the CLI prints it. |
+| `GlbError` | `class extends PackError` | The packer's refusal of an input. The [error message](#errors) identifies the file and the problem. |
 | `PackError` | `class extends Error` | The class `zorzajs/asset` throws. `GlbError` extends it. |
 
 The types nested in these (a model's stats, a pre-encoded texture variant, a density volume) have no exported names in 0.7.2. Reach them through the exported ones, for example `PackStats['assets'][number]` or `NonNullable<PackInput['volumes']>[number]`.
@@ -140,4 +140,6 @@ Some counts have limits of their own, whatever the budget: the vertices that ins
 
 ## Errors
 
-A `GlbError` describes the input: its message starts with the file and says what the packer could not use, for example `door.glb: not a GLB (missing 'glTF' magic)` or `room.glb: nodes[3] refers to missing mesh 7`. These messages keep their full text in every build, the production files of the npm package included: they are not replaced by error codes. A check the packer shares with the pack reader (the TOC it writes is validated before it returns) throws `PackError` or `EngineError` with a code in the production build, which the [error table](../errors.md) resolves.
+The installed `zorzajs/pack` entry returns short codes for errors and warnings. A code is followed by the values for that message and a link to its row in the [error table](../errors.md). A value can be another code. For instance, an input error can give the file name, the code for the problem and a byte count.
+
+The CLI and the development copy show the full message, such as `door.glb: not a GLB (missing 'glTF' magic)`. To read full messages in a Node script, run `node --conditions=development pack-level.mjs`. For a browser build, [enable the development condition](../../start/installing.md) in the bundler.

@@ -396,6 +396,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   checkBudgetOption(options.budget);
   const warnings: string[] = [];
   // Each warning once, found in a set; past MAX_WARNINGS distinct ones only their number is kept.
+  const separator = ' in some primitives and ';
   const warned = new Set<string>();
   let unlisted = 0;
   const warn = (m: string): void => {
@@ -501,7 +502,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           }
         }
         if (types.size === 0) throw new GlbError(`${input.file}: attribute '${name}' is selected, but no primitive has a _${name} attribute`);
-        if (types.size > 1) throw new GlbError(`${input.file}: attribute '${name}' is ${[...types].join(' in some primitives and ')} in others; a mesh attribute has one size`);
+        if (types.size > 1) throw new GlbError(`${input.file}: attribute '${name}' is ${[...types].join(separator)} in others; a mesh attribute has one size`);
       });
       // Selected nodes (select.ts): joints of the skeleton made from the moving nodes, or of the model's skin.
       const selected = input.nodes && input.nodes.length > 0 ? resolveSelection(glb, nodes, input.nodes) : [];
@@ -1354,8 +1355,11 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       const empty = slots.filter((_, k) => filled[k] === undefined);
       const made = (family: string): boolean => (families as readonly string[]).includes(family);
       const missing = [...new Set(empty.map(({ family, use }) => variantName(family, use, made(family) ? options.astcBlock ?? [4, 4] : undefined)))];
-      const reasons = new Set(empty.map(({ family }) => ((families as readonly string[]).includes(family) ? built.skipped[family as TextureCompressionName] ?? 'not made'
-        : (TEXTURE_COMPRESSION_NAMES as readonly string[]).includes(family) ? `not given, and not asked to make (--compress ${family})` : 'not given')));
+      const reasons = new Set(empty.map(({ family }) => {
+        const reason = made(family) ? built.skipped[family as TextureCompressionName] ?? 'not made'
+          : (TEXTURE_COMPRESSION_NAMES as readonly string[]).includes(family) ? `not given, and not asked to make (--compress ${family})` : 'not given';
+        return reason;
+      }));
       const reason = [...reasons].join('; ');
       // Left out only when every format its uses need is stored.
       const image = !leaveOut || missing.length > 0;

@@ -196,16 +196,16 @@ export function buildRigidSkeleton(
   };
   // A selected node is the game's to turn, so it counts as turning wherever a clip does not.
   const shearedOf = (list: readonly number[]): string[] => {
-    const out: string[] = [];
+    const below: string[] = [];
     for (const a of list) {
       for (let p = nodes.parent[a]; p !== -1; p = nodes.parent[p]) {
         if (uneven(p)) {
-          out.push(`'${nameOf(a)}' below '${nameOf(p)}'`);
+          below.push(`'${nameOf(a)}' below '${nameOf(p)}'`);
           break;
         }
       }
     }
-    return out;
+    return below;
   };
   const shearNote = 'their positions are exact, their shading is approximate while turned (joint matrices assume uniform scale for normals)';
   const sheared = shearedOf(animatedNodes.nodes.filter((a) => animatedNodes.rotating.has(a)));

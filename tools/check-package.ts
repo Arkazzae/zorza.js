@@ -26,11 +26,14 @@
 //              calls the math, runs body bindings and the follow camera
 //              through the update sequence and through a loop of its own,
 //              and packs a GLB with zorzajs/pack and no codecs, which
-//              zorzajs/asset reads, and whose refusal keeps its full text;
+//              zorzajs/asset reads; the packer's refusal of a broken file is
+//              its codes with the file name and byte count and a link, and
+//              under --conditions=development its sentence (PACK_REFUSAL);
 //   cli        the installed bin builds and inspects a GLB pack, and the matching
 //              installed zorzajs/asset reads its compressed mesh; it packs a model with
 //              a selected node (--node), and zorzajs/anim and zorzajs look the node up,
-//              pose it through a clip and answer false for stale handles;
+//              pose it through a clip and answer false for stale handles; it refuses
+//              a broken file with the packer's sentence (the bin runs the development copy);
 //   audio      the installed audio CLI generates a manifest and diagnoses missing FFmpeg;
 //   vite       a Vite build of a page that imports only createEngine, of one
 //              that imports only createEngine2D, of one that imports only
@@ -92,7 +95,7 @@ import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
-import { copyCrossing, DEV_DIST, DEVELOPMENT_CONDITION, DIST, PACKAGE_DIR, ROOT_FILES } from './build-package.ts';
+import { copyCrossing, DEV_DIST, DEVELOPMENT_CONDITION, DIST, PACKAGE_DIR, reachedFiles, ROOT_FILES } from './build-package.ts';
 import { CODE_PATTERN, errorCode } from './error-codes.ts';
 import { findImports, parseSource } from './typescript-source.ts';
 
@@ -140,12 +143,12 @@ const inDevelopmentCopy = (path: string): boolean => path.startsWith(`${DEV_DIST
 const productionTwin = (path: string): string => `${DIST}/${path.slice(DEV_DIST.length + 1)}`;
 
 /**
- * Paths a published tarball may hold: those it must hold and the built files. The development copy holds library
- * JavaScript alone: its declarations are those of the production files.
+ * Paths a published tarball may hold: those it must hold and the built files. The development copy holds JavaScript
+ * alone, the library's and the CLI's (tools/): its declarations are those of the production files.
  */
 export function allowedInTarball(path: string): boolean {
   if (REQUIRED_IN_TARBALL.includes(path)) return true;
-  if (inDevelopmentCopy(path)) return /^(src|shaders)\/.+\.js$/.test(path.slice(DEV_DIST.length + 1));
+  if (inDevelopmentCopy(path)) return /^(src|shaders|tools)\/.+\.js$/.test(path.slice(DEV_DIST.length + 1));
   return path.startsWith(`${DIST}/`) && (path.endsWith('.js') || path.endsWith('.d.ts'));
 }
 
@@ -153,10 +156,11 @@ export function allowedInTarball(path: string): boolean {
  * What is wrong with a tarball's file list (paths as `npm pack --json` gives them) for its manifest's "exports":
  * a disallowed or missing path, an entry without the conditions of ENTRY_CONDITIONS or whose development target is not
  * the development copy of its default one, an export target missing, a library .js without its .d.ts, or a module of
- * the development copy without its production module.
+ * the development copy without its production module. The CLI's modules have none: those under dist/dev/tools/, and
+ * `command`, the library modules of the copy that the CLI alone loads (commandOnly).
  */
 export function tarballProblems(
-  paths: readonly string[], exportsMap: Readonly<Record<string, string | Readonly<Record<string, string>>>>,
+  paths: readonly string[], exportsMap: Readonly<Record<string, string | Readonly<Record<string, string>>>>, command: readonly string[] = [],
 ): string[] {
   const problems: string[] = [];
   for (const p of paths) if (!allowedInTarball(p)) problems.push(`unexpected ${p}`);
@@ -176,7 +180,7 @@ export function tarballProblems(
     }
   }
   for (const p of paths) {
-    if (!p.endsWith('.js') || p.startsWith(`${DIST}/tools/`)) continue;
+    if (!p.endsWith('.js') || p.startsWith(`${DEV_DIST}/tools/`) || command.includes(p)) continue;
     if (inDevelopmentCopy(p)) {
       if (!paths.includes(productionTwin(p))) problems.push(`${p} copies no production module (${productionTwin(p)})`);
     } else if (!paths.includes(`${p.slice(0, -3)}.d.ts`)) {
@@ -184,6 +188,16 @@ export function tarballProblems(
     }
   }
   return problems;
+}
+
+/**
+ * The modules of a built package (`dir`) that its CLI (`bin`, a path in the package) loads and no development entry of
+ * `exportsMap` does, outside dist/dev/tools/: the library modules only the CLI uses, which have no production form.
+ */
+export function commandOnly(dir: string, bin: string, exportsMap: Readonly<Record<string, string | Readonly<Record<string, string>>>>): string[] {
+  const entries = Object.values(exportsMap).flatMap((t) => (typeof t === 'string' ? [] : [t[DEVELOPMENT_CONDITION]!.slice(2)]));
+  const library = new Set(reachedFiles(dir, entries));
+  return reachedFiles(dir, [bin.replace(/^\.\//, '')]).filter((f) => !library.has(f) && !f.startsWith(`${DEV_DIST}/tools/`));
 }
 
 /**
@@ -588,9 +602,10 @@ function checkContents(info: PackInfo, packageDir: string): Outcome {
     exports: Record<string, string | Record<string, string>>;
     bin?: Record<string, string>;
   };
-  const problems = tarballProblems(paths, manifest.exports);
   const bin = manifest.bin?.['zorzajs'];
+  const problems = tarballProblems(paths, manifest.exports, bin ? commandOnly(packageDir, bin, manifest.exports) : []);
   if (!bin || !paths.includes(bin.replace(/^\.\//, ''))) problems.push('missing zorzajs executable');
+  else if (!inDevelopmentCopy(bin.replace(/^\.\//, ''))) problems.push(`the zorzajs executable ${bin} is not in the development copy`);
   return {
     name: 'contents', ok: problems.length === 0,
     detail: `${info.filename}: ${info.entryCount} files, ${kB(info.size)} packed, ${kB(info.unpackedSize)} unpacked`
@@ -650,8 +665,38 @@ function checkTypes(consumer: string, temp: string, versions: readonly string[])
   return outcomes;
 }
 
-/** The refusal the Node check provokes from zorzajs/pack: the packer's messages keep their full text in production. */
-export const PACK_REFUSAL = 'x.glb: not a GLB (only 4 bytes)';
+/**
+ * The refusal the Node check provokes from zorzajs/pack, buildPack of a 4-byte x.glb, and that the CLI gives for such a
+ * file: under the development condition (and from the CLI, which runs the development copy) its sentence; from the
+ * production files the code of the file prefix with the file name, the code of the refusal with the byte count, and
+ * the link to the first.
+ */
+export const PACK_REFUSAL = {
+  file: 'x.glb',
+  bytes: 4,
+  text: 'x.glb: not a GLB (only 4 bytes)',
+  templates: ['{0}: {1}', 'not a GLB (only {0} bytes)'],
+} as const;
+
+/** The production message of PACK_REFUSAL. */
+export function packProductionRefusal(): RegExp {
+  const [prefix, refusal] = PACK_REFUSAL.templates.map((t) => errorCode(t));
+  return new RegExp(`^${prefix} ${PACK_REFUSAL.file.replace('.', '\\.')}\\|${refusal} ${PACK_REFUSAL.bytes} https://github\\.com/\\S+/docs/reference/errors\\.md#${prefix.toLowerCase()}$`);
+}
+
+/** What is wrong with the packer's refusal, as a Node run with the development condition (`development`) or without it reported it. */
+export function packRefusalProblems(refusal: string, development: boolean): string[] {
+  if (development) return refusal === PACK_REFUSAL.text ? [] : [`zorzajs/pack refuses with "${refusal}", not "${PACK_REFUSAL.text}"`];
+  return packProductionRefusal().test(refusal) ? [] : [`zorzajs/pack refuses with "${refusal}", not its codes with ${PACK_REFUSAL.file} and ${PACK_REFUSAL.bytes} and the link`];
+}
+
+// The packer's refusal alone, which checkNode runs with the development condition.
+const PACK_REFUSAL_CHECK = `import { buildPack, GlbError } from 'zorzajs/pack';
+import { PackError } from 'zorzajs/asset';
+let refusal = '';
+try { buildPack([{ file: '${PACK_REFUSAL.file}', bytes: new Uint8Array(${PACK_REFUSAL.bytes}) }]); } catch (e) { refusal = e instanceof GlbError && e instanceof PackError ? e.message : String(e); }
+process.stdout.write(JSON.stringify({ refusal }));
+`;
 
 function checkNode(consumer: string): Outcome {
   writeCliFixture(join(consumer, 'level.glb'));
@@ -664,7 +709,12 @@ function checkNode(consumer: string): Outcome {
     pack: { codecs: string[]; indices: number; refusal: string };
   };
   const sim = out.simulation;
-  const packed = out.pack.codecs.includes('deflate-raw') && out.pack.indices === 6 && out.pack.refusal === PACK_REFUSAL;
+  writeFileSync(join(consumer, 'pack-refusal-check.js'), PACK_REFUSAL_CHECK);
+  const dev = run(process.execPath, [`--conditions=${DEVELOPMENT_CONDITION}`, 'pack-refusal-check.js'], consumer);
+  if (dev.status !== 0) return { name: 'Node', ok: false, detail: `pack-refusal-check.js failed under --conditions=${DEVELOPMENT_CONDITION}:\n${dev.stderr || dev.stdout}` };
+  const developmentRefusal = (JSON.parse(dev.stdout) as { refusal: string }).refusal;
+  const refusalProblems = [...packRefusalProblems(out.pack.refusal, false), ...packRefusalProblems(developmentRefusal, true)];
+  const packed = out.pack.codecs.includes('deflate-raw') && out.pack.indices === 6 && refusalProblems.length === 0;
   const ok = out.cross.join() === '0,0,1' && out.steps === 120 && out.y > 0.45 && out.y < 0.55 && out.functions.every(f => f === 'function') &&
     Math.abs(out.y2d - 0.5) < 0.005 && out.vertices === 24 + 9 * 5 && out.submeshes === 2 && sim.same && sim.synced === 60 && sim.arm < 3 && packed;
   return {
@@ -674,7 +724,8 @@ function checkNode(consumer: string): Outcome {
       `Body bindings and the follow camera ${sim.same ? 'agree' : 'disagree'} between the update sequence and a loop of its own ` +
       `(${sim.synced} poses copied, the arm ${sim.arm.toFixed(2)} m at a wall). ` +
       `zorzajs/pack packed a quad without codecs into sections ${out.pack.codecs.join(', ')}, read back as ${out.pack.indices} indices; ` +
-      `its refusal says "${out.pack.refusal}"`,
+      `its refusal says "${out.pack.refusal}", and under --conditions=${DEVELOPMENT_CONDITION} "${developmentRefusal}"`
+      + (refusalProblems.length > 0 ? `\n  ${refusalProblems.join('\n  ')}` : ''),
   };
 }
 
@@ -857,6 +908,13 @@ function checkPackCli(consumer: string, node: string, cli: InstalledCli, name: s
   if (inspected.status !== 0 || !inspected.stdout.includes('deflate-raw')) {
     return { name, ok: false, detail: `inspect did not verify a compressed pack:\n${inspected.stderr || inspected.stdout || inspected.error?.message}` };
   }
+  // The CLI is a developer's tool: it runs the development copy, so it refuses a broken file with the sentence.
+  writeFileSync(join(consumer, PACK_REFUSAL.file), new Uint8Array(PACK_REFUSAL.bytes));
+  const refused = cli(['pack', PACK_REFUSAL.file, '--out', 'public/broken.bin']);
+  // npm exec may add lines of its own to stderr: the CLI's line is one of them, and no line holds a code.
+  if (refused.status === 0 || !refused.stderr.split(/\r?\n/).includes(`error: ${PACK_REFUSAL.text}`) || new RegExp(CODE_PATTERN.source).test(refused.stderr)) {
+    return { name, ok: false, detail: `pack of a broken file did not fail with the line "error: ${PACK_REFUSAL.text}" and no code:\n${refused.stderr || refused.stdout || refused.error?.message}` };
+  }
   writeFileSync(join(consumer, 'cli-check.js'), `import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { openPack } from 'zorzajs/asset';
@@ -866,7 +924,7 @@ assert.equal((await pack.mesh(0)).submeshes[0].indexCount, 6);
 `);
   const read = run(node, ['cli-check.js'], consumer);
   return read.status === 0
-    ? { name, ok: true, detail: 'built a GLB pack, inspected the compressed data and loaded its mesh with zorzajs/asset' }
+    ? { name, ok: true, detail: `built a GLB pack, inspected the compressed data and loaded its mesh with zorzajs/asset; refused a broken file with "${PACK_REFUSAL.text}"` }
     : { name, ok: false, detail: read.stderr || read.stdout || read.error?.message || 'pack reader failed' };
 }
 

@@ -2,13 +2,14 @@
 // benchmarks' production bundles hold (tools/bench.ts, tools/size.ts). The sources, the dev build (tools/build.ts), the
 // package's development copy and the tests keep every module as written.
 //
-//   - Error messages become a code and their values (tools/error-codes.ts; docs/reference/errors.md).
+//   - Error messages, and the packer's warnings, become a code and their values (tools/error-codes.ts;
+//     docs/reference/errors.md).
 //   - The shader text of shaders/ loses its comments (tools/shader-comments.ts).
 //
 // Both keep every module's line count.
 import { readFileSync, realpathSync } from 'node:fs';
 import { relative, sep } from 'node:path';
-import { transformErrorClass, transformErrors } from './error-codes.ts';
+import { transformErrorClass, transformErrors, transformWarningLink } from './error-codes.ts';
 import { commentIndex, stripShaderComments, type CommentIndex } from './shader-comments.ts';
 
 export { commentIndex };
@@ -20,6 +21,7 @@ export { commentIndex };
 export function productionModule(code: string, file: string, index: CommentIndex, version?: string): string {
   let out = transformErrors(code, file).code;
   if (/^(src\/core\/assert|src\/asset\/pack-format)\.[jt]s$/.test(file)) out = transformErrorClass(out, version);
+  if (/^src\/pack\/build\.[jt]s$/.test(file)) out = transformWarningLink(out, version);
   if (file.startsWith('shaders/')) out = stripShaderComments(out, file, index);
   return out;
 }

@@ -77,7 +77,10 @@ export function madeFormat(
  * footprint when it makes none.
  */
 export function variantName(family: BlockFamily, use: BlockUse, astcBlock?: readonly [number, number]): string {
-  if (family === 'etc2' && use !== 'normal') return `${madeFormat(family, use, true)} or ${madeFormat(family, use, false)}`;
+  if (family === 'etc2' && use !== 'normal') {
+    const allowed = `${madeFormat(family, use, true)} or ${madeFormat(family, use, false)}`;
+    return allowed;
+  }
   if (family === 'astc' && astcBlock === undefined) return `astc-<W>x<H>-unorm${use === 'srgb' ? '-srgb' : ''}`;
   return madeFormat(family, use, false, astcBlock)!;
 }
@@ -201,8 +204,9 @@ export function buildTextureVariants(
   const made = requests.filter((r) => (r.family === 'astc' ? astcBlock !== null : fours));
   for (const r of requests) {
     if (made.includes(r)) continue;
-    skipped[r.family] = r.family === 'astc' && (asked[0] !== 4 || asked[1] !== 4)
+    const reason = r.family === 'astc' && (asked[0] !== 4 || asked[1] !== 4)
       ? `${w} × ${h} is not a whole number of ${asked[0]} × ${asked[1]} blocks, nor of 4 × 4` : `${w} × ${h} is not a whole number of 4 × 4 blocks`;
+    skipped[r.family] = reason;
   }
   if (made.length === 0) return { variants: [], skipped, warnings };
   options.charge?.(made.length);
