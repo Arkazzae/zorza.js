@@ -67,8 +67,8 @@ test('the reference sums a glowing room\'s series', () => {
 // lobe and seed, to keep the test fast. At these settings the two seeds differ by RMS 13.4% (max 72%) of the mean
 // lobe, so their average errs by about half that, and the steps measure 91.6%, 59.1%, 24.4% and 8.1%: each falls by at
 // least 16%, more than the seeds differ, which is the margin asserted. The final 8.1% is the producer's error at 256
-// rays together with the reference's noise; bench/gi/cornell.ts measures the producer alone at 1,024 rays, with the
-// reference's own error taken out. The ceiling is 23% above the measured value. The direct solve measures 5.7% from
+// rays together with the reference's noise; bench/gi/cornell.ts measures the producer alone at 1,024 rays as 2.1%,
+// with the reference's own error taken out. The ceiling is 23% above the measured value. The direct solve measures 5.7% from
 // the reference's one-vertex paths, which hold the same integral. Seed pairs (3, 4), (5, 6) and (7, 8) give a final
 // error of 7.8%, 7.8% and 8.3% and a direct solve of 5.6%, 5.6% and 5.9%.
 const RAYS = 256, SAMPLES = 64;

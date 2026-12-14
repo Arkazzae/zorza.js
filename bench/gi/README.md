@@ -174,3 +174,55 @@ Keep the producer experimental. These controls use opaque proxies. Thin leaves, 
 `node tools/gpu-pass.ts --only gi-response --frames 8 --out .shots/gi-072` runs the five changes again with `createDynamicDiffuseGi`, 192 rays per probe and a 72-probe update budget. The receiver first gets a zero-solve update with `stale: 'dark'`, then all solved ranges. The response JSON includes interim and final patch colours, query counts and CPU time for the solves and submissions in `stats.response.spatial`.
 
 On both WebGPU and WebGL 2 the partition queued 702 probes and traced 57,754 queries. Closing the shutter also queued 702 and traced 41,945. The 48 probes inside the partition move out of it and see the room, so the shutter re-queues them too; before probes moved out of geometry it queued 684, leaving 18 of those sealed probes valid, and traced 31,153, while the partition traced 47,438. The interim red signal behind each blocker was zero. Both required ten solve updates. All five final fields matched a full solve exactly, including the visibility moments and probe offsets, and the rendered patches matched the original scheduled control within one output code. Each blackout cost an additional 128 bytes per affected probe, bringing each transition to 179,712 bytes. In this room the conservative bounds save little work and suppression visibly darkens the room during convergence. Keep the previous irradiance when continuity matters more than stale light. These checks cover one rigid proxy and do not establish a performance win.
+
+## Cornell reference gate
+
+`test/gi/cornell-reference.test.ts` holds the producer to a brute-force path trace of a Cornell-style room. The error must fall with each of the three fixes: the sky on a miss, bounces from the published field and emission at a hit. [The room and the reference](cornell-reference.ts) are in this folder, and [the bench](cornell.ts) runs the same comparison at high sample counts:
+
+```sh
+node bench/gi/cornell.ts --samples 16384 --out /path/to/scratch
+```
+
+The room is 2 × 2 × 2, with a red and a green wall, two white blocks and a panel in the back wall glowing (2.5, 2, 1.25). It is open at +z to a sky of (0.4, 0.5, 0.7), and a sun of intensity 3 comes in through the opening. 5 × 5 × 5 probes start 1/64 inside the walls, and the producer traces 1,024 rays per probe. The reference estimates each lobe's E/π along stratified cosine-weighted paths on the producer's tracing core. It lights a hit by the sun through the engine's dielectric diffuse lobe, samples the panel by area and uses Russian roulette. Errors are relative to the mean lobe over all 125 probes, six lobes and three channels. RMS−ref takes the reference's own error out of the RMS.
+
+The run used Node 26.13.0 on an Apple M5 with 10 cores, at `e45c2e37`, with the producer at `3c2bccef`. Other lanes' work kept the machine busy: the one-minute load average fell from 39 to 19 during the run, and the run took 259 s. The reference used 16,384 first directions per lobe and seed. Seeds 1 and 2 differ by 0.61% RMS and 2.34% at most, so their average errs by about 0.31% RMS and 1.17% at most.
+
+| Configuration | RMS | Max | Bias | RMS−ref |
+| --- | ---: | ---: | ---: | ---: |
+| none | 91.50% | 252.61% | −82.35% | 91.50% |
+| +sky | 58.90% | 245.47% | −52.10% | 58.90% |
+| +sky+bounces (8) | 23.35% | 204.05% | −14.74% | 23.34% |
+| +sky+bounces+emission | 2.13% | 10.66% | −0.73% | 2.11% |
+| Reference's own error | 0.31% | 1.17% | | |
+
+The remaining 2.1% has four main parts:
+
+- **Rays.** The direct solve differs from the reference's one-vertex paths by 1.17% RMS and 7.73% at most. The final error is 11.2%, 7.5%, 4.5%, 3.1% and 2.1% at 64, 128, 256, 512 and 1,024 rays per probe.
+- **Bounces.** At 0 to 8 bounces the final error is 50.1%, 23.0%, 11.9%, 6.7%, 4.1%, 2.9%, 2.4%, 2.2% and 2.1%. Paths longer than nine vertices carry 0.20% of the field. The comparison isolates the gathers by holding each bounce count to the reference's paths of at most bounces + 1 vertices. That error rises from 1.17% at 0 bounces to 2.05% at 8, with a bias of −0.53%, so the gathers read the field slightly low. A bake runs every generation, so no update lag is involved.
+- **Spacing.** A 9 × 9 × 9 grid over the same bounds measures 1.81% at the 125 shared lattice points.
+- **Surface model.** Lighting the sun through albedo/π moves the reference by 2.13% RMS, with a bias of +1.34%. The producer measures 3.42% against that Lambert reference.
+
+The test runs at 256 rays per probe with 64 directions per lobe and seed. It measures 91.6%, 59.1%, 24.4% and 8.1% for the four steps, and its two seeds differ by 13.4%. Its ceiling of 10% bounds the producer's error and the reference's noise together. It also checks the reference against the view factor of an open box and the series of a glowing closed room.
+
+### Edges
+
+With inset 0 the walls lie on the grid's bounds, as `test/gi/bounce.test.ts` places them for its glowing room, and 32 probes sit on an edge between two faces. At such an edge the producer lights a hit through the other face. Its shadow ray starts on that face's plane with a minimum distance, and the core accepts only hits beyond the minimum. [The edge demonstration](edge-leak.ts) shows it on a floor and a wall. The probe on the edge reads the shaded floor as 0.41, the same as with no wall, and the probe 2⁻¹⁰ inside reads 0.
+
+| Inset 0, every fix on | Probes | RMS | Max | Bias | Direct solve RMS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All | 125 | 32.94% | 303.11% | 11.24% | 25.80% |
+| Off an edge | 93 | 4.21% | 23.81% | 2.17% | 1.06% |
+| On an edge | 32 | 64.71% | 303.11% | 53.84% | 50.96% |
+
+The light that leaks at the edges reaches the other probes through the gathers. Off the edges the error is 4.2% instead of the inset room's 2.1%.
+
+### Not covered
+
+- Probes on faces or edges. The gate keeps them out, and the edge leak is open.
+- Probes moved out of geometry. No probe lies inside a block here.
+- Point lights and double-sided meshes. The reference handles directional lights only.
+- Float32 positions and rounded probe origins. Every coordinate here is exact in float32.
+- The six-lobe basis away from the axes. Every surface but the tall block faces along an axis, where the receiver's blend reads one lobe exactly.
+- The dynamic producer, its schedule and partial updates. The gate bakes.
+- A grid without a sky whose walls lie past its bounds. The receiver reads nothing there.
+- The GPU receiver.
