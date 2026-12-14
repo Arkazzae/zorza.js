@@ -35,6 +35,16 @@ The live record from `list.temporal(i)` is null for an unjittered view. On the f
 - The previous lens reprojects depth, while dynamic motion vectors supply previous XY. Motion along Z can therefore discard still-valid samples. The shader does not know a moving texture's internal velocities when another camera samples it. A portal cut can still affect pixels near a silhouette in the receiving camera.
 - Raster scale reduces the shaded viewport. The full history and attachments stay allocated at destination size. The two colour histories, velocity and previous depth alone occupy 24 bytes per allocated pixel. Resolved depth, draw targets, transform copies and driver memory cost more. The WebGPU depth copy spans the full allocation. Do not select this mode to reduce peak memory.
 
+## Changes during the cycle
+
+- A temporal canvas view of a scene with display-space fog resolved from a depth texture that could not be copied, and WebGPU reported 8 GPU errors. The view now draws into its own targets in the scene's format (`743de1ea`), and `views-check` covers the case (`59200f8b`).
+- Views below full scale cycle through more jitter points (`e43c61a5`), and the depth test allows for a slope across one pixel (`92f53da0`), both as described above.
+- Screen hooks that read depth, water among them, run before the temporal resolve, so the resolve accumulates them with the scene (`3e17d079`).
+- Two WebGPU temporal views allocate 50 B a frame, against 47 B for the same views without the resolve and 464 B before the change (`112ad34c`). On WebGL 2 the TAA programs are linked once per renderer and shared, so two views link four programs instead of eight (`3c95bbcf`).
+- `flight-temporal` passed 18 of 18 checks at `bb72e234`.
+
+**Not met.** The thin-rail contrast in the table below has not risen at 100%, 75% or 50% scale: the slope allowance left it unchanged, and so did the longer jitter cycle. The release requires it to rise at all three scales on both backends, with temporal variance no higher at 100% and 75% and at most 2 higher at 50%. Two fixes are arriving before the release: a Catmull-Rom reconstruction in the view upsample, and an unjittered lookup when an opaque material samples a view target under a temporal camera. Single-sample temporal views are not part of this release.
+
 ## Reproducing the comparison
 
 ```sh
@@ -55,7 +65,7 @@ The [portal probe](../../examples/flight-check/history.ts) compares unjittered o
 
 The [horizon probe](../../examples/flight-check/horizon.ts) looks along a striped ground from a still camera at 640 × 360. Under the horizon one pixel spans more than 1% of depth between two jitters. A plain 1% test discarded history on about 21,900 pixels a frame there, and the band under the horizon changed by a mean of 44.9 (WebGPU) and 45.5 (WebGL 2) levels a frame. With the slope allowance it changes by 10.0 and 7.3, and the check requires less than 20. On the portal probe's flat rails the depth test discarded no pixel at any scale, and the allowance left the rail contrast below unchanged. That loss has other causes. The source view still resolves 4× MSAA and then jitters, which filters a thin line twice. The receiving camera samples the portal texture at jittered positions. Below full scale the current frame is upsampled bilinearly. With the receiving view unjittered, the source alone kept 72.92 / 64.12 / 49.49 on WebGPU and 74.85 / 64.51 / 36.55 on WebGL 2. With the source unjittered, the receiving view alone gave 71.46 and 70.41.
 
-Chrome 158.0.8127.36, Apple Metal 3, DPR 1, 13 December 2026. Each run passed 17 checks, with zero GPU errors and late compiles. The entries in each group follow the order **unjittered / 100% / 75% / 50%**. The resolutions are 1920 × 804 and 3840 × 1608.
+Chrome 158.0.8127.36, Apple Metal 3, DPR 1, 13 December 2026. Each run passed the 17 checks the page had then, with zero GPU errors and late compiles. The entries in each group follow the order **unjittered / 100% / 75% / 50%**. The resolutions are 1920 × 804 and 3840 × 1608.
 
 | Backend and width | Target MB | Rail variance | Rail contrast | Wall ms with probes | GL draw ms |
 | --- | --- | --- | --- | --- | --- |
