@@ -47,6 +47,7 @@ export interface SimplifierEntry {
 
 export const simplifiers: readonly SimplifierEntry[] = [
   { name: 'old', load: async () => oldSimplifier },
+  { name: 'quadric', load: async () => (await import('../dag/simplify.ts')).simplifyMesh },
   { name: 'meshopt',role: 'gate', load: async () => meshoptSimplifier((await loadMeshopt()).api, BASELINE_OPTIONS) },
   { name: 'meshopt-pos', role: 'reference', load: async () => meshoptSimplifier((await loadMeshopt()).api, POSITIONS_ONLY_OPTIONS) },
 ];

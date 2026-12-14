@@ -36,27 +36,51 @@ function edges(dag: ClusterLodDag, indices: Uint32Array) {
   return { id, balance, uses };
 }
 
-/** Positions on the open border of a triangle set: ends of edges used once. */
-function borderPositions(dag: ClusterLodDag, indices: Uint32Array): Set<string> {
-  const { id, uses } = edges(dag, indices), byId = [...id.keys()], out = new Set<string>();
-  for (const [key, n] of uses) if (n === 1) for (const w of key.split(':')) out.add(byId[Number(w)]);
-  return out;
+/**
+ * Euler characteristic and number of border loops of a triangle set over welded positions. The border is the edges
+ * used once; a vertex of it with other than two such edges is a pinch and throws.
+ */
+function topology(dag: ClusterLodDag, indices: Uint32Array, label: string): { euler: number; loops: number } {
+  const { uses } = edges(dag, indices), vertices = new Set<number>(), next = new Map<number, number[]>();
+  for (const [key, n] of uses) {
+    const [a, b] = key.split(':').map(Number);
+    vertices.add(a).add(b);
+    if (n !== 1) continue;
+    for (const [from, to] of [[a, b], [b, a]]) {
+      let list = next.get(from);
+      if (!list) next.set(from, list = []);
+      list.push(to);
+    }
+  }
+  for (const [v, list] of next) assert.equal(list.length, 2, `${label}: border vertex ${v} joins ${list.length} border edges`);
+  let loops = 0;
+  const seen = new Set<number>();
+  for (const start of next.keys()) {
+    if (seen.has(start)) continue;
+    loops++;
+    for (let v = start, from = -1; !seen.has(v);) {
+      seen.add(v);
+      const [a, b] = next.get(v)!, to = a !== from && !seen.has(a) ? a : b;
+      from = v;
+      v = to;
+    }
+  }
+  return { euler: vertices.size - uses.size + indices.length / 3, loops };
 }
 
 test('Cluster LOD cuts: every cut is watertight where the source is, and keeps the source orientation', () => {
   for (const name of names) {
     const { dag, cuts } = fixture(name);
-    const sourceBorder = borderPositions(dag, dag.originalIndices);
+    // The simplifier slides border vertices along the border, so a cut's border need not pass through the source's
+    // border positions. A crack between two clusters adds a border loop or lowers the Euler characteristic.
+    const source = topology(dag, dag.originalIndices, `${name}: source`);
     for (const [k, cut] of cuts.entries()) {
-      const { id, balance, uses } = edges(dag, cut.indices), byId = [...id.keys()];
+      const { balance, uses } = edges(dag, cut.indices);
       for (const [key, n] of uses) {
-        if (n === 2) {
-          assert.equal(balance.get(key), 0, `${name}: cut ${k} edge ${key} is used twice in one direction`);
-          continue;
-        }
-        assert.equal(n, 1, `${name}: cut ${k} edge ${key} is used ${n} times`);
-        for (const w of key.split(':')) assert.ok(sourceBorder.has(byId[Number(w)]), `${name}: cut ${k} opens a crack at ${byId[Number(w)]}`);
+        if (n === 2) assert.equal(balance.get(key), 0, `${name}: cut ${k} edge ${key} is used twice in one direction`);
+        else assert.equal(n, 1, `${name}: cut ${k} edge ${key} is used ${n} times`);
       }
+      assert.deepEqual(topology(dag, cut.indices, `${name}: cut ${k}`), source, `${name}: cut ${k} opens a crack or closes a border`);
     }
   }
 });

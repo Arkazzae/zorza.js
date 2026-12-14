@@ -395,11 +395,11 @@ export function poolSelectionDag(pool: PoolView): ClusterLodDag {
   const groups = Array.from({ length: pool.groupCount }, (_, i) => {
     const g = pool.group(i), empty = new Uint32Array(0);
     return { level: g.level, bounds: { center: g.center, radius: g.radius }, error: g.error, simplifyError: g.error,
-      clusters: empty, outputs: empty, children: empty };
+      simplifyLowerError: g.error, firstVertex: 0, addedVertices: 0, clusters: empty, outputs: empty, children: empty };
   });
   const none = new Float32Array(0);
   return { positions: none, normals: none, uvs: none, material: pool.material, indices: new Uint32Array(0), clusters, groups, levels: [],
-    originalIndices: new Uint32Array(0), fallbackReason: null };
+    sourceVertices: 0, originalIndices: new Uint32Array(0), fallbackReason: null };
 }
 
 /** Source bytes for comparison: float32 positions, normals and UVs (32 B a vertex) and u32 indices (12 B a triangle). */
