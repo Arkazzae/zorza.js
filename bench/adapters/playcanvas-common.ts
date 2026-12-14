@@ -5,11 +5,18 @@
 //   statics    merged per 16 m chunk × material (the same grouping the
 //              Batcher's static batch groups with maxAabbSize 16 would give),
 //              per-mesh-instance frustum culling (default);
-//   instances  hardware instancing (MeshInstance.setInstancing with a dynamic
-//              vertex buffer of mat4s, default instancing format), one draw
-//              per mesh × palette colour (24): the default instancing format
-//              has no per-instance colour, so instances are grouped by colour
-//              with one material each; culling off (each spans the scene);
+//   instances  hardware instancing (MeshInstance.setInstancing), one draw per
+//              mesh (4) like three's InstancedMesh with instanceColor and
+//              Babylon's thin instances with a colour buffer: a custom
+//              instancing VertexFormat (the default format's matrix semantics
+//              plus a colour) and per-material shader chunks that multiply the
+//              albedo by it (playcanvas-instances.ts); the format is
+//              non-interleaved so a frame uploads only the matrices (ranged
+//              VertexBuffer.unlock) and the colour once, as the other two keep
+//              colour in a static buffer; culling off (each spans the scene).
+//              instances=grouped keeps the earlier path for A/B and image
+//              checks: the default instancing format, one draw per mesh ×
+//              palette colour (24) with the colour in each draw's material;
 //   skinned    one entity + SkinInstance per character with its own bone
 //              GraphNodes (shared Mesh and Skin), bones driven with
 //              setLocalRotation; PlayCanvas syncs the hierarchy, builds the
@@ -24,7 +31,6 @@
 
 import { bindMaterialSwaps } from '../shared/material-swaps.ts';
 import { createMatrixLabels } from '../shared/anchor-labels.ts';
-import { CameraFrame } from 'playcanvas/build/playcanvas/src/extras/render-passes/camera-frame.js';
 import { addPlayCanvasSky } from '../shared/adapt-lighting.ts';
 import { describeFog } from '../quality/fog.ts';
 import { POST_BLOOM, POST_BLOOM_SCENE_WEIGHT, POST_FOCUS, postBlurPixels } from '../shared/post-scene.ts';
@@ -38,6 +44,10 @@ import { fetchGlb, type LoadedScene } from '../shared/load-scene.ts';
 import { bindPlayCanvasS5 } from './playcanvas-s5.ts';
 import type { ShadowLighting } from '../shared/shadow-lighting.ts';
 import { playCanvasIntensity, useSchlickFresnel, useSharedHemisphere, useSharedPunctualLighting } from './playcanvas-light.ts';
+import {
+  instanceBlocks, instanceFormatDescription, meshRanges, playCanvasInstances, useInstanceColor, writeInstanceColors,
+  writeInstanceMatrices, type MeshRange, type PlayCanvasInstances,
+} from './playcanvas-instances.ts';
 
 const toSrgb = (c: number): number => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
 
@@ -52,15 +62,17 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
   let closedParticles: ReturnType<typeof bindPlayCanvasS5> | undefined;
   let arrays: FrameArrays;
   let groups: { vb: any; data: Float32Array; ids: Int32Array }[] = [];
+  let colorDraws: { vb: any; data: Float32Array; range: MeshRange; matrixBytes: number }[] = [];
   let boneNodes: any[] = [];
   let lights: any[] = [];
   let lightsMove = false;
   const notes: string[] = [];
   let merge = true;
   let stockPunctual = false;
+  let instanceMode: PlayCanvasInstances = 'color';
   let width = 0, height = 0;
   let prefetched: Promise<ArrayBuffer> | null = null;
-  let postFrame: CameraFrame | null = null;
+  let postFrame: any = null;
   let sharedOptics: { render(): void; destroy(): void } | null = null;
   let drawCallsLast = 0;
 
@@ -199,6 +211,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       width = o.width; height = o.height;
       merge = o.params.get('merge') !== '0';
       stockPunctual = o.params.get('punctual') === 'stock';
+      instanceMode = playCanvasInstances(o.params);
       if (o.params.has('ktx2')) pc.basisInitialize({
         glueUrl: '/bench/decoders/basis/basis_transcoder.js',
         wasmUrl: '/bench/decoders/basis/basis_transcoder.wasm',
@@ -282,8 +295,10 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         }
         notes.push('merge=0: one entity per static');
       }
-      // Instances: per mesh × palette colour, hardware instancing.
+      // Instances: hardware instancing, one draw per mesh with a per-instance colour (instances=grouped:
+      // one draw per mesh × palette colour).
       groups = [];
+      colorDraws = [];
       if (s.churn) {
         const format = pc.VertexFormat.getDefaultInstancingFormat(device);
         const data = new Float32Array(CHURN_COUNT * 16);
@@ -296,7 +311,38 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
           (first, count) => vb.unlock(first * matrixBytes, count * matrixBytes)));
         notes.push('churn: handle-indexed live rows, compacted hardware instance draw count and updated matrix range');
       }
-      if (s.instances) {
+      if (s.instances && instanceMode === 'color') {
+        const inst = s.instances;
+        const description = instanceFormatDescription(pc);
+        const meshCache = new Map<number, any>(), instanced = new Map<number, any>();
+        let uploadBytes = 0;
+        for (const range of meshRanges(inst)) {
+          const blocks = instanceBlocks(range.count);
+          const format = new pc.VertexFormat(device, description, range.count);
+          // The per-frame upload range assumes the five blocks lie back to back in the description's order.
+          format.elements.forEach((element: { offset: number }, k: number) => {
+            if (element.offset !== k * blocks.columnFloats * 4) throw new Error(`playcanvas adapter: instance block ${k} at byte ${element.offset}, expected ${k * blocks.columnFloats * 4}`);
+          });
+          const data = new Float32Array(blocks.floats);
+          writeInstanceColors(inst, range, data);
+          const vb = new pc.VertexBuffer(device, format, range.count, { usage: pc.BUFFER_DYNAMIC, data });
+          const baseIndex = inst.materialOfMesh[range.mesh];
+          let mat = instanced.get(baseIndex);
+          if (!mat) {
+            const base = s.materials[baseIndex];
+            mat = material(base.color, base.roughness, base.metallic, null, base.alpha, base.emissive);
+            useInstanceColor(pc, device, mat);
+            instanced.set(baseIndex, mat);
+          }
+          if (!meshCache.has(range.mesh)) meshCache.set(range.mesh, fromData(s.meshes[range.mesh]));
+          const mi = new pc.MeshInstance(meshCache.get(range.mesh), mat);
+          mi.setInstancing(vb, false);
+          addRender([mi]);
+          colorDraws.push({ vb, data, range, matrixBytes: blocks.matrixBytes });
+          uploadBytes += blocks.matrixBytes;
+        }
+        notes.push(`hardware instancing, ${colorDraws.length} draws (one per mesh), per-instance colour in a custom non-interleaved instancing format read by the material's shader chunks, colour uploaded once, ${uploadBytes} bytes of matrices uploaded every frame (ranged VertexBuffer.unlock), no per-instance culling`);
+      } else if (s.instances) {
         const inst = s.instances;
         const format = pc.VertexFormat.getDefaultInstancingFormat(device);
         const byKey = new Map<string, number[]>();
@@ -319,7 +365,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
           addRender([mi]);
           groups.push({ vb, data, ids: Int32Array.from(list) });
         }
-        notes.push(`hardware instancing, ${groups.length} draws (mesh × palette colour; the default instancing format has no per-instance colour), whole buffers re-uploaded every frame, no per-instance culling`);
+        notes.push(`instances=grouped: hardware instancing in the default instancing format, ${groups.length} draws (mesh × palette colour, the colour in each draw's material), ${inst.count * 64} bytes of matrices uploaded every frame, no per-instance culling`);
       }
       // Skinned characters.
       boneNodes = [];
@@ -423,7 +469,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         }
         notes.push('shared optics, single-sample HDR');
       } else if (s.post?.bloom || s.post?.dof || linearBlend) {
-        postFrame = new CameraFrame(app, camera.camera);
+        postFrame = new pc.CameraFrame(app, camera.camera);
         postFrame.rendering.samples = device.samples;
         postFrame.rendering.toneMapping = pc.TONEMAP_NEUTRAL;
         if (s.closedFormParticles) {
@@ -463,6 +509,15 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       closedParticles?.sync(frame);
       camera.setPosition(pose.eye[0], pose.eye[1], pose.eye[2]);
       camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
+      if (colorDraws.length) {
+        // Every instance moves every frame: rewrite and upload the four column blocks, not the colour block.
+        const src = arrays.instanceTrs;
+        for (let k = 0; k < colorDraws.length; k++) {
+          const d = colorDraws[k];
+          writeInstanceMatrices(src, d.range, d.data);
+          d.vb.unlock(0, d.matrixBytes);
+        }
+      }
       if (groups.length) {
         const src = arrays.instanceTrs;
         for (let k = 0; k < groups.length; k++) {
