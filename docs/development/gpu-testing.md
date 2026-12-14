@@ -111,6 +111,8 @@ After `node tools/build.ts`, run `node tools/gpu-pass.ts` to execute the cases i
 | `examples/stretch-hook-check/index.html` | Both | Non-uniform and mirrored instances, shadow coverage, normal frames and motion |
 | `examples/parallax-check/index.html` | Both | Shared UV adjustment, perspective and orthographic view data, missing and zero height |
 | `examples/tessellation-check/index.html` | Both | Height-displaced cross-section with adaptive edge lengths and a flat control |
+| `examples/water-check/index.html` | Both | Screen-space water (`createWaterScreen`) at tier low and medium: projected markers and a foreground post, absorption with path length, contact foam, refraction and waves, a second canvas with its own depth and a resize, and the reflected centre under perspective. `profile` adds wet against dry timings at 1920 and 3840 wide on medium |
+| `examples/confluence-check/index.html` | Both | One scene with adaptive tessellation, ranged dynamic GI, water, two weather fronts with a flash and a portal view whose cut resets only its own history; ends by releasing the renderer and the terrain |
 | `examples/terrain-check/index.html` | Both | Moving camera on a generated UV-split ridge. See the [asset controls](../../bench/terrain/README.md) and [cluster LOD pilot](../../bench/cluster-lod/README.md) |
 | `examples/screen-stack-check/index.html` | Both | [Screen composition and oblique projection](screens-0.7.1.md) |
 | `examples/clock-check/index.html` | `verify=1` | [Fixed playback](../../examples/clock-check/README.md) over 2,112 frames with stereo PCM |

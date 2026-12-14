@@ -1,7 +1,7 @@
 import { fail } from '../core/assert.ts';
 import type { ScreenHookDesc } from './screen-hooks.ts';
 
-/** World units, Y up. Supply the bed and banks as opaque scene geometry, leaving the surface open. */
+/** @experimental World units, Y up. Supply the bed and banks as opaque scene geometry, leaving the surface open. */
 export interface WaterScreenOptions {
   /** Minimum x, minimum z, maximum x and maximum z of the water surface. */
   readonly bounds: readonly [number, number, number, number];
@@ -22,7 +22,7 @@ export interface WaterScreenOptions {
   readonly reflectance?: number;
 }
 
-/** Spread into createScene's options. The hook occupies the scene's single HDR grade slot. */
+/** @experimental Spread into createScene's options. The hook occupies the scene's single HDR grade slot. */
 export async function createWaterScreen(options: WaterScreenOptions): Promise<{
   screen: ScreenHookDesc;
   screenParams: Readonly<Record<string, readonly number[]>>;

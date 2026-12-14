@@ -367,6 +367,9 @@ Depth comes from the forward pass after depth-writing surfaces. Everything the f
 
 #### Water over an opaque bed
 
+> [!WARNING]
+> Screen-space water is experimental in 0.7.2. Its options, defaults and appearance may change in a minor release, and the limits below apply.
+
 `createWaterScreen` is experimental. Supply an open bed, banks and opaque obstacles. The helper loads its shader on demand and returns both scene options. It uses the one available screen hook and requires scene-linear colour.
 
 ```ts

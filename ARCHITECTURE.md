@@ -44,13 +44,14 @@ src/
              bloom, render targets and capture, chunked surfaces
   render/    forward PBR, shadows, clustering, ambient light and environments, post-processing and TAA, dynamic draws,
              fog, shader hooks, lines, impostors, camera views, the scene-edit backend, volumetric media, the irradiance
-             grid, stats; gl/ the WebGL 2 renderer
+             grid, the atmosphere producer (`atmosphere.ts`), screen-space water (`water.ts`), stats; gl/ the WebGL 2
+             renderer
   scene-contract/   camera, views, shared scene content and edit records, geometry feature bits
   scene/     safe-area framing, orbit and follow cameras, instance lifecycle flush, attachments,
              picking, LOD, body bindings, scene edits (RFC 22), world streaming (RFC 24)
   anim/      skeletons, clips, layered state graphs, IK, look-at, springs, clip compression, material tracks
-  asset/     ZRZ1 pack format and reader, vertex streams, RGBE images; mesh builder, primitives, outlines, curves and
-             models (the `zorzajs/geometry` entry)
+  asset/     ZRZ1 pack format and reader, vertex streams, RGBE images; mesh builder, primitives, outlines, curves,
+             tessellation and models (the `zorzajs/geometry` entry)
   physics/   deterministic 3D rigid bodies, joints, queries, character controller, water volumes and buoyancy
   physics2d/ deterministic XY rigid bodies, contacts, sensors, queries, and CCD
   audio/     Web Audio buses, voices, spatializer, music, dialogue, reverb
@@ -240,11 +241,11 @@ States: built, experimental, not qualified in 0.7.0 (the code ships and passes i
 | --- | --- | --- | --- |
 | §15 | Instance lifecycle, handles, attachments, `setMaterial` | Built | [Lifecycle and embeds internals](docs/architecture/lifecycle-and-embeds.md) |
 | §16 | HTML anchors and engine-drawn text/UI | Anchors built (instances and world points, from 3D and 2D cameras) / text and UI design only | [RFC 16: Text and UI](docs/design/16-text-and-ui.md), [Anchors guide](docs/guides/attachments-and-anchors.md) |
-| §17 | Exp² distance fog and sky / height fog | Fog built / sky and height fog design only | [Fog and particles internals](docs/architecture/fog-and-particles.md), [RFC 17: Atmosphere](docs/design/17-atmosphere.md) |
+| §17 | Exp² distance fog and sky / height fog | Fog built / `createAtmosphere` (ground fog and one cloud layer as a density field for the volume pass) experimental / sky and height fog design only | [Fog and particles internals](docs/architecture/fog-and-particles.md), [RFC 17: Atmosphere](docs/design/17-atmosphere.md) |
 | §18 | GPU billboard particles and extensions | Billboards built on both backends / extensions design only | [Fog and particles internals](docs/architecture/fog-and-particles.md), [RFC 18: Particles](docs/design/18-particles.md) |
 | §19 | Vertex deformation (`vertex` hook) | The `vertex` hook built (§20 rung 1) / built-in deformers design only | [RFC 19: Vertex deformation](docs/design/19-vertex-deformation.md) |
 | §20 | Custom shaders (5-rung ladder) and refractive glass | Feature word, split pass and glass built; rung 1 hooks (`vertex`, `surface`, `unlit`, `light`, screen hooks) and rung 2 material definitions built / the `background` hook and rungs 3–5 design only | [RFC 20: Custom shaders and glass](docs/design/20-custom-shaders.md) |
-| §21 | 7-layer liquids (buoyancy, water, ripples, PBF, SSR) | Buoyancy & water volumes built in `physics` / visual layers design only | [RFC 21: Liquids](docs/design/21-liquids.md) |
+| §21 | 7-layer liquids (buoyancy, water, ripples, PBF, SSR) | Buoyancy & water volumes built in `physics` / `createWaterScreen` (a screen hook over an opaque bed) experimental / the other visual layers design only | [RFC 21: Liquids](docs/design/21-liquids.md) |
 | §22 | Editing a built scene (`SceneOptions.editable`) | Built on both backends (`scene.edit()`) | [RFC 22: Scene editing](docs/design/22-scene-editing.md), [Scene edits API](docs/reference/api/engine-and-scene.md#scene-edits) |
 | §23 | Ambient hemisphere light and reflection environments (IBL) | Built (`scene.ambient`, `createEnvironment`, `parseRgbe`) | [Rendering pipeline internals](docs/architecture/rendering-pipeline.md#ambient-light-23-piece-a1), [RFC 23: Environments](docs/design/23-environments.md) |
 | §24 | World streaming (regions and detail levels by view and budget) | Built (`createWorldStreamer`, `createSceneStreamTarget`, `packLevel`) | [RFC 24: World streaming](docs/design/24-world-streaming.md), [World streaming API](docs/reference/api/streaming.md) |
