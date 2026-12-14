@@ -17,6 +17,8 @@ import { irradianceGridGlsl } from '../../shaders/gl/irradiance-grid.glsl.ts';
 import { outputFragmentGlsl, OUTPUT_VERTEX_GLSL } from '../../shaders/gl/output.glsl.ts';
 import { volumeCompositeGlsl, volumeMarchGlsl, VOLUME_COVERAGE_GLSL, VOLUME_VERTEX_GLSL } from '../../shaders/gl/volume.glsl.ts';
 import { volumeForwardGlsl } from '../../shaders/gl/volume-glass.glsl.ts';
+import { batchShader } from '../../src/2d/features-webgpu-shaders.ts';
+import { batchFragment, batchVertex } from '../../src/2d/features-gl-shaders.ts';
 import { quadShader } from '../../src/2d/quad-webgpu-variants.ts';
 import { quadVertex, quadFragment } from '../../src/2d/quad-gl-variants.ts';
 import { SHAPE_GL_FRAGMENT, SHAPE_GL_VERTEX } from '../../src/2d/shape-gl-shaders.ts';
@@ -35,6 +37,8 @@ export interface ShaderProgram { id: string; vertex: string; fragment: string }
 
 export function shaderValidationCases(): { wgsl: ShaderModule[]; glsl: ShaderProgram[] } {
   const wgsl = [
+    { id: 'quad-textures', wgsl: batchShader(false) },
+    { id: 'quad-textures-emissive', wgsl: batchShader(true) },
     { id: 'quad-stock', wgsl: quadShader(false) },
     { id: 'quad-emissive', wgsl: quadShader(true) },
     { id: 'shapes', wgsl: SHAPE_WGSL },
@@ -49,6 +53,10 @@ export function shaderValidationCases(): { wgsl: ShaderModule[]; glsl: ShaderPro
   const glass = optionsOf(FEATURE_GLASS, 0, 2, false, 1);
   const attributes = glVertexLayout('static').glsl;
   const glsl = [
+    { id: 'quad-textures', vertex: batchVertex(false), fragment: batchFragment(false, false) },
+    { id: 'quad-textures-sdr', vertex: batchVertex(false), fragment: batchFragment(false, true) },
+    { id: 'quad-textures-emissive', vertex: batchVertex(true), fragment: batchFragment(true, false) },
+    { id: 'quad-textures-emissive-sdr', vertex: batchVertex(true), fragment: batchFragment(true, true) },
     { id: 'quad-stock', vertex: quadVertex(false), fragment: quadFragment(false) },
     { id: 'quad-emissive-sdr', vertex: quadVertex(true), fragment: quadFragment(true, undefined, true) },
     { id: 'shapes', vertex: SHAPE_GL_VERTEX, fragment: SHAPE_GL_FRAGMENT },
