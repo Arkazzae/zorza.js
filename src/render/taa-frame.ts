@@ -31,7 +31,7 @@ import type { PostSettings } from './post-settings.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import type { Stats } from './stats.ts';
 import type { RenderTargets } from './targets.ts';
-import { encodeTaaPass, initTaaPass, releaseTaaPass, resizeTaaPass, type TaaPass } from './taa.ts';
+import { encodeTaaPass, initTaaPass, releaseTaaPass, resizeTaaPass, type TaaInputs, type TaaPass } from './taa.ts';
 import {
   TAA_VELOCITY_PARAMS, TAA_VELOCITY_VIEW, taaBeginFrame, taaEndFrame, taaSource, TP_PREV, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, VV_CURRENT,
   VV_HOOK, VV_JITTERED, VV_PREVIOUS, VV_RECT, VV_REGIONS,
@@ -108,6 +108,9 @@ export interface TaaFrame {
   /** The resolve's output width when it upscales, else 0 (taa-math.ts TaaClock.outputWidth). */
   outputWidth: number;
   previousDepth: GPUTexture | null;
+  /** The resolve's inputs and the previous depth's copy, filled in each frame (encodeTaaFrame). */
+  readonly inputs: { -readonly [K in keyof TaaInputs]: TaaInputs[K] };
+  readonly depthCopy: { readonly from: GPUTexelCopyTextureInfo; readonly to: GPUTexelCopyTextureInfo; readonly size: [number, number] };
   readonly snapshot: (scene: RenderScene) => void;
   readonly cut: () => void;
   /** Makes the movers' pipelines of a new scene's kinds as load work (renderer.ts createRenderScene). */
@@ -147,6 +150,8 @@ export async function createTaaFrame(cache: PipelineCache, mem: GpuMemory, alpha
     encode: (encoder, t) => encodeTaaFrame(tf, encoder, t),
     begin: (scene, camera, rw, rh, f, st, on) => beginTaaFrame(tf, scene, camera, rw, rh, f, st, on),
     viewScale: 0, outputWidth: 0, previousDepth: null,
+    inputs: { color: null!, depth: null!, velocity: null!, renderWidth: 0, renderHeight: 0, reproject: null!, reset: false },
+    depthCopy: { from: { texture: null! }, to: { texture: null! }, size: [0, 0] },
     snapshot: (scene) => { if (tf.movers !== null) snapshotTaaPrevious(tf, tf.movers, scene); },
     cut: () => { tf.reset = true; },
     forScene: (scene) => moversForScene(tf, scene),
@@ -186,6 +191,8 @@ export interface TaaMovers {
   prev: GPUBuffer | null;
   readonly prevSizes: [number, number, number];
   prevGroup: GPUBindGroup | null;
+  /** The copy's command buffer, submitted on its own (snapshotTaaPrevious). */
+  readonly submitList: GPUCommandBuffer[];
   desc: GPURenderPassDescriptor | null;
   descDepth: GPUTextureView | null;
   descColor: GPUTextureView | null;
@@ -234,7 +241,7 @@ export async function createTaaMovers(tf: TaaFrame, mem: GpuMemory, forward: For
     viewParams, viewData, viewU32: new Uint32Array(viewData.buffer),
     viewGroup: device.createBindGroup({ label: 'taa movers view', layout: viewLayout, entries: [{ binding: 0, resource: { buffer: viewParams } }] }),
     emptyGroup: device.createBindGroup({ label: 'taa movers empty', layout: emptyLayout, entries: [] }),
-    viewLayout, emptyLayout, prevLayout, prev: null, prevSizes: [-1, -1, -1], prevGroup: null, desc: null, descDepth: null, descColor: null,
+    viewLayout, emptyLayout, prevLayout, prev: null, prevSizes: [-1, -1, -1], prevGroup: null, submitList: [null!], desc: null, descDepth: null, descColor: null,
   };
   await Promise.all([makeMover(tf, m, 0), makeMover(tf, m, MOVER_SKINNED)]);
   tf.movers = m;
@@ -360,7 +367,9 @@ function snapshotTaaPrevious(tf: TaaFrame, m: TaaMovers, scene: RenderScene): vo
   e.copyBufferToBuffer(transforms, 0, m.prev, 0, t);
   e.copyBufferToBuffer(joints, 0, m.prev, t, j);
   if (morph !== null) e.copyBufferToBuffer(morph, 0, m.prev, t + j, b);
-  device.queue.submit([e.finish()]);
+  m.submitList[0] = e.finish();
+  device.queue.submit(m.submitList);
+  m.submitList[0] = null!;
 }
 
 /**
@@ -612,12 +621,15 @@ export function encodeTaaFrame(tf: TaaFrame, encoder: GPUCommandEncoder, t: Rend
   const up = tf.viewScale > 0 && tf.viewScale < 1;
   const ow = up ? t.canvasWidth : rw, oh = up ? t.canvasHeight : rh;
   if (tf.viewScale) taaSource(tf.pass.data, tf, rw, rh, up);
-  const resolved = encodeTaaPass(tf.pass, encoder, {
-    color: scene, depth, velocity: tf.velocityView!, renderWidth: ow, renderHeight: oh, reproject: tf.reproject, reset: tf.reset,
-  });
+  const inputs = tf.inputs;
+  inputs.color = scene; inputs.depth = depth; inputs.velocity = tf.velocityView!; inputs.renderWidth = ow; inputs.renderHeight = oh;
+  inputs.reproject = tf.reproject; inputs.reset = tf.reset;
+  const resolved = encodeTaaPass(tf.pass, encoder, inputs);
   if (tf.previousDepth !== null) {
     // Depth texture copies cover the complete allocation, even for a fractional raster.
-    encoder.copyTextureToTexture({ texture: t.sceneDepth! }, { texture: tf.previousDepth }, [tf.width, tf.height]);
+    const c = tf.depthCopy;
+    c.from.texture = t.sceneDepth!; c.to.texture = tf.previousDepth; c.size[0] = tf.width; c.size[1] = tf.height;
+    encoder.copyTextureToTexture(c.from, c.to, c.size);
   }
   tf.reset = false;
   tf.frames++;
