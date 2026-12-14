@@ -1153,12 +1153,28 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   const givenFamilies = new Set(givenVariants.flat().map((v) => BLOCK_FORMAT_INFO[v.format].family));
   const packFamilies = BLOCK_FAMILIES.filter((f) => (families as readonly string[]).includes(f) || givenFamilies.has(f));
   const a = (format: string): string => `${/^[ae]/.test(format) ? 'an' : 'a'} ${format}`;
+  // Images whose alpha a material draws: the base colour of a MASK or BLEND material (its alphaMode), and a specular
+  // texture, whose weight is in its alpha. ETC2 RGB8 has no alpha (a device reads 1), so none of these takes it.
+  const alphaDrawn = new Map<number, 'MASK' | 'BLEND' | 'specular'>();
+  for (const m of materials) {
+    if (m.alphaMode !== 'opaque' && m.baseColorTexture !== null && !alphaDrawn.has(m.baseColorTexture.texture)) {
+      alphaDrawn.set(m.baseColorTexture.texture, m.alphaMode === 'mask' ? 'MASK' : 'BLEND');
+    }
+    if (m.specular?.texture && !alphaDrawn.has(m.specular.texture.texture)) alphaDrawn.set(m.specular.texture.texture, 'specular');
+  }
   if (families.length > 0 || givenVariants.length > 0) {
     for (let i = 0; i < images.images.length; i++) {
       const img = images.images[i], given = givenVariants[i] ?? [];
       const uses = imageUses(img.usages);
       for (let g = 0; g < given.length; g++) {
         const v = given[g], f = BLOCK_FORMAT_INFO[v.format];
+        const drawn = alphaDrawn.get(i);
+        if (drawn !== undefined && (v.format === 'etc2-rgb8unorm' || v.format === 'etc2-rgb8unorm-srgb')) {
+          if (drawn === 'specular') {
+            throw new GlbError(`${v.where}: image '${img.name}' is a specular texture, whose weight is in its alpha, and ${v.format} has no alpha; give ${v.format.replace('rgb8', 'rgba8')}, which carries it`);
+          }
+          throw new GlbError(`${v.where}: image '${img.name}' is the base colour of a material with alphaMode ${drawn}, and ${v.format} has no alpha, so a device that loads it would lose the cut-outs or the transparency; give ${v.format.replace('rgb8', 'rgba8')}, which carries it`);
+        }
         // A variant serves a use of its image; within a family, one variant serves each use (validatePackToc).
         const serves = f.uses.filter((u) => uses.includes(u));
         if (serves.length === 0) {
