@@ -1,9 +1,9 @@
 // Pack builder CLI (ARCHITECTURE.md §8, §9).
 //
 //   node tools/pack.ts <a.glb> [--node <name>|#<index> …] [--attribute <name> …] [--impostor <grid>x<tile>[:hemisphere]] [--texture-variant <image>=<file.ktx2> …] [b.glb …] --out <file.bin>
-//                      [--stats] [--order priority|input] [--no-node-animation] [--compress bc] [--no-image-fallback]
-//                      [--budget-bytes <n>] [--budget-steps <n>]
-//   node tools/pack.ts --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--compress bc]
+//                      [--stats] [--order priority|input] [--no-node-animation] [--compress bc|astc|etc2 …] [--astc-block <w>x<h>]
+//                      [--no-image-fallback] [--threads <n>] [--budget-bytes <n>] [--budget-steps <n>]
+//   node tools/pack.ts --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--compress bc|astc|etc2 …]
 //   node tools/pack.ts --inspect <file.bin>
 //
 // --no-node-animation packs models whose clips move plain nodes (wheels, an arm) at
@@ -23,10 +23,15 @@
 //
 // --compress bc stores BC7 and BC5 copies of each PNG texture beside its image, mip chains included
 // (TocTexture.variants); a device that samples them loads them in place of the image and keeps them
-// compressed in GPU memory. --texture-variant gives such a copy pre-encoded, for an image of the input
+// compressed in GPU memory. --compress astc stores ASTC copies in the footprint --astc-block gives (4x4 by
+// default; an image not whole blocks of it takes 4x4, and the packer says so), --compress etc2 ETC2 RGB8 for
+// an opaque image, RGBA8 otherwise, and EAC RG11 for a normal map: the formats phones sample. Each family is
+// asked for by its own --compress. The encoding runs on --threads worker threads (the machine's threads by
+// default; tools/pack/encode-threads.ts), with the same bytes for any number. --texture-variant gives such a copy pre-encoded, for an image of the input
 // before it (by glTF image name, or #<index>): a KTX2 file of BC7 or BC5, ETC2 RGB8 or RGBA8, EAC RG11 or
-// ASTC LDR levels, stored as given in place of the one --compress would make (ASTC for a normal map is
-// refused for now: the file does not say which channels hold its X and Y). --no-image-fallback then leaves
+// ASTC LDR levels, stored as given in place of the one --compress would make (an ASTC normal map is taken
+// when its level 0 holds the PNG image's X and Y in R and G, since the file does not say which channels hold
+// them). --no-image-fallback then leaves
 // out the image of a texture that got every copy its materials need, in every family the pack holds: a
 // smaller pack, which a device without those formats cannot load. A device downloads a pack whole, every
 // family in it included: deliver one family per pack and pick its URL from engine.caps.
@@ -46,7 +51,8 @@ import { buildPack } from '../src/pack/build.ts';
 import type { PackResult, SectionOrder } from '../src/pack/build.ts';
 import { nodeCodecs } from './pack/node-codecs.ts';
 import { formatBytes, formatStats, inspectPack } from '../src/pack/report.ts';
-import { TEXTURE_COMPRESSION_NAMES, type TextureCompressionName } from '../src/pack/texture-variants.ts';
+import { isAstcBlock, TEXTURE_COMPRESSION_NAMES, type TextureCompressionName } from '../src/pack/texture-variants.ts';
+import { defaultThreads, encodeThreads } from './pack/encode-threads.ts';
 import type { VolumeSidecarInput } from '../src/pack/volume-sidecar.ts';
 
 const PACK_BUDGET_BYTES = 16 * 1024 * 1024;
@@ -54,17 +60,19 @@ const PACK_BUDGET_BYTES = 16 * 1024 * 1024;
 export function packUsage(pack: string, inspect: string): string {
   return `usage:
   ${pack} <a.glb> [--node <name>|#<index> …] [--attribute <name> …] [--impostor <grid>x<tile>[:hemisphere]] [--texture-variant <image>=<file.ktx2> …] [b.glb …] --out <file.bin>
-      [--stats] [--order priority|input] [--no-node-animation] [--compress bc] [--no-image-fallback] [--budget-bytes <n>] [--budget-steps <n>]
+      [--stats] [--order priority|input] [--no-node-animation] [--compress bc|astc|etc2 …] [--astc-block <w>x<h>] [--no-image-fallback]
+      [--threads <n>] [--budget-bytes <n>] [--budget-steps <n>]
   ${pack} --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--order priority|input] [--no-node-animation]
-      [--compress bc] [--no-image-fallback] [--budget-bytes <n>] [--budget-steps <n>]
+      [--compress bc|astc|etc2 …] [--astc-block <w>x<h>] [--no-image-fallback] [--threads <n>] [--budget-bytes <n>] [--budget-steps <n>]
   ${inspect} <file.bin>
   --node selects a node of the input before it, by unique name or #<glTF node index>
   --attribute keeps the glTF vertex attribute _<name> of the input before it, as the mesh attribute <name>
   --impostor bakes the input before it as an impostor: <grid>x<tile> directions and texels, :hemisphere for above only
   --volume <name>:<width>x<height>x<depth>[:raw|deflate-raw]=<file> attaches an R8 grid to the input before it
-  --compress bc stores BC7 and BC5 copies of PNG textures; --texture-variant gives one pre-encoded (KTX2: BC7, BC5, ETC2,
-      EAC RG11 or ASTC) for an image of the input before it, by name or #<glTF image index>; --no-image-fallback leaves
-      out images they fully replace
+  --compress bc stores BC7 and BC5 copies of PNG textures, astc ASTC copies (--astc-block 4x4 to 12x12, default 4x4),
+      etc2 ETC2 and EAC copies; --texture-variant gives one pre-encoded (KTX2: BC7, BC5, ETC2, EAC RG11 or ASTC) for an
+      image of the input before it, by name or #<glTF image index>; --no-image-fallback leaves out images they fully replace
+  --threads encodes on n threads (default: the machine's), with the same bytes for any n
   --budget-bytes and --budget-steps set what packing each input may cost (bytes of arrays, steps of loops) in place of
       the defaults, which grow with the input's size`;
 }
@@ -103,6 +111,8 @@ async function main(argv: string[], help: string): Promise<number> {
   let nodeAnimation = true;
   let order: SectionOrder = 'priority';
   const compress: TextureCompressionName[] = [];
+  let astcBlock: [number, number] | null = null;
+  let threads = defaultThreads();
   let imageFallback = true;
   const budget: { bytes?: number; steps?: number } = {};
   const usage = (msg: string): number => {
@@ -124,8 +134,18 @@ async function main(argv: string[], help: string): Promise<number> {
     }
     else if (a === '--compress') {
       const v = argv[++i];
-      if (!TEXTURE_COMPRESSION_NAMES.includes(v as TextureCompressionName)) return usage(`--compress must be ${TEXTURE_COMPRESSION_NAMES.join(' or ')}, got ${v}`);
+      if (!TEXTURE_COMPRESSION_NAMES.includes(v as TextureCompressionName)) return usage(`--compress must be bc, astc or etc2, got ${v}`);
       if (!compress.includes(v as TextureCompressionName)) compress.push(v as TextureCompressionName);
+    } else if (a === '--astc-block') {
+      const v = argv[++i], m = v === undefined ? null : /^(\d+)x(\d+)$/.exec(v);
+      if (m === null || !isAstcBlock([Number(m[1]), Number(m[2])])) {
+        return usage(`--astc-block must be an ASTC footprint (4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10 or 12x12), got ${v}`);
+      }
+      astcBlock = [Number(m[1]), Number(m[2])];
+    } else if (a === '--threads') {
+      const v = argv[++i];
+      if (v === undefined || !/^[1-9]\d*$/.test(v)) return usage(`--threads must be a whole number from 1, got ${v}`);
+      threads = Number(v);
     }
     else if (a === '--node') {
       const v = argv[++i];
@@ -201,26 +221,33 @@ async function main(argv: string[], help: string): Promise<number> {
   }
 
   const results: { path: string; result: PackResult }[] = [];
-  for (const job of jobs) {
-    // Basenames only: the pack must not depend on where the inputs live.
-    const result = buildPack(
-      job.files.map((f) => ({
-        file: basename(f.path), bytes: new Uint8Array(readFileSync(f.path)), ...(f.nodes.length > 0 ? { nodes: f.nodes } : {}),
-        ...(f.attributes.length > 0 ? { attributes: f.attributes } : {}),
-        ...(f.impostor ? { impostor: f.impostor } : {}),
-        ...(f.variants.length > 0
-          ? { textureVariants: f.variants.map((v) => ({ image: v.image, file: basename(v.path), bytes: new Uint8Array(readFileSync(v.path)) })) }
-          : {}),
-        ...(f.volumes.length > 0 ? { volumes: f.volumes.map(({ path, ...v }) => ({ ...v, file: basename(path), bytes: new Uint8Array(readFileSync(path)) })) } : {}),
-      })),
-      {
-        order, nodeAnimation, ...(compress.length > 0 ? { compress } : {}), ...(imageFallback ? {} : { imageFallback }), codecs: nodeCodecs,
-        ...(Object.keys(budget).length > 0 ? { budget } : {}),
-      },
-    );
-    mkdirSync(dirname(job.path), { recursive: true });
-    writeFileSync(job.path, result.bytes);
-    results.push({ path: job.path, result });
+  // Workers start only when a pack has enough texels to encode, and stop once the packs are written.
+  const encoder = encodeThreads(threads);
+  try {
+    for (const job of jobs) {
+      // Basenames only: the pack must not depend on where the inputs live.
+      const result = buildPack(
+        job.files.map((f) => ({
+          file: basename(f.path), bytes: new Uint8Array(readFileSync(f.path)), ...(f.nodes.length > 0 ? { nodes: f.nodes } : {}),
+          ...(f.attributes.length > 0 ? { attributes: f.attributes } : {}),
+          ...(f.impostor ? { impostor: f.impostor } : {}),
+          ...(f.variants.length > 0
+            ? { textureVariants: f.variants.map((v) => ({ image: v.image, file: basename(v.path), bytes: new Uint8Array(readFileSync(v.path)) })) }
+            : {}),
+          ...(f.volumes.length > 0 ? { volumes: f.volumes.map(({ path, ...v }) => ({ ...v, file: basename(path), bytes: new Uint8Array(readFileSync(path)) })) } : {}),
+        })),
+        {
+          order, nodeAnimation, ...(compress.length > 0 ? { compress } : {}), ...(astcBlock === null ? {} : { astcBlock }),
+          ...(imageFallback ? {} : { imageFallback }), codecs: nodeCodecs, encode: encoder.run,
+          ...(Object.keys(budget).length > 0 ? { budget } : {}),
+        },
+      );
+      mkdirSync(dirname(job.path), { recursive: true });
+      writeFileSync(job.path, result.bytes);
+      results.push({ path: job.path, result });
+    }
+  } finally {
+    await encoder.close();
   }
 
   const warnings: string[] = [];

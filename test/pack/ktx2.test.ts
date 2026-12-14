@@ -330,7 +330,12 @@ const VK_NEW: Record<string, number> = {
 
 /** `count` levels of `format` at w × h (all by default), each byte its level's number plus `salt`. */
 function levelsOf(format: TextureBlockFormat, w: number, h: number, salt = 0, count = 32 - Math.clz32(Math.max(w, h))): Uint8Array[] {
-  return Array.from({ length: count }, (_, k) => new Uint8Array(blockLevelBytes(format, Math.max(1, w >> k), Math.max(1, h >> k))).fill(k + salt));
+  return Array.from({ length: count }, (_, k) => {
+    const bytes = new Uint8Array(blockLevelBytes(format, Math.max(1, w >> k), Math.max(1, h >> k))).fill(k + salt);
+    // ASTC: valid LDR void extents of that value (a block of one repeated byte is an illegal encoding, which is refused).
+    if (format.startsWith('astc-')) for (let o = 0; o < bytes.length; o += 16) bytes.set([0xfc, 0xfd, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], o);
+    return bytes;
+  });
 }
 
 test('a KTX2 file of ETC2, EAC RG11 or ASTC LDR gives its format and levels, whole blocks of its footprint', () => {
@@ -371,8 +376,8 @@ test('given ASTC, ETC2 and EAC variants are stored as given, one per use in each
   // twin have a variant in one of them: they keep their images, so a device of either family loads them.
   assert.equal(byName.get('leaf')!.section, -1);
   assert.ok(byName.get('image1')!.section >= 0 && r.toc.textures.filter((t) => t.name === 'twin').every((t) => t.section >= 0));
-  assert.ok(r.warnings.includes("image 'image1': no astc-<W>x<H>-unorm variant (not given); its image is stored and loads in its place"), r.warnings.join('\n'));
-  assert.ok(r.warnings.includes("image 'twin': no etc2-rgb8unorm or etc2-rgba8unorm variant (not given); its image is stored and loads in its place"), r.warnings.join('\n'));
+  assert.ok(r.warnings.includes("image 'image1': no astc-<W>x<H>-unorm variant (not given, and not asked to make (--compress astc)); its image is stored and loads in its place"), r.warnings.join('\n'));
+  assert.ok(r.warnings.includes("image 'twin': no etc2-rgb8unorm or etc2-rgba8unorm variant (not given, and not asked to make (--compress etc2)); its image is stored and loads in its place"), r.warnings.join('\n'));
   assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(r.toc)), r.toc.sections[0].offset));
   const pack = await openPack(r.bytes);
   assert.deepEqual(await pack.textureLevels(byName.get('leaf')!.variants![1]), levelsOf('etc2-rgba8unorm-srgb', 32, 32, 2));
@@ -388,7 +393,7 @@ test('given ASTC, ETC2 and EAC variants are stored as given, one per use in each
   assert.match(stats, /variants in 2 families \(astc 2, etc2 2\): every device downloads all of them; deliver one family per pack and choose its URL from engine\.caps/);
   assert.match(await inspectPack(r.bytes, 'given.bin'), /variant astc-8x8-unorm-srgb 32×32, 6 levels, 384 B \(section \d+\)\n  variant etc2-rgba8unorm-srgb 32×32/);
   // The photo (emissive) and the other twin have none in a family the pack holds: kept, and said.
-  assert.ok(r.warnings.includes("image 'photo': no astc-<W>x<H>-unorm-srgb, etc2-rgb8unorm-srgb or etc2-rgba8unorm-srgb variant (not given); its image is stored and loads in its place"), r.warnings.join('\n'));
+  assert.ok(r.warnings.includes("image 'photo': no astc-<W>x<H>-unorm-srgb, etc2-rgb8unorm-srgb or etc2-rgba8unorm-srgb variant (not given, and not asked to make (--compress astc); not given, and not asked to make (--compress etc2)); its image is stored and loads in its place"), r.warnings.join('\n'));
 });
 
 test('a given ASTC, ETC2 or EAC variant is refused for a use it does not serve, a second one for a use, or an ASTC normal map', () => {
@@ -404,7 +409,7 @@ test('a given ASTC, ETC2 or EAC variant is refused for a use it does not serve, 
     /^given\.glb: texture variant b\.ktx2: image 'leaf' already has an astc-4x4-unorm-srgb variant, from a\.ktx2, for the same use; a family has one variant per use$/);
   refused([{ image: 'leaf', file: 'a.ktx2', bytes: ktxOf('etc2-rgb8unorm-srgb', 32, 32) }, { image: 'leaf', file: 'b.ktx2', bytes: ktxOf('etc2-rgba8unorm-srgb', 32, 32) }],
     /image 'leaf' already has an etc2-rgb8unorm-srgb variant, from a\.ktx2, for the same use/);
-  // An ASTC normal map: its X and Y channels are not known.
+  // An ASTC normal map whose level 0 is far from the image's R and G (test/pack/astc-normal.test.ts takes others).
   refused([{ image: 1, file: 'n.ktx2', bytes: ktxOf('astc-4x4-unorm', 16, 16) }],
-    /^given\.glb: texture variant n\.ktx2: image 'image1' is a normal map, and an ASTC variant of one is refused for now: a KTX2 file does not say which channels hold its X and Y, .*it reads X from R and Y from G\); give a BC5 or EAC RG11 variant, or let the image load$/);
+    /^given\.glb: texture variant n\.ktx2: image 'image1' is a normal map, and its ASTC variant is taken only when it holds X in R and Y in G, where the shader reads them; its level 0 decodes [\d.]+ from the image's R and [\d.]+ from its G on average, .*: store X in R and Y in G, give a BC5 or EAC RG11 variant, or let the image load$/);
 });

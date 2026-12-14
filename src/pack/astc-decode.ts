@@ -576,6 +576,24 @@ export function inspectAstcBlock(bytes: Uint8Array, o: number, bw: number, bh: n
 }
 
 /**
+ * What the block at bytes[o..o+15] of a bw × bh footprint is: 'ldr', a valid LDR block; 'hdr', one that needs the HDR
+ * profile (an HDR void extent, or an HDR colour endpoint mode in any partition); 'illegal', an encoding the
+ * specification forbids. In the LDR profile the last two decode to the error colour; a device that runs a linear
+ * texture in HDR mode decodes 'hdr' blocks as HDR and may give NaNs for 'illegal' ones. Reads the block as the decoder
+ * does, without its texels.
+ */
+export function astcBlockClass(bytes: Uint8Array, o: number, bw: number, bh: number): 'ldr' | 'hdr' | 'illegal' {
+  const info = readBlock(bytes, o, bw, bh);
+  if (info.kind === 'void') return 'ldr';
+  if (info.kind === 'block') return info.cems!.every(isLdrCem) ? 'ldr' : 'hdr';
+  // An error block: a void extent whose only fault is its HDR flag (bit 9) needs HDR; anything else is illegal.
+  if (!isVoidExtent(field(0, 11)) || !blockBits[9] || !blockBits[10] || !blockBits[11]) return 'illegal';
+  const s0 = field(12, 13), s1 = field(25, 13), t0 = field(38, 13), t1 = field(51, 13);
+  const allOnes = s0 === 0x1fff && s1 === 0x1fff && t0 === 0x1fff && t1 === 0x1fff;
+  return allOnes || (s0 < s1 && t0 < t1) ? 'hdr' : 'illegal';
+}
+
+/**
  * The bw × bh texels of the block at bytes[o..o+15] into `out` (4 per texel, rows top to bottom) as the 16-bit
  * interpolator values C described at the top: in sRGB, their top 8 bits are the texel's bytes.
  */

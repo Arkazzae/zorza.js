@@ -167,6 +167,8 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'shaders', why: 'the benchmark adapters' },
     { to: 'examples', why: 'shared scene builders' },
     { to: 'tools', why: 'the benchmark runner' },
+    { to: 'test/pack/etc2-vectors.ts', why: 'the GPU check of the decoders uploads their test vectors' },
+    { to: 'test/pack/astc-vectors.ts', why: 'the GPU check of the decoders uploads their test vectors' },
   ],
   test: [
     { to: '*', why: 'tests may import anything' },

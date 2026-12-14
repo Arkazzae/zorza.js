@@ -16,6 +16,8 @@ Import `buildPack` from `zorzajs/pack` (`src/pack/index.ts`). It is the packer t
 | `PackStats` | interface | What went into the pack (`PackResult.stats`). |
 | `PackCodecs`, `DeflateSettings` | interfaces | Compression codecs to use in place of the packer's own (below). |
 | `PackBudget` | interface | `{ bytes?, steps? }`: what packing one input file may cost (`PackBuildOptions.budget`, below). |
+| `encodeJob` | `(job: EncodeJob) => Uint8Array` | The blocks of one mip level, by the packer's encoder of its format: what a runner given as `PackBuildOptions.encode` calls, in whatever thread it runs (below). |
+| `EncodeJob`, `EncodeRunner` | types | One level to encode, `{ format, rgba, width, height, channels, name?, level? }` (the image's name and the level, for messages), and a function that encodes a list of them (below). |
 | `GlbError` | `class extends PackError` | The packer's refusal of an input. Its message names the file and what is wrong, as the CLI prints it. |
 | `PackError` | `class extends Error` | The class `zorzajs/asset` throws. `GlbError` extends it. |
 
@@ -30,7 +32,7 @@ The types nested in these (a model's stats, a pre-encoded texture variant, a den
 | `nodes` | `(string \| number)[]` | Nodes the game addresses at run time, by unique name or glTF node index (`TocModel.nodes`). | `--node` |
 | `attributes` | `string[]` | Application vertex attributes to keep, without their leading `_` (`TocMesh.attributes`). | `--attribute` |
 | `impostor` | `{ grid, tile, kind? }` | Bakes the model as an impostor: `grid` × `grid` directions, `tile` texels each, over the sphere or (`kind: 'hemisphere'`) above the horizon. | `--impostor` |
-| `textureVariants` | `{ image, file, bytes }[]` | Pre-encoded BC7 or BC5 KTX2 files for images of this GLB, by image name or index. | `--texture-variant` |
+| `textureVariants` | `{ image, file, bytes }[]` | Pre-encoded KTX2 files (BC7, BC5, ETC2, EAC RG11 or ASTC) for images of this GLB, by image name or index. | `--texture-variant` |
 | `volumes` | `{ name, file, width, height, depth, bytes, codec? }[]` | Named density grids: raw R8 bytes, or a PNG of grayscale tiles. Not qualified in 0.7.0. | `--volume` |
 
 Each input becomes one model, named after the first `extras.name` of the GLB's `asset`, its root or its scene, else after `file` without `.glb`. Model names must be unique in a pack.
@@ -42,10 +44,18 @@ Each input becomes one model, named after the first `extras.name` of the GLB's `
 | `order` | `'priority'` | Section order: `'priority'` puts every model's geometry and skeleton first, then small images and clips, then large images; `'input'` goes model by model. | `--order` |
 | `smallImageBytes` | 262,144 | Images up to this size load with the geometry. | |
 | `nodeAnimation` | `true` | `false` packs a model whose clips move plain nodes at rest, as static geometry. | `--no-node-animation` |
-| `compress` | none | `['bc']` stores BC7 and BC5 variants, with their mip chains, beside each PNG texture. | `--compress bc` |
+| `compress` | none | Block-compressed variants, with their mip chains, beside each PNG texture: `'bc'` BC7 and BC5, `'astc'` ASTC, `'etc2'` ETC2 RGB8 or RGBA8 and EAC RG11 ([texture variants](../pack-format.md#texture-variants)). Several families make a pack every device downloads whole: build one pack per family. | `--compress bc`, `astc`, `etc2` |
+| `astcBlock` | `[4, 4]` | The footprint of the ASTC variants `'astc'` makes, `[width, height]` in texels, one of ASTC's 14. An image that is not whole blocks of it takes 4 × 4, with a warning. | `--astc-block` |
+| `encode` | in the calling thread | Runs the block encoding of the variants `compress` makes (below). The pack's bytes do not depend on it. | `--threads` |
 | `imageFallback` | `true` | `false` leaves out the image of a texture that has a variant for every way it is sampled. | `--no-image-fallback` |
 | `codecs` | the packer's own | Compression codecs (below). | Node's zlib |
 | `budget` | grows with each file | What packing each input file may cost, in bytes and steps (below). | `--budget-bytes`, `--budget-steps` |
+
+## Encoding on several threads
+
+The encoders take seconds a megapixel, and `buildPack` is synchronous. `encode` lets the caller run the encoding elsewhere: it receives the jobs of an image, one per mip level of each variant, and returns their blocks in order, as `encodeJob` gives them. Blocks are encoded each on its own and stored row by row, so a runner may cut a level into bands of whole block rows (the last band keeping the level's last rows), encode the bands on other threads and join their blocks in order: the bytes are the same.
+
+The CLI runs the jobs on Node worker threads (`tools/pack/encode-threads.ts`): the calling thread hands out the bands, blocks on `Atomics.wait` until a worker answers, and takes the blocks with `receiveMessageOnPort`. It waits a quarter of a second at a time and looks at the workers between waits, so a worker that stops, never starts or never answers ends the command with an error instead of a hang. A browser has no way for a blocked thread to take a message, so a runner there needs `buildPack` in a worker and the blocks passed back through shared memory, which only a cross-origin-isolated page has; without one, leave `encode` out.
 
 ## `PackResult`
 

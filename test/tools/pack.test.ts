@@ -179,14 +179,25 @@ describe('tools/pack.ts', () => {
 
     for (const [args, message] of [
       [['--no-image-fallback'], /pack: --no-image-fallback needs --compress or --texture-variant: without variants every texture keeps its image\nusage:\n/],
-      [['--compress', 'astc'], /pack: --compress must be bc, got astc\nusage:\n/],
+      [['--compress', 'pvrtc'], /pack: --compress must be bc, astc or etc2, got pvrtc\nusage:\n/],
       [['--compress'], /usage:\n/],
+      [['--compress', 'astc', '--astc-block', '7x7'], /pack: --astc-block must be an ASTC footprint \(4x4, 5x4, .* or 12x12\), got 7x7\nusage:\n/],
+      [['--compress', 'astc', '--astc-block'], /pack: --astc-block must be an ASTC footprint .*, got undefined\nusage:\n/],
     ] as const) {
       const bad = run('tile.glb', '--out', 'x.bin', ...args);
       assert.equal(bad.status, 2, args.join(' '));
       assert.match(bad.stderr, message);
     }
     await assert.rejects(readFile(join(dir, 'x.bin')), /ENOENT/);
+  });
+
+  test('--compress astc and etc2 store ASTC in the footprint --astc-block gives and ETC2, each by its own --compress', async () => {
+    const r = run('tile.glb', '--out', 'phones.bin', '--compress', 'astc', '--compress', 'etc2', '--astc-block', '8x8', '--stats');
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /'tile\/image0'  astc-8x8-unorm-srgb 64 B, etc2-rgb8unorm-srgb 56 B\n/);
+    const expected = buildPack([{ file: 'tile.glb', bytes: textured }], { compress: ['astc', 'etc2'], astcBlock: [8, 8], codecs: nodeCodecs });
+    assert.equal(Buffer.compare(await readFile(join(dir, 'phones.bin')), Buffer.from(expected.bytes)), 0);
+    assert.deepEqual(expected.toc.textures[0].variants?.map((v) => v.format), ['astc-8x8-unorm-srgb', 'etc2-rgb8unorm-srgb']);
   });
 
   test('--texture-variant gives an image of the input before it a pre-encoded variant, by name or #index', async () => {

@@ -125,8 +125,8 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     types: ['DiffuseGi', 'DiffuseGiGrid', 'DiffuseGiLight', 'DiffuseGiMesh', 'DiffuseGiOptions', 'DiffuseGiUpdate', 'DiffuseGiVec3'],
   },
   './pack': {
-    values: ['buildPack', 'GlbError', 'PackError'],
-    types: ['PackInput', 'PackBuildOptions', 'PackResult', 'PackStats', 'PackCodecs', 'DeflateSettings'],
+    values: ['buildPack', 'GlbError', 'PackError', 'encodeJob'],
+    types: ['PackInput', 'PackBuildOptions', 'PackResult', 'PackStats', 'PackCodecs', 'DeflateSettings', 'EncodeJob', 'EncodeRunner'],
   },
   './materials': {
     values: ['matcap', 'toon', 'rim'],

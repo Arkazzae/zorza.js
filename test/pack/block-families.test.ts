@@ -25,7 +25,12 @@ const BLOCK: Record<string, [number, number, number]> = {
 };
 function ktx(format: string, size: number): Uint8Array {
   const [bw, bh, bytes] = BLOCK[format], count = Math.log2(size) + 1;
-  const levels = Array.from({ length: count }, (_, k) => new Uint8Array(Math.ceil(Math.max(1, size >> k) / bw) * Math.ceil(Math.max(1, size >> k) / bh) * bytes).fill(k + 1));
+  const levels = Array.from({ length: count }, (_, k) => {
+    const level = new Uint8Array(Math.ceil(Math.max(1, size >> k) / bw) * Math.ceil(Math.max(1, size >> k) / bh) * bytes).fill(k + 1);
+    // ASTC: valid LDR void extents (a block of one repeated byte is an illegal encoding, which the packer refuses).
+    if (format.startsWith('astc-')) for (let o = 0; o < level.length; o += 16) level.set([0xfc, 0xfd, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], o);
+    return level;
+  });
   return encodeTestKtx2({ vkFormat: VK[format], width: size, height: size, levels });
 }
 

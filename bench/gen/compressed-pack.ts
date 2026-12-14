@@ -80,8 +80,11 @@ export function normalMap(size = FOLIAGE_SIZE): Uint8Array {
   return out;
 }
 
-/** The GLB: a row of leaf quads (base colour, normal map, alpha cut at 0.5) above a row of white normal-mapped quads. */
-export function foliageGlb(): Uint8Array {
+/**
+ * The GLB: a row of leaf quads (base colour, normal map, alpha cut at 0.5) above a row of white normal-mapped quads,
+ * the textures `size` texels square (smaller ones for tests).
+ */
+export function foliageGlb(size = FOLIAGE_SIZE): Uint8Array {
   const chunks: Uint8Array[] = [];
   let offset = 0;
   const bufferViews: object[] = [], accessors: object[] = [];
@@ -104,14 +107,14 @@ export function foliageGlb(): Uint8Array {
     return accessors.length - 1;
   };
   const png = (rgba: Uint8Array, alpha: boolean): Uint8Array => {
-    if (alpha) return new Uint8Array(encodePng({ width: FOLIAGE_SIZE, height: FOLIAGE_SIZE, rgba }));
-    const rgb = new Uint8Array(FOLIAGE_SIZE * FOLIAGE_SIZE * 3);
-    for (let i = 0; i < FOLIAGE_SIZE * FOLIAGE_SIZE; i++) rgb.set(rgba.subarray(i * 4, i * 4 + 3), i * 3);
-    return new Uint8Array(encodePng({ width: FOLIAGE_SIZE, height: FOLIAGE_SIZE, rgb }));
+    if (alpha) return new Uint8Array(encodePng({ width: size, height: size, rgba }));
+    const rgb = new Uint8Array(size * size * 3);
+    for (let i = 0; i < size * size; i++) rgb.set(rgba.subarray(i * 4, i * 4 + 3), i * 3);
+    return new Uint8Array(encodePng({ width: size, height: size, rgb }));
   };
   const images = [
-    { name: 'leaf_sheet', mimeType: 'image/png', bufferView: view(png(leafSheet(), true)) },
-    { name: 'bark_normal', mimeType: 'image/png', bufferView: view(png(normalMap(), false)) },
+    { name: 'leaf_sheet', mimeType: 'image/png', bufferView: view(png(leafSheet(size), true)) },
+    { name: 'bark_normal', mimeType: 'image/png', bufferView: view(png(normalMap(size), false)) },
   ];
   const materials = [
     { name: 'leaves', alphaMode: 'MASK', alphaCutoff: 0.5, doubleSided: true, pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0, roughnessFactor: 0.7 }, normalTexture: { index: 1 } },

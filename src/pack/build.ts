@@ -56,7 +56,10 @@ import { isIdentity as isIdentityUv } from '../core/math/uv-affine.ts';
 import { bakeUv } from './uv.ts';
 import { normalFrameTurns } from '../asset/texture-transform.ts';
 import { readKtx2, type Ktx2Texture } from './ktx2.ts';
-import { buildTextureVariants, imageUses, madeFormat, TEXTURE_COMPRESSION_NAMES, type MipChainBuilder, type TextureCompressionName } from './texture-variants.ts';
+import {
+  buildTextureVariants, checkAstcBlocks, checkAstcNormal, imageUses, isAstcBlock, TEXTURE_COMPRESSION_NAMES, variantName, type EncodeRunner,
+  type MipChainBuilder, type TextureCompressionName,
+} from './texture-variants.ts';
 import { bakeImpostor, impostorMipChain, type ImpostorGridKind, type ImpostorPart } from './impostor.ts';
 import { decodePngPixels } from './png-pixels.ts';
 import { encodeRgbaPng } from './png-write.ts';
@@ -205,10 +208,25 @@ export interface BuildOptions {
    */
   nodeAnimation?: boolean;
   /**
-   * Block-compressed variants to store beside each texture's image, for devices that sample them (TocTexture.variants):
-   * 'bc' makes BC7 for colour and data and BC5 for normal maps, with their mip chains, from PNG images. Default none.
+   * Block-compressed variants to store beside each texture's image, for devices that sample them (TocTexture.variants),
+   * with their mip chains, from PNG images: 'bc' makes BC7 for colour and data and BC5 for normal maps (desktops);
+   * 'astc' ASTC in the footprint `astcBlock`, X and Y alone for a normal map; 'etc2' ETC2 RGB8 for an image whose every
+   * texel is opaque and RGBA8 otherwise, and EAC RG11 for normal maps (phones). Several families make a pack every
+   * device downloads whole: deliver one family per pack. Default none.
    */
   compress?: readonly TextureCompressionName[];
+  /**
+   * The footprint of the ASTC variants 'astc' makes, [width, height] in texels: one of ASTC's 14, from [4, 4] (8 bits a
+   * texel) to [12, 12] (0.89). An image whose sides are not whole blocks of it takes 4 × 4 when they are multiples of 4,
+   * with a warning. Default [4, 4].
+   */
+  astcBlock?: readonly [number, number];
+  /**
+   * Runs the block encoding of the variants `compress` makes: given the jobs (one a mip level), returns their blocks in
+   * order, as encodeJob gives them. The default encodes them one after the other in the calling thread; the CLI runs
+   * them on worker threads (tools/pack/encode-threads.ts). The pack's bytes do not depend on it.
+   */
+  encode?: EncodeRunner;
   /**
    * False leaves out the image of a texture that got a variant for every way it is sampled, in every family the pack
    * holds (those asked for and those given): a smaller pack that a device without those families cannot load. Default
@@ -369,6 +387,11 @@ function underJoints(nodes: NodeInfo, skeletons: BuiltSkeleton[]): Uint8Array {
 
 /** @experimental Builds one pack from GLB files, in a browser, a worker or Node (zorzajs/pack). */
 export function buildPack(inputs: PackInput[], options: BuildOptions = {}): PackResult {
+  const unknownFamily = options.compress?.find((f) => !(TEXTURE_COMPRESSION_NAMES as readonly string[]).includes(f));
+  if (unknownFamily !== undefined) throw new GlbError(`BuildOptions.compress has ${JSON.stringify(unknownFamily)}; it takes bc, astc and etc2`);
+  if (options.astcBlock !== undefined && !isAstcBlock(options.astcBlock)) {
+    throw new GlbError(`BuildOptions.astcBlock ${JSON.stringify(options.astcBlock)} is not an ASTC footprint: 4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10 or 12x12`);
+  }
   const codecs = resolveCodecs(options.codecs);
   checkBudgetOption(options.budget);
   const warnings: string[] = [];
@@ -1266,10 +1289,17 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           const takes = [...new Set(uses.flatMap((u) => formatsServing(f.family, u)))];
           throw new GlbError(`${v.where}: ${a(v.format)} variant does not serve image '${img.name}', used as ${img.usages.join(', ')} (it takes ${takes.join(', ')})`);
         }
+        // A KTX2 file does not say which channels hold a normal map's X and Y: its level 0 is compared with the image.
         if (f.family === 'astc' && serves.includes('normal')) {
-          throw new GlbError(`${v.where}: image '${img.name}' is a normal map, and an ASTC variant of one is refused for now: a KTX2 file does not `
-            + 'say which channels hold its X and Y, and ASTC encoders commonly store them where the shader does not read them (it reads X from R '
-            + 'and Y from G); give a BC5 or EAC RG11 variant, or let the image load');
+          const owner = modelFiles[imageModel[i]];
+          chargeDecode(owner, img.width, img.height, `reading normal map '${img.name}'`);
+          chargeDecode(owner, v.width, v.height, `checking ASTC normal map '${img.name}'`);
+          checkAstcNormal(v.where, img.name, img, v, codecs);
+        }
+        // An ASTC block that needs HDR or is illegal shows differently per backend: every block is read.
+        if (f.family === 'astc') {
+          chargeSteps(modelFiles[imageModel[i]], v.levels.reduce((n, l) => n + l.length / 16, 0), `checking ASTC blocks of '${img.name}'`);
+          checkAstcBlocks(v.where, v);
         }
         const twice = given.findIndex((o) => o.format === v.format);
         if (twice < g) throw new GlbError(`${v.where}: image '${img.name}' already has ${a(v.format)} variant, from ${given[twice].file}`);
@@ -1289,31 +1319,25 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       if (slots.length === 0) continue;
       const givenFor = (family: BlockFamily, use: string): (typeof given)[number] | undefined =>
         given.find((v) => BLOCK_FORMAT_INFO[v.format].family === family && (BLOCK_FORMAT_INFO[v.format].uses as readonly string[]).includes(use));
-      // What the packer makes: the format of each slot no given variant fills, in a family it was asked to make.
-      const make = [...new Set(slots.flatMap(({ family, use }) => {
-        const format = (families as readonly string[]).includes(family) && givenFor(family, use) === undefined ? madeFormat(family, use) : null;
-        return format === null ? [] : [format];
-      }))];
+      // What the packer makes: each slot no given variant fills, in a family it was asked to make.
+      const requests = slots.flatMap(({ family, use }) =>
+        (families as readonly string[]).includes(family) && givenFor(family, use) === undefined ? [{ family: family as TextureCompressionName, use }] : []);
       // An impostor atlas's chain stops while a tile is 4 texels and keeps its alpha-tested coverage.
       const grid = impostorGrid.get(i);
       const chain: MipChainBuilder | undefined = grid === undefined ? undefined
         : (rgba, w, _h, srgb) => impostorMipChain(rgba, w, grid, img.usages.includes('impostorColor') ? IMPOSTOR_CUTOFF : 0, srgb);
-      // Made from the pixels of a PNG whose sides are multiples of 4 (buildTextureVariants), charged to the file of the
-      // model that first used the image.
-      if (make.length > 0 && img.mimeType === 'image/png' && img.width % 4 === 0 && img.height % 4 === 0) {
-        chargeVariants(modelFiles[imageModel[i]], img.width, img.height, make.length, `block compression of image '${img.name}'`);
-      }
       let built: ReturnType<typeof buildTextureVariants>;
       try {
-        built = buildTextureVariants(img, make, codecs, chain);
+        built = buildTextureVariants(img, requests, codecs, chain, {
+          astcBlock: options.astcBlock, encode: options.encode,
+          charge: (count) => chargeVariants(modelFiles[imageModel[i]], img.width, img.height, count, `block compression of image '${img.name}'`),
+        });
       } catch (e) {
         // A refusal past the input loop still names the file whose image it is.
         throw e instanceof GlbError ? e : new GlbError(`${modelFiles[imageModel[i]].file}: image '${img.name}': ${e instanceof Error ? e.message : String(e)}`);
       }
-      const filled = slots.map(({ family, use }) => {
-        const format = madeFormat(family, use);
-        return givenFor(family, use) ?? built.variants.find((b) => b.format === format);
-      });
+      for (const w of built.warnings) warn(`image '${img.name}': ${w}`);
+      const filled = slots.map(({ family, use }) => givenFor(family, use) ?? built.variants.find((b) => b.family === family && b.uses.includes(use)));
       // Each variant once, in the order of the slots it fills: a linear ASTC variant may fill data and normal slots.
       const stored = [...new Set(filled.filter((v) => v !== undefined))].map((v) => ({ ...v, given: given.includes(v as (typeof given)[number]) }));
       currentModel = imageModel[i];
@@ -1328,8 +1352,9 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       });
       // The slots left empty, by the formats that would fill them (BC's by name), and why.
       const empty = slots.filter((_, k) => filled[k] === undefined);
-      const missing = [...new Set(empty.map(({ family, use }) => madeFormat(family, use) ?? formatsServing(family, use).join(' or ')))];
-      const reasons = new Set(empty.map(({ family }) => ((families as readonly string[]).includes(family) ? built.skipped ?? 'not made'
+      const made = (family: string): boolean => (families as readonly string[]).includes(family);
+      const missing = [...new Set(empty.map(({ family, use }) => variantName(family, use, made(family) ? options.astcBlock ?? [4, 4] : undefined)))];
+      const reasons = new Set(empty.map(({ family }) => ((families as readonly string[]).includes(family) ? built.skipped[family as TextureCompressionName] ?? 'not made'
         : (TEXTURE_COMPRESSION_NAMES as readonly string[]).includes(family) ? `not given, and not asked to make (--compress ${family})` : 'not given')));
       const reason = [...reasons].join('; ');
       // Left out only when every format its uses need is stored.

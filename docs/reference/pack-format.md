@@ -46,7 +46,7 @@ The reader still accepts earlier packs. Building without density sidecars omits 
 
 ## Texture variants
 
-A texture can carry block-compressed copies of its image, which a device that samples their format loads in place of the image and keeps compressed in GPU memory. Desktop GPUs sample BC; phones sample ASTC and ETC2, not BC, and without a variant they decode the image to RGBA8, at four to eight times the memory. The packer makes BC variants with `--compress bc` and takes variants of every family pre-encoded with `--texture-variant` ([tools](tools.md#packts)).
+A texture can carry block-compressed copies of its image, which a device that samples their format loads in place of the image and keeps compressed in GPU memory. Desktop GPUs sample BC; phones sample ASTC and ETC2, not BC, and without a variant they decode the image to RGBA8, at four to eight times the memory. The packer makes variants of each family with `--compress bc`, `astc` and `etc2`, and takes them pre-encoded with `--texture-variant` ([tools](tools.md#packts)); [which family for which devices](../guides/assets-and-packs.md#which-family-for-which-devices) says which to build.
 
 Formats have WebGPU's names. Each belongs to a family, which a device samples as a whole (`engine.caps.bc`, `.astc`, `.etc2`), and serves one or two of a texture's uses:
 
@@ -76,7 +76,7 @@ The reader rejects a TOC whose variants break any of these rules before it reads
 
 The reader picks, for each texture and use, the variant of the first family the device samples, in the order `bc`, `astc`, `etc2` (WebGPU guarantees BC, or both ETC2 and ASTC), and loads the image when no family the device samples has one (`PackContentOptions.compression`, which takes `engine.caps`). A texture used as two things, say a normal map and data, is loaded once per use. The reader carries no table of the formats and loads nothing for variants: it derives what it needs, a format's family, uses, colour space and block, from the name, so a pack with variants opens as early as one without. The engine loads its block-compressed texture code only for a scene or edit that has a `TextureDesc.compressed`, beside the texture upload.
 
-Variants the packer makes come from the PNG's own pixels. Each mip level is filtered as the engine's GPU mip generator filters one (a bilinear tap at the texel centre, sRGB colour in linear light), then encoded. A KTX2 image of Basis Universal data (`KHR_texture_basisu`) is stored as a PNG of its decoded level 0. Its variants are made from those pixels. JPEG and WebP images, and images whose sides are not multiples of 4, keep their image only, and the packer warns about each one. ASTC and ETC2/EAC variants are given pre-encoded for now; a pre-encoded ASTC variant of a normal map is refused, since a KTX2 file does not say which channels hold its X and Y.
+Variants the packer makes come from the PNG's own pixels. Each mip level is filtered as the engine's GPU mip generator filters one (a bilinear tap at the texel centre, sRGB colour in linear light), then encoded. A KTX2 image of Basis Universal data (`KHR_texture_basisu`) is stored as a PNG of its decoded level 0. Its variants are made from those pixels. ETC2 colour and data take RGB8 when every texel of the image has alpha 255, RGBA8 otherwise. ASTC takes the footprint asked for (`--astc-block`, 4 × 4 by default), or 4 × 4 for an image whose sides are not whole blocks of it but are multiples of 4, which the packer says; a normal map's variant holds X and Y alone, in R and G. JPEG and WebP images, and images whose sides are not multiples of 4 (nor whole blocks of the ASTC footprint), keep their image only, and the packer warns about each one. A pre-encoded ASTC variant of a normal map is taken only when its level 0, decoded, holds the PNG image's X and Y in R and G ([tools](tools.md#packts)), since a KTX2 file does not say which channels hold them. A pre-encoded ASTC variant with a block that needs HDR, or an illegal encoding, is refused: a device in the LDR profile shows such a block as magenta, and one that runs a linear texture in HDR mode decodes it as HDR or NaN.
 
 A texture packed with `--no-image-fallback` has `section: −1` and only its variants, and a device that samples none of their families cannot load it. The packer leaves an image out only when each of its uses has a variant in every family the pack holds. Readers from before variants ignore the `variants` field and load the image, but they reject a pack with any `section: −1` texture.
 
@@ -90,7 +90,7 @@ const pack = await fetchPackStream(new URL(`levels/forest-${family}.bin`, docume
 const level = await packLevel(pack, placements, { compression: engine.caps });
 ```
 
-`--stats` and `zorzajs inspect` say when a pack holds more than one family.
+`--stats` and `zorzajs inspect` say when a pack holds more than one family. [Which family for which devices](../guides/assets-and-packs.md#which-family-for-which-devices) says which packs to build.
 
 ## Compatibility for ASTC and ETC2 variants
 

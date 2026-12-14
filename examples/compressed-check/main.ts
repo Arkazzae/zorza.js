@@ -17,6 +17,15 @@
 //   - the resident bytes against PackLevel.textureBytes, and none left once the textures are released;
 //   - a variant uploaded under a size limit (128 texels for bc, 16 for the hand-built packs): its chain starts at the
 //     level that fits, whose texels are those of the full chain's level there.
+// For astc and etc2 the device then judges our own decoders and encoders (judge.ts says how each value is compared;
+// every level is read back through a 32-bit float target):
+//   - every block of the decoders' test vectors in a texture of its format and footprint: each texel of a valid block
+//     must be what the decoder gives. ETC2 RGB8 and RGBA8 in both colour spaces and EAC RG11; ASTC in every footprint,
+//     sRGB and linear. The ASTC linear decode mode is found from the valid blocks and reported (stats.judged); an HDR
+//     or illegal ASTC block must give magenta in sRGB, and in linear is reported, not held;
+//   - the example pack's leaf sheet and normal map packed by our encoders (ASTC 4 × 4 and 8 × 8, ETC2 and EAC), loaded
+//     by the pack reader and uploaded by the engine: every level must be what our decoder reads from the same blocks;
+//     its distance from the source level is reported.
 // GPU errors are read after the work is done and one more upload is drawn and read, since WebGPU reports them late.
 // Run with
 //   node tools/build.ts && node bench/gen/compressed-check.ts dist/examples/compressed-check
@@ -37,6 +46,9 @@ import { resolveTexture, type ResolvedTexture } from '../../src/render/content-d
 import { decodeTextures } from '../../src/render/texture-decode.ts';
 import { isCompressed, isPixels, texelBytes } from '../../src/render/texture-sources.ts';
 import { uploadTextures } from '../../src/render/texture-upload.ts';
+import type { TextureBlockFormat } from '../../src/asset/pack-format.ts';
+import type { TextureUsage } from '../../src/scene-contract/content-types.ts';
+import { ASTC_LINEAR_MODES, astcLinearMisses, blockOutcome, judge, unitChannels, type AstcLinearMode, type DecodedUnit } from './judge.ts';
 
 const params = new URLSearchParams(location.search);
 const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -77,7 +89,9 @@ interface Expected { textures: { name: string; format: string; levels: ExpectedL
 
 /** Level `level` of uploaded texture `texture` as RGBA8 rows, top row first; an sRGB texture stays sRGB-encoded. */
 type Read = (texture: number, level: number, width: number, height: number) => Promise<Uint8Array>;
-interface Uploaded { readonly read: Read; readonly mem: GpuMemory; release(): void }
+/** The same level as 32-bit float RGBA samples: an sRGB texture's colour in linear light. */
+type ReadFloat = (texture: number, level: number, width: number, height: number) => Promise<Float32Array>;
+interface Uploaded { readonly read: Read; readonly readFloat: ReadFloat; readonly mem: GpuMemory; release(): void }
 interface Device {
   readonly compression: TextureCompression;
   /** What the device is: WebGPU's adapter, or the WebGL 2 context's renderer string. */
@@ -159,12 +173,12 @@ async function startWebGpu(canvas: HTMLCanvasElement): Promise<Device> {
     async upload(descs, maxSize) {
       const mem = createMemory();
       const textures = await uploadTextures(device, mem, mips, descs, maxSize);
-      const read: Read = async (i, level, width, height) => {
-        const format: GPUTextureFormat = descs[i].colorSpace === 'srgb' ? 'rgba8unorm-srgb' : 'rgba8unorm';
+      // Level `level` of texture `i` drawn into a target of `format` (`texel` bytes a texel), its rows packed.
+      const readAs = async (i: number, level: number, width: number, height: number, format: GPUTextureFormat, texel: number): Promise<Uint8Array> => {
         const p = pipeline(format);
         const target = device.createTexture({ size: [width, height], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
         const group = device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: textures[i].createView({ baseMipLevel: level, mipLevelCount: 1 }) }] });
-        const row = Math.ceil((width * 4) / 256) * 256;
+        const row = Math.ceil((width * texel) / 256) * 256;
         const buffer = device.createBuffer({ size: row * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
         const encoder = device.createCommandEncoder();
         const pass = encoder.beginRenderPass({ colorAttachments: [{ view: target.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
@@ -175,14 +189,16 @@ async function startWebGpu(canvas: HTMLCanvasElement): Promise<Device> {
         encoder.copyTextureToBuffer({ texture: target }, { buffer, bytesPerRow: row }, [width, height]);
         device.queue.submit([encoder.finish()]);
         await buffer.mapAsync(GPUMapMode.READ);
-        const mapped = new Uint8Array(buffer.getMappedRange()), out = new Uint8Array(width * height * 4);
-        for (let y = 0; y < height; y++) out.set(mapped.subarray(y * row, y * row + width * 4), y * width * 4);
+        const mapped = new Uint8Array(buffer.getMappedRange()), out = new Uint8Array(width * height * texel);
+        for (let y = 0; y < height; y++) out.set(mapped.subarray(y * row, y * row + width * texel), y * width * texel);
         buffer.unmap();
         buffer.destroy();
         target.destroy();
         return out;
       };
-      return { read, mem, release: () => releaseScope(mem) };
+      const read: Read = (i, level, width, height) => readAs(i, level, width, height, descs[i].colorSpace === 'srgb' ? 'rgba8unorm-srgb' : 'rgba8unorm', 4);
+      const readFloat: ReadFloat = async (i, level, width, height) => new Float32Array((await readAs(i, level, width, height, 'rgba32float', 16)).buffer);
+      return { read, readFloat, mem, release: () => releaseScope(mem) };
     },
   };
 }
@@ -206,6 +222,8 @@ function startWebGl2(canvas: HTMLCanvasElement): Device {
     onError: (m) => console.error(m),
   });
   const gl = record.gl, caps = record.caps;
+  // Float targets for reading samples back unrounded.
+  const floatTargets = gl.getExtension('EXT_color_buffer_float') !== null;
   const shader = (type: GLenum, source: string): WebGLShader => {
     const s = gl.createShader(type)!;
     gl.shaderSource(s, source);
@@ -255,10 +273,11 @@ function startWebGl2(canvas: HTMLCanvasElement): Device {
         return texture;
       });
       for (const s of sources) if (!isPixels(s) && !isCompressed(s)) s.close();
-      const read: Read = async (i, level, width, height) => {
+      // Level `level` of texture `i` drawn into a target of `internal` format, then read as `type`.
+      const readAs = <T extends Uint8Array | Float32Array>(i: number, level: number, width: number, height: number, internal: GLenum, type: GLenum, out: T): T => {
         const target = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, target);
-        gl.texStorage2D(gl.TEXTURE_2D, 1, descs[i].colorSpace === 'srgb' ? gl.SRGB8_ALPHA8 : gl.RGBA8, width, height);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, internal, width, height);
         const fb = gl.createFramebuffer();
         gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
@@ -274,20 +293,154 @@ function startWebGl2(canvas: HTMLCanvasElement): Device {
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         // Framebuffer row y is texel row y (gl_FragCoord from the bottom, texel rows from the first uploaded): the
         // rows come back in the texture's order, top row first.
-        const out = new Uint8Array(width * height * 4);
-        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, out);
+        gl.readPixels(0, 0, width, height, gl.RGBA, type, out);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.deleteFramebuffer(fb);
         gl.deleteTexture(target);
         return out;
       };
-      return { read, mem, release: () => releaseScope(mem) };
+      const read: Read = async (i, level, width, height) =>
+        readAs(i, level, width, height, descs[i].colorSpace === 'srgb' ? gl.SRGB8_ALPHA8 : gl.RGBA8, gl.UNSIGNED_BYTE, new Uint8Array(width * height * 4));
+      const readFloat: ReadFloat = async (i, level, width, height) => {
+        if (!floatTargets) fail('webgl2: EXT_color_buffer_float is missing, so samples cannot be read back unrounded');
+        return readAs(i, level, width, height, gl.RGBA32F, gl.FLOAT, new Float32Array(width * height * 4));
+      };
+      return { read, readFloat, mem, release: () => releaseScope(mem) };
     },
   };
 }
 
 function fail(message: string): never {
   throw new Error(message);
+}
+
+/** The decoders' vectors and our encoders' packs the device judges, by family (bench/gen/compressed-check.ts JUDGE_FILES). */
+const JUDGE: Readonly<Record<'astc' | 'etc2', { vectors: string; encoded: readonly { label: string; pack: string; expected: string }[] }>> = {
+  astc: {
+    vectors: 'astc-vectors.bin',
+    encoded: [
+      { label: 'astc 4x4', pack: 'astc-encoded-4x4.bin', expected: 'astc-encoded-4x4-expected.bin' },
+      { label: 'astc 8x8', pack: 'astc-encoded-8x8.bin', expected: 'astc-encoded-8x8-expected.bin' },
+    ],
+  },
+  etc2: { vectors: 'etc2-vectors.bin', encoded: [{ label: 'etc2', pack: 'etc2-encoded.bin', expected: 'etc2-encoded-expected.bin' }] },
+};
+
+/** One format's vectors in a row of blocks (bench/gen/compressed-check.ts VectorTexture). */
+interface VectorTexture {
+  name: string;
+  format: TextureBlockFormat;
+  unit: DecodedUnit;
+  usage: TextureUsage;
+  width: number;
+  height: number;
+  blocks: [number, number];
+  decoded: [number, number];
+  vectors: { name: string; kind: 'ldr' | 'hdr' | 'illegal'; x: number }[];
+}
+/** A texture our encoder made, each level as our decoder reads it (bench/gen/compressed-check.ts EncodedIndex). */
+interface EncodedTexture { name: string; format: TextureBlockFormat; unit: DecodedUnit; levels: ExpectedLevel[] }
+
+/** A range of the data as its unit's values: bytes, or 16-bit words (the ranges start at multiples of 4). */
+function valuesOf(data: Uint8Array, range: readonly [number, number], unit: DecodedUnit): Uint8Array | Uint16Array {
+  return unit === 'rg11' || unit === 'unorm16' ? new Uint16Array(data.buffer, data.byteOffset + range[0], range[1] / 2) : data.subarray(range[0], range[0] + range[1]);
+}
+
+/**
+ * Every vector block uploaded in a texture of its format and read back: valid blocks must be what the decoder gives,
+ * HDR and illegal ASTC blocks magenta in sRGB. Returns the ASTC linear decode mode the valid linear blocks show (null
+ * without any) and a report per texture.
+ */
+async function judgeVectors(device: Device, file: Uint8Array): Promise<{ mode: AstcLinearMode | null; modes: Record<string, number>; report: Record<string, unknown>[] }> {
+  const { index, data } = parseExpected(file) as unknown as { index: { textures: VectorTexture[] }; data: Uint8Array };
+  const descs = index.textures.map((t, i) => resolveTexture({
+    name: t.name, usage: t.usage, mipmaps: false,
+    compressed: { format: t.format, width: t.width, height: t.height, levels: [data.subarray(t.blocks[0], t.blocks[0] + t.blocks[1])] },
+  }, i));
+  const up = await device.upload(descs, 4096);
+  const got: Float32Array[] = [];
+  for (let i = 0; i < descs.length; i++) got.push(await up.readFloat(i, 0, index.textures[i].width, index.textures[i].height));
+  up.release();
+  // A vector's block: the columns from its x, one footprint wide.
+  const blockWidth = (t: VectorTexture): number => t.width / t.vectors.length;
+  const inBlock = (t: VectorTexture, x0: number) => (texel: number): boolean => texel % t.width >= x0 && texel % t.width < x0 + blockWidth(t);
+  // The ASTC linear decode mode: the one that accounts for every value of every valid block.
+  const misses = ASTC_LINEAR_MODES.map(() => 0);
+  let linearValues = 0;
+  index.textures.forEach((t, i) => {
+    if (t.unit !== 'unorm16') return;
+    for (const v of t.vectors.filter((v) => v.kind === 'ldr')) {
+      astcLinearMisses(got[i], valuesOf(data, t.decoded, t.unit) as Uint16Array, t.width * t.height, inBlock(t, v.x)).forEach((m, k) => { misses[k] += m; });
+      linearValues += blockWidth(t) * t.height * 4;
+    }
+  });
+  let mode: AstcLinearMode | null = null;
+  if (linearValues > 0) {
+    const k = misses.indexOf(Math.min(...misses));
+    mode = ASTC_LINEAR_MODES[k];
+    check(misses[k] === 0, `${backend}: no ASTC linear decode mode accounts for every valid block's values (misses of ${ASTC_LINEAR_MODES.map((m, j) => `${m} ${misses[j]}`).join(', ')} of ${linearValues})`);
+  }
+  const report = index.textures.map((t, i) => {
+    const want = valuesOf(data, t.decoded, t.unit), bw = blockWidth(t);
+    let values = 0, differing = 0, worst = 0;
+    const others: Record<string, string> = {};
+    for (const v of t.vectors) {
+      const j = judge(t.unit, got[i], want, t.width * t.height, mode ?? 'float16', inBlock(t, v.x));
+      // A valid block, and any block in sRGB, where the specification fixes the error colour (magenta), as the decoder gives it.
+      if (v.kind === 'ldr' || t.unit === 'srgb8') {
+        values += j.values;
+        differing += j.differing;
+        worst = Math.max(worst, j.worst);
+        check(j.differing === 0, `${t.format} '${v.name}': ${j.differing} of ${j.values} values differ from the decoder's (worst ${j.worst}); texel ${j.first?.texel}: device ${JSON.stringify(j.first?.device)}, decoder ${JSON.stringify(j.first?.decoder)}`);
+      }
+      if (v.kind !== 'ldr') {
+        // What the device made of an HDR or illegal block: reported (in linear a device may run in HDR mode, or give NaNs).
+        const texels: number[] = [];
+        for (let y = 0; y < t.height; y++) for (let x = v.x; x < v.x + bw; x++) texels.push(y * t.width + x);
+        const outcome = blockOutcome(got[i], texels, j.differing === 0);
+        others[v.name] = outcome === 'other' ? `other: first texel ${JSON.stringify(Array.from(got[i].subarray(texels[0] * 4, texels[0] * 4 + 4)))}` : outcome;
+      }
+    }
+    return { format: t.format, unit: t.unit, blocks: t.vectors.length, valid: t.vectors.filter((v) => v.kind === 'ldr').length, values, differing, worst, ...(Object.keys(others).length > 0 ? { others } : {}) };
+  });
+  // How many of the valid blocks' linear values each mode misses, of how many.
+  const modes: Record<string, number> = linearValues === 0 ? {} : { values: linearValues, ...Object.fromEntries(ASTC_LINEAR_MODES.map((m, k) => [m, misses[k]])) };
+  return { mode, modes, report };
+}
+
+/**
+ * A pack of the example pack's textures made by our encoder, loaded as the device samples it and uploaded by the
+ * engine: every level must be what our decoder reads from the same blocks (in ASTC linear `mode`).
+ */
+async function judgeEncoded(device: Device, label: string, packBytes: Uint8Array, file: Uint8Array, mode: AstcLinearMode): Promise<Record<string, unknown>[]> {
+  const { index, data } = parseExpected(file) as unknown as { index: { textures: EncodedTexture[] }; data: Uint8Array };
+  const pack = await openPack(packBytes);
+  const level = await packLevel(pack, pack.toc.models.map((m) => ({ model: m.name, position: [0, 0, 0] })), { compression: device.compression });
+  const descs = level.textures.map((t, i) => resolveTexture(t, i));
+  const up = await device.upload(descs, 4096);
+  const report: Record<string, unknown>[] = [];
+  for (let i = 0; i < descs.length; i++) {
+    const t = descs[i], want = index.textures.find((e) => e.name === t.name) ?? fail(`${label}: no expectations for ${t.name}`);
+    check(t.compressed?.format === want.format, `${label} ${t.name}: loaded as ${t.compressed?.format ?? t.mime}, not ${want.format}`);
+    const normal = t.usage === 'normal', levels: Record<string, number | string>[] = [];
+    for (let l = 0; l < want.levels.length; l++) {
+      const e = want.levels[l], got = await up.readFloat(i, l, e.width, e.height);
+      const j = judge(want.unit, got, valuesOf(data, e.decoded, want.unit), e.width * e.height, mode);
+      check(j.differing === 0, `${label} ${t.name} level ${l}: ${j.differing} of ${j.values} values differ from the decoder's (worst ${j.worst}); texel ${j.first?.texel}: device ${JSON.stringify(j.first?.device)}, decoder ${JSON.stringify(j.first?.decoder)}`);
+      // How far the encoder's level is from its source, in bytes (reported, not held).
+      const source = data.subarray(e.source[0], e.source[0] + e.source[1]), bytes = new Uint8Array(e.width * e.height * 4);
+      const srgb = want.unit === 'srgb8';
+      for (let k = 0; k < bytes.length; k++) {
+        const v = got[k], c = k % 4;
+        bytes[k] = Math.round(255 * (srgb && c < 3 ? (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055) : v));
+      }
+      const fromSource = diff(bytes, source, 4, normal ? 2 : unitChannels(want.unit));
+      levels.push({ size: `${e.width}x${e.height}`, differing: j.differing, worst: j.worst, sourceMax: fromSource.max, sourceMean: fromSource.mean });
+    }
+    report.push({ pack: label, name: t.name, format: want.format, levels });
+  }
+  up.release();
+  return report;
 }
 
 async function main(): Promise<void> {
@@ -352,6 +505,19 @@ async function main(): Promise<void> {
     small.release();
   }
 
+  // The device judges our decoders (their vectors) and encoders (the example pack's textures).
+  let judged: Record<string, unknown> | null = null;
+  if (!fallback && params.get('pack') === null && family !== 'bc') {
+    const files = JUDGE[family];
+    const vectors = await judgeVectors(device, await fetchBytes(files.vectors));
+    const encoded: Record<string, unknown>[] = [];
+    for (const e of files.encoded) {
+      const [p, x] = await Promise.all([fetchBytes(e.pack), fetchBytes(e.expected)]);
+      encoded.push(...await judgeEncoded(device, e.label, p, x, vectors.mode ?? 'float16'));
+    }
+    judged = { astcLinearMode: vectors.mode, astcLinearMisses: vectors.modes, vectors: vectors.report, encoded };
+  }
+
   // Errors are read once the GPU is done, after one more upload is drawn and read back: WebGPU reports them late.
   await device.settle();
   const again = await device.upload(descs, 4096);
@@ -362,7 +528,10 @@ async function main(): Promise<void> {
   const errors = device.errors();
   check(errors === null, `${backend}: ${errors}`);
   check(device.describe.software !== true && device.describe.fallback !== true, `${backend}: a software device (${JSON.stringify(device.describe)})`);
-  harness.stats = { backend, family, device: device.describe, fallback, compression: device.compression, textures, truncated, checks: failures.length === 0 ? 'pass' : failures };
+  harness.stats = {
+    backend, family, device: device.describe, fallback, compression: device.compression, textures, truncated, ...(judged === null ? {} : { judged }),
+    checks: failures.length === 0 ? 'pass' : failures,
+  };
   if (failures.length > 0) harness.error = failures.join('; ');
   harness.ready = true;
 }
