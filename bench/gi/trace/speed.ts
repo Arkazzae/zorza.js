@@ -15,7 +15,7 @@ import { cpus, loadavg } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { box } from '../../../src/asset/primitives.ts';
 import { DiffuseMesh } from '../../../src/gi/geometry.ts';
-import { createDiffuseGi } from '../../../src/gi/index.ts';
+import { createDiffuseGi, type DiffuseGiMesh } from '../../../src/gi/index.ts';
 import { buildBottomTree } from '../../../src/gi/trace/bottom.ts';
 import { ProbeRayQuery, ProbeScene } from '../../../src/gi/trace/probe.ts';
 import { ANY_HIT, ORIGIN_FRONT, trace, TraceQuery } from '../../../src/gi/trace/traverse.ts';
@@ -40,7 +40,9 @@ const RECORDED: {
 };
 
 const PREPARE = 0, CLOSEST = 1, SHADOW = 2;
-interface Calls { meshes: readonly DiffuseMesh[]; kinds: Uint8Array; rays: Float64Array; count: number }
+interface Calls {
+  sources: readonly DiffuseGiMesh[]; meshes: readonly DiffuseMesh[]; kinds: Uint8Array; rays: Float64Array; count: number;
+}
 
 /** The ProbeRayQuery calls of one bake of a room state, in order. */
 function recordRoom(state: number): Calls {
@@ -55,23 +57,24 @@ function recordRoom(state: number): Calls {
     meshes = list; kinds.push(any ? SHADOW : CLOSEST); rays.push(...ray);
     return original.trace.call(this, list, ray, any);
   };
+  const sources = boxesFor(states[state]).map(item => ({ ...box(...item.size), albedo: item.albedo, position: item.position }));
   try {
     createDiffuseGi({
-      bounds: gridBounds, size: gridSize, raysPerProbe: 128, maxRayDistance,
-      meshes: boxesFor(states[state]).map(item => ({ ...box(...item.size), albedo: item.albedo, position: item.position })),
+      bounds: gridBounds, size: gridSize, raysPerProbe: 128, maxRayDistance, meshes: sources,
       lights: [{ kind: 'point', ...states[state].light }],
     }).bake();
   } finally {
     proto.preparePrimary = original.prepare;
     proto.trace = original.trace;
   }
-  return { meshes, kinds: Uint8Array.from(kinds), rays: Float64Array.from(rays), count: kinds.length };
+  return { sources, meshes, kinds: Uint8Array.from(kinds), rays: Float64Array.from(rays), count: kinds.length };
 }
 
 /** Uniform random rays from the proxy's box, every other one a shadow ray with a random maximum. */
 function recordTorus(any: boolean): Calls {
   const fixture = torusProxy(), mesh = fixture.meshes[0];
-  const meshes = [new DiffuseMesh({ positions: mesh.positions, indices: mesh.indices, albedo: [0.5, 0.5, 0.5] })];
+  const sources: DiffuseGiMesh[] = [{ positions: mesh.positions, indices: mesh.indices, albedo: [0.5, 0.5, 0.5] }];
+  const meshes = sources.map(source => new DiffuseMesh(source));
   const count = 200_000, kinds = new Uint8Array(count).fill(any ? SHADOW : CLOSEST), rays = new Float64Array(count * 8), next = random(17);
   for (let n = 0; n < count; n++) {
     const o = n * 8;
@@ -80,14 +83,14 @@ function recordTorus(any: boolean): Calls {
     rays[o + 3] = radial * Math.cos(phi); rays[o + 4] = radial * Math.sin(phi); rays[o + 5] = z;
     rays[o + 6] = any ? next() * 2 : Infinity; rays[o + 7] = any ? 1e-4 : 0;
   }
-  return { meshes, kinds, rays, count };
+  return { sources, meshes, kinds, rays, count };
 }
 
 interface Tracer { prepare(ray: Float64Array): void; closest(ray: Float64Array): boolean; shadow(ray: Float64Array): boolean; distance(): number }
 
-function tracer(name: string, meshes: readonly DiffuseMesh[]): Tracer {
+function tracer(name: string, { sources, meshes }: Calls): Tracer {
   if (name === 'core') {
-    const probe = new ProbeScene(meshes);
+    const probe = new ProbeScene(meshes, sources);
     const primary = new ProbeRayQuery(probe, meshes.length), plain = new ProbeRayQuery(probe), shadow = new ProbeRayQuery(probe);
     let prepared = false;
     return {
@@ -98,7 +101,7 @@ function tracer(name: string, meshes: readonly DiffuseMesh[]): Tracer {
     };
   }
   // raw: the traversal itself on the same f32 records, no adapter.
-  const probe = new ProbeScene(meshes), scene = probe.scene, query = new TraceQuery(scene);
+  const probe = new ProbeScene(meshes, sources), scene = probe.scene, query = new TraceQuery(scene);
   return {
     prepare: () => {},
     closest: ray => trace(scene, ray, query, ORIGIN_FRONT),
@@ -125,7 +128,7 @@ function pass(calls: Calls, t: Tracer, ray: Float64Array): { traced: number; hit
 
 function run(name: string, tracerName: string): void {
   const calls = name === 'torus-closest' ? recordTorus(false) : name === 'torus-shadow' ? recordTorus(true) : recordRoom(Number(name.slice(4)));
-  const t = tracer(tracerName, calls.meshes), ray = new Float64Array(8);
+  const t = tracer(tracerName, calls), ray = new Float64Array(8);
   // Six passes reach V8's optimizing tier (a background compile that can finish late); five are timed.
   let check = pass(calls, t, ray);
   for (let r = 1; r < 6; r++) check = pass(calls, t, ray);

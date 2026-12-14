@@ -1,9 +1,12 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { createDiffuseGi, type DiffuseGiMesh, type DiffuseGiOptions, type DiffuseGiVec3 } from '../../src/gi/index.ts';
 import { DiffuseMesh, FLOAT32_LIMIT, hypotInto } from '../../src/gi/geometry.ts';
 import { ProbeRayQuery, ProbeScene } from '../../src/gi/trace/probe.ts';
 import { DIELECTRIC_F0, IRRADIANCE_GRID_MAX_PROBES } from '../../src/core/shading-constants.ts';
+import { torusProxy } from '../../bench/gi/trace/fixtures.ts';
 
 const floor: DiffuseGiMesh = {
   positions: [-80, 0, -80, -80, 0, 80, 80, 0, -80, 80, 0, 80],
@@ -20,8 +23,8 @@ function channel(data: Float32Array, probe: number, lobe: number, color: number)
 }
 
 test('GI ray traversal preserves parallel bounds and strict ray distances across rigid transforms', () => {
-  const mesh = new DiffuseMesh({ positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], albedo: [1, 1, 1] });
-  const meshes = [mesh], scene = new ProbeScene(meshes), ray = new ProbeRayQuery(scene);
+  const input: DiffuseGiMesh = { positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], albedo: [1, 1, 1] };
+  const mesh = new DiffuseMesh(input), meshes = [mesh], scene = new ProbeScene(meshes, [input]), ray = new ProbeRayQuery(scene);
   const trace = (values: number[], any: boolean) => ray.trace(meshes, Float64Array.from(values), any);
   assert.ok(trace([0, 0.5, 1, -0, 0, -1, 2, 0], false));
   assert.equal(ray.distance, 1);
@@ -43,11 +46,11 @@ test('GI ray traversal preserves parallel bounds and strict ray distances across
 
 test('a rounded local origin stays on the face even for a grazing ray', () => {
   const localY = 12345.68;
-  const mesh = new DiffuseMesh({
+  const input: DiffuseGiMesh = {
     positions: Float32Array.from([-2, localY, -2, -2, localY, 2, 2, localY, -2]),
     indices: [0, 1, 2], position: [0, -localY, 0], albedo: [1, 1, 1],
-  });
-  const meshes = [mesh], primary = new ProbeRayQuery(new ProbeScene(meshes), 1);
+  };
+  const meshes = [new DiffuseMesh(input)], primary = new ProbeRayQuery(new ProbeScene(meshes, [input]), 1);
   const ray = new Float64Array([-1, 0, -1, 1, -1e-12, 0, 20, 0]);
   primary.preparePrimary(meshes, ray);
   assert.ok(primary.trace(meshes, ray, false));
@@ -329,4 +332,24 @@ test('geometry, budgets and grids are bounded and validated', () => {
   assert.throws(() => producer.update(-1), /nonnegative/);
   const result = producer.update(0);
   assert.deepEqual(result, { start: 0, count: 0, complete: false, rays: 0 });
+});
+
+test('a producer keeps under 128 bytes per triangle of a 32,768-triangle mesh', t => {
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void;
+  const torus = torusProxy().meshes[0], triangles = torus.indices.length / 3, kept: unknown[] = [];
+  const retained = (mesh: DiffuseGiMesh): number => {
+    gc(); gc();
+    const before = process.memoryUsage();
+    kept.push(createDiffuseGi({ ...options, size: [2, 2, 2], raysPerProbe: 16, meshes: [mesh] }));
+    gc(); gc();
+    const after = process.memoryUsage();
+    return after.heapUsed + after.arrayBuffers - before.heapUsed - before.arrayBuffers;
+  };
+  const small = retained(floor), large = retained({ positions: torus.positions, indices: torus.indices, albedo: [0.5, 0.5, 0.5] });
+  const perTriangle = (large - small) / triangles;
+  t.diagnostic(`${perTriangle.toFixed(1)} bytes per triangle`);
+  // The double tracer the core replaced kept 127.7: its double v0, e1 and e2, the normals and its tree.
+  assert.ok(perTriangle < 128, `${perTriangle.toFixed(1)} bytes per triangle`);
+  assert.equal(kept.length, 2);
 });

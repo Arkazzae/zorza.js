@@ -150,7 +150,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
   const sky = Float64Array.from(vector(options.sky ?? BLACK, 'sky radiance', 0));
   const meshes = options.meshes.map(mesh => new DiffuseMesh(mesh));
   // The meshes' bottom trees and instances on the tracing core, in mesh order.
-  const tracing = new ProbeScene(meshes);
+  const tracing = new ProbeScene(meshes, options.meshes);
   const newLight = (): Light => ({ point: false, vector: [0, 0, 0], color: [0, 0, 0], intensity: 0, range: Infinity });
   let replacement = dynamic ? newLight() : null;
   const lights = options.lights.map(input => {

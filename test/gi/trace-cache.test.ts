@@ -40,7 +40,7 @@ const scene = (position: readonly number[], bounces: number): DiffuseGiOptions =
 });
 
 test('the slab\'s records stand in front of the wall while its authored box stays behind it', () => {
-  const mesh = new DiffuseMesh({ ...slab, position: PLACED }), scene = new ProbeScene([mesh]);
+  const input = { ...slab, position: PLACED }, scene = new ProbeScene([new DiffuseMesh(input)], [input]);
   assert.equal(scene.exact[0], 0);
   assert.equal(scene.bounds[0] + PLACED[0], 1, 'the records\' −x face, placed');
   assert.ok(Math.min(...Array.from(slab.positions).filter((_, i) => i % 3 === 0)) + PLACED[0] > WALL, 'the authored −x face, placed');

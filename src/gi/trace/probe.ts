@@ -1,4 +1,5 @@
 import type { DiffuseMesh } from '../geometry.ts';
+import type { DiffuseGiMesh } from '../types.ts';
 import { buildBottomTree, type BottomTree } from './bottom.ts';
 import { NODE_COUNT, NODE_FIRST, NODE_WORDS, SLAB_FAR, STACK_SIZE, TINY_DIRECTION, TRIANGLE_INDEX, TRIANGLE_WORDS } from './layout.ts';
 import { TraceScene } from './scene.ts';
@@ -6,11 +7,10 @@ import { ANY_HIT, ORIGIN_FRONT, PREPARED, prepareOrigins, trace, TraceQuery } fr
 
 /**
  * The probe solver's geometry on the tracing core: one bottom tree and one instance per GI mesh, in mesh order, so an
- * instance index is a mesh index.
+ * instance index is a mesh index. The scene holds the only copy of the triangles; a DiffuseMesh keeps none.
  */
 export class ProbeScene {
   readonly scene: TraceScene;
-  readonly trees: readonly BottomTree[];
   /** Per mesh, from its first entry in `records`: the triangle record of each source triangle, or −1. */
   readonly recordStart: Int32Array;
   readonly records: Int32Array;
@@ -28,35 +28,40 @@ export class ProbeScene {
   readonly #meshes: readonly DiffuseMesh[];
   readonly #poses: Float64Array;
 
-  constructor(meshes: readonly DiffuseMesh[]) {
+  /**
+   * `sources[m]` is the input DiffuseMesh m was made from, which validated its positions and indices; the scene reads
+   * them once, here.
+   */
+  constructor(meshes: readonly DiffuseMesh[], sources: readonly DiffuseGiMesh[]) {
     this.#meshes = meshes;
     const trees: BottomTree[] = [];
     this.recordStart = new Int32Array(meshes.length + 1);
     this.bounds = new Float64Array(meshes.length * 6);
     this.exact = new Uint8Array(meshes.length).fill(1);
     for (let m = 0; m < meshes.length; m++) {
-      const source = meshes[m].triangles, count = source.length / 9;
-      // The mesh keeps v0, e1, e2 per triangle in double; v0 + e1 restores the input vertex.
+      const input = sources[m].positions, corners = sources[m].indices, count = corners.length / 3;
+      // Per triangle, v0 and the edges e1 = v1 − v0 and e2 = v2 − v0 in double; the tree gets the corners v0 + e1 and
+      // v0 + e2 they give.
       const positions = new Float64Array(count * 9), indices = new Uint32Array(count * 3);
       const box = this.bounds, o = m * 6;
       box[o] = box[o + 1] = box[o + 2] = Infinity;
       box[o + 3] = box[o + 4] = box[o + 5] = -Infinity;
       for (let t = 0; t < count; t++) {
+        const a = corners[t * 3] * 3, b = corners[t * 3 + 1] * 3, c = corners[t * 3 + 2] * 3;
         for (let axis = 0; axis < 3; axis++) {
-          const v0 = source[t * 9 + axis], v1 = v0 + source[t * 9 + 3 + axis], v2 = v0 + source[t * 9 + 6 + axis];
+          const v0 = +input[a + axis], d1 = input[b + axis] - v0, d2 = input[c + axis] - v0, v1 = v0 + d1, v2 = v0 + d2;
           positions[t * 9 + axis] = v0; positions[t * 9 + 3 + axis] = v1; positions[t * 9 + 6 + axis] = v2;
           // The records keep f32 v0 and f32 edges: their corners, not the input vertices, bound what a ray can hit.
           const r0 = Math.fround(v0), e1 = Math.fround(Math.fround(v1) - r0), e2 = Math.fround(Math.fround(v2) - r0);
           box[o + axis] = Math.min(box[o + axis], r0, r0 + e1, r0 + e2);
           box[o + 3 + axis] = Math.max(box[o + 3 + axis], r0, r0 + e1, r0 + e2);
-          if (r0 !== v0 || e1 !== source[t * 9 + 3 + axis] || e2 !== source[t * 9 + 6 + axis]) this.exact[m] = 0;
+          if (r0 !== v0 || e1 !== d1 || e2 !== d2) this.exact[m] = 0;
         }
         indices[t * 3] = t * 3; indices[t * 3 + 1] = t * 3 + 1; indices[t * 3 + 2] = t * 3 + 2;
       }
       trees.push(buildBottomTree(positions, indices, { doubleSided: meshes[m].doubleSided }));
       this.recordStart[m + 1] = this.recordStart[m] + count;
     }
-    this.trees = trees;
     this.scene = new TraceScene(trees, meshes.map((_, m) => m));
     this.records = new Int32Array(this.recordStart[meshes.length]).fill(-1);
     for (let m = 0; m < meshes.length; m++) {

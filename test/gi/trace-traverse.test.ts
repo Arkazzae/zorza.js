@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { Session } from 'node:inspector/promises';
 import test from 'node:test';
 import { DiffuseMesh } from '../../src/gi/geometry.ts';
+import type { DiffuseGiMesh } from '../../src/gi/types.ts';
 import { buildBottomTree } from '../../src/gi/trace/bottom.ts';
 import { MAX_DEPTH } from '../../src/gi/trace/layout.ts';
 import { ProbeRayQuery, ProbeScene } from '../../src/gi/trace/probe.ts';
@@ -45,8 +46,9 @@ test('one triangle keeps the GI tracer rules: inclusive edges, exclusive limits,
 });
 
 test('the probe solver\'s shadow rays answer only whether they hit', () => {
-  const meshes = [new DiffuseMesh({ positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], albedo: [1, 1, 1] })];
-  const query = new ProbeRayQuery(new ProbeScene(meshes)), ray = Float64Array.from([0.25, 0.25, 1, 0, 0, -1, 2, 0]);
+  const inputs: DiffuseGiMesh[] = [{ positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], albedo: [1, 1, 1] }];
+  const meshes = inputs.map(input => new DiffuseMesh(input)), query = new ProbeRayQuery(new ProbeScene(meshes, inputs));
+  const ray = Float64Array.from([0.25, 0.25, 1, 0, 0, -1, 2, 0]);
   assert.ok(query.trace(meshes, ray, false));
   assert.deepEqual([query.distance, query.mesh, query.triangle, query.front], [1, 0, 0, true]);
   // The solver reads nothing else of a shadow ray, so the adapter sets no result field for one: the closest hit's stay.
@@ -232,11 +234,15 @@ test('tracing, preparing origins and moving instances allocate nothing once warm
 test('the probe solver\'s queries and mesh moves allocate nothing once warm', async () => {
   // A float32 crate, a floor that f32 rounds and an exact wall; the probe lies on the floor, so preparing a probe
   // takes the rounded-origin test on the first two.
-  const crate = new DiffuseMesh({ positions: Float32Array.from([0, 0, 0, 0.3, 0, 0, 0, 0.3, 0, 0, 0, 0.3]),
-    indices: [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3], albedo: [1, 1, 1], position: [0.5, 0.1, 0.5] });
-  const floor = new DiffuseMesh({ positions: [-2, 0.1, -2, 2, 0.1, -2, 2, 0.1, 2, -2, 0.1, 2], indices: [0, 2, 1, 0, 3, 2], albedo: [1, 1, 1] });
-  const wall = new DiffuseMesh({ positions: [-2, 0, 2, 2, 0, 2, 2, 2, 2, -2, 2, 2], indices: [0, 2, 1, 0, 3, 2], albedo: [1, 1, 1] });
-  const meshes = [crate, floor, wall], probe = new ProbeScene(meshes);
+  const inputs: DiffuseGiMesh[] = [
+    {
+      positions: Float32Array.from([0, 0, 0, 0.3, 0, 0, 0, 0.3, 0, 0, 0, 0.3]),
+      indices: [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3], albedo: [1, 1, 1], position: [0.5, 0.1, 0.5],
+    },
+    { positions: [-2, 0.1, -2, 2, 0.1, -2, 2, 0.1, 2, -2, 0.1, 2], indices: [0, 2, 1, 0, 3, 2], albedo: [1, 1, 1] },
+    { positions: [-2, 0, 2, 2, 0, 2, 2, 2, 2, -2, 2, 2], indices: [0, 2, 1, 0, 3, 2], albedo: [1, 1, 1] },
+  ];
+  const meshes = inputs.map(input => new DiffuseMesh(input)), [crate] = meshes, probe = new ProbeScene(meshes, inputs);
   const primary = new ProbeRayQuery(probe, meshes.length), shadow = new ProbeRayQuery(probe);
   const ray = new Float64Array([0.3, 0.1, -0.7, 0, 0, 0, 6, 0]), next = random(5), position = [0.5, 0.1, 0.5], turn = [0, 0, 0, 1];
   let found = 0;

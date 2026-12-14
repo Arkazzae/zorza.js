@@ -40,7 +40,6 @@ export function vector(value: ArrayLike<number>, name: string, low = -Infinity, 
 }
 
 export class DiffuseMesh {
-  readonly triangles: Float64Array;
   readonly normals: Float64Array;
   readonly albedo: DiffuseGiVec3;
   /** Written in place by setMeshEmission. */
@@ -66,18 +65,12 @@ export class DiffuseMesh {
       if (!Number.isInteger(index) || index < 0 || index * 3 >= positions.length) fail('GI mesh index is outside the vertex array');
       indices[i] = index;
     }
-    const triangles = this.triangles = new Float64Array(indices.length * 3);
+    // The triangles themselves are not kept: the tracing core holds them as f32 records (trace/probe.ts).
     const normals = this.normals = new Float64Array(indices.length);
     for (let i = 0; i < indices.length; i += 3) {
-      const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3, offset = i * 3;
-      for (let axis = 0; axis < 3; axis++) {
-        const origin = positions[a + axis];
-        triangles[offset + axis] = origin;
-        triangles[offset + 3 + axis] = positions[b + axis] - origin;
-        triangles[offset + 6 + axis] = positions[c + axis] - origin;
-      }
-      const ux = triangles[offset + 3], uy = triangles[offset + 4], uz = triangles[offset + 5];
-      const vx = triangles[offset + 6], vy = triangles[offset + 7], vz = triangles[offset + 8];
+      const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
+      const ux = positions[b] - positions[a], uy = positions[b + 1] - positions[a + 1], uz = positions[b + 2] - positions[a + 2];
+      const vx = positions[c] - positions[a], vy = positions[c + 1] - positions[a + 1], vz = positions[c + 2] - positions[a + 2];
       const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
       const length = Math.hypot(nx, ny, nz);
       if (length === 0) fail('GI mesh contains a degenerate triangle');

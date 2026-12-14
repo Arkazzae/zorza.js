@@ -61,7 +61,7 @@ function answers(meshes: readonly DiffuseMesh[], scene: ProbeScene, order: reado
 }
 
 test('a probe on an edge of meshes f32 rounds meets each face through it at 0, a rounding away or not at all', () => {
-  const meshes = inputs.map(input => new DiffuseMesh(input)), scene = new ProbeScene(meshes);
+  const meshes = inputs.map(input => new DiffuseMesh(input)), scene = new ProbeScene(meshes, inputs);
   for (const [mesh] of faces) assert.equal(scene.exact[mesh], 0, `mesh ${mesh}'s records differ from its double triangles`);
   const forward = [...Array(RAYS).keys()], first = answers(meshes, scene, forward), rays = directions(RAYS);
   // Rays that stop on a face through the probe at 0, rays that meet one a rounding off its plane, and rays into the
@@ -86,7 +86,7 @@ test('a probe on an edge of meshes f32 rounds meets each face through it at 0, a
   assert.ok(atZero > 0 && nearby > 0 && passed > 0, 'all three answers occur');
 
   const fresh = inputs.map(input => new DiffuseMesh(input));
-  assert.deepEqual(answers(fresh, new ProbeScene(fresh), forward.toReversed()), first, 'a fresh scene, rays in reverse order');
+  assert.deepEqual(answers(fresh, new ProbeScene(fresh, inputs), forward.toReversed()), first, 'a fresh scene, rays in reverse order');
   meshes[0].setTransform([-5, 0, 0]);
   scene.sync();
   assert.notDeepEqual(answers(meshes, scene, forward), first, 'the moved wall changes the answers');
