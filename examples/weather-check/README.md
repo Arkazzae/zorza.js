@@ -7,7 +7,7 @@ node tools/build.ts
 node tools/gpu-pass.ts --only weather-check,volume-light-check,refraction-check,volume-glass --frames 3
 ```
 
-Open [the page](index.html) after building to see the image comparisons. Pass `?backend=webgl2` for WebGL 2. The JSON reports include per-case checks, target and texture bytes and individual frame times including synchronous canvas readback. The page uses generated geometry and shaders. It requires no Eclipse assets.
+Open [the page](index.html) after building to see the image comparisons. Pass `?backend=webgl2` for WebGL 2. The JSON reports include per-case checks, target and texture bytes and individual frame times including synchronous canvas readback. The page uses generated geometry and shaders and needs no other assets.
 
 ## Measured controls
 

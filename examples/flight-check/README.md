@@ -20,7 +20,7 @@ for backend in webgpu webgl2; do
 done
 ```
 
-The page completes all the comparisons before it reports ready. `--frames 3` just lets the harness collect the result. The two widths use 1920 × 804 and 3840 × 1608 physical pixels regardless of browser window size. The inputs are synthetic. They do not estimate the cost of the full Eclipse scene.
+The page completes all the comparisons before it reports ready. `--frames 3` just lets the harness collect the result. The two widths use 1920 × 804 and 3840 × 1608 physical pixels regardless of browser window size. The inputs are synthetic. They do not estimate the cost of a full scene.
 
 **Run environment.** Chrome 158.0.8127.36 on Apple Metal 3 at DPR 1, 12 December 2026. The working tree was based on `c3d5b112` for quality and `72c32253` for camera histories, both with pending rendering changes. SHA-256 of `cat examples/flight-check/*.ts` in alphabetical order was `9b4094b9977120ed4b11399f2819be04d04c23676cfaafd620f8164e4a1d0a71`. Both sizes passed 9 checks each on each backend. Quality switching passed 19 on each. There were no reported GPU errors or late compiles. The timings are single-run diagnostics. They do not meet the paired release performance gates.
 
