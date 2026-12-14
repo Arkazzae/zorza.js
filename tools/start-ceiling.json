@@ -4,22 +4,22 @@
   "brotli": "chunk hashes zeroed",
   "starts": {
     "webgpu": {
-      "minified": 366986,
-      "brotli": 114084
+      "minified": 364896,
+      "brotli": 113355
     },
     "webgl2": {
-      "minified": 232628,
-      "brotli": 77046
+      "minified": 230493,
+      "brotli": 76460
     }
   },
   "starts2d": {
     "webgpu": {
-      "minified": 54869,
-      "brotli": 19868
+      "minified": 53322,
+      "brotli": 19826
     },
     "webgl2": {
-      "minified": 49299,
-      "brotli": 17562
+      "minified": 47875,
+      "brotli": 17561
     }
   }
 }

@@ -1,0 +1,127 @@
+{
+  "vite": "8.4.0",
+  "rolldown": "1.3.4",
+  "brotli": "chunk hashes zeroed",
+  "kinds": {
+    "scene": {
+      "webgpu": {
+        "minified": 396316,
+        "brotli": 124440,
+        "rounds": 3
+      },
+      "webgl2": {
+        "minified": 329087,
+        "brotli": 108590,
+        "rounds": 3
+      }
+    },
+    "png": {
+      "webgpu": {
+        "minified": 398852,
+        "brotli": 125576,
+        "rounds": 4
+      },
+      "webgl2": {
+        "minified": 332205,
+        "brotli": 109969,
+        "rounds": 4
+      }
+    },
+    "blocks": {
+      "webgpu": {
+        "minified": 404017,
+        "brotli": 127545,
+        "rounds": 4
+      },
+      "webgl2": {
+        "minified": 337370,
+        "brotli": 111938,
+        "rounds": 4
+      }
+    },
+    "taa": {
+      "webgpu": {
+        "minified": 429413,
+        "brotli": 134379,
+        "rounds": 4
+      },
+      "webgl2": {
+        "minified": 355424,
+        "brotli": 117076,
+        "rounds": 3
+      }
+    },
+    "screen-depth": {
+      "webgpu": {
+        "minified": 496513,
+        "brotli": 156502,
+        "rounds": 6
+      },
+      "webgl2": {
+        "minified": 461586,
+        "brotli": 150671,
+        "rounds": 5
+      }
+    },
+    "gi": {
+      "webgpu": {
+        "minified": 405495,
+        "brotli": 128078,
+        "rounds": 4
+      },
+      "webgl2": {
+        "minified": 339639,
+        "brotli": 112830,
+        "rounds": 4
+      }
+    },
+    "pack": {
+      "webgpu": {
+        "minified": 429598,
+        "brotli": 133698,
+        "rounds": 4
+      },
+      "webgl2": {
+        "minified": 362985,
+        "brotli": 117939,
+        "rounds": 4
+      }
+    },
+    "pack-variants": {
+      "webgpu": {
+        "minified": 434618,
+        "brotli": 135595,
+        "rounds": 4
+      },
+      "webgl2": {
+        "minified": 368005,
+        "brotli": 119836,
+        "rounds": 4
+      }
+    },
+    "gi-bake": {
+      "webgpu": {
+        "minified": 449207,
+        "brotli": 142146,
+        "rounds": 4
+      },
+      "webgl2": {
+        "minified": 383383,
+        "brotli": 126962,
+        "rounds": 4
+      }
+    },
+    "sprite-2d": {
+      "webgpu": {
+        "minified": 53769,
+        "brotli": 19961,
+        "rounds": 3
+      },
+      "webgl2": {
+        "minified": 48318,
+        "brotli": 17687,
+        "rounds": 2
+      }
+    }
+  }
+}
