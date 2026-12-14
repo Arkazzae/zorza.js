@@ -64,7 +64,11 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/gi`
 
-- `createDiffuseGi`, `createDynamicDiffuseGi`
+- `createDiffuseGi`, `createDynamicDiffuseGi`, `createWorkerDiffuseGi`, `createWorkerDynamicDiffuseGi`
+
+## `zorzajs/gi/worker`
+
+- `serveDiffuseGi`
 
 ## `zorzajs/input`
 

@@ -45,7 +45,7 @@ const camera = engine.createCamera({ position: [2.8, 2.2, 4], target: [0, 0.7, 0
 requestAnimationFrame(now => engine.frame(scene, camera, now));
 ```
 
-The initial bake is synchronous. Run it before interactive work or solve the producer's grid in a worker and send the completed records to the renderer. The same producer can run in Node to make a pre-baked grid.
+The initial bake above is synchronous. Run it before interactive work, or use the worker-backed producer below. The synchronous producer can also run in Node to make a pre-baked grid.
 
 ## Update after a light or object moves
 
@@ -85,6 +85,49 @@ function dispose(): void {
 }
 ```
 For a rigid instance, update its renderer pose and call `gi.setMeshTransform(meshIndex, position, rotation)` with the matching pose. Use the index from the producer's mesh list. A probe update returns one contiguous range. It may stop at the end of the grid before using the entire budget, then resume at the beginning on the next call. The rest of the scene grid continues rendering with its last values.
+
+## Solve on application-owned workers
+
+Put the worker package entry in an application worker module. For example, with Vite, add `gi-worker.ts` alongside the code that starts it.
+
+```ts
+// gi-worker.ts
+import 'zorzajs/gi/worker';
+```
+
+```ts
+import { createWorkerDynamicDiffuseGi } from 'zorzajs/gi';
+
+const workers = Array.from({ length: 2 }, () =>
+  new Worker(new URL('./gi-worker.ts', import.meta.url), { type: 'module' }));
+const gi = createWorkerDynamicDiffuseGi(definition, workers, {
+  onWorkerError(index, error) { console.error(`GI worker ${index}`, error); },
+});
+const scene = await engine.createScene(content, { irradianceGrid: await gi.bake() });
+const upload = { firstProbe: 0, probeCount: 0, irradiance: gi.grid.irradiance,
+  visibility: gi.grid.visibility, offsets: gi.grid.offsets };
+
+function updateGi(): void {
+  if (!scene.irradianceGridCaps?.supported) return;
+  const completed = gi.update(16);
+  for (let r = 0; r < completed.rangeCount; r++) {
+    upload.firstProbe = completed.starts[r];
+    upload.probeCount = completed.counts[r];
+    scene.updateIrradianceGrid(upload);
+  }
+}
+
+function disposeGi(): void {
+  gi.dispose();
+  for (const worker of workers) worker.terminate();
+}
+```
+
+Here `definition` is the GI options object used for a synchronous producer. Call `updateGi()` before drawing each frame. A call dispatches work and can return zero completed ranges, even with probes still pending. Consume every range it returns, including blackouts with `stale: 'dark'`. With bounces enabled, a probe retains its previous irradiance or blackout until its final gather. Use `await gi.settle()` when a capture or export needs the converged field. An initial `bake()` or a re-bake produces a whole grid for upload. Call `disposeGi()` after the last update.
+
+Serve the worker script from the application's origin. A sandboxed iframe needs a non-opaque origin and a policy that permits the script. The producer uses transferable buffers and works without cross-origin isolation. Each worker builds its own scene and acceleration structures and keeps hits for its assigned probes. The main thread also keeps a scene and hit cache for fallback, so budget memory for both.
+
+The [worker check](../../examples/gi-worker-check/README.md) compares settled images on WebGPU and WebGL 2. See the [API reference](../reference/api/gi.md#worker-backed-producers) for scheduling and failure recovery.
 
 ## Budget and inspect
 

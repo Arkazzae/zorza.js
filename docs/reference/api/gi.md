@@ -76,6 +76,29 @@ Each solved probe stores world bounds for its primary and shadow rays and separa
 - `update(maxProbes)` solves at most that many probes (default eight). `count` counts solves, `rays` counts queries and `complete` means no probes remain pending. A solve budget bounds neither CPU time nor upload bytes. `changed` counts the distinct probes to upload, including blackouts. Use `update(0)` to submit blackouts without tracing. A blackout and solve in the same step require just one upload for that probe.
 - The result and both range arrays are reused. Upload all reported ranges before the next update, even when `count` is zero. For a regional grid supply its `gridId` too. A full `bake()` clears pending ranges. Upload the entire grid when replacing a live field this way.
 
+## Worker-backed producers
+
+The separate `createWorkerDiffuseGi(definition, ports, workerOptions?)` and `createWorkerDynamicDiffuseGi(definition, ports, workerOptions?)` factories keep the synchronous producer signatures intact. They return `WorkerDiffuseGi` and `WorkerDynamicDiffuseGi`. Both expose a stable `grid`, the corresponding producer's mutations and update result shape, and two asynchronous operations.
+
+| Method | Behavior |
+|---|---|
+| `bake(): Promise<DiffuseGiGrid>` | Refreshes the whole grid for the current scene. Upload the entire returned grid if a receiver already exists. |
+| `settle(): Promise<DiffuseGiGrid>` | Completes the pending field, including bounce generations. If it completed work, the next `update(0)` returns a full-grid range for the static producer. The dynamic producer returns the accumulated upload ranges. |
+| `update(maxProbes?, out?)` | With live workers, publishes finished work in dispatch order and queues further work without waiting for replies. `out` applies to the single-range producer. The dynamic producer reuses its result and range arrays. |
+| `dispose()` | Detaches the pool and rejects pending promises. Terminate or close the supplied workers and ports in application code. |
+
+`DiffuseGiWorkerPort` is a structural message port. A dedicated browser `Worker` can be passed directly. For a Node worker or a custom channel, adapt `postMessage` and the message and failure subscriptions to the port interface. The worker-side entry `zorzajs/gi/worker` serves the dedicated browser scope when loaded there. Its `serveDiffuseGi(scope)` export accepts a `DiffuseGiWorkerScope` adapter for other message channels.
+
+The application creates, supplies and terminates each worker. Each worker builds its own copy of the scene and acceleration structures and keeps hits for a fixed subset of probe indices. The main thread retains its own scene and hit cache for fallback. Rigid transforms rebuild only the top-level tree in each copy.
+
+The pool sends effective changes to poses, lights, sky and emission to every worker. It discards the results of any batch still in flight after such a change and retries work against the current scene. The static producer resumes its direct sweep from the last direct cursor. The dynamic producer uses spatial invalidation to revisit only affected settled probes and propagates changes to dependent bounce gathers.
+
+At a bounce boundary the workers receive values from the previous generation before gathering the next one. When bounces are enabled, a probe keeps its previous published irradiance or its `stale: 'dark'` blackout until its final gather. A direct solve can publish new visibility moments and offsets sooner.
+
+`DiffuseGiWorkerOptions.onWorkerError(index, error)` is called once for a failed port. If a port reports an error, a message cannot be decoded, or a request exceeds `timeoutMs` (30 seconds by default), its work returns to the main-thread producer. The pending field can still settle. Main-thread work can add CPU time to updates during fallback. Port adapters should forward host failures, including premature exit in Node.
+
+See the [guide](../../guides/global-illumination.md#solve-on-application-owned-workers) for worker creation and range uploads.
+
 ## Bounced light
 
 `bounces` (0 by default, at most 8) adds generations of light bounced off the previous field. Generation 0 is the solve above: lights, sky and emission at each probe ray's hit. Generation k lights every front-facing hit of nonzero albedo by `albedo × E/π`, where E/π is what the receiver reads from generation k − 1 at that point along the hit normal: the same eight probes, trilinear weights, side test, distance-moment visibility and weight floor as the shader. The reading point sits one thousandth of the smallest probe spacing off the surface, so a wall lying on the grid's bounds stays inside them. With `bounces: 0` the producer keeps every bit of earlier releases.
