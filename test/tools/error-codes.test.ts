@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ERRORS_DOC, errorCode, errorSites, errorTable, errorsDoc, transformErrorClass, transformErrors } from '../../tools/error-codes.ts';
+import { ERRORS_DOC, UNCODED, errorCode, errorSites, errorTable, errorsDoc, transformErrorClass, transformErrors } from '../../tools/error-codes.ts';
 import { productionModule } from '../../tools/production.ts';
 
 const SOURCE = `import { assert, EngineError, fail } from '../core/assert.ts';
@@ -80,6 +80,15 @@ test('a transformed module is transformed again to itself; EngineError links a c
   assert.ok(linked.includes('${message} https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/reference/errors.md#${message.slice(0, 7).toLowerCase()}'));
   assert.throws(() => transformErrorClass('class EngineError { constructor(m) { super(m); } }'), /no longer reads/);
   assert.equal(productionModule(assertTs, 'src/core/assert.ts', { anchors: [], outside: [] }, '0.7.0'), linked);
+});
+
+test('the packer keeps its messages: its modules have no sites, the same text elsewhere has a code, and the table has none of them', () => {
+  const text = "import { fail } from '../core/assert.ts';\nexport function f(file: string): never { return fail(`${file}: not a GLB`); }\n";
+  assert.deepEqual(UNCODED, ['src/pack/']);
+  assert.deepEqual(errorSites(text, 'src/pack/glb.ts'), []);
+  assert.equal(productionModule(text, 'src/pack/glb.ts', { anchors: [], outside: [] }, '0.7.1'), text);
+  assert.equal(errorSites(text, 'src/asset/glb.ts').length, 1);
+  for (const sites of errorTable().values()) for (const site of sites) assert.ok(!site.file.startsWith('src/pack/'), site.file);
 });
 
 test('moving an error keeps its code and earlier release codes remain resolvable', () => {
