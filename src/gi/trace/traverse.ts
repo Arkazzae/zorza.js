@@ -60,11 +60,11 @@ export function prepareOrigins(scene: TraceScene, ray: Float64Array, query: Trac
  * record), so the result does not depend on the order of the trees: boxes are culled only when they start beyond the
  * best distance, never when they start exactly at it.
  *
- * The loop is written to be transliterated to WGSL: no recursion, no closure, no call but Math.min and Math.max (WGSL
- * min and max), one fixed stack of STACK_SIZE entries (node index and entry distance), integer node words, and the
- * nearer child first, except where an ANY_HIT ray chooses between two top-tree children: it takes the farther first.
- * A shadow ray starts on a surface, so the nearest instance box is usually the mesh it leaves, which rarely blocks
- * it. The stack cannot overflow: see STACK_SIZE in layout.ts.
+ * The loop is written to be transliterated to WGSL: no recursion, no closure, no call but Math.min, Math.max and
+ * Math.abs (WGSL min, max and abs), one fixed stack of STACK_SIZE entries (node index and entry distance), integer
+ * node words, and the nearer child first, except where an ANY_HIT ray chooses between two top-tree children: it takes
+ * the farther first. A shadow ray starts on a surface, so the nearest instance box is usually the mesh it leaves,
+ * which rarely blocks it. The stack cannot overflow: see STACK_SIZE in layout.ts.
  */
 export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, flags: number): boolean {
   if (scene.dirty) scene.commit();
@@ -201,16 +201,13 @@ export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, f
         if (t === best && (hitInstance < 0 || instance > hitInstance || (instance === hitInstance && record > hitRecord))) continue;
         // A determinant that its own rounding could have produced from zero gives no reliable u, v or t: the ray runs
         // in the triangle's plane, or the triangle has no area at this precision. Checked only for a hit about to be
-        // taken, so it costs nothing on the rays that miss.
-        let m0 = dy * bz, m1 = dz * by, m2 = dz * bx, m3 = dx * bz, m4 = dx * by, m5 = dy * bx;
-        if (m0 < 0) m0 = -m0;
-        if (m1 < 0) m1 = -m1;
-        if (m2 < 0) m2 = -m2;
-        if (m3 < 0) m3 = -m3;
-        if (m4 < 0) m4 = -m4;
-        if (m5 < 0) m5 = -m5;
-        const noise = (ax < 0 ? -ax : ax) * (m0 + m1) + (ay < 0 ? -ay : ay) * (m2 + m3) + (az < 0 ? -az : az) * (m4 + m5);
-        if (!((det < 0 ? -det : det) > DETERMINANT_NOISE * noise)) continue;
+        // taken, so it costs nothing on the rays that miss. Math.abs rather than a conditional negation: each
+        // negation would get its first type feedback only when its product first turns negative, and V8 discards the
+        // optimized trace each time one does.
+        const noise = Math.abs(ax) * (Math.abs(dy * bz) + Math.abs(dz * by))
+          + Math.abs(ay) * (Math.abs(dz * bx) + Math.abs(dx * bz))
+          + Math.abs(az) * (Math.abs(dx * by) + Math.abs(dy * bx));
+        if (!(Math.abs(det) > DETERMINANT_NOISE * noise)) continue;
         best = t; hitInstance = instance; hitRecord = record; hitU = u; hitV = v; hitFront = front;
         if (any) break;
       }
