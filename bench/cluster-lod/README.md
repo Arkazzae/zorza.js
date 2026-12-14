@@ -116,7 +116,7 @@ node bench/cluster-lod/gpu/prepare.ts .shots/clod-gpu-dist
 export CHROME_FLAGS=--enable-webgpu-developer-features
 node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/parity.html --size 256x256 --frames 2 --timeout 180
 node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/page.html --size 960x540 --frames 2 --timeout 900 \
-  --url-params "run=check"
+  --url-params "run=check&cameras=210"
 node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/page.html --size 1920x1080 --frames 2 --timeout 900 \
   --url-params "run=time&msaa=4"
 ```
@@ -139,7 +139,7 @@ The developer-features flag removes Chrome's 100 µs rounding of timestamps. `br
 - The source triangles in the frustum outnumber the output pixels 48 to 1.
 - Each mode ran 120 frames: three rounds of 40, interleaved between modes, with no two frames overlapping.
 - Times are medians of timestamp-query GPU time, with p10 to p90 in brackets. No timestamp was rounded to 100 µs at 4× MSAA, and 1 of 960 was at one sample.
-- Desktop browsers were open during the run. No other benchmark was running.
+- The machine was shared. The load average was 9 to 12 when the runs started, and desktop Chrome and Brave processes used up to 18% of a core. No other headless Chrome was seen.
 
 | Mode | Triangles submitted / drawn | Draws | 4× MSAA ms | 1 sample ms |
 | --- | ---: | ---: | ---: | ---: |
@@ -156,7 +156,7 @@ An earlier 4× MSAA run with other GPU work on the machine was slower overall: 4
 
 | Gate | Result |
 | --- | --- |
-| No `mapAsync` on the frame path | **Pass.** The only maps were the runtime's un-awaited stats reads, 120 in 120 cluster frames. |
+| No `mapAsync` on the frame path | **Pass**, reading C6 as no map that the frame waits for, because C6 asks for a delayed read. The only maps were the runtime's un-awaited stats reads, one per cluster frame. |
 | One draw per bucket | **Pass**, 2 draws for 2 buckets. |
 | Cull pass at most 0.5 ms | **Pass**, 0.168 ms. |
 | (c) at most half of (a) | **Fails.** (c) is 1.01 × (a) at 4× MSAA and 0.92 × at one sample. |
@@ -172,7 +172,7 @@ An earlier 4× MSAA run with other GPU work on the machine was slower overall: 4
 
 So the cost is the three unshared vertex runs per triangle that a 384-vertex instance has by construction. The pulling itself adds nothing.
 
-**Why the cut is large.** The builder's group error is the longest collapse distance, which is about 1.5 edge lengths of its level. At τ = 1 px that keeps triangles about half a pixel across: 36.5 million of them for 0.86 million covered pixels.
+**Why the cut is large.** The builder's group error is the longest collapse distance. The first cut halves the triangles at error 0.0132, twice the source's mean edge length of 0.0065. At τ = 1 px that keeps edges below a pixel: 36.5 million triangles for 0.86 million covered pixels.
 
 **At τ = 4 px** (not the gate, 4× MSAA):
 
@@ -182,7 +182,7 @@ So the cost is the three unshared vertex runs per triangle that a 384-vertex ins
 | (b) | 19,172,152 | 7.17 |
 | (c) | 9,849,585 drawn (12,074,176 slots) | 11.13 |
 
-(c) meets the half of (a) but still trails (b).
+(c) takes 0.34 × the time of (a) but 1.55 × that of (b). A tighter builder error would shrink (b) as much as (c), because both use the same errors. (c) submits 0.70 × the triangles of (b) at τ = 1 px and 0.63 × at τ = 4 px, at about twice the cost per triangle. Beating (b) needs shared vertices in the draw, which is a change to C6.
 
 **Image difference against (a).** The comparison used three frames of the path and RGB channels. A one-pixel band around the silhouette of (a) was excluded from the coverage comparison.
 
@@ -195,9 +195,9 @@ Neither mode left a pixel uncovered, or covered an extra one, outside the band. 
 
 **Correctness** (`run=check`, 960 × 540, four instances, both buckets):
 - At τ = 0, (c) is bit-identical to (a) at one sample and at 4× MSAA, at 4 cameras.
-- At 200 random cameras with τ from 0.3 to 1 px, (c) leaves no pixel of (a) uncovered and covers none extra outside the band. At the median camera the cut held 37% of the four instances' source triangles.
+- At 210 random cameras with τ from 0.3 to 1 px, 207 of which saw geometry, (c) leaves no pixel of (a) uncovered and covers none extra outside the band. At the median camera the cut held 38% of the four instances' source triangles.
 - The cull matches the TypeScript selector with culling off: 40 cameras, 160 instances, 68 of them on the coarse shortcut and 465,662 pairs, with no difference.
-- A 32-pair capacity overflows on frame 0 and grows to 20,096. From frame 1 the image equals a run with ample capacity.
+- A 32-pair capacity overflows on frame 0 and grows to 20,096. From frame 1 the image equals a run with ample capacity. The case waits for each frame's work to finish, so the delayed read lands before the next frame. A loop that does not wait recovers a few frames later.
 - The GPU error count is 0, read after two more draws 100 ms apart.
 
 **Sizes.**
