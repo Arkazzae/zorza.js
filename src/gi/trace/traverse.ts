@@ -73,16 +73,18 @@ export function prepareOrigins(scene: TraceScene, ray: Float64Array, query: Trac
  * best distance, never when they start exactly at it.
  *
  * This loop and traceAny's are written to be transliterated to WGSL: no recursion, no closure, no call but Math.min,
- * Math.max and Math.abs (WGSL min, max and abs), one fixed stack of STACK_SIZE entries, and integer node words. Each
- * visit of an interior node tests both children's boxes, descends into one and keeps the other on the stack; this one
- * takes the nearer first and keeps the farther with its entry distance, which culls it once a nearer hit is found.
- * No root's own box is tested: the top root's first visit tests its children, and a bottom root is entered once its
- * top leaf, the instance's box in world space, is met. A box only culls, and a triangle's test accepts no hit outside
- * a box that holds the triangle (layout.ts, Padding), so an untested box changes the work, never the result. The
- * stack cannot overflow: see STACK_SIZE in layout.ts.
+ * Math.max, Math.abs and Math.imul (WGSL min, max, abs and i32 multiplication), one fixed stack of STACK_SIZE entries,
+ * and integer node words. Each visit of an interior node tests both children's boxes, descends into one and keeps the
+ * other on the stack; this one takes the nearer first and keeps the farther with its entry distance, which culls it
+ * once a nearer hit is found. No root's own box is tested: the top root's first visit tests its children, and a bottom
+ * root is entered once its top leaf, the instance's box in world space, is met. A box only culls, and a triangle's test
+ * accepts no hit outside a box that holds the triangle (layout.ts, Padding), so an untested box changes the work, never
+ * the result. The stack cannot overflow: see STACK_SIZE in layout.ts.
  *
- * Closest-hit and any-hit rays take separate functions, so V8 optimizes each on the feedback of its own rays and
- * neither carries the other's branches.
+ * Word offsets are formed in int32, with Math.imul and `| 0`, as WGSL's i32 arithmetic forms them: V8 compiles them to
+ * plain 32-bit operations, where it checks a JavaScript sum or product for overflow before every load. They fit while
+ * each of the scene's arrays holds fewer than 2^31 words (8 GiB). Closest-hit and any-hit rays take separate
+ * functions, so V8 optimizes each on the feedback of its own rays and neither carries the other's branches.
  */
 export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, flags: number): boolean {
   if ((flags & ANY_HIT) !== 0) return traceAny(scene, ray, query);
@@ -99,14 +101,16 @@ export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, f
   const wix = 1 / (wdx > -tiny && wdx < tiny ? tiny : wdx);
   const wiy = 1 / (wdy > -tiny && wdy < tiny ? tiny : wdy);
   const wiz = 1 / (wdz > -tiny && wdz < tiny ? tiny : wdz);
-  // Word offsets of the near and far slab planes: min (0, 1, 2) or max (4, 5, 6) by the sign of the direction.
+  // Word offsets of the near slab planes, min (0, 1, 2) or max (4, 5, 6) by the sign of the direction, and of the far
+  // planes opposite them.
   // A slab distance is a finite plane minus a finite origin times a finite reciprocal, so it is never NaN, and
   // Math.max and Math.min narrow the interval as comparisons would. V8 compiles them to one instruction each; a
   // comparison per plane is a branch the processor cannot predict, which made the slab tests twice as slow.
   const wnx = wix >= 0 ? 0 : 4, wny = wiy >= 0 ? 1 : 5, wnz = wiz >= 0 ? 2 : 6;
+  const wfx = 4 - wnx, wfy = 6 - wny, wfz = 8 - wnz;
   // The current ray: world space in the top tree, instance space in a bottom tree.
   let ox = wox, oy = woy, oz = woz, dx = wdx, dy = wdy, dz = wdz, ix = wix, iy = wiy, iz = wiz;
-  let nx = wnx, ny = wny, nz = wnz;
+  let nx = wnx, ny = wny, nz = wnz, fx = wfx, fy = wfy, fz = wfz;
   let instance = -1, mirrored = false, base = 0, size = 0, visits = 0, tests = 0;
   let hitInstance = -1, hitRecord = -1, hitU = 0, hitV = 0, hitFront = false;
   let node = scene.topRoot;
@@ -114,36 +118,37 @@ export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, f
   while (node >= 0) {
     visits++;
     // Words are below 2^31: `| 0` reads them as int32, which V8 keeps unboxed (a uint32 read can box).
-    const o = node * NODE_WORDS, count = words[o + NODE_COUNT] | 0, first = words[o + NODE_FIRST] | 0;
+    const o = Math.imul(node, NODE_WORDS);
+    const count = words[(o + NODE_COUNT) | 0] | 0, first = words[(o + NODE_FIRST) | 0] | 0;
     if (count === 0) {
       // Interior: test both children, go to the nearer, keep the farther.
-      const l = first * NODE_WORDS, r = l + NODE_WORDS;
+      const l = Math.imul(first, NODE_WORDS), r = (l + NODE_WORDS) | 0;
       let nearL = minimum, farL = best, nearR = minimum, farR = best;
-      nearL = Math.max(nearL, (nodes[l + nx] - ox) * ix);
-      farL = Math.min(farL, (nodes[l + 4 - nx] - ox) * ix);
-      nearL = Math.max(nearL, (nodes[l + ny] - oy) * iy);
-      farL = Math.min(farL, (nodes[l + 6 - ny] - oy) * iy);
-      nearL = Math.max(nearL, (nodes[l + nz] - oz) * iz);
-      farL = Math.min(farL, (nodes[l + 8 - nz] - oz) * iz);
-      nearR = Math.max(nearR, (nodes[r + nx] - ox) * ix);
-      farR = Math.min(farR, (nodes[r + 4 - nx] - ox) * ix);
-      nearR = Math.max(nearR, (nodes[r + ny] - oy) * iy);
-      farR = Math.min(farR, (nodes[r + 6 - ny] - oy) * iy);
-      nearR = Math.max(nearR, (nodes[r + nz] - oz) * iz);
-      farR = Math.min(farR, (nodes[r + 8 - nz] - oz) * iz);
+      nearL = Math.max(nearL, (nodes[(l + nx) | 0] - ox) * ix);
+      farL = Math.min(farL, (nodes[(l + fx) | 0] - ox) * ix);
+      nearL = Math.max(nearL, (nodes[(l + ny) | 0] - oy) * iy);
+      farL = Math.min(farL, (nodes[(l + fy) | 0] - oy) * iy);
+      nearL = Math.max(nearL, (nodes[(l + nz) | 0] - oz) * iz);
+      farL = Math.min(farL, (nodes[(l + fz) | 0] - oz) * iz);
+      nearR = Math.max(nearR, (nodes[(r + nx) | 0] - ox) * ix);
+      farR = Math.min(farR, (nodes[(r + fx) | 0] - ox) * ix);
+      nearR = Math.max(nearR, (nodes[(r + ny) | 0] - oy) * iy);
+      farR = Math.min(farR, (nodes[(r + fy) | 0] - oy) * iy);
+      nearR = Math.max(nearR, (nodes[(r + nz) | 0] - oz) * iz);
+      farR = Math.min(farR, (nodes[(r + fz) | 0] - oz) * iz);
       const hitL = nearL <= farL * SLAB_FAR, hitR = nearR <= farR * SLAB_FAR;
       if (hitL && hitR) {
         if (nearL <= nearR) {
-          stack[size] = first + 1; stackNear[size] = nearR; size++;
+          stack[size] = (first + 1) | 0; stackNear[size] = nearR; size = (size + 1) | 0;
           node = first;
         } else {
-          stack[size] = first; stackNear[size] = nearL; size++;
-          node = first + 1;
+          stack[size] = first; stackNear[size] = nearL; size = (size + 1) | 0;
+          node = (first + 1) | 0;
         }
         continue;
       }
       if (hitL) { node = first; continue; }
-      if (hitR) { node = first + 1; continue; }
+      if (hitR) { node = (first + 1) | 0; continue; }
     } else if (instance < 0) {
       // Top leaf: enter its instance. Map the ray and descend to the bottom root.
       const k = first, x = k * INSTANCE_DOUBLES, w = k * INSTANCE_WORDS, instanceFlags = instanceWords[w + 2];
@@ -161,26 +166,27 @@ export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, f
         iy = 1 / (dy > -tiny && dy < tiny ? tiny : dy);
         iz = 1 / (dz > -tiny && dz < tiny ? tiny : dz);
         nx = ix >= 0 ? 0 : 4; ny = iy >= 0 ? 1 : 5; nz = iz >= 0 ? 2 : 6;
+        fx = 4 - nx; fy = 6 - ny; fz = 8 - nz;
       }
       if (prepared) { ox = origins[k * 3]; oy = origins[k * 3 + 1]; oz = origins[k * 3 + 2]; }
       instance = k;
       mirrored = (instanceFlags & INSTANCE_MIRRORED) !== 0;
       base = size;
-      node = instanceWords[w];
+      node = instanceWords[w] | 0;
       continue;
     } else {
       // Bottom leaf: Möller-Trumbore in double, in the arithmetic order of the GI tracer it replaces.
-      for (let record = first, end = first + count; record < end; record++) {
+      for (let record = first, end = (first + count) | 0; record < end; record = (record + 1) | 0) {
         tests++;
-        const tr = record * TRIANGLE_WORDS;
-        const ax = triangles[tr + 4], ay = triangles[tr + 5], az = triangles[tr + 6];
-        const bx = triangles[tr + 8], by = triangles[tr + 9], bz = triangles[tr + 10];
+        const tr = Math.imul(record, TRIANGLE_WORDS);
+        const ax = triangles[(tr + 4) | 0], ay = triangles[(tr + 5) | 0], az = triangles[(tr + 6) | 0];
+        const bx = triangles[(tr + 8) | 0], by = triangles[(tr + 9) | 0], bz = triangles[(tr + 10) | 0];
         const px = dy * bz - dz * by;
         const py = dz * bx - dx * bz;
         const pz = dx * by - dy * bx;
         const det = ax * px + ay * py + az * pz;
         if (det === 0) continue;
-        const sx = ox - triangles[tr], sy = oy - triangles[tr + 1], sz = oz - triangles[tr + 2];
+        const sx = ox - triangles[tr], sy = oy - triangles[(tr + 1) | 0], sz = oz - triangles[(tr + 2) | 0];
         const u = (sx * px + sy * py + sz * pz) / det;
         if (u < 0 || u > 1) continue;
         const qx = sy * az - sz * ay, qy = sz * ax - sx * az, qz = sx * ay - sy * ax;
@@ -211,10 +217,10 @@ export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, f
         instance = -1;
         mirrored = false;
         ox = wox; oy = woy; oz = woz; dx = wdx; dy = wdy; dz = wdz; ix = wix; iy = wiy; iz = wiz;
-        nx = wnx; ny = wny; nz = wnz;
+        nx = wnx; ny = wny; nz = wnz; fx = wfx; fy = wfy; fz = wfz;
         continue;
       }
-      size--;
+      size = (size - 1) | 0;
       if (stackNear[size] <= best) {
         node = stack[size];
         break;
@@ -245,49 +251,52 @@ export function traceAny(scene: TraceScene, ray: Float64Array, query: TraceQuery
   if (scene.instanceCount === 0) return false;
   const nodes = scene.nodes, words = scene.nodeWords, triangles = scene.triangles;
   const transforms = scene.instances, instanceWords = scene.instanceWords, stack = query.stack;
-  const wox = ray[0], woy = ray[1], woz = ray[2], wdx = ray[3], wdy = ray[4], wdz = ray[5], best = ray[6], minimum = ray[7];
+  const wox = ray[0], woy = ray[1], woz = ray[2], wdx = ray[3], wdy = ray[4], wdz = ray[5];
+  const best = ray[6], minimum = ray[7];
   // Reciprocals and slab planes as in trace.
   const tiny = TINY_DIRECTION;
   const wix = 1 / (wdx > -tiny && wdx < tiny ? tiny : wdx);
   const wiy = 1 / (wdy > -tiny && wdy < tiny ? tiny : wdy);
   const wiz = 1 / (wdz > -tiny && wdz < tiny ? tiny : wdz);
   const wnx = wix >= 0 ? 0 : 4, wny = wiy >= 0 ? 1 : 5, wnz = wiz >= 0 ? 2 : 6;
+  const wfx = 4 - wnx, wfy = 6 - wny, wfz = 8 - wnz;
   let ox = wox, oy = woy, oz = woz, dx = wdx, dy = wdy, dz = wdz, ix = wix, iy = wiy, iz = wiz;
-  let nx = wnx, ny = wny, nz = wnz;
+  let nx = wnx, ny = wny, nz = wnz, fx = wfx, fy = wfy, fz = wfz;
   let instance = -1, base = 0, size = 0, visits = 0, tests = 0, found = false;
   let node = scene.topRoot;
 
   while (node >= 0) {
     visits++;
-    const o = node * NODE_WORDS, count = words[o + NODE_COUNT] | 0, first = words[o + NODE_FIRST] | 0;
+    const o = Math.imul(node, NODE_WORDS);
+    const count = words[(o + NODE_COUNT) | 0] | 0, first = words[(o + NODE_FIRST) | 0] | 0;
     if (count === 0) {
-      const l = first * NODE_WORDS, r = l + NODE_WORDS;
+      const l = Math.imul(first, NODE_WORDS), r = (l + NODE_WORDS) | 0;
       let nearL = minimum, farL = best, nearR = minimum, farR = best;
-      nearL = Math.max(nearL, (nodes[l + nx] - ox) * ix);
-      farL = Math.min(farL, (nodes[l + 4 - nx] - ox) * ix);
-      nearL = Math.max(nearL, (nodes[l + ny] - oy) * iy);
-      farL = Math.min(farL, (nodes[l + 6 - ny] - oy) * iy);
-      nearL = Math.max(nearL, (nodes[l + nz] - oz) * iz);
-      farL = Math.min(farL, (nodes[l + 8 - nz] - oz) * iz);
-      nearR = Math.max(nearR, (nodes[r + nx] - ox) * ix);
-      farR = Math.min(farR, (nodes[r + 4 - nx] - ox) * ix);
-      nearR = Math.max(nearR, (nodes[r + ny] - oy) * iy);
-      farR = Math.min(farR, (nodes[r + 6 - ny] - oy) * iy);
-      nearR = Math.max(nearR, (nodes[r + nz] - oz) * iz);
-      farR = Math.min(farR, (nodes[r + 8 - nz] - oz) * iz);
+      nearL = Math.max(nearL, (nodes[(l + nx) | 0] - ox) * ix);
+      farL = Math.min(farL, (nodes[(l + fx) | 0] - ox) * ix);
+      nearL = Math.max(nearL, (nodes[(l + ny) | 0] - oy) * iy);
+      farL = Math.min(farL, (nodes[(l + fy) | 0] - oy) * iy);
+      nearL = Math.max(nearL, (nodes[(l + nz) | 0] - oz) * iz);
+      farL = Math.min(farL, (nodes[(l + fz) | 0] - oz) * iz);
+      nearR = Math.max(nearR, (nodes[(r + nx) | 0] - ox) * ix);
+      farR = Math.min(farR, (nodes[(r + fx) | 0] - ox) * ix);
+      nearR = Math.max(nearR, (nodes[(r + ny) | 0] - oy) * iy);
+      farR = Math.min(farR, (nodes[(r + fy) | 0] - oy) * iy);
+      nearR = Math.max(nearR, (nodes[(r + nz) | 0] - oz) * iz);
+      farR = Math.min(farR, (nodes[(r + fz) | 0] - oz) * iz);
       const hitL = nearL <= farL * SLAB_FAR, hitR = nearR <= farR * SLAB_FAR;
       if (hitL && hitR) {
         if (instance < 0 ? nearL > nearR : nearL <= nearR) {
-          stack[size] = first + 1; size++;
+          stack[size] = (first + 1) | 0; size = (size + 1) | 0;
           node = first;
         } else {
-          stack[size] = first; size++;
-          node = first + 1;
+          stack[size] = first; size = (size + 1) | 0;
+          node = (first + 1) | 0;
         }
         continue;
       }
       if (hitL) { node = first; continue; }
-      if (hitR) { node = first + 1; continue; }
+      if (hitR) { node = (first + 1) | 0; continue; }
     } else if (instance < 0) {
       const k = first, x = k * INSTANCE_DOUBLES, w = k * INSTANCE_WORDS;
       const px = wox - transforms[x + 9], py = woy - transforms[x + 10], pz = woz - transforms[x + 11];
@@ -304,25 +313,26 @@ export function traceAny(scene: TraceScene, ray: Float64Array, query: TraceQuery
         iy = 1 / (dy > -tiny && dy < tiny ? tiny : dy);
         iz = 1 / (dz > -tiny && dz < tiny ? tiny : dz);
         nx = ix >= 0 ? 0 : 4; ny = iy >= 0 ? 1 : 5; nz = iz >= 0 ? 2 : 6;
+        fx = 4 - nx; fy = 6 - ny; fz = 8 - nz;
       }
       instance = k;
       base = size;
-      node = instanceWords[w];
+      node = instanceWords[w] | 0;
       continue;
     } else {
       // The side of a hit does not matter here, and a hit at the maximum is no hit: t === best fails trace's tie rule
       // while no hit is held.
-      for (let record = first, end = first + count; record < end; record++) {
+      for (let record = first, end = (first + count) | 0; record < end; record = (record + 1) | 0) {
         tests++;
-        const tr = record * TRIANGLE_WORDS;
-        const ax = triangles[tr + 4], ay = triangles[tr + 5], az = triangles[tr + 6];
-        const bx = triangles[tr + 8], by = triangles[tr + 9], bz = triangles[tr + 10];
+        const tr = Math.imul(record, TRIANGLE_WORDS);
+        const ax = triangles[(tr + 4) | 0], ay = triangles[(tr + 5) | 0], az = triangles[(tr + 6) | 0];
+        const bx = triangles[(tr + 8) | 0], by = triangles[(tr + 9) | 0], bz = triangles[(tr + 10) | 0];
         const px = dy * bz - dz * by;
         const py = dz * bx - dx * bz;
         const pz = dx * by - dy * bx;
         const det = ax * px + ay * py + az * pz;
         if (det === 0) continue;
-        const sx = ox - triangles[tr], sy = oy - triangles[tr + 1], sz = oz - triangles[tr + 2];
+        const sx = ox - triangles[tr], sy = oy - triangles[(tr + 1) | 0], sz = oz - triangles[(tr + 2) | 0];
         const u = (sx * px + sy * py + sz * pz) / det;
         if (u < 0 || u > 1) continue;
         const qx = sy * az - sz * ay, qy = sz * ax - sx * az, qz = sx * ay - sy * ax;
@@ -344,10 +354,10 @@ export function traceAny(scene: TraceScene, ray: Float64Array, query: TraceQuery
       if (instance >= 0 && size === base) {
         instance = -1;
         ox = wox; oy = woy; oz = woz; dx = wdx; dy = wdy; dz = wdz; ix = wix; iy = wiy; iz = wiz;
-        nx = wnx; ny = wny; nz = wnz;
+        nx = wnx; ny = wny; nz = wnz; fx = wfx; fy = wfy; fz = wfz;
         continue;
       }
-      size--;
+      size = (size - 1) | 0;
       node = stack[size];
       break;
     }

@@ -322,8 +322,8 @@ export class ProbeRayQuery {
    * distance with trace's arithmetic from the same local origin.
    */
   replay(meshes: readonly DiffuseMesh[], ray: Float64Array, mesh: number, record: number, front: boolean, rounded: boolean): void {
-    const item = meshes[mesh], triangles = this.#triangles, tr = record * TRIANGLE_WORDS;
-    this.mesh = mesh; this.record = record; this.triangle = this.#triangleWords[tr + TRIANGLE_INDEX] | 0;
+    const item = meshes[mesh], triangles = this.#triangles, tr = Math.imul(record, TRIANGLE_WORDS);
+    this.mesh = mesh; this.record = record; this.triangle = this.#triangleWords[(tr + TRIANGLE_INDEX) | 0] | 0;
     this.front = front; this.rounded = rounded;
     if (rounded) {
       this.#setOriginOffset(item, mesh);
@@ -338,13 +338,13 @@ export class ProbeRayQuery {
       dz = r[2] * wx + r[5] * wy + r[8] * wz;
     }
     const origins = this.#origins, o = mesh * 3;
-    const ax = triangles[tr + 4], ay = triangles[tr + 5], az = triangles[tr + 6];
-    const bx = triangles[tr + 8], by = triangles[tr + 9], bz = triangles[tr + 10];
+    const ax = triangles[(tr + 4) | 0], ay = triangles[(tr + 5) | 0], az = triangles[(tr + 6) | 0];
+    const bx = triangles[(tr + 8) | 0], by = triangles[(tr + 9) | 0], bz = triangles[(tr + 10) | 0];
     const px = dy * bz - dz * by;
     const py = dz * bx - dx * bz;
     const pz = dx * by - dy * bx;
     const det = ax * px + ay * py + az * pz;
-    const sx = origins[o] - triangles[tr], sy = origins[o + 1] - triangles[tr + 1], sz = origins[o + 2] - triangles[tr + 2];
+    const sx = origins[o] - triangles[tr], sy = origins[o + 1] - triangles[(tr + 1) | 0], sz = origins[o + 2] - triangles[(tr + 2) | 0];
     const qx = sy * az - sz * ay, qy = sz * ax - sx * az, qz = sx * ay - sy * ax;
     this.distance = (bx * qx + by * qy + bz * qz) / det;
   }
