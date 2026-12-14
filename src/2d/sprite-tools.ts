@@ -1,5 +1,6 @@
 import { fail } from '../core/assert.ts';
-import { DrawScene, QUAD_FLOATS, validRegion, type Scene2D, type SpriteOptions2D } from './scene.ts';
+import type { Engine2D } from './engine.ts';
+import { DrawScene, QUAD_FLOATS, validRegion, type Region2D, type Scene2D, type SpriteOptions2D, type Texture2D } from './scene.ts';
 
 export interface GroupOptions2D {
   x?: number;
@@ -16,6 +17,8 @@ export interface SpriteGroup2D {
   readonly destroyed: boolean;
   addSprite(options: SpriteOptions2D): number;
   setTransform(x: number, y: number, angle?: number, scale?: number): void;
+  /** Clip axis-aligned children in group coordinates. The whole group may rotate. */
+  setClip(bounds: Region2D | null): void;
   setVisible(visible: boolean): void;
   remove(handle: number): void;
   destroy(): void;
@@ -29,6 +32,11 @@ interface Child {
   readonly angle: number;
   readonly pivotX: number;
   readonly pivotY: number;
+  u: number;
+  v: number;
+  du: number;
+  dv: number;
+  clippedOut: boolean;
 }
 
 const LIMIT = 2 ** 128 - 2 ** 103;
@@ -39,6 +47,7 @@ class Group implements SpriteGroup2D {
   readonly #scene: DrawScene;
   #closed = false;
   #visible = true;
+  #clip: Region2D | null = null;
   #x = 0;
   #y = 0;
   #scale = 1;
@@ -65,8 +74,12 @@ class Group implements SpriteGroup2D {
       width: options.width ?? options.region?.width ?? options.texture.width,
       height: options.height ?? options.region?.height ?? options.texture.height,
       pivotX: options.pivotX ?? 0, pivotY: options.pivotY ?? 0,
+      u: 0, v: 0, du: 0, dv: 0, clippedOut: false,
     };
+    if (this.#clip && child.angle) fail('2D group: a clip requires axis-aligned children');
     const handle = this.#scene.addSprite(options);
+    const q = this.#scene.records, offset = this.#scene.slotOf(handle) * QUAD_FLOATS + 6;
+    child.u = q[offset]; child.v = q[offset + 1]; child.du = q[offset + 2]; child.dv = q[offset + 3];
     try {
       this.#validate(child, this.#x, this.#y, this.#angle, this.#scale);
       this.#place(child, handle);
@@ -93,14 +106,33 @@ class Group implements SpriteGroup2D {
     const scene = this.#scene, slot = scene.slotOf(handle), at = slot * QUAD_FLOATS;
     // Keep the entire composed pose in the typed-array writer. Passing computed
     // doubles to separate setters would box each argument in a large group.
+    const q = scene.records, clip = this.#clip;
+    let left = 0, top = 0, right = 1, bottom = 1;
+    if (clip) {
+      // Clip in local space, before the group turns. Keep fractional UVs when
+      // the clip boundary falls inside a source texel.
+      const x = child.x - child.pivotX * child.width, y = child.y - child.pivotY * child.height;
+      left = Math.max(0, (clip.x - x) / child.width);
+      top = Math.max(0, (clip.y - y) / child.height);
+      right = Math.min(1, (clip.x + clip.width - x) / child.width);
+      bottom = Math.min(1, (clip.y + clip.height - y) / child.height);
+    }
+    const hidden = left >= right || top >= bottom;
+    if (hidden !== child.clippedOut) {
+      scene.setVisible(handle, !hidden && this.#visible);
+      child.clippedOut = hidden;
+    }
+    if (hidden) return;
     const x = this.#x + child.x * this.#cos - child.y * this.#sin;
     const y = this.#y + child.x * this.#sin + child.y * this.#cos;
     const c = Math.cos(child.angle + this.#angle) * this.#scale, s = Math.sin(child.angle + this.#angle) * this.#scale;
     const xx = c * child.width, xy = s * child.width, yx = -s * child.height, yy = c * child.height;
-    const q = scene.records;
-    q[at] = x - child.pivotX * xx - child.pivotY * yx;
-    q[at + 1] = y - child.pivotX * xy - child.pivotY * yy;
-    q[at + 2] = xx; q[at + 3] = xy; q[at + 4] = yx; q[at + 5] = yy;
+    q[at] = x + (left - child.pivotX) * xx + (top - child.pivotY) * yx;
+    q[at + 1] = y + (left - child.pivotX) * xy + (top - child.pivotY) * yy;
+    q[at + 2] = xx * (right - left); q[at + 3] = xy * (right - left);
+    q[at + 4] = yx * (bottom - top); q[at + 5] = yy * (bottom - top);
+    q[at + 6] = child.u + left * child.du; q[at + 7] = child.v + top * child.dv;
+    q[at + 8] = (right - left) * child.du; q[at + 9] = (bottom - top) * child.dv;
     scene.pickIndex?.moved(slot);
     scene.touch();
   }
@@ -118,11 +150,29 @@ class Group implements SpriteGroup2D {
     for (let i = 0; i < this.handles.length; i++) this.#place(this.#children[i], this.handles[i]);
   }
 
+  setClip(bounds: Region2D | null): void {
+    this.#checkOpen();
+    if (bounds) {
+      const { x, y, width, height } = bounds;
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(width) || !Number.isFinite(height) || width < 0 || height < 0) {
+        fail('2D group: expected a finite clip with non-negative dimensions');
+      }
+      for (let i = 0; i < this.handles.length; i++) {
+        if (this.#children[i].angle) fail('2D group: a clip requires axis-aligned children');
+      }
+      const clip = this.#clip ??= { x, y, width, height };
+      clip.x = x; clip.y = y; clip.width = width; clip.height = height;
+    } else {
+      this.#clip = null;
+    }
+    for (let i = 0; i < this.handles.length; i++) this.#place(this.#children[i], this.handles[i]);
+  }
+
   setVisible(visible: boolean): void {
     this.#checkOpen();
     if (typeof visible !== 'boolean') fail('2D group visibility: expected a boolean');
     this.#visible = visible;
-    for (let i = 0; i < this.handles.length; i++) this.#scene.setVisible(this.handles[i], visible);
+    for (let i = 0; i < this.handles.length; i++) this.#scene.setVisible(this.handles[i], visible && !this.#children[i].clippedOut);
   }
 
   remove(handle: number): void {
@@ -243,4 +293,70 @@ export function tile(scene: Scene2D, options: TileOptions2D): SpriteGroup2D {
     group.destroy();
     throw error;
   }
+}
+
+type Bytes = Uint8Array | Uint8ClampedArray;
+
+export interface SpriteMaskOptions2D {
+  width: number;
+  height: number;
+  /** Straight-alpha RGBA8 source. Kept by reference and reread on update. */
+  data: Bytes;
+  /** One linear coverage byte per texel, 0 transparent to 255 unchanged. */
+  coverage: Bytes;
+  /** Optional scene whose point picks should see the combined alpha. */
+  picking?: Scene2D;
+  /** Ignore texels at or below this alpha when picking. */
+  threshold?: number;
+}
+
+export interface SpriteMask2D {
+  readonly texture: Texture2D;
+  update(coverage: Bytes): void;
+  destroy(): void;
+}
+
+function bytes(value: Bytes, count: number): boolean {
+  return (value instanceof Uint8Array || value instanceof Uint8ClampedArray) && value.length === count;
+}
+
+/** Compose coverage into a dedicated straight-alpha texture, compatible with the stock and multi-texture pipelines. */
+export function createMask(engine: Engine2D, options: SpriteMaskOptions2D): SpriteMask2D {
+  const { width, height, data, picking, threshold = 0 } = options;
+  const count = width * height;
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || !bytes(data, 4 * count)) {
+    fail('2D sprite mask: expected a positive size and a matching RGBA8 source');
+  }
+  const pixels = new Uint8Array(count * 4);
+  function compose(coverage: Bytes): void {
+    if (!bytes(coverage, count) || !bytes(data, 4 * count)) fail('2D sprite mask: expected one coverage byte per source texel');
+    for (let i = 0, j = 0; i < count; i++, j += 4) {
+      pixels[j] = data[j]; pixels[j + 1] = data[j + 1]; pixels[j + 2] = data[j + 2];
+      pixels[j + 3] = Math.round(data[j + 3] * coverage[i] / 255);
+    }
+  }
+  compose(options.coverage);
+  const allocate = engine.createTexture;
+  const texture = allocate({ width, height, data: pixels });
+  try {
+    picking?.setHitMask(texture, pixels, threshold);
+  } catch (error) {
+    engine.destroyTexture(texture);
+    throw error;
+  }
+  let closed = false;
+  return {
+    texture,
+    update(coverage) {
+      if (closed) fail('2D sprite mask was destroyed');
+      compose(coverage);
+      engine.writeTexture(texture, pixels);
+      if (!picking?.destroyed) picking?.setHitMask(texture, pixels, threshold);
+    },
+    destroy() {
+      if (closed) return;
+      engine.destroyTexture(texture);
+      closed = true;
+    },
+  };
 }

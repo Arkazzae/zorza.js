@@ -149,9 +149,14 @@ export class PickIndex2D {
       !Number.isInteger(threshold) || threshold < 0 || threshold > 254) {
       fail('2D hit mask: expected RGBA8 bytes covering the texture and an integer alpha threshold in [0, 254]');
     }
-    const bits = new Uint32Array(Math.ceil(texels / 32));
+    const masks = this.#masks ??= new WeakMap();
+    let mask = masks.get(record);
+    if (!mask || width !== mask.width || height !== mask.height) {
+      masks.set(record, mask = { width, height, bits: new Uint32Array(Math.ceil(texels / 32)) });
+    }
+    const bits = mask.bits;
+    bits.fill(0);
     for (let i = 0; i < texels; i++) if (data[i * 4 + 3] > threshold) bits[i >>> 5] |= 1 << (i & 31);
-    (this.#masks ??= new WeakMap()).set(record, { width, height, bits });
   }
 
   /** Handle of the topmost visible pickable sprite under the world point, or 0. */
