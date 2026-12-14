@@ -178,7 +178,19 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
   const bias = Math.min(maxRayDistance, 1) * 1e-6;
   const ray = new Float64Array(8), lightRay = new Float64Array(8);
   ray[6] = maxRayDistance;
-  lightRay[7] = bias;
+  // A shadow ray starts in front of every face through its hit, on the side the probe sees the hit from, so every face
+  // it crosses at a distance above 0 blocks it and no face through the hit can. A hit away from the probe starts off
+  // its face by the lift and back along the primary ray, whose path to the hit crosses no face. A probe on a face sees
+  // it at distance 0, and on an edge or corner it lies on several faces; that path has no length. A face whose plane
+  // passes within `near` (a quarter of the lift) of the probe counts as one the probe lies on, whichever side a ray
+  // meets it from, which takes in the faces that f32 records move a rounding off the probe. The hits on those faces
+  // start along `away`: the sum of their distinct normals, scaled so that it lies the lift in front of each. The faces
+  // are known once all the probe's rays are traced, so trace() holds the light of these hits (`waiting`) until then.
+  const MAX_FACES = 8;
+  // `near` in storage: a double in a closure's variable is boxed at each store.
+  const faceNormals = new Float64Array(MAX_FACES * 3), face = new Float64Array(3), away = new Float64Array(3), near = new Float64Array(1);
+  const waiting = new Int32Array(raysPerProbe);
+  let faceCount = 0, waitCount = 0, collecting = false, held = false, lifting = false, lightsOn = false;
   // The sweep of the plain producer: generation 0 (the direct solve) of every probe, then each bounce generation.
   const cycle = (bounces + 1) * probes;
   let cursor = 0, remaining = cycle, rayCount = 0, baking = false, backfaces = 0;
@@ -297,15 +309,21 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
     sample[0] = sample[1] = sample[2] = 0;
     const distance = Math.max(primary.distance, 0), mesh = meshes[primary.mesh];
     sample[3] = distance / maxRayDistance;
-    if (!primary.front && !mesh.doubleSided) {
+    // The shading normal, and a single-sided face's front normal where the ray meets its back.
+    const facing = primary.front || mesh.doubleSided, k = primary.triangle * 3, n = mesh.normals, r = mesh.rotation;
+    const side = primary.front || !mesh.doubleSided ? 1 : -1;
+    const normalX = side * (r[0] * n[k] + r[1] * n[k + 1] + r[2] * n[k + 2]);
+    const normalY = side * (r[3] * n[k] + r[4] * n[k + 1] + r[5] * n[k + 2]);
+    const normalZ = side * (r[6] * n[k] + r[7] * n[k + 1] + r[8] * n[k + 2]);
+    if (collecting && distance * Math.abs(ray[3] * normalX + ray[4] * normalY + ray[5] * normalZ) <= near[0]) {
+      face[0] = normalX; face[1] = normalY; face[2] = normalZ;
+      if (atProbe(facing, mesh.albedo)) return;
+    }
+    if (!facing) {
       backfaces++;
       if (distance < nearest[0]) { nearest[0] = distance; nearest[1] = ray[3]; nearest[2] = ray[4]; nearest[3] = ray[5]; }
       return;
     }
-    const k = primary.triangle * 3, n = mesh.normals, r = mesh.rotation, side = primary.front ? 1 : -1;
-    const normalX = side * (r[0] * n[k] + r[1] * n[k + 1] + r[2] * n[k + 2]);
-    const normalY = side * (r[3] * n[k] + r[4] * n[k + 1] + r[5] * n[k + 2]);
-    const normalZ = side * (r[6] * n[k] + r[7] * n[k + 1] + r[8] * n[k + 2]);
     let x = ray[0] + ray[3] * distance, y = ray[1] + ray[4] * distance, z = ray[2] + ray[5] * distance;
     if (primary.rounded) {
       const shifted = primary.originOffset;
@@ -318,7 +336,10 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
       lightRay[0] = x; lightRay[1] = y; lightRay[2] = z;
       schedule.surface(lightRay);
     }
-    const offset = Math.max(bias, 1e-12 * Math.max(Math.abs(x), Math.abs(y), Math.abs(z)));
+    const offset = Math.max(bias, 1e-12 * Math.max(Math.abs(x), Math.abs(y), Math.abs(z))), back = Math.min(offset, 0.5 * distance);
+    const startX = x - back * ray[3] + offset * (lifting ? away[0] : normalX);
+    const startY = y - back * ray[4] + offset * (lifting ? away[1] : normalY);
+    const startZ = z - back * ray[5] + offset * (lifting ? away[2] : normalZ);
     for (const light of lights) {
       if (light.intensity === 0) continue;
       let lx = light.vector[0], ly = light.vector[1], lz = light.vector[2], d = Infinity, attenuation = 1;
@@ -336,7 +357,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
       const cosine = normalX * lx + normalY * ly + normalZ * lz;
       if (cosine <= 0) continue;
       rayCount++;
-      lightRay[0] = x + offset * normalX; lightRay[1] = y + offset * normalY; lightRay[2] = z + offset * normalZ;
+      lightRay[0] = startX; lightRay[1] = startY; lightRay[2] = startZ;
       lightRay[3] = lx; lightRay[4] = ly; lightRay[5] = lz; lightRay[6] = d - offset;
       if (schedule) schedule.segment(lightRay);
       if (shadow.blocked(lightRay)) continue;
@@ -349,6 +370,53 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
       sample[1] += outgoing * light.color[1] * mesh.albedo[1];
       sample[2] += outgoing * light.color[2] * mesh.albedo[2];
     }
+  }
+
+  /**
+   * Notes `face`, the normal of a face the probe lies on that the current ray met, and returns whether the hit's light
+   * waits for the rest: the ray meets a side it shades, the face has albedo and a light shines. Takes the normal from
+   * storage: V8 boxes the doubles of a call it does not inline.
+   */
+  function atProbe(facing: boolean, albedo: Float64Array): boolean {
+    let known = false;
+    for (let f = 0; f < Math.min(faceCount, MAX_FACES) * 3 && !known; f += 3) {
+      known = faceNormals[f] * face[0] + faceNormals[f + 1] * face[1] + faceNormals[f + 2] * face[2] > 1 - 1e-12;
+    }
+    if (!known) {
+      if (faceCount < MAX_FACES) {
+        faceNormals[faceCount * 3] = face[0]; faceNormals[faceCount * 3 + 1] = face[1]; faceNormals[faceCount * 3 + 2] = face[2];
+      }
+      faceCount++;
+    }
+    held = facing && lightsOn && (albedo[0] !== 0 || albedo[1] !== 0 || albedo[2] !== 0);
+    return held;
+  }
+
+  /**
+   * Lights the held hits at the probe of the trace in progress, their shadow rays leaving along `away`. When the faces
+   * leave no direction well in front of all of them (more than MAX_FACES, or two within 6° of back to back), each
+   * leaves along its own normal, as a hit at the probe on one face does.
+   */
+  function lightAtProbe(probe: number): void {
+    let sx = 0, sy = 0, sz = 0;
+    for (let f = 0; f < Math.min(faceCount, MAX_FACES) * 3; f += 3) { sx += faceNormals[f]; sy += faceNormals[f + 1]; sz += faceNormals[f + 2]; }
+    let least = Infinity;
+    for (let f = 0; f < Math.min(faceCount, MAX_FACES) * 3; f += 3) least = Math.min(least, faceNormals[f] * sx + faceNormals[f + 1] * sy + faceNormals[f + 2] * sz);
+    // Scaled by the least n · away, so the lift puts the start at least the lift in front of every face.
+    const length = Math.sqrt(sx * sx + sy * sy + sz * sz);
+    lifting = faceCount <= MAX_FACES && least > 0.1 * length;
+    if (lifting) { away[0] = sx / least; away[1] = sy / least; away[2] = sz / least; }
+    const phase = probe * GOLDEN_ANGLE, cos = Math.cos(phase), sin = Math.sin(phase);
+    for (let w = 0; w < waitCount; w++) {
+      const i = waiting[w];
+      ray[3] = cos * rays[i] - sin * rays[i + 2];
+      ray[4] = rays[i + 1];
+      ray[5] = sin * rays[i] + cos * rays[i + 2];
+      bounce(probe * raysPerProbe + i / 3, false, 0);
+      if (schedule) schedule.segment(ray, sample);
+      accumulate();
+    }
+    lifting = false;
   }
 
   /** Puts the ray origin at a probe's lattice point plus its offset, which `offset` scales (0 or 1). */
@@ -437,19 +505,32 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
     totals.fill(0);
     backfaces = 0;
     nearest[0] = Infinity;
+    faceCount = waitCount = 0;
+    near[0] = 0.25 * Math.max(bias, 1e-12 * Math.max(Math.abs(ray[0]), Math.abs(ray[1]), Math.abs(ray[2])));
+    lightsOn = false;
+    for (const light of lights) if (light.intensity > 0) lightsOn = true;
+    collecting = true;
     for (let i = 0, index = probe * raysPerProbe; i < rays.length; i += 3, index++) {
       ray[3] = cos * rays[i] - sin * rays[i + 2];
       ray[4] = rays[i + 1];
       ray[5] = sin * rays[i] + cos * rays[i + 2];
       bounce(index, full, moved);
       if (schedule) schedule.segment(ray, sample);
-      const red = sample[0], green = sample[1], blue = sample[2], distance = sample[3];
-      for (let axis = 0; axis < 3; axis++) {
-        const direction = ray[3 + axis], weight = Math.abs(direction);
-        const start = (axis * 2 + (direction >= 0 ? 0 : 1)) * 6;
-        totals[start] += red * weight; totals[start + 1] += green * weight; totals[start + 2] += blue * weight;
-        totals[start + 3] += distance * weight; totals[start + 4] += distance * distance * weight; totals[start + 5] += weight;
-      }
+      if (held) { held = false; waiting[waitCount++] = i; continue; }
+      accumulate();
+    }
+    collecting = false;
+    if (waitCount > 0) lightAtProbe(probe);
+  }
+
+  /** Adds the current ray's sample to `totals`, weighted by |direction| per axis and sign. */
+  function accumulate(): void {
+    const red = sample[0], green = sample[1], blue = sample[2], distance = sample[3];
+    for (let axis = 0; axis < 3; axis++) {
+      const direction = ray[3 + axis], weight = Math.abs(direction);
+      const start = (axis * 2 + (direction >= 0 ? 0 : 1)) * 6;
+      totals[start] += red * weight; totals[start + 1] += green * weight; totals[start + 2] += blue * weight;
+      totals[start + 3] += distance * weight; totals[start + 4] += distance * distance * weight; totals[start + 5] += weight;
     }
   }
 

@@ -13,8 +13,7 @@ const LOBES = ['+X', '−X', '+Y', '−Y', '+Z', '−Z'];
 for (const group of GROUPS) {
   test(group, async t => {
     for (const item of CASES.filter(c => c.group === group)) {
-      // Open until the shadow-ray rule changes: a shadow ray starts on or within its minimum of a face next to its hit.
-      await t.test(item.name, { todo: item.leaks && 'light reaches the hit through a face next to it' }, () => {
+      await t.test(item.name, () => {
         const { actual, expected, error } = run(item);
         let worst = 0;
         for (let i = 1; i < 18; i++) if (Math.abs(actual[i] - expected[i]) > Math.abs(actual[worst] - expected[worst])) worst = i;
@@ -25,7 +24,7 @@ for (const group of GROUPS) {
   });
 }
 
-test('a probe on an edge or corner reads the shade that a probe just inside the room reads', { todo: 'the edge leak' }, () => {
+test('a probe on an edge or corner reads the shade that a probe just inside the room reads', () => {
   // The scene that found the leak, which needs no rule for a point on faces: a floor (y = 0) meets a wall (x = −1) and,
   // at the corner, a wall z = −1, and the sun shines from behind the walls, so it reaches none of the room's faces near
   // them. A probe 2^−10 inside reads 0 in every lobe; so must the probe on the edge or corner, which before read its
@@ -47,7 +46,7 @@ test('a probe on an edge or corner reads the shade that a probe just inside the 
   }
 });
 
-test('every probe of the Cornell room with its walls on the grid\'s bounds reads the expectation', { todo: 'the edge leak' }, () => {
+test('every probe of the Cornell room with its walls on the grid\'s bounds reads the expectation', () => {
   // 125 probes: 32 on an edge or corner of the walls, 57 on one wall, the rest inside or in the opening at z = 1. The
   // sky, the sun through the opening and the glowing panel, bounces 0.
   const room = { ...cornellRoom(0), bounces: 0, raysPerProbe: 256 };
