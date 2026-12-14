@@ -141,9 +141,11 @@ node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/page
   --url-params "run=check&cameras=210"
 node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/page.html --size 1920x1080 --frames 2 --timeout 900 \
   --url-params "run=time&msaa=4"
+node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/page.html --size 1920x1080 --frames 2 --timeout 900 \
+  --url-params "run=time&msaa=4&fixture=terrain&layout=terrain"
 ```
 
-The developer-features flag removes Chrome's 100 µs rounding of timestamps. `break=` sets a deliberate fault, and every one of them fails a check:
+The developer-features flag removes Chrome's 100 µs rounding of timestamps. Add `msaa=1` for one sample, and `clusterCull=0` to turn off (c)'s per-cluster frustum test. `break=` sets a deliberate fault. An unknown name, or a fault whose line no longer occurs exactly once in its shader, stops the page with an error. Every fault fails a check:
 
 | Fault | Check that fails |
 | --- | --- |
@@ -227,3 +229,31 @@ Neither mode left a pixel uncovered, or covered an extra one, outside the band. 
 - At the timing camera the visible list takes 2 × 379,616 × 8 bytes and the per-group accept bits 437,600 bytes.
 
 **Not built.** Shadow views, the stock forward material and the present pilot's number are not in this pilot. Mode (b) uses the fixed-error cuts, not `src/scene/lod.ts`.
+
+### One large mesh
+
+This is a measurement for the record, not a gate.
+
+**Setup.**
+- Fixture `terrain` (`gpu/terrain.ts`): 999,698 triangles, 707 × 707 squares of 1 m, with hills from 6 m to 320 m in wavelength.
+- One instance. The camera walks along the diagonal at 0.5 m a frame, its eye 3 m (three squares) above the ground and the target on the ground 150 m ahead.
+- Near plane 0.05 m. 1920 × 1080, τ = 1 px. Same protocol and machine as above: three interleaved rounds of 40 frames per mode, timestamp medians with p10 to p90 in brackets, a shared machine at load 4 to 8.
+
+The camera is inside the mesh's sphere, so the one level that (b) picks for the whole mesh from its nearest point is the finest by construction. That makes (b) the same draw as (a).
+
+| (c) cluster test | Samples | (a) ms | (c) ms | (c) cull ms | (c) triangles drawn / slots |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| on | 4 | 0.895 (0.829–0.985) | 1.778 (1.638–2.209) | 0.029 | 816,107 / 859,392 |
+| on | 1 | 0.592 (0.561–0.948) | 1.303 (1.070–1.930) | 0.028 | 816,107 / 859,392 |
+| off | 4 | 1.219 (1.133–1.341) | 2.663 (2.505–2.859) | 0.036 | 999,698 / 1,053,312 |
+| off | 1 | 0.906 (0.850–1.195) | 1.996 (1.914–2.858) | 0.036 | 999,698 / 1,053,312 |
+
+Absolute times vary up to 50% between runs under this load. Within a run, (c) takes 1.99 to 2.20 times as long as (a).
+
+At τ = 1 px today's builder gives this mesh no LOD at all. With the cluster test off, (c) draws every source triangle. Its image equals (a) to the bit, so the 18% that (c) saves with the test on is frustum culling alone.
+
+The reason is the builder's error. The first cut's error is 2.27 m, 2.3 squares, and at 988 pixels per unit of depth it projects to 1 px only beyond 2,244 m, three times the terrain's width.
+
+At τ = 4 px (4× MSAA), (c) draws 619,709 triangles with the cluster test on and 803,300 with it off. It still takes 1.73 times as long as (a): 2.216 against 1.284 ms. Its image differs from (a) by 0.003 to 0.008 of 255 on average, and no pixel is lost or gained outside the band.
+
+This is the case per-instance levels cannot serve. It needs a tighter group error before it can show what the cluster path saves. The C6 draw scheme, with no vertex sharing, also pays twice per triangle here.

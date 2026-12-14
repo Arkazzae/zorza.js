@@ -1,7 +1,7 @@
 // Builds the GPU runtime's archives offline and strips its pages into a build directory made by tools/build.ts.
 //
 //   node tools/build.ts --out .shots/clod-gpu-dist
-//   node bench/cluster-lod/gpu/prepare.ts .shots/clod-gpu-dist [--fixtures ridge,sphere,torus,field]
+//   node bench/cluster-lod/gpu/prepare.ts .shots/clod-gpu-dist [--fixtures ridge,sphere,torus,tube,field,terrain]
 //
 // tools/build.ts prunes files it does not produce, so run it first and this script after it. Each fixture
 // gets <name>.zclp, its pool (pool.ts), and <name>.zclb, the comparison meshes (baseline.ts), beside the
@@ -41,7 +41,7 @@ async function emit(file: string, out: string, done: Set<string>): Promise<void>
 }
 
 async function main(): Promise<void> {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { fixtures: { type: 'string', default: 'ridge,sphere,torus,field' } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { fixtures: { type: 'string', default: 'ridge,sphere,torus,tube,field,terrain' } } });
   const out = resolve(positionals[0] ?? 'dist');
   const dir = join(out, 'bench/cluster-lod/gpu');
   await mkdir(dir, { recursive: true });

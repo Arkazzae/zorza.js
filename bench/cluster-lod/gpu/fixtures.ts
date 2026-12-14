@@ -2,9 +2,13 @@
 // test/cluster-lod/dag.test.ts with the same seeds; that file runs tests on import, so its generators are
 // repeated here instead of imported. `field` is the large fixture of decision C6: a one-million-triangle
 // bumpy torus with continuous planar UVs, kept in grid order so the indexed baseline draws it cache-friendly.
+// `terrain` (terrain.ts) is the single large mesh the camera walks across. `tube` is the simplifier comparison's
+// open tube with a UV seam (quality/fixtures.ts), taken from there so both measure the same mesh.
 import { elevation, ridge } from '../../../examples/terrain-check/ridge.ts';
+import { tubeMesh } from '../quality/fixtures.ts';
 import type { ClusterLodMesh } from '../types.ts';
 import { seeded } from './cameras.ts';
+import { terrainMesh } from './terrain.ts';
 
 /** Random vertex numbering, triangle order and first corner. Winding is kept. UVs are constant, as in the DAG test. */
 function shuffledMesh(positions: number[], triangles: number[], random: () => number): ClusterLodMesh {
@@ -137,4 +141,6 @@ export const fixtures: Readonly<Record<string, () => ClusterLodMesh>> = {
   sphere: () => sphereMesh(5, 0x51ab),
   torus: () => torusMesh(100, 100, 0x7041),
   field: () => fieldMesh(),
+  tube: () => tubeMesh(96, 96, 0x7b0e),
+  terrain: terrainMesh,
 };

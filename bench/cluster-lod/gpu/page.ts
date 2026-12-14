@@ -17,6 +17,8 @@
 //
 // Parameters: run=check|time  fixture=field  instances=100  size=WxH  msaa=4  tau=1  frames=120  capacity=4096
 //   modes=a,b,c (time; f adds the diagnostic)  cameras=200  seed=  break=<a fault of draw.wgsl.ts or rule.wgsl.ts>|nogrow|validation
+//   layout=field|terrain (time: the field of instances, or one terrain instance under terrain.ts's walking camera,
+//   with fixture=terrain)  clusterCull=1|0 (time: the per-cluster frustum test of (c))
 import { createClusterLodDagSelector } from '../dag/select.ts';
 import type { ClusterLodView } from '../selector.ts';
 import { readBaseline, type Baseline } from './baseline.ts';
@@ -29,6 +31,7 @@ import {
   basis, fieldInstances, frustumPlanes, gpuMatrix, instanceSphere, packFrame, packInstances, pathCamera, projectsWithin,
   SPACING, sphereVisible, type Camera, type FieldInstance,
 } from './scene.ts';
+import { terrainCamera } from './terrain.ts';
 
 const params = new URLSearchParams(location.search);
 const fault = params.get('break');
@@ -37,6 +40,7 @@ const FORMAT: GPUTextureFormat = 'rgba8unorm';
 /** Material × {static, moving}: one material here. */
 const BUCKETS = 2;
 const BAND = 1e-4;
+const CLUSTER_CULL = params.get('clusterCull') !== '0';
 
 type Mode = 'a' | 'b' | 'c' | 'f';
 
@@ -169,7 +173,7 @@ function writeView(scene: Scene, view: View): void {
   const { device, pool } = scene.assets;
   packInstances(scene.list, view.t, scene.instanceData);
   device.queue.writeBuffer(scene.instances, 0, scene.instanceData);
-  packFrame(view.camera, view.tau, pool, { clusterCull: view.culls, instanceCull: view.culls, capacity: 0, buckets: BUCKETS }, scene.frameData);
+  packFrame(view.camera, view.tau, pool, { clusterCull: view.culls && CLUSTER_CULL, instanceCull: view.culls, capacity: 0, buckets: BUCKETS }, scene.frameData);
   device.queue.writeBuffer(scene.frame, 0, scene.frameData);
 }
 
@@ -516,14 +520,17 @@ async function runTiming(device: GPUDevice, assets: Assets, width: number, heigh
   if (!device.features.has('timestamp-query')) throw new Error('timestamp-query is not available on this adapter');
   const { pool } = assets;
   const samples = number('msaa', 4), tau = number('tau', 1), frames = number('frames', 120), rounds = 3;
-  const list = fieldInstances(number('instances', 100));
+  const layout = params.get('layout') ?? 'field';
+  if (layout !== 'field' && layout !== 'terrain') throw new Error(`Unknown layout ${layout}`);
+  // The terrain is one instance where the mesh was made: no turn, no tilt, static.
+  const list = layout === 'terrain' ? [{ x: 0, z: 0, yaw: 0, tilt: 0, moving: false }] : fieldInstances(number('instances', 100));
   const scene = createScene(assets, list);
   const runtime = createClusterRuntime(device, { pool, instances: scene.instances, instanceCount: list.length, frame: scene.frame, buckets: BUCKETS, capacity: number('capacity', 4096), fault });
   const target = createTarget(device, width, height, samples);
   const modes = (params.get('modes') ?? 'a,b,c').split(',') as Mode[];
   if (!['a', 'b', 'c'].every(m => modes.includes(m as Mode))) throw new Error('modes must include a, b and c');
   const per = Math.ceil(frames / rounds);
-  const viewAt = (t: number): View => ({ camera: pathCamera(t, list.length, width, height), tau, t, culls: true });
+  const viewAt = (t: number): View => ({ camera: layout === 'terrain' ? terrainCamera(t, width, height) : pathCamera(t, list.length, width, height), tau, t, culls: true });
   let frameNumber = 0;
   // Warm-up: pipelines, caches and the runtime's capacity.
   for (const mode of modes) for (let t = 0; t < 30; t++) await submit(device, runtime, encodeFrame(scene, runtime, mode, viewAt(t), target, frameNumber++).encoder);
@@ -587,7 +594,7 @@ async function runTiming(device: GPUDevice, assets: Assets, width: number, heigh
   const a = results.a as { frameMs: { median: number } }, b = results.b as { frameMs: { median: number } };
   const c = results.c as { frameMs: { median: number }; cullMs: { median: number }; drawsPerFrame: number };
   harness.stats.timing = {
-    width, height, samples, tau, instances: list.length, sourceTrianglesPerInstance: pool.sourceTriangles, framesPerMode: rounds * per, rounds,
+    width, height, samples, tau, layout, clusterCull: CLUSTER_CULL, instances: list.length, sourceTrianglesPerInstance: pool.sourceTriangles, framesPerMode: rounds * per, rounds,
     results, timestamps: { written, quantisedTo100us: quantised },
     maps: watch.counts, overflowsWhileTimed: runtime.overflows - overflowsBefore, capacity: [capacityBefore, runtime.capacity],
     gates: {

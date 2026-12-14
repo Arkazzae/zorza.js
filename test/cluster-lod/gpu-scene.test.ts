@@ -90,3 +90,24 @@ test('Cluster LOD baseline: level 0 is the source, then the fixed-error cuts, ov
     assert.throws(() => readBaseline(short), /out of range/);
   }
 });
+
+test('Cluster LOD terrain: a million triangles facing up, on the height the camera walks above', async () => {
+  const { terrainCamera, terrainHeight, terrainMesh, TERRAIN_SIDE } = await import('../../bench/cluster-lod/gpu/terrain.ts');
+  const mesh = terrainMesh(), p = mesh.positions, ix = mesh.indices;
+  assert.equal(ix.length / 3, 2 * (TERRAIN_SIDE - 1) ** 2);
+  assert.ok(ix.length / 3 >= 999_000, 'about a million triangles');
+  for (let t = 0; t < ix.length; t += 3) {
+    const [a, b, c] = [ix[t], ix[t + 1], ix[t + 2]];
+    const ux = p[3 * b] - p[3 * a], uz = p[3 * b + 2] - p[3 * a + 2], vx = p[3 * c] - p[3 * a], vz = p[3 * c + 2] - p[3 * a + 2];
+    // The y component of (b − a) × (c − a): positive when the triangle runs counter-clockwise seen from above.
+    if (!(uz * vx - ux * vz > 0)) assert.fail(`triangle ${t / 3} does not face up`);
+  }
+  for (let v = 0; v < p.length / 3; v += 997) {
+    assert.ok(Math.abs(p[3 * v + 1] - Math.fround(terrainHeight(p[3 * v], p[3 * v + 2]))) < 1e-4, `vertex ${v} height`);
+    assert.ok(mesh.normals[3 * v + 1] > 0.5, `vertex ${v} normal points up`);
+  }
+  for (const t of [0, 60, 119]) {
+    const camera = terrainCamera(t, 1920, 1080);
+    assert.ok(Math.abs(camera.eye[1] - terrainHeight(camera.eye[0], camera.eye[2]) - 3) < 1e-9, `frame ${t}: eye 3 m above the ground`);
+  }
+});
