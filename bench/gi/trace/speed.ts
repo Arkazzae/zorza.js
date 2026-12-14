@@ -5,7 +5,9 @@
 //   node bench/gi/trace/speed.ts build <rings> <segments>  one build of a torus; prints one JSON line
 //
 // Room cases replay the calls a bake of one bench/gi room state makes (preparePrimary, closest primary rays, shadow
-// rays), recorded once and replayed in order. Torus cases trace uniform random rays through the 32,768-triangle proxy:
+// rays), recorded once and replayed in order. A first bake is mostly closest rays; a bake with every hit cached traces
+// only shadow rays from surfaces, where the replaced tracer stayed ahead at 69891321: 1.18 times as fast in the bench
+// room and 1.13 times with a 32,512-triangle torus in it, on rays recorded from such a bake. Torus cases trace uniform random rays through the 32,768-triangle proxy:
 // closest hits without prepared origins, and shadow rays with a random maximum. Tracers: `core` (ProbeRayQuery, the
 // probe solver's adapter) and, for the torus, `raw` (trace on a one-instance TraceScene). The two agree on every hit:
 // each torus case prints one hit count and distance sum, or several if they differ. RECORDED holds the last figures of
