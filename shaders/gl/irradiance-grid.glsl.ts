@@ -32,6 +32,14 @@ float gridVisibility(int base, vec3 delta, float inverseDistance) {
   return visibility * visibility * visibility;
 }
 
+// WebGL 2 twin of irradiance-grid.wgsl.ts gridOffset.
+vec3 gridOffset(float encoded) {
+  float z = round(encoded / 65536.0);
+  float rest = encoded - z * 65536.0;
+  float y = round(rest / 256.0);
+  return vec3(rest - y * 256.0, y, z) / 254.0;
+}
+
 // WebGL 2 twin of irradiance-grid.wgsl.ts gridDiffuse: E/π, and in alpha the share of the ambient it replaces.
 vec4 gridDiffuse(vec3 p, vec3 n, vec3 ng) {
   vec3 lo = gridRecord(0).xyz;
@@ -49,12 +57,17 @@ vec4 gridDiffuse(vec3 p, vec3 n, vec3 ng) {
   vec3 weights = n * n;
   vec3 result = vec3(0);
   float validWeight = 0.0;
+  float absent = 0.0;
   for (int c = 0; c < 8; c++) {
     ivec3 corner = ivec3(c & 1, (c >> 1) & 1, c >> 2);
     ivec3 probe = cell + corner;
     vec3 w = mix(1.0 - t, t, notEqual(corner, ivec3(0)));
     int base = 4 + 8 * (probe.x + dims.x * (probe.y + dims.y * probe.z));
-    vec3 delta = p - lo - vec3(probe) / inverseSpacing;
+    // A probe inside geometry publishes zero moments: leave it out of the interpolation and of the weight floor.
+    vec4 inside = gridRecord(base + 6);
+    if (inside.x == 0.0 && inside.y == 0.0) { absent += w.x * w.y * w.z; continue; }
+    // A moved probe sees the point from its own position; the trilinear weights stay those of the lattice.
+    vec3 delta = p - lo - (vec3(probe) + gridOffset(gridRecord(base + 7).z)) / inverseSpacing;
     // Keep probes on the receiving side of the surface, with a continuous fade near the tangent plane.
     float front = smoothstep(-0.1, 0.0, -dot(ng, delta) * maxInverseSpacing);
     if (front == 0.0) continue;
@@ -64,10 +77,11 @@ vec4 gridDiffuse(vec3 p, vec3 n, vec3 ng) {
     result += rgb * weight;
     validWeight += weight;
   }
-  vec3 light = result / max(validWeight, 0.125);
+  float least = max(0.125 * (1.0 - absent), 1e-6);
+  vec3 light = result / max(validWeight, least);
   if (hi.w == 0.0) return vec4(light, 0.0);
   vec3 outside = max(max(lo - p, p - hi.xyz), vec3(0.0));
-  return vec4(light, min(1.0, validWeight * 8.0)) * (1.0 - smoothstep(0.0, inverseRecord.w, max(outside.x, max(outside.y, outside.z))));
+  return vec4(light, min(1.0, validWeight / least)) * (1.0 - smoothstep(0.0, inverseRecord.w, max(outside.x, max(outside.y, outside.z))));
 }
 `;
 

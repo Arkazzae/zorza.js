@@ -1,6 +1,7 @@
 // The documented GI frame allocates nothing once warm: a rigid mesh, its emission, a light and the sky that change every frame, a budgeted
 // update into a caller-owned record, and the ranged upload of the solved probes into both backends' receivers
-// through one reused descriptor. The V8 heap sampler counts allocations of every lifetime, so an object that a
+// through one reused descriptor, with the probe offsets. In the spatial scene the moving relay holds a probe, which the
+// producer moves out of it and places again at each pose. The V8 heap sampler counts allocations of every lifetime, so an object that a
 // minor collection frees still shows up; a positive control proves the sampler is on during each window.
 import assert from 'node:assert/strict';
 import { Session } from 'node:inspector/promises';
@@ -85,7 +86,7 @@ test('a moving GI scene solves and uploads its probes without allocating once wa
   const skies = [[0.3, 0.45, 0.8], [0.32, 0.44, 0.78]];
   const glows = [[0.35, 0.04, 0.015], [0.3, 0.06, 0.02]];
   const solved = { start: 0, count: 0, complete: false, rays: 0 };
-  const upload = { irradiance: grid.irradiance, visibility: grid.visibility, firstProbe: 0, probeCount: 0 };
+  const upload = { irradiance: grid.irradiance, visibility: grid.visibility, offsets: grid.offsets, firstProbe: 0, probeCount: 0 };
   let frame = 0, uploads = 0;
   const run = (frames: number): void => {
     for (const end = frame + frames; frame < end; frame++) {
@@ -112,6 +113,7 @@ test('a moving GI scene solves and uploads its probes without allocating once wa
     }
   };
   run(5 * WINDOW);
+  assert.ok(spatial.grid.offsets!.some(v => v !== 0), 'the spatial producer moved a probe out of the relay');
 
   // Optimizing compiles land on a background thread, so a window may still run code that boxes doubles; measure
   // windows until one samples nothing from the engine.

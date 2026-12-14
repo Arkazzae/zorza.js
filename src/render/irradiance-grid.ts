@@ -23,6 +23,13 @@ export interface IrradianceGridDesc {
    * spacing. Default false: the grid adds to the ambient.
    */
   readonly includesSky?: boolean;
+  /**
+   * Optional world-space offset of each probe from its lattice point, three floats per probe in grid order, at most
+   * half a probe spacing on each axis, as a GI producer publishes for probes it moved out of geometry. The receiver
+   * reads visibility from the moved position and keeps the trilinear weights of the lattice. Stored in steps of 1/254
+   * of the spacing. Default: every probe at its lattice point.
+   */
+  readonly offsets?: Float32Array;
 }
 
 /** Multiple local grids share one GPU allocation. IDs remain stable across probe and weight updates.
@@ -52,6 +59,8 @@ export interface IrradianceGridUpdate {
   readonly gridId?: string;
   readonly irradiance: Float32Array;
   readonly visibility?: Float32Array;
+  /** Probe offsets in the layout of `irradiance`'s probes (three floats each). Omitted, the stored offsets stay. */
+  readonly offsets?: Float32Array;
   /** Index of the first probe to replace. Without `probeCount`, payload arrays contain complete consecutive probes. */
   readonly firstProbe?: number;
   /**
@@ -92,6 +101,9 @@ const LOBES = 6;
 const PROBE_FLOATS = 32;
 const RGB_PER_PROBE = LOBES * 3;
 const VIS_PER_PROBE = LOBES * 2;
+// A probe offset is stored in float 30 of its record as whole steps of 1/OFFSET_STEPS of the spacing per axis, each
+// within ±OFFSET_LIMIT, packed exactly as x + 256y + 65536z (below 2^23, an integer every float32 holds).
+const OFFSET_STEPS = 254, OFFSET_LIMIT = 127, OFFSET_FLOAT = 30;
 
 export interface PackedIrradianceGrid {
   readonly probes: number;
@@ -161,6 +173,16 @@ export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Ar
     if ((visibility && moments?.length !== sourceProbes * VIS_PER_PROBE) || (!visibility && moments !== undefined)) {
       fail('irradianceGrid.update: visibility must match the grid and probe range');
     }
+    const shifts = update.offsets;
+    if (shifts !== undefined) {
+      if (shifts.length !== sourceProbes * 3) fail('irradianceGrid.offsets: expected three floats per probe');
+      // Inline, as a call taking a double would box it on the per-frame path.
+      for (let i = source * 3; i < (source + count) * 3; i++) {
+        const value = shifts[i];
+        const step = typeof value === 'number' ? Math.round(value * OFFSET_STEPS * inverseSpan[i % 3]) : NaN;
+        if (!(step >= -OFFSET_LIMIT && step <= OFFSET_LIMIT)) fail('irradianceGrid.offsets: expected finite offsets within half a probe spacing');
+      }
+    }
     // The packed value must stay finite after conversion, including numbers supplied by untyped callers.
     for (let i = source * RGB_PER_PROBE; i < (source + count) * RGB_PER_PROBE; i++) {
       const value = irradiance[i];
@@ -187,12 +209,22 @@ export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Ar
         data[lobe + 3] = moments?.[vis] ?? 1;
         data[o + 24 + axis] = moments?.[vis + 1] ?? 1;
       }
+      if (shifts !== undefined) {
+        const at = (source + probe) * 3;
+        const x = Math.round(shifts[at] * OFFSET_STEPS * inverseSpan[0]), y = Math.round(shifts[at + 1] * OFFSET_STEPS * inverseSpan[1]);
+        const z = Math.round(shifts[at + 2] * OFFSET_STEPS * inverseSpan[2]);
+        // Adding +0 turns a −0 sum into +0.
+        data[o + OFFSET_FLOAT] = x + 256 * y + 65536 * z + 0;
+      }
     }
     packed.first = start;
     packed.end = start + count * PROBE_FLOATS;
   }
   const packed = { probes, visibility, data, first: 0, end: 0, write, active: 1 };
-  write({ irradiance: desc.irradiance, visibility: desc.visibility });
+  if (desc.offsets !== undefined && desc.offsets.length !== probes * 3) fail('irradianceGrid.offsets: expected three floats per probe');
+  // A grid without offsets has every probe at its lattice point, also in storage a grid set reuses.
+  if (desc.offsets === undefined) for (let p = 0; p < probes; p++) data[HEADER_FLOATS + p * PROBE_FLOATS + OFFSET_FLOAT] = 0;
+  write({ irradiance: desc.irradiance, visibility: desc.visibility, offsets: desc.offsets });
   return packed;
 }
 

@@ -131,7 +131,7 @@ async function main() {
     while (producer.pendingProbes > 0) {
       const solve = performance.now(), step = producer.update(budget), solved = performance.now();
       live.updateIrradianceGrid({ firstProbe: step.start, probeCount: step.count,
-        irradiance: producer.grid.irradiance, visibility: producer.grid.visibility });
+        irradiance: producer.grid.irradiance, visibility: producer.grid.visibility, offsets: producer.grid.offsets });
       const submitted = performance.now(), rgb = await draw(live);
       steps.push({ ...step, solveMs: solved - solve, submitMs: submitted - solved, renderCpuMs: engine.stats.cpuMs.total, rgb });
     }
@@ -141,7 +141,8 @@ async function main() {
     const changed = steps.findIndex(step => !close(step.rgb, previous)) + 1;
     const fresh = createDiffuseGi(roomSource(state, rays)).bake();
     check('scheduled solution agrees with a fresh bake: ' + state.name,
-      producer.grid.irradiance.every((v, k) => v === fresh.irradiance[k]) && producer.grid.visibility.every((v, k) => v === fresh.visibility[k]),
+      producer.grid.irradiance.every((v, k) => v === fresh.irradiance[k]) && producer.grid.visibility.every((v, k) => v === fresh.visibility[k])
+      && producer.grid.offsets!.every((v, k) => v === fresh.offsets![k]),
       { count: steps.length, bytes: caps.uploadBytes - before });
     outcomes.push({ state: state.name, rgb, expected, staticRms: rms(staticRgb, expected), atlasRms: rms(atlasRgb, expected),
       scheduledRms: rms(rgb, expected), firstResponse: changed, settled, wallMs, uploaded: caps.uploadBytes - before, steps });
@@ -157,7 +158,8 @@ async function main() {
   const scheduled = { createAndBakeMs: ready - start, ...caps };
   const dynamic = createDynamicDiffuseGi({ ...source, stale: 'dark' });
   dynamic.bake();
-  const upload = { firstProbe: 0, probeCount: 0, irradiance: dynamic.grid.irradiance, visibility: dynamic.grid.visibility };
+  const upload = { firstProbe: 0, probeCount: 0, irradiance: dynamic.grid.irradiance, visibility: dynamic.grid.visibility,
+    offsets: dynamic.grid.offsets };
   function apply(limit: number) {
     const step = dynamic.update(limit);
     for (let r = 0; r < step.rangeCount; r++) {
@@ -192,11 +194,14 @@ async function main() {
       close(rgb, outcomes[i].rgb) && solves === pending && suppressed === pending && frames === Math.ceil(pending / budget)
       && uploaded === (solves + suppressed) * 128
       && dynamic.grid.irradiance.every((v, k) => v === fresh.irradiance[k])
-      && dynamic.grid.visibility.every((v, k) => v === fresh.visibility[k]), { pending, solves, uploaded, frames });
+      && dynamic.grid.visibility.every((v, k) => v === fresh.visibility[k])
+      && dynamic.grid.offsets!.every((v, k) => v === fresh.offsets![k]), { pending, solves, uploaded, frames });
     spatial.push({ state: state.name, pending, interim, rgb, solves, queries, frames, cpuMs, uploaded });
   }
+  // Closing the shutter once left valid only the probes sealed inside the partition. The producer now moves those out
+  // of it, so they see the room and the shutter re-queues them too: every probe is pending, as with the partition.
   check('zero-budget invalidation blocks stale red bounce before the next solve',
-    spatial[0].interim[3] <= 3 && Math.max(...spatial[1].interim) <= 3 && spatial[1].pending < caps.probes,
+    spatial[0].interim[3] <= 3 && Math.max(...spatial[1].interim) <= 3,
     { throughPartition: spatial[0].interim[3], throughShutter: Math.max(...spatial[1].interim), pending: spatial[1].pending });
   check('no GPU errors or late compiles', engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0,
     { gpuErrors: engine.stats.gpuErrors, late: engine.stats.lateCompiles });

@@ -80,5 +80,5 @@ test('GLSL line, irradiance and impostor variants match the reviewed composition
       }
     }
   }
-  assert.equal(digest.digest('hex'), '600909f73dc573bc2b02a03c4a298b50e62705890e6a26e0bcba0518600f2a0e');
+  assert.equal(digest.digest('hex'), '2cbd0496c97ee7834fc1ba20f453f1af9c070bae5dca0a081cf1bc7cfaf2784c');
 });

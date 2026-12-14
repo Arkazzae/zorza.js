@@ -99,7 +99,7 @@ async function run() {
         cpu: { ...s.cpuMs }, targetBytes: s.targetBytes, uploads: s.uploadBytes });
       return readCanvas(canvas);
     }
-    const upload = { firstProbe: 0, probeCount: 0, visibility: gi.grid.visibility, irradiance: gi.grid.irradiance };
+    const upload = { firstProbe: 0, probeCount: 0, visibility: gi.grid.visibility, irradiance: gi.grid.irradiance, offsets: gi.grid.offsets };
     frame('warm');
     scene.setScreenParam('shore', 20, 20, 30, 30);
     scene.updateIrradianceGrid({ irradiance: new Float32Array(gi.grid.irradiance.length), visibility: gi.grid.visibility });

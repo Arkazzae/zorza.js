@@ -23,6 +23,10 @@ const SOURCE_MAX = 3e38;
 // Poses kept per mesh for checking cached hits of probes solved before the mesh last moved. A probe solved more moves
 // ago than this retraces all its rays.
 const POSE_HISTORY = 16;
+// A probe whose rays mostly reach back faces sits inside geometry. The producer moves it along its nearest back-face
+// hit to MARGIN of the smallest probe spacing past that face, in steps of 1/254 of the spacing on each axis (what the
+// packed record holds), and only by up to MOVE_LIMIT steps: 0.45 of a spacing. A probe it cannot move out stays inactive.
+const MARGIN = 0.1, MOVE_STEPS = 254, MOVE_LIMIT = 114;
 
 interface Light {
   point: boolean;
@@ -151,8 +155,10 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
     writeLight(light, input);
     return light;
   });
+  const offsets = new Float32Array(probes * 3);
   const grid: DiffuseGiGrid = {
     bounds: { min, max }, size, irradiance: new Float32Array(probes * 18), visibility: new Float32Array(probes * 12).fill(1), maxRayDistance,
+    offsets,
     // Only a producer given a sky marks its grid, so a grid without one keeps the shape of a loaded bake.
     ...(options.sky === undefined ? {} : { includesSky: true }),
   };
@@ -172,7 +178,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
   lightRay[7] = bias;
   // The sweep of the plain producer: generation 0 (the direct solve) of every probe, then each bounce generation.
   const cycle = (bounces + 1) * probes;
-  let cursor = 0, remaining = cycle, rayCount = 0, baking = false;
+  let cursor = 0, remaining = cycle, rayCount = 0, baking = false, backfaces = 0;
 
   // Bounce layers, allocated only with bounces. Per probe: the direct lobes D (what bounces = 0 publishes), the last
   // generation's bounce lobes, and one source per earlier generation k, S_k = round(D + bounce_k) with S_0 = round(D).
@@ -185,6 +191,12 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
   // The hit point, shading and geometric normal of a gather, and its result. A gather reads the field a hair off the
   // surface, so a wall lying on the grid's bounds stays inside them whichever way its hit point rounds.
   const query = new Float64Array(9), gathered = new Float64Array(4);
+  // Per probe, the offset of the origin its cached hits start from (zero at its lattice point), as published in
+  // grid.offsets. The nearest back-face hit of the last trace (distance, direction) and the offset it asks for.
+  const shift = new Float64Array(probes * 3), nearest = new Float64Array(4), target = new Float64Array(3);
+  // The receiver's float32 inverse spacing, which the packed offset steps are counted in.
+  const inverseSpacing = min.map((lo, a) => Math.fround((size[a] - 1) / Math.fround(max[a] - lo)));
+  const margin = MARGIN / Math.max(...inverseSpacing);
   const lift = 1e-3 * Math.min((max[0] - min[0]) / (nx - 1), (max[1] - min[1]) / (ny - 1), (max[2] - min[2]) / (nz - 1));
   const rounding = new Float32Array(1), roundingBits = new Uint32Array(rounding.buffer);
 
@@ -285,7 +297,11 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
     sample[0] = sample[1] = sample[2] = 0;
     const distance = Math.max(primary.distance, 0), mesh = meshes[primary.mesh];
     sample[3] = distance / maxRayDistance;
-    if (!primary.front && !mesh.doubleSided) return;
+    if (!primary.front && !mesh.doubleSided) {
+      backfaces++;
+      if (distance < nearest[0]) { nearest[0] = distance; nearest[1] = ray[3]; nearest[2] = ray[4]; nearest[3] = ray[5]; }
+      return;
+    }
     const k = primary.triangle * 3, n = mesh.normals, r = mesh.rotation, side = primary.front ? 1 : -1;
     const normalX = side * (r[0] * n[k] + r[1] * n[k + 1] + r[2] * n[k + 2]);
     const normalY = side * (r[3] * n[k] + r[4] * n[k + 1] + r[5] * n[k + 2]);
@@ -335,15 +351,83 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
     }
   }
 
-  function solve(probe: number): void {
-    ray[0] = probeX[probe % nx];
-    ray[1] = probeY[Math.floor(probe / nx) % ny];
-    ray[2] = probeZ[Math.floor(probe / (nx * ny))];
-    if (schedule) schedule.begin(probe, ray);
+  /** Puts the ray origin at a probe's lattice point plus its offset, which `offset` scales (0 or 1). */
+  function origin(probe: number, offset: number): void {
+    ray[0] = probeX[probe % nx] + offset * shift[probe * 3];
+    ray[1] = probeY[Math.floor(probe / nx) % ny] + offset * shift[probe * 3 + 1];
+    ray[2] = probeZ[Math.floor(probe / (nx * ny))] + offset * shift[probe * 3 + 2];
+  }
+
+  /**
+   * Where the current scene puts a probe, from the trace of its lattice point: there when most rays reach a front
+   * face, else past its nearest back face. Writes the offset to `target`, zero when the move would exceed its limit.
+   */
+  function place(): void {
+    target[0] = target[1] = target[2] = 0;
+    if (backfaces * 2 <= raysPerProbe) return;
+    const reach = nearest[0] + margin;
+    for (let a = 0; a < 3; a++) {
+      const step = Math.round(nearest[1 + a] * reach * MOVE_STEPS * inverseSpacing[a]);
+      if (step > MOVE_LIMIT || step < -MOVE_LIMIT) { target[0] = target[1] = target[2] = 0; return; }
+      target[a] = step === 0 ? 0 : Math.fround(step / (MOVE_STEPS * inverseSpacing[a]));
+    }
+  }
+
+  /**
+   * Traces every ray of a moved probe from its lattice point again, uncached (its cache holds the moved origin's
+   * hits), for the back-face count and nearest back face that place() reads.
+   */
+  function classify(probe: number): void {
     primary.preparePrimary(meshes, ray);
     const phase = probe * GOLDEN_ANGLE, cos = Math.cos(phase), sin = Math.sin(phase);
+    backfaces = 0;
+    nearest[0] = Infinity;
+    for (let i = 0; i < rays.length; i += 3) {
+      ray[3] = cos * rays[i] - sin * rays[i + 2];
+      ray[4] = rays[i + 1];
+      ray[5] = sin * rays[i] + cos * rays[i + 2];
+      rayCount++;
+      sample[3] = 1;
+      if (primary.trace(meshes, ray, false)) {
+        const distance = Math.max(primary.distance, 0);
+        sample[3] = distance / maxRayDistance;
+        if (!primary.front && !meshes[primary.mesh].doubleSided) {
+          backfaces++;
+          if (distance < nearest[0]) { nearest[0] = distance; nearest[1] = ray[3]; nearest[2] = ray[4]; nearest[3] = ray[5]; }
+        }
+      }
+      if (schedule) schedule.segment(ray, sample);
+    }
+  }
+
+  /**
+   * A probe at its lattice point traces it with its cache; if most rays reach back faces it moves out and traces its
+   * new origin afresh. A moved probe traces its lattice point again to place it, then traces its origin with the cache
+   * when it stays and afresh when it moves. A bake takes the first path for every probe and reaches the same origin.
+   */
+  function solve(probe: number): void {
+    const o = probe * 3, moved = shift[o] !== 0 || shift[o + 1] !== 0 || shift[o + 2] !== 0;
+    origin(probe, 0);
+    if (schedule) schedule.begin(probe, ray);
+    if (moved) classify(probe);
+    else trace(probe, false);
+    place();
+    const fresh = target[0] !== shift[o] || target[1] !== shift[o + 1] || target[2] !== shift[o + 2];
+    if (fresh) { shift[o] = target[0]; shift[o + 1] = target[1]; shift[o + 2] = target[2]; }
+    if (moved || fresh) {
+      origin(probe, 1);
+      trace(probe, fresh);
+    }
+    publish(probe);
+  }
+
+  /** Traces a probe's rays from the origin in `ray`, with its cached hits unless `fresh`, into `totals`. */
+  function trace(probe: number, fresh: boolean): void {
+    primary.preparePrimary(meshes, ray);
+    // Each probe turns the ray set about y by its own angle. Taking only integers and booleans, calls box no double.
+    const phase = probe * GOLDEN_ANGLE, cos = Math.cos(phase), sin = Math.sin(phase);
     const since = solvedAt[probe];
-    let full = since < 0, moved = 0;
+    let full = fresh || since < 0, moved = 0;
     for (let m = 0; m < meshCount && !full; m++) {
       if (movedAt[m] <= since) continue;
       const slot = poseAt(m, since);
@@ -351,6 +435,8 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
       movedMesh[moved] = m; movedSlot[moved] = slot; moved++;
     }
     totals.fill(0);
+    backfaces = 0;
+    nearest[0] = Infinity;
     for (let i = 0, index = probe * raysPerProbe; i < rays.length; i += 3, index++) {
       ray[3] = cos * rays[i] - sin * rays[i + 2];
       ray[4] = rays[i + 1];
@@ -365,8 +451,16 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
         totals[start + 3] += distance * weight; totals[start + 4] += distance * distance * weight; totals[start + 5] += weight;
       }
     }
-    // Normalizing by the finite quadrature's weight preserves constant incident radiance exactly.
+  }
+
+  function publish(probe: number): void {
+    // Normalizing by the finite quadrature's weight preserves constant incident radiance exactly. A probe whose last
+    // trace still mostly reached the inside of single-sided meshes publishes zero moments, and receivers leave it out.
     let source = false, visible = false;
+    const inside = backfaces * 2 > raysPerProbe ? 0 : 1;
+    for (let a = 0, o = probe * 3; a < 3; a++) {
+      if (offsets[o + a] !== shift[o + a]) { offsets[o + a] = shift[o + a]; visible = true; }
+    }
     for (let i = 0; i < 6; i++) {
       const o = i * 6, norm = 1 / totals[o + 5], color = probe * 18 + i * 3, distance = probe * 12 + i * 2;
       if (bounces === 0) {
@@ -383,8 +477,8 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
         }
       }
       const mean = grid.visibility[distance], second = grid.visibility[distance + 1];
-      grid.visibility[distance] = totals[o + 3] * norm;
-      grid.visibility[distance + 1] = totals[o + 4] * norm;
+      grid.visibility[distance] = totals[o + 3] * norm * inside;
+      grid.visibility[distance + 1] = totals[o + 4] * norm * inside;
       if (grid.visibility[distance] !== mean || grid.visibility[distance + 1] !== second) visible = true;
     }
     solvedAt[probe] = epoch;
@@ -397,9 +491,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
    * ray. Bake and incremental updates both come here, so they agree bit for bit.
    */
   function gather(probe: number, k: number): void {
-    ray[0] = probeX[probe % nx];
-    ray[1] = probeY[Math.floor(probe / nx) % ny];
-    ray[2] = probeZ[Math.floor(probe / (nx * ny))];
+    origin(probe, 1);
     primary.preparePrimary(meshes, ray);
     const phase = probe * GOLDEN_ANGLE, cos = Math.cos(phase), sin = Math.sin(phase), from = sources[k - 1];
     totals.fill(0);

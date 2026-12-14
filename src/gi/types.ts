@@ -14,6 +14,13 @@ export interface DiffuseGiGrid {
   readonly visibility: Float32Array;
   readonly maxRayDistance: number;
   /**
+   * x-fast, three world-space floats per probe: how far the producer moved a probe it found inside geometry from its
+   * lattice point, toward the outside, at most 0.45 of a probe spacing on each axis. Zero for a probe at its lattice
+   * point. The receiver reads each probe's visibility from there and keeps the trilinear weights of the lattice.
+   * The producer always sets it; a grid without it has every probe at its lattice point.
+   */
+  readonly offsets?: Float32Array;
+  /**
    * True when the producer was given a sky: the field holds the sky's light, so the receiver replaces the scene's
    * ambient diffuse with it instead of adding the sky a second time.
    */

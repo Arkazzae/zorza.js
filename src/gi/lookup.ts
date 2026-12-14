@@ -1,5 +1,8 @@
 import type { DiffuseGiGrid } from './types.ts';
 
+// The packed record holds a moved probe's offset in steps of 1/254 of the probe spacing on each axis.
+const OFFSET_STEPS = 254;
+
 /**
  * CPU twin of the irradiance-grid receiver for one grid: gridDiffuse and gridVisibility in
  * shaders/irradiance-grid.wgsl.ts and shaders/gl/irradiance-grid.glsl.ts, line for line, in double precision. The
@@ -15,6 +18,7 @@ export class GridLookup {
   readonly #inverse = new Float64Array(3);
   readonly #dims = new Int32Array(3);
   readonly #visibility: Float32Array;
+  readonly #offsets: Float32Array | undefined;
   readonly #inverseDistance: number;
   readonly #maxInverse: number;
   /** A grid that holds the sky: its reach past the bounds, the smallest float32 probe spacing; otherwise 0. */
@@ -27,6 +31,7 @@ export class GridLookup {
       this.#inverse[a] = Math.fround((grid.size[a] - 1) / Math.fround(hi - lo));
     }
     this.#visibility = grid.visibility;
+    this.#offsets = grid.offsets;
     this.#inverseDistance = Math.fround(1 / grid.maxRayDistance);
     this.#maxInverse = Math.max(this.#inverse[0], this.#inverse[1], this.#inverse[2]);
     this.#reach = grid.includesSky ? Math.fround(1 / this.#maxInverse) : 0;
@@ -53,13 +58,22 @@ export class GridLookup {
     // gridLobes(n): +X, −X, +Y, −Y, +Z, −Z.
     const ax = nx < 0 ? 1 : 0, ay = ny < 0 ? 3 : 2, az = nz < 0 ? 5 : 4;
     const wx = nx * nx, wy = ny * ny, wz = nz * nz;
-    const moments = this.#visibility, inverseDistance = this.#inverseDistance;
-    let red = 0, green = 0, blue = 0, valid = 0;
+    const moments = this.#visibility, inverseDistance = this.#inverseDistance, offsets = this.#offsets;
+    let red = 0, green = 0, blue = 0, valid = 0, absent = 0;
     for (let c = 0; c < 8; c++) {
       const ix = cx + (c & 1), iy = cy + ((c >> 1) & 1), iz = cz + (c >> 2);
       const w = ((c & 1) ? tx : 1 - tx) * (((c >> 1) & 1) ? ty : 1 - ty) * ((c >> 2) ? tz : 1 - tz);
       const probe = ix + dims[0] * (iy + dims[1] * iz);
-      const dx = px - lo[0] - ix / inverse[0], dy = py - lo[1] - iy / inverse[1], dz = pz - lo[2] - iz / inverse[2];
+      // A probe inside geometry publishes zero moments: leave it out of the interpolation and of the weight floor.
+      if (moments[probe * 12 + 1] === 0 && moments[probe * 12 + 3] === 0) { absent += w; continue; }
+      // A moved probe sits at its lattice point plus its offset, rounded to the packed steps.
+      let sx = ix, sy = iy, sz = iz;
+      if (offsets !== undefined) {
+        sx += Math.round(offsets[probe * 3] * OFFSET_STEPS * inverse[0]) / OFFSET_STEPS;
+        sy += Math.round(offsets[probe * 3 + 1] * OFFSET_STEPS * inverse[1]) / OFFSET_STEPS;
+        sz += Math.round(offsets[probe * 3 + 2] * OFFSET_STEPS * inverse[2]) / OFFSET_STEPS;
+      }
+      const dx = px - lo[0] - sx / inverse[0], dy = py - lo[1] - sy / inverse[1], dz = pz - lo[2] - sz / inverse[2];
       // Keep probes on the receiving side of the surface, with a continuous fade near the tangent plane.
       const edge = Math.min(Math.max((-(gx * dx + gy * dy + gz * dz) * this.#maxInverse + 0.1) / 0.1, 0), 1);
       const front = edge * edge * (3 - 2 * edge);
@@ -84,13 +98,13 @@ export class GridLookup {
       blue += (irradiance[o + ax * 3 + 2] * wx + irradiance[o + ay * 3 + 2] * wy + irradiance[o + az * 3 + 2] * wz) * weight;
       valid += weight;
     }
-    const norm = 1 / Math.max(valid, 0.125);
+    const least = Math.max(0.125 * (1 - absent), 1e-6), norm = 1 / Math.max(valid, least);
     out[0] = red * norm; out[1] = green * norm; out[2] = blue * norm;
     if (reach === 0) return;
     // Past the bounds a grid that holds the sky fades out over its reach, and alpha falls with the weight floor.
     const outside = Math.max(lo[0] - px, px - hi[0], lo[1] - py, py - hi[1], lo[2] - pz, pz - hi[2], 0);
     const t = Math.min(outside / reach, 1), fade = 1 - t * t * (3 - 2 * t);
     out[0] *= fade; out[1] *= fade; out[2] *= fade;
-    out[3] = Math.min(1, valid * 8) * fade;
+    out[3] = Math.min(1, valid / least) * fade;
   }
 }

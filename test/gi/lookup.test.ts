@@ -105,3 +105,36 @@ test('past its bounds a grid that holds the sky fades out over one probe spacing
   // The same point on a grid without the flag ends at its bounds.
   close(sample(grid(() => [1, 1, 1]), [3, 1, 1], [-1, 0, 0]), [0, 0, 0, 0]);
 });
+
+test('a probe inside geometry, published with zero moments, is left out of the interpolation and of the floor', () => {
+  // Probes at x = 0 hold 5 and sit inside geometry; those at x = 2 hold 1. At x = 0.1 facing +x the x = 2 probes keep
+  // 4 × 0.05 × 0.25 = 0.05 of the weight. Out of the floor too, the inside probes leave a floor of 0.05 / 8, so the point
+  // reads the outside probes undimmed, and a grid that holds the sky replaces all of the ambient there.
+  const field = grid(p => (p & 1 ? [1, 1, 1] : [5, 5, 5]));
+  for (const p of [0, 2, 4, 6]) field.visibility.fill(0, p * 12, p * 12 + 12);
+  close(sample(field, [0.1, 1, 1], [1, 0, 0]), [1, 1, 1]);
+  close(sample({ ...field, includesSky: true }, [0.1, 1, 1], [1, 0, 0]), [1, 1, 1, 1]);
+  // Facing −x the outside probes are behind the point: nothing is left, and nothing is divided by zero.
+  close(sample(field, [0.1, 1, 1], [-1, 0, 0]), [0, 0, 0]);
+  const sealed = grid(() => [1, 1, 1]);
+  sealed.visibility.fill(0);
+  close(sample({ ...sealed, includesSky: true }, [1, 1, 1], [0, 1, 0]), [0, 0, 0, 0]);
+});
+
+test('a moved probe sees the point from its offset, rounded to 1/254 of a spacing, with the weights of its lattice point', () => {
+  // Probes at x = 0 hold 5 and those at x = 2 hold 1. Facing +x at x = 0.5 the x = 0 probes sit 0.5 behind the point,
+  // so only x = 2 counts. Moved 0.45 of a spacing toward +x they sit in front of it, and keep their trilinear weight 0.75.
+  const split = grid(p => (p & 1 ? [1, 1, 1] : [5, 5, 5])), offsets = new Float32Array(24);
+  close(sample({ ...split, offsets }, [0.5, 1, 1], [1, 0, 0]), [1, 1, 1]);
+  for (const p of [0, 2, 4, 6]) offsets[p * 3] = 0.9;
+  close(sample({ ...split, offsets }, [0.5, 1, 1], [1, 0, 0]), [4, 4, 4]);
+  // Moved 0.4 they sit near the tangent plane, in the fade. 0.4 is 50.8 steps of 2/254, so they sit at 51 steps.
+  for (const p of [0, 2, 4, 6]) offsets[p * 3] = 0.4;
+  const edge = (-(0.5 - 51 * 2 / 254) * 0.5 + 0.1) / 0.1, front = edge * edge * (3 - 2 * edge);
+  close(sample({ ...split, offsets }, [0.5, 1, 1], [1, 0, 0]), Array(3).fill((0.75 * front * 5 + 0.25) / (0.75 * front + 0.25)));
+  // Offsets of zero read every point exactly as a grid without them.
+  offsets.fill(0);
+  for (const point of [[0.5, 1, 1], [0.1, 0.3, 1.7], [1.9, 1.2, 0.05]]) {
+    assert.deepEqual(sample({ ...split, offsets }, point, [0.6, 0.8, 0]), sample(split, point, [0.6, 0.8, 0]));
+  }
+});
