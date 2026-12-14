@@ -44,7 +44,13 @@ export interface ClusterLodDagGroup {
   readonly level: number;
   /** Encloses the spheres of every group its clusters came from, and of its leaf inputs. */
   readonly bounds: ClusterLodBounds;
-  /** Object-space error: the larger of its own simplification error and that of every group below. */
+  /**
+   * Object-space error: simplifyError plus the largest error of the groups below (0 when every input is a leaf).
+   * An upper bound, in object units, on the two-sided distance between this group's output clusters and the source:
+   * every point of an output cluster lies within it of the source surface, and every source point that an output
+   * cluster replaces lies within it of that cluster. A cut's drawn surface is therefore within the largest error of
+   * the groups that produced its clusters, both ways. Strictly larger than the error of every group below.
+   */
   readonly error: number;
   /**
    * Error reported by the simplifier for this group alone: at least the two-sided distance between the group's input

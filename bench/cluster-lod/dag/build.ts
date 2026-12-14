@@ -180,17 +180,21 @@ export function buildClusterLodDag(mesh: ClusterLodMesh, options: ClusterLodDagO
       pool.append(reduced);
       addedForNext += reduced.weld.length;
       const id = groups.length, children = new Set<number>(), spheres: ClusterLodBounds[] = [];
-      let error = reduced.error;
+      // The output is within reduced.error of the input clusters, and they are within their own errors of the source,
+      // so the sum bounds the distance to the source both ways. The larger of the two alone does not: on the ridge,
+      // the root's 144 triangles lie 1.00 from the source where the larger term is 0.83.
+      let below = 0;
       for (const member of members) {
-        const below = clusters[member].producedBy;
-        if (below < 0) spheres.push(clusters[member].bounds);
-        else if (!children.has(below)) {
-          children.add(below);
-          spheres.push(groups[below].bounds);
-          error = Math.max(error, groups[below].error);
+        const producer = clusters[member].producedBy;
+        if (producer < 0) spheres.push(clusters[member].bounds);
+        else if (!children.has(producer)) {
+          children.add(producer);
+          spheres.push(groups[producer].bounds);
+          below = Math.max(below, groups[producer].error);
         }
         clusters[member].belongsTo = id;
       }
+      const error = reduced.error + below;
       const outputs = emit(reduced.indices, level + 1, id);
       // New vertices may lie outside the spheres below, so the group sphere encloses its outputs as well.
       for (const output of outputs) spheres.push(clusters[output].bounds);

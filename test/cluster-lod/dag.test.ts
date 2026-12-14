@@ -9,6 +9,7 @@ import { sourceProblem, triangleAdjacency, weldPositions } from '../../bench/clu
 import type { ClusterLodDag, ClusterLodDagTiming } from '../../bench/cluster-lod/dag/types.ts';
 import type { ClusterLodInstance, ClusterLodView } from '../../bench/cluster-lod/selector.ts';
 import type { ClusterLodMesh } from '../../bench/cluster-lod/types.ts';
+import { surfaceGap } from './surface.ts';
 
 // ---------------------------------------------------------------------------------------------------------
 // Seeded inputs
@@ -333,12 +334,15 @@ function checkStructure(name: string, mesh: ClusterLodMesh, dag: ClusterLodDag):
       }
     }
     assert.ok(group.simplifyError >= group.simplifyLowerError, `${name}: group ${g} error below a distance it reaches`);
-    // Errors never decrease from a group to the groups built from it; spheres enclose the spheres below.
+    // A group's error adds its own bound to the largest error below, so it grows from a group to the groups built
+    // from it; spheres enclose the spheres below.
     const children = new Set(inputs.filter(c => c.producedBy >= 0).map(c => c.producedBy));
     assert.deepEqual([...group.children].sort((a, b) => a - b), [...children].sort((a, b) => a - b), `${name}: group ${g} children`);
-    assert.ok(group.error >= group.simplifyError && group.simplifyError >= 0, `${name}: group ${g} error`);
+    const largest = Math.max(0, ...[...children].map(child => groups[child].error));
+    assert.ok(group.simplifyError > 0, `${name}: group ${g} own error`);
+    assert.equal(group.error, group.simplifyError + largest, `${name}: group ${g} error`);
     const below = [...[...children].map(child => groups[child].bounds), ...inputs.filter(c => c.producedBy < 0).map(c => c.bounds)];
-    for (const child of children) assert.ok(group.error >= groups[child].error, `${name}: group ${g} error below group ${child}`);
+    for (const child of children) assert.ok(group.error > groups[child].error, `${name}: group ${g} error not above group ${child}`);
     for (const b of below) {
       const gap = Math.hypot(b.center[0] - group.bounds.center[0], b.center[1] - group.bounds.center[1], b.center[2] - group.bounds.center[2]);
       assert.ok(gap + b.radius <= group.bounds.radius, `${name}: group ${g} sphere encloses the spheres below`);
@@ -387,6 +391,52 @@ test('Cluster LOD DAG: each level keeps at most 60% of the triangles of the leve
     assert.ok(fill >= 0.85, `${name}: mean fill ${fill}`);
     // One simplification per group: nothing is retried.
     assert.equal(timings.get(name)!.simplifyCalls, levels.reduce((n, l) => n + l.groups, 0), `${name}: simplify() calls`);
+  }
+});
+
+test('Cluster LOD DAG: errors bound measured distances, to a group\'s input and to the source, within 4 times', () => {
+  for (const { name } of fixtures) {
+    const mesh = fixture(name), dag = dagOf(name), { clusters, groups, indices, positions } = dag;
+    const trianglesOf = (ids: Iterable<number>) => {
+      const out: number[] = [];
+      for (const id of ids) for (let i = 0; i < clusters[id].indexCount; i++) out.push(indices[clusters[id].indexOffset + i]);
+      return Uint32Array.from(out);
+    };
+    const spacingOf = (triangles: Uint32Array) => {
+      let sum = 0;
+      for (let t = 0; t < triangles.length; t += 3) {
+        for (let k = 0; k < 3; k++) {
+          const a = 3 * triangles[t + k], b = 3 * triangles[t + (k + 1) % 3];
+          sum += Math.hypot(positions[a] - positions[b], positions[a + 1] - positions[b + 1], positions[a + 2] - positions[b + 2]);
+        }
+      }
+      return sum / triangles.length / 2;
+    };
+    // Each group alone: its own error against an independent dense measure between its input and output triangles.
+    let low = Infinity, high = 0;
+    groups.forEach((group, g) => {
+      const input = trianglesOf(group.clusters), output = trianglesOf(group.outputs);
+      const measured = surfaceGap({ positions, indices: input }, { positions, indices: output }, spacingOf(input)).max;
+      assert.ok(measured <= group.simplifyError, `${name}: group ${g} measured ${measured} above its error ${group.simplifyError}`);
+      assert.ok(group.simplifyError <= 4 * measured, `${name}: group ${g} error ${group.simplifyError} against measured ${measured}`);
+      low = Math.min(low, group.simplifyError / measured);
+      high = Math.max(high, group.simplifyError / measured);
+    });
+    // Whole cuts at one threshold, against the source: the largest error of the drawn clusters bounds the distance.
+    const errors = groups.map(g => g.error).sort((a, b) => a - b), rows: string[] = [];
+    for (const tau of [errors[Math.floor(errors.length / 2)], errors[errors.length - 1]]) {
+      const drawn: number[] = [];
+      let bound = 0;
+      clusters.forEach((c, id) => {
+        const own = c.producedBy < 0 ? 0 : groups[c.producedBy].error, parent = c.belongsTo < 0 ? Infinity : groups[c.belongsTo].error;
+        if (own <= tau && tau < parent) { drawn.push(id); bound = Math.max(bound, own); }
+      });
+      const cut = trianglesOf(drawn), measured = surfaceGap(mesh, { positions, indices: cut }, spacingOf(mesh.indices)).max;
+      rows.push(`${cut.length / 3} triangles: error ${bound.toPrecision(4)}, measured ${measured.toPrecision(4)} (${(bound / measured).toFixed(2)})`);
+      assert.ok(measured <= bound, `${name}: cut of ${cut.length / 3} triangles measured ${measured} above its error ${bound}`);
+      assert.ok(bound <= 4 * measured, `${name}: cut of ${cut.length / 3} triangles error ${bound} against measured ${measured}`);
+    }
+    console.log(`${name}: group errors ${low.toFixed(2)} to ${high.toFixed(2)} times the measured distance; cuts ${rows.join('; ')}`);
   }
 });
 
