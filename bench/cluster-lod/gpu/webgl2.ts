@@ -266,15 +266,16 @@ function closeCamera(v: number, r: number): Camera {
 /**
  * lod.ts's level against accepts() for spheres seen at the same distance in other places of the view: lod.ts reads
  * the distance only, so turning the camera keeps its level, while accepts() grows stricter off the axis. Earlier:
- * lod.ts draws a coarser cut than accepts() allows (worst: that cut's projected error over τ); later: a finer one
- * (worst: the next coarser cut's projected error over τ, the smaller the more was left unused).
+ * lod.ts draws a coarser cut than accepts() allows (worst: that cut's projected error over τ; `nearPlane` counts
+ * those where the sphere reaches the near plane, so accepts() takes level 0 and the projected error is unbounded);
+ * later: a finer one (worst: the next coarser cut's projected error over τ, the smaller the more was left unused).
  */
 const SPOTS: Readonly<Record<string, readonly [number, number] | null>> = { placed: null, centre: [0, 0], edge: [1, 0], top: [0, 1], corner: [1, 1] };
 
-interface Tally { samples: number; earlier: number; later: number; worstEarlier: number; worstLater: number; levelsEarlier: number; levelsLater: number }
+interface Tally { samples: number; earlier: number; nearPlane: number; later: number; worstEarlier: number; worstLater: number; levelsEarlier: number; levelsLater: number }
 
 function createTallies(): Record<string, Tally> {
-  return Object.fromEntries(Object.keys(SPOTS).map(k => [k, { samples: 0, earlier: 0, later: 0, worstEarlier: 0, worstLater: Infinity, levelsEarlier: 0, levelsLater: 0 }]));
+  return Object.fromEntries(Object.keys(SPOTS).map(k => [k, { samples: 0, earlier: 0, nearPlane: 0, later: 0, worstEarlier: 0, worstLater: Infinity, levelsEarlier: 0, levelsLater: 0 }]));
 }
 
 function tallySwitch(tallies: Record<string, Tally>, view: Camera, centre: readonly number[], r: number, level: number, errors: readonly number[], tau: number): void {
@@ -290,7 +291,9 @@ function tallySwitch(tallies: Record<string, Tally>, view: Camera, centre: reado
     t.samples++;
     if (level > allowed) {
       t.earlier++;
-      t.worstEarlier = Math.max(t.worstEarlier, projectedError(view, c, r, errors[level]) / tau);
+      const e = projectedError(view, c, r, errors[level]) / tau;
+      if (Number.isFinite(e)) t.worstEarlier = Math.max(t.worstEarlier, e);
+      else t.nearPlane++;
       t.levelsEarlier = Math.max(t.levelsEarlier, level - allowed);
     } else if (level < allowed) {
       t.later++;
