@@ -20,7 +20,11 @@
 // vertex normal (the shading normal; the face normal when the mesh has no normals) against the source's at
 // the nearest source point, and likewise UVs. Where several source triangles are nearest within a tie
 // tolerance, as on both sides of a UV seam, the smallest deviation counts: the two charts meet there and
-// either value is the texture the source shows at that point.
+// either value is the texture the source shows at that point. UV differences are taken modulo one texture
+// repeat by default, because a repeating texture shows the same texel at u and u + 1: a simplified sample
+// beside a seam whose nearest source point lies just across it would otherwise read a jump of a whole
+// repeat. Both UV fixtures have seams of exactly one repeat. Charts packed into an atlas are not one repeat
+// apart, so `wrapUvs: false` is the setting for them.
 import { buildTriangleBvh } from '../../../src/core/triangle-bvh.ts';
 
 /** An indexed triangle mesh. Normals (three per vertex) and UVs (two per vertex) are optional. */
@@ -414,7 +418,7 @@ interface Attributes {
  * Distances from the samples of `from` to the surface `to`. With `attributes`, also the normal deviation in
  * degrees and, when `uvs` is set and both carry UVs, the UV deviation, at the nearest point of `to`.
  */
-export function oneSided(from: Surface, to: Surface, attributes?: { uvs: boolean; tie: number }): OneSided & Attributes {
+export function oneSided(from: Surface, to: Surface, attributes?: { uvs: boolean; wrapUvs: boolean; tie: number }): OneSided & Attributes {
   let max = 0, sum = 0, sumSquares = 0;
   let normalSum = 0, normalMax = 0, uvSum = 0, uvMax = 0;
   const compareUvs = attributes !== undefined && attributes.uvs && from.uvs !== null && to.uvs !== null;
@@ -450,7 +454,9 @@ export function oneSided(from: Surface, to: Surface, attributes?: { uvs: boolean
       angle = Math.min(angle, Math.acos(dot) * 180 / Math.PI);
       if (compareUvs) {
         uvAt(to, other, tb, tg, theirs);
-        uvGap = Math.min(uvGap, Math.hypot(mu - theirs[0], mv - theirs[1]));
+        let du = mu - theirs[0], dv = mv - theirs[1];
+        if (attributes.wrapUvs) { du -= Math.round(du); dv -= Math.round(dv); }
+        uvGap = Math.min(uvGap, Math.hypot(du, dv));
       }
     }
     normalSum += w * angle;
@@ -489,10 +495,10 @@ export interface SurfaceQuality {
 const TIE_FRACTION = 1e-6;
 
 /** Compares two prepared surfaces sampled at the same spacing. `radius` is the source's bounding-sphere radius. */
-export function compareSurfaces(source: Surface, simplified: Surface, options: { radius: number; uvs?: boolean }): SurfaceQuality {
+export function compareSurfaces(source: Surface, simplified: Surface, options: { radius: number; uvs?: boolean; wrapUvs?: boolean }): SurfaceQuality {
   if (source.spacing !== simplified.spacing) throw new RangeError('Both surfaces must be sampled at the same spacing');
   const forward = oneSided(source, simplified);
-  const backward = oneSided(simplified, source, { uvs: options.uvs ?? true, tie: TIE_FRACTION * options.radius });
+  const backward = oneSided(simplified, source, { uvs: options.uvs ?? true, wrapUvs: options.wrapUvs ?? true, tie: TIE_FRACTION * options.radius });
   const area = forward.area + backward.area;
   return {
     radius: options.radius, spacing: source.spacing,
@@ -513,9 +519,9 @@ function strip(side: OneSided & Attributes): OneSided {
  * radius; `spacing` sets it in absolute units instead.
  */
 export function surfaceDistance(source: SurfaceMesh, simplified: SurfaceMesh,
-  options: { spacing?: number; spacingFraction?: number; seed?: number; uvs?: boolean } = {}): SurfaceQuality {
+  options: { spacing?: number; spacingFraction?: number; seed?: number; uvs?: boolean; wrapUvs?: boolean } = {}): SurfaceQuality {
   const { radius } = boundingSphere(source.positions, source.indices);
   const spacing = options.spacing ?? radius * (options.spacingFraction ?? DEFAULT_SPACING_FRACTION);
   const seed = options.seed ?? DEFAULT_SEED;
-  return compareSurfaces(prepareSurface(source, spacing, seed), prepareSurface(simplified, spacing, seed), { radius, uvs: options.uvs });
+  return compareSurfaces(prepareSurface(source, spacing, seed), prepareSurface(simplified, spacing, seed), { radius, uvs: options.uvs, wrapUvs: options.wrapUvs });
 }

@@ -226,4 +226,8 @@ test('Simplifier quality: normal and UV deviation at the nearest source point', 
   close(moved.uv!.mean, 0.05, 1e-12, 'UVs shifted by (−0.04, 0.03)');
   close(moved.uv!.max, 0.05, 1e-12, 'UVs shifted, max');
   assert.equal(surfaceDistance({ ...flat, uvs }, { ...flat, uvs: shifted }, { spacing: 0.01, uvs: false }).uv, null);
+  // A whole repeat shows the same texels: zero by default, one with wrapping off.
+  const repeat = uvs.map((u, i) => u + (i % 2 ? 0 : 1));
+  close(surfaceDistance({ ...flat, uvs }, { ...flat, uvs: repeat }, { spacing: 0.01 }).uv!.max, 0, 1e-12, 'one repeat, wrapped');
+  close(surfaceDistance({ ...flat, uvs }, { ...flat, uvs: repeat }, { spacing: 0.01, wrapUvs: false }).uv!.max, 1, 1e-12, 'one repeat, not wrapped');
 });
