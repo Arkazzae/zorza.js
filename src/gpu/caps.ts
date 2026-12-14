@@ -2,11 +2,11 @@
 // optional feature in the table is requested when offered; none is required.
 
 export interface Caps {
-  /** texture-compression-bc: BC7/BC5 textures. */
+  /** texture-compression-bc (WebGL 2: EXT_texture_compression_bptc and _rgtc): BC7/BC5 textures. */
   bc: boolean;
-  /** texture-compression-astc: ASTC textures. */
+  /** texture-compression-astc (WebGL 2: WEBGL_compressed_texture_astc): ASTC textures. */
   astc: boolean;
-  /** texture-compression-etc2: fallback compressed format. */
+  /** texture-compression-etc2 (WebGL 2: WEBGL_compressed_texture_etc): ETC2 and EAC textures. */
   etc2: boolean;
   /** timestamp-query: per-pass GPU timings, dynamic resolution. */
   timestampQuery: boolean;

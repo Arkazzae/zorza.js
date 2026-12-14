@@ -31,8 +31,8 @@ npx zorzajs pack --out-dir public/packs \
 | `--no-node-animation` | Bake node-animated models at rest pose as static scenery |
 | `--node <name>` or `--node '#<index>'` | After a `.glb`, keep that node addressable per placement, such as a door hinge or an empty camera mount ([selected model nodes](attachments-and-anchors.md#selected-model-nodes)) |
 | `--compress bc` | Store BC7/BC5 copies of PNG textures with their mip chains ([block-compressed textures](#block-compressed-textures)) |
-| `--texture-variant <image>=<file.ktx2>` | After a `.glb`, use a pre-encoded KTX2 file (BC7 or BC5) as one image's variant |
-| `--no-image-fallback` | Leave out images whose variants cover every use: smaller, but only for devices with those formats |
+| `--texture-variant <image>=<file.ktx2>` | After a `.glb`, use a pre-encoded KTX2 file (BC7, BC5, ASTC, ETC2 or EAC RG11) as one image's variant |
+| `--no-image-fallback` | Leave out images whose variants cover every use in every family of the pack: smaller, but only for devices with those families |
 | `--inspect <file.bin>` | Print the TOC and verify every section's length and CRC-32 |
 
 Models are named from `asset.extras.name`, `extras.name`, default scene `extras.name`, or the filename without `.glb` (names must be unique within a pack). Keep packs at or under 16 MiB (the packer warns above 16 MiB) and split larger games with `--group`. Always check stderr `warning:` lines: unsupported optional features warn instead of failing silently, while unsupported `extensionsRequired`, external/data URIs, Draco, KTX2/Basis images inside the glTF, or non-PNG/JPEG/WebP images fail with exit code `1`.
@@ -49,6 +49,13 @@ Encoding takes about a second per 1024 × 1024 texture. Variants add to the pack
 
 ```sh
 npx zorzajs pack hero.glb --texture-variant hero_albedo=hero_albedo.bc7.ktx2 --out public/hero.bin
+```
+
+Phones sample ASTC and ETC2, not BC, so without a variant they decode each image to RGBA8. Give them ASTC (any footprint from 4 × 4 to 12 × 12) or ETC2 RGB8/RGBA8 and EAC RG11 variants the same way, as KTX2 files from your encoder: ASTC or ETC2 sRGB for colour, linear for data, EAC RG11 for a normal map. An ASTC normal map is refused for now, since its file does not say which channels hold X and Y. A device downloads every variant in a pack, so build one pack per family, each from the same `.glb`, and pick its URL from `engine.caps` ([one family per pack](../reference/pack-format.md#one-family-per-pack)):
+
+```sh
+npx zorzajs pack hero.glb --texture-variant hero_albedo=hero_albedo.astc6x6.ktx2 --texture-variant hero_orm=hero_orm.astc6x6.ktx2 \
+  --texture-variant hero_normal=hero_normal.eac.ktx2 --out public/hero-astc.bin
 ```
 
 ### How special glTF features pack

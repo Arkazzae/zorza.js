@@ -143,11 +143,11 @@ export interface TextureOptions {
 /**
  * A texture from a decoded image, from encoded bytes and their MIME type, or from block-compressed levels. Compressed
  * levels are uploaded as given, without decoding or generating mips (`mipmaps: false` keeps only the first level);
- * their format must match the usage (BC7 sRGB for baseColor, emissive and specular, BC7 linear for orm, transmission
- * and thickness, BC5 for normal) and the device must offer it (engine.caps.bc), else createScene fails naming the
- * texture. Levels larger than the tier's texture size are left out, as an image is downsized, while the next level
- * is still whole 4 × 4 blocks; a chain that cannot start within the device's texture limit then fails createScene,
- * naming the texture.
+ * their format must serve the usage (an sRGB format of BC7, ASTC or ETC2 for baseColor, emissive and specular, a linear
+ * one for orm, transmission and thickness, BC5, linear ASTC or EAC RG11 for normal) and the device must offer its
+ * family (engine.caps.bc, astc, etc2), else createScene fails naming the texture. Levels larger than the tier's
+ * texture size are left out, as an image is downsized, while the next level is still whole blocks of the format; a
+ * chain that cannot start within the device's texture limit then fails createScene, naming the texture.
  */
 export type TextureDesc = TextureOptions & (
   | { readonly image: TextureImage; readonly bytes?: never; readonly mime?: never; readonly compressed?: never; readonly target?: never }
