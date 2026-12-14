@@ -83,7 +83,9 @@ export function iseEncodeBits(values: readonly number[], levels: number): number
     const hi = vs.map((v) => v >> n);
     // The smallest packed value that decodes to these trits or quints (its bits past the last value are then 0).
     let code = 0;
-    while (hi.some((h, k) => table[code * group + k] !== h)) code++;
+    const limit = table.length / group;
+    while (code < limit && hi.some((h, k) => table[code * group + k] !== h)) code++;
+    if (code === limit) throw new Error(`no ${trits ? 'trit' : 'quint'} code for [${hi}]`);
     let at = 0;
     for (let k = 0; k < group; k++) { put(vs[k] & ((1 << n) - 1), n); put(code >> at, packed[k]); at += packed[k]; }
   }

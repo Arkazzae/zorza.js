@@ -14,6 +14,7 @@ import { textureLevelCount, type TextureBlockFormat } from '../asset/pack-format
 import { BLOCK_FORMAT_INFO, textureLevelBytes } from '../asset/texture-variant-formats.ts';
 import type { PackCodecs } from './codecs.ts';
 import { GlbError } from './glb.ts';
+import { ktxMetadata } from './ktx-metadata.ts';
 
 export interface Ktx2Texture {
   readonly format: TextureBlockFormat;
@@ -117,18 +118,12 @@ export function readKtx2(bytes: Uint8Array, file: string, codecs: PackCodecs = {
   // Key/value data: KTXorientation says which way rows run.
   const kvdOffset = u32(56), kvdLength = u32(60);
   if (kvdOffset + kvdLength > bytes.length) fail('its key/value data runs past the end of the file');
-  for (let o = kvdOffset; o + 4 <= kvdOffset + kvdLength;) {
-    const n = u32(o);
-    if (n === 0 || o + 4 + n > kvdOffset + kvdLength) break;
-    const entry = bytes.subarray(o + 4, o + 4 + n), nul = entry.indexOf(0);
-    const key = new TextDecoder().decode(entry.subarray(0, nul < 0 ? n : nul));
-    if (key === 'KTXorientation' && nul >= 0) {
-      const value = new TextDecoder().decode(entry.subarray(nul + 1)).replace(/\0+$/, '');
+  ktxMetadata(bytes, kvdOffset, kvdLength, fail, (key, value) => {
+    if (key === 'KTXorientation') {
       // 'rd' only: texels left to right ('l' would mirror each row) and rows top to bottom ('u' would flip them).
       if (value !== 'rd') fail(`its KTXorientation is '${value}'; a pack takes 'rd', texels left to right and rows top to bottom, as glTF images run`);
     }
-    o += 4 + n + ((4 - (n % 4)) % 4);
-  }
+  });
 
   // Level data lies after the header and level index, the data format descriptor, the key/value data and the
   // supercompression global data (KTX 2.0 § 3, File Structure), and no two levels share a byte.

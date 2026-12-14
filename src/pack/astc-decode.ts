@@ -49,6 +49,8 @@ export interface IseRange {
 }
 
 export function iseRange(levels: number): IseRange {
+  // One level would give replicate() a zero-bit pattern. No ASTC range has fewer than 2 or more than 256 levels.
+  if (!Number.isInteger(levels) || levels < 2 || levels > 256) fail(`iseRange: expected 2 to 256 values, got ${levels}`);
   let bits = 0, m = levels;
   while (m % 2 === 0 && m > 1) { m /= 2; bits++; }
   if (m !== 1 && m !== 3 && m !== 5) fail(`iseRange: ${levels} values is not 2^n, 3 · 2^n or 5 · 2^n`);
@@ -470,8 +472,7 @@ export function astcFloat16(c: number): number {
   if (c >= 65535) return 1;
   if (c === 0) return 0;
   // C / 65536 lies in [2^-16, 1): 11 significant bits, the rest cut off.
-  let e = 15;
-  while (c < 1 << e) e--;
+  const e = 31 - Math.clz32(c);
   // A half-precision normal has 10 fraction bits; below 2^-14 the subnormal step is 2^-24, finer than 2^-16.
   const keep = Math.max(0, e - 10);
   return ((c >> keep) << keep) / 65536;

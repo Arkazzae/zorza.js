@@ -1003,18 +1003,20 @@ function setCheapGroup(g: Group, count: number, seed: number, lab: Uint8Array): 
     for (let k = 0; k < allowed; k++) if (mixRes[p * 8 + k] <= best + tol) { pick = mixAllowed[p * 8 + k]; break; }
     g.formats[p] = pick;
   }
-  // Classes (values / 2 − 1) within two adjacent ones: raise the lowest to the cheapest allowed one high enough.
+  // Classes must be adjacent (one class per pair of values). Terminate even if a future format leaves a
+  // partition with no legal promotion. Every pass either finishes or strictly raises a class, whose maximum is 3.
   for (;;) {
-    let lo = 4, hi = -1;
-    for (let p = 0; p < count; p++) { const c = g.formats[p].values / 2 - 1; lo = Math.min(lo, c); hi = Math.max(hi, c); }
-    if (hi - lo <= 1) break;
+    let high = 0, changed = false;
+    for (let p = 0; p < count; p++) high = Math.max(high, g.formats[p].values);
     for (let p = 0; p < count; p++) {
-      if (g.formats[p].values / 2 - 1 >= hi - 1) continue;
-      for (let k = 0; k < mixAllowedCount[p]; k++) {
-        const f = mixAllowed[p * 8 + k];
-        if (f.values / 2 - 1 >= hi - 1) { g.formats[p] = f; break; }
-      }
+      if (g.formats[p].values >= high - 2) continue;
+      let k = 0;
+      while (k < mixAllowedCount[p] && mixAllowed[p * 8 + k].values < high - 2) k++;
+      if (k === mixAllowedCount[p]) return false;
+      g.formats[p] = mixAllowed[p * 8 + k];
+      changed = true;
     }
+    if (!changed) break;
   }
   let values = 0, same = true, chW = 0;
   for (let p = 0; p < count; p++) {

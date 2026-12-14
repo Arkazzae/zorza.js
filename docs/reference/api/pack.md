@@ -64,7 +64,7 @@ The CLI runs the jobs on Node worker threads (`tools/pack/encode-threads.ts`): t
 | `bytes` | `Uint8Array` | The pack. Pass it to `openPack`, save it, or upload it. |
 | `toc` | `PackToc` | Its table of contents, as `openPack` reads it (`PackToc` from `zorzajs/asset`). |
 | `stats` | `PackStats` | Per model (`assets`): its meshes with their vertex, index and byte counts, materials, joints, clips, node animation, selected nodes and texture transforms; per texture variant what was made (`textureVariants`); and per section its kind, raw and stored length and codec (`sections`), the TOC length and the total. `npx zorzajs pack --stats` prints these. |
-| `warnings` | `string[]` | What was left out or changed, each once, as the CLI prints it: an unsupported extension skipped, a texture that got no variant, an impostor that left out skinned parts. |
+| `warnings` | `string[]` | One warning per change or omission, such as a skipped extension or a missing texture variant. The CLI prints the full message. Production builds return [codes and values](#errors). |
 
 The CLI also warns about a pack over 16 MiB; `buildPack` does not. Check `bytes.length` if you keep packs to that size.
 
@@ -77,6 +77,8 @@ The packer compresses and decompresses only through its codecs. Without `options
 - `zstdDecompress` decodes Zstandard-supercompressed KTX2 levels: texture variants, and UASTC textures (`KHR_texture_basisu`). It reads every frame and block kind of RFC 8878 and checks a frame's checksum; it refuses frames that need a dictionary. It is given the size the level should take and refuses data that would decompress to more, before allocating for it. It is slower than Node's native Zstandard, which the CLI uses.
 
 Every decompression is told how many bytes its caller expects (`maxBytes`), from headers the packer has already checked: a PNG's rows from its IHDR (each row a filter byte and its samples, over the seven Adam7 passes for an interlaced image), a KTX2 level's length from its format and size. A codec gives at most that many bytes and refuses data that would give more. The packer then holds the output to exactly that length, so a small file whose data expands beyond its headers is refused with a `GlbError` that names the file, what was decompressed and both sizes, whatever codec is used. PNG images larger than 16,384 texels on a side or 2^26 texels in all are refused before they are decoded.
+
+KTX2 readers check the bounds of each metadata entry before reading it. They skip unknown binary values and limit the text they decode for `KTXorientation` and `KTXswizzle`. A pre-encoded texture variant needs rows in top-to-bottom order and columns in left-to-right order (`rd`).
 
 A pack made with the packer's own codecs reads the same as the one the CLI makes from the same GLB: the same models, meshes, materials, textures and decoded sections. Its bytes differ where compression differs: the stored sections, their CRCs and offsets, and an impostor atlas's PNG file and hash. Over the 42 glTF sample models of the quality suite, its compressed sections are 1.3 % smaller than Node's zlib at the same settings.
 

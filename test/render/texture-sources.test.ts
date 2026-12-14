@@ -49,6 +49,11 @@ test('source kinds: pixels in memory, ImageData, canvases, bitmaps and bytes', (
   assert.equal(textureSourceKind({ name: 'png', usage: 'baseColor', colorSpace: 'srgb', bytes: new Uint8Array([1]), mime: 'image/png' }), 'bytes');
 });
 
+test('a compressed source without a list of levels is refused before a block upload', () => {
+  const malformed = { format: 'bc7-rgba-unorm-srgb', width: 4, height: 4 } as CompressedLevels;
+  throwsNaming(() => textureSourceKind(compressed('baseColor', malformed)), 'c.baseColor', /compressed must be/);
+});
+
 test('pixels are checked at load, and every failure names the texture', () => {
   const k = (image: unknown, usage: TextureUsage = 'baseColor') => () => textureSourceKind(desc(usage, image));
   throwsNaming(k({ width: 0, height: 1, data: new Uint8Array(0) }), 't.baseColor', /whole numbers of at least 1/);

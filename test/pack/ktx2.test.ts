@@ -93,6 +93,26 @@ test('a side above the pack format\'s 65,536 texels is refused before any level 
     /^GlbError: x\.glb: texture variant big\.ktx2: level 0 is 2147483648 × 4; a pack takes textures of at most 65536 texels on a side$/);
 });
 
+test('a short index, a partial row of blocks, a high offset and broken metadata all fail before reading a level', () => {
+  const base = { vkFormat: VK.srgb, width: 8, height: 8, levels: [new Uint8Array(64)], orientation: 'rd' };
+  const good = encodeTestKtx2(base), kv = new DataView(good.buffer).getUint32(56, true);
+  const patched = (at: number, value: number): Uint8Array => {
+    const bytes = good.slice();
+    new DataView(bytes.buffer).setUint32(at, value, true);
+    return bytes;
+  };
+  const refused = (bytes: Uint8Array, message: RegExp): void => { assert.throws(() => readKtx2(bytes, 'x.ktx2'), message); };
+  refused(patched(40, 3).subarray(0, 132), /^GlbError: x\.ktx2: ends inside its level index$/);
+  refused(encodeTestKtx2({ ...base, height: 6 }), /level 0 is 8 × 6, not a whole number of 4 × 4 blocks$/);
+  refused(patched(84, 1), /an offset or length at byte 80 is past 4 GiB$/);
+  refused(patched(60, good.length - kv + 1), /key\/value data runs past the end/);
+  refused(patched(60, 2), /key\/value entry at byte \d+ has an incomplete length$/);
+  refused(patched(kv, 30), /key\/value entry at byte \d+ of 30 bytes runs past the key\/value data$/);
+  refused(patched(kv, 10), /has no terminated key$/);
+  // A long embedded run of zeroes cannot turn into an unbounded regular expression search or error message.
+  refused(encodeTestKtx2({ ...base, orientation: 'rd' + '\0'.repeat(16_384) + 'x' }), /KTXorientation value is too long \(16387 bytes\)$/);
+});
+
 test('levels that overlap each other or lie inside the header, index or descriptors are refused', () => {
   const levels = chain(pixels(8, 8, 3), 8, 8, 'unorm');
   const file = encodeTestKtx2({ vkFormat: VK.unorm, width: 8, height: 8, levels, orientation: 'rd' }), dv = new DataView(file.buffer);

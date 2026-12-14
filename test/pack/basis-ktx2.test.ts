@@ -17,6 +17,14 @@ const refuses = (bytes: Uint8Array, message: RegExp, what: string): void => {
   assert.throws(() => readBasisKtx2(bytes, W), (e: unknown) => e instanceof GlbError && e.message.startsWith(`${W}: `) && message.test(e.message.slice(W.length + 2)), what);
 };
 
+test('unknown binary metadata is skipped and invalid swizzles have bounded diagnostics', () => {
+  const metadata = new Uint8Array(4096);
+  metadata[4095] = 100;
+  const file = encodeTestBasisKtx2(uastc({ kvd: [['applicationData', metadata], ['KTXorientation', 'lu']] }));
+  assert.equal(readBasisKtx2(file, W).orientation, 'lu');
+  refuses(encodeTestBasisKtx2(uastc({ kvd: [['KTXswizzle', metadata]] })), /KTXswizzle value is too long \(4096 bytes\)/, 'swizzle');
+});
+
 test('reads what the descriptor and the key/value data say', () => {
   const k = readBasisKtx2(encodeTestBasisKtx2(uastc({
     width: 20, height: 12, transfer: 2, primaries: 1, flags: 1, levels: [blocks(20, 12), blocks(10, 6), blocks(5, 3), blocks(2, 1), blocks(1, 1)],

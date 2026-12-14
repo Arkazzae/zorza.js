@@ -14,7 +14,7 @@ import {
 import { encodeAstc } from '../../src/pack/astc.ts';
 import { mipChain } from '../../src/pack/mips.ts';
 import { normalMapFromHeight } from '../../src/render/normal-map.ts';
-import { ASTC_HAND_BLOCKS, ASTC_VECTORS, astcHexBytes, composeAstcBlock } from './astc-vectors.ts';
+import { ASTC_HAND_BLOCKS, ASTC_VECTORS, astcHexBytes, composeAstcBlock, iseEncodeBits } from './astc-vectors.ts';
 
 const MAGENTA8 = [255, 0, 255, 255], MAGENTA16 = [0xffff, 0, 0xffff, 0xffff];
 
@@ -27,6 +27,18 @@ function hand(name: string): Uint8Array {
 function texel(out: ArrayLike<number>, i: number): number[] {
   return [out[i * 4], out[i * 4 + 1], out[i * 4 + 2], out[i * 4 + 3]];
 }
+
+test('unquantisation refuses zero-bit patterns and oversized tables before trying to expand them', () => {
+  for (const levels of [1, 0, 0.5, 512, 2 ** 32, Infinity]) {
+    assert.throws(() => colourUnquant(levels), /iseRange: expected 2 to 256 values/);
+    assert.throws(() => weightUnquant(levels), /iseRange: expected 2 to 256 values/);
+  }
+});
+
+test('a vector asking for an absent code stops at the end of the trit or quint table', () => {
+  assert.throws(() => iseEncodeBits([3], 3), /no trit code/);
+  assert.throws(() => iseEncodeBits([5], 5), /no quint code/);
+});
 
 test('integer sequence decoding unpacks trits and quints as the specification\'s bit manipulation does', () => {
   // One packed value per branch of the trit procedure: T[4:2] = 111; T[6:5] = 11 with C[1:0] = 11; C[3:2] = 11; neither.
@@ -136,6 +148,21 @@ test('each LDR colour endpoint mode decodes its values as the specification list
   assert.deepEqual(ends(13, [120, 20, 140, 20, 160, 20, 144, 192]), [[60, 70, 80, 200], [70, 80, 90, 168]]);
   assert.deepEqual(ends(13, [200, 120, 100, 120, 60, 100, 255, 100]), [[56, 31, 16, 113], [65, 40, 30, 127]]);
   for (const cem of [2, 3, 7, 11, 14, 15]) assert.equal(astcEndpoints(cem, [1, 2, 3, 4, 5, 6, 7, 8], 0, new Int32Array(8)), false, `mode ${cem}`);
+});
+
+test('block mode and endpoint boundaries on asymmetric footprints', () => {
+  // A low byte of 0xfc without the ninth bit is not a void extent. A 2 × 8 weight grid cannot fit a 6 × 5 block.
+  const cases = [
+    ['fcfcffffffffffff853137d9a1da7bcb', 4, 4, MAGENTA16],
+    ['19a24aa57f05962fd2705490cb515653', 6, 5, MAGENTA16],
+    // Two CEM 12 partitions need at least ceil(13 × 16 / 5) = 42 bits. This block has 41.
+    ['34080018000000000000000000000000', 12, 10, MAGENTA16],
+    // A CEM 9 delta sum of zero takes the direct branch.
+    ['2e27ab4deb9ade1de12249a29873bdfb', 8, 6, [64411, 8224, 65278, 65535]],
+    // Two partitions (CEM 8 and 10) put their extra mode bits between the weights and the second plane selector.
+    ['ad8fcfa1e0cc3d4e887a75264d698779', 10, 6, [21492, 23387, 39064, 26214]],
+  ] as const;
+  for (const [hex, w, h, first] of cases) assert.deepEqual(texel(decodeAstc(astcHexBytes(hex), w, h, w, h, false), 0), first, hex);
 });
 
 test('a void-extent block decodes to its UNORM16 colour; HDR, reserved bits and an inverted extent to the error colour', () => {

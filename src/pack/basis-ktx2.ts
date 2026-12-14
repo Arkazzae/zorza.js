@@ -18,6 +18,7 @@
 
 import type { PackCodecs } from './codecs.ts';
 import { GlbError } from './glb.ts';
+import { ktxMetadata } from './ktx-metadata.ts';
 
 /** The most texels one image may have: 8192 × 8192, so its RGBA8 pixels take at most 256 MiB. */
 export const MAX_BASIS_TEXELS = 1 << 26;
@@ -141,12 +142,7 @@ export function readBasisKtx2(bytes: Uint8Array, where: string): BasisKtx2 {
   const kvdOffset = u32(56), kvdLength = u32(60);
   inFile(kvdOffset, kvdLength, 'its key/value data');
   let orientation = 'rd', swizzle = 'rgba';
-  for (let o = kvdOffset; o + 4 <= kvdOffset + kvdLength;) {
-    const n = u32(o);
-    if (n === 0 || o + 4 + n > kvdOffset + kvdLength) fail(`a key/value entry at byte ${o} of ${n} bytes runs past the key/value data`);
-    const entry = bytes.subarray(o + 4, o + 4 + n), nul = entry.indexOf(0);
-    const key = new TextDecoder().decode(entry.subarray(0, nul < 0 ? n : nul));
-    const value = nul < 0 ? '' : new TextDecoder().decode(entry.subarray(nul + 1)).replace(/\0+$/, '');
+  ktxMetadata(bytes, kvdOffset, kvdLength, fail, (key, value) => {
     if (key === 'KTXanimData') fail('is an animation (KTXanimData); KHR_texture_basisu takes one image');
     if (key === 'KTXorientation') {
       if (!/^[rl][du]$/.test(value)) fail(`its KTXorientation '${value}' is not a 2D orientation ([rl][du])`);
@@ -156,8 +152,7 @@ export function readBasisKtx2(bytes: Uint8Array, where: string): BasisKtx2 {
       if (!/^[rgba01]{4}$/.test(value)) fail(`its KTXswizzle '${value}' is not four of r, g, b, a, 0 and 1`);
       swizzle = value;
     }
-    o += 4 + n + ((4 - (n % 4)) % 4);
-  }
+  });
 
   const sgdOffset = u64(64, 'its supercompression global data'), sgdLength = u64(72, 'its supercompression global data');
   inFile(sgdOffset, sgdLength, 'its supercompression global data');

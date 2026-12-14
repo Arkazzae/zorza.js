@@ -126,7 +126,11 @@ test('several families in one pack: each image gets each family\'s variant, the 
 test('etc2: an image whose alpha a material draws gets RGBA8 unless every texel is opaque, where RGB8 loses nothing', () => {
   const g = new GltfBuilder();
   const tex = (name: string, rgba: Uint8Array) => ({ index: g.texture(g.image(rgbaPng(16, 16, rgba), 'image/png', name)) });
+  // A single transparent texel at the far end of the image still needs an alpha channel.
+  const last = pixels(16, 16, 12);
+  last[last.length - 1] = 0;
   const materials = [
+    g.material({ name: 'last', alphaMode: 'MASK', pbrMetallicRoughness: { baseColorTexture: tex('last', last) } }),
     g.material({ name: 'mask', alphaMode: 'MASK', pbrMetallicRoughness: { baseColorTexture: tex('mask', pixels(16, 16, 8, true)) } }),
     g.material({ name: 'blend', alphaMode: 'BLEND', pbrMetallicRoughness: { baseColorTexture: tex('blend', pixels(16, 16, 9, true)) } }),
     g.material({ name: 'solid', alphaMode: 'BLEND', pbrMetallicRoughness: { baseColorTexture: tex('solid', pixels(16, 16, 10)) } }),
@@ -142,7 +146,8 @@ test('etc2: an image whose alpha a material draws gets RGBA8 unless every texel 
   });
   g.scene(nodes);
   const r = buildPack([{ file: 'a.glb', bytes: g.glb() }], { compress: ['etc2'], codecs: nodeCodecs });
-  assert.deepEqual(['mask', 'blend', 'solid', 'spec'].map((n) => formats(r.toc, n)), [
+  assert.deepEqual(['last', 'mask', 'blend', 'solid', 'spec'].map((n) => formats(r.toc, n)), [
+    ['etc2-rgba8unorm-srgb'],
     ['etc2-rgba8unorm-srgb'], ['etc2-rgba8unorm-srgb'], ['etc2-rgb8unorm-srgb'], ['etc2-rgba8unorm-srgb'],
   ]);
 });

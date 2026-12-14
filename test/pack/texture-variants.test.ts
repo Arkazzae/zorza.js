@@ -235,6 +235,21 @@ test('a streamed level loads variants as content does, and keys a variant apart 
   assert.equal(editable.textureKeys[leaf(editable)], plain.textureKeys[leaf(plain)]);
 });
 
+test('streamed variants key each format separately and account only for the levels the sampler uploads', async () => {
+  const pack = await openPack(build({ compress: ['bc', 'astc'] }).bytes);
+  const placements = [{ model: 'variants', position: [0, 0, 0] }];
+  const full = await packLevel(pack, placements, { compression: { bc: true } });
+  const i = full.textures.findIndex((t) => t.name === 'leaf');
+  assert.equal(full.textureBytes[i], 1392);
+  for (const m of pack.toc.materials) if (m.baseColorTexture) m.baseColorTexture.sampler.mipmaps = false;
+  const bc = await packLevel(pack, placements, { compression: { bc: true } });
+  const astc = await packLevel(pack, placements, { compression: { astc: true } });
+  assert.equal(bc.textureBytes[i], 1024);
+  assert.notEqual(bc.textureKeys[i], astc.textureKeys[i]);
+  assert.match(bc.textureKeys[i], /\/base\/bc7-rgba-unorm-srgb$/);
+  assert.match(astc.textureKeys[i], /\/base\/astc-4x4-unorm-srgb$/);
+});
+
 test('a texture marked editable loads its image whatever the device samples; one that cannot is refused at load', async () => {
   const pack = await openPack(WITH.bytes);
   const plainLeaf = (await pack.content()).textures.find((d) => d.name === 'leaf')!;
@@ -309,6 +324,10 @@ test('the TOC is refused when a variant does not add up: its levels, its size, i
     assert.throws(() => validatePackToc(toc, tocEnd), (e: Error) => e instanceof PackError && message.test(e.message), message.source);
   };
   const p = `pack: TOC textures\\[${leafIndex}\\]`;
+  refused((t) => (t.variants[0].levels = []), /has 0 levels; a 32 × 32 texture has 1 to 6$/);
+  refused((t) => (t.variants[0].levels = [{ offset: 0, length: 1040 }]), /holds 1040 bytes; a 32 × 32 level of bc7-rgba-unorm-srgb takes 1024$/);
+  refused((t) => (t.variants[0].levels[0].length = '1024'), /levels\[0\]\.length: expected an integer/);
+  refused((t) => (t.variants[0].levels[1].offset = 0), /levels\[1\]\.offset: expected an integer/);
   refused((t) => (t.variants[0].levels[1].length -= 16), new RegExp(`${p}\\.variants\\[0\\]\\.levels\\[1\\]: holds 240 bytes; a 16 × 16 level of bc7-rgba-unorm-srgb takes 256$`));
   refused((t, toc) => (t.variants[0].levels[5].offset = toc.sections[t.variants[0].section].rawLength - 8), /levels\[5\]: runs to byte 1400 of a section of 1392$/);
   refused((t) => (t.variants[0].levels[2].offset = 0), new RegExp(`${p}\\.variants\\[0\\]\\.levels\\[2\\]\\.offset`));
@@ -321,6 +340,10 @@ test('the TOC is refused when a variant does not add up: its levels, its size, i
   refused((t) => t.variants.push({ ...t.variants[0] }), /variants\[1\]\.format: bc7-rgba-unorm-srgb is given twice$/);
   refused((t, toc) => (t.variants[0].section = toc.meshes[0].vertices), /variants\[0\]\.section: section \d+ is 'vertices', expected 'image'$/);
   refused((t) => { t.section = -1; delete t.variants; }, new RegExp(`${p}\\.section: is −1 \\(no image\\) but the texture has no variants$`));
+  // A clear coat can use its own normal map even when the base has none.
+  const coat = structuredClone(WITH.toc);
+  texture(coat, 'normal').usages = ['clearcoatNormal'];
+  assert.doesNotThrow(() => validatePackToc(coat, tocEnd));
   // A chain that stops before 1 × 1 is allowed, and so is a texture without variants.
   for (const change of [(t: any) => t.variants[0].levels.splice(2), (t: any) => delete t.variants]) {
     const toc = JSON.parse(JSON.stringify(WITH.toc));

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { EngineError } from '../../src/core/assert.ts';
 import { createGl } from '../../src/gpu/gl.ts';
 import { BLOCK_FORMAT_INFO, BLOCK_FORMATS, blockLevelBytes, checkCompressedLevels, fitCompressedLevels } from '../../src/gpu/block-formats.ts';
-import { createGlCompressedTexture, glBlockSupport } from '../../src/gpu/block-textures-gl.ts';
+import { createGlCompressedTexture, glBlockFormat, glBlockSupport } from '../../src/gpu/block-textures-gl.ts';
 import { createCompressedTexture, gpuBlockSupport } from '../../src/gpu/block-textures-webgpu.ts';
 import { createMemory, mipCount, releaseTexture } from '../../src/gpu/resources.ts';
 import type { BlockFormat, CompressedLevels } from '../../src/gpu/texture-levels.ts';
@@ -38,6 +38,8 @@ test('a compressed texture is checked before anything is made: format, whole blo
     assert.throws(() => checkCompressedLevels('floor', src), (e: unknown) => e instanceof EngineError && message.test(e.message));
   };
   bad({ ...chain('bc7-rgba-unorm', 8, 8), format: 'bc1-rgba-unorm' as BlockFormat }, /^floor: unknown block format bc1-rgba-unorm \(expected bc7-rgba-unorm, bc7-rgba-unorm-srgb, bc5-rg-unorm, etc2-rgb8unorm, .*12x12\)$/);
+  bad({ ...chain('bc7-rgba-unorm', 4, 4, 1), width: 0 }, /got 0 × 4$/);
+  bad({ ...chain('bc7-rgba-unorm', 4, 4, 1), levels: [new Uint8Array(32)] }, /holds 32 bytes; bc7-rgba-unorm needs 16$/);
   bad({ ...chain('bc7-rgba-unorm', 8, 8), width: 6 }, /^floor: a bc7-rgba-unorm texture must be a whole number of 4 × 4 blocks, got 6 × 8$/);
   bad({ ...chain('bc7-rgba-unorm', 8, 8), height: 2 }, /got 8 × 2$/);
   bad({ ...chain('bc7-rgba-unorm', 8, 8), levels: [] }, /^floor: 0 mip levels; a 8 × 8 texture has 1 to 4$/);
@@ -182,6 +184,10 @@ test('WebGPU: ASTC and ETC2 levels are written in whole blocks of their footprin
     [16, { bytesPerRow: 16, rowsPerImage: 1 }, [8, 8]],
   ]);
   assert.equal(mem.textureBytes, 96 + 32 + 16 * 3);
+  // The number of blocks across is based on the width of a block, independently of its height.
+  writes.length = 0;
+  createCompressedTexture(device, createMemory(), 'wide', chain('astc-8x5-unorm', 24, 10, 1), 'rgba8unorm');
+  assert.deepEqual(writes.map(([, , layout, size]) => [layout, size]), [[{ bytesPerRow: 48, rowsPerImage: 2 }, [24, 10]]]);
   // ETC2 RGB8 is 8 bytes a 4 × 4 block: rows of 4 blocks on 16 × 8 take 32 bytes.
   writes.length = 0;
   createCompressedTexture(device, mem, 'etc', chain('etc2-rgb8unorm', 16, 8), 'rgba8unorm');
@@ -255,6 +261,9 @@ test('WebGL 2: ASTC and ETC2/EAC internal formats come from their extension obje
 });
 
 test('WebGL 2: a block format needs its family\'s extension, as the context reports it', () => {
+  // Some devices expose an extension object but lack the enum for the requested family.
+  const partial = { getExtension: () => ({}) } as unknown as WebGL2RenderingContext;
+  assert.equal(glBlockFormat(partial, 'astc-8x5-unorm'), null);
   const caps = (extensions: string[]) => createGl(new FakeCanvas(createFakeGl({ extensions }).gl) as unknown as HTMLCanvasElement, createFakeGl({ extensions }).gl).caps;
   const formats: BlockFormat[] = ['bc7-rgba-unorm-srgb', 'bc5-rg-unorm', 'astc-10x8-unorm', 'etc2-rgba8unorm', 'eac-rg11unorm'];
   assert.deepEqual(formats.map(glBlockSupport(caps([...EXTENSION.astc, ...EXTENSION.etc2]))),
