@@ -310,3 +310,58 @@ test('2D text retries a failed atlas upload without losing glyphs', async () => 
   assert.equal(engine.stats.visibleItems, 1);
   rig.destroy();
 });
+
+for (const backend of backends) {
+  test(`2D text (${backend}): a failed rasterizer cannot block a different scene's font`, async t => {
+    const rig = await textEngine(backend);
+    t.after(() => rig.destroy());
+    const { engine } = rig, camera = engine.createCamera({ x: 32, y: 24 });
+    const broken = fakeRasterizer(), healthy = fakeRasterizer();
+    let attempts = 0;
+    broken.draw = () => { attempts++; return new Uint8Array(0); };
+    const first = engine.createFont({ family: 'serif', rasterizer: broken });
+    const second = engine.createFont({ family: 'sans-serif', rasterizer: healthy });
+    const a = engine.createScene({ textCapacity: 1 }), b = engine.createScene({ textCapacity: 1 });
+    a.addText({ text: 'A', font: first });
+    const label = b.addText({ text: 'B', font: second });
+    assert.throws(() => engine.render(a, camera), /fewer bytes/);
+    engine.render(b, camera);
+    assert.deepEqual(healthy.draws.flatMap(d => d.texts), ['B']);
+    assert.throws(() => engine.render(a, camera), /fewer bytes/);
+    a.destroy();
+    b.setText(label, 'C');
+    engine.render(b, camera);
+    assert.equal(attempts, 2);
+    assert.deepEqual(healthy.draws.flatMap(d => d.texts), ['B', 'C']);
+    assert.equal(engine.stats.visibleItems, 1);
+    engine.destroyFont(first);
+  });
+
+  test(`2D text (${backend}): a shared atlas recovers without replaying another scene's failed glyph`, async t => {
+    const rig = await textEngine(backend);
+    t.after(() => rig.destroy());
+    const { engine } = rig, camera = engine.createCamera({ x: 32, y: 24 });
+    const rasterizer = fakeRasterizer(), draw = rasterizer.draw;
+    rasterizer.draw = (...args) => args[1].includes('X') ? new Uint8Array(0) : draw(...args);
+    const font = engine.createFont({ family: 'serif', rasterizer });
+    const a = engine.createScene({ textCapacity: 1 }), b = engine.createScene({ textCapacity: 1 });
+    a.addText({ text: 'X', font });
+    const label = b.addText({ text: 'B', font });
+    engine.render(b, camera);
+    assert.throws(() => engine.render(a, camera), /fewer bytes/);
+    engine.render(b, camera);
+    assert.equal(engine.stats.visibleItems, 1);
+    b.setText(label, 'C');
+    engine.render(b, camera);
+    assert.deepEqual(rasterizer.draws.at(-1)?.texts, ['C']);
+    a.destroy();
+    b.setText(label, 'X');
+    assert.throws(() => engine.render(b, camera), /fewer bytes/, 'a missing glyph cannot masquerade as uploaded');
+    rasterizer.draw = draw;
+    engine.render(b, camera);
+    assert.deepEqual(rasterizer.draws.at(-1)?.texts, ['X']);
+    assert.ok(engine.stats.textureUploadBytes > 0);
+    b.destroy();
+    engine.destroyFont(font);
+  });
+}

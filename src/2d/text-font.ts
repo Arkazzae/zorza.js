@@ -354,6 +354,9 @@ export class DynamicFont<R extends TextureRecord> {
     this.#pageTop.push(0);
   }
 
+  /** Placements that still need an upload, or an atlas waiting for a rebuild. */
+  get pending(): boolean { return this.full || this.#pending.length !== 0; }
+
   /** Rasterizes the queued glyphs: one draw and one upload per run of adjacent new glyphs on a shelf. */
   flush(): void {
     const pending = this.#pending;

@@ -21,8 +21,6 @@ export type TextFont<R extends TextureRecord> = BitmapFont<R> | DynamicFont<R>;
 /** What the text scenes of one engine share. */
 export interface TextShared<R extends TextureRecord> {
   readonly fonts: ReadonlyMap<Font2D, TextFont<R>>;
-  /** The live dynamic fonts, iterated without allocating. */
-  readonly dynamic: readonly DynamicFont<R>[];
   /** The texture of glyph slots that draw nothing yet. */
   readonly placeholder: R;
   readonly scratch: LayoutScratch<Glyph<R>>;
@@ -367,6 +365,15 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
       // A failure can occur halfway through the dirty list or during atlas upload.
       // Keep every label eligible for retry, including ones already processed.
       const t = this.#t;
+      // The face caches a glyph when it reserves a box, before the upload. Invalidate those reservations
+      // so another scene sharing this atlas never replays failed glyphs or reads an unwritten box.
+      for (let i = 0; i < t.dirtyCount; i++) {
+        const font = t.font[t.dirtyList[i]];
+        if (font?.kind === 'dynamic' && font.pending) {
+          font.reset();
+          t.shared.resets++;
+        }
+      }
       t.dirtyCount = 0;
       t.dirty.fill(0);
       this.#markAll(false);
@@ -442,11 +449,12 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
         if (t.dirty[label] && t.pool.live[label]) this.#layOutLabel(label);
         t.dirty[label] = 0;
       }
-      t.dirtyCount = 0;
+      // Work only on fonts used by these labels. A flush or reset clears pending, so multiple labels
+      // on one font still batch into a single flush without allocating a set on every layout.
       let reset = false;
-      const fonts = t.shared.dynamic;
-      for (let f = 0; f < fonts.length; f++) {
-        const font = fonts[f];
+      for (let i = 0; i < t.dirtyCount; i++) {
+        const font = t.font[t.dirtyList[i]];
+        if (font?.kind !== 'dynamic' || !font.pending) continue;
         if (font.full) {
           if (attempt > 0) fail('2D font: the glyphs drawn at once do not fit its atlas; raise its pageSize or maxPages');
           font.reset();
@@ -456,6 +464,7 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
           font.flush();
         }
       }
+      t.dirtyCount = 0;
       if (!reset) break;
       t.resets = t.shared.resets;
       this.#markAll(true);
