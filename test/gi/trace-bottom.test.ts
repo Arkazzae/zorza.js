@@ -127,6 +127,17 @@ test('the 32,768-triangle proxy builds a valid tree', () => {
   assert.equal(tree.triangleCount, 32_768);
   const depth = checkTree(tree, 'torus');
   assert.ok(depth <= MAX_DEPTH);
+  // SAH cost over the root's area, a node visit and a triangle test costing 1 each. 32 bins at every node give
+  // 40.224; about two triangles per bin below 64 triangles give 40.228. Four bins everywhere give 41.211, and two
+  // bins below 64 triangles give 40.797.
+  const { nodes, nodeWords: words } = tree;
+  const area = (o: number) => {
+    const x = nodes[o + 4] - nodes[o], y = nodes[o + 5] - nodes[o + 1], z = nodes[o + 6] - nodes[o + 2];
+    return 2 * (x * y + y * z + z * x);
+  };
+  let cost = 0;
+  for (let node = 0; node < tree.nodeCount; node++) cost += area(node * NODE_WORDS) * Math.max(1, words[node * NODE_WORDS + NODE_COUNT]);
+  assert.ok(cost / area(0) < 40.3, `SAH cost ${cost / area(0)}`);
 });
 
 test('invalid meshes are refused before anything is built', () => {
