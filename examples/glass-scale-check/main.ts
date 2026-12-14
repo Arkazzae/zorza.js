@@ -3,7 +3,8 @@ import { createEngine, lookAt } from '../../src/index.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
-const backend = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
+const params = new URLSearchParams(location.search);
+const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const W = 321, H = 181;
 const panel = (name: string, x: number, y: number, material: number) => buildMesh({ name, material,
   positions: [-x, -y, 0, x, -y, 0, x, y, 0, -x, y, 0], uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3] });
@@ -48,7 +49,7 @@ async function pane(roughnessFactor: number, renderScale: number, split = false)
       && renderWidth === Math.round(W * renderScale) && renderHeight === Math.round(H * renderScale) && errors === 0,
     { errors, renderWidth, renderHeight });
     const hashes: string[] = [];
-    const keepSamples = renderScale === 1 && new URLSearchParams(location.search).has('raw');
+    const keepSamples = renderScale === 1 && params.has('raw');
     const samples: string[] = [];
     const means = layout.map(rect => {
       const mean = [0, 0, 0];
@@ -83,6 +84,7 @@ async function main(): Promise<void> {
     const fullViews = await pane(roughness, 1, true);
     check(`glass of roughness ${roughness} agrees in both full-scale canvas views`, fullViews.every(view => step(full, view) <= 3),
       { full: full.join(','), views: fullViews.map(view => view.join(',')).join(' / ') });
+    if (params.get('raw') === 'full') continue;
     for (const scale of [0.85, 0.75, 0.5]) {
       const [scaled] = await pane(roughness, scale);
       check(`glass of roughness ${roughness} keeps its colour from render scale 1 to ${scale}`, step(full, scaled) <= 3,
