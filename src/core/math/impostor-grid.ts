@@ -1,4 +1,4 @@
-// The view grid of a baked impostor (TocModel.impostor; the bake: tools/pack/impostor.ts; the draw: the renderer's
+// The view grid of a baked impostor (TocModel.impostor; the bake: src/pack/impostor.ts; the draw: the renderer's
 // impostor path, whose WGSL is shaders/impostor-view.wgsl.ts and must match this): which direction each tile shows
 // the model from, the tile camera's basis, and, for a view direction, the three tiles to blend and where a view ray
 // lands in each.
@@ -98,7 +98,7 @@ const D = new Float64Array(3), R = new Float64Array(3), U = new Float64Array(3);
  * Where a view ray lands in tile (i, j): the ray from origin o (relative to the sphere's centre) along direction r meets
  * the tile's plane (through the centre, facing the tile's direction), and that point's place in the tile's view, uv in
  * [0, 1] across the sphere's diameter (v down), into out[0..2). Returns false, writing nothing, for a ray along the plane.
- * The bake maps a model point to its tile the same way (tools/pack/impostor.ts).
+ * The bake maps a model point to its tile the same way (src/pack/impostor.ts).
  */
 export function impostorTileUv(
   out: Float32Array | Float64Array, i: number, j: number, grid: number, kind: ImpostorGridKind, radius: number,

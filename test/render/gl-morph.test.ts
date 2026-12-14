@@ -15,7 +15,7 @@ import { depthKey, forwardKey, optionsOf } from '../../src/render/gl/programs.ts
 import type { GlRenderScene } from '../../src/render/gl/scene.ts';
 import { forwardVertexGlsl, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS } from '../../shaders/gl/forward.glsl.ts';
 import { shadowDepthVertexGlsl } from '../../shaders/gl/shadow.glsl.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';

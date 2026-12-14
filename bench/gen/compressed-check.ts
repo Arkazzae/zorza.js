@@ -1,6 +1,6 @@
 // What examples/compressed-check expects: the example pack (compressed-pack.ts, variants beside the images) and, for
 // each of its two textures, every level of its block-compressed variant decoded by the reference decoders
-// (tools/pack/bc-decode.ts) next to the source level the packer encoded it from (tools/pack/mips.ts).
+// (src/pack/bc-decode.ts) next to the source level the packer encoded it from (src/pack/mips.ts).
 //
 //   node tools/build.ts && node bench/gen/compressed-check.ts dist/examples/compressed-check
 //
@@ -12,8 +12,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openPack } from '../../src/asset/pack-reader.ts';
-import { decodeBc5, decodeBc7 } from '../../tools/pack/bc-decode.ts';
-import { mipChain } from '../../tools/pack/mips.ts';
+import { decodeBc5, decodeBc7 } from '../../src/pack/bc-decode.ts';
+import { mipChain } from '../../src/pack/mips.ts';
 import { FOLIAGE_SIZE, foliageGlb, foliagePacks, leafSheet, normalMap } from './compressed-pack.ts';
 
 /** One level of a texture: byte ranges into the data after the index. */

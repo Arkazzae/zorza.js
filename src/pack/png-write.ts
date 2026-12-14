@@ -5,8 +5,8 @@
 //
 // Reference: PNG (Third Edition), W3C, chapters 5, 7 and 11; RFC 1950.
 
-import { crc32 } from '../../src/asset/pack-format.ts';
-import { fail } from '../../src/core/assert.ts';
+import { crc32 } from '../asset/pack-format.ts';
+import { fail } from '../core/assert.ts';
 import type { DeflateSettings, PackCodecs } from './codecs.ts';
 
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];

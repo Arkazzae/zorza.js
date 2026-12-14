@@ -9,13 +9,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder, grid, simpleGlb, tetra } from '../pack/fixtures.ts';
 import { rgbaPng } from '../pack/png-encode.ts';
 import { encodeTestKtx2 } from '../pack/ktx2-encode.ts';
-import { encodeBc7 } from '../../tools/pack/bc.ts';
-import { mipChain } from '../../tools/pack/mips.ts';
+import { encodeBc7 } from '../../src/pack/bc.ts';
+import { mipChain } from '../../src/pack/mips.ts';
 
 const PACK_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'tools', 'pack.ts');
 

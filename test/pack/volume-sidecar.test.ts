@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { PackError, validatePackToc } from '../../src/asset/pack-format.ts';
 import { openPack, openPackStream } from '../../src/asset/pack-reader.ts';
 import { encodePng } from '../../tools/bench/png.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder } from './fixtures.ts';
 

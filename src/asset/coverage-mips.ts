@@ -1,5 +1,5 @@
 // Coverage-preserving mip chains for atlases of tiles drawn alpha-tested (a baked impostor's atlases, TocModel.impostor):
-// the chain the packer stores as the atlases' block-compressed variants (tools/pack/impostor.ts) and the one the
+// the chain the packer stores as the atlases' block-compressed variants (src/pack/impostor.ts) and the one the
 // renderer makes for their image fallback, the same levels either way.
 //
 // Each level is the 2 × 2 average of the one above (sRGB colour in linear light, alpha linear), tiles kept apart: the

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openPack, packLevel } from '../../src/asset/pack-reader.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder, tetra } from '../pack/fixtures.ts';
 import { rgbaPng } from '../pack/png-encode.ts';

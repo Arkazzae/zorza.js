@@ -358,7 +358,7 @@ export interface MaterialDesc {
    */
   readonly clearcoat?: MaterialClearcoat;
   /**
-   * A baked impostor (tools/pack/impostor.ts): the material draws its mesh,
+   * A baked impostor (src/pack/impostor.ts): the material draws its mesh,
    * which must be an impostor quad (src/asset/impostor-mesh.ts impostorQuad: the bounding sphere's cube), as a quad
    * facing the camera that shows the model from the atlas tiles nearest the view, lit by the normal atlas. Its
    * `baseColorTexture` is the colour atlas (sRGB, straight coverage in alpha) and its `ormTexture` the normal atlas (a

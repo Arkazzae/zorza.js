@@ -1,16 +1,16 @@
-// Pre-encoded texture variants: KTX2 files read by tools/pack/ktx2.ts, and the packer storing them in place of the
+// Pre-encoded texture variants: KTX2 files read by src/pack/ktx2.ts, and the packer storing them in place of the
 // variants it would make (PackInput.textureVariants). KTX2 files come from test/pack/ktx2-encode.ts.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validatePackToc } from '../../src/asset/pack-format.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
-import { encodeBc5, encodeBc7 } from '../../tools/pack/bc.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { encodeBc5, encodeBc7 } from '../../src/pack/bc.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
-import type { BuildOptions, PackInput, TextureVariantInput } from '../../tools/pack/build.ts';
-import { readKtx2 } from '../../tools/pack/ktx2.ts';
-import { mipChain } from '../../tools/pack/mips.ts';
-import { formatStats } from '../../tools/pack/report.ts';
+import type { BuildOptions, PackInput, TextureVariantInput } from '../../src/pack/build.ts';
+import { readKtx2 } from '../../src/pack/ktx2.ts';
+import { mipChain } from '../../src/pack/mips.ts';
+import { formatStats } from '../../src/pack/report.ts';
 import { GltfBuilder } from './fixtures.ts';
 import { encodeTestKtx2 } from './ktx2-encode.ts';
 import { rgbaPng } from './png-encode.ts';

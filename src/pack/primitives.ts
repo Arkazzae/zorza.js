@@ -4,13 +4,13 @@
 // normals when NORMAL is missing, top-4 skin influences renormalised to 255.
 
 import { GlbError, accessorFormat, readFloatAccessor, readUintAccessor } from './glb.ts';
-import { vertexAttributeListProblem } from '../../src/asset/pack-format.ts';
+import { vertexAttributeListProblem } from '../asset/pack-format.ts';
 import type { Glb } from './glb.ts';
-import { bakeFrame } from '../../src/core/math/bake-frame.ts';
+import { bakeFrame } from '../core/math/bake-frame.ts';
 import { mat4Det3, normalMatrix, transform3, transformPoint, transformVector } from './math.ts';
 import type { Mat4 } from './math.ts';
-import { MORPH_FLOATS, faceNormal, fixNormals, gatherStreams, normalize3, packInfluences } from '../../src/asset/vertex-streams.ts';
-import type { CustomStream, MorphStreams, VertexStreams } from '../../src/asset/vertex-streams.ts';
+import { MORPH_FLOATS, faceNormal, fixNormals, gatherStreams, normalize3, packInfluences } from '../asset/vertex-streams.ts';
+import type { CustomStream, MorphStreams, VertexStreams } from '../asset/vertex-streams.ts';
 
 export type TangentSource = 'source' | 'generated' | 'arbitrary';
 

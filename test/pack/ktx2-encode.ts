@@ -1,4 +1,4 @@
-// A KTX2 writer for tests of tools/pack/ktx2.ts: one texture's levels as an encoder writes them, whole or
+// A KTX2 writer for tests of src/pack/ktx2.ts: one texture's levels as an encoder writes them, whole or
 // supercompressed with Zstandard or zlib, with the header fields and key/value data a test wants to vary.
 
 import { deflateSync, zstdCompressSync } from 'node:zlib';

@@ -6,9 +6,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { chooseTextureVariant, openPack } from '../../src/asset/pack-reader.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
-import { decodePngPixels } from '../../tools/pack/png-pixels.ts';
+import { decodePngPixels } from '../../src/pack/png-pixels.ts';
 import { legacyGlb, leafPixels } from './fixtures/legacy-0.5.0.source.ts';
 
 const LEGACY = new Uint8Array(readFileSync(new URL('./fixtures/legacy-0.5.0.bin', import.meta.url)));

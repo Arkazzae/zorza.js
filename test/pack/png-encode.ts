@@ -1,4 +1,4 @@
-// A PNG writer for tests of tools/pack/png-pixels.ts: any colour type and bit depth, Adam7 interlacing, a chosen
+// A PNG writer for tests of src/pack/png-pixels.ts: any colour type and bit depth, Adam7 interlacing, a chosen
 // filter per row, PLTE and tRNS, and the image data split over several IDAT chunks. Samples are given at the
 // image's own bit depth; what they decode to is the test's to say.
 

@@ -5,7 +5,7 @@
 // first vertex again. A set keeps the primitive's own vertices and indices, so its ordinals are the file's: point k,
 // segment k (indices 2k and 2k + 1), strip segment k (indices k and k + 1).
 
-import type { PrimitiveKind } from '../../src/render/lines.ts';
+import type { PrimitiveKind } from '../render/lines.ts';
 import { GlbError, readFloatAccessor, readUintAccessor, type Glb } from './glb.ts';
 import { transformPoint, type Mat4 } from './math.ts';
 

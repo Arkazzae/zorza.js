@@ -8,11 +8,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { decodeVertices } from '../../src/render/vertex-layout.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
-import type { PackResult } from '../../tools/pack/build.ts';
-import { parseGlb } from '../../tools/pack/glb.ts';
-import { formatStats } from '../../tools/pack/report.ts';
+import type { PackResult } from '../../src/pack/build.ts';
+import { parseGlb } from '../../src/pack/glb.ts';
+import { formatStats } from '../../src/pack/report.ts';
 import { GltfBuilder, TETRA_CORNERS as CORNERS, TETRA_FACES as FACES, TETRA_FACE_NORMALS as FACE_NORMALS, applyNormal, applyPoint, grid, tetra } from './fixtures.ts';
 import type { Trs, V3 } from './fixtures.ts';
 

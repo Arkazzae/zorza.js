@@ -32,15 +32,15 @@
 // and poses that blending or layering produces and no clip contains. A game
 // that does so widens MeshDesc.boundsMin/boundsMax before it creates the scene.
 
-import { CLIP_ENCODING_REDUCED_Q16, CLIP_PATH_WEIGHTS, VERTEX_OFFSET_JOINTS, VERTEX_OFFSET_POSITION, VERTEX_OFFSET_WEIGHTS, decodeReducedClipSection, dequantizeUnorm16 } from '../../src/asset/pack-format.ts';
-import type { Vec3 } from '../../src/asset/pack-format.ts';
-import type { ClipData } from '../../src/asset/pack-reader.ts';
-import { createClip, createCursors, sampleClip } from '../../src/anim/clip.ts';
-import type { AnimClip } from '../../src/anim/clip.ts';
-import { createPose, restPose } from '../../src/anim/pose.ts';
-import { createSkeleton } from '../../src/anim/skeleton.ts';
-import { computeModel, writeSkin } from '../../src/anim/skinning.ts';
-import type { QuantRanges } from '../../src/asset/vertex-streams.ts';
+import { CLIP_ENCODING_REDUCED_Q16, CLIP_PATH_WEIGHTS, VERTEX_OFFSET_JOINTS, VERTEX_OFFSET_POSITION, VERTEX_OFFSET_WEIGHTS, decodeReducedClipSection, dequantizeUnorm16 } from '../asset/pack-format.ts';
+import type { Vec3 } from '../asset/pack-format.ts';
+import type { ClipData } from '../asset/pack-reader.ts';
+import { createClip, createCursors, sampleClip } from '../anim/clip.ts';
+import type { AnimClip } from '../anim/clip.ts';
+import { createPose, restPose } from '../anim/pose.ts';
+import { createSkeleton } from '../anim/skeleton.ts';
+import { computeModel, writeSkin } from '../anim/skinning.ts';
+import type { QuantRanges } from '../asset/vertex-streams.ts';
 import { sampledSectionToClipData, skeletonInput } from './skin.ts';
 import type { BuiltClip, BuiltSkeleton } from './skin.ts';
 

@@ -1,15 +1,15 @@
-// Points and lines from glTF primitives (tools/pack/lines.ts): modes 0 to 3 kept as point sets, segment lists and
+// Points and lines from glTF primitives (src/pack/lines.ts): modes 0 to 3 kept as point sets, segment lists and
 // strips with the file's own vertices, indices and ordinals; positions in model space; COLOR_0 as linear RGBA.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PackError, validatePackToc } from '../../src/asset/pack-format.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { packLines, type LinesDesc } from '../../src/render/lines.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
-import { parseGlb } from '../../tools/pack/glb.ts';
-import { extractLines } from '../../tools/pack/lines.ts';
-import { inspectPack } from '../../tools/pack/report.ts';
+import { parseGlb } from '../../src/pack/glb.ts';
+import { extractLines } from '../../src/pack/lines.ts';
+import { inspectPack } from '../../src/pack/report.ts';
 import { GltfBuilder, grid, simpleGlb } from './fixtures.ts';
 import { rgbaPng } from './png-encode.ts';
 

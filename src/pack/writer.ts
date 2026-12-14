@@ -12,8 +12,8 @@ import {
   crc32,
   encodePackHeader,
   validatePackToc,
-} from '../../src/asset/pack-format.ts';
-import type { PackToc, SectionCodec, SectionKind, TocSection } from '../../src/asset/pack-format.ts';
+} from '../asset/pack-format.ts';
+import type { PackToc, SectionCodec, SectionKind, TocSection } from '../asset/pack-format.ts';
 import { requireCodec, type DeflateSettings, type PackCodecs } from './codecs.ts';
 
 export interface SectionInput {

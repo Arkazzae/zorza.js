@@ -52,6 +52,8 @@ src/
   anim/      skeletons, clips, layered state graphs, IK, look-at, springs, clip compression, material tracks
   asset/     ZRZ1 pack format and reader, vertex streams, RGBE images; mesh builder, primitives, outlines, curves,
              tessellation and models (the `zorzajs/geometry` entry)
+  pack/      the glTF packer: prepared GLBs in, one ZRZ1 pack out, with the compression codecs its caller passes
+             (the CLI, tools/pack.ts, passes Node's zlib); no package entry reaches it
   physics/   deterministic 3D rigid bodies, joints, queries, character controller, water volumes and buoyancy
   physics2d/ deterministic XY rigid bodies, contacts, sensors, queries, and CCD
   audio/     Web Audio buses, voices, spatializer, music, dialogue, reverb
@@ -72,7 +74,7 @@ The main dependency chain is `core` ← `gpu` ← `render` ← `engine`. Scene c
 
 Run `node tools/check-architecture.ts --exceptions` to list imports outside that chain. The mip generator in `gpu` imports the mip shader. Shader modules import the renderer's declaration tables.
 
-Physics, 2D physics, GI and HTML anchors depend on `core`. Audio has no imports from other subsystems. Picking and particles use the shared camera type. Asset builders import shared content types from `src/scene-contract/content-types.ts`. Animation reads asset types and uses the pack format's quantisers for offline compression. Animation, physics, audio, input, assets, geometry, GI and core run without the renderer.
+Physics, 2D physics, GI and HTML anchors depend on `core`. Audio has no imports from other subsystems. Picking and particles use the shared camera type. Asset builders import shared content types from `src/scene-contract/content-types.ts`. Animation reads asset types and uses the pack format's quantisers for offline compression. The packer depends on `core`, `asset` and `anim`, and reads the renderer's line kinds through `import type` only. Animation, physics, audio, input, assets, geometry, the packer, GI and core run without the renderer.
 
 Both factories choose a backend once, at creation (`backend: 'auto' | 'webgpu' | 'webgl2'`), and load that backend's renderer by dynamic import. Package entries and the WebGL 2 renderers (`src/render/gl/`, `shaders/gl/`, `src/2d/webgl2.ts`) load no WGSL module through static imports (checked), so what both 3D renderers share (feature words and variant numbers, the dynamic set, scene records) lives in modules without WGSL. The opt-in subsystems the check lists stay out of each backend's start and arrive by dynamic import once a scene or engine declares them (checked): in 3D, among others, particles, hooks, scene edits, camera views, lines, impostors, volumes, the irradiance grid and WebGL 2's post effects; in 2D, bloom and sprite hooks.
 
@@ -80,7 +82,7 @@ The 2D entry uses `core` and `gpu` directly. Each 2D backend loads only its own 
 
 The renderer loads the optional variant module for the selected backend when needed. Timers, bloom and sprite hooks also load on demand. A colour map or sprite hook can read `r8`, `rg8`, `r16uint` and `r32float` textures. Sprites, lines and shapes support alpha, additive and multiply blending and can emit light for bloom. Scenes own shape batches. Render targets and capture require `renderTargets: true`. Chunked surfaces upload dirty tiles. See the [2D API](docs/reference/api/2d.md).
 
-`src/` never imports `node:` builtins, and `tools/` never touches browser-only globals. `src/asset/pack-format.ts` and `src/asset/vertex-streams.ts` are pure modules shared between runtime and Node packer so encoding matches bit for bit. `src/fx/` depends on `core`, `gpu`, `render`, and `shaders`, and reads the camera record through `import type` only, while `render` talks to `fx` only through structural hooks (`SceneEffects` and `LateDraws`, `GlSceneEffects` on WebGL 2) wired in `engine.ts`.
+`src/` never imports `node:` builtins, and `tools/` never touches browser-only globals. `src/asset/pack-format.ts` and `src/asset/vertex-streams.ts` are pure modules shared between the runtime and the packer (`src/pack/`) so encoding matches bit for bit. The packer compresses, decompresses and hashes without Node: it takes deflate, inflate and Zstandard from its caller (`BuildOptions.codecs`), and its messages keep their full text in every build, since they describe the caller's input (`tools/error-codes.ts` gives them no codes). `src/fx/` depends on `core`, `gpu`, `render`, and `shaders`, and reads the camera record through `import type` only, while `render` talks to `fx` only through structural hooks (`SceneEffects` and `LateDraws`, `GlSceneEffects` on WebGL 2) wired in `engine.ts`.
 
 ## 4. Math (`src/core/math/`)
 
@@ -180,7 +182,7 @@ Code always reads `engine.knobs`, never tier names:
 
 Full `ZRZ1` specification and glTF baking rules live in [Assets and packs internals](docs/architecture/assets-and-packs.md).
 
-Prepared `.glb` files pass through `tools/pack.ts` into little-endian `.bin` packs (`ZRZ1`) read by `src/asset/pack-reader.ts`. A 32-byte header (magic `ZRZ1`, version 1, TOC offset/length, CRC-32s) sits immediately ahead of a UTF-8 JSON table of contents, followed by 8-byte aligned sections (`raw` or `deflate-raw`) in loading-priority order (recommended max 16 MiB per pack). Putting the TOC at byte 32 lets `ReadableStream` loads work in hosts that ignore HTTP `Range` requests. The packer quantizes vertices, expands `EXT_mesh_gpu_instancing`, turns node animation into a `nodes` skeleton, packs morph deltas, widens skinned/morphed bounds, and leaves images encoded (PNG, JPEG, WebP) for browser decoding, optionally beside BC7/BC5 copies (`--compress bc`, or pre-encoded KTX2). It also bakes impostor atlases (`--impostor`), keeps glTF points and lines as line sets, and attaches named `r8` density volumes to an input (`--volume`, stored as `volume` sections; not qualified in 0.7.0).
+Prepared `.glb` files pass through the packer (`src/pack/`, run by the CLI `tools/pack.ts`) into little-endian `.bin` packs (`ZRZ1`) read by `src/asset/pack-reader.ts`. A 32-byte header (magic `ZRZ1`, version 1, TOC offset/length, CRC-32s) sits immediately ahead of a UTF-8 JSON table of contents, followed by 8-byte aligned sections (`raw` or `deflate-raw`) in loading-priority order (recommended max 16 MiB per pack). Putting the TOC at byte 32 lets `ReadableStream` loads work in hosts that ignore HTTP `Range` requests. The packer quantizes vertices, expands `EXT_mesh_gpu_instancing`, turns node animation into a `nodes` skeleton, packs morph deltas, widens skinned/morphed bounds, and leaves images encoded (PNG, JPEG, WebP) for browser decoding, optionally beside BC7/BC5 copies (`--compress bc`, or pre-encoded KTX2). It also bakes impostor atlases (`--impostor`), keeps glTF points and lines as line sets, and attaches named `r8` density volumes to an input (`--volume`, stored as `volume` sections; not qualified in 0.7.0).
 
 ## 9. Tools (`tools/`)
 

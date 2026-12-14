@@ -1,4 +1,4 @@
-// The rule that bakes a linear map into a vertex's tangent frame, shared by the glTF packer (tools/pack/primitives.ts,
+// The rule that bakes a linear map into a vertex's tangent frame, shared by the glTF packer (src/pack/primitives.ts,
 // node transforms) and the static merge (src/render/static-merge.ts, placements with a per-axis scale), so the two
 // never differ: the normal through the inverse transpose, normalised; the tangent through the map, normalised; the
 // bitangent sign recomputed from the transformed bitangent, so a mirror flips it. A map with a negative determinant

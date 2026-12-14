@@ -15,9 +15,9 @@ import { validatePackToc, type PackToc } from '../../src/asset/pack-format.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { decodeVertices } from '../../src/render/vertex-layout.ts';
 import { nodeWorldPose } from '../../src/scene/model-nodes.ts';
-import { buildPack, type BuildOptions, type PackInput, type PackResult } from '../../tools/pack/build.ts';
+import { buildPack, type BuildOptions, type PackInput, type PackResult } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
-import { formatStats, inspectPack } from '../../tools/pack/report.ts';
+import { formatStats, inspectPack } from '../../src/pack/report.ts';
 import { GltfBuilder, TETRA_CORNERS, applyPoint, tetra } from './fixtures.ts';
 import type { Trs, V3 } from './fixtures.ts';
 

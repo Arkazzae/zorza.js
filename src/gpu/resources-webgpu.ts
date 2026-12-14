@@ -33,7 +33,7 @@ export function createTexture(device: GPUDevice, mem: GpuMemory, desc: GPUTextur
 }
 
 // ---- Block-compressed textures ----
-// Texels prepared offline (a pack's texture variants, tools/pack/bc.ts), uploaded as they are with their mip chain:
+// Texels prepared offline (a pack's texture variants, src/pack/bc.ts), uploaded as they are with their mip chain:
 // they stay compressed in GPU memory, and the ledger counts their block bytes. Their formats and checks are
 // texture-levels.ts, which content types and the pack reader use without this ledger.
 

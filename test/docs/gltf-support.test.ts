@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { REJECTED_EXTENSIONS, SUPPORTED_EXTENSIONS } from '../../tools/pack/glb.ts';
+import { REJECTED_EXTENSIONS, SUPPORTED_EXTENSIONS } from '../../src/pack/glb.ts';
 
 const PAGE = new URL('../../docs/reference/gltf-support.md', import.meta.url);
 const ROW = /^\| `([A-Z]+_\w+)` \| (Supported(?: with limits)?|Rejected|Planned) \| (.+) \|$/gm;

@@ -13,7 +13,7 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';

@@ -9,7 +9,7 @@
 //
 // Reference: the Khronos KTX File Format Specification, version 2.0.
 
-import { textureLevelBytes, textureLevelCount, type TextureBlockFormat } from '../../src/asset/pack-format.ts';
+import { textureLevelBytes, textureLevelCount, type TextureBlockFormat } from '../asset/pack-format.ts';
 import type { PackCodecs } from './codecs.ts';
 
 export interface Ktx2Texture {

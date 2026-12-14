@@ -11,7 +11,7 @@
 // multiples of 4 (a block-compressed texture is a whole number of 4 × 4 blocks). A variant can also be given
 // pre-encoded, as a KTX2 file (ktx2.ts, PackInput.textureVariants); it is stored as given and not made here.
 
-import type { TextureBlockFormat, TextureUsage } from '../../src/asset/pack-format.ts';
+import type { TextureBlockFormat, TextureUsage } from '../asset/pack-format.ts';
 import { encodeBc5, encodeBc7 } from './bc.ts';
 import { requireCodec, type PackCodecs } from './codecs.ts';
 import { mipChain, type MipLevel } from './mips.ts';

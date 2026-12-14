@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildMesh, openPack, type MeshDesc } from '../../src/index.ts';
 import { albedo, elevation, ridge, side, textureSize } from '../../examples/terrain-check/ridge.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { rewriteSpecifiers, stripFile } from '../../tools/build.ts';
 import { makePages } from './pages.ts';

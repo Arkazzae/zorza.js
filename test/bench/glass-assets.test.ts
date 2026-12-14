@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import { GLASS_COUNTS, glassAssetName } from '../../bench/shared/glass-scene.ts';
 import { buildGlassAssets } from '../../bench/gen/glass-glb.ts';
 import { encodePng } from '../../tools/bench/png.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
-import { parseGlb, readNodes, type Glb } from '../../tools/pack/glb.ts';
+import { parseGlb, readNodes, type Glb } from '../../src/pack/glb.ts';
 
 function placements(glb: Glb): { name: string; translation: number[]; mesh: number }[] {
   const { nodes } = glb.json;

@@ -3,7 +3,7 @@
 // samples them (packLevel with the device's compression) and uploaded by the engine: texture-upload.ts on WebGPU;
 // decodeTextures and createGlCompressedTexture on WebGL 2, as gl/scene.ts does. Every level is then read back texel by
 // texel and compared with bench/gen/compressed-check.ts's expectations:
-//   - a variant's levels against the reference decoder's (tools/pack/bc-decode.ts): BC7 within 1/255, BC5 within
+//   - a variant's levels against the reference decoder's (src/pack/bc-decode.ts): BC7 within 1/255, BC5 within
 //     2/255 (a device interpolates BC5 with its own weights);
 //   - an image's levels (fallback=1) against the packer's source mips: the base level within 1/255, the mips the
 //     engine generates within MIP_LIMIT;

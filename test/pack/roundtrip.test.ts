@@ -4,7 +4,7 @@ import { UNORM16_MAX, octDecodeSnorm16 } from '../../src/asset/pack-format.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { decodeVertices } from '../../src/render/vertex-layout.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder, fakePng, grid } from './fixtures.ts';
 

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { buildMesh, openPack } from '../../src/index.ts';
 import { albedo, elevation, ridge, side, textureSize } from '../../examples/terrain-check/ridge.ts';
 import { encodePng } from '../../tools/bench/png.ts';
-import { writePack } from '../../tools/pack/writer.ts';
+import { writePack } from '../../src/pack/writer.ts';
 import { rewriteSpecifiers, stripFile } from '../../tools/build.ts';
 import { bakeGrid } from '../gi/bake.ts';
 import { buildClusterLod } from '../cluster-lod/builder.ts';

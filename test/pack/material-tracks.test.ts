@@ -17,9 +17,9 @@ import { createSkeleton } from '../../src/anim/skeleton.ts';
 import type { TextureSlot } from '../../src/scene-contract/content-types.ts';
 import { buildMaterialTables, FEATURE_DISPERSION, setTextureTransform, type MaterialSet } from '../../src/render/materials.ts';
 import { MATERIAL_FLOATS, MG_DISPERSION, MG_THICKNESS_LINEAR, MG_TRANSMISSION_OFFSET, MS_FACTOR, REGION_GLASS, REGION_GLASS_PLACEMENT, REGION_SPECULAR } from '../../src/render/material-layout.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
-import { parseTexturePointer } from '../../tools/pack/pointer.ts';
+import { parseTexturePointer } from '../../src/pack/pointer.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';
 
 const POSITIONS = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];

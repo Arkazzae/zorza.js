@@ -13,8 +13,8 @@
 //     then small images and clips per model, then large images, smallest first;
 //   'input': model by model in input order (geometry, skeleton, images, clips).
 
-import { PACK_VERSION, vertexAttributeNameProblem } from '../../src/asset/pack-format.ts';
-import { customSignature } from '../../src/asset/vertex-streams.ts';
+import { PACK_VERSION, vertexAttributeNameProblem } from '../asset/pack-format.ts';
+import { customSignature } from '../asset/vertex-streams.ts';
 import type {
   PackToc,
   TocClip,
@@ -28,7 +28,7 @@ import type {
   TocVolume,
   Vec3,
   VertexLayoutName,
-} from '../../src/asset/pack-format.ts';
+} from '../asset/pack-format.ts';
 import { requireCodec, type CodecName, type PackCodecs } from './codecs.ts';
 import { GlbError, parseGlb, readFloatAccessor, readNodes } from './glb.ts';
 import type { Glb, NodeInfo } from './glb.ts';
@@ -48,9 +48,9 @@ import type { NodeSelector } from './select.ts';
 import { buildClips, buildSkeleton, weightsSkeleton, type MaterialChannels } from './skin.ts';
 import { animatedSlotsOf, readPointerChannels } from './pointer.ts';
 import type { BuiltSkeleton } from './skin.ts';
-import { isIdentity as isIdentityUv } from '../../src/core/math/uv-affine.ts';
+import { isIdentity as isIdentityUv } from '../core/math/uv-affine.ts';
 import { bakeUv } from './uv.ts';
-import { normalFrameTurns } from '../../src/asset/texture-transform.ts';
+import { normalFrameTurns } from '../asset/texture-transform.ts';
 import { ktx2Supercompression, readKtx2, SCHEMES, SUPERCOMPRESSION_CODEC, type Ktx2Texture } from './ktx2.ts';
 import { buildTextureVariants, neededFormats, type MipChainBuilder, type TextureCompressionName } from './texture-variants.ts';
 import { bakeImpostor, impostorMipChain, type ImpostorGridKind, type ImpostorPart } from './impostor.ts';
@@ -84,7 +84,7 @@ export interface PackInput {
    */
   attributes?: readonly string[];
   /**
-   * Bakes the model as an impostor for its distant level (TocModel.impostor, tools/pack/impostor.ts): `grid` × `grid`
+   * Bakes the model as an impostor for its distant level (TocModel.impostor, src/pack/impostor.ts): `grid` × `grid`
    * directions over the sphere ('sphere', default) or above the horizon only ('hemisphere'), `tile` texels each, from
    * its static and rigidly animated geometry at rest. Absent: no impostor, and the pack as it was, byte for byte.
    */

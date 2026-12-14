@@ -26,12 +26,12 @@
 // identity joint matrices draw the rest pose, and at time t a vertex lands at
 // world(t) · world(rest)⁻¹ · baked position.
 
-import { skeletonSectionLayout } from '../../src/asset/pack-format.ts';
+import { skeletonSectionLayout } from '../asset/pack-format.ts';
 import { GlbError } from './glb.ts';
 import type { Glb, NodeInfo } from './glb.ts';
 import { isIdentity, mat4Decompose, mat4FromTRS, mat4Identity, mat4InvertAffine, mat4Mul, quatNormalized } from './math.ts';
 import type { Mat4 } from './math.ts';
-import type { VertexStreams } from '../../src/asset/vertex-streams.ts';
+import type { VertexStreams } from '../asset/vertex-streams.ts';
 import { MAX_JOINTS } from './skin.ts';
 import type { BuiltSkeleton } from './skin.ts';
 

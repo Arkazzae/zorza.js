@@ -9,7 +9,7 @@ import { countReferences, ledgerFromContent } from '../../src/scene/edit-ledger.
 import { createEditQueue, createSceneEditor, publishEdits, type EditApplier } from '../../src/scene/edits.ts';
 import { createEditStreamTarget, type StreamLevelContent } from '../../src/scene/stream-edits.ts';
 import { foliageGlb } from '../../bench/gen/compressed-pack.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { rgbaPng } from '../pack/png-encode.ts';

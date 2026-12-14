@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
-import { parseGlb, readFloatAccessor, readNodes, readUintAccessor } from '../../tools/pack/glb.ts';
+import { parseGlb, readFloatAccessor, readNodes, readUintAccessor } from '../../src/pack/glb.ts';
 import { GltfBuilder, simpleGlb } from './fixtures.ts';
 
 const TRI = { positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], normals: [0, 0, 1, 0, 0, 1, 0, 0, 1], indices: [0, 1, 2] };

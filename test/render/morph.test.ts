@@ -31,7 +31,7 @@ import { forwardVariantsFor } from '../../src/render/renderer.ts';
 import { tablePages, tablePipelines } from '../../src/render/pipeline-table.ts';
 import { createShadowPipelines, ensureShadowMorph, fillShadowDepth } from '../../src/render/shadow-pipelines.ts';
 import { mergeStatics } from '../../src/render/static-merge.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { fakeMaterials, frustum, installFakeWebGpu } from './fakes.ts';

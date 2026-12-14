@@ -6,8 +6,8 @@
 // are among those left out: a clip target names a slot the renderer draws (TocTargetSlot), and the coat is not one yet. The slots such channels move are never baked into the UVs
 // (texture-transform.ts bakeFor), so the packer reads them before it builds the materials.
 
-import { CLIP_PATH_TEXTURE_OFFSET, CLIP_PATH_TEXTURE_ROTATION, CLIP_PATH_TEXTURE_SCALE } from '../../src/asset/pack-format.ts';
-import type { TocTargetSlot } from '../../src/asset/pack-format.ts';
+import { CLIP_PATH_TEXTURE_OFFSET, CLIP_PATH_TEXTURE_ROTATION, CLIP_PATH_TEXTURE_SCALE } from '../asset/pack-format.ts';
+import type { TocTargetSlot } from '../asset/pack-format.ts';
 import { GlbError } from './glb.ts';
 import type { Glb } from './glb.ts';
 

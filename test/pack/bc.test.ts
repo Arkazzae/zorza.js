@@ -1,5 +1,5 @@
-// Block compression and mip chains for the compressed texture variants of a pack (tools/pack/bc.ts, mips.ts).
-// The blocks are read back with tools/pack/bc-decode.ts, written from the format specification; the bit layout was
+// Block compression and mip chains for the compressed texture variants of a pack (src/pack/bc.ts, mips.ts).
+// The blocks are read back with src/pack/bc-decode.ts, written from the format specification; the bit layout was
 // also checked against a GPU's own decoding (Apple M5, Chrome 158: every BC7 texel equal, modes 4 and 5 in each
 // rotation and index mode included; BC5 within the device's 6-bit interpolation weights, at most 1.7 / 255 from the
 // exact value).
@@ -7,9 +7,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { normalMapFromHeight } from '../../src/render/normal-map.ts';
-import { encodeBc5, encodeBc7 } from '../../tools/pack/bc.ts';
-import { mipChain } from '../../tools/pack/mips.ts';
-import { decodeBc5, decodeBc7 } from '../../tools/pack/bc-decode.ts';
+import { encodeBc5, encodeBc7 } from '../../src/pack/bc.ts';
+import { mipChain } from '../../src/pack/mips.ts';
+import { decodeBc5, decodeBc7 } from '../../src/pack/bc-decode.ts';
 
 /** Deterministic pseudo-random numbers in [0, 1). */
 function random(seed: number): () => number {

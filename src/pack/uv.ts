@@ -3,8 +3,8 @@
 // uv0 of the parts drawn with it, before tangents are generated and the UVs are quantised
 // (ARCHITECTURE.md §8, src/asset/texture-transform.ts).
 
-import type { UvBake } from '../../src/asset/texture-transform.ts';
-import type { VertexStreams } from '../../src/asset/vertex-streams.ts';
+import type { UvBake } from '../asset/texture-transform.ts';
+import type { VertexStreams } from '../asset/vertex-streams.ts';
 
 /**
  * Replaces uv0 by matrix · TEXCOORD_<texCoord>. Returns false, leaving the part without uv0, when

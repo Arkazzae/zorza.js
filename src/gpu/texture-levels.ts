@@ -1,5 +1,5 @@
 // Texture level arithmetic that needs no device: the mip chain of a size, and block-compressed texels (a pack's texture
-// variants, tools/pack/bc.ts): their formats, the bytes of a level, the checks before upload and the fit to a tier's
+// variants, src/pack/bc.ts): their formats, the bytes of a level, the checks before upload and the fit to a tier's
 // size. Uploads are resources.ts (createCompressedTexture, createGlCompressedTexture); content types and the pack
 // reader use this module without the ledger or WebGPU's globals.
 

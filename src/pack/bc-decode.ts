@@ -1,4 +1,4 @@
-// Reference decoders for the blocks tools/pack/bc.ts writes, written from the Khronos Data Format Specification
+// Reference decoders for the blocks src/pack/bc.ts writes, written from the Khronos Data Format Specification
 // (BC7: § 21, BC4/BC5: § 20) rather than from the encoder, so a test or a GPU check (bench/gen/compressed-check.ts)
 // reads its blocks the way a device does.
 // BC7 decodes modes 4, 5 and 6 only, the three the encoder uses, and rejects the others.

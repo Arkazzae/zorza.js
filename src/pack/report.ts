@@ -1,6 +1,6 @@
 // Text output for `pack.ts --stats` and `pack.ts --inspect`.
 
-import { openPack } from '../../src/asset/pack-reader.ts';
+import { openPack } from '../asset/pack-reader.ts';
 import type { PackStats } from './build.ts';
 
 function pad(s: string | number, n: number): string {

@@ -6,10 +6,10 @@ import { UNORM16_MAX, octDecodeSnorm16, validatePackToc } from '../../src/asset/
 import type { PackToc } from '../../src/asset/pack-format.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
-import { formatStats } from '../../tools/pack/report.ts';
-import type { PackResult } from '../../tools/pack/build.ts';
+import { formatStats } from '../../src/pack/report.ts';
+import type { PackResult } from '../../src/pack/build.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';
 
 // A unit quad facing +Z. u = x and v = 1 − y, so the tangent is +X, the bitangent (along falling v) +Y and the handedness +1.

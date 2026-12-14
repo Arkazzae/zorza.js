@@ -10,7 +10,7 @@ import {
   accumulatePose, additiveDelta, applyAdditive, blendPose, clipMask, compileGraph, createAnimWorld, createClip, createCursors, createMask,
   createPose, createSkeleton, restPose, sampleClip, type JointSink,
 } from '../../src/anim/index.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 

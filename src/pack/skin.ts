@@ -12,10 +12,10 @@ import {
   CLIP_PATH_WEIGHTS,
   clipSectionLayout,
   skeletonSectionLayout,
-} from '../../src/asset/pack-format.ts';
-import type { TocClipTarget } from '../../src/asset/pack-format.ts';
-import type { ClipData } from '../../src/asset/pack-reader.ts';
-import { compressClip, type CompressionReport, type CompressOptions } from '../../src/anim/compress.ts';
+} from '../asset/pack-format.ts';
+import type { TocClipTarget } from '../asset/pack-format.ts';
+import type { ClipData } from '../asset/pack-reader.ts';
+import { compressClip, type CompressionReport, type CompressOptions } from '../anim/compress.ts';
 import { GlbError, readFloatAccessor } from './glb.ts';
 import type { Glb, NodeInfo } from './glb.ts';
 import { mat4Decompose, mat4Equal, mat4Identity, mat4Mul } from './math.ts';

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build, rewriteSpecifiers } from '../../tools/build.ts';
-import { CODE_PATTERN, errorTable } from '../../tools/error-codes.ts';
+import { CODE_PATTERN, UNCODED, errorTable } from '../../tools/error-codes.ts';
 import { commentIndex, productionModule } from '../../tools/production.ts';
 import {
   buildPackage, copyCrossing, declarationPathOf, DEV_DIST, devJsPathOf, DIST, entriesOf, jsPathOf, leftoverTsSpecifiers, multilineLiteralTypes,
@@ -362,12 +362,14 @@ describe('the published build of the entries', () => {
       return true;
     });
 
-    // Every code in the package's JavaScript is in the table, and none of the table's longer texts ships.
+    // Every code in the package's JavaScript is in the table, and none of the table's longer texts ships. The uncoded
+    // modules (the packer) ship their own messages as written, some with the words of an engine message.
     const codes = new Set<string>();
     const texts = [...table.values()].map((sites) => sites[0].template.split(/\{\d+\}/).sort((a, b) => b.length - a.length)[0]).filter((t) => t.length >= 32);
     for (const source of result.sources.filter((s) => (s.startsWith('src/') || s.startsWith('shaders/')) && !s.endsWith('.d.ts'))) {
       const js = await readFile(join(result.outDir, jsPathOf(source)), 'utf8');
       for (const c of js.matchAll(CODE_PATTERN)) codes.add(c[0]);
+      if (UNCODED.some((prefix) => source.startsWith(prefix))) continue;
       for (const t of texts) assert.ok(!js.includes(t), `${source} still has "${t}"`);
     }
     assert.ok(codes.size > 1000, `${codes.size} codes`);

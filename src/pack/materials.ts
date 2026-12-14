@@ -21,10 +21,10 @@ import type {
   TocTextureTransform,
   Vec3,
   Vec4,
-} from '../../src/asset/pack-format.ts';
-import { bakeFor, hasNormalMap, placeMaterialUv, slotRefs, type UvSlot } from '../../src/asset/texture-transform.ts';
-import { placeMaterialSampler } from '../../src/asset/texture-sampler.ts';
-import type { UvPlacement } from '../../src/asset/texture-transform.ts';
+} from '../asset/pack-format.ts';
+import { bakeFor, hasNormalMap, placeMaterialUv, slotRefs, type UvSlot } from '../asset/texture-transform.ts';
+import { placeMaterialSampler } from '../asset/texture-sampler.ts';
+import type { UvPlacement } from '../asset/texture-transform.ts';
 import { GlbError, bufferViewBytes } from './glb.ts';
 import type { Glb } from './glb.ts';
 import { sha256Hex } from './sha256.ts';

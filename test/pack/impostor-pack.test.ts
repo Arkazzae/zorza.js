@@ -7,11 +7,11 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
 import { validatePackToc } from '../../src/asset/pack-format.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
-import type { PackInput, PackResult } from '../../tools/pack/build.ts';
-import { impostorMipLevels } from '../../tools/pack/impostor.ts';
-import { decodePngPixels } from '../../tools/pack/png-pixels.ts';
+import type { PackInput, PackResult } from '../../src/pack/build.ts';
+import { impostorMipLevels } from '../../src/pack/impostor.ts';
+import { decodePngPixels } from '../../src/pack/png-pixels.ts';
 import { GltfBuilder } from './fixtures.ts';
 import { rgbaPng } from './png-encode.ts';
 

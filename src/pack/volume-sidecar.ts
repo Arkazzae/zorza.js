@@ -1,4 +1,4 @@
-import { PACK_MAX_SECTION_BYTES, type SectionCodec, type TocVolume } from '../../src/asset/pack-format.ts';
+import { PACK_MAX_SECTION_BYTES, type SectionCodec, type TocVolume } from '../asset/pack-format.ts';
 import { requireCodec, type PackCodecs } from './codecs.ts';
 import { GlbError } from './glb.ts';
 import { decodePngPixels } from './png-pixels.ts';

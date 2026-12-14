@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { PACK_VERSION, alignUp, crc32, encodePackHeader } from '../../src/asset/pack-format.ts';
 import type { PackToc } from '../../src/asset/pack-format.ts';
 import { openPack, openPackStream, placeModel } from '../../src/asset/pack-reader.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder, fakePng, grid, mulberry32 } from '../pack/fixtures.ts';
 

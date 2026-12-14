@@ -20,8 +20,8 @@
 // tile is still 4 texels across, so no level mixes tiles, and keeps each tile's alpha-tested coverage at every level.
 
 import type { MipLevel } from './mips.ts';
-import { coverageMipChain, coverageMipLevels, dilate } from '../../src/asset/coverage-mips.ts';
-import { impostorTileBasis, impostorTileDirection, type ImpostorGridKind } from '../../src/core/math/impostor-grid.ts';
+import { coverageMipChain, coverageMipLevels, dilate } from '../asset/coverage-mips.ts';
+import { impostorTileBasis, impostorTileDirection, type ImpostorGridKind } from '../core/math/impostor-grid.ts';
 
 export type { ImpostorGridKind };
 

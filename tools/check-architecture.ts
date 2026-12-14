@@ -89,6 +89,12 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/gpu', why: '§3: plus gpu for uploads' },
     { to: 'src/scene-contract/content-types.ts', typeOnly: true, why: 'asset builders and readers return shared content records' },
   ],
+  'src/pack': [
+    { to: 'src/core', why: '§3, §8: the packer validates and bakes with core math' },
+    { to: 'src/asset', why: '§3, §8: the packer writes the pack format the reader reads, with the shared quantisers and vertex streams' },
+    { to: 'src/anim', why: '§8: the packer compresses clips and samples their poses for skinned bounds' },
+    { to: 'src/render/lines.ts', typeOnly: true, why: 'point and line sets are packed with the renderer\'s primitive kinds' },
+  ],
   'src/physics': [
     { to: 'src/core', why: '§12: the module depends on src/core/ only' },
   ],

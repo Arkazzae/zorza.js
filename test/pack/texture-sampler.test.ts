@@ -7,9 +7,9 @@ import { UNORM16_MAX } from '../../src/asset/pack-format.ts';
 import type { TocSampler } from '../../src/asset/pack-format.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
-import type { PackResult } from '../../tools/pack/build.ts';
+import type { PackResult } from '../../src/pack/build.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';
 
 const POSITIONS = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];

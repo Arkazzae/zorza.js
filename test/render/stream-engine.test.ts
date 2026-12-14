@@ -11,7 +11,7 @@ import { createSceneStreamTarget } from '../../src/scene/stream-scene.ts';
 import type { SceneCore } from '../../src/render/backend.ts';
 import { createWorldStreamer, distancePolicy, type StreamRegionDesc } from '../../src/scene/streaming.ts';
 import type { StreamLevelContent } from '../../src/scene/stream-edits.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { rgbaPng } from '../pack/png-encode.ts';

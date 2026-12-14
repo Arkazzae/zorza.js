@@ -34,12 +34,12 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildPack } from './pack/build.ts';
-import type { PackResult, SectionOrder } from './pack/build.ts';
+import { buildPack } from '../src/pack/build.ts';
+import type { PackResult, SectionOrder } from '../src/pack/build.ts';
 import { nodeCodecs } from './pack/node-codecs.ts';
-import { formatBytes, formatStats, inspectPack } from './pack/report.ts';
-import { TEXTURE_COMPRESSION_NAMES, type TextureCompressionName } from './pack/texture-variants.ts';
-import type { VolumeSidecarInput } from './pack/volume-sidecar.ts';
+import { formatBytes, formatStats, inspectPack } from '../src/pack/report.ts';
+import { TEXTURE_COMPRESSION_NAMES, type TextureCompressionName } from '../src/pack/texture-variants.ts';
+import type { VolumeSidecarInput } from '../src/pack/volume-sidecar.ts';
 
 const PACK_BUDGET_BYTES = 16 * 1024 * 1024;
 

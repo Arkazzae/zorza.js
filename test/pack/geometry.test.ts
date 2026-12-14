@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { removeDegenerateTriangles, weldVertices } from '../../tools/pack/geometry.ts';
+import { removeDegenerateTriangles, weldVertices } from '../../src/pack/geometry.ts';
 import { emptyErrors, generateTangents, packInfluences, quantizeStreams } from '../../src/asset/vertex-streams.ts';
 import type { QuantRanges, VertexStreams } from '../../src/asset/vertex-streams.ts';
 import { mulberry32 } from './fixtures.ts';

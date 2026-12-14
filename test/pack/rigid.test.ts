@@ -17,10 +17,10 @@ import type { Skeleton } from '../../src/anim/skeleton.ts';
 import { computeModel, writeSkin } from '../../src/anim/skinning.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { decodeVertices } from '../../src/render/vertex-layout.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
-import type { BuildOptions, PackResult } from '../../tools/pack/build.ts';
-import { formatStats } from '../../tools/pack/report.ts';
+import type { BuildOptions, PackResult } from '../../src/pack/build.ts';
+import { formatStats } from '../../src/pack/report.ts';
 import { GltfBuilder, TETRA_CORNERS, TETRA_FACES, applyPoint, tetra } from './fixtures.ts';
 import type { Trs, V3 } from './fixtures.ts';
 

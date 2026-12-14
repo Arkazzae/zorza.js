@@ -19,10 +19,10 @@ import {
   decodeReducedClipSection, encodeReducedClipSection, reducedClipSectionLayout,
 } from '../../src/asset/pack-format.ts';
 import { openPack, type ClipData, type ReducedClipData } from '../../src/asset/pack-reader.ts';
-import { parseGlb, readNodes } from '../../tools/pack/glb.ts';
-import { buildClips, buildSkeleton, sampledSectionToClipData, skeletonInput, type BuiltClip, type BuiltSkeleton } from '../../tools/pack/skin.ts';
-import { writePack } from '../../tools/pack/writer.ts';
-import { inspectPack } from '../../tools/pack/report.ts';
+import { parseGlb, readNodes } from '../../src/pack/glb.ts';
+import { buildClips, buildSkeleton, sampledSectionToClipData, skeletonInput, type BuiltClip, type BuiltSkeleton } from '../../src/pack/skin.ts';
+import { writePack } from '../../src/pack/writer.ts';
+import { inspectPack } from '../../src/pack/report.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { aa, humanoid40, humanoidClip, sampledClip, skeletonData } from './fixtures.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';

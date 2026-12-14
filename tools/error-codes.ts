@@ -93,8 +93,15 @@ function parts(e: ts.Expression, sf: ts.SourceFile): { text: string; values: str
   return { text, values };
 }
 
-/** Every error site of `code` (a module's TypeScript or stripped JavaScript), in source order. */
+/**
+ * Modules whose messages keep their full text in every build and have no codes: the packer's. Its diagnostics name the
+ * user's input file and what is wrong in it, they are the packer's interface, and the published CLI runs the built src/.
+ */
+export const UNCODED: readonly string[] = ['src/pack/'];
+
+/** Every error site of `code` (a module's TypeScript or stripped JavaScript), in source order; none in UNCODED modules. */
 export function errorSites(code: string, file: string): { site: ErrorSite; node: ts.Expression }[] {
+  if (UNCODED.some((prefix) => file.startsWith(prefix))) return [];
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, file.endsWith('.js') ? ts.ScriptKind.JS : ts.ScriptKind.TS);
   const out: { site: ErrorSite; node: ts.Expression }[] = [];
   const visit = (n: ts.Node): void => {

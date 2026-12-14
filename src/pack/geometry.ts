@@ -14,12 +14,12 @@ import {
   octDecodeSnorm16,
   quantizeMorphDelta,
   vertexStrideOf,
-} from '../../src/asset/pack-format.ts';
-import type { TocPart, TocSubmesh, Vec2, Vec3, VertexLayoutName } from '../../src/asset/pack-format.ts';
+} from '../asset/pack-format.ts';
+import type { TocPart, TocSubmesh, Vec2, Vec3, VertexLayoutName } from '../asset/pack-format.ts';
 import {
   MORPH_FLOATS, customSignature, emptyErrors, generateTangents, normalizeSourceTangents, quantRangesOf, quantizeStreams,
-} from '../../src/asset/vertex-streams.ts';
-import type { QuantErrors, QuantRanges, VertexStreams } from '../../src/asset/vertex-streams.ts';
+} from '../asset/vertex-streams.ts';
+import type { QuantErrors, QuantRanges, VertexStreams } from '../asset/vertex-streams.ts';
 import type { SourcePrimitive } from './primitives.ts';
 import { acmr, optimizeVertexCache, reorderVerticesFirstUse } from './vcache.ts';
 

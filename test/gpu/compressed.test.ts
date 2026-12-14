@@ -1,6 +1,6 @@
 // Block-compressed textures in the GPU layer (src/gpu/resources.ts): the checks made before anything is created,
 // the chain cut to the tier's size, the upload on WebGPU and on WebGL 2 (fakes that record every call), and the
-// bytes the ledger counts. The blocks themselves are tools/pack/bc.ts's (test/pack/bc.test.ts).
+// bytes the ledger counts. The blocks themselves are src/pack/bc.ts's (test/pack/bc.test.ts).
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

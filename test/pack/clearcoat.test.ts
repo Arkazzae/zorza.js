@@ -8,11 +8,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { validatePackToc } from '../../src/asset/pack-format.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
-import type { BuildOptions, PackResult } from '../../tools/pack/build.ts';
-import { neededFormats } from '../../tools/pack/texture-variants.ts';
-import { parseTexturePointer } from '../../tools/pack/pointer.ts';
+import type { BuildOptions, PackResult } from '../../src/pack/build.ts';
+import { neededFormats } from '../../src/pack/texture-variants.ts';
+import { parseTexturePointer } from '../../src/pack/pointer.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';
 import { rgbaPng } from './png-encode.ts';
 

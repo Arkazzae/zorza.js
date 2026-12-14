@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { PACK_VERSION } from '../../src/asset/pack-format.ts';
 import { nodeCodecs } from './node-codecs.ts';
-import { writePack } from './writer.ts';
+import { writePack } from '../../src/pack/writer.ts';
 
 const width = 36, height = 12, depth = 26;
 const bytes = new Uint8Array(width * height * depth);

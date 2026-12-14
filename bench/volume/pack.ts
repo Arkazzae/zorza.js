@@ -3,8 +3,8 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PACK_VERSION } from '../../src/asset/pack-format.ts';
 import { encodePng } from '../../tools/bench/png.ts';
-import { prepareVolumeSection } from '../../tools/pack/volume-sidecar.ts';
-import { writePack } from '../../tools/pack/writer.ts';
+import { prepareVolumeSection } from '../../src/pack/volume-sidecar.ts';
+import { writePack } from '../../src/pack/writer.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 
 export async function makeVolumeAssets(outDir: string) {

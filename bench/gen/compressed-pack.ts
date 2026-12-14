@@ -13,7 +13,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng } from '../../tools/bench/png.ts';
-import { buildPack, type PackResult } from '../../tools/pack/build.ts';
+import { buildPack, type PackResult } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 
 export const FOLIAGE_SIZE = 512;

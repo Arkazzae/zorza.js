@@ -1,9 +1,9 @@
-// PNG decoding for the packer's compressed texture variants (tools/pack/png-pixels.ts): every colour type and bit
+// PNG decoding for the packer's compressed texture variants (src/pack/png-pixels.ts): every colour type and bit
 // depth, the five row filters, Adam7, tRNS, and the files it refuses. PNGs come from test/pack/png-encode.ts.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decodePngPixels } from '../../tools/pack/png-pixels.ts';
+import { decodePngPixels } from '../../src/pack/png-pixels.ts';
 import { mulberry32 } from './fixtures.ts';
 import { encodeTestPng, type TestPng } from './png-encode.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';

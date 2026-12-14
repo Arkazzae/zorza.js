@@ -2,7 +2,7 @@
 // them get the CLI's packs, byte for byte.
 
 import * as zlib from 'node:zlib';
-import type { Inflate, PackCodecs } from './codecs.ts';
+import type { Inflate, PackCodecs } from '../../src/pack/codecs.ts';
 
 const inflate: Inflate = (bytes) => new Uint8Array(zlib.inflateSync(bytes));
 

@@ -1,5 +1,5 @@
 // Pack format (*.bin, magic 'ZRZ1'): constants, header and TOC types, vertex layouts and the
-// quantisation helpers shared by the Node packer (tools/pack/) and the runtime
+// quantisation helpers shared by the packer (src/pack/) and the runtime
 // reader (src/asset/pack-reader.ts). Pure: no DOM, no node: imports.
 //
 // File layout (little-endian), ARCHITECTURE.md §8. Files are named *.bin
@@ -480,7 +480,7 @@ export interface TocModel {
   boundsMin: Vec3;
   boundsMax: Vec3;
   /**
-   * Nodes the pack author selected (tools/pack PackInput.nodes), in selection order: an entry's position is its
+   * Nodes the pack author selected (src/pack PackInput.nodes), in selection order: an entry's position is its
    * model-local id. Each is a joint of the model's skeleton, posed per placement by the ordinary pose evaluation.
    * Present only when nodes were selected; a model without keeps its static bake.
    */
@@ -488,14 +488,14 @@ export interface TocModel {
   /** The model's points and lines (glTF primitive modes 0 to 3), each a set the game draws. Absent when it has none. */
   lines?: TocLines[];
   /**
-   * The model baked as an impostor for its distant level (tools/pack/impostor.ts, PackInput.impostor): written only
+   * The model baked as an impostor for its distant level (src/pack/impostor.ts, PackInput.impostor): written only
    * for a model the pack author asked one for, so other packs keep their bytes.
    */
   impostor?: TocImpostor;
 }
 
 /**
- * Points or lines of a model (tools/pack/lines.ts): a glTF primitive of mode 0 to 3, its positions baked into model
+ * Points or lines of a model (src/pack/lines.ts): a glTF primitive of mode 0 to 3, its positions baked into model
  * space. Drawn and picked as one set (src/render/lines.ts LinesDesc): point k is entry k of the draw, segment k the
  * entries 2k and 2k + 1, a strip's segment k the entries k and k + 1.
  */
@@ -659,7 +659,7 @@ export interface TocMesh {
    * Morph targets of the mesh (glTF primitive targets), present only on a mesh that has them, so packs
    * without morph targets are unchanged. A mesh with targets holds the primitives of one glTF mesh on one
    * node (they share its weights) and nothing else. boundsMin/boundsMax then cover every shape the
-   * weights can give it (MorphBounds in tools/pack/geometry.ts).
+   * weights can give it (MorphBounds in src/pack/geometry.ts).
    */
   morph?: TocMorph;
 }
@@ -725,7 +725,7 @@ export interface TocTextureLevel {
 }
 
 /**
- * A copy of a texture prepared offline in a format the device samples as it is (tools/pack/bc.ts): its mip chain,
+ * A copy of a texture prepared offline in a format the device samples as it is (src/pack/bc.ts): its mip chain,
  * largest level first, in one 'image' section. Level i is max(1, width >> i) × max(1, height >> i) texels and takes
  * textureLevelBytes of them; the chain may stop before 1 × 1.
  */
