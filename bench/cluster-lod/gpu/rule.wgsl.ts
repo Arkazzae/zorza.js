@@ -91,6 +91,8 @@ export const RULE_BREAKS: Readonly<Record<string, readonly [string, string]>> = 
 export function ruleSource(fault: string | null): string {
   if (fault === null) return RULE_WGSL;
   const swap = RULE_BREAKS[fault];
-  if (!swap || !RULE_WGSL.includes(swap[0])) throw new Error(`Unknown rule fault ${fault}`);
-  return RULE_WGSL.replace(swap[0], swap[1]);
+  if (!swap) throw new Error(`Unknown rule fault ${fault}`);
+  const at = RULE_WGSL.indexOf(swap[0]);
+  if (at < 0 || RULE_WGSL.indexOf(swap[0], at + 1) >= 0) throw new Error(`Rule fault ${fault}: its line occurs ${at < 0 ? 'nowhere' : 'more than once'} in the rule`);
+  return RULE_WGSL.slice(0, at) + swap[1] + RULE_WGSL.slice(at + swap[0].length);
 }

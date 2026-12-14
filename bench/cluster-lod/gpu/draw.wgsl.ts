@@ -232,34 +232,53 @@ fn meshVertex(@location(0) record: vec4u, @builtin(instance_index) ii: u32) -> V
 }
 `;
 
-/** Deliberate faults of the draw path for proving the page's checks: `?break=` names one. */
-export const DRAW_BREAKS: Readonly<Record<string, readonly [string, string]>> = {
+type Stage = 'cull' | 'draw';
+
+/**
+ * Deliberate faults of the draw path for proving the page's checks: `?break=` names one. Each names the shader it
+ * changes and a line that occurs exactly once in it.
+ */
+export const DRAW_BREAKS: Readonly<Record<string, { readonly stage: Stage; readonly from: string; readonly to: string }>> = {
   // A decode that loses the cluster origin's z: clusters land away from their neighbours.
-  decode: ['pool[at + 11u] + (pool[v + 1u] & 0xffffu)', '(pool[v + 1u] & 0xffffu)'],
+  decode: { stage: 'draw', from: 'pool[at + 11u] + (pool[v + 1u] & 0xffffu)', to: '(pool[v + 1u] & 0xffffu)' },
   // A vertex stage that drops the last triangle of every cluster.
-  lastTriangle: ['if vi >= 3u * (pool[at + 8u] >> 16u) {', 'if vi + 3u >= 3u * (pool[at + 8u] >> 16u) {'],
+  lastTriangle: { stage: 'draw', from: 'if vi >= 3u * (pool[at + 8u] >> 16u) {', to: 'if vi + 3u >= 3u * (pool[at + 8u] >> 16u) {' },
   // The belongs-to test at 1.5 tau while the produced-by test keeps tau: the two sides of a switch disagree.
-  parentTau: ['let belongsAccepts = belongs != NONE && accepted[base + belongs] != 0u;',
-    'var wide = frame.lod;\n    wide.tau = 1.5 * wide.tau;\n    let belongsAccepts = belongs != NONE && lodGroupAccepts(belongs, inst, wide);'],
+  parentTau: {
+    stage: 'cull', from: 'let belongsAccepts = belongs != NONE && accepted[base + belongs] != 0u;',
+    to: 'var wide = frame.lod;\n    wide.tau = 1.5 * wide.tau;\n    let belongsAccepts = belongs != NONE && lodGroupAccepts(belongs, inst, wide);',
+  },
   // The coarse shortcut emits only its first root cluster.
-  shortcut: ['for (var k = 0u; k < pool[9]; k++) {', 'for (var k = 0u; k < min(pool[9], 1u); k++) {'],
+  shortcut: { stage: 'cull', from: 'for (var k = 0u; k < pool[9]; k++) {', to: 'for (var k = 0u; k < min(pool[9], 1u); k++) {' },
 };
 
-function applyFault(code: string, fault: string | null): string {
-  if (fault === null || !(fault in DRAW_BREAKS)) return code;
-  const [from, to] = DRAW_BREAKS[fault];
-  if (!code.includes(from)) return code;
-  return code.replace(from, to);
+/** Faults the pages apply outside the shaders: no capacity growth, and a deliberate validation error. */
+export const PAGE_BREAKS: readonly string[] = ['nogrow', 'validation'];
+
+/** Throws for a fault no shader or page knows, so a misspelt `?break=` cannot pass as a clean run. */
+export function checkFault(fault: string | null): void {
+  if (fault === null || fault in DRAW_BREAKS || fault in RULE_BREAKS || PAGE_BREAKS.includes(fault)) return;
+  throw new Error(`Unknown fault ${fault}: expected one of ${[...Object.keys(DRAW_BREAKS), ...Object.keys(RULE_BREAKS), ...PAGE_BREAKS].join(', ')}`);
+}
+
+/** The shader with the fault applied when the fault is this stage's. Throws when its line is missing or repeated. */
+function applyFault(code: string, fault: string | null, stage: Stage): string {
+  checkFault(fault);
+  if (fault === null || !(fault in DRAW_BREAKS) || DRAW_BREAKS[fault].stage !== stage) return code;
+  const { from, to } = DRAW_BREAKS[fault];
+  const at = code.indexOf(from);
+  if (at < 0 || code.indexOf(from, at + 1) >= 0) throw new Error(`Draw fault ${fault}: its line occurs ${at < 0 ? 'nowhere' : 'more than once'} in the ${stage} shader`);
+  return code.slice(0, at) + to + code.slice(at + from.length);
 }
 
 const header = (fault: string | null) => `const STATS_HEAD = ${STATS_HEAD}u;\n${POOL_WGSL}\n${ruleSource(fault !== null && fault in RULE_BREAKS ? fault : null)}\n${FRAME_WGSL}`;
 
 export function cullSource(fault: string | null): string {
-  return applyFault(header(fault) + CULL_WGSL, fault);
+  return applyFault(header(fault) + CULL_WGSL, fault, 'cull');
 }
 
 export function clusterDrawSource(fault: string | null): string {
-  return applyFault(header(fault) + VERTEX_WGSL + CLUSTER_DRAW_WGSL, fault);
+  return applyFault(header(fault) + VERTEX_WGSL + CLUSTER_DRAW_WGSL, fault, 'draw');
 }
 
 export function meshDrawSource(): string {

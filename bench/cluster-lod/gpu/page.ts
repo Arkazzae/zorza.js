@@ -21,7 +21,7 @@ import { createClusterLodDagSelector } from '../dag/select.ts';
 import type { ClusterLodView } from '../selector.ts';
 import { readBaseline, type Baseline } from './baseline.ts';
 import { seeded } from './cameras.ts';
-import { CLUSTER_VERTICES, FRAME_BYTES, meshDrawSource } from './draw.wgsl.ts';
+import { checkFault, CLUSTER_VERTICES, FRAME_BYTES, meshDrawSource } from './draw.wgsl.ts';
 import { delay, fail, failure, fetchWords, finish, gpuDevice, harness, readBuffer } from './harness.ts';
 import { NONE, poolSelectionDag, readClusterLodPool, type PoolView } from './pool.ts';
 import { createClusterRuntime, type ClusterRuntime } from './runtime.ts';
@@ -632,6 +632,7 @@ function present(device: GPUDevice, texture: GPUTexture): void {
 }
 
 async function main(): Promise<void> {
+  checkFault(fault);
   const device = await gpuDevice(['timestamp-query']);
   context = (document.querySelector('canvas')?.getContext('webgpu') ?? null) as GPUCanvasContext | null;
   const run = params.get('run') ?? 'check';
