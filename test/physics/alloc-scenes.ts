@@ -55,16 +55,20 @@ export function scenes(): Scene[] {
   }
   {
     // Joints on locked bodies take the singular-block solves (zero rows, rank 2 and rank 1).
-    // Hinge, slider and distance joints are left out: they box doubles in calls
-    // V8 does not inline (symQ, lineMass) whether or not their bodies are locked.
     const w = new World({ enableSleep: false });
-    const kinds = ['ball', 'fixed', 'cone'] as const;
+    const kinds = ['ball', 'fixed', 'cone', 'hinge', 'slider', 'distance', 'spring'] as const;
     for (let k = 0; k < kinds.length; k++) {
       const x = 5 * k;
       let prev = w.createBody({ type: 'static', shape: S.sphereShape(0.05), position: [x, 4, 0] });
       for (let i = 0; i < 4; i++) {
         const b = w.createBody({ shape: S.boxShape(0.5, 0.1, 0.1), position: [x + 0.5 * i + 0.25, 4 - 0.1 * i, 0], planar: 'xy', angularVelocity: [0, 0, 1] });
-        w.createJoint({ type: kinds[k], bodyA: prev, bodyB: b, anchor: [x + 0.5 * i, 4 - 0.1 * i, 0], axis: [0, 0, 1] });
+        const type = kinds[k], anchor = [x + 0.5 * i, 4 - 0.1 * i, 0];
+        if (type === 'distance' || type === 'spring') {
+          w.createJoint({ type, bodyA: prev, bodyB: b, anchorA: anchor, anchorB: [anchor[0] + 0.5, anchor[1], 0] });
+        } else if (type === 'slider' || type === 'hinge') {
+          w.createJoint({ type, bodyA: prev, bodyB: b, anchor, axis: type === 'hinge' ? [0, 0, 1] : [1, -0.2, 0],
+            lower: -0.3, upper: 0.3, enableMotor: true, motorSpeed: 0.5, maxMotorForce: 5 });
+        } else w.createJoint({ type, bodyA: prev, bodyB: b, anchor, axis: [0, 0, 1] });
         prev = b;
       }
     }
