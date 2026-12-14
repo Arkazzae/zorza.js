@@ -20,7 +20,7 @@ import { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK } from '../hook-core.ts';
 import type { ScreenHookDef } from '../screen-hooks.ts';
 import { glslIdentifiers } from './hooks.ts';
 import { FRAME_BINDING } from './program-store.ts';
-import { glScreenDecls } from './screen-hooks.ts';
+import { glScreenDecls } from './screen-decls.ts';
 import type { GlViewDestination, Targets } from './views-gl.ts';
 
 /** The pass's fragment stage. `rangeCompressed`: an 8-bit scene target; `transparent`: premultiplied colour. */

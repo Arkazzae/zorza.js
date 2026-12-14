@@ -179,7 +179,7 @@ test('every table (each defineStruct in src) follows the WGSL alignment rules', 
 const HAND_LAID: Record<string, string> = {
   'src/render/line-hooks.ts:LineHook': 'line hook block (64 B): user values, then parameters laid out from the hook declaration',
   'src/render/gl/hooks.ts:${GL_LINE_HOOK_BLOCK}': 'the GLSL copy of LineHook',
-  'src/render/gl/screen-hooks.ts:${SCREEN_PARAMS_BLOCK}': 'a screen hook\'s parameters, laid out from its own declaration list',
+  'src/render/gl/screen-decls.ts:${SCREEN_PARAMS_BLOCK}': 'a screen hook\'s parameters, laid out from its own declaration list',
   'src/2d/shape-webgpu-shaders.ts:Frame': '2D shape camera (32 B); src/2d may not import the render tables (ARCHITECTURE §3)',
   'src/2d/bloom-webgpu-shaders.ts:Glow': '2D bloom strength (16 B bound); src/2d may not import the render tables (ARCHITECTURE §3)',
 };

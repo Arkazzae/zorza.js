@@ -23,6 +23,7 @@ import type { SceneOptions } from '../renderer.ts';
 import { checkScreenParamsHook, sceneScreenHook, screenParamValues, SCREEN_ENGINE_NAMES, type ScreenHookDef, type ScreenParamValues } from '../screen-hooks.ts';
 import { glslIdentifiers } from './hooks.ts';
 import { hookGlslNames } from '../../gpu/hooks/wgsl-glsl.ts';
+import { glScreenDecls } from './screen-decls.ts';
 import type { GlScreenDepthPass } from './screen-depth-pass.ts';
 
 // The uniform buffer binding of a screen hook's parameter block (frame 0, post 1, line sets 2) and its block's name in
@@ -32,25 +33,6 @@ export { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK };
 
 /** The names a screen hook's own may not take: the WGSL output shader's, so both backends accept the same hooks. */
 export const GL_SCREEN_ENGINE_NAMES: ReadonlySet<string> = new Set(SCREEN_ENGINE_NAMES);
-
-const GLSL_TYPE = { f32: 'float', vec2f: 'vec2', vec3f: 'vec3', vec4f: 'vec4' } as const;
-
-/**
- * A screen hook's input struct and parameter block in GLSL (the output program's and a depth hook's pass's,
- * gl/screen-depth-pass.ts), and the arguments after `time` that fill ScreenHookIn: its parameters, read from the block.
- */
-export function glScreenDecls(def: ScreenHookDef): { readonly text: string; readonly params: string } {
-  const p = def.params.length > 0;
-  const fields = def.params.map((q) => `screenParams[${q.offset >> 2}].${'xyzw'.slice(q.offset & 3, (q.offset & 3) + q.width)}`);
-  const text = `${p ? `struct ScreenHookParams {\n${def.params.map((q) => `  ${GLSL_TYPE[q.type]} ${q.name};\n`).join('')}};\n` : ''}struct ScreenHookIn {
-  vec2 uv;
-  vec2 pixel;
-  vec2 size;
-  float time;
-${p ? '  ScreenHookParams params;\n' : ''}};
-${p ? `layout(std140) uniform ${SCREEN_PARAMS_BLOCK} { vec4 screenParams[${def.blocks}]; };\n` : ''}`;
-  return { text, params: p ? `, ScreenHookParams(${fields.join(', ')})` : '' };
-}
 
 /**
  * The output fragment stage (`base`: outputFragmentGlsl, either canvas variant) with `def` composed in. Every anchor
