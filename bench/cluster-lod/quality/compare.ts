@@ -91,7 +91,7 @@ async function main(): Promise<void> {
   const started = os.loadavg()[0];
   console.log('# Simplifier quality at equal triangle counts\n');
   console.log(`${new Date().toISOString()}, Node ${process.version}, ${cpu} × ${os.cpus().length}, ${os.platform()} ${os.release()}.`);
-  console.log(`Time: median of ${runs} calls of each simplifier at its final count, inputs prepared outside the timed call. Other processes share this machine (1-minute load average ${started.toFixed(2)} at start), so times are indicative.`);
+  console.log(`Time: median of ${runs} calls of each simplifier at its final count, each through its adapter, so input checks and copies inside the adapter are included. Other processes share this machine (1-minute load average ${started.toFixed(2)} at start), so times are indicative.`);
   console.log(`Distance: two-sided, samples every R/${divisor} (R = source bounding-sphere radius) plus every vertex, seed 0x${DEFAULT_SEED.toString(16)}; max over both sides, RMS and mean pooled over both areas. Normal: shading-normal angle at simplified samples against the nearest source point. UV: distance modulo one repeat at the same points.`);
   console.log(`Baseline: meshoptimizer ${version} from bench/.vendor, simplifyWithAttributes, weights ${JSON.stringify(BASELINE_OPTIONS.attributeWeights)} (normal xyz, uv), flags ${JSON.stringify(BASELINE_OPTIONS.flags)}, error limit ${BASELINE_OPTIONS.targetError}. meshopt-pos is the same call with positions only.\n`);
 

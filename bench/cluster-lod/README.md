@@ -88,11 +88,11 @@ First run, 2026-12-14, Node 26.13.0, Apple M5, shared machine. Cells give the ol
 | torus | 1.76 / 1.05 (1.49 / 1.11) | 1.90 / 1.80 (2.07 / 1.97) | 2.17 / 1.43 (2.17 / 1.63) | 2.03 / 1.57 (2.80 / 1.94) |
 | tube | 2.27 / 0.91 (2.45 / 0.87) | 4.72 / 7.42 (4.63 / 7.56) | 5.89 / 5.05 (6.69 / 5.78) | 4.77 / 5.50 (7.89 / 6.80) |
 
-Every entry reached the requested count within one triangle, so no comparison moved to another count. Median call times were 78 to 174 ms for the old simplifier, 3.4 to 6.6 ms for meshopt and 1.7 to 5.8 ms for meshopt-pos.
+Every entry reached the requested count within one triangle, so no comparison moved to another count. Sphere and torus are the like-for-like cases. On the ridge and the tube, the old simplifier also keeps every border and seam vertex (576 and 384), while the baseline gets no locks. Given those same locks in a separate check, the baseline still led: the old simplifier's RMS ratio was 1.09 to 1.50 on the ridge and 0.91 to 7.23 on the tube. Median call times, adapter included, were 78 to 174 ms for the old simplifier, 3.4 to 6.6 ms for meshopt and 1.7 to 5.8 ms for meshopt-pos.
 
 Two limits apply when reading the gate:
 
-- **Sampling.** At half the sample spacing every ratio moved by at most 0.038 on the maximum and 0.0014 on RMS.
-- **Baseline sensitivity.** Running meshopt on positions scaled by 10 changes only the float32 rounding of its input. Its maximum then moved by a factor of 0.75 to 1.04, and RMS by 0.95 to 1.01. A maximum ratio within about 25% of 1.15 is therefore inside the baseline's own variation; RMS is the stable figure.
+- **Sampling.** The guaranteed bound on a maximum is the spacing, 0.78% of R, which exceeds 25 of the 48 measured maxima. In practice, halving the spacing moved any single maximum by at most 8.7%: meshopt-pos on the ridge at 25%, which then moved 1.5% more at R/512. The next largest move was 1.8%. RMS moved by at most 0.10%, and every gate ratio by at most 0.038 on the maximum and 0.0014 on RMS.
+- **Baseline sensitivity.** Running meshopt on positions scaled by 10 changes only the float32 rounding of its input. With one such run per cell, its maximum moved by a factor of 0.75 to 1.04 and RMS by 0.95 to 1.01. A maximum ratio within about 25% of 1.15 is therefore inside the baseline's own variation; RMS is the stable figure.
 
 On the ridge, the attribute terms cost meshopt 1.6 to 2.8 times the positions-only maximum distance and 1.4 to 1.7 times its RMS, so the gate is correspondingly looser there.
