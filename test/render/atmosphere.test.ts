@@ -36,16 +36,19 @@ test('ground fog keeps its documented density under a clear sky', () => {
   close(air.densityAt(0, -2, 0), 0.1);
 });
 
-test('world detail follows the integrated wind without a camera or a frame counter', () => {
-  const air = createAtmosphere({ ...options, coverage: 0.7, detailSize: 2, wind: [-1, 0.5] });
+test('world detail moves with the integrated wind and depends on the time alone, not on earlier updates', () => {
+  // With acceleration, a drift accumulated from the steps between updates would differ from the closed form.
+  const moving = { ...options, coverage: 0.7, detailSize: 2, wind: [-1, 0.5], acceleration: [0.4, -0.2] } as const;
+  const air = createAtmosphere(moving);
   const a = air.densityAt(1, 1, -1);
-  assert.notEqual(a, air.densityAt(-2, 1, 1));
+  assert.notEqual(a, air.densityAt(-0.2, 1, -0.4));
   air.update(3);
-  close(air.densityAt(-2, 1, 0.5), a);
-  const snapshot = air.volume.density.slice();
-  air.update(0.5);
-  air.update(3);
-  assert.deepEqual(air.volume.density, snapshot);
+  // Drift at 3 s is 3 * (wind + acceleration * 3 / 2) = (-1.2, 0.6).
+  close(air.densityAt(-0.2, 1, -0.4), a);
+  for (const t of [0.5, 1.25, 7, 2.9, 3]) air.update(t);
+  const direct = createAtmosphere(moving);
+  direct.update(3);
+  assert.deepEqual(air.volume.density, direct.volume.density);
 });
 
 test('transmission clips rays to world bounds and integrates closed-form fog and cloud profiles', () => {
@@ -53,9 +56,19 @@ test('transmission clips rays to world bounds and integrates closed-form fog and
   // Inside the plateau the entire 12 metre chord has unit density.
   close(air.transmittance([-200, 1.5, 0], [200, 1.5, 0], 1), Math.exp(-0.3 * 12));
   // Each smoothstep shoulder averages 1/2. Cloud integrates to 3 * 3/4, fog to 4 * 0.2 / 2.
-  const expected = Math.exp(-0.3 * (2.25 + 0.4));
-  close(air.transmittance([0, -4, 0], [0, 4, 0], 128), expected);
-  close(air.transmittance([0, 20, 0], [0, -20, 0], 128), expected);
+  const depth = 0.3 * (2.25 + 0.4);
+  // With 128 steps every profile joint falls on a step boundary, where the midpoint rule is exact for smoothstep
+  // shoulders: its error sums h² / 24 * ∫f'', and f' is zero at both ends of each shoulder.
+  close(air.transmittance([0, -4, 0], [0, 4, 0], 128), Math.exp(-depth));
+  close(air.transmittance([0, 20, 0], [0, -20, 0], 128), Math.exp(-depth));
+  // 97 steps leave the joints between samples. On each C1 piece the midpoint rule then errs by at most
+  // length * h² / 24 * max|f''|: fog 0.2 * smoothstep(-y / 4) over 4 m has |f''| <= 0.2 * 6 / 16, and each cloud
+  // shoulder smoothstep(4y / 3) over 0.75 m has |f''| <= 6 * 16 / 9.
+  const h = 8 / 97, bound = 0.3 * h * h / 24 * (4 * 0.2 * 6 / 16 + 2 * 0.75 * 6 * 16 / 9);
+  for (const [from, to] of [[[0, -4, 0], [0, 4, 0]], [[0, 20, 0], [0, -20, 0]]]) {
+    const error = Math.abs(-Math.log(air.transmittance(from, to, 97)) - depth);
+    assert.ok(error <= bound, `optical depth error ${error} exceeds ${bound}`);
+  }
   close(air.transmittance([0, 1, 0], [0, 1, 0]), 1);
   close(air.transmittance([0, 5, 0], [6, 5, 0]), 1);
   assert.equal(air.densityAt(0, 3.25, 0), 0);
@@ -63,7 +76,8 @@ test('transmission clips rays to world bounds and integrates closed-form fog and
 });
 
 test('each scene receives its own current field once, flash motion and extinction use separate updates', () => {
-  const air = createAtmosphere({ ...options, coverage: 0.5, growth: 0.1, localLightSteps: 16,
+  // No growth, wind or fronts: no input of the field moves, so between these times only the flash can change.
+  const air = createAtmosphere({ ...options, coverage: 0.5, localLightSteps: 16,
     flash: { start: 5, duration: 2, velocity: [1, 0, 0], light: { kind: 'point', position: [0, 0, 0], intensity: 4, range: 1 } } });
   assert.equal(air.volume.receiveShadows, true);
   assert.equal(air.volume.localLightSteps, 16);
@@ -88,8 +102,19 @@ test('each scene receives its own current field once, flash motion and extinctio
   assert.equal(air.update(7, scene, 2, 3), 0);
   assert.equal(intensity, 0);
   assert.equal(writes, 2);
-  air.update(0);
-  assert.equal(air.update(0, scene, 2, 3), n);
+  // Growing coverage changes the field at every step while the flash, outside its interval, stays dark.
+  const growing = createAtmosphere({ ...options, coverage: 0.5, growth: 0.1,
+    flash: { start: 5, duration: 2, light: { kind: 'point', position: [0, 0, 0], intensity: 4, range: 1 } } });
+  let grown = 0;
+  intensity = -1;
+  const target = { ...scene, writeVolume(_: number, data: Uint8Array) { assert.equal(data, growing.volume.density); grown++; } };
+  assert.equal(growing.update(1, target, 2, 3), n);
+  assert.equal(growing.update(2, target, 2, 3), n);
+  assert.equal(intensity, 0);
+  growing.update(3);
+  assert.equal(growing.update(3, target, 2, 3), n);
+  assert.equal(growing.update(3, target, 2, 3), 0);
+  assert.equal(grown, 3);
 });
 
 test('a destroyed scene receives nothing and reports no uploaded bytes', () => {

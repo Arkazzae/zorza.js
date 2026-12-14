@@ -129,10 +129,14 @@ async function run() {
     const moved = frame('cool bounce', true);
     const relit = diffImages(wet, moved, width, 8).pixels;
     check('ranged GI writes move the indirect light', pending > 0 && solved === pending && relit > 300, { pending, solved, relit });
+    // The first update for a scene publishes the field unconditionally: take it at the creation time, so the next
+    // upload counts only if the fronts changed the field.
+    const initial = weather.update(0, scene);
     const uploaded = weather.update(2, scene);
     const storm = frame('collision', true);
-    const changed = diffImages(moved, storm, width, 8).pixels;
-    check('two fronts and flash reach the canvas', uploaded > 0 && changed > 500, { uploaded, changed });
+    const changed = diffImages(moved, storm, width, 8).pixels, field = weather.volume.density.byteLength;
+    check('two fronts and flash reach the canvas', initial === field && uploaded === field && changed > 500,
+      { initial, uploaded, changed });
     show('Fronts meet', storm);
     weather.update(0, scene);
     frame('before cut', true);
