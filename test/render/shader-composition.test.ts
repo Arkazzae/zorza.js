@@ -53,7 +53,8 @@ test('forward shader composition preserves every stock module family and its com
     variants++;
   }
   assert.equal(variants, 1284);
-  assert.equal(digest.digest('hex'), 'fe71b2271e6a62581022194511ca3fee29f82cf0c851fbbf994882b9fa22d018');
+  // Exact glass uses capture size for LOD and a distinct coordinate for level zero.
+  assert.equal(digest.digest('hex'), '66adf37ba89c3a647630de5e26cea60371b593bcd55dd2e26d07b7da9df19167');
 });
 
 test('GLSL line, irradiance and impostor variants match the reviewed compositions', () => {
@@ -82,5 +83,6 @@ test('GLSL line, irradiance and impostor variants match the reviewed composition
       }
     }
   }
-  assert.equal(digest.digest('hex'), '2cbd0496c97ee7834fc1ba20f453f1af9c070bae5dca0a081cf1bc7cfaf2784c');
+  // The exact-glass sampling block remains guarded in fragments that carry its inactive source.
+  assert.equal(digest.digest('hex'), 'de5f2f04dce58d527fda71a9c03876c4dd3ad18a5e302b7707b13238aad680d5');
 });
