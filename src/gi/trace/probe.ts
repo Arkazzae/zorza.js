@@ -150,8 +150,11 @@ export function crossesMeshBox(box: Float64Array, poses: Float64Array, offset: n
  */
 export class ProbeRayQuery {
   readonly #probe: ProbeScene;
+  readonly #scene: TraceScene;
   readonly #query: TraceQuery;
   readonly #prepared: boolean;
+  /** Flags of a closest-hit ray: ORIGIN_FRONT, and PREPARED for a primary query. */
+  readonly #closest: number;
   /** Per mesh: the local origin rounded to f32, and whether primary rays start from it. */
   readonly #rounded: Float32Array;
   readonly #fromRounded: Uint8Array;
@@ -168,8 +171,10 @@ export class ProbeRayQuery {
   /** A query with `meshCount` > 0 serves primary rays after preparePrimary; without, it serves any ray. */
   constructor(probe: ProbeScene, meshCount = 0) {
     this.#probe = probe;
+    this.#scene = probe.scene;
     this.#query = new TraceQuery(probe.scene);
     this.#prepared = meshCount > 0;
+    this.#closest = ORIGIN_FRONT | (meshCount > 0 ? PREPARED : 0);
     this.#rounded = new Float32Array(probe.scene.instanceCount * 3);
     this.#fromRounded = new Uint8Array(probe.scene.instanceCount);
     this.#exact = new Float64Array(probe.scene.instanceCount * 3);
@@ -244,11 +249,12 @@ export class ProbeRayQuery {
   /** Traces from reusable storage: origin, direction, maximum and minimum distance, as DiffuseRayQuery.trace. */
   trace(meshes: readonly DiffuseMesh[], ray: Float64Array, any: boolean): boolean {
     const query = this.#query;
-    const flags = any ? ANY_HIT : ORIGIN_FRONT | (this.#prepared ? PREPARED : 0);
+    // A shadow ray answers only whether it hit: no result field changes.
+    if (any) return trace(this.#scene, ray, query, ANY_HIT);
     this.distance = ray[6];
     this.mesh = -1;
     this.rounded = false;
-    if (!trace(this.#probe.scene, ray, query, flags)) return false;
+    if (!trace(this.#scene, ray, query, this.#closest)) return false;
     const hit = query.hitWords;
     this.mesh = hit[0];
     this.triangle = hit[2];
@@ -256,7 +262,7 @@ export class ProbeRayQuery {
     this.distance = query.hit[0];
     // A float32 mesh shades a hit at its rounded origin on the face, as today. A double mesh's probe lies on the
     // authored face, so its hit at 0 shades at the probe, also as today: only the records needed the rounding.
-    if (!any && this.#prepared && this.#fromRounded[this.mesh] === 1 && this.distance === 0 && this.front && meshes[this.mesh].float32Positions) {
+    if (this.#prepared && this.#fromRounded[this.mesh] === 1 && this.distance === 0 && this.front && meshes[this.mesh].float32Positions) {
       this.rounded = true;
       this.#setOriginOffset(meshes[this.mesh], this.mesh);
     }

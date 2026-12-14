@@ -44,6 +44,17 @@ test('one triangle keeps the GI tracer rules: inclusive edges, exclusive limits,
   assert.equal(hit([-1, 0.25, 0, 1, 0, 0, 5, 0], 0), null);
 });
 
+test('the probe solver\'s shadow rays answer only whether they hit', () => {
+  const meshes = [new DiffuseMesh({ positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], albedo: [1, 1, 1] })];
+  const query = new ProbeRayQuery(new ProbeScene(meshes)), ray = Float64Array.from([0.25, 0.25, 1, 0, 0, -1, 2, 0]);
+  assert.ok(query.trace(meshes, ray, false));
+  assert.deepEqual([query.distance, query.mesh, query.triangle, query.front], [1, 0, 0, true]);
+  // The solver reads nothing else of a shadow ray, so the adapter sets no result field for one: the closest hit's stay.
+  ray[2] = 0.5;
+  assert.ok(query.trace(meshes, ray, true));
+  assert.deepEqual([query.distance, query.mesh, query.triangle, query.front], [1, 0, 0, true]);
+});
+
 test('instances map rays by translation, rotation and scale, and distances stay in world units', () => {
   const scene = new TraceScene([unit], [0, 0]), query = new TraceQuery(scene), ray = new Float64Array(8);
   const cast = (x: number, y: number, z: number, dx: number, dy: number, dz: number): boolean => {
