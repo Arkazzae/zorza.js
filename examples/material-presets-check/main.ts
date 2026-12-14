@@ -260,7 +260,10 @@ function matcapContent(c: MatcapCase, hook: string): SceneContent {
   return {
     meshes: [c.radius === 1 ? BALL : SMALL_BALL],
     textures: [{ usage: 'baseColor', image: { width: RAMP, height: RAMP, data: rampPixels }, mipmaps: false }],
-    materials: [{ name: 'clay', unlit: true, hook, ...(hook !== 'normalProbe' ? { hookTextures: { matcap: 0 } } : {}), wrap: 'clamp' }],
+    // A single level can still be anisotropically filtered. Select linear filtering within that level without
+    // anisotropy, so the two-texel ramp calculation models the fixture's sampler even at grazing angles.
+    materials: [{ name: 'clay', unlit: true, hook, ...(hook !== 'normalProbe' ? { hookTextures: { matcap: 0 } } : {}),
+      wrap: 'clamp', sampler: { minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'nearest' } }],
     statics: [{ mesh: 0, position: c.centre }],
     lights: [],
   } as unknown as SceneContent;
