@@ -84,7 +84,6 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [0.7.1 verification record](development/status-0.7.1.md) | WebGPU and WebGL 2 results, compatibility, experiments and limits |
 | [0.7.1 plan](development/plan-0.7.1.md) | Eclipse workarounds, test scenes and release criteria for WebGPU and WebGL 2 |
 | [0.7.0 status](development/status-0.7.0.md) | [Release notes and upgrade from 0.6.0](development/release-notes-0.7.0.md), [audit](development/audit-0.7.0.md) and verification |
-| [Release archive](archive/README.md) | Original plans and research for 0.5.0 and 0.6.0 |
 | [Plan 0.7.0 — worlds as data on the GPU](development/plan-0.7.0.md) | Data textures and colour maps, 2D hooks, blend modes and bloom, shape batches, render targets and capture, fixed-rate stepping, camera fitting, 2D anchors and chunked surfaces. Volumetric media and safe-area framing in 3D. Performance gates against named alternatives, two non-blocking tracks and conditional work |
 | [Qualification](../bench/qualification-070.md) | Run and interpret the 0.7.0 measurements on Linux |
 | [Architecture internals](architecture/gpu-and-shaders.md) | Deep-dive technical contracts extracted from `ARCHITECTURE.md` |
