@@ -262,7 +262,10 @@ async function readTexture(device: GPUDevice, texture: GPUTexture): Promise<Uint
 interface Difference {
   /** Pixels covered in the reference (alpha above 0). */
   covered: number;
-  /** Pixels within one pixel of the reference's silhouette: a 3 × 3 neighbourhood with mixed coverage. */
+  /**
+   * Pixels within one pixel of the reference's silhouette: a 3 × 3 neighbourhood with mixed coverage, or reaching past
+   * the image's edge, where the silhouette may lie just outside the frame.
+   */
   band: number;
   /** Covered in the reference, not in the image, outside the band: cracks. */
   missing: number;
@@ -275,11 +278,14 @@ interface Difference {
   meanAbs: number;
   psnr: number;
   maxChannel: number;
+  /** Where the first missing and extra pixels are, x and y, at most four each. */
+  firstMissing: number[][];
+  firstExtra: number[][];
 }
 
 /** Compares an image against a reference, both rgba8 with alpha 0 on the background. */
 function compareImages(reference: Uint8Array, image: Uint8Array, width: number, height: number): Difference {
-  const d: Difference = { covered: 0, band: 0, missing: 0, extra: 0, overOne: 0, overEight: 0, meanAbs: 0, psnr: Infinity, maxChannel: 0 };
+  const d: Difference = { covered: 0, band: 0, missing: 0, extra: 0, overOne: 0, overEight: 0, meanAbs: 0, psnr: Infinity, maxChannel: 0, firstMissing: [], firstExtra: [] };
   const covered = (img: Uint8Array, x: number, y: number) => img[4 * (y * width + x) + 3] > 0;
   let sum = 0, squares = 0;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
@@ -288,11 +294,17 @@ function compareImages(reference: Uint8Array, image: Uint8Array, width: number, 
     let band = false;
     for (let dy = -1; dy <= 1 && !band; dy++) for (let dx = -1; dx <= 1; dx++) {
       const nx = x + dx, ny = y + dy;
-      if (nx >= 0 && ny >= 0 && nx < width && ny < height && covered(reference, nx, ny) !== a) { band = true; break; }
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height || covered(reference, nx, ny) !== a) { band = true; break; }
     }
     if (band) d.band++;
-    else if (a && !c) d.missing++;
-    else if (c && !a) d.extra++;
+    else if (a && !c) {
+      d.missing++;
+      if (d.firstMissing.length < 4) d.firstMissing.push([x, y]);
+    }
+    else if (c && !a) {
+      d.extra++;
+      if (d.firstExtra.length < 4) d.firstExtra.push([x, y]);
+    }
     let worst = 0;
     for (let k = 0; k < 3; k++) {
       const diff = Math.abs(reference[p + k] - image[p + k]);
@@ -387,7 +399,7 @@ async function runChecks(device: GPUDevice, assets: Assets, width: number, heigh
   const cracks = { layout, cameras: cameras.length, width, height, covered: 0, band: 0, missing: 0, extra: 0, camerasMissing: 0, camerasExtra: 0,
     worstMissing: { camera: -1, pixels: 0 }, worstExtra: { camera: -1, pixels: 0 }, overEight: 0, meanAbs: 0, triangleShare: [] as number[], camerasEmpty: 0,
     // Terrain only: the cameras outside the border, apart.
-    outside: terrain ? { cameras: 0, covered: 0, band: 0, missing: 0, extra: 0 } : null };
+    outside: terrain ? { cameras: 0, covered: 0, band: 0, missing: 0, extra: 0 } : null, examples: [] as unknown[] };
   const sourceTriangles = pool.sourceTriangles * list.length;
   for (const [k, cam] of cameras.entries()) {
     const view: View = { camera: cam.camera, tau: cam.tau, t: k, culls: true };
@@ -398,6 +410,9 @@ async function runChecks(device: GPUDevice, assets: Assets, width: number, heigh
     if (d.extra) cracks.camerasExtra++;
     if (d.missing > cracks.worstMissing.pixels) cracks.worstMissing = { camera: k, pixels: d.missing };
     if (d.extra > cracks.worstExtra.pixels) cracks.worstExtra = { camera: k, pixels: d.extra };
+    if ((d.missing || d.extra) && cracks.examples.length < 4) {
+      cracks.examples.push({ camera: k, tau: cam.tau, outside: cam.outside ?? null, missing: d.missing, extra: d.extra, at: d.firstMissing, extraAt: d.firstExtra, eye: cam.camera.eye, target: cam.camera.target, fovY: cam.camera.fovY });
+    }
     if (cracks.outside && cam.outside) {
       const o = cracks.outside;
       o.cameras++; o.covered += d.covered; o.band += d.band; o.missing += d.missing; o.extra += d.extra;
@@ -409,11 +424,14 @@ async function runChecks(device: GPUDevice, assets: Assets, width: number, heigh
   cracks.camerasEmpty = shares.filter(x => x === 0).length;
   runtime.history = null;
   harness.stats.cracks = cracks;
-  if (cracks.missing) fail(`cracks: ${cracks.missing} pixels covered by (a) are uncovered by (c) outside the silhouette band, at ${cracks.camerasMissing} of ${cameras.length} cameras`);
+  if (cracks.missing) fail(`cracks: ${cracks.missing} pixels covered by (a) are uncovered by (c) outside the silhouette band, at ${cracks.camerasMissing} of ${cameras.length} cameras; first: ${JSON.stringify(cracks.examples.slice(0, 2))}`);
   if (terrain) {
     // Cull parity and overflow recovery do not depend on the border; they run on the field layout.
     const errors = await settledErrors(device, scene.frame, async () => { await render('c', { camera: overview.camera, tau: 1, t: 0, culls: true }, single); });
     if (errors) fail(`GPU errors: ${errors} (${harness.gpuErrors[0]})`);
+    // show=<camera>,<mode>: the page's picture is that crack camera in that mode, to look at a failure.
+    const [shown, mode] = (params.get('show') ?? '').split(',');
+    if (shown) await render((mode ?? 'c') as Mode, { camera: cameras[Number(shown)].camera, tau: cameras[Number(shown)].tau, t: 0, culls: true }, single);
     present(device, output(single));
     return;
   }
