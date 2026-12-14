@@ -20,6 +20,9 @@
 //                 second run of the hand-made set gives the noise of an A/A pair (`queued=1`: see timeSets);
 //   switch error  lod.ts's level against accepts()'s over the path cameras and a sweep along the axis, with each
 //                 sphere where it stands and also moved, at its distance, to the view's centre, edge, top and corner.
+// Where a hand-made level stops above its cut's count (the old simplifier keeps open borders: ridge, tube), each τ
+// runs a second time over levels 0 … K only, the levels before the first such one (variant 'equal', checks named
+// "levels 0-K"), so the gate also has a row at equal triangle counts.
 // Checks, each with a fault that fails it (`break=`); `keep=1` lists failures in the stats instead of failing:
 //   tau0          lod.ts cannot express τ = 0 (its thresholds are finite heights), where no switch distance is
 //                 finite and every instance draws level 0; that image must equal the full mesh's, close up and on
@@ -61,6 +64,8 @@ const NEAREST = 4;
 const CLOSE = 6, CLOSE_ELEVATION = 0.6;
 /** Fewest pixels outside the band, over the four close-up views, for a level's hole test to count as made. */
 const TESTED = 1000;
+/** A hand-made level counts as its cut's size within this many triangles: simplify() removes two a collapse. */
+const EQUAL = 2;
 
 interface Check { name: string; pass: boolean; measured: Record<string, unknown> }
 const checks: Check[] = [];
@@ -445,11 +450,21 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
   } as unknown as SceneContent;
   const meshOfCut = (k: number) => cutMeshes[k].mesh, meshOfHand = (k: number) => k === 0 ? full.mesh : handMeshes[k - 1].mesh;
 
+  // Runs: every τ over all levels and, when a hand-made level stops above its cut's count (the old simplifier
+  // keeps open borders), again over levels 0 … K, the longest run of levels whose counts match, so the gate also
+  // compares sets of equal triangle counts. A truncated set's coarsest level holds from its switch distance on.
+  const equalCount = (k: number) => Math.abs(hand[k - 1].indices.length / 3 - counts[k]) <= EQUAL;
+  let K = 0;
+  while (K + 1 < L && equalCount(K + 1)) K++;
+  const specs = taus.flatMap((tau, ti) => [
+    { tau, ti, levels: L, variant: 'all' as const },
+    ...(K >= 1 && K < L - 1 ? [{ tau, ti, levels: K + 1, variant: 'equal' as const }] : []),
+  ]);
   const runs: Record<string, unknown>[] = [];
-  for (let ti = 0; ti < taus.length; ti++) {
-    const tau = taus[ti];
-    const sw = cutSwitches(errors, r, H, FOV, NEAR * r, tau);
-    const thresholds = FAULT === 'switch' ? errorBlindSwitches(L, H) : sw;
+  for (const [si, { tau, ti, levels: Lv, variant }] of specs.entries()) {
+    const errorsV = errors.slice(0, Lv), label = variant === 'all' ? `τ=${tau}` : `τ=${tau} levels 0-${Lv - 1}`;
+    const sw = cutSwitches(errorsV, r, H, FOV, NEAR * r, tau);
+    const thresholds = FAULT === 'switch' ? errorBlindSwitches(Lv, H) : sw;
     const policy: LodPolicy = createLodPolicy({ switchDown: thresholds.switchDown, switchUp: thresholds.switchUp });
     const { list: placed, empty } = placements(sw, r, number('perLevel', 3), 0xc7 + ti);
     const count = placed.length;
@@ -493,7 +508,7 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
       };
 
       // Close-up checks and the per-level comparison, once per fixture: they do not depend on τ.
-      if (ti === 0) {
+      if (si === 0) {
         show(run, count, -1);
         hideInstances();
         const perLevel = Array.from({ length: L }, () => ({ cut: emptyDifference(), hand: emptyDifference(), band: 0 }));
@@ -542,7 +557,7 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
 
       // The path: one LodState for both sets, so both draw the same level at every instance.
       const cameras = number('cameras', 8), state = createLodState(count), changed = new Int32Array(count);
-      const drawn = new Uint32Array(L);
+      const drawn = new Uint32Array(Lv);
       const pathRows: Record<string, unknown>[] = [];
       const totals = { cut: emptyDifference(), hand: emptyDifference() };
       const pathTallies = createTallies(), sweepTallies = createTallies();
@@ -559,11 +574,11 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
           const k = level[i], c = placed[i].centre;
           drawn[k]++;
           const h = projectedHeight(run.camera, H, centres[3 * i], centres[3 * i + 1], centres[3 * i + 2], r);
-          const within = levelWithinSwitch(k, h, errors, r, H, FOV, NEAR * r, tau);
+          const within = levelWithinSwitch(k, h, errorsV, r, H, FOV, NEAR * r, tau);
           pathSamples++;
           if (!within.ok) pathOutside++;
-          worstProjected = Math.max(worstProjected, projectedError(view, c, r, errors[k]));
-          tallySwitch(pathTallies, view, c, r, k, errors, tau);
+          worstProjected = Math.max(worstProjected, projectedError(view, c, r, errorsV[k]));
+          tallySwitch(pathTallies, view, c, r, k, errorsV, tau);
         }
         showSet('full', null);
         const reference = render(run);
@@ -576,7 +591,7 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
           into.covered += d.covered; into.band += d.band; into.missing += d.missing; into.extra += d.extra; into.holes += d.holes;
           into.overEight += d.overEight; into.maxChannel = Math.max(into.maxChannel, d.maxChannel); into.sum += d.sum; into.squares += d.squares;
         }
-        const histogram = Array.from({ length: L }, (_, k) => level.filter(x => x === k).length);
+        const histogram = Array.from({ length: Lv }, (_, k) => level.filter(x => x === k).length);
         pathRows.push({ t, eye: view.eye.map(v => round(v, 2)), levels: histogram.join(' '), band, cut: summary(cut, 1), hand: summary(handDiff, 1) });
       }
       hideInstances();
@@ -584,7 +599,7 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
       // A sweep along the axis, out and back, through lod.ts alone: every transition, both directions, from inside the
       // finest band (halfway from the surface to the nearer of 1.5 r and D_1).
       const sweepState = createLodState(1), sweepChanged = new Int32Array(1), sweepCentre = new Float32Array(3), sweepRadius = new Float32Array([r]);
-      const close = r + 0.5 * (Math.min(1.5 * r, sw.distances[1]) - r), far = 2 * Math.max(sw.distances[L - 1], close), steps = 400;
+      const close = r + 0.5 * (Math.min(1.5 * r, sw.distances[1]) - r), far = 2 * Math.max(sw.distances[Lv - 1], close), steps = 400;
       let sweepOutside = 0;
       const probe = createCamera({ fovY: FOV, near: NEAR * r }), probeView: Camera = { eye: [0, 0, 0], target: [0, 0, 1], fovY: FOV, near: NEAR * r, width: W, height: H };
       lookAt(probe, 0, 0, 0, 0, 0, 1);
@@ -593,12 +608,12 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
         sweepCentre[2] = d;
         selectLevels(policy, probe, H, sweepCentre, sweepRadius, 1, sweepState, sweepChanged);
         const h = projectedHeight(probe, H, 0, 0, sweepCentre[2], r);
-        if (!levelWithinSwitch(sweepState.level[0], h, errors, r, H, FOV, NEAR * r, tau).ok) sweepOutside++;
-        tallySwitch(sweepTallies, probeView, [0, 0, sweepCentre[2]], r, sweepState.level[0], errors, tau);
+        if (!levelWithinSwitch(sweepState.level[0], h, errorsV, r, H, FOV, NEAR * r, tau).ok) sweepOutside++;
+        tallySwitch(sweepTallies, probeView, [0, 0, sweepCentre[2]], r, sweepState.level[0], errorsV, tau);
       }
       const unused = drawn.reduce((n, c) => n + (c === 0 ? 1 : 0), 0);
-      check(`${name} τ=${tau} switch`, pathOutside === 0 && sweepOutside === 0, { pathOutside, pathSamples, sweepOutside, sweepSamples: 2 * steps + 1 });
-      check(`${name} τ=${tau} every level drawn`, unused === 0 && empty.length === 0, { drawn: Array.from(drawn).join(' '), emptyBands: empty.join(' ') });
+      check(`${name} ${label} switch`, pathOutside === 0 && sweepOutside === 0, { pathOutside, pathSamples, sweepOutside, sweepSamples: 2 * steps + 1 });
+      check(`${name} ${label} every level drawn`, unused === 0 && empty.length === 0, { drawn: Array.from(drawn).join(' '), emptyBands: empty.join(' ') });
 
       // Frame time at the first path camera.
       const view0 = pathCamera(0, cameras, sw, r);
@@ -626,7 +641,7 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
         imageBetter: cutSummary.meanAbs < handSummary.meanAbs && cutSummary.overEight <= handSummary.overEight,
         clock: queried ? 'timer query' : 'batch', batchRatio: round(timing.batch.cuts.median / timing.batch.hand.median, 3), timeRatio: ratio('cuts', 'hand'), fullRatio: ratio('cuts', 'full'), aa: ratio('hand again', 'hand'),
         margin: round(margin, 3), timeOk: ratio('cuts', 'hand') <= 1 + margin,
-        unequalLevels: hand.flatMap((h, k) => h.indices.length / 3 === counts[k + 1] ? [] : [k + 1]),
+        unequalLevels: Array.from({ length: Lv - 1 }, (_, k) => k + 1).filter(k => !equalCount(k)),
       };
 
       // Settle draws, then the GL error count: errors the context raised since the last read.
@@ -637,10 +652,10 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
       draw(run);
       let glErrors = 0;
       for (let e = gl.getError(); e !== gl.NO_ERROR && glErrors < 64; e = gl.getError()) glErrors++;
-      check(`${name} τ=${tau} glErrors`, glErrors === 0 && errorsSeen.length === 0, { glErrors, onError: errorsSeen.slice(0, 3).join(' | ') });
+      check(`${name} ${label} glErrors`, glErrors === 0 && errorsSeen.length === 0, { glErrors, onError: errorsSeen.slice(0, 3).join(' | ') });
 
       runs.push({
-        tau, switches: Array.from(sw.distances, (d, k) => k === 0 ? null : { level: k, distance: round(d, 2), distanceInRadii: round(d / r, 1), up: round(sw.switchUp[k - 1], 2), down: round(sw.switchDown[k - 1], 2) }).slice(1),
+        tau, variant, levels: Lv, switches: Array.from(sw.distances, (d, k) => k === 0 ? null : { level: k, distance: round(d, 2), distanceInRadii: round(d / r, 1), up: round(sw.switchUp[k - 1], 2), down: round(sw.switchDown[k - 1], 2) }).slice(1),
         instances: count, timingLevels: timingLevels.join(' '), drawn: Array.from(drawn).join(' '),
         image: { cut: cutSummary, hand: handSummary }, path: pathRows,
         switchError: { path: tallyReport(pathTallies), sweep: tallyReport(sweepTallies), hysteresis: HYSTERESIS,
