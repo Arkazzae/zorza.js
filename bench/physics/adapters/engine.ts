@@ -14,6 +14,7 @@ import { trackPairMotion } from '../pair-motion.ts';
 
 export function createAdapter(): PhysicsAdapter {
   let world: P.World | null = null;
+  let character: P.CharacterController | undefined;
   let current: PScene | null = null;
   let ids: number[] = [];
   const hit = new P.RayHit();
@@ -27,7 +28,16 @@ export function createAdapter(): PhysicsAdapter {
     const key = JSON.stringify(s);
     let sh = shapes.get(key);
     if (!sh) {
-      sh = s.kind === 'box' ? P.boxShape(2 * s.hx, 2 * s.hy, 2 * s.hz) : s.kind === 'cylinder' ? P.cylinderShape(s.r, 2 * s.hh) : P.sphereShape(s.r);
+      switch (s.kind) {
+        case 'box': sh = P.boxShape(2 * s.hx, 2 * s.hy, 2 * s.hz); break;
+        case 'sphere': sh = P.sphereShape(s.r); break;
+        case 'cylinder': sh = P.cylinderShape(s.r, 2 * s.hh); break;
+        case 'capsule': sh = P.capsuleShape(s.r, 2 * s.hh); break;
+        case 'hull': sh = P.convexHull(s.points); break;
+        case 'heightfield': sh = P.heightfield(s.cols, s.rows, s.heights, s.cell, s.cell); break;
+        case 'mesh': sh = P.triangleMesh(s.vertices, s.indices); break;
+        case 'compound': sh = P.compound(s.children.map(c => ({ shape: shapeOf(c.shape), position: c.p, rotation: c.q }))); break;
+      }
       shapes.set(key, sh);
     }
     return sh;
@@ -45,13 +55,22 @@ export function createAdapter(): PhysicsAdapter {
       const opts: P.WorldOptions = { gravity: [0, -9.81, 0], timestep: 1 / 60, maxBodies: scene.bodies.length + 8, maxJoints: Math.max(16, scene.joints.length + 1) };
       for (const key of sweepOptions) if (settings[key] !== undefined) opts[key] = settings[key];
       if (settings.supportPass !== undefined) opts.supportPass = settings.supportPass !== 0;
+      if (scene.bodies.some(b => b.shape.kind === 'compound')) {
+        opts.maxColliders = scene.bodies.reduce((sum, b) => sum + (b.shape.kind === 'compound' ? b.shape.children.length : 1), 8);
+      }
       world = new P.World(opts);
       current = scene;
       shapes.clear();
       // Bodies with a spawn step join the world later (spawn()).
       ids = scene.bodies.map(b => (b.spawnStep ? 0 : make(b)));
-      for (const j of scene.joints) world.createJoint({ type: 'ball', bodyA: ids[j.a], bodyB: ids[j.b], anchor: j.anchor });
+      for (const j of scene.joints) world.createJoint({
+        type: j.type ?? 'ball', bodyA: ids[j.a], bodyB: ids[j.b], anchor: j.anchor, axis: j.axis,
+        lower: j.lower, upper: j.upper, coneAngle: j.cone, twistLower: j.twist === undefined ? undefined : -j.twist, twistUpper: j.twist,
+      });
+      character = scene.character && new P.CharacterController(world, scene.character);
     },
+    moveCharacter(dx, dy, dz) { character!.move(dx, dy, dz, 1 / 60); },
+    characterState(out) { out.set(character!.position); out[3] = character!.grounded ? 1 : 0; },
     spawn(i) { ids[i] = make(current!.bodies[i]); },
     step() { world!.fixedStep(); },
     castRays(rays, count, maxDist, hits) {
@@ -94,6 +113,6 @@ export function createAdapter(): PhysicsAdapter {
       return { ...Object.fromEntries(sweepOptions.map(key => [key, c[key]])),
         relaxIterations: c.relaxIterations, contactMode: c.contactMode, supportPass: c.supportPass, sleep: c.enableSleep };
     },
-    dispose() { world = null; current = null; },
+    dispose() { world = null; current = null; character = undefined; },
   };
 }

@@ -5,7 +5,7 @@ import { measureOverlaps } from '../../bench/physics/overlap.ts';
 import type { RunResult } from '../../bench/physics/runner.ts';
 
 const reference = {
-  engine: 'jolt', scene: 'test', seed: 1, settings: {}, effective: {}, supported: true, steps: 4, dynamicBodies: 1,
+  engine: 'jolt', scene: 'test', seed: 1, settings: {}, effective: {}, supported: true, complete: true, steps: 4, dynamicBodies: 1,
   lastSpawnStep: 0, firstImpact: 1, lastImpact: 1, asleepFrom: 3, restFrom: 3, awakeAtEnd: 0,
   finalMaxLinear: 0, finalMaxAngular: 0, checks: {}, peakJointGapMm: 10, hash: 'test',
   overlapsAtEnd: measureOverlaps([], []), overlapsAtStart: measureOverlaps([], []),

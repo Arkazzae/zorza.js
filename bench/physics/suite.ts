@@ -18,6 +18,7 @@
 //     phase; plus a probe of how each engine's collision shapes differ from the nominal ones;
 //  8. report: bench/.runs/<name>/physics/report.json and report.md.
 
+import { COVERAGE_SCENES, PHYSICS_SCENES } from './scenes.ts';
 import { readRunInput, runDirectory } from '../../tools/bench/paths.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
@@ -30,11 +31,11 @@ import { lateralLoss } from './retention.ts';
 import { MATCH_SCENES, MATCH_SCAN_VERSION, scanMatch, timeMatch, type MatchScan, type MatchRunResult } from './matched.ts';
 
 export const PHYSICS_ENGINES = ['engine', 'rapier', 'rapier-simd', 'havok', 'jolt', 'cannon'];
-export const PHYSICS_SCENE_LIST = ['pile1000', 'rest2000', 'cylinders200', 'pour', 'bin', 'cylinderstack20', 'boxstack10', 'disc', 'disc-ccd', 'rays1000', 'chain20'];
+export const PHYSICS_SCENE_LIST: string[] = [...PHYSICS_SCENES];
 /** Measured by the settle phase only (their own phase-split timing runs). */
 const SETTLE_ONLY = ['pour', 'bin'];
 const SETTLE = ['pour', 'bin', 'pile1000', 'cylinders200', 'rest2000'];
-const BROWSER_SCENES = ['pile1000', 'rest2000', 'cylinders200', 'rays1000', 'chain20'];
+const BROWSER_SCENES = ['pile1000', 'rest2000', 'cylinders200', 'rays1000', 'chain20', ...COVERAGE_SCENES];
 const CORRECTNESS = ['cylinderstack20', 'boxstack10', 'disc', 'disc-ccd'];
 
 /** Increasing cost; {} is the engine's documented default. */
@@ -113,9 +114,13 @@ async function pool<T>(tasks: (() => Promise<T>)[], jobs: number): Promise<T[]> 
   return out;
 }
 
-function summarize(r: Run): Record<string, unknown> {
+export function summarizeTiming(r: Run): Record<string, unknown> {
   if (r.error || !r.supported) return { error: r.error, supported: r.supported ?? false, note: r.note };
   const s = r.stepMs as number[];
+  const valid = (samples: number[]) => Array.isArray(samples) && samples.length === r.steps && samples.every(t => Number.isFinite(t) && t >= 0);
+  if (!r.complete || !r.hash || !Number.isSafeInteger(r.steps) || r.steps < 1 || !valid(s) || (r.scene === 'rays1000' && !valid(r.rayMs))) {
+    throw new Error(`Incomplete physics timing: ${r.engine} ${r.scene}`);
+  }
   return {
     median: round(pct(s, 50), 4), p95: round(pct(s, 95), 4), max: round(Math.max(...s), 3), mean: round(s.reduce((a, b) => a + b, 0) / s.length, 4),
     lateMedian: round(pct(s.slice(Math.floor(s.length / 2)), 50), 4),
@@ -128,6 +133,8 @@ async function gz(file: string): Promise<number> {
 }
 
 export async function runPhysicsSuite(o: SuiteOptions): Promise<void> {
+  for (const scene of o.scenes) if (!PHYSICS_SCENE_LIST.includes(scene)) throw new Error(`Unknown physics scene: ${scene}`);
+  for (const engine of o.engines) if (!PHYSICS_ENGINES.includes(engine)) throw new Error(`Unknown physics engine: ${engine}`);
   const log = (m: string): void => console.log(`physics: ${m}`);
   const qualificationOnly = o.phases?.length === 1 && o.phases[0] === 'qualify';
   if (!qualificationOnly) log(`engines ${o.engines.join(', ')}; scenes ${o.scenes.join(', ')}; ${o.reps} rep(s); phases ${o.phases?.join(', ') ?? 'all'}${o.browser ? '' : ' (no browser)'}`);
@@ -269,11 +276,11 @@ export async function runPhysicsSuite(o: SuiteOptions): Promise<void> {
       for (const e of order) for (const c of configs(e)) {
         const bg = o.helpers.backgroundLoad();
         const r = nodeRun(o, e, scene, c.settings);
-        const s = summarize(r);
+        const s = summarizeTiming(r);
         runs.push({ env: 'node', engine: e, scene, config: c.config, settings: c.settings, rep, background: bg, startedAt: new Date().toISOString(),
           ...s, stepMs: undefined, rayMs: undefined, checks: r.checks, hash: r.hash, awakeAtEnd: r.awakeAtEnd, dynamicBodies: r.dynamicBodies,
           ttfsMs: r.timeToFirstStepMs, loadMs: r.loadMs, initMs: r.initMs, buildMs: r.buildMs, firstStepMs: r.firstStepMs, effective: r.effective, version: r.version,
-          supported: r.supported, note: r.note, error: r.error });
+          supported: r.supported, complete: r.complete, steps: r.steps, note: r.note, error: r.error });
         done++;
         log(`[${done}/${total}] node ${e} ${scene} ${c.config} rep ${rep}: ${r.error ? `ERROR ${r.error}` : !r.supported ? `unsupported (${r.note})` : `median ${s.median} ms, p95 ${s.p95} ms${s.rayMedian !== null ? `, rays ${s.rayMedian} ms` : ''}`}`);
         await save();
@@ -313,7 +320,8 @@ export async function runPhysicsSuite(o: SuiteOptions): Promise<void> {
             if (!st?.done) throw new Error('timed out');
             if (st.error) throw new Error(st.error);
             const r = await p.evaluate('__physics.result');
-            rec = { ...rec, ...summarize(r), checks: r.checks, hash: r.hash, awakeAtEnd: r.awakeAtEnd, dynamicBodies: r.dynamicBodies, ttfsMs: r.timeToFirstStepMs, loadMs: r.loadMs, initMs: r.initMs, buildMs: r.buildMs, supported: r.supported, note: r.note, coi: r.crossOriginIsolated, errors: p.errors.slice(0, 5) };
+            if (p.errors.length) throw new Error(p.errors.join(' | '));
+            rec = { ...rec, ...summarizeTiming(r), checks: r.checks, hash: r.hash, awakeAtEnd: r.awakeAtEnd, dynamicBodies: r.dynamicBodies, ttfsMs: r.timeToFirstStepMs, loadMs: r.loadMs, initMs: r.initMs, buildMs: r.buildMs, supported: r.supported, complete: r.complete, steps: r.steps, note: r.note, coi: r.crossOriginIsolated, errors: p.errors.slice(0, 5) };
           } catch (err) { rec.error = (err as Error).message.slice(0, 600); }
           finally { await o.helpers.closeChrome(b); }
           runs.push(rec);
@@ -554,8 +562,11 @@ async function writeReport(resultsDir: string, o: SuiteOptions, runs: Run[], tun
   for (const [k, list] of Object.entries(agg)) {
     const ok = (list as Run[]).filter(r => !r.error && r.supported);
     const hashes = [...new Set(ok.map(r => r.hash))];
+    const error = (list as Run[]).find(r => r.error)?.error;
+    const complete = ok.length === o.reps && ok.every(r => r.complete);
     summary[k] = {
-      runs: list.length, failed: (list as Run[]).filter(r => r.error).length, supported: ok.length > 0, note: (list as Run[])[0].note, error: (list as Run[]).find(r => r.error)?.error,
+      runs: list.length, completed: ok.length, steps: ok[0]?.steps, failed: (list as Run[]).filter(r => r.error).length,
+      supported: complete, note: (list as Run[])[0].note, error: error ?? (!complete && ok.length ? `incomplete repetitions ${ok.length}/${o.reps}` : undefined),
       median: stat(ok, 'median'), mean: stat(ok, 'mean'), p95: stat(ok, 'p95'), max: stat(ok, 'max'), lateMedian: stat(ok, 'lateMedian'), rays: stat(ok, 'rayMedian'), ttfs: stat(ok, 'ttfsMs'),
       checks: ok[0]?.checks ?? null, awakeAtEnd: ok[0]?.awakeAtEnd, dynamicBodies: ok[0]?.dynamicBodies,
       deterministic: ok.length > 1 ? hashes.length === 1 : null, hashes,
@@ -613,6 +624,14 @@ function markdown(o: SuiteOptions, meta: Record<string, any>, tuned: Record<stri
         L.push(`| ${e} | ${config} | ${ms(a.median)} | ${ms(a.mean)} | ${e === 'engine' ? '1×' : ratio(a.mean.median, ref?.mean?.median)} | ${ms(a.p95)} | ${ms(a.max, 2)} | ${ms(a.lateMedian)} | ${Number.isFinite(a.rays.median) ? ms(a.rays) : '–'} | ${ms(a.ttfs, 1)} | ${a.awakeAtEnd}/${a.dynamicBodies} | ${a.checks?.lostThroughFloor ?? '–'} | ${a.deterministic === null ? '–' : a.deterministic ? 'yes' : `no (${a.hashes.length} results)`} |`);
       }
       L.push('');
+      if (COVERAGE_SCENES.some(name => name === scene)) {
+        L.push('| engine | config | completed runs | steps per run | first run checks |', '|---|---|---|---|---|');
+        for (const k of rows) {
+          const [, , config, e] = k.split('|'), a = summary[k];
+          if (a.supported) L.push(`| ${e} | ${config} | ${a.completed}/${o.reps} | ${a.steps} | \`${JSON.stringify(a.checks)}\` |`);
+        }
+        L.push('');
+      }
     }
   }
   const anyCorrectness = Object.keys(summary).some(k => k.startsWith('node|cylinderstack20|'));

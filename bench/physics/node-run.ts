@@ -2,8 +2,10 @@
 // spawns one process per run, so module load and WebAssembly instantiation
 // are measured cold every time).
 //
-//   node --expose-gc bench/physics/node-run.ts --engine rapier --scene pile1000 [--settings '{"iterations":2}'] [--seed N] [--heap | --analyze | --probe-geometry]
+//   node --expose-gc bench/physics/node-run.ts --engine rapier --scene pile1000 [--settings '{"iterations":2}'] [--seed N] [--steps N] [--heap | --analyze | --probe-geometry]
 //
+// --steps: limit a diagnostic to a scene prefix that includes every spawn.
+// A partial run has complete=false and cannot qualify or enter a timing report.
 // --heap: build pile1000, run 300 warm-up steps, then measure JS heap and
 // ArrayBuffer (WebAssembly memory) growth over 2,000 steps between forced GCs.
 // --analyze: the settle analysis of the scene (runner.ts analyzeScene: poses
@@ -27,7 +29,7 @@ const vendor = (p: string): Promise<any> => import(pathToFileURL(join(VENDOR, p)
 
 export const PHYSICS_ENGINES = ['engine', 'rapier', 'rapier-simd', 'havok', 'jolt', 'cannon'] as const;
 
-async function load(id: string): Promise<PhysicsAdapter> {
+export async function loadPhysicsAdapter(id: string): Promise<PhysicsAdapter> {
   switch (id) {
     case 'engine': return (await import('./adapters/engine.ts')).createAdapter();
     case 'rapier': return (await import('./adapters/rapier.ts')).createRapierAdapter((await vendor('@dimforge/rapier3d-compat/dist/rapier.mjs')).default, 'rapier');
@@ -43,10 +45,12 @@ async function load(id: string): Promise<PhysicsAdapter> {
 }
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: { engine: { type: 'string' }, scene: { type: 'string' }, settings: { type: 'string', default: '{}' }, heap: { type: 'boolean', default: false }, seed: { type: 'string', default: '1' }, analyze: { type: 'boolean', default: false }, diagnostics: { type: 'boolean', default: false }, 'pair-motion': { type: 'boolean', default: false }, 'probe-geometry': { type: 'boolean', default: false } } });
+  const { values } = parseArgs({ options: { steps: { type: 'string' }, engine: { type: 'string' }, scene: { type: 'string' }, settings: { type: 'string', default: '{}' }, heap: { type: 'boolean', default: false }, seed: { type: 'string', default: '1' }, analyze: { type: 'boolean', default: false }, diagnostics: { type: 'boolean', default: false }, 'pair-motion': { type: 'boolean', default: false }, 'probe-geometry': { type: 'boolean', default: false } } });
+  const steps = values.steps === undefined ? undefined : Number(values.steps);
+  if (steps !== undefined && (values.heap || values['probe-geometry'])) throw new Error('--steps requires a scene run');
   const settings = JSON.parse(values.settings) as Settings;
   const t0 = performance.now();
-  const adapter = await load(values.engine!);
+  const adapter = await loadPhysicsAdapter(values.engine!);
   const t1 = performance.now();
   await adapter.init();
   const t2 = performance.now();
@@ -71,14 +75,14 @@ async function main(): Promise<void> {
   }
   if (values.analyze) {
     const diagnostics = values['pair-motion'] ? 'pairs' : values.diagnostics ? 'phases' : undefined;
-    process.stdout.write(JSON.stringify(analyzeScene(adapter, values.scene!, settings, Number(values.seed), diagnostics)) + '\n');
+    process.stdout.write(JSON.stringify(analyzeScene(adapter, values.scene!, settings, Number(values.seed), diagnostics, steps)) + '\n');
     return;
   }
   if (values['probe-geometry']) {
     process.stdout.write(JSON.stringify({ engine: adapter.id, ...probeGeometry(adapter, settings) }) + '\n');
     return;
   }
-  const r = runScene(adapter, values.scene!, settings, Number(values.seed));
+  const r = runScene(adapter, values.scene!, settings, Number(values.seed), steps);
   process.stdout.write(JSON.stringify({ ...r, loadMs: t1 - t0, initMs: t2 - t1, timeToFirstStepMs: (t2 - t0) + r.buildMs + r.firstStepMs }) + '\n');
 }
 

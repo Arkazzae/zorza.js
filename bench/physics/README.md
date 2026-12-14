@@ -14,7 +14,7 @@ node tools/bench.ts --suite physics --physics-phases seeds --seeds 12 --physics-
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--physics-engines a,b` | `engine,rapier,rapier-simd,havok,jolt,cannon` | Engines to include (`engine` is Zorza `src/physics`) |
-| `--physics-scenes a,b` | all 11 scenes | Filter scenes |
+| `--physics-scenes a,b` | all 16 scenes | Filter scenes |
 | `--physics-phases a,b` | `tune,node,heap,browser,profile,settle` | Phases to run (`seeds`, `qualify`, `match-scan`, and `match-time` are opt-in) |
 | `--no-browser` | off | Skip the Chrome phase |
 | `--seeds N`, `--seed-timing N`, `--physics-jobs N` | `12`, `3`, `1` | Multi-seed `seeds` phase sizing and parallel workers for `seeds` and `match-scan` |
@@ -47,6 +47,38 @@ All scenes use SI units, gravity `(0, -9.81, 0)`, fixed `dt = 1/60 s`, default f
 | `rays1000` | 100 ray casts per step among 500 static boxes and 500 falling spheres | 300 |
 | `chain20` | 20 ball-jointed links (0.2 m, 0.5 kg) holding a 20 kg end weight, released horizontally | 600 |
 
+The five additional workloads use the same scene description in every adapter. The character is a separate controller, so the body counts below exclude its capsule.
+
+| Scene | Bodies | Content | Steps |
+| --- | ---: | --- | ---: |
+| `terrain` | 801 | 200 each of boxes, spheres, capsules and convex rocks on a 128 × 128 heightfield at 0.5 m spacing | 900 |
+| `trimesh` | 601 | 150 of each shape dropped on three ramps and stairs around a bowl, 34,758 triangles | 900 |
+| `compound` | 305 | 100 L shapes, 100 T shapes and 100 five-part tables in a pen | 1,200 |
+| `ragdolls` | 461 | 40 dolls of 11 parts, 400 joints with hinge or swing and twist limits, collisions disabled between linked parts | 900 |
+| `character` | 50 | Nine waypoints through 36 loose obstacles, six steps, a high ledge and 30° and 60° ramps | 1,500 |
+
+| Adapter | Terrain, mesh | Compound | Ragdolls | Character |
+| --- | --- | --- | --- | --- |
+| Zorza | yes | yes | yes | yes |
+| Rapier, Rapier SIMD | yes | yes | no swing and twist limits on a spherical joint | yes |
+| Havok | yes | yes | no circular swing cone in the HP interface | no controller in this interface |
+| Jolt | yes | yes | yes | yes |
+| cannon-es | no capsule for the mixed pile | yes | no capsule or hinge limits | no controller |
+
+Unsupported combinations record `supported: false`, a reason and no timings. Zorza and Rapier use a kinematic capsule, Jolt uses its virtual character. The command stream steers toward the next waypoint from the actual position, applies gravity, and requests the same speed, slope and step limits in all three. Rapier and Jolt use 70 kg for character interactions. Zorza pushes obstacles through its kinematic body. A successful course finishes grounded, reaches the platforms, stays below both push limits and never falls through the floor.
+
+Use the following commands to validate adapters and inspect individual scenes.
+
+```sh
+node --test test/bench/physics-scenes.test.ts test/bench/physics-coverage.test.ts
+node bench/physics/node-run.ts --engine engine --scene ragdolls --analyze
+node bench/physics/node-run.ts --engine jolt --scene terrain --steps 60
+```
+
+The tests pin the eleven original scene definitions at three seeds under deterministic math, then check body poses, ray hits, overlaps and trajectory hashes in each installed adapter. Run `sh bench/fetch-vendors.sh` first for the complete matrix. Short runs have `complete: false`, omit any pass verdict and cannot enter timing summaries. The step limit must include every scheduled spawn.
+
+`--analyze` records joint gaps in mm and peak swing and twist violations in radians. Linked parts that intentionally intersect are excluded from pair depth. Surfaces are tested separately against the input triangles. Terrain and mesh pass when all dynamic centres remain in bounds and above the surface at the end. `maxSurfaceDepthMm` measures nominal penetration independently of this verdict. A low final gap or depth alone does not establish accuracy throughout a run.
+
 A stack counts as standing when top sideways drift stays under `0.5r` (cylinders) or `1/8` width (boxes), height loss is under 2 elements, and max tilt is `≤ 10°`. `disc-ccd` passes if the disc center doesn't cross the plate's far face.
 
 > [!NOTE]
@@ -62,7 +94,7 @@ The suite runs up to 8 phases:
 2. `tune`: steps through a fixed candidate table per engine to find the cheapest tuned config where both stacks stand and `disc-ccd` doesn't tunnel.
 3. `node`: fresh `node --expose-gc` process per run, interleaved and rotating across engines, configs (`default`, `tuned`), and `--reps`.
 4. `heap`: JS heap plus ArrayBuffer (WASM memory) growth over 2,000 steps of `pile1000` between forced GCs.
-5. `browser`: headless Chrome (`bench/pages/physics.html`), default configs on `pile1000`, `rest2000`, `cylinders200`, `rays1000`, and `chain20`. Because native `Math.sin/cos/hypot` can differ by 1 ULP between Node and Chrome, compare pose hashes within a single runtime.
+5. `browser`: headless Chrome (`bench/pages/physics.html`), default configs on `pile1000`, `rest2000`, `cylinders200`, `rays1000`, `chain20`, and the five additional workloads. Because native `Math.sin/cos/hypot` can differ by 1 ULP between Node and Chrome, compare pose hashes within a single runtime.
 6. `profile`: V8 CPU self-time profile per function inside `src/physics/`.
 7. `settle`: records poses at every step on `pour`, `bin`, `pile1000`, `cylinders200`, and `rest2000`, splits timings into active (first impact until all asleep) and settled phases, measures residual interpenetration against nominal shapes (`bench/physics/overlap.ts`), counts lost bodies and sleep delay, and runs a shape-rounding probe.
 8. `seeds` (opt-in): runs `--seeds` seeds (`--seed-timing` timed) on `pour`, `bin`, `pile1000`, and `cylinders200`, reporting medians, p10–p90, worst case, and pass rates for overlap ≤ 0.1 / 0.5 / 1 mm and sleep ≤ 3 s.

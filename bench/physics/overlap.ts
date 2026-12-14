@@ -31,15 +31,19 @@
 import type { PShape } from './scenes.ts';
 
 export interface Solid {
-  kind: 'box' | 'cylinder' | 'sphere';
+  kind: 'box' | 'cylinder' | 'sphere' | 'capsule' | 'hull' | 'compound';
   /** Centre. */
   c: Float64Array;
   /** Local x, y, z axes in world space (rows of the rotation's transpose): ax, ay, az at 0, 3, 6. */
   axes: Float64Array;
-  /** box: half extents; cylinder: radius, half height (axis = local y); sphere: radius. */
+  /** box: half extents; cylinder and capsule: radius, half height (axis = local y); sphere: radius. */
   e: Float64Array;
   /** Bounding-sphere radius. */
   bound: number;
+  /** Hull: its points in world space. */
+  pts?: Float64Array;
+  /** Compound: its children in world space (the depth of a pair is the deepest pair of children). */
+  parts?: Solid[];
 }
 
 export function solidOf(shape: PShape, pose: ArrayLike<number>): Solid {
@@ -55,7 +59,36 @@ export function solidOf(shape: PShape, pose: ArrayLike<number>): Solid {
   const c = new Float64Array([px, py, pz]);
   if (shape.kind === 'box') return { kind: 'box', c, axes, e: new Float64Array([shape.hx, shape.hy, shape.hz]), bound: Math.hypot(shape.hx, shape.hy, shape.hz) };
   if (shape.kind === 'cylinder') return { kind: 'cylinder', c, axes, e: new Float64Array([shape.r, shape.hh]), bound: Math.hypot(shape.r, shape.hh) };
-  return { kind: 'sphere', c, axes, e: new Float64Array([shape.r]), bound: shape.r };
+  if (shape.kind === 'sphere') return { kind: 'sphere', c, axes, e: new Float64Array([shape.r]), bound: shape.r };
+  if (shape.kind === 'capsule') return { kind: 'capsule', c, axes, e: new Float64Array([shape.r, shape.hh]), bound: shape.r + shape.hh };
+  if (shape.kind === 'hull') {
+    const n = shape.points.length / 3, pts = new Float64Array(3 * n);
+    let bound = 0;
+    for (let i = 0; i < n; i++) {
+      const x0 = shape.points[3 * i], y0 = shape.points[3 * i + 1], z0 = shape.points[3 * i + 2];
+      bound = Math.max(bound, Math.hypot(x0, y0, z0));
+      for (let k = 0; k < 3; k++) pts[3 * i + k] = c[k] + axes[k] * x0 + axes[3 + k] * y0 + axes[6 + k] * z0;
+    }
+    return { kind: 'hull', c, axes, e: new Float64Array(0), bound, pts };
+  }
+  if (shape.kind === 'compound') {
+    const parts = shape.children.map(ch => {
+      const p = [0, 1, 2].map(k => c[k] + axes[k] * ch.p[0] + axes[3 + k] * ch.p[1] + axes[6 + k] * ch.p[2]);
+      return solidOf(ch.shape, [...p, ...mulQuat([qx, qy, qz, qw], ch.q)]);
+    });
+    const bound = Math.max(...parts.map(s => Math.hypot(s.c[0] - c[0], s.c[1] - c[1], s.c[2] - c[2]) + s.bound));
+    return { kind: 'compound', c, axes, e: new Float64Array(0), bound, parts };
+  }
+  throw new Error(`overlap: a ${shape.kind} is a static surface, not a convex solid`);
+}
+
+function mulQuat(a: ArrayLike<number>, b: ArrayLike<number>): number[] {
+  return [
+    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+  ];
 }
 
 /** Support function h(n) = max over the solid of n·x, for a unit n. */
@@ -70,7 +103,47 @@ export function support(s: Solid, nx: number, ny: number, nz: number): number {
     const px = nx - d * a[3], py = ny - d * a[4], pz = nz - d * a[5];
     return base + e[1] * Math.abs(d) + e[0] * Math.sqrt(px * px + py * py + pz * pz);
   }
+  if (s.kind === 'capsule') return base + e[1] * Math.abs(nx * a[3] + ny * a[4] + nz * a[5]) + e[0];
+  if (s.kind === 'hull') {
+    const p = s.pts!;
+    let best = -Infinity;
+    for (let i = 0; i < p.length; i += 3) best = Math.max(best, nx * p[i] + ny * p[i + 1] + nz * p[i + 2]);
+    return best;
+  }
+  if (s.kind === 'compound') {
+    let best = -Infinity;
+    for (const part of s.parts!) best = Math.max(best, support(part, nx, ny, nz));
+    return best;
+  }
   return base + e[0];
+}
+
+/** The point of a convex solid (not a compound) furthest along the unit n, into out. */
+export function supportPoint(s: Solid, nx: number, ny: number, nz: number, out: number[]): void {
+  const a = s.axes, e = s.e;
+  out[0] = s.c[0]; out[1] = s.c[1]; out[2] = s.c[2];
+  const add = (k: number, f: number): void => { out[0] += a[3 * k] * f; out[1] += a[3 * k + 1] * f; out[2] += a[3 * k + 2] * f; };
+  const dot = (k: number): number => nx * a[3 * k] + ny * a[3 * k + 1] + nz * a[3 * k + 2];
+  if (s.kind === 'box') { for (let k = 0; k < 3; k++) add(k, e[k] * Math.sign(dot(k))); return; }
+  if (s.kind === 'sphere') { out[0] += nx * e[0]; out[1] += ny * e[0]; out[2] += nz * e[0]; return; }
+  if (s.kind === 'capsule') { add(1, e[1] * Math.sign(dot(1))); out[0] += nx * e[0]; out[1] += ny * e[0]; out[2] += nz * e[0]; return; }
+  if (s.kind === 'cylinder') {
+    const d = dot(1);
+    add(1, e[1] * Math.sign(d));
+    const px = nx - d * a[3], py = ny - d * a[4], pz = nz - d * a[5], l = Math.hypot(px, py, pz);
+    if (l > 1e-12) { out[0] += (px / l) * e[0]; out[1] += (py / l) * e[0]; out[2] += (pz / l) * e[0]; }
+    return;
+  }
+  if (s.kind === 'hull') {
+    const p = s.pts!;
+    let best = -Infinity;
+    for (let i = 0; i < p.length; i += 3) {
+      const v = nx * p[i] + ny * p[i + 1] + nz * p[i + 2];
+      if (v > best) { best = v; out[0] = p[i]; out[1] = p[i + 1]; out[2] = p[i + 2]; }
+    }
+    return;
+  }
+  throw new Error('overlap: the support point of a compound is per child');
 }
 
 /** h_A(n) + h_B(−n) for a unit n: how far A and B overlap along n (negative: separated along n). */
@@ -216,6 +289,15 @@ export function penetration(a: Solid, b: Solid): Depth {
   const dx = b.c[0] - a.c[0], dy = b.c[1] - a.c[1], dz = b.c[2] - a.c[2];
   const gap = Math.hypot(dx, dy, dz) - a.bound - b.bound;
   if (gap > 0) return { depth: -gap, n: [0, 1, 0], flat: false };
+  if (a.parts || b.parts) {
+    // Compounds: the deepest pair of children.
+    let best: Depth | null = null;
+    for (const pa of a.parts ?? [a]) for (const pb of b.parts ?? [b]) {
+      const d = penetration(pa, pb);
+      if (!best || d.depth > best.depth) best = d;
+    }
+    return best!;
+  }
   if (a.kind === 'box' && b.kind === 'box') return boxBox(a, b);
   return numericPenetration(a, b);
 }
@@ -235,10 +317,11 @@ export interface OverlapSummary {
 }
 
 /**
- * Overlaps among `solids` (scene order). Pairs of two static bodies are skipped. Uniform grid
- * on the bounding spheres, so the cost stays near-linear for piles.
+ * Overlaps among `solids` (scene order). Pairs of two static bodies are skipped, and pairs for which
+ * `skip` is true (bodies a joint keeps from colliding). Uniform grid on the bounding spheres, so the
+ * cost stays near-linear for piles.
  */
-export function measureOverlaps(solids: (Solid | null)[], dynamic: boolean[]): OverlapSummary {
+export function measureOverlaps(solids: (Solid | null)[], dynamic: boolean[], skip?: (i: number, j: number) => boolean): OverlapSummary {
   const out: OverlapSummary = { pairsExamined: 0, maxDepth: 0, over: { '0.1mm': 0, '0.5mm': 0, '1mm': 0 }, flatMaxDepth: 0, flatOver: { '0.1mm': 0, '0.5mm': 0, '1mm': 0 }, deepest: null };
   const big: number[] = [], small: number[] = [];
   let cell = 0;
@@ -248,6 +331,7 @@ export function measureOverlaps(solids: (Solid | null)[], dynamic: boolean[]): O
     if (!dynamic[i]) big.push(i); else { small.push(i); cell = Math.max(cell, 2 * s.bound); }
   }
   const count = (i: number, j: number): void => {
+    if (skip?.(i, j)) return;
     const a = solids[i]!, b = solids[j]!;
     out.pairsExamined++;
     const d = penetration(a, b);

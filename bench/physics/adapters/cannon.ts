@@ -16,6 +16,11 @@ export function createCannonAdapter(C: any): PhysicsAdapter {
   return {
     id: 'cannon', version: '0.20.0',
     supports: { rays: true, ccd: false, joints: true, cylinder: 'convex polyhedron, 16 sides' },
+    unsupported(scene) {
+      if (scene.check === 'ragdoll') return 'cannon-es lacks capsule shapes and hinge limits';
+      if (scene.check === 'surface') return 'cannon-es lacks capsule shapes for the mixed pile';
+      return null;
+    },
     async init() {},
     build(scene: PScene, settings: Settings) {
       world = new C.World({ gravity: new C.Vec3(0, -9.81, 0), allowSleep: true });
@@ -28,14 +33,18 @@ export function createCannonAdapter(C: any): PhysicsAdapter {
         const key = JSON.stringify(s);
         let sh = cache.get(key);
         if (!sh) {
+          if (s.kind !== 'box' && s.kind !== 'cylinder' && s.kind !== 'sphere') throw new Error(`cannon: unsupported shape ${s.kind}`);
           sh = s.kind === 'box' ? new C.Box(new C.Vec3(s.hx, s.hy, s.hz)) : s.kind === 'cylinder' ? new C.Cylinder(s.r, s.r, 2 * s.hh, 16) : new C.Sphere(s.r);
           cache.set(key, sh);
         }
         return sh;
       };
       makeBody = (b: PBody): any => {
-        const body = new C.Body({ mass: b.dynamic ? b.mass : 0, type: b.dynamic ? C.Body.DYNAMIC : C.Body.STATIC, shape: shapeOf(b.shape),
+        const body = new C.Body({ mass: b.dynamic ? b.mass : 0, type: b.dynamic ? C.Body.DYNAMIC : C.Body.STATIC, shape: b.shape.kind === 'compound' ? undefined : shapeOf(b.shape),
           position: new C.Vec3(b.p[0], b.p[1], b.p[2]), quaternion: new C.Quaternion(b.q[0], b.q[1], b.q[2], b.q[3]) });
+        if (b.shape.kind === 'compound') {
+          for (const c of b.shape.children) body.addShape(shapeOf(c.shape), new C.Vec3(...c.p), new C.Quaternion(...c.q));
+        }
         if (b.v) body.velocity.set(b.v[0], b.v[1], b.v[2]);
         world.addBody(body);
         return body;
