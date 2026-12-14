@@ -1,7 +1,7 @@
-// The block formats of a pack's texture variants (TocTexture.variants), as the pack format's validator, the reader's
-// choice and the packer use them: the table of src/gpu/block-formats.ts and the level bytes it gives. The reader loads
-// this module only for a pack whose TOC has variants (pack-reader.ts loadVariantFormats), so an application that
-// opens packs without them downloads none of it; the packer imports it as it is (tools/check-architecture.ts LAZY).
+// The block formats of a pack's texture variants (TocTexture.variants) as the packer uses them: the table of
+// src/gpu/block-formats.ts and the level bytes it gives. The reader and the TOC validator do not use it: they derive
+// what they need from a format's name (pack-format.ts textureVariantFormat), so no reader carries the table; the
+// packer imports this module as it is (tools/check-architecture.ts LAZY keeps it out of every start).
 
 import { BLOCK_FORMATS, blockLevelBytes } from '../gpu/block-formats.ts';
 import type { BlockFormat } from '../gpu/texture-levels.ts';

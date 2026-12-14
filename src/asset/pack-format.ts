@@ -22,12 +22,6 @@
 import { roundStep } from '../core/math/round-step.ts';
 import type { BlockFormat } from '../gpu/texture-levels.ts';
 
-/**
- * The block-format table a TOC with texture variants is validated against (texture-variant-formats.ts). This module
- * does not import it: the reader loads it only for a TOC that has variants, and the packer passes its own.
- */
-export type VariantFormats = typeof import('./texture-variant-formats.ts');
-
 export const PACK_MAGIC = 0x315a525a; // bytes 'Z' 'R' 'Z' '1' read as a little-endian u32
 export const PACK_VERSION = 1;
 export const PACK_HEADER_BYTES = 32;
@@ -712,9 +706,49 @@ export type TextureMimeType = 'image/png' | 'image/jpeg' | 'image/webp';
  * A block format a texture variant stores, by its WebGPU name (src/gpu/block-formats.ts BLOCK_FORMAT_INFO): BC7 for
  * RGBA colour (sRGB) or data (linear) and BC5 for the X and Y of a normal map; ASTC in any of its 14 footprints for
  * colour or data, its linear formats also for a normal map; ETC2 RGB8 or RGBA8 for colour or data and EAC RG11 for a
- * normal map. The list and the level bytes are texture-variant-formats.ts's.
+ * normal map.
  */
 export type TextureBlockFormat = BlockFormat;
+
+/** What the reader and the validator need to know about a variant's format (textureVariantFormat). */
+export interface TextureVariantFormat {
+  readonly family: 'bc' | 'astc' | 'etc2';
+  /** The uses it serves: sRGB colour, linear data, a normal map's X and Y (one linear ASTC format serves both). */
+  readonly uses: readonly ('srgb' | 'linear' | 'normal')[];
+  readonly srgb: boolean;
+  readonly blockWidth: number;
+  readonly blockHeight: number;
+  readonly blockBytes: number;
+}
+
+/** Every valid variant format name: BC7 and BC5, ETC2 RGB8 and RGBA8 and EAC RG11, ASTC in its 14 footprints. */
+const VARIANT_FORMAT = /^(?:bc7-rgba-unorm(?:-srgb)?|bc5-rg-unorm|etc2-rgba?8unorm(?:-srgb)?|eac-rg11unorm|astc-(4x4|5x[45]|6x[56]|8x[568]|10x(?:5|6|8|10)|12x1[02])-unorm(?:-srgb)?)$/;
+const SRGB_USE = ['srgb'] as const, LINEAR_USE = ['linear'] as const, NORMAL_USE = ['normal'] as const, DATA_USES = ['linear', 'normal'] as const;
+
+/**
+ * What a variant's format is, derived from its name, or null for a name that is no variant format: the family is the
+ * prefix (eac is ETC2's), sRGB the suffix, the footprint in an ASTC name and 4 × 4 otherwise, a block 8 bytes for ETC2
+ * RGB8 and 16 for every other, and the uses follow from family and colour space. The reader needs no table of the
+ * formats for this (src/gpu/block-formats.ts holds it; a test holds this rule to it).
+ */
+export function textureVariantFormat(name: unknown): TextureVariantFormat | null {
+  const m = typeof name === 'string' ? VARIANT_FORMAT.exec(name) : null;
+  if (m === null) return null;
+  const n = name as string, srgb = n.endsWith('-srgb');
+  const family = n.startsWith('bc') ? 'bc' : n.startsWith('astc') ? 'astc' : 'etc2';
+  const [blockWidth, blockHeight] = m[1] === undefined ? [4, 4] : m[1].split('x').map(Number);
+  const uses = srgb ? SRGB_USE : n.startsWith('bc5') || n.startsWith('eac') ? NORMAL_USE : family === 'astc' ? DATA_USES : LINEAR_USE;
+  return { family, uses, srgb, blockWidth, blockHeight, blockBytes: n.startsWith('etc2-rgb8') ? 8 : 16 };
+}
+
+/**
+ * Bytes of a w × h level of a block format: whole blocks of its footprint (4 × 4 for BC and ETC2, up to 12 × 12 for
+ * ASTC), a block at an edge or larger than the level counted whole.
+ */
+export function textureLevelBytes(format: TextureBlockFormat, width: number, height: number): number {
+  const f = textureVariantFormat(format)!;
+  return Math.ceil(width / f.blockWidth) * Math.ceil(height / f.blockHeight) * f.blockBytes;
+}
 
 /** Levels of a full mip chain of a w × h texture (sides 1 to 2³¹ − 1), down to 1 × 1: floor(log2(max side)) + 1. */
 export function textureLevelCount(width: number, height: number): number {
@@ -730,7 +764,7 @@ export interface TocTextureLevel {
 /**
  * A copy of a texture prepared offline in a format the device samples as it is (src/pack/bc.ts, or given as a KTX2
  * file): its mip chain, largest level first, in one 'image' section. Level i is max(1, width >> i) × max(1, height >> i)
- * texels and takes textureLevelBytes (texture-variant-formats.ts) of them; the chain may stop before 1 × 1.
+ * texels and takes textureLevelBytes of them; the chain may stop before 1 × 1.
  */
 export interface TocTextureVariant {
   format: TextureBlockFormat;
@@ -1347,12 +1381,9 @@ function validateTextureRef(v: unknown, path: string, textureCount: number, chan
 /**
  * Validates a parsed TOC against itself and the file layout. Sections must
  * start after the stored TOC (`tocEnd`), be 8-aligned, ascend in file order
- * and must not overlap; the streaming reader relies on that order. A TOC with
- * texture variants is validated against `table`, the block-format table
- * (texture-variant-formats.ts), which the reader loads for it (tocHasVariants)
- * and the packer passes; without it such a TOC is refused.
+ * and must not overlap; the streaming reader relies on that order.
  */
-export function validatePackToc(value: unknown, tocEnd: number, table?: VariantFormats): PackToc {
+export function validatePackToc(value: unknown, tocEnd: number): PackToc {
   const toc = obj(value, 'root');
   if (toc.format !== 'zorza-pack') fail('format', `expected 'zorza-pack', got ${JSON.stringify(toc.format)}`);
   int(toc.version, 'version', PACK_VERSION, PACK_VERSION);
@@ -1547,9 +1578,6 @@ export function validatePackToc(value: unknown, tocEnd: number, table?: VariantF
     str(t.name, `${p}.name`);
     oneOf(t.mimeType, `${p}.mimeType`, ['image/png', 'image/jpeg', 'image/webp'] as const);
     const variants = t.variants === undefined ? [] : arr(t.variants, `${p}.variants`);
-    if (variants.length > 0 && table === undefined) {
-      fail(`${p}.variants`, 'are block-compressed variants, which are validated with the block-format table (texture-variant-formats.ts); none was given');
-    }
     if (t.section === -1) {
       if (variants.length === 0) fail(`${p}.section`, 'is −1 (no image) but the texture has no variants');
     } else sectionKind(t.section, `${p}.section`, 'image');
@@ -1564,13 +1592,15 @@ export function validatePackToc(value: unknown, tocEnd: number, table?: VariantF
     for (let j = 0; j < variants.length; j++) {
       const pv = `${p}.variants[${j}]`;
       const v = obj(variants[j], pv);
-      const format = oneOf(v.format, `${pv}.format`, table!.TEXTURE_BLOCK_FORMATS);
+      const f = textureVariantFormat(v.format) ?? fail(`${pv}.format`, `expected a block format (bc7-rgba-unorm, bc7-rgba-unorm-srgb, bc5-rg-unorm, `
+        + 'etc2-rgb8unorm, etc2-rgb8unorm-srgb, etc2-rgba8unorm, etc2-rgba8unorm-srgb, eac-rg11unorm, or astc-<W>x<H>-unorm and '
+        + `astc-<W>x<H>-unorm-srgb for the footprints 4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10, 12x12), got ${JSON.stringify(v.format)}`);
+      const format = v.format as TextureBlockFormat;
       if (formats.has(format)) fail(`${pv}.format`, `${format} is given twice`);
       formats.add(format);
       // A variant serves a use the texture has: sRGB colour unless the texture is linear only, linear data unless it is
       // sRGB only, a normal map's X and Y (the base's or the coat's) when it is one.
       const normalMap = used.includes('normal') || used.includes('clearcoatNormal');
-      const f = table!.BLOCK_FORMAT_INFO[format];
       const uses = f.uses.filter((u) => (u === 'srgb' ? colorSpace !== 'linear' : u === 'linear' ? colorSpace !== 'srgb' : normalMap));
       if (uses.length === 0) fail(`${pv}.format`, `${format} does not serve a texture used as ${used.join(', ')}`);
       for (const u of uses) {
@@ -1591,7 +1621,7 @@ export function validatePackToc(value: unknown, tocEnd: number, table?: VariantF
         const l = obj(levels[k], pl);
         const offset = int(l.offset, `${pl}.offset`, end, section.rawLength);
         const length = int(l.length, `${pl}.length`, 0, section.rawLength);
-        const w = Math.max(1, width >> k), h = Math.max(1, height >> k), want = table!.textureLevelBytes(format, w, h);
+        const w = Math.max(1, width >> k), h = Math.max(1, height >> k), want = textureLevelBytes(format, w, h);
         if (length !== want) fail(pl, `holds ${length} bytes; a ${w} × ${h} level of ${format} takes ${want}`);
         if (offset + length > section.rawLength) fail(pl, `runs to byte ${offset + length} of a section of ${section.rawLength}`);
         end = offset + length;
@@ -1780,25 +1810,12 @@ export function validatePackToc(value: unknown, tocEnd: number, table?: VariantF
   return toc as unknown as PackToc;
 }
 
-/** The stored TOC's JSON, not yet validated (validatePackToc). */
-export function packTocJson(bytes: Uint8Array): unknown {
+export function parsePackToc(bytes: Uint8Array, tocEnd: number): PackToc {
+  let value: unknown;
   try {
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch (e) {
     throw new PackError(`pack: TOC is not valid UTF-8 JSON (${(e as Error).message})`);
   }
-}
-
-/**
- * Whether a parsed, not yet validated TOC gives any texture a `variants` field: then it is validated against the
- * block-format table (validatePackToc's `table`), which the reader loads for it.
- */
-export function tocHasVariants(value: unknown): boolean {
-  const textures = isObj(value) ? value.textures : undefined;
-  return Array.isArray(textures) && textures.some((t) => isObj(t) && t.variants !== undefined);
-}
-
-/** Parses and validates a stored TOC; `table` as validatePackToc takes it. */
-export function parsePackToc(bytes: Uint8Array, tocEnd: number, table?: VariantFormats): PackToc {
-  return validatePackToc(packTocJson(bytes), tocEnd, table);
+  return validatePackToc(value, tocEnd);
 }

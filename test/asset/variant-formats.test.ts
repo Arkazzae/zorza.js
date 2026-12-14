@@ -2,7 +2,6 @@
 // family and use (a variant serves at least one use of its texture; within a family one variant per use, one linear
 // ASTC variant serving data and a normal map), whole blocks of each format's footprint and its level bytes, and the
 // reader's choice per device: families in the order bc, astc, etc2.
-import * as variantFormats from '../../src/asset/texture-variant-formats.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PackError, validatePackToc, type PackToc, type TextureBlockFormat, type TocTexture, type TocTextureVariant } from '../../src/asset/pack-format.ts';
@@ -34,7 +33,7 @@ function tocTexture(usages: TocTexture['usages'], colorSpace: TocTexture['colorS
 }
 
 const ALL: TextureCompression = { bc: true, astc: true, etc2: true };
-const chosen = (t: TocTexture, use: 'srgb' | 'linear' | 'normal', c: TextureCompression): string | null => chooseTextureVariant(t, use, c, variantFormats)?.format ?? null;
+const chosen = (t: TocTexture, use: 'srgb' | 'linear' | 'normal', c: TextureCompression): string | null => chooseTextureVariant(t, use, c)?.format ?? null;
 
 test('the reader takes BC, then ASTC, then ETC2: the first family the device samples that has a variant for the use', () => {
   const colour = tocTexture(['baseColor'], 'srgb', ['etc2-rgba8unorm-srgb', 'astc-6x6-unorm-srgb', 'bc7-rgba-unorm-srgb']);
@@ -54,7 +53,7 @@ test('the reader takes BC, then ASTC, then ETC2: the first family the device sam
 
   // One linear ASTC variant serves both the data and the normal use; ETC2 has one format for each.
   const both = tocTexture(['normal', 'occlusion'], 'linear', ['astc-8x8-unorm', 'etc2-rgba8unorm', 'eac-rg11unorm']);
-  assert.equal(chooseTextureVariant(both, 'linear', { astc: true }, variantFormats), chooseTextureVariant(both, 'normal', { astc: true }, variantFormats));
+  assert.equal(chooseTextureVariant(both, 'linear', { astc: true }), chooseTextureVariant(both, 'normal', { astc: true }));
   assert.equal(chosen(both, 'linear', { astc: true }), 'astc-8x8-unorm');
   assert.equal(chosen(both, 'linear', { etc2: true }), 'etc2-rgba8unorm');
   assert.equal(chosen(both, 'normal', { etc2: true }), 'eac-rg11unorm');
@@ -86,7 +85,7 @@ function withVariants(name: string, make: (section: number) => TocTextureVariant
   const toc = JSON.parse(JSON.stringify(PACK.toc)) as PackToc;
   const t = toc.textures.find((x) => x.name === name)!;
   t.variants = make(t.variants![0].section);
-  return () => validatePackToc(toc, TOC_END, variantFormats);
+  return () => validatePackToc(toc, TOC_END);
 }
 
 const refused = (f: () => void, message: RegExp): void => assert.throws(f, (e: unknown) => e instanceof PackError && message.test(e.message), message.source);
@@ -122,5 +121,5 @@ test('the TOC refuses a variant that serves no use, a second variant for a use i
   // Level bytes of the format: an ETC2 RGB8 level holds 8 bytes a block, an ASTC one 16 a block of its footprint.
   refused(withVariants('orm', (s) => [{ ...variant('etc2-rgb8unorm', 48, 48, s), format: 'etc2-rgba8unorm' }]), /levels\[0\]: holds 1152 bytes; a 48 × 48 level of etc2-rgba8unorm takes 2304$/);
   refused(withVariants('orm', (s) => [{ ...variant('astc-8x8-unorm', 48, 48, s), format: 'astc-6x6-unorm' }]), /levels\[0\]: holds 576 bytes; a 48 × 48 level of astc-6x6-unorm takes 1024$/);
-  refused(withVariants('leaf', (s) => [{ ...variant('bc7-rgba-unorm-srgb', 48, 48, s), format: 'etc2-rgb8a1unorm-srgb' as TextureBlockFormat }]), /variants\[0\]\.format: expected one of bc7-rgba-unorm, .*, got "etc2-rgb8a1unorm-srgb"$/);
+  refused(withVariants('leaf', (s) => [{ ...variant('bc7-rgba-unorm-srgb', 48, 48, s), format: 'etc2-rgb8a1unorm-srgb' as TextureBlockFormat }]), /variants\[0\]\.format: expected a block format \(bc7-rgba-unorm, .*12x12\), got "etc2-rgb8a1unorm-srgb"$/);
 });

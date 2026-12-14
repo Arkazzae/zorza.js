@@ -4,7 +4,6 @@
 // textures get the block formats their uses need; its slots come after every other, so a material places its other
 // textures as before; and the reader, whose renderer draws no coat yet, says so, loads none of its textures and hands
 // the renderer the material it would without the coat.
-import * as variantFormats from '../../src/asset/texture-variant-formats.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openPack } from '../../src/asset/pack-reader.ts';
@@ -118,18 +117,18 @@ test('the TOC keeps KHR_materials_clearcoat as the file gives it, its textures w
 
   const toc = JSON.parse(JSON.stringify(r.toc));
   const tocEnd = r.toc.sections[0].offset;
-  assert.doesNotThrow(() => validatePackToc(toc, tocEnd, variantFormats));
+  assert.doesNotThrow(() => validatePackToc(toc, tocEnd));
   for (const [key, value, message] of [
     ['factor', 0, /materials\[1\]\.clearcoat\.factor: expected \(0, 1\]/], ['roughnessFactor', 1.5, /materials\[1\]\.clearcoat\.roughnessFactor: expected \[0, 1\]/],
     ['normalScale', 'x', /materials\[1\]\.clearcoat\.normalScale/], ['texture', { texture: 9 }, /materials\[1\]\.clearcoat\.texture/],
   ] as const) {
     const bad = JSON.parse(JSON.stringify(r.toc));
     bad.materials[1].clearcoat[key] = value;
-    assert.throws(() => validatePackToc(bad, tocEnd, variantFormats), message);
+    assert.throws(() => validatePackToc(bad, tocEnd), message);
   }
   const unknown = JSON.parse(JSON.stringify(r.toc));
   unknown.textures[1].usages = ['clearcoatTint'];
-  assert.throws(() => validatePackToc(unknown, tocEnd, variantFormats), /textures\[1\]\.usages\[0\]/);
+  assert.throws(() => validatePackToc(unknown, tocEnd), /textures\[1\]\.usages\[0\]/);
 });
 
 test('the coat is dropped on an unlit material, which it excludes; factors outside [0, 1] fail, naming the material', () => {
@@ -254,10 +253,10 @@ test('coat textures get the block formats their uses need: BC7 for strength and 
     ['base', ['bc7-rgba-unorm-srgb']], ['coat', ['bc7-rgba-unorm']], ['coatRoughness', ['bc7-rgba-unorm']], ['coatNormal', ['bc5-rg-unorm']],
   ]);
   const toc = JSON.parse(JSON.stringify(r.toc));
-  assert.doesNotThrow(() => validatePackToc(toc, r.toc.sections[0].offset, variantFormats));
+  assert.doesNotThrow(() => validatePackToc(toc, r.toc.sections[0].offset));
   // BC5 serves a normal map only: the coat strength image cannot carry it.
   toc.textures[1].variants[0].format = 'bc5-rg-unorm';
-  assert.throws(() => validatePackToc(toc, r.toc.sections[0].offset, variantFormats), /textures\[1\]\.variants\[0\]\.format: bc5-rg-unorm does not serve a texture used as clearcoat/);
+  assert.throws(() => validatePackToc(toc, r.toc.sections[0].offset), /textures\[1\]\.variants\[0\]\.format: bc5-rg-unorm does not serve a texture used as clearcoat/);
 });
 
 test('a clip moving a coat texture transform is left out, named, until the renderer has a coat to place', () => {

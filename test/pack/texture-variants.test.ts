@@ -2,7 +2,6 @@
 // which formats each image gets for the ways its materials sample it, that its levels decode to the mip chain the
 // engine would make from its pixels, a pack without the images they replace, the reader's choice of variant for a
 // device, the images that keep only their image and say why, and a TOC whose variants do not add up.
-import * as variantFormats from '../../src/asset/texture-variant-formats.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PackError, validatePackToc } from '../../src/asset/pack-format.ts';
@@ -215,7 +214,7 @@ test('content loads the variant a device samples for each texture, its levels as
   for (const d of content.textures) {
     const variants = texture(pack.toc, d.name!).variants;
     if (variants === undefined) { assert.equal(d.compressed, undefined, d.name); continue; }
-    const v = chooseTextureVariant(texture(pack.toc, d.name!), d.usage === 'normal' ? 'normal' : d.colorSpace!, { bc: true }, variantFormats)!;
+    const v = chooseTextureVariant(texture(pack.toc, d.name!), d.usage === 'normal' ? 'normal' : d.colorSpace!, { bc: true })!;
     assert.deepEqual(d.compressed, { format: v.format, width: v.width, height: v.height, levels: await pack.textureLevels(v) }, d.name);
     // What the engine requires of compressed levels.
     assert.doesNotThrow(() => checkCompressedLevels(d.name!, d.compressed!));
@@ -289,25 +288,25 @@ test('a pack without compression is packed as before: no variants, the same byte
 
 test('the reader picks the variant a device samples for each use, and the image when there is none', () => {
   const leaf = texture(WITH.toc, 'leaf'), normal = texture(WITH.toc, 'normal'), orm = texture(WITH.toc, 'orm'), odd = texture(WITH.toc, 'odd');
-  assert.equal(chooseTextureVariant(leaf, 'srgb', { bc: true }, variantFormats)?.format, 'bc7-rgba-unorm-srgb');
-  assert.equal(chooseTextureVariant(normal, 'normal', { bc: true }, variantFormats)?.format, 'bc5-rg-unorm');
-  assert.equal(chooseTextureVariant(orm, 'linear', { bc: true, astc: true }, variantFormats)?.format, 'bc7-rgba-unorm');
+  assert.equal(chooseTextureVariant(leaf, 'srgb', { bc: true })?.format, 'bc7-rgba-unorm-srgb');
+  assert.equal(chooseTextureVariant(normal, 'normal', { bc: true })?.format, 'bc5-rg-unorm');
+  assert.equal(chooseTextureVariant(orm, 'linear', { bc: true, astc: true })?.format, 'bc7-rgba-unorm');
   // A use the texture has no variant for, a device without BC, a family left out, a texture without variants.
-  assert.equal(chooseTextureVariant(leaf, 'linear', { bc: true }, variantFormats), null);
-  assert.equal(chooseTextureVariant(leaf, 'srgb', { bc: false, astc: true, etc2: true }, variantFormats), null);
-  assert.equal(chooseTextureVariant(leaf, 'srgb', {}, variantFormats), null);
-  assert.equal(chooseTextureVariant(odd, 'srgb', { bc: true }, variantFormats), null);
+  assert.equal(chooseTextureVariant(leaf, 'linear', { bc: true }), null);
+  assert.equal(chooseTextureVariant(leaf, 'srgb', { bc: false, astc: true, etc2: true }), null);
+  assert.equal(chooseTextureVariant(leaf, 'srgb', {}), null);
+  assert.equal(chooseTextureVariant(odd, 'srgb', { bc: true }), null);
 });
 
 test('the TOC is refused when a variant does not add up: its levels, its size, its format or its section', () => {
   const tocEnd = WITH.toc.sections[0].offset;
   const leafIndex = WITH.toc.textures.findIndex((t) => t.name === 'leaf');
-  assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(WITH.toc)), tocEnd, variantFormats));
-  assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(WITHOUT_IMAGES.toc)), WITHOUT_IMAGES.toc.sections[0].offset, variantFormats));
+  assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(WITH.toc)), tocEnd));
+  assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(WITHOUT_IMAGES.toc)), WITHOUT_IMAGES.toc.sections[0].offset));
   const refused = (change: (t: any, toc: any) => void, message: RegExp): void => {
     const toc = JSON.parse(JSON.stringify(WITH.toc));
     change(toc.textures[leafIndex], toc);
-    assert.throws(() => validatePackToc(toc, tocEnd, variantFormats), (e: Error) => e instanceof PackError && message.test(e.message), message.source);
+    assert.throws(() => validatePackToc(toc, tocEnd), (e: Error) => e instanceof PackError && message.test(e.message), message.source);
   };
   const p = `pack: TOC textures\\[${leafIndex}\\]`;
   refused((t) => (t.variants[0].levels[1].length -= 16), new RegExp(`${p}\\.variants\\[0\\]\\.levels\\[1\\]: holds 240 bytes; a 16 × 16 level of bc7-rgba-unorm-srgb takes 256$`));
@@ -326,6 +325,6 @@ test('the TOC is refused when a variant does not add up: its levels, its size, i
   for (const change of [(t: any) => t.variants[0].levels.splice(2), (t: any) => delete t.variants]) {
     const toc = JSON.parse(JSON.stringify(WITH.toc));
     change(toc.textures[leafIndex]);
-    assert.doesNotThrow(() => validatePackToc(toc, tocEnd, variantFormats));
+    assert.doesNotThrow(() => validatePackToc(toc, tocEnd));
   }
 });

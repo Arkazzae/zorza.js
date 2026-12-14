@@ -245,9 +245,9 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/line-hooks.ts', why: 'vertex hooks on points and lines (RFC 20)' },
   { path: 'src/render/texture-decode.ts', why: '3D texture decoding, fetched with the first scene runtime' },
   // Block-compressed textures: the format table, the checks and the uploads arrive only for content that has such a
-  // texture (beside the texture upload), or with a pack whose TOC has variants (the reader's lazy table).
-  { path: 'src/gpu/block-formats.ts', why: 'block-compressed texture formats, fetched for content or a pack that has them' },
-  { path: 'src/asset/texture-variant-formats.ts', why: 'the block formats of texture variants, fetched for a pack whose TOC has them' },
+  // texture (beside the texture upload). The pack reader derives what it needs from a format's name instead.
+  { path: 'src/gpu/block-formats.ts', why: 'block-compressed texture formats, fetched for content that has them' },
+  { path: 'src/asset/texture-variant-formats.ts', why: 'the packer\'s table of variant formats, which no reader loads' },
   { path: 'src/render/texture-blocks.ts', why: 'block-compressed texture checks, fetched for content that has such a texture' },
   { path: 'src/gpu/block-textures-webgpu.ts', why: 'block-compressed textures on WebGPU, fetched for content that has one' },
   { path: 'src/gpu/block-textures-gl.ts', why: 'block-compressed textures on WebGL 2, fetched for content that has one' },

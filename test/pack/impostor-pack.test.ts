@@ -3,7 +3,6 @@
 // not; with --compress bc both atlases get BC7 variants whose chains stop at tiles of 4 texels; a hemisphere grid is
 // recorded as such; and a model without the option is packed without one.
 
-import * as variantFormats from '../../src/asset/texture-variant-formats.ts';
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
@@ -67,11 +66,11 @@ test('a model baked as an impostor: two PNG atlases with their usages, and a TOC
   assert.equal(pixels.rgba[3], 0);
 
   const end = r.toc.sections[0].offset;
-  assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(r.toc)), end, variantFormats));
+  assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(r.toc)), end));
   const bad = (edit: (toc: any) => void, message: RegExp): void => {
     const toc = JSON.parse(JSON.stringify(r.toc));
     edit(toc);
-    assert.throws(() => validatePackToc(toc, end, variantFormats), message);
+    assert.throws(() => validatePackToc(toc, end), message);
   };
   bad((t) => { t.models[0].impostor.color = 0; }, /models\[0\]\.impostor\.color: texture 0 is not used as impostorColor/);
   bad((t) => { t.models[0].impostor.kind = 'cube'; }, /models\[0\]\.impostor\.kind/);
@@ -95,7 +94,7 @@ test('with --compress bc both atlases get BC7 variants whose chains stop at tile
   assert.equal(levels, 4);
   assert.deepEqual(r.toc.textures[im.color].variants?.map((v) => [v.format, v.levels.length]), [['bc7-rgba-unorm-srgb', levels]]);
   assert.deepEqual(r.toc.textures[im.normal].variants?.map((v) => [v.format, v.levels.length]), [['bc7-rgba-unorm', levels]]);
-  assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(r.toc)), r.toc.sections[0].offset, variantFormats));
+  assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(r.toc)), r.toc.sections[0].offset));
   // The model's own texture keeps its full chain.
   assert.equal(r.toc.textures[0].variants?.[0].levels.length, 3);
 });
