@@ -124,6 +124,8 @@ interface Plan {
   readonly positions: Float32Array;
   readonly indices: Uint32Array;
   readonly groups: readonly SubmeshInput[];
+  /** A controller's band check for the plan. */
+  check?: Check;
 }
 
 /** The corner a half-edge runs to. */
@@ -201,7 +203,7 @@ function extend(src: Float32Array, width: number, ends: Uint32Array, count: numb
 
 function splitLevel(
   p: Float32Array, n: number, indices: Uint32Array, groups: SubmeshInput[], config: Config, projection?: TessellationProjection,
-): { level: Level; positions: Float32Array } {
+): { level: Level; positions: Float32Array; lengths: Float64Array | null } {
   // A pair of indices below 2^26 packs exactly into the integer part of a JS number.
   if (n >= 2 ** 26) fail('tessellate: too many input vertices');
   const { limit, region, maxTriangles } = config;
@@ -212,12 +214,15 @@ function splitLevel(
   let candidates = 0;
   for (let i = 0; i < indices.length; i++) {
     const a = indices[i], b = indices[endCorner(i)];
-    if ((region && outside(p, a, b, region)) || lengthSquared(p, a, b) <= limit) continue;
+    if ((region && outside(p, a, b, region)) || lengthSquared(p, a, b) <= limit) {
+      if (lengths) lengths[i] = -1;
+      continue;
+    }
     if (lengths) {
       pixelLengthSquared(p, a, b, projection!);
       const length = measured[0];
-      if (length <= threshold) continue;
       lengths[i] = length;
+      if (length <= threshold) continue;
     }
     want[i] = 1;
     candidates++;
@@ -248,7 +253,7 @@ function splitLevel(
       emitted++;
     }
   }
-  if (ids.size === 0) return { level: { indices, mid, ends: new Uint32Array(0), out: indices, count: n, capped }, positions: p };
+  if (ids.size === 0) return { level: { indices, mid, ends: new Uint32Array(0), out: indices, count: n, capped }, positions: p, lengths };
   offsets[triangles] = 3 * emitted;
   for (let i = 0; i < groups.length; i++) {
     const g = groups[i], firstIndex = offsets[g.firstIndex / 3];
@@ -280,17 +285,18 @@ function splitLevel(
       emit(a, ab, bc); emit(a, bc, c);
     }
   }
-  return { level: { indices, mid, ends: pairs, out, count, capped }, positions };
+  return { level: { indices, mid, ends: pairs, out, count, capped }, positions, lengths };
 }
 
-/** Decide every split for a view, interpolating positions only. */
-function plan(src: Source, config: Config, projection?: TessellationProjection): Plan {
+/** Decide every split for a view, interpolating positions only. `lengths` receives each round's measured lengths. */
+function plan(src: Source, config: Config, projection?: TessellationProjection, lengths?: Float64Array[]): Plan {
   let positions = src.streams.position, count = src.streams.count, indices = src.indices;
   const groups = src.submeshes.map(g => ({ ...g }));
   const levels: Level[] = [];
   for (let round = 0; round < config.levels; round++) {
     const step = splitLevel(positions, count, indices, groups, config, projection);
     levels.push(step.level);
+    if (lengths && step.lengths) lengths.push(step.lengths);
     if (step.level.out === indices) break;
     positions = step.positions;
     count = step.level.count;
@@ -518,6 +524,210 @@ function build(src: Source, plan: Plan, config: Config, retained: boolean): Mesh
   };
 }
 
+/**
+ * Half-edges the band check measures at most per update() call, about 1 ms on one desktop core. A plan whose
+ * check needs more is decided over several calls and keeps its surface meanwhile. The budget counts half-edges,
+ * never time, so a replay of the same calls publishes the same plans.
+ */
+const walkBudget = 16_384;
+
+/**
+ * The band check of a controller's plan. Each round the cap did not cut is cut into chunks of consecutive
+ * half-edges, which lie close together on the surface. A chunk keeps the view its edges were last measured at and
+ * its least slack there: how far, in pixels per local unit of edge length, any of its edges may still change its
+ * projected length before leaving the band. A later view changes every projected length of the chunk by at most
+ * a bound per unit length (boundChange). While that bound stays below the slack, the chunk is not measured again.
+ */
+interface Check {
+  /** Round of each chunk. */
+  readonly round: Uint8Array;
+  /** Chunk c measures half-edges order[first[c]] to order[first[c + 1] - 1]: its eligible ones, least slack first. */
+  readonly first: Uint32Array;
+  readonly order: Uint32Array;
+  /** Local box of each chunk's edges, min xyz then max xyz. */
+  readonly box: Float64Array;
+  /** Least slack per unit length at the chunk's reference view, -1 once the viewport or threshold changed. */
+  readonly slack: Float64Array;
+  /** The reference view of each chunk: its matrix, 16 numbers. */
+  readonly matrix: Float64Array;
+  /** Bound over slack for the view being decided. At 1 or more the chunk must be measured. */
+  readonly risk: Float64Array;
+  /** Viewport and threshold the slacks belong to. */
+  width: number;
+  height: number;
+  maxEdgePixels: number;
+}
+
+/** Pixels a measured length may be off by, kept out of every slack. */
+function roundingPixels(width: number, height: number): number {
+  return 1e-7 * (width + height);
+}
+
+// Clip x, y, z and w of the 8 corners of a box under two views, filled by boundChange.
+const corners = new Float64Array(64);
+
+/**
+ * Write to out[at] a bound, in pixels per local unit of edge length, on how much the projected length of any edge
+ * inside the box box[b] to box[b + 5] (min xyz, max xyz) can differ between the views `from` (16 numbers at
+ * from[f]) and `to`, for a viewport of `width` × `height`. Infinity where a depth plane of either view meets the
+ * box. Exported for its test.
+ *
+ * With neither view clipping the box, an edge from a to b = a + d projects to s(b) - s(a), s = (W/2 x/w, H/2 y/w).
+ * Its change is (W/2 (g(b) - g(a)), H/2 (h(b) - h(a))), with g and h the changes of x/w and y/w. Along the edge
+ * that is at most |d| times the sup over the box of (W/2 |∇g|, H/2 |∇h|), and the diagonal clamp only shrinks a
+ * change. With μ and ε the linear parts of a row of `from` and of its change, e the change of a clip coordinate at
+ * a point, ξ = x/w and primes for `to`,
+ *   ∇g = -(μx - ξ μw) ew / (w w') + (εx - ξ' εw) / w' - (ex - ξ ew) μw / w'².
+ * Each factor is bounded at the box corners, where affine and linear-fractional functions take their extremes.
+ */
+export function boundChange(
+  out: Float64Array, at: number, from: ArrayLike<number>, f: number, to: ArrayLike<number>, width: number, height: number,
+  box: ArrayLike<number>, b: number,
+): void {
+  for (let k = 0; k < 8; k++) {
+    const x = k & 1 ? box[b + 3] : box[b], y = k & 2 ? box[b + 4] : box[b + 1], z = k & 4 ? box[b + 5] : box[b + 2];
+    for (let view = 0; view < 2; view++) {
+      const m = view ? to : from, o = view ? 0 : f, c = 32 * view + 4 * k;
+      const cz = m[o + 2] * x + m[o + 6] * y + m[o + 10] * z + m[o + 14];
+      const cw = m[o + 3] * x + m[o + 7] * y + m[o + 11] * z + m[o + 15];
+      // Strictly between both depth planes, with room for rounding. Where all 8 corners are, the whole box is,
+      // since z and w are affine, and no edge in it is clipped.
+      const tz = 1e-9 * (Math.abs(m[o + 2] * x) + Math.abs(m[o + 6] * y) + Math.abs(m[o + 10] * z) + Math.abs(m[o + 14]));
+      const tw = 1e-9 * (Math.abs(m[o + 3] * x) + Math.abs(m[o + 7] * y) + Math.abs(m[o + 11] * z) + Math.abs(m[o + 15]));
+      if (!(cz > tz && cw - cz > tz + tw)) {
+        out[at] = Infinity;
+        return;
+      }
+      corners[c] = m[o] * x + m[o + 4] * y + m[o + 8] * z + m[o + 12];
+      corners[c + 1] = m[o + 1] * x + m[o + 5] * y + m[o + 9] * z + m[o + 13];
+      corners[c + 2] = cz;
+      corners[c + 3] = cw;
+    }
+  }
+  let w0 = Infinity, w1 = Infinity, x0 = 0, y0 = 0, x1 = 0, y1 = 0, ex = 0, ey = 0, ew = 0;
+  for (let k = 0; k < 8; k++) {
+    const c = 4 * k, d = 32 + c;
+    w0 = Math.min(w0, corners[c + 3]);
+    w1 = Math.min(w1, corners[d + 3]);
+    x0 = Math.max(x0, Math.abs(corners[c] / corners[c + 3]));
+    y0 = Math.max(y0, Math.abs(corners[c + 1] / corners[c + 3]));
+    x1 = Math.max(x1, Math.abs(corners[d] / corners[d + 3]));
+    y1 = Math.max(y1, Math.abs(corners[d + 1] / corners[d + 3]));
+    ex = Math.max(ex, Math.abs(corners[d] - corners[c]));
+    ey = Math.max(ey, Math.abs(corners[d + 1] - corners[c + 1]));
+    ew = Math.max(ew, Math.abs(corners[d + 3] - corners[c + 3]));
+  }
+  const muX = Math.sqrt(from[f] * from[f] + from[f + 4] * from[f + 4] + from[f + 8] * from[f + 8]);
+  const muY = Math.sqrt(from[f + 1] * from[f + 1] + from[f + 5] * from[f + 5] + from[f + 9] * from[f + 9]);
+  const muW = Math.sqrt(from[f + 3] * from[f + 3] + from[f + 7] * from[f + 7] + from[f + 11] * from[f + 11]);
+  const ax = to[0] - from[f], bx = to[4] - from[f + 4], cx = to[8] - from[f + 8];
+  const ay = to[1] - from[f + 1], by = to[5] - from[f + 5], cy = to[9] - from[f + 9];
+  const aw = to[3] - from[f + 3], bw = to[7] - from[f + 7], cw = to[11] - from[f + 11];
+  const epsX = Math.sqrt(ax * ax + bx * bx + cx * cx), epsY = Math.sqrt(ay * ay + by * by + cy * cy);
+  const epsW = Math.sqrt(aw * aw + bw * bw + cw * cw);
+  const gx = (muX + x0 * muW) * ew / (w0 * w1) + (epsX + x1 * epsW) / w1 + (ex + x0 * ew) * muW / (w1 * w1);
+  const gy = (muY + y0 * muW) * ew / (w0 * w1) + (epsY + y1 * epsW) / w1 + (ey + y0 * ew) * muW / (w1 * w1);
+  const px = 0.5 * width * gx, py = 0.5 * height * gy;
+  out[at] = Math.sqrt(px * px + py * py) * (1 + 1e-9);
+}
+
+/**
+ * Measure chunk c under `view`. False when an edge has left the band. Otherwise the view becomes the chunk's
+ * reference, with the slack measured now.
+ */
+function measureChunk(plan: Plan, check: Check, c: number, view: TessellationProjection, hysteresis: number): boolean {
+  const { indices, mid } = plan.levels[check.round[c]], p = plan.positions, order = check.order;
+  const lower = view.maxEdgePixels * (1 - hysteresis), upper = view.maxEdgePixels * (1 + hysteresis);
+  const low = lower * lower, high = upper * upper, rounding = roundingPixels(view.width, view.height);
+  let least = Infinity;
+  for (let k = check.first[c]; k < check.first[c + 1]; k++) {
+    const i = order[k], a = indices[i], b = indices[endCorner(i)];
+    pixelLengthSquared(p, a, b, view);
+    const length = measured[0];
+    if (mid[i] ? length <= low : length > high) return false;
+    const x = p[3 * a] - p[3 * b], y = p[3 * a + 1] - p[3 * b + 1], z = p[3 * a + 2] - p[3 * b + 2];
+    const pixels = Math.sqrt(length);
+    const slack = ((mid[i] ? pixels - lower : upper - pixels) - rounding) / Math.sqrt(x * x + y * y + z * z);
+    if (slack < least) least = slack;
+  }
+  for (let i = 0; i < 16; i++) check.matrix[16 * c + i] = view.clipFromLocal[i];
+  check.slack[c] = least;
+  return true;
+}
+
+// A double's high word, for a rank of its magnitude without a logarithm.
+const bits = new Float64Array(1), high = new Uint32Array(bits.buffer), highWord = new Uint8Array(Uint16Array.of(1).buffer)[0];
+
+/**
+ * The check of a plan just made for its own view, from the squared lengths its rounds measured (-1 where an edge
+ * is not eligible). Each chunk measures its edges in order of their slack there, least first, so the edge a move
+ * pushes out of the band first is among the first measured.
+ */
+function makeCheck(plan: Plan, lengths: readonly Float64Array[], hysteresis: number): Check {
+  const view = plan.view!, { levels, positions: p } = plan;
+  let total = 0;
+  for (const level of levels) if (!level.capped) total += level.indices.length;
+  // At most about 256 chunks, so judging every chunk stays cheap, each of whole triangles and within one call's
+  // budget. A chunk's box then holds both ends of each of its half-edges.
+  const size = 3 * Math.min(Math.floor(walkBudget / 3), Math.max(342, Math.ceil(total / 768)));
+  const lower = view.maxEdgePixels * (1 - hysteresis), upper = view.maxEdgePixels * (1 + hysteresis);
+  const rounding = roundingPixels(view.width, view.height);
+  const rounds: number[] = [], starts: number[] = [0], boxes: number[] = [], least: number[] = [];
+  const order = new Uint32Array(total);
+  // Each chunk's half-edges go in order of slack, least first, by a counting sort on an eighth of an octave.
+  const rank = new Uint8Array(size), counts = new Uint32Array(257);
+  let at = 0;
+  for (let l = 0; l < levels.length; l++) {
+    const { indices, mid, capped } = levels[l], measuredLengths = lengths[l];
+    if (capped) continue;
+    for (let start = 0; start < indices.length; start += size) {
+      const end = Math.min(indices.length, start + size);
+      let smallest = Infinity, x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+      counts.fill(0);
+      for (let i = start; i < end; i++) {
+        const a = indices[i], x = p[3 * a], y = p[3 * a + 1], z = p[3 * a + 2];
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+        if (z < z0) z0 = z;
+        if (z > z1) z1 = z;
+        const length = measuredLengths[i];
+        if (length < 0) continue;
+        const b = indices[endCorner(i)], pixels = Math.sqrt(length);
+        const dx = x - p[3 * b], dy = y - p[3 * b + 1], dz = z - p[3 * b + 2];
+        const slack = ((mid[i] ? pixels - lower : upper - pixels) - rounding) / Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (slack < smallest) smallest = slack;
+        // Exponent and top three mantissa bits: an eighth of an octave, from 2^-16 to 2^16.
+        bits[0] = slack;
+        const r = slack > 0 ? Math.min(255, Math.max(1, (high[highWord] >>> 17) - 8056)) : 0;
+        rank[i - start] = r;
+        counts[r + 1]++;
+      }
+      const before = at;
+      for (let r = 1; r < 257; r++) counts[r] += counts[r - 1];
+      for (let i = start; i < end; i++) if (measuredLengths[i] >= 0) order[at + counts[rank[i - start]]++] = i;
+      at += counts[256];
+      if (at === before) continue;
+      rounds.push(l);
+      starts.push(at);
+      boxes.push(x0, y0, z0, x1, y1, z1);
+      least.push(smallest);
+    }
+  }
+  const chunks = rounds.length;
+  const check: Check = {
+    round: Uint8Array.from(rounds), first: Uint32Array.from(starts), order: order.subarray(0, at), box: Float64Array.from(boxes),
+    slack: new Float64Array(chunks), matrix: new Float64Array(16 * chunks), risk: new Float64Array(chunks),
+    width: view.width, height: view.height, maxEdgePixels: view.maxEdgePixels,
+  };
+  for (let c = 0; c < chunks; c++) {
+    for (let i = 0; i < 16; i++) check.matrix[16 * c + i] = view.clipFromLocal[i];
+    check.slack[c] = least[c];
+  }
+  return check;
+}
+
 function sameView(p: TessellationProjection, v: TessellationProjection): boolean {
   if (!p || p.width !== v.width || p.height !== v.height || p.maxEdgePixels !== v.maxEdgePixels) return false;
   const a = p.clipFromLocal, b = v.clipFromLocal;
@@ -596,6 +806,8 @@ export function createTessellationController<T>(
   // A queued request always belongs to this view: every later view either replaces or drops it.
   const last: View = { clipFromLocal: new Float64Array(16), width: 0, height: 0, maxEdgePixels: 0 };
   let seen = false, answer = idle, answered = -1, epoch = 0;
+  // Half-edges the band check may still measure in this call, and whether a check stopped short of an answer.
+  let budget = 0, incomplete = false;
   const destroyedError = async (): Promise<never> => fail('tessellate: controller is destroyed');
   // How far a shorter edge may overtake the shortest one a capped round split: the whole band, squared.
   const overtake = ((1 + hysteresis) / (1 - hysteresis)) ** 2;
@@ -603,27 +815,63 @@ export function createTessellationController<T>(
   function fits(plan: Plan, view: View): boolean {
     if (sameView(view, plan.view!)) return true;
     const low = (view.maxEdgePixels * (1 - hysteresis)) ** 2;
-    const high = (view.maxEdgePixels * (1 + hysteresis)) ** 2;
     const { positions, levels } = plan;
     for (let l = 0; l < levels.length; l++) {
       const { indices, mid, capped } = levels[l];
+      if (!capped) continue;
       // A round the cap cut short kept its longest edges. It holds while none of them falls out of the band,
-      // no shorter edge overtakes them by more than the band, and the cap would still cut it.
+      // no shorter edge overtakes them by more than the band, and the cap would still cut it. That compares
+      // edges across the whole round, so the round is measured whole, under the budget of this call.
+      budget -= indices.length;
       let shortest = Infinity, longest = 0, over = 0;
       for (let i = 0; i < indices.length; i++) {
         const a = indices[i], b = indices[endCorner(i)];
         if ((config.region && outside(positions, a, b, config.region)) || lengthSquared(positions, a, b) <= config.limit) continue;
         pixelLengthSquared(positions, a, b, view);
         const length = measured[0];
-        if (mid[i] ? length <= low : !capped && length > high) return false;
-        if (!capped) continue;
+        if (mid[i] && length <= low) return false;
         if (length > low) over++;
         if (mid[i]) shortest = Math.min(shortest, length);
         else longest = Math.max(longest, length);
       }
-      if (capped && (longest > shortest * overtake || over <= config.maxTriangles - indices.length / 3)) return false;
+      if (longest > shortest * overtake || over <= config.maxTriangles - indices.length / 3) return false;
     }
-    return true;
+    const check = plan.check!;
+    if (check.width !== view.width || check.height !== view.height || check.maxEdgePixels !== view.maxEdgePixels) {
+      check.slack.fill(-1);
+      check.width = view.width;
+      check.height = view.height;
+      check.maxEdgePixels = view.maxEdgePixels;
+    }
+    const chunks = check.risk.length;
+    for (let c = 0; c < chunks; c++) {
+      const slack = check.slack[c];
+      if (slack > 0) {
+        boundChange(check.risk, c, check.matrix, 16 * c, view.clipFromLocal, view.width, view.height, check.box, 6 * c);
+        check.risk[c] /= slack;
+      } else {
+        check.risk[c] = Infinity;
+      }
+    }
+    // Measure the chunks the bound cannot clear, the most uncertain first, while the budget lasts.
+    for (;;) {
+      let worst = 1, pick = -1;
+      for (let c = 0; c < chunks; c++) {
+        if (check.risk[c] >= worst) {
+          worst = check.risk[c];
+          pick = c;
+        }
+      }
+      if (pick < 0) return true;
+      const size = check.first[pick + 1] - check.first[pick];
+      if (size > budget) {
+        incomplete = true;
+        return true;
+      }
+      budget -= size;
+      if (!measureChunk(plan, check, pick, view, hysteresis)) return false;
+      check.risk[pick] = 0;
+    }
   }
 
   function drop(): void {
@@ -648,7 +896,9 @@ export function createTessellationController<T>(
   function start(): Promise<boolean> {
     let next: Plan, mesh: MeshInput;
     try {
-      next = plan(source, config, { ...last, clipFromLocal: last.clipFromLocal.slice() });
+      const lengths: Float64Array[] = [];
+      next = plan(source, config, { ...last, clipFromLocal: last.clipFromLocal.slice() }, lengths);
+      next.check = makeCheck(next, lengths, hysteresis);
       // The same splits, for instance while a cap holds: keep the surface and recentre its band.
       if (active && sameSplits(next, active.plan)) {
         active.plan = next;
@@ -683,6 +933,7 @@ export function createTessellationController<T>(
     }
     pending = undefined;
     epoch++;
+    budget = walkBudget;
     // The newest view decides. The result is closer to it than the surface on screen unless the view
     // has returned to that surface.
     const previous = active;
@@ -730,8 +981,11 @@ export function createTessellationController<T>(
       last.maxEdgePixels = projection.maxEdgePixels;
       seen = true;
     }
+    budget = walkBudget;
+    incomplete = false;
     answer = decide();
-    answered = epoch;
+    // A check that stopped short goes on at the next call, even for the same view.
+    answered = incomplete ? -1 : epoch;
     return answer;
   }
 
