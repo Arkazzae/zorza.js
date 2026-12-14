@@ -207,21 +207,22 @@ The test runs at 256 rays per probe with 64 directions per lobe and seed. It mea
 
 ### Edges
 
-With inset 0 the walls lie on the grid's bounds, as `test/gi/bounce.test.ts` places them for its glowing room, and 32 probes sit on an edge between two faces. At such an edge the producer lights a hit through the other face. Its shadow ray starts on that face's plane with a minimum distance, and the core accepts only hits beyond the minimum. [The edge test](../../test/gi/edge-leak.test.ts) shows it on a floor and a wall. The probe on the edge reads the shaded floor as 0.41, the same as with no wall, and the probe 2⁻¹⁰ inside reads 0.
+With inset 0 the walls lie on the grid's bounds, and 32 probes sit on an edge or corner. Shadow rays for hits at these probes start on the open side of the adjoining faces. The [edge tests](../../test/gi/edge-leak.test.ts) compare the direct solve with independent triangle intersections, including all 125 probes of the Cornell room. They also check that the floor stays dark at the edge and corner when the sun is behind the walls.
 
-| Inset 0, RMS | All 125 probes | Off an edge (93) | On an edge (32) |
-| --- | ---: | ---: | ---: |
-| none | 90.95% | 99.12% | 61.33% |
-| +sky | 61.61% | 64.56% | 52.11% |
-| +sky+bounces | 36.44% | 22.07% | 61.41% |
-| +sky+bounces+emission | 32.94% | 4.21% | 64.71% |
-| Direct solve against one-vertex paths | 25.80% | 1.06% | 50.96% |
+The [reference gate](../../test/gi/cornell-reference.test.ts) measures the 32 edge and corner probes at 256 rays per probe and 1,024 reference directions per lobe and seed. The two seeds differ by 3.63% RMS. The gate requires every step to cut the error by more than that seed disagreement, the final error to stay at or below 15% and the direct solve to stay at or below 4%.
 
-On the edges the error rises with the bounces and the emission, and the bias goes from −28% to +41% and +54%. Those fixes add light that is truly missing, but the leak already makes the edge probes too bright: their direct solve is 96% high, and the missing light had hidden part of that excess. The light that leaks at the edges also reaches the other probes through the gathers, so off the edges the final error is 4.2% instead of the inset room's 2.1%. In a scratch copy of the producer whose shadow rays take a minimum distance of 0, the final error over all 125 probes is 3.25%.
+| Configuration | Edge and corner RMS |
+| --- | ---: |
+| none | 87.07% |
+| +sky | 68.62% |
+| +sky+bounces | 19.59% |
+| +sky+bounces+emission | 12.34% |
+| Direct solve against one-vertex paths | 3.13% |
+
+Restoring the old shadow-ray start with the same reference raises the final error to 83.48% and the direct error to 63.47%. The edge and corner probes in this gate have a common open side across their adjoining walls. The separate edge tests cover rounded and rotated surfaces.
 
 ### Not covered
 
-- Probes on faces or edges. The gate keeps them out, and the edge leak is open.
 - Probes moved out of geometry. No probe lies inside a block here.
 - Point lights and double-sided meshes. The reference handles directional lights only.
 - Float32 positions and rounded probe origins. Every coordinate here is exact in float32.
@@ -229,3 +230,19 @@ On the edges the error rises with the bounces and the emission, and the bias goe
 - The dynamic producer, its schedule and partial updates. The gate bakes.
 - A grid without a sky whose walls lie past its bounds. The receiver reads nothing there.
 - The GPU receiver.
+
+## Application-owned workers
+
+Run `node bench/gi/workers.ts --rounds 9 --budget 32 --rays 192` to compare the synchronous producer with 1, 2 and 4 Node workers on the 702-probe room. Startup and warm-up stay outside the samples. Each worker case alternates its order with the synchronous baseline and verifies the irradiance, visibility and offsets byte for byte. The benchmark discards the run if a worker fails because the fallback solves on the main thread.
+
+The report gives wall-clock `bake()` throughput in converged probes per second. It also reports time spent inside `update()` calls during a full re-solve after changing the sky, including dispatch and collection, normalized to the requested probe budget. Time between calls and delivery of host events are outside the `update()` timer. The paired median ratio compares that time with the synchronous solve of the same field.
+
+An Apple M5 development run before the settlement race fix used Node 26.13.0 and nine pairs per worker count. The one-minute load average fell from 26.6 to 25.5.
+
+| Workers | Warm probes/s, synchronous / workers | Worker update / synchronous update | First bake with startup, synchronous / workers |
+| ---: | ---: | ---: | ---: |
+| 1 | 64,188 / 62,069 | 3.72% | 61 / 133 ms |
+| 2 | 49,232 / 102,736 | 3.43% | 56 / 162 ms |
+| 4 | 47,714 / 150,281 | 8.96% | 36 / 155 ms |
+
+Each startup column is one observation with a fresh producer in the same process, including producer construction and worker startup where applicable. After the runs each worker's V8 isolate reported 9.89–11.35 MB of used heap and 6.03–6.44 MB of external memory. Those totals include the Node runtime and imported modules along with the solver.
