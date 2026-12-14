@@ -31,11 +31,12 @@
 //                 (level0: cut 0 loses its last cluster);
 //   watertight    each cut alone, close up: no pixel the full mesh covers with every sample is left partly open
 //                 outside the band of the cut's projected error; levels whose band leaves fewer than TESTED pixels
-//                 are listed as untested (crack: each cut loses the clusters produced above half its error, as a
-//                 produced-by test at e/2 would);
+//                 are listed as untested (crack: past a plane each cut takes the finer cut's clusters, deciding per
+//                 cluster rather than per group);
 //   switch        every lod.ts level on the path and on the sweep lies between the on-axis accepts() levels at h
 //                 and at 1.1 h, computed from the errors (switch: thresholds that halve per level);
-//   levels        at least two cuts, and every level drawn somewhere on the path;
+//   levels        at least two cuts and a hand-made level for each from 1 (onecut: the cut list ends after cut 0),
+//                 and every level drawn somewhere on the path (switch);
 //   glErrors      gl.getError() after the pixels and two settle draws 100 ms apart reports nothing (glerror: an
 //                 invalid call during the first settle draw).
 import { buildMesh, type MeshRanges } from '../../../src/asset/mesh-builder.ts';
@@ -55,7 +56,7 @@ import {
 
 const params = new URLSearchParams(location.search);
 const number = (key: string, fallback: number) => { const v = Number(params.get(key)); return params.has(key) && Number.isFinite(v) ? v : fallback; };
-const FAULTS = ['level0', 'crack', 'switch', 'glerror'];
+const FAULTS = ['level0', 'crack', 'onecut', 'switch', 'glerror'];
 const FAULT = params.get('break');
 const W = 1920, H = 1080, FOV = 1.0;
 /** The near plane, as a fraction of the fixture's radius. */
@@ -191,17 +192,30 @@ function sharedRanges(levels: Levels): MeshRanges {
   return { aabbMin: min, aabbMax: max, uvMin, uvMax };
 }
 
-/** The cuts, with the faults `level0` and `crack` applied when asked. */
+/** The cuts, with the faults `level0`, `crack` and `onecut` applied when asked. */
 function takeCuts(dag: ClusterLodDag): FixedErrorCut[] {
   const cuts = fixedErrorCuts(dag);
-  const produced = (c: number) => { const g = dag.clusters[c].producedBy; return g < 0 ? 0 : dag.groups[g].error; };
+  if (FAULT === 'onecut') return cuts.slice(0, 1);
   return cuts.map((cut, k) => {
     if (FAULT === 'level0' && k === 0) {
       const last = cut.clusters[cut.clusters.length - 1];
       return { ...cut, clusters: cut.clusters.slice(0, -1), indices: cut.indices.slice(0, cut.indices.length - dag.clusters[last].indexCount) };
     }
     if (FAULT === 'crack' && k > 0) {
-      const kept = cut.clusters.filter(c => produced(c) <= cut.error / 2), indices: number[] = [];
+      // Decide per cluster, not per group: past a plane at the clusters' mean x the cut takes cut k − 1's clusters
+      // instead. A group straddling the plane then draws some of its inputs and some of its outputs, whose
+      // partitions differ, so the two levels meet with no shared border. (Dropping the clusters produced above e/2
+      // empties whole cuts on the quadric DAG, whose levels' errors grow about twofold, and opens no crack.)
+      // The archive keeps no cluster bounds, so a cluster's place is the mean x of its triangles' corners.
+      const x = (c: number) => {
+        const { indexOffset, indexCount } = dag.clusters[c];
+        let sum = 0;
+        for (let i = indexOffset; i < indexOffset + indexCount; i++) sum += dag.positions[3 * dag.indices[i]];
+        return sum / indexCount;
+      };
+      const split = cut.clusters.reduce((s, c) => s + x(c), 0) / cut.clusters.length;
+      const kept = Uint32Array.from([...cuts[k - 1].clusters.filter(c => x(c) > split), ...cut.clusters.filter(c => x(c) <= split)]);
+      const indices: number[] = [];
       for (const c of kept) indices.push(...dag.indices.subarray(dag.clusters[c].indexOffset, dag.clusters[c].indexOffset + dag.clusters[c].indexCount));
       return { error: cut.error, clusters: kept, indices: Uint32Array.from(indices) };
     }
@@ -430,8 +444,8 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
   check(`${name} levels`, L >= 2 && hand.length === L - 1, { cuts: L, hand: hand.length });
   if (L < 2) return result;
 
-  // Meshes: the full one first, then cuts 0 … L−1 and hand-made 1 … L−1 (hand-made level 0 is the full mesh). A cut
-  // the crack fault leaves empty has no mesh and draws nothing.
+  // Meshes: the full one first, then cuts 0 … L−1 and hand-made 1 … L−1 (hand-made level 0 is the full mesh). An
+  // empty index list has no mesh and draws nothing.
   const ranges = sharedRanges(levels), material = 0, descs: MeshDesc[] = [];
   const add = (name: string, positions: Float32Array, normals: Float32Array, uvs: Float32Array, list: ArrayLike<number>) => {
     if (list.length === 0) return { mesh: -1, vertices: 0, split: 0 };
