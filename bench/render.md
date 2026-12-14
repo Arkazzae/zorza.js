@@ -333,6 +333,23 @@ Use the default engine list with five frame repetitions for R2. Use `--engines "
 
 `--merge` reads the named raw files and writes the JSON and Markdown reports without building or launching Chrome. Generate the final reports on the release Mac from the capture checkout so the report's host and vendor metadata describe that environment. `--strict` checks each recorded reference and rejects missing references on timed rows or unsuperseded failed or dirty launches. The R1 merge also writes the margins file. A release-only `--gate-rerun <source>` can rejudge a qualifying cell after a dirty launch or A/A failure with nine complete pairs and matching scene, resolution, engine hash, browser version, flags and CPU affinity. It records the initial verdict. An unsuperseded dirty launch still makes the strict merged report incomplete.
 
+### Cross-engine comparison on a shared Linux host
+
+`tools/bench/cross-engine.sh` collects the nine-repetition comparison of the five standard frame scenes and S5 `particles` at 1920×1080 on a host that other sessions share, such as h3. Each batch is one `tools/bench.ts` launch group with `--strict --reps 1 --no-heap --requeue 0` for one repetition, scene and backend, run under the host's lock with a 19-minute limit. The WebGPU batch holds `null`, `zorza` (A), `zorza-aa1` (B), `zorza-aa2` (C), `zorza-aa3` (D) and the four WebGPU competitors. The WebGL 2 batch holds `zorza-webgl2` and its three controls with `backend=webgl2`, and the three WebGL competitors. The rows rotate by repetition. Before each batch the runner waits outside the lock until no other session's `tools/bench.ts` runs and the harness's quiet check passes. A repetition's refused launches run again at its end, and once more after the last repetition. A resumed run starts only the launches it has not kept. Create `STOP` in the run directory to stop before the next batch. The run ends with a `DONE` file that gives the final status and any missing launches.
+
+```sh
+# Copy the runner, tools/bench/cross-engine.ts and tools/bench/gate.ts into one directory outside the measured clone.
+XC_CLONE=~/zorza-bench/x072 .xc/tool/cross-engine.sh run --name xc-<commit> --commit <commit> [--wait-for FILE:TEXT]
+.xc/tool/cross-engine.sh status --name xc-<commit>
+.xc/tool/cross-engine.sh analyse --name xc-<commit> --json out.json --markdown out.md
+```
+
+`--scenes`, `--backends`, `--reps` and `--extra-engines` (adapter variants, such as `playcanvas-webgpu:<option>`) select a smaller run. Raw launches are stored in `bench/.runs/<run>--r<rep>--<backend>--<scene>--p<part>/` in the clone. `progress.log`, `params.json`, `batches.jsonl`, per-batch logs and `DONE` are in `.xc/runs/<run>/`.
+
+A WebGL row of three.js, Babylon.js or PlayCanvas does not report its renderer, so `tools/bench.ts` cannot refuse it on a software rasteriser. On h3, Xvfb gives GL-backed ANGLE only on llvmpipe: `three-webgl` on static10k drew 25 frames a second with 477 dropped frames and was still recorded as clean. Before its first WebGL batch the runner therefore opens each competitor's WebGL row once with the WebGL flags (`XC_GL_FLAGS`) and stores its renderer in `renderers.json`. A software renderer leaves WebGL 2 out of the run.
+
+The analysis (`tools/bench/cross-engine.ts analyse`) assigns each launch to its batch's repetition. It refuses failed, superseded and dirty launches. It also refuses a launch whose calibration is more than 10% (CPU) or 15% (GPU) slower than the quietest strict reference of the whole run, a launch with a different build, browser or flags, and a WebGL launch without a recorded hardware renderer. The host load at the start of each launch is reported, and `--max-load` refuses launches above a chosen load. For each scene, backend and metric, the first five A/B pairs set the margin with `noiseMargin`. C/D validates it over five pairs and replays it over nine, as in `browser-pair-gate.ts`. Each competitor is then judged against A with `judgePairedRatios` over nine pairs. A win is reported as `ahead`, a loss as `behind` and a tie as `tie within margin`; a tie whose median lies beyond the margin with too few favourable pairs says so. Missing pairs or an unvalidated margin give `undecided`. The metrics are capped engine CPU, uncapped GPU busy (WebGPU only), uncapped frame time, the capped p99 frame interval and capped dropped frames.
+
 ### Measuring bundle sizes
 
 ```sh
