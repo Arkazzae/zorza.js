@@ -42,7 +42,7 @@ Vite 8.4.0 and rolldown 1.3.4 on the installed package, a page that imports only
 | 2D WebGPU | 54,869 / 19,868 | 54,869 / 19,868 | 0 |
 | 2D WebGL 2 | 49,299 / 17,562 | 49,299 / 17,562 | 0 |
 
-Against the start of this cycle (`9af929b0`, 366,507 and 232,579 B minified) the 3D starts are 479 and 49 B larger. The depth hook pass first split the WebGL 2 start chunk in two; repeating one constant in the lazy pass took back 171 B and one file on WebGL 2 and 38 B on WebGPU (`f3e16888`).
+Against the previous snapshot (`9af929b0`, 366,507 and 232,579 B minified, both below 0.7.1) the 3D starts are 479 and 49 B larger. The depth hook pass first split the WebGL 2 start chunk in two; repeating one constant in the lazy pass took back 171 B and one file on WebGL 2 and 38 B on WebGPU (`f3e16888`).
 
 ## Changes since the previous snapshot
 
@@ -112,7 +112,7 @@ To be filled from the qualification run at the release commit. No figure below h
 - Merge the items arriving before the release and extend this record and the release notes with their evidence.
 - Bring the room scene's GI bake back to the speed before the tracer change, or decide between reverting the change and accepting its cost.
 - Raise the thin-line contrast of temporal views below full scale.
-- Return the 3D starts to the cycle's base, 366,507 and 232,579 B minified, by moving what the render core gained into lazily loaded modules.
+- Return the 3D starts to their size at the previous snapshot, 366,507 and 232,579 B minified, by moving what the render core gained into lazily loaded modules.
 - Decide whether the atmosphere's `budget` becomes the default, and whether the packer's messages keep their full text in the production files.
 - Remove the earlier paged cluster LOD pilot and its old simplifier from the benchmark.
 - Run the release qualification above and investigate the two first-attempt WebGPU discrepancies in the private flight.
