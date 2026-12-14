@@ -8,8 +8,10 @@ import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } fr
 import { bytes, plane } from '../flight-check/shared.ts';
 import { GpuObjects } from './gpu-objects.ts';
 
-const backend = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
-const width = 320, height = 180, portal = 1, main = 2;
+const params = new URLSearchParams(location.search);
+const sequence = params.get('sequence');
+const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
+const width = 320, height = 180, portal = 1, main = 2, hidden = 4;
 
 // The capture tool records the first canvas. Keep both sides of the cut after releasing the renderer.
 const sheet = document.createElement('canvas'), gap = 12, caption = 28;
@@ -54,7 +56,7 @@ async function run() {
     name: 'bed', material: 1, positions: [-4, -0.1, -1, 4, -1.2, -1, 4, -1.2, 8, -4, -0.1, 8],
     uvs: [0, 0, 1, 0, 1, 1, 0, 1], indices: [0, 2, 1, 0, 3, 2],
   }, { levels: 5, maxTriangles: 1024, prepare: mesh => mesh,
-    displacement: { width: 8, height: 8, scale: 0.25, data: Uint8Array.from({ length: 64 }, (_, i) => (71 * i + i * i) % 256) } });
+    displacement: { width: 8, height: 8, scale: sequence === 'bed' ? 0 : 0.25, data: Uint8Array.from({ length: 64 }, (_, i) => (71 * i + i * i) % 256) } });
   try {
     const projection = { width, height, clipFromLocal: camera.viewProj, maxEdgePixels: 27 };
     await terrain.update(projection);
@@ -66,10 +68,10 @@ async function run() {
       position: [0, 1, 0], halfSize: [4, 2, 3], size: { width: 24, height: 16, depth: 24 },
       medium: { scattering: [1, 1, 1], extinction: 0.38 }, cloudBase: 0.3, cloudTop: 2.5,
       coverage: 0.03, growth: 0.07, fog: 0.1, wind: [0.2, 0], detailSize: 1.5,
-      fronts: [{ center: [-4, 0], radius: 3, velocity: [2, 0], coverage: 0.95 },
+      fronts: sequence === 'fronts' ? [] : [{ center: [-4, 0], radius: 3, velocity: [2, 0], coverage: 0.95 },
         { center: [4, 0], radius: 3, velocity: [-2, 0], coverage: 0.95 }],
       sun: { kind: 'directional', direction: [0, -1, -0.4], intensity: 1.5, castShadows: true },
-      flash: { start: 1, duration: 2, light: { kind: 'point', position: [0, 1, 0], intensity: 8, range: 2 } },
+      flash: { start: 1, duration: 2, light: { kind: 'point', position: [sequence === null ? 0 : -2, 1, 0], intensity: sequence === 'flash' ? 0 : 8, range: 2 } },
       localLightSteps: 16,
     };
     const weather = createAtmosphere(weatherOptions);
@@ -87,7 +89,7 @@ async function run() {
         { unlit: true, baseColorFactor: [0.015, 0.24, 1, 1] },
       ],
       statics: [{ mesh: 0, position: [0, 0, -1], visibility: main }, { mesh: 1, visibility: main },
-        { mesh: 2, position: [0, 0.86, -0.94], visibility: main, castShadows: false },
+        { mesh: 2, position: [0, 0.86, -0.94], visibility: sequence === 'portal' ? hidden : main, castShadows: false },
         { mesh: 3, position: [0, 1, -1], visibility: portal, castShadows: false },
         { mesh: 4, position: [8, 1, -1], visibility: portal, castShadows: false }],
       lights: weather.lights,
@@ -109,82 +111,97 @@ async function run() {
       return readCanvas(canvas);
     }
     const upload = { firstProbe: 0, probeCount: 0, visibility: gi.grid.visibility, irradiance: gi.grid.irradiance, offsets: gi.grid.offsets };
-    frame('warm');
-    scene.setScreenParam('shore', 20, 20, 30, 30);
-    scene.updateIrradianceGrid({ irradiance: new Float32Array(gi.grid.irradiance.length), visibility: gi.grid.visibility });
-    const base = frame('dry, direct only', true);
-    scene.updateIrradianceGrid({ irradiance: gi.grid.irradiance, visibility: gi.grid.visibility });
-    const lit = frame('dry with bounce', true);
-    scene.setScreenParam('shore', -4, -1, 4, 8);
-    const wet = frame('river and bounce', true);
-    const bounce = diffImages(base, lit, width, 8).pixels, water = diffImages(lit, wet, width, 8).pixels;
-    check('GI and water each change the image', bounce > 300 && water > 4000, { bounce, water });
-    show('Direct light', base);
-    show('Indirect light', lit);
-    show('Water', wet);
+    if (sequence !== null) {
+      const { record } = await import('./sequence.ts');
+      if (sequence === 'water') scene.setScreenParam('shore', 20, 20, 30, 30);
+      if (sequence === 'gi') scene.updateIrradianceGrid({ irradiance: new Float32Array(gi.grid.irradiance.length), visibility: gi.grid.visibility });
+      harness.stats.sequence = record(sequence, step => {
+        const { cameraX: x, portalX: sky, seconds } = step;
+        lookAt(camera, x, 2.6, 5, x, 0, 0.5);
+        lookAt(other, sky, 1, 4, sky, 1, 0);
+        if (step.frame === 0) views.cut(0);
+        weather.update(seconds, scene);
+        const pixels = frame('motion ' + step.frame);
+        return { pixels, portalAge: views.temporal(0)!.historyFrames, canvasAge: views.temporal(1)!.historyFrames };
+      }, show);
+    } else {
+      frame('warm');
+      scene.setScreenParam('shore', 20, 20, 30, 30);
+      scene.updateIrradianceGrid({ irradiance: new Float32Array(gi.grid.irradiance.length), visibility: gi.grid.visibility });
+      const base = frame('dry, direct only', true);
+      scene.updateIrradianceGrid({ irradiance: gi.grid.irradiance, visibility: gi.grid.visibility });
+      const lit = frame('dry with bounce', true);
+      scene.setScreenParam('shore', -4, -1, 4, 8);
+      const wet = frame('river and bounce', true);
+      const bounce = diffImages(base, lit, width, 8).pixels, water = diffImages(lit, wet, width, 8).pixels;
+      check('GI and water each change the image', bounce > 300 && water > 4000, { bounce, water });
+      show('Direct light', base);
+      show('Indirect light', lit);
+      show('Water', wet);
 
-    gi.setLight(0, { kind: 'point', position: [2, 1, 1], color: [0.1, 0.35, 1], intensity: 26, range: 5 });
-    const pending = gi.pendingProbes;
-    let solved = 0;
-    while (gi.pendingProbes) {
-      const step = gi.update(24);
-      solved += step.count;
-      for (let i = 0; i < step.rangeCount; i++) {
-        upload.firstProbe = step.starts[i]; upload.probeCount = step.counts[i];
-        scene.updateIrradianceGrid(upload);
+      gi.setLight(0, { kind: 'point', position: [2, 1, 1], color: [0.1, 0.35, 1], intensity: 26, range: 5 });
+      const pending = gi.pendingProbes;
+      let solved = 0;
+      while (gi.pendingProbes) {
+        const step = gi.update(24);
+        solved += step.count;
+        for (let i = 0; i < step.rangeCount; i++) {
+          upload.firstProbe = step.starts[i]; upload.probeCount = step.counts[i];
+          scene.updateIrradianceGrid(upload);
+        }
+        frame('relight');
       }
-      frame('relight');
+      const moved = frame('cool bounce', true);
+      const relit = diffImages(wet, moved, width, 8).pixels;
+      check('ranged GI writes move the indirect light', pending > 0 && solved === pending && relit > 300, { pending, solved, relit });
+      const initial = weather.update(0, scene);
+      const uploaded = weather.update(2, scene);
+      const storm = frame('collision', true);
+      show('Fronts meet', storm);
+      // Match the camera, growth and wind at the same weather time. Use neither temporal jitter nor animated water in
+      // these comparisons, so disabling a feature can only change its own contribution.
+      scene.setScreenParam('shore', 20, 20, 30, 30);
+      const referenceViews = await engine.prepareViews(scene, [
+        { camera: other, mask: portal, destination: 0 }, { camera, mask: main },
+      ]);
+      const weatherFrame = (): Uint8ClampedArray => {
+        engine.frameViews(scene, referenceViews, now += 1000 / 60);
+        errors += engine.stats.gpuErrors;
+        late += engine.stats.lateCompiles;
+        return readCanvas(canvas);
+      };
+      try {
+        const active = weatherFrame();
+        const withoutFronts = createAtmosphere({ ...weatherOptions, fronts: [] });
+        withoutFronts.update(2, scene);
+        const fronts = diffImages(active, weatherFrame(), width, 8).pixels;
+        scene.writeVolume(0, weather.volume.density);
+        scene.setLight(1, { ...weatherOptions.flash!.light, intensity: 0 });
+        const flash = diffImages(active, weatherFrame(), width, 8).pixels;
+        const field = weather.volume.density.byteLength;
+        check('fronts change the canvas independently of growth and wind', initial === field && uploaded === field && fronts > 500,
+          { initial, uploaded, fronts });
+        check('flash lights the canvas with the same density field', flash > 100, { flash });
+      } finally { referenceViews.release(); }
+      scene.setScreenParam('shore', -4, -1, 4, 8);
+      weather.update(0, scene);
+      frame('before cut', true);
+      frame('accumulate');
+      const before = frame('amber');
+      const age = views.temporal(0)!.historyFrames, canvasAge = views.temporal(1)!.historyFrames;
+      lookAt(other, 8, 1, 4, 8, 1, 0);
+      views.cut(0);
+      const after = frame('blue');
+      const target = views.temporal(0)!, output = views.temporal(1)!;
+      const p = (30 * width + 160) * 4;
+      check('portal cut resets only its history and switches the visible sky',
+        target.renderWidth === 120 && target.renderHeight === 72 && age > 0 && target.historyFrames === 0
+        && output.historyFrames === canvasAge + 1 && before[p] > before[p + 2] + 60 && after[p + 2] > after[p] + 60,
+        { age, reset: target.historyFrames, canvasAge, retained: output.historyFrames,
+          width: target.renderWidth, height: target.renderHeight, amber: before[p] - before[p + 2], blue: after[p + 2] - after[p] });
+      show('Before cut', before);
+      show('After cut', after);
     }
-    const moved = frame('cool bounce', true);
-    const relit = diffImages(wet, moved, width, 8).pixels;
-    check('ranged GI writes move the indirect light', pending > 0 && solved === pending && relit > 300, { pending, solved, relit });
-    const initial = weather.update(0, scene);
-    const uploaded = weather.update(2, scene);
-    const storm = frame('collision', true);
-    show('Fronts meet', storm);
-    // Match the camera, growth and wind at the same weather time. Use neither temporal jitter nor animated water in
-    // these comparisons, so disabling a feature can only change its own contribution.
-    scene.setScreenParam('shore', 20, 20, 30, 30);
-    const referenceViews = await engine.prepareViews(scene, [
-      { camera: other, mask: portal, destination: 0 }, { camera, mask: main },
-    ]);
-    const weatherFrame = (): Uint8ClampedArray => {
-      engine.frameViews(scene, referenceViews, now += 1000 / 60);
-      errors += engine.stats.gpuErrors;
-      late += engine.stats.lateCompiles;
-      return readCanvas(canvas);
-    };
-    try {
-      const active = weatherFrame();
-      const withoutFronts = createAtmosphere({ ...weatherOptions, fronts: [] });
-      withoutFronts.update(2, scene);
-      const fronts = diffImages(active, weatherFrame(), width, 8).pixels;
-      scene.writeVolume(0, weather.volume.density);
-      scene.setLight(1, { ...weatherOptions.flash!.light, intensity: 0 });
-      const flash = diffImages(active, weatherFrame(), width, 8).pixels;
-      const field = weather.volume.density.byteLength;
-      check('fronts change the canvas independently of growth and wind', initial === field && uploaded === field && fronts > 500,
-        { initial, uploaded, fronts });
-      check('flash lights the canvas with the same density field', flash > 100, { flash });
-    } finally { referenceViews.release(); }
-    scene.setScreenParam('shore', -4, -1, 4, 8);
-    weather.update(0, scene);
-    frame('before cut', true);
-    frame('accumulate');
-    const before = frame('amber');
-    const age = views.temporal(0)!.historyFrames, canvasAge = views.temporal(1)!.historyFrames;
-    lookAt(other, 8, 1, 4, 8, 1, 0);
-    views.cut(0);
-    const after = frame('blue');
-    const target = views.temporal(0)!, output = views.temporal(1)!;
-    const p = (30 * width + 160) * 4;
-    check('portal cut resets only its history and switches the visible sky',
-      target.renderWidth === 120 && target.renderHeight === 72 && age > 0 && target.historyFrames === 0
-      && output.historyFrames === canvasAge + 1 && before[p] > before[p + 2] + 60 && after[p + 2] > after[p] + 60,
-      { age, reset: target.historyFrames, canvasAge, retained: output.historyFrames,
-        width: target.renderWidth, height: target.renderHeight, amber: before[p] - before[p + 2], blue: after[p + 2] - after[p] });
-    show('Before cut', before);
-    show('After cut', after);
     harness.stats.frames = metrics;
     // Validation errors from submissions can arrive after the frame that caused them.
     await new Promise(resolve => setTimeout(resolve, 100));
