@@ -67,9 +67,35 @@ The [bright-edge probe](../../examples/flight-check/ringing.ts) resolves a targe
 
 The [horizon probe](../../examples/flight-check/horizon.ts) looks along a striped ground from a still camera at 640 × 360. Under the horizon one pixel spans more than 1% of depth between two jitters. A plain 1% test discarded history on about 21,900 pixels a frame there, and the band under the horizon changed by a mean of 44.9 (WebGPU) and 45.5 (WebGL 2) levels a frame. With the slope allowance it changes by 10.0 and 7.3, and the check requires less than 20. On the portal probe's flat rails the depth test discarded no pixel at any scale, and the allowance left the rail contrast below unchanged. That loss has other causes. The source view still resolves 4× MSAA and then jitters, which filters a thin line twice. The receiving camera samples the portal texture at jittered positions. Below full scale the current frame is upsampled bilinearly. With the receiving view unjittered, the source alone kept 72.92 / 64.12 / 49.49 on WebGPU and 74.85 / 64.51 / 36.55 on WebGL 2. With the source unjittered, the receiving view alone gave 71.46 and 70.41.
 
+### The portal lookup without jitter
+
+A temporal view draws through a jittered projection. A surface that shows a view target therefore read the target's texels a fraction of a pixel off on each frame, and the resolve blurred a portal its source view had already resolved a second time. When a list has a temporal view, `prepareViews` now draws every opaque material whose base colour is a view target with the engine's own hook ([view-unjitter.ts](../../src/render/view-unjitter.ts)). The hook changes one line of the stock text: the base colour is sampled at uv + dpdx(uv) · jx + dpdy(uv) · jy, where (jx, jy) is the resolve's jitter for that frame in raster pixels. GLSL subtracts the dFdy term, because its rows count from the bottom. The jitter is in the frame block's `jitter` slot, which the resolve writes when it begins a frame and sets back to 0 once the frame's uniform is uploaded ([taa-frame.ts](../../src/render/taa-frame.ts), [gl/taa.ts](../../src/render/gl/taa.ts)). A view without a resolve, a view drawn into a target and a single-camera frame without TAA all read 0, and at 0 the hook samples the texels the stock text samples.
+
+The material keeps its own description and gains no user hook. Only the material set's hook table names the engine's hook, and spawns, `setMaterial`, mirrors, per-axis scale and scene edits pick the custom variant from that table, as they do for a user's hook. An edit builds the materials it adds from their descriptions, and the slots it does not touch keep the set's entry ([edit-webgpu.ts](../../src/render/edit-webgpu.ts), [gl/edit-gl.ts](../../src/render/gl/edit-gl.ts)). An edit cannot add a material or a static that samples a view target ([view-edits.ts](../../src/render/view-edits.ts)), so it never adds one the re-key misses.
+
+Masked, blended, additive, glass and impostor materials, and a target in the emissive slot, are left as they were. A mesh with morph targets or a secondary UV set keeps the plain variant, because a hooked pipeline takes neither yet, so it still samples the target jittered. `prepareViews` refuses a material whose base colour is a view target when it also names a hook, animates its base colour placement or reads a secondary UV set. The development build names the material; production gives the code.
+
+The portal probe's rails, against integration's head (1417913b) and with the portal lookup, the Catmull-Rom upsample and the rg11b10ufloat take-back. Each entry is contrast / variance.
+
+| Backend | 100% before | 100% after | 75% before | 75% after | 50% before | 50% after |
+| --- | --- | --- | --- | --- | --- | --- |
+| WebGPU | 63.07 / 13.39 | 72.39 / 10.40 | 55.81 / 4.54 | 64.51 / 1.21 | 36.67 / 13.76 | 56.14 / 8.42 |
+| WebGL 2 | 64.38 / 8.23 | 74.45 / 6.08 | 56.21 / 3.32 | 64.12 / 1.52 | 27.94 / 2.08 | 47.31 / 1.06 |
+
+The [lookup probe](../../examples/flight-check/unjitter.ts) runs with the portal probe on both backends.
+
+- A temporal canvas view shows a static portal, a spawned one and a moving one within 2 levels of a view without jitter in the same frame (1 on WebGL 2). Without the re-key they differ by up to 89 levels.
+- A view without a resolve and a view drawn into a target, in the same frames, match a list without any temporal view exactly. With the jitter left in the frame block after the upload, they differ by up to 90 and 49 levels.
+- At a jitter of 0 the re-keyed material draws bit for bit as the plain one, the direct way and the HDR way, and it still casts and receives a shadow. The target shows a band of single texels there, so a lookup offset by half a pixel at 0 differs by 54 levels and fails the check.
+- After an edit that adds a material and a mesh drawn with the portal's material and replaces the portal static's mesh, the static and a spawn of the new mesh stay within 2 levels.
+
+On the other pages that resolve TAA, the lookup changes confluence-check alone. Its portal is drawn by a temporal view at 75%. Its screenshot changes in 3,862 pixels on WebGPU (by up to 9 levels) and 4,485 on WebGL 2 (by up to 8), and the count of pixels the ranged GI writes relight moves from 18,254 to 18,253 and from 18,599 to 18,602.
+
+The lookup costs no start byte: the hook's text edits, the re-key and the variants it compiles load with the views, in chunks of their own.
+
 ### The rail gate
 
-The portal probe checks a gate for each scale below full size, on each backend, at width 1920. Rail contrast must exceed the figure before the Catmull-Rom upsample by 1. Variance must not exceed that figure, plus 2 at 50%. A sharper resolve therefore cannot pass by aliasing. WebGPU's figures are the bilinear upsample's with the rg11b10ufloat fix described below, which changed them, measured with its first allowance of 2⁻⁶ before the rebase on 1417913b; the figures with 2⁻⁷ on that base are in its section. At 75% the variance half is not checked yet, because the upsample alone raises it on both backends (3.20 against 3.04 on WebGPU, 4.28 against 3.32 on WebGL 2). Stage D measured 1.9 there on both with the portal lookup without jitter added, so that half is switched on with it. Clamping to the range of the 3 × 3 neighbourhood instead of the four texels around the point moved no figure by more than 0.05 (WebGL 2 at 75%: 58.39 / 4.30), so the resolve keeps the four texels it already loads. The figures below come from one build on Chrome 158.0.8127.108, Apple Metal 3, on 14 December 2026, before Catmull-Rom and with it. Each entry is contrast / variance. Point-sampling the current frame instead of filtering it raised WebGPU's contrast at 50% to 49.53, but variance rose to 30.56, so the gate failed. On WebGL 2 point-sampling gave 39.73 / 3.31, which the gate passes, but the bright-edge probe's horizontal edge then swung by 20 levels, and that check failed on both backends.
+The portal probe checks a gate for each temporal scale, 100%, 75% and 50%, on each backend, at width 1920. Rail contrast must rise above integration's figure at 1417913b, and variance must not rise above it, with 2 to spare at 50%. A sharper resolve therefore cannot pass by aliasing. The figures are Apple Metal 3's on Chrome 158; another GPU or browser rasterises the rails otherwise and measures other figures. Before the portal lookup, the upsample alone raised the variance at 75% on both backends (3.20 against 3.04 on WebGPU, 4.28 against 3.32 on WebGL 2), so that half could not be checked; with the lookup it falls to 1.21 and 1.52. Clamping to the range of the 3 × 3 neighbourhood instead of the four texels around the point moved no figure by more than 0.05 (WebGL 2 at 75%: 58.39 / 4.30), so the resolve keeps the four texels it already loads. The figures below come from one build on Chrome 158.0.8127.108, Apple Metal 3, on 14 December 2026, before Catmull-Rom and with it. Each entry is contrast / variance. Point-sampling the current frame instead of filtering it raised WebGPU's contrast at 50% to 49.53, but variance rose to 30.56, so the gate failed. On WebGL 2 point-sampling gave 39.73 / 3.31, which the gate passes, but the bright-edge probe's horizontal edge then swung by 20 levels, and that check failed on both backends.
 
 | Backend | 75% before | 75% Catmull-Rom | 50% before | 50% Catmull-Rom |
 | --- | --- | --- | --- | --- |
@@ -81,7 +107,16 @@ At 50% WebGL 2's contrast sits below WebGPU's because of rasterization, not the 
 
 A probe that covered strips of one pixel showed which samples each backend uses. In the engine's top-down image, WebGPU covers the standard pattern (0.375, 0.125), (0.875, 0.375), (0.125, 0.625), (0.625, 0.875). WebGL 2 covers the same pattern mirrored vertically: (0.375, 0.875), (0.875, 0.625), (0.125, 0.375), (0.625, 0.125). Its rows count from the bottom, and the hardware places the samples in its own row order.
 
-The rails are 0.6 raster pixels wide at 50% and run 24.6 pixels across per pixel down. Each sample row therefore meets the rails at its own phase, and mirroring those rows changes the coverage pattern. Mirroring the rails moved WebGPU close to WebGL 2's figures: at 50% its contrast fell to 35.83 and its variance to 2.67. The swap is not exact, since WebGL 2 with mirrored rails gave 38.97 / 2.5, not WebGPU's 41.16 / 13.93. The jitter was not mirrored with the rails, which may explain the rest, but that was not tested.
+The rails are 0.6 raster pixels wide at 50% and run 24.6 pixels across per pixel down. Each sample row therefore meets the rails at its own phase, and mirroring those rows changes the coverage pattern. Mirroring the rails moved WebGPU close to WebGL 2's figures: at 50% its contrast fell to 35.83 and its variance to 2.67. The swap is not exact, since WebGL 2 with mirrored rails gave 38.97 / 2.5, not WebGPU's 41.16 / 13.93.
+
+Mirroring the jitter's y on WebGL 2 as well does not close the rest. With the portal lookup, the rails mirrored on WebGL 2 alone and then together with its jitter's y gave the figures below, each against the unmirrored WebGPU of the same build. Mirroring the jitter moved WebGL 2's variance further from WebGPU's at every scale, and its contrast at 100% and 75%, so it does not ship, and the rest stays unexplained.
+
+| WebGL 2 | 100% | 75% | 50% |
+| --- | --- | --- | --- |
+| As drawn | 74.45 / 6.08 | 64.12 / 1.52 | 47.31 / 1.06 |
+| Rails mirrored | 71.93 / 16.30 | 64.18 / 1.38 | 58.22 / 5.95 |
+| Rails and jitter y mirrored | 71.57 / 21.34 | 62.98 / 2.86 | 57.63 / 1.55 |
+| WebGPU, unmirrored | 72.39 / 10.40 | 64.51 / 1.21 | 56.14 / 8.42 |
 
 The [bright-edge probe](../../examples/flight-check/ringing.ts) also has a horizontal edge, where both backends cover the same samples. It showed a second difference, which came from the scene colour format.
 
