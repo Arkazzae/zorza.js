@@ -1,11 +1,12 @@
-// PNG to RGBA8 in Node, for the packer's compressed texture variants: every colour type and bit depth of the PNG
-// specification, Adam7 interlacing and tRNS transparency. The bytes come out as a browser decodes them for the
-// engine (createImageBitmap with colorSpaceConversion 'none'): no gamma or colour profile is applied, 16-bit samples
-// are scaled to 8 bits (v · 255 / 65535, rounded) and samples of 1 to 4 bits are scaled up to the full 8-bit range.
+// PNG to RGBA8 for the packer's compressed texture variants: every colour type and bit depth of the PNG
+// specification, Adam7 interlacing and tRNS transparency, with the image data inflated by the inflate codec. The bytes
+// come out as a browser decodes them for the engine (createImageBitmap with colorSpaceConversion 'none'): no gamma or
+// colour profile is applied, 16-bit samples are scaled to 8 bits (v · 255 / 65535, rounded) and samples of 1 to 4 bits
+// are scaled up to the full 8-bit range.
 //
 // Reference: PNG (Third Edition), W3C, chapters 7 to 11.
 
-import { inflateSync } from 'node:zlib';
+import type { Inflate } from './codecs.ts';
 
 export interface RgbaPixels {
   readonly width: number;
@@ -22,7 +23,7 @@ const DEPTHS: Record<number, readonly number[]> = { 0: [1, 2, 4, 8, 16], 2: [8, 
 const ADAM7 = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];
 
 /** The texels of a PNG file; throws an Error naming what it could not read. */
-export function decodePngPixels(png: Uint8Array): RgbaPixels {
+export function decodePngPixels(png: Uint8Array, inflate: Inflate): RgbaPixels {
   if (png.length < 8 || SIGNATURE.some((b, i) => png[i] !== b)) throw new Error('png: not a PNG file (bad signature)');
   const dv = new DataView(png.buffer, png.byteOffset, png.byteLength);
   let width = 0, height = 0, depth = 0, type = -1, interlace = 0;
@@ -48,9 +49,13 @@ export function decodePngPixels(png: Uint8Array): RgbaPixels {
   }
   if (type < 0) throw new Error('png: no IHDR chunk');
   if (type === 3 && palette === null) throw new Error('png: a palette image without a PLTE chunk');
+  // The IDAT chunks' data, in order, is one zlib stream.
+  const stream = new Uint8Array(idat.reduce((n, d) => n + d.length, 0));
+  let filled = 0;
+  for (const d of idat) { stream.set(d, filled); filled += d.length; }
   let raw: Uint8Array;
   try {
-    raw = new Uint8Array(inflateSync(Buffer.concat(idat)));
+    raw = inflate(stream);
   } catch (e) {
     throw new Error(`png: its image data does not inflate (${(e as Error).message})`);
   }

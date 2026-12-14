@@ -25,6 +25,7 @@ import { writePack } from '../../tools/pack/writer.ts';
 import { inspectPack } from '../../tools/pack/report.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { aa, humanoid40, humanoidClip, sampledClip, skeletonData } from './fixtures.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -198,7 +199,7 @@ function writeRigPack(built: BuiltSkeleton, clips: readonly BuiltClip[]): Return
       channelCount: c.channelCount, trackCount: c.trackCount,
     })),
     nodes: [], lights: [], probes: [],
-  });
+  }, nodeCodecs);
 }
 
 test('packer → pack → reader: compressed clips load as reduced and as sampled; no option keeps sampled-f32', async () => {

@@ -14,6 +14,7 @@ import { openPack } from '../../src/asset/pack-reader.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import { installFakeWebGpu } from './fakes.ts';
@@ -273,7 +274,7 @@ async function morphedQuad(): Promise<MeshDesc> {
     targets: [{ POSITION: g.accessor([0, 0, 0.2, 0, 0, 0.4, 0, 0, 0.1, 0, 0, 0.3], 'VEC3') }],
   };
   g.scene([g.node({ mesh: g.mesh({ name: 'morphed', primitives: [prim], weights: [0] }) })]);
-  return (await (await openPack(buildPack([{ file: 'morphed.glb', bytes: g.glb() }]).bytes)).content()).meshes[0];
+  return (await (await openPack(buildPack([{ file: 'morphed.glb', bytes: g.glb() }], { codecs: nodeCodecs }).bytes)).content()).meshes[0];
 }
 
 test('taa: morph instances draw their velocity under the morph draw group, from last frame\'s blocks copied with the transforms', async () => {

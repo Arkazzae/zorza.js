@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { validatePackToc } from '../../src/asset/pack-format.ts';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import type { BuildOptions, PackResult } from '../../tools/pack/build.ts';
 import { neededFormats } from '../../tools/pack/texture-variants.ts';
 import { parseTexturePointer } from '../../tools/pack/pointer.ts';
@@ -63,7 +64,7 @@ function glb(quads: (images: number[], g: GltfBuilder) => Quad[], used = ['KHR_m
   return g.glb();
 }
 
-const pack = (bytes: Uint8Array, options: BuildOptions = {}): PackResult => buildPack([{ file: 'coat.glb', bytes }], options);
+const pack = (bytes: Uint8Array, options: BuildOptions = {}): PackResult => buildPack([{ file: 'coat.glb', bytes }], { ...options, codecs: nodeCodecs });
 const SCALE2 = { KHR_texture_transform: { scale: [2, 2] } };
 const BASE = (base: number, g: GltfBuilder): Record<string, unknown> => ({ baseColorTexture: { index: g.texture(base) }, metallicFactor: 0 });
 

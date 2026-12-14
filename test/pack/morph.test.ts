@@ -10,6 +10,7 @@ import type { PackToc, TocMesh } from '../../src/asset/pack-format.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder, mulberry32, randomUnit } from './fixtures.ts';
 
 type V3 = [number, number, number];
@@ -51,7 +52,7 @@ function decode(desc: MeshDesc): { vertices: Vertex[]; delta: (v: number, t: num
 }
 
 async function packed(bytes: Uint8Array, mesh = 0): Promise<{ toc: PackToc; desc: MeshDesc; tm: TocMesh; warnings: string[] }> {
-  const r = buildPack([{ file: 'morph.glb', bytes }]);
+  const r = buildPack([{ file: 'morph.glb', bytes }], { codecs: nodeCodecs });
   const pack = await openPack(r.bytes);
   return { toc: r.toc, desc: await pack.mesh(mesh), tm: r.toc.meshes[mesh], warnings: r.warnings };
 }
@@ -252,7 +253,7 @@ test('welding keeps vertices that agree at rest but move apart; a triangle flat 
     }],
   });
   g.scene([g.node({ mesh })]);
-  assert.equal(buildPack([{ file: 'flat.glb', bytes: g.glb() }]).toc.meshes[0].indexCount, 3);
+  assert.equal(buildPack([{ file: 'flat.glb', bytes: g.glb() }], { codecs: nodeCodecs }).toc.meshes[0].indexCount, 3);
 });
 
 /** A quad with two position targets on one node; `extra` adds fields to the mesh, the node and the file. */
@@ -294,7 +295,7 @@ test('default weights: the node overrides the mesh, missing ones are 0, a wrong 
 });
 
 test('a mesh with targets is a mesh of its own; primitives that disagree on their target count are refused', async () => {
-  const r = buildPack([{ file: 'two.glb', bytes: quadWithTargets({ second: true }) }]);
+  const r = buildPack([{ file: 'two.glb', bytes: quadWithTargets({ second: true }) }], { codecs: nodeCodecs });
   assert.deepEqual(r.toc.meshes.map((m) => [m.name, m.morph ? m.morph.targets : 0]), [['two#static', 0], ['two#morph:card', 2]]);
   assert.equal(r.toc.sections.filter((s) => s.kind === 'morph').length, 1);
   // The model's box is the rest pose's; the mesh's covers its targets.
@@ -307,7 +308,7 @@ test('a mesh with targets is a mesh of its own; primitives that disagree on thei
   const d = g.accessor(new Array(12).fill(0.1), 'VEC3');
   const mesh = g.mesh({ name: 'odd', primitives: [{ attributes: { POSITION: p }, targets: [{ POSITION: d }] }, { attributes: { POSITION: p } }] });
   g.scene([g.node({ mesh })]);
-  assert.throws(() => buildPack([{ file: 'odd.glb', bytes: g.glb() }]), /odd\.glb: meshes\[0\] \('odd'\): its primitives have different numbers of morph targets \(1, 0\)/);
+  assert.throws(() => buildPack([{ file: 'odd.glb', bytes: g.glb() }], { codecs: nodeCodecs }), /odd\.glb: meshes\[0\] \('odd'\): its primitives have different numbers of morph targets \(1, 0\)/);
 });
 
 /** Times 0, 1, 2 and per key the two weights (×3 for cubic spline: in-tangents, values, out-tangents). */
@@ -332,7 +333,7 @@ test('weights clips (linear, step, cubic spline) are clips of a skeleton made fo
       weightsAnimation(g, 'cubic', 'CUBICSPLINE', cubic);
     },
   });
-  const r = buildPack([{ file: 'anim.glb', bytes }]);
+  const r = buildPack([{ file: 'anim.glb', bytes }], { codecs: nodeCodecs });
   assert.deepEqual(r.warnings, []);
   const toc = r.toc;
   assert.equal(toc.skeletons.length, 1);
@@ -378,7 +379,7 @@ test('weights clips (linear, step, cubic spline) are clips of a skeleton made fo
 });
 
 test('a weights channel on a node without targets warns; one on a skinned node is part of the skin\'s clip', async () => {
-  const warned = buildPack([{ file: 'w.glb', bytes: quadWithTargets({ second: true, animations: (g) => weightsAnimation(g, 'x', 'LINEAR', [0, 1, 0, 1, 0, 1], 1) }) }]);
+  const warned = buildPack([{ file: 'w.glb', bytes: quadWithTargets({ second: true, animations: (g) => weightsAnimation(g, 'x', 'LINEAR', [0, 1, 0, 1, 0, 1], 1) }) }], { codecs: nodeCodecs });
   assert.ok(warned.warnings.some((w) => /animates the morph weights of 1 nodes whose meshes have no morph targets; skipped/.test(w)));
   assert.equal(warned.toc.clips.length, 0);
 
@@ -407,7 +408,7 @@ test('a weights channel on a node without targets warns; one on a skinned node i
     channels: [{ sampler: 0, target: { node: 1, path: 'rotation' } }, { sampler: 1, target: { node: body, path: 'weights' } }],
   });
   g.scene([root, body]);
-  const r = buildPack([{ file: 'skin.glb', bytes: g.glb() }]);
+  const r = buildPack([{ file: 'skin.glb', bytes: g.glb() }], { codecs: nodeCodecs });
   assert.deepEqual(r.warnings, []);
   const m = r.toc.meshes[0];
   assert.equal(m.layout, 'skinned');
@@ -443,7 +444,7 @@ test('in a model with node animation, a morphed node follows its joint and its w
     channels: [{ sampler: 0, target: { node: arm, path: 'translation' } }, { sampler: 1, target: { node: face, path: 'weights' } }],
   });
   g.scene([arm, base]);
-  const r = buildPack([{ file: 'rig.glb', bytes: g.glb() }]);
+  const r = buildPack([{ file: 'rig.glb', bytes: g.glb() }], { codecs: nodeCodecs });
   assert.deepEqual(r.warnings, []);
   assert.equal(r.toc.skeletons.length, 1);
   assert.equal(r.toc.skeletons[0].name, 'nodes');
@@ -459,7 +460,7 @@ test('in a model with node animation, a morphed node follows its joint and its w
 });
 
 test('the packed morph section decodes to what the reader gives the renderer, byte for byte', async () => {
-  const r = buildPack([{ file: 'q.glb', bytes: quadWithTargets() }]);
+  const r = buildPack([{ file: 'q.glb', bytes: quadWithTargets() }], { codecs: nodeCodecs });
   const pack = await openPack(r.bytes);
   const desc = await pack.mesh(0);
   const sec = r.toc.sections[r.toc.meshes[0].morph?.section as number];

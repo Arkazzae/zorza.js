@@ -10,6 +10,7 @@ import { createEditQueue, createSceneEditor, publishEdits, type EditApplier } fr
 import { createEditStreamTarget, type StreamLevelContent } from '../../src/scene/stream-edits.ts';
 import { foliageGlb } from '../../bench/gen/compressed-pack.ts';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { rgbaPng } from '../pack/png-encode.ts';
 
@@ -52,7 +53,7 @@ function scene() {
 const never = new AbortController().signal;
 
 test('tiles packed apart stream in through the editor, sharing their border image, and leave nothing behind', async () => {
-  const packs: Pack[] = await Promise.all([0, 1, 2, 3].map((k) => openPack(buildPack([{ file: `tile${k}.glb`, bytes: tile(k) }]).bytes)));
+  const packs: Pack[] = await Promise.all([0, 1, 2, 3].map((k) => openPack(buildPack([{ file: `tile${k}.glb`, bytes: tile(k) }], { codecs: nodeCodecs }).bytes)));
   const levels: StreamLevelContent[] = await Promise.all(packs.map((p, k) => packLevel(p, [{ model: `tile${k}`, position: [(k % 2) * 10, 0, Math.floor(k / 2) * 10] }])));
   // Encoded images, as a pack gives them.
   assert.ok(levels[0].textures.every((t) => t.bytes !== undefined && t.mime === 'image/png'));
@@ -86,7 +87,7 @@ test('tiles packed apart stream in through the editor, sharing their border imag
 });
 
 test('the compressed-texture example pack streams in as a level: a masked leaf sheet and a normal map', async () => {
-  const pack = await openPack(buildPack([{ file: 'foliage.glb', bytes: foliageGlb() }]).bytes);
+  const pack = await openPack(buildPack([{ file: 'foliage.glb', bytes: foliageGlb() }], { codecs: nodeCodecs }).bytes);
   const level = await packLevel(pack, [{ model: 'foliage', position: [0, 0, 0] }]);
   const s = scene(), target = createEditStreamTarget(s.editor);
   const shown = target.show(0, 0, level, -1, never);
@@ -103,7 +104,7 @@ test('the compressed-texture example pack streams in as a level: a masked leaf s
 });
 
 test('levels loaded as block-compressed variants stream in as them, shared by key and format, counted at their bytes', async () => {
-  const packs = await Promise.all([0, 1].map((k) => openPack(buildPack([{ file: `tile${k}.glb`, bytes: tile(k) }], { compress: ['bc'] }).bytes)));
+  const packs = await Promise.all([0, 1].map((k) => openPack(buildPack([{ file: `tile${k}.glb`, bytes: tile(k) }], { compress: ['bc'], codecs: nodeCodecs }).bytes)));
   const [a, b] = await Promise.all(packs.map((p, k) => packLevel(p, [{ model: `tile${k}`, position: [k * 10, 0, 0] }], { compression: { bc: true } })));
   // Tile 1 again, where the device samples no BC: its images.
   const plain = await packLevel(packs[1], [{ model: 'tile1', position: [0, 0, 10] }]);

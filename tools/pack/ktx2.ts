@@ -1,15 +1,16 @@
 // Pre-encoded texture variants (PackInput.textureVariants): the block-compressed mip chain of one 2D texture from a
 // KTX2 file, as an encoder such as Compressonator or the NVIDIA Texture Tools writes it. The formats a pack stores
 // (TEXTURE_BLOCK_FORMATS) are taken: BC7 in sRGB or linear and BC5, each level whole or supercompressed with
-// Zstandard or zlib. Basis Universal files (BasisLZ, UASTC) need transcoding, which the packer does not do.
+// Zstandard or zlib (through the zstdDecompress and inflate codecs). Basis Universal files (BasisLZ, UASTC) need
+// transcoding, which the packer does not do.
 //
 // Rows run top to bottom, as glTF images do (KTX2's default orientation, 'rd'); a file that says its rows run bottom
 // to top is refused, since flipping block-compressed rows would mean decoding them.
 //
 // Reference: the Khronos KTX File Format Specification, version 2.0.
 
-import * as zlib from 'node:zlib';
 import { textureLevelBytes, textureLevelCount, type TextureBlockFormat } from '../../src/asset/pack-format.ts';
+import type { PackCodecs } from './codecs.ts';
 
 export interface Ktx2Texture {
   readonly format: TextureBlockFormat;
@@ -32,10 +33,20 @@ const OTHER_FORMATS: Readonly<Record<number, string>> = {
   136: 'BC2 sRGB', 137: 'BC3', 138: 'BC3 sRGB', 139: 'BC4', 140: 'BC4 signed', 142: 'BC5 signed', 143: 'BC6H unsigned',
   144: 'BC6H signed', 37: 'RGBA8', 43: 'RGBA8 sRGB',
 };
-const SCHEMES = ['none', 'BasisLZ', 'Zstandard', 'zlib'];
+/** Supercompression schemes by number (KTX 2.0 § 3.12.2). */
+export const SCHEMES: readonly string[] = ['none', 'BasisLZ', 'Zstandard', 'zlib'];
+
+/** The supercompression scheme a KTX2 file declares (0 none, 1 BasisLZ, 2 Zstandard, 3 zlib), or -1 for no KTX2 file. */
+export function ktx2Supercompression(bytes: Uint8Array): number {
+  if (bytes.length < 80 || IDENTIFIER.some((b, i) => bytes[i] !== b)) return -1;
+  return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(44, true);
+}
+
+/** The codec each supercompression scheme decompresses with. */
+export const SUPERCOMPRESSION_CODEC: Readonly<Record<number, 'zstdDecompress' | 'inflate'>> = { 2: 'zstdDecompress', 3: 'inflate' };
 
 /** The texture a KTX2 file holds; `file` names it in messages. Throws an Error that says what is wrong with it. */
-export function readKtx2(bytes: Uint8Array, file: string): Ktx2Texture {
+export function readKtx2(bytes: Uint8Array, file: string, codecs: PackCodecs = {}): Ktx2Texture {
   const fail = (message: string): never => {
     throw new Error(`${file}: ${message}`);
   };
@@ -89,10 +100,11 @@ export function readKtx2(bytes: Uint8Array, file: string): Ktx2Texture {
     let level: Uint8Array;
     if (scheme === 0) level = stored;
     else {
-      const decompress = scheme === 2 ? zlib.zstdDecompressSync : zlib.inflateSync;
-      if (!decompress) return fail('uses Zstandard supercompression, which this Node.js version cannot decode. Use a Node.js release with Zstandard support or re-export the KTX2 with zlib or no supercompression.');
+      const name = SUPERCOMPRESSION_CODEC[scheme];
+      const decompress = codecs[name];
+      if (!decompress) return fail(`uses ${SCHEMES[scheme]} supercompression, which needs the ${name} codec (BuildOptions.codecs.${name}); without it, give its levels whole`);
       try {
-        level = new Uint8Array(decompress(stored));
+        level = decompress(stored);
       } catch (e) {
         return fail(`level ${k} does not decompress (${SCHEMES[scheme]}: ${(e as Error).message})`);
       }

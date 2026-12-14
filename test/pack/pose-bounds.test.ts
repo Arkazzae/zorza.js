@@ -29,6 +29,7 @@ import type { StaticWorld } from '../../src/render/static-world.ts';
 import { decodeVertices } from '../../src/render/vertex-layout.ts';
 import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import type { BuildOptions, PackResult } from '../../tools/pack/build.ts';
 import { parseGlb, readNodes } from '../../tools/pack/glb.ts';
 import { poseBounds } from '../../tools/pack/pose-bounds.ts';
@@ -142,7 +143,7 @@ interface Loaded {
 }
 
 async function load(bytes: Uint8Array, options?: BuildOptions): Promise<Loaded> {
-  const result = buildPack([{ file: 'model.glb', bytes }], options);
+  const result = buildPack([{ file: 'model.glb', bytes }], { ...options, codecs: nodeCodecs });
   const content = await (await openPack(result.bytes)).content();
   const materials = plainMaterials(content.materials.length);
   return { result, meshes: content.meshes, arena: createMeshArena(fakeDevice(), createMemory(), content.meshes, content.materials.length), materials };
@@ -208,7 +209,7 @@ test('the bounds of a skinned mesh hold every vertex at every time of its clips'
     // as far as the box's farthest corner, and the box follows the vertices closely.
     assert.ok(l.arena.cullRadius[0] < e.reach * 1.5, `${name}: cull radius ${l.arena.cullRadius[0]} for a reach of ${e.reach}`);
     // The model's own bounds stay those of the rest pose (a game stands the model on the ground with them).
-    const still = buildPack([{ file: 'model.glb', bytes: name.startsWith('crane') ? crane(false) : bentStrip(null) }]);
+    const still = buildPack([{ file: 'model.glb', bytes: name.startsWith('crane') ? crane(false) : bentStrip(null) }], { codecs: nodeCodecs });
     assert.deepEqual([l.result.toc.models[0].boundsMin, l.result.toc.models[0].boundsMax], [still.toc.models[0].boundsMin, still.toc.models[0].boundsMax], name);
   }
 });
@@ -260,7 +261,7 @@ test('clips stored in the reduced encoding are measured as the runtime plays the
   const sampled = buildClips(glb, [skeleton], () => {});
   const reduced = buildClips(glb, [skeleton], () => {}, { compress: true });
   assert.deepEqual([sampled[0].encoding, reduced[0].encoding], ['sampled-f32', 'reduced-q16']);
-  const pack = await openPack(buildPack([{ file: 'model.glb', bytes }]).bytes);
+  const pack = await openPack(buildPack([{ file: 'model.glb', bytes }], { codecs: nodeCodecs }).bytes);
   const toc = pack.toc.meshes[0];
   const chunk = {
     vertexBytes: await pack.section(toc.vertices), vertexCount: toc.vertexCount, vertexStride: toc.vertexStride,
@@ -338,7 +339,7 @@ test('without clips nothing changes: no bounds reach the renderer and the pack k
     assert.doesNotMatch(formatStats(l.result.stats), /bounds over/, name);
   }
   // The same crane with and without its clip: only the mesh bounds in the TOC differ, not a byte of geometry.
-  const moving = buildPack([{ file: 'model.glb', bytes: crane() }]), still = buildPack([{ file: 'model.glb', bytes: crane() }], { nodeAnimation: false });
+  const moving = buildPack([{ file: 'model.glb', bytes: crane() }], { codecs: nodeCodecs }), still = buildPack([{ file: 'model.glb', bytes: crane() }], { nodeAnimation: false, codecs: nodeCodecs });
   assert.deepEqual(moving.toc.models[0].boundsMin, still.toc.models[0].boundsMin);
   assert.deepEqual(moving.toc.meshes[0].positionScale, still.toc.meshes[0].positionScale);
 });

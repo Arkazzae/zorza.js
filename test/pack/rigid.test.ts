@@ -18,6 +18,7 @@ import { computeModel, writeSkin } from '../../src/anim/skinning.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { decodeVertices } from '../../src/render/vertex-layout.ts';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import type { BuildOptions, PackResult } from '../../tools/pack/build.ts';
 import { formatStats } from '../../tools/pack/report.ts';
 import { GltfBuilder, TETRA_CORNERS, TETRA_FACES, applyPoint, tetra } from './fixtures.ts';
@@ -315,7 +316,7 @@ async function assertFollowsNodes(spec: SceneSpec, r: PackResult, times: Record<
 }
 
 const pack = (spec: SceneSpec, options?: BuildOptions, edit?: (g: GltfBuilder, index: Map<string, number>) => void): PackResult =>
-  buildPack([{ file: 'machine.glb', bytes: sceneGlb(spec, edit) }], options);
+  buildPack([{ file: 'machine.glb', bytes: sceneGlb(spec, edit) }], { ...options, codecs: nodeCodecs });
 
 // ---------------------------------------------------------------------------
 
@@ -516,7 +517,7 @@ function skinnedWithProp(channels: (nodes: { joint: number; armature: number; pr
 }
 
 test('a skin and rigid node animation in one model fail; a clip that moves a node above the skeleton still only warns', () => {
-  const build = (channels: Parameters<typeof skinnedWithProp>[0]): PackResult => buildPack([{ file: 'actor.glb', bytes: skinnedWithProp(channels) }]);
+  const build = (channels: Parameters<typeof skinnedWithProp>[0]): PackResult => buildPack([{ file: 'actor.glb', bytes: skinnedWithProp(channels) }], { codecs: nodeCodecs });
   const mixed = /^GlbError: actor\.glb: animates 1 nodes that carry static meshes \('prop'\) in a model that also has a skin; rigid node animation and a skin in one model are not supported/;
   // A clip of its own for the plain node, and one clip that moves a joint and the plain node together.
   assert.throws(() => build((n) => [{ node: n.prop, path: 'rotation' }]), mixed);
@@ -531,15 +532,15 @@ test('a skin and rigid node animation in one model fail; a clip that moves a nod
   assert.deepEqual(above.toc.meshes.map((m) => m.layout), ['static', 'skinned']);
   // The same with the prop hung on the joint: it is baked at rest and reported, as it always was, and the
   // animated armature above it is still not a case of rigid animation.
-  const held = buildPack([{ file: 'actor.glb', bytes: skinnedWithProp((n) => [{ node: n.joint, path: 'rotation' }, { node: n.armature, path: 'rotation' }], true) }]);
-  const heldStill = buildPack([{ file: 'actor.glb', bytes: skinnedWithProp((n) => [{ node: n.joint, path: 'rotation' }], true) }]);
+  const held = buildPack([{ file: 'actor.glb', bytes: skinnedWithProp((n) => [{ node: n.joint, path: 'rotation' }, { node: n.armature, path: 'rotation' }], true) }], { codecs: nodeCodecs });
+  const heldStill = buildPack([{ file: 'actor.glb', bytes: skinnedWithProp((n) => [{ node: n.joint, path: 'rotation' }], true) }], { codecs: nodeCodecs });
   assert.deepEqual(held.warnings, [
     "actor.glb: static mesh node 'prop' is parented to a joint; baked at its rest position (it will not follow animation)",
     "actor.glb: animations[0] ('act') animates 1 channels of nodes that are not joints; ignored",
   ]);
   assert.equal(Buffer.compare(Buffer.from(held.bytes), Buffer.from(heldStill.bytes)), 0);
   // Switched off, the mixed model packs as it did before: the prop at rest, its channel dropped.
-  const off = buildPack([{ file: 'actor.glb', bytes: skinnedWithProp((n) => [{ node: n.joint, path: 'rotation' }, { node: n.prop, path: 'rotation' }]) }], { nodeAnimation: false });
+  const off = buildPack([{ file: 'actor.glb', bytes: skinnedWithProp((n) => [{ node: n.joint, path: 'rotation' }, { node: n.prop, path: 'rotation' }]) }], { nodeAnimation: false, codecs: nodeCodecs });
   assert.equal(Buffer.compare(Buffer.from(off.bytes), Buffer.from(skeletal.bytes)), 0);
 });
 

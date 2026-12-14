@@ -5,6 +5,7 @@ import { openPack } from '../../src/asset/pack-reader.ts';
 import { decodeVertices } from '../../src/render/vertex-layout.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder, fakePng, grid } from './fixtures.ts';
 
 const DEG = 180 / Math.PI;
@@ -140,7 +141,7 @@ function staticFixture(): { glb: Uint8Array; world: (p: number[]) => V3; dir: (v
 
 test('static round trip: baked transforms, mirrored winding, tangents and UVs within quantisation bounds', async () => {
   const f = staticFixture();
-  const r = buildPack([{ file: 'panel.glb', bytes: f.glb }]);
+  const r = buildPack([{ file: 'panel.glb', bytes: f.glb }], { codecs: nodeCodecs });
   const pack = await openPack(r.bytes);
   const content = await pack.content();
   assert.equal(content.meshes.length, 1);
@@ -277,7 +278,7 @@ function skinnedFixture(): Uint8Array {
 }
 
 test('skinned round trip: parents-first joints, remapped influences, inverse binds, rest pose and clips', async () => {
-  const r = buildPack([{ file: 'rig.glb', bytes: skinnedFixture() }]);
+  const r = buildPack([{ file: 'rig.glb', bytes: skinnedFixture() }], { codecs: nodeCodecs });
   assert.ok(r.warnings.some((w) => /reordered parents-first/.test(w)));
   assert.ok(r.warnings.some((w) => /animates the morph weights of 1 nodes whose meshes have no morph targets; skipped/.test(w)));
   const pack = await openPack(r.bytes);
@@ -332,13 +333,13 @@ test('packing is deterministic: same inputs give byte-identical packs', () => {
     { file: 'panel.glb', bytes: staticFixture().glb },
     { file: 'rig.glb', bytes: skinnedFixture() },
   ];
-  const a = buildPack(inputs());
-  const b = buildPack(inputs());
+  const a = buildPack(inputs(), { codecs: nodeCodecs });
+  const b = buildPack(inputs(), { codecs: nodeCodecs });
   assert.equal(Buffer.compare(Buffer.from(a.bytes), Buffer.from(b.bytes)), 0);
   assert.equal(a.toc.models[0].source, 'panel.glb');
-  const input = buildPack(inputs(), { order: 'input' });
+  const input = buildPack(inputs(), { order: 'input', codecs: nodeCodecs });
   assert.notEqual(Buffer.compare(Buffer.from(a.bytes), Buffer.from(input.bytes)), 0);
-  assert.equal(Buffer.compare(Buffer.from(input.bytes), Buffer.from(buildPack(inputs(), { order: 'input' }).bytes)), 0);
+  assert.equal(Buffer.compare(Buffer.from(input.bytes), Buffer.from(buildPack(inputs(), { order: 'input', codecs: nodeCodecs }).bytes)), 0);
 });
 
 test('sections are written in loading priority: geometry, small images and clips, then large images by size', () => {
@@ -356,7 +357,7 @@ test('sections are written in loading priority: geometry, small images and clips
     g.scene([g.node({ mesh, name })]);
     return { file: `${name}.glb`, bytes: g.glb() };
   };
-  const r = buildPack([make('a', big(1, 600_000)), make('b', fakePng(16, 16, 2)), make('c', big(3, 300_000))]);
+  const r = buildPack([make('a', big(1, 600_000)), make('b', fakePng(16, 16, 2)), make('c', big(3, 300_000))], { codecs: nodeCodecs });
   const kinds = r.toc.sections.map((s) => s.name);
   assert.deepEqual(kinds, [
     'mesh/a/vertices', 'mesh/a/indices', 'mesh/b/vertices', 'mesh/b/indices', 'mesh/c/vertices', 'mesh/c/indices',
@@ -377,7 +378,7 @@ test('identical images are stored once and tagged with every usage', async () =>
     g.scene([g.node({ mesh, name })]);
     return { file: `${name}.glb`, bytes: g.glb() };
   };
-  const r = buildPack([make('one', 'base'), make('two', 'normal')]);
+  const r = buildPack([make('one', 'base'), make('two', 'normal')], { codecs: nodeCodecs });
   assert.equal(r.toc.textures.length, 1);
   assert.deepEqual(r.toc.textures[0].usages, ['baseColor', 'normal']);
   assert.equal(r.toc.textures[0].colorSpace, 'both');
@@ -402,7 +403,7 @@ test('groups over 65 535 vertices split into uint16 meshes; a single huge part f
   const a = g.node({ name: 'a', mesh: m1 });
   const b = g.node({ name: 'b', mesh: m1, translation: [0, 1, 0] });
   g.scene([a, b]);
-  const r = buildPack([{ file: 'two.glb', bytes: g.glb() }]);
+  const r = buildPack([{ file: 'two.glb', bytes: g.glb() }], { codecs: nodeCodecs });
   assert.deepEqual(r.toc.meshes.map((m) => [m.name, m.vertexCount, m.indexFormat]), [['two/0', 40000, 'uint16'], ['two/1', 40000, 'uint16']]);
   // Both chunks share one quantisation box, so the seam between them is exact.
   assert.deepEqual(r.toc.meshes[0].positionOffset, r.toc.meshes[1].positionOffset);
@@ -416,7 +417,7 @@ test('groups over 65 535 vertices split into uint16 meshes; a single huge part f
     const mesh = h.mesh({ primitives: [{ attributes: { POSITION: h.accessor(big.positions, 'VEC3'), NORMAL: h.accessor(big.normals, 'VEC3') }, indices: h.accessor(big.indices, 'SCALAR', { componentType: 5125 }) }] });
     h.scene([h.node({ mesh })]);
     return h.glb();
-  })() }]);
+  })() }], { codecs: nodeCodecs });
   assert.equal(huge.toc.meshes.length, 1);
   assert.equal(huge.toc.meshes[0].indexFormat, 'uint32');
   assert.ok(huge.warnings.some((w) => /needs uint32 indices/.test(w)));
@@ -436,7 +437,7 @@ test('topologies: strips and fans become front-facing lists; missing NORMAL give
   const pts = { attributes: { POSITION: g.accessor([0, 0, 0], 'VEC3') }, mode: 0 };
   const mesh = g.mesh({ primitives: [strip, fan, flat, pts] });
   g.scene([g.node({ mesh, name: 'topo' })]);
-  const r = buildPack([{ file: 'topo.glb', bytes: g.glb() }]);
+  const r = buildPack([{ file: 'topo.glb', bytes: g.glb() }], { codecs: nodeCodecs });
   // The points are a set of their own (TocModel.lines), not part of the mesh.
   assert.deepEqual(r.toc.models[0].lines?.map((l) => [l.name, l.kind, l.vertexCount]), [['topo#3', 'points', 1]]);
   const s = r.stats.assets[0].meshes[0];

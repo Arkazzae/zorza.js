@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openPack, packLevel } from '../../src/asset/pack-reader.ts';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder, tetra } from '../pack/fixtures.ts';
 import { rgbaPng } from '../pack/png-encode.ts';
 
@@ -37,7 +38,7 @@ function tile(k: number, sampler: 'mips' | 'nearest' = 'mips'): Uint8Array {
   return g.glb();
 }
 
-const packOf = async (...glbs: Uint8Array[]) => openPack(buildPack(glbs.map((bytes, k) => ({ file: `tile${k}.glb`, bytes }))).bytes);
+const packOf = async (...glbs: Uint8Array[]) => openPack(buildPack(glbs.map((bytes, k) => ({ file: `tile${k}.glb`, bytes })), { codecs: nodeCodecs }).bytes);
 
 test('content says which pack texture each texture came from: one image can give one texture per use', async () => {
   const pack = await packOf(tile(0));

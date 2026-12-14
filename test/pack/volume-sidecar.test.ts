@@ -4,6 +4,7 @@ import { PackError, validatePackToc } from '../../src/asset/pack-format.ts';
 import { openPack, openPackStream } from '../../src/asset/pack-reader.ts';
 import { encodePng } from '../../tools/bench/png.ts';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder } from './fixtures.ts';
 
 function model(): { file: string; bytes: Uint8Array } {
@@ -32,7 +33,7 @@ test('named volume sidecars round-trip from raw and tiled PNG in raw and deflate
     const bytes = buildPack([{ ...input, volumes: [
       { width, height, depth, name: 'mist', file: 'mist.r8', bytes: density, codec },
       { width, height, depth, name: 'cloud', file: 'cloud.png', bytes: sheet, codec },
-    ] }]).bytes;
+    ] }], { codecs: nodeCodecs }).bytes;
     const packs = [await openPack(bytes), await openPackStream(new Blob([Uint8Array.from(bytes)]).stream())];
     for (const pack of packs) {
       for (const v of pack.toc.volumes!) {
@@ -47,14 +48,14 @@ test('named volume sidecars round-trip from raw and tiled PNG in raw and deflate
 });
 
 test('ordinary pack bytes are unchanged and invalid density entries fail on load', async () => {
-  const input = model(), plain = buildPack([input]);
-  assert.deepEqual(buildPack([{ ...input, volumes: [] }]).bytes, plain.bytes);
+  const input = model(), plain = buildPack([input], { codecs: nodeCodecs });
+  assert.deepEqual(buildPack([{ ...input, volumes: [] }], { codecs: nodeCodecs }).bytes, plain.bytes);
   const ordinary = await openPack(plain.bytes);
   await assert.rejects(ordinary.volume('mist'), (error: unknown) => error instanceof PackError && /no volume/.test(error.message));
   const volume = { name: 'mist', file: 'mist.r8', width: 3, height: 5, depth: 2, bytes: new Uint8Array(30) };
-  const build = buildPack([{ ...input, volumes: [volume] }]);
-  assert.throws(() => buildPack([{ ...input, volumes: [{ ...volume, bytes: new Uint8Array(29) }] }]), /expected 30 raw R8 bytes/);
-  assert.throws(() => buildPack([{ ...input, volumes: [volume, volume] }]), /nonempty and unique/);
+  const build = buildPack([{ ...input, volumes: [volume] }], { codecs: nodeCodecs });
+  assert.throws(() => buildPack([{ ...input, volumes: [{ ...volume, bytes: new Uint8Array(29) }] }], { codecs: nodeCodecs }), /expected 30 raw R8 bytes/);
+  assert.throws(() => buildPack([{ ...input, volumes: [volume, volume] }], { codecs: nodeCodecs }), /nonempty and unique/);
   const bad = structuredClone(build.toc);
   bad.volumes![0].depth = 3;
   assert.throws(() => validatePackToc(bad, 0), (error: unknown) => error instanceof PackError && /holds 30 bytes/.test(error.message));
@@ -81,9 +82,9 @@ test('compressed density can predict adjacent slices and still returns its origi
   const bytes = storage.subarray(19, 19 + density.length);
   const before = Buffer.from(storage);
   const volume = { name: 'cloud', file: 'cloud.r8', width, height, depth, bytes };
-  const compressed = buildPack([{ ...asset, volumes: [{ ...volume, codec: 'deflate-raw' }] }]);
+  const compressed = buildPack([{ ...asset, volumes: [{ ...volume, codec: 'deflate-raw' }] }], { codecs: nodeCodecs });
   assert.deepEqual(storage, before);
-  const raw = buildPack([{ ...asset, volumes: [{ ...volume, codec: 'raw' }] }]);
+  const raw = buildPack([{ ...asset, volumes: [{ ...volume, codec: 'raw' }] }], { codecs: nodeCodecs });
   assert.deepEqual(storage, before);
   const entry = compressed.toc.volumes![0];
   assert.equal(entry.predictor, 'z-delta');
@@ -107,8 +108,8 @@ test('aligned predicted volume reads keep stored data and concurrent results ind
     ((Math.imul(i % slice, 0x9e3779b9) >>> 24) + 71 * Math.floor(i / slice)) & 255);
   const asset = model();
   const volume = { name: 'mist', file: 'mist.r8', width, height, depth, bytes: density };
-  const compressed = buildPack([{ ...asset, volumes: [{ ...volume, codec: 'deflate-raw' }] }]);
-  const raw = buildPack([{ ...asset, volumes: [{ ...volume, codec: 'raw' }] }]);
+  const compressed = buildPack([{ ...asset, volumes: [{ ...volume, codec: 'deflate-raw' }] }], { codecs: nodeCodecs });
+  const raw = buildPack([{ ...asset, volumes: [{ ...volume, codec: 'raw' }] }], { codecs: nodeCodecs });
   const entry = compressed.toc.volumes![0];
   assert.equal(entry.predictor, 'z-delta');
 

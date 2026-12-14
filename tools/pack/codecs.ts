@@ -1,0 +1,38 @@
+// The compression codecs the packer is given (BuildOptions.codecs). The packer compresses and decompresses only
+// through these functions, so it runs wherever its caller has them: the CLI passes Node's zlib
+// (tools/pack/node-codecs.ts), and the packer's output then matches it byte for byte.
+//
+// Without deflateRaw every section is stored raw. An option that needs a missing codec is refused before any input
+// is read (buildPack), never degraded into a different pack.
+
+import { GlbError } from './glb.ts';
+
+/** Compression settings in zlib's terms (level 0–9, memLevel 1–9, 15 window bits, the default strategy). */
+export interface DeflateSettings {
+  readonly level: number;
+  readonly memLevel: number;
+}
+
+/** Inflates a zlib stream (RFC 1950). */
+export type Inflate = (bytes: Uint8Array) => Uint8Array;
+
+export interface PackCodecs {
+  /**
+   * Raw DEFLATE (RFC 1951) of `bytes` with `settings`: deflate-raw sections, volume slice predictors, and the PNG
+   * atlases of impostors. Another compressor gives a pack that reads the same but has other bytes.
+   */
+  readonly deflateRaw?: (bytes: Uint8Array, settings: DeflateSettings) => Uint8Array;
+  /** Inflates a zlib stream (RFC 1950): the image data of PNG files, and zlib-supercompressed KTX2 levels. */
+  readonly inflate?: Inflate;
+  /** Decompresses a Zstandard frame (RFC 8878): Zstandard-supercompressed KTX2 levels. */
+  readonly zstdDecompress?: (bytes: Uint8Array) => Uint8Array;
+}
+
+export type CodecName = keyof PackCodecs;
+
+/** The codec `name` of `codecs`, or a refusal naming `what` needs it and the missing codec. */
+export function requireCodec<N extends CodecName>(codecs: PackCodecs, name: N, what: string): NonNullable<PackCodecs[N]> {
+  const codec = codecs[name];
+  if (codec === undefined) throw new GlbError(`${what} needs the ${name} codec (BuildOptions.codecs.${name})`);
+  return codec as NonNullable<PackCodecs[N]>;
+}

@@ -8,6 +8,7 @@ import { test } from 'node:test';
 
 import { validatePackToc } from '../../src/asset/pack-format.ts';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import type { PackInput, PackResult } from '../../tools/pack/build.ts';
 import { impostorMipLevels } from '../../tools/pack/impostor.ts';
 import { decodePngPixels } from '../../tools/pack/png-pixels.ts';
@@ -41,7 +42,7 @@ function boxGlb(): Uint8Array {
 }
 
 const BOX = boxGlb();
-const pack = (over: Partial<PackInput> = {}, options: Parameters<typeof buildPack>[1] = {}): PackResult => buildPack([{ file: 'box.glb', bytes: BOX, ...over }], options);
+const pack = (over: Partial<PackInput> = {}, options: Parameters<typeof buildPack>[1] = {}): PackResult => buildPack([{ file: 'box.glb', bytes: BOX, ...over }], { ...options, codecs: nodeCodecs });
 
 test('a model baked as an impostor: two PNG atlases with their usages, and a TOC entry that validates', () => {
   const r = pack({ impostor: { grid: 4, tile: 32 } });
@@ -54,7 +55,7 @@ test('a model baked as an impostor: two PNG atlases with their usages, and a TOC
   assert.deepEqual([color.width, color.height], [128, 128]);
   // The atlas holds the checker's colours where the box is seen, and nothing in a tile's corner.
   const section = r.toc.sections[color.section];
-  const pixels = decodePngPixels(r.bytes.subarray(section.offset, section.offset + section.length));
+  const pixels = decodePngPixels(r.bytes.subarray(section.offset, section.offset + section.length), nodeCodecs.inflate);
   let red = 0, blue = 0;
   for (let i = 0; i < 128 * 128; i++) {
     if (pixels.rgba[i * 4 + 3] !== 255) continue;

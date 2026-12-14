@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder, grid, simpleGlb, tetra } from '../pack/fixtures.ts';
 import { rgbaPng } from '../pack/png-encode.ts';
 import { encodeTestKtx2 } from '../pack/ktx2-encode.ts';
@@ -72,7 +73,7 @@ describe('tools/pack.ts', () => {
     assert.match(r.stdout, /node animation: the skeleton is made from the animated nodes: 1 animated nodes/);
     assert.match(r.stdout, /wrote out\/hatch\.bin: \d+ bytes \([\d.]+ (B|KiB)\), 1 model\(s\)/);
     // The command writes what the packer builds for the file's base name: nothing of its own, no path.
-    const expected = buildPack([{ file: 'hatch.glb', bytes: glb }]);
+    const expected = buildPack([{ file: 'hatch.glb', bytes: glb }], { codecs: nodeCodecs });
     assert.equal(Buffer.compare(await readFile(join(dir, 'out/hatch.bin')), Buffer.from(expected.bytes)), 0);
 
     const inspect = run('--inspect', 'out/hatch.bin');
@@ -87,9 +88,9 @@ describe('tools/pack.ts', () => {
     assert.match(r.stderr, /^warning: hatch\.glb: node animation is switched off: 1 animated nodes \('flap'\) are packed at rest, as static geometry$/m);
     assert.match(r.stdout, /hatch  \(hatch\.glb\)  materials 1  joints 0  clips 0/);
     assert.match(r.stdout, /mesh 'hatch'  static /);
-    const expected = buildPack([{ file: 'hatch.glb', bytes: glb }], { nodeAnimation: false });
+    const expected = buildPack([{ file: 'hatch.glb', bytes: glb }], { nodeAnimation: false, codecs: nodeCodecs });
     assert.equal(Buffer.compare(await readFile(join(dir, 'still.bin')), Buffer.from(expected.bytes)), 0);
-    assert.notEqual(Buffer.compare(Buffer.from(expected.bytes), Buffer.from(buildPack([{ file: 'hatch.glb', bytes: glb }]).bytes)), 0);
+    assert.notEqual(Buffer.compare(Buffer.from(expected.bytes), Buffer.from(buildPack([{ file: 'hatch.glb', bytes: glb }], { codecs: nodeCodecs }).bytes)), 0);
   });
 
   test('a file that cannot be packed exits 1 with the file named; a wrong command line exits 2 with the usage', async () => {
@@ -110,7 +111,7 @@ describe('tools/pack.ts', () => {
     const r = run('hatch.glb', '--node', 'body', '--node', '#0', '--out', 'selected.bin', '--stats');
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /selected nodes: 0 'body', 1 'flap'/);
-    const expected = buildPack([{ file: 'hatch.glb', bytes: glb, nodes: ['body', 0] }]);
+    const expected = buildPack([{ file: 'hatch.glb', bytes: glb, nodes: ['body', 0] }], { codecs: nodeCodecs });
     assert.equal(Buffer.compare(await readFile(join(dir, 'selected.bin')), Buffer.from(expected.bytes)), 0);
     assert.deepEqual(expected.toc.models[0].nodes?.map((n) => n.name), ['body', 'flap']);
 
@@ -126,7 +127,7 @@ describe('tools/pack.ts', () => {
   test('--attribute keeps a vertex attribute of the input before it; a misplaced or unknown one is refused', async () => {
     const r = run('reed.glb', '--attribute', 'bend', '--out', 'reed.bin');
     assert.equal(r.status, 0, r.stderr);
-    const expected = buildPack([{ file: 'reed.glb', bytes: reed, attributes: ['bend'] }]);
+    const expected = buildPack([{ file: 'reed.glb', bytes: reed, attributes: ['bend'] }], { codecs: nodeCodecs });
     assert.equal(Buffer.compare(await readFile(join(dir, 'reed.bin')), Buffer.from(expected.bytes)), 0);
     assert.deepEqual(expected.toc.meshes[0].attributes?.map((a) => a.name), ['bend']);
     // The glTF name works too.
@@ -147,7 +148,7 @@ describe('tools/pack.ts', () => {
   test('--impostor bakes the input before it; a malformed or misplaced one is refused', async () => {
     const r = run('hatch.glb', '--impostor', '4x16:hemisphere', '--out', 'impostor.bin');
     assert.equal(r.status, 0, r.stderr);
-    const expected = buildPack([{ file: 'hatch.glb', bytes: glb, impostor: { grid: 4, tile: 16, kind: 'hemisphere' } }]);
+    const expected = buildPack([{ file: 'hatch.glb', bytes: glb, impostor: { grid: 4, tile: 16, kind: 'hemisphere' } }], { codecs: nodeCodecs });
     assert.equal(Buffer.compare(await readFile(join(dir, 'impostor.bin')), Buffer.from(expected.bytes)), 0);
     assert.equal(expected.toc.models[0].impostor?.kind, 'hemisphere');
     const bad = run('hatch.glb', '--impostor', '4', '--out', 'x.bin');
@@ -163,13 +164,13 @@ describe('tools/pack.ts', () => {
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /texture variants \(block-compressed, with their mip levels\):\n  'tile\/image0'  bc7-rgba-unorm-srgb 112 B\n/);
     const input = [{ file: 'tile.glb', bytes: textured }];
-    const expected = buildPack(input, { compress: ['bc'] });
+    const expected = buildPack(input, { compress: ['bc'], codecs: nodeCodecs });
     assert.equal(Buffer.compare(await readFile(join(dir, 'tile.bin')), Buffer.from(expected.bytes)), 0);
     assert.equal(expected.toc.textures[0].variants?.length, 1);
 
     const lean = run('tile.glb', '--out', 'lean.bin', '--compress', 'bc', '--no-image-fallback');
     assert.equal(lean.status, 0, lean.stderr);
-    const leanExpected = buildPack(input, { compress: ['bc'], imageFallback: false });
+    const leanExpected = buildPack(input, { compress: ['bc'], imageFallback: false, codecs: nodeCodecs });
     assert.equal(Buffer.compare(await readFile(join(dir, 'lean.bin')), Buffer.from(leanExpected.bytes)), 0);
     assert.equal(leanExpected.toc.textures[0].section, -1);
     const inspect = run('--inspect', 'lean.bin');
@@ -195,7 +196,7 @@ describe('tools/pack.ts', () => {
     const r = run('tile.glb', '--texture-variant', '#0=tile.ktx2', '--no-image-fallback', '--out', 'given.bin', '--stats');
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /'tile\/image0'  bc7-rgba-unorm-srgb 112 B \(given\)  \(image left out\)\n/);
-    const expected = buildPack([{ file: 'tile.glb', bytes: textured, textureVariants: [{ image: 0, file: 'tile.ktx2', bytes: ktx2 }] }], { imageFallback: false });
+    const expected = buildPack([{ file: 'tile.glb', bytes: textured, textureVariants: [{ image: 0, file: 'tile.ktx2', bytes: ktx2 }] }], { imageFallback: false, codecs: nodeCodecs });
     assert.equal(Buffer.compare(await readFile(join(dir, 'given.bin')), Buffer.from(expected.bytes)), 0);
     assert.equal(run('tile.glb', '--texture-variant', 'image0=tile.ktx2', '--out', 'named.bin').status, 0);
 

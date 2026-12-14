@@ -4,6 +4,9 @@
 // (EXT_mesh_gpu_instancing) are expanded into one baked placement per instance.
 // A model whose clips move plain nodes gets a skeleton made from those nodes.
 //
+// Compression and decompression go through BuildOptions.codecs (codecs.ts): without them every section is stored
+// raw, and an option that needs one is refused before any input is read.
+//
 // Section order is loading priority (ARCHITECTURE.md §8), since the reader
 // hands sections out as a sequential stream delivers them:
 //   'priority' (default): every model's geometry and skeleton in input order,
@@ -26,6 +29,7 @@ import type {
   Vec3,
   VertexLayoutName,
 } from '../../src/asset/pack-format.ts';
+import { requireCodec, type CodecName, type PackCodecs } from './codecs.ts';
 import { GlbError, parseGlb, readFloatAccessor, readNodes } from './glb.ts';
 import type { Glb, NodeInfo } from './glb.ts';
 import { buildMesh } from './geometry.ts';
@@ -47,11 +51,11 @@ import type { BuiltSkeleton } from './skin.ts';
 import { isIdentity as isIdentityUv } from '../../src/core/math/uv-affine.ts';
 import { bakeUv } from './uv.ts';
 import { normalFrameTurns } from '../../src/asset/texture-transform.ts';
-import { readKtx2, type Ktx2Texture } from './ktx2.ts';
+import { ktx2Supercompression, readKtx2, SCHEMES, SUPERCOMPRESSION_CODEC, type Ktx2Texture } from './ktx2.ts';
 import { buildTextureVariants, neededFormats, type MipChainBuilder, type TextureCompressionName } from './texture-variants.ts';
 import { bakeImpostor, impostorMipChain, type ImpostorGridKind, type ImpostorPart } from './impostor.ts';
-import { encodePng } from '../bench/png.ts';
 import { decodePngPixels } from './png-pixels.ts';
+import { encodeRgbaPng } from './png-write.ts';
 import { writePack } from './writer.ts';
 import type { SectionInput } from './writer.ts';
 import { prepareVolumeSection, type VolumeSidecarInput } from './volume-sidecar.ts';
@@ -202,6 +206,40 @@ export interface BuildOptions {
    * device without those formats cannot load. Default true: every texture keeps its image.
    */
   imageFallback?: boolean;
+  /**
+   * The compression codecs the packer may use (codecs.ts); the CLI passes Node's zlib. Without deflateRaw every
+   * section is stored raw. Options that need a codec it lacks are refused: `compress` (inflate, to decode PNG images),
+   * an impostor (deflateRaw for its PNG atlases, inflate for PNG base colour textures), a volume from a PNG sheet
+   * (inflate) or stored as deflate-raw (deflateRaw), and a texture variant supercompressed with Zstandard
+   * (zstdDecompress) or zlib (inflate). Default none.
+   */
+  codecs?: PackCodecs;
+}
+
+/**
+ * Refuses, before any input is read, an option that needs a codec `codecs` lacks: the decoders and encoders those
+ * options reach would otherwise fail deep inside, or be caught and turned into a warning and a different pack.
+ */
+function refuseMissingCodecs(inputs: readonly PackInput[], options: BuildOptions, codecs: PackCodecs): void {
+  const need = (what: string, names: readonly CodecName[]): void => {
+    for (const name of names) requireCodec(codecs, name, what);
+  };
+  if ((options.compress ?? []).length > 0) {
+    need(`BuildOptions.compress (${options.compress!.join(', ')}), which makes block-compressed variants from PNG images,`, ['inflate']);
+  }
+  for (const input of inputs) {
+    if (input.impostor !== undefined) {
+      need(`${input.file}: PackInput.impostor, whose atlases are PNG images and which reads PNG base colour textures,`, ['deflateRaw', 'inflate']);
+    }
+    for (const v of input.volumes ?? []) {
+      if (/\.png$/i.test(v.file)) need(`${input.file}: PackInput.volumes '${v.name}', a PNG density sheet (${v.file}),`, ['inflate']);
+      if (v.codec === 'deflate-raw') need(`${input.file}: PackInput.volumes '${v.name}', stored as deflate-raw,`, ['deflateRaw']);
+    }
+    for (const v of input.textureVariants ?? []) {
+      const scheme = ktx2Supercompression(v.bytes), codec = SUPERCOMPRESSION_CODEC[scheme];
+      if (codec !== undefined) need(`${input.file}: PackInput.textureVariants ${v.file}, supercompressed with ${SCHEMES[scheme]},`, [codec]);
+    }
+  }
 }
 
 interface PendingSection {
@@ -319,6 +357,8 @@ function isUnderJoint(nodes: NodeInfo, node: number, skeletons: BuiltSkeleton[])
 }
 
 export function buildPack(inputs: PackInput[], options: BuildOptions = {}): PackResult {
+  const codecs = options.codecs ?? {};
+  refuseMissingCodecs(inputs, options, codecs);
   const warnings: string[] = [];
   const warn = (m: string): void => {
     if (!warnings.includes(m)) warnings.push(m);
@@ -359,7 +399,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       for (const volume of input.volumes ?? []) {
         const { name: id, width, height, depth } = volume;
         if (id.length === 0 || densityVolumes.some(v => v.name === id)) throw new GlbError(`${input.file}: volume name '${id}' must be nonempty and unique`);
-        const payload = prepareVolumeSection(volume);
+        const payload = prepareVolumeSection(volume, codecs);
         const section = addSection(payload.section);
         densityVolumes.push({ name: id, model: modelIndex, section, width, height, depth, ...(payload.predictor === undefined ? {} : { predictor: payload.predictor }) });
       }
@@ -911,13 +951,14 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         for (const { key, parts: group } of plan) {
           // Skinned geometry is in its mesh's space at bind; static and rigid geometry is in the model's.
           if (key >= 0 && rigid === null) { skipped += group.length; continue; }
-          for (const part of group) parts.push(impostorPart(part, materials[part.material], builtMaterials[part.material].uv.fold, images, warn, input.file));
+          for (const part of group) parts.push(impostorPart(part, materials[part.material], builtMaterials[part.material].uv.fold, images, warn, input.file, codecs));
         }
         if (skipped > 0) warn(`${input.file}: the impostor leaves out ${skipped} skinned part${skipped === 1 ? '' : 's'}`);
         if (parts.length === 0) throw new GlbError(`${input.file}: impostor: the model has no static geometry to bake`);
         const baked = bakeImpostor(parts, { grid, tile, kind });
+        const deflateRaw = requireCodec(codecs, 'deflateRaw', `${input.file}: PackInput.impostor, whose atlases are PNG images,`);
         const add = (rgba: Uint8Array, suffix: string, usage: 'impostorColor' | 'impostorNormal'): number => {
-          const index = images.add(new Uint8Array(encodePng({ width: baked.size, height: baked.size, rgba })), `${name}#${suffix}`, 'image/png', input.file, warn);
+          const index = images.add(encodeRgbaPng(baked.size, baked.size, rgba, deflateRaw), `${name}#${suffix}`, 'image/png', input.file, warn);
           images.use(index, usage);
           impostorGrid.set(index, grid);
           return index;
@@ -956,7 +997,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         if (ti === undefined) throw new GlbError(`${where}: image '${nameOf(gi)}' is not sampled by any material packed from this file`);
         let k: Ktx2Texture;
         try {
-          k = readKtx2(v.bytes, v.file);
+          k = readKtx2(v.bytes, v.file, codecs);
         } catch (e) {
           throw new GlbError(`${input.file}: texture variant ${(e as Error).message}`);
         }
@@ -1127,7 +1168,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       const grid = impostorGrid.get(i);
       const chain: MipChainBuilder | undefined = grid === undefined ? undefined
         : (rgba, w, _h, srgb) => impostorMipChain(rgba, w, grid, img.usages.includes('impostorColor') ? IMPOSTOR_CUTOFF : 0, srgb);
-      const built = buildTextureVariants(img, make, chain);
+      const built = buildTextureVariants(img, make, codecs, chain);
       const stored = needed.flatMap((format) => {
         const v = given.find((g) => g.format === format) ?? built.variants.find((b) => b.format === format);
         return v === undefined ? [] : [{ ...v, given: given.includes(v as (typeof given)[number]) }];
@@ -1208,7 +1249,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
     nodes: [],
     lights: [],
     probes: [],
-  });
+  }, codecs);
   return {
     bytes: written.bytes,
     toc: written.toc,
@@ -1235,6 +1276,7 @@ const decodedImages = new WeakMap<object, { width: number; height: number; rgba:
  */
 function impostorPart(
   part: PartInput, material: TocMaterial, fold: readonly number[] | null, images: ImageTable, warn: (m: string) => void, file: string,
+  codecs: PackCodecs,
 ): ImpostorPart {
   const s = part.prim.streams;
   let uvs: Float32Array | null = s.uv0;
@@ -1249,7 +1291,9 @@ function impostorPart(
     if (!decodedImages.has(img)) {
       let pixels: { width: number; height: number; rgba: Uint8Array } | null = null;
       if (img.mimeType === 'image/png') {
-        try { pixels = decodePngPixels(img.bytes); } catch (e) { warn(`${file}: impostor: image '${img.name}' could not be decoded (${(e as Error).message}); baked with its material's factor`); }
+        // Resolved outside the try: a missing decoder is a refusal, not a reason to bake with the factor alone.
+        const inflate = requireCodec(codecs, 'inflate', `${file}: PackInput.impostor, which reads PNG base colour textures,`);
+        try { pixels = decodePngPixels(img.bytes, inflate); } catch (e) { warn(`${file}: impostor: image '${img.name}' could not be decoded (${(e as Error).message}); baked with its material's factor`); }
       } else {
         warn(`${file}: impostor: image '${img.name}' is ${img.mimeType}, which the packer does not decode; baked with its material's factor`);
       }

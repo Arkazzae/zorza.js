@@ -36,6 +36,7 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildPack } from './pack/build.ts';
 import type { PackResult, SectionOrder } from './pack/build.ts';
+import { nodeCodecs } from './pack/node-codecs.ts';
 import { formatBytes, formatStats, inspectPack } from './pack/report.ts';
 import { TEXTURE_COMPRESSION_NAMES, type TextureCompressionName } from './pack/texture-variants.ts';
 import type { VolumeSidecarInput } from './pack/volume-sidecar.ts';
@@ -195,7 +196,7 @@ async function main(argv: string[], help: string): Promise<number> {
           : {}),
         ...(f.volumes.length > 0 ? { volumes: f.volumes.map(({ path, ...v }) => ({ ...v, file: basename(path), bytes: new Uint8Array(readFileSync(path)) })) } : {}),
       })),
-      { order, nodeAnimation, ...(compress.length > 0 ? { compress } : {}), ...(imageFallback ? {} : { imageFallback }) },
+      { order, nodeAnimation, ...(compress.length > 0 ? { compress } : {}), ...(imageFallback ? {} : { imageFallback }), codecs: nodeCodecs },
     );
     mkdirSync(dirname(job.path), { recursive: true });
     writeFileSync(job.path, result.bytes);

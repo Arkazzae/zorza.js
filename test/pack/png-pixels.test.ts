@@ -6,10 +6,11 @@ import { test } from 'node:test';
 import { decodePngPixels } from '../../tools/pack/png-pixels.ts';
 import { mulberry32 } from './fixtures.ts';
 import { encodeTestPng, type TestPng } from './png-encode.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 
 /** Decodes `png` and compares every texel with `expect(x, y)`. */
 function check(spec: TestPng, expect: (x: number, y: number) => number[]): void {
-  const { width, height, rgba } = decodePngPixels(encodeTestPng(spec));
+  const { width, height, rgba } = decodePngPixels(encodeTestPng(spec), nodeCodecs.inflate);
   assert.deepEqual([width, height], [spec.width, spec.height]);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -89,16 +90,16 @@ test('Adam7 images smaller than its 8 × 8 tile, where some passes are empty', (
 
 test('a file it cannot read is an Error that says why', () => {
   const ok = encodeTestPng({ width: 4, height: 4, type: 6, depth: 8, pixel: () => [1, 2, 3, 4] });
-  assert.throws(() => decodePngPixels(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9])), /^Error: png: not a PNG file \(bad signature\)$/);
-  assert.throws(() => decodePngPixels(ok.subarray(0, 40)), /png: chunk IDAT runs past the end of the file|png: the file ends before its IEND chunk/);
+  assert.throws(() => decodePngPixels(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]), nodeCodecs.inflate), /^Error: png: not a PNG file \(bad signature\)$/);
+  assert.throws(() => decodePngPixels(ok.subarray(0, 40), nodeCodecs.inflate), /png: chunk IDAT runs past the end of the file|png: the file ends before its IEND chunk/);
   assert.throws(
-    () => decodePngPixels(encodeTestPng({ width: 4, height: 1, type: 3, depth: 8, palette: [1, 2, 3, 4, 5, 6], pixel: (x) => [x] })),
+    () => decodePngPixels(encodeTestPng({ width: 4, height: 1, type: 3, depth: 8, palette: [1, 2, 3, 4, 5, 6], pixel: (x) => [x] }), nodeCodecs.inflate),
     /png: palette index 2 past its 2 entries/,
   );
-  assert.throws(() => decodePngPixels(encodeTestPng({ width: 4, height: 1, type: 3, depth: 8, pixel: () => [0] })), /png: a palette image without a PLTE chunk/);
-  assert.throws(() => decodePngPixels(encodeTestPng({ width: 4, height: 1, type: 6, depth: 8, pixel: () => [1, 2, 3, 4], filter: () => 7 })), /png: unknown row filter 7/);
+  assert.throws(() => decodePngPixels(encodeTestPng({ width: 4, height: 1, type: 3, depth: 8, pixel: () => [0] }), nodeCodecs.inflate), /png: a palette image without a PLTE chunk/);
+  assert.throws(() => decodePngPixels(encodeTestPng({ width: 4, height: 1, type: 6, depth: 8, pixel: () => [1, 2, 3, 4], filter: () => 7 }), nodeCodecs.inflate), /png: unknown row filter 7/);
   // A colour type and depth the format does not allow.
   const bad = encodeTestPng({ width: 4, height: 1, type: 2, depth: 8, pixel: () => [1, 2, 3] });
   bad[24] = 4;
-  assert.throws(() => decodePngPixels(bad), /png: bit depth 4 is not allowed for colour type 2/);
+  assert.throws(() => decodePngPixels(bad, nodeCodecs.inflate), /png: bit depth 4 is not allowed for colour type 2/);
 });

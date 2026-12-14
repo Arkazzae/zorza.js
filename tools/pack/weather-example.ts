@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { PACK_VERSION } from '../../src/asset/pack-format.ts';
+import { nodeCodecs } from './node-codecs.ts';
 import { writePack } from './writer.ts';
 
 const width = 36, height = 12, depth = 26;
@@ -17,5 +18,5 @@ const pack = writePack([{ name: 'cloud', kind: 'volume', bytes, compressible: tr
     boundsMin: [0, 0, 0], boundsMax: [0, 0, 0] }],
   meshes: [], materials: [], textures: [], skeletons: [], clips: [], nodes: [], lights: [], probes: [],
   volumes: [{ name: 'cloud', model: 0, section: 0, width, height, depth }],
-});
+}, nodeCodecs);
 writeFileSync(new URL('../../examples/weather-map/weather.zpack', import.meta.url), pack.bytes);

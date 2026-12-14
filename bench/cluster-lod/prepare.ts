@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { buildMesh, openPack, type MeshDesc } from '../../src/index.ts';
 import { albedo, elevation, ridge, side, textureSize } from '../../examples/terrain-check/ridge.ts';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { rewriteSpecifiers, stripFile } from '../../tools/build.ts';
 import { makePages } from './pages.ts';
 import { buildClusterLod } from './builder.ts';
@@ -41,7 +42,7 @@ export function packRidge(src: ReturnType<typeof ridge>) {
   data.setUint32(20 + size, byteLength, true);
   data.setUint32(24 + size, 0x004e4942, true);
   streams.forEach((s, i) => bytes.set(new Uint8Array(s.buffer, s.byteOffset, s.byteLength), 28 + size + bufferViews[i].byteOffset));
-  return buildPack([{ file: 'ridge.glb', bytes }]).bytes;
+  return buildPack([{ file: 'ridge.glb', bytes }], { codecs: nodeCodecs }).bytes;
 }
 
 // The stock packer changes vertex order and optimises triangle order. Match every packed record and

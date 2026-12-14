@@ -12,6 +12,7 @@ import { digest, fingerprint } from '../cluster-lod/inputs.ts';
 import { encodeClusterLodArchive } from '../cluster-lod/offline.ts';
 import { options, packedRidge, packRidge } from '../cluster-lod/prepare.ts';
 import { encodeRaw, type Asset, type Manifest } from './assets.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 
 export function probeSource(src: ReturnType<typeof ridge>) {
   return {
@@ -48,7 +49,7 @@ export async function withAlbedo(base: Awaited<ReturnType<typeof openPack>>, ima
       baseColorTexture: { texture: 0, texCoord: 0, sampler, transform: null } }],
     textures: [{ name: 'moss', width: size, height: size, section, hash: (await digest(image)).slice(0, 16),
       usages: ['baseColor'], colorSpace: 'srgb', mimeType: 'image/png' }],
-  });
+  }, nodeCodecs);
 }
 
 async function prepare(root: string) {

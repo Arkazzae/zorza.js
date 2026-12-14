@@ -9,6 +9,7 @@ import type { PackToc, TocTexture } from '../../src/asset/pack-format.ts';
 import { chooseTextureVariant, openPack, packLevel } from '../../src/asset/pack-reader.ts';
 import { checkCompressedLevels } from '../../src/gpu/texture-levels.ts';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import type { BuildOptions, PackInput, PackResult } from '../../tools/pack/build.ts';
 import { mipChain } from '../../tools/pack/mips.ts';
 import { formatStats, inspectPack } from '../../tools/pack/report.ts';
@@ -94,7 +95,7 @@ function glb(salt = 0): Uint8Array {
 }
 
 const INPUTS: PackInput[] = [{ file: 'variants.glb', bytes: glb() }];
-const build = (options: BuildOptions = {}): PackResult => buildPack(INPUTS, options);
+const build = (options: BuildOptions = {}): PackResult => buildPack(INPUTS, { ...options, codecs: nodeCodecs });
 const WITH = build({ compress: ['bc'] });
 const WITHOUT_IMAGES = build({ compress: ['bc'], imageFallback: false });
 
@@ -253,7 +254,7 @@ test('a texture marked editable loads its image whatever the device samples; one
   await refused(await openPack(WITHOUT_IMAGES.bytes), ['leaf'],
     /^pack: texture 'leaf' is marked editable but was packed without its image \(only as bc7-rgba-unorm-srgb\); repack it without --no-image-fallback$/);
   // Two models whose images share a name: the name is refused, an index is taken.
-  const twins = buildPack([{ file: 'a.glb', bytes: INPUTS[0].bytes }, { file: 'b.glb', bytes: glb(1) }]);
+  const twins = buildPack([{ file: 'a.glb', bytes: INPUTS[0].bytes }, { file: 'b.glb', bytes: glb(1) }], { codecs: nodeCodecs });
   const twinPack = await openPack(twins.bytes);
   const leaves = twinPack.toc.textures.flatMap((t, i) => (t.name === 'leaf' ? [i] : []));
   assert.equal(leaves.length, 2);

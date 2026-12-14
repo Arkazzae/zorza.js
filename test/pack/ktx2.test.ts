@@ -6,6 +6,7 @@ import { validatePackToc } from '../../src/asset/pack-format.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { encodeBc5, encodeBc7 } from '../../tools/pack/bc.ts';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import type { BuildOptions, PackInput, TextureVariantInput } from '../../tools/pack/build.ts';
 import { readKtx2 } from '../../tools/pack/ktx2.ts';
 import { mipChain } from '../../tools/pack/mips.ts';
@@ -32,23 +33,23 @@ const VK = { bc5: 141, unorm: 145, srgb: 146 } as const;
 test('a KTX2 file gives its format, size and levels, whole or decompressed, largest level first', () => {
   const levels = chain(pixels(16, 8, 1), 16, 8, 'srgb');
   for (const scheme of [0, 2, 3]) {
-    const k = readKtx2(encodeTestKtx2({ vkFormat: VK.srgb, width: 16, height: 8, levels, scheme, orientation: 'rd' }), 'leaf.ktx2');
+    const k = readKtx2(encodeTestKtx2({ vkFormat: VK.srgb, width: 16, height: 8, levels, scheme, orientation: 'rd' }), 'leaf.ktx2', nodeCodecs);
     assert.equal(k.format, 'bc7-rgba-unorm-srgb');
     assert.deepEqual([k.width, k.height], [16, 8]);
     assert.deepEqual(k.levels, levels, `scheme ${scheme}`);
   }
-  assert.equal(readKtx2(encodeTestKtx2({ vkFormat: VK.unorm, width: 16, height: 8, levels }), 'orm.ktx2').format, 'bc7-rgba-unorm');
+  assert.equal(readKtx2(encodeTestKtx2({ vkFormat: VK.unorm, width: 16, height: 8, levels }), 'orm.ktx2', nodeCodecs).format, 'bc7-rgba-unorm');
   const normal = chain(pixels(8, 8, 2), 8, 8, 'bc5', 2);
-  const n = readKtx2(encodeTestKtx2({ vkFormat: VK.bc5, width: 8, height: 8, levels: normal, orientation: 'rdi' }), 'n.ktx2');
+  const n = readKtx2(encodeTestKtx2({ vkFormat: VK.bc5, width: 8, height: 8, levels: normal, orientation: 'rdi' }), 'n.ktx2', nodeCodecs);
   assert.deepEqual([n.format, n.levels.length], ['bc5-rg-unorm', 2]);
   // levelCount 0 ("make the rest at load") holds one level, which is what a pack then stores.
-  assert.equal(readKtx2(encodeTestKtx2({ vkFormat: VK.srgb, width: 16, height: 8, levels: levels.slice(0, 1), levelCount: 0 }), 'one.ktx2').levels.length, 1);
+  assert.equal(readKtx2(encodeTestKtx2({ vkFormat: VK.srgb, width: 16, height: 8, levels: levels.slice(0, 1), levelCount: 0 }), 'one.ktx2', nodeCodecs).levels.length, 1);
 });
 
 test('a KTX2 file the packer cannot store is refused, and the message names the file and says why', () => {
   const levels = chain(pixels(16, 8, 1), 16, 8, 'srgb');
   const base = { vkFormat: VK.srgb, width: 16, height: 8, levels };
-  const refused = (bytes: Uint8Array, message: RegExp): void => assert.throws(() => readKtx2(bytes, 'x.ktx2'), (e: Error) => message.test(e.message), message.source);
+  const refused = (bytes: Uint8Array, message: RegExp): void => assert.throws(() => readKtx2(bytes, 'x.ktx2', nodeCodecs), (e: Error) => message.test(e.message), message.source);
   refused(new Uint8Array(100), /^x\.ktx2: not a KTX2 file \(bad identifier\)$/);
   refused(encodeTestKtx2({ ...base, vkFormat: 131 }), /^x\.ktx2: holds vkFormat 131 \(BC1 RGB\); a pack takes BC7 .* or BC5/);
   refused(encodeTestKtx2({ ...base, vkFormat: 0 }), /vkFormat 0 \(undefined \(Basis Universal\)\)/);
@@ -113,7 +114,7 @@ const GIVEN: TextureVariantInput[] = [
   { image: 1, file: 'normal.ktx2', bytes: encodeTestKtx2({ vkFormat: VK.bc5, width: 16, height: 16, levels: NORMAL_LEVELS, scheme: 3 }) },
 ];
 const build = (variants: TextureVariantInput[], options: BuildOptions = {}): ReturnType<typeof buildPack> =>
-  buildPack([{ file: 'given.glb', bytes: GLB, textureVariants: variants } as PackInput], options);
+  buildPack([{ file: 'given.glb', bytes: GLB, textureVariants: variants } as PackInput], { ...options, codecs: nodeCodecs });
 
 test('given variants are stored as their files hold them, without --compress, by image name or #index', async () => {
   const r = build(GIVEN);

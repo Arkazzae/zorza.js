@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { chooseTextureVariant, openPack } from '../../src/asset/pack-reader.ts';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { decodePngPixels } from '../../tools/pack/png-pixels.ts';
 import { legacyGlb, leafPixels } from './fixtures/legacy-0.5.0.source.ts';
 
@@ -27,20 +28,20 @@ test('a 0.5.0 pack opens and verifies: its models, meshes, skeleton, clip and im
   assert.deepEqual(skeleton.names, ['(root)', 'flap']);
   assert.deepEqual(pack.toc.clips.map((c) => [c.name, c.duration]), [['open', 1]]);
   // The base colour image is the PNG the model holds, mask and all.
-  const leaf = decodePngPixels(await pack.section(pack.toc.textures[0].section));
+  const leaf = decodePngPixels(await pack.section(pack.toc.textures[0].section), nodeCodecs.inflate);
   assert.deepEqual([leaf.width, leaf.height], [16, 16]);
   assert.deepEqual(leaf.rgba, leafPixels());
 });
 
 test('its content is what today\'s packer gives for the same model, and its images load on any device', async () => {
   const legacy = await (await openPack(LEGACY)).content();
-  const today = await (await openPack(buildPack([{ file: 'legacy.glb', bytes: legacyGlb() }]).bytes)).content();
+  const today = await (await openPack(buildPack([{ file: 'legacy.glb', bytes: legacyGlb() }], { codecs: nodeCodecs }).bytes)).content();
   assert.deepEqual(legacy.materials, today.materials);
   // The packer keeps the model's PNGs as they are, but the model's are deflated by whichever zlib runs the fixture:
   // 0.5.0's machine and this one give other bytes for the same pixels. Everything else about a texture is exact.
   const images = (textures: typeof legacy.textures) => textures.map(({ bytes, ...rest }) => {
     assert.ok(bytes, rest.name);
-    return { ...rest, pixels: decodePngPixels(bytes) };
+    return { ...rest, pixels: decodePngPixels(bytes, nodeCodecs.inflate) };
   });
   assert.deepEqual(images(legacy.textures), images(today.textures));
   // Byte for byte: vertex streams, indices, quantisation boxes and draw ranges.

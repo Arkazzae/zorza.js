@@ -3,7 +3,6 @@
 // usages (and so colour spaces) the materials give them. Width and height
 // come from the image header only.
 
-import { createHash } from 'node:crypto';
 import type {
   AddressMode,
   ColorChannel,
@@ -28,6 +27,7 @@ import { placeMaterialSampler } from '../../src/asset/texture-sampler.ts';
 import type { UvPlacement } from '../../src/asset/texture-transform.ts';
 import { GlbError, bufferViewBytes } from './glb.ts';
 import type { Glb } from './glb.ts';
+import { sha256Hex } from './sha256.ts';
 
 export interface ImageRecord {
   name: string;
@@ -45,7 +45,7 @@ export class ImageTable {
   byHash = new Map<string, number>();
 
   add(bytes: Uint8Array, name: string, declaredMime: unknown, where: string, warn: (m: string) => void): number {
-    const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+    const hash = sha256Hex(bytes).slice(0, 16);
     const existing = this.byHash.get(hash);
     if (existing !== undefined) return existing;
     const sniffed = sniffImage(bytes);

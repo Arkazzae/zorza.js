@@ -1,9 +1,9 @@
 // Writes the pack container: 32-byte header, UTF-8 JSON TOC (zero-padded to 8 bytes),
 // then sections in the order given (the caller decides loading priority),
 // each 8-aligned, deflate-raw where it saves space and never for encoded
-// images. Deterministic: fixed zlib parameters, no timestamps.
+// images. Deterministic: fixed compression settings, no timestamps. Without
+// the deflateRaw codec every section is stored raw.
 
-import { constants, deflateRawSync } from 'node:zlib';
 import {
   PACK_HEADER_BYTES,
   PACK_SECTION_ALIGN,
@@ -14,6 +14,7 @@ import {
   validatePackToc,
 } from '../../src/asset/pack-format.ts';
 import type { PackToc, SectionCodec, SectionKind, TocSection } from '../../src/asset/pack-format.ts';
+import { requireCodec, type DeflateSettings, type PackCodecs } from './codecs.ts';
 
 export interface SectionInput {
   name: string;
@@ -32,30 +33,30 @@ export interface WrittenPack {
   tocLength: number;
 }
 
-export function deflateRaw(bytes: Uint8Array): Uint8Array {
-  return new Uint8Array(
-    deflateRawSync(bytes, { level: 9, memLevel: 9, windowBits: 15, strategy: constants.Z_DEFAULT_STRATEGY }),
-  );
-}
+/** The settings sections are compressed with (BuildOptions.codecs.deflateRaw). */
+export const SECTION_DEFLATE: DeflateSettings = { level: 9, memLevel: 9 };
 
 /** Keep the compressed form only when it saves at least 1% and 32 bytes. */
 function worthIt(raw: number, compressed: number): boolean {
   return compressed + 32 <= raw && compressed <= raw * 0.99;
 }
 
-export function encodeSection(input: SectionInput): { stored: Uint8Array; codec: SectionCodec } {
-  if (input.codec === 'deflate-raw') return { stored: deflateRaw(input.bytes), codec: 'deflate-raw' };
+export function encodeSection(input: SectionInput, codecs: PackCodecs = {}): { stored: Uint8Array; codec: SectionCodec } {
+  if (input.codec === 'deflate-raw') {
+    const deflateRaw = requireCodec(codecs, 'deflateRaw', `section '${input.name}', stored as deflate-raw,`);
+    return { stored: deflateRaw(input.bytes, SECTION_DEFLATE), codec: 'deflate-raw' };
+  }
   if (input.codec === 'raw') return { stored: input.bytes, codec: 'raw' };
-  if (input.compressible && input.bytes.length > 0) {
-    const d = deflateRaw(input.bytes);
+  if (input.compressible && input.bytes.length > 0 && codecs.deflateRaw !== undefined) {
+    const d = codecs.deflateRaw(input.bytes, SECTION_DEFLATE);
     if (worthIt(input.bytes.length, d.length)) return { stored: d, codec: 'deflate-raw' };
   }
   return { stored: input.bytes, codec: 'raw' };
 }
 
 /** `body.sections` is ignored; sections are written from `inputs`, in that order. */
-export function writePack(inputs: SectionInput[], body: Omit<PackToc, 'sections'>): WrittenPack {
-  const encoded = inputs.map(encodeSection);
+export function writePack(inputs: SectionInput[], body: Omit<PackToc, 'sections'>, codecs: PackCodecs = {}): WrittenPack {
+  const encoded = inputs.map((input) => encodeSection(input, codecs));
 
   // Section offsets depend on the TOC length and the TOC lists the offsets:
   // grow the data start until the TOC fits in front of it. It only

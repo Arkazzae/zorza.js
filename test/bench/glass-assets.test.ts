@@ -4,6 +4,7 @@ import { GLASS_COUNTS, glassAssetName } from '../../bench/shared/glass-scene.ts'
 import { buildGlassAssets } from '../../bench/gen/glass-glb.ts';
 import { encodePng } from '../../tools/bench/png.ts';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { parseGlb, readNodes, type Glb } from '../../tools/pack/glb.ts';
 
 function placements(glb: Glb): { name: string; translation: number[]; mesh: number }[] {
@@ -35,7 +36,7 @@ for (const count of GLASS_COUNTS) {
     assert.deepEqual(poses(full), poses(opaque));
     assert.deepEqual(full.buffers[0].subarray(0, opaque.buffers[0].length), opaque.buffers[0]);
 
-    const packed = buildPack([{ file: room.file, bytes: assets.room }, { file: objects.file, bytes: assets.objects }]);
+    const packed = buildPack([{ file: room.file, bytes: assets.room }, { file: objects.file, bytes: assets.objects }], { codecs: nodeCodecs });
     assert.deepEqual(packed.warnings, []);
     assert.deepEqual(packed.toc.models.map(m => m.name), ['room', 'objects']);
     const materials = (i: number) => packed.toc.models[i].meshes.flatMap(

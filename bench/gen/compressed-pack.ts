@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng } from '../../tools/bench/png.ts';
 import { buildPack, type PackResult } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 
 export const FOLIAGE_SIZE = 512;
 /** Quad sides in metres along each row: each half the last, so each samples the next mip. */
@@ -156,7 +157,7 @@ export function foliageGlb(): Uint8Array {
 /** The two packs: variants beside the images, and variants alone. */
 export function foliagePacks(glb = foliageGlb()): { fallback: PackResult; lean: PackResult } {
   const input = [{ file: 'foliage.glb', bytes: glb }];
-  return { fallback: buildPack(input, { compress: ['bc'] }), lean: buildPack(input, { compress: ['bc'], imageFallback: false }) };
+  return { fallback: buildPack(input, { compress: ['bc'], codecs: nodeCodecs }), lean: buildPack(input, { compress: ['bc'], imageFallback: false, codecs: nodeCodecs }) };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

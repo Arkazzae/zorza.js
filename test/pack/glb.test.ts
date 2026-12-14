@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { parseGlb, readFloatAccessor, readNodes, readUintAccessor } from '../../tools/pack/glb.ts';
 import { GltfBuilder, simpleGlb } from './fixtures.ts';
 
@@ -46,9 +47,9 @@ test('out-of-bounds views, accessors and indices fail with the file name', () =>
   assert.throws(() => readFloatAccessor(parseGlb(g.glb(), 'big.glb'), acc, 'POSITION', ['VEC3']), /outside buffer 0/);
 
   const bad = simpleGlb({ ...TRI, indices: [0, 1, 3] });
-  assert.throws(() => buildPack([{ file: 'idx.glb', bytes: bad }]), /idx\.glb: .*index 3 at 2 is out of range \(3 vertices\)/);
+  assert.throws(() => buildPack([{ file: 'idx.glb', bytes: bad }], { codecs: nodeCodecs }), /idx\.glb: .*index 3 at 2 is out of range \(3 vertices\)/);
   const nan = simpleGlb({ ...TRI, positions: [0, 0, 0, Number.NaN, 0, 0, 0, 1, 0] });
-  assert.throws(() => buildPack([{ file: 'nan.glb', bytes: nan }]), /nan\.glb: .*non-finite value at vertex 1/);
+  assert.throws(() => buildPack([{ file: 'nan.glb', bytes: nan }], { codecs: nodeCodecs }), /nan\.glb: .*non-finite value at vertex 1/);
 });
 
 test('container errors are reported clearly', () => {
@@ -90,7 +91,7 @@ test('unsupported features fail with the file and feature named; sparse accessor
     return g.glb();
   };
   assert.deepEqual([...readFloatAccessor(parseGlb(sparseGlb(2), 's.glb'), 0, 'p', ['VEC3']).data], [0, 0, 0, 1, 0, 0, 0.5, 0.5, 2]);
-  assert.throws(() => buildPack([{ file: 's.glb', bytes: sparseGlb(7) }]), /s\.glb: accessors\[0\] .* sparse index 7 at 0 is out of range \(3 elements\)/);
+  assert.throws(() => buildPack([{ file: 's.glb', bytes: sparseGlb(7) }], { codecs: nodeCodecs }), /s\.glb: accessors\[0\] .* sparse index 7 at 0 is out of range \(3 elements\)/);
 
   // External URIs.
   const ext = new GltfBuilder();
@@ -107,7 +108,7 @@ test('unsupported features fail with the file and feature named; sparse accessor
   mt.json.accessors[delta].sparse = { count: 1, indices: { bufferView: 0, componentType: 5123 }, values: { bufferView: 0 } };
   const m2 = mt.mesh({ primitives: [{ attributes: { POSITION: p, NORMAL: nn }, targets: [{ POSITION: delta }] }] });
   mt.scene([mt.node({ mesh: m2, name: 'face' })]);
-  const r = buildPack([{ file: 'morph.glb', bytes: mt.glb() }]);
+  const r = buildPack([{ file: 'morph.glb', bytes: mt.glb() }], { codecs: nodeCodecs });
   assert.ok(!r.warnings.some((w) => /morph/.test(w)), r.warnings.join('\n'));
   assert.equal(r.toc.meshes[0].indexCount, 3);
   assert.equal(r.toc.meshes[0].morph?.targets, 1);

@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { validatePackToc } from '../../src/asset/pack-format.ts';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import type { PackResult } from '../../tools/pack/build.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';
 
@@ -33,7 +34,7 @@ function glb(materials: (images: number[], g: GltfBuilder) => Record<string, unk
   return g.glb();
 }
 
-const pack = (bytes: Uint8Array): PackResult => buildPack([{ file: 'specular.glb', bytes }]);
+const pack = (bytes: Uint8Array): PackResult => buildPack([{ file: 'specular.glb', bytes }], { codecs: nodeCodecs });
 const SCALE2 = { KHR_texture_transform: { scale: [2, 2] } };
 
 test('the TOC keeps KHR_materials_specular as the file gives it, its textures with their samplers and transforms', () => {

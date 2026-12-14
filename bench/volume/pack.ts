@@ -5,6 +5,7 @@ import { PACK_VERSION } from '../../src/asset/pack-format.ts';
 import { encodePng } from '../../tools/bench/png.ts';
 import { prepareVolumeSection } from '../../tools/pack/volume-sidecar.ts';
 import { writePack } from '../../tools/pack/writer.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 
 export async function makeVolumeAssets(outDir: string) {
   const size = 128, columns = 16, width = size * columns, height = size * (size / columns);
@@ -16,13 +17,13 @@ export async function makeVolumeAssets(outDir: string) {
     bytes[(z * size + y) * size + x] = value;
     gray[(Math.floor(z / columns) * size + y) * width + (z % columns) * size + x] = value;
   }
-  const { section, predictor } = prepareVolumeSection({ name: 'mist', file: 'mist.r8', width: size, height: size, depth: size, bytes });
+  const { section, predictor } = prepareVolumeSection({ name: 'mist', file: 'mist.r8', width: size, height: size, depth: size, bytes }, nodeCodecs);
   const pack = writePack([section], {
     format: 'zorza-pack', version: PACK_VERSION, generator: 'volume-cold-load',
     models: [{ name: 'mist', source: 'mist.r8', meshes: [], materials: [], skeleton: -1, clips: [], boundsMin: [0, 0, 0], boundsMax: [0, 0, 0] }],
     meshes: [], materials: [], textures: [], skeletons: [], clips: [], nodes: [], lights: [], probes: [],
     volumes: [{ name: 'mist', model: 0, section: 0, width: size, height: size, depth: size, ...(predictor === undefined ? {} : { predictor }) }],
-  });
+  }, nodeCodecs);
   const image = { width, height, gray };
   const candidates = (['none', 'up', 'adaptive'] as const).map(filter => ({ filter, bytes: encodePng(image, filter, 9) }));
   candidates.sort((a, b) => a.bytes.length - b.bytes.length);

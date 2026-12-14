@@ -12,6 +12,7 @@ import type { SceneCore } from '../../src/render/backend.ts';
 import { createWorldStreamer, distancePolicy, type StreamRegionDesc } from '../../src/scene/streaming.ts';
 import type { StreamLevelContent } from '../../src/scene/stream-edits.ts';
 import { buildPack } from '../../tools/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { rgbaPng } from '../pack/png-encode.ts';
 import { installFakeWebGpu } from './fakes.ts';
@@ -49,7 +50,7 @@ test('webgpu: tiles stream into an editable scene as the camera comes, and leave
     const core = scene.internal as unknown as SceneCore;
     const built = { textures: core.mem.textureBytes, statics: scene.internal.world.chunkDraws.reduce((n, d) => n + d, 0) };
     const levels: StreamLevelContent[] = await Promise.all([0, 1, 2, 3].map(async (k) => {
-      const pack = await openPack(buildPack([{ file: `tile${k}.glb`, bytes: tile(k) }], { compress: ['bc'] }).bytes);
+      const pack = await openPack(buildPack([{ file: `tile${k}.glb`, bytes: tile(k) }], { compress: ['bc'], codecs: nodeCodecs }).bytes);
       return packLevel(pack, [{ model: `tile${k}`, position: [(k % 2) * 10, 0, Math.floor(k / 2) * 10] }], { compression: engine.caps });
     }));
     const regions: StreamRegionDesc[] = [0, 1, 2, 3].map((k) => ({ name: `tile${k}`, min: [(k % 2) * 10, 0, Math.floor(k / 2) * 10], max: [(k % 2) * 10 + 10, 1, Math.floor(k / 2) * 10 + 10], levels: 1 }));

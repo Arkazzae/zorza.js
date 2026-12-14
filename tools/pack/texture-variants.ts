@@ -13,6 +13,7 @@
 
 import type { TextureBlockFormat, TextureUsage } from '../../src/asset/pack-format.ts';
 import { encodeBc5, encodeBc7 } from './bc.ts';
+import { requireCodec, type PackCodecs } from './codecs.ts';
 import { mipChain, type MipLevel } from './mips.ts';
 import { decodePngPixels } from './png-pixels.ts';
 
@@ -51,10 +52,11 @@ export function neededFormats(usages: readonly TextureUsage[], families: readonl
 /** Makes the mip chain of a variant: mipChain's by default; an impostor atlas has its own (impostor.ts impostorMipChain). */
 export type MipChainBuilder = (rgba: Uint8Array, width: number, height: number, srgb: boolean) => MipLevel[];
 
-/** Variants of an encoded image in `formats`, or why it gets none. */
+/** Variants of an encoded image in `formats`, or why it gets none. A PNG image is decoded with the inflate codec. */
 export function buildTextureVariants(
   image: { readonly bytes: Uint8Array; readonly mimeType: string; readonly width: number; readonly height: number },
   formats: readonly TextureBlockFormat[],
+  codecs: PackCodecs,
   chainOf: MipChainBuilder = mipChain,
 ): TextureVariantResult {
   if (formats.length === 0) return { variants: [], skipped: null };
@@ -64,9 +66,11 @@ export function buildTextureVariants(
   if (image.width % 4 !== 0 || image.height % 4 !== 0) {
     return { variants: [], skipped: `${image.width} × ${image.height} is not a whole number of 4 × 4 blocks` };
   }
+  // Resolved outside the try: a missing decoder is a refusal, not a reason to store the image alone.
+  const inflate = requireCodec(codecs, 'inflate', 'a block-compressed variant made from a PNG image');
   let pixels;
   try {
-    pixels = decodePngPixels(image.bytes);
+    pixels = decodePngPixels(image.bytes, inflate);
   } catch (e) {
     return { variants: [], skipped: (e as Error).message };
   }
