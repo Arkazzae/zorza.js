@@ -60,9 +60,9 @@ export function prepareOrigins(scene: TraceScene, ray: Float64Array, query: Trac
  * record), so the result does not depend on the order of the trees: boxes are culled only when they start beyond the
  * best distance, never when they start exactly at it.
  *
- * The loop is written to be transliterated to WGSL: no recursion, no closure, no call, one fixed stack of
- * STACK_SIZE entries (node index and entry distance), integer node words, and the nearer child first. The stack
- * cannot overflow: see STACK_SIZE in layout.ts.
+ * The loop is written to be transliterated to WGSL: no recursion, no closure, no call but Math.min and Math.max (WGSL
+ * min and max), one fixed stack of STACK_SIZE entries (node index and entry distance), integer node words, and the
+ * nearer child first. The stack cannot overflow: see STACK_SIZE in layout.ts.
  */
 export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, flags: number): boolean {
   if (scene.dirty) scene.commit();
@@ -81,6 +81,9 @@ export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, f
   const wiy = 1 / (wdy > -tiny && wdy < tiny ? tiny : wdy);
   const wiz = 1 / (wdz > -tiny && wdz < tiny ? tiny : wdz);
   // Word offsets of the near and far slab planes: min (0, 1, 2) or max (4, 5, 6) by the sign of the direction.
+  // A slab distance is a finite plane minus a finite origin times a finite reciprocal, so it is never NaN, and
+  // Math.max and Math.min narrow the interval as comparisons would. V8 compiles them to one instruction each; a
+  // comparison per plane is a branch the processor cannot predict, which made the slab tests twice as slow.
   const wnx = wix >= 0 ? 0 : 4, wny = wiy >= 0 ? 1 : 5, wnz = wiz >= 0 ? 2 : 6;
   // The current ray: world space in the top tree, instance space in a bottom tree.
   let ox = wox, oy = woy, oz = woz, dx = wdx, dy = wdy, dz = wdz, ix = wix, iy = wiy, iz = wiz;
@@ -92,13 +95,13 @@ export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, f
   let node = scene.topRoot;
   {
     const o = node * NODE_WORDS;
-    let near = minimum, far = best, t = 0;
-    t = (nodes[o + nx] - ox) * ix; if (t > near) near = t;
-    t = (nodes[o + 4 - nx] - ox) * ix; if (t < far) far = t;
-    t = (nodes[o + ny] - oy) * iy; if (t > near) near = t;
-    t = (nodes[o + 6 - ny] - oy) * iy; if (t < far) far = t;
-    t = (nodes[o + nz] - oz) * iz; if (t > near) near = t;
-    t = (nodes[o + 8 - nz] - oz) * iz; if (t < far) far = t;
+    let near = minimum, far = best;
+    near = Math.max(near, (nodes[o + nx] - ox) * ix);
+    far = Math.min(far, (nodes[o + 4 - nx] - ox) * ix);
+    near = Math.max(near, (nodes[o + ny] - oy) * iy);
+    far = Math.min(far, (nodes[o + 6 - ny] - oy) * iy);
+    near = Math.max(near, (nodes[o + nz] - oz) * iz);
+    far = Math.min(far, (nodes[o + 8 - nz] - oz) * iz);
     if (!(near <= far * SLAB_FAR)) node = -1;
   }
 
@@ -109,19 +112,19 @@ export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, f
     if (count === 0) {
       // Interior: test both children, go to the nearer, keep the farther.
       const l = first * NODE_WORDS, r = l + NODE_WORDS;
-      let nearL = minimum, farL = best, nearR = minimum, farR = best, t = 0;
-      t = (nodes[l + nx] - ox) * ix; if (t > nearL) nearL = t;
-      t = (nodes[l + 4 - nx] - ox) * ix; if (t < farL) farL = t;
-      t = (nodes[l + ny] - oy) * iy; if (t > nearL) nearL = t;
-      t = (nodes[l + 6 - ny] - oy) * iy; if (t < farL) farL = t;
-      t = (nodes[l + nz] - oz) * iz; if (t > nearL) nearL = t;
-      t = (nodes[l + 8 - nz] - oz) * iz; if (t < farL) farL = t;
-      t = (nodes[r + nx] - ox) * ix; if (t > nearR) nearR = t;
-      t = (nodes[r + 4 - nx] - ox) * ix; if (t < farR) farR = t;
-      t = (nodes[r + ny] - oy) * iy; if (t > nearR) nearR = t;
-      t = (nodes[r + 6 - ny] - oy) * iy; if (t < farR) farR = t;
-      t = (nodes[r + nz] - oz) * iz; if (t > nearR) nearR = t;
-      t = (nodes[r + 8 - nz] - oz) * iz; if (t < farR) farR = t;
+      let nearL = minimum, farL = best, nearR = minimum, farR = best;
+      nearL = Math.max(nearL, (nodes[l + nx] - ox) * ix);
+      farL = Math.min(farL, (nodes[l + 4 - nx] - ox) * ix);
+      nearL = Math.max(nearL, (nodes[l + ny] - oy) * iy);
+      farL = Math.min(farL, (nodes[l + 6 - ny] - oy) * iy);
+      nearL = Math.max(nearL, (nodes[l + nz] - oz) * iz);
+      farL = Math.min(farL, (nodes[l + 8 - nz] - oz) * iz);
+      nearR = Math.max(nearR, (nodes[r + nx] - ox) * ix);
+      farR = Math.min(farR, (nodes[r + 4 - nx] - ox) * ix);
+      nearR = Math.max(nearR, (nodes[r + ny] - oy) * iy);
+      farR = Math.min(farR, (nodes[r + 6 - ny] - oy) * iy);
+      nearR = Math.max(nearR, (nodes[r + nz] - oz) * iz);
+      farR = Math.min(farR, (nodes[r + 8 - nz] - oz) * iz);
       const hitL = nearL <= farL * SLAB_FAR, hitR = nearR <= farR * SLAB_FAR;
       if (hitL && hitR) {
         if (nearL <= nearR) {
@@ -155,13 +158,13 @@ export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, f
       }
       if (prepared) { ox = origins[k * 3]; oy = origins[k * 3 + 1]; oz = origins[k * 3 + 2]; }
       const root = instanceWords[w], b = root * NODE_WORDS;
-      let near = minimum, far = best, t = 0;
-      t = (nodes[b + nx] - ox) * ix; if (t > near) near = t;
-      t = (nodes[b + 4 - nx] - ox) * ix; if (t < far) far = t;
-      t = (nodes[b + ny] - oy) * iy; if (t > near) near = t;
-      t = (nodes[b + 6 - ny] - oy) * iy; if (t < far) far = t;
-      t = (nodes[b + nz] - oz) * iz; if (t > near) near = t;
-      t = (nodes[b + 8 - nz] - oz) * iz; if (t < far) far = t;
+      let near = minimum, far = best;
+      near = Math.max(near, (nodes[b + nx] - ox) * ix);
+      far = Math.min(far, (nodes[b + 4 - nx] - ox) * ix);
+      near = Math.max(near, (nodes[b + ny] - oy) * iy);
+      far = Math.min(far, (nodes[b + 6 - ny] - oy) * iy);
+      near = Math.max(near, (nodes[b + nz] - oz) * iz);
+      far = Math.min(far, (nodes[b + 8 - nz] - oz) * iz);
       if (near <= far * SLAB_FAR) {
         instance = k;
         mirrored = (instanceFlags & INSTANCE_MIRRORED) !== 0;
