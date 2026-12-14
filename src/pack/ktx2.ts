@@ -1,15 +1,16 @@
 // Pre-encoded texture variants (PackInput.textureVariants): the block-compressed mip chain of one 2D texture from a
-// KTX2 file, as an encoder such as Compressonator or the NVIDIA Texture Tools writes it. The formats a pack stores
-// (TEXTURE_BLOCK_FORMATS) are taken: BC7 in sRGB or linear and BC5, each level whole or supercompressed with
-// Zstandard or zlib (through the zstdDecompress and inflate codecs). Basis Universal files (BasisLZ, UASTC) need
-// transcoding, which the packer does not do.
+// KTX2 file, as an encoder such as Compressonator, the NVIDIA Texture Tools or the KTX tools writes it. The formats a
+// pack stores (TEXTURE_BLOCK_FORMATS) are taken, in sRGB or linear: BC7 and BC5, ETC2 RGB8 and RGBA8 and EAC RG11,
+// and ASTC LDR in its 14 footprints; each level whole or supercompressed with Zstandard or zlib (through the
+// zstdDecompress and inflate codecs). Basis Universal files (BasisLZ, UASTC) need transcoding, which the packer does
+// not do. Vulkan format numbers are vk.xml's.
 //
 // Texels run left to right and rows top to bottom, as glTF images do (KTX2's default orientation, 'rd'); a file whose
 // KTXorientation says otherwise is refused, since mirroring or flipping block-compressed texels would mean decoding them.
 //
 // Reference: the Khronos KTX File Format Specification, version 2.0.
 
-import { textureLevelBytes, textureLevelCount, type TextureBlockFormat } from '../asset/pack-format.ts';
+import { BLOCK_FORMAT_INFO, textureLevelBytes, textureLevelCount, type TextureBlockFormat } from '../asset/pack-format.ts';
 import type { PackCodecs } from './codecs.ts';
 import { GlbError } from './glb.ts';
 
@@ -23,16 +24,27 @@ export interface Ktx2Texture {
 
 const IDENTIFIER = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
 
+/** ASTC's 2D footprints in Vulkan's order: VK_FORMAT_ASTC_<W>x<H>_UNORM_BLOCK is 157 + 2i, its _SRGB_BLOCK one more. */
+const ASTC_VK = ['4x4', '5x4', '5x5', '6x5', '6x6', '8x5', '8x6', '8x8', '10x5', '10x6', '10x8', '10x10', '12x10', '12x12'] as const;
+
 /** Vulkan format numbers of the formats a pack stores, and the names of a few others for messages. */
 const FORMATS: Readonly<Record<number, TextureBlockFormat>> = {
   141: 'bc5-rg-unorm',
   145: 'bc7-rgba-unorm',
   146: 'bc7-rgba-unorm-srgb',
+  147: 'etc2-rgb8unorm',
+  148: 'etc2-rgb8unorm-srgb',
+  151: 'etc2-rgba8unorm',
+  152: 'etc2-rgba8unorm-srgb',
+  155: 'eac-rg11unorm',
+  ...Object.fromEntries(ASTC_VK.flatMap((fp, i) => [[157 + 2 * i, `astc-${fp}-unorm`], [158 + 2 * i, `astc-${fp}-unorm-srgb`]])),
 };
 const OTHER_FORMATS: Readonly<Record<number, string>> = {
   0: 'undefined (Basis Universal)', 131: 'BC1 RGB', 132: 'BC1 RGB sRGB', 133: 'BC1 RGBA', 134: 'BC1 RGBA sRGB', 135: 'BC2',
   136: 'BC2 sRGB', 137: 'BC3', 138: 'BC3 sRGB', 139: 'BC4', 140: 'BC4 signed', 142: 'BC5 signed', 143: 'BC6H unsigned',
-  144: 'BC6H signed', 37: 'RGBA8', 43: 'RGBA8 sRGB',
+  144: 'BC6H signed', 37: 'RGBA8', 43: 'RGBA8 sRGB', 149: 'ETC2 RGB8 with punch-through alpha', 150: 'ETC2 RGB8 with punch-through alpha sRGB',
+  153: 'EAC R11', 154: 'EAC R11 signed', 156: 'EAC RG11 signed',
+  ...Object.fromEntries(ASTC_VK.map((fp, i) => [1000066000 + i, `ASTC ${fp} HDR`])),
 };
 /** Supercompression schemes by number (KTX 2.0 § 3.12.2). */
 export const SCHEMES: readonly string[] = ['none', 'BasisLZ', 'Zstandard', 'zlib'];
@@ -64,7 +76,9 @@ export function readKtx2(bytes: Uint8Array, file: string, codecs: PackCodecs = {
   const format = FORMATS[vkFormat];
   if (format === undefined) {
     const name = OTHER_FORMATS[vkFormat];
-    fail(`holds vkFormat ${vkFormat}${name ? ` (${name})` : ''}; a pack takes BC7 (VK_FORMAT_BC7_SRGB_BLOCK 146 or BC7_UNORM_BLOCK 145) or BC5 (BC5_UNORM_BLOCK 141)`);
+    fail(`holds vkFormat ${vkFormat}${name ? ` (${name})` : ''}; a pack takes BC7 (VK_FORMAT_BC7_SRGB_BLOCK 146 or BC7_UNORM_BLOCK 145) or BC5 `
+      + '(BC5_UNORM_BLOCK 141), ETC2 RGB8 or RGBA8 (ETC2_R8G8B8_UNORM_BLOCK 147, _SRGB_BLOCK 148, ETC2_R8G8B8A8_UNORM_BLOCK 151, _SRGB_BLOCK 152), '
+      + 'EAC RG11 (EAC_R11G11_UNORM_BLOCK 155) or ASTC LDR (ASTC_4x4_UNORM_BLOCK 157 to ASTC_12x12_SRGB_BLOCK 184)');
   }
   if (depth !== 0 || layers > 1 || faces !== 1) {
     fail(`holds a ${depth !== 0 ? '3D texture' : faces !== 1 ? 'cube map' : 'texture array'}; a pack takes one 2D texture`);
@@ -75,7 +89,8 @@ export function readKtx2(bytes: Uint8Array, file: string, codecs: PackCodecs = {
   // The pack format's limit, checked before any level's size is worked out from the header's (a side of 2^31 would
   // turn negative under >>).
   if (width > 65536 || height > 65536) fail(`level 0 is ${width} × ${height}; a pack takes textures of at most 65536 texels on a side`);
-  if (width < 4 || height < 4 || width % 4 !== 0 || height % 4 !== 0) fail(`level 0 is ${width} × ${height}, not a whole number of 4 × 4 blocks`);
+  const bw = BLOCK_FORMAT_INFO[format!].blockWidth, bh = BLOCK_FORMAT_INFO[format!].blockHeight;
+  if (width < bw || height < bh || width % bw !== 0 || height % bh !== 0) fail(`level 0 is ${width} × ${height}, not a whole number of ${bw} × ${bh} blocks`);
   const most = textureLevelCount(width, height);
   if (levelCount > most) fail(`has ${levelCount} levels; a ${width} × ${height} texture has at most ${most}`);
   if (80 + levelCount * 24 > bytes.length) fail('ends inside its level index');

@@ -1,5 +1,6 @@
 // Text output for `pack.ts --stats` and `pack.ts --inspect`.
 
+import { BLOCK_FAMILIES, BLOCK_FORMAT_INFO } from '../asset/pack-format.ts';
 import { openPack } from '../asset/pack-reader.ts';
 import { fail } from '../core/assert.ts';
 import type { PackStats } from './build.ts';
@@ -116,6 +117,8 @@ export function formatStats(stats: PackStats): string {
       const missing = t.missing.length > 0 ? [`no ${t.missing.join(', ')}: ${t.reason || 'not made'}`] : [];
       out.push(`  '${t.name}'  ${[...made, ...missing].join(', ')}${t.image ? '' : '  (image left out)'}`);
     }
+    const note = familyNote(stats.textureVariants.flatMap((t) => t.variants.map((v) => v.format)));
+    if (note !== '') out.push(`  ${note}`);
   }
   out.push('');
   out.push(`${pad('section', 44)} ${pad('kind', 9)} ${padL('raw', 10)} ${padL('stored', 10)}  ${pad('codec', 11)} ratio`);
@@ -140,6 +143,18 @@ export function formatStats(stats: PackStats): string {
  * (stored length, CRC-32, decoded length), index ranges, skeletons and clips,
  * and returns a summary. Throws on the first problem.
  */
+/**
+ * The block families of `formats` with their variant counts, and, for more than one, what that costs: a pack is
+ * downloaded whole, so every device downloads every family it holds (pack-format.md, "Texture variants").
+ */
+function familyNote(formats: readonly string[]): string {
+  const counts = BLOCK_FAMILIES.map((f) => [f, formats.filter((x) => BLOCK_FORMAT_INFO[x as keyof typeof BLOCK_FORMAT_INFO]?.family === f).length] as const)
+    .filter(([, n]) => n > 0);
+  if (counts.length < 2) return '';
+  return `variants in ${counts.length} families (${counts.map(([f, n]) => `${f} ${n}`).join(', ')}): every device downloads all of them; `
+    + 'deliver one family per pack and choose its URL from engine.caps';
+}
+
 export async function inspectPack(bytes: Uint8Array, file: string): Promise<string> {
   const pack = await openPack(bytes, { verify: true });
   const toc = pack.toc;
@@ -205,6 +220,8 @@ export async function inspectPack(bytes: Uint8Array, file: string): Promise<stri
       out.push(`  variant ${v.format} ${v.width}×${v.height}, ${v.levels.length} levels, ${formatBytes(bytes)} (section ${v.section})`);
     }
   }
+  const note = familyNote(toc.textures.flatMap((t) => (t.variants ?? []).map((v) => v.format)));
+  if (note !== '') out.push(note);
   for (let i = 0; i < toc.materials.length; i++) {
     const m = toc.materials[i];
     const slots = [

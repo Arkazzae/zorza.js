@@ -23,9 +23,12 @@
 // --compress bc stores BC7 and BC5 copies of each PNG texture beside its image, mip chains included
 // (TocTexture.variants); a device that samples them loads them in place of the image and keeps them
 // compressed in GPU memory. --texture-variant gives such a copy pre-encoded, for an image of the input
-// before it (by glTF image name, or #<index>): a KTX2 file of BC7 or BC5 levels, stored as given in place
-// of the one --compress would make. --no-image-fallback then leaves out the image of a texture that got
-// every copy its materials need: a smaller pack, which a device without those formats cannot load.
+// before it (by glTF image name, or #<index>): a KTX2 file of BC7 or BC5, ETC2 RGB8 or RGBA8, EAC RG11 or
+// ASTC LDR levels, stored as given in place of the one --compress would make (ASTC for a normal map is
+// refused for now: the file does not say which channels hold its X and Y). --no-image-fallback then leaves
+// out the image of a texture that got every copy its materials need, in every family the pack holds: a
+// smaller pack, which a device without those formats cannot load. A device downloads a pack whole, every
+// family in it included: deliver one family per pack and pick its URL from engine.caps.
 //
 // --group splits the output into one pack per asset group (<dir>/<name>.bin),
 // so a game can fetch them in priority order. Each pack is standalone, so an
@@ -54,8 +57,9 @@ export function packUsage(pack: string, inspect: string): string {
   --attribute keeps the glTF vertex attribute _<name> of the input before it, as the mesh attribute <name>
   --impostor bakes the input before it as an impostor: <grid>x<tile> directions and texels, :hemisphere for above only
   --volume <name>:<width>x<height>x<depth>[:raw|deflate-raw]=<file> attaches an R8 grid to the input before it
-  --compress bc stores BC7 and BC5 copies of PNG textures; --texture-variant gives one pre-encoded (KTX2) for an image
-      of the input before it, by name or #<glTF image index>; --no-image-fallback leaves out images they fully replace`;
+  --compress bc stores BC7 and BC5 copies of PNG textures; --texture-variant gives one pre-encoded (KTX2: BC7, BC5, ETC2,
+      EAC RG11 or ASTC) for an image of the input before it, by name or #<glTF image index>; --no-image-fallback leaves
+      out images they fully replace`;
 }
 
 /**

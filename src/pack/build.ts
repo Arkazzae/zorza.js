@@ -13,7 +13,7 @@
 //     then small images and clips per model, then large images, smallest first;
 //   'input': model by model in input order (geometry, skeleton, images, clips).
 
-import { PACK_VERSION, vertexAttributeNameProblem } from '../asset/pack-format.ts';
+import { BLOCK_FAMILIES, BLOCK_FORMAT_INFO, formatsServing, PACK_VERSION, vertexAttributeNameProblem, type BlockFamily } from '../asset/pack-format.ts';
 import { customSignature } from '../asset/vertex-streams.ts';
 import type {
   PackToc,
@@ -52,7 +52,7 @@ import { isIdentity as isIdentityUv } from '../core/math/uv-affine.ts';
 import { bakeUv } from './uv.ts';
 import { normalFrameTurns } from '../asset/texture-transform.ts';
 import { ktx2Supercompression, readKtx2, SCHEMES, SUPERCOMPRESSION_CODEC, type Ktx2Texture } from './ktx2.ts';
-import { buildTextureVariants, neededFormats, type MipChainBuilder, type TextureCompressionName } from './texture-variants.ts';
+import { buildTextureVariants, imageUses, madeFormat, TEXTURE_COMPRESSION_NAMES, type MipChainBuilder, type TextureCompressionName } from './texture-variants.ts';
 import { bakeImpostor, impostorMipChain, type ImpostorGridKind, type ImpostorPart } from './impostor.ts';
 import { decodePngPixels } from './png-pixels.ts';
 import { encodeRgbaPng } from './png-write.ts';
@@ -1145,34 +1145,63 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   const textureVariants: TextureVariantStats[] = [];
   const families = options.compress ?? [];
   const leaveOut = options.imageFallback === false;
+  // The families the pack holds variants in: those asked for and those given. An image given none and asked for none
+  // is said to lack these when images are left out (BC when the pack has none).
+  const givenFamilies = new Set(givenVariants.flat().map((v) => BLOCK_FORMAT_INFO[v.format].family));
+  const packFamilies = BLOCK_FAMILIES.filter((f) => (families as readonly string[]).includes(f) || givenFamilies.has(f));
+  const a = (format: string): string => `${/^[ae]/.test(format) ? 'an' : 'a'} ${format}`;
   if (families.length > 0 || givenVariants.length > 0) {
     for (let i = 0; i < images.images.length; i++) {
       const img = images.images[i], given = givenVariants[i] ?? [];
-      const serves = neededFormats(img.usages, ['bc']);
+      const uses = imageUses(img.usages);
       for (let g = 0; g < given.length; g++) {
-        const v = given[g];
-        if (!serves.includes(v.format)) {
-          throw new GlbError(`${v.where}: a ${v.format} variant does not serve image '${img.name}', used as ${img.usages.join(', ')} (it takes ${serves.join(', ')})`);
+        const v = given[g], f = BLOCK_FORMAT_INFO[v.format];
+        // A variant serves a use of its image; within a family, one variant serves each use (validatePackToc).
+        const serves = f.uses.filter((u) => uses.includes(u));
+        if (serves.length === 0) {
+          const takes = [...new Set(uses.flatMap((u) => formatsServing(f.family, u)))];
+          throw new GlbError(`${v.where}: ${a(v.format)} variant does not serve image '${img.name}', used as ${img.usages.join(', ')} (it takes ${takes.join(', ')})`);
+        }
+        if (f.family === 'astc' && serves.includes('normal')) {
+          throw new GlbError(`${v.where}: image '${img.name}' is a normal map, and an ASTC variant of one is refused for now: a KTX2 file does not `
+            + 'say which channels hold its X and Y, and ASTC encoders commonly store them where the shader does not read them (it reads X from R '
+            + 'and Y from G); give a BC5 or EAC RG11 variant, or let the image load');
         }
         const twice = given.findIndex((o) => o.format === v.format);
-        if (twice < g) throw new GlbError(`${v.where}: image '${img.name}' already has a ${v.format} variant, from ${given[twice].file}`);
+        if (twice < g) throw new GlbError(`${v.where}: image '${img.name}' already has ${a(v.format)} variant, from ${given[twice].file}`);
+        const other = given.findIndex((o, k) => k < g && BLOCK_FORMAT_INFO[o.format].family === f.family && serves.some((u) => BLOCK_FORMAT_INFO[o.format].uses.includes(u)));
+        if (other >= 0) {
+          throw new GlbError(`${v.where}: image '${img.name}' already has ${a(given[other].format)} variant, from ${given[other].file}, for the same use; a family has one variant per use`);
+        }
         if (img.width > 0 && img.height > 0 && v.width * img.height !== v.height * img.width) {
           warn(`${v.where}: ${v.width} × ${v.height} is not the shape of image '${img.name}' (${img.width} × ${img.height}); devices that load it sample it stretched`);
         }
       }
-      // The formats it should have: all its uses take when any is made or given, or when images are to be left out.
-      const needed = families.includes('bc') || given.length > 0 || leaveOut ? serves : [];
-      if (needed.length === 0) continue;
-      const make = families.includes('bc') ? needed.filter((f) => !given.some((v) => v.format === f)) : [];
+      // The variants it should have: one per use in each family asked for or given for it, or when images are to be
+      // left out, in the pack's families.
+      const own = new Set(given.map((v) => BLOCK_FORMAT_INFO[v.format].family));
+      let active = BLOCK_FAMILIES.filter((f) => (families as readonly string[]).includes(f) || own.has(f));
+      if (active.length === 0 && leaveOut) active = packFamilies.length > 0 ? packFamilies : ['bc'];
+      const slots = active.flatMap((family) => uses.map((use) => ({ family, use })));
+      if (slots.length === 0) continue;
+      const givenFor = (family: BlockFamily, use: string): (typeof given)[number] | undefined =>
+        given.find((v) => BLOCK_FORMAT_INFO[v.format].family === family && (BLOCK_FORMAT_INFO[v.format].uses as readonly string[]).includes(use));
+      // What the packer makes: the format of each slot no given variant fills, in a family it was asked to make.
+      const make = [...new Set(slots.flatMap(({ family, use }) => {
+        const format = (families as readonly string[]).includes(family) && givenFor(family, use) === undefined ? madeFormat(family, use) : null;
+        return format === null ? [] : [format];
+      }))];
       // An impostor atlas's chain stops while a tile is 4 texels and keeps its alpha-tested coverage.
       const grid = impostorGrid.get(i);
       const chain: MipChainBuilder | undefined = grid === undefined ? undefined
         : (rgba, w, _h, srgb) => impostorMipChain(rgba, w, grid, img.usages.includes('impostorColor') ? IMPOSTOR_CUTOFF : 0, srgb);
       const built = buildTextureVariants(img, make, codecs, chain);
-      const stored = needed.flatMap((format) => {
-        const v = given.find((g) => g.format === format) ?? built.variants.find((b) => b.format === format);
-        return v === undefined ? [] : [{ ...v, given: given.includes(v as (typeof given)[number]) }];
+      const filled = slots.map(({ family, use }) => {
+        const format = madeFormat(family, use);
+        return givenFor(family, use) ?? built.variants.find((b) => b.format === format);
       });
+      // Each variant once, in the order of the slots it fills: a linear ASTC variant may fill data and normal slots.
+      const stored = [...new Set(filled.filter((v) => v !== undefined))].map((v) => ({ ...v, given: given.includes(v as (typeof given)[number]) }));
       currentModel = imageModel[i];
       variantSections[i] = stored.map((v) => {
         const levels: { offset: number; length: number }[] = [];
@@ -1183,8 +1212,12 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         const seq = addSection({ name: `image/${models[imageModel[i]].name}/${img.name}/${v.format}`, kind: 'image', bytes, compressible: true });
         return { format: v.format, seq, width: v.width, height: v.height, levels };
       });
-      const missing = needed.filter((f) => !stored.some((v) => v.format === f));
-      const reason = missing.length === 0 ? '' : built.skipped ?? (make.length > 0 ? 'not made' : 'not given, and not asked to make (--compress bc)');
+      // The slots left empty, by the formats that would fill them (BC's by name), and why.
+      const empty = slots.filter((_, k) => filled[k] === undefined);
+      const missing = [...new Set(empty.map(({ family, use }) => madeFormat(family, use) ?? formatsServing(family, use).join(' or ')))];
+      const reasons = new Set(empty.map(({ family }) => ((families as readonly string[]).includes(family) ? built.skipped ?? 'not made'
+        : (TEXTURE_COMPRESSION_NAMES as readonly string[]).includes(family) ? `not given, and not asked to make (--compress ${family})` : 'not given')));
+      const reason = [...reasons].join('; ');
       // Left out only when every format its uses need is stored.
       const image = !leaveOut || missing.length > 0;
       if (!image) dropped.add(imageSection[i]);

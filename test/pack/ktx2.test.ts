@@ -2,8 +2,9 @@
 // variants it would make (PackInput.textureVariants). KTX2 files come from test/pack/ktx2-encode.ts.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { validatePackToc } from '../../src/asset/pack-format.ts';
-import { openPack } from '../../src/asset/pack-reader.ts';
+import { BLOCK_FORMAT_INFO, validatePackToc, type TextureBlockFormat } from '../../src/asset/pack-format.ts';
+import { openPack, type TextureCompression } from '../../src/asset/pack-reader.ts';
+import { blockLevelBytes } from '../../src/gpu/block-formats.ts';
 import { encodeBc5, encodeBc7 } from '../../src/pack/bc.ts';
 import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
@@ -12,7 +13,7 @@ import { deflateSync, zstdCompressSync } from 'node:zlib';
 import { inflate } from '../../src/pack/inflate.ts';
 import { readKtx2 } from '../../src/pack/ktx2.ts';
 import { mipChain } from '../../src/pack/mips.ts';
-import { formatStats } from '../../src/pack/report.ts';
+import { formatStats, inspectPack } from '../../src/pack/report.ts';
 import { GltfBuilder } from './fixtures.ts';
 import { encodeTestKtx2 } from './ktx2-encode.ts';
 import { rgbaPng } from './png-encode.ts';
@@ -303,4 +304,90 @@ test('a given variant is refused when it does not belong: the image, the format,
   // A variant of another shape than its image is stored, and said to be stretched.
   const stretched = build([{ image: 'leaf', file: 'wide.ktx2', bytes: ktx(VK.srgb, chain(pixels(32, 16, 1), 32, 16, 'srgb'), 32, 16) }]);
   assert.ok(stretched.warnings.includes("given.glb: texture variant wide.ktx2: 32 × 16 is not the shape of image 'leaf' (32 × 32); devices that load it sample it stretched"), stretched.warnings.join('\n'));
+});
+
+// ---- ASTC and ETC2/EAC ----
+
+/** Vulkan's numbers for the formats a pack takes besides BC (vk.xml). */
+const VK_NEW: Record<string, number> = {
+  'etc2-rgb8unorm': 147, 'etc2-rgb8unorm-srgb': 148, 'etc2-rgba8unorm': 151, 'etc2-rgba8unorm-srgb': 152, 'eac-rg11unorm': 155,
+  ...Object.fromEntries(['4x4', '5x4', '5x5', '6x5', '6x6', '8x5', '8x6', '8x8', '10x5', '10x6', '10x8', '10x10', '12x10', '12x12']
+    .flatMap((fp, i) => [[`astc-${fp}-unorm`, 157 + 2 * i], [`astc-${fp}-unorm-srgb`, 158 + 2 * i]])),
+};
+
+/** `count` levels of `format` at w × h (all by default), each byte its level's number plus `salt`. */
+function levelsOf(format: TextureBlockFormat, w: number, h: number, salt = 0, count = 32 - Math.clz32(Math.max(w, h))): Uint8Array[] {
+  return Array.from({ length: count }, (_, k) => new Uint8Array(blockLevelBytes(format, Math.max(1, w >> k), Math.max(1, h >> k))).fill(k + salt));
+}
+
+test('a KTX2 file of ETC2, EAC RG11 or ASTC LDR gives its format and levels, whole blocks of its footprint', () => {
+  assert.equal(Object.keys(VK_NEW).length, 5 + 28);
+  for (const [format, vk] of Object.entries(VK_NEW) as [TextureBlockFormat, number][]) {
+    const f = BLOCK_FORMAT_INFO[format], w = f.blockWidth * 3, h = f.blockHeight * 2, levels = levelsOf(format, w, h);
+    const k = readKtx2(encodeTestKtx2({ vkFormat: vk, width: w, height: h, levels, scheme: 2 }), 'x.ktx2', nodeCodecs);
+    assert.deepEqual([k.format, k.width, k.height, k.levels], [format, w, h, levels], format);
+  }
+  const refused = (bytes: Uint8Array, message: RegExp): void => assert.throws(() => readKtx2(bytes, 'x.ktx2', nodeCodecs), (e: Error) => message.test(e.message), message.source);
+  // Whole blocks of the footprint, and level bytes of the format.
+  refused(encodeTestKtx2({ vkFormat: VK_NEW['astc-6x6-unorm-srgb'], width: 16, height: 12, levels: levelsOf('astc-4x4-unorm-srgb', 16, 12) }),
+    /^x\.ktx2: level 0 is 16 × 12, not a whole number of 6 × 6 blocks$/);
+  refused(encodeTestKtx2({ vkFormat: VK_NEW['etc2-rgb8unorm'], width: 8, height: 8, levels: levelsOf('etc2-rgba8unorm', 8, 8) }),
+    /^x\.ktx2: level 0 holds 64 bytes; a 8 × 8 level of etc2-rgb8unorm takes 32$/);
+  // The formats a pack does not take are named.
+  for (const [vk, name] of [[149, 'ETC2 RGB8 with punch-through alpha'], [153, 'EAC R11'], [156, 'EAC RG11 signed'], [1000066000, 'ASTC 4x4 HDR'], [1000066013, 'ASTC 12x12 HDR']] as const) {
+    refused(encodeTestKtx2({ vkFormat: vk, width: 8, height: 8, levels: levelsOf('etc2-rgb8unorm', 8, 8) }),
+      new RegExp(`^x\\.ktx2: holds vkFormat ${vk} \\(${name}\\); a pack takes BC7 .*, ETC2 RGB8 or RGBA8 .*, EAC RG11 \\(EAC_R11G11_UNORM_BLOCK 155\\) or ASTC LDR \\(ASTC_4x4_UNORM_BLOCK 157 to ASTC_12x12_SRGB_BLOCK 184\\)$`));
+  }
+});
+
+const ktxOf = (format: TextureBlockFormat, w: number, h: number, salt = 0): Uint8Array =>
+  encodeTestKtx2({ vkFormat: VK_NEW[format] ?? VK[({ 'bc7-rgba-unorm-srgb': 'srgb', 'bc7-rgba-unorm': 'unorm', 'bc5-rg-unorm': 'bc5' } as const)[format as 'bc5-rg-unorm']], width: w, height: h, levels: levelsOf(format, w, h, salt) });
+
+test('given ASTC, ETC2 and EAC variants are stored as given, one per use in each family, and the reader picks the device\'s', async () => {
+  const given: TextureVariantInput[] = [
+    { image: 'leaf', file: 'leaf-astc.ktx2', bytes: ktxOf('astc-8x8-unorm-srgb', 32, 32, 1) },
+    { image: 'leaf', file: 'leaf-etc.ktx2', bytes: ktxOf('etc2-rgba8unorm-srgb', 32, 32, 2) },
+    { image: 1, file: 'normal-eac.ktx2', bytes: ktxOf('eac-rg11unorm', 16, 16, 3) },
+    { image: 3, file: 'twin-astc.ktx2', bytes: ktxOf('astc-4x4-unorm', 4, 4, 4) },
+  ];
+  const r = build(given, { imageFallback: false });
+  const byName = new Map(r.toc.textures.map((t) => [t.name, t]));
+  assert.deepEqual(byName.get('leaf')!.variants!.map((v) => [v.format, v.width, v.levels.length]), [['astc-8x8-unorm-srgb', 32, 6], ['etc2-rgba8unorm-srgb', 32, 6]]);
+  assert.deepEqual(byName.get('image1')!.variants!.map((v) => v.format), ['eac-rg11unorm']);
+  // Every use of the leaf has a variant in both its families: its image is left out. The twin and the normal map have one family each.
+  assert.equal(byName.get('leaf')!.section, -1);
+  assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(r.toc)), r.toc.sections[0].offset));
+  const pack = await openPack(r.bytes);
+  assert.deepEqual(await pack.textureLevels(byName.get('leaf')!.variants![1]), levelsOf('etc2-rgba8unorm-srgb', 32, 32, 2));
+  const loaded = async (compression: TextureCompression): Promise<string[]> =>
+    (await pack.content(['given'], { compression })).textures.map((t) => `${t.name}:${t.compressed?.format ?? t.mime}`);
+  // (The twins are occlusion alone, which the renderer's ORM slot does not take: they load no texture.)
+  assert.deepEqual(await loaded({ astc: true, etc2: true }), ['leaf:astc-8x8-unorm-srgb', 'image1:eac-rg11unorm', 'photo:image/jpeg']);
+  assert.deepEqual(await loaded({ etc2: true }), ['leaf:etc2-rgba8unorm-srgb', 'image1:eac-rg11unorm', 'photo:image/jpeg']);
+  assert.deepEqual(r.toc.textures.filter((t) => t.name === 'twin').map((t) => t.variants?.map((v) => v.format)), [['astc-4x4-unorm'], undefined]);
+  // The stats list them, and say what a pack of two families costs.
+  const stats = formatStats(r.stats);
+  assert.match(stats, /'given\/leaf'  astc-8x8-unorm-srgb 384 B \(given\), etc2-rgba8unorm-srgb 1\.4 KiB \(given\)  \(image left out\)\n/);
+  assert.match(stats, /variants in 2 families \(astc 2, etc2 2\): every device downloads all of them; deliver one family per pack and choose its URL from engine\.caps/);
+  assert.match(await inspectPack(r.bytes, 'given.bin'), /variant astc-8x8-unorm-srgb 32×32, 6 levels, 384 B \(section \d+\)\n  variant etc2-rgba8unorm-srgb 32×32/);
+  // The photo (emissive) and the other twin have none in a family the pack holds: kept, and said.
+  assert.ok(r.warnings.includes("image 'photo': no astc-<W>x<H>-unorm-srgb, etc2-rgb8unorm-srgb or etc2-rgba8unorm-srgb variant (not given); its image is stored and loads in its place"), r.warnings.join('\n'));
+});
+
+test('a given ASTC, ETC2 or EAC variant is refused for a use it does not serve, a second one for a use, or an ASTC normal map', () => {
+  const refused = (variants: TextureVariantInput[], message: RegExp): void =>
+    assert.throws(() => build(variants), (e: Error) => message.test(e.message), message.source);
+  refused([{ image: 'leaf', file: 'e.ktx2', bytes: ktxOf('etc2-rgb8unorm', 32, 32) }],
+    /^given\.glb: texture variant e\.ktx2: an etc2-rgb8unorm variant does not serve image 'leaf', used as baseColor \(it takes etc2-rgb8unorm-srgb, etc2-rgba8unorm-srgb\)$/);
+  refused([{ image: 'leaf', file: 'a.ktx2', bytes: ktxOf('astc-4x4-unorm', 32, 32) }], /an astc-4x4-unorm variant does not serve image 'leaf', used as baseColor \(it takes astc-<W>x<H>-unorm-srgb\)$/);
+  refused([{ image: 'leaf', file: 'n.ktx2', bytes: ktxOf('eac-rg11unorm', 32, 32) }], /an eac-rg11unorm variant does not serve image 'leaf'/);
+  refused([{ image: 1, file: 'n.ktx2', bytes: ktxOf('astc-4x4-unorm-srgb', 16, 16) }], /an astc-4x4-unorm-srgb variant does not serve image 'image1', used as normal \(it takes astc-<W>x<H>-unorm\)$/);
+  // Two variants of one family for one use: two ASTC footprints, ETC2 with and without alpha.
+  refused([{ image: 'leaf', file: 'a.ktx2', bytes: ktxOf('astc-4x4-unorm-srgb', 32, 32) }, { image: 'leaf', file: 'b.ktx2', bytes: ktxOf('astc-8x8-unorm-srgb', 32, 32) }],
+    /^given\.glb: texture variant b\.ktx2: image 'leaf' already has an astc-4x4-unorm-srgb variant, from a\.ktx2, for the same use; a family has one variant per use$/);
+  refused([{ image: 'leaf', file: 'a.ktx2', bytes: ktxOf('etc2-rgb8unorm-srgb', 32, 32) }, { image: 'leaf', file: 'b.ktx2', bytes: ktxOf('etc2-rgba8unorm-srgb', 32, 32) }],
+    /image 'leaf' already has an etc2-rgb8unorm-srgb variant, from a\.ktx2, for the same use/);
+  // An ASTC normal map: its X and Y channels are not known.
+  refused([{ image: 1, file: 'n.ktx2', bytes: ktxOf('astc-4x4-unorm', 16, 16) }],
+    /^given\.glb: texture variant n\.ktx2: image 'image1' is a normal map, and an ASTC variant of one is refused for now: a KTX2 file does not say which channels hold its X and Y, .*it reads X from R and Y from G\); give a BC5 or EAC RG11 variant, or let the image load$/);
 });
