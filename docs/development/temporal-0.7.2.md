@@ -43,7 +43,7 @@ The live record from `list.temporal(i)` is null for an unjittered view. On the f
 - Two WebGPU temporal views allocate 50 B a frame, against 47 B for the same views without the resolve and 464 B before the change (`112ad34c`). On WebGL 2 the TAA programs are linked once per renderer and shared, so two views link four programs instead of eight (`3c95bbcf`).
 - `flight-temporal` passed 18 of 18 checks at `bb72e234`.
 
-**Not met.** The thin-rail contrast in the table below has not risen at 100%, 75% or 50% scale: the slope allowance left it unchanged, and so did the longer jitter cycle. The release requires it to rise at all three scales on both backends, with temporal variance no higher at 100% and 75% and at most 2 higher at 50%. Two fixes are arriving before the release: a Catmull-Rom reconstruction in the view upsample, and an unjittered lookup when an opaque material samples a view target under a temporal camera. Single-sample temporal views are not part of this release.
+**Met.** The slope allowance and the longer jitter cycle left the thin-rail contrast in the table at the end unchanged. The release requires it to rise at all three scales on both backends, with temporal variance no higher at 100% and 75% and at most 2 higher at 50%. Three changes meet that: the Catmull-Rom reconstruction in the view upsample, the rg11b10ufloat take-back in the WebGPU resolve, and the [unjittered lookup](#the-portal-lookup-without-jitter) when an opaque material samples a view target under a temporal camera. At 100%, 75% and 50%, rail contrast rises from 63.07, 55.81 and 36.67 to 72.39, 64.51 and 56.14 on WebGPU, and from 64.38, 56.21 and 27.94 to 74.45, 64.12 and 47.31 on WebGL 2. Variance falls at every scale on both backends. `flight-temporal` checks this gate at every scale and passes 30 of 30 checks on each backend. The gate's figures are Apple Metal 3's on Chrome 158. Single-sample temporal views are not part of this release.
 
 ## Reproducing the comparison
 
@@ -65,7 +65,7 @@ The [portal probe](../../examples/flight-check/history.ts) compares unjittered o
 
 The [bright-edge probe](../../examples/flight-check/ringing.ts) resolves a target at 50% with an edge 80 times brighter than the grey beside it. Without the range clamp, the grey beside the edge went to 0 on both backends. With it, the grey stays within one display step.
 
-The [horizon probe](../../examples/flight-check/horizon.ts) looks along a striped ground from a still camera at 640 × 360. Under the horizon one pixel spans more than 1% of depth between two jitters. A plain 1% test discarded history on about 21,900 pixels a frame there, and the band under the horizon changed by a mean of 44.9 (WebGPU) and 45.5 (WebGL 2) levels a frame. With the slope allowance it changes by 10.0 and 7.3, and the check requires less than 20. On the portal probe's flat rails the depth test discarded no pixel at any scale, and the allowance left the rail contrast below unchanged. That loss has other causes. The source view still resolves 4× MSAA and then jitters, which filters a thin line twice. The receiving camera samples the portal texture at jittered positions. Below full scale the current frame is upsampled bilinearly. With the receiving view unjittered, the source alone kept 72.92 / 64.12 / 49.49 on WebGPU and 74.85 / 64.51 / 36.55 on WebGL 2. With the source unjittered, the receiving view alone gave 71.46 and 70.41.
+The [horizon probe](../../examples/flight-check/horizon.ts) looks along a striped ground from a still camera at 640 × 360. Under the horizon one pixel spans more than 1% of depth between two jitters. A plain 1% test discarded history on about 21,900 pixels a frame there, and the band under the horizon changed by a mean of 44.9 (WebGPU) and 45.5 (WebGL 2) levels a frame. With the slope allowance it changes by 10.0 and 7.3, and the check requires less than 20. On the portal probe's flat rails the depth test discarded no pixel at any scale, and the allowance left the rail contrast below unchanged. That loss had other causes. The source view resolves 4× MSAA and then jitters, which filters a thin line twice. The receiving camera sampled the portal texture at jittered positions, and below full scale the current frame was upsampled bilinearly; the portal lookup and the Catmull-Rom upsample below replace both. With the receiving view unjittered, the source alone kept 72.92 / 64.12 / 49.49 on WebGPU and 74.85 / 64.51 / 36.55 on WebGL 2. With the source unjittered, the receiving view alone gave 71.46 and 70.41.
 
 ### The portal lookup without jitter
 
@@ -149,7 +149,7 @@ Its limits are a change of 0.4 / scale² and an off of 3 / scale.
 
 The take-back measures the history's chroma against the box before the box's 10⁻⁶ margin, so a grey it takes back lands inside the box and keeps its whole history.
 
-The remaining gap at 50% comes from the mirrored sample pattern, so the 50% gate keeps each backend's own figures.
+Part of the gap at 50% comes from the mirrored sample pattern and the rest is unexplained, so the 50% gate keeps each backend's own figures.
 
 Chrome 158.0.8127.36, Apple Metal 3, DPR 1, 13 December 2026. Each run passed the 17 checks the page had then, with zero GPU errors and late compiles. The entries in each group follow the order **unjittered / 100% / 75% / 50%**. The resolutions are 1920 × 804 and 3840 × 1608.
 
