@@ -80,6 +80,13 @@ Reported by reviews of code that is on `dev`. Each is assigned to the lane named
 
 Written by the stream at 20:10 on 14 December. Agreed landing order: codec limits, packer budget, textures, Basis, Draco.
 
+**Heads at the stop, about 22:05.** The stream stopped then, before the lanes still in review-fix rounds reported. Where a head here differs from the table below, this one is current.
+
+- Codec limits: `072-codec-limits-2`, `c31cbe7d`, 10 commits on `0571df09`, handed over to integration. Checked on that head: type check; architecture check (1,404 files); error table current; reference replay identical; 61 of 62 tests in the touched files, 1 skipped until the Basis series lands; four planted faults caught. Not run on that head: package build and check.
+- Textures, moved onto codec limits: `072-tex-runtime-7`, `5d4d5e88`, 13 commits on `c31cbe7d`. Two conflicts in `src/pack/ktx2.ts` were resolved keeping both checks. Checked on that head: type check; architecture check (1,420 files); error table current; reference replay identical; 1,006 tests in the pack, asset, gpu, tools, docs, package and bench folders and the texture tests of the render folder, 1,003 passed and 3 skipped for want of `bench/.vendor`. Not run on that head: package build and check, GPU pages. On the earlier base all ten commits before the reader fix pass alone, six of them with the package check at 30 of 30.
+- Cut off in review-fix rounds, not accepted, worktrees clean: packer budget `072-pack-budget` `2ecadaf3` (15 commits on `75dea9ac`), Draco `0a02590b`, Basis `dc924edb`, encoder wiring `1d4abca1`, ETC2 encoder `9e1ba3e2`. The ASTC encoder (`79834413`) is finished and not yet moved to the new base. The first-frame gate is uncommitted in its worktree.
+- The independent review of the block decoders, encoders and wiring stopped before it reported.
+
 **On `dev`**
 
 - Packer core as a library under `src/pack/` with injected codecs, its own SHA-256 and PNG writer. Checked: full suite, package check, a replay of 409 reference cases.
