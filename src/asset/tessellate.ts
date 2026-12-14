@@ -69,7 +69,9 @@ function checkProjection(p: TessellationProjection): void {
 // plane. A sorted pair gives identical arithmetic on either side of a UV seam.
 // What remains of an edge that crosses the near plane can still project to many viewport widths,
 // so every length is clamped to the viewport diagonal: no edge outranks one across the whole view.
-function pixelLengthSquared(p: Float32Array, a: number, b: number, view: TessellationProjection): number {
+// The result goes to `measured[0]`: a double returned from a call that is not inlined is boxed, 16 B per edge.
+const measured = new Float64Array(1);
+function pixelLengthSquared(p: Float32Array, a: number, b: number, view: TessellationProjection): void {
   let i = a * 3, j = b * 3;
   if (p[i] > p[j] || (p[i] === p[j] && (p[i + 1] > p[j + 1]
     || (p[i + 1] === p[j + 1] && p[i + 2] > p[j + 2])))) {
@@ -80,22 +82,22 @@ function pixelLengthSquared(p: Float32Array, a: number, b: number, view: Tessell
   const az = m[2] * x + m[6] * y + m[10] * z + m[14], bz = m[2] * u + m[6] * v + m[10] * s + m[14];
   const aw = m[3] * x + m[7] * y + m[11] * z + m[15], bw = m[3] * u + m[7] * v + m[11] * s + m[15];
   const an = aw - az, bn = bw - bz;
-  if ((az < 0 && bz < 0) || (an < 0 && bn < 0)) return 0;
+  if ((az < 0 && bz < 0) || (an < 0 && bn < 0)) { measured[0] = 0; return; }
   let lo = 0, hi = 1;
   if (az < 0) lo = az / (az - bz);
   if (bz < 0) hi = az / (az - bz);
   if (an < 0) lo = Math.max(lo, an / (an - bn));
   if (bn < 0) hi = Math.min(hi, an / (an - bn));
-  if (lo >= hi) return 0;
+  if (lo >= hi) { measured[0] = 0; return; }
   const diagonal = view.width * view.width + view.height * view.height;
   const w0 = (1 - lo) * aw + lo * bw, w1 = (1 - hi) * aw + hi * bw;
-  if (w0 <= 0 || w1 <= 0) return diagonal;
+  if (w0 <= 0 || w1 <= 0) { measured[0] = diagonal; return; }
   const ax = m[0] * x + m[4] * y + m[8] * z + m[12], bx = m[0] * u + m[4] * v + m[8] * s + m[12];
   const ay = m[1] * x + m[5] * y + m[9] * z + m[13], by = m[1] * u + m[5] * v + m[9] * s + m[13];
   const dx = (((1 - hi) * ax + hi * bx) / w1 - ((1 - lo) * ax + lo * bx) / w0) * view.width * 0.5;
   const dy = (((1 - hi) * ay + hi * by) / w1 - ((1 - lo) * ay + lo * by) / w0) * view.height * 0.5;
   const length = dx * dx + dy * dy;
-  return length < diagonal ? length : diagonal;
+  measured[0] = length < diagonal ? length : diagonal;
 }
 
 /** One subdivision round. A controller keeps it to check later views against its decisions. */
@@ -212,7 +214,8 @@ function splitLevel(
     const a = indices[i], b = indices[endCorner(i)];
     if ((region && outside(p, a, b, region)) || lengthSquared(p, a, b) <= limit) continue;
     if (lengths) {
-      const length = pixelLengthSquared(p, a, b, projection!);
+      pixelLengthSquared(p, a, b, projection!);
+      const length = measured[0];
       if (length <= threshold) continue;
       lengths[i] = length;
     }
@@ -610,7 +613,8 @@ export function createTessellationController<T>(
       for (let i = 0; i < indices.length; i++) {
         const a = indices[i], b = indices[endCorner(i)];
         if ((config.region && outside(positions, a, b, config.region)) || lengthSquared(positions, a, b) <= config.limit) continue;
-        const length = pixelLengthSquared(positions, a, b, view);
+        pixelLengthSquared(positions, a, b, view);
+        const length = measured[0];
         if (mid[i] ? length <= low : !capped && length > high) return false;
         if (!capped) continue;
         if (length > low) over++;
