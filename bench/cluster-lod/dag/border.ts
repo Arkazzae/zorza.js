@@ -1,7 +1,7 @@
 import type { Triangle } from '../geometry.ts';
 
 export interface GroupBorder {
-  /** Vertices of the group also used, by position, outside it. */
+  /** Vertices of the group also used, by position, outside it, and the group's attribute seam vertices. */
   readonly border: Set<number>;
   /** Vertices the simplifier must keep: the group's outer border, its ring and the attribute seams. */
   readonly locks: Set<number>;
@@ -33,12 +33,14 @@ export function levelSurface(clusters: readonly Uint32Array[], weld: Uint32Array
   let stamp = 0;
 
   return (members, seams) => {
-    const group = stamp++, locks = new Set(seams), border = new Set<number>(), ring: Triangle[] = [];
+    // Only seam vertices the group uses matter to the simplifier, which looks up the vertices it is given.
+    const group = stamp++, locks = new Set<number>(), border = new Set<number>(), ring: Triangle[] = [];
     for (let m = 0; m < members.length; m++) inside.fill(group, starts[members[m]], starts[members[m] + 1]);
     for (let m = 0; m < members.length; m++) {
       const c = members[m];
       for (let i = 3 * starts[c]; i < 3 * starts[c + 1]; i++) {
         const v = flat[i], w = weld[v];
+        if (seams.has(v)) { border.add(v); locks.add(v); }
         for (let e = offsets[w]; e < offsets[w + 1]; e++) {
           const t = around[e];
           if (inside[t] === group) continue;
@@ -56,8 +58,9 @@ export function levelSurface(clusters: readonly Uint32Array[], weld: Uint32Array
 }
 
 /**
- * Edges of `output` that join two border positions and do not exist in `input`. Two groups that share a border
- * may each create the same such edge, leaving two coincident slivers with four triangles on one edge.
+ * Edges of `output` that join two border positions and do not exist in `input`. Two groups that share a border,
+ * or the two charts along a seam, may each create the same such edge, leaving coincident slivers with four
+ * triangles on one edge.
  */
 export function newBorderEdges(input: readonly Triangle[], output: Uint32Array, border: ReadonlySet<number>, weld: Uint32Array): [number, number][] {
   const stride = weld.length, onBorder = new Set<number>();
