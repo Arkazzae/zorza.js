@@ -25,6 +25,11 @@ import { SHAPE_WGSL } from '../../src/2d/shape-webgpu-shaders.ts';
 import { FEATURE_GLASS } from '../../src/render/materials.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
 import { glVertexLayout } from '../../src/render/gl/vertex.ts';
+import { matcap, rim, toon } from '../../src/materials/index.ts';
+import { checkHookDesc, hookForwardWgsl } from '../../src/render/hooks.ts';
+import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
+import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
+import { TEX_BASE, UNLIT } from '../../src/render/materials.ts';
 
 export interface ShaderModule { id: string; wgsl: string }
 export interface ShaderProgram { id: string; vertex: string; fragment: string }
@@ -64,6 +69,14 @@ export function shaderValidationCases(): { wgsl: ShaderModule[]; glsl: ShaderPro
     glsl.push({ id: `volume-march-${mode}`, vertex: VOLUME_VERTEX_GLSL, fragment: volumeMarchGlsl(sdr, true, true) },
       { id: `volume-local-${mode}`, vertex: VOLUME_VERTEX_GLSL, fragment: volumeMarchGlsl(sdr, true, true, true) },
       { id: `volume-composite-${mode}`, vertex: VOLUME_VERTEX_GLSL, fragment: volumeCompositeGlsl(sdr, true) });
+  }
+  // zorzajs/materials: the ready-made looks composed into the forward shaders they draw with (the matcap unlit).
+  for (const [hook, features, word] of [[toon(), 0, 0], [rim(), 0, 0], [matcap(), MODULE_EXTENDED, UNLIT | TEX_BASE]] as const) {
+    const def = { id: 1, ...checkHookDesc(hook, new Set(HOOK_ENGINE_NAMES)) };
+    const o = optionsOf(word, 0, 0);
+    const { vertex, fragment } = hookForwardGlsl(forwardVertexGlsl(o, attributes), forwardFragmentGlsl(o), def);
+    wgsl.push({ id: `forward-preset-${hook.name}`, wgsl: hookForwardWgsl(forwardModuleWgsl(features), def) });
+    glsl.push({ id: `forward-preset-${hook.name}`, vertex, fragment });
   }
   return { wgsl, glsl };
 }
