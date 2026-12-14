@@ -18,8 +18,8 @@ export const GI_MAX_TRIANGLES = 32_768;
  * The default error, as a fraction of the bounding radius: the largest of the fractions 2^(-k/2) from 1/8 to 1/4096 at
  * which it and every finer one pass the gate with margin 0.5 (gate.ts, passes) in all eight scenes of scenes.ts, at the
  * solver's default 64 rays per probe (run.ts sweep and default; README.md). The gate is relative to the solver's
- * sampling error, which falls as rays rise: at 256 rays this fraction fails on the 4-cell sphere (paired 1.87), and
- * holding there takes about 1/724.
+ * sampling error, which falls as rays rise: at 256 rays this fraction fails on the 4-cell sphere (paired 1.86), and
+ * holding there takes about 1/724 on the sphere scenes, the only ones swept at 256.
  */
 export const DEFAULT_PROXY_FRACTION = 1 / 128;
 
