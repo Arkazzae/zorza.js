@@ -195,12 +195,13 @@ The run used Node 26.13.0 on an Apple M5 with 10 cores, at `e45c2e37`, with the 
 | +sky+bounces+emission | 2.13% | 10.66% | −0.73% | 2.11% |
 | Reference's own error | 0.31% | 1.17% | | |
 
-The remaining 2.1% has four main parts:
+The remaining 2.1% builds up in three steps:
 
 - **Rays.** The direct solve differs from the reference's one-vertex paths by 1.17% RMS and 7.73% at most. The final error is 11.2%, 7.5%, 4.5%, 3.1% and 2.1% at 64, 128, 256, 512 and 1,024 rays per probe.
-- **Bounces.** At 0 to 8 bounces the final error is 50.1%, 23.0%, 11.9%, 6.7%, 4.1%, 2.9%, 2.4%, 2.2% and 2.1%. Paths longer than nine vertices carry 0.20% of the field. The comparison isolates the gathers by holding each bounce count to the reference's paths of at most bounces + 1 vertices. That error rises from 1.17% at 0 bounces to 2.05% at 8, with a bias of −0.53%, so the gathers read the field slightly low. A bake runs every generation, so no update lag is involved.
-- **Spacing.** A 9 × 9 × 9 grid over the same bounds measures 1.81% at the 125 shared lattice points.
-- **Surface model.** Lighting the sun through albedo/π moves the reference by 2.13% RMS, with a bias of +1.34%. The producer measures 3.42% against that Lambert reference.
+- **Gathers.** Holding each bounce count to the reference's paths of at most bounces + 1 vertices isolates the gathers. That error rises from 1.17% at 0 bounces to 2.05% at 8, with a bias of −0.53%, so the gathers read the field slightly low. Part of it is the probe spacing: a 9 × 9 × 9 grid over the same bounds measures 1.81% instead of 2.11% at the 125 shared lattice points. A bake runs every generation, so no update lag is involved.
+- **Truncation.** Paths longer than nine vertices, beyond 8 bounces, carry 0.20% of the field. They take the RMS from 2.05% to 2.13% and the bias from −0.53% to −0.73%. At 0 to 8 bounces the final error is 50.1%, 23.0%, 11.9%, 6.7%, 4.1%, 2.9%, 2.4%, 2.2% and 2.1%.
+
+The reference lights a hit by the sun through the engine's lobe, as the producer does. Lighting it through albedo/π instead moves the reference by 2.13% RMS, with a bias of +1.34%, and the producer would measure 3.42% against that Lambert reference.
 
 The test runs at 256 rays per probe with 64 directions per lobe and seed. It measures 91.6%, 59.1%, 24.4% and 8.1% for the four steps, and its two seeds differ by 13.4%. Its ceiling of 10% bounds the producer's error and the reference's noise together. It also checks the reference against the view factor of an open box and the series of a glowing closed room.
 
@@ -208,13 +209,15 @@ The test runs at 256 rays per probe with 64 directions per lobe and seed. It mea
 
 With inset 0 the walls lie on the grid's bounds, as `test/gi/bounce.test.ts` places them for its glowing room, and 32 probes sit on an edge between two faces. At such an edge the producer lights a hit through the other face. Its shadow ray starts on that face's plane with a minimum distance, and the core accepts only hits beyond the minimum. [The edge demonstration](edge-leak.ts) shows it on a floor and a wall. The probe on the edge reads the shaded floor as 0.41, the same as with no wall, and the probe 2⁻¹⁰ inside reads 0.
 
-| Inset 0, every fix on | Probes | RMS | Max | Bias | Direct solve RMS |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| All | 125 | 32.94% | 303.11% | 11.24% | 25.80% |
-| Off an edge | 93 | 4.21% | 23.81% | 2.17% | 1.06% |
-| On an edge | 32 | 64.71% | 303.11% | 53.84% | 50.96% |
+| Inset 0, RMS | All 125 probes | Off an edge (93) | On an edge (32) |
+| --- | ---: | ---: | ---: |
+| none | 90.95% | 99.12% | 61.33% |
+| +sky | 61.61% | 64.56% | 52.11% |
+| +sky+bounces | 36.44% | 22.07% | 61.41% |
+| +sky+bounces+emission | 32.94% | 4.21% | 64.71% |
+| Direct solve against one-vertex paths | 25.80% | 1.06% | 50.96% |
 
-The light that leaks at the edges reaches the other probes through the gathers. Off the edges the error is 4.2% instead of the inset room's 2.1%.
+On the edges the error rises with the bounces and the emission, and the bias goes from −28% to +41% and +54%. Those fixes add light that is truly missing, but the leak already makes the edge probes too bright: their direct solve is 96% high, and the missing light had hidden part of that excess. The light that leaks at the edges also reaches the other probes through the gathers, so off the edges the final error is 4.2% instead of the inset room's 2.1%. In a scratch copy of the producer whose shadow rays take a minimum distance of 0, the final error over all 125 probes is 3.25%.
 
 ### Not covered
 
