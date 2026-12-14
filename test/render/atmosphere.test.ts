@@ -92,6 +92,22 @@ test('each scene receives its own current field once, flash motion and extinctio
   assert.equal(air.update(0, scene, 2, 3), n);
 });
 
+test('a destroyed scene receives nothing and reports no uploaded bytes', () => {
+  const air = createAtmosphere({ ...options, coverage: 0.5, growth: 0.1,
+    flash: { start: 0, duration: 2, light: { kind: 'point', position: [0, 0, 0], intensity: 4, range: 1 } } });
+  let writes = 0, lights = 0, destroyed = false;
+  const scene = {
+    get destroyed() { return destroyed; },
+    writeVolume() { writes++; },
+    setLight() { lights++; },
+  };
+  assert.equal(air.update(1, scene), air.volume.density.length);
+  destroyed = true;
+  assert.equal(air.update(2, scene), 0);
+  assert.equal(air.update(3, { ...scene, destroyed: true }), 0);
+  assert.deepEqual([writes, lights], [1, 1]);
+});
+
 test('invalid extents, motion, light and sample budgets fail before rendering', () => {
   const front = { center: [0, 0], radius: 1, coverage: 0.5 } as const;
   const invalid: Partial<AtmosphereOptions>[] = [

@@ -44,6 +44,8 @@ export interface AtmosphereOptions {
 }
 
 interface WeatherTarget {
+  /** A destroyed scene receives nothing. */
+  readonly destroyed?: boolean;
   writeVolume(index: number, density: Uint8Array): void;
   setLight(index: number, light: LightDesc): void;
 }
@@ -198,7 +200,7 @@ export function createAtmosphere(options: AtmosphereOptions): Atmosphere {
     volume, lights, coverageAt, densityAt,
     update(seconds, scene, volumeIndex = 0, flashIndex = 1) {
       seek(seconds);
-      if (!scene) return 0;
+      if (!scene || scene.destroyed) return 0;
       let state = published.get(scene);
       if (!state) {
         state = { revision: -1, volume: -1, flash: -1, time: NaN };
