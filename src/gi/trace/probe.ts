@@ -3,7 +3,7 @@ import type { DiffuseGiMesh } from '../types.ts';
 import { buildBottomTree, type BottomTree } from './bottom.ts';
 import { NODE_COUNT, NODE_FIRST, NODE_WORDS, SLAB_FAR, STACK_SIZE, TINY_DIRECTION, TRIANGLE_INDEX, TRIANGLE_WORDS } from './layout.ts';
 import { TraceScene } from './scene.ts';
-import { ANY_HIT, ORIGIN_FRONT, PREPARED, prepareOrigins, trace, TraceQuery } from './traverse.ts';
+import { ORIGIN_FRONT, PREPARED, prepareOrigins, trace, traceAny, TraceQuery } from './traverse.ts';
 
 /**
  * The probe solver's geometry on the tracing core: one bottom tree and one instance per GI mesh, in mesh order, so an
@@ -255,7 +255,7 @@ export class ProbeRayQuery {
   trace(meshes: readonly DiffuseMesh[], ray: Float64Array, any: boolean): boolean {
     const query = this.#query;
     // A shadow ray answers only whether it hit: no result field changes.
-    if (any) return trace(this.#scene, ray, query, ANY_HIT);
+    if (any) return traceAny(this.#scene, ray, query);
     this.distance = ray[6];
     this.mesh = -1;
     this.rounded = false;
