@@ -97,7 +97,7 @@ function sphere(center: Vec3, radius: number, segments: number, rings: number): 
 }
 
 /** Quaternion [x, y, z, w] to the matrix DiffuseMesh builds (geometry.ts setTransform). */
-function rotationMatrix(q: readonly number[]): number[] {
+function rotationMatrix(q: ArrayLike<number>): number[] {
   const length = Math.hypot(q[0], q[1], q[2], q[3]);
   const x = q[0] / length, y = q[1] / length, z = q[2] / length, w = q[3] / length;
   return [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
@@ -120,7 +120,7 @@ function directions(count: number, probe: number): Vec3[] {
 
 /** Probe p's lattice point, as index.ts probeCoordinates places it. */
 function lattice(options: DiffuseGiOptions, p: number): Vec3 {
-  const { min, max } = options.bounds, [nx, ny] = options.size;
+  const { min, max } = options.bounds, nx = options.size[0], ny = options.size[1];
   const at = (a: number, i: number, n: number) => i === 0 ? min[a] : i === n - 1 ? max[a] : min[a] + i / (n - 1) * (max[a] - min[a]);
   return [at(0, p % nx, nx), at(1, Math.floor(p / nx) % ny, ny), at(2, Math.floor(p / (nx * ny)), options.size[2])];
 }

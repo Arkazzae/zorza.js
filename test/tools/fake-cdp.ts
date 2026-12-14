@@ -68,7 +68,7 @@ export async function startFakeCdp(handler: Handler, options: { version?: Record
     const peer: Peer = { emit: (method, params = {}, sessionId) => send({ method, params, ...(sessionId ? { sessionId } : {}) }) };
     let buffer = Buffer.alloc(0);
     socket.on('data', chunk => {
-      buffer = Buffer.concat([buffer, chunk]);
+      buffer = Buffer.concat([buffer, typeof chunk === 'string' ? Buffer.from(chunk) : chunk]);
       for (;;) {
         if (buffer.length < 2) return;
         const opcode = buffer[0] & 15, masked = (buffer[1] & 128) !== 0;

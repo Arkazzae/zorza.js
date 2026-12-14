@@ -381,7 +381,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean): Dif
    * waits for the rest: the ray meets a side it shades, the face has albedo and a light shines. Takes the normal from
    * storage: V8 boxes the doubles of a call it does not inline.
    */
-  function atProbe(facing: boolean, albedo: Float64Array): boolean {
+  function atProbe(facing: boolean, albedo: DiffuseGiVec3): boolean {
     let known = false;
     for (let f = 0; f < Math.min(faceCount, MAX_FACES) * 3 && !known; f += 3) {
       known = faceNormals[f] * face[0] + faceNormals[f + 1] * face[1] + faceNormals[f + 2] * face[2] > 1 - 1e-12;
